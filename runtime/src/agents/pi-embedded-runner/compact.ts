@@ -471,7 +471,11 @@ function createCompactionDiagId(): string {
 }
 
 function normalizeObservedTokenCount(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+  // Reject the MAX_SAFE_INTEGER sentinel ("occupancy unknown"); subtracting one
+  // transcript from it would fabricate an impossible immutable prompt.
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value < Number.MAX_SAFE_INTEGER
+    ? Math.floor(value)
+    : undefined;
 }
 
 function resolveCompactionMechanism(
@@ -1649,7 +1653,21 @@ export async function compactEmbeddedPiSessionDirect(
             load: getGlobalHookRunner,
           }),
         );
-        const observedTokenCount = normalizeObservedTokenCount(params.currentTokenCount);
+        const headerMatchesSession =
+          headerSessionEntry !== undefined &&
+          (!headerSessionEntry.sessionId || headerSessionEntry.sessionId === params.sessionId);
+        const sessionRowHasStaleTokenSnapshot = headerMatchesSession && headerSessionEntry.totalTokensFresh === false;
+        // A stale session snapshot (`totalTokensFresh === false`) falls back to
+        // accumulated multi-call `inputTokens + cacheRead + cacheWrite`, not a
+        // single-request occupancy measurement. Subtracting one transcript from
+        // an N-call sum attributes repeated cached prefixes to the immutable
+        // prompt and falsely refuses with `base_prompt_exceeds_model_window`.
+        // Only a genuine provider overflow carries a fresh request count
+        // independent of the session row.
+        const observedTokenCount =
+          trigger !== "overflow" && sessionRowHasStaleTokenSnapshot
+            ? undefined
+            : normalizeObservedTokenCount(params.currentTokenCount);
         const beforeHookMetrics = buildBeforeCompactionHookMetrics({
           originalMessages,
           currentMessages: session.messages,

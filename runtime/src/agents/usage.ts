@@ -263,6 +263,16 @@ function normalizeOptionalUsageTokenCount(value: unknown): number | undefined {
     : undefined;
 }
 
+function isSyntheticZeroUsage(usage?: NormalizedUsage | null): boolean {
+  if (!usage) {
+    return false;
+  }
+  const values = [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.total].filter(
+    (v): v is number => typeof v === "number" && Number.isFinite(v),
+  );
+  return values.length > 0 && values.every((v) => v === 0);
+}
+
 /** Build one safe persisted snapshot from accumulated and final-call telemetry. */
 export function deriveSessionTokenUsageSnapshot(params: {
   usage?: NormalizedUsage | null;
@@ -279,14 +289,22 @@ export function deriveSessionTokenUsageSnapshot(params: {
 }): SessionTokenUsageSnapshot | undefined {
   const hasAccumulatedUsage = hasNonzeroUsage(params.usage);
   const accumulatedPromptTokens = derivePromptTokens(params.usage ?? undefined);
-  const finalPromptTokens = derivePromptTokens(params.lastCallUsage ?? undefined);
-  const finalOutputTokens = deriveLastCallOutputTokens(params.lastCallUsage);
+  const lastCallIsSyntheticZero = isSyntheticZeroUsage(params.lastCallUsage);
+  const effectiveLastCallUsage = lastCallIsSyntheticZero ? undefined : params.lastCallUsage;
+  const finalPromptTokens = derivePromptTokens(effectiveLastCallUsage ?? undefined); // secret-scan-ok -- token count
+  const finalOutputTokens = deriveLastCallOutputTokens(effectiveLastCallUsage);
   const accumulatedOutputTokens = normalizeOptionalUsageTokenCount(params.usage?.output);
   const hasPromptOverride =
     typeof params.promptTokens === "number" && Number.isFinite(params.promptTokens) && params.promptTokens > 0;
   // Pi can persist internal pre-call control flow as a synthetic assistant
   // error with an all-zero usage object. That is not a provider completion and
-  // must not replace the last real provider measurement on the session.
+  // must not replace the last real provider measurement on the session --
+  // even when earlier sub-calls in the same run accumulated multi-call usage,
+  // where falling back to accumulated `usage` would persist N-fold `cacheRead`
+  // totals with `totalTokensFresh: false` and poison future context fit.
+  if (lastCallIsSyntheticZero && !hasPromptOverride) {
+    return undefined;
+  }
   if (!hasAccumulatedUsage && finalPromptTokens === undefined && finalOutputTokens === 0 && !hasPromptOverride) {
     return undefined;
   }
@@ -300,11 +318,11 @@ export function deriveSessionTokenUsageSnapshot(params: {
   }
 
   const promptUsage =
-    finalPromptTokens !== undefined ? params.lastCallUsage : hasAccumulatedUsage ? params.usage : undefined;
+    finalPromptTokens !== undefined ? effectiveLastCallUsage : hasAccumulatedUsage ? params.usage : undefined;
   const hasFreshContextSnapshot = finalPromptTokens !== undefined || hasPromptOverride;
   const promptOccupancyUnknown = !hasFreshContextSnapshot && accumulatedPromptTokens === undefined;
   const completionOccupancyUnknown =
-    finalOutputTokens === undefined && (params.lastCallUsage != null || accumulatedOutputTokens === undefined);
+    finalOutputTokens === undefined && (effectiveLastCallUsage != null || accumulatedOutputTokens === undefined);
   const occupancyUnknown = promptOccupancyUnknown || completionOccupancyUnknown;
   const totalTokens =
     !occupancyUnknown && hasFreshContextSnapshot

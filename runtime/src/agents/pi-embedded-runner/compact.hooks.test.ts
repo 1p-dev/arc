@@ -1406,6 +1406,257 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(createSystemPromptOverrideMock).toHaveBeenCalledWith("");
   });
 
+  it("ignores stale accumulated currentTokenCount on an already-poisoned row so compaction heals instead of refusing", async () => {
+    // Repro of an already-poisoned sessions.db row from T-1211: totalTokensFresh
+    // is false while input+cacheRead+cacheWrite holds an 11.5M multi-call sum.
+    // On the next turn, fallback compaction passes 11,548,729 as currentTokenCount.
+    // Compaction must ignore that stale projection instead of computing
+    // immutablePrompt = 11.5M - transcript and refusing with base_prompt_exceeds_model_window.
+    getSessionEntryMock.mockReturnValue({
+      sessionId: TEST_SESSION_ID,
+      updatedAt: Date.now(),
+      totalTokens: undefined,
+      totalTokensFresh: false,
+      inputTokens: 250,
+      outputTokens: 449_485,
+      lastCallOutputTokens: 0,
+      cacheRead: 11_317_345,
+      cacheWrite: 231_134,
+      usageModelProvider: "anthropic",
+      usageModel: "claude-opus-5-5",
+      contextTokens: 1_000_000,
+    });
+    const assistant = sessionMessages.find((message) => (message as { role?: string }).role === "assistant") as {
+      usage?: unknown;
+    };
+    assistant.usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 35_248 };
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 249_499,
+      details: { ok: true },
+    });
+    resolveCompactionPolicySpy.mockClear();
+
+    const result = await compactEmbeddedPiSessionDirect({
+      ...wrappedCompactionArgs({
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        config: { agents: { defaults: { compaction: { mode: "safeguard" } } } },
+      }),
+      trigger: "local_player_one",
+      force: true,
+      currentTokenCount: 11_548_729,
+      tokenBudget: 1_000_000,
+    });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(result.compacted, JSON.stringify(result)).toBe(true);
+    const handed = resolveCompactionPolicySpy.mock.calls.at(-1)?.[0];
+    expect(handed?.observedContextTokens).toBeUndefined();
+    expect(handed?.immutablePromptTokens).toBe(35_258);
+    expect(result.result?.tokensAfter).toBeDefined();
+    expect(result.result?.tokensAfter).toBeLessThan(1_000_000);
+  });
+
+  it("ignores the MAX_SAFE_INTEGER unknown-occupancy sentinel in currentTokenCount", async () => {
+    const assistant = sessionMessages.find((message) => (message as { role?: string }).role === "assistant") as {
+      usage?: unknown;
+    };
+    assistant.usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 35_248 };
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+    resolveCompactionPolicySpy.mockClear();
+
+    const result = await compactEmbeddedPiSessionDirect({
+      ...wrappedCompactionArgs({
+        config: { agents: { defaults: { compaction: { mode: "safeguard" } } } },
+      }),
+      trigger: "local_player_one",
+      force: true,
+      currentTokenCount: Number.MAX_SAFE_INTEGER,
+      tokenBudget: 1_000_000,
+    });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(result.compacted, JSON.stringify(result)).toBe(true);
+    const handed = resolveCompactionPolicySpy.mock.calls.at(-1)?.[0];
+    expect(handed?.observedContextTokens).toBeUndefined();
+  });
+
+  it("still uses provider-reported currentTokenCount on genuine overflow even if the stored row is stale", async () => {
+    getSessionEntryMock.mockReturnValue({
+      sessionId: TEST_SESSION_ID,
+      updatedAt: Date.now(),
+      totalTokensFresh: false,
+      usageModelProvider: "anthropic",
+      usageModel: "claude-opus-5-5",
+    });
+    const assistant = sessionMessages.find((message) => (message as { role?: string }).role === "assistant") as {
+      usage?: unknown;
+    };
+    assistant.usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 35_248 };
+    const branch = [
+      {
+        type: "message",
+        id: "turn-1-user",
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "first request", timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "turn-1-assistant",
+        parentId: "turn-1-user",
+        timestamp: 2,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "first answer" }],
+          stopReason: "stop",
+          timestamp: 2,
+        },
+      },
+      {
+        type: "message",
+        id: "turn-2-user",
+        parentId: "turn-1-assistant",
+        timestamp: 3,
+        message: { role: "user", content: "second request", timestamp: 3 },
+      },
+      {
+        type: "message",
+        id: "turn-2-assistant",
+        parentId: "turn-2-user",
+        timestamp: 4,
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "second answer" }],
+          stopReason: "stop",
+          timestamp: 4,
+        },
+      },
+    ];
+    sanitizeSessionHistoryMock.mockImplementation(async (params: { messages: unknown[] }) => {
+      Object.assign(sessionManagerRef.current ?? {}, { getBranch: vi.fn(() => branch) });
+      return params.messages;
+    });
+    sessionCompactImpl.mockResolvedValue({
+      summary: "summary",
+      firstKeptEntryId: "turn-2-user",
+      tokensBefore: 120,
+      details: { ok: true },
+    });
+    resolveCompactionPolicySpy.mockClear();
+
+    const result = await compactEmbeddedPiSessionDirect({
+      ...wrappedCompactionArgs({
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        config: { agents: { defaults: { compaction: { mode: "safeguard" } } } },
+      }),
+      trigger: "overflow",
+      force: true,
+      currentTokenCount: 250_000,
+      tokenBudget: 1_000_000,
+    });
+
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const handed = resolveCompactionPolicySpy.mock.calls.at(-1)?.[0];
+    expect(handed?.observedContextTokens).toBe(250_000);
+  });
+
   it("reports the size after compaction with the measured fixed prompt, not observed minus the estimate (#82)", async () => {
     // The overflow on mai: 1,084,448 tokens observed against a 566k transcript
     // estimate, so the policy took 518k as the fixed prompt. Reused after the

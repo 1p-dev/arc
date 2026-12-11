@@ -445,4 +445,53 @@ describe("subscribeEmbeddedPiSession", () => {
     expect(attemptError).toBeDefined();
     expect(attemptError?.data?.error).toContain("API rate limit reached");
   });
+
+  it("preserves the last non-zero call usage when a multi-call attempt ends on a zero-usage error", () => {
+    const { emit, subscription } = createToolErrorHarness("run-multi-call-zero-error");
+
+    emit({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "step 1" }],
+        stopReason: "toolUse",
+        usage: { input: 4, output: 12_303, cacheRead: 227_010, cacheWrite: 1_635, totalTokens: 240_952 },
+      } as unknown as AssistantMessage,
+    });
+    emit({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "step 2" }],
+        stopReason: "toolUse",
+        usage: { input: 4, output: 11_920, cacheRead: 228_645, cacheWrite: 1_549, totalTokens: 242_118 },
+      } as unknown as AssistantMessage,
+    });
+    emit({
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [],
+        stopReason: "error",
+        errorMessage:
+          "The router account anthropic:via:cliproxy:a2 isn't available right now; it was not sent anywhere.",
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+      } as unknown as AssistantMessage,
+    });
+
+    expect(subscription.getUsageTotals()).toEqual({
+      input: 8,
+      output: 24_223,
+      cacheRead: 455_655,
+      cacheWrite: 3_184,
+      total: 483_070,
+    });
+    expect(subscription.getLastCallUsage()).toEqual({
+      input: 4,
+      output: 11_920,
+      cacheRead: 228_645,
+      cacheWrite: 1_549,
+      total: 242_118,
+    });
+  });
 });

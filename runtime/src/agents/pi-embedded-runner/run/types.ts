@@ -88,6 +88,8 @@ export type EmbeddedRunAttemptResult = {
   successfulCronAdds?: number;
   cloudCodeAssistFormatError: boolean;
   attemptUsage?: NormalizedUsage;
+  /** Last non-zero provider call usage recorded during this attempt, preserved when the attempt ends on a synthetic zero-usage error. */
+  lastCallUsage?: NormalizedUsage;
   compactionCount?: number;
   /** Player One-owned threshold or exhausted-output compaction queued at a safe seam. */
   playerOneCompactionRequest?: PlayerOneCompactionRequest;

@@ -160,7 +160,7 @@ import { holdRunInboundAttachmentPaths } from "../tools/policy/outside-turn-gate
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../turn-use-scope.js";
-import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
+import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type NormalizedUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
 import { runContextEngineMaintenance } from "./context-engine-maintenance.js";
@@ -402,6 +402,7 @@ function buildErrorAgentMeta(params: {
   model: string;
   usageAccumulator: UsageAccumulator;
   lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
+  lastCallUsage?: NormalizedUsage;
   lastAssistant?: { usage?: unknown } | null;
   /** API-reported total from the most recent call, mirroring the success path correction. */
   lastTurnTotal?: number;
@@ -412,7 +413,8 @@ function buildErrorAgentMeta(params: {
   if (usage && params.lastTurnTotal && params.lastTurnTotal > 0) {
     usage.total = params.lastTurnTotal;
   }
-  const lastCallUsage = params.lastAssistant ? normalizeUsage(params.lastAssistant.usage as UsageLike) : undefined;
+  const lastAssistantUsage = params.lastAssistant ? normalizeUsage(params.lastAssistant.usage as UsageLike) : undefined;
+  const lastCallUsage = params.lastCallUsage ?? (hasNonzeroUsage(lastAssistantUsage) ? lastAssistantUsage : undefined);
   const promptTokens = derivePromptTokens(params.lastRunPromptUsage);
   return {
     sessionId: params.sessionId,
@@ -437,6 +439,7 @@ function buildCompactionImpossibleFitRunResult(params: {
   contextWindowTokens?: number;
   usageAccumulator: UsageAccumulator;
   lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
+  lastCallUsage?: NormalizedUsage;
   lastAssistant?: { usage?: unknown } | null;
   lastTurnTotal?: number;
   systemPromptReport?: EmbeddedPiRunResult["meta"]["systemPromptReport"];
@@ -463,6 +466,7 @@ function buildCompactionImpossibleFitRunResult(params: {
         model: params.model,
         usageAccumulator: params.usageAccumulator,
         lastRunPromptUsage: params.lastRunPromptUsage,
+        lastCallUsage: params.lastCallUsage,
         lastAssistant: params.lastAssistant,
         lastTurnTotal: params.lastTurnTotal,
       }),
@@ -1786,6 +1790,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               (params.bootstrapPromptWarningSignature ? [params.bootstrapPromptWarningSignature] : []);
             const usageAccumulator = createUsageAccumulator();
             let lastRunPromptUsage: ReturnType<typeof normalizeUsage> | undefined;
+            let lastRunCallUsage: NormalizedUsage | undefined;
             let autoCompactionCount = 0;
             let runLoopIterations = 0;
             let overloadFailoverAttempts = 0;
@@ -2000,6 +2005,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         model: model.id,
                         usageAccumulator,
                         lastRunPromptUsage,
+                        lastCallUsage: lastRunCallUsage,
                         lastTurnTotal,
                       }),
                       error: { kind: "retry_limit", message },
@@ -2473,12 +2479,24 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       )
                     : bootstrapPromptWarningSignaturesSeen);
                 const lastAssistantUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
-                const attemptUsage = attempt.attemptUsage ?? lastAssistantUsage;
+                const attemptLastCallUsage = hasNonzeroUsage(lastAssistantUsage)
+                  ? lastAssistantUsage
+                  : hasNonzeroUsage(attempt.lastCallUsage)
+                    ? attempt.lastCallUsage
+                    : undefined;
+                const attemptUsage = attempt.attemptUsage ?? attemptLastCallUsage ?? lastAssistantUsage;
                 mergeUsageIntoAccumulator(usageAccumulator, attemptUsage);
-                // Keep prompt size from the latest model call so session totalTokens
-                // reflects current context usage, not accumulated tool-loop usage.
-                lastRunPromptUsage = lastAssistantUsage ?? attemptUsage;
-                lastTurnTotal = lastAssistantUsage?.total ?? attemptUsage?.total;
+                // Keep prompt size from the latest real model call so session totalTokens
+                // reflects current context usage, not accumulated tool-loop usage or a
+                // trailing synthetic zero-usage error assistant message.
+                if (attemptLastCallUsage) {
+                  lastRunCallUsage = attemptLastCallUsage;
+                  lastRunPromptUsage = attemptLastCallUsage;
+                  lastTurnTotal = attemptLastCallUsage.total;
+                } else if (lastAssistantUsage === undefined && hasNonzeroUsage(attemptUsage)) {
+                  lastRunPromptUsage = attemptUsage;
+                  lastTurnTotal = attemptUsage.total;
+                }
                 // Asked for while the turn ran and still pending: served below
                 // if the run compacts, else queued after the turn when it ends.
                 const pendingCause = attempt.playerOneCompactionRequest?.cause;
@@ -2564,6 +2582,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       contextWindowTokens: effectiveModel.contextWindow,
                       usageAccumulator,
                       lastRunPromptUsage,
+                      lastCallUsage: lastRunCallUsage,
                       lastAssistant,
                       lastTurnTotal,
                       systemPromptReport: attempt.systemPromptReport,
@@ -2620,6 +2639,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           model: model.id,
                           usageAccumulator,
                           lastRunPromptUsage,
+                          lastCallUsage: lastRunCallUsage,
                           lastAssistant,
                           lastTurnTotal,
                         }),
@@ -2964,6 +2984,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         model: model.id,
                         usageAccumulator,
                         lastRunPromptUsage,
+                        lastCallUsage: lastRunCallUsage,
                         lastAssistant,
                         lastTurnTotal,
                       }),
@@ -3108,6 +3129,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           model: model.id,
                           usageAccumulator,
                           lastRunPromptUsage,
+                          lastCallUsage: lastRunCallUsage,
                           lastAssistant,
                           lastTurnTotal,
                         }),
@@ -3139,6 +3161,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           model: model.id,
                           usageAccumulator,
                           lastRunPromptUsage,
+                          lastCallUsage: lastRunCallUsage,
                           lastAssistant,
                           lastTurnTotal,
                         }),
@@ -3699,6 +3722,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         contextWindowTokens: effectiveModel.contextWindow,
                         usageAccumulator,
                         lastRunPromptUsage,
+                        lastCallUsage: lastRunCallUsage,
                         lastAssistant,
                         lastTurnTotal,
                         systemPromptReport: attempt.systemPromptReport,
@@ -3718,8 +3742,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // utilization display. The accumulated `usage` sums input tokens
                 // across all calls (tool-use loops, compaction retries), which
                 // overstates the actual context size. `lastCallUsage` reflects only
-                // the final call, giving an accurate snapshot of current context.
-                const lastCallUsage = normalizeUsage(lastAssistant?.usage as UsageLike);
+                // the final real call, giving an accurate snapshot of current context.
+                const lastCallUsage =
+                  lastRunCallUsage ?? (hasNonzeroUsage(lastAssistantUsage) ? lastAssistantUsage : undefined);
                 const promptTokens = derivePromptTokens(lastRunPromptUsage);
                 const agentMeta: EmbeddedPiAgentMeta = {
                   sessionId: sessionIdUsed,
