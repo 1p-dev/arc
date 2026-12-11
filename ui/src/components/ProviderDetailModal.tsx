@@ -408,7 +408,7 @@ export function ProviderDetailModal({
     const usagePlan = freshUsagePlan
       ? freshUsagePlan.replace(/^(claude|chatgpt)\s+/i, "").trim() || freshUsagePlan
       : undefined;
-    const usageObservedAt = usage && !usage.stale && !usage.error ? (usage.planObservedAt ?? usage.lastSuccessAt ?? 0) : 0;
+    const usageObservedAt = usage && !usage.stale && !usage.error ? (usage.planObservedAt ?? 0) : 0;
     const baselineObservedAt = Math.max(account?.fetchedAt ?? 0, planObservedAt ?? 0);
     const preferLiveUsagePlan = Boolean(usagePlan) && (!planTier || usageObservedAt > baselineObservedAt);
     const resolvedPlanTier = preferLiveUsagePlan ? usagePlan : (planTier ?? usagePlan);

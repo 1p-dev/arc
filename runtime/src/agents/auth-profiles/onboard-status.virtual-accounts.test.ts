@@ -642,7 +642,45 @@ describe("onboard.status: virtual account via binding, status flags, and plan ti
     expect(row?.account?.planLabel).toBe("Claude Max 20x");
     expect(row?.account?.fetchedAt).toBe(tFresh);
 
-    // 2. Reconfirming an unchanged plan after the 6h refresh interval advances fetchedAt on disk.
+    // 1b. A snapshot carrying a planHint fallback WITHOUT planObservedAt must NOT supersede a persisted
+    // planLabel or advance fetchedAt (even when lastSuccessAt is newer).
+    const overlaidHintOnly = withVirtualUsagePlans(statusBeforeWrite, [
+      {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a8",
+        viaRef: "ref-claude-8",
+        plan: "Claude Max 20x",
+        lastSuccessAt: tFresh,
+        windows: [{ label: "5h", usedPercent: 0 }],
+      },
+    ]);
+    const hintRow = overlaidHintOnly.providers.find((entry) => entry.id === "anthropic:via:cliproxy:a8");
+    expect(hintRow?.account?.planLabel).toBe("Claude Max 5x");
+    expect(hintRow?.account?.fetchedAt).toBe(tOld);
+
+    // 1c. syncVirtualAccountPlanFromUsageSnapshot must NOT advance fetchedAt on an unchanged plan
+    // when snapshot.planObservedAt is omitted (e.g. stale planHint fallback).
+    const hintReconfirmed = await syncVirtualAccountPlanFromUsageSnapshot({
+      agentDir: authDir,
+      snapshot: {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a8",
+        viaRef: "ref-claude-8",
+        plan: "Claude Max 5x",
+        windows: [{ label: "5h", usedPercent: 10 }],
+      },
+      expectedIdentity: { provider: "anthropic", isVirtual: true, viaRef: "ref-claude-8" },
+      now: tFresh,
+    });
+    expect(hintReconfirmed).toBe(false);
+    const storeUnchanged = loadAuthProfileStoreForAgent(authDir, { mode: "canonical-no-external-sync" }) as {
+      accounts?: Record<string, { planLabel?: string; fetchedAt?: number }>;
+    };
+    expect(storeUnchanged.accounts?.["anthropic:via:cliproxy:a8"]?.fetchedAt).toBe(tOld);
+
+    // 2. Reconfirming an unchanged plan WITH an authoritative planObservedAt after 6h advances fetchedAt.
     const reconfirmed = await syncVirtualAccountPlanFromUsageSnapshot({
       agentDir: authDir,
       snapshot: {

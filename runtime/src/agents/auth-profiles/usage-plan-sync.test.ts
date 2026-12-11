@@ -227,4 +227,301 @@ describe("refreshDirectAccountPlanFromUsageSnapshot", () => {
     expect(fetchIdentity).toHaveBeenCalledTimes(2);
     expect(patchForce).toEqual({ plan: "Claude Max 20x", planObservedAt: tDaily + 10_000 });
   });
+
+  it("does not loop on planless xAI OAuth accounts or failing identity endpoints over an hour of 5-minute polls", async () => {
+    const fetchXai = vi.fn(async () => ({
+      account: {
+        provider: "xai-subscription",
+        profileSource: "oauth" as const,
+        email: "xai@example.com",
+        fetchedAt: T_UPGRADE,
+      },
+      mergeExisting: true,
+    }));
+    const upsertXai = vi.fn(async (params: { profileId: string; account: StoredProviderAccount }) => ({
+      version: 1,
+      profiles: {},
+      accounts: { [params.profileId]: params.account },
+    }));
+    const xaiStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "xai-subscription:default": {
+          type: "oauth",
+          provider: "xai-subscription",
+          access: TOKEN, // secret-scan-ok: inert fixture
+          refresh: "test-refresh", // secret-scan-ok: inert fixture
+          expires: EXPIRES,
+        },
+      },
+    };
+
+    // Case A: Fresh fetchedAt with no plan -> 0 reads, 0 writes across 12 polls (1h).
+    for (let i = 0; i < 12; i += 1) {
+      const patch = await refreshDirectAccountPlanFromUsageSnapshot(
+        {
+          snapshot: {
+            provider: "xai-subscription",
+            displayName: "xAI",
+            profileId: "xai-subscription:default",
+            windows: [{ label: "5h", usedPercent: 10 }],
+          },
+          auth: makeAuth({
+            provider: "xai-subscription",
+            profileId: "xai-subscription:default",
+            account: {
+              provider: "xai-subscription",
+              profileSource: "oauth",
+              email: "xai@example.com",
+              fetchedAt: T_UPGRADE - 60_000,
+            },
+          }),
+          now: T_UPGRADE + i * 5 * 60_000,
+          agentDir: "/tmp/test-agent-dir",
+          fetchFn: vi.fn() as unknown as typeof fetch,
+        },
+        {
+          supportsIdentity: async () => true,
+          fetchIdentity: fetchXai,
+          loadStore: () => xaiStore,
+          upsertAccount: upsertXai as never,
+        },
+      );
+      expect(patch).toBeUndefined();
+    }
+    expect(fetchXai).toHaveBeenCalledTimes(0);
+    expect(upsertXai).toHaveBeenCalledTimes(0);
+
+    // Case B: Stale fetchedAt (>= 24h) on planless xAI -> at most 1 read and 1 write across 12 polls.
+    for (let i = 0; i < 12; i += 1) {
+      await refreshDirectAccountPlanFromUsageSnapshot(
+        {
+          snapshot: {
+            provider: "xai-subscription",
+            displayName: "xAI",
+            profileId: "xai-subscription:default",
+            windows: [{ label: "5h", usedPercent: 10 }],
+          },
+          auth: makeAuth({
+            provider: "xai-subscription",
+            profileId: "xai-subscription:default",
+            account: {
+              provider: "xai-subscription",
+              profileSource: "oauth",
+              email: "xai@example.com",
+              fetchedAt: T0,
+            },
+          }),
+          now: T0 + PLAN_REFRESH_MAX_AGE_MS + i * 5 * 60_000,
+          agentDir: "/tmp/test-agent-dir",
+          fetchFn: vi.fn() as unknown as typeof fetch,
+        },
+        {
+          supportsIdentity: async () => true,
+          fetchIdentity: fetchXai,
+          loadStore: () => xaiStore,
+          upsertAccount: upsertXai as never,
+        },
+      );
+    }
+    expect(fetchXai).toHaveBeenCalledTimes(1);
+    expect(upsertXai).toHaveBeenCalledTimes(1);
+
+    // Case C: Stale Anthropic account whose /api/oauth/profile keeps failing (403) -> 1 read, 0 writes in 1h.
+    const fetch403 = vi.fn(async () => undefined);
+    const upsert403 = vi.fn();
+    for (let i = 0; i < 12; i += 1) {
+      await refreshDirectAccountPlanFromUsageSnapshot(
+        {
+          snapshot: {
+            provider: "anthropic",
+            displayName: "Claude",
+            profileId: "anthropic:default",
+            windows: [{ label: "5h", usedPercent: 10 }],
+          },
+          auth: makeAuth(),
+          now: T0 + PLAN_REFRESH_MAX_AGE_MS + i * 5 * 60_000,
+          agentDir: "/tmp/test-agent-dir",
+          fetchFn: vi.fn() as unknown as typeof fetch,
+        },
+        {
+          supportsIdentity: async () => true,
+          fetchIdentity: fetch403,
+          loadStore: () => makeStore(),
+          upsertAccount: upsert403 as never,
+        },
+      );
+    }
+    expect(fetch403).toHaveBeenCalledTimes(1);
+    expect(upsert403).toHaveBeenCalledTimes(0);
+  });
+
+  it("handles Codex credit-balance plan text without looping or dropping balance, and prefers live usage tier over stale JWT", async () => {
+    const codexStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "openai-codex:default": {
+          type: "oauth",
+          provider: "openai-codex",
+          access: TOKEN, // secret-scan-ok: inert fixture
+          refresh: "test-refresh", // secret-scan-ok: inert fixture
+          expires: EXPIRES,
+        },
+      },
+    };
+    const fetchJwtPro = vi.fn(async () => ({
+      account: {
+        provider: "openai-codex",
+        profileSource: "oauth" as const,
+        email: "codex@example.com",
+        plan: "pro",
+        planLabel: "ChatGPT Pro",
+        fetchedAt: T_UPGRADE,
+      },
+      mergeExisting: true,
+    }));
+    const upsertCodex = vi.fn(async (params: { profileId: string; account: StoredProviderAccount }) => ({
+      version: 1,
+      profiles: {},
+      accounts: { [params.profileId]: params.account },
+    }));
+
+    // Case 2a: Codex `"pro ($0.00)"` matches stored `"ChatGPT Pro"` across 30 2-min polls -> 0 reads, 0 writes.
+    const codexProAuth = makeAuth({
+      provider: "openai-codex",
+      profileId: "openai-codex:default",
+      account: {
+        provider: "openai-codex",
+        profileSource: "oauth",
+        email: "codex@example.com",
+        plan: "pro",
+        planLabel: "ChatGPT Pro",
+        fetchedAt: T_UPGRADE - 60_000,
+      },
+    });
+    for (let i = 0; i < 30; i += 1) {
+      const patch = await refreshDirectAccountPlanFromUsageSnapshot(
+        {
+          snapshot: {
+            provider: "openai-codex",
+            displayName: "Codex",
+            profileId: "openai-codex:default",
+            plan: "pro ($0.00)",
+            windows: [{ label: "5h", usedPercent: 12 }],
+          },
+          auth: codexProAuth,
+          now: T_UPGRADE + i * 2 * 60_000,
+          agentDir: "/tmp/test-agent-dir",
+          fetchFn: vi.fn() as unknown as typeof fetch,
+        },
+        {
+          supportsIdentity: async () => true,
+          fetchIdentity: fetchJwtPro,
+          loadStore: () => codexStore,
+          upsertAccount: upsertCodex as never,
+        },
+      );
+      expect(patch).toBeUndefined();
+    }
+    expect(fetchJwtPro).toHaveBeenCalledTimes(0);
+    expect(upsertCodex).toHaveBeenCalledTimes(0);
+
+    // Force refresh on `"pro ($0.00)"` must preserve credit-balance text by omitting `plan` from patch.
+    const forcePatch = await refreshDirectAccountPlanFromUsageSnapshot(
+      {
+        snapshot: {
+          provider: "openai-codex",
+          displayName: "Codex",
+          profileId: "openai-codex:default",
+          plan: "pro ($0.00)",
+          windows: [{ label: "5h", usedPercent: 12 }],
+        },
+        auth: codexProAuth,
+        context: { force: true },
+        now: T_UPGRADE + 60 * 60_000,
+        agentDir: "/tmp/test-agent-dir",
+        fetchFn: vi.fn() as unknown as typeof fetch,
+      },
+      {
+        supportsIdentity: async () => true,
+        fetchIdentity: fetchJwtPro,
+        loadStore: () => codexStore,
+        upsertAccount: upsertCodex as never,
+      },
+    );
+    expect(forcePatch).toEqual({ planObservedAt: T_UPGRADE + 60 * 60_000 });
+    expect(forcePatch?.plan).toBeUndefined();
+
+    // Case 2b: Usage returns upgraded `"pro"` while stale JWT still decodes `"plus"` -> usage tier wins and runs <= 1/hr.
+    resetDirectAccountPlanRefreshStateForTests();
+    const fetchStaleJwtPlus = vi.fn(async () => ({
+      account: {
+        provider: "openai-codex",
+        profileSource: "oauth" as const,
+        email: "codex@example.com",
+        plan: "plus",
+        planLabel: "ChatGPT Plus",
+        fetchedAt: T_UPGRADE,
+      },
+      mergeExisting: true,
+    }));
+    const upsertUpgrade = vi.fn(async (params: { profileId: string; account: StoredProviderAccount }) => ({
+      version: 1,
+      profiles: {},
+      accounts: { [params.profileId]: params.account },
+    }));
+    const codexPlusAuth = makeAuth({
+      provider: "openai-codex",
+      profileId: "openai-codex:default",
+      account: {
+        provider: "openai-codex",
+        profileSource: "oauth",
+        email: "codex@example.com",
+        plan: "plus",
+        planLabel: "ChatGPT Plus",
+        fetchedAt: T_UPGRADE - 60_000,
+      },
+    });
+    let firstPatch: Awaited<ReturnType<typeof refreshDirectAccountPlanFromUsageSnapshot>>;
+    for (let i = 0; i < 30; i += 1) {
+      const patch = await refreshDirectAccountPlanFromUsageSnapshot(
+        {
+          snapshot: {
+            provider: "openai-codex",
+            displayName: "Codex",
+            profileId: "openai-codex:default",
+            plan: "pro",
+            windows: [{ label: "5h", usedPercent: 0 }],
+          },
+          auth: codexPlusAuth,
+          now: T_UPGRADE + i * 2 * 60_000,
+          agentDir: "/tmp/test-agent-dir",
+          fetchFn: vi.fn() as unknown as typeof fetch,
+        },
+        {
+          supportsIdentity: async () => true,
+          fetchIdentity: fetchStaleJwtPlus,
+          loadStore: () => codexStore,
+          upsertAccount: upsertUpgrade as never,
+        },
+      );
+      if (i === 0) {
+        firstPatch = patch;
+      } else {
+        expect(patch).toBeUndefined();
+      }
+    }
+    expect(fetchStaleJwtPlus).toHaveBeenCalledTimes(1);
+    expect(upsertUpgrade).toHaveBeenCalledTimes(1);
+    expect(upsertUpgrade).toHaveBeenCalledWith(
+      expect.objectContaining({
+        account: expect.objectContaining({
+          plan: "pro",
+          planLabel: "ChatGPT Pro",
+          email: "codex@example.com",
+        }),
+      }),
+    );
+    expect(firstPatch).toEqual({ plan: "ChatGPT Pro", planObservedAt: T_UPGRADE });
+  });
 });

@@ -306,11 +306,11 @@ function usagePlanObservationForRow(
     if (row.accountKind === "api") return {};
     const snap = snapshots?.find((candidate) => candidate.profileId === row.id);
     if (!snap || snap.stale || snap.error || !snap.viaRef || snap.viaRef !== row.via.ref || !snap.plan) return {};
-    return { plan: snap.plan, observedAt: snap.planObservedAt ?? snap.lastSuccessAt };
+    return { plan: snap.plan, observedAt: snap.planObservedAt };
   }
   const snap = snapshots?.find((candidate) => candidate.profileId === row.id);
   if (!snap || snap.stale || snap.error || !snap.plan) return {};
-  return { plan: snap.plan, observedAt: snap.planObservedAt ?? snap.lastSuccessAt };
+  return { plan: snap.plan, observedAt: snap.planObservedAt };
 }
 
 function connectionDisconnectCountOf(res: {

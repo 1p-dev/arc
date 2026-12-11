@@ -252,7 +252,10 @@ export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekPro
     }
     const formatted = formatVirtualAccountPlanLabel(snap.provider, snap.plan);
     if (formatted) {
-      const observedAt = snap.planObservedAt ?? snap.lastSuccessAt;
+      const observedAt =
+        typeof snap.planObservedAt === "number" && Number.isFinite(snap.planObservedAt) && snap.planObservedAt > 0
+          ? snap.planObservedAt
+          : undefined;
       planByProfile.set(snap.profileId, {
         plan: formatted,
         viaRef: snap.viaRef,
@@ -275,22 +278,23 @@ export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekPro
       }
       const existingPlan = row.account?.planLabel;
       const existingFetchedAt = row.account?.fetchedAt ?? 0;
-      const observedAt = observed.observedAt ?? 0;
-      const fresherObservation = !existingPlan || observedAt > existingFetchedAt;
+      const observedAt = observed.observedAt;
+      const fresherObservation = !existingPlan || (observedAt !== undefined && observedAt > existingFetchedAt);
       if (!fresherObservation) {
         return row;
       }
+      const nextFetchedAt = observedAt !== undefined ? Math.max(existingFetchedAt, observedAt) : existingFetchedAt;
       return {
         ...row,
         account: {
           ...(row.account ?? {
             provider: row.provider,
             profileSource: "oauth" as const,
-            fetchedAt: observedAt,
+            fetchedAt: nextFetchedAt,
           }),
           plan: observed.plan !== existingPlan ? observed.plan : (row.account?.plan ?? observed.plan),
           planLabel: observed.plan,
-          fetchedAt: Math.max(existingFetchedAt, observedAt),
+          fetchedAt: nextFetchedAt,
         },
       };
     }),

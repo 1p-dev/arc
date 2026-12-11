@@ -2,7 +2,7 @@
  * Usage-driven plan-label refresh for direct OAuth subscription accounts (T-1211).
  *
  * When an authoritative usage reading shows a window reset or tier change, on an explicit
- * operator refresh (`force`), or when the stored plan is missing or older than the daily
+ * operator refresh (`force`), or when the stored account metadata is older than the daily
  * refresh window (`PLAN_REFRESH_MAX_AGE_MS`), re-reads the provider's account identity
  * (`fetchAccountIdentity` plugin hook, e.g. Claude `/api/oauth/profile`) and persists the
  * updated plan into `store.accounts[profileId]` with compare-and-set credential binding.
@@ -25,11 +25,37 @@ import type { AuthProfileStore } from "./types.js";
 import { formatVirtualAccountPlanLabel } from "./virtual-account-fields.js";
 
 const RESET_REFRESH_COOLDOWN_MS = 60_000;
-const DAILY_REFRESH_COOLDOWN_MS = 5 * 60_000;
-const recentAttempts = new Map<string, number>();
+const DAILY_BACKSTOP_COOLDOWN_MS = PLAN_REFRESH_MAX_AGE_MS;
+
+const recentResetAttempts = new Map<string, number>();
+const recentBackstopAttempts = new Map<string, number>();
+const noPlanIdentityProfiles = new Set<string>();
+const lastSyncedTransition = new Map<string, { storedPlan: string; syncedPlan: string; at: number }>();
 
 export function resetDirectAccountPlanRefreshStateForTests(): void {
-  recentAttempts.clear();
+  recentResetAttempts.clear();
+  recentBackstopAttempts.clear();
+  noPlanIdentityProfiles.clear();
+  lastSyncedTransition.clear();
+}
+
+const CREDIT_BALANCE_SUFFIX_RE = /\s+\(\$[0-9.,]+\)$/u;
+const CREDIT_BALANCE_ONLY_RE = /^\$[0-9.,]+$/u;
+
+function hasCreditBalanceSuffix(raw: string): boolean {
+  return CREDIT_BALANCE_SUFFIX_RE.test(raw) || CREDIT_BALANCE_ONLY_RE.test(raw);
+}
+
+/**
+ * Strip Codex credit-balance suffixes (e.g. `"pro ($0.00)"` -> `"pro"`, `"$0.00"` -> `""`)
+ * so plan comparisons match the stored tier label without looping or dropping credit text.
+ */
+function stripPlanCreditBalanceSuffix(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || CREDIT_BALANCE_ONLY_RE.test(trimmed)) {
+    return "";
+  }
+  return trimmed.replace(CREDIT_BALANCE_SUFFIX_RE, "").trim();
 }
 
 export type DirectAccountPlanRefreshDeps = {
@@ -65,33 +91,69 @@ export async function refreshDirectAccountPlanFromUsageSnapshot(
 
   const resetOrTierChange = didUsageShowResetOrTierChange(context?.previous, snapshot);
   const isForce = context?.force === true;
-  const storedPlan = auth.account?.planLabel?.trim() || auth.account?.plan?.trim() || "";
+  const rawStoredPlan = auth.account?.planLabel?.trim() || auth.account?.plan?.trim() || "";
+  const normalizedStoredPlan = stripPlanCreditBalanceSuffix(rawStoredPlan);
   const storedFetchedAt = auth.account?.fetchedAt;
-  const isStaleOrMissing =
-    !storedPlan ||
-    typeof storedFetchedAt !== "number" ||
-    !Number.isFinite(storedFetchedAt) ||
-    now - storedFetchedAt >= PLAN_REFRESH_MAX_AGE_MS;
-  const rawSnapPlan = typeof snapshot.plan === "string" ? snapshot.plan.trim() : "";
-  const formattedSnapPlan = rawSnapPlan
-    ? (formatVirtualAccountPlanLabel(auth.provider, rawSnapPlan) ?? rawSnapPlan)
-    : "";
-  const snapshotPlanDiffers = Boolean(
-    formattedSnapPlan && storedPlan && formattedSnapPlan.toLowerCase() !== storedPlan.toLowerCase(),
-  );
+  const hasFreshFetchedAt =
+    typeof storedFetchedAt === "number" &&
+    Number.isFinite(storedFetchedAt) &&
+    storedFetchedAt > 0 &&
+    now - storedFetchedAt < PLAN_REFRESH_MAX_AGE_MS;
+  // Do not treat an empty plan as stale when fetchedAt is already fresh (e.g. xAI OIDC
+  // userinfo never carries a plan tier; re-reading on every 5-min poll would loop).
+  const isStaleOrMissing = !hasFreshFetchedAt;
 
-  if (!resetOrTierChange && !isForce && !isStaleOrMissing && !snapshotPlanDiffers) {
+  const rawSnapPlan = typeof snapshot.plan === "string" ? snapshot.plan.trim() : "";
+  const snapshotCarriedCreditSuffix = rawSnapPlan ? hasCreditBalanceSuffix(rawSnapPlan) : false;
+  const baseSnapPlan = stripPlanCreditBalanceSuffix(rawSnapPlan);
+  const formattedSnapPlan = baseSnapPlan
+    ? (formatVirtualAccountPlanLabel(auth.provider, baseSnapPlan) ?? baseSnapPlan)
+    : "";
+  const rawSnapshotPlanDiffers = Boolean(
+    formattedSnapPlan && normalizedStoredPlan && formattedSnapPlan.toLowerCase() !== normalizedStoredPlan.toLowerCase(),
+  );
+  const prevTransition = lastSyncedTransition.get(profileId);
+  const alreadySyncedSameTransition = Boolean(
+    rawSnapshotPlanDiffers &&
+    prevTransition &&
+    now - prevTransition.at < PLAN_REFRESH_MAX_AGE_MS &&
+    prevTransition.storedPlan.toLowerCase() === normalizedStoredPlan.toLowerCase() &&
+    prevTransition.syncedPlan.toLowerCase() === formattedSnapPlan.toLowerCase(),
+  );
+  const snapshotPlanDiffers = rawSnapshotPlanDiffers && !alreadySyncedSameTransition;
+
+  // Providers whose identity endpoint previously returned no plan tier (e.g. xAI userinfo)
+  // should not re-poll on every usage reset unless the snapshot itself reports a tier or forced.
+  const effectiveResetTrigger =
+    resetOrTierChange && (Boolean(formattedSnapPlan) || !noPlanIdentityProfiles.has(profileId));
+  const eventDriven = effectiveResetTrigger || snapshotPlanDiffers;
+
+  if (!eventDriven && !isForce && !isStaleOrMissing) {
     return undefined;
   }
 
   if (!isForce) {
-    const lastAttempt = recentAttempts.get(profileId);
-    const cooldown = resetOrTierChange || snapshotPlanDiffers ? RESET_REFRESH_COOLDOWN_MS : DAILY_REFRESH_COOLDOWN_MS;
-    if (lastAttempt !== undefined && now - lastAttempt < cooldown) {
-      return undefined;
+    if (eventDriven) {
+      const lastReset = recentResetAttempts.get(profileId);
+      if (lastReset !== undefined && now - lastReset < RESET_REFRESH_COOLDOWN_MS) {
+        return undefined;
+      }
+    } else {
+      // Stale/missing daily backstop cools down for a full day so failing identity endpoints
+      // (e.g. 403) or planless providers never loop every 5 minutes.
+      const lastBackstop = recentBackstopAttempts.get(profileId);
+      if (lastBackstop !== undefined && now - lastBackstop < DAILY_BACKSTOP_COOLDOWN_MS) {
+        return undefined;
+      }
     }
   }
-  recentAttempts.set(profileId, now);
+
+  if (eventDriven || isForce) {
+    recentResetAttempts.set(profileId, now);
+  }
+  // Every refresh attempt satisfies the daily backstop window too, so a stale fixture or
+  // failing endpoint cannot fire a second backstop poll right after an event-driven refresh.
+  recentBackstopAttempts.set(profileId, now);
 
   const agentDir = params.agentDir ?? resolvePlayerOneCanonicalAuthDir();
   const loadStore = deps.loadStore ?? ((dir: string) => ensureAuthProfileStore(dir, { allowKeychainPrompt: false }));
@@ -123,10 +185,28 @@ export async function refreshDirectAccountPlanFromUsageSnapshot(
   }
 
   if (fetched?.account) {
+    const fetchedRawPlan = fetched.account.planLabel?.trim() || fetched.account.plan?.trim() || "";
+    const fetchedNormalizedPlan = stripPlanCreditBalanceSuffix(fetchedRawPlan);
+    if (!fetchedNormalizedPlan && !formattedSnapPlan) {
+      noPlanIdentityProfiles.add(profileId);
+    } else if (fetchedNormalizedPlan) {
+      noPlanIdentityProfiles.delete(profileId);
+    }
+
+    // When the live usage snapshot reports a tier that differs from the stored plan (e.g.
+    // Codex `/wham/usage` returns `"pro"` before the OAuth JWT rotates away from `"plus"`),
+    // prefer the live usage tier over a stale token-decoded identity plan while keeping the
+    // identity's email/org/account metadata.
+    const preferSnapshotPlan = Boolean(
+      snapshotPlanDiffers &&
+      formattedSnapPlan &&
+      (!fetchedNormalizedPlan || fetchedNormalizedPlan.toLowerCase() !== formattedSnapPlan.toLowerCase()),
+    );
     const collected: StoredProviderAccount = {
       ...fetched.account,
       provider: fetched.account.provider ?? auth.provider,
       profileSource: fetched.account.profileSource ?? "oauth",
+      ...(preferSnapshotPlan ? { plan: baseSnapPlan, planLabel: formattedSnapPlan } : {}),
       fetchedAt: now,
     };
     if (expectedOAuthCredential) {
@@ -142,20 +222,32 @@ export async function refreshDirectAccountPlanFromUsageSnapshot(
     const persisted = (updatedStore as { accounts?: Record<string, StoredProviderAccount> } | null)?.accounts?.[
       profileId
     ];
-    const plan = persisted?.planLabel ?? persisted?.plan ?? collected.planLabel ?? collected.plan;
+    const resolvedPlan = preferSnapshotPlan
+      ? formattedSnapPlan
+      : (persisted?.planLabel ?? persisted?.plan ?? collected.planLabel ?? collected.plan);
     const planObservedAt = persisted?.fetchedAt ?? now;
-    if (plan) {
-      return { plan, planObservedAt };
+    if (resolvedPlan) {
+      if (snapshotPlanDiffers && formattedSnapPlan) {
+        lastSyncedTransition.set(profileId, {
+          storedPlan: normalizedStoredPlan,
+          syncedPlan: formattedSnapPlan,
+          at: now,
+        });
+      }
+      // Preserve credit-balance text already present on snapshot.plan (e.g. `"pro ($0.00)"`)
+      // rather than overwriting lastSuccessful.plan with the bare tier label.
+      return snapshotCarriedCreditSuffix ? { planObservedAt } : { plan: resolvedPlan, planObservedAt };
     }
+    return undefined;
   }
 
   // Fallback for providers whose usage endpoint carries the current tier directly (e.g. Codex `/wham/usage`)
-  // even before the OAuth id_token rotates: persist the fresher plan without wiping email/org metadata.
+  // even when identity lookup is unavailable: persist the fresher plan without wiping email/org metadata.
   if (formattedSnapPlan && (snapshotPlanDiffers || isStaleOrMissing)) {
     const patchAccount: StoredProviderAccount = {
       provider: auth.provider,
       profileSource: "oauth",
-      plan: rawSnapPlan,
+      plan: baseSnapPlan,
       planLabel: formattedSnapPlan,
       fetchedAt: now,
     };
@@ -169,7 +261,14 @@ export async function refreshDirectAccountPlanFromUsageSnapshot(
       ...(expectedOAuthCredential ? { expectedOAuthCredential } : {}),
       agentDir,
     }).catch(() => null);
-    return { plan: formattedSnapPlan, planObservedAt: now };
+    if (snapshotPlanDiffers) {
+      lastSyncedTransition.set(profileId, {
+        storedPlan: normalizedStoredPlan,
+        syncedPlan: formattedSnapPlan,
+        at: now,
+      });
+    }
+    return snapshotCarriedCreditSuffix ? { planObservedAt: now } : { plan: formattedSnapPlan, planObservedAt: now };
   }
 
   return undefined;

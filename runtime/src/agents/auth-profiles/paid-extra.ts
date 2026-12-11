@@ -302,14 +302,18 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
   if (!formattedPlan) {
     return false;
   }
-  const observedAt =
+  const explicitPlanObservedAt =
     typeof params.snapshot.planObservedAt === "number" &&
     Number.isFinite(params.snapshot.planObservedAt) &&
     params.snapshot.planObservedAt > 0
       ? params.snapshot.planObservedAt
-      : (params.now ?? Date.now());
+      : undefined;
   const unchangedPlan = existingAccount?.planLabel === formattedPlan && existingViaRef === currentCred.via.ref;
-  if (unchangedPlan && !shouldRefreshVirtualPlanFetchedAt(existingAccount?.fetchedAt, observedAt)) {
+  if (
+    unchangedPlan &&
+    (explicitPlanObservedAt === undefined ||
+      !shouldRefreshVirtualPlanFetchedAt(existingAccount?.fetchedAt, explicitPlanObservedAt))
+  ) {
     return false;
   }
   const update = deps.update ?? updateAuthProfileStoreWithLock;
@@ -330,12 +334,14 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
       if (
         prev?.planLabel === formattedPlan &&
         prevViaRef === cred.via.ref &&
-        !shouldRefreshVirtualPlanFetchedAt(prev?.fetchedAt, observedAt)
+        (explicitPlanObservedAt === undefined ||
+          !shouldRefreshVirtualPlanFetchedAt(prev?.fetchedAt, explicitPlanObservedAt))
       ) {
         return false;
       }
       const sameSlot = prevViaRef === cred.via.ref;
       const baseDetails = sameSlot && prev?.details ? { ...prev.details } : {};
+      const nextFetchedAt = explicitPlanObservedAt ?? (sameSlot ? (prev?.fetchedAt ?? 0) : 0);
       freshWithAccounts.accounts ??= {};
       freshWithAccounts.accounts[profileId] = {
         ...(sameSlot && prev ? prev : {}),
@@ -346,7 +352,7 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
         ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
         plan: rawPlan,
         planLabel: formattedPlan,
-        fetchedAt: observedAt,
+        fetchedAt: nextFetchedAt,
         details: { ...baseDetails, viaRef: cred.via.ref },
       };
       wrote = true;
