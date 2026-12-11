@@ -542,7 +542,10 @@ describe("a crafted bundle costs linear time", () => {
     return after.user - before.user + (after.system - before.system);
   }
 
-  function medianScaleRatio(small: readonly Record<string, unknown>[], large: readonly Record<string, unknown>[]): number {
+  function medianScaleRatio(
+    small: readonly Record<string, unknown>[],
+    large: readonly Record<string, unknown>[],
+  ): number {
     // Warm up JIT on both sizes before sampling.
     withRestoredContactAvatars(small);
     withRestoredContactAvatars(large);
@@ -573,7 +576,7 @@ describe("a crafted bundle costs linear time", () => {
       ratios.push(largeUs / Math.max(smallUs, 1));
     }
     ratios.sort((a, b) => a - b);
-    return ratios[Math.floor(ratios.length / 2)]!;
+    return ratios[Math.floor(ratios.length / 2)];
   }
 
   it("hashes each unique id once, scans input linearly, and scales linearly for repeated self-merged rows and tombstones", () => {
