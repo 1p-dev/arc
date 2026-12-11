@@ -41413,6 +41413,20 @@
       "hasChildren": false
     },
     {
+      "path": "hooks.mappings.*.projectId",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Hook Mapping Project ID",
+      "help": "Optional Project ID to file the hook-created ingress session under when the target agent belongs to multiple Projects. Must name a Project the target agent belongs to; omit to use a single-Project agent's own Project automatically.",
+      "hasChildren": false
+    },
+    {
       "path": "hooks.mappings.*.sessionKey",
       "kind": "core",
       "type": "string",
