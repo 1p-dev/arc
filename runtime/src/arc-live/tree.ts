@@ -1,7 +1,7 @@
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
 import type { TurnPauseReason } from "../process/turn-budget.js";
 import {
-  humaniseDivisionId,
+  divisionDisplayName,
   placeRows,
   summariseDivisions,
   type ArcDivisionView,
@@ -88,6 +88,7 @@ export function divisionRowOf(row: SessionTeamRow): DivisionRow {
 export function buildArcTree(params: {
   tree: { rootKey: string; rows: SessionTeamRow[]; truncated: boolean };
   latest: ReadonlyMap<string, ArcLatestEntry>;
+  divisionNames?: ReadonlyMap<string, string>;
 }): ArcTree {
   const { tree } = params;
   const divisionRows = tree.rows.map(divisionRowOf);
@@ -108,7 +109,7 @@ export function buildArcTree(params: {
       halted: typeof row.haltedAt === "number",
       role: row.sessionRole ?? null,
       divisionId,
-      divisionName: divisionId ? humaniseDivisionId(divisionId) : null,
+      divisionName: divisionId ? divisionDisplayName(divisionId, params.divisionNames) : null,
       leads: row.arcTeamsLed ?? [],
       statusLine: row.statusLine ?? null,
       lastActiveAt: row.lastActiveAt,
@@ -118,7 +119,7 @@ export function buildArcTree(params: {
   return {
     rootKey: tree.rootKey,
     sessions,
-    divisions: summariseDivisions(divisionRows, placed),
+    divisions: summariseDivisions(divisionRows, placed, params.divisionNames),
     truncated: tree.truncated,
   };
 }

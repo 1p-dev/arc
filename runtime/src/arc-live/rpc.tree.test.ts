@@ -73,6 +73,23 @@ describe("arc.tree", () => {
     ]);
   });
 
+  it("uses stored division display names on sessions and divisions while keeping ids unchanged", async () => {
+    const { deps } = await liveDeps([]);
+    deps.readDivisionNames = (rootKey) => (rootKey === KEYS.main ? new Map([[DIVISION, "Platform"]]) : new Map());
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      TREE,
+      { sessionKey: KEYS.w1 },
+    );
+    expect(answer.ok).toBe(true);
+    const payload = answer.payload as {
+      sessions: Array<Record<string, unknown>>;
+      divisions: Array<Record<string, unknown>>;
+    };
+    expect(payload.sessions[1]).toMatchObject({ divisionId: DIVISION, divisionName: "Platform" });
+    expect(payload.divisions[0]).toMatchObject({ id: DIVISION, name: "Platform" });
+  });
+
   it("carries each chat's description and the first line of its first message, so a chat with no title still has a name", async () => {
     const rows = [
       ...ROWS,

@@ -27,11 +27,12 @@ describe("session_input_sender_watermarks schema migration", () => {
     expect(source).toMatch(
       /const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTED_BY_SCHEMA_VERSION \+ 1;/,
     );
-    // The chain moved on: skill note writers (T-1207) now ends it.
+    // The chain moved on: arc divisions (T-1210) now ends it.
     expect(source).toMatch(
       /const SKILL_NOTE_WRITERS_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION \+ 1;/,
     );
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION;/);
+    expect(source).toMatch(/const ARC_DIVISIONS_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION \+ 1;/);
+    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION;/);
   });
 
   it("creates session_input_sender_watermarks idempotently on fresh DBs", () => {

@@ -1,6 +1,6 @@
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
 import type { JournalKind, JournalScale, JournalStatus, JournalUrgency } from "../journal/fields.js";
-import { humaniseDivisionId, placeRows } from "./divisions.js";
+import { divisionDisplayName, placeRows } from "./divisions.js";
 import type { ArcWaitingEntry } from "./journal-reads.js";
 import { divisionRowOf } from "./tree.js";
 
@@ -36,6 +36,7 @@ export type ArcWaitingItem = {
 export function buildWaitingItems(params: {
   rows: readonly SessionTeamRow[];
   entries: readonly ArcWaitingEntry[];
+  divisionNames?: ReadonlyMap<string, string>;
 }): ArcWaitingItem[] {
   const byKey = new Map(params.rows.map((row) => [row.key, row]));
   const placed = placeRows(params.rows.map(divisionRowOf));
@@ -48,7 +49,7 @@ export function buildWaitingItems(params: {
       sessionKey: entry.sessionKey,
       label: row?.label ?? row?.displayName ?? null,
       divisionId,
-      divisionName: divisionId ? humaniseDivisionId(divisionId) : null,
+      divisionName: divisionId ? divisionDisplayName(divisionId, params.divisionNames) : null,
       status: entry.status,
       kind: entry.kind,
       scale: entry.scale,

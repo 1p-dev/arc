@@ -28,6 +28,7 @@ import { createCompactionTool } from "../../agents/tools/compaction-tool.js";
 import { createDebugJobTraceTool } from "../../agents/tools/debug-job-trace.js";
 import { createDebugSessionListTool } from "../../agents/tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "../../agents/tools/debug-session-read.js";
+import { createDivisionRenameTool } from "../../agents/tools/division-rename-tool.js";
 import {
   createToolCreateTool,
   createToolListTool,
@@ -337,6 +338,17 @@ export function installCoreAgentTools(): void {
     createLockTool({
       sessionKey: ctx.sessionKey,
       sandboxed: ctx.sandboxed,
+      senderIsOwner: ctx.senderIsOwner,
+    }),
+  );
+  // Stored display names for arc divisions (T-1210): loadable by every active
+  // agent through the `arc` toolset, never force-loaded; authority and inside-turn
+  // checks run in-tool.
+  api.registerTool((ctx) =>
+    createDivisionRenameTool({
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      runId: ctx.runId,
       senderIsOwner: ctx.senderIsOwner,
     }),
   );

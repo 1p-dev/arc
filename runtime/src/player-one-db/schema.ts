@@ -21,6 +21,7 @@ import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { ensureAgentHarnessSchema } from "./agent-harness-schema.js";
 import { ensureAgentMcpServersSchema } from "./agent-mcp-servers-schema.js";
 import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
+import { ensureArcDivisionsSchema } from "./arc-divisions-schema.js";
 import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureMachinesSchema } from "./machines-schema.js";
 import { ensureMemoryAccountsSchema } from "./memory-accounts-schema.js";
@@ -286,7 +287,14 @@ const SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION = COMPACTION_REPORTS_STARTE
  * the session input sender watermarks, never a literal.
  */
 const SKILL_NOTE_WRITERS_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION;
+/**
+ * Arc division display names (T-1210): the `arc_divisions` table, owned by
+ * `ensureArcDivisionsSchema` in `arc-divisions-schema.ts`. A new table only;
+ * the version moves so `1p.db` is copied before the migration on first boot
+ * (D-687ad6f74548). Chained after `skill_note_writers`, never a literal.
+ */
+const ARC_DIVISIONS_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2848,6 +2856,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureMemoryAccountsSchema(db);
   ensureMemoryCopiesSchema(db);
   ensureSkillNoteWritersSchema(db);
+  ensureArcDivisionsSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureCompactionReportColumns(db);
