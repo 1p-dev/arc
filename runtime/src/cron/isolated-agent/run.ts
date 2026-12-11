@@ -78,6 +78,7 @@ import {
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
+import { normalizeSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import { effectiveCronJobOrigin } from "../creator-owner.js";
@@ -93,7 +94,7 @@ import {
   resolveCronDeliveryBestEffort,
 } from "./delivery-dispatch.js";
 import { resolveDeliveryTarget } from "./delivery-target.js";
-import { resolveCronRunElevation } from "./elevation.js";
+import { type CronRunElevation, resolveCronRunElevation } from "./elevation.js";
 import {
   CRON_TASK_FAILURE_PREFIX,
   buildCronJobLabel,
@@ -322,6 +323,24 @@ export async function runCronIsolatedAgentTurn(params: {
     params.job.payload.kind === "agentTurn" ? params.job.payload.externalContentSource : undefined;
   const hookExternalContentSource =
     payloadHookExternalContentSource ?? resolveHookExternalContentSource(baseSessionKey);
+  const isExternalHook = hookExternalContentSource !== undefined || isExternalHookSession(baseSessionKey);
+  const isHookIngressSession = Boolean(
+    parseAgentSessionKey(normalizeSessionKey(agentSessionKey))?.rest.startsWith("hook:"),
+  );
+  const isHookTurn =
+    params.messageOrigin === "hook" ||
+    params.inputProvenance?.origin === "hook" ||
+    params.inputProvenance?.sourceChannel === "hook" ||
+    isExternalHook ||
+    isHookIngressSession;
+  const effectiveMessageOrigin = isHookTurn
+    ? "hook"
+    : (params.messageOrigin ?? effectiveCronJobOrigin(params.job, params.cfg) ?? "cron");
+  // Hook turns (any mapping, preset, or registry webhook) and outside-made cron
+  // jobs are outside and must never carry owner authority (T-1211). Scheduled
+  // cron jobs from the operator (and unstamped legacy/test cron runs with no
+  // hook signal) keep owner rights.
+  const senderIsOwner = !isHookTurn && (effectiveMessageOrigin === "operator" || effectiveMessageOrigin === "cron");
 
   const workspaceDirRaw = resolveAgentWorkspaceDir(params.cfg, agentId);
   const agentDir = resolveAgentDir(params.cfg, agentId);
@@ -504,13 +523,15 @@ export async function runCronIsolatedAgentTurn(params: {
   // decision is logged because it is otherwise invisible until a command is
   // refused, and an operator reading a refusal needs to know whether the run
   // ever had a decision to refuse.
-  const cronElevation = resolveCronRunElevation({
-    cfg: params.cfg,
-    agentId,
-    job: params.job,
-    sessionElevatedLevel: cronSession.sessionEntry.elevatedLevel,
-    agentElevatedDefault: agentCfg?.elevatedDefault,
-  });
+  const cronElevation: CronRunElevation = isHookTurn
+    ? { decision: "unresolved (hook turn)" }
+    : resolveCronRunElevation({
+        cfg: params.cfg,
+        agentId,
+        job: params.job,
+        sessionElevatedLevel: cronSession.sessionEntry.elevatedLevel,
+        agentElevatedDefault: agentCfg?.elevatedDefault,
+      });
   logInfo(`[cron:${params.job.id}] elevation ${cronElevation.decision}`);
   if (cronElevation.ownerAssumed) {
     // The job carried no owner: the operator was assumed for this run. The
@@ -537,7 +558,6 @@ export async function runCronIsolatedAgentTurn(params: {
 
   // SECURITY: Wrap external hook content with security boundaries to prevent prompt injection
   // unless explicitly allowed via a dangerous config override.
-  const isExternalHook = hookExternalContentSource !== undefined || isExternalHookSession(baseSessionKey);
   const allowUnsafeExternalContent =
     agentPayload?.allowUnsafeExternalContent === true ||
     (isGmailHook && params.cfg.hooks?.gmail?.allowUnsafeExternalContent === true);
@@ -716,7 +736,7 @@ export async function runCronIsolatedAgentTurn(params: {
           sessionKey: agentSessionKey,
           messageChannel,
           agentAccountId: resolvedDelivery.accountId,
-          senderIsOwner: true,
+          senderIsOwner,
           sessionFile,
           currentTokenCount: candidate.persistedInputTokens,
           workspaceDir,
@@ -768,10 +788,6 @@ export async function runCronIsolatedAgentTurn(params: {
       fallbackCompaction.includePendingInputTokens(estimateModelFallbackPendingInputTokens(promptText));
       let fallbackAttemptIndex = 0;
       let turnPersisted = false;
-      const effectiveMessageOrigin =
-        params.messageOrigin === "hook"
-          ? "hook"
-          : (params.messageOrigin ?? effectiveCronJobOrigin(params.job, params.cfg) ?? "cron");
       const fallbackResult = await runWithModelFallback({
         cfg: cfgWithAgentDefaults,
         provider,
@@ -870,7 +886,7 @@ export async function runCronIsolatedAgentTurn(params: {
           }
           const isolatedInputProvenance: InputProvenance =
             params.inputProvenance ??
-            (params.messageOrigin === "hook"
+            (isHookTurn
               ? {
                   kind: "internal_system",
                   sourceChannel: "hook",
@@ -903,9 +919,9 @@ export async function runCronIsolatedAgentTurn(params: {
             // Cron runs execute inside the runtime process and need the same
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,
-            // Cron jobs are trusted local automation, so isolated runs should
-            // inherit owner-only tooling like local `1p agent` runs.
-            senderIsOwner: true,
+            // Scheduled cron jobs from the operator keep owner-only tooling;
+            // hook turns and outside-made jobs are outside and never carry senderIsOwner.
+            senderIsOwner,
             // Resolved from the job owner's channel identity, so the run gets
             // what that person gets in their own chat and nothing more.
             bashElevated: cronElevation.defaults,
