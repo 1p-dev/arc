@@ -140,9 +140,11 @@ describe("resolution with the patch", () => {
   const pristineCopy = tempDir("jiti-pristine-");
   fs.cpSync(installedJitiRoot, pristineCopy, { recursive: true });
   fs.writeFileSync(path.join(pristineCopy, target.relativePath), pristine);
-  const pristineJiti = (createRequire(path.join(pristineCopy, "package.json"))("./lib/jiti.cjs") as {
-    createJiti: CreateJiti;
-  }).createJiti;
+  const pristineJiti = (
+    createRequire(path.join(pristineCopy, "package.json"))("./lib/jiti.cjs") as {
+      createJiti: CreateJiti;
+    }
+  ).createJiti;
 
   const dir = tempDir("jiti-resolve-");
   for (const [file, body] of Object.entries({
