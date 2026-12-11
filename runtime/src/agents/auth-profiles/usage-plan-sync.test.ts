@@ -3,7 +3,7 @@ import type { ProviderAuth } from "../../infra/provider-usage.auth.js";
 import { PLAN_REFRESH_MAX_AGE_MS } from "../../infra/provider-usage.shared.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { StoredProviderAccount } from "./accounts.js";
-import type { AuthProfileStore as OnboardAuthStore } from "./onboard-status.js";
+import type { AuthProfileStore } from "./types.js";
 import {
   refreshDirectAccountPlanFromUsageSnapshot,
   resetDirectAccountPlanRefreshStateForTests,
@@ -32,7 +32,7 @@ function makeAuth(overrides: Partial<ProviderAuth> = {}): ProviderAuth {
   };
 }
 
-function makeStore(): OnboardAuthStore {
+function makeStore(): AuthProfileStore {
   return {
     version: 1,
     profiles: {
