@@ -84,7 +84,7 @@ describe("email-triggered flow wakes keep maker origin and fence email content (
 
     expect(deliver).toHaveBeenCalledTimes(1);
     const deliveredInput = (
-      deliver.mock.calls[0]?.[0] as { input: { text: string; inputProvenance: Record<string, unknown> } }
+      deliver.mock.calls[0][0] as { input: { text: string; inputProvenance: Record<string, unknown> } }
     ).input;
     expect(deliveredInput.inputProvenance.origin).toBe("operator");
     expect(deliveredInput.text).toMatch(/^SECURITY NOTICE:/);
@@ -133,7 +133,7 @@ describe("email-triggered flow wakes keep maker origin and fence email content (
 
     expect(result.status).toBe("completed");
     expect(runSpy).toHaveBeenCalledTimes(1);
-    const req = runSpy.mock.calls[0]?.[0] as { message: string; inputProvenance: Record<string, unknown> };
+    const req = runSpy.mock.calls[0][0] as { message: string; inputProvenance: Record<string, unknown> };
     expect(req.inputProvenance.origin).toBe("operator");
     expect(req.message).toMatch(/<<<EXTERNAL_UNTRUSTED_CONTENT id="[a-f0-9]+">>>/);
     expect(req.message).toContain("Source: Email");
@@ -160,7 +160,7 @@ describe("email-triggered flow wakes keep maker origin and fence email content (
     });
 
     const deliveredInput = (
-      deliver.mock.calls[0]?.[0] as { input: { text: string; inputProvenance: Record<string, unknown> } }
+      deliver.mock.calls[0][0] as { input: { text: string; inputProvenance: Record<string, unknown> } }
     ).input;
     expect(deliveredInput.inputProvenance.origin).toBe("operator");
     expect(deliveredInput.text).toBe("Plain update");
