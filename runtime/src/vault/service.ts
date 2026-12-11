@@ -153,6 +153,81 @@ export class VaultItemInUseError extends Error {
   }
 }
 
+const CR_BYTE = 0x0d;
+const LF_BYTE = 0x0a;
+
+/**
+ * Kinds whose values are always a single line: a trailing CR/LF from a key
+ * file, shell output (`cat`, `echo`, `openssl`) or textarea paste is stripped
+ * on write, and an embedded CR/LF is refused so it cannot break HTTP headers
+ * or command arguments when substituted verbatim.
+ */
+const STRICT_SINGLE_LINE_VAULT_KINDS: ReadonlySet<VaultItemKind> = new Set(["api-key", "password"]);
+
+export type VaultInvalidMaterialReason = "empty_after_trim" | "multiline_not_allowed";
+
+/**
+ * Secret material refused at the Vault write boundary for its item kind. The
+ * message names only the kind and rule, never any bytes of the secret.
+ */
+export class VaultInvalidMaterialError extends Error {
+  readonly kind: VaultItemKind;
+  readonly reason: VaultInvalidMaterialReason;
+
+  constructor(kind: VaultItemKind, reason: VaultInvalidMaterialReason) {
+    super(
+      reason === "empty_after_trim"
+        ? `Vault ${kind} values cannot be empty or contain only line breaks.`
+        : `Vault ${kind} values must be a single line and cannot contain line breaks.`,
+    );
+    this.name = "VaultInvalidMaterialError";
+    this.kind = kind;
+    this.reason = reason;
+  }
+}
+
+/**
+ * Normalize and validate secret material for `kind` at the Vault write
+ * boundary without decoding to a JS string or allocating an extra copy of the
+ * secret bytes.
+ *
+ * - `api-key` and `password`: strip trailing CR/LF; refuse if nothing remains
+ *   (when input was non-empty) or if any interior/leading CR/LF remains.
+ * - `secret-text`: strip trailing CR/LF when the value is single-line (no
+ *   interior/leading CR/LF), and refuse CR/LF-only input; keep multi-line
+ *   `secret-text` values (such as pretty-printed JSON) byte-exact.
+ * - All other kinds (`private-key`, `certificate`, `secure-note`,
+ *   `oauth-bundle`, `credential-bundle`): returned untouched, byte-exact.
+ */
+export function normalizeVaultMaterialForKind(kind: VaultItemKind, material: Uint8Array): Uint8Array {
+  const isStrictSingleLine = STRICT_SINGLE_LINE_VAULT_KINDS.has(kind);
+  if (!isStrictSingleLine && kind !== "secret-text") {
+    return material;
+  }
+  let end = material.length;
+  while (end > 0 && (material[end - 1] === LF_BYTE || material[end - 1] === CR_BYTE)) {
+    end -= 1;
+  }
+  if (material.length > 0 && end === 0) {
+    throw new VaultInvalidMaterialError(kind, "empty_after_trim");
+  }
+  let hasInteriorLineBreak = false;
+  for (let index = 0; index < end; index += 1) {
+    const byte = material[index];
+    if (byte === LF_BYTE || byte === CR_BYTE) {
+      hasInteriorLineBreak = true;
+      break;
+    }
+  }
+  if (hasInteriorLineBreak) {
+    if (isStrictSingleLine) {
+      throw new VaultInvalidMaterialError(kind, "multiline_not_allowed");
+    }
+    return material;
+  }
+  return end === material.length ? material : material.subarray(0, end);
+}
+
 export interface VaultSearchResult {
   id: string;
   projectId?: string;
@@ -634,11 +709,12 @@ export class VaultService {
     if (hasBackupCodeSourceType(input.metadata)) {
       this.#deny(context, "create", undefined, "provenance_source_fixed");
     }
+    const material = normalizeVaultMaterialForKind(input.metadata.kind, input.material);
     const initialAccess =
       input.initialAccess ?? (creator.principalType === "agent" ? "creator" : context.projectId ? "project" : "none");
     const created = await this.#store.createItem({
       metadata: input.metadata,
-      material: input.material,
+      material,
       expiresAt: input.expiresAt,
       projectId: context.projectId,
       accessMode: input.accessMode,
@@ -767,7 +843,8 @@ export class VaultService {
     const current = await this.#itemOrDeny(itemId, context, "replace");
     this.#requireManagement(context, "manage", this.#store.listGrants(current.id), current.id);
     this.#requireMetadataTransition(context, "replace", current, input.metadata);
-    const item = await this.#store.replaceItem(current.id, input);
+    const material = normalizeVaultMaterialForKind(input.metadata.kind, input.material);
+    const item = await this.#store.replaceItem(current.id, { ...input, material });
     this.#indexItem(item);
     this.#leases.invalidateItem(current.id);
     this.#useSessions.invalidateItem(current.id);
@@ -1688,9 +1765,11 @@ export class VaultService {
     const material = await this.#store.getMaterial(current.id);
     let item: VaultStoredItem;
     try {
+      const normalizedMaterial =
+        metadata.kind !== current.metadata.kind ? normalizeVaultMaterialForKind(metadata.kind, material) : material;
       item = await this.#store.replaceItem(current.id, {
         metadata,
-        material,
+        material: normalizedMaterial,
         expiresAt: current.expiresAt,
         expectedCurrentVersion: expectedVersion,
       });
@@ -1751,9 +1830,11 @@ export class VaultService {
     const material = await this.#store.getMaterial(canonicalItemId);
     let item: VaultStoredItem;
     try {
+      const normalizedMaterial =
+        metadata.kind !== current.metadata.kind ? normalizeVaultMaterialForKind(metadata.kind, material) : material;
       item = await this.#store.replaceItem(canonicalItemId, {
         metadata,
-        material,
+        material: normalizedMaterial,
         expiresAt: current.expiresAt,
       });
     } finally {
@@ -2330,9 +2411,10 @@ export class VaultService {
     if (!authorizeVaultAction(this.#store.listGrants(canonicalItemId), "use", context)) {
       this.#deny(context, "integration_replace", canonicalItemId, "policy_denied");
     }
+    const normalizedMaterial = normalizeVaultMaterialForKind(current.metadata.kind, material);
     const item = await this.#store.replaceItem(canonicalItemId, {
       metadata: current.metadata,
-      material,
+      material: normalizedMaterial,
       expiresAt: current.expiresAt,
     });
     this.#indexItem(item);
