@@ -323,11 +323,12 @@ export function createPlayerOneVoiceMediaUnderstandingProvider(
         fetchImpl: options.fetchImpl,
         now,
       });
-      const headers = new Headers(req.headers);
-      headers.delete("authorization");
+      const headers = req.headers
+        ? Object.fromEntries(Object.entries(req.headers).filter(([key]) => key.toLowerCase() !== "authorization"))
+        : undefined;
       return await transcribeOpenAiCompatibleAudio({
         ...req,
-        headers,
+        ...(headers ? { headers } : { headers: undefined }),
         apiKey: bearer, // secret-scan-ok: short-lived instance token for audience models
         // Always the configured platform proxy endpoint, ignoring any config row baseUrl.
         baseUrl,
