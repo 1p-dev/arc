@@ -165,7 +165,7 @@ describe("D-1211: email never carries owner authority", () => {
       commandAuthorized: false,
     });
     expect(cronAuth.senderIsOwner).toBe(true);
-    expect(cronAuth.ownerAuthoritySource).toBe("trusted_run");
+    expect(cronAuth.ownerAuthoritySource).toBe("connection");
 
     // Probe B (chat.send deliver:true): operator's own webchat/CLI turn into an email-scoped chat.
     const webchatDeliverToEmailCtx = {

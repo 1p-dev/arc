@@ -21,7 +21,7 @@ import {
   registerFlowRuntimeAskReplyHost,
 } from "../../flowdown/runtime/ask-reply-host.js";
 import { completeAskWithReply } from "../../flowdown/runtime/ask-reply.js";
-import { createPendingAsk } from "../../flowdown/runtime/pending-asks.js";
+import { createAsk } from "../../flowdown/runtime/pending-asks.js";
 import { createRun } from "../../flowdown/store/runs.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
@@ -174,10 +174,11 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
       { trigger: { id: "sub_cron_1", type: "schedule" }, payload: {} },
       { flowName: "supplier-followup", triggerRef: "sub_cron_1" },
     );
-    const ask = createPendingAsk({
+    const ask = createAsk({
       correlationId: "cor-email-reply-1",
+      kind: "human",
       ownerRunId: cronRun.id,
-      prompt: "Will you ship on Friday?",
+      goal: "Will you ship on Friday?",
       schema: {
         type: "object",
         properties: { outcome: { type: "string", enum: ["yes", "no", "unclear"] } },
@@ -186,8 +187,8 @@ describe("email-carrying flow wakes keep maker origin and fence email content (D
       target: {
         original: { kind: "contact", id: "supplier-1" },
         resolved: { channel: "email", address: "supplier@example.com" },
+        pattern: "channel_send",
       },
-      timeoutMs: 60_000,
     });
 
     const { api: parseApi, runSpy: parseRunSpy } = makeSubagentApi(JSON.stringify({ outcome: "yes" }));
