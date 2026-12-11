@@ -94,6 +94,7 @@ export function reconcileWebhookEndpointsFromConfig(cfg: PlayerOneConfig): void 
           ? { mode: "wake", textTemplate: m.textTemplate }
           : {
               agentId: m.agentId,
+              ...(m.projectId ? { projectId: m.projectId } : {}),
               messageTemplate: m.messageTemplate,
               deliver: m.deliver,
               channel: m.channel,

@@ -38,6 +38,12 @@ const WebhookToolSchema = Type.Object({
         messageTemplate: Type.Optional(Type.String({ description: "notify: e.g. '{{payload.text}}'" })),
         textTemplate: Type.Optional(Type.String()),
         agentId: Type.Optional(Type.String({ description: "agent_turn: which agent runs" })),
+        projectId: Type.Optional(
+          Type.String({
+            description:
+              "agent_turn: optional Project ID to file the hook session in (must be a Project the target agent belongs to; defaults to the creating chat's Project or a single-Project agent's own Project).",
+          }),
+        ),
         message: Type.Optional(Type.String({ description: "agent_turn: the turn prompt" })),
         deliver: Type.Optional(Type.Boolean()),
       },
@@ -108,6 +114,9 @@ export function createWebhookTool(opts?: WebhookToolOptions, deps?: WebhookToolD
           if (agentId) {
             createParams.agentId = agentId;
             createParams.creator = agentId;
+          }
+          if (opts?.agentSessionKey) {
+            createParams.sessionKey = opts.agentSessionKey;
           }
           return jsonResult(await callGateway("webhook.create", gatewayOpts, createParams));
         }

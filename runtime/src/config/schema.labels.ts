@@ -564,6 +564,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "hooks.mappings[].wakeMode": "Hook Mapping Wake Mode",
   "hooks.mappings[].name": "Hook Mapping Name",
   "hooks.mappings[].agentId": "Hook Mapping Agent ID",
+  "hooks.mappings[].projectId": "Hook Mapping Project ID",
   "hooks.mappings[].sessionKey": "Hook Mapping Session Key",
   "hooks.mappings[].messageTemplate": "Hook Mapping Message Template",
   "hooks.mappings[].textTemplate": "Hook Mapping Text Template",

@@ -976,5 +976,101 @@ describe("gateway server hooks", () => {
         });
       });
     });
+
+    test("forwards producer projectId on registry endpoints and hooks.mappings, and ignores forged projectId across all hook routes (T-1211)", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = {
+          enabled: true,
+          token: HOOK_TOKEN,
+          presets: ["gmail"],
+          mappings: [
+            {
+              id: "grafana-with-project",
+              match: { path: "grafana-proj" },
+              action: "agent",
+              projectId: "proj-local-one",
+              messageTemplate: "Alert: {{alert}}",
+            },
+            {
+              id: "grafana-no-project",
+              match: { path: "grafana-plain" },
+              action: "agent",
+              messageTemplate: "Plain: {{alert}}",
+            },
+          ],
+        };
+        setMainAndHooksAgents();
+        createEndpoint({
+          name: "registry-with-project",
+          kind: "agent_turn",
+          target: { agentId: "main", projectId: "proj-local-one", deliver: false },
+          source: "agent",
+          auth: { mode: "path" },
+        });
+        await withGatewayServer(async ({ port }) => {
+          // 1. Registry endpoint forwards DB target.projectId and ignores forged body projectId.
+          mockIsolatedRunOkOnce();
+          const resReg = await postHook(
+            port,
+            "/webhooks/registry-with-project",
+            { message: "Disk full", projectId: "proj-forged" },
+            { token: null },
+          );
+          expect(resReg.status).toBe(200);
+          await waitForSystemEvent();
+          const regCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as { projectId?: string };
+          expect(regCall?.projectId).toBe("proj-local-one");
+          drainSystemEvents(resolveMainKey());
+
+          // 2. hooks.mappings entry forwards config projectId and ignores forged body projectId.
+          mockIsolatedRunOkOnce();
+          const resMap = await postHook(port, "/hooks/grafana-proj", {
+            alert: "5xx",
+            projectId: "proj-forged",
+          });
+          expect(resMap.status).toBe(200);
+          await waitForSystemEvent();
+          const mapCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as { projectId?: string };
+          expect(mapCall?.projectId).toBe("proj-local-one");
+          drainSystemEvents(resolveMainKey());
+
+          // 3. hooks.mappings entry without projectId leaves projectId undefined even if forged in body.
+          mockIsolatedRunOkOnce();
+          const resPlain = await postHook(port, "/hooks/grafana-plain", {
+            alert: "ok",
+            projectId: "proj-forged",
+          });
+          expect(resPlain.status).toBe(200);
+          await waitForSystemEvent();
+          const plainCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as { projectId?: string };
+          expect(plainCall?.projectId).toBeUndefined();
+          drainSystemEvents(resolveMainKey());
+
+          // 4. Built-in gmail preset ignores forged body projectId.
+          mockIsolatedRunOkOnce();
+          const resGmail = await postHook(port, "/hooks/gmail", {
+            projectId: "proj-forged",
+            messages: [{ id: "m-proj", from: "a@example.com", subject: "Hi", snippet: "s", body: "b" }],
+          });
+          expect(resGmail.status).toBe(200);
+          await waitForSystemEvent();
+          const gmailCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as { projectId?: string };
+          expect(gmailCall?.projectId).toBeUndefined();
+          drainSystemEvents(resolveMainKey());
+
+          // 5. Direct /hooks/agent ignores forged body projectId.
+          mockIsolatedRunOkOnce();
+          const resAgent = await postHook(port, "/hooks/agent", {
+            message: "Spoofed",
+            projectId: "proj-forged",
+          });
+          expect(resAgent.status).toBe(200);
+          await waitForSystemEvent();
+          const agentCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as { projectId?: string };
+          expect(agentCall?.projectId).toBeUndefined();
+          drainSystemEvents(resolveMainKey());
+        });
+      });
+    });
   });
 });

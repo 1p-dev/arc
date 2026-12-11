@@ -312,6 +312,57 @@ describe("dispatchRegistryEndpoint: a session_notice endpoint", () => {
     );
   });
 
+  it("forwards producer target.projectId from the endpoint row and ignores forged projectId in the request body (T-1211)", async () => {
+    const d = deps();
+    const epWithProject = endpoint({
+      id: "whk_proj_1",
+      name: "local-grafana",
+      kind: "agent_turn",
+      target: { agentId: "local-lead", projectId: "proj-local-one", deliver: false },
+    });
+    const res1 = await dispatchRegistryEndpoint(
+      {
+        endpoint: epWithProject,
+        requestName: epWithProject.name,
+        rawBody: Buffer.from(JSON.stringify({ projectId: "proj-forged-attacker", alert: "disk" })),
+        headers: { "content-type": "application/json" },
+        token: undefined,
+        clientIp: null,
+        url,
+      },
+      d,
+    );
+    expect(res1.status).toBe(200);
+    expect(d.dispatchAgent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        projectId: "proj-local-one",
+        hookSourceId: "webhook:whk_proj_1",
+      }),
+    );
+
+    const epWithoutProject = endpoint({
+      id: "whk_proj_2",
+      name: "no-project-pinned",
+      kind: "agent_turn",
+      target: { agentId: "local-lead", deliver: false },
+    });
+    const res2 = await dispatchRegistryEndpoint(
+      {
+        endpoint: epWithoutProject,
+        requestName: epWithoutProject.name,
+        rawBody: Buffer.from(JSON.stringify({ projectId: "proj-forged-attacker", alert: "cpu" })),
+        headers: { "content-type": "application/json" },
+        token: undefined,
+        clientIp: null,
+        url,
+      },
+      d,
+    );
+    expect(res2.status).toBe(200);
+    const secondCall = (d.dispatchAgent as ReturnType<typeof vi.fn>).mock.calls[1]?.[0] as { projectId?: string };
+    expect(secondCall?.projectId).toBeUndefined();
+  });
+
   it("T-1211: omits hookSourceId for Gmail watcher and top-level email forwarder payloads (SendGrid, Mailgun, Postmark) while keeping Grafana alerts stamped", async () => {
     const ep = endpoint({
       id: "whk_4ee1697683f520874409db9f",

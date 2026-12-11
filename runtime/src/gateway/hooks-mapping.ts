@@ -22,6 +22,7 @@ export type HookMappingResolved = {
   wakeMode?: "now" | "next-sentry";
   name?: string;
   agentId?: string;
+  projectId?: string;
   sessionKey?: string;
   messageTemplate?: string;
   textTemplate?: string;
@@ -59,6 +60,7 @@ export type HookAction =
       message: string;
       name?: string;
       agentId?: string;
+      projectId?: string;
       wakeMode: "now" | "next-sentry";
       sessionKey?: string;
       deliver?: boolean;
@@ -235,6 +237,7 @@ function normalizeHookMapping(
     wakeMode,
     name: mapping.name,
     agentId: mapping.agentId?.trim() || undefined,
+    projectId: mapping.projectId?.trim() || undefined,
     sessionKey: mapping.sessionKey,
     messageTemplate: mapping.messageTemplate,
     textTemplate: mapping.textTemplate,
@@ -298,6 +301,7 @@ function buildActionFromMapping(mapping: HookMappingResolved, ctx: HookMappingCo
       message,
       name: renderOptional(mapping.name, ctx),
       agentId: mapping.agentId,
+      projectId: mapping.projectId,
       wakeMode: mapping.wakeMode ?? "now",
       sessionKey: renderOptional(mapping.sessionKey, ctx),
       deliver: mapping.deliver,
@@ -346,6 +350,8 @@ function mergeAction(
     wakeMode,
     name: override.name ?? baseAgent?.name,
     agentId: override.agentId ?? baseAgent?.agentId,
+    // Keep projectId strictly static from server config; transforms and payloads cannot override it.
+    projectId: baseAgent?.projectId,
     sessionKey: override.sessionKey ?? baseAgent?.sessionKey,
     deliver: typeof override.deliver === "boolean" ? override.deliver : baseAgent?.deliver,
     allowUnsafeExternalContent:

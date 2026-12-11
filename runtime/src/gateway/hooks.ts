@@ -225,6 +225,12 @@ export type HookAgentDispatchPayload = Omit<HookAgentPayload, "sessionKey"> & {
    * Never read from request payloads (`HookAgentPayload` intentionally omits it).
    */
   hookSourceId?: string;
+  /**
+   * Producer-configured Project ID (`webhook_endpoints.target.projectId` or
+   * `hooks.mappings[].projectId`) for filing the hook session.
+   * Never read from request payloads (`HookAgentPayload` intentionally omits it).
+   */
+  projectId?: string;
 };
 
 const listHookChannelValues = () => ["last", ...listChannelPlugins().map((plugin) => plugin.id)];

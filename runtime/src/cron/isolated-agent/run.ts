@@ -107,7 +107,7 @@ import {
 import { cronFallbacks, cronRoutingContext, resolveCronModelSelection } from "./model-selection.js";
 import { buildCronAgentDefaultsConfig } from "./run-config.js";
 import { recordCronRunGeneration } from "./run-generation.js";
-import { fileCronRunSessionsInJobProject } from "./run-project.js";
+import { fileCronRunSessionsInJobProject, fileHookSessionInProject } from "./run-project.js";
 import { resolveCronAgentSessionKey } from "./session-key.js";
 import { resolveCronSession } from "./session.js";
 import { resolveCronSkillsSnapshot } from "./skills-snapshot.js";
@@ -257,6 +257,8 @@ export async function runCronIsolatedAgentTurn(params: {
   messageOrigin?: Extract<MessageOrigin, "hook" | "cron">;
   /** Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for a hook run (T-1210). */
   hookSourceId?: string;
+  /** Producer-configured Project ID for a hook run (`webhook_endpoints.target.projectId` or `hooks.mappings[].projectId`). Never read from HTTP request bodies (T-1211). */
+  projectId?: string;
   /** Optional non-user provenance override (defaults to `internal_system` for cron or hook runs). */
   inputProvenance?: InputProvenance;
 }): Promise<RunCronAgentTurnResult> {
@@ -402,17 +404,31 @@ export async function runCronIsolatedAgentTurn(params: {
       });
     }
   };
-  // A scheduled task that belongs to a Project does its work there. Nothing
-  // wrote a session-to-Project row for a cron run before this, so every run
-  // session was catalogued in the Default Project whatever the job said
-  // (0.3.206 integration-5, abnormality 3). See run-project.ts.
+  // A scheduled task or hook run that belongs to a Project does its work there.
+  // Nothing wrote a session-to-Project row before this, so every cron/hook
+  // session was catalogued in the Default Project (0.3.206 integration-5,
+  // abnormality 3; T-1211). See run-project.ts.
   if (!isFastTestEnv) {
-    fileCronRunSessionsInJobProject({
-      jobId: params.job.id,
-      sessionKeys: [agentSessionKey, runSessionKey],
-      onError: (error) =>
-        logWarn(`cron: could not file run session in the job's Project: jobId=${params.job.id} error=${String(error)}`),
-    });
+    if (params.messageOrigin === "hook") {
+      fileHookSessionInProject({
+        agentId,
+        sessionKey: agentSessionKey,
+        explicitProjectId: params.projectId,
+        onError: (error) =>
+          logWarn(
+            `hook: could not file hook session in Project: agentId=${agentId} sessionKey=${agentSessionKey} error=${String(error)}`,
+          ),
+      });
+    } else {
+      fileCronRunSessionsInJobProject({
+        jobId: params.job.id,
+        sessionKeys: [agentSessionKey, runSessionKey],
+        onError: (error) =>
+          logWarn(
+            `cron: could not file run session in the job's Project: jobId=${params.job.id} error=${String(error)}`,
+          ),
+      });
+    }
   }
   const withRunSession = (
     result: Omit<RunCronAgentTurnResult, "sessionId" | "sessionKey">,
