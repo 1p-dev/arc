@@ -169,6 +169,20 @@
       "hasChildren": false
     },
     {
+      "path": "acp.runtime.processIdleMinutes",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "ACP Harness Process Idle Timeout (minutes)",
+      "help": "Minutes a per-session harness adapter process (such as Antigravity or Codex) may sit idle before Arc ends the process while keeping the session resumable. Default 20; set 0 to disable.",
+      "hasChildren": false
+    },
+    {
       "path": "acp.runtime.ttlMinutes",
       "kind": "core",
       "type": "integer",
