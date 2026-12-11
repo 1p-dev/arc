@@ -10,7 +10,7 @@
 // hooks bearer is NOT accepted here -- agent endpoints carry their own secret.
 
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
-import { formatTrustedWebhookHookId } from "../canon/outside-relay-targets.js";
+import { formatTrustedWebhookHookId, isMailHookPayload } from "../canon/outside-relay-targets.js";
 import { authenticateEndpoint, replayProtectionEnabled } from "../infra/webhook-auth.js";
 import type { WebhookEndpoint } from "../infra/webhook-endpoints.js";
 import { sessionNoticeProvenance, sessionNoticeTarget } from "../run-notice/mint.js";
@@ -268,8 +268,8 @@ export async function dispatchRegistryEndpoint(
       // Inbound webhook bodies are untrusted external content.
       allowUnsafeExternalContent: false,
       externalContentSource: "webhook",
-      // Producer-stamped namespaced endpoint id (webhook:whk_...) from the server's registry row; never from the request body.
-      hookSourceId: formatTrustedWebhookHookId(endpoint.id),
+      // Producer-stamped namespaced endpoint id (webhook:whk_...) from the server's registry row; never from the request body, and omitted if fed a mail payload.
+      hookSourceId: isMailHookPayload(payload) ? undefined : formatTrustedWebhookHookId(endpoint.id),
       // Producer-configured Project id from the server's registry row; never from the request body.
       ...(targetProjectId ? { projectId: targetProjectId } : {}),
     });

@@ -293,6 +293,26 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
   it("rehydrates a valid pending trusted-relay-hooks card across restart, drops a tampered or stale one, and applies on Approve", async () => {
     const HOOK_A = "webhook:whk_4ee1697683f520874409db9f";
     const HOOK_B = "mapping:grafana-alerts";
+    writeDiskConfig({
+      agents: {
+        defaults: { outsideRelayTargets: [LEAD_B] },
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead") },
+          { id: "engram", workspace: path.join(root, "ws-engram") },
+        ],
+      },
+      hooks: {
+        mappings: [
+          {
+            id: "grafana-alerts",
+            match: { path: "grafana" },
+            action: "agent",
+            messageTemplate: "Alert: {{alert}}",
+          },
+        ],
+      },
+    });
     const installHost = () => {
       const store = createFilePermissionRequestPendingStore({ filePath: pendingPath });
       configurePermissionRequests(
@@ -369,5 +389,193 @@ describe("per-agent outsideRelayTargets RPC, writer, and persisted card restore"
     if (!engramWrite.ok) {
       expect(engramWrite.error).toBe("protected_system_agent");
     }
+  });
+
+  it("T-1211: refuses mapping:gmail and mail-carrying/transform/catch-all/undefined mappings on write, card raise, restart restore, and Approve while accepting Grafana webhook", async () => {
+    const GRAFANA_WHK = "webhook:whk_4ee1697683f520874409db9f";
+    const installHost = () => {
+      const store = createFilePermissionRequestPendingStore({ filePath: pendingPath });
+      configurePermissionRequests(
+        createPermissionRequestHost({
+          appendSystemEntry: vi.fn(async () => ({ ok: true })),
+          deliverSystemSessionInput: vi.fn(async () => ({ ok: true })),
+          store,
+          log: { info: () => {}, warn: () => {}, error: () => {} },
+        }),
+      );
+    };
+
+    const baseMappings = [
+      { id: "grafana-alerts", match: { path: "grafana" }, action: "agent", messageTemplate: "Alert: {{alert}}" },
+      { id: "mail-path", match: { path: "gmail" }, action: "agent", messageTemplate: "Hi: {{text}}" },
+      { id: "watcher-target", match: { path: "custom-inbox" }, action: "agent", messageTemplate: "Hi: {{text}}" },
+      { id: "mail-source", match: { path: "events", source: "gmail" }, action: "agent", messageTemplate: "Hi" },
+      {
+        id: "mail-session",
+        match: { path: "events-2" },
+        action: "agent",
+        sessionKey: "hook:gmail:{{id}}",
+        messageTemplate: "Hi",
+      },
+      {
+        id: "mail-template",
+        match: { path: "events-3" },
+        action: "agent",
+        messageTemplate: "New email from {{messages[0].from}}\nSubject: {{messages[0].subject}}",
+      },
+      {
+        id: "transform-hook",
+        match: { path: "events-4" },
+        action: "agent",
+        transform: { module: "custom.js" },
+      },
+      { id: "catch-all", action: "agent", messageTemplate: "Any: {{text}}" },
+    ];
+
+    writeDiskConfig({
+      agents: {
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead") },
+        ],
+      },
+      hooks: {
+        presets: ["gmail"],
+        gmail: { hookUrl: "http://127.0.0.1:18789/hooks/custom-inbox" },
+        mappings: baseMappings,
+      },
+    });
+
+    installHost();
+
+    for (const disallowed of [
+      "mapping:gmail",
+      "mapping:GMAIL",
+      "mapping:mail-path",
+      "mapping:watcher-target",
+      "mapping:mail-source",
+      "mapping:mail-session",
+      "mapping:mail-template",
+      "mapping:transform-hook",
+      "mapping:catch-all",
+      "mapping:undefined-hook",
+    ]) {
+      const written = await writeAgentTrustedRelayHooks({
+        agentId: "local-lead",
+        hooks: [disallowed],
+        label: "test-refuse-mail",
+      });
+      expect(written.ok, disallowed).toBe(false);
+      if (!written.ok) {
+        expect(written.error, disallowed).toBe("invalid_hooks");
+      }
+
+      const raised = await raisePermissionRequest({
+        requesterId: "main",
+        targetId: "local-lead",
+        change: { kind: "trusted-relay-hooks", hooks: [disallowed], expectedPrevious: null },
+        sessionKey: "agent:main:dashboard:11111111-1111-4111-8111-111111111111",
+      });
+      expect(raised.ok, disallowed).toBe(false);
+    }
+
+    // TOCTOU: raise a valid non-mail mapping card, then retarget hooks.gmail.hookUrl onto its path before restore/Approve.
+    const raisedValid = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "local-lead",
+      change: { kind: "trusted-relay-hooks", hooks: ["mapping:grafana-alerts"], expectedPrevious: null },
+      sessionKey: "agent:main:dashboard:11111111-1111-4111-8111-111111111111",
+    });
+    expect(raisedValid.ok).toBe(true);
+    if (!raisedValid.ok) {
+      return;
+    }
+
+    writeDiskConfig({
+      agents: {
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead") },
+        ],
+      },
+      hooks: {
+        presets: ["gmail"],
+        gmail: { hookUrl: "http://127.0.0.1:18789/hooks/grafana" },
+        mappings: baseMappings,
+      },
+    });
+
+    // Clicking Approve on the in-memory pending card now fails closed and writes nothing.
+    const approvedAfterRetarget = await resolvePermissionRequest({
+      id: raisedValid.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approvedAfterRetarget.ok).toBe(false);
+    expect(readAgentTrustedRelayHooks("local-lead")).toMatchObject({ ok: true, hooks: null });
+
+    // Restore across restart also drops a pending card whose mapping became mail-carrying.
+    writeDiskConfig({
+      agents: {
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead") },
+        ],
+      },
+      hooks: {
+        mappings: [{ id: "grafana-alerts", match: { path: "grafana" }, action: "agent", messageTemplate: "Alert" }],
+      },
+    });
+    resetPermissionRequestsForTests();
+    installHost();
+    const raisedForRestore = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "local-lead",
+      change: { kind: "trusted-relay-hooks", hooks: ["mapping:grafana-alerts"], expectedPrevious: null },
+      sessionKey: "agent:main:dashboard:11111111-1111-4111-8111-111111111111",
+    });
+    expect(raisedForRestore.ok).toBe(true);
+
+    writeDiskConfig({
+      agents: {
+        list: [
+          { id: "main", default: true, workspace: path.join(root, "ws-main") },
+          { id: "local-lead", workspace: path.join(root, "ws-local-lead") },
+        ],
+      },
+      hooks: {
+        mappings: [
+          {
+            id: "grafana-alerts",
+            match: { path: "grafana" },
+            action: "agent",
+            transform: { module: "mail-forwarder.js" },
+          },
+        ],
+      },
+    });
+    resetPermissionRequestsForTests();
+    installHost();
+    expect(await restorePendingPermissionRequests()).toEqual({ restored: 0, expired: 0 });
+
+    // Real Grafana webhook is still accepted on card raise + Approve.
+    const raisedGrafana = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "local-lead",
+      change: { kind: "trusted-relay-hooks", hooks: [GRAFANA_WHK], expectedPrevious: null },
+      sessionKey: "agent:main:dashboard:11111111-1111-4111-8111-111111111111",
+    });
+    expect(raisedGrafana.ok).toBe(true);
+    if (!raisedGrafana.ok) {
+      return;
+    }
+    expect(raisedGrafana.record.question).toContain("hooks carrying email cannot be named");
+    const approvedGrafana = await resolvePermissionRequest({
+      id: raisedGrafana.record.id,
+      decision: "approve",
+      resolvedBy: "operator",
+    });
+    expect(approvedGrafana.ok).toBe(true);
+    expect(readAgentTrustedRelayHooks("local-lead")).toMatchObject({ ok: true, hooks: [GRAFANA_WHK] });
   });
 });

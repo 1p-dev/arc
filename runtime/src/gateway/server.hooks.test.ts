@@ -945,7 +945,7 @@ describe("gateway server hooks", () => {
           expect(unnamedCall?.hookSourceId).toBeUndefined();
           drainSystemEvents(resolveMainKey());
 
-          // 4. Built-in gmail preset stamps mapping:gmail and ignores forged body fields.
+          // 4. Built-in gmail preset never stamps a trustable hookSourceId and ignores forged body fields (T-1211).
           mockIsolatedRunOkOnce();
           const resGmail = await postHook(port, "/hooks/gmail", {
             hookSourceId: `webhook:${ep.id}`,
@@ -956,7 +956,7 @@ describe("gateway server hooks", () => {
           const gmailCall = (cronIsolatedRun.mock.calls[0] as unknown[] | undefined)?.[0] as {
             hookSourceId?: string;
           };
-          expect(gmailCall?.hookSourceId).toBe("mapping:gmail");
+          expect(gmailCall?.hookSourceId).toBeUndefined();
           drainSystemEvents(resolveMainKey());
 
           // 5. Direct /hooks/agent carries no hookSourceId even if the request body tries to forge one.

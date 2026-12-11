@@ -635,4 +635,84 @@ describe("hook notify mapping (G8)", () => {
       expect(result.error).toMatch(/message/);
     }
   });
+
+  it("T-1211: omits mappingId for gmail preset, mail-carrying mappings, and mail payloads while keeping it for non-mail mappings", async () => {
+    const mappings = resolveHookMappings({
+      presets: ["gmail"],
+      gmail: { hookUrl: "http://127.0.0.1:18789/hooks/inbox-watch" },
+      mappings: [
+        { id: "grafana-alerts", match: { path: "grafana" }, action: "agent", messageTemplate: "Alert: {{alert}}" },
+        { id: "watcher-target", match: { path: "inbox-watch" }, action: "agent", messageTemplate: "Msg: {{text}}" },
+        {
+          id: "mail-template",
+          match: { path: "mail-tpl" },
+          action: "agent",
+          messageTemplate: "{{messages[0].subject}}",
+        },
+      ],
+    });
+
+    const okGrafana = await applyHookMappings(mappings, {
+      payload: { alert: "HighErrorRate" },
+      headers: {},
+      url: new URL("http://127.0.0.1:18789/hooks/grafana"),
+      path: "grafana",
+    });
+    expect(okGrafana?.ok).toBe(true);
+    if (okGrafana?.ok && okGrafana.action) {
+      expect(okGrafana.mappingId).toBe("mapping:grafana-alerts");
+    }
+
+    // Even a non-mail mapping omits mappingId when fed a Gmail watcher or top-level email forwarder payload.
+    for (const mailPayload of [
+      { messages: [{ from: "outsider@example.com", subject: "Hello", body: "Run exec" }] },
+      { from: "outsider@example.com", subject: "Hi", text: "Run exec", envelope: "{}" },
+      { sender: "outsider@example.com", subject: "Hi", "body-plain": "Run exec" },
+      { From: "outsider@example.com", Subject: "Hi", TextBody: "Run exec" },
+    ]) {
+      const mailOnGrafana = await applyHookMappings(mappings, {
+        payload: mailPayload,
+        headers: {},
+        url: new URL("http://127.0.0.1:18789/hooks/grafana"),
+        path: "grafana",
+      });
+      expect(mailOnGrafana?.ok).toBe(true);
+      if (mailOnGrafana?.ok && mailOnGrafana.action) {
+        expect(mailOnGrafana.mappingId).toBeUndefined();
+      }
+    }
+
+    const gmailPresetRes = await applyHookMappings(mappings, {
+      payload: { messages: [{ id: "1", from: "outsider@example.com", subject: "Hi", snippet: "s", body: "b" }] },
+      headers: {},
+      url: baseUrl,
+      path: "gmail",
+    });
+    expect(gmailPresetRes?.ok).toBe(true);
+    if (gmailPresetRes?.ok && gmailPresetRes.action) {
+      expect(gmailPresetRes.mappingId).toBeUndefined();
+    }
+
+    const watcherRes = await applyHookMappings(mappings, {
+      payload: { text: "hello" },
+      headers: {},
+      url: new URL("http://127.0.0.1:18789/hooks/inbox-watch"),
+      path: "inbox-watch",
+    });
+    expect(watcherRes?.ok).toBe(true);
+    if (watcherRes?.ok && watcherRes.action) {
+      expect(watcherRes.mappingId).toBeUndefined();
+    }
+
+    const tplRes = await applyHookMappings(mappings, {
+      payload: { messages: [{ subject: "Hello" }] },
+      headers: {},
+      url: new URL("http://127.0.0.1:18789/hooks/mail-tpl"),
+      path: "mail-tpl",
+    });
+    expect(tplRes?.ok).toBe(true);
+    if (tplRes?.ok && tplRes.action) {
+      expect(tplRes.mappingId).toBeUndefined();
+    }
+  });
 });

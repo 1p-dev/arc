@@ -27,6 +27,130 @@ const WEBHOOK_ENDPOINT_ID_RE = /^whk_[A-Za-z0-9_-]{1,64}$/u;
 const EXPLICIT_MAPPING_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 const AUTO_MAPPING_ID_RE = /^mapping-\d+$/iu;
 
+const RESERVED_MAIL_MAPPING_IDS = new Set(["gmail"]);
+const MAIL_SOURCE_EXACT = new Set([
+  "gmail",
+  "email",
+  "mail",
+  "imap",
+  "smtp",
+  "pop3",
+  "gmail-watcher",
+  "email-channel",
+  "inbound-email",
+  "inbound-mail",
+]);
+const MAIL_SOURCE_PREFIX_RE = /^(?:gmail|email|mail)[:_\-/]/u;
+const MAIL_HOOK_SESSION_KEY_RE = /^(?:agent:[^:]+:)?hook:(?:gmail|email|mail)(?::|$)/u;
+const MAIL_TEMPLATE_MESSAGES_RE = /\{\{\s*(?:payload\.)?messages(?:\s*\}\}|\[|\.)/iu;
+const MAIL_TEMPLATE_OBJECT_RE = /\{\{\s*(?:payload\.)?(?:gmail|email|mail)(?:\s*\}\}|\[|\.)/iu;
+const MAIL_TEMPLATE_SUBJECT_RE = /\{\{\s*(?:payload\.)?subject\s*\}\}/iu;
+const MAIL_TEMPLATE_HEADER_OR_BODY_RE = /\{\{\s*(?:payload\.)?(?:from|sender|body|snippet|html|text)\s*\}\}/iu;
+
+export const MAIL_HOOK_REFUSAL_DETAIL =
+  "hooks carrying email (including the built-in Gmail preset and mail-carrying mappings) cannot be named in trustedRelayHooks";
+
+/** True when a `hooks.mappings[].id` is a reserved mail preset ID (such as `gmail`). */
+export function isReservedMailMappingId(mappingId: string | undefined | null): boolean {
+  if (typeof mappingId !== "string") {
+    return false;
+  }
+  return RESERVED_MAIL_MAPPING_IDS.has(mappingId.trim().toLowerCase());
+}
+
+function isMailSourceName(raw: string): boolean {
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  return MAIL_SOURCE_EXACT.has(normalized) || MAIL_SOURCE_PREFIX_RE.test(normalized);
+}
+
+/** True when a session key belongs to a mail hook ingress namespace (`hook:gmail:*`, `hook:email:*`, `hook:mail:*`). */
+export function isMailHookSessionKey(sessionKey: string | undefined | null): boolean {
+  if (typeof sessionKey !== "string") {
+    return false;
+  }
+  return MAIL_HOOK_SESSION_KEY_RE.test(sessionKey.trim().toLowerCase());
+}
+
+const MAIL_TOP_LEVEL_SENDER_KEYS = new Set(["from", "sender"]);
+const MAIL_BODY_KEYS = new Set([
+  "body",
+  "snippet",
+  "raw",
+  "text",
+  "html",
+  "body-plain",
+  "stripped-text",
+  "body-html",
+  "stripped-html",
+  "textbody",
+  "htmlbody",
+]);
+
+function hasMailObjectFields(
+  obj: Record<string, unknown>,
+  opts: { allowSenderAndBodyWithoutSubject: boolean },
+): boolean {
+  let hasFrom = false;
+  let hasSubject = false;
+  let hasMailBody = false;
+  for (const [key, value] of Object.entries(obj)) {
+    if (typeof value !== "string") {
+      continue;
+    }
+    const lower = key.toLowerCase();
+    if (MAIL_TOP_LEVEL_SENDER_KEYS.has(lower) && value.trim().length > 0) {
+      hasFrom = true;
+    } else if (lower === "subject") {
+      hasSubject = true;
+    } else if (MAIL_BODY_KEYS.has(lower)) {
+      hasMailBody = true;
+    }
+  }
+  if (hasFrom && hasSubject) {
+    return true;
+  }
+  if (hasSubject && hasMailBody) {
+    return true;
+  }
+  return opts.allowSenderAndBodyWithoutSubject && hasFrom && hasMailBody;
+}
+
+/**
+ * True when an inbound hook payload carries mail/Gmail watcher markers:
+ * - `source: "gmail"|"email"|"mail"|...`
+ * - Gmail watcher `messages: [{ from, subject, snippet/body/raw }]`
+ * - Top-level email-to-webhook forwarder shapes (case-insensitive `from`/`sender` + `subject`,
+ *   or `subject` + mail body key such as SendGrid, Mailgun, or Postmark).
+ */
+export function isMailHookPayload(payload: Record<string, unknown> | undefined | null): boolean {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return false;
+  }
+  for (const [key, value] of Object.entries(payload)) {
+    if (key.toLowerCase() === "source" && typeof value === "string" && isMailSourceName(value)) {
+      return true;
+    }
+  }
+  if (hasMailObjectFields(payload, { allowSenderAndBodyWithoutSubject: false })) {
+    return true;
+  }
+  const messages = payload.messages;
+  if (Array.isArray(messages) && messages.length > 0) {
+    for (const item of messages) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        continue;
+      }
+      if (hasMailObjectFields(item as Record<string, unknown>, { allowSenderAndBodyWithoutSubject: true })) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Format a server-side `webhook_endpoints.id` (`whk_...`) into its namespaced trusted hook ID. */
 export function formatTrustedWebhookHookId(endpointId: string | undefined | null): string | undefined {
   if (typeof endpointId !== "string") {
@@ -41,8 +165,9 @@ export function formatTrustedWebhookHookId(endpointId: string | undefined | null
 
 /**
  * Format an explicit `hooks.mappings[].id` into its namespaced trusted hook ID.
- * Rejects positional auto-generated IDs (`mapping-1`, `mapping-2`, ...) and `whk_...` IDs
- * so registry endpoints and config mappings never share a namespace (T-1210 D1).
+ * Rejects positional auto-generated IDs (`mapping-1`, `mapping-2`, ...), `whk_...` IDs
+ * so registry endpoints and config mappings never share a namespace (T-1210 D1),
+ * and reserved mail preset IDs (`gmail`, T-1211).
  */
 export function formatTrustedMappingHookId(mappingId: string | undefined | null): string | undefined {
   if (typeof mappingId !== "string") {
@@ -52,7 +177,8 @@ export function formatTrustedMappingHookId(mappingId: string | undefined | null)
   if (
     !EXPLICIT_MAPPING_ID_RE.test(trimmed) ||
     AUTO_MAPPING_ID_RE.test(trimmed) ||
-    WEBHOOK_ENDPOINT_ID_RE.test(trimmed)
+    WEBHOOK_ENDPOINT_ID_RE.test(trimmed) ||
+    isReservedMailMappingId(trimmed)
   ) {
     return undefined;
   }
@@ -115,11 +241,21 @@ export function normalizeTrustedRelayHooksList(raw: unknown): NormalizedTrustedR
         reason: "every trustedRelayHooks entry must be a webhook:whk_... or mapping:<id> string",
       };
     }
+    const trimmedEntry = entry.trim();
+    if (
+      trimmedEntry.startsWith(TRUSTED_MAPPING_HOOK_PREFIX) &&
+      isReservedMailMappingId(trimmedEntry.slice(TRUSTED_MAPPING_HOOK_PREFIX.length))
+    ) {
+      return {
+        ok: false,
+        reason: `trustedRelayHooks cannot name ${JSON.stringify(entry)}: ${MAIL_HOOK_REFUSAL_DETAIL}`,
+      };
+    }
     const canonical = normalizeTrustedRelayHookId(entry);
     if (!canonical) {
       return {
         ok: false,
-        reason: `invalid trusted relay hook ID ${JSON.stringify(entry)}: use webhook:whk_... (or whk_...) for a registry webhook, or mapping:<explicit-id> for an explicit hooks.mappings entry (auto mapping-N IDs and wildcards are not allowed)`,
+        reason: `invalid trusted relay hook ID ${JSON.stringify(entry)}: use webhook:whk_... (or whk_...) for a registry webhook, or mapping:<explicit-id> for an explicit non-mail hooks.mappings entry (auto mapping-N IDs, wildcards, and mail hooks are not allowed)`,
       };
     }
     normalized.add(canonical);
@@ -327,6 +463,230 @@ function hookMappingsMatchingId(config: unknown, mappingId: string): unknown[] {
   return matched;
 }
 
+function normalizeHookSubPath(raw: unknown): string {
+  if (typeof raw !== "string") {
+    return "";
+  }
+  return raw.trim().replace(/^\/+/u, "").replace(/\/+$/u, "").toLowerCase();
+}
+
+function normalizeHooksBasePath(raw: unknown): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed || trimmed === "/") {
+    return "/hooks";
+  }
+  const withSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return withSlash.replace(/\/+$/u, "");
+}
+
+function extractGmailWatcherSubPath(
+  hooks: unknown,
+): { kind: "none" } | { kind: "path"; subPath: string } | { kind: "ambiguous" } {
+  const rawUrl = ownProperty(ownProperty(hooks, "gmail"), "hookUrl");
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+    return { kind: "none" };
+  }
+  const trimmed = rawUrl.trim();
+  let pathname: string;
+  try {
+    if (trimmed.includes("://")) {
+      pathname = new URL(trimmed).pathname;
+    } else if (trimmed.startsWith("/")) {
+      pathname = new URL(trimmed, "http://127.0.0.1").pathname;
+    } else {
+      return { kind: "ambiguous" };
+    }
+  } catch {
+    return { kind: "ambiguous" };
+  }
+  try {
+    pathname = decodeURIComponent(pathname);
+  } catch {
+    // Keep raw pathname when percent-decoding fails.
+  }
+  const loweredPath = pathname.toLowerCase();
+  const basePath = normalizeHooksBasePath(ownProperty(hooks, "path")).toLowerCase();
+  const prefixes = [`${basePath}/`, "/webhooks/", "/hooks/"];
+  for (const prefix of prefixes) {
+    if (loweredPath.startsWith(prefix)) {
+      const subPath = normalizeHookSubPath(loweredPath.slice(prefix.length));
+      return subPath ? { kind: "path", subPath } : { kind: "ambiguous" };
+    }
+  }
+  return { kind: "ambiguous" };
+}
+
+function templateReferencesMailPayload(template: unknown): boolean {
+  if (typeof template !== "string" || !template.includes("{{")) {
+    return false;
+  }
+  if (MAIL_TEMPLATE_MESSAGES_RE.test(template) || MAIL_TEMPLATE_OBJECT_RE.test(template)) {
+    return true;
+  }
+  return MAIL_TEMPLATE_SUBJECT_RE.test(template) && MAIL_TEMPLATE_HEADER_OR_BODY_RE.test(template);
+}
+
+/**
+ * Inspect one `hooks.mappings` entry (with its enclosing `hooks` config) to decide
+ * whether it carries mail or fails closed because it cannot be verified not to carry mail
+ * (T-1211, Mai's (b) ruling). Returns a short refusal reason, or `null` when the mapping
+ * is a concrete, declarative non-mail mapping.
+ */
+export function describeMailCarryingHookMapping(mapping: unknown, hooks?: unknown): string | null {
+  if (!mapping || typeof mapping !== "object" || Array.isArray(mapping)) {
+    return "mapping entry is malformed (fails closed)";
+  }
+  const rawId = ownProperty(mapping, "id");
+  if (typeof rawId === "string" && isReservedMailMappingId(rawId)) {
+    return "uses the reserved built-in Gmail preset ID";
+  }
+  const transform = ownProperty(mapping, "transform");
+  if (transform !== undefined && transform !== null) {
+    return "uses a custom transform module, which cannot be verified not to carry email (fails closed)";
+  }
+  const match = ownProperty(mapping, "match");
+  const matchSource = ownProperty(match, "source");
+  if (typeof matchSource === "string" && isMailSourceName(matchSource)) {
+    return `matches a mail source (${matchSource.trim()})`;
+  }
+  const matchPath = normalizeHookSubPath(ownProperty(match, "path"));
+  if (!matchPath) {
+    return "has no match.path (catch-all mappings can receive Gmail/email hooks and fail closed)";
+  }
+  if (matchPath === "gmail" || matchPath.startsWith("gmail/")) {
+    return `matches the Gmail hook path (${matchPath})`;
+  }
+  const watcher = extractGmailWatcherSubPath(hooks);
+  if (watcher.kind === "ambiguous") {
+    return "hooks.gmail.hookUrl could not be resolved to a hook path (fails closed)";
+  }
+  if (watcher.kind === "path" && matchPath === watcher.subPath) {
+    return `matches the Gmail watcher hookUrl target (${matchPath})`;
+  }
+  if (isMailHookSessionKey(ownProperty(mapping, "sessionKey") as string | undefined)) {
+    return "targets a mail hook session key";
+  }
+  if (
+    templateReferencesMailPayload(ownProperty(mapping, "messageTemplate")) ||
+    templateReferencesMailPayload(ownProperty(mapping, "textTemplate"))
+  ) {
+    return "references email payload fields in its template";
+  }
+  return null;
+}
+
+/**
+ * Check one `trustedRelayHooks` entry against the enclosing config (`hooks.mappings`,
+ * `hooks.gmail`, `hooks.path`) to refuse `mapping:gmail` and any mapping that carries
+ * mail or cannot be verified not to carry mail (fails closed). Registry webhooks
+ * (`webhook:whk_...`) are allowed here (and checked at runtime if fed a mail payload).
+ */
+export function describeTrustedRelayHookPolicyRefusal(rawHookId: string, config: unknown): string | null {
+  const trimmed = rawHookId.trim();
+  if (
+    trimmed.startsWith(TRUSTED_MAPPING_HOOK_PREFIX) &&
+    isReservedMailMappingId(trimmed.slice(TRUSTED_MAPPING_HOOK_PREFIX.length))
+  ) {
+    return `${trimmed} cannot be named in trustedRelayHooks: ${MAIL_HOOK_REFUSAL_DETAIL}`;
+  }
+  const canonical = normalizeTrustedRelayHookId(trimmed);
+  if (!canonical || canonical.startsWith(TRUSTED_WEBHOOK_HOOK_PREFIX)) {
+    return null;
+  }
+  const mappingId = canonical.slice(TRUSTED_MAPPING_HOOK_PREFIX.length);
+  const hooks = ownProperty(config, "hooks");
+  const matchingEntries = hookMappingsMatchingId(config, mappingId);
+  if (matchingEntries.length === 0) {
+    return `${canonical} cannot be named in trustedRelayHooks: no hooks.mappings entry with id ${JSON.stringify(mappingId)} exists, so it cannot be verified not to carry email (fails closed)`;
+  }
+  for (const entry of matchingEntries) {
+    const reason = describeMailCarryingHookMapping(entry, hooks);
+    if (reason) {
+      return `${canonical} cannot be named in trustedRelayHooks: ${reason}. Hooks carrying email are not allowed.`;
+    }
+  }
+  return null;
+}
+
+/** Validate a normalized `trustedRelayHooks` value against live config to refuse mail hooks. */
+export function validateTrustedRelayHooksAgainstConfig(
+  hooks: readonly string[] | null,
+  config: unknown,
+): { ok: true } | { ok: false; reason: string } {
+  if (!hooks || hooks.length === 0) {
+    return { ok: true };
+  }
+  for (const hookId of hooks) {
+    const refusal = describeTrustedRelayHookPolicyRefusal(hookId, config);
+    if (refusal) {
+      return { ok: false, reason: refusal };
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * Refusal lines for any `trustedRelayHooks` entry (under `agents.defaults` or
+ * `agents.list[]`) that a config write introduces or turns into a mail-carrying
+ * hook mapping (`mapping:gmail`, Gmail watcher path/source, mail template,
+ * transform, catch-all, or undefined mapping). Runs for ALL callers (operator and
+ * agent) on `config.patch`, `config.apply`, `config.set`, and `site_admin`.
+ * An unchanged legacy entry on an unrelated config edit is not wedged here (and
+ * remains blocked fail-closed at relay time).
+ */
+export function trustedRelayHooksMailConfigRefusals(before: unknown, after: unknown): string[] {
+  const refusals: string[] = [];
+  const seen = new Set<string>();
+  const hooksChanged = !isDeepStrictEqual(ownProperty(before, "hooks") ?? null, ownProperty(after, "hooks") ?? null);
+
+  const checkField = (pathLabel: string, beforeVal: unknown, afterVal: unknown) => {
+    if (!Array.isArray(afterVal)) {
+      return;
+    }
+    const fieldChanged = !isDeepStrictEqual(beforeVal ?? null, afterVal);
+    const beforeEntries = Array.isArray(beforeVal) ? beforeVal : [];
+    for (const entry of afterVal) {
+      if (typeof entry !== "string") {
+        continue;
+      }
+      const refusal = describeTrustedRelayHookPolicyRefusal(entry, after);
+      if (!refusal) {
+        continue;
+      }
+      const alreadyDisallowed =
+        !fieldChanged &&
+        !hooksChanged &&
+        beforeEntries.includes(entry) &&
+        describeTrustedRelayHookPolicyRefusal(entry, before) !== null;
+      if (alreadyDisallowed) {
+        continue;
+      }
+      const line = `${pathLabel}: ${refusal}`;
+      if (!seen.has(line)) {
+        seen.add(line);
+        refusals.push(line);
+      }
+    }
+  };
+
+  checkField(
+    "agents.defaults.trustedRelayHooks",
+    ownProperty(ownProperty(ownProperty(before, "agents"), "defaults"), "trustedRelayHooks"),
+    ownProperty(ownProperty(ownProperty(after, "agents"), "defaults"), "trustedRelayHooks"),
+  );
+
+  const beforeAgents = agentPropertyMap(before, "trustedRelayHooks");
+  const afterAgents = agentPropertyMap(after, "trustedRelayHooks");
+  for (const [key, afterValues] of afterAgents.entries()) {
+    const beforeValues = beforeAgents.get(key) ?? [];
+    for (let i = 0; i < afterValues.length; i++) {
+      checkField(`agents.list[${key}].trustedRelayHooks`, beforeValues[i], afterValues[i]);
+    }
+  }
+
+  return refusals;
+}
+
 /**
  * The `outsideRelayTargets`, `trustedRelayHooks`, and trusted `hooks.mappings`
  * paths that an agent config write would set, change, or remove.
@@ -365,18 +725,6 @@ export function changedOperatorOnlyOutsideRelayPaths(before: unknown, after: unk
     const afterTransformsDir = ownProperty(ownProperty(after, "hooks"), "transformsDir");
     if (!isDeepStrictEqual(beforeTransformsDir ?? null, afterTransformsDir ?? null)) {
       changed.push("hooks.transformsDir");
-    }
-    if (trustedMappingIds.has("gmail")) {
-      const beforePresets = ownProperty(ownProperty(before, "hooks"), "presets");
-      const afterPresets = ownProperty(ownProperty(after, "hooks"), "presets");
-      if (!isDeepStrictEqual(beforePresets ?? null, afterPresets ?? null)) {
-        changed.push("hooks.presets");
-      }
-      const beforeGmail = ownProperty(ownProperty(before, "hooks"), "gmail");
-      const afterGmail = ownProperty(ownProperty(after, "hooks"), "gmail");
-      if (!isDeepStrictEqual(beforeGmail ?? null, afterGmail ?? null)) {
-        changed.push("hooks.gmail");
-      }
     }
   }
   return changed;

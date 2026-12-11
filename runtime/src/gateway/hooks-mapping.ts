@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { formatTrustedMappingHookId } from "../canon/outside-relay-targets.js";
+import {
+  describeMailCarryingHookMapping,
+  formatTrustedMappingHookId,
+  isMailHookPayload,
+} from "../canon/outside-relay-targets.js";
 import { isWithin } from "../canon/paths.js";
 import { CONFIG_PATH, type HookMappingConfig, type HooksConfig } from "../config/config.js";
 import { importFileModule, resolveFunctionModuleExport } from "../hooks/module-loader.js";
@@ -10,6 +14,8 @@ export type HookMappingResolved = {
   id: string;
   /** True only when the mapping declared an explicit `id` (never positional `mapping-N`). */
   hasExplicitId: boolean;
+  /** True when the mapping is the Gmail preset or carries/may carry mail (never stamped as a trusted hookSourceId). */
+  carriesMail?: boolean;
   matchPath?: string;
   matchSource?: string;
   action: "wake" | "agent" | "notify";
@@ -121,9 +127,9 @@ type HookTransformFn = (ctx: HookMappingContext) => HookTransformResult | Promis
 export function resolveHookMappings(hooks?: HooksConfig, opts?: { configDir?: string }): HookMappingResolved[] {
   const presets = hooks?.presets ?? [];
   const gmailAllowUnsafe = hooks?.gmail?.allowUnsafeExternalContent;
-  const mappings: HookMappingConfig[] = [];
+  const mappings: Array<{ config: HookMappingConfig; fromMailPreset: boolean }> = [];
   if (hooks?.mappings) {
-    mappings.push(...hooks.mappings);
+    mappings.push(...hooks.mappings.map((config) => ({ config, fromMailPreset: false })));
   }
   for (const preset of presets) {
     const presetMappings = hookPresetMappings[preset];
@@ -133,13 +139,16 @@ export function resolveHookMappings(hooks?: HooksConfig, opts?: { configDir?: st
     if (preset === "gmail" && typeof gmailAllowUnsafe === "boolean") {
       mappings.push(
         ...presetMappings.map((mapping) => ({
-          ...mapping,
-          allowUnsafeExternalContent: gmailAllowUnsafe,
+          config: {
+            ...mapping,
+            allowUnsafeExternalContent: gmailAllowUnsafe,
+          },
+          fromMailPreset: true,
         })),
       );
       continue;
     }
-    mappings.push(...presetMappings);
+    mappings.push(...presetMappings.map((config) => ({ config, fromMailPreset: preset === "gmail" })));
   }
   if (mappings.length === 0) {
     return [];
@@ -149,7 +158,9 @@ export function resolveHookMappings(hooks?: HooksConfig, opts?: { configDir?: st
   const transformsRootDir = path.join(configDir, "hooks", "transforms");
   const transformsDir = resolveOptionalContainedPath(transformsRootDir, hooks?.transformsDir, "Hook transformsDir");
 
-  return mappings.map((mapping, index) => normalizeHookMapping(mapping, index, transformsDir));
+  return mappings.map((entry, index) =>
+    normalizeHookMapping(entry.config, index, transformsDir, hooks, entry.fromMailPreset),
+  );
 }
 
 export async function applyHookMappings(
@@ -185,16 +196,26 @@ export async function applyHookMappings(
     if (!merged.ok || merged.action === null) {
       return merged;
     }
-    const mappingId = mapping.hasExplicitId ? formatTrustedMappingHookId(mapping.id) : undefined;
+    const mappingId =
+      mapping.hasExplicitId && !mapping.carriesMail && !isMailHookPayload(ctx.payload)
+        ? formatTrustedMappingHookId(mapping.id)
+        : undefined;
     return { ...merged, ...(mappingId ? { mappingId } : {}) };
   }
   return null;
 }
 
-function normalizeHookMapping(mapping: HookMappingConfig, index: number, transformsDir: string): HookMappingResolved {
+function normalizeHookMapping(
+  mapping: HookMappingConfig,
+  index: number,
+  transformsDir: string,
+  hooks?: HooksConfig,
+  fromMailPreset = false,
+): HookMappingResolved {
   const explicitId = mapping.id?.trim() || "";
   const id = explicitId || `mapping-${index + 1}`;
   const hasExplicitId = explicitId.length > 0;
+  const carriesMail = fromMailPreset || describeMailCarryingHookMapping(mapping, hooks) !== null;
   const matchPath = normalizeMatchPath(mapping.match?.path);
   const matchSource = mapping.match?.source?.trim();
   const action = mapping.action ?? "agent";
@@ -209,6 +230,7 @@ function normalizeHookMapping(mapping: HookMappingConfig, index: number, transfo
   return {
     id,
     hasExplicitId,
+    ...(carriesMail ? { carriesMail: true } : {}),
     matchPath,
     matchSource,
     action,
