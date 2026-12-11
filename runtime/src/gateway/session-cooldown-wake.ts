@@ -1,5 +1,6 @@
 import {
   deliverDurableWake,
+  DURABLE_WAKE_MAX_AGE_MS,
   forgetDurableWake,
   forgetDurableWakes,
   listDurableWakes,
@@ -359,6 +360,10 @@ export function createSessionCooldownWakeHandler(deps: SessionCooldownWakeDeps =
         ? `cooldown-reset ${record.sessionKey} until ${payload.dueAtIso}`
         : `${SESSION_COOLDOWN_WAKE_KIND} ${record.idempotencyKey}`;
     },
+    expiresAt: (record) => {
+      const payload = readPayload(record);
+      return payload ? Math.max(record.createdAt, payload.until) + DURABLE_WAKE_MAX_AGE_MS : undefined;
+    },
     ...(deps.send ? { send: deps.send } : {}),
     reload: async (record): Promise<DurableWakeAction> => {
       const payload = readPayload(record);
@@ -396,6 +401,7 @@ export function createSessionCooldownWakeHandler(deps: SessionCooldownWakeDeps =
               void (async () => {
                 const stillLive = liveWaitingEntry(live.canonicalKey, payload.until, deps);
                 if (!stillLive) {
+                  forgetDurableWake(record.idempotencyKey);
                   resolve(undefined);
                   return;
                 }
@@ -414,7 +420,7 @@ export function createSessionCooldownWakeHandler(deps: SessionCooldownWakeDeps =
           deps,
         );
       });
-      return { action: "rearm", finished };
+      return { action: "rearm", finished, preserveAttempts: true };
     },
   };
 }
