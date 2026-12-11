@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import "../../agents/test-helpers/fast-coding-tools.js";
 import { resolveAttemptPromptOptions } from "../../agents/pi-embedded-runner/run/attempt-prompt-isolation.js";
 import { createPlayerOneCodingTools } from "../../agents/pi-tools.js";
+import { isOwnerOnlyToolName } from "../../agents/tools/policy/owner-only.js";
+import { gateToolLoad } from "../../agents/tools/policy/tools-load-gate.js";
 import { inputProvenanceAllowsCommands, type InputProvenance } from "../../sessions/input-provenance.js";
 import {
   clearFastTestEnv,
+  compactEmbeddedPiSessionMock,
   ensureAgentWorkspaceMock,
   loadRunCronIsolatedAgentTurn,
   resetRunCronIsolatedAgentTurnHarness,
@@ -202,6 +205,7 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
       messageOrigin?: string;
       inputProvenance?: InputProvenance;
     };
+    expect(call?.senderIsOwner).toBe(false);
     expect(call?.messageOrigin).toBe("hook");
     expect(call?.inputProvenance).toEqual({
       kind: "internal_system",
@@ -213,5 +217,164 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     expect(resolveAttemptPromptOptions({ inputProvenance: call?.inputProvenance, images: [] })).toEqual({
       expandPromptTemplates: false,
     });
+  });
+
+  it("drops senderIsOwner on hook turns (direct, mapping, gmail preset, registry webhook) for both run and fallback compaction, and strips owner-only tools (T-1211)", async () => {
+    const hookCases = [
+      {
+        label: "direct /hooks/agent",
+        params: {
+          ...makeParams(),
+          sessionKey: "hook:direct-1",
+          messageOrigin: "hook" as const,
+          job: {
+            ...(makeJob() as object),
+            payload: { kind: "agentTurn", message: "direct webhook", externalContentSource: "webhook" },
+          } as never,
+        },
+      },
+      {
+        label: "mapping hook",
+        params: {
+          ...makeParams(),
+          sessionKey: "agent:main:hook:mapping-alerts",
+          messageOrigin: "hook" as const,
+          hookSourceId: "mapping:alerts",
+          job: {
+            ...(makeJob() as object),
+            payload: { kind: "agentTurn", message: "mapped alert", externalContentSource: "webhook" },
+          } as never,
+        },
+      },
+      {
+        label: "gmail preset hook",
+        params: {
+          ...makeParams(),
+          sessionKey: "hook:gmail:msg-1",
+          messageOrigin: "hook" as const,
+          job: {
+            ...(makeJob() as object),
+            payload: { kind: "agentTurn", message: "incoming mail", externalContentSource: "gmail" },
+          } as never,
+        },
+      },
+      {
+        label: "registry webhook",
+        params: {
+          ...makeParams(),
+          sessionKey: "agent:main:hook:whk-1",
+          messageOrigin: "hook" as const,
+          hookSourceId: "webhook:whk_4ee1697683f520874409db9f",
+          job: {
+            ...(makeJob() as object),
+            payload: { kind: "agentTurn", message: "registry webhook", externalContentSource: "webhook" },
+          } as never,
+        },
+      },
+    ];
+
+    for (const testCase of hookCases) {
+      runEmbeddedPiAgentMock.mockClear();
+      compactEmbeddedPiSessionMock.mockClear();
+      runWithModelFallbackMock.mockImplementationOnce(async ({ provider, model, run, beforeUndersizedCandidate }) => {
+        await beforeUndersizedCandidate?.({ provider, model, contextWindowTokens: 32_000 });
+        const result = await run(provider, model);
+        return { result, provider, model, attempts: [] };
+      });
+
+      await runCronIsolatedAgentTurn(testCase.params);
+
+      expect(runEmbeddedPiAgentMock, `${testCase.label}: run`).toHaveBeenCalledTimes(1);
+      expect(compactEmbeddedPiSessionMock, `${testCase.label}: compact`).toHaveBeenCalledTimes(1);
+      const runCall = runEmbeddedPiAgentMock.mock.calls[0]?.[0] as {
+        senderIsOwner?: boolean;
+        messageOrigin?: string;
+        bashElevated?: unknown;
+      };
+      const compactCall = compactEmbeddedPiSessionMock.mock.calls[0]?.[0] as {
+        senderIsOwner?: boolean;
+      };
+      expect(runCall?.senderIsOwner, `${testCase.label}: run senderIsOwner`).toBe(false);
+      expect(compactCall?.senderIsOwner, `${testCase.label}: compact senderIsOwner`).toBe(false);
+      expect(runCall?.messageOrigin, `${testCase.label}: messageOrigin`).toBe("hook");
+      expect(runCall?.bashElevated, `${testCase.label}: bashElevated`).toBeUndefined();
+
+      const toolNames = createPlayerOneCodingTools({ senderIsOwner: runCall?.senderIsOwner }).map((tool) => tool.name);
+      expect(toolNames, `${testCase.label}: oc_cron stripped`).not.toContain("oc_cron");
+      expect(toolNames, `${testCase.label}: gateway stripped`).not.toContain("gateway");
+
+      const loadGate = gateToolLoad({
+        names: ["oc_cron", "gateway", "webhook", "read"],
+        agentId: "main",
+        allowlist: null,
+        isOwner: runCall?.senderIsOwner === true,
+        isOwnerOnly: isOwnerOnlyToolName,
+      });
+      expect(loadGate.ownerOnly, `${testCase.label}: tools_load ownerOnly`).toEqual(["oc_cron", "gateway", "webhook"]);
+      expect(loadGate.permitted, `${testCase.label}: tools_load permitted`).toEqual(["read"]);
+    }
+  });
+
+  it("keeps senderIsOwner=true on operator-scheduled cron jobs (run and fallback compaction) while dropping it on contact-made cron jobs (T-1211)", async () => {
+    const operatorJob = {
+      ...(makeJob() as object),
+      payload: { kind: "agentTurn", message: "daily report", origin: "operator" },
+    } as never;
+
+    runWithModelFallbackMock.mockImplementationOnce(async ({ provider, model, run, beforeUndersizedCandidate }) => {
+      await beforeUndersizedCandidate?.({ provider, model, contextWindowTokens: 32_000 });
+      const result = await run(provider, model);
+      return { result, provider, model, attempts: [] };
+    });
+
+    await runCronIsolatedAgentTurn({
+      ...makeParams(),
+      job: operatorJob,
+      sessionKey: "cron:operator-daily",
+    });
+
+    const opRun = runEmbeddedPiAgentMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+      messageOrigin?: string;
+    };
+    const opCompact = compactEmbeddedPiSessionMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+    };
+    expect(opRun?.messageOrigin).toBe("operator");
+    expect(opRun?.senderIsOwner).toBe(true);
+    expect(opCompact?.senderIsOwner).toBe(true);
+    const opToolNames = createPlayerOneCodingTools({ senderIsOwner: opRun?.senderIsOwner }).map((tool) => tool.name);
+    expect(opToolNames).toContain("oc_cron");
+    expect(opToolNames).toContain("gateway");
+
+    runEmbeddedPiAgentMock.mockClear();
+    compactEmbeddedPiSessionMock.mockClear();
+    const contactJob = {
+      ...(makeJob() as object),
+      payload: { kind: "agentTurn", message: "contact scheduled", origin: "contact" },
+    } as never;
+
+    runWithModelFallbackMock.mockImplementationOnce(async ({ provider, model, run, beforeUndersizedCandidate }) => {
+      await beforeUndersizedCandidate?.({ provider, model, contextWindowTokens: 32_000 });
+      const result = await run(provider, model);
+      return { result, provider, model, attempts: [] };
+    });
+
+    await runCronIsolatedAgentTurn({
+      ...makeParams(),
+      job: contactJob,
+      sessionKey: "cron:contact-job",
+    });
+
+    const contactRun = runEmbeddedPiAgentMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+      messageOrigin?: string;
+    };
+    const contactCompact = compactEmbeddedPiSessionMock.mock.calls[0]?.[0] as {
+      senderIsOwner?: boolean;
+    };
+    expect(contactRun?.messageOrigin).toBe("contact");
+    expect(contactRun?.senderIsOwner).toBe(false);
+    expect(contactCompact?.senderIsOwner).toBe(false);
   });
 });
