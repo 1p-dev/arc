@@ -116,4 +116,33 @@ describe("exec agent runtime environment", () => {
       tools.restore();
     }
   });
+
+  it("passes XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS to vault-native children while scrubbing secrets", async () => {
+    const bus = captureEnv(["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]);
+    process.env.XDG_RUNTIME_DIR = "/run/user/1000";
+    process.env.DBUS_SESSION_BUS_ADDRESS = "unix:path=/run/user/1000/bus";
+    try {
+      const tool = createExecTool({
+        host: "gateway",
+        security: "full",
+        ask: "off",
+        agentId: "worker-a",
+        allowBackground: false,
+        cwd: workspaceDir,
+      });
+      const command =
+        'node -e "process.stdout.write(JSON.stringify([' +
+        "process.env.XDG_RUNTIME_DIR || ''," +
+        "process.env.DBUS_SESSION_BUS_ADDRESS || ''," +
+        "process.env.OPENAI_API_KEY || ''," +
+        "process.env.SSH_AUTH_SOCK || ''" +
+        ']))"';
+      const result = await tool.execute("session-bus-env", { command });
+      const text = result.content.find((item) => item.type === "text")?.text ?? "";
+
+      expect(JSON.parse(text.trim())).toEqual(["/run/user/1000", "unix:path=/run/user/1000/bus", "", ""]);
+    } finally {
+      bus.restore();
+    }
+  });
 });
