@@ -2,8 +2,10 @@
  * The wake a lock change owes a session, as the session-input delivery the
  * timer's callbacks use (`gateway/server-cron.ts`, `deliverSessionInput`): a
  * typed system turn into the session's own chat, keyed so a repeat after a
- * restart lands once. `interrupt` joins a running turn at its next safe
- * steering boundary; `wake` takes the next turn, which wakes an idle session.
+ * restart lands once. A `granted` notice always uses `steerMode: "interrupt"`
+ * so a waiter that stayed in a running turn receives the grant at its next
+ * safe steering boundary and an idle waiter still wakes immediately on FIFO
+ * fallback; `wakeMode` (`on_expire`) governs timeout and break notices.
  * The text is the model's; the chat shows the short `uiMessage`.
  */
 
@@ -11,6 +13,22 @@ import type { DeliverSessionInputParams } from "../agents/session-input/types.js
 import type { LockNotice, LockRow } from "./types.js";
 
 export const LOCK_SYSTEM_ENTRY_TYPE = "lock" as const;
+
+/** Stable session-input idempotency key for one claim's notice. */
+export function lockNoticeIdempotencyKey(claimId: string, notice: LockNotice): string {
+  return `lock:${claimId}:${notice}`;
+}
+
+/** The claim id carried by a `granted` lock notice, or undefined for any other input. */
+export function lockGrantClaimId(input: DeliverSessionInputParams["input"]): string | undefined {
+  if (input.kind !== "system" || input.type !== LOCK_SYSTEM_ENTRY_TYPE) {
+    return undefined;
+  }
+  if (input.data?.event !== "granted") {
+    return undefined;
+  }
+  return typeof input.data.claimId === "string" && input.data.claimId.trim() ? input.data.claimId.trim() : undefined;
+}
 
 const RELEASE_HINT = (resource: string) => `lock(action:"release", resource:${JSON.stringify(resource)})`;
 
@@ -57,7 +75,7 @@ export function lockNoticeDelivery(row: LockRow, notice: LockNotice): DeliverSes
   const { text, uiMessage } = lines(row, notice);
   return {
     sessionKey: row.sessionKey,
-    idempotencyKey: `lock:${row.id}:${notice}`,
+    idempotencyKey: lockNoticeIdempotencyKey(row.id, notice),
     input: {
       kind: "system",
       type: LOCK_SYSTEM_ENTRY_TYPE,
@@ -71,6 +89,6 @@ export function lockNoticeDelivery(row: LockRow, notice: LockNotice): DeliverSes
         uiMessage,
       },
     },
-    ...(row.wakeMode === "interrupt" ? { steerMode: "interrupt" as const } : {}),
+    ...(notice === "granted" || row.wakeMode === "interrupt" ? { steerMode: "interrupt" as const } : {}),
   };
 }

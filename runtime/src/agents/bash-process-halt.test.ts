@@ -41,6 +41,7 @@ vi.mock("./session-input/system-delivery.js", () => ({
     delivered.push({ sessionKey: params.sessionKey, idempotencyKey: params.idempotencyKey });
     return { status: "queued" };
   }),
+  cancelSystemSessionInput: vi.fn(async () => ({ cancelled: false as const, reason: "missing" as const })),
 }));
 
 // These tests are about the halt, not the exec memory guard. Exec admission

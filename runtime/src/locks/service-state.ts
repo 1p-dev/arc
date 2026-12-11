@@ -5,12 +5,13 @@
  */
 
 import crypto from "node:crypto";
-import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
+import { cancelSystemSessionInput, deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 export type LockServiceDeps = {
   now: () => number;
   deliver: typeof deliverSystemSessionInput;
+  cancel?: typeof cancelSystemSessionInput;
   newId: () => string;
 };
 
@@ -30,6 +31,7 @@ export type ServiceState = {
 const defaultDeps: LockServiceDeps = {
   now: () => Date.now(),
   deliver: deliverSystemSessionInput,
+  cancel: cancelSystemSessionInput,
   newId: () => crypto.randomUUID(),
 };
 
@@ -41,7 +43,18 @@ export const lockServiceState = resolveGlobalSingleton<ServiceState>(Symbol.for(
 
 /** Test seam: the clock, the delivery and the ids. Null restores the defaults. */
 export function setLockServiceDepsForTests(deps: Partial<LockServiceDeps> | null): void {
-  lockServiceState.deps = deps ? { ...defaultDeps, ...deps } : defaultDeps;
+  if (!deps) {
+    lockServiceState.deps = defaultDeps;
+    return;
+  }
+  // Tests that stub `deliver` without a bound gateway session-input runtime
+  // should not hit the default gateway `cancel` unless they supply one.
+  const clearDefaultCancel = deps.deliver !== undefined && !("cancel" in deps);
+  lockServiceState.deps = {
+    ...defaultDeps,
+    ...(clearDefaultCancel ? { cancel: undefined } : {}),
+    ...deps,
+  };
 }
 
 /** The service's clock, for anything that shows time left. */
