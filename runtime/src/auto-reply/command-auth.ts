@@ -494,14 +494,21 @@ export function resolveCommandAuthorization(params: {
   });
   // A sender the ingress could not verify (`SenderIdentityUnverified`) matches
   // nobody: a forged From must not borrow the owner's identity, here or
-  // through the session's inherited stamp below.
+  // through the session's inherited stamp below. Inbound email never counts as
+  // the owner or an authorized command sender at all (D-1211), whatever DMARC
+  // or `commands.ownerAllowFrom` / `commands.allowFrom` say.
   const identityUnverified = ctx.SenderIdentityUnverified === true;
+  const isEmailChannel =
+    providerId === "email" ||
+    normalizeMessageChannel(ctx.Provider) === "email" ||
+    normalizeMessageChannel(ctx.Surface) === "email" ||
+    normalizeMessageChannel(ctx.OriginatingChannel) === "email";
   const matchedSender =
-    ownerList.length && !identityUnverified
+    ownerList.length && !identityUnverified && !isEmailChannel
       ? senderCandidates.find((candidate) => ownerList.includes(candidate))
       : undefined;
   const matchedCommandOwner =
-    ownerCandidatesForCommands.length && !identityUnverified
+    ownerCandidatesForCommands.length && !identityUnverified && !isEmailChannel
       ? senderCandidates.find((candidate) => ownerCandidatesForCommands.includes(candidate))
       : undefined;
   const senderId = matchedSender ?? senderCandidates[0];
@@ -509,8 +516,9 @@ export function resolveCommandAuthorization(params: {
   const enforceOwner = Boolean(
     plugin?.commands?.enforceOwnerForCommands ?? resolveFallbackCommandOptions(providerId).enforceOwnerForCommands,
   );
-  const senderIsOwnerByIdentity = Boolean(matchedSender);
-  const senderIsOwnerByTrustedRunAuthority = ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
+  const senderIsOwnerByIdentity = !isEmailChannel && Boolean(matchedSender);
+  const senderIsOwnerByTrustedRunAuthority =
+    !isEmailChannel && ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
   // Any owner list at all gates owner-only commands, on a channel it names nobody on too: there the sender is not the
   // owner, and the commands never fall back to the channel's own senders (the #208 second look, item 14).
   const ownerAllowlistConfigured = ownerAllowFromConfigured(cfg.commands?.ownerAllowFrom);
@@ -524,7 +532,7 @@ export function resolveCommandAuthorization(params: {
   // connection relaying it happens to be admin-scoped.
   const ownerAuthority = resolveSessionOwnerAuthority({
     sessionOwnerAuthority: ctx.SessionOwnerAuthority,
-    senderIsExternalUser: identityUnverified || ctx.SenderIsExternalUser,
+    senderIsExternalUser: identityUnverified || isEmailChannel || ctx.SenderIsExternalUser,
     // The provenance the ingress declared, so the resolver's remote-peer rule
     // applies on this path too rather than only on the two gateway methods.
     ...(ctx.InputProvenance ? { senderProvenanceKind: ctx.InputProvenance.kind } : {}),
@@ -537,10 +545,10 @@ export function resolveCommandAuthorization(params: {
       fromSoftware: ctx.SenderIsSoftware === true,
     },
   });
-  const senderIsOwner = ownerAuthority.isOwner;
+  const senderIsOwner = isEmailChannel ? false : ownerAuthority.isOwner;
   const requireOwner = enforceOwner || ownerAllowlistConfigured;
   const isOwnerForCommands =
-    ctx.SenderIsApp === true || ctx.SenderIsSoftware === true
+    isEmailChannel || ctx.SenderIsApp === true || ctx.SenderIsSoftware === true
       ? false
       : !requireOwner
         ? true
@@ -551,7 +559,9 @@ export function resolveCommandAuthorization(params: {
   // If commands.allowFrom is configured, use it for command authorization
   // Otherwise, fall back to existing behavior (channel allowFrom + owner checks)
   let isAuthorizedSender: boolean;
-  if (commandsAllowFromList !== null) {
+  if (isEmailChannel) {
+    isAuthorizedSender = false;
+  } else if (commandsAllowFromList !== null) {
     // commands.allowFrom is configured - use it for authorization
     const commandsAllowAll = commandsAllowFromList.some((entry) => entry.trim() === "*");
     const matchedCommandsAllowFrom =

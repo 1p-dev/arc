@@ -76,11 +76,18 @@ describe("operator channel: a sender the channel could not verify", () => {
     emitProviderEvent.mockClear();
   });
 
-  it("is matched against open questions and approvals when verified", async () => {
+  it("never matches email against exec approvals even when verified, while verified non-email channels still match", async () => {
     const claim = install();
     await expect(claim(reply())).resolves.toEqual({ handled: false });
-    expect(answerExecApprovalChoice).toHaveBeenCalledTimes(1);
+    expect(answerExecApprovalChoice).not.toHaveBeenCalled();
     expect(onInbound).toHaveBeenCalledTimes(1);
+
+    // Control: a verified non-email channel (telegram) still checks exec approvals.
+    await expect(
+      claim(reply({ channel: "telegram", conversationId: "12345", senderId: "12345" })),
+    ).resolves.toEqual({ handled: false });
+    expect(answerExecApprovalChoice).toHaveBeenCalledTimes(1);
+    expect(onInbound).toHaveBeenCalledTimes(2);
   });
 
   it("answers nothing when unverified, and its message still goes on", async () => {

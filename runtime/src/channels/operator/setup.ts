@@ -217,6 +217,10 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         // A sender the channel could not verify answers nothing: an email
         // forged in the operator's name must not settle their questions or
         // approvals. It goes on to its conversation and to flows as before.
+        // Inbound email never counts as the operator (D-1211), so exec
+        // approvals, card buttons, and operator choice/explain values never
+        // match over email even when DMARC passes.
+        const isEmailChannel = channel.trim().toLowerCase() === "email";
         const senderUnverified = event?.senderIdentityUnverified === true;
         if (senderUnverified) {
           api.logger.info(
@@ -246,6 +250,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         // card answers, when the operator pressed it, and claimed either way.
         if (
           !senderUnverified &&
+          !isEmailChannel &&
           (await answerExecApprovalChoice({
             content: answerContent,
             channel,
@@ -263,6 +268,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         // the card's own path, and claimed either way (ui-cards/channels).
         if (
           !senderUnverified &&
+          !isEmailChannel &&
           (await claimCardChoiceInbound({
             channel,
             content: answerContent,
@@ -281,7 +287,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         // dispatch go to the handlers above). It answers the question it names
         // and is claimed, because a button press is not something to say to the
         // conversation's agent.
-        const choice = senderUnverified ? null : parseOperatorChoiceValue(answerContent);
+        const choice = senderUnverified || isEmailChannel ? null : parseOperatorChoiceValue(answerContent);
         if (choice) {
           await answerOperatorChoice({
             api,
@@ -295,7 +301,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         }
         // A pressed "Explain more", the same way: it answers nothing, asks the
         // chat that asked to explain the question, and is claimed.
-        const explain = senderUnverified ? null : parseOperatorExplainValue(answerContent);
+        const explain = senderUnverified || isEmailChannel ? null : parseOperatorExplainValue(answerContent);
         if (explain) {
           await explainFromButton({
             api,

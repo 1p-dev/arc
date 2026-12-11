@@ -12,9 +12,16 @@
 
 import { randomBytes } from "node:crypto";
 import { resolveConversationBindingRecord } from "../../../bindings/records.js";
+import { getOperatorRequest } from "../../../channels/operator/registry.js";
 import { findExpiredWebhooks, revokeWebhook } from "../../../flowdown/ingress/webhook-registry.js";
 import { completeAskWithReply } from "../../../flowdown/runtime/ask-reply.js";
-import { findChannelByAddress, touchContactLastSeen } from "../../../flowdown/runtime/contacts.js";
+import {
+  findChannelByAddress,
+  getPrimaryContact,
+  MAIN_LIST_ID,
+  touchContactLastSeen,
+  type Contact,
+} from "../../../flowdown/runtime/contacts.js";
 import { getInternalBus, publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { findWinningChildMatcher, matchEvent } from "../../../flowdown/runtime/matcher.js";
 import {
@@ -512,6 +519,32 @@ async function tryCompletePendingAskFromInbound(
     contactId = null;
   }
 
+  // Inbound email never counts as the operator (D-1211): an email from one of
+  // the operator's own addresses cannot settle an ask by matching the primary
+  // operator as a "contact", and an operator-addressed ask is never settled by
+  // email. Non-operator contacts (customers, suppliers) can still answer asks
+  // addressed to them by email.
+  const isEmailChannel = channel.trim().toLowerCase() === "email";
+  let primaryOperator: Contact | null = null;
+  let primaryOperatorEmails: Set<string> | null = null;
+  if (isEmailChannel) {
+    try {
+      primaryOperator = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+    } catch {
+      primaryOperator = null;
+    }
+    primaryOperatorEmails = collectContactEmailAddresses(primaryOperator);
+    const normalizedSender = senderId.trim().toLowerCase();
+    if (
+      (primaryOperator && contactId === primaryOperator.id) ||
+      (normalizedSender &&
+        (primaryOperatorEmails.has(normalizedSender) ||
+          primaryOperatorEmails.has(normalizeEmailForOperatorMatch(normalizedSender))))
+    ) {
+      return null;
+    }
+  }
+
   // Prefer the RAW body (it keeps the quoted original a reply carries) over the
   // agent-facing text (which has the quote stripped), so a code tucked in the
   // original body survives the round-trip when the channel surfaces it.
@@ -526,6 +559,9 @@ async function tryCompletePendingAskFromInbound(
     subject: typeof payload.subject === "string" ? payload.subject : null,
   });
   if (!ask) {
+    return null;
+  }
+  if (isEmailChannel && isOperatorAddressedFlowAsk(ask, primaryOperator, primaryOperatorEmails ?? new Set())) {
     return null;
   }
 
@@ -544,6 +580,96 @@ async function tryCompletePendingAskFromInbound(
   const replyText = (rawBody || plainText || "").trim();
   await completeAskWithReply(ask, replyText, replyPayload, "internal:channel-dispatcher");
   return { correlationId: ask.correlationId, ownerRunId: ask.ownerRunId };
+}
+
+function normalizeEmailForOperatorMatch(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  const at = trimmed.indexOf("@");
+  if (at <= 0) {
+    return trimmed;
+  }
+  const local = trimmed.slice(0, at);
+  const plus = local.indexOf("+");
+  return plus > 0 ? `${local.slice(0, plus)}${trimmed.slice(at)}` : trimmed;
+}
+
+function collectContactEmailAddresses(contact: Contact | null): Set<string> {
+  const out = new Set<string>();
+  if (!contact?.channels) {
+    return out;
+  }
+  for (const ch of contact.channels) {
+    if (ch.channel?.trim().toLowerCase() === "email" && typeof ch.address === "string" && ch.address.trim()) {
+      const lower = ch.address.trim().toLowerCase();
+      out.add(lower);
+      out.add(normalizeEmailForOperatorMatch(lower));
+    }
+  }
+  return out;
+}
+
+function isOperatorAddressedFlowAsk(
+  ask: { target?: unknown; metadata?: unknown },
+  primaryOperator: Contact | null,
+  primaryOperatorEmails: ReadonlySet<string>,
+): boolean {
+  const target = isPlainObject(ask.target) ? ask.target : null;
+  const original = target && isPlainObject(target.original) ? target.original : null;
+  if (original?.kind === "operator") {
+    return true;
+  }
+  if (primaryOperator && original?.kind === "contact" && original.id === primaryOperator.id) {
+    return true;
+  }
+  const destinations: Array<Record<string, unknown>> = [];
+  if (target && isPlainObject(target.resolved)) {
+    destinations.push(target.resolved);
+  }
+  if (target && Array.isArray(target.resolvedDestinations)) {
+    for (const item of target.resolvedDestinations) {
+      if (isPlainObject(item)) {
+        destinations.push(item);
+      }
+    }
+  }
+  for (const dest of destinations) {
+    if (primaryOperator && typeof dest.contactId === "string" && dest.contactId === primaryOperator.id) {
+      return true;
+    }
+    if (
+      typeof dest.channel === "string" &&
+      dest.channel.trim().toLowerCase() === "email" &&
+      typeof dest.address === "string" &&
+      dest.address.trim()
+    ) {
+      const lower = dest.address.trim().toLowerCase();
+      if (primaryOperatorEmails.has(lower) || primaryOperatorEmails.has(normalizeEmailForOperatorMatch(lower))) {
+        return true;
+      }
+    }
+  }
+  const metadata = isPlainObject(ask.metadata) ? ask.metadata : null;
+  const operatorRequestId =
+    typeof metadata?.operatorRequestId === "string" ? metadata.operatorRequestId.trim() : "";
+  if (operatorRequestId) {
+    try {
+      const req = getOperatorRequest(operatorRequestId);
+      if (req) {
+        if (req.tags?.includes("recipient:operator")) {
+          return true;
+        }
+        if (primaryOperator && req.recipientContactId === primaryOperator.id) {
+          return true;
+        }
+        if (!req.recipientContactId && !req.tags?.includes("recipient:other")) {
+          return true;
+        }
+      }
+    } catch {
+      // Fall through if operator_requests table is unavailable in an isolated unit test.
+    }
+  }
+  return false;
 }
 
 /**

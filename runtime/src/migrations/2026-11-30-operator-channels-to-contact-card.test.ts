@@ -721,7 +721,13 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
       }),
     ).toBe(false);
 
-    // Operator-verified primary email and Telegram (acct_tg_main) pass BOTH checks.
+    // Operator-verified primary email still routes outbound alerts (`readOperatorChannelConfig`),
+    // but inbound email never counts as the operator (D-1211), so BOTH inbound gates return false.
+    expect(
+      readOperatorChannelConfig(paths).channels.email,
+    ).toEqual(
+      expect.arrayContaining([expect.objectContaining({ address: "operator-primary@example.com" })]),
+    );
     expect(
       isOperatorChannelConfigSender({
         channel: "email",
@@ -729,14 +735,15 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
         senderId: "operator-primary@example.com",
         readConfig: () => readOperatorChannelConfig(paths),
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isConfiguredOperatorChannelTarget({
         channel: "email",
         accountId: "acct_mail_primary",
         conversationId: "operator-primary@example.com",
       }),
-    ).toBe(true);
+    ).toBe(false);
+    // Operator-verified Telegram (acct_tg_main) still passes BOTH checks.
     expect(
       isOperatorChannelConfigSender({
         channel: "telegram",

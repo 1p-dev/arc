@@ -61,6 +61,12 @@ export function ownerEntriesForChannel(params: {
   configuredChannels: readonly string[];
   channelOf?: (prefix: string) => string | null | undefined;
 }): string[] {
+  // Inbound email never carries owner authority (D-1211): an `email:` entry
+  // or a single-channel unprefixed entry never names an owner on email.
+  const normalizedProvider = params.providerId?.trim().toLowerCase();
+  if (normalizedProvider === "email") {
+    return [];
+  }
   const onlyChannel = params.configuredChannels.length === 1 ? params.configuredChannels[0] : undefined;
   const entries: string[] = [];
   for (const value of params.raw ?? []) {
@@ -70,12 +76,19 @@ export function ownerEntriesForChannel(params: {
     }
     const prefixed = ownerEntryChannel(entry, params.channelOf ?? ((prefix) => normalizeAnyChannelId(prefix)));
     if (prefixed) {
+      if (prefixed.channel === "email") {
+        continue;
+      }
       if (prefixed.id && prefixed.id !== "*" && (!params.providerId || prefixed.channel === params.providerId)) {
         entries.push(prefixed.id);
       }
       continue;
     }
-    if (onlyChannel !== undefined && (!params.providerId || onlyChannel === params.providerId)) {
+    if (
+      onlyChannel !== undefined &&
+      onlyChannel !== "email" &&
+      (!params.providerId || onlyChannel === params.providerId)
+    ) {
       entries.push(entry);
     }
   }

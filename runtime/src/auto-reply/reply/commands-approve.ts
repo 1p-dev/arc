@@ -97,6 +97,14 @@ export const NOT_OPERATOR_REPLY = "❌ Only the operator can answer approval car
  * could not verify matches neither.
  */
 function isApprovalOperator(params: Parameters<CommandHandler>[0]): boolean {
+  // Inbound email never counts as the operator (D-1211).
+  if (
+    params.command.channel.trim().toLowerCase() === "email" ||
+    params.ctx.Provider?.trim().toLowerCase() === "email" ||
+    params.ctx.OriginatingChannel?.trim().toLowerCase() === "email"
+  ) {
+    return false;
+  }
   if (params.command.senderIsOwner) {
     return true;
   }

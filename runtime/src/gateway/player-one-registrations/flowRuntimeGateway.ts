@@ -69,6 +69,7 @@ import {
 } from "../../notifications/index.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { projectMembershipSet } from "../../projects/store.js";
+import { wrapExternalContent } from "../../security/external-content.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 /**
  * The half of the Flowdown runtime gateway that needs the plugin api:
@@ -1123,6 +1124,81 @@ export { flowRunInputProvenance };
  * flow's tag and the chat draws it under the flow's name. Without it the
  * `agent` method classified the row as the operator typing in the chat.
  */
+/**
+ * True when a flow run (or any ancestor run it was spawned from) was triggered
+ * by an inbound email. Email-triggered flows keep their maker's origin (Frank,
+ * 27 Nov 2026), but any text they send into a woken agent turn is fenced with
+ * `wrapExternalContent` so email content is never read as the maker's word (D-1211).
+ */
+export function isEmailTriggeredFlowRun(
+  run: Pick<FlowRun, "id" | "inputs" | "parentRunId"> | null | undefined,
+  readRun: (runId: string) => FlowRun | null = getRun,
+): boolean {
+  const visited = new Set<string>();
+  let current: Pick<FlowRun, "id" | "inputs" | "parentRunId"> | null | undefined = run;
+  for (let depth = 0; depth < 16 && current; depth++) {
+    if (current.id) {
+      if (visited.has(current.id)) {
+        break;
+      }
+      visited.add(current.id);
+    }
+    if (inputsIndicateEmailTrigger(current.inputs)) {
+      return true;
+    }
+    const parentId = typeof current.parentRunId === "string" ? current.parentRunId.trim() : "";
+    if (!parentId) {
+      break;
+    }
+    try {
+      current = readRun(parentId);
+    } catch {
+      break;
+    }
+  }
+  return false;
+}
+
+function inputsIndicateEmailTrigger(inputs: unknown): boolean {
+  if (!isPlainObject(inputs)) {
+    return false;
+  }
+  const trigger = isPlainObject(inputs.trigger) ? inputs.trigger : null;
+  const declaration = trigger && isPlainObject(trigger.declaration) ? trigger.declaration : null;
+  const payload = isPlainObject(inputs.payload) ? inputs.payload : null;
+  const payloadMessage = payload && isPlainObject(payload.message) ? payload.message : null;
+
+  const channels = [
+    declaration?.channel,
+    trigger?.channel,
+    payload?.channel,
+    payloadMessage?.channel,
+  ];
+  if (channels.some((value) => typeof value === "string" && value.trim().toLowerCase() === "email")) {
+    return true;
+  }
+  const providers = [declaration?.providerId, trigger?.providerId];
+  return providers.some(
+    (value) => typeof value === "string" && value.trim().toLowerCase().startsWith("channel-message-email-"),
+  );
+}
+
+function isEmailTriggeredFlowRunById(runId: string): boolean {
+  try {
+    return isEmailTriggeredFlowRun(getRun(runId));
+  } catch {
+    return false;
+  }
+}
+
+function fenceFlowEmailText(text: string, flowName: string): string {
+  return wrapExternalContent(text, {
+    source: "email",
+    sender: `flow:${flowName}`,
+    includeWarning: true,
+  });
+}
+
 export async function injectMessageIntoSession(
   api: PlayerOnePluginApi,
   args: {
@@ -1141,15 +1217,18 @@ export async function injectMessageIntoSession(
   status: "queued" | "duplicate" | "processed" | "dropped";
   sessionKey: string;
 }> {
+  const deliveredMessage = isEmailTriggeredFlowRunById(args.runId)
+    ? fenceFlowEmailText(args.message, args.flowName)
+    : args.message;
   appendRuntimeEvent(args.runId, "session_inject", {
     sessionKey: args.sessionKey,
-    chars: args.message.length,
+    chars: deliveredMessage.length,
     idempotencyKey: args.idempotencyKey,
   });
   const receipt = await api.runtime.sessionInput.deliver({
     sessionKey: args.sessionKey,
     idempotencyKey: args.idempotencyKey,
-    input: { kind: "user", text: args.message, inputProvenance: flowInputProvenance(args) },
+    input: { kind: "user", text: deliveredMessage, inputProvenance: flowInputProvenance(args) },
   });
   return {
     ok: true,
@@ -1338,6 +1417,7 @@ export async function callAgent(
   const agentId =
     typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : DEFAULT_RAW_LLM_AGENT_ID;
   const userPrompt = requiredString(params.prompt, "prompt");
+  const fencedUserPrompt = isEmailTriggeredFlowRun(run) ? fenceFlowEmailText(userPrompt, run.flowName) : userPrompt;
   // Optional: auto-prepend skill bodies. The artifact passes config.skills
   // through as options.skills; we resolve to text and inline. This replaces
   // the older "tell the LLM to call skills_load" pattern that leaked
@@ -1345,7 +1425,8 @@ export async function callAgent(
   // § 6 and engram/inbox/2026-05-18-skills-as-runtime-injection.md).
   const skillNames = Array.isArray(params.skills) ? parseSkillNames(params.skills) : [];
   const resolvedSkills = skillNames.length > 0 ? await resolveSkillsForRun(run, skillNames) : [];
-  const prompt = resolvedSkills.length > 0 ? `${buildSkillsPreamble(resolvedSkills)}${userPrompt}` : userPrompt;
+  const prompt =
+    resolvedSkills.length > 0 ? `${buildSkillsPreamble(resolvedSkills)}${fencedUserPrompt}` : fencedUserPrompt;
   const timeoutMs = params.timeoutMs == null ? 300_000 : numberParam(params.timeoutMs, "timeoutMs");
   const responseFormat = parseResponseFormat(params.responseFormat);
   const maxValidationAttempts = Math.max(

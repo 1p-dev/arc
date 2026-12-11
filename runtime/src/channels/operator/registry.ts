@@ -3176,6 +3176,7 @@ export function listOpenOperatorQuestionsDeliveredTo(sessionKey: string): Operat
        FROM operator_request_deliveries d
        JOIN operator_requests r ON r.id = d.requestId
        WHERE d.sessionKey = ?
+         AND LOWER(d.channel) != 'email'
          AND r.status = 'pending'
          AND ${R_BEFORE_DEADLINE}
          AND COALESCE(r.expectsReply, 1) = 1
@@ -3207,6 +3208,11 @@ export async function answerOperatorRequestFromConversation(params: {
   if (!delivery) {
     return { ok: false, sourceHandled: false, error: "not_delivered_here" };
   }
+  // Inbound email never counts as the operator (D-1211): refuse answering an
+  // operator question on the operator's behalf from an email conversation.
+  if (delivery.channel.trim().toLowerCase() === "email") {
+    return { ok: false, sourceHandled: false, error: "email_not_operator_channel" };
+  }
   const request = getOperatorRequest(params.requestId);
   return await respondToOperatorRequest({
     requestId: params.requestId,
@@ -3221,6 +3227,12 @@ export function isConfiguredOperatorChannelTarget(params: {
   accountId?: string;
   conversationId: string;
 }): boolean {
+  // Inbound email never counts as the operator (D-1211): verified email rows on
+  // the primary operator contact card still receive outbound alerts, but never
+  // authorize inbound operator answers, choices, or explanations.
+  if (params.channel.trim().toLowerCase() === "email") {
+    return false;
+  }
   const configuredTargets = readConfig().channels[params.channel];
   if (!configuredTargets || configuredTargets.length === 0) {
     return false;
