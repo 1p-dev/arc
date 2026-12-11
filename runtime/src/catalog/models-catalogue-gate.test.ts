@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { copyCatalogueSources } from "../../test/helpers/catalogue-source.js";
-import { parseJsonc } from "./catalogue-format.js";
+import { NEWS_HISTORY_KEEP, parseJsonc } from "./catalogue-format.js";
 import { catalogueSourceDir } from "./catalogue-holder.js";
 
 // The publish gate runs as the workflow runs it: plain `node` on the .mjs,
@@ -70,6 +70,8 @@ function raiseRevision(dir: string): void {
  * Clears the index's news into its history and raises the revision, as the
  * recipe says a revision that clears news does. `revision` is the revision the
  * news was published at (the index's own, unless it has moved on since).
+ * Trims the oldest item off the end once the history passes NEWS_HISTORY_KEEP,
+ * matching readIndexSource and checkNewsHistoryKept.
  */
 function clearNewsIntoHistory(dir: string, revision?: number): void {
   const file = path.join(dir, "index.jsonc");
@@ -85,7 +87,7 @@ function clearNewsIntoHistory(dir: string, revision?: number): void {
       : [
           { revision: revision ?? index.revision, text: index.news },
           ...kept.filter((item) => item.revision !== (revision ?? index.revision)),
-        ];
+        ].slice(0, NEWS_HISTORY_KEEP);
   fs.writeFileSync(
     file,
     JSON.stringify({ ...index, news: null, ...(history.length > 0 ? { newsHistory: history } : {}) }),
@@ -606,12 +608,64 @@ describe("the gate against a published per-provider catalogue", () => {
     expect(replaced.output).toMatch(/--replace-news: 1 published news item\(s\) dropped or rewritten, as asked/);
 
     // Moved into the history: passes, with no news or with a new item.
+    // When history already holds NEWS_HISTORY_KEEP items, clearing news trims the oldest off the end.
     writeNews(withNews, "## Published news\n\nThis item is live.");
     clearNewsIntoHistory(withNews, publishedRevision);
+    const afterClear = readJsonc(indexFile).newsHistory as Array<{ revision: number; text: string }>;
+    expect(afterClear.length).toBeLessThanOrEqual(NEWS_HISTORY_KEEP);
+    expect(afterClear[0]).toEqual({ revision: publishedRevision, text: "## Published news\n\nThis item is live." });
     expect(runCheck(withNews, previous).status).toBe(0);
     writeNews(withNews, "## Newer news\n\nA new item.");
     raiseRevision(withNews);
     expect(runCheck(withNews, previous).status).toBe(0);
+  });
+
+  it(`trims the oldest item only when ${NEWS_HISTORY_KEEP} items remain in newsHistory`, () => {
+    const dir = copySources();
+    const indexFile = path.join(dir, "index.jsonc");
+    const index = readJsonc(indexFile) as {
+      revision: number;
+      newsHistory?: Array<{ revision: number; text: string }>;
+    };
+    const fullHistory = Array.from({ length: NEWS_HISTORY_KEEP }, (_, i) => ({
+      revision: index.revision - 1 - i,
+      text: `## News ${i + 1}\n\nPublished item ${i + 1}.`,
+    }));
+    const oldest = fullHistory[fullHistory.length - 1];
+    fs.writeFileSync(indexFile, JSON.stringify({ ...index, news: null, newsHistory: fullHistory }));
+    raiseRevision(dir);
+    const previous = publishedSite(dir);
+
+    // Dropping the oldest item when fewer than NEWS_HISTORY_KEEP remain is refused.
+    const trimmedEarly = readJsonc(indexFile) as {
+      revision: number;
+      newsHistory: Array<{ revision: number; text: string }>;
+    };
+    fs.writeFileSync(
+      indexFile,
+      JSON.stringify({ ...trimmedEarly, newsHistory: trimmedEarly.newsHistory.slice(0, NEWS_HISTORY_KEEP - 1) }),
+    );
+    raiseRevision(dir);
+    const refused = runCheck(dir, previous);
+    expect(refused.status).toBe(1);
+    expect(refused.output).toContain(`newsHistory drops the published news item of revision ${oldest.revision}; keep it`);
+
+    // Restoring all NEWS_HISTORY_KEEP items and clearing a newer published news item trims the oldest cleanly.
+    const restored = readJsonc(indexFile) as Record<string, unknown>;
+    fs.writeFileSync(
+      indexFile,
+      JSON.stringify({ ...restored, news: "## Next news\n\nFreshly published.", newsHistory: fullHistory }),
+    );
+    raiseRevision(dir);
+    const publishedRevision = (readJsonc(indexFile) as { revision: number }).revision;
+    const previousWithNews = publishedSite(dir);
+
+    clearNewsIntoHistory(dir, publishedRevision);
+    const kept = readJsonc(indexFile).newsHistory as Array<{ revision: number; text: string }>;
+    expect(kept).toHaveLength(NEWS_HISTORY_KEEP);
+    expect(kept[0].revision).toBe(publishedRevision);
+    expect(kept.some((item) => item.revision === oldest.revision)).toBe(false);
+    expect(runCheck(dir, previousWithNews).status).toBe(0);
   });
 
   it("refuses a kind row that leaves without an entry in its own block, and passes one named there", () => {
