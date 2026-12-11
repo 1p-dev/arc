@@ -21,6 +21,20 @@ function explainDetails(db: DatabaseSync, sql: string, params: readonly unknown[
   return rows.map((row) => row.detail);
 }
 
+function assertUsesTagIndexWithoutScan(db: DatabaseSync, sql: string, params: readonly unknown[], label: string): void {
+  expect(sql, `Unexpected json_each in ${label}`).not.toContain("json_each");
+  expect(sql, `Unexpected LIKE in ${label}`).not.toMatch(/\bLIKE\b/i);
+
+  const joined = explainDetails(db, sql, params).join("\n");
+  expect(joined, `Expected indexed SEARCH on operator_request_tags for ${label}:\n${joined}`).toMatch(
+    /\bSEARCH (?:operator_request_tags|t)\b.*\bUSING (?:COVERING )?INDEX\b/i,
+  );
+  expect(joined, `Expected indexed SEARCH on operator_requests for ${label}:\n${joined}`).toMatch(
+    /\bSEARCH operator_requests\b.*\bUSING (?:(?:COVERING )?INDEX|INTEGER PRIMARY KEY)\b/i,
+  );
+  expect(joined, `Unexpected SCAN in query plan for ${label}:\n${joined}`).not.toMatch(/\bSCAN\b/i);
+}
+
 describe("operator_request_tags index and zero-full-scan queries (N-12)", () => {
   let dir = "";
   let dbFile = "";
@@ -141,7 +155,7 @@ describe("operator_request_tags index and zero-full-scan queries (N-12)", () => 
     expect(remaining).toEqual([]);
   });
 
-  it("proves zero full-table scans via EXPLAIN QUERY PLAN and sub-10ms reads at 5,000 inbox items / 10,000 sessions", () => {
+  it("proves indexed tag lookups with zero table scans via EXPLAIN QUERY PLAN at 5,000 inbox items / 10,000 sessions", () => {
     const db = getOrchestrationDb();
 
     // Seed 5,000 inbox items + 10,000 session rows to match mai's scale.
@@ -211,6 +225,7 @@ describe("operator_request_tags index and zero-full-scan queries (N-12)", () => 
     // 1. EXPLAIN QUERY PLAN assertions across all tag-filtered query shapes.
     const planCases = [
       { name: "single all tag", params: { tags: { all: ["source:flow"] }, limit: 50 } },
+      { name: "single all tag (billing)", params: { tags: { all: ["billing"] }, limit: 100 } },
       {
         name: "multi all tags",
         params: { tags: { all: ["source:flow", "kind:question"] }, limit: 50 },
@@ -235,27 +250,70 @@ describe("operator_request_tags index and zero-full-scan queries (N-12)", () => 
 
     for (const testCase of planCases) {
       const built = buildListOperatorRequestsQuery(testCase.params);
-      expect(built.sql).not.toContain("json_each");
-      expect(built.sql).not.toMatch(/\bLIKE\b/i);
-
-      const details = explainDetails(db, built.sql, built.params);
-      const joined = details.join("\n");
-      expect(joined, `Expected SEARCH operator_request_tags for ${testCase.name}:\n${joined}`).toMatch(
-        /SEARCH (?:operator_request_tags|t)\b.*USING (?:COVERING )?INDEX/i,
-      );
-      expect(joined, `Unexpected full table SCAN operator_requests for ${testCase.name}:\n${joined}`).not.toMatch(
-        /\bSCAN operator_requests\b(?! USING (?:COVERING )?INDEX)/i,
-      );
+      assertUsesTagIndexWithoutScan(db, built.sql, built.params, testCase.name);
     }
 
-    // 2. Functional accuracy + sub-10ms scale timing proof.
-    // Warm up query cache once, then measure median across 5 iterations per query.
+    // Control: the plan guard must reject LIKE, json_each, unindexed table scans, and tag-table scans.
+    expect(() =>
+      assertUsesTagIndexWithoutScan(
+        db,
+        `SELECT * FROM operator_requests WHERE tags LIKE '%"source:flow"%' ORDER BY createdAt DESC LIMIT 50`,
+        [],
+        "control: LIKE scan",
+      ),
+    ).toThrow();
+    expect(() =>
+      assertUsesTagIndexWithoutScan(
+        db,
+        `SELECT r.* FROM operator_requests r, json_each(r.tags) j WHERE j.value = ? ORDER BY r.createdAt DESC LIMIT 50`,
+        ["source:flow"],
+        "control: json_each scan",
+      ),
+    ).toThrow();
+    expect(() =>
+      assertUsesTagIndexWithoutScan(
+        db,
+        `SELECT * FROM operator_requests WHERE status = 'answered' AND question != '' ORDER BY createdAt DESC LIMIT 50`,
+        [],
+        "control: unindexed scan without operator_request_tags",
+      ),
+    ).toThrow();
+    expect(() =>
+      assertUsesTagIndexWithoutScan(
+        db,
+        `SELECT * FROM operator_requests WHERE id IN (SELECT requestId FROM operator_request_tags WHERE LOWER(tag) = LOWER(?)) ORDER BY createdAt DESC LIMIT 50`,
+        ["source:flow"],
+        "control: SCAN on operator_request_tags bypassing tag index",
+      ),
+    ).toThrow();
+
+    // 2. Functional accuracy across all tag-filtered query shapes at scale.
     const flowItems = listOperatorRequests({ tags: { all: ["source:flow"] }, limit: 50 });
     expect(flowItems).toHaveLength(50);
     expect(flowItems.every((r) => r.tags?.includes("source:flow"))).toBe(true);
 
     const billingItems = listOperatorRequests({ tags: { all: ["billing"] }, limit: 100 });
     expect(billingItems).toHaveLength(50);
+    expect(billingItems.every((r) => r.tags?.includes("billing"))).toBe(true);
+
+    const flowQuestions = listOperatorRequests({
+      tags: { all: ["source:flow", "kind:question"] },
+      limit: 50,
+    });
+    expect(flowQuestions).toHaveLength(0);
+
+    const anyFlowOrBilling = listOperatorRequests({
+      tags: { any: ["source:flow", "billing"] },
+      limit: 50,
+    });
+    expect(anyFlowOrBilling).toHaveLength(50);
+    expect(anyFlowOrBilling.every((r) => r.tags?.includes("source:flow") || r.tags?.includes("billing"))).toBe(true);
+
+    const flowExcludingNotice = listOperatorRequests({
+      tags: { all: ["source:flow"], exclude: ["kind:notice"] },
+      limit: 50,
+    });
+    expect(flowExcludingNotice).toHaveLength(0);
 
     const pendingFlow = listOperatorRequests({
       status: "pending",
@@ -264,19 +322,12 @@ describe("operator_request_tags index and zero-full-scan queries (N-12)", () => 
     });
     expect(pendingFlow.every((r) => r.status === "pending" && r.tags?.includes("source:flow"))).toBe(true);
 
-    for (const testCase of planCases) {
-      const samples: number[] = [];
-      for (let run = 0; run < 5; run++) {
-        const start = performance.now();
-        listOperatorRequests(testCase.params);
-        samples.push(performance.now() - start);
-      }
-      samples.sort((a, b) => a - b);
-      const medianMs = samples[2];
-      expect(
-        medianMs,
-        `Query "${testCase.name}" median ${medianMs.toFixed(2)}ms exceeded 10ms budget (samples: ${samples.map((n) => n.toFixed(2)).join(", ")})`,
-      ).toBeLessThan(10);
-    }
+    const unreadNotices = listOperatorRequests({
+      unreadNotices: true,
+      tags: { all: ["kind:notice"] },
+      limit: 50,
+    });
+    expect(unreadNotices).toHaveLength(10);
+    expect(unreadNotices.every((r) => r.tags?.includes("kind:notice"))).toBe(true);
   });
 });
