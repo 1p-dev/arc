@@ -274,8 +274,7 @@ describe("runtime-thread Repos searched report line", () => {
       message: "Status update: all clear.",
       postId: "mgr-post-no-repo",
       context: makeContext(MANAGER),
-      options: {},
-      deps,
+      readArcTeam: () => undefined,
       chain: { id: "c-mgr-2", hop: 1 },
       senderOrigin: { origin: "operator", passedOn: true },
     });
