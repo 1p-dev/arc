@@ -46,7 +46,11 @@ import {
   changeSessionProjects,
 } from "../../sessions/session-project-change.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
-import { getOperatorLastAt, resolveSidebarOperatorId } from "../../sidebar/operator-participation.js";
+import {
+  ensurePrimaryOwnerAdoptedForClient,
+  getOperatorLastAt,
+  resolveSidebarOperatorId,
+} from "../../sidebar/operator-participation.js";
 import { restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
 import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree, trashChatSubtreeKeys } from "../../trash/chat-trash.js";
 import { getTrashItem } from "../../trash/store.js";
@@ -698,8 +702,10 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      await ensurePrimaryOwnerAdoptedForClient(client);
       const row = sessionIndexGet(sessionKey);
-      const lastOperatorAt = row ? getOperatorLastAt(resolveSidebarOperatorId(client), row.sessionKey) : null;
+      const operatorId = resolveSidebarOperatorId(client);
+      const lastOperatorAt = row && operatorId ? getOperatorLastAt(operatorId, row.sessionKey) : null;
       // How the chat draws its messages between agents, from its own record.
       respond(true, {
         session: row
@@ -812,7 +818,14 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       const kinds = Array.isArray(p.kinds)
         ? p.kinds.filter((v): v is ChatKind => typeof v === "string" && (CHAT_KINDS as readonly string[]).includes(v))
         : undefined;
+      if (p.participated === true) {
+        await ensurePrimaryOwnerAdoptedForClient(client);
+      }
       const participatedByOperatorId = p.participated === true ? resolveSidebarOperatorId(client) : undefined;
+      if (p.participated === true && participatedByOperatorId === null) {
+        respond(true, { count: 0 });
+        return;
+      }
       const result = sessionIndexMarkAllRead({
         projectId: typeof p.projectId === "string" && p.projectId ? p.projectId : undefined,
         agentId: typeof p.agentId === "string" && p.agentId ? p.agentId : undefined,

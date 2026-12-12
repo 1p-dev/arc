@@ -1,25 +1,30 @@
 import type { DatabaseSync } from "node:sqlite";
 import { connectionUser } from "../gateway/connection-user.js";
+import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
 import { peekProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
+import type { PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { isInternalMessageChannel } from "../utils/message-channel.js";
 
 /**
  * Fallback operator key used when no authenticated user is attached to a
  * connection (for example CLI/loopback callers, unit tests, or a historical
- * backfill that ran before the owner first signed in). When the instance's
- * first admin connects, any rows stored under this key are adopted once into
- * that admin's real user id so no chat is ever orphaned or split across keys.
+ * backfill that ran before the primary owner first signed in). When the
+ * instance's seed user (or sole admin) connects, any rows stored under this
+ * key are adopted once into that user's real id so no chat is orphaned or
+ * split across keys.
  */
 export const OWNER_FALLBACK_OPERATOR_ID = "__owner__";
 
 /**
- * `player_one_meta` key storing the instance's primary owner user id once an
- * admin has connected. Used to route non-WS owner turns (channel DMs, voice
- * calls without a starter user id, backfill) to the same key and to ensure a
- * second admin or non-admin user never steals adopted `__owner__` rows.
+ * `player_one_meta` key storing the instance's primary owner user id once the
+ * seed user or sole admin has claimed it. Used to route non-WS owner turns
+ * (inbound owner channel DMs, fast-voice calls without a starter user id,
+ * backfill) to the same key and to ensure a co-admin or non-admin user never
+ * steals adopted `__owner__` rows.
  */
 export const PRIMARY_OWNER_META_KEY = "session_operator_last_primary_owner_id";
 
@@ -43,67 +48,166 @@ function writeMeta(db: DatabaseSync, key: string, value: string): void {
   ).run(key, value);
 }
 
+function hasFallbackOwnerRows(db: DatabaseSync): boolean {
+  return Boolean(
+    db.prepare("SELECT 1 FROM session_operator_last WHERE operator_id = ? LIMIT 1").get(OWNER_FALLBACK_OPERATOR_ID),
+  );
+}
+
+/**
+ * Resolve the unique user allowed to auto-claim `PRIMARY_OWNER_META_KEY` and
+ * adopt `__owner__` fallback rows from the live auth roster, or `null` when
+ * ambiguous (for example a multi-admin install without a seed user).
+ *
+ * Rules:
+ * - A user marked `isSeedUser === true` is always the primary owner.
+ * - Otherwise, if there is exactly one `role === "admin"` user in the roster,
+ *   that sole admin is the primary owner.
+ * - On a multi-admin install with no seed user, neither admin auto-claims
+ *   `__owner__`: rows stay under `__owner__` until explicitly assigned so a
+ *   co-admin loading the sidebar first can never steal the owner's history.
+ */
+function findUniquePrimaryOwnerInRoster(users: readonly PlayerOneAuthUser[]): string | null {
+  const seedUsers = users.filter((user) => user.isSeedUser === true && user.id.trim().length > 0);
+  if (seedUsers.length === 1) {
+    return seedUsers[0].id.trim();
+  }
+  if (seedUsers.length > 1) {
+    return null;
+  }
+  const admins = users.filter((user) => user.role === "admin" && user.id.trim().length > 0);
+  if (admins.length === 1) {
+    return admins[0].id.trim();
+  }
+  return null;
+}
+
+function isEligibleToClaimPrimaryOwner(user: PlayerOneAuthUser): boolean {
+  const userId = user.id.trim();
+  if (!userId || user.role === "software") {
+    return false;
+  }
+  if (user.isSeedUser === true) {
+    return true;
+  }
+  if (user.role !== "admin") {
+    return false;
+  }
+  const auth = peekProcessPlayerOneAuthService();
+  if (!auth) {
+    return false;
+  }
+  return findUniquePrimaryOwnerInRoster(auth.listUsers()) === userId;
+}
+
 /**
  * Atomically adopt any `__owner__` fallback rows into `ownerUserId`, keeping
  * the newer timestamp when `ownerUserId` already has a row for a chat.
  *
- * Only ever called for the instance's recorded primary admin user: a non-admin
- * user or a second admin on a multi-person install never runs this.
+ * Must only run inside a write-lane transaction (`runPlayerOneDbWrite` or an
+ * explicit test DB).
  */
-function adoptFallbackOwnerRows(db: DatabaseSync, ownerUserId: string): number {
-  const hasFallback = db
-    .prepare("SELECT 1 FROM session_operator_last WHERE operator_id = ? LIMIT 1")
-    .get(OWNER_FALLBACK_OPERATOR_ID);
-  if (!hasFallback) {
+function adoptFallbackOwnerRowsInTransaction(db: DatabaseSync, ownerUserId: string): number {
+  if (!hasFallbackOwnerRows(db)) {
     return 0;
+  }
+  const moved = db
+    .prepare(
+      `INSERT INTO session_operator_last (operator_id, session_key, last_at, project_id, agent_id)
+       SELECT ?, session_key, last_at, project_id, agent_id
+         FROM session_operator_last
+        WHERE operator_id = ?
+       ON CONFLICT(operator_id, session_key) DO UPDATE SET
+         last_at = CASE
+           WHEN excluded.last_at > session_operator_last.last_at THEN excluded.last_at
+           ELSE session_operator_last.last_at
+         END,
+         project_id = excluded.project_id,
+         agent_id = excluded.agent_id`,
+    )
+    .run(ownerUserId, OWNER_FALLBACK_OPERATOR_ID);
+  db.prepare("DELETE FROM session_operator_last WHERE operator_id = ?").run(OWNER_FALLBACK_OPERATOR_ID);
+  return Number(moved.changes ?? 0);
+}
+
+function claimAndAdoptPrimaryOwnerSync(db: DatabaseSync, user: PlayerOneAuthUser): boolean {
+  const userId = user.id.trim();
+  if (!userId || user.role === "software") {
+    return false;
+  }
+  const recorded = readMeta(db, PRIMARY_OWNER_META_KEY);
+  const eligible = recorded ? recorded === userId : isEligibleToClaimPrimaryOwner(user);
+  if (!eligible) {
+    return false;
+  }
+  const needsMeta = !recorded;
+  const needsAdopt = hasFallbackOwnerRows(db);
+  if (!needsMeta && !needsAdopt) {
+    return true;
   }
   db.exec("BEGIN IMMEDIATE");
   try {
-    const moved = db
-      .prepare(
-        `INSERT INTO session_operator_last (operator_id, session_key, last_at, project_id, agent_id)
-         SELECT ?, session_key, last_at, project_id, agent_id
-           FROM session_operator_last
-          WHERE operator_id = ?
-         ON CONFLICT(operator_id, session_key) DO UPDATE SET
-           last_at = CASE
-             WHEN excluded.last_at > session_operator_last.last_at THEN excluded.last_at
-             ELSE session_operator_last.last_at
-           END,
-           project_id = excluded.project_id,
-           agent_id = excluded.agent_id`,
-      )
-      .run(ownerUserId, OWNER_FALLBACK_OPERATOR_ID);
-    db.prepare("DELETE FROM session_operator_last WHERE operator_id = ?").run(OWNER_FALLBACK_OPERATOR_ID);
+    const freshRecorded = readMeta(db, PRIMARY_OWNER_META_KEY);
+    if (freshRecorded && freshRecorded !== userId) {
+      db.exec("ROLLBACK");
+      return false;
+    }
+    if (!freshRecorded) {
+      if (!isEligibleToClaimPrimaryOwner(user)) {
+        db.exec("ROLLBACK");
+        return false;
+      }
+      writeMeta(db, PRIMARY_OWNER_META_KEY, userId);
+    }
+    adoptFallbackOwnerRowsInTransaction(db, userId);
     db.exec("COMMIT");
-    return Number(moved.changes ?? 0);
+    return true;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
 }
 
-function claimOrMatchPrimaryOwner(db: DatabaseSync, adminUserId: string): boolean {
-  const recorded = readMeta(db, PRIMARY_OWNER_META_KEY);
-  if (!recorded) {
-    writeMeta(db, PRIMARY_OWNER_META_KEY, adminUserId);
-    adoptFallbackOwnerRows(db, adminUserId);
+/**
+ * Ensure `__owner__` fallback rows are adopted once for the eligible primary
+ * owner (`isSeedUser` or sole admin), executing any DB write through
+ * `runPlayerOneDbWrite`.
+ *
+ * Fast-path read check first: once recorded and no `__owner__` rows remain,
+ * this performs zero writes and never enters the write lane.
+ */
+export async function ensurePrimaryOwnerAdoptedForClient(
+  client: GatewayClient | null | undefined,
+  db?: DatabaseSync,
+): Promise<boolean> {
+  const user = connectionUser(client);
+  if (!user || user.role === "software" || !user.id.trim()) {
+    return false;
+  }
+  const targetDb = db ?? getPlayerOneDb();
+  const userId = user.id.trim();
+  const recorded = readMeta(targetDb, PRIMARY_OWNER_META_KEY);
+  const eligible = recorded ? recorded === userId : isEligibleToClaimPrimaryOwner(user);
+  if (!eligible) {
+    return false;
+  }
+  if (recorded === userId && !hasFallbackOwnerRows(targetDb)) {
     return true;
   }
-  if (recorded === adminUserId) {
-    adoptFallbackOwnerRows(db, adminUserId);
-    return true;
+  if (db) {
+    return claimAndAdoptPrimaryOwnerSync(db, user);
   }
-  return false;
+  return await runPlayerOneDbWrite(() => claimAndAdoptPrimaryOwnerSync(getPlayerOneDb(), user));
 }
 
 /**
- * Resolve the operator id for non-WS owner turns (inbound owner channel DMs,
- * fast-voice calls without a recorded starter user id, or historical backfill).
+ * Pure read-only resolution of the operator id for non-WS owner turns (inbound
+ * owner channel DMs, fast-voice calls without a recorded starter user id, or
+ * historical backfill). Never mutates SQLite.
  *
- * Prefers the persisted primary owner id, then a sole admin user in the live
- * auth roster, and otherwise falls back to `OWNER_FALLBACK_OPERATOR_ID` (which
- * the primary admin adopts once on connect).
+ * Prefers the persisted primary owner id, then the unique primary owner from
+ * the live auth roster (`isSeedUser`, or sole admin), and otherwise returns
+ * `OWNER_FALLBACK_OPERATOR_ID`.
  */
 export function resolvePrimaryOwnerOperatorId(db: DatabaseSync = getPlayerOneDb()): string {
   const recorded = readMeta(db, PRIMARY_OWNER_META_KEY);
@@ -112,26 +216,21 @@ export function resolvePrimaryOwnerOperatorId(db: DatabaseSync = getPlayerOneDb(
   }
   const auth = peekProcessPlayerOneAuthService();
   if (auth) {
-    const admins = auth.listUsers().filter((user) => user.role === "admin" && user.id.trim().length > 0);
-    if (admins.length === 1) {
-      const soleAdminId = admins[0].id.trim();
-      claimOrMatchPrimaryOwner(db, soleAdminId);
-      return soleAdminId;
+    const uniqueOwnerId = findUniquePrimaryOwnerInRoster(auth.listUsers());
+    if (uniqueOwnerId) {
+      return uniqueOwnerId;
     }
   }
   return OWNER_FALLBACK_OPERATOR_ID;
 }
 
 /**
- * Resolve the sidebar / write operator id for a gateway connection.
+ * Pure read-only resolution of the operator id for a gateway connection.
+ * Never mutates SQLite.
  *
  * - Authenticated human users (`connectionUser(client)` with `role !== "software"`)
  *   always get their own `user.id`.
- * - If that user is the instance's primary admin (`role === "admin"`), any
- *   `__owner__` fallback rows are adopted once into their `user.id`. A
- *   non-admin user or a second admin never adopts `__owner__` rows.
- * - Software callers (`role === "software"`) return `null`: software never
- *   writes human participation rows.
+ * - Software callers (`role === "software"`) return `null`.
  * - Connections without an auth user (loopback CLI, shared-token test clients)
  *   resolve to `resolvePrimaryOwnerOperatorId(db)`.
  */
@@ -145,26 +244,133 @@ export function resolveOperatorIdForClient(
       return null;
     }
     const userId = user.id.trim();
-    if (!userId) {
-      return null;
-    }
-    if (user.role === "admin") {
-      claimOrMatchPrimaryOwner(db, userId);
-    }
-    return userId;
+    return userId || null;
   }
   return resolvePrimaryOwnerOperatorId(db);
 }
 
 /**
- * Resolve the operator id for read paths (`sidebar.chats.list`, `session_index.get`,
- * `session_index.mark_all_read`). Always returns a non-empty operator id.
+ * Pure read-only resolution of the operator id for read paths
+ * (`sidebar.chats.list`, `session_index.get`, `session_index.mark_all_read`).
+ *
+ * Returns `null` for software callers so software connections never read
+ * `__owner__` rows or another person's My chats view.
  */
 export function resolveSidebarOperatorId(
   client: GatewayClient | null | undefined,
   db: DatabaseSync = getPlayerOneDb(),
-): string {
-  return resolveOperatorIdForClient(client, db) ?? OWNER_FALLBACK_OPERATOR_ID;
+): string | null {
+  return resolveOperatorIdForClient(client, db);
+}
+
+// ---------------------------------------------------------------------------
+// Writer gate predicates (one pure gate per ingress path)
+// ---------------------------------------------------------------------------
+
+/** Gate for `chat.send`: only owner-bearing connection turns with `external_user` provenance. */
+export function shouldRecordChatSendParticipation(input: {
+  inputProvenanceKind?: string;
+  turnOwnerAuthoritySource?: string;
+}): boolean {
+  return input.inputProvenanceKind === "external_user" && input.turnOwnerAuthoritySource === "connection";
+}
+
+/**
+ * Gate for `agent`: only direct owner-bearing connection turns with
+ * `external_user` provenance.
+ *
+ * Queued hosted-chat `owner-turn` dispatches are intentionally excluded here:
+ * `chat.appendMessage` already recorded participation under the actual
+ * writer's connection identity, so recording `owner-turn` here would attribute
+ * a co-admin's message to the primary owner (and double-write on single-user
+ * installs).
+ */
+export function shouldRecordAgentParticipation(input: {
+  inputProvenanceKind?: string;
+  ownerAuthoritySource?: string;
+}): boolean {
+  return input.inputProvenanceKind === "external_user" && input.ownerAuthoritySource === "connection";
+}
+
+/**
+ * Gate for `chat.appendMessage` (`startTurn: true` on a hosted A2A chat):
+ * requires `hostedOwner`, rejects software callers, and requires either an
+ * authenticated human user (`connectionUser(client)` with `role !== "software"`)
+ * or an admin-scoped operator connection (`role === "operator"` + `ADMIN_SCOPE`).
+ *
+ * A write-only connection with no auth user and no admin scope is rejected so
+ * it cannot fall back to the primary owner.
+ */
+export function shouldRecordHostedChatAppendParticipation(input: {
+  hostedOwner: boolean;
+  client: GatewayClient | null | undefined;
+}): boolean {
+  if (!input.hostedOwner || !input.client) {
+    return false;
+  }
+  if (input.client.internal?.platformCaller) {
+    return false;
+  }
+  const user = connectionUser(input.client);
+  if (user) {
+    return user.role !== "software" && user.id.trim().length > 0;
+  }
+  const connect = input.client.connect;
+  const scopes = connect?.scopes;
+  return connect?.role === "operator" && Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}
+
+/**
+ * Gate for inbound external messaging channels in `get-reply-run.ts`
+ * (Telegram, WhatsApp, etc.). Webchat is handled with per-person identity in
+ * `chat.send`; email (D-1211) and telephony (unauthenticated caller ID) never
+ * count as the operator; inter-session, internal-system and remote-peer turns
+ * never count.
+ */
+export function shouldRecordInboundChannelParticipation(input: {
+  sessionKey?: string;
+  senderIsOwner?: boolean;
+  ownerAuthoritySource?: string;
+  channel?: string;
+  provenanceKind?: string;
+}): boolean {
+  const sessionKey = input.sessionKey?.trim();
+  const channel = input.channel?.trim().toLowerCase();
+  if (!sessionKey || !channel) {
+    return false;
+  }
+  if (input.senderIsOwner !== true || input.ownerAuthoritySource !== "connection") {
+    return false;
+  }
+  if (
+    isInternalMessageChannel(channel) ||
+    channel === "email" ||
+    channel === "gmail" ||
+    channel === "telephony" ||
+    channel === "phone"
+  ) {
+    return false;
+  }
+  if (
+    input.provenanceKind === "inter_session" ||
+    input.provenanceKind === "internal_system" ||
+    input.provenanceKind === "remote_peer"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Gate for fast-voice (remote live voice) transcript lines: only user lines on
+ * a non-telephony call started by the operator.
+ */
+export function shouldRecordFastVoiceParticipation(input: {
+  role?: string;
+  transport?: string;
+  startedByOrigin?: string;
+}): boolean {
+  return input.role === "user" && input.transport !== "telephony" && input.startedByOrigin === "operator";
 }
 
 export type RecordOperatorParticipationInput = {
@@ -200,6 +406,12 @@ export async function recordOperatorParticipation(
 
   const write = (): { operatorId: string; lastAt: string } | null => {
     const db = input.db ?? getPlayerOneDb();
+    if (input.client !== undefined) {
+      const user = connectionUser(input.client);
+      if (user && user.role !== "software" && user.id.trim()) {
+        claimAndAdoptPrimaryOwnerSync(db, user);
+      }
+    }
     const explicit = input.operatorId?.trim();
     const operatorId = explicit
       ? explicit
@@ -248,11 +460,11 @@ export async function recordOperatorParticipation(
 
 /** O(1) primary-key lookup of when `operatorId` last wrote in `sessionKey`. */
 export function getOperatorLastAt(
-  operatorId: string,
+  operatorId: string | null | undefined,
   sessionKey: string,
   db: DatabaseSync = getPlayerOneDb(),
 ): string | null {
-  const cleanOp = operatorId.trim();
+  const cleanOp = operatorId?.trim() ?? "";
   const cleanKey = sessionKey.trim();
   if (!cleanOp || !cleanKey) {
     return null;

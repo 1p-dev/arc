@@ -1,4 +1,4 @@
-import { resolveSidebarOperatorId } from "../../sidebar/operator-participation.js";
+import { ensurePrimaryOwnerAdoptedForClient, resolveSidebarOperatorId } from "../../sidebar/operator-participation.js";
 import { listSidebarChats, type SidebarChatCursor, type SidebarFolderRef } from "../../sidebar/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
@@ -64,7 +64,7 @@ function readCursor(value: unknown): SidebarChatCursor | null | undefined {
 }
 
 export const sidebarHandlers: GatewayRequestHandlers = {
-  "sidebar.chats.list": ({ params, respond, client }) => {
+  "sidebar.chats.list": async ({ params, respond, client }) => {
     const projectId = requiredText(params.projectId);
     const folder = readFolderRef(params.folder);
     const agentId = params.agentId === undefined ? undefined : requiredText(params.agentId);
@@ -121,7 +121,28 @@ export const sidebarHandlers: GatewayRequestHandlers = {
     }
 
     try {
+      if (participatedValue === true) {
+        await ensurePrimaryOwnerAdoptedForClient(client);
+      }
       const participatedByOperatorId = participatedValue === true ? resolveSidebarOperatorId(client) : undefined;
+      if (participatedValue === true && participatedByOperatorId === null) {
+        // Software callers never view `__owner__` or another person's My chats.
+        respond(true, {
+          sessions: [],
+          nextCursor: null,
+          ...(includeFolderStatsValue ? { folderStats: [] } : {}),
+          ...(prefetchFolders
+            ? {
+                folderPages: prefetchFolders.map((ref) => ({
+                  ...ref,
+                  sessions: [],
+                  nextCursor: null,
+                })),
+              }
+            : {}),
+        });
+        return;
+      }
       respond(
         true,
         listSidebarChats({

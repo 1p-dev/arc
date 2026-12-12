@@ -78,7 +78,10 @@ import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { openTranscriptSync, refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveVerifiedWebUploadAttachmentPaths } from "../../sessions/web-upload-attachment-paths.js";
-import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
+import {
+  recordOperatorParticipation,
+  shouldRecordChatSendParticipation,
+} from "../../sidebar/operator-participation.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
 import {
@@ -2385,7 +2388,12 @@ export const chatHandlers: GatewayRequestHandlers = {
             `external-user activity index failed: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
-        if (turnOwnerAuthority.source === "connection") {
+        if (
+          shouldRecordChatSendParticipation({
+            inputProvenanceKind: inputProvenance.kind,
+            turnOwnerAuthoritySource: turnOwnerAuthority.source,
+          })
+        ) {
           try {
             await recordOperatorParticipation({
               sessionKey,

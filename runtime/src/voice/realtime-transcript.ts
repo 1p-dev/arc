@@ -38,7 +38,7 @@ import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { indexTranscriptMessage } from "../sessions/session-index-message.js";
-import { recordOperatorParticipation } from "../sidebar/operator-participation.js";
+import { recordOperatorParticipation, shouldRecordFastVoiceParticipation } from "../sidebar/operator-participation.js";
 import { type RemoteLiveVoiceRecord, remoteLiveVoiceOf } from "./remote-live-voice.js";
 import { getVoiceSession, type VoiceSessionRecord } from "./sessions.js";
 
@@ -204,7 +204,13 @@ function writeLine({ call, remote, line, text }: AcceptedLine): RealtimeTranscri
       source: "fast voice transcript",
     });
   }
-  if (line.role === "user" && call.transport !== "telephony" && call.startedByOrigin === "operator") {
+  if (
+    shouldRecordFastVoiceParticipation({
+      role: line.role,
+      transport: call.transport,
+      startedByOrigin: call.startedByOrigin,
+    })
+  ) {
     void recordOperatorParticipation({
       sessionKey: canonicalKey,
       agentId,

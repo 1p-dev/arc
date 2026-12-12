@@ -16,6 +16,7 @@ export const SKIP_OPERATOR_BACKFILL_ENV = "PLAYER_ONE_SKIP_OPERATOR_BACKFILL";
 
 const DEFAULT_BATCH_SIZE = 50;
 const DEFAULT_MAX_USER_OFFSETS_PER_SESSION = 20;
+const DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION = 30;
 const DEFAULT_BATCH_YIELD_MS = 25;
 const MAX_OFFSET_READ_BYTES = 256 * 1024;
 
@@ -34,10 +35,61 @@ type OffsetRow = {
 };
 
 /**
+ * Voice call transport facts extracted from a session's `call-started`
+ * `mode-change` system entries so the backfill can distinguish browser
+ * fast-voice calls from telephony calls sharing the `:voice:` key shape.
+ */
+export type VoiceTranscriptCallContext = {
+  telephonyCallIds: ReadonlySet<string>;
+  nonTelephonyCallIds: ReadonlySet<string>;
+  hasTelephonyCall: boolean;
+  hasNonTelephonyCall: boolean;
+};
+
+/**
  * Legacy pre-provenance text markers that are never human-authored words
  * (system notices, mid-turn teammate relays, and synthetic prompt prefixes).
  */
 const LEGACY_NON_HUMAN_PREFIXES: readonly string[] = ["[system]", "[Mid-turn message from agent", "[Job complete]"];
+
+const UNTRUSTED_SENDER_ENVELOPE_MARKERS: readonly string[] = [
+  "Conversation info (untrusted metadata):",
+  "Sender (untrusted metadata):",
+];
+
+const OPERATOR_AA_SESSION_KEY_RE = /^agent:[^:]+:aa:[^:]+$/;
+const VOICE_SESSION_KEY_RE = /^agent:[^:]+:voice:[^:]+$/;
+
+/**
+ * Strict allowlist for operator dashboard webchat keys (`agent:<agentId>:aa:<chatId>`).
+ * Rejects telephony (`:voice:`), share members (`:dashboard:`), email (`:email:`),
+ * OpenAI-compatible API callers (`:openai*`), channel keys (`:direct:`, `:group:`),
+ * automation (`:cron:`, `:flowdown:`, `:a2a:`, `:subagent:`, `:acp:`, `agent:engram:sleep:`),
+ * `:main`, and ad-hoc CLI probe keys.
+ */
+export function isOperatorAaSessionKey(sessionKey: string): boolean {
+  return OPERATOR_AA_SESSION_KEY_RE.test(sessionKey.trim());
+}
+
+export function isVoiceSessionKey(sessionKey: string): boolean {
+  return VOICE_SESSION_KEY_RE.test(sessionKey.trim());
+}
+
+function isEmailSessionKey(sessionKey: string): boolean {
+  const lower = sessionKey.toLowerCase();
+  return lower.includes(":email:") || lower.includes(":gmail:");
+}
+
+function isExcludedKeyForBackfill(sessionKey: string): boolean {
+  return (
+    sessionKey.startsWith("agent:engram:sleep:") ||
+    sessionKey.includes(":cron:") ||
+    sessionKey.includes(":flowdown:") ||
+    sessionKey.includes(":a2a:") ||
+    sessionKey.includes(":group:") ||
+    isEmailSessionKey(sessionKey)
+  );
+}
 
 function extractMessageText(content: unknown): string {
   if (typeof content === "string") {
@@ -71,36 +123,89 @@ function isLegacyNonHumanText(text: string): boolean {
   return LEGACY_NON_HUMAN_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
 }
 
-/**
- * Surfaces whose pre-provenance user rows (written before `origin` existed)
- * were always the local operator's own chats: dashboard `:aa:`, `:main`, and
- * browser `:voice:`. External channels, groups, A2A and automation keys fail
- * closed unless the transcript line explicitly carries `origin: "operator"`.
- */
-function isOperatorDefaultSurfaceKey(sessionKey: string): boolean {
-  return sessionKey.includes(":aa:") || sessionKey.includes(":voice:") || sessionKey.endsWith(":main");
+function hasUntrustedSenderEnvelope(text: string, msg: Record<string, unknown>): boolean {
+  if (typeof msg.senderLabel === "string" && msg.senderLabel.trim().length > 0) {
+    return true;
+  }
+  return UNTRUSTED_SENDER_ENVELOPE_MARKERS.some((marker) => text.includes(marker));
 }
 
-function isExcludedKeyForBackfill(sessionKey: string): boolean {
-  return (
-    sessionKey.startsWith("agent:engram:sleep:") ||
-    sessionKey.includes(":cron:") ||
-    sessionKey.includes(":flowdown:") ||
-    sessionKey.includes(":a2a:") ||
-    sessionKey.includes(":group:")
-  );
+/**
+ * Inspect a parsed `mode-change` / system transcript entry for a voice
+ * `call-started` record and record whether its transport is telephony or
+ * non-telephony (browser/pipecat/livekit).
+ */
+export function recordVoiceCallStartEntry(
+  parsed: unknown,
+  acc: {
+    telephonyCallIds: Set<string>;
+    nonTelephonyCallIds: Set<string>;
+    hasTelephonyCall: boolean;
+    hasNonTelephonyCall: boolean;
+  },
+): void {
+  if (!parsed || typeof parsed !== "object") {
+    return;
+  }
+  const record = parsed as Record<string, unknown>;
+  const nested = record.message;
+  const container = (nested && typeof nested === "object" ? nested : record) as Record<string, unknown>;
+  const rawData =
+    (container.data && typeof container.data === "object" ? container.data : undefined) ??
+    (record.data && typeof record.data === "object" ? record.data : undefined);
+  if (!rawData || typeof rawData !== "object") {
+    return;
+  }
+  const data = rawData as Record<string, unknown>;
+  const isVoiceCallStart =
+    data.event === "call-started" || (data.surface === "voice" && typeof data.transport === "string");
+  if (!isVoiceCallStart) {
+    return;
+  }
+  const transport = typeof data.transport === "string" ? data.transport.trim().toLowerCase() : "";
+  const callId = typeof data.callId === "string" ? data.callId.trim() : "";
+  if (transport === "telephony") {
+    acc.hasTelephonyCall = true;
+    if (callId) {
+      acc.telephonyCallIds.add(callId);
+    }
+    return;
+  }
+  if (transport) {
+    acc.hasNonTelephonyCall = true;
+    if (callId) {
+      acc.nonTelephonyCallIds.add(callId);
+    }
+  }
 }
 
 /**
  * Decide whether one parsed transcript line (whose `chat_history_offsets.role`
  * is `'user'`) is a genuine human-operator turn, and return its ISO timestamp.
+ *
+ * Fail-closed allowlist (D-1212):
+ * 1. Explicit `provenance: { kind: "external_user", origin: "operator" }` is
+ *    admitted on non-email chats (covering `:aa:`, `:main`, and owner channel DMs).
+ * 2. Pre-origin `external_user` lines and pre-provenance lines are admitted
+ *    ONLY on exact operator webchat keys (`agent:<id>:aa:<id>`) without
+ *    untrusted-sender envelopes or synthetic/system prefixes. `:main`, `:voice:`,
+ *    `:dashboard:`, `:email:`, `:openai*`, `:direct:`, `:group:`, and CLI probe
+ *    keys fail closed without explicit `origin: "operator"`.
+ * 3. `remoteLiveVoice.speaker === "operator"` lines (which do not carry
+ *    `provenance`) are admitted ONLY when confirmed non-telephony via the
+ *    transcript's `call-started` records (never when telephony, and failing
+ *    closed on `:voice:` keys without a confirmed non-telephony call record).
  */
 export function extractOperatorTurnTimestamp(
   sessionKey: string,
   parsed: unknown,
   fallbackTimestampMs: number | null,
+  voiceContext?: VoiceTranscriptCallContext,
 ): string | null {
   if (!parsed || typeof parsed !== "object") {
+    return null;
+  }
+  if (isExcludedKeyForBackfill(sessionKey)) {
     return null;
   }
   const record = parsed as Record<string, unknown>;
@@ -113,12 +218,7 @@ export function extractOperatorTurnTimestamp(
     return null;
   }
   const iso = new Date(tsMs).toISOString();
-
-  // Fast-voice / remote live voice user lines carry `remoteLiveVoice.speaker === "operator"`.
-  const rlv = (msg.remoteLiveVoice ?? record.remoteLiveVoice) as Record<string, unknown> | undefined;
-  if (rlv && typeof rlv === "object" && rlv.speaker === "operator") {
-    return iso;
-  }
+  const text = extractMessageText(msg.content);
 
   const prov = (msg.provenance ?? record.provenance) as Record<string, unknown> | undefined;
   if (prov && typeof prov === "object") {
@@ -127,40 +227,74 @@ export function extractOperatorTurnTimestamp(
     if (kind === "inter_session" || kind === "internal_system" || kind === "remote_peer") {
       return null;
     }
-    if (origin !== undefined && origin !== "operator") {
+    if (origin !== undefined) {
+      if (kind === "external_user" && origin === "operator" && !isEmailSessionKey(sessionKey)) {
+        return iso;
+      }
       return null;
     }
-    if (kind === "external_user") {
-      if (origin === "operator") {
-        return iso;
-      }
-      // Pre-origin `external_user` line (July–Nov 2026): admit on operator surfaces
-      // and non-external-channel chats, fail closed on excluded/channel keys.
-      if (!isExcludedKeyForBackfill(sessionKey) && !sessionKey.includes(":direct:")) {
-        return iso;
-      }
-      return null;
+    // Pre-origin `external_user` line (July-Nov 2026): fail closed outside
+    // exact operator webchat keys (`agent:<id>:aa:<id>`).
+    if (
+      kind === "external_user" &&
+      isOperatorAaSessionKey(sessionKey) &&
+      !hasUntrustedSenderEnvelope(text, msg) &&
+      !isLegacyNonHumanText(text)
+    ) {
+      return iso;
     }
     return null;
   }
 
-  // Pre-provenance transcript line: only admit non-synthetic text on operator
-  // default surfaces (`:aa:`, `:voice:`, `:main`). Fail closed on channels,
-  // subagents, ACP, cron, flowdown, A2A and groups so contacts/agents never leak.
-  if (!isOperatorDefaultSurfaceKey(sessionKey)) {
+  // Fast-voice / remote live voice user lines carry `remoteLiveVoice.speaker === "operator"`,
+  // including telephony calls (`voice/realtime-transcript.ts`). Gate on the call's
+  // `call-started` transport record so telephony callers never leak in.
+  const rlv = (msg.remoteLiveVoice ?? record.remoteLiveVoice) as Record<string, unknown> | undefined;
+  if (rlv && typeof rlv === "object" && rlv.speaker === "operator") {
+    const callId = typeof rlv.callId === "string" ? rlv.callId.trim() : "";
+    if (voiceContext) {
+      if (callId && voiceContext.telephonyCallIds.has(callId)) {
+        return null;
+      }
+      if (!callId && voiceContext.hasTelephonyCall && !voiceContext.hasNonTelephonyCall) {
+        return null;
+      }
+    }
+    if (isVoiceSessionKey(sessionKey)) {
+      if (!voiceContext) {
+        return null;
+      }
+      const confirmedNonTelephony = callId
+        ? voiceContext.nonTelephonyCallIds.has(callId)
+        : voiceContext.hasNonTelephonyCall && !voiceContext.hasTelephonyCall;
+      return confirmedNonTelephony ? iso : null;
+    }
+    if (isOperatorAaSessionKey(sessionKey)) {
+      return iso;
+    }
     return null;
   }
-  const text = extractMessageText(msg.content);
-  if (isLegacyNonHumanText(text)) {
+
+  // Pre-provenance transcript line: strict allowlist of exact operator webchat
+  // keys (`agent:<id>:aa:<id>`) only, rejecting untrusted-sender envelopes and
+  // synthetic/system text.
+  if (!isOperatorAaSessionKey(sessionKey)) {
+    return null;
+  }
+  if (hasUntrustedSenderEnvelope(text, msg) || isLegacyNonHumanText(text)) {
     return null;
   }
   return iso;
 }
 
 /**
- * Fast (<20 ms) idempotent seed from clean `session_index.lastExternalUserAt`
- * rows so the "My chats" sidebar is immediately populated on first paint after
- * deploy before the async transcript catch-up finishes.
+ * Fast (<20 ms) idempotent seed from `session_index.lastExternalUserAt` gated
+ * strictly to exact operator webchat keys (`agent:<agentId>:aa:<chatId>`).
+ *
+ * Excludes telephony (`:voice:`), share members (`:dashboard:`), email,
+ * OpenAI-compatible callers, channels, `:main`, and CLI probe keys — those are
+ * handled fail-closed by the async transcript pass (`origin === "operator"` or
+ * confirmed non-telephony browser voice).
  */
 export function seedOperatorParticipationFromIndex(
   db: DatabaseSync = getPlayerOneDb(),
@@ -175,12 +309,21 @@ export function seedOperatorParticipationFromIndex(
           AND lastExternalUserAt IS NOT NULL
           AND length(trim(lastExternalUserAt)) > 0
           AND chatKind IN ('chat', 'helper')
+          AND sessionKey LIKE 'agent:%:aa:%'
+          AND sessionKey NOT LIKE 'agent:%:aa:%:%'
           AND sessionKey NOT LIKE 'agent:engram:sleep:%'
           AND sessionKey NOT LIKE '%:a2a:%'
           AND sessionKey NOT LIKE '%:cron:%'
           AND sessionKey NOT LIKE '%:flowdown:%'
           AND sessionKey NOT LIKE '%:direct:%'
           AND sessionKey NOT LIKE '%:group:%'
+          AND sessionKey NOT LIKE '%:email:%'
+          AND sessionKey NOT LIKE '%:gmail:%'
+          AND sessionKey NOT LIKE '%:voice:%'
+          AND sessionKey NOT LIKE '%:dashboard:%'
+          AND sessionKey NOT LIKE '%:openai%'
+          AND sessionKey NOT LIKE '%:subagent:%'
+          AND sessionKey NOT LIKE '%:acp:%'
        ON CONFLICT(operator_id, session_key) DO UPDATE SET
          last_at = CASE
            WHEN excluded.last_at > session_operator_last.last_at THEN excluded.last_at
@@ -193,11 +336,61 @@ export function seedOperatorParticipationFromIndex(
   return Number(result.changes ?? 0);
 }
 
+async function readParsedOffset(
+  handle: Awaited<ReturnType<typeof open>>,
+  offset: OffsetRow,
+): Promise<unknown | undefined> {
+  if (offset.byteLen <= 0 || offset.byteLen > MAX_OFFSET_READ_BYTES) {
+    return undefined;
+  }
+  const buffer = Buffer.allocUnsafe(offset.byteLen);
+  const { bytesRead } = await handle.read(buffer, 0, offset.byteLen, offset.byteStart);
+  if (bytesRead <= 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(buffer.toString("utf8", 0, bytesRead));
+  } catch {
+    return undefined;
+  }
+}
+
+async function loadVoiceCallContext(
+  handle: Awaited<ReturnType<typeof open>>,
+  systemOffsets: readonly OffsetRow[],
+): Promise<VoiceTranscriptCallContext> {
+  const acc = {
+    telephonyCallIds: new Set<string>(),
+    nonTelephonyCallIds: new Set<string>(),
+    hasTelephonyCall: false,
+    hasNonTelephonyCall: false,
+  };
+  for (const offset of systemOffsets) {
+    const parsed = await readParsedOffset(handle, offset);
+    if (parsed !== undefined) {
+      recordVoiceCallStartEntry(parsed, acc);
+    }
+  }
+  return acc;
+}
+
+function hasRemoteLiveVoiceField(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== "object") {
+    return false;
+  }
+  const record = parsed as Record<string, unknown>;
+  const nested = record.message;
+  const msg = (nested && typeof nested === "object" ? nested : record) as Record<string, unknown>;
+  const rlv = msg.remoteLiveVoice ?? record.remoteLiveVoice;
+  return Boolean(rlv && typeof rlv === "object");
+}
+
 async function findLastOperatorTurnInTranscript(
   candidate: SessionBackfillCandidate,
-  offsets: readonly OffsetRow[],
+  userOffsets: readonly OffsetRow[],
+  loadSystemOffsets: () => readonly OffsetRow[],
 ): Promise<string | null> {
-  if (offsets.length === 0 || !candidate.transcriptPath) {
+  if (userOffsets.length === 0 || !candidate.transcriptPath) {
     return null;
   }
   let handle;
@@ -206,23 +399,22 @@ async function findLastOperatorTurnInTranscript(
   } catch {
     return null;
   }
+  let voiceContext: VoiceTranscriptCallContext | undefined;
+  const ensureVoiceContext = async (): Promise<VoiceTranscriptCallContext> => {
+    if (!voiceContext) {
+      voiceContext = await loadVoiceCallContext(handle, loadSystemOffsets());
+    }
+    return voiceContext;
+  };
   try {
-    for (const offset of offsets) {
-      if (offset.byteLen <= 0 || offset.byteLen > MAX_OFFSET_READ_BYTES) {
+    for (const offset of userOffsets) {
+      const parsed = await readParsedOffset(handle, offset);
+      if (parsed === undefined) {
         continue;
       }
-      const buffer = Buffer.allocUnsafe(offset.byteLen);
-      const { bytesRead } = await handle.read(buffer, 0, offset.byteLen, offset.byteStart);
-      if (bytesRead <= 0) {
-        continue;
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(buffer.toString("utf8", 0, bytesRead));
-      } catch {
-        continue;
-      }
-      const iso = extractOperatorTurnTimestamp(candidate.sessionKey, parsed, offset.timestampMs);
+      const needsVoiceCtx = isVoiceSessionKey(candidate.sessionKey) || hasRemoteLiveVoiceField(parsed);
+      const ctx = needsVoiceCtx ? await ensureVoiceContext() : undefined;
+      const iso = extractOperatorTurnTimestamp(candidate.sessionKey, parsed, offset.timestampMs, ctx);
       if (iso) {
         return iso;
       }
@@ -310,11 +502,19 @@ export async function runOperatorParticipationBackfillBatch(
     return { done: true, scanned: 0, recorded: 0, cursor: null };
   }
 
-  const readOffsetsStmt = db.prepare(
+  const readUserOffsetsStmt = db.prepare(
     `SELECT byteStart, byteLen, timestampMs
        FROM chat_history_offsets
       WHERE sessionId = ?
         AND role = 'user'
+   ORDER BY seq DESC
+      LIMIT ?`,
+  );
+  const readSystemOffsetsStmt = db.prepare(
+    `SELECT byteStart, byteLen, timestampMs
+       FROM chat_history_offsets
+      WHERE sessionId = ?
+        AND role = 'system'
    ORDER BY seq DESC
       LIMIT ?`,
   );
@@ -324,8 +524,12 @@ export async function runOperatorParticipationBackfillBatch(
     if (isExcludedKeyForBackfill(candidate.sessionKey)) {
       continue;
     }
-    const offsets = readOffsetsStmt.all(candidate.sessionId, maxOffsets) as OffsetRow[];
-    const lastAt = await findLastOperatorTurnInTranscript(candidate, offsets);
+    const userOffsets = readUserOffsetsStmt.all(candidate.sessionId, maxOffsets) as OffsetRow[];
+    const lastAt = await findLastOperatorTurnInTranscript(
+      candidate,
+      userOffsets,
+      () => readSystemOffsetsStmt.all(candidate.sessionId, DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION) as OffsetRow[],
+    );
     if (lastAt) {
       hits.push({
         sessionKey: candidate.sessionKey,
@@ -418,8 +622,9 @@ export function startOperatorParticipationBackfill(
     if (typeof doneRow?.value === "string" && doneRow.value.trim().length > 0) {
       return;
     }
-    // Immediate fast seed from clean `lastExternalUserAt` rows so first paint
-    // already shows recent chats before the async transcript catch-up finishes.
+    // Immediate fast seed strictly from operator webchat (`agent:<id>:aa:<id>`)
+    // rows so first paint shows recent webchats before the async transcript
+    // catch-up finishes.
     seedOperatorParticipationFromIndex(db);
   } catch (error) {
     log.warn(`operator participation seed failed: ${error instanceof Error ? error.message : String(error)}`);

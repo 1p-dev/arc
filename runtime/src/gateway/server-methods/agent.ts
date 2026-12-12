@@ -77,7 +77,7 @@ import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js"
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
-import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
+import { recordOperatorParticipation, shouldRecordAgentParticipation } from "../../sidebar/operator-participation.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {
@@ -1933,12 +1933,17 @@ export const agentHandlers: GatewayRequestHandlers = {
           sessionKey: resolvedSessionKey,
           agentId: externalAgentId,
         });
-        if (ownerAuthority.source === "connection" || ownerAuthority.source === "owner-turn") {
+        if (
+          shouldRecordAgentParticipation({
+            inputProvenanceKind: inputProvenance?.kind,
+            ownerAuthoritySource: ownerAuthority.source,
+          })
+        ) {
           try {
             await recordOperatorParticipation({
               sessionKey: resolvedSessionKey,
               agentId: externalAgentId,
-              ...(ownerAuthority.source === "connection" ? { client } : {}),
+              client,
             });
           } catch (error) {
             context.logGateway.warn(

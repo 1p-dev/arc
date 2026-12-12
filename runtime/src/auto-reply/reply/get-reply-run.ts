@@ -22,7 +22,10 @@ import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
-import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
+import {
+  recordOperatorParticipation,
+  shouldRecordInboundChannelParticipation,
+} from "../../sidebar/operator-participation.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { isNonUserReplyTurn } from "../command-auth.js";
@@ -628,18 +631,13 @@ export async function runPreparedReply(
   const inboundChannel = inboundOriginFacts.messageProvider?.trim().toLowerCase();
   const inboundProvenanceKind = inboundOriginFacts.inputProvenance?.kind;
   if (
-    sessionKey &&
-    command.senderIsOwner === true &&
-    command.ownerAuthoritySource === "connection" &&
-    inboundChannel &&
-    !isInternalMessageChannel(inboundChannel) &&
-    inboundChannel !== "email" &&
-    inboundChannel !== "gmail" &&
-    inboundChannel !== "telephony" &&
-    inboundChannel !== "phone" &&
-    inboundProvenanceKind !== "inter_session" &&
-    inboundProvenanceKind !== "internal_system" &&
-    inboundProvenanceKind !== "remote_peer"
+    shouldRecordInboundChannelParticipation({
+      sessionKey,
+      senderIsOwner: command.senderIsOwner,
+      ownerAuthoritySource: command.ownerAuthoritySource,
+      channel: inboundChannel,
+      provenanceKind: inboundProvenanceKind,
+    })
   ) {
     void recordOperatorParticipation({ sessionKey, agentId }).catch((error: unknown) => {
       logVerbose(

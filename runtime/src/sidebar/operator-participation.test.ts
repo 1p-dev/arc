@@ -6,12 +6,15 @@ import { sessionIndexMarkAllRead } from "../chat-catalog/session-index.js";
 import { importChats } from "../chat-catalog/store.js";
 import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
+import { sessionIndexHandlers } from "../gateway/server-methods/session-index.js";
+import { sidebarHandlers } from "../gateway/server-methods/sidebar.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { setSessionProjectId } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   extractOperatorTurnTimestamp,
+  isOperatorAaSessionKey,
   OPERATOR_BACKFILL_CURSOR_META_KEY,
   OPERATOR_BACKFILL_DONE_META_KEY,
   runOperatorParticipationBackfillBatch,
@@ -21,31 +24,41 @@ import {
   stopOperatorParticipationBackfill,
 } from "./operator-participation-backfill.js";
 import {
+  ensurePrimaryOwnerAdoptedForClient,
   getOperatorLastAt,
   OWNER_FALLBACK_OPERATOR_ID,
   PRIMARY_OWNER_META_KEY,
   recordOperatorParticipation,
   resolveOperatorIdForClient,
+  resolvePrimaryOwnerOperatorId,
   resolveSidebarOperatorId,
+  shouldRecordAgentParticipation,
+  shouldRecordChatSendParticipation,
+  shouldRecordFastVoiceParticipation,
+  shouldRecordHostedChatAppendParticipation,
+  shouldRecordInboundChannelParticipation,
 } from "./operator-participation.js";
 import { listSidebarChats } from "./store.js";
 
 const OTHER_PROJECT = "20181ba8-ffd3-4c3b-ac5a-bdce297b45f6";
 
-function makeClient(deviceId: string, opts?: { softwareActor?: string; platformSubject?: string }): GatewayClient {
+function makeClient(
+  deviceId: string | null,
+  opts?: { softwareActor?: string; platformSubject?: string; scopes?: string[]; role?: string },
+): GatewayClient {
   return {
     connect: {
       minProtocol: 3,
       maxProtocol: 3,
       client: { id: "player-one-web", version: "1.0.0", platform: "web", mode: "ui" },
-      role: "operator",
-      scopes: ["operator.admin", "operator.read", "operator.write"],
-      device: { id: deviceId, publicKey: "pk", signature: "sig", signedAt: Date.now() },
+      role: opts?.role ?? "operator",
+      scopes: opts?.scopes ?? ["operator.admin", "operator.read", "operator.write"],
+      ...(deviceId ? { device: { id: deviceId, publicKey: "pk", signature: "sig", signedAt: Date.now() } } : {}),
     },
     ...(opts?.softwareActor
       ? { internal: { platformCaller: { actor: opts.softwareActor } as never } }
       : opts?.platformSubject
-        ? { internal: { platformToken: { subject: opts.platformSubject, deviceId } as never } }
+        ? { internal: { platformToken: { subject: opts.platformSubject, deviceId: deviceId ?? "tok-dev" } as never } }
         : {}),
   };
 }
@@ -81,13 +94,13 @@ describe("session_operator_last: per-person participation, fallback adoption, an
     setPlayerOneDbPathForTests(null);
   });
 
-  it("isolates each person's My chats list and sorts by their own last message", async () => {
+  it("isolates each person's My chats list, sorts by their own last message, and gives software callers an empty view", async () => {
     const alice: PlayerOneAuthUser = {
       id: "user-alice",
       username: "alice",
       role: "admin",
       createdAt: "2026-01-01T00:00:00.000Z",
-      isSeedUser: false,
+      isSeedUser: true,
     };
     const bob: PlayerOneAuthUser = {
       id: "user-bob",
@@ -105,6 +118,7 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         agentId: "main",
         title: "Chat 1",
         messageCount: 3,
+        unreadAgentCount: 2,
         lastTextAt: "2026-12-12T20:00:00.000Z",
         createdAt: "2026-12-12T10:00:00.000Z",
         updatedAt: "2026-12-12T20:00:00.000Z",
@@ -135,6 +149,47 @@ describe("session_operator_last: per-person participation, fallback adoption, an
     const bobClient = makeClient("dev-bob");
     const softwareClient = makeClient("dev-sw", { softwareActor: "sw-1" });
 
+    // Seed an unadopted __owner__ row too so we prove software never reads it.
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:aa:agent-opened",
+      agentId: "main",
+      operatorId: OWNER_FALLBACK_OPERATOR_ID,
+      activityAtMs: Date.parse("2026-12-12T21:00:00.000Z"),
+      emitEvent: false,
+    });
+
+    // Software callers resolve to null on both write and read paths and get an empty My chats view.
+    expect(resolveOperatorIdForClient(softwareClient)).toBeNull();
+    expect(resolveSidebarOperatorId(softwareClient)).toBeNull();
+    await expect(
+      recordOperatorParticipation({
+        sessionKey: "agent:main:aa:agent-opened",
+        agentId: "main",
+        client: softwareClient,
+        activityAtMs: Date.parse("2026-12-12T21:05:00.000Z"),
+        emitEvent: false,
+      }),
+    ).resolves.toBeNull();
+
+    const softwareRespond = vi.fn();
+    await sidebarHandlers["sidebar.chats.list"]({
+      params: { projectId: DEFAULT_PROJECT_ID, folder: null, allProjects: true, participated: true },
+      respond: softwareRespond,
+      client: softwareClient,
+    } as never);
+    expect(softwareRespond).toHaveBeenCalledWith(true, { sessions: [], nextCursor: null });
+
+    const softwareMarkRead = vi.fn();
+    await sessionIndexHandlers["session_index.mark_all_read"]({
+      params: { participated: true },
+      respond: softwareMarkRead,
+      client: softwareClient,
+    } as never);
+    expect(softwareMarkRead).toHaveBeenCalledWith(true, { count: 0 });
+
+    // Remove the __owner__ row so Alice's list reflects only her explicit writes below.
+    getPlayerOneDb().prepare("DELETE FROM session_operator_last WHERE operator_id = ?").run(OWNER_FALLBACK_OPERATOR_ID);
+
     // Alice writes in chat-1 at 12:00, then chat-2 at 14:00 (even though chat-1 had an agent reply at 20:00).
     await recordOperatorParticipation({
       sessionKey: "agent:main:aa:chat-1",
@@ -151,7 +206,7 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       emitEvent: false,
     });
 
-    // Bob writes only in chat-1 at 19:00; software writes are refused (null).
+    // Bob writes only in chat-1 at 19:00.
     await recordOperatorParticipation({
       sessionKey: "agent:main:aa:chat-1",
       agentId: "main",
@@ -159,23 +214,13 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       activityAtMs: Date.parse("2026-12-12T19:00:00.000Z"),
       emitEvent: false,
     });
-    expect(resolveOperatorIdForClient(softwareClient)).toBeNull();
-    await expect(
-      recordOperatorParticipation({
-        sessionKey: "agent:main:aa:agent-opened",
-        agentId: "main",
-        client: softwareClient,
-        activityAtMs: Date.parse("2026-12-12T21:05:00.000Z"),
-        emitEvent: false,
-      }),
-    ).resolves.toBeNull();
 
     // Alice sees chat-2 before chat-1 (her own last write order), and NOT agent-opened.
     const alicePage = listSidebarChats({
       projectId: DEFAULT_PROJECT_ID,
       folder: null,
       allProjects: true,
-      participatedByOperatorId: resolveSidebarOperatorId(aliceClient),
+      participatedByOperatorId: resolveSidebarOperatorId(aliceClient)!,
     });
     expect(alicePage.sessions.map((s) => s.sessionKey)).toEqual(["agent:coder:aa:chat-2", "agent:main:aa:chat-1"]);
     expect(alicePage.sessions[0].lastOperatorAt).toBe("2026-12-12T14:00:00.000Z");
@@ -186,7 +231,7 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       folder: null,
       allProjects: true,
       agentId: "main",
-      participatedByOperatorId: resolveSidebarOperatorId(aliceClient),
+      participatedByOperatorId: resolveSidebarOperatorId(aliceClient)!,
     });
     expect(aliceMain.sessions.map((s) => s.sessionKey)).toEqual(["agent:main:aa:chat-1"]);
 
@@ -195,13 +240,13 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       projectId: DEFAULT_PROJECT_ID,
       folder: null,
       allProjects: true,
-      participatedByOperatorId: resolveSidebarOperatorId(bobClient),
+      participatedByOperatorId: resolveSidebarOperatorId(bobClient)!,
     });
     expect(bobPage.sessions.map((s) => s.sessionKey)).toEqual(["agent:main:aa:chat-1"]);
     expect(bobPage.sessions[0].lastOperatorAt).toBe("2026-12-12T19:00:00.000Z");
   });
 
-  it("adopts __owner__ fallback rows once into the primary admin and never leaks them to non-admins or a second admin", async () => {
+  it("adopts __owner__ fallback rows ONLY for the seed user or sole admin, never for a co-admin connecting first", async () => {
     importChats([
       {
         sessionKey: "agent:main:aa:legacy-1",
@@ -238,14 +283,14 @@ describe("session_operator_last: per-person participation, fallback adoption, an
     });
     expect(getOperatorLastAt(OWNER_FALLBACK_OPERATOR_ID, "agent:main:aa:legacy-1")).toBe("2026-10-01T10:00:00.000Z");
 
-    const admin1: PlayerOneAuthUser = {
-      id: "admin-1",
+    const seedAdmin: PlayerOneAuthUser = {
+      id: "seed-user",
       username: "frank",
       role: "admin",
       createdAt: "2026-01-01T00:00:00.000Z",
-      isSeedUser: false,
+      isSeedUser: true,
     };
-    const admin2: PlayerOneAuthUser = {
+    const coAdmin: PlayerOneAuthUser = {
       id: "admin-2",
       username: "co-admin",
       role: "admin",
@@ -259,42 +304,93 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       createdAt: "2026-01-03T00:00:00.000Z",
       isSeedUser: false,
     };
-    installFakeAuth({ "dev-a1": admin1, "dev-a2": admin2, "dev-m1": member });
+    installFakeAuth({ "dev-seed": seedAdmin, "dev-a2": coAdmin, "dev-m1": member });
 
-    // Non-admin connects FIRST: must NOT adopt __owner__ rows!
+    // 1. Non-admin connects FIRST: must NOT adopt __owner__ rows!
+    expect(await ensurePrimaryOwnerAdoptedForClient(makeClient("dev-m1"))).toBe(false);
     expect(resolveSidebarOperatorId(makeClient("dev-m1"))).toBe("member-1");
     expect(getOperatorLastAt("member-1", "agent:main:aa:legacy-1")).toBeNull();
     expect(getOperatorLastAt(OWNER_FALLBACK_OPERATOR_ID, "agent:main:aa:legacy-1")).toBe("2026-10-01T10:00:00.000Z");
 
-    // Pre-seed a newer timestamp for admin-1 on legacy-2 so conflict merge preserves MAX(last_at).
+    // 2. Co-admin (isSeedUser: false) connects BEFORE the seed user: must NOT steal __owner__!
+    expect(await ensurePrimaryOwnerAdoptedForClient(makeClient("dev-a2"))).toBe(false);
+    expect(resolveSidebarOperatorId(makeClient("dev-a2"))).toBe("admin-2");
+    expect(getOperatorLastAt("admin-2", "agent:main:aa:legacy-1")).toBeNull();
+    expect(getOperatorLastAt(OWNER_FALLBACK_OPERATOR_ID, "agent:main:aa:legacy-1")).toBe("2026-10-01T10:00:00.000Z");
+    expect(
+      getPlayerOneDb().prepare("SELECT value FROM player_one_meta WHERE key = ?").get(PRIMARY_OWNER_META_KEY),
+    ).toBeUndefined();
+
+    // Pre-seed a newer timestamp for seed-user on legacy-2 so conflict merge preserves MAX(last_at).
     await recordOperatorParticipation({
       sessionKey: "agent:main:aa:legacy-2",
       agentId: "main",
-      operatorId: "admin-1",
+      operatorId: "seed-user",
       activityAtMs: Date.parse("2026-12-10T10:00:00.000Z"),
       emitEvent: false,
     });
 
-    // Primary admin connects: adopts __owner__ rows once and records PRIMARY_OWNER_META_KEY.
-    expect(resolveSidebarOperatorId(makeClient("dev-a1"))).toBe("admin-1");
-    expect(getOperatorLastAt("admin-1", "agent:main:aa:legacy-1")).toBe("2026-10-01T10:00:00.000Z");
-    expect(getOperatorLastAt("admin-1", "agent:main:aa:legacy-2")).toBe("2026-12-10T10:00:00.000Z");
+    // 3. Seed user connects: adopts __owner__ rows once and records PRIMARY_OWNER_META_KEY.
+    expect(await ensurePrimaryOwnerAdoptedForClient(makeClient("dev-seed"))).toBe(true);
+    expect(resolveSidebarOperatorId(makeClient("dev-seed"))).toBe("seed-user");
+    expect(getOperatorLastAt("seed-user", "agent:main:aa:legacy-1")).toBe("2026-10-01T10:00:00.000Z");
+    expect(getOperatorLastAt("seed-user", "agent:main:aa:legacy-2")).toBe("2026-12-10T10:00:00.000Z");
     expect(getOperatorLastAt(OWNER_FALLBACK_OPERATOR_ID, "agent:main:aa:legacy-1")).toBeNull();
     const meta = getPlayerOneDb()
       .prepare("SELECT value FROM player_one_meta WHERE key = ?")
       .get(PRIMARY_OWNER_META_KEY) as { value: string };
-    expect(meta.value).toBe("admin-1");
+    expect(meta.value).toBe("seed-user");
+  });
 
-    // Second admin connects: sees neither admin-1's rows nor any future __owner__ rows.
+  it("leaves __owner__ rows unadopted on a multi-admin install with no seed user, but adopts for a sole admin", async () => {
+    importChats([
+      {
+        sessionKey: "agent:main:aa:legacy-multi",
+        sessionId: "lm1",
+        agentId: "main",
+        messageCount: 1,
+        createdAt: "2026-10-01T10:00:00.000Z",
+        updatedAt: "2026-10-01T10:00:00.000Z",
+      },
+    ]);
     await recordOperatorParticipation({
-      sessionKey: "agent:main:aa:legacy-1",
+      sessionKey: "agent:main:aa:legacy-multi",
       agentId: "main",
       operatorId: OWNER_FALLBACK_OPERATOR_ID,
-      activityAtMs: Date.parse("2026-12-11T10:00:00.000Z"),
+      activityAtMs: Date.parse("2026-10-01T10:00:00.000Z"),
       emitEvent: false,
     });
-    expect(resolveSidebarOperatorId(makeClient("dev-a2"))).toBe("admin-2");
-    expect(getOperatorLastAt("admin-2", "agent:main:aa:legacy-1")).toBeNull();
+
+    const adminA: PlayerOneAuthUser = {
+      id: "admin-a",
+      username: "a",
+      role: "admin",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      isSeedUser: false,
+    };
+    const adminB: PlayerOneAuthUser = {
+      id: "admin-b",
+      username: "b",
+      role: "admin",
+      createdAt: "2026-01-02T00:00:00.000Z",
+      isSeedUser: false,
+    };
+    installFakeAuth({ "dev-a": adminA, "dev-b": adminB });
+
+    // Multi-admin without a seed user: ambiguous, so neither auto-claims __owner__.
+    expect(resolvePrimaryOwnerOperatorId()).toBe(OWNER_FALLBACK_OPERATOR_ID);
+    expect(await ensurePrimaryOwnerAdoptedForClient(makeClient("dev-a"))).toBe(false);
+    expect(await ensurePrimaryOwnerAdoptedForClient(makeClient("dev-b"))).toBe(false);
+    expect(getOperatorLastAt(OWNER_FALLBACK_OPERATOR_ID, "agent:main:aa:legacy-multi")).toBe(
+      "2026-10-01T10:00:00.000Z",
+    );
+
+    // When only one admin exists (sole admin), adoption succeeds.
+    installFakeAuth({ "dev-a": adminA });
+    expect(resolvePrimaryOwnerOperatorId()).toBe("admin-a");
+    expect(await ensurePrimaryOwnerAdoptedForClient(makeClient("dev-a"))).toBe(true);
+    expect(getOperatorLastAt("admin-a", "agent:main:aa:legacy-multi")).toBe("2026-10-01T10:00:00.000Z");
+    expect(getOperatorLastAt(OWNER_FALLBACK_OPERATOR_ID, "agent:main:aa:legacy-multi")).toBeNull();
   });
 
   it("keeps project_id in sync when a chat moves projects and scopes mark_all_read to participated chats", async () => {
@@ -352,26 +448,36 @@ describe("session_operator_last: per-person participation, fallback adoption, an
     expect(remaining.count).toBe(1);
   });
 
-  it("backfills resumably in bounded idempotent batches and respects skip", async () => {
+  it("enforces fail-closed allowlist on index seed and transcript backfill (excluding email, share, openai, telephony, and CLI probes)", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "p1-backfill-"));
     try {
       const db = getPlayerOneDb();
       const writeTranscript = (
         name: string,
-        lines: unknown[],
-      ): { filePath: string; offsets: Array<{ seq: number; byteStart: number; byteLen: number; ts: number }> } => {
+        lines: Array<{ role: "user" | "system"; entry: unknown }>,
+      ): {
+        filePath: string;
+        offsets: Array<{ seq: number; byteStart: number; byteLen: number; role: "user" | "system"; ts: number }>;
+      } => {
         const filePath = path.join(dir, `${name}.jsonl`);
         let offset = 0;
         const chunks: string[] = [];
-        const offsets: Array<{ seq: number; byteStart: number; byteLen: number; ts: number }> = [];
+        const offsets: Array<{
+          seq: number;
+          byteStart: number;
+          byteLen: number;
+          role: "user" | "system";
+          ts: number;
+        }> = [];
         lines.forEach((line, idx) => {
-          const text = `${JSON.stringify(line)}\n`;
+          const text = `${JSON.stringify(line.entry)}\n`;
           const byteLen = Buffer.byteLength(text, "utf8");
           chunks.push(text);
           offsets.push({
             seq: idx + 1,
             byteStart: offset,
             byteLen,
+            role: line.role,
             ts: Date.parse("2026-12-01T12:00:00.000Z") + idx * 1000,
           });
           offset += byteLen;
@@ -380,39 +486,157 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         return { filePath, offsets };
       };
 
-      const tVoice = writeTranscript("voice", [
+      // 1. Browser fast-voice call with non-telephony call-started entry -> MUST be admitted.
+      const tBrowserVoice = writeTranscript("browser-voice", [
         {
-          message: {
-            role: "user",
-            content: "Hello voice",
-            timestamp: Date.parse("2026-12-09T13:00:00.000Z"),
-            remoteLiveVoice: { speaker: "operator" },
+          role: "system",
+          entry: {
+            type: "custom",
+            data: { event: "call-started", surface: "voice", callId: "c-browser", transport: "pipecat" },
           },
         },
         {
-          message: {
-            role: "user",
-            content: "[system] Remote live voice call ended",
-            timestamp: Date.parse("2026-12-09T13:05:00.000Z"),
-            provenance: { kind: "internal_system" },
-          },
-        },
-      ]);
-      const tAcp = writeTranscript("acp", [
-        {
-          message: {
-            role: "user",
-            content: "Worker brief from lead",
-            timestamp: Date.parse("2026-12-10T10:00:00.000Z"),
-            provenance: { kind: "inter_session", origin: "operator" },
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "Hello browser voice",
+              timestamp: Date.parse("2026-12-09T13:00:00.000Z"),
+              remoteLiveVoice: { speaker: "operator", callId: "c-browser", provider: "openai" },
+            },
           },
         },
       ]);
+
+      // 2. Telephony voice call with transport: "telephony" -> MUST be rejected even though speaker is "operator"!
+      const tTelephonyVoice = writeTranscript("telephony-voice", [
+        {
+          role: "system",
+          entry: {
+            type: "custom",
+            data: { event: "call-started", surface: "voice", callId: "c-phone", transport: "telephony" },
+          },
+        },
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "Hi I am calling from outside",
+              timestamp: Date.parse("2026-12-09T14:00:00.000Z"),
+              remoteLiveVoice: { speaker: "operator", callId: "c-phone", provider: "openai" },
+            },
+          },
+        },
+      ]);
+
+      // 3. :voice: chat with NO call-started marker -> fails closed (rejected).
+      const tUnknownVoice = writeTranscript("unknown-voice", [
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "Unverified voice",
+              timestamp: Date.parse("2026-12-09T15:00:00.000Z"),
+              remoteLiveVoice: { speaker: "operator", callId: "c-unknown", provider: "openai" },
+            },
+          },
+        },
+      ]);
+
+      // 4. Legacy pre-provenance :aa: webchat -> admitted.
       const tOldAa = writeTranscript("oldaa", [
-        { message: { role: "user", content: "Ship the release", timestamp: Date.parse("2026-06-15T09:00:00.000Z") } },
+        {
+          role: "user",
+          entry: {
+            message: { role: "user", content: "Ship the release", timestamp: Date.parse("2026-06-15T09:00:00.000Z") },
+          },
+        },
       ]);
-      const tContactTg = writeTranscript("tg", [
-        { message: { role: "user", content: "nice its sam", timestamp: Date.parse("2026-10-30T09:00:00.000Z") } },
+
+      // 5. :main with explicit origin: "operator" -> admitted.
+      const tMainOp = writeTranscript("main-op", [
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "Hey main",
+              timestamp: Date.parse("2026-12-10T11:00:00.000Z"),
+              provenance: { kind: "external_user", origin: "operator" },
+            },
+          },
+        },
+      ]);
+
+      // 6. :main WITHOUT origin (could be channel-pinned outsider) -> rejected.
+      const tMainPreOrigin = writeTranscript("main-pre", [
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "Pre-origin message on main",
+              timestamp: Date.parse("2026-10-10T11:00:00.000Z"),
+              provenance: { kind: "external_user" },
+            },
+          },
+        },
+      ]);
+
+      // 7. Member share (:dashboard:), email, openai, and CLI probe keys -> ALL rejected!
+      const tDashboard = writeTranscript("dash", [
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "Share member hello",
+              timestamp: Date.parse("2026-11-10T11:00:00.000Z"),
+              provenance: { kind: "external_user" },
+            },
+          },
+        },
+      ]);
+      const tEmail = writeTranscript("email", [
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "Inbound email",
+              timestamp: Date.parse("2026-11-11T11:00:00.000Z"),
+              provenance: { kind: "external_user", origin: "operator" },
+            },
+          },
+        },
+      ]);
+      const tOpenAi = writeTranscript("openai", [
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "API call",
+              timestamp: Date.parse("2026-11-12T11:00:00.000Z"),
+              provenance: { kind: "external_user" },
+            },
+          },
+        },
+      ]);
+      const tCliProbe = writeTranscript("probe", [
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "roll123 sanity",
+              timestamp: Date.parse("2026-11-13T11:00:00.000Z"),
+              provenance: { kind: "external_user" },
+            },
+          },
+        },
       ]);
 
       importChats([
@@ -425,37 +649,94 @@ describe("session_operator_last: per-person participation, fallback adoption, an
           updatedAt: "2026-06-15T09:00:00.000Z",
         },
         {
-          sessionKey: "agent:main:acp:02-worker",
-          sessionId: "s-acp",
-          agentId: "main",
-          messageCount: 1,
-          createdAt: "2026-12-10T10:00:00.000Z",
-          updatedAt: "2026-12-10T10:00:00.000Z",
-        },
-        {
-          sessionKey: "agent:main:telegram:03-contact",
-          sessionId: "s-tg",
-          agentId: "main",
-          messageCount: 1,
-          createdAt: "2026-10-30T09:00:00.000Z",
-          updatedAt: "2026-10-30T09:00:00.000Z",
-        },
-        {
-          sessionKey: "agent:main:voice:04-call",
-          sessionId: "s-voice",
-          agentId: "main",
-          messageCount: 2,
-          createdAt: "2026-12-09T13:00:00.000Z",
-          updatedAt: "2026-12-09T13:05:00.000Z",
-        },
-        {
-          sessionKey: "agent:main:a2a:05-stranger",
-          sessionId: "s-a2a",
+          sessionKey: "agent:main:aa:02-seeded",
+          sessionId: "s-seed",
           agentId: "main",
           messageCount: 1,
           lastExternalUserAt: "2026-12-11T10:00:00.000Z",
           createdAt: "2026-12-11T10:00:00.000Z",
           updatedAt: "2026-12-11T10:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:dashboard:03-share",
+          sessionId: "s-dash",
+          agentId: "main",
+          messageCount: 1,
+          lastExternalUserAt: "2026-11-10T11:00:00.000Z",
+          createdAt: "2026-11-10T11:00:00.000Z",
+          updatedAt: "2026-11-10T11:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:email:04-mail",
+          sessionId: "s-email",
+          agentId: "main",
+          messageCount: 1,
+          lastExternalUserAt: "2026-11-11T11:00:00.000Z",
+          createdAt: "2026-11-11T11:00:00.000Z",
+          updatedAt: "2026-11-11T11:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:main",
+          sessionId: "s-main-op",
+          agentId: "main",
+          messageCount: 1,
+          lastExternalUserAt: "2026-12-10T11:00:00.000Z",
+          createdAt: "2026-12-10T11:00:00.000Z",
+          updatedAt: "2026-12-10T11:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:other:main",
+          sessionId: "s-main-pre",
+          agentId: "other",
+          messageCount: 1,
+          lastExternalUserAt: "2026-10-10T11:00:00.000Z",
+          createdAt: "2026-10-10T11:00:00.000Z",
+          updatedAt: "2026-10-10T11:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:openai:05-api",
+          sessionId: "s-openai",
+          agentId: "main",
+          messageCount: 1,
+          lastExternalUserAt: "2026-11-12T11:00:00.000Z",
+          createdAt: "2026-11-12T11:00:00.000Z",
+          updatedAt: "2026-11-12T11:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:roll123-sanity",
+          sessionId: "s-probe",
+          agentId: "main",
+          messageCount: 1,
+          lastExternalUserAt: "2026-11-13T11:00:00.000Z",
+          createdAt: "2026-11-13T11:00:00.000Z",
+          updatedAt: "2026-11-13T11:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:voice:06-browser",
+          sessionId: "s-v-browser",
+          agentId: "main",
+          messageCount: 2,
+          lastExternalUserAt: "2026-12-09T13:00:00.000Z",
+          createdAt: "2026-12-09T13:00:00.000Z",
+          updatedAt: "2026-12-09T13:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:voice:07-telephony",
+          sessionId: "s-v-phone",
+          agentId: "main",
+          messageCount: 2,
+          lastExternalUserAt: "2026-12-09T14:00:00.000Z",
+          createdAt: "2026-12-09T14:00:00.000Z",
+          updatedAt: "2026-12-09T14:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:voice:08-unknown",
+          sessionId: "s-v-unknown",
+          agentId: "main",
+          messageCount: 1,
+          lastExternalUserAt: "2026-12-09T15:00:00.000Z",
+          createdAt: "2026-12-09T15:00:00.000Z",
+          updatedAt: "2026-12-09T15:00:00.000Z",
         },
       ]);
 
@@ -465,47 +746,51 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       );
       const insertOff = db.prepare(
         `INSERT INTO chat_history_offsets (sessionId, seq, byteStart, byteLen, kind, role, timestampMs)
-         VALUES (?, ?, ?, ?, 'message', 'user', ?)`,
+         VALUES (?, ?, ?, ?, 'message', ?, ?)`,
       );
       for (const [sid, t] of [
         ["s-old", tOldAa],
-        ["s-acp", tAcp],
-        ["s-tg", tContactTg],
-        ["s-voice", tVoice],
+        ["s-dash", tDashboard],
+        ["s-email", tEmail],
+        ["s-main-op", tMainOp],
+        ["s-main-pre", tMainPreOrigin],
+        ["s-openai", tOpenAi],
+        ["s-probe", tCliProbe],
+        ["s-v-browser", tBrowserVoice],
+        ["s-v-phone", tTelephonyVoice],
+        ["s-v-unknown", tUnknownVoice],
       ] as const) {
         insertIdx.run(sid, t.filePath);
         for (const o of t.offsets) {
-          insertOff.run(sid, o.seq, o.byteStart, o.byteLen, o.ts);
+          insertOff.run(sid, o.seq, o.byteStart, o.byteLen, o.role, o.ts);
         }
       }
 
-      // Fast seed skips a2a stranger chat.
-      expect(seedOperatorParticipationFromIndex(db, "op-1")).toBe(0);
+      // Fast index seed MUST admit ONLY exact `agent:<id>:aa:<id>` (02-seeded), rejecting all 9 non-:aa: keys!
+      expect(seedOperatorParticipationFromIndex(db, "op-1")).toBe(1);
+      expect(getOperatorLastAt("op-1", "agent:main:aa:02-seeded")).toBe("2026-12-11T10:00:00.000Z");
+      expect(getOperatorLastAt("op-1", "agent:main:dashboard:03-share")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:email:04-mail")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:openai:05-api")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:roll123-sanity")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:voice:07-telephony")).toBeNull();
 
-      // Batch 1 (size 2): processes 01-old and 02-worker, leaves cursor set and done UNSET (resumable after restart).
-      const b1 = await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 2 });
+      // Run resumable transcript backfill in batches of 4 -> verifies cursor persistence & done-only-at-end.
+      const b1 = await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 4 });
       expect(b1.done).toBe(false);
-      expect(b1.scanned).toBe(2);
-      expect(b1.recorded).toBe(1);
-      expect(b1.cursor).toBe("agent:main:acp:02-worker");
       expect(
         db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_DONE_META_KEY),
       ).toBeUndefined();
       expect(
         db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_CURSOR_META_KEY),
-      ).toEqual({
-        value: "agent:main:acp:02-worker",
-      });
+      ).toBeDefined();
 
-      // Batch 2 (size 2): resumes from cursor -> processes 03-contact (excluded) and 04-call (voice, included).
-      const b2 = await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 2 });
-      expect(b2.done).toBe(false);
-      expect(b2.scanned).toBe(2);
-      expect(b2.recorded).toBe(1);
-
-      // Batch 3: hits end -> sets done flag and clears cursor.
-      const b3 = await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 2 });
-      expect(b3.done).toBe(true);
+      let done = false;
+      for (let i = 0; i < 10 && !done; i += 1) {
+        const res = await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 4 });
+        done = res.done;
+      }
+      expect(done).toBe(true);
       expect(
         db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_DONE_META_KEY),
       ).toBeDefined();
@@ -513,15 +798,28 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_CURSOR_META_KEY),
       ).toBeUndefined();
 
+      // Admitted: old :aa:, seeded :aa:, :main with origin:operator, browser :voice: with non-telephony call-started.
       expect(getOperatorLastAt("op-1", "agent:main:aa:01-old")).toBe("2026-06-15T09:00:00.000Z");
-      expect(getOperatorLastAt("op-1", "agent:main:voice:04-call")).toBe("2026-12-09T13:00:00.000Z");
-      expect(getOperatorLastAt("op-1", "agent:main:acp:02-worker")).toBeNull();
-      expect(getOperatorLastAt("op-1", "agent:main:telegram:03-contact")).toBeNull();
-      expect(getOperatorLastAt("op-1", "agent:main:a2a:05-stranger")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:aa:02-seeded")).toBe("2026-12-11T10:00:00.000Z");
+      expect(getOperatorLastAt("op-1", "agent:main:main")).toBe("2026-12-10T11:00:00.000Z");
+      expect(getOperatorLastAt("op-1", "agent:main:voice:06-browser")).toBe("2026-12-09T13:00:00.000Z");
+
+      // Rejected: pre-origin :main, dashboard share, email, openai, CLI probe, telephony voice, unverified voice.
+      expect(getOperatorLastAt("op-1", "agent:other:main")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:dashboard:03-share")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:email:04-mail")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:openai:05-api")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:roll123-sanity")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:voice:07-telephony")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:voice:08-unknown")).toBeNull();
 
       // Re-running after done is a no-op.
-      const b4 = await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 2 });
-      expect(b4).toEqual({ done: true, scanned: 0, recorded: 0, cursor: null });
+      expect(await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 4 })).toEqual({
+        done: true,
+        scanned: 0,
+        recorded: 0,
+        cursor: null,
+      });
 
       // Skip option prevents starting backfill.
       vi.stubEnv(SKIP_OPERATOR_BACKFILL_ENV, "1");
@@ -532,8 +830,18 @@ describe("session_operator_last: per-person participation, fallback adoption, an
     }
   });
 
-  it("classifies transcript lines conservatively", () => {
+  it("classifies transcript lines and surface keys fail-closed", () => {
+    expect(isOperatorAaSessionKey("agent:main:aa:1234")).toBe(true);
+    expect(isOperatorAaSessionKey("agent:main:aa:1234:subagent:x")).toBe(false);
+    expect(isOperatorAaSessionKey("agent:main:main")).toBe(false);
+    expect(isOperatorAaSessionKey("agent:main:dashboard:1234")).toBe(false);
+    expect(isOperatorAaSessionKey("agent:main:voice:call-1")).toBe(false);
+    expect(isOperatorAaSessionKey("agent:main:email:1234")).toBe(false);
+    expect(isOperatorAaSessionKey("agent:main:openai:1234")).toBe(false);
+    expect(isOperatorAaSessionKey("agent:main:roll123-sanity")).toBe(false);
+
     const ts = Date.parse("2026-12-12T15:00:00.000Z");
+    // Explicit operator origin admitted on :aa: and :main, rejected on :email:.
     expect(
       extractOperatorTurnTimestamp(
         "agent:main:aa:x",
@@ -548,6 +856,35 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         ts,
       ),
     ).toBe("2026-12-12T15:00:00.000Z");
+    expect(
+      extractOperatorTurnTimestamp(
+        "agent:main:email:thread-1",
+        {
+          message: {
+            role: "user",
+            content: "hi",
+            timestamp: ts,
+            provenance: { kind: "external_user", origin: "operator" },
+          },
+        },
+        ts,
+      ),
+    ).toBeNull();
+    // Untrusted sender envelope on pre-origin :aa: is rejected.
+    expect(
+      extractOperatorTurnTimestamp(
+        "agent:main:aa:x",
+        {
+          message: {
+            role: "user",
+            content: "Sender (untrusted metadata):\n```json\n{}\n```\nHello",
+            timestamp: ts,
+            provenance: { kind: "external_user" },
+          },
+        },
+        ts,
+      ),
+    ).toBeNull();
     expect(
       extractOperatorTurnTimestamp(
         "agent:main:aa:x",
@@ -576,5 +913,173 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         ts,
       ),
     ).toBeNull();
+  });
+
+  it("enforces every writer gate predicate (chat.send, agent, chat.append, inbound channel, fast-voice)", () => {
+    // 1. chat.send
+    expect(
+      shouldRecordChatSendParticipation({
+        inputProvenanceKind: "external_user",
+        turnOwnerAuthoritySource: "connection",
+      }),
+    ).toBe(true);
+    expect(
+      shouldRecordChatSendParticipation({
+        inputProvenanceKind: "external_user",
+        turnOwnerAuthoritySource: "session",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordChatSendParticipation({
+        inputProvenanceKind: "inter_session",
+        turnOwnerAuthoritySource: "connection",
+      }),
+    ).toBe(false);
+
+    // 2. agent (owner-turn MUST be excluded so chat.append owns hosted-chat attribution)
+    expect(
+      shouldRecordAgentParticipation({
+        inputProvenanceKind: "external_user",
+        ownerAuthoritySource: "connection",
+      }),
+    ).toBe(true);
+    expect(
+      shouldRecordAgentParticipation({
+        inputProvenanceKind: "external_user",
+        ownerAuthoritySource: "owner-turn",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordAgentParticipation({
+        inputProvenanceKind: "external_user",
+        ownerAuthoritySource: "none",
+      }),
+    ).toBe(false);
+
+    // 3. chat.append (hosted A2A chat)
+    const humanUser: PlayerOneAuthUser = {
+      id: "user-human",
+      username: "human",
+      role: "user",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      isSeedUser: false,
+    };
+    installFakeAuth({ "dev-human": humanUser });
+    // Authenticated human with write scope -> allowed.
+    expect(
+      shouldRecordHostedChatAppendParticipation({
+        hostedOwner: true,
+        client: makeClient("dev-human", { scopes: ["operator.write"] }),
+      }),
+    ).toBe(true);
+    // Unauthenticated CLI/admin operator connection with operator.admin -> allowed.
+    expect(
+      shouldRecordHostedChatAppendParticipation({
+        hostedOwner: true,
+        client: makeClient(null, { scopes: ["operator.admin", "operator.write"] }),
+      }),
+    ).toBe(true);
+    // Write-only unauthenticated connection (no auth user, no operator.admin) -> REJECTED!
+    expect(
+      shouldRecordHostedChatAppendParticipation({
+        hostedOwner: true,
+        client: makeClient(null, { scopes: ["operator.write"] }),
+      }),
+    ).toBe(false);
+    // Software caller -> REJECTED!
+    expect(
+      shouldRecordHostedChatAppendParticipation({
+        hostedOwner: true,
+        client: makeClient("dev-sw", { softwareActor: "sw-1" }),
+      }),
+    ).toBe(false);
+    // Non-hosted chat -> REJECTED!
+    expect(
+      shouldRecordHostedChatAppendParticipation({
+        hostedOwner: false,
+        client: makeClient("dev-human"),
+      }),
+    ).toBe(false);
+
+    // 4. Inbound external channel (get-reply-run)
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        provenanceKind: "external_user",
+      }),
+    ).toBe(true);
+    for (const excludedChannel of ["email", "gmail", "telephony", "phone", "webchat"]) {
+      expect(
+        shouldRecordInboundChannelParticipation({
+          sessionKey: `agent:main:${excludedChannel}:123`,
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+          channel: excludedChannel,
+          provenanceKind: "external_user",
+        }),
+      ).toBe(false);
+    }
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: false,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        provenanceKind: "external_user",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "session",
+        channel: "telegram",
+        provenanceKind: "external_user",
+      }),
+    ).toBe(false);
+    for (const badProv of ["inter_session", "internal_system", "remote_peer"]) {
+      expect(
+        shouldRecordInboundChannelParticipation({
+          sessionKey: "agent:main:telegram:direct:123",
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+          channel: "telegram",
+          provenanceKind: badProv,
+        }),
+      ).toBe(false);
+    }
+
+    // 5. Fast-voice realtime transcript
+    expect(
+      shouldRecordFastVoiceParticipation({
+        role: "user",
+        transport: "pipecat",
+        startedByOrigin: "operator",
+      }),
+    ).toBe(true);
+    expect(
+      shouldRecordFastVoiceParticipation({
+        role: "user",
+        transport: "telephony",
+        startedByOrigin: "operator",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordFastVoiceParticipation({
+        role: "user",
+        transport: "pipecat",
+        startedByOrigin: "api",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordFastVoiceParticipation({
+        role: "assistant",
+        transport: "pipecat",
+        startedByOrigin: "operator",
+      }),
+    ).toBe(false);
   });
 });
