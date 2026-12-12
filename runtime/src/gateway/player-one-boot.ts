@@ -839,20 +839,51 @@ export function runPlayerOneBootSequence({
       if (!sweep.ran && sweep.reason && sweep.reason !== "already_done") {
         log.info(`[fold-heal] binding sweep skipped (${sweep.reason})`);
       }
-      // Context-source availability (#700): reconcile every stored fold_source
-      // against its endpoint's live project list, and remove the rows that
-      // have been missing past the window. Rides this block's cadence -- one
-      // paged GET /projects per endpoint, no new timer, nothing at search
-      // time. A failure degrades this surface and nothing else.
+      // Context-source availability (#700, T-1210): reconcile every stored
+      // fold_source against its endpoint's live project list, and remove the
+      // rows that have been missing past the window. Rides this block's
+      // cadence -- one paged GET /projects per endpoint, nothing at search
+      // time. When an endpoint does not answer (e.g. Fold busy with boot
+      // reindex), rows keep their last state until repeated misses and a
+      // bounded short-backoff retry job checks again within minutes instead of
+      // waiting for the next boot.
       signal.throwIfAborted();
+      let initialAvailabilitySweep: Awaited<
+        ReturnType<(typeof import("../context-sources/service.js"))["reconcileFoldSourceAvailability"]>
+      > | null = null;
+      let initialAvailabilityFailed = false;
       try {
         const { reconcileFoldSourceAvailability } = await import("../context-sources/service.js");
         const sweep = await bootTimeLate("fold-heal:source-availability", () => reconcileFoldSourceAvailability());
+        initialAvailabilitySweep = sweep;
         // Unconditional: a quiet run that logs nothing is indistinguishable
         // from a sweep that stopped running (F4, 0.3.187).
         log.info(sweep.line);
       } catch (err) {
+        if (signal.aborted) {
+          throw err;
+        }
+        initialAvailabilityFailed = true;
         log.warn(`[fold-sources] availability sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      if (
+        initialAvailabilityFailed ||
+        (initialAvailabilitySweep &&
+          initialAvailabilitySweep.endpoints.answered < initialAvailabilitySweep.endpoints.total)
+      ) {
+        const [{ retryFoldSourceAvailability }, { reconcileFoldSourceAvailability }] = await Promise.all([
+          import("../context-sources/availability.js"),
+          import("../context-sources/service.js"),
+        ]);
+        signal.throwIfAborted();
+        bootJobs.start("fold-sources:availability-retry", (retrySignal) =>
+          retryFoldSourceAvailability({
+            run: () => reconcileFoldSourceAvailability(),
+            initialSweep: initialAvailabilitySweep ?? undefined,
+            signal: retrySignal,
+            logger: log,
+          }),
+        );
       }
       // One-time no-chunks marker heal (pre-fold-0.5.50 backlog). Waits out
       // the first minute after boot — an unattended background pass, never

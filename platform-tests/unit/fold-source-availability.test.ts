@@ -268,9 +268,22 @@ describe("#700 a discovered source whose project vanished from the endpoint", ()
 });
 
 describe("#700 an endpoint that did not answer", () => {
-  it("marks its rows unreachable, never missing, and deletes nothing", async () => {
+  it("keeps sources ok and searchable after one miss, and marks them unreachable only after repeated misses (T-1210)", async () => {
     await syncSources();
     endpointDown = true;
+
+    // One missed answer never flips previously healthy sources to unreachable.
+    const firstMiss = await reconcileFoldSourceAvailability();
+    expect(firstMiss.endpoints).toEqual({ total: 1, answered: 0 });
+    expect(firstMiss.changed).toEqual([]);
+    expect(listFoldSources().every((row) => row.availability === "ok")).toBe(true);
+    // Search still attempts the source rather than refusing it as unreachable.
+    const sourceBeforeThreshold = listSources().find((candidate) => candidate.id === "fold:live-catalogue")!;
+    expect(describeUnavailableFoldSource(sourceBeforeThreshold)).toBeNull();
+
+    // Repeated misses (3 consecutive unanswered checks) mark rows unreachable, never missing, and delete nothing.
+    await reconcileFoldSourceAvailability();
+    expect(listFoldSources().every((row) => row.availability === "ok")).toBe(true);
     await reconcileFoldSourceAvailability();
 
     const rows = listFoldSources();
@@ -477,6 +490,14 @@ describe("#700 what the sweep says about itself", () => {
     await syncSources();
     endpointDown = true;
 
+    // First miss reports 0/1 endpoints answered while deferring the unreachable flip.
+    const first = await reconcileFoldSourceAvailability();
+    expect(first.endpoints).toEqual({ total: 1, answered: 0 });
+    expect(first.line).toContain("endpoints 0/1 answered");
+    expect(first.line).toContain("0 ok, 0 missing, 0 unreachable, 2 skipped");
+
+    // Once repeated misses (3 consecutive) reach the threshold, the sweep marks and counts them unreachable.
+    await reconcileFoldSourceAvailability();
     const sweep = await reconcileFoldSourceAvailability();
     expect(sweep.endpoints).toEqual({ total: 1, answered: 0 });
     expect(sweep.line).toContain("endpoints 0/1 answered");
@@ -511,7 +532,7 @@ describe("#700 an endpoint whose credential resolver throws", () => {
     credentialMocks.throwFor.add(SECOND_ENDPOINT);
   }
 
-  it("did not answer: its rows go unreachable, and it counts as unanswered", async () => {
+  it("did not answer: its rows go unreachable after repeated misses, and it counts as unanswered", async () => {
     // Coordinator's ruling, 2026-09-04: a resolver that throws is an endpoint
     // that did not answer, exactly as no credential is, and never a deletion.
     // Before this, the throw came out of `resolveFoldEndpoints` and ended the
@@ -520,6 +541,15 @@ describe("#700 an endpoint whose credential resolver throws", () => {
     seedSecondEndpointSource();
     breakSecondEndpointCredential();
 
+    const first = await reconcileFoldSourceAvailability();
+    expect(first.endpoints).toEqual({ total: 2, answered: 1 });
+    expect(first.line).toBe(
+      "[fold-sources] availability: 2 ok, 0 missing, 0 unreachable, 1 skipped; endpoints 1/2 answered; changed 0",
+    );
+    // One miss keeps the last state instead of dropping the source immediately.
+    expect(getFoldSource("fold:second-endpoint")?.availability).toBe("ok");
+
+    await reconcileFoldSourceAvailability();
     const sweep = await reconcileFoldSourceAvailability();
 
     expect(sweep.endpoints).toEqual({ total: 2, answered: 1 });
@@ -545,7 +575,9 @@ describe("#700 an endpoint whose credential resolver throws", () => {
     breakSecondEndpointCredential();
 
     // Same resolver, same throw, the other caller: the endpoint that answers
-    // is still synced.
+    // is still synced; repeated unanswered syncs (3 consecutive) mark the second endpoint unreachable.
+    await expect(syncSources()).resolves.toMatchObject({ synced: 2 });
+    await expect(syncSources()).resolves.toMatchObject({ synced: 2 });
     await expect(syncSources()).resolves.toMatchObject({ synced: 2 });
     expect(getFoldSource("fold:second-endpoint")?.availability).toBe("unreachable");
   });

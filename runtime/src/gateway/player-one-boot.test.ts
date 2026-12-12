@@ -277,8 +277,11 @@ function quietBootJobs() {
   return createBootJobs({ log: createTaggedLogger({ info: push, warn: push, error: push }, "boot-jobs") });
 }
 
-async function bootAndSettle(cfg: PlayerOneConfig): Promise<void> {
-  runPlayerOneBootSequence({ cfg, log, bootJobs: quietBootJobs() });
+async function bootAndSettle(
+  cfg: PlayerOneConfig,
+  opts?: { bootJobs?: ReturnType<typeof createBootJobs> },
+): Promise<void> {
+  runPlayerOneBootSequence({ cfg, log, bootJobs: opts?.bootJobs ?? quietBootJobs() });
   // Settle the fire-and-forget chains, then walk the delayed passes
   // (500ms core memory, 3s fold backfill, 10s fold heal). The hydration and
   // provisioning chains do REAL fs reads (the config fixture), whose
@@ -700,6 +703,97 @@ describe("the delayed fold-heal block", () => {
     expect(log.info.mock.calls.flat()).toContain(
       "[fold-sources] availability: 3 ok, 0 missing, 0 unreachable, 0 skipped; endpoints 1/1 answered; changed 0",
     );
+  });
+
+  /** Advance real IO turns until the retry job has scheduled its first sleep (bounded). */
+  async function settleAvailabilityRetryScheduled(): Promise<void> {
+    for (
+      let i = 0;
+      i < 40 && !log.info.mock.calls.flat().some((m) => typeof m === "string" && m.includes("retrying in 30s (1/4)"));
+      i += 1
+    ) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  it("retries the availability sweep with short backoff when an endpoint does not answer at boot (T-1210)", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    foldAnswers();
+    // Warm the dynamic module transform before fake timers advance.
+    await import("../context-sources/availability.js");
+    const { reconcileFoldSourceAvailability } = await import("../context-sources/service.js");
+    const reconcile = vi.mocked(reconcileFoldSourceAvailability);
+    reconcile.mockClear();
+    reconcile
+      .mockResolvedValueOnce({
+        changed: [],
+        removed: [],
+        counts: { ok: 0, missing: 0, unreachable: 0 },
+        skipped: 3,
+        endpoints: { total: 1, answered: 0 },
+        line: "[fold-sources] availability: 0 ok, 0 missing, 0 unreachable, 3 skipped; endpoints 0/1 answered; changed 0",
+      })
+      .mockResolvedValueOnce({
+        changed: [],
+        removed: [],
+        counts: { ok: 3, missing: 0, unreachable: 0 },
+        skipped: 0,
+        endpoints: { total: 1, answered: 1 },
+        line: "[fold-sources] availability: 3 ok, 0 missing, 0 unreachable, 0 skipped; endpoints 1/1 answered; changed 0",
+      });
+
+    const bootJobs = quietBootJobs();
+    try {
+      await bootAndSettle(cfgWithWorkspace(), { bootJobs });
+      await settleFoldHeal();
+      await settleAvailabilityRetryScheduled();
+      expect(reconcile).toHaveBeenCalledTimes(1);
+
+      // 30 s retry succeeds and stops further retries.
+      await vi.advanceTimersByTimeAsync(30_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(reconcile).toHaveBeenCalledTimes(2);
+      expect(log.info.mock.calls.flat()).toContain(
+        "[fold-sources] availability: 3 ok, 0 missing, 0 unreachable, 0 skipped; endpoints 1/1 answered; changed 0",
+      );
+
+      // Advancing past the remaining backoff window triggers no further retries.
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(reconcile).toHaveBeenCalledTimes(2);
+    } finally {
+      await bootJobs.stop();
+    }
+  });
+
+  it("stops the availability retry job cleanly when the gateway closes (T-1210)", async () => {
+    writeFileSync(join(workspace, "BOOTSTRAP.md"), "# bootstrap", "utf-8");
+    foldAnswers();
+    await import("../context-sources/availability.js");
+    const { reconcileFoldSourceAvailability } = await import("../context-sources/service.js");
+    const reconcile = vi.mocked(reconcileFoldSourceAvailability);
+    reconcile.mockClear();
+    reconcile.mockResolvedValueOnce({
+      changed: [],
+      removed: [],
+      counts: { ok: 0, missing: 0, unreachable: 0 },
+      skipped: 3,
+      endpoints: { total: 1, answered: 0 },
+      line: "[fold-sources] availability: 0 ok, 0 missing, 0 unreachable, 3 skipped; endpoints 0/1 answered; changed 0",
+    });
+
+    const bootJobs = quietBootJobs();
+    await bootAndSettle(cfgWithWorkspace(), { bootJobs });
+    await settleFoldHeal();
+    await settleAvailabilityRetryScheduled();
+    expect(reconcile).toHaveBeenCalledTimes(1);
+
+    const stopResult = await bootJobs.stop();
+    expect(stopResult.timedOut).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(reconcile).toHaveBeenCalledTimes(1);
   });
 });
 
