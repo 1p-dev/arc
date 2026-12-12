@@ -19,6 +19,7 @@ import {
   KIMI_HARNESS,
   OPENCODE_HARNESS,
 } from "../../canon/harnesses/index.js";
+import { SessionStore } from "../../config/sessions.js";
 import type { StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
 import {
   ensureHarnessSessionCredential,
@@ -135,6 +136,8 @@ function alive(pid: number): boolean {
 }
 
 let savedStateDir: string | undefined;
+const pendingStoreWrites = new Set<Promise<unknown>>();
+let restoreStoreMutate: (() => void) | undefined;
 
 beforeEach(() => {
   ownTurns.length = 0;
@@ -147,16 +150,32 @@ beforeEach(() => {
   process.env.PLAYER_ONE_STATE_DIR = path.join(dir, "state");
   resetHarnessSessionKeysForTests();
   resetHarnessSessionCredentialsForTests();
+  // Track fire-and-forget context-fill writes (`live-session.ts` `turnEnded` / `heard`)
+  // so teardown drains their session-store lock writers before removing `dir`.
+  pendingStoreWrites.clear();
+  const originalMutate = SessionStore.mutate.bind(SessionStore);
+  const spy = vi.spyOn(SessionStore, "mutate").mockImplementation((...args) => {
+    const pending = originalMutate(...args);
+    pendingStoreWrites.add(pending);
+    void pending.finally(() => pendingStoreWrites.delete(pending));
+    return pending;
+  });
+  restoreStoreMutate = () => spy.mockRestore();
 });
 
 afterEach(async () => {
   await runtime?.stop();
+  while (pendingStoreWrites.size > 0) {
+    await Promise.allSettled(pendingStoreWrites);
+  }
+  restoreStoreMutate?.();
+  restoreStoreMutate = undefined;
   if (savedStateDir === undefined) {
     delete process.env.PLAYER_ONE_STATE_DIR;
   } else {
     process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
   }
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 /** Every surface of the endpoint, at an address nothing listens on: the fake adapters call no model. */

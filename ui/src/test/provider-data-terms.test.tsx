@@ -162,7 +162,8 @@ describe("connecting a provider waits for the data terms tick", () => {
     // The same provider and kind again: the box arrives ticked, still visible.
     const again = render(<ProviderSetupScreen initialProviderId="anthropic-api" recheck={() => {}} />);
     await keyField();
-    expect(consentBox().checked).toBe(true);
+    // Wait for ProviderSetupScreen's dataTermsId effect to sync the saved localStorage confirmation after auto-select.
+    await waitFor(() => expect(consentBox().checked).toBe(true));
     again.unmount();
 
     // Another provider's API account was never confirmed.
