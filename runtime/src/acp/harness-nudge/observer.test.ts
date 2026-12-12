@@ -221,12 +221,13 @@ describe("what the observer sees", () => {
     observer.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
     expect(observer.view.unsearchedRepos).toBeUndefined();
 
-    // Usage drop to under half signals compaction, forgets the searched set, and resets searchedInGeneration.
+    // Usage drop to under half signals compaction, forgets the searched set, and resets searchedInGeneration, while
+    // retaining identity-only owner/repo knowledge so bare worktree paths still name `1p-dev/arc`.
     observer.heard(usage(120_000));
     expect(observer.view.generation).toBe(1);
     expect(observer.view.searchedInGeneration).toBeUndefined();
     observer.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
-    expect(observer.view.unsearchedRepos).toEqual([{ display: "arc", bare: "arc" }]);
+    expect(observer.view.unsearchedRepos).toEqual([{ display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" }]);
 
     // Listing named_sources does not mark searchedInGeneration; a plain search does.
     observer.heard({
@@ -253,5 +254,38 @@ describe("what the observer sees", () => {
       }),
     });
     expect(observer.view.searchedInGeneration).toBe(true);
+  });
+
+  it("keeps absorbKnownRepos identity-only (never marks searched), deduplicates bare+full, and leaves ambiguous bare unresolved", () => {
+    const observer = new HarnessNudgeObserver(HARNESSES.antigravity);
+
+    // Absorbing connected repos never marks anything searched, but upgrades bare paths to canonical owner/repo.
+    observer.absorbKnownRepos(["1p-dev/arc", "Acme-Org/Acme.Shops.Coop"]);
+    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
+    observer.heard(call("gh pr view 1274 -R 1p-dev/arc", "execute"));
+    expect(observer.view.unsearchedRepos).toEqual([{ display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" }]);
+
+    // Discovering a second owner for the same bare name reverts a bare touch back to unresolved while keeping explicit full.
+    observer.heard(call("git -C ~/repos/fold diff", "execute"));
+    observer.absorbKnownRepos(["1p-dev/fold"]);
+    expect(observer.view.unsearchedRepos).toContainEqual({ display: "1p-dev/fold", full: "1p-dev/fold", bare: "fold" });
+
+    observer.absorbKnownRepos(["other-org/fold"]);
+    expect(observer.view.unsearchedRepos).toContainEqual({ display: "fold", bare: "fold" });
+    expect(observer.view.ambiguousBareRepos).toEqual(["fold"]);
+
+    // Searching only one owner does not suppress an ambiguous bare touch.
+    observer.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "s-fold",
+      title: "MCP Tool context_search",
+      kind: "execute",
+      rawInput: JSON.stringify({
+        ServerName: "player-one",
+        ToolName: "context_search",
+        Arguments: { query: "fold", repos: ["1p-dev/fold"] },
+      }),
+    });
+    expect(observer.view.unsearchedRepos).toContainEqual({ display: "fold", bare: "fold" });
   });
 });

@@ -113,7 +113,11 @@ function nextUnsearchedRepo(view: HarnessNudgeView, ledger?: HarnessNudgeLedger)
   if (!nudged?.length) {
     return candidates[0];
   }
-  return candidates.find((repo) => !repoMatchesSearched(repo, nudged));
+  const ambiguous = view.ambiguousBareRepos?.length ? new Set(view.ambiguousBareRepos) : undefined;
+  const knownLookup = ambiguous
+    ? { resolve: () => undefined, isAmbiguous: (bare: string) => ambiguous.has(bare.toLowerCase()) }
+    : undefined;
+  return candidates.find((repo) => !repoMatchesSearched(repo, nudged, knownLookup));
 }
 
 const R2: HarnessNudgeRule = {

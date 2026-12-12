@@ -29,6 +29,25 @@ export type NormalizedRepo = {
   bare: string;
 };
 
+/** Identity-only `owner/repo` record used to resolve bare repository names unambiguously. */
+export type KnownRepo = {
+  /** Lowercase `owner/repo` (or `group/sub/repo`). */
+  full: string;
+  /** Lowercase bare repository name (final segment). */
+  bare: string;
+  /** Case-preserved, strictly validated `owner/repo` safe to place in a system notice. */
+  display: string;
+};
+
+/** Read-only view of unambiguous `bare -> owner/repo` knowledge and known-ambiguous bare names. */
+export type KnownRepoLookup = {
+  resolve(bare: string): KnownRepo | undefined;
+  isAmbiguous(bare: string): boolean;
+};
+
+/** Maximum distinct bare repo names tracked in one session's identity-only `KnownRepoIndex`. */
+export const MAX_TRACKED_KNOWN_REPOS = 128;
+
 /** A repository touched by a git/gh command, carrying a validated display name for the R2 reminder. */
 export type TouchedRepo = NormalizedRepo & {
   /** Case-preserved, strictly validated repo name (`owner/repo` or `repo`) safe to place in a system notice. */
@@ -179,19 +198,155 @@ export function normalizeSearchedRepo(raw: string): NormalizedRepo | null {
 }
 
 /**
- * Whether `touched` is already covered by `searched`:
- * - when both specify an owner (`full`), require exact `owner/repo` match (different owners never match),
- * - when either side is bare (`repo` only), match by lowercase bare repo name.
+ * Normalises a full `owner/repo` string (or git/GitHub URL) into an identity-only `KnownRepo` with a validated,
+ * case-preserved `display` name. Bare names, `fold:<slug>`, excluded record repos, and invalid strings return `null`.
  */
-export function repoMatchesSearched(touched: NormalizedRepo, searched: Iterable<NormalizedRepo>): boolean {
-  for (const entry of searched) {
-    if (touched.full && entry.full) {
-      if (entry.full === touched.full) {
+export function normalizeKnownRepo(raw: string): KnownRepo | null {
+  const trimmed = raw.trim();
+  if (
+    !trimmed ||
+    /^fold:/i.test(trimmed) ||
+    trimmed.startsWith("-") ||
+    trimmed.includes("$") ||
+    trimmed.includes("`") ||
+    isLocalPathLike(trimmed)
+  ) {
+    return null;
+  }
+  const ghUrl = GITHUB_URL_REPO.exec(trimmed);
+  if (ghUrl) {
+    const fullDisplay = ghUrl[1].replace(/\.git$/i, "");
+    const lower = fullDisplay.toLowerCase();
+    const bare = lastSegment(lower);
+    if (isExcludedRecordRepo({ bare })) {
+      return null;
+    }
+    const touched = makeTouchedRepo(fullDisplay, { full: lower, bare });
+    return touched?.full ? { full: touched.full, bare: touched.bare, display: touched.display } : null;
+  }
+  const parsed = parseRepoQuery(trimmed);
+  if (!parsed || parsed.kind !== "full") {
+    return null;
+  }
+  const full = stripLeadingHost(parsed.full);
+  const bare = lastSegment(full);
+  if (isExcludedRecordRepo({ bare })) {
+    return null;
+  }
+  const display = preserveCaseFull(trimmed, full);
+  const touched = makeTouchedRepo(display, { full, bare });
+  return touched?.full ? { full: touched.full, bare: touched.bare, display: touched.display } : null;
+}
+
+/**
+ * Bounded, identity-only map from bare repo names to unambiguous `owner/repo` identities.
+ * Never marks a repository as searched; survives compaction so post-compaction bare paths still name `owner/repo`.
+ * If two distinct owners share a bare name, that bare name is marked ambiguous (even at capacity) and stays unresolved.
+ */
+export class KnownRepoIndex implements KnownRepoLookup {
+  private readonly byBare = new Map<string, KnownRepo | "ambiguous">();
+
+  constructor(private readonly maxEntries = MAX_TRACKED_KNOWN_REPOS) {}
+
+  add(repo: KnownRepo): void {
+    if (isExcludedRecordRepo(repo)) {
+      return;
+    }
+    const existing = this.byBare.get(repo.bare);
+    if (existing === undefined) {
+      if (this.byBare.size >= this.maxEntries) {
+        return;
+      }
+      this.byBare.set(repo.bare, repo);
+      return;
+    }
+    if (existing === "ambiguous") {
+      return;
+    }
+    if (existing.full === repo.full) {
+      // Upgrade an all-lowercase display name when canonical mixed casing arrives for the same owner/repo.
+      if (existing.display === existing.full && repo.display !== repo.full) {
+        this.byBare.set(repo.bare, repo);
+      }
+      return;
+    }
+    this.byBare.set(repo.bare, "ambiguous");
+  }
+
+  addRaw(raw: string): void {
+    const parsed = normalizeKnownRepo(raw);
+    if (parsed) {
+      this.add(parsed);
+    }
+  }
+
+  addManyRaw(raws: readonly string[]): void {
+    for (const raw of raws) {
+      if (typeof raw === "string") {
+        this.addRaw(raw);
+      }
+    }
+  }
+
+  resolve(bare: string): KnownRepo | undefined {
+    const entry = this.byBare.get(bare.toLowerCase());
+    return entry && entry !== "ambiguous" ? entry : undefined;
+  }
+
+  isAmbiguous(bare: string): boolean {
+    return this.byBare.get(bare.toLowerCase()) === "ambiguous";
+  }
+
+  get size(): number {
+    return this.byBare.size;
+  }
+}
+
+/** Resolves a bare `NormalizedRepo` to its unambiguous `owner/repo` when known; leaves explicit or ambiguous entries as-is. */
+export function resolveNormalizedRepo(repo: NormalizedRepo, known?: KnownRepoLookup): NormalizedRepo {
+  if (repo.full || !known) {
+    return repo;
+  }
+  const resolved = known.resolve(repo.bare);
+  return resolved ? { full: resolved.full, bare: resolved.bare } : repo;
+}
+
+/** Resolves a bare `TouchedRepo` to its unambiguous `owner/repo` (and canonical display) when known. */
+export function resolveTouchedRepo(repo: TouchedRepo, known?: KnownRepoLookup): TouchedRepo {
+  if (repo.full || !known) {
+    return repo;
+  }
+  const resolved = known.resolve(repo.bare);
+  return resolved ? { full: resolved.full, bare: resolved.bare, display: resolved.display } : repo;
+}
+
+/**
+ * Whether `touched` is already covered by `searched`, normalising unambiguous bare names to `owner/repo` on both sides:
+ * - when both sides have (or resolve to) an owner (`full`), require exact `owner/repo` match,
+ * - when both sides stay bare, match by lowercase bare name,
+ * - when one side is bare and the other has an owner, match only when the bare name is not known-ambiguous.
+ */
+export function repoMatchesSearched(
+  touched: NormalizedRepo,
+  searched: Iterable<NormalizedRepo>,
+  known?: KnownRepoLookup,
+): boolean {
+  const normTouched = resolveNormalizedRepo(touched, known);
+  for (const rawEntry of searched) {
+    const entry = resolveNormalizedRepo(rawEntry, known);
+    if (normTouched.full && entry.full) {
+      if (entry.full === normTouched.full) {
         return true;
       }
       continue;
     }
-    if (entry.bare === touched.bare) {
+    if (!normTouched.full && !entry.full) {
+      if (entry.bare === normTouched.bare) {
+        return true;
+      }
+      continue;
+    }
+    if (entry.bare === normTouched.bare && !known?.isAmbiguous(normTouched.bare)) {
       return true;
     }
   }
@@ -284,6 +439,35 @@ export function extractSearchedReposFromSearchCall(update: Fields): NormalizedRe
     if (Array.isArray(container.sources)) {
       for (const entry of container.sources) {
         add(entry, true);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Extracts identity-only `owner/repo` entries from a `context_search` ACP update's `rawInput` (`repos` only),
+ * preserving canonical casing for later bare-path resolution without marking anything searched by itself.
+ */
+export function extractKnownReposFromSearchCall(update: Fields): KnownRepo[] {
+  const containers = searchPayloadContainers(update);
+  if (containers.length === 0) {
+    return [];
+  }
+  const out: KnownRepo[] = [];
+  const seen = new Set<string>();
+  for (const container of containers) {
+    if (!Array.isArray(container.repos)) {
+      continue;
+    }
+    for (const entry of container.repos) {
+      if (typeof entry !== "string") {
+        continue;
+      }
+      const known = normalizeKnownRepo(entry);
+      if (known && !seen.has(known.full)) {
+        seen.add(known.full);
+        out.push(known);
       }
     }
   }

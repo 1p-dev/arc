@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractKnownReposFromSearchCall,
   extractRepoFromPath,
   extractSearchedReposFromSearchCall,
   extractTouchedReposFromCommand,
   extractTouchedReposFromUpdate,
   isActualMemorySearchAction,
   isExcludedRecordRepo,
+  KnownRepoIndex,
   MAX_COMMAND_SCAN_CHARS,
+  normalizeKnownRepo,
   normalizeSearchedRepo,
   repoMatchesSearched,
+  resolveTouchedRepo,
 } from "./repo-signals.js";
 
 /**
@@ -73,6 +77,95 @@ describe("repoMatchesSearched", () => {
     expect(repoMatchesSearched({ bare: "acme.orders.coop" }, searched)).toBe(true);
     expect(repoMatchesSearched({ full: "other-org/arc", bare: "arc" }, searched)).toBe(false);
     expect(repoMatchesSearched({ bare: "acme.shops.coop" }, searched)).toBe(false);
+  });
+
+  it("normalises unambiguous bare names via KnownRepoIndex and rejects ambiguous bare-to-full matches", () => {
+    const known = new KnownRepoIndex();
+    known.addManyRaw(["1p-dev/arc", "1p-dev/fold", "other-org/fold", "Acme-Org/Acme.Shops.Coop"]);
+
+    // Unambiguous bare <-> full matches on both sides.
+    expect(repoMatchesSearched({ bare: "arc" }, [normalizeSearchedRepo("1p-dev/arc")!], known)).toBe(true);
+    expect(repoMatchesSearched({ full: "1p-dev/arc", bare: "arc" }, [normalizeSearchedRepo("arc")!], known)).toBe(true);
+    expect(repoMatchesSearched({ full: "other-org/arc", bare: "arc" }, [normalizeSearchedRepo("arc")!], known)).toBe(
+      false,
+    );
+
+    // Ambiguous bare name never falsely matches a single owner/repo in either direction.
+    expect(known.isAmbiguous("fold")).toBe(true);
+    expect(known.resolve("fold")).toBeUndefined();
+    expect(repoMatchesSearched({ bare: "fold" }, [normalizeSearchedRepo("1p-dev/fold")!], known)).toBe(false);
+    expect(repoMatchesSearched({ full: "1p-dev/fold", bare: "fold" }, [normalizeSearchedRepo("fold")!], known)).toBe(
+      false,
+    );
+    // Exact full-to-full still matches even when bare is ambiguous.
+    expect(
+      repoMatchesSearched({ full: "1p-dev/fold", bare: "fold" }, [normalizeSearchedRepo("1p-dev/fold")!], known),
+    ).toBe(true);
+  });
+});
+
+describe("KnownRepoIndex and normalizeKnownRepo", () => {
+  it("normalises full owner/repo specs with case preserved and skips bare, fold:, record repos, and unsafe input", () => {
+    expect(normalizeKnownRepo("1p-dev/arc")).toEqual({ full: "1p-dev/arc", bare: "arc", display: "1p-dev/arc" });
+    expect(normalizeKnownRepo("https://github.com/Acme-Org/Acme.Shops.Coop.git")).toEqual({
+      full: "acme-org/acme.shops.coop",
+      bare: "acme.shops.coop",
+      display: "Acme-Org/Acme.Shops.Coop",
+    });
+    expect(normalizeKnownRepo("github.com/1p-dev/arc@main")).toEqual({
+      full: "1p-dev/arc",
+      bare: "arc",
+      display: "1p-dev/arc",
+    });
+    expect(normalizeKnownRepo("arc")).toBeNull();
+    expect(normalizeKnownRepo("fold:1p")).toBeNull();
+    expect(normalizeKnownRepo("example-org/private-repo")).toBeNull();
+    expect(normalizeKnownRepo("example-org/private-repo")).toBeNull();
+    expect(normalizeKnownRepo("/home/dev/repos/arc")).toBeNull();
+    expect(normalizeKnownRepo("evil/repo; rm -rf")).toBeNull();
+
+    expect(
+      extractKnownReposFromSearchCall({
+        rawInput: JSON.stringify({
+          ServerName: "player-one",
+          ToolName: "context_search",
+          Arguments: { repos: ["1p-dev/arc", "Acme-Org/Acme.Finder", "bare-only", "example-org/private-repo"] },
+        }),
+      }),
+    ).toEqual([
+      { full: "1p-dev/arc", bare: "arc", display: "1p-dev/arc" },
+      { full: "acme-org/acme.finder", bare: "acme.finder", display: "Acme-Org/Acme.Finder" },
+    ]);
+  });
+
+  it("keeps multi-branch same repo unambiguous, upgrades lowercase display, and bounds size while preserving ambiguity", () => {
+    const known = new KnownRepoIndex(2);
+    known.addRaw("acme-org/acme.shops.coop@main");
+    known.addRaw("Acme-Org/Acme.Shops.Coop@dev");
+    expect(known.resolve("acme.shops.coop")).toEqual({
+      full: "acme-org/acme.shops.coop",
+      bare: "acme.shops.coop",
+      display: "Acme-Org/Acme.Shops.Coop",
+    });
+    expect(resolveTouchedRepo({ bare: "acme.shops.coop", display: "Acme.Shops.Coop" }, known)).toEqual({
+      full: "acme-org/acme.shops.coop",
+      bare: "acme.shops.coop",
+      display: "Acme-Org/Acme.Shops.Coop",
+    });
+
+    // Second slot fills the cap; a third distinct bare name is ignored, but a conflicting owner for an existing key
+    // still marks that key ambiguous.
+    known.addRaw("1p-dev/arc");
+    expect(known.size).toBe(2);
+    known.addRaw("1p-dev/extra-over-cap");
+    expect(known.size).toBe(2);
+    expect(known.resolve("extra-over-cap")).toBeUndefined();
+
+    known.addRaw("other-org/arc");
+    expect(known.size).toBe(2);
+    expect(known.isAmbiguous("arc")).toBe(true);
+    expect(known.resolve("arc")).toBeUndefined();
+    expect(resolveTouchedRepo({ bare: "arc", display: "arc" }, known)).toEqual({ bare: "arc", display: "arc" });
   });
 });
 

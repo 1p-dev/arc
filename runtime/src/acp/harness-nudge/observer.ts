@@ -12,12 +12,15 @@
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { isMemorySearchCall } from "../harness-client/context-fill.js";
 import {
+  extractKnownReposFromSearchCall,
   extractSearchedReposFromSearchCall,
   extractTouchedReposFromUpdate,
   isActualMemorySearchAction,
+  KnownRepoIndex,
   normalizeSearchedRepo,
   repoKey,
   repoMatchesSearched,
+  resolveTouchedRepo,
   type NormalizedRepo,
   type TouchedRepo,
 } from "./repo-signals.js";
@@ -80,6 +83,8 @@ export type HarnessNudgeView = {
   searchedInGeneration?: boolean;
   /** Repositories touched by git/gh calls in the current generation that have not been searched yet (R2). */
   unsearchedRepos?: readonly TouchedRepo[];
+  /** Bare repo names among `unsearchedRepos` known to be ambiguous across multiple owners (never matched to an owner/repo). */
+  ambiguousBareRepos?: readonly string[];
 };
 
 /** Whether an `agent_message_chunk` update carries non-whitespace text. */
@@ -114,6 +119,11 @@ export class HarnessNudgeObserver {
   private readonly searchedRepos = new Map<string, NormalizedRepo>();
   /** Repositories touched by git/gh calls in the current generation without a prior search (cleared at compaction). */
   private readonly unsearchedRepos = new Map<string, TouchedRepo>();
+  /**
+   * Bounded, identity-only map from bare repo names to unambiguous `owner/repo` identities.
+   * Survives compaction (never marks a repo searched) so post-compaction bare paths still name `owner/repo`.
+   */
+  private readonly knownRepos = new KnownRepoIndex();
 
   constructor(private readonly definition: Pick<HarnessDefinition, "acp">) {}
 
@@ -155,6 +165,9 @@ export class HarnessNudgeObserver {
       this.searched = true;
       if (isActualMemorySearchAction(update)) {
         this.searchedInGeneration = true;
+      }
+      for (const known of extractKnownReposFromSearchCall(update)) {
+        this.knownRepos.add(known);
       }
       const searchedRepos = extractSearchedReposFromSearchCall(update);
       if (searchedRepos.length > 0) {
@@ -199,6 +212,7 @@ export class HarnessNudgeObserver {
     this.searchedInGeneration = false;
     this.searchedRepos.clear();
     this.unsearchedRepos.clear();
+    // `knownRepos` stays intact across compactions: it holds identity only, never search state.
   }
 
   private recordSearchedRepos(repos: readonly NormalizedRepo[]): void {
@@ -210,7 +224,7 @@ export class HarnessNudgeObserver {
     }
     if (this.unsearchedRepos.size > 0) {
       for (const [key, touched] of this.unsearchedRepos) {
-        if (repoMatchesSearched(touched, this.searchedRepos.values())) {
+        if (repoMatchesSearched(touched, this.searchedRepos.values(), this.knownRepos)) {
           this.unsearchedRepos.delete(key);
         }
       }
@@ -249,7 +263,10 @@ export class HarnessNudgeObserver {
       return;
     }
     for (const repo of touched) {
-      if (repoMatchesSearched(repo, this.searchedRepos.values())) {
+      if (repo.full) {
+        this.knownRepos.add({ full: repo.full, bare: repo.bare, display: repo.display });
+      }
+      if (repoMatchesSearched(repo, this.searchedRepos.values(), this.knownRepos)) {
         continue;
       }
       const key = repoKey(repo);
@@ -261,9 +278,10 @@ export class HarnessNudgeObserver {
 
   /**
    * Absorbs server-side searched repository names (from `#1265`'s `SessionEntry.searchedRepos` fallback) into the
-   * current generation's searched set and clears any now-covered pending unsearched repos.
+   * current generation's searched set (and identity-only `knownRepos`) and clears any now-covered unsearched repos.
    */
   absorbSearchedRepos(rawRepos: readonly string[]): void {
+    this.knownRepos.addManyRaw(rawRepos);
     const normalized: NormalizedRepo[] = [];
     for (const raw of rawRepos) {
       const parsed = normalizeSearchedRepo(raw);
@@ -274,6 +292,65 @@ export class HarnessNudgeObserver {
     if (normalized.length > 0) {
       this.recordSearchedRepos(normalized);
     }
+  }
+
+  /**
+   * Absorbs identity-only `owner/repo` names (from connected repository memory spaces or prior session records) so
+   * bare path names resolve unambiguously to `owner/repo`. Never marks any repository as searched.
+   */
+  absorbKnownRepos(rawRepos: readonly string[]): void {
+    this.knownRepos.addManyRaw(rawRepos);
+    if (this.unsearchedRepos.size > 0 && this.searchedRepos.size > 0) {
+      for (const [key, touched] of this.unsearchedRepos) {
+        if (repoMatchesSearched(touched, this.searchedRepos.values(), this.knownRepos)) {
+          this.unsearchedRepos.delete(key);
+        }
+      }
+    }
+  }
+
+  /** Whether any pending unsearched repo originated from a bare path (no explicit owner in the command). */
+  hasRawBareUnsearchedRepos(): boolean {
+    for (const repo of this.unsearchedRepos.values()) {
+      if (!repo.full) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether any pending unsearched repo is still unresolved bare (not resolved to `owner/repo` and not ambiguous). */
+  hasUnresolvedBareUnsearchedRepos(): boolean {
+    for (const repo of this.projectedUnsearchedRepos().repos) {
+      if (!repo.full && !this.knownRepos.isAmbiguous(repo.bare)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private projectedUnsearchedRepos(): { repos: TouchedRepo[]; ambiguousBare: string[] } {
+    if (this.unsearchedRepos.size === 0) {
+      return { repos: [], ambiguousBare: [] };
+    }
+    const repos: TouchedRepo[] = [];
+    const seen = new Set<string>();
+    const ambiguous = new Set<string>();
+    for (const raw of this.unsearchedRepos.values()) {
+      const resolved = resolveTouchedRepo(raw, this.knownRepos);
+      if (repoMatchesSearched(resolved, this.searchedRepos.values(), this.knownRepos)) {
+        continue;
+      }
+      const key = repoKey(resolved);
+      if (!seen.has(key)) {
+        seen.add(key);
+        repos.push(resolved);
+      }
+      if (this.knownRepos.isAmbiguous(resolved.bare)) {
+        ambiguous.add(resolved.bare);
+      }
+    }
+    return { repos, ambiguousBare: [...ambiguous] };
   }
 
   private heardUsage(update: Fields): void {
@@ -305,6 +382,7 @@ export class HarnessNudgeObserver {
   }
 
   get view(): HarnessNudgeView {
+    const projected = this.projectedUnsearchedRepos();
     return {
       callsSinceSearch: this.callsSinceSearch,
       calls: this.calls,
@@ -314,7 +392,8 @@ export class HarnessNudgeObserver {
       ...(this.size !== undefined ? { size: this.size } : {}),
       generation: this.generation,
       ...(this.searchedInGeneration ? { searchedInGeneration: true } : {}),
-      ...(this.unsearchedRepos.size > 0 ? { unsearchedRepos: [...this.unsearchedRepos.values()] } : {}),
+      ...(projected.repos.length > 0 ? { unsearchedRepos: projected.repos } : {}),
+      ...(projected.ambiguousBare.length > 0 ? { ambiguousBareRepos: projected.ambiguousBare } : {}),
     };
   }
 }
