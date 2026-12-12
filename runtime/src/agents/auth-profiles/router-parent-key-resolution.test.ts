@@ -350,7 +350,7 @@ describe("router-derived account parent-first key resolution (T-1212)", () => {
       prepareRequest: (conn, via, req) => ({
         baseUrl: conn.baseUrl,
         api: "anthropic-messages",
-        token: conn.clientToken, // secret-scan-ok: adapter passthrough in test
+        token: conn.clientToken ?? "", // secret-scan-ok: adapter passthrough in test
         wireModelId: `${via.prefix}/${req.modelId}`,
         headers: {},
       }),
