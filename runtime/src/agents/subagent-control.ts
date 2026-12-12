@@ -661,7 +661,11 @@ async function stopSessionOwnRun(params: {
     return { killed: false, abortedRun: false, label: params.fallbackLabel ?? sessionKey };
   }
   const stopped = await killSubagentRun({ cfg, entry: run, cache });
-  return { killed: stopped.killed, abortedRun: stopped.abortedRun, label: resolveSubagentLabel(run) };
+  return {
+    killed: stopped.killed,
+    abortedRun: stopped.abortedRun,
+    label: resolveSubagentLabel(run),
+  };
 }
 
 async function cascadeKillChildren(params: {
@@ -737,7 +741,13 @@ function stopBranchBelow(params: {
     stopped: params.stopped,
     deps: {
       stopRegistryBelow: (sessionKey, seen) =>
-        cascadeKillChildren({ cfg, parentChildSessionKey: sessionKey, cache, seenChildSessionKeys: seen, onStopped }),
+        cascadeKillChildren({
+          cfg,
+          parentChildSessionKey: sessionKey,
+          cache,
+          seenChildSessionKeys: seen,
+          onStopped,
+        }),
       stopSession: async (node) => {
         const stopped = await stopSessionOwnRun({
           cfg,
@@ -789,7 +799,11 @@ async function haltStoppedBranch(params: {
     stopped: params.stopped,
     deps: {
       markHalted: async (key, halt) => {
-        const { storePath, entry } = resolveSessionEntryForKey({ cfg: params.cfg, key, cache: params.cache });
+        const { storePath, entry } = resolveSessionEntryForKey({
+          cfg: params.cfg,
+          key,
+          cache: params.cache,
+        });
         if (!entry) {
           return;
         }
@@ -828,13 +842,15 @@ async function haltStoppedBranch(params: {
   // session, should this miss one.
   for (const key of new Set([...result.halted, ...result.left, ...result.failed])) {
     await endSeatKeysOfSession(key, "halted");
-    // Cancel any remaining run-notice URLs across the walked branch, including
-    // sessions `haltSessionBranch` left or failed to mark; already-revoked rows
-    // from `cancelRunNotices` above are a no-op (T-1212).
-    cancelSessionRunNotices(key, "run_terminated");
     // And a harness's adapter process it keeps between turns: on a paired computer a process stream, which counts
     // against that computer's cap until it ends (mai, 1 Dec 2026). The session resumes at its next message.
     endGatewayHarnessProcesses(key);
+  }
+  // Backstop for halted or failed sessions in the walked branch (already-revoked
+  // rows from `cancelRunNotices` above are a no-op). Sessions in `result.left`
+  // had nothing pending and stay un-halted, so they are never revoked here (T-1212).
+  for (const key of new Set([...result.halted, ...result.failed])) {
+    cancelSessionRunNotices(key, "run_terminated");
   }
   return result;
 }
@@ -850,7 +866,11 @@ function resolveManagerKey(params: {
   if (fromRun) {
     return fromRun;
   }
-  const entry = resolveSessionEntryForKey({ cfg: params.cfg, key: params.sessionKey, cache: params.cache }).entry;
+  const entry = resolveSessionEntryForKey({
+    cfg: params.cfg,
+    key: params.sessionKey,
+    cache: params.cache,
+  }).entry;
   return leadKeyOf(entry) ?? undefined;
 }
 
@@ -1158,7 +1178,11 @@ export async function killControlledSubagentRun(params: {
   // A coding harness keeps its own session and is never taken over by label
   // (`team-chat/label-holder.ts`), so its kill says nothing of replacing it.
   const harness = Boolean(
-    resolveSessionEntryForKey({ cfg: params.cfg, key: params.entry.childSessionKey, cache: killCache }).entry?.acp,
+    resolveSessionEntryForKey({
+      cfg: params.cfg,
+      key: params.entry.childSessionKey,
+      cache: killCache,
+    }).entry?.acp,
   );
   const replacement = harness ? "" : describeReplacement(params.controller.reach, alone);
   const carriesOn = alone ? KILLED_ALONE_NOTE : "";
@@ -1208,7 +1232,11 @@ export function sessionRunViewForKey(params: {
   cfg: PlayerOneConfig;
   sessionKey: string;
 }): SubagentRunRecord | undefined {
-  const entry = resolveSessionEntryForKey({ cfg: params.cfg, key: params.sessionKey, cache: new Map() }).entry;
+  const entry = resolveSessionEntryForKey({
+    cfg: params.cfg,
+    key: params.sessionKey,
+    cache: new Map(),
+  }).entry;
   const lead = leadKeyOf(entry);
   return entry?.sessionId && lead
     ? buildSpawnedSessionRunView({
@@ -1233,11 +1261,19 @@ export async function killSubagentRunAdmin(params: { cfg: PlayerOneConfig; sessi
     // running (roll 103) and an idle one as it was.
     // Only a session below another one (a start, a spawn): a top-level chat is
     // the operator's own, and is stopped with the operator's Stop, not halted here.
-    const row = resolveSessionEntryForKey({ cfg: params.cfg, key: targetSessionKey, cache: new Map() }).entry;
+    const row = resolveSessionEntryForKey({
+      cfg: params.cfg,
+      key: targetSessionKey,
+      cache: new Map(),
+    }).entry;
     if (!leadKeyOf(row)) {
       return { found: false as const, killed: false };
     }
-    const stopped = await stopSessionByKey({ cfg: params.cfg, sessionKey: targetSessionKey, endsSelf: true });
+    const stopped = await stopSessionByKey({
+      cfg: params.cfg,
+      sessionKey: targetSessionKey,
+      endsSelf: true,
+    });
     return {
       found: true as const,
       killed: stopped.abortedRun || stopped.cascadeKilled > 0,
@@ -1472,8 +1508,10 @@ export async function steerControlledSubagentRun(params: {
       runId: params.entry.runId,
       sessionKey: params.entry.childSessionKey,
       error:
-        (await harnessAgentUseRefusal({ sessionKey: params.entry.childSessionKey, origin: { passedOn: true } })) ??
-        "This harness agent's account does not let agents give it work.",
+        (await harnessAgentUseRefusal({
+          sessionKey: params.entry.childSessionKey,
+          origin: { passedOn: true },
+        })) ?? "This harness agent's account does not let agents give it work.",
     };
   }
   if (joined === "injected") {
@@ -1594,12 +1632,19 @@ export async function releaseControlledSubagentRestart(params: {
     }
 > {
   const sessionKey = params.entry.childSessionKey;
-  const ownershipError = ensureControllerOwnsRun({ controller: params.controller, entry: params.entry });
+  const ownershipError = ensureControllerOwnsRun({
+    controller: params.controller,
+    entry: params.entry,
+  });
   if (ownershipError) {
     return { status: "forbidden", sessionKey, error: ownershipError };
   }
   if (params.controller.controlScope !== "children") {
-    return { status: "forbidden", sessionKey, error: "Leaf subagents cannot control other sessions." };
+    return {
+      status: "forbidden",
+      sessionKey,
+      error: "Leaf subagents cannot control other sessions.",
+    };
   }
   if (params.controller.callerSessionKey === sessionKey) {
     return { status: "forbidden", sessionKey, error: "A session cannot release itself." };

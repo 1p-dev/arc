@@ -95,7 +95,11 @@ export type BranchHaltDeps = {
   markBackgroundCommands: (
     sessionKey: string,
     halt: { haltedAt: number; haltedBy: string },
-  ) => { marked: number; end: () => Promise<{ ended: string[]; notEnded: string[] }>; dropOwedExits: () => void };
+  ) => {
+    marked: number;
+    end: () => Promise<{ ended: string[]; notEnded: string[] }>;
+    dropOwedExits: () => void;
+  };
   /**
    * Take the session out of every lock queue it waits in, with no notice to
    * it; its held claims stay. The resources it left. Roll 52: a harness that
@@ -464,7 +468,12 @@ export async function haltSessionBranch(params: {
     const none = { ended: [] as string[], notEnded: [] as string[] };
     const commandsFailed = (key: string, error: unknown) => {
       log.warn(
-        { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+        {
+          evt: BRANCH_HALT_EVENTS.sessionFailed,
+          session: key,
+          root: params.sessionKey,
+          error: String(error),
+        },
         "could not end this session's background commands; the rest of the halt goes on",
       );
       return none;
@@ -498,12 +507,37 @@ export async function haltSessionBranch(params: {
         // session. A lock store that cannot be read does not stop the halt.
         const lockWaitsLeft = await deps.leaveLockQueues(key).catch((error: unknown) => {
           log.warn(
-            { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+            {
+              evt: BRANCH_HALT_EVENTS.sessionFailed,
+              session: key,
+              root: params.sessionKey,
+              error: String(error),
+            },
             "could not take this session out of its lock queues; the rest of the halt goes on",
           );
           return [] as string[];
         });
         result.lockWaitsLeft += lockWaitsLeft.length;
+        // Pending run-notice URLs are pending wakes too: their post or expiry
+        // would wake the session, so cancel them before the pending check and
+        // halt the session when any were active (T-1212).
+        let runNoticesCancelled = 0;
+        if (deps.cancelRunNotices) {
+          try {
+            runNoticesCancelled = await deps.cancelRunNotices(key);
+          } catch (error) {
+            log.warn(
+              {
+                evt: BRANCH_HALT_EVENTS.sessionFailed,
+                session: key,
+                root: params.sessionKey,
+                error: String(error),
+              },
+              "could not cancel this session's run-notice URLs; the rest of the halt goes on",
+            );
+          }
+        }
+        result.runNoticesCancelled += runNoticesCancelled;
         const pending: HaltReason[] = pendingReasons({
           running: params.stopped.has(key),
           runBelow: reached.has(key),
@@ -511,6 +545,7 @@ export async function haltSessionBranch(params: {
           commands: commandsOf.get(key)?.marked ?? 0,
           queuedInputs: quieted.queuedInputs,
           lockWaits: lockWaitsLeft.length,
+          runNotices: runNoticesCancelled,
         });
         const named = params.includeSelf && params.endsSelf === true && key === params.sessionKey;
         const why: HaltReason[] = pending.length === 0 && named ? ["idle"] : pending;
@@ -529,18 +564,6 @@ export async function haltSessionBranch(params: {
         // Exits it is still owed go only now that it is halted; a session the
         // halt leaves keeps them (re-check 2).
         commandsOf.get(key)?.dropOwedExits();
-        let runNoticesCancelled = 0;
-        if (deps.cancelRunNotices) {
-          try {
-            runNoticesCancelled = await deps.cancelRunNotices(key);
-          } catch (error) {
-            log.warn(
-              { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
-              "could not cancel this session's run-notice URLs; the rest of the halt goes on",
-            );
-          }
-        }
-        result.runNoticesCancelled += runNoticesCancelled;
         const label = deps.nameOf(key);
         toNotify.push({
           key,
@@ -551,7 +574,12 @@ export async function haltSessionBranch(params: {
         });
       } catch (error) {
         log.warn(
-          { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+          {
+            evt: BRANCH_HALT_EVENTS.sessionFailed,
+            session: key,
+            root: params.sessionKey,
+            error: String(error),
+          },
           "could not halt this session; the rest of the branch goes on",
         );
         result.failed.push(key);
@@ -581,7 +609,11 @@ export async function haltSessionBranch(params: {
           lockWaitsLeft,
           runNoticesCancelled,
         });
-        await deps.recordStop({ sessionKey: key, text, idempotencyKey: `manager-stop:${key}:${params.stoppedAtMs}` });
+        await deps.recordStop({
+          sessionKey: key,
+          text,
+          idempotencyKey: `manager-stop:${key}:${params.stoppedAtMs}`,
+        });
         // Running or idle: the halt knows who stopped it, which its run's end does not.
         if (params.includeSelf && key === params.sessionKey && deps.tellManager) {
           await deps
@@ -601,7 +633,12 @@ export async function haltSessionBranch(params: {
         result.haltedSessions.push({ sessionKey: key, ...marked });
       } catch (error) {
         log.warn(
-          { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+          {
+            evt: BRANCH_HALT_EVENTS.sessionFailed,
+            session: key,
+            root: params.sessionKey,
+            error: String(error),
+          },
           "could not tell this session it was halted; the rest of the branch goes on",
         );
         result.failed.push(key);

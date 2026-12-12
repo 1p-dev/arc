@@ -28,7 +28,12 @@ const quietLog = (): TaggedLogger => ({ info: vi.fn(), warn: vi.fn() }) as unkno
 function harness(overrides: Partial<BranchHaltDeps> = {}) {
   const quieted: Array<{ sessionKey: string; haltedAtMs: number }> = [];
   const recorded: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
-  const marked: Array<{ sessionKey: string; haltedAt: number; haltedBy: string; wakes?: unknown[] }> = [];
+  const marked: Array<{
+    sessionKey: string;
+    haltedAt: number;
+    haltedBy: string;
+    wakes?: unknown[];
+  }> = [];
   const commandsEndedFor: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
   const deps: BranchHaltDeps = {
     markHalted: async (sessionKey, halt) => {
@@ -63,7 +68,11 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
 const commands = (report: { ended?: string[]; notEnded?: string[] } = {}) => {
   const ended = report.ended ?? [];
   const notEnded = report.notEnded ?? [];
-  return { marked: ended.length + notEnded.length, end: async () => ({ ended, notEnded }), dropOwedExits: vi.fn() };
+  return {
+    marked: ended.length + notEnded.length,
+    end: async () => ({ ended, notEnded }),
+    dropOwedExits: vi.fn(),
+  };
 };
 
 const noticeFor = (recorded: Array<{ sessionKey: string; text: string }>, key: string) =>
@@ -106,7 +115,12 @@ describe("a manager's stop halts its branch", () => {
         schedule: { kind: "at" as const, at: new Date(STOPPED_AT + 600_000).toISOString() },
         sessionTarget: `session:${LEAD}` as const,
         wakeMode: "now" as const,
-        payload: { kind: "sessionInput" as const, systemMessage: "Report.", uiMessage: "Report", maxRuns: 1 },
+        payload: {
+          kind: "sessionInput" as const,
+          systemMessage: "Report.",
+          uiMessage: "Report",
+          maxRuns: 1,
+        },
       },
     };
     const { deps, marked } = harness({
@@ -180,7 +194,12 @@ describe("a manager's stop halts its branch", () => {
     });
 
     expect(noticeFor(recorded, LEAD)).toBe(
-      buildManagerStopNotice({ stopper: '"main"', manager: '"main"', managerIsStopper: true, stoppedAtMs: STOPPED_AT }),
+      buildManagerStopNotice({
+        stopper: '"main"',
+        manager: '"main"',
+        managerIsStopper: true,
+        stoppedAtMs: STOPPED_AT,
+      }),
     );
     const worker = noticeFor(recorded, WORKER);
     expect(worker).toContain('"main", above you, stopped the branch');
@@ -358,7 +377,11 @@ describe("a manager's stop halts its branch", () => {
           throw new Error("registry unavailable");
         }
         return sessionKey === DONE
-          ? { marked: 1, end: async () => Promise.reject(new Error("supervisor gone")), dropOwedExits: () => {} }
+          ? {
+              marked: 1,
+              end: async () => Promise.reject(new Error("supervisor gone")),
+              dropOwedExits: () => {},
+            }
           : commands();
       },
     });
@@ -559,6 +582,36 @@ describe("a manager's stop halts its branch", () => {
       expect(noticeFor(recorded, HARNESS)).toContain(
         'The halt took you out of the queue for the lock "lc-wait"; once resumed, wait for it again',
       );
+    });
+
+    // T-1212 review P1: an idle child waiting only on a runner's run-notice URL
+    // has a pending wake and must be halted with its cancelled count rather than
+    // left un-halted while its URL is revoked silently.
+    it("halts an idle session holding pending run-notice URLs, names the count, and leaves siblings with none", async () => {
+      const checked: string[] = [];
+      const { deps, marked, recorded } = reached({
+        cancelRunNotices: (key) => {
+          checked.push(key);
+          return key === WORKER ? 2 : 0;
+        },
+      });
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set(),
+        deps,
+      });
+
+      expect(checked).toEqual([LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS, FINISHED_UNDER_WORKER]);
+      expect(result.halted).toEqual([WORKER]);
+      expect(result.haltedSessions).toEqual([{ sessionKey: WORKER, why: ["run notice"], wakesRemoved: 0 }]);
+      expect(result.runNoticesCancelled).toBe(2);
+      expect(result.left).toEqual([LEAD, DONE, HARNESS, UNDER_HARNESS, FINISHED_UNDER_WORKER]);
+      expect(marked.map((entry) => entry.sessionKey)).toEqual([WORKER]);
+      expect(noticeFor(recorded, WORKER)).toContain("The halt cancelled 2 pending run-notice URLs;");
+      expect(noticeFor(recorded, DONE)).toBe("");
     });
 
     it("goes on with the halt when the lock queues cannot be read", async () => {

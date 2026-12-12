@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { killControlledSubagentRun, resolveSubagentController } from "../agents/subagent-control.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
-import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
+import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { clearConfigCache } from "../config/config.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
@@ -179,7 +179,11 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     addSubagentRunForTests(run);
 
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
+    const controller = resolveSubagentController({
+      cfg,
+      agentSessionKey: LEAD,
+      reach: "descendants",
+    });
     const killed = await killControlledSubagentRun({ cfg, controller, entry: run });
     expect(killed.status).toBe("ok");
 
@@ -197,7 +201,12 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
   });
 
   it("sweep guard drops 3 unrevoked expired notices on an already-halted session quietly and logs each drop", async () => {
-    await seedSession(WORKER, { label: "runner-98", spawnedBy: LEAD, haltedAt: NOW + 1000, haltedBy: LEAD });
+    await seedSession(WORKER, {
+      label: "runner-98",
+      spawnedBy: LEAD,
+      haltedAt: NOW + 1000,
+      haltedBy: LEAD,
+    });
     const eps = [mintFor(WORKER), mintFor(WORKER), mintFor(WORKER)];
 
     const swept = runSweep(EXPIRES_AFTER_DEFAULT);
@@ -213,7 +222,12 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
   });
 
   it("refuses a live POST to a halted session's notice URL with 410, delivers no turn, and revokes the row", async () => {
-    await seedSession(WORKER, { label: "runner-98", spawnedBy: LEAD, haltedAt: NOW + 1000, haltedBy: LEAD });
+    await seedSession(WORKER, {
+      label: "runner-98",
+      spawnedBy: LEAD,
+      haltedAt: NOW + 1000,
+      haltedBy: LEAD,
+    });
     const ep = mintFor(WORKER);
     const deliverSessionNotice = vi.fn(async () => ({ status: "queued" }));
 
@@ -263,7 +277,11 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     };
     addSubagentRunForTests(run);
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
+    const controller = resolveSubagentController({
+      cfg,
+      agentSessionKey: LEAD,
+      reach: "descendants",
+    });
     await killControlledSubagentRun({ cfg, controller, entry: run });
     expect(typeof loadSessionEntry(WORKER).entry?.haltedAt).toBe("number");
 
@@ -335,9 +353,98 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     };
     addSubagentRunForTests(run);
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
+    const controller = resolveSubagentController({
+      cfg,
+      agentSessionKey: LEAD,
+      reach: "descendants",
+    });
     await killControlledSubagentRun({ cfg, controller, entry: run });
 
     expect(resolveWaitRef(WORKER, wait, { project: null, nowMs: NOW })).toBe("ended");
+  });
+
+  // T-1212 review P1: killing a lead's branch while an idle worker below it waits
+  // only on a runner's notice URL must halt that worker, tell it the count, and
+  // leave a truly finished sibling (0 notices, nothing pending) un-halted.
+  it("killing a branch whose idle child holds 2 notices halts the child, names 2 in its stop notice, and leaves a finished sibling un-halted", async () => {
+    const BRANCH_LEAD = "agent:main:subagent:a2a-branch-lead";
+    const IDLE_CHILD = "agent:main:subagent:a2a-idle-child";
+    const DONE_CHILD = "agent:main:subagent:a2a-done-child";
+
+    await seedSession(LEAD, { label: "top-lead" });
+    await seedSession(BRANCH_LEAD, { label: "branch-lead", spawnedBy: LEAD, reportsTo: LEAD });
+    await seedSession(IDLE_CHILD, {
+      label: "idle-child",
+      spawnedBy: BRANCH_LEAD,
+      reportsTo: BRANCH_LEAD,
+    });
+    await seedSession(DONE_CHILD, {
+      label: "done-child",
+      spawnedBy: BRANCH_LEAD,
+      reportsTo: BRANCH_LEAD,
+    });
+
+    const insert = getChatCatalogDb().prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+       VALUES (?, ?, 'main', ?, ?, ?, 0, '2026-12-12', '2026-12-12')`,
+    );
+    insert.run(LEAD, "sid-lead", null, LEAD, 0);
+    insert.run(BRANCH_LEAD, "sid-branch-lead", LEAD, LEAD, 1);
+    insert.run(IDLE_CHILD, "sid-idle-child", BRANCH_LEAD, LEAD, 2);
+    insert.run(DONE_CHILD, "sid-done-child", BRANCH_LEAD, LEAD, 2);
+
+    const stopNotices: Array<{ sessionKey: string; text: string }> = [];
+    releaseStopper = registerSessionStopper({
+      stopRuns: () => [],
+      cancelHarnessTurn: () => false,
+      quiet: async () => ({ wakes: [], queuedInputs: 0 }),
+      recordStop: async (notice) => {
+        stopNotices.push({ sessionKey: notice.sessionKey, text: notice.text });
+      },
+    });
+
+    const ep1 = mintFor(IDLE_CHILD);
+    const ep2 = mintFor(IDLE_CHILD);
+
+    const branchRun = {
+      runId: "run-branch-lead",
+      childSessionKey: BRANCH_LEAD,
+      requesterSessionKey: LEAD,
+      controllerSessionKey: LEAD,
+      requesterDisplayKey: "top-lead",
+      task: "coordinate branch",
+      cleanup: "keep" as const,
+      label: "branch-lead",
+      createdAt: NOW,
+      startedAt: NOW,
+    };
+    addSubagentRunForTests(branchRun);
+
+    const cfg = loadSessionEntry(LEAD).cfg;
+    const controller = resolveSubagentController({
+      cfg,
+      agentSessionKey: LEAD,
+      reach: "descendants",
+    });
+    const killed = await killControlledSubagentRun({ cfg, controller, entry: branchRun });
+    expect(killed.status).toBe("ok");
+
+    // Idle child with 2 notices is halted, its notices revoked, and its stop notice names 2.
+    expect(typeof loadSessionEntry(IDLE_CHILD).entry?.haltedAt).toBe("number");
+    for (const ep of [ep1, ep2]) {
+      expect(getEndpointById(ep.id)).toMatchObject({ revokedReason: "run_terminated" });
+      expect(getEndpointById(ep.id)?.revokedAt).not.toBeNull();
+    }
+    const childStop = stopNotices.find((n) => n.sessionKey === IDLE_CHILD);
+    expect(childStop?.text).toContain("The halt cancelled 2 pending run-notice URLs;");
+
+    // Sweeping past expiry delivers zero turns.
+    const swept = runSweep(EXPIRES_AFTER_DEFAULT);
+    expect(await swept.promise).toEqual({ told: 0, dropped: 0, failed: 0 });
+    expect(swept.delivered).toEqual([]);
+
+    // Finished sibling with 0 notices stays un-halted and gets no stop notice.
+    expect(loadSessionEntry(DONE_CHILD).entry?.haltedAt).toBeUndefined();
+    expect(stopNotices.find((n) => n.sessionKey === DONE_CHILD)).toBeUndefined();
   });
 });
