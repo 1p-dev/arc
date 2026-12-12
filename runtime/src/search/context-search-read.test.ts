@@ -17,6 +17,29 @@ const stubs = vi.hoisted(() => ({
   extraSources: [] as Array<ReturnType<typeof foldSource>>,
 }));
 
+const openHooks = vi.hoisted(() => ({
+  beforeOpen: undefined as ((named: string) => void) | undefined,
+}));
+
+/** `/proc/self/fd/<fd>/<rest>` as the path it names now; any other path as given. */
+const resolveDescriptorTarget = vi.hoisted(() => (target: string, readlink: (fdPath: string) => string): string => {
+  const match = /^\/proc\/self\/fd\/(\d+)(\/.*)?$/.exec(target);
+  return match ? `${readlink(`/proc/self/fd/${match[1]}`)}${match[2] ?? ""}` : target;
+});
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const realFs = await vi.importActual<typeof import("node:fs")>("node:fs");
+  const open = (async (...args: Parameters<typeof actual.open>) => {
+    const hook = openHooks.beforeOpen;
+    if (hook) {
+      hook(resolveDescriptorTarget(String(args[0]), realFs.readlinkSync));
+    }
+    return await actual.open(...args);
+  }) as typeof actual.open;
+  return { ...actual, open };
+});
+
 vi.mock("../projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../projects/store.js")>()),
   getSessionProjectId: () => undefined,
@@ -877,6 +900,7 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
   afterEach(async () => {
     const fs = await import("node:fs");
     const { dropKeptAgentProtectedPathPolicy } = await import("../infra/agent-protected-path.js");
+    openHooks.beforeOpen = undefined;
     vi.unstubAllEnvs();
     dropKeptAgentProtectedPathPolicy();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -1027,54 +1051,70 @@ describe("local Memory Space disk read and trust boundaries (T-1202)", () => {
   });
 
   it("leaks zero outside bytes under a concurrent directory-swap rename race", async () => {
-    if (process.platform !== "linux") {
+    const { descriptorWalkAvailable } = await import("../knowledge/memory-space-descriptor-walk.js");
+    if (!descriptorWalkAvailable()) {
       return;
     }
-    const { spawn } = await import("node:child_process");
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
 
     const realSub = nodePath.join(root, "real-sub");
-    const linkSub = nodePath.join(root, "link-sub");
+    const movedSub = nodePath.join(root, "moved-sub");
     const swap = nodePath.join(root, "swap");
-    const tmpSlot = nodePath.join(root, "tmp-slot");
     fs.mkdirSync(realSub, { recursive: true });
     fs.writeFileSync(nodePath.join(realSub, "a.md"), "inside-ok\n");
     fs.writeFileSync(nodePath.join(outsideDir, "a.md"), "OUTSIDE-RACE-LEAK\n");
-    fs.symlinkSync(outsideDir, linkSub);
     fs.renameSync(realSub, swap);
+    stubs.files.set("project-zz-mem/swap/a.md", "should-not-read-from-fold\n");
 
-    // Tight OS-level rename loop swapping `swap` between a real folder and a symlink out.
-    const script = [
-      'const fs = require("node:fs");',
-      "const [swap, alt, tmp] = process.argv.slice(1);",
-      "const end = Date.now() + 2000;",
-      "while (Date.now() < end) {",
-      "  try { fs.renameSync(swap, tmp); fs.renameSync(alt, swap); fs.renameSync(tmp, alt); } catch {}",
-      "}",
-    ].join(" ");
-    const racer = spawn(process.execPath, ["-e", script, swap, linkSub, tmpSlot], { stdio: "ignore" });
-    let leaks = 0;
-    let attempts = 0;
+    const realRoot = fs.realpathSync(root);
+    const realSwap = nodePath.join(realRoot, "swap");
+    const realSwapFile = nodePath.join(realSwap, "a.md");
+
     try {
-      const deadline = Date.now() + 1500;
-      while (Date.now() < deadline) {
-        attempts += 1;
-        const out = await read({ source: "fold:zz-mem", path: "swap/a.md" });
-        if (out.includes("OUTSIDE-RACE-LEAK")) {
-          leaks += 1;
+      // Interleaving 1: swap `swap/` for a symlink out after `swap/` is opened,
+      // right before `swap/a.md` is opened. The descriptor walk stays pinned to
+      // the opened directory fd and reads the inside file, never the outside one.
+      let swappedAfterDirOpen = false;
+      openHooks.beforeOpen = (target) => {
+        if (!swappedAfterDirOpen && target === realSwapFile) {
+          swappedAfterDirOpen = true;
+          fs.renameSync(swap, movedSub);
+          fs.symlinkSync(outsideDir, swap);
         }
-      }
+      };
+
+      const afterDirOut = await read({ source: "fold:zz-mem", path: "swap/a.md" });
+      expect(swappedAfterDirOpen).toBe(true);
+      expect(afterDirOut).toBe(["fold:zz-mem swap/a.md:1-1 (1 lines)", "1  inside-ok"].join("\n"));
+      expect(afterDirOut).not.toContain("OUTSIDE-RACE-LEAK");
+      expect(afterDirOut).not.toContain("should-not-read-from-fold");
+      expect(stubs.reads).toEqual([]);
+
+      // Restore `swap/` to the real inside directory for the second interleaving.
+      fs.rmSync(swap);
+      fs.renameSync(movedSub, swap);
+
+      // Interleaving 2: swap `swap/` for a symlink out right before `swap/` is
+      // opened. O_NOFOLLOW refuses the link without falling back to Fold.
+      let swappedBeforeDirOpen = false;
+      openHooks.beforeOpen = (target) => {
+        if (!swappedBeforeDirOpen && target === realSwap) {
+          swappedBeforeDirOpen = true;
+          fs.renameSync(swap, movedSub);
+          fs.symlinkSync(outsideDir, swap);
+        }
+      };
+
+      const beforeDirOut = await read({ source: "fold:zz-mem", path: "swap/a.md" });
+      expect(swappedBeforeDirOpen).toBe(true);
+      expect(beforeDirOut).toBe("context_search: error | fold:zz-mem swap/a.md can't be opened from this chat.");
+      expect(beforeDirOut).not.toContain("OUTSIDE-RACE-LEAK");
+      expect(beforeDirOut).not.toContain("should-not-read-from-fold");
+      expect(stubs.reads).toEqual([]);
     } finally {
-      if (racer.exitCode === null && racer.signalCode === null) {
-        racer.kill("SIGKILL");
-        await new Promise<void>((resolveExit) => {
-          racer.once("exit", () => resolveExit());
-        });
-      }
+      openHooks.beforeOpen = undefined;
     }
-    expect(attempts).toBeGreaterThan(50);
-    expect(leaks).toBe(0);
   });
 
   it("refuses protected gateway config, approvals, and write-only workspace files without falling back to Fold", async () => {
