@@ -21,6 +21,7 @@ import { foldRootLocations } from "./context-search-format.js";
 import { foldSourceSlug } from "./context-search-providers.js";
 import { buildContextSearchResourceScope, resolveContextSearchSources } from "./context-search-scope.js";
 import { type FoldRootLocation } from "./context-search-shared.js";
+import { recordSessionSearchedRepos } from "./searched-repos-record.runtime.js";
 import { sourceIdsForCall } from "./sources/named.js";
 import { operatorCandidates, type SearchKind } from "./sources/operator-reach.js";
 import { planSearch } from "./sources/plan.js";
@@ -67,6 +68,8 @@ export type FanOutRan = {
   namedSourceIds: ReadonlySet<string>;
   /** Outcome of each repository name passed in `repos`, in call order. */
   repoMatches?: readonly RepoMatchResult[];
+  /** Repository labels that actually answered in `strandRan` during this fan-out. */
+  answeredRepos?: readonly string[];
   /** Each Fold source's id with the name answers show it by (`foldSourceRef`). */
   sourceRefs: ReadonlyMap<string, string>;
   /** Each memory space's shown name with its title beside it, for the lines that list spaces (`spaceLabelsOf`). */
@@ -89,6 +92,7 @@ export async function runContextSearchFanOut(
   workspaceDir?: string,
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
+  sessionKey?: string,
 ): Promise<FanOutRan | FanOutRefused> {
   const startTime = performance.now();
   const plan = await planSearch(agentId, params, profile, workspaceDir, projectId, callerPolicy);
@@ -96,6 +100,16 @@ export async function runContextSearchFanOut(
     return plan;
   }
   const run = await runPlannedSources(plan.planned, plan.angles);
+  const answeredRepos = [
+    ...new Set(
+      [...plan.repositoryLabels.entries()]
+        .filter(([sourceId]) => run.strandRan.has(sourceId))
+        .map(([, label]) => label),
+    ),
+  ];
+  if (answeredRepos.length > 0 && sessionKey && callerPolicy.kind === "agent") {
+    await recordSessionSearchedRepos({ agentId, sessionKey }, answeredRepos);
+  }
   return {
     kind: "ran",
     startTime,
@@ -116,6 +130,7 @@ export async function runContextSearchFanOut(
     ...(plan.sourceNote ? { sourceNote: plan.sourceNote } : {}),
     namedSourceIds: plan.namedSourceIds,
     ...(plan.repoMatches ? { repoMatches: plan.repoMatches } : {}),
+    ...(answeredRepos.length > 0 ? { answeredRepos } : {}),
     sourceRefs: plan.sourceRefs,
     spaceLabels: plan.spaceLabels,
     resourceSnapshot: plan.resourceSnapshot,

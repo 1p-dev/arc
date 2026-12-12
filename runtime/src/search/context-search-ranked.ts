@@ -274,6 +274,7 @@ export type RankedSearchContext = {
   agentId: string;
   workspaceDir?: string;
   projectId?: string;
+  sessionKey?: string;
   /** Who is searching; an agent unless said (`sources/types.ts`). */
   callerPolicy?: ContextSearchCallerPolicy;
 };
@@ -677,6 +678,7 @@ export async function gatherRankedCandidates(
     ctx.workspaceDir,
     ctx.projectId,
     ctx.callerPolicy,
+    ctx.sessionKey,
   );
   if (fan.kind === "refused") {
     return { kind: "refused", text: fan.text };

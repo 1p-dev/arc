@@ -84,6 +84,27 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(mergeSessionEntryPreservingLoadState(undefined, stale).hydrated).toEqual(stale.hydrated);
   });
 
+  it("keeps the live searchedRepos list: context_search writes it mid-run, so a stale snapshot never reverts or resurrects it", () => {
+    const stale = {
+      sessionId: "s1",
+      updatedAt: 1,
+      searchedRepos: ["1p-dev/arc"],
+    } as SessionEntry;
+    const written = {
+      sessionId: "s1",
+      updatedAt: 2,
+      searchedRepos: ["1p-dev/arc", "1p-dev/sidekick"],
+    } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(written, stale).searchedRepos).toEqual([
+      "1p-dev/arc",
+      "1p-dev/sidekick",
+    ]);
+    expect(
+      mergeSessionEntryPreservingLoadState({ sessionId: "s1", updatedAt: 2 } as SessionEntry, stale),
+    ).not.toHaveProperty("searchedRepos");
+    expect(mergeSessionEntryPreservingLoadState(undefined, stale).searchedRepos).toEqual(["1p-dev/arc"]);
+  });
+
   it("keeps the live conversation modes when a stale snapshot differs", () => {
     const active = {
       sessionId: "s1",
@@ -686,6 +707,28 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
 
       expect(SessionStore.get(storePath, KEY)?.hydrated).toEqual(record(["skill-a", "skill-b"]));
       expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(4);
+    });
+
+    it("preserves searchedRepos written mid-run without clobber-guard noise when a stale snapshot lands", async () => {
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: { sessionId: "s1", updatedAt: 1 } as SessionEntry,
+      });
+      const snapshot = SessionStore.get(storePath, KEY)!;
+      await SessionStore.update(storePath, KEY, async () => ({
+        searchedRepos: ["1p-dev/arc"],
+        updatedAt: 2,
+      }));
+
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey: KEY,
+        entry: { ...snapshot, updatedAt: 3 } as SessionEntry,
+      });
+
+      expect(SessionStore.get(storePath, KEY)?.searchedRepos).toEqual(["1p-dev/arc"]);
+      expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);
     });
   });
 

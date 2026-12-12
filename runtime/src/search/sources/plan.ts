@@ -50,6 +50,8 @@ export type SearchPlan = {
   namedSourceIds: ReadonlySet<string>;
   /** Outcome of each repository name passed in `repos` (`PolicySources`). */
   repoMatches?: readonly RepoMatchResult[];
+  /** Repository labels for each planned repository Fold source (`PolicySources`). */
+  repositoryLabels: ReadonlyMap<string, string>;
   /** Each Fold source's id with the name answers show it by. */
   sourceRefs: ReadonlyMap<string, string>;
   /** Each memory space's shown name with its title beside it (`PolicySources`). */
@@ -174,6 +176,7 @@ export async function planSearch(
     ...(policy.sourceNote ? { sourceNote: policy.sourceNote } : {}),
     namedSourceIds: policy.namedSourceIds,
     ...(policy.repoMatches ? { repoMatches: policy.repoMatches } : {}),
+    repositoryLabels: policy.repositoryLabels,
     sourceRefs: policy.sourceRefs,
     spaceLabels: policy.spaceLabels,
     resourceSnapshot: policy.resourceSnapshot,
