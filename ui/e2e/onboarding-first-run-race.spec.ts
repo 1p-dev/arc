@@ -285,7 +285,7 @@ test.describe("fresh-install welcome waits for usable route (T-1212)", () => {
       const navBeforeConfirm = await page.evaluate(() => performance.getEntriesByType("navigation").length);
       await dialog.getByRole("button", { name: /Use automatically/i }).click();
 
-      // BootstrapChat opens while GET /v1/models is still delayed (6.5 s > 3 s kickoff wait).
+      // BootstrapChat opens while GET /v1/models is still delayed (4.2 s, > 3 s kickoff wait and < 5 s discovery timeout).
       // Assert zero error cards while waiting and that the greeting lands automatically once discovery completes.
       await expect(page.getByText("Welcome to Arc")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText("Your AI provider returned an error")).toHaveCount(0);
@@ -313,7 +313,7 @@ test.describe("fresh-install welcome waits for usable route (T-1212)", () => {
 
       const caps = await readCaptures(descriptor.controlUrl);
       expect(caps.modelsRequests).toBeGreaterThanOrEqual(1);
-      expect(caps.firstModelsDelayMs).toBeGreaterThanOrEqual(5_000);
+      expect(caps.firstModelsDelayMs).toBeGreaterThanOrEqual(4_000);
       expect(caps.requests).toHaveLength(1);
 
       await context.close();

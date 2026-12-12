@@ -13,10 +13,11 @@
  *   zero real credentials, production allowlist unchanged).
  * - `slow-router`: starts with zero providers and a loopback fake CLIProxyAPI
  *   router whose first `GET /v1/models` discovery call is deliberately delayed
- *   by 6,500 ms (past `ProviderSetupScreen`'s 1.5 s transition +
- *   `ONBOARDING_KICKOFF_ROUTE_WAIT_MS` = 3,000 ms), exercising both the bounded
- *   server wait and the UI's `waiting_for_route` -> `config.changed` wake-up
- *   through the real Add Account -> Used for -> BootstrapChat flow.
+ *   by 4,200 ms (safely under `discoverOpenAICompatibleLocalModels`'s 5,000 ms
+ *   fetch timeout, and longer than `ONBOARDING_KICKOFF_ROUTE_WAIT_MS` = 3,000 ms),
+ *   exercising both the bounded server wait and the UI's `waiting_for_route` ->
+ *   `config.changed` wake-up through the real Add Account -> Used for ->
+ *   BootstrapChat flow.
  */
 
 import fs from "node:fs/promises";
@@ -32,7 +33,7 @@ import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance
 
 const START_TIMEOUT_MS = 10 * 60 * 1000;
 const HARNESS_ANTHROPIC_MODEL = "anthropic-128k";
-const SLOW_DISCOVERY_DELAY_MS = 6_500;
+const SLOW_DISCOVERY_DELAY_MS = 4_200;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const BOOTSTRAP_TEMPLATE_PATH = path.join(REPO_ROOT, "ops", "deploy", "templates", "BOOTSTRAP.md");
 
@@ -204,8 +205,20 @@ async function startProxyAndControlServer(params: {
 
         if (req.method === "POST" && (url.pathname === "/v1/messages" || url.pathname === "/messages")) {
           const rawBody = await readStreamText(req);
-          const parsed = JSON.parse(rawBody) as Record<string, unknown>;
-          const originalModel = typeof parsed.model === "string" ? parsed.model : HARNESS_ANTHROPIC_MODEL;
+          const parsed = (rawBody.trim() ? JSON.parse(rawBody) : {}) as Record<string, unknown>;
+          if (typeof parsed.model !== "string" || !parsed.model.trim()) {
+            // Capability probe (`probeRouterCapabilitiesDefault`) sends `{}`; answer 400
+            // like a real CLIProxyAPI native Anthropic endpoint without counting as a turn.
+            res.writeHead(400, { "content-type": "application/json" });
+            res.end(
+              JSON.stringify({
+                type: "error",
+                error: { type: "invalid_request_error", message: "model required" },
+              }),
+            );
+            return;
+          }
+          const originalModel = parsed.model;
           const rawTools = Array.isArray(parsed.tools) ? parsed.tools : undefined;
           const forwardedTools = rawTools?.filter(
             (tool) =>
@@ -250,8 +263,13 @@ async function startProxyAndControlServer(params: {
           (url.pathname === "/v1/chat/completions" || url.pathname === "/chat/completions")
         ) {
           const rawBody = await readStreamText(req);
-          const parsed = JSON.parse(rawBody) as Record<string, unknown>;
-          const originalModel = typeof parsed.model === "string" ? parsed.model : "openai-128k";
+          const parsed = (rawBody.trim() ? JSON.parse(rawBody) : {}) as Record<string, unknown>;
+          if (typeof parsed.model !== "string" || !parsed.model.trim()) {
+            res.writeHead(400, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: { message: "model required" } }));
+            return;
+          }
+          const originalModel = parsed.model;
           const forwardedBody = JSON.stringify({
             ...parsed,
             model: "openai-128k",
@@ -279,6 +297,12 @@ async function startProxyAndControlServer(params: {
           const contentType = upstream.headers.get("content-type") ?? "text/event-stream; charset=utf-8";
           res.writeHead(upstream.status, { "content-type": contentType });
           res.end(rewritten);
+          return;
+        }
+
+        if (req.method === "POST" && (url.pathname === "/v1/responses" || url.pathname === "/responses")) {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: { message: "model required" } }));
           return;
         }
 
