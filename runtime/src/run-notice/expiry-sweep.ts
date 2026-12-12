@@ -82,7 +82,9 @@ async function tellOne(endpoint: WebhookEndpoint, now: number, deps: RunNoticeEx
       const revokeReason: WebhookRevokeReason =
         state.reason === "halted" || state.reason === "trashed" ? "run_terminated" : "expired";
       deps.revoke(endpoint.id, revokeReason);
-      deps.log.info(`evt=run-notice-expired-dropped endpoint=${endpoint.id} session=${sessionKey} reason=${state.reason}`);
+      deps.log.info(
+        `evt=run-notice-expired-dropped endpoint=${endpoint.id} session=${sessionKey} reason=${state.reason}`,
+      );
       return "dropped";
     }
   }

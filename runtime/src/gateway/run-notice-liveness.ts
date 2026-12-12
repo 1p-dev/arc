@@ -11,9 +11,7 @@ import { loadSessionEntry } from "./session-utils.lookup.js";
 
 export type RunNoticeSessionUnavailableReason = "halted" | "trashed" | "session_missing";
 
-export type RunNoticeSessionState =
-  | { live: true }
-  | { live: false; reason: RunNoticeSessionUnavailableReason };
+export type RunNoticeSessionState = { live: true } | { live: false; reason: RunNoticeSessionUnavailableReason };
 
 export function checkRunNoticeSessionLive(
   sessionKey: string,

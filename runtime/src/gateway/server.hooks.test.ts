@@ -863,7 +863,12 @@ describe("gateway server hooks", () => {
         });
         revokeEndpoint(ep.id, "run_terminated");
         await withGatewayServer(async ({ port }) => {
-          const res = await postHook(port, "/webhooks/run-notice-terminated", { status: "pass", rc: 0 }, { token: null });
+          const res = await postHook(
+            port,
+            "/webhooks/run-notice-terminated",
+            { status: "pass", rc: 0 },
+            { token: null },
+          );
           expect(res.status).toBe(410);
           expect(await res.json()).toMatchObject({ ok: false, error: "endpoint_gone" });
           expect(sessionNotices.delivered).toEqual([]);

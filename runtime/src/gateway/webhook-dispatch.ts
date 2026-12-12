@@ -28,8 +28,8 @@ import {
   resolveHookSessionKey,
   resolveHookTargetAgentId,
 } from "./hooks.js";
-import type { HookNotifyDispatchPayload, HookNotifyResult } from "./server/hooks.js";
 import type { RunNoticeSessionState } from "./run-notice-liveness.js";
+import type { HookNotifyDispatchPayload, HookNotifyResult } from "./server/hooks.js";
 
 export type RegistryDispatchResult = {
   status: number;

@@ -45,8 +45,8 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
-import { endSeatKeysOfSession } from "../../seat-keys/end.js";
 import { cancelSessionRunNotices } from "../../run-notice/cancel.js";
+import { endSeatKeysOfSession } from "../../seat-keys/end.js";
 import { buildDashboardSessionKey } from "../../sessions/dashboard-session-key.js";
 import {
   listModelCopyCaptures,

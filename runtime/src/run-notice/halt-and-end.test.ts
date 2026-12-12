@@ -2,10 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
+import { killControlledSubagentRun, resolveSubagentController } from "../agents/subagent-control.js";
+import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
+import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { clearConfigCache } from "../config/config.js";
 import { SessionStore } from "../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
-import { closeChatCatalogDbForTests, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
 import { checkRunNoticeSessionLive } from "../gateway/run-notice-liveness.js";
 import { liftSessionHalt } from "../gateway/session-lifecycle-state.js";
 import { registerSessionStopper } from "../gateway/session-run-stop.js";
@@ -19,12 +22,6 @@ import {
 } from "../infra/webhook-endpoints.js";
 import { resolveWaitRef } from "../journal/wait-refs.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
-import {
-  killControlledSubagentRun,
-  resolveSubagentController,
-} from "../agents/subagent-control.js";
-import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
-import type { DeliverSessionInputParams } from "../agents/session-input/types.js";
 import { RUN_NOTICE_EXPIRY_SWEEP, sweepExpiredRunNotices } from "./expiry-sweep.js";
 import { mintRunNoticeUrl, SESSION_NOTICE_KIND } from "./mint.js";
 
@@ -86,9 +83,9 @@ afterEach(() => {
 
 async function seedSession(sessionKey: string, extra: Record<string, unknown> = {}) {
   const loaded = loadSessionEntry(sessionKey);
-  await SessionStore.update(loaded.storePath, loaded.canonicalKey, async (current) => ({
+  await SessionStore.mutate(loaded.storePath, loaded.canonicalKey, (current) => ({
     ...current,
-    sessionId: current.sessionId || `sid-${sessionKey.replace(/[^a-z0-9]/gi, "-")}`,
+    sessionId: current?.sessionId || `sid-${sessionKey.replace(/[^a-z0-9]/gi, "-")}`,
     updatedAt: NOW,
     ...extra,
   }));
@@ -182,7 +179,7 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     addSubagentRunForTests(run);
 
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({ cfg, requesterSessionKey: LEAD });
+    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
     const killed = await killControlledSubagentRun({ cfg, controller, entry: run });
     expect(killed.status).toBe("ok");
 
@@ -207,7 +204,10 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     expect(await swept.promise).toEqual({ told: 0, dropped: 3, failed: 0 });
     expect(swept.delivered).toEqual([]);
     for (const ep of eps) {
-      expect(getEndpointById(ep.id)).toMatchObject({ revokedReason: "run_terminated", revokedAt: EXPIRES_AFTER_DEFAULT });
+      expect(getEndpointById(ep.id)).toMatchObject({
+        revokedReason: "run_terminated",
+        revokedAt: EXPIRES_AFTER_DEFAULT,
+      });
       expect(swept.lines).toContain(`evt=run-notice-expired-dropped endpoint=${ep.id} session=${WORKER} reason=halted`);
     }
   });
@@ -263,7 +263,7 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     };
     addSubagentRunForTests(run);
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({ cfg, requesterSessionKey: LEAD });
+    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
     await killControlledSubagentRun({ cfg, controller, entry: run });
     expect(typeof loadSessionEntry(WORKER).entry?.haltedAt).toBe("number");
 
@@ -335,7 +335,7 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     };
     addSubagentRunForTests(run);
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({ cfg, requesterSessionKey: LEAD });
+    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
     await killControlledSubagentRun({ cfg, controller, entry: run });
 
     expect(resolveWaitRef(WORKER, wait, { project: null, nowMs: NOW })).toBe("ended");
