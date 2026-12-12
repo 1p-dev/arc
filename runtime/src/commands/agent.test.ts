@@ -21,8 +21,8 @@ import { loadModelCatalog } from "../agents/model-catalog.js";
 import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
 import * as modelFallbackModule from "../agents/model-fallback.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
-import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { ModelSwitchRequest } from "../agents/pi-embedded-runner/run/model-switch-seam.js";
+import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { applyPlayerOnePlanModel } from "../agents/providers/player-one-plan-models.js";
 import { getProvider, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import {
