@@ -16,6 +16,7 @@
  * The classification here is pure. `store.ts` owns the only write.
  */
 
+import { sleepWithAbort } from "../infra/backoff.js";
 import { foldEndpointKey } from "../knowledge/fold-instance-endpoints.js";
 import { sourceBackendKind } from "./source-backend.js";
 import {
@@ -29,6 +30,23 @@ import {
 
 /** How long a row may stay `missing` before the sweep removes it. */
 export const FOLD_SOURCE_STALE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * How many consecutive unanswered sweeps an endpoint must have before its
+ * rows are marked `unreachable` (T-1210).
+ *
+ * One missed answer (for example, Fold busy with boot reindex jobs) must not
+ * flip previously healthy sources to `unreachable` and drop every memory space
+ * from `context_search`. Rows keep their last persisted state until repeated
+ * misses confirm the endpoint is actually down.
+ */
+export const FOLD_SOURCE_UNREACHABLE_MISS_THRESHOLD = 3;
+
+/**
+ * Short-backoff delays (ms) between retries when an availability sweep has one
+ * or more unanswered endpoints (T-1210): 30 s, 1 min, 2 min, 5 min.
+ */
+export const FOLD_SOURCE_AVAILABILITY_RETRY_DELAYS_MS: readonly number[] = [30_000, 60_000, 120_000, 300_000];
 
 /**
  * What one endpoint said when the sweep asked it for its projects.
@@ -113,6 +131,7 @@ function sourceRefs(source: FoldSource): { id: string | null; slug: string | nul
 export function classifyFoldSourceAvailability(
   source: FoldSource,
   reading: FoldEndpointProjectReading | undefined,
+  options: { markUnreachable?: boolean } = {},
 ): FoldSourceAvailabilityUpdate | null {
   if (!reading || sourceBackendKind(source) === "fold-spaces") {
     // A Fold Space is not in any Fold server's project list, so no endpoint
@@ -128,6 +147,12 @@ export function classifyFoldSourceAvailability(
     return null;
   }
   if (!reading.answered) {
+    if (options.markUnreachable === false) {
+      // Below the consecutive-miss threshold (T-1210): leave the row in its
+      // last persisted state so a single transient miss never drops every
+      // source on the endpoint from search.
+      return null;
+    }
     return {
       id: source.id,
       availability: "unreachable",
@@ -148,6 +173,31 @@ export function classifyFoldSourceAvailability(
     availability: "missing",
     reason: `${id ?? slug} is not in the endpoint's project list`,
   };
+}
+
+/**
+ * Update per-endpoint consecutive unanswered-sweep counts from one pass's
+ * readings, and return the endpoint keys that have NOT yet reached the
+ * threshold for marking rows `unreachable` (T-1210).
+ */
+export function recordFoldEndpointAvailabilityReadings(
+  missesByEndpoint: Map<string, number>,
+  readings: readonly FoldEndpointProjectReading[],
+  threshold: number = FOLD_SOURCE_UNREACHABLE_MISS_THRESHOLD,
+): Set<string> {
+  const deferred = new Set<string>();
+  for (const reading of readings) {
+    if (reading.answered) {
+      missesByEndpoint.delete(reading.endpointKey);
+      continue;
+    }
+    const misses = (missesByEndpoint.get(reading.endpointKey) ?? 0) + 1;
+    missesByEndpoint.set(reading.endpointKey, misses);
+    if (misses < threshold) {
+      deferred.add(reading.endpointKey);
+    }
+  }
+  return deferred;
 }
 
 /**
@@ -172,6 +222,10 @@ export function sweepFoldSourceAvailability(
      *  of readings; passing it is how an endpoint that produced no reading at
      *  all (a credential resolution that threw) stays visible in the summary. */
     endpointCount?: number;
+    /** Endpoints whose unanswered reading has not yet reached the repeated-miss
+     *  threshold (T-1210). Rows on these endpoints keep their last state rather
+     *  than flipping to `unreachable`. */
+    deferUnreachableEndpoints?: ReadonlySet<string>;
   } = {},
 ): FoldSourceAvailabilitySweep {
   const now = options.now ?? new Date();
@@ -179,15 +233,34 @@ export function sweepFoldSourceAvailability(
   const defaultEndpointKey = options.defaultEndpointKey ?? "";
   const updates: FoldSourceAvailabilityUpdate[] = [];
   for (const source of sources) {
-    const update = classifyFoldSourceAvailability(
-      source,
-      byEndpoint.get(foldSourceEndpointKey(source, defaultEndpointKey)),
-    );
+    const endpointKey = foldSourceEndpointKey(source, defaultEndpointKey);
+    const update = classifyFoldSourceAvailability(source, byEndpoint.get(endpointKey), {
+      markUnreachable: !options.deferUnreachableEndpoints?.has(endpointKey),
+    });
     if (update) {
       updates.push(update);
     }
   }
   const { changed } = setFoldSourceAvailability(updates, now);
+  // Never remove a stale `missing` row on an endpoint that did not answer this
+  // pass: we could not verify whether the project came back while the endpoint
+  // was unresponsive.
+  const unansweredEndpointKeys = new Set(
+    readings.filter((reading) => !reading.answered).map((reading) => reading.endpointKey),
+  );
+  const protectedSourceIds = () => {
+    const base = options.protectedSourceIds?.() ?? new Set<string>();
+    if (unansweredEndpointKeys.size === 0) {
+      return base;
+    }
+    const merged = new Set(base);
+    for (const source of sources) {
+      if (unansweredEndpointKeys.has(foldSourceEndpointKey(source, defaultEndpointKey))) {
+        merged.add(source.id);
+      }
+    }
+    return merged;
+  };
   // Fails closed: a removal that cannot establish which rows back a resource
   // removes nothing. The next sweep tries again, and in the meantime the rows
   // are marked, skipped and visible, which is the whole fix already.
@@ -196,7 +269,7 @@ export function sweepFoldSourceAvailability(
     removed = removeStaleMissingFoldSources(
       now,
       options.staleWindowMs ?? FOLD_SOURCE_STALE_WINDOW_MS,
-      options.protectedSourceIds,
+      protectedSourceIds,
     );
   } catch {
     removed = [];
@@ -242,4 +315,96 @@ export function describeFoldSourceAvailabilitySweep(sweep: FoldSourceAvailabilit
 /** Every row an operator-facing removal would delete right now. */
 export function listRemovableFoldSources(protectedSourceIds?: ReadonlySet<string>): FoldSource[] {
   return listMissingFoldSources(protectedSourceIds);
+}
+
+export type FoldSourceAvailabilitySweepWithLine = FoldSourceAvailabilitySweep & { line: string };
+
+export type RetryFoldSourceAvailabilityOptions = {
+  /** Performs one availability sweep. */
+  run: () => Promise<FoldSourceAvailabilitySweepWithLine>;
+  /**
+   * The sweep that already ran before starting retries. When all its endpoints
+   * answered, no retry is scheduled and this returns immediately. Omit when
+   * the initial sweep threw.
+   */
+  initialSweep?: FoldSourceAvailabilitySweep;
+  /** Backoff delays between retries (ms). Defaults to 30 s, 1 min, 2 min, 5 min. */
+  retryDelaysMs?: readonly number[];
+  /** Cancels pending sleeps when the gateway closes or reloads. */
+  signal?: AbortSignal;
+  logger?: { info?: (msg: string) => void; warn?: (msg: string) => void };
+  /** Injectable sleep for tests; defaults to `sleepWithAbort`. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+};
+
+function hasUnansweredEndpoints(sweep: FoldSourceAvailabilitySweep): boolean {
+  return sweep.endpoints.answered < sweep.endpoints.total;
+}
+
+function formatRetryDelay(ms: number): string {
+  if (ms >= 60_000 && ms % 60_000 === 0) {
+    return `${ms / 60_000}m`;
+  }
+  if (ms >= 1_000 && ms % 1_000 === 0) {
+    return `${ms / 1_000}s`;
+  }
+  return `${ms}ms`;
+}
+
+function unansweredSummary(sweep: FoldSourceAvailabilitySweep): string {
+  const unanswered = Math.max(0, sweep.endpoints.total - sweep.endpoints.answered);
+  return `${unanswered}/${sweep.endpoints.total} endpoint${sweep.endpoints.total === 1 ? "" : "s"} did not answer`;
+}
+
+/**
+ * Retry an availability sweep with short backoff whenever an endpoint failed
+ * to answer (or the initial sweep threw), stopping as soon as every endpoint
+ * answers, retries are exhausted, or `signal` aborts (T-1210).
+ */
+export async function retryFoldSourceAvailability(
+  options: RetryFoldSourceAvailabilityOptions,
+): Promise<{ attempts: number; lastSweep: FoldSourceAvailabilitySweepWithLine | null; settled: boolean }> {
+  const {
+    run,
+    initialSweep,
+    retryDelaysMs = FOLD_SOURCE_AVAILABILITY_RETRY_DELAYS_MS,
+    signal,
+    logger,
+    sleep = sleepWithAbort,
+  } = options;
+  if (initialSweep && !hasUnansweredEndpoints(initialSweep)) {
+    return { attempts: 0, lastSweep: null, settled: true };
+  }
+  let lastSweep: FoldSourceAvailabilitySweepWithLine | null = null;
+  let lastReason = initialSweep ? unansweredSummary(initialSweep) : "sweep failed";
+  let attempts = 0;
+
+  for (const delayMs of retryDelaysMs) {
+    signal?.throwIfAborted();
+    attempts += 1;
+    logger?.info?.(
+      `[fold-sources] availability: ${lastReason}; retrying in ${formatRetryDelay(delayMs)} (${attempts}/${retryDelaysMs.length})`,
+    );
+    await sleep(delayMs, signal);
+    signal?.throwIfAborted();
+    try {
+      lastSweep = await run();
+      logger?.info?.(lastSweep.line);
+      if (!hasUnansweredEndpoints(lastSweep)) {
+        return { attempts, lastSweep, settled: true };
+      }
+      lastReason = unansweredSummary(lastSweep);
+    } catch (err) {
+      if (signal?.aborted) {
+        throw err;
+      }
+      lastReason = "sweep failed";
+      logger?.warn?.(
+        `[fold-sources] availability retry ${attempts}/${retryDelaysMs.length} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  logger?.warn?.(`[fold-sources] availability: ${lastReason} after ${retryDelaysMs.length} retries`);
+  return { attempts, lastSweep, settled: false };
 }

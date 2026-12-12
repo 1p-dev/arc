@@ -35,6 +35,7 @@ import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../know
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { listMemorySpaces, type MemorySpace } from "../memory-space-registry/registry.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   listInheritedKnowledge,
@@ -49,6 +50,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { listSharesForAgent } from "../workspaces/sandbox.js";
 import {
   describeFoldSourceAvailabilitySweep,
+  recordFoldEndpointAvailabilityReadings,
   sweepFoldSourceAvailability,
   type FoldEndpointProjectReading,
   type FoldSourceAvailabilitySweep,
@@ -1193,6 +1195,28 @@ function sourceCataloguesMatch(before: readonly ContextSource[], after: readonly
   return true;
 }
 
+const availabilityMissState = resolveGlobalSingleton<{
+  db: ReturnType<typeof getPlayerOneDb> | null;
+  missesByEndpoint: Map<string, number>;
+}>(Symbol.for("player-one.context-sources.availability-miss-state"), () => ({
+  db: null,
+  missesByEndpoint: new Map<string, number>(),
+}));
+
+function getAvailabilityMissCounts(): Map<string, number> {
+  const db = getPlayerOneDb();
+  if (availabilityMissState.db !== db) {
+    availabilityMissState.db = db;
+    availabilityMissState.missesByEndpoint.clear();
+  }
+  return availabilityMissState.missesByEndpoint;
+}
+
+/** Clear in-memory consecutive unanswered-sweep counters (for tests). */
+export function resetFoldSourceAvailabilityMisses(): void {
+  availabilityMissState.missesByEndpoint.clear();
+}
+
 export async function syncSources(): Promise<{
   synced: number;
   sources: ContextSource[];
@@ -1220,9 +1244,11 @@ export async function syncSources(): Promise<{
   // Free: the same project lists the sync just read, reconciled against the
   // stored rows (#700). This is the only place a catalogue sync writes them.
   const catalogue = listFoldSources();
+  const deferUnreachableEndpoints = recordFoldEndpointAvailabilityReadings(getAvailabilityMissCounts(), readings);
   sweepFoldSourceAvailability(catalogue, readings, {
     defaultEndpointKey: foldEndpointKey(endpoints[0]?.url),
     protectedSourceIds: () => getContextSourceResourceSourceIds(catalogue.map(fromFoldSource)),
+    deferUnreachableEndpoints,
   });
 
   const sources = listSources();
@@ -1239,8 +1265,8 @@ export async function syncSources(): Promise<{
  * The catalogue sweep without the catalogue write: one paged `GET /projects`
  * per endpoint, no upserts, so it can run at boot without also discovering
  * every project on the instance's Fold as a new source. Called from the fold
- * heal block that already runs on every boot -- no new timer, nothing on a hot
- * path, and a failure here degrades this surface alone.
+ * heal block that already runs on every boot -- nothing on a hot path, and a
+ * failure here degrades this surface alone.
  */
 export async function reconcileFoldSourceAvailability(
   options: { now?: Date; staleWindowMs?: number } = {},
@@ -1254,6 +1280,7 @@ export async function reconcileFoldSourceAvailability(
     }
   }
   const catalogue = listFoldSources();
+  const deferUnreachableEndpoints = recordFoldEndpointAvailabilityReadings(getAvailabilityMissCounts(), readings);
   const sweep = sweepFoldSourceAvailability(catalogue, readings, {
     ...options,
     defaultEndpointKey: foldEndpointKey(endpoints[0]?.url),
@@ -1262,6 +1289,7 @@ export async function reconcileFoldSourceAvailability(
     // a reading: a rejected settle drops an endpoint entirely, and the summary
     // says so (`endpoints 1/2 answered`) rather than reading as a full pass.
     endpointCount: endpoints.length,
+    deferUnreachableEndpoints,
   });
   return { ...sweep, line: describeFoldSourceAvailabilitySweep(sweep) };
 }
