@@ -348,17 +348,16 @@ describe("ensureStickySecretFieldTrackerOnPage bounds stalled frames and relay p
   it("runs eager frame.evaluate on fresh Sidekick CDP relay pages and bounds a stale reconnect once", async () => {
     let freshAddInit = 0;
     let freshFrameEval = 0;
+    const freshFrame = {
+      evaluate: async () => {
+        freshFrameEval += 1;
+      },
+    };
     const freshRelayPage = {
       addInitScript: async () => {
         freshAddInit += 1;
       },
-      frames: () => [
-        {
-          evaluate: async () => {
-            freshFrameEval += 1;
-          },
-        },
-      ],
+      frames: () => [freshFrame],
     };
 
     markPageCdpRelayStickyTracker(freshRelayPage);
