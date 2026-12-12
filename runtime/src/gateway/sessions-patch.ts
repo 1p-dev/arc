@@ -32,6 +32,7 @@ import {
   readAccountPool,
 } from "../agents/routing/pools-store.js";
 import { isKnownRole } from "../agents/routing/roles.js";
+import { readPoolSpawnGrant, redeemPoolSpawnGrant } from "../agents/routing/store.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
   type AgentModelNotInCatalogueRefusal,
@@ -953,6 +954,7 @@ export async function applySessionsPatchToStore(params: {
       return { projectId: undefined, project: null };
     }
   };
+  let pendingSpawnGrant: { parentKey: string; poolId: string; coversChildren: boolean } | undefined;
   if ("poolId" in patch) {
     const rawPool = patch.poolId;
     if (rawPool === null) {
@@ -1041,7 +1043,7 @@ export async function applySessionsPatchToStore(params: {
         );
         verifiedInherited = expectedInherited !== undefined && expectedInherited === normalizedPoolId;
       }
-      const assignedBy =
+      let assignedBy: "operator" | "agent" | "inherited" =
         patch.initiatedBy === "agent"
           ? verifiedInherited
             ? "inherited"
@@ -1049,7 +1051,9 @@ export async function applySessionsPatchToStore(params: {
           : (requestedAssignedBy ?? "operator");
       // Defense-in-depth cross-payer guard: an agent-initiated session patch may only pick a pool
       // inside its project's allowedPools (or "default" when unset). Crossing outside requires an
-      // operator confirmation card (`pool-assign`), applied with poolAssignedBy: "operator".
+      // operator confirmation card (`pool-assign`), applied either with `poolAssignedBy: "operator"`
+      // or via a one-shot, time-bounded spawn grant (`routing_pool_spawn_grants`) redeemed on the
+      // newly created child row alone (leaving the parent session unchanged).
       if (assignedBy === "agent") {
         const targetPool =
           normalizedPoolId === DEFAULT_ACCOUNT_POOL_ID
@@ -1065,14 +1069,26 @@ export async function applySessionsPatchToStore(params: {
         const { project } = readSessionProject(storeKey);
         const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
         if (!access.allowed) {
-          return invalid(
-            `cross_payer_confirmation_required: account pool "${access.requestedPoolName}" (${access.payerSummary}) is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
-          );
+          const spawnGrant =
+            isNewChildWithParentage && parentKey ? readPoolSpawnGrant(parentKey, normalizedPoolId, now) : undefined;
+          if (!spawnGrant) {
+            return invalid(
+              `cross_payer_confirmation_required: account pool "${access.requestedPoolName}" (${access.payerSummary}) is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
+            );
+          }
+          pendingSpawnGrant = {
+            parentKey,
+            poolId: normalizedPoolId,
+            coversChildren: spawnGrant.coversChildren,
+          };
+          assignedBy = "operator";
         }
       }
       next.poolId = normalizedPoolId;
       next.poolAssignedBy = assignedBy;
-      if (patch.initiatedBy === "agent") {
+      if (pendingSpawnGrant) {
+        next.poolCoversChildren = pendingSpawnGrant.coversChildren;
+      } else if (patch.initiatedBy === "agent") {
         delete next.poolCoversChildren;
       } else if ("poolCoversChildren" in patch) {
         if (patch.poolCoversChildren === null) {
@@ -1222,6 +1238,19 @@ export async function applySessionsPatchToStore(params: {
       }
       next.groupActivation = normalized;
     }
+  }
+
+  // Atomically spend any cross-payer spawn grant only once every validation in
+  // this patch has passed, so a refused patch never wastes the operator's yes
+  // and concurrent spawns cannot double-spend a one-shot grant.
+  if (pendingSpawnGrant) {
+    const redeemed = redeemPoolSpawnGrant(pendingSpawnGrant.parentKey, pendingSpawnGrant.poolId, now);
+    if (!redeemed) {
+      return invalid(
+        `cross_payer_confirmation_required: operator approval for account pool "${pendingSpawnGrant.poolId}" has already been used or expired; request operator confirmation again`,
+      );
+    }
+    next.poolCoversChildren = redeemed.coversChildren;
   }
 
   // Settings delta for observers (agent-facing system events, divider records,

@@ -299,6 +299,13 @@ function migrate(db: DatabaseSync): void {
       model_key TEXT PRIMARY KEY,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS routing_pool_spawn_grants (
+      parent_session_key TEXT NOT NULL,
+      pool_id TEXT NOT NULL,
+      covers_children INTEGER NOT NULL DEFAULT 1 CHECK (covers_children IN (0, 1)),
+      expires_at INTEGER NOT NULL,
+      PRIMARY KEY (parent_session_key, pool_id)
+    );
     CREATE TABLE IF NOT EXISTS account_pools (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -1900,6 +1907,115 @@ export function redeemModelPinGrant(modelKey: string, now: number = Date.now()):
   }
   stmt(s, `DELETE FROM routing_pin_grants WHERE model_key = ?`).run(modelKey);
   return row.expires_at > now;
+}
+
+/** How long an operator's yes to starting one teammate on a cross-payer pool stays good. */
+export const POOL_SPAWN_GRANT_TTL_MS = 30 * 60 * 1000;
+
+export type PoolSpawnGrant = {
+  coversChildren: boolean;
+  expiresAt: number;
+};
+
+/**
+ * The operator said yes to starting one delegated teammate on a cross-payer
+ * account pool (`pool-assign` card with `targetKind: "spawn"`). Scoped to the
+ * requesting parent session and target pool, time-bounded, and one-shot: the
+ * parent session's own pool is never modified, and `redeemPoolSpawnGrant`
+ * spends the grant atomically when the new child session is created.
+ */
+export function grantPoolSpawn(params: {
+  parentSessionKey: string;
+  poolId: string;
+  coversChildren: boolean;
+  expiresAt: number;
+}): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  const key = params.parentSessionKey.trim();
+  const pool = params.poolId.trim().toLowerCase();
+  if (!key || !pool) {
+    throw new Error("invalid pool spawn grant key");
+  }
+  s.db
+    .prepare(
+      `INSERT INTO routing_pool_spawn_grants (parent_session_key, pool_id, covers_children, expires_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(parent_session_key, pool_id) DO UPDATE SET
+         covers_children = excluded.covers_children,
+         expires_at = excluded.expires_at`,
+    )
+    .run(key, pool, params.coversChildren ? 1 : 0, params.expiresAt);
+}
+
+/** Read a live cross-payer spawn grant for `(parentSessionKey, poolId)` without spending it. */
+export function readPoolSpawnGrant(
+  parentSessionKey: string,
+  poolId: string,
+  now: number = Date.now(),
+): PoolSpawnGrant | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  const key = parentSessionKey.trim();
+  const pool = poolId.trim().toLowerCase();
+  if (!key || !pool) {
+    return undefined;
+  }
+  const row = stmt(
+    s,
+    `SELECT covers_children, expires_at FROM routing_pool_spawn_grants WHERE parent_session_key = ? AND pool_id = ?`,
+  ).get(key, pool) as { covers_children: number; expires_at: number } | undefined;
+  if (!row || row.expires_at <= now) {
+    return undefined;
+  }
+  return {
+    coversChildren: row.covers_children !== 0,
+    expiresAt: row.expires_at,
+  };
+}
+
+/** Whether a live cross-payer spawn grant is held for `(parentSessionKey, poolId)`, without spending it. */
+export function hasPoolSpawnGrant(parentSessionKey: string, poolId: string, now: number = Date.now()): boolean {
+  return readPoolSpawnGrant(parentSessionKey, poolId, now) !== undefined;
+}
+
+/**
+ * Atomically spend the cross-payer spawn grant for `(parentSessionKey, poolId)`.
+ * Returns the redeemed grant's `coversChildren` flag once per grant, or
+ * `undefined` when no live grant exists (already spent, missing, or expired).
+ */
+export function redeemPoolSpawnGrant(
+  parentSessionKey: string,
+  poolId: string,
+  now: number = Date.now(),
+): { coversChildren: boolean } | undefined {
+  const s = open();
+  if (!s) {
+    return undefined;
+  }
+  const key = parentSessionKey.trim();
+  const pool = poolId.trim().toLowerCase();
+  if (!key || !pool) {
+    return undefined;
+  }
+  const row = stmt(
+    s,
+    `DELETE FROM routing_pool_spawn_grants
+     WHERE parent_session_key = ? AND pool_id = ? AND expires_at > ?
+     RETURNING covers_children`,
+  ).get(key, pool, now) as { covers_children: number } | undefined;
+  if (row) {
+    return { coversChildren: row.covers_children !== 0 };
+  }
+  stmt(
+    s,
+    `DELETE FROM routing_pool_spawn_grants WHERE parent_session_key = ? AND pool_id = ? AND expires_at <= ?`,
+  ).run(key, pool, now);
+  return undefined;
 }
 
 /**

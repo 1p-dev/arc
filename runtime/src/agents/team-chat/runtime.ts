@@ -59,6 +59,7 @@ import {
   normalizeAccountPoolId,
   readAccountPool,
 } from "../routing/pools-store.js";
+import { hasPoolSpawnGrant } from "../routing/store.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
@@ -563,8 +564,14 @@ export function createAgentChatRuntime(
           parentEntry?.poolId?.trim().toLowerCase() === explicitStartPoolId &&
           parentEntry.poolAssignedBy === "operator" &&
           parentEntry.poolCoversChildren !== false;
+        const hasSpawnGrant =
+          !alreadyApprovedOnParent && hasPoolSpawnGrant(context.requesterSessionKey, explicitStartPoolId);
         if (alreadyApprovedOnParent) {
           explicitStartPoolAssignedBy = "inherited";
+        } else if (hasSpawnGrant) {
+          // Redeemed atomically by `sessions.patch` when the new child row is committed;
+          // the parent session's own pool stays untouched.
+          explicitStartPoolAssignedBy = "operator";
         } else if (!access.allowed) {
           const asked = await askForAccess({
             requesterId: context.requesterAgentId,
@@ -573,7 +580,7 @@ export function createAgentChatRuntime(
               poolId: access.requestedPoolId,
               poolName: access.requestedPoolName,
               payerSummary: access.payerSummary,
-              targetKind: "session",
+              targetKind: "spawn",
               targetId: context.requesterSessionKey,
               coversChildren: true,
               ...(access.projectId ? { projectId: access.projectId } : {}),
@@ -582,7 +589,7 @@ export function createAgentChatRuntime(
             reason:
               typeof args.reason === "string" && args.reason.trim()
                 ? args.reason.trim()
-                : `Use account pool ${access.requestedPoolName} (${access.payerSummary}) for this task and its delegated teammate.`,
+                : `Start a delegated teammate on account pool ${access.requestedPoolName} (${access.payerSummary}); this chat stays as it is.`,
             sessionKey: context.requesterSessionKey,
             operatorDeviceTurn: options.operatorDeviceTurn,
           });
