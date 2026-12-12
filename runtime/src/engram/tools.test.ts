@@ -450,8 +450,21 @@ describe("native Engram tools", () => {
     expect(mocks.provider.files.deleteDirectory).not.toHaveBeenCalled();
   });
 
-  it("refuses deleting or moving an unadmitted inbox file before invoking the provider", async () => {
+  it("refuses mutating unadmitted or new inbox files before invoking the provider", async () => {
     const caller = { agentId: "engram", sessionKey: SESSION_KEY };
+    const writeDeferred = await createEngramWorkspaceWriteFileTool(caller, dependencies).execute("write-deferred", {
+      path: "memory/inbox/deferred.md",
+      content: "",
+    });
+    const writeNew = await createEngramWorkspaceWriteFileTool(caller, dependencies).execute("write-new", {
+      path: "memory/inbox/new.md",
+      content: "created",
+    });
+    const editDeferred = await createEngramWorkspaceEditFileTool(caller, dependencies).execute("edit-deferred", {
+      path: "memory/inbox/deferred.md",
+      old_string: "a",
+      new_string: "b",
+    });
     const deleteDeferred = await createEngramWorkspaceDeleteFileTool(caller, dependencies).execute("delete-deferred", {
       path: "memory/inbox/deferred.md",
     });
@@ -459,10 +472,25 @@ describe("native Engram tools", () => {
       path: "memory/inbox/deferred.md",
       destinationPath: "memory/concepts/deferred.md",
     });
+    const deleteCaseVariant = await createEngramWorkspaceDeleteFileTool(caller, dependencies).execute("delete-case", {
+      path: "memory/Inbox/deferred.md",
+    });
     const deleteAdmitted = await createEngramWorkspaceDeleteFileTool(caller, dependencies).execute("delete-admitted", {
       path: "memory/inbox/pending.md",
     });
 
+    expect(payload(writeDeferred)).toMatchObject({
+      error: "engram_target_unavailable",
+      message: "engram_mutation_outside_sleep_policy:memory/inbox/deferred.md",
+    });
+    expect(payload(writeNew)).toMatchObject({
+      error: "engram_target_unavailable",
+      message: "engram_mutation_outside_sleep_policy:memory/inbox/new.md",
+    });
+    expect(payload(editDeferred)).toMatchObject({
+      error: "engram_target_unavailable",
+      message: "engram_mutation_outside_sleep_policy:memory/inbox/deferred.md",
+    });
     expect(payload(deleteDeferred)).toMatchObject({
       error: "engram_target_unavailable",
       message: "engram_mutation_outside_sleep_policy:memory/inbox/deferred.md",
@@ -471,7 +499,13 @@ describe("native Engram tools", () => {
       error: "engram_target_unavailable",
       message: "engram_mutation_outside_sleep_policy:memory/inbox/deferred.md",
     });
+    expect(payload(deleteCaseVariant)).toMatchObject({
+      error: "engram_target_unavailable",
+      message: "engram_mutation_outside_sleep_policy:memory/Inbox/deferred.md",
+    });
     expect(payload(deleteAdmitted)).toHaveProperty("result");
+    expect(mocks.provider.files.write).not.toHaveBeenCalled();
+    expect(mocks.provider.files.edit).not.toHaveBeenCalled();
     expect(mocks.provider.files.delete).toHaveBeenCalledTimes(1);
     expect(mocks.provider.files.delete).toHaveBeenCalledWith(
       expect.objectContaining({ path: "memory/inbox/pending.md" }),

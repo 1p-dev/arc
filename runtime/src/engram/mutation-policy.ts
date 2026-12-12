@@ -108,7 +108,8 @@ function admittedInboxItems(target: NativeEngramActiveTarget): Set<string> {
 }
 
 function isInboxPath(policy: ResolvedPathPolicy): boolean {
-  return policy.relativeToIndex === "inbox" || (policy.relativeToIndex?.startsWith("inbox/") ?? false);
+  const firstSegment = policy.relativeToIndex?.split("/")[0]?.toLowerCase();
+  return firstSegment === "inbox";
 }
 
 function assertAdmittedInboxSource(
@@ -175,7 +176,7 @@ function assertSingleMutation(
     deny(policy.targetPath);
   }
   if (policy.zone.policy === "curated" || policy.zone.policy === "sharded") {
-    if (kind === "delete" && isInboxPath(policy)) {
+    if (isInboxPath(policy)) {
       assertAdmittedInboxSource(target, policy);
     }
     return;
@@ -255,7 +256,7 @@ function isProtectedDirectoryRoot(binding: EngramTargetBinding, policy: Resolved
     return true;
   }
   return (
-    policy.relativeToIndex === "inbox" ||
+    policy.relativeToIndex.toLowerCase() === "inbox" ||
     policy.relativeToIndex === "library" ||
     policy.relativeToIndex === LIBRARY_DEPOSIT_ROUTE
   );

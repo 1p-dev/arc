@@ -373,11 +373,11 @@ describe("Engram bounded batch admission (T-1212)", () => {
     expect(listEngramQueue({}, db).items).toEqual([]);
   });
 
-  it("enforces the byte cap below the item cap and re-queues a tail smaller than thresholdFiles behind the 60-minute floor", async () => {
+  it("caps a 200k run at the item cap and re-queues a tail smaller than thresholdFiles behind the 60-minute floor", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(BASE_TIME);
     const db = createDb();
-    const slug = "byte-capped-tail-memory";
+    const slug = "item-capped-tail-memory";
     // thresholdFiles is 15; batch 1 admits 25 (at 200k), leaving a tail of 3 (< 15).
     seedSpace(db, slug, { thresholdFiles: 15 });
 
@@ -572,15 +572,36 @@ describe("Engram bounded batch admission (T-1212)", () => {
     expect(batchBytes).toBe(ENGRAM_BATCH_BASE_MAX_BYTES);
   });
 
-  it("forbids deleting or moving unadmitted inbox files and moving files into the inbox", () => {
+  it("forbids mutating unadmitted or new inbox files, moving into the inbox, or bypassing via case variants", () => {
+    const bindingWithWildcard: EngramTargetBinding = {
+      ...targetBinding("large-inbox-memory"),
+      zones: [
+        { path: "*", policy: "curated" },
+        { path: "inbox", policy: "curated" },
+        { path: "library", policy: "sharded" },
+        { path: "concepts", policy: "curated" },
+      ],
+    };
     const activeTarget = {
       slug: "large-inbox-memory",
       sessionKey: "agent:engram:sleep:large-inbox-memory:queue-1",
-      targetBinding: targetBinding("large-inbox-memory"),
+      targetBinding: bindingWithWildcard,
       pendingSnapshot: ["inbox:admitted.md"],
     };
 
-    // Admitted inbox item may be deleted or moved out to library.
+    // Admitted inbox item may be written, edited, deleted, or moved out to library.
+    expect(() =>
+      assertEngramMutationAllowed(activeTarget, {
+        kind: "write",
+        path: "memory/inbox/admitted.md",
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertEngramMutationAllowed(activeTarget, {
+        kind: "edit",
+        path: "memory/inbox/admitted.md",
+      }),
+    ).not.toThrow();
     expect(() =>
       assertEngramMutationAllowed(activeTarget, {
         kind: "delete",
@@ -595,13 +616,21 @@ describe("Engram bounded batch admission (T-1212)", () => {
       }),
     ).not.toThrow();
 
-    // Deferred/unadmitted inbox item cannot be deleted or moved.
+    // Deferred/unadmitted inbox item cannot be written, edited, deleted, or moved.
+    for (const kind of ["write", "edit", "delete"] as const) {
+      expect(() =>
+        assertEngramMutationAllowed(activeTarget, {
+          kind,
+          path: "memory/inbox/deferred.md",
+        }),
+      ).toThrow("engram_mutation_outside_sleep_policy:memory/inbox/deferred.md");
+    }
     expect(() =>
       assertEngramMutationAllowed(activeTarget, {
-        kind: "delete",
-        path: "memory/inbox/deferred.md",
+        kind: "write",
+        path: "memory/inbox/new-item.md",
       }),
-    ).toThrow("engram_mutation_outside_sleep_policy:memory/inbox/deferred.md");
+    ).toThrow("engram_mutation_outside_sleep_policy:memory/inbox/new-item.md");
     expect(() =>
       assertEngramMutationAllowed(activeTarget, {
         kind: "move",
@@ -618,5 +647,47 @@ describe("Engram bounded batch admission (T-1212)", () => {
         destinationPath: "memory/inbox/deferred.md",
       }),
     ).toThrow("engram_mutation_outside_sleep_policy:memory/inbox/deferred.md");
+
+    // Case variants of inbox/ (or admitted filename) must fail closed even under a curated '*' zone.
+    for (const kind of ["write", "edit", "delete"] as const) {
+      expect(() =>
+        assertEngramMutationAllowed(activeTarget, {
+          kind,
+          path: "memory/Inbox/deferred.md",
+        }),
+      ).toThrow("engram_mutation_outside_sleep_policy:memory/Inbox/deferred.md");
+      expect(() =>
+        assertEngramMutationAllowed(activeTarget, {
+          kind,
+          path: "memory/Inbox/admitted.md",
+        }),
+      ).toThrow("engram_mutation_outside_sleep_policy:memory/Inbox/admitted.md");
+      expect(() =>
+        assertEngramMutationAllowed(activeTarget, {
+          kind,
+          path: "memory/inbox/ADMITTED.md",
+        }),
+      ).toThrow("engram_mutation_outside_sleep_policy:memory/inbox/ADMITTED.md");
+    }
+    expect(() =>
+      assertEngramMutationAllowed(activeTarget, {
+        kind: "move",
+        path: "memory/INBOX/deferred.md",
+        destinationPath: "memory/concepts/x.md",
+      }),
+    ).toThrow("engram_mutation_outside_sleep_policy:memory/INBOX/deferred.md");
+    expect(() =>
+      assertEngramMutationAllowed(activeTarget, {
+        kind: "move",
+        path: "memory/concepts/note.md",
+        destinationPath: "memory/INBOX/new.md",
+      }),
+    ).toThrow("engram_mutation_outside_sleep_policy:memory/INBOX/new.md");
+    expect(() =>
+      assertEngramMutationAllowed(activeTarget, {
+        kind: "delete-directory",
+        path: "memory/Inbox",
+      }),
+    ).toThrow("engram_mutation_outside_sleep_policy:memory/Inbox");
   });
 });

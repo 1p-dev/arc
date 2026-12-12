@@ -122,15 +122,31 @@ describe("Engram mutation policy", () => {
     });
   });
 
-  it("forbids deleting or moving unadmitted inbox files and moving files into the inbox (T-1212)", () => {
-    const active = target({}, ["inbox:admitted.md"]);
+  it("forbids mutating unadmitted or new inbox files, moving into the inbox, or bypassing via case variants (T-1212)", () => {
+    const active = target(
+      {
+        zones: [
+          { path: "*", policy: "curated" },
+          { path: "inbox", policy: "curated" },
+          { path: "concepts", policy: "curated" },
+          { path: "library", policy: "sharded" },
+        ],
+      },
+      ["inbox:admitted.md"],
+    );
 
+    expectAllowed(active, { kind: "write", path: "memory/inbox/admitted.md" });
+    expectAllowed(active, { kind: "edit", path: "memory/inbox/admitted.md" });
     expectAllowed(active, { kind: "delete", path: "memory/inbox/admitted.md" });
     expectAllowed(active, {
       kind: "move",
       path: "memory/inbox/admitted.md",
       destinationPath: "memory/library/inbox/001/admitted.md",
     });
+
+    expectDenied(active, { kind: "write", path: "memory/inbox/deferred.md" });
+    expectDenied(active, { kind: "edit", path: "memory/inbox/deferred.md" });
+    expectDenied(active, { kind: "write", path: "memory/inbox/new-item.md" });
     expectDenied(active, { kind: "delete", path: "memory/inbox/deferred.md" });
     expectDenied(active, {
       kind: "move",
@@ -142,6 +158,21 @@ describe("Engram mutation policy", () => {
       path: "memory/concepts/topic.md",
       destinationPath: "memory/inbox/deferred.md",
     });
+
+    expectDenied(active, { kind: "delete", path: "memory/Inbox/deferred.md" });
+    expectDenied(active, { kind: "write", path: "memory/Inbox/deferred.md" });
+    expectDenied(active, { kind: "edit", path: "memory/Inbox/admitted.md" });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/INBOX/deferred.md",
+      destinationPath: "memory/concepts/deferred.md",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/concepts/topic.md",
+      destinationPath: "memory/INBOX/new-item.md",
+    });
+    expectDenied(active, { kind: "delete-directory", path: "memory/Inbox" });
   });
 
   it("allows only write and edit for the root contracts", () => {
