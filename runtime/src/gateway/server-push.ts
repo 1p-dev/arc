@@ -183,10 +183,9 @@ export async function ringForPhoneChannel(calls: IncomingCalls, ring: PhoneRingI
  * Map a unified `NotificationDeliveryInput` into the push service's request.
  *
  * The push title is always the agent's own name or `PRODUCT_NAME` — never a
- * chat title or free-form `senderName`. Today's wire `kind` (`reply`,
- * `request`, or `notice`, including `notice` for operator test sends), Android
- * channels, APNs categories, and collapse ids are kept intact while newer apps
- * read additive `itemId`, `level`, and privacy-gated `reason`.
+ * chat title or free-form `senderName`. Wire `kind` follows the confirmed N-01
+ * vocabulary (`question`, `approval`, `notice`, `reply`, `test`); `requestId`
+ * and `itemId` ride only on inbox items (`question`, `approval`, `notice`).
  */
 export function buildPhoneOperatorPushRequest(
   input: NotificationDeliveryInput,
@@ -196,9 +195,11 @@ export function buildPhoneOperatorPushRequest(
     input.senderAgentId ??
     (input.tags.includes("source:agent") && input.chatId ? resolveAgentIdFromSessionKey(input.chatId) : undefined);
   const title = (agentId && resolveAgentName(agentId)) || PRODUCT_NAME;
-  const kind: OperatorPushRequest["kind"] = input.kind === "reply" ? "reply" : input.expectReply ? "request" : "notice";
+  const kind: OperatorPushRequest["kind"] = input.kind;
+  const isAsk = kind === "question" || kind === "approval";
+  const hasItem = isAsk || kind === "notice";
   return {
-    ...(input.itemId ? { requestId: input.itemId, itemId: input.itemId } : {}),
+    ...(hasItem && input.itemId ? { requestId: input.itemId, itemId: input.itemId } : {}),
     kind,
     level: input.level,
     ...(input.reason ? { reason: input.reason } : {}),
@@ -207,7 +208,7 @@ export function buildPhoneOperatorPushRequest(
     // The question, notice, or reply prose alone: a request's context can run to paragraphs and is not a first line.
     previewSource: input.text,
     // What the phone needs to answer from the banner: the item's own options, or that it wants words.
-    ...(input.expectReply
+    ...(isAsk && input.expectReply
       ? {
           request: input.options?.length
             ? { kind: "choice" as const, options: [...input.options] }

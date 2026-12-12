@@ -128,9 +128,10 @@ describe("routed reply notifications through operatorRequest", () => {
       aps: {
         alert: { title: "Ready", body: "New message" },
         sound: "default",
+        "interruption-level": "active",
         "thread-id": pushChatRef(REF_KEY, CHAT),
         badge: 2,
-        category: "messages",
+        category: "reply",
         "content-available": 1,
       },
       instance: "https://arc.example.com",
@@ -308,12 +309,14 @@ describe("a provider that is slow, failing or missing", () => {
 });
 
 describe("an operator request", () => {
-  it("goes to every registered phone with the request a tap opens", async () => {
+  it("goes to every registered phone with its question kind, category, interruption-level, and channel", async () => {
     const { service, sent, outbox, state } = world();
     state.registrations = [phone("iphone"), android];
     const queued = await service.operatorRequest({
       requestId: "op_1",
-      kind: "request",
+      itemId: "op_1",
+      kind: "question",
+      level: "normal",
       title: "Ready",
       chatId: CHAT,
       previewSource: "Shall I send the invoice?",
@@ -326,14 +329,17 @@ describe("an operator request", () => {
       aps: {
         alert: { title: "Ready", body: "Needs your answer" },
         sound: "default",
+        "interruption-level": "active",
         "thread-id": pushChatRef(REF_KEY, CHAT),
-        category: "requests",
+        category: "question",
         "content-available": 1,
       },
       instance: "https://arc.example.com",
       chatRef: pushChatRef(REF_KEY, CHAT),
       requestId: "op_1",
-      kind: "request",
+      itemId: "op_1",
+      kind: "question",
+      level: "normal",
     });
     const fcm = sent.find((entry) => entry.registration.deviceId === "android")?.message;
     expect(fcm?.family === "fcm" && fcm.message.android).toMatchObject({ notification: { channel_id: "requests" } });
@@ -349,36 +355,45 @@ describe("an operator request", () => {
 
   it("returns before anything is sent", async () => {
     const { service, sent, outbox } = world();
-    await service.operatorRequest({ requestId: "op_1", kind: "request", title: "Ready" });
+    await service.operatorRequest({ requestId: "op_1", kind: "question", title: "Ready" });
     expect(sent).toEqual([]);
     await outbox.settled();
     expect(sent).toHaveLength(1);
   });
 
-  it("forwards additive itemId, level, and privacy-gated reason on operator requests", async () => {
+  it("forwards approval choice buttons, itemId, level, and privacy-gated reason on urgent requests", async () => {
     const { service, sent, outbox, state } = world();
     state.allowPreviews = true;
-    state.registrations = [phone("iphone", { preview: true })];
+    state.registrations = [phone("iphone", { preview: true }), { ...android, preview: true }];
 
     await service.operatorRequest({
       requestId: "op_2",
       itemId: "op_2",
-      kind: "notice",
+      kind: "approval",
       level: "urgent",
       reason: "Disk at 99%",
       title: "Ready",
-      previewSource: "The disk is full",
+      previewSource: "Prune old build cache?",
+      request: { kind: "choice", options: ["Approve", "Hold"] },
     });
     await outbox.settled();
 
-    expect(sent).toHaveLength(1);
-    expect(apnsPayloadOf(sent[0])).toMatchObject({
+    expect(sent).toHaveLength(2);
+    expect(apnsPayloadOf(sent.find((entry) => entry.registration.deviceId === "iphone"))).toMatchObject({
+      aps: {
+        "interruption-level": "time-sensitive",
+        category: "request.op:op_2",
+      },
       requestId: "op_2",
       itemId: "op_2",
-      kind: "notice",
+      kind: "approval",
       level: "urgent",
       reason: "Disk at 99%",
+      requestKind: "choice",
+      options: JSON.stringify(["Approve", "Hold"]),
     });
+    const fcm = sent.find((entry) => entry.registration.deviceId === "android")?.message;
+    expect(fcm?.family === "fcm" && fcm.message.android).toMatchObject({ notification: { channel_id: "urgent" } });
   });
 });
 
