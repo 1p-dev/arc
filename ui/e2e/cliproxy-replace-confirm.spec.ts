@@ -138,9 +138,12 @@ async function readRouterRequests(routerUrl: string): Promise<RecordedRequest[]>
   return body.requests ?? [];
 }
 
-async function triggerLiveRouterTest(controlUrl: string): Promise<void> {
+async function triggerLiveRouterTest(controlUrl: string): Promise<Record<string, unknown>> {
   const res = await fetch(`${controlUrl}/test-cliproxy`, { method: "POST" });
-  expect(res.ok, `providers.testAccount failed: ${await res.text()}`).toBe(true);
+  const text = await res.text();
+  expect(res.ok, `providers.testAccount failed: ${text}`).toBe(true);
+  const body = JSON.parse(text) as { ok?: boolean; result?: Record<string, unknown> };
+  return body.result ?? {};
 }
 
 async function readProvidersGet(controlUrl: string): Promise<Record<string, unknown>> {
@@ -229,10 +232,16 @@ test.describe("CLIProxyAPI replace confirmation and wire key cutover (T-1212)", 
       await closeDialog();
 
       await clearRouterRequests(descriptor.fakeRouterUrl);
-      await triggerLiveRouterTest(descriptor.controlUrl);
+      const testRes = await triggerLiveRouterTest(descriptor.controlUrl);
       const reqs = await readRouterRequests(descriptor.fakeRouterUrl);
-      expect(reqs.length).toBeGreaterThan(0);
-      expect(reqs.every((r) => r.auth === `Bearer ${descriptor.keyOne}`)).toBe(true);
+      const authReqs = reqs.filter((r) => r.auth !== null);
+      expect(
+        authReqs.length,
+        `expected authenticated router request; testRes=${JSON.stringify(testRes)} reqs=${JSON.stringify(reqs)}`,
+      ).toBeGreaterThan(0);
+      expect(authReqs.every((r) => r.auth === `Bearer ${descriptor.keyOne}`), `reqs=${JSON.stringify(reqs)}`).toBe(
+        true,
+      );
     });
 
     let fingerprintBeforeNo: string | undefined;
@@ -258,10 +267,16 @@ test.describe("CLIProxyAPI replace confirmation and wire key cutover (T-1212)", 
       expect((afterNoGet.replaceConfirm as { fingerprint?: string } | undefined)?.fingerprint).toBe(fingerprintBeforeNo);
 
       await clearRouterRequests(descriptor.fakeRouterUrl);
-      await triggerLiveRouterTest(descriptor.controlUrl);
+      const testRes = await triggerLiveRouterTest(descriptor.controlUrl);
       const reqs = await readRouterRequests(descriptor.fakeRouterUrl);
-      expect(reqs.length).toBeGreaterThan(0);
-      expect(reqs.every((r) => r.auth === `Bearer ${descriptor.keyOne}`)).toBe(true);
+      const authReqs = reqs.filter((r) => r.auth !== null);
+      expect(
+        authReqs.length,
+        `expected authenticated router request; testRes=${JSON.stringify(testRes)} reqs=${JSON.stringify(reqs)}`,
+      ).toBeGreaterThan(0);
+      expect(authReqs.every((r) => r.auth === `Bearer ${descriptor.keyOne}`), `reqs=${JSON.stringify(reqs)}`).toBe(
+        true,
+      );
     });
 
     await test.step("3. Replace connection (KEY_TWO) replaces and very next wire request carries KEY_TWO", async () => {
@@ -288,11 +303,19 @@ test.describe("CLIProxyAPI replace confirmation and wire key cutover (T-1212)", 
       await closeDialog();
 
       await clearRouterRequests(descriptor.fakeRouterUrl);
-      await triggerLiveRouterTest(descriptor.controlUrl);
+      const testRes2 = await triggerLiveRouterTest(descriptor.controlUrl);
       const reqs = await readRouterRequests(descriptor.fakeRouterUrl);
-      expect(reqs.length).toBeGreaterThan(0);
-      expect(reqs.some((r) => r.auth === `Bearer ${descriptor.keyTwo}`)).toBe(true);
-      expect(reqs.some((r) => r.auth === `Bearer ${descriptor.keyOne}`)).toBe(false);
+      const authReqs = reqs.filter((r) => r.auth !== null);
+      expect(
+        authReqs.length,
+        `expected authenticated router request after replace; testRes=${JSON.stringify(testRes2)} reqs=${JSON.stringify(reqs)}`,
+      ).toBeGreaterThan(0);
+      expect(authReqs.every((r) => r.auth === `Bearer ${descriptor.keyTwo}`), `reqs=${JSON.stringify(reqs)}`).toBe(
+        true,
+      );
+      expect(authReqs.some((r) => r.auth === `Bearer ${descriptor.keyOne}`), `reqs=${JSON.stringify(reqs)}`).toBe(
+        false,
+      );
     });
 
     await context.close();

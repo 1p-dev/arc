@@ -295,9 +295,7 @@ describe("router-derived account parent-first key resolution (T-1212)", () => {
       expect(updated).not.toBeNull();
       const reloaded = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
       expect((reloaded.profiles["cliproxy:default"] as { keyRef?: SecretRef }).keyRef).toEqual(NEW_ROUTER_REF);
-      expect((reloaded.profiles["anthropic:via:cliproxy:a1"] as { keyRef?: SecretRef }).keyRef).toEqual(
-        NEW_ROUTER_REF,
-      );
+      expect((reloaded.profiles["anthropic:via:cliproxy:a1"] as { keyRef?: SecretRef }).keyRef).toEqual(NEW_ROUTER_REF);
       expect((reloaded.profiles["anthropic:via:cliproxy:b1"] as { keyRef?: SecretRef }).keyRef).toEqual(
         OTHER_ROUTER_REF,
       );

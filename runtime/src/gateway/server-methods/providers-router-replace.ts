@@ -197,9 +197,7 @@ export async function buildCliProxyReplaceConfirmFacts(params: {
 export function formatRouterReplaceConfirmMessage(facts: RouterReplaceConfirmFacts): string {
   const addressPart = facts.existingBaseUrl ? ` at ${facts.existingBaseUrl}` : "";
   const keyPart = facts.keyLastChars ? `${facts.keyLabel} (${facts.keyLastChars})` : facts.keyLabel;
-  const parts: string[] = [
-    `This install already has a CLIProxyAPI connection${addressPart} (${keyPart}).`,
-  ];
+  const parts: string[] = [`This install already has a CLIProxyAPI connection${addressPart} (${keyPart}).`];
   if (facts.syncedAccountCount > 0 || facts.poolNames.length > 0) {
     const accountText =
       facts.syncedAccountCount === 1
@@ -245,9 +243,7 @@ export async function checkCliProxyReplace(params: {
   const { ownProfiles } = existingOwnProfiles(providerId);
 
   if (ownProfiles.length > 0 && !ownProfiles.includes(profileId)) {
-    const existingProfileId = ownProfiles.includes(`${providerId}:default`)
-      ? `${providerId}:default`
-      : ownProfiles[0];
+    const existingProfileId = ownProfiles.includes(`${providerId}:default`) ? `${providerId}:default` : ownProfiles[0];
     return {
       status: "second_label_refused",
       message: `This install keeps one CLIProxyAPI connection (${existingProfileId}). Replace ${existingProfileId} instead of adding a second label (${profileId}).`,

@@ -105,7 +105,10 @@ export async function connectWithRouterReplaceConfirm<T>(params: {
   }
   const sessionKey = ctx.sessionKey?.trim();
   if (!sessionKey || !ctx.agentId?.trim()) {
-    stop("refused", "Replacing an existing CLIProxyAPI connection needs a confirm in an agent chat, and this call has none.");
+    stop(
+      "refused",
+      "Replacing an existing CLIProxyAPI connection needs a confirm in an agent chat, and this call has none.",
+    );
   }
   const verdict = routerReplaceConfirm({
     confirm: toolCallConfirmOf("providers", params.toolParams),
@@ -135,10 +138,7 @@ export function describeRouterReplaceSummary(facts: RouterReplaceConfirmFacts): 
   if (facts.poolNames.length > 0) {
     accountParts.push(`pool places in ${facts.poolNames.join(", ")}`);
   }
-  const impact =
-    accountParts.length > 0
-      ? ` (currently holding ${accountParts.join(" and ")})`
-      : "";
+  const impact = accountParts.length > 0 ? ` (currently holding ${accountParts.join(" and ")})` : "";
   const unlinkNote =
     facts.managementKeyLinked && facts.sameRouter === false
       ? " Moving to another router address also unlinks its management key."
@@ -175,7 +175,10 @@ function routerReplaceConfirm(params: {
     if (!reason) {
       return answer(
         "confirm_reason_required",
-        confirmReasonRequiredMessage({ tool: confirm.tool, why: "you are replacing the existing CLIProxyAPI connection" }),
+        confirmReasonRequiredMessage({
+          tool: confirm.tool,
+          why: "you are replacing the existing CLIProxyAPI connection",
+        }),
       );
     }
     const spent = consumeConfirmToken(confirm.presented.token, binding, params.now);

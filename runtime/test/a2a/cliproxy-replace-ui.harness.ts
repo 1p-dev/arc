@@ -114,7 +114,7 @@ async function startControlServer(instance: PlayerOneInstance): Promise<{
       if (req.url === "/test-cliproxy" && req.method === "POST") {
         const result = await instance.rpc("providers.testAccount", {
           provider: "cliproxy",
-          profileId: "cliproxy:default",
+          account: "cliproxy:default",
         });
         res.statusCode = 200;
         res.setHeader("content-type", "application/json");

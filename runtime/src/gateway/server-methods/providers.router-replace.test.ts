@@ -388,7 +388,10 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       },
     });
 
-    async function probeDirectAndVirtual(): Promise<{ directAuth: string | undefined; virtualAuth: string | undefined }> {
+    async function probeDirectAndVirtual(): Promise<{
+      directAuth: string | undefined;
+      virtualAuth: string | undefined;
+    }> {
       const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
       routerA.seenAuthHeaders.length = 0;
 

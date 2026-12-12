@@ -538,9 +538,8 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
 
       // The operator may replace the existing cliproxy connection at the new endpoint once confirmed.
       const [, getPayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
-      const replaceFingerprint = (
-        getPayload as { replaceConfirm?: { fingerprint?: string } } | undefined
-      )?.replaceConfirm?.fingerprint;
+      const replaceFingerprint = (getPayload as { replaceConfirm?: { fingerprint?: string } } | undefined)
+        ?.replaceConfirm?.fingerprint;
       expect(replaceFingerprint).toBeTruthy();
 
       const [opOk, opPayload] = await call(
@@ -607,9 +606,8 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
 
       // Reconnecting at the SAME address preserves the linked management key and pinned digest.
       const [, getSamePayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
-      const sameFingerprint = (
-        getSamePayload as { replaceConfirm?: { fingerprint?: string } } | undefined
-      )?.replaceConfirm?.fingerprint;
+      const sameFingerprint = (getSamePayload as { replaceConfirm?: { fingerprint?: string } } | undefined)
+        ?.replaceConfirm?.fingerprint;
       expect(sameFingerprint).toBeTruthy();
       const [sameOk] = await call(
         "providers.connect",
@@ -637,9 +635,8 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
         material: "cpa-router-b-key", // secret-scan-ok: synthetic test fixture
       });
       const [, getMovePayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
-      const moveFingerprint = (
-        getMovePayload as { replaceConfirm?: { fingerprint?: string } } | undefined
-      )?.replaceConfirm?.fingerprint;
+      const moveFingerprint = (getMovePayload as { replaceConfirm?: { fingerprint?: string } } | undefined)
+        ?.replaceConfirm?.fingerprint;
       expect(moveFingerprint).toBeTruthy();
       const [moveOk] = await call(
         "providers.connect",
@@ -748,9 +745,8 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
         material: "cpa-router-b-key", // secret-scan-ok: synthetic test fixture
       });
       const [, getRouterAPayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
-      const routerAFingerprint = (
-        getRouterAPayload as { replaceConfirm?: { fingerprint?: string } } | undefined
-      )?.replaceConfirm?.fingerprint;
+      const routerAFingerprint = (getRouterAPayload as { replaceConfirm?: { fingerprint?: string } } | undefined)
+        ?.replaceConfirm?.fingerprint;
       expect(routerAFingerprint).toBeTruthy();
       const [bOk] = await call(
         "providers.connect",
@@ -801,9 +797,8 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
       nowSpy.mockReturnValue(storedItem.createdAt + 31 * 60_000);
       const operatorClient = { connect: { client: { id: "player-one-control-ui", displayName: "Control UI" } } };
       const [, getAgedPayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
-      const agedFingerprint = (
-        getAgedPayload as { replaceConfirm?: { fingerprint?: string } } | undefined
-      )?.replaceConfirm?.fingerprint;
+      const agedFingerprint = (getAgedPayload as { replaceConfirm?: { fingerprint?: string } } | undefined)
+        ?.replaceConfirm?.fingerprint;
       expect(agedFingerprint).toBeTruthy();
       for (const method of ["providers.connect", "providers.discover"] as const) {
         const [ok, , err] = await call(
