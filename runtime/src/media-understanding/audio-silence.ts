@@ -190,8 +190,26 @@ export function analyzePcm16Silence(pcm16: Buffer, sampleRate = AUDIO_SILENCE_SA
   }
 
   const sorted = rmsValues.toSorted();
-  const p15 = sorted[Math.min(frameCount - 1, Math.floor(frameCount * 0.15))] ?? 0;
-  const noiseFloor = Math.min(p15, AUDIO_SILENCE_MAX_NOISE_FLOOR);
+  // Sample the quietest ~200 ms (capped at 10% for short clips) so a long
+  // continuous voice note ending in 1-2 s of silence still measures the true
+  // room floor rather than landing inside speech.
+  const floorIndex = Math.min(frameCount - 1, Math.min(Math.floor(frameCount * 0.1), 10));
+  const rawFloor = sorted[floorIndex] ?? 0;
+  // If even the quietest ~200 ms of the clip exceeds the room-noise ceiling,
+  // there is no measurable silence floor (e.g. uninterrupted speech); fail open
+  // to the original audio rather than misclassifying continuous speech as silence.
+  if (rawFloor > AUDIO_SILENCE_MAX_NOISE_FLOOR) {
+    return {
+      kind: "original",
+      durationMs,
+      noiseFloor: AUDIO_SILENCE_MAX_NOISE_FLOOR,
+      speechThreshold: Math.max(
+        AUDIO_SILENCE_MIN_SPEECH_RMS,
+        AUDIO_SILENCE_MAX_NOISE_FLOOR * AUDIO_SILENCE_NOISE_MULTIPLIER + AUDIO_SILENCE_NOISE_MARGIN,
+      ),
+    };
+  }
+  const noiseFloor = rawFloor;
   const speechThreshold = Math.max(
     AUDIO_SILENCE_MIN_SPEECH_RMS,
     noiseFloor * AUDIO_SILENCE_NOISE_MULTIPLIER + AUDIO_SILENCE_NOISE_MARGIN,

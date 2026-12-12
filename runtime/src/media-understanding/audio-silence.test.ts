@@ -118,6 +118,25 @@ describe("analyzePcm16Silence (T-1212)", () => {
     const res = analyzePcm16Silence(Buffer.concat([speech, briefTail]));
     expect(res.kind).toBe("original");
   });
+
+  it("trims trailing silence on a 3-minute continuous voice note instead of dropping it as silence", () => {
+    // 178 s of continuous moderate speech (amplitude 0.125 -> ~0.088 RMS) + 2 s trailing silence
+    const speech = makeSinePcm16(178_000, 0.125);
+    const tail = Buffer.alloc(AUDIO_SILENCE_SAMPLE_RATE * 2 * 2);
+    const res = analyzePcm16Silence(Buffer.concat([speech, tail]));
+    expect(res.kind).toBe("trim");
+    if (res.kind === "trim") {
+      expect(res.trimEndMs).toBeGreaterThanOrEqual(178_000);
+      expect(res.trimEndMs).toBeLessThanOrEqual(178_000 + AUDIO_SILENCE_TAIL_PAD_MS + 40);
+      expect(res.trimmedMs).toBeGreaterThanOrEqual(1_700);
+    }
+  });
+
+  it("keeps continuous uninterrupted moderate speech with zero pauses instead of dropping it", () => {
+    const speech = makeSinePcm16(10_000, 0.125);
+    const res = analyzePcm16Silence(speech);
+    expect(res.kind).toBe("original");
+  });
 });
 
 describe("prepareAudioForTranscription (T-1212)", () => {
