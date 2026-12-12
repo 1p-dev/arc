@@ -28,6 +28,17 @@ const CONTEXT_REDACT_PATTERNS: string[] = [
   String.raw`Authorization\s*[:=]\s*Bearer\s+([A-Za-z0-9._\-+=]+)`,
 ];
 
+type TokenShapeSpec = {
+  source: string;
+  /**
+   * True when the credential's prefix or body has a fixed letter case (e.g. AWS IAM `AKIA`/`ACCA`,
+   * Amazon Bedrock `ABSK`, Google `AIza`, and lowercase provider prefixes like `sk-`/`ek_`/`re_`).
+   * Compiling these without `/i` prevents case-insensitive false positives on pure lowercase hex
+   * digests (`acca...` SHA-256) and base64/base64url digests without weakening real detection.
+   */
+  caseSensitive?: boolean;
+};
+
 /**
  * Patterns that find a credential by its own shape, whatever surrounds it: a
  * bearer token, a PEM block, a known key prefix, a JWT, a Telegram bot token.
@@ -35,52 +46,76 @@ const CONTEXT_REDACT_PATTERNS: string[] = [
  * refuses an unencrypted archive that still holds one. One dictionary for both,
  * so what the logs would mask is exactly what a secrets-off backup may not carry.
  */
-export const TOKEN_SHAPE_PATTERNS: readonly string[] = [
-  String.raw`\bBearer\s+([A-Za-z0-9._\-+=]{18,})\b`,
+const TOKEN_SHAPE_SPECS: readonly TokenShapeSpec[] = [
+  { source: String.raw`\bBearer\s+([A-Za-z0-9._\-+=]{18,})\b` },
   // PEM blocks. ANY label, not only PRIVATE KEY: the 0.3.198 shakedown planted
   // `-----BEGIN FAKE TEST KEY-----` and it crossed both surfaces intact, and a
   // real key does not have to announce itself as one in its header. A block
   // never runs past the next one's BEGIN, so text full of BEGINs that never
   // end is read in one pass, not once per BEGIN (security review of lane J, L1).
-  String.raw`-----BEGIN [A-Z0-9 ]+-----(?:(?!-----BEGIN )[\s\S])+?-----END [A-Z0-9 ]+-----`,
+  { source: String.raw`-----BEGIN [A-Z0-9 ]+-----(?:(?!-----BEGIN )[\s\S])+?-----END [A-Z0-9 ]+-----` },
   // Common token prefixes.
-  String.raw`\b(sk-[A-Za-z0-9_-]{8,})\b`,
-  String.raw`\b(ghp_[A-Za-z0-9]{20,})\b`,
-  String.raw`\b(github_pat_[A-Za-z0-9_]{20,})\b`,
-  String.raw`\b(xox[baprs]-[A-Za-z0-9-]{10,})\b`,
-  String.raw`\b(xapp-[A-Za-z0-9-]{10,})\b`,
-  String.raw`\b(gsk_[A-Za-z0-9_-]{10,})\b`,
-  String.raw`\b(AIza[0-9A-Za-z\-_]{20,})\b`,
-  String.raw`\b(pplx-[A-Za-z0-9_-]{10,})\b`,
-  String.raw`\b(npm_[A-Za-z0-9]{10,})\b`,
-  // AWS access key ids: a four-letter resource prefix and a fixed body. The
-  // 0.3.198 shakedown's AKIA control crossed both surfaces intact.
-  String.raw`\b((?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|APKA|AROA|ASCA)[A-Z0-9]{12,})\b`,
-  // Amazon Bedrock API keys: `ABSK` and a base64 body, as third-party write-ups
-  // describe long-term keys (AWS's own pages do not state the shape; a live key
-  // confirms it). A heuristic: it can only fail to catch a key, never block one.
-  String.raw`\b(ABSK[A-Za-z0-9+/]{32,}={0,2})`,
+  { source: String.raw`\b(sk-[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
+  { source: String.raw`\b(ghp_[A-Za-z0-9]{20,})\b`, caseSensitive: true },
+  { source: String.raw`\b(github_pat_[A-Za-z0-9_]{20,})\b`, caseSensitive: true },
+  { source: String.raw`\b(xox[baprs]-[A-Za-z0-9-]{10,})\b`, caseSensitive: true },
+  { source: String.raw`\b(xapp-[A-Za-z0-9-]{10,})\b`, caseSensitive: true },
+  { source: String.raw`\b(gsk_[A-Za-z0-9_-]{10,})\b`, caseSensitive: true },
+  { source: String.raw`\b(AIza[0-9A-Za-z\-_]{20,})\b`, caseSensitive: true },
+  { source: String.raw`\b(pplx-[A-Za-z0-9_-]{10,})\b`, caseSensitive: true },
+  { source: String.raw`\b(npm_[A-Za-z0-9]{10,})\b`, caseSensitive: true },
+  // AWS access key ids: a four-letter uppercase resource prefix and an uppercase
+  // alphanumeric body. Case-sensitive so lowercase hex digests starting with
+  // `acca` (SHA-256, git commits, export ids) and mixed-case base64 digests
+  // never collide. The 0.3.198 shakedown's AKIA control crossed both surfaces intact.
+  {
+    source: String.raw`\b((?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|APKA|AROA|ASCA)[A-Z0-9]{12,})\b`,
+    caseSensitive: true,
+  },
+  // Amazon Bedrock API keys: uppercase `ABSK` and a base64 body, as third-party
+  // write-ups describe long-term keys (AWS's own pages do not state the shape; a
+  // live key confirms it). Case-sensitive so lowercase/mixed-case base64 digests
+  // starting with `absk` do not collide.
+  { source: String.raw`\b(ABSK[A-Za-z0-9+/]{32,}={0,2})`, caseSensitive: true },
   // Player One's own prefixes. `ek_` is the telephony line key whose leak opened #682.
-  String.raw`\b(ek_[A-Za-z0-9_-]{8,})\b`,
+  { source: String.raw`\b(ek_[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
   // `eh_` is a harness session's Player One MCP credential, which its shell can read from its file.
-  String.raw`\b(eh_[A-Za-z0-9_-]{8,})\b`,
-  String.raw`\b(uat_[A-Za-z0-9_-]{8,})\b`,
+  { source: String.raw`\b(eh_[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
+  { source: String.raw`\b(uat_[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
   // `crk_` is the companion renewal key: a standing authority to mint gateway
   // bootstrap tokens, and the one credential a signed-in Sidekick keeps.
-  String.raw`\b(crk_[A-Za-z0-9_-]{8,})\b`,
-  String.raw`\b(fold_[A-Za-z0-9_-]{8,})\b`,
+  { source: String.raw`\b(crk_[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
+  { source: String.raw`\b(fold_[A-Za-z0-9_-]{8,})\b` },
   // One-use `run_notice` callback URLs (narrow: only `/webhooks/rn_...`, never generic `/webhooks/`).
-  RUN_NOTICE_URL_PATTERN,
+  { source: RUN_NOTICE_URL_PATTERN },
   // Resend, whose keys the exec approval cards asked for by name.
-  String.raw`\b(re_[A-Za-z0-9_-]{16,})\b`,
-  // A JWT: `eyJ` is the base64url of `{"`, so the header gives the shape away.
-  String.raw`\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b`,
+  { source: String.raw`\b(re_[A-Za-z0-9_-]{16,})\b`, caseSensitive: true },
+  // A JWT: `eyJ` is the exact-case base64url of `{"`, so the header gives the shape away.
+  { source: String.raw`\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
   // Telegram Bot API URLs embed the token as `/bot<token>/...` (no word-boundary before digits).
-  String.raw`\bbot(\d{6,}:[A-Za-z0-9_-]{20,})\b`,
-  String.raw`\b(\d{6,}:[A-Za-z0-9_-]{20,})\b`,
+  { source: String.raw`\bbot(\d{6,}:[A-Za-z0-9_-]{20,})\b` },
+  { source: String.raw`\b(\d{6,}:[A-Za-z0-9_-]{20,})\b` },
 ];
 
-const DEFAULT_REDACT_PATTERNS: string[] = [...CONTEXT_REDACT_PATTERNS, ...TOKEN_SHAPE_PATTERNS];
+export const TOKEN_SHAPE_PATTERNS: readonly string[] = TOKEN_SHAPE_SPECS.map((entry) => entry.source);
+
+/** Token-shape sources whose prefix/body letter case is significant (compiled with `g`, not `gi`). */
+export const CASE_SENSITIVE_TOKEN_SHAPE_PATTERNS: ReadonlySet<string> = new Set(
+  TOKEN_SHAPE_SPECS.filter((entry) => entry.caseSensitive).map((entry) => entry.source),
+);
+
+/** Formats a raw pattern source for `parsePattern`, preserving case-sensitivity via `/.../g`. */
+export function toRedactPatternString(
+  source: string,
+  caseSensitive = CASE_SENSITIVE_TOKEN_SHAPE_PATTERNS.has(source),
+): string {
+  return caseSensitive ? `/${source}/g` : source;
+}
+
+const DEFAULT_REDACT_PATTERNS: string[] = [
+  ...CONTEXT_REDACT_PATTERNS,
+  ...TOKEN_SHAPE_SPECS.map((entry) => toRedactPatternString(entry.source, entry.caseSensitive === true)),
+];
 
 type RedactOptions = {
   mode?: RedactSensitiveMode;
