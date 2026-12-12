@@ -60,15 +60,18 @@ function expectDenied(active: NativeEngramActiveTarget, request: EngramMutationR
 
 describe("Engram mutation policy", () => {
   it("lets a neutral new space establish taxonomy through its curated wildcard", () => {
-    const active = target({
-      excludedRoots: ["memory/nested-space"],
-      zones: [
-        { path: "*", policy: "curated" },
-        { path: "inbox", policy: "curated" },
-        { path: "library", policy: "sharded" },
-        { path: "private", policy: "untouched" },
-      ],
-    });
+    const active = target(
+      {
+        excludedRoots: ["memory/nested-space"],
+        zones: [
+          { path: "*", policy: "curated" },
+          { path: "inbox", policy: "curated" },
+          { path: "library", policy: "sharded" },
+          { path: "private", policy: "untouched" },
+        ],
+      },
+      ["inbox:first-note.md"],
+    );
 
     expectAllowed(active, { kind: "write", path: "memory/unclassified/first-note.md" });
     expectAllowed(active, {
@@ -101,7 +104,7 @@ describe("Engram mutation policy", () => {
   });
 
   it("permits normal curation and mechanical sharding", () => {
-    const active = target();
+    const active = target({}, ["zone:user:user/fresh.md", "inbox:note.md"]);
 
     expectAllowed(active, { kind: "write", path: "memory/concepts/topic.md" });
     expectAllowed(active, { kind: "edit", path: "memory/inbox/note.md" });
@@ -116,6 +119,28 @@ describe("Engram mutation policy", () => {
       kind: "move",
       path: "memory/library/source.md",
       destinationPath: "memory/library/2026/source.md",
+    });
+  });
+
+  it("forbids deleting or moving unadmitted inbox files and moving files into the inbox (T-1212)", () => {
+    const active = target({}, ["inbox:admitted.md"]);
+
+    expectAllowed(active, { kind: "delete", path: "memory/inbox/admitted.md" });
+    expectAllowed(active, {
+      kind: "move",
+      path: "memory/inbox/admitted.md",
+      destinationPath: "memory/library/inbox/001/admitted.md",
+    });
+    expectDenied(active, { kind: "delete", path: "memory/inbox/deferred.md" });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/inbox/deferred.md",
+      destinationPath: "memory/concepts/deferred.md",
+    });
+    expectDenied(active, {
+      kind: "move",
+      path: "memory/concepts/topic.md",
+      destinationPath: "memory/inbox/deferred.md",
     });
   });
 
