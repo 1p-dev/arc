@@ -326,7 +326,16 @@ export function createContextSearchTool(
           case "raw": {
             // Today's search, byte for byte (context-search.raw-pin.test.ts),
             // with one line first when a brief came along, which raw ignores.
-            const text = await handleSearch(agentId, p, workspaceDir, projectId, callerPolicy, sessionKey);
+            const onAnsweredRepos =
+              sessionKey && callerPolicy.kind === "agent"
+                ? async (repos: readonly string[]) => {
+                    const mod = await import("./context-search-ranker.runtime.js");
+                    if (typeof mod.recordSessionSearchedRepos === "function") {
+                      await mod.recordSessionSearchedRepos({ agentId, sessionKey }, repos);
+                    }
+                  }
+                : undefined;
+            const text = await handleSearch(agentId, p, workspaceDir, projectId, callerPolicy, onAnsweredRepos);
             return typeof p.brief === "string" && p.brief.trim() ? `${RAW_BRIEF_NOTE}\n${text}` : text;
           }
           case "ranked": {
@@ -443,9 +452,9 @@ export async function handleSearch(
   workspaceDir?: string,
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
-  sessionKey?: string,
+  onAnsweredRepos?: (repos: readonly string[]) => Promise<void>,
 ): Promise<string> {
-  return (await handleSearchWithHits(agentId, params, workspaceDir, projectId, callerPolicy, sessionKey)).text;
+  return (await handleSearchWithHits(agentId, params, workspaceDir, projectId, callerPolicy, onAnsweredRepos)).text;
 }
 
 /** handleSearch plus the structured hits behind the text -- for RPC consumers
@@ -464,7 +473,7 @@ export async function handleSearchWithHits(
   workspaceDir?: string,
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
-  sessionKey?: string,
+  onAnsweredRepos?: (repos: readonly string[]) => Promise<void>,
 ): Promise<{
   text: string;
   hits: ContextSearchHit[];
@@ -514,10 +523,12 @@ export async function handleSearchWithHits(
     workspaceDir,
     projectId,
     callerPolicy,
-    sessionKey,
   );
   if (fan.kind === "refused") {
     return { text: fan.text, hits: [], unsearchedSourceIds: fan.unsearchedSourceIds, notSearched: fan.text };
+  }
+  if (fan.answeredRepos && fan.answeredRepos.length > 0 && onAnsweredRepos) {
+    await onAnsweredRepos(fan.answeredRepos);
   }
   const {
     buckets,

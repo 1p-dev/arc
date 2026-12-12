@@ -21,7 +21,6 @@ import { foldRootLocations } from "./context-search-format.js";
 import { foldSourceSlug } from "./context-search-providers.js";
 import { buildContextSearchResourceScope, resolveContextSearchSources } from "./context-search-scope.js";
 import { type FoldRootLocation } from "./context-search-shared.js";
-import { recordSessionSearchedRepos } from "./searched-repos-record.runtime.js";
 import { sourceIdsForCall } from "./sources/named.js";
 import { operatorCandidates, type SearchKind } from "./sources/operator-reach.js";
 import { planSearch } from "./sources/plan.js";
@@ -92,7 +91,6 @@ export async function runContextSearchFanOut(
   workspaceDir?: string,
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
-  sessionKey?: string,
 ): Promise<FanOutRan | FanOutRefused> {
   const startTime = performance.now();
   const plan = await planSearch(agentId, params, profile, workspaceDir, projectId, callerPolicy);
@@ -107,9 +105,6 @@ export async function runContextSearchFanOut(
         .map(([, label]) => label),
     ),
   ];
-  if (answeredRepos.length > 0 && sessionKey && callerPolicy.kind === "agent") {
-    await recordSessionSearchedRepos({ agentId, sessionKey }, answeredRepos);
-  }
   return {
     kind: "ran",
     startTime,

@@ -206,15 +206,9 @@ vi.mock("./context-search-scope.js", async (importOriginal) => ({
   },
 }));
 
-vi.mock("../gateway/session-utils.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../gateway/session-utils.js")>()),
-  loadSessionEntry: (sessionKey: string) => ({
-    cfg: {},
-    storePath: stubs.storePath,
-    store: {},
-    canonicalKey: sessionKey,
-    entry: SessionStore.get(stubs.storePath, sessionKey),
-  }),
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig: () => ({ session: { store: stubs.storePath } }),
 }));
 
 import { SessionStore } from "../config/sessions.js";
