@@ -533,6 +533,7 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
           displayName: "Codex",
           contactId: "contact-1",
           scopes: ["mcp.chat"],
+          allowedMethods: new Set(["chat.send"]),
         },
         sessionKey: STARTER,
         message: "z".repeat(40 * 1024),
