@@ -373,6 +373,97 @@ describe("context_search repos parameter", () => {
     expect(refused).toContain(`too many repos: ${MAX_SEARCH_SOURCES + 1} named, max ${MAX_SEARCH_SOURCES}`);
   });
 
+  it("refuses when the deduplicated union of sources and matched repos exceeds 10, without searching", async () => {
+    stubs.extraAutoSources = Array.from({ length: 8 }, (_, i) => ({
+      id: `fold:union-extra-${i}`,
+      slug: `union-extra-${i}`,
+    }));
+    for (const extra of stubs.extraAutoSources) {
+      stubs.reachableIds.add(extra.id);
+    }
+
+    const searchedProjects: string[] = [];
+    stubs.getClientForSource.mockImplementation(async () => ({
+      search: async (project: string) => {
+        searchedProjects.push(project);
+        return { results: [] };
+      },
+    }));
+
+    // 9 distinct sources (<= 10) + 2 distinct matched repos (<= 10) = 11 unique (> 10).
+    const nineSources = [AUTO_ID, ...stubs.extraAutoSources.map((s) => s.id)];
+    const refused = (await tool.execute("call-union-refuse", {
+      query: "rules",
+      sources: nineSources,
+      repos: ["1p-dev/arc", "1p-dev/fold"],
+      raw: true,
+    })) as unknown as string;
+
+    expect(refused).toContain(
+      `too many sources: ${MAX_SEARCH_SOURCES + 1} named across sources and repos, max ${MAX_SEARCH_SOURCES}`,
+    );
+    expect(searchedProjects).toEqual([]);
+
+    // Overlapping sources + repos that deduplicate to 10 are allowed.
+    const overlappingNineSources = [ARC_ID, ...stubs.extraAutoSources.map((s) => s.id)];
+    const allowed = (await tool.execute("call-union-allow", {
+      query: "rules",
+      sources: overlappingNineSources,
+      repos: ["1p-dev/arc", "1p-dev/fold"],
+      raw: true,
+    })) as unknown as string;
+
+    expect(allowed).not.toContain("too many sources:");
+    expect(searchedProjects).toContain("project-repo-arc");
+    expect(searchedProjects).toContain("project-repo-fold");
+  });
+
+  it("shows a matched repo whose source fails without a timeout as not searched, never searched", async () => {
+    stubs.getClientForSource.mockImplementation(async () => ({
+      search: async (project: string) => {
+        if (project === "project-repo-fold") {
+          throw new Error("502 bad gateway");
+        }
+        if (project === "project-repo-arc") {
+          return { results: [foldHit("arc-search", 0.91, "engram/arc-rule.md")] };
+        }
+        return { results: [foldHit("own-rule", 0.88, "notes/own.md")] };
+      },
+    }));
+
+    const raw = (await tool.execute("call-fail-raw", {
+      query: "rules",
+      repos: ["1p-dev/arc", "1p-dev/fold"],
+      raw: true,
+    })) as unknown as string;
+
+    expect(raw).toContain("- 1p-dev/arc (1p-dev/arc@main): searched (1 hit)");
+    expect(raw).toContain("- 1p-dev/fold (1p-dev/fold@main): not searched (error: 502 bad gateway)");
+    expect(raw).not.toMatch(/- 1p-dev\/fold \([^)]*\): searched/);
+    expect(raw).not.toContain("1p-dev/fold (1p-dev/fold@main): timed out");
+
+    const ranked = await handleRankedSearch(
+      { agentId: "main", workspaceDir: "/ws/agent" },
+      { query: "rules", brief: "Check repo rules", repos: ["1p-dev/arc", "1p-dev/fold"] },
+      "Check repo rules",
+      rankedDeps({ "arc-rule.md": 0.92, "own.md": 0.85 }),
+    );
+    expect(ranked).toContain("- 1p-dev/arc (1p-dev/arc@main): searched (1 hit)");
+    expect(ranked).toContain("- 1p-dev/fold (1p-dev/fold@main): not searched (error: 502 bad gateway)");
+    expect(ranked).not.toMatch(/- 1p-dev\/fold \([^)]*\): searched/);
+  });
+
+  it("prints a single plain 'not searched' line for a matched repo on a keywords-only call", async () => {
+    const out = (await tool.execute("call-kw-only", {
+      keywords: "rules",
+      repos: ["1p-dev/arc"],
+      raw: true,
+    })) as unknown as string;
+
+    expect(out).toContain("Repos:\n- 1p-dev/arc (1p-dev/arc@main): not searched\n");
+    expect(out).not.toContain("not searched (not searched)");
+  });
+
   it("trims automatic sources before named repos when total exceeds 10", async () => {
     stubs.extraAutoSources = Array.from({ length: 10 }, (_, i) => ({
       id: `fold:auto-extra-${i}`,

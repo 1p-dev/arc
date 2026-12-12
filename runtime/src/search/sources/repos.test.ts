@@ -151,4 +151,29 @@ describe("buildSearchStatusLines", () => {
       "Timed out (not searched): fold:busy (backend at capacity) -- search again.",
     ]);
   });
+
+  it("marks a matched repo that failed without a timeout as not searched with its reason, never searched", () => {
+    const lines = buildSearchStatusLines({
+      repoMatches: [
+        { status: "matched", query: "1p-dev/arc", ...ARC_MAIN },
+        { status: "matched", query: "1p-dev/fold", ...FOLD_MAIN },
+      ],
+      ranSourceIds: new Set([ARC_MAIN.sourceId]),
+      failedReasons: new Map([[FOLD_MAIN.sourceId, "error: 502 bad gateway"]]),
+      countsBySourceId: new Map([[ARC_MAIN.sourceId, { shown: 1 }]]),
+    });
+    expect(lines).toEqual([
+      "Repos:",
+      "- 1p-dev/arc (1p-dev/arc@main): searched (1 hit)",
+      "- 1p-dev/fold (1p-dev/fold@main): not searched (error: 502 bad gateway)",
+    ]);
+  });
+
+  it("renders one plain 'not searched' line when a matched repo did not run and has no failure reason", () => {
+    const lines = buildSearchStatusLines({
+      repoMatches: [{ status: "matched", query: "1p-dev/arc", ...ARC_MAIN }],
+      ranSourceIds: new Set(),
+    });
+    expect(lines).toEqual(["Repos:", "- 1p-dev/arc (1p-dev/arc@main): not searched"]);
+  });
 });
