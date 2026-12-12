@@ -175,7 +175,7 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
         includeFolderStats: true,
         prefetchFolders: folderRefs,
       },
-      /^SEARCH participation USING INDEX idx_session_operator_last_recency \(operator_id=\?\)/,
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_recency \(operator_id=\?\)/,
     ],
     [
       "My chats: one Project, All agents",
@@ -186,7 +186,7 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
         includeFolderStats: true,
         prefetchFolders: folderRefs,
       },
-      /^SEARCH participation USING INDEX idx_session_operator_last_project_recency \(operator_id=\? AND project_id=\?\)/,
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_project_recency \(operator_id=\? AND project_id=\?\)/,
     ],
     [
       "My chats: All projects, one agent",
@@ -198,7 +198,7 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
         agentId: "main",
         participatedByOperatorId: "op-1",
       },
-      /^SEARCH participation USING INDEX idx_session_operator_last_agent_recency \(operator_id=\? AND agent_id=\?\)/,
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_agent_recency \(operator_id=\? AND agent_id=\?\)/,
     ],
     [
       "My chats: one Project, one agent",
@@ -208,7 +208,7 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
         agentId: "main",
         participatedByOperatorId: "op-1",
       },
-      /^SEARCH participation USING INDEX idx_session_operator_last_project_agent_recency \(operator_id=\? AND project_id=\? AND agent_id=\?\)/,
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_project_agent_recency \(operator_id=\? AND project_id=\? AND agent_id=\?\)/,
     ],
     [
       "My chats: one folder's next page",

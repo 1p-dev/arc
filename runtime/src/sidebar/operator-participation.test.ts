@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionIndexMarkAllRead } from "../chat-catalog/session-index.js";
 import { importChats } from "../chat-catalog/store.js";
-import { setProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
+import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-auth-process.js";
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
@@ -58,13 +58,13 @@ function installFakeAuth(deviceUsers: Record<string, PlayerOneAuthUser>, allUser
     getUserByDeviceId: (deviceId: string) => deviceUsers[deviceId] ?? null,
     listUsers: () => users,
   } as unknown as PlayerOneAuthService;
-  setProcessPlayerOneAuthService(fake);
+  setProcessPlayerOneAuthServiceForTest(fake);
 }
 
 describe("session_operator_last: per-person participation, fallback adoption, and triggers", () => {
   beforeEach(() => {
     setPlayerOneDbPathForTests(":memory:");
-    setProcessPlayerOneAuthService(null);
+    setProcessPlayerOneAuthServiceForTest(undefined);
     const db = getPlayerOneDb();
     const now = new Date().toISOString();
     db.prepare("INSERT OR IGNORE INTO projects (id, name, created_at, updated_at) VALUES (?, 'Other', ?, ?)").run(
@@ -76,7 +76,7 @@ describe("session_operator_last: per-person participation, fallback adoption, an
 
   afterEach(() => {
     stopOperatorParticipationBackfill();
-    setProcessPlayerOneAuthService(null);
+    setProcessPlayerOneAuthServiceForTest(undefined);
     closePlayerOneDb();
     setPlayerOneDbPathForTests(null);
   });
