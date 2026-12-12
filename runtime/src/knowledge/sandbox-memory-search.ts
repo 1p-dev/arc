@@ -56,7 +56,7 @@ export const DEFAULT_WINDOW_BYTES = 10 * 1024;
 export const MAX_OVERRIDE_WINDOW_BYTES = 256 * 1024;
 /** Listing mode (get_file without `path`) returns at most this many entries. */
 const MAX_LIST_ENTRIES = 500;
-/** Fan-out ceiling per search call; mirrors context_search's MAX_SEARCH_SOURCES. */
+/** Fan-out ceiling per sandbox search call (kept at 8; context_search's MAX_SEARCH_SOURCES is 10 for repos). */
 const MAX_SYSTEMS_PER_SEARCH = 8;
 const DEFAULT_HITS_PER_SYSTEM = 5;
 const MAX_HITS_PER_SYSTEM = 20;
