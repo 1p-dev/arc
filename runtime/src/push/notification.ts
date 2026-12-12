@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { PushRegistration } from "../infra/push-registrations.js";
-import type { NotificationLevel } from "../notifications/contract.js";
+import type { NotificationKind, NotificationLevel } from "../notifications/contract.js";
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 
 /**
@@ -26,7 +26,9 @@ import { stripMarkdown } from "../shared/text/strip-markdown.js";
  * knows and matches (`pushChatRef`).
  */
 
-export type PushNotificationKind = "reply" | "request" | "notice" | "test";
+export type PushNotificationKind = NotificationKind;
+
+export type ApnsInterruptionLevel = "time-sensitive" | "active" | "passive";
 
 export type PushNotification = {
   kind: PushNotificationKind;
@@ -36,20 +38,21 @@ export type PushNotification = {
   chatId?: string;
   /** The operator request a tap opens. */
   requestId?: string;
-  /** Additive inbox item id (same value as `requestId`, for newer phone apps). */
+  /** Inbox item id (same value as `requestId` on `question`, `approval`, `notice`; absent on `reply` and `test`). */
   itemId?: string;
-  /** Additive priority level (`urgent`, `normal`, `low`). */
+  /** Priority level (`urgent`, `normal`, `low`). */
   level?: NotificationLevel;
-  /** Additive one-line Urgent reason; privacy-gated identically to `previewSource` and `options`. */
+  /** One-line Urgent reason; privacy-gated identically to `previewSource` and `options`. */
   reason?: string;
   /** The text a preview may quote the first line of. Left out when nothing may be quoted. */
   previewSource?: string;
   /** How many chats hold something unread, when the instance knows. */
   badge?: number;
   /**
-   * What kind of answer a request wants, so the phone can offer it on the
-   * notification itself: a button per option for a choice of three or fewer,
-   * otherwise the app opens at the request. Only for `request`.
+   * What kind of answer a question or approval wants, so the phone can offer
+   * it on the notification itself: a button per option for a choice of three
+   * or fewer, otherwise the app opens at the item. Only for `question` and
+   * `approval`.
    */
   request?: PushRequestShape;
 };
@@ -63,15 +66,28 @@ export const PUSH_MAX_OPTION_BUTTONS = 3;
 
 /** The body when no preview is allowed. English, as the rest of the runtime's own lines are. */
 export const PUSH_FIXED_BODY: Record<PushNotificationKind, string> = {
-  reply: "New message",
-  request: "Needs your answer",
+  question: "Needs your answer",
+  approval: "Needs your approval",
   notice: "New notice",
+  reply: "New message",
   test: "Test notification",
 };
 
-/** Android's notification channels, which the app creates under these ids. */
-export const ANDROID_CHANNEL_MESSAGES = "messages";
+/** Android's notification channels, which Sidekick Mobile creates under these ids (build 10+). */
+export const ANDROID_CHANNEL_URGENT = "urgent";
 export const ANDROID_CHANNEL_REQUESTS = "requests";
+export const ANDROID_CHANNEL_NOTICES = "notices";
+export const ANDROID_CHANNEL_MESSAGES = "messages";
+
+export type AndroidPushChannelId =
+  | typeof ANDROID_CHANNEL_URGENT
+  | typeof ANDROID_CHANNEL_REQUESTS
+  | typeof ANDROID_CHANNEL_NOTICES
+  | typeof ANDROID_CHANNEL_MESSAGES;
+
+function isAskKind(kind: PushNotificationKind): boolean {
+  return kind === "question" || kind === "approval";
+}
 
 export const PUSH_PREVIEW_MAX_CHARS = 140;
 /** How long Apple and Google keep a notification for a phone that is off. */
@@ -161,28 +177,62 @@ export function pushCollapseId(notification: PushNotification, refKey: string): 
   const subject =
     notification.kind === "reply"
       ? `chat:${notification.chatId ?? ""}`
-      : `${notification.kind}:${notification.requestId ?? notification.chatId ?? ""}`;
+      : `${notification.kind}:${notification.requestId ?? notification.itemId ?? notification.chatId ?? ""}`;
   return createHmac("sha256", Buffer.from(refKey, "base64url")).update(subject, "utf8").digest("hex").slice(0, 32);
 }
 
 /**
+ * The APNs `interruption-level` derived from the notification's level.
+ * Missing levels (e.g. `push.selfTest`) default to `"active"`, matching iOS
+ * and Sidekick Mobile's own default.
+ */
+export function pushApnsInterruptionLevel(level?: NotificationLevel): ApnsInterruptionLevel {
+  if (level === "urgent") {
+    return "time-sensitive";
+  }
+  if (level === "low") {
+    return "passive";
+  }
+  return "active";
+}
+
+/**
+ * The Android `channel_id` derived from the notification's level and kind:
+ * `urgent` for any urgent notification; otherwise `requests` for `question`
+ * and `approval`, `notices` for `notice`, and `messages` for `reply` and `test`.
+ */
+export function pushAndroidChannelId(notification: Pick<PushNotification, "kind" | "level">): AndroidPushChannelId {
+  if (notification.level === "urgent") {
+    return ANDROID_CHANNEL_URGENT;
+  }
+  if (isAskKind(notification.kind)) {
+    return ANDROID_CHANNEL_REQUESTS;
+  }
+  if (notification.kind === "notice") {
+    return ANDROID_CHANNEL_NOTICES;
+  }
+  return ANDROID_CHANNEL_MESSAGES;
+}
+
+/**
  * The iOS notification category, which decides the buttons on the banner. The
- * phone registers the same names: `messages` (Reply), `requests` (Open), and
- * `request.op:<id>` for a choice of three or fewer, whose buttons carry the
- * options' words (the app registers one such category per pending question it
- * knows). A notice and a test have none: a tap opens the app.
+ * phone registers the same names: `reply` (Reply), `question` (Open),
+ * `approval` (Approve / Deny), `notice` (no buttons), and `request.op:<itemId>`
+ * for a choice `question`/`approval` of three or fewer options when previews
+ * are allowed. A `test` notification omits the category.
  */
 export function pushApnsCategory(notification: PushNotification, optionsAllowed = true): string | undefined {
-  if (notification.kind === "reply") {
-    return "messages";
-  }
-  if (notification.kind !== "request" || !notification.requestId) {
+  if (notification.kind === "test") {
     return undefined;
   }
+  if (notification.kind === "reply" || notification.kind === "notice") {
+    return notification.kind;
+  }
+  const itemId = notification.itemId ?? notification.requestId;
   const options = optionsAllowed && notification.request?.kind === "choice" ? notification.request.options : [];
-  return options.length > 0 && options.length <= PUSH_MAX_OPTION_BUTTONS
-    ? `request.op:${notification.requestId}`
-    : "requests";
+  return itemId && options.length > 0 && options.length <= PUSH_MAX_OPTION_BUTTONS
+    ? `request.op:${itemId}`
+    : notification.kind;
 }
 
 /**
@@ -219,7 +269,7 @@ function customFields(
   registration: Pick<PushRegistration, "preview" | "refKey">,
   facts: PushInstanceFacts,
 ): Record<string, string> {
-  const request = notification.kind === "request" ? notification.request : undefined;
+  const request = isAskKind(notification.kind) ? notification.request : undefined;
   const allowPreview = optionsAllowed(registration, facts);
   const reasonLine =
     notification.level === "urgent" && notification.reason && allowPreview ? previewLine(notification.reason) : "";
@@ -268,6 +318,7 @@ export function buildApnsPushMessage(
       aps: {
         alert: { title: notification.title, body: pushBodyFor(notification, registration, facts) },
         sound: "default",
+        "interruption-level": pushApnsInterruptionLevel(notification.level),
         ...(category ? { category } : {}),
         // The chat groups its notifications; a request from no chat groups with the other requests.
         "thread-id": notification.chatId
@@ -291,7 +342,6 @@ export function buildFcmPushMessage(
   facts: PushInstanceFacts,
 ): FcmPushMessage {
   const collapseId = pushCollapseId(notification, registration.refKey);
-  const isRequest = notification.kind === "request" || notification.kind === "notice";
   return {
     family: "fcm",
     message: {
@@ -303,7 +353,7 @@ export function buildFcmPushMessage(
         priority: "HIGH",
         ttl: `${PUSH_TIME_TO_LIVE_SEC}s`,
         notification: {
-          channel_id: isRequest ? ANDROID_CHANNEL_REQUESTS : ANDROID_CHANNEL_MESSAGES,
+          channel_id: pushAndroidChannelId(notification),
           tag: collapseId,
         },
       },

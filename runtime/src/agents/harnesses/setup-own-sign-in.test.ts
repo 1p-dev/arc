@@ -151,6 +151,20 @@ describe("harness_setup for Antigravity CLI", () => {
     expect((await claude.run()).ownSignIn).toBeUndefined();
     expect(claude.ownSignIn.account).not.toHaveBeenCalled();
   });
+
+  it("shows when the stored Antigravity plan label was last read", async () => {
+    const { store, run } = setup(row("antigravity", "studio"), "turn-ok");
+    const planAt = Date.parse("2026-12-10T22:07:48Z");
+    applyMachineSignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      computerName: "studio",
+      now: planAt,
+      change: { kind: "plan", name: "Antigravity Starter Quota" },
+    });
+    const report = await run();
+    expect(accountCheck(report)?.says).toContain("plan Antigravity Starter Quota (last read 2026-12-10T22:07:48.000Z)");
+  });
 });
 
 describe("the antigravity-setup skill's facts on the account", () => {

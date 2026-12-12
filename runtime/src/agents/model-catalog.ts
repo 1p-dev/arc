@@ -2,7 +2,6 @@ import {
   CURATED,
   type EffortSpec,
   type GlobalGrades,
-  isCuratedManualOnly,
   isCuratedProvider,
   type ProjectedGrades,
   type ProviderGrades,
@@ -19,6 +18,7 @@ import { resolveEffectiveEffortSpecOrDerived } from "./providers/delegated-effor
 import {
   clearConfiguredModelMetadata,
   getDiscoveredModelMetadata,
+  isDelegatedManualOnly,
   normalizeVerifiedCanonicalRef,
   syncConfiguredModelMetadata,
 } from "./providers/discovered-model-metadata.js";
@@ -327,10 +327,6 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
       const description = normalizeConfiguredText((configuredModel as { description?: unknown }).description);
       const recommendedRaw = (configuredModel as { recommended?: unknown }).recommended;
       const recommended = recommendedRaw === true ? true : undefined;
-      const manualOnly =
-        (configuredModel as { manualOnly?: unknown }).manualOnly === true || isCuratedManualOnly(provider, id)
-          ? true
-          : undefined;
       const api = normalizeConfiguredModelApi((configuredModel as { api?: unknown }).api) ?? providerApi;
       const costUnknown = (configuredModel as { costUnknown?: unknown }).costUnknown === true ? true : undefined;
       const cost = costUnknown ? undefined : normalizeConfiguredModelCost((configuredModel as { cost?: unknown }).cost);
@@ -339,6 +335,11 @@ function readConfiguredOptInProviderModels(config: PlayerOneConfig): ModelCatalo
         isCuratedProvider(normalizedProvider) && !providerHasActivePerKeyModelList(normalizedProvider)
           ? undefined
           : normalizeVerifiedCanonicalRef((configuredModel as { canonicalRef?: unknown }).canonicalRef);
+      const manualOnly =
+        (configuredModel as { manualOnly?: unknown }).manualOnly === true ||
+        isDelegatedManualOnly({ provider, modelId: id, canonicalRef, cfg: config })
+          ? true
+          : undefined;
       const faultInjection =
         (configuredModel as { faultInjection?: unknown }).faultInjection === true ? true : undefined;
       out.push({
@@ -677,7 +678,16 @@ export async function loadModelCatalog(params?: {
           tagline: curated?.tagline ?? canonicalMeta?.tagline,
           description: curated?.description ?? canonicalMeta?.description,
           recommended: curated?.recommended,
-          ...(curated?.manualOnly || (!livePerKeyRouter && isCuratedManualOnly(provider, id))
+          ...(curated?.manualOnly ||
+          canonicalMeta?.manualOnly ||
+          discoveredMeta?.manualOnly ||
+          isDelegatedManualOnly({
+            provider,
+            modelId: id,
+            canonicalRef,
+            cfg,
+            skipDirectCurated: livePerKeyRouter,
+          })
             ? { manualOnly: true }
             : {}),
           // From the catalogue (or explicitly reported by a router), never a discovery fallback.

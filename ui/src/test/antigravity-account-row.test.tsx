@@ -264,4 +264,49 @@ describe("a Google Antigravity account on the Accounts page", () => {
     await waitFor(() => expect(document.querySelector('[data-used-for="anthropic:max"]')).not.toBeNull());
     expect(document.querySelector("[data-machine-sign-in-footer]")).toBeNull();
   });
+
+  it("shows when an Antigravity plan label was last read on both the row and detail identity, and lets a fresher live usage plan update a stale Claude router row", async () => {
+    const tOld = Date.parse("2026-12-10T18:52:00Z");
+    const tFresh = Date.parse("2026-12-11T10:30:00Z");
+    const claudeRouter = {
+      id: "anthropic:via:cliproxy:a8",
+      provider: "anthropic",
+      source: "profile",
+      type: "api_key",
+      routable: true,
+      accountKind: "subscription",
+      via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a8", ref: "ref-a8", label: "CLIProxyAPI" },
+      account: {
+        provider: "anthropic",
+        profileSource: "oauth",
+        email: "d3@example.com",
+        planLabel: "Claude Max 5x",
+        fetchedAt: tOld,
+      },
+    };
+    state.usage = [
+      USAGE,
+      {
+        provider: "anthropic",
+        displayName: "Claude",
+        profileId: "anthropic:via:cliproxy:a8",
+        viaRef: "ref-a8",
+        plan: "Claude Max 20x",
+        planObservedAt: tFresh,
+        lastSuccessAt: tFresh,
+        windows: [{ label: "5h", usedPercent: 0 }],
+      },
+    ];
+    answer([claudeRouter, machineRow("signed-in", { plan: "Antigravity Starter Quota", planAt: tOld })]);
+    render(<ProvidersSection />);
+    await machineFooter();
+
+    const agyRow = rowOf("google-antigravity:node-1") as HTMLElement;
+    expect(agyRow).toHaveTextContent(/Antigravity Starter Quota \(last read /);
+    expect(document.querySelector("[data-machine-plan]")).toHaveTextContent(/Antigravity Starter Quota \(last read /);
+
+    const claudeRow = rowOf("anthropic:via:cliproxy:a8") as HTMLElement;
+    expect(claudeRow).toHaveTextContent("Claude Max 20x");
+    expect(claudeRow).not.toHaveTextContent("Claude Max 5x");
+  });
 });

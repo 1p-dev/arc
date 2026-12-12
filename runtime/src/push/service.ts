@@ -1,7 +1,7 @@
 import { PRODUCT_NAME } from "../canon/product-name.js";
 import { type PushProviderFamily, pushFamilyOf } from "../infra/push-apps.js";
 import type { PushRegistration } from "../infra/push-registrations.js";
-import type { NotificationLevel } from "../notifications/contract.js";
+import type { NotificationKind, NotificationLevel } from "../notifications/contract.js";
 import {
   buildApnsPushMessage,
   buildFcmPushMessage,
@@ -49,12 +49,12 @@ export type PushServiceDeps = {
 
 export type OperatorPushRequest = {
   requestId?: string;
-  /** Additive inbox item id (same value as `requestId`). Absent for non-inbox reply alerts. */
+  /** Inbox item id (same value as `requestId`). Absent for non-inbox reply alerts and tests. */
   itemId?: string;
-  kind: "request" | "notice" | "reply";
-  /** Additive priority level (`urgent`, `normal`, `low`). */
+  kind: NotificationKind;
+  /** Priority level (`urgent`, `normal`, `low`). */
   level?: NotificationLevel;
-  /** Additive Urgent reason line (privacy-gated by `notification.ts`). */
+  /** One-line Urgent reason (privacy-gated by `notification.ts`). */
   reason?: string;
   /** Who asks or replied: the agent's name, or the product's for a request from no agent. */
   title: string;
@@ -62,7 +62,7 @@ export type OperatorPushRequest = {
   chatId?: string;
   /** The question, notice, or reply prose, for a phone that may show its first line. */
   previewSource?: string;
-  /** For a question: whether it offers options, and which, so the phone can answer from the banner. */
+  /** For a question or approval: whether it offers options, and which, so the phone can answer from the banner. */
   request?: PushRequestShape;
 };
 
@@ -186,7 +186,9 @@ export function createPushService(deps: PushServiceDeps): PushService {
           ...(request.previewSource ? { previewSource: request.previewSource } : {}),
           // A count of none while a reply is being announced would clear the badge it should raise.
           ...(typeof badge === "number" && badge > 0 ? { badge } : {}),
-          ...(request.kind === "request" && request.request ? { request: request.request } : {}),
+          ...((request.kind === "question" || request.kind === "approval") && request.request
+            ? { request: request.request }
+            : {}),
         });
       });
       return true;

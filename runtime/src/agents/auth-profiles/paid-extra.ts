@@ -168,6 +168,20 @@ function hasTransientPlanProfile(provider: string): boolean {
   return resolveProviderCapabilities(provider).transientPlanProfile;
 }
 
+/**
+ * Refresh the stored `fetchedAt` timestamp for an unchanged virtual-account plan at least this often
+ * when a fresh upstream plan observation arrives (6h matches the Claude plan cache TTL and guarantees
+ * at least daily confirmation without writing disk on every 10-minute usage poll).
+ */
+export const VIRTUAL_PLAN_FETCHED_AT_REFRESH_MS = 6 * 60 * 60 * 1000;
+
+function shouldRefreshVirtualPlanFetchedAt(existingFetchedAt: number | undefined, observedAt: number): boolean {
+  if (typeof existingFetchedAt !== "number" || !Number.isFinite(existingFetchedAt) || existingFetchedAt <= 0) {
+    return true;
+  }
+  return observedAt - existingFetchedAt >= VIRTUAL_PLAN_FETCHED_AT_REFRESH_MS;
+}
+
 function clearPersistedVirtualPlan(
   accounts: Record<string, StoredVirtualAccountRecord> | undefined,
   profileId: string,
@@ -288,10 +302,20 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
   if (!formattedPlan) {
     return false;
   }
-  if (existingAccount?.planLabel === formattedPlan && existingViaRef === currentCred.via.ref) {
+  const explicitPlanObservedAt =
+    typeof params.snapshot.planObservedAt === "number" &&
+    Number.isFinite(params.snapshot.planObservedAt) &&
+    params.snapshot.planObservedAt > 0
+      ? params.snapshot.planObservedAt
+      : undefined;
+  const unchangedPlan = existingAccount?.planLabel === formattedPlan && existingViaRef === currentCred.via.ref;
+  if (
+    unchangedPlan &&
+    (explicitPlanObservedAt === undefined ||
+      !shouldRefreshVirtualPlanFetchedAt(existingAccount?.fetchedAt, explicitPlanObservedAt))
+  ) {
     return false;
   }
-  const observedAt = params.now ?? Date.now();
   const update = deps.update ?? updateAuthProfileStoreWithLock;
   let wrote = false;
   await update({
@@ -307,11 +331,17 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
       }
       const prev = freshWithAccounts.accounts?.[profileId];
       const prevViaRef = typeof prev?.details?.viaRef === "string" ? prev.details.viaRef.trim() : undefined;
-      if (prev?.planLabel === formattedPlan && prevViaRef === cred.via.ref) {
+      if (
+        prev?.planLabel === formattedPlan &&
+        prevViaRef === cred.via.ref &&
+        (explicitPlanObservedAt === undefined ||
+          !shouldRefreshVirtualPlanFetchedAt(prev?.fetchedAt, explicitPlanObservedAt))
+      ) {
         return false;
       }
       const sameSlot = prevViaRef === cred.via.ref;
       const baseDetails = sameSlot && prev?.details ? { ...prev.details } : {};
+      const nextFetchedAt = explicitPlanObservedAt ?? (sameSlot ? (prev?.fetchedAt ?? 0) : 0);
       freshWithAccounts.accounts ??= {};
       freshWithAccounts.accounts[profileId] = {
         ...(sameSlot && prev ? prev : {}),
@@ -322,7 +352,7 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
         ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
         plan: rawPlan,
         planLabel: formattedPlan,
-        fetchedAt: observedAt,
+        fetchedAt: nextFetchedAt,
         details: { ...baseDetails, viaRef: cred.via.ref },
       };
       wrote = true;
@@ -349,7 +379,7 @@ export async function syncVirtualAccountPlanFromUsageSnapshot(
       ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
       plan: rawPlan,
       planLabel: formattedPlan,
-      fetchedAt: observedAt,
+      fetchedAt: explicitPlanObservedAt ?? (sameSlot ? (prev?.fetchedAt ?? 0) : 0),
       details: { ...(sameSlot && prev?.details ? prev.details : {}), viaRef: cred.via.ref },
     };
   }

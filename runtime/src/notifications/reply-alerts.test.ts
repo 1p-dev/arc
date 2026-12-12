@@ -282,7 +282,7 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
     expect(listOperatorRequests()).toEqual([]);
   });
 
-  it("in Work with no browser connected, fails over to phone push with wire-compatible reply payload and badge", async () => {
+  it("in Work with no browser connected, fails over to phone push with N-01 reply payload and badge", async () => {
     const { state, operator, service, webAlerts, pushSent, telegramSent, settleAll } = createRoutedWorld();
     state.browserConnected = false;
     switchContactMode({ contactId: operator.id, modeId: "work", now: START });
@@ -299,9 +299,10 @@ describe("N-10 reply alerts routed by active notification mode at Normal", () =>
         aps: {
           alert: { title: "Ready", body: "New message" },
           sound: "default",
+          "interruption-level": "active",
           "thread-id": pushChatRef(REF_KEY, CHAT),
           badge: 3,
-          category: "messages",
+          category: "reply",
           "content-available": 1,
         },
         instance: "https://arc.example.com",

@@ -245,14 +245,22 @@ export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekPro
   if (snapshots.length === 0) {
     return status;
   }
-  const planByProfile = new Map<string, { plan: string; viaRef: string }>();
+  const planByProfile = new Map<string, { plan: string; viaRef: string; observedAt?: number }>();
   for (const snap of snapshots) {
     if (!snap.profileId || !snap.plan || !snap.viaRef || snap.stale || snap.error) {
       continue;
     }
     const formatted = formatVirtualAccountPlanLabel(snap.provider, snap.plan);
     if (formatted) {
-      planByProfile.set(snap.profileId, { plan: formatted, viaRef: snap.viaRef });
+      const observedAt =
+        typeof snap.planObservedAt === "number" && Number.isFinite(snap.planObservedAt) && snap.planObservedAt > 0
+          ? snap.planObservedAt
+          : undefined;
+      planByProfile.set(snap.profileId, {
+        plan: formatted,
+        viaRef: snap.viaRef,
+        ...(observedAt !== undefined ? { observedAt } : {}),
+      });
     }
   }
   if (planByProfile.size === 0) {
@@ -261,23 +269,32 @@ export function withVirtualUsagePlans(status: OnboardStatus, snapshots = peekPro
   return {
     ...status,
     providers: status.providers.map((row) => {
-      if (!row.via || row.accountKind === "api" || row.account?.planLabel) {
+      if (!row.via || row.accountKind === "api") {
         return row;
       }
       const observed = planByProfile.get(row.id);
       if (!observed || observed.viaRef !== row.via.ref) {
         return row;
       }
+      const existingPlan = row.account?.planLabel;
+      const existingFetchedAt = row.account?.fetchedAt ?? 0;
+      const observedAt = observed.observedAt;
+      const fresherObservation = !existingPlan || (observedAt !== undefined && observedAt > existingFetchedAt);
+      if (!fresherObservation) {
+        return row;
+      }
+      const nextFetchedAt = observedAt !== undefined ? Math.max(existingFetchedAt, observedAt) : existingFetchedAt;
       return {
         ...row,
         account: {
           ...(row.account ?? {
             provider: row.provider,
             profileSource: "oauth" as const,
-            fetchedAt: 0,
+            fetchedAt: nextFetchedAt,
           }),
-          plan: row.account?.plan ?? observed.plan,
+          plan: observed.plan !== existingPlan ? observed.plan : (row.account?.plan ?? observed.plan),
           planLabel: observed.plan,
+          fetchedAt: nextFetchedAt,
         },
       };
     }),

@@ -147,8 +147,8 @@ describe("the run status's own outbox", () => {
 describe("mapping a notification delivery to a phone push request", () => {
   const resolveName = (agentId: string) => (agentId === "ready" ? "Ready" : undefined);
 
-  it("uses the agent name as title — never senderName or a chat title — and preserves additive fields", () => {
-    const mapped = buildPhoneOperatorPushRequest(
+  it("uses the agent name as title — never senderName or a chat title — and preserves question/approval kinds", () => {
+    const mappedQuestion = buildPhoneOperatorPushRequest(
       {
         itemId: "op_42",
         kind: "question",
@@ -165,10 +165,10 @@ describe("mapping a notification delivery to a phone push request", () => {
       resolveName,
     );
 
-    expect(mapped).toEqual({
+    expect(mappedQuestion).toEqual({
       requestId: "op_42",
       itemId: "op_42",
-      kind: "request",
+      kind: "question",
       level: "urgent",
       reason: "Deploy stalled",
       title: "Ready",
@@ -176,9 +176,35 @@ describe("mapping a notification delivery to a phone push request", () => {
       previewSource: "Approve the release?",
       request: { kind: "choice", options: ["Approve", "Cancel"] },
     });
+
+    const mappedApproval = buildPhoneOperatorPushRequest(
+      {
+        itemId: "op_44",
+        kind: "approval",
+        level: "normal",
+        tags: ["source:agent", "kind:approval", "recipient:operator"],
+        senderName: "Ready",
+        senderAgentId: "ready",
+        text: "Run production migration?",
+        chatId: "agent:ready:webchat:abc",
+        expectReply: true,
+      },
+      resolveName,
+    );
+
+    expect(mappedApproval).toEqual({
+      requestId: "op_44",
+      itemId: "op_44",
+      kind: "approval",
+      level: "normal",
+      title: "Ready",
+      chatId: "agent:ready:webchat:abc",
+      previewSource: "Run production migration?",
+      request: { kind: "text" },
+    });
   });
 
-  it("maps routed reply alerts (N-10) to wire kind 'reply' on the messages channel with chat collapse id and no inbox itemId", () => {
+  it("maps routed reply alerts (N-10) to wire kind 'reply', category 'reply', interruption-level 'active', and messages channel", () => {
     const mapped = buildPhoneOperatorPushRequest(
       {
         kind: "reply",
@@ -203,7 +229,7 @@ describe("mapping a notification delivery to a phone push request", () => {
 
     const apns = buildApnsPushMessage(mapped, { preview: false, refKey: REF_KEY }, { allowPreviews: false, nowMs: 1 });
     expect(apns.payload).toMatchObject({
-      aps: { alert: { title: "Ready", body: "New message" }, category: "messages" },
+      aps: { alert: { title: "Ready", body: "New message" }, "interruption-level": "active", category: "reply" },
       kind: "reply",
       level: "normal",
     });
@@ -247,7 +273,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     });
   });
 
-  it("keeps the existing wire for operator test sends (kind: notice, agent title, requests channel, notice collapse id)", () => {
+  it("maps operator test sends to kind 'test' with no itemId, omitted APNs category, passive interruption-level, and messages channel", () => {
     const mapped = buildPhoneOperatorPushRequest(
       {
         itemId: "op_test",
@@ -263,26 +289,31 @@ describe("mapping a notification delivery to a phone push request", () => {
     );
 
     expect(mapped).toEqual({
-      requestId: "op_test",
-      itemId: "op_test",
-      kind: "notice",
+      kind: "test",
       level: "low",
       title: "Ready",
       previewSource: "Test notification from Communication page",
     });
+
+    const apns = buildApnsPushMessage(mapped, { preview: false, refKey: REF_KEY }, { allowPreviews: false, nowMs: 1 });
+    expect(apns.payload.aps).toMatchObject({
+      alert: { title: "Ready", body: "Test notification" },
+      "interruption-level": "passive",
+    });
+    expect(apns.payload.aps).not.toHaveProperty("category");
+    expect(apns.payload).not.toHaveProperty("requestId");
+    expect(apns.payload).not.toHaveProperty("itemId");
 
     const fcm = buildFcmPushMessage(
       mapped,
       { preview: false, token: "fcm-tok", refKey: REF_KEY },
       { allowPreviews: false, nowMs: 1 },
     );
-    expect(fcm.message.android).toMatchObject({ notification: { channel_id: "requests" } });
-    expect(pushCollapseId(mapped, REF_KEY)).toBe(
-      pushCollapseId({ kind: "notice", title: "Ready", requestId: "op_test" }, REF_KEY),
-    );
+    expect(fcm.message.android).toMatchObject({ notification: { channel_id: "messages" } });
+    expect(pushCollapseId(mapped, REF_KEY)).toBe(pushCollapseId({ kind: "test", title: "Ready" }, REF_KEY));
   });
 
-  it("pins byte-identical APNs categories and request shapes for options + separate recommendation", () => {
+  it("pins build-10 APNs categories and request shapes for options + separate recommendation", () => {
     const threePlusRec = buildPhoneOperatorPushRequest(
       {
         itemId: "op_3",
@@ -305,7 +336,8 @@ describe("mapping a notification delivery to a phone push request", () => {
       { allowPreviews: true, nowMs: 1 },
     );
     expect(apnsThree.payload).toMatchObject({
-      aps: { category: "request.op:op_3" },
+      aps: { "interruption-level": "active", category: "request.op:op_3" },
+      kind: "question",
       requestKind: "choice",
       options: JSON.stringify(["A", "B", "C"]),
     });
@@ -331,7 +363,8 @@ describe("mapping a notification delivery to a phone push request", () => {
       { allowPreviews: true, nowMs: 1 },
     );
     expect(apnsText.payload).toMatchObject({
-      aps: { category: "requests" },
+      aps: { "interruption-level": "active", category: "question" },
+      kind: "question",
       requestKind: "text",
     });
     expect(apnsText.payload).not.toHaveProperty("options");

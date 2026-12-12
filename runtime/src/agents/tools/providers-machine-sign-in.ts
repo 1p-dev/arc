@@ -11,6 +11,7 @@ type MachineSignInFacts = {
   computerName?: string;
   status?: string;
   plan?: string;
+  planAt?: number;
   email?: string;
   emailUnchecked?: boolean;
   onlyHarness?: string;
@@ -49,9 +50,12 @@ export function machineSignInLine(row: Record<string, unknown>): string | undefi
   }
   const onlyFor = onlyHarnessDisplayName?.replace(/ CLI$/u, "") ?? facts.onlyHarness ?? provider ?? "its harness";
   const label = hook?.accountWords ?? provider ?? "Own sign-in";
+  const planText = facts.plan
+    ? `${facts.plan}${typeof facts.planAt === "number" ? ` (last read ${new Date(facts.planAt).toISOString()})` : ""}`
+    : "not known yet";
   const parts = [
     `${label}, signed in on ${facts.computerName ?? "its computer"}.`,
-    `Plan: ${facts.plan ?? "not known yet"}.`,
+    `Plan: ${planText}.`,
     `Status: ${(facts.status && GENERIC_STATUS_WORDS[facts.status]) ?? facts.status ?? "not known"}.`,
     `Used for ${onlyFor} only.`,
   ];

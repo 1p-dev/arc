@@ -543,6 +543,7 @@ export function createCliProxyVirtualAccountAdapter(): VirtualAccountAdapter {
           timeoutMs: conn.timeoutMs ?? DEFAULT_MANAGEMENT_TIMEOUT_MS,
           fetchFn,
           ...(conn.now ? { now: conn.now } : {}),
+          ...(conn.forcePlanRefresh ? { forcePlanRefresh: true } : {}),
         });
         recordCliProxyManagementHold(conn.connectionProfileId, heldUntil(), conn.now?.() ?? Date.now());
         const formattedPlan = formatObservedAdapterPlan(provider, snapshot.plan ?? conn.planHint);

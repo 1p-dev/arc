@@ -14,6 +14,7 @@ export type { HarnessCapabilities, HarnessDefinition } from "../canon/harnesses/
 export {
   GOOGLE_ANTIGRAVITY_PROVIDER,
   MACHINE_SIGN_IN_METADATA,
+  parseMachineSignInPlanAt,
   type MachineSignInProvider,
   type MachineSignInStatus,
 } from "../canon/machine-sign-in.js";

@@ -30,6 +30,11 @@ export type AcpStreamConfig = {
 export type AcpRuntimeConfig = {
   /** Idle runtime TTL in minutes for ACP session workers. */
   ttlMinutes?: number;
+  /**
+   * Idle timeout in minutes before a per-session harness adapter process (e.g. Antigravity, Codex) is ended while
+   * keeping the session resumable. Defaults to 20; set 0 to disable.
+   */
+  processIdleMinutes?: number;
   /** Optional operator install/setup command shown by `/acp install` and `/acp doctor`. */
   installCommand?: string;
 };

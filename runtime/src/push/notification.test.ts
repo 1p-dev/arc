@@ -5,11 +5,14 @@ import {
   buildFcmPushMessage,
   previewLine,
   PUSH_PREVIEW_MAX_CHARS,
+  pushAndroidChannelId,
   pushApnsCategory,
+  pushApnsInterruptionLevel,
   pushChatRef,
   pushCollapseId,
   type PushInstanceFacts,
   type PushNotification,
+  type PushNotificationKind,
 } from "./notification.js";
 
 const NOW_MS = 1_700_000_000_000;
@@ -24,18 +27,31 @@ const open: PushInstanceFacts = { ...closed, allowPreviews: true };
 
 const reply: PushNotification = {
   kind: "reply",
+  level: "normal",
   title: "Ready",
   chatId: CHAT,
   previewSource: "The **build** is green.\n\nI also tidied the changelog.",
   badge: 3,
 };
 
-const request: PushNotification = {
-  kind: "request",
+const question: PushNotification = {
+  kind: "question",
+  level: "normal",
   title: "Ready",
   chatId: CHAT,
   requestId: "op_123",
+  itemId: "op_123",
   previewSource: "Shall I send the invoice to Sam?",
+};
+
+const approval: PushNotification = {
+  kind: "approval",
+  level: "normal",
+  title: "Ready",
+  chatId: CHAT,
+  requestId: "op_124",
+  itemId: "op_124",
+  previewSource: "Approve the production deploy?",
 };
 
 const wantsPreview = { preview: true, token: "fcm-token", refKey: REF_KEY };
@@ -59,7 +75,7 @@ describe("the chat's name in a notification", () => {
 
   it("a session key that names a contact reaches no field of either payload", () => {
     const contactChat = "agent:main:whatsapp:direct:+447700900123";
-    const contact: PushNotification = { ...request, chatId: contactChat };
+    const contact: PushNotification = { ...question, chatId: contactChat };
     for (const message of [
       buildApnsPushMessage(contact, wantsPreview, open),
       buildFcmPushMessage(contact, wantsPreview, open),
@@ -73,14 +89,15 @@ describe("the chat's name in a notification", () => {
 });
 
 describe("the APNs payload", () => {
-  it("carries no message text by default: who it is from and a fixed line", () => {
+  it("carries no message text by default: who it is from, fixed line, reply category, and active interruption-level", () => {
     expect(buildApnsPushMessage(reply, noPreview, closed)).toEqual({
       family: "apns",
       payload: {
         aps: {
           alert: { title: "Ready", body: "New message" },
           sound: "default",
-          category: "messages",
+          "interruption-level": "active",
+          category: "reply",
           "thread-id": CHAT_REF,
           badge: 3,
           "content-available": 1,
@@ -88,6 +105,7 @@ describe("the APNs payload", () => {
         instance: "https://arc.example.com",
         chatRef: CHAT_REF,
         kind: "reply",
+        level: "normal",
       },
       collapseId: pushCollapseId(reply, REF_KEY),
       expiresAtSec: 1_700_086_400,
@@ -103,29 +121,59 @@ describe("the APNs payload", () => {
     expect(body(noPreview, closed)).toBe("New message");
   });
 
-  it("names the request a tap opens, and says it needs an answer", () => {
-    const { payload } = buildApnsPushMessage(request, noPreview, closed);
-    expect(payload).toMatchObject({
-      aps: { alert: { title: "Ready", body: "Needs your answer" }, "thread-id": CHAT_REF },
+  it("names a question and an approval with their own kind, category, and fixed body", () => {
+    const qPayload = buildApnsPushMessage(question, noPreview, closed).payload;
+    expect(qPayload).toMatchObject({
+      aps: {
+        alert: { title: "Ready", body: "Needs your answer" },
+        "interruption-level": "active",
+        category: "question",
+        "thread-id": CHAT_REF,
+      },
       chatRef: CHAT_REF,
       requestId: "op_123",
-      kind: "request",
+      itemId: "op_123",
+      kind: "question",
+      level: "normal",
     });
-    expect(payload.aps).not.toHaveProperty("badge");
+    expect(qPayload.aps).not.toHaveProperty("badge");
+
+    const aPayload = buildApnsPushMessage(approval, noPreview, closed).payload;
+    expect(aPayload).toMatchObject({
+      aps: {
+        alert: { title: "Ready", body: "Needs your approval" },
+        "interruption-level": "active",
+        category: "approval",
+        "thread-id": CHAT_REF,
+      },
+      chatRef: CHAT_REF,
+      requestId: "op_124",
+      itemId: "op_124",
+      kind: "approval",
+      level: "normal",
+    });
   });
 
-  it("a request from no chat groups with the other requests and names no chat", () => {
-    const { payload } = buildApnsPushMessage({ kind: "notice", title: "Arc", requestId: "op_9" }, noPreview, closed);
+  it("a notice from no chat groups under requests, uses the notice category, and names no chat", () => {
+    const { payload } = buildApnsPushMessage(
+      { kind: "notice", level: "low", title: "Arc", requestId: "op_9", itemId: "op_9" },
+      noPreview,
+      closed,
+    );
     expect(payload).toEqual({
       aps: {
         alert: { title: "Arc", body: "New notice" },
         sound: "default",
+        "interruption-level": "passive",
+        category: "notice",
         "thread-id": "requests",
         "content-available": 1,
       },
       instance: "https://arc.example.com",
       requestId: "op_9",
+      itemId: "op_9",
       kind: "notice",
+      level: "low",
     });
   });
 
@@ -135,27 +183,198 @@ describe("the APNs payload", () => {
   });
 });
 
-describe("answering from the notification", () => {
-  const question: PushNotification = { ...request, request: { kind: "choice", options: ["Yes", "No"] } };
+describe("build-10 notification classes (N-01 wire contract)", () => {
+  const matrix: ReadonlyArray<{
+    kind: PushNotificationKind;
+    level: "urgent" | "normal" | "low";
+    expectedChannel: "urgent" | "requests" | "notices" | "messages";
+    expectedInterruption: "time-sensitive" | "active" | "passive";
+    expectedCategory: string | undefined;
+  }> = [
+    {
+      kind: "question",
+      level: "urgent",
+      expectedChannel: "urgent",
+      expectedInterruption: "time-sensitive",
+      expectedCategory: "question",
+    },
+    {
+      kind: "question",
+      level: "normal",
+      expectedChannel: "requests",
+      expectedInterruption: "active",
+      expectedCategory: "question",
+    },
+    {
+      kind: "question",
+      level: "low",
+      expectedChannel: "requests",
+      expectedInterruption: "passive",
+      expectedCategory: "question",
+    },
+    {
+      kind: "approval",
+      level: "urgent",
+      expectedChannel: "urgent",
+      expectedInterruption: "time-sensitive",
+      expectedCategory: "approval",
+    },
+    {
+      kind: "approval",
+      level: "normal",
+      expectedChannel: "requests",
+      expectedInterruption: "active",
+      expectedCategory: "approval",
+    },
+    {
+      kind: "approval",
+      level: "low",
+      expectedChannel: "requests",
+      expectedInterruption: "passive",
+      expectedCategory: "approval",
+    },
+    {
+      kind: "notice",
+      level: "urgent",
+      expectedChannel: "urgent",
+      expectedInterruption: "time-sensitive",
+      expectedCategory: "notice",
+    },
+    {
+      kind: "notice",
+      level: "normal",
+      expectedChannel: "notices",
+      expectedInterruption: "active",
+      expectedCategory: "notice",
+    },
+    {
+      kind: "notice",
+      level: "low",
+      expectedChannel: "notices",
+      expectedInterruption: "passive",
+      expectedCategory: "notice",
+    },
+    {
+      kind: "reply",
+      level: "urgent",
+      expectedChannel: "urgent",
+      expectedInterruption: "time-sensitive",
+      expectedCategory: "reply",
+    },
+    {
+      kind: "reply",
+      level: "normal",
+      expectedChannel: "messages",
+      expectedInterruption: "active",
+      expectedCategory: "reply",
+    },
+    {
+      kind: "reply",
+      level: "low",
+      expectedChannel: "messages",
+      expectedInterruption: "passive",
+      expectedCategory: "reply",
+    },
+    {
+      kind: "test",
+      level: "urgent",
+      expectedChannel: "urgent",
+      expectedInterruption: "time-sensitive",
+      expectedCategory: undefined,
+    },
+    {
+      kind: "test",
+      level: "normal",
+      expectedChannel: "messages",
+      expectedInterruption: "active",
+      expectedCategory: undefined,
+    },
+    {
+      kind: "test",
+      level: "low",
+      expectedChannel: "messages",
+      expectedInterruption: "passive",
+      expectedCategory: undefined,
+    },
+  ];
 
-  it("a choice of three or fewer gets its own category and carries its options", () => {
-    const { payload } = buildApnsPushMessage(question, wantsPreview, open);
-    expect(payload).toMatchObject({
-      aps: { category: "request.op:op_123" },
-      requestId: "op_123",
-      requestKind: "choice",
-      options: JSON.stringify(["Yes", "No"]),
-    });
-    expect(pushApnsCategory(question)).toBe("request.op:op_123");
+  it.each(matrix)(
+    "$kind at $level maps to channel_id=$expectedChannel, interruption-level=$expectedInterruption, category=$expectedCategory",
+    ({ kind, level, expectedChannel, expectedInterruption, expectedCategory }) => {
+      const notif: PushNotification = {
+        kind,
+        level,
+        title: "Ready",
+        ...(kind === "question" || kind === "approval" || kind === "notice"
+          ? { requestId: "op_m1", itemId: "op_m1" }
+          : {}),
+        ...(kind !== "test" ? { chatId: CHAT } : {}),
+      };
+
+      expect(pushApnsInterruptionLevel(level)).toBe(expectedInterruption);
+      expect(pushAndroidChannelId(notif)).toBe(expectedChannel);
+      expect(pushApnsCategory(notif)).toBe(expectedCategory);
+
+      const apns = buildApnsPushMessage(notif, noPreview, closed);
+      const aps = apns.payload.aps as Record<string, unknown>;
+      expect(aps["interruption-level"]).toBe(expectedInterruption);
+      if (expectedCategory === undefined) {
+        expect(aps).not.toHaveProperty("category");
+      } else {
+        expect(aps.category).toBe(expectedCategory);
+      }
+      expect(apns.payload.kind).toBe(kind);
+      expect(apns.payload.level).toBe(level);
+
+      const fcm = buildFcmPushMessage(notif, noPreview, closed);
+      expect(fcm.message.android).toMatchObject({ notification: { channel_id: expectedChannel } });
+      expect(fcm.message.data).toMatchObject({ kind, level });
+    },
+  );
+
+  it("defaults interruption-level to active and keeps category omitted on push.selfTest (level absent)", () => {
+    const selfTest: PushNotification = { kind: "test", title: "Arc" };
+    expect(pushApnsInterruptionLevel(undefined)).toBe("active");
+    const apns = buildApnsPushMessage(selfTest, noPreview, closed);
+    expect(apns.payload.aps).toMatchObject({ "interruption-level": "active" });
+    expect(apns.payload.aps).not.toHaveProperty("category");
+    expect(apns.payload).not.toHaveProperty("level");
+
+    const fcm = buildFcmPushMessage(selfTest, noPreview, closed);
+    expect(fcm.message.android).toMatchObject({ notification: { channel_id: "messages" } });
+    expect(fcm.message.data).not.toHaveProperty("level");
+  });
+});
+
+describe("answering from the notification", () => {
+  const choiceQuestion: PushNotification = { ...question, request: { kind: "choice", options: ["Yes", "No"] } };
+  const choiceApproval: PushNotification = { ...approval, request: { kind: "choice", options: ["Approve", "Deny"] } };
+
+  it("a choice question or approval of three or fewer gets request.op:<itemId> and carries its options", () => {
+    for (const item of [choiceQuestion, choiceApproval]) {
+      const { payload } = buildApnsPushMessage(item, wantsPreview, open);
+      expect(payload).toMatchObject({
+        aps: { category: `request.op:${item.itemId}` },
+        requestId: item.requestId,
+        itemId: item.itemId,
+        kind: item.kind,
+        requestKind: "choice",
+        options: JSON.stringify(item.request?.kind === "choice" ? item.request.options : []),
+      });
+      expect(pushApnsCategory(item)).toBe(`request.op:${item.itemId}`);
+    }
   });
 
-  it("a question that wants words, or more options than fit, opens the app", () => {
-    expect(pushApnsCategory({ ...request, request: { kind: "text" } })).toBe("requests");
-    expect(pushApnsCategory({ ...request, request: { kind: "choice", options: ["a", "b", "c", "d"] } })).toBe(
-      "requests",
+  it("a question or approval that wants words, or more options than fit, uses its static kind category", () => {
+    expect(pushApnsCategory({ ...question, request: { kind: "text" } })).toBe("question");
+    expect(pushApnsCategory({ ...question, request: { kind: "choice", options: ["a", "b", "c", "d"] } })).toBe(
+      "question",
     );
-    expect(pushApnsCategory(request)).toBe("requests");
-    expect(pushApnsCategory({ kind: "notice", title: "Arc", requestId: "op_9" })).toBeUndefined();
+    expect(pushApnsCategory(question)).toBe("question");
+    expect(pushApnsCategory(approval)).toBe("approval");
+    expect(pushApnsCategory({ ...approval, request: { kind: "text" } })).toBe("approval");
+    expect(pushApnsCategory({ kind: "notice", title: "Arc", requestId: "op_9" })).toBe("notice");
+    expect(pushApnsCategory({ kind: "test", title: "Arc" })).toBeUndefined();
   });
 
   it("the options' words stay out of the payload when no preview may be shown", () => {
@@ -164,30 +383,40 @@ describe("answering from the notification", () => {
       [wantsPreview, closed],
       [noPreview, closed],
     ] as const) {
-      const { payload } = buildApnsPushMessage(question, registration, facts);
+      const { payload } = buildApnsPushMessage(choiceQuestion, registration, facts);
       expect(payload).not.toHaveProperty("options");
-      expect(payload).toMatchObject({ aps: { category: "requests" }, requestId: "op_123", requestKind: "choice" });
-      const { data } = buildFcmPushMessage(question, registration, facts).message as { data: Record<string, unknown> };
+      expect(payload).toMatchObject({
+        aps: { category: "question" },
+        requestId: "op_123",
+        itemId: "op_123",
+        kind: "question",
+        requestKind: "choice",
+      });
+      const { data } = buildFcmPushMessage(choiceQuestion, registration, facts).message as {
+        data: Record<string, unknown>;
+      };
       expect(data).not.toHaveProperty("options");
     }
   });
 
   it("the FCM data carries the same, every value a string", () => {
-    const { data } = buildFcmPushMessage(question, wantsPreview, open).message as { data: Record<string, unknown> };
-    expect(data).toMatchObject({ requestKind: "choice", options: '["Yes","No"]' });
+    const { data } = buildFcmPushMessage(choiceQuestion, wantsPreview, open).message as {
+      data: Record<string, unknown>;
+    };
+    expect(data).toMatchObject({ kind: "question", requestKind: "choice", options: '["Yes","No"]' });
     expect(Object.values(data).every((value) => typeof value === "string")).toBe(true);
   });
 });
 
 describe("the FCM message", () => {
-  it("is an HTTP v1 message with a notification and string data, on the replies channel", () => {
+  it("is an HTTP v1 message with a notification and string data, on the messages channel", () => {
     const collapseId = pushCollapseId(reply, REF_KEY);
     expect(buildFcmPushMessage(reply, noPreview, closed)).toEqual({
       family: "fcm",
       message: {
         token: "fcm-token",
         notification: { title: "Ready", body: "New message" },
-        data: { instance: "https://arc.example.com", chatRef: CHAT_REF, kind: "reply" },
+        data: { instance: "https://arc.example.com", chatRef: CHAT_REF, kind: "reply", level: "normal" },
         android: {
           collapse_key: collapseId,
           priority: "HIGH",
@@ -198,29 +427,34 @@ describe("the FCM message", () => {
     });
   });
 
-  it("puts a request and a notice on the requests channel", () => {
+  it("routes each kind and level onto its build-10 Android channel", () => {
     const channel = (notification: PushNotification) =>
       (buildFcmPushMessage(notification, noPreview, closed).message.android as { notification: { channel_id: string } })
         .notification.channel_id;
-    expect(channel(request)).toBe("requests");
-    expect(channel({ kind: "notice", title: "Arc", requestId: "op_9" })).toBe("requests");
+    expect(channel(question)).toBe("requests");
+    expect(channel(approval)).toBe("requests");
+    expect(channel({ kind: "notice", level: "normal", title: "Arc", requestId: "op_9" })).toBe("notices");
+    expect(channel({ kind: "notice", level: "urgent", title: "Arc", requestId: "op_9" })).toBe("urgent");
+    expect(channel({ kind: "reply", level: "urgent", title: "Ready", chatId: CHAT })).toBe("urgent");
     expect(channel({ kind: "test", title: "Arc" })).toBe("messages");
   });
 
   it("every data value is a string, as FCM requires", () => {
-    const { data } = buildFcmPushMessage(request, wantsPreview, open).message as { data: Record<string, unknown> };
+    const { data } = buildFcmPushMessage(question, wantsPreview, open).message as { data: Record<string, unknown> };
     expect(data).toEqual({
       instance: "https://arc.example.com",
       chatRef: CHAT_REF,
       requestId: "op_123",
-      kind: "request",
+      itemId: "op_123",
+      kind: "question",
+      level: "normal",
     });
     expect(Object.values(data).every((value) => typeof value === "string")).toBe(true);
   });
 
   it("carries the first line under the same two conditions as APNs", () => {
     const body = (registration: { preview: boolean; token: string; refKey: string }, facts: PushInstanceFacts) =>
-      (buildFcmPushMessage(request, registration, facts).message.notification as { body: string }).body;
+      (buildFcmPushMessage(question, registration, facts).message.notification as { body: string }).body;
     expect(body(wantsPreview, open)).toBe("Shall I send the invoice to Sam?");
     expect(body(wantsPreview, closed)).toBe("Needs your answer");
     expect(body(noPreview, open)).toBe("Needs your answer");
@@ -274,9 +508,11 @@ describe("the collapse id", () => {
     );
   });
 
-  it("is one per request, and a request never replaces its chat's reply", () => {
-    expect(pushCollapseId({ ...request, requestId: "op_124" }, REF_KEY)).not.toBe(pushCollapseId(request, REF_KEY));
-    expect(pushCollapseId(request, REF_KEY)).not.toBe(pushCollapseId(reply, REF_KEY));
+  it("is one per item, and a question never replaces its chat's reply", () => {
+    expect(pushCollapseId({ ...question, requestId: "op_124", itemId: "op_124" }, REF_KEY)).not.toBe(
+      pushCollapseId(question, REF_KEY),
+    );
+    expect(pushCollapseId(question, REF_KEY)).not.toBe(pushCollapseId(reply, REF_KEY));
   });
 
   it("fits the 64 bytes apns-collapse-id allows, however long the session key", () => {
@@ -289,51 +525,52 @@ describe("the collapse id", () => {
   });
 });
 
-describe("additive notification channel fields (N-04)", () => {
-  const urgentRequest: PushNotification = {
-    ...request,
-    itemId: "op_123",
+describe("urgent reason and privacy gating", () => {
+  const urgentApproval: PushNotification = {
+    ...approval,
     level: "urgent",
     reason: "**Production** deploy blocked on approval\nExtra details",
     request: { kind: "choice", options: ["Approve", "Hold"] },
   };
 
-  it("adds itemId and level alongside today's APNs categories and FCM channel ids", () => {
-    const apns = buildApnsPushMessage(urgentRequest, noPreview, closed);
+  it("routes urgent approvals to time-sensitive APNs and the urgent Android channel while gating reason", () => {
+    const apns = buildApnsPushMessage(urgentApproval, noPreview, closed);
     expect(apns.payload).toMatchObject({
-      aps: { category: "requests" },
-      requestId: "op_123",
-      itemId: "op_123",
-      kind: "request",
+      aps: { "interruption-level": "time-sensitive", category: "approval" },
+      requestId: "op_124",
+      itemId: "op_124",
+      kind: "approval",
       level: "urgent",
     });
     expect(apns.payload).not.toHaveProperty("reason");
 
-    const fcm = buildFcmPushMessage(urgentRequest, noPreview, closed);
-    expect(fcm.message.android).toMatchObject({ notification: { channel_id: "requests" } });
+    const fcm = buildFcmPushMessage(urgentApproval, noPreview, closed);
+    expect(fcm.message.android).toMatchObject({ notification: { channel_id: "urgent" } });
     expect(fcm.message.data).toMatchObject({
-      requestId: "op_123",
-      itemId: "op_123",
-      kind: "request",
+      requestId: "op_124",
+      itemId: "op_124",
+      kind: "approval",
       level: "urgent",
     });
     expect(fcm.message.data).not.toHaveProperty("reason");
   });
 
   it("gates the Urgent reason line behind the same two preview toggles on APNs and FCM", () => {
-    const apnsOpen = buildApnsPushMessage(urgentRequest, wantsPreview, open);
+    const apnsOpen = buildApnsPushMessage(urgentApproval, wantsPreview, open);
     expect(apnsOpen.payload).toMatchObject({
-      aps: { category: "request.op:op_123" },
-      itemId: "op_123",
+      aps: { "interruption-level": "time-sensitive", category: "request.op:op_124" },
+      itemId: "op_124",
+      kind: "approval",
       level: "urgent",
       reason: "Production deploy blocked on approval",
     });
 
-    const fcmOpen = buildFcmPushMessage(urgentRequest, wantsPreview, open).message as {
+    const fcmOpen = buildFcmPushMessage(urgentApproval, wantsPreview, open).message as {
       data: Record<string, unknown>;
     };
     expect(fcmOpen.data).toMatchObject({
-      itemId: "op_123",
+      itemId: "op_124",
+      kind: "approval",
       level: "urgent",
       reason: "Production deploy blocked on approval",
     });
@@ -344,16 +581,16 @@ describe("additive notification channel fields (N-04)", () => {
       [wantsPreview, closed],
       [noPreview, closed],
     ] as const) {
-      expect(buildApnsPushMessage(urgentRequest, registration, facts).payload).not.toHaveProperty("reason");
+      expect(buildApnsPushMessage(urgentApproval, registration, facts).payload).not.toHaveProperty("reason");
       expect(
-        (buildFcmPushMessage(urgentRequest, registration, facts).message as { data: Record<string, unknown> }).data,
+        (buildFcmPushMessage(urgentApproval, registration, facts).message as { data: Record<string, unknown> }).data,
       ).not.toHaveProperty("reason");
     }
   });
 
   it("never emits reason when the level is not urgent", () => {
     for (const level of ["normal", "low", undefined] as const) {
-      const notif: PushNotification = { ...urgentRequest, level };
+      const notif: PushNotification = { ...urgentApproval, level };
       expect(buildApnsPushMessage(notif, wantsPreview, open).payload).not.toHaveProperty("reason");
       expect(
         (buildFcmPushMessage(notif, wantsPreview, open).message as { data: Record<string, unknown> }).data,
@@ -362,7 +599,7 @@ describe("additive notification channel fields (N-04)", () => {
   });
 
   it("truncates an overly long Urgent reason to PUSH_PREVIEW_MAX_CHARS", () => {
-    const notif: PushNotification = { ...urgentRequest, reason: "urgent ".repeat(60) };
+    const notif: PushNotification = { ...urgentApproval, reason: "urgent ".repeat(60) };
     const reason = buildApnsPushMessage(notif, wantsPreview, open).payload.reason as string;
     expect(Array.from(reason)).toHaveLength(PUSH_PREVIEW_MAX_CHARS);
     expect(reason.endsWith("…")).toBe(true);

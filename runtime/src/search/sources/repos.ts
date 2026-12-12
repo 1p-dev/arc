@@ -208,8 +208,12 @@ export function buildSearchStatusLines(params: {
         lines.push(`- ${match.query} (${target}): searched (${formatRepoHits(count)})`);
         continue;
       }
-      const reason = params.failedReasons?.get(match.sourceId) ?? "not searched";
-      lines.push(`- ${match.query} (${target}): not searched (${reason})`);
+      const reason = params.failedReasons?.get(match.sourceId)?.trim();
+      lines.push(
+        reason
+          ? `- ${match.query} (${target}): not searched (${reason})`
+          : `- ${match.query} (${target}): not searched`,
+      );
     }
   }
 

@@ -5,7 +5,7 @@ import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { rowDropReason } from "../../canon/model-routability.js";
 import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
-import { curatedModelsForRole, isCuratedChatUnsupported, isCuratedManualOnly } from "../../catalog/curated-models.js";
+import { curatedModelsForRole, isCuratedChatUnsupported } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
@@ -38,6 +38,7 @@ import {
   type ThinkLevel,
 } from "../model-selection.js";
 import { normalizeProviderId } from "../provider-id.js";
+import { isDelegatedManualOnly } from "../providers/discovered-model-metadata.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import {
@@ -649,7 +650,15 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       if (typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0) {
         contextWindows.set(key, Math.floor(contextWindow));
       }
-      if (entry.manualOnly === true || isCuratedManualOnly(entry.provider, entry.id)) {
+      if (
+        entry.manualOnly === true ||
+        isDelegatedManualOnly({
+          provider: entry.provider,
+          modelId: entry.id,
+          canonicalRef: entry.canonicalRef,
+          cfg,
+        })
+      ) {
         manualOnlyKeys.add(key);
         continue;
       }
@@ -2149,7 +2158,12 @@ function flagshipForProvider(
       if (
         (m as { manualOnly?: boolean }).manualOnly === true ||
         primedCatalog?.manualOnlyKeys?.has(key) === true ||
-        isCuratedManualOnly(providerId, id)
+        isDelegatedManualOnly({
+          provider: providerId,
+          modelId: id,
+          canonicalRef: (m as { canonicalRef?: string }).canonicalRef,
+          cfg,
+        })
       ) {
         continue;
       }
@@ -2181,7 +2195,7 @@ function flagshipForProvider(
   }
   const isManualOnly = (id: string) =>
     primedCatalog?.manualOnlyKeys?.has(modelKey(providerId, id)) === true ||
-    isCuratedManualOnly(providerId, id) ||
+    isDelegatedManualOnly({ provider: providerId, modelId: id, cfg }) ||
     isCuratedChatUnsupported(providerId, id) ||
     primedCatalog?.capabilities.get(modelKey(providerId, id))?.chat === "unsupported";
   const ranked = primedCatalog?.rankedModelsByProvider?.get(providerId);

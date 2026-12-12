@@ -52,6 +52,8 @@ export type ComputerPlace = { cwd: string; processCwd: string; reach: "folder" |
 export class HarnessComputerSide {
   private home: string | undefined;
   private readonly keySink: RemoteKeyFileSink;
+  /** The connection currently feeding `keySink`, so detaching a stale one never clobbers a newer stream. */
+  private attached: HarnessConnection | undefined;
   /** The computer as a place (`place/`): its transport and Arc's helpers there. */
   readonly where: SidekickPlace;
 
@@ -171,14 +173,38 @@ export class HarnessComputerSide {
     return this.keySink.environment();
   }
 
+  /** Whether a remote key-file write is currently in flight for this session. */
+  get writingKeyFiles(): boolean {
+    return this.keySink.writing();
+  }
+
   /** The session now runs on `connection`: its keys go through its stream. */
   attach(connection: HarnessConnection): void {
+    this.attached = connection;
     this.keySink.use(connection.keyFiles ?? null);
   }
 
   /** The session left its connection (it ended, or the connection went). */
-  detach(): void {
+  detach(connection?: HarnessConnection): void {
+    if (connection && this.attached && this.attached !== connection) {
+      return;
+    }
+    this.attached = undefined;
     this.keySink.use(null);
+  }
+
+  /**
+   * The stream holding this session's key files ended (reclaim, idle release, adapter crash, or stop of an
+   * own-process adapter): forget its files and re-register with the Vault so the next turn writes them anew on the
+   * new stream. Ignores a stale connection when a newer one is already attached.
+   */
+  streamEnded(connection?: HarnessConnection): boolean {
+    if (connection && this.attached && this.attached !== connection) {
+      return false;
+    }
+    this.attached = undefined;
+    this.keySink.invalidate();
+    return true;
   }
 
   /** The session ended for good: its key files leave the computer, then its sink goes. Never throws. */

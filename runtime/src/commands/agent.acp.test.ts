@@ -77,8 +77,25 @@ const runtime: RuntimeEnv = {
   }),
 };
 
+const FIXED_ACP_TURN_NOW_MS = Date.UTC(2026, 6, 6, 13, 30, 15);
+const FIXED_ACP_TURN_TIME_CONTEXT = "[system] time: 1:30:15pm 6/Jul/2026 UTC [/system]";
+
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   return withTempHomeBase(fn, { prefix: "player-one-agent-acp-" });
+}
+
+/**
+ * Pin Date.now() so requestTimestampMs (at command start) and replyTimestampMs
+ * (when building the ACP turn prompt) cannot straddle a UTC minute boundary
+ * under load and append an extra reply time context block.
+ */
+async function withPinnedClock<T>(fn: () => Promise<T>, nowMs = FIXED_ACP_TURN_NOW_MS): Promise<T> {
+  const nowSpy = vi.spyOn(Date, "now").mockReturnValue(nowMs);
+  try {
+    return await fn();
+  } finally {
+    nowSpy.mockRestore();
+  }
 }
 
 function createAcpEnabledConfig(home: string, storePath: string): PlayerOneConfig {
@@ -352,22 +369,24 @@ describe("agentCommand ACP runtime routing", () => {
 
   it("routes ACP sessions through AcpSessionManager instead of embedded agent", async () => {
     await withAcpSessionEnv(async () => {
-      const { runTurn } = await runAcpTurnWithTextDeltas({
-        chunks: ["ACP_", "OK"],
-      });
+      await withPinnedClock(async () => {
+        const { runTurn } = await runAcpTurnWithTextDeltas({
+          chunks: ["ACP_", "OK"],
+        });
 
-      expect(runTurn).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sessionKey: "agent:codex:acp:test",
-          text: expect.stringMatching(/^\[system\] time: .+ UTC \[\/system\]\n\nping$/),
-          mode: "prompt",
-        }),
-      );
-      expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();
-      const hasAckLog = vi
-        .mocked(runtime.log)
-        .mock.calls.some(([first]) => typeof first === "string" && first.includes("ACP_OK"));
-      expect(hasAckLog).toBe(true);
+        expect(runTurn).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionKey: "agent:codex:acp:test",
+            text: `${FIXED_ACP_TURN_TIME_CONTEXT}\n\nping`,
+            mode: "prompt",
+          }),
+        );
+        expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();
+        const hasAckLog = vi
+          .mocked(runtime.log)
+          .mock.calls.some(([first]) => typeof first === "string" && first.includes("ACP_OK"));
+        expect(hasAckLog).toBe(true);
+      });
     });
   });
 
@@ -1455,7 +1474,9 @@ describe("agentCommand ACP runtime routing", () => {
       }
 
       it("ends the lead's brief with Arc's line, on the tail, when an earlier turn ended on the session", async () => {
-        const sent = await briefs({ at: 1, turns: 3, used: 412_000, size: 1_000_000 }, ["lead-chat", "lead-start"]);
+        const sent = await withPinnedClock(() =>
+          briefs({ at: 1, turns: 3, used: 412_000, size: 1_000_000 }, ["lead-chat", "lead-start"]),
+        );
 
         expect(sent).toHaveLength(2);
         for (const text of sent) {
@@ -1729,29 +1750,31 @@ describe("agentCommand ACP runtime routing", () => {
 
   it("allows ACP turns for kimi when policy allowlists kimi", async () => {
     await withTempHome(async (home) => {
-      const storePath = path.join(home, "sessions.json");
-      writeAcpSessionStore(storePath, "kimi");
-      mockConfigWithAcpOverrides(home, storePath, {
-        allowedAgents: ["kimi"],
+      await withPinnedClock(async () => {
+        const storePath = path.join(home, "sessions.json");
+        writeAcpSessionStore(storePath, "kimi");
+        mockConfigWithAcpOverrides(home, storePath, {
+          allowedAgents: ["kimi"],
+        });
+
+        // The harness replies: a turn that says nothing now fails, and this test
+        // is about the policy letting the turn run, not about a blank turn.
+        const runTurn = createRunTurnFromTextDeltas(["pong"]);
+        mockAcpManager({
+          runTurn: (params: unknown) => runTurn(params),
+          resolveSession: ({ sessionKey }) => resolveReadySession(sessionKey, "kimi"),
+        });
+
+        await agentCommand({ message: "ping", sessionKey: "agent:kimi:acp:test" }, runtime);
+
+        expect(runTurn).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionKey: "agent:kimi:acp:test",
+            text: `${FIXED_ACP_TURN_TIME_CONTEXT}\n\nping`,
+          }),
+        );
+        expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();
       });
-
-      // The harness replies: a turn that says nothing now fails, and this test
-      // is about the policy letting the turn run, not about a blank turn.
-      const runTurn = createRunTurnFromTextDeltas(["pong"]);
-      mockAcpManager({
-        runTurn: (params: unknown) => runTurn(params),
-        resolveSession: ({ sessionKey }) => resolveReadySession(sessionKey, "kimi"),
-      });
-
-      await agentCommand({ message: "ping", sessionKey: "agent:kimi:acp:test" }, runtime);
-
-      expect(runTurn).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sessionKey: "agent:kimi:acp:test",
-          text: expect.stringMatching(/^\[system\] time: .+ UTC \[\/system\]\n\nping$/),
-        }),
-      );
-      expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();
     });
   });
 

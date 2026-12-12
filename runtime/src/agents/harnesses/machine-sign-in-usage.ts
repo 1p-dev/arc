@@ -7,6 +7,7 @@
 import { isUsageCooldownActive } from "../../canon/availability.js";
 import {
   MACHINE_SIGN_IN_METADATA,
+  parseMachineSignInPlanAt,
   type MachineSignInProvider,
   machineSignInProfileId,
 } from "../../canon/machine-sign-in.js";
@@ -52,11 +53,13 @@ export function buildOwnSignInUsageEntry(params: {
 }): OwnSignInUsageEntry {
   const { provider, harness, displayName, computer, agentIds, account, resting } = params;
   const plan = account?.metadata?.[MACHINE_SIGN_IN_METADATA.plan];
+  const planAt = plan ? parseMachineSignInPlanAt(account?.metadata) : undefined;
   return {
     provider: harness,
     displayName,
     windows: [],
     ...(plan ? { plan } : {}),
+    ...(planAt !== undefined ? { planObservedAt: planAt } : {}),
     ...(resting ? { resting } : {}),
     profileId: machineSignInProfileId(computer.nodeId, provider),
     signIn: {

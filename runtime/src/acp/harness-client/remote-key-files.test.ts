@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 /** A stream's key verbs, refusing a name the stream would (Sidekick's `valid_key_name`): one folder for its sessions. */
-function stream() {
+function stream(id = "f1") {
   const files = new Map<string, string>();
   const keyFiles: AcpChannelKeyFiles = {
     putKey: async (name, data) => {
@@ -21,7 +21,7 @@ function stream() {
         throw new Error(`refused key name ${name}`);
       }
       files.set(name, Buffer.from(data).toString("utf8"));
-      return `/home/sam/.sidekick/keys/f1/${name}`;
+      return `/home/sam/.sidekick/keys/${id}/${name}`;
     },
     removeKey: async (name) => files.delete(name),
   };
@@ -84,23 +84,98 @@ describe("a harness session's key files on its paired computer", () => {
     expect([...files.values()].toSorted()).toEqual(["material-of-agent:a:acp:1", "material-of-agent:b:acp:1"]);
   });
 
-  it("starts afresh on a new stream, which holds none of the old one's files, so the Vault writes them again", async () => {
-    const first = stream();
-    const second = stream();
+  it("re-opens and writes keys onto the new stream when the Vault runs before the turn after an ended stream", async () => {
+    const first = stream("s1");
+    const second = stream("s2");
+    let currentStream = first;
+    let opens = 0;
     const sink = registerRemoteKeyFileSink({
       sessionKey: "agent:robin:acp:2",
       recipient: "robin",
       tag: "c".repeat(24),
+      open: async () => {
+        opens += 1;
+        sink.use(currentStream.keyFiles);
+        return currentStream.keyFiles;
+      },
+    });
+    const turn1 = await vaultWrites("agent:robin:acp:2");
+    expect(opens).toBe(1);
+    expect(first.files.size).toBe(1);
+    expect(turn1.environment.P1_KEY_FILE_GH).toContain("/s1/");
+
+    // Production order after reclaim / idle release / adapter crash: the old stream ends and its sink is invalidated
+    // before the next turn arrives; the manager then runs ensureRemoteHarnessKeyFiles BEFORE the turn opens the new stream.
+    sink.invalidate();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(first.files.size).toBe(0);
+    expect(sink.environment()).toEqual({});
+    currentStream = second;
+
+    const turn2 = await vaultWrites("agent:robin:acp:2");
+    expect(opens).toBe(2);
+    expect(second.files.size).toBe(1);
+    expect(turn2.environment.P1_KEY_FILE_GH).toContain("/s2/");
+    expect(sink.environment().P1_KEY_FILE_GH).toBe(turn2.environment.P1_KEY_FILE_GH);
+    expect(sink.environment().P1_KEY_FILE_GH).not.toBe(turn1.environment.P1_KEY_FILE_GH);
+  });
+
+  it("reports writing() while a putKey write is in flight", async () => {
+    let releasePut: () => void = () => {};
+    const slow: AcpChannelKeyFiles = {
+      putKey: async (name) => {
+        await new Promise<void>((resolve) => {
+          releasePut = resolve;
+        });
+        return `/home/sam/.sidekick/keys/slow/${name}`;
+      },
+      removeKey: async () => true,
+    };
+    const sink = registerRemoteKeyFileSink({
+      sessionKey: "agent:robin:acp:writing",
+      recipient: "robin",
+      tag: "a1".repeat(12),
+      open: async () => slow,
+    });
+    sink.use(slow);
+    expect(sink.writing()).toBe(false);
+    const pending = vaultWrites("agent:robin:acp:writing");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sink.writing()).toBe(true);
+    releasePut();
+    await pending;
+    expect(sink.writing()).toBe(false);
+  });
+
+  it("does not re-register with the Vault if invalidated after release", () => {
+    const sink = registerRemoteKeyFileSink({
+      sessionKey: "agent:robin:acp:released",
+      recipient: "robin",
+      tag: "e".repeat(24),
+      open: async () => stream("s0").keyFiles,
+    });
+    sink.release();
+    sink.invalidate();
+    expect(hasHarnessKeyFileSink("agent:robin:acp:released")).toBe(false);
+  });
+
+  it("starts afresh when moved directly onto a new shared stream", async () => {
+    const first = stream("s1");
+    const second = stream("s2");
+    const sink = registerRemoteKeyFileSink({
+      sessionKey: "agent:robin:acp:2b",
+      recipient: "robin",
+      tag: "f".repeat(24),
       open: async () => first.keyFiles,
     });
     sink.use(first.keyFiles);
-    await vaultWrites("agent:robin:acp:2");
+    await vaultWrites("agent:robin:acp:2b");
     sink.use(null);
     sink.use(second.keyFiles);
     expect(sink.environment()).toEqual({});
-    await vaultWrites("agent:robin:acp:2");
+    await vaultWrites("agent:robin:acp:2b");
     expect(second.files.size).toBe(1);
-    expect(Object.keys(sink.environment())).toEqual(["P1_KEY_FILE_GH"]);
+    expect(sink.environment().P1_KEY_FILE_GH).toContain("/s2/");
   });
 
   // Security review of arc/ha-int 60122f12a3, M7: on a laptop whose Claude adapter also served another session, a

@@ -121,6 +121,8 @@ export type ProviderUsageSnapshot = {
   /** Provider-reported prepaid or extra-usage balance, when no quota denominator exists. */
   balance?: ProviderUsageBalance;
   plan?: string;
+  /** Time `plan` was last observed from the provider or session (epoch ms). */
+  planObservedAt?: number;
   /** Standard per-profile status reported by provider or virtual-account adapter. */
   status?: "active" | "cooling" | "blocked" | "needs-sign-in" | "disabled" | "error" | (string & {});
   error?: string;

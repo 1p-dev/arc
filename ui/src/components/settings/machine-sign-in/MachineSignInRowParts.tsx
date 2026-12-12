@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Check, CircleAlert, Laptop, UserX } from "lucide-react";
 import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
+import { fmtDateTime } from "@/components/provider-detail/account-facts";
 import { usageBarColor } from "@/components/UsageBar";
 import type { ProviderUsageWindow } from "@/gateway/providerUsage";
 import type { MachineSignInRow, MachineSignInStatus } from "@/lib/machineSignIn";
@@ -71,7 +72,14 @@ export function MachineSignInIdentity({ row, plan, computer }: { row: MachineSig
       </span>,
     );
   }
-  if (plan) parts.push(<span key="plan" data-machine-plan>{plan}</span>);
+  if (plan) {
+    const lastRead = fmtDateTime(row.planAt);
+    parts.push(
+      <span key="plan" data-machine-plan>
+        {lastRead ? `${plan} (last read ${lastRead})` : plan}
+      </span>,
+    );
+  }
   parts.push(
     <span key="computer" className="inline-flex min-w-0 items-center gap-1" data-machine-computer>
       <Laptop aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
