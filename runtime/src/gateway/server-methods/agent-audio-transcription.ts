@@ -21,6 +21,7 @@ import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { prepareAudioForTranscription } from "../../media-understanding/audio-silence.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
   transcribeWithRecordingChain,
@@ -138,6 +139,7 @@ export type TranscribeAudioAttachmentsParams = {
   workspaceRoot?: string;
   log?: { info?: (msg: string) => void; warn?: (msg: string) => void };
   transcribeFile?: AudioFileTranscriber;
+  prepareAudio?: typeof prepareAudioForTranscription;
   /**
    * The turn the recording is transcribed for (T-1207): read at the door by the dictation rule
    * (`resolveDictationTurnUseContext`), so a transcriber account off for other people's use never hears an outsider's
@@ -178,6 +180,7 @@ async function transcribeAllAudio(params: TranscribeAudioAttachmentsParams): Pro
   }
 
   const transcribeFile = params.transcribeFile ?? transcribeAudioFileWithProvider;
+  const prepareAudio = params.prepareAudio ?? prepareAudioForTranscription;
   const transcripts: string[] = [];
   const agentDir = params.agentDir ?? (params.agentId ? resolveAgentDir(params.cfg, params.agentId) : undefined);
   // Every clip here is a recording that IS the message (the callers keep
@@ -195,7 +198,7 @@ async function transcribeAllAudio(params: TranscribeAudioAttachmentsParams): Pro
       const mime = att.mimeType || "audio/webm";
       // Every provider in the chain gets the same hint; the next is tried only
       // when one cannot serve on its account (recording-transcriber.ts).
-      const transcribeAt = (filePath: string) =>
+      const transcribeAt = (filePath: string, targetMime: string) =>
         transcribeWithRecordingChain(
           chain,
           (transcriber) =>
@@ -203,14 +206,43 @@ async function transcribeAllAudio(params: TranscribeAudioAttachmentsParams): Pro
               filePath,
               cfg: params.cfg,
               agentDir,
-              mime,
+              mime: targetMime,
               ...transcriber,
               ...(language ? { language } : {}),
             }),
           params.log,
         );
 
-      let result: Awaited<ReturnType<AudioFileTranscriber>>;
+      const transcribePrepared = async (
+        sourcePath: string,
+        fileName: string,
+      ): Promise<{
+        result?: Awaited<ReturnType<AudioFileTranscriber>>;
+        trimmedMs: number;
+        skippedNoSpeech?: true;
+      }> => {
+        const prepared = await prepareAudio({ filePath: sourcePath, fileName });
+        if (prepared.kind === "silence") {
+          return { trimmedMs: 0, skippedNoSpeech: true };
+        }
+        if (prepared.kind === "trimmed") {
+          const trimmedResult = await withTempDownloadPath(
+            { prefix: "webchat-voice-trim", fileName: prepared.fileName },
+            async (trimmedPath) => {
+              await fs.writeFile(trimmedPath, prepared.buffer);
+              return await transcribeAt(trimmedPath, prepared.mime);
+            },
+          );
+          return { result: trimmedResult, trimmedMs: prepared.trimmedMs };
+        }
+        return { result: await transcribeAt(sourcePath, mime), trimmedMs: 0 };
+      };
+
+      let outcome: {
+        result?: Awaited<ReturnType<AudioFileTranscriber>>;
+        trimmedMs: number;
+        skippedNoSpeech?: true;
+      };
       let sourceBytes: number;
       if (att.kind === "workspace") {
         // Already on disk in the agent's own workspace. Resolve it through the
@@ -227,28 +259,33 @@ async function transcribeAllAudio(params: TranscribeAudioAttachmentsParams): Pro
           workspaceRoot: params.workspaceRoot!,
         });
         sourceBytes = resolved.size;
-        result = await transcribeAt(resolved.filePath);
+        outcome = await transcribePrepared(resolved.filePath, att.fileName || "recording.webm");
       } else {
         const buf = Buffer.from(att.content, "base64");
         sourceBytes = buf.length;
-        result = await withTempDownloadPath(
+        outcome = await withTempDownloadPath(
           {
             prefix: "webchat-voice",
             fileName: att.fileName || "recording.webm",
           },
           async (filePath) => {
             await fs.writeFile(filePath, buf);
-            return await transcribeAt(filePath);
+            return await transcribePrepared(filePath, att.fileName || "recording.webm");
           },
         );
       }
 
-      const transcript = result.text?.trim();
+      if (outcome.skippedNoSpeech) {
+        params.log?.info?.(`audio: ${sourceBytes} bytes skipped=no_speech`);
+        continue;
+      }
+      const result = outcome.result;
+      const transcript = result?.text?.trim();
       if (transcript) {
         transcripts.push(transcript);
         // Metadata only: who transcribed it and whether a language was sent, never the text.
         params.log?.info?.(
-          `audio: transcribed ${sourceBytes} bytes -> ${transcript.length} chars (provider=${result.provider ?? "?"} model=${result.model ?? "?"} language=${language ?? "detected"})`,
+          `audio: transcribed ${sourceBytes} bytes -> ${transcript.length} chars (provider=${result?.provider ?? "?"} model=${result?.model ?? "?"} language=${language ?? "detected"} trimmedMs=${outcome.trimmedMs})`,
         );
       }
     } catch (err) {

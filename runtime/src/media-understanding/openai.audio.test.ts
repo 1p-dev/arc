@@ -6,6 +6,7 @@ import {
   createRequestCaptureJsonFetch,
   installPinnedHostnameTestHooks,
 } from "./audio.test-helpers.js";
+import { extractWhisperVerboseTranscript, transcribeOpenAiCompatibleAudio } from "./openai-compatible-audio.js";
 
 installPinnedHostnameTestHooks();
 
@@ -83,5 +84,94 @@ describe("transcribeOpenAiAudio", () => {
         fetchFn,
       }),
     ).rejects.toThrow("Audio transcription response missing text");
+  });
+
+  it("does not send verbose_json on OpenAI gpt-transcribe requests", async () => {
+    const { fetchFn, getRequest } = createRequestCaptureJsonFetch({ text: "hello" });
+
+    await transcribeOpenAiAudio({
+      buffer: Buffer.from("audio-bytes"),
+      fileName: "voice.wav",
+      apiKey: "test-key",
+      timeoutMs: 1234,
+      fetchFn,
+    });
+    const form = getRequest().init?.body as FormData;
+    expect(form.get("response_format")).toBeNull();
+    expect(form.get("temperature")).toBeNull();
+  });
+});
+
+describe("Whisper verbose_json no-speech segment gate (T-1212)", () => {
+  it("drops trailing hallucinated segments flagged by high no_speech_prob", async () => {
+    const { fetchFn, getRequest } = createRequestCaptureJsonFetch({
+      text: "Does that make sense? Thank you.",
+      segments: [
+        { text: " Does that make sense?", no_speech_prob: 0.04, avg_logprob: -0.22 },
+        { text: " Thank you.", no_speech_prob: 0.91, avg_logprob: -0.85 },
+      ],
+    });
+
+    const result = await transcribeOpenAiCompatibleAudio({
+      buffer: Buffer.from("audio-bytes"),
+      fileName: "chunk.webm",
+      apiKey: "test-key",
+      timeoutMs: 1234,
+      defaultBaseUrl: "https://api.groq.com/openai/v1",
+      defaultModel: "whisper-large-v3-turbo",
+      verboseJson: true,
+      fetchFn,
+    });
+
+    const form = getRequest().init?.body as FormData;
+    expect(form.get("response_format")).toBe("verbose_json");
+    expect(form.get("temperature")).toBe("0");
+    expect(result.text).toBe("Does that make sense?");
+  });
+
+  it("keeps a genuinely spoken 'Thank you.' or 'Okay.' when no_speech_prob is low (no word filter)", () => {
+    const res = extractWhisperVerboseTranscript({
+      text: "Thank you. Okay.",
+      segments: [
+        { text: " Thank you.", no_speech_prob: 0.03, avg_logprob: -0.18 },
+        { text: " Okay.", no_speech_prob: 0.08, avg_logprob: -0.25 },
+      ],
+    });
+    expect(res).toEqual({ text: "Thank you. Okay.", droppedSegments: 0, usedSegments: true });
+  });
+
+  it("drops moderate no_speech_prob segments with low avg_logprob and returns empty text when all segments are non-speech", async () => {
+    const { fetchFn } = createRequestCaptureJsonFetch({
+      text: "Okay.",
+      segments: [{ text: " Okay.", no_speech_prob: 0.68, avg_logprob: -1.35 }],
+    });
+
+    const result = await transcribeOpenAiCompatibleAudio({
+      buffer: Buffer.from("audio-bytes"),
+      fileName: "silent-tail.webm",
+      apiKey: "test-key",
+      timeoutMs: 1234,
+      defaultBaseUrl: "https://api.groq.com/openai/v1",
+      defaultModel: "whisper-large-v3-turbo",
+      verboseJson: true,
+      fetchFn,
+    });
+    expect(result.text).toBe("");
+  });
+
+  it("falls back cleanly to payload.text when an endpoint or proxy returns plain JSON without segments", async () => {
+    const { fetchFn } = createRequestCaptureJsonFetch({ text: "plain proxy answer" });
+
+    const result = await transcribeOpenAiCompatibleAudio({
+      buffer: Buffer.from("audio-bytes"),
+      fileName: "note.ogg",
+      apiKey: "test-key",
+      timeoutMs: 1234,
+      defaultBaseUrl: "https://api.groq.com/openai/v1",
+      defaultModel: "whisper-large-v3-turbo",
+      verboseJson: true,
+      fetchFn,
+    });
+    expect(result.text).toBe("plain proxy answer");
   });
 });
