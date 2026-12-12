@@ -217,13 +217,41 @@ describe("what the observer sees", () => {
         Arguments: { query: "rules", repos: ["1p-dev/arc"] },
       }),
     });
-    observer.heard(call("git -C ~/workspace status", "execute"));
+    expect(observer.view.searchedInGeneration).toBe(true);
+    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
     expect(observer.view.unsearchedRepos).toBeUndefined();
 
-    // Usage drop to under half signals compaction and forgets the searched set.
+    // Usage drop to under half signals compaction, forgets the searched set, and resets searchedInGeneration.
     observer.heard(usage(120_000));
     expect(observer.view.generation).toBe(1);
-    observer.heard(call("git -C ~/workspace status", "execute"));
+    expect(observer.view.searchedInGeneration).toBeUndefined();
+    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
     expect(observer.view.unsearchedRepos).toEqual([{ display: "arc", bare: "arc" }]);
+
+    // Listing named_sources does not mark searchedInGeneration; a plain search does.
+    observer.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "a2",
+      title: "MCP Tool context_search",
+      kind: "execute",
+      rawInput: JSON.stringify({
+        ServerName: "player-one",
+        ToolName: "context_search",
+        Arguments: { action: "named_sources" },
+      }),
+    });
+    expect(observer.view.searchedInGeneration).toBeUndefined();
+    observer.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "a3",
+      title: "MCP Tool context_search",
+      kind: "execute",
+      rawInput: JSON.stringify({
+        ServerName: "player-one",
+        ToolName: "context_search",
+        Arguments: { query: "harness nudge" },
+      }),
+    });
+    expect(observer.view.searchedInGeneration).toBe(true);
   });
 });

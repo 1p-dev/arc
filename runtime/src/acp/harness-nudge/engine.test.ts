@@ -436,9 +436,9 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     expect(sent[1]?.chatText).toContain("1p-dev/arc");
   });
 
-  it("consults #1265 searchedRepos fallback only when R2 is due in generation 0, never on heard() or after compaction", async () => {
+  it("consults #1265 searchedRepos fallback in generation 0 and after a post-compaction search, never before searching after compaction", async () => {
     const readSearchedRepos = vi.fn(() => ["1p-dev/arc"]);
-    const { nudges, sent } = r2Engine({ readSearchedRepos });
+    const { nudges, sent, harness } = r2Engine({ readSearchedRepos });
 
     // Non-git calls never touch the fallback.
     nudges.heard(call("Read file"));
@@ -446,7 +446,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     await nudges.atSeam();
     expect(readSearchedRepos).not.toHaveBeenCalled();
 
-    // Git call on 1p-dev/arc triggers the fallback once, which absorbs 1p-dev/arc and suppresses R2.
+    // Git call on 1p-dev/arc triggers the fallback once in generation 0, absorbs 1p-dev/arc, and suppresses R2.
     nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
     expect(readSearchedRepos).not.toHaveBeenCalled();
     await nudges.atSeam();
@@ -454,17 +454,47 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     expect(sent).toEqual([]);
 
     // Subsequent calls on 1p-dev/arc are already in the observer's set and don't call the fallback again.
-    nudges.heard(call("git -C ~/workspace status", "execute"));
+    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
     await nudges.atSeam();
     expect(readSearchedRepos).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([]);
 
-    // After compaction, stale pre-compaction SessionEntry.searchedRepos is not consulted so R2 re-arms.
+    // After compaction with NO search yet (or only named_sources), stale pre-compaction store is NOT read so R2 re-arms.
     nudges.heard({ sessionUpdate: "tool_call", toolCallId: "c1", title: "Compact conversation", kind: "think" });
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "ns1",
+      title: harness.acp.memorySearchCall!.title,
+      kind: "other",
+      rawInput: { action: "named_sources" },
+    });
     nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
     await nudges.atSeam();
     expect(readSearchedRepos).toHaveBeenCalledTimes(1);
     expect(sent.map((n) => n.rule)).toEqual(["R2"]);
+
+    // After a second compaction followed by a plain or Fold-UUID context_search (no `repos` param), the fallback runs
+    // once at the seam and prevents a false nudge for 1p-dev/arc while still nudging an unsearched repo.
+    nudges.heard({ sessionUpdate: "tool_call", toolCallId: "c2", title: "Compact conversation", kind: "think" });
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "s-plain",
+      title: harness.acp.memorySearchCall!.title,
+      kind: "other",
+      rawInput: {
+        query: "harness nudge",
+        sources: ["fold-community://host.example.com/00000000-0000-4000-8000-000000000000"],
+      },
+    });
+    nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    await nudges.atSeam();
+    expect(readSearchedRepos).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(1);
+
+    nudges.heard(call("git -C ~/repos/Acme.Orders.Coop diff", "execute"));
+    await nudges.atSeam();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.chatText).toContain("Acme.Orders.Coop");
   });
 
   it("does not starve R1 or drift when R2 fires first", async () => {

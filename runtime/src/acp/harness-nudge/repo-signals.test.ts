@@ -4,14 +4,19 @@ import {
   extractSearchedReposFromSearchCall,
   extractTouchedReposFromCommand,
   extractTouchedReposFromUpdate,
+  isActualMemorySearchAction,
+  isExcludedRecordRepo,
+  MAX_COMMAND_SCAN_CHARS,
   normalizeSearchedRepo,
   repoMatchesSearched,
 } from "./repo-signals.js";
 
 /**
  * Pure repo-signal parsing and normalisation for harness nudge R2 (`repo-signals.ts`):
- * `context_search` `rawInput` across Claude Code, Codex and Antigravity; `gh -R`, `gh api`, `git -C`, `cd && git`,
- * worktree paths; non-git calls and untrusted text left untouched.
+ * `context_search` `rawInput` across Claude Code, Codex and Antigravity; `gh -R`, `gh api`, `gh repo clone`,
+ * `git -C`, `cd`/`Push-Location`/`Set-Location`, explicit worktree and `repos/<repo>` paths; PowerShell `$var =`
+ * and Windows backslashes; record repo exclusions (`*-arc`, `private-repo`); non-git calls, arbitrary paths,
+ * heredoc bodies and untrusted text left untouched.
  */
 
 describe("extractSearchedReposFromSearchCall", () => {
@@ -43,13 +48,17 @@ describe("extractSearchedReposFromSearchCall", () => {
         rawInput: JSON.stringify({
           ServerName: "player-one",
           ToolName: "context_search",
-          Arguments: { query: "tasks", repos: ["example-org/private-repo"], sources: ["fold:1p", "arc://host.example.com/1234"] },
+          Arguments: { query: "tasks", repos: ["1p-dev/arc"], sources: ["fold:1p", "arc://host.example.com/1234"] },
         }),
       }),
-    ).toEqual([{ full: "example-org/private-repo", bare: "arc-arc" }, { bare: "1p" }]);
+    ).toEqual([{ full: "1p-dev/arc", bare: "arc" }, { bare: "1p" }]);
   });
 
-  it("returns empty for named_sources/read calls or missing rawInput", () => {
+  it("distinguishes real search actions from named_sources and read actions", () => {
+    expect(isActualMemorySearchAction({ rawInput: { query: "rules" } })).toBe(true);
+    expect(isActualMemorySearchAction({ rawInput: { sources: ["fold-community://fold.example/uuid"] } })).toBe(true);
+    expect(isActualMemorySearchAction({ rawInput: { action: "named_sources" } })).toBe(false);
+    expect(isActualMemorySearchAction({ rawInput: { Arguments: { action: "read", path: "a.md" } } })).toBe(false);
     expect(extractSearchedReposFromSearchCall({ rawInput: { action: "named_sources" } })).toEqual([]);
     expect(extractSearchedReposFromSearchCall({})).toEqual([]);
   });
@@ -76,8 +85,9 @@ describe("extractRepoFromPath", () => {
     ["/home/dev/repos/Acme.Finder-wt/net11", "Acme.Finder", "acme.finder"],
     ["~/repos/Acme.Shops.Coop", "Acme.Shops.Coop", "acme.shops.coop"],
     ["~/repos/Acme.Shops.Coop/src/api", "Acme.Shops.Coop", "acme.shops.coop"],
-    ["~/workspace", "arc", "arc"],
-  ])("parses %s as %s", (dir, display, bare) => {
+    ["repos\\Acme.Orders.Coop", "Acme.Orders.Coop", "acme.orders.coop"],
+    ["C:\\Users\\dev\\repos\\Acme.Kit.Libraries", "Acme.Kit.Libraries", "acme.kit.libraries"],
+  ])("parses explicit worktree or repos path %s as %s", (dir, display, bare) => {
     expect(extractRepoFromPath(dir)).toEqual({ display, bare });
   });
 
@@ -85,32 +95,49 @@ describe("extractRepoFromPath", () => {
     ".",
     "..",
     "/tmp/scratch-dir",
+    "/var/tmp/arc2",
+    "/home/operator/repos/1p",
+    "~/workspace/extensions/telegram",
+    "runtime/src/acp",
     "/home/dev/.player-one/agents/agy-pc/wt-T-1212-r2-unsearched-repo",
+    "wt\\Acme.Kit.Libraries-task",
     "$REPO_DIR",
     "/home/dev/work/runtime",
-  ])("skips ambiguous or non-repo path %s", (dir) => {
+  ])("skips ambiguous, non-repo, or arbitrary subdir path %s", (dir) => {
     expect(extractRepoFromPath(dir)).toBeNull();
   });
 });
 
 describe("extractTouchedReposFromCommand", () => {
-  it("parses gh -R, --repo, gh api repos/..., and GitHub URLs", () => {
+  it("parses gh -R, --repo (including host/owner/repo), gh api repos/..., gh repo clone, and GitHub URLs", () => {
     expect(extractTouchedReposFromCommand("gh pr view 1265 -R 1p-dev/arc")).toEqual([
+      { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" },
+    ]);
+    expect(extractTouchedReposFromCommand("gh pr view 1 -R github.com/1p-dev/arc")).toEqual([
       { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" },
     ]);
     expect(extractTouchedReposFromCommand("~/.local/bin/gh issue list --repo=Acme-Org/Acme.Orders.Coop")).toEqual([
       { display: "Acme-Org/Acme.Orders.Coop", full: "acme-org/acme.orders.coop", bare: "acme.orders.coop" },
     ]);
-    expect(
-      extractTouchedReposFromCommand('gh api "repos/example-org/private-repo/contents/arc-000000000000/tasks/T-1212.md"'),
-    ).toEqual([{ display: "example-org/private-repo", full: "example-org/private-repo", bare: "arc-arc" }]);
+    expect(extractTouchedReposFromCommand('gh api "repos/1p-dev/arc/contents/runtime/package.json"')).toEqual([
+      { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" },
+    ]);
+    expect(extractTouchedReposFromCommand("gh repo clone Acme-Org/Acme.Orders.Coop")).toEqual([
+      { display: "Acme-Org/Acme.Orders.Coop", full: "acme-org/acme.orders.coop", bare: "acme.orders.coop" },
+    ]);
     expect(extractTouchedReposFromCommand("gh pr view https://github.com/1p-dev/arc/pull/1265")).toEqual([
       { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" },
     ]);
   });
 
-  it("parses git -C, worktree folders, cd && git, git clone, and chained commands", () => {
+  it("parses git -C, worktree folders, cd && git, git clone URL, Windows paths, and chained commands", () => {
     expect(extractTouchedReposFromCommand("git -C ~/repos/Acme.Orders.Coop status")).toEqual([
+      { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
+    ]);
+    expect(extractTouchedReposFromCommand("git -C repos\\Acme.Orders.Coop log -5")).toEqual([
+      { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
+    ]);
+    expect(extractTouchedReposFromCommand('git -C "C:\\Users\\dev\\repos\\Acme.Orders.Coop" status')).toEqual([
       { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
     ]);
     expect(extractTouchedReposFromCommand("git -C ~/workspace/.worktrees/T-1212-r2 diff --stat")).toEqual([
@@ -128,6 +155,57 @@ describe("extractTouchedReposFromCommand", () => {
       { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" },
       { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
     ]);
+  });
+
+  it("parses PowerShell variable assignments and Push-Location / Set-Location", () => {
+    expect(
+      extractTouchedReposFromCommand("$nocBody = gh pr view 27 --repo Acme-Org/Acme.Status.Global --json body"),
+    ).toEqual([
+      { display: "Acme-Org/Acme.Status.Global", full: "acme-org/acme.status.global", bare: "acme.status.global" },
+    ]);
+    expect(extractTouchedReposFromCommand("$pr = $(gh pr view 1265 -R 1p-dev/arc)")).toEqual([
+      { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" },
+    ]);
+    expect(extractTouchedReposFromCommand("Push-Location C:\\repos\\Acme.Kit.Libraries; git status")).toEqual([
+      { display: "Acme.Kit.Libraries", bare: "acme.kit.libraries" },
+    ]);
+    expect(extractTouchedReposFromCommand("Set-Location -Path ~/repos/Acme.Orders.Coop; git diff")).toEqual([
+      { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
+    ]);
+    // Unmapped wt\... PowerShell worktree path produces no bogus repo name.
+    expect(extractTouchedReposFromCommand("Push-Location wt\\Acme.Kit.Libraries-fix; git add -A; git push")).toEqual([]);
+  });
+
+  it("excludes *-arc record repos and private-repo (matching repo-check.md)", () => {
+    expect(isExcludedRecordRepo({ bare: "arc-arc" })).toBe(true);
+    expect(isExcludedRecordRepo({ bare: "ops-arc" })).toBe(true);
+    expect(isExcludedRecordRepo({ bare: "private-repo" })).toBe(true);
+    expect(isExcludedRecordRepo({ bare: "arc" })).toBe(false);
+
+    expect(extractTouchedReposFromCommand("cd /home/operator/repos/arc-arc && timeout 60 git pull")).toEqual([]);
+    expect(
+      extractTouchedReposFromCommand('gh api "repos/example-org/private-repo/contents/arc-000000000000/tasks/T-1212.md"'),
+    ).toEqual([]);
+    expect(extractTouchedReposFromCommand("gh pr view 10 -R example-org/private-repo")).toEqual([]);
+    expect(extractTouchedReposFromCommand("git -C ~/repos/private-repo log -5")).toEqual([]);
+  });
+
+  it("skips local clone paths, legacy 1p folder, arbitrary subdirs, heredoc bodies, and text past scan cap", () => {
+    expect(extractTouchedReposFromCommand("git clone /home/operator/repos/arc /var/tmp/arc2")).toEqual([]);
+    expect(extractTouchedReposFromCommand("git -C /home/operator/repos/1p log -1")).toEqual([]);
+    expect(extractTouchedReposFromCommand("cd ~/workspace/extensions/telegram && git diff")).toEqual([]);
+    expect(extractTouchedReposFromCommand("git -C runtime/src/acp diff")).toEqual([]);
+    expect(
+      extractTouchedReposFromCommand(
+        "cat <<'EOF'\ngit -C ~/repos/FakeRepo status\ngh pr view 1 -R fake/repo\nEOF\necho done",
+      ),
+    ).toEqual([]);
+    const hugeBody = "x".repeat(MAX_COMMAND_SCAN_CHARS + 500);
+    expect(
+      extractTouchedReposFromCommand(
+        `gh pr create --repo 1p-dev/arc --body "${hugeBody}" ; git -C ~/repos/LateRepo status`,
+      ),
+    ).toEqual([{ display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" }]);
   });
 
   it("leaves non-git calls, plain git status without dir, and quoted strings untouched", () => {

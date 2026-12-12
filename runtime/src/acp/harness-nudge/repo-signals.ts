@@ -3,12 +3,14 @@
  * - reads searched repository names from a `context_search` tool call's `rawInput` (`repos`, plus `fold:<slug>` in
  *   `sources`), across Claude Code (`rawInput.repos`), Codex (`rawInput.arguments.repos`) and Antigravity
  *   (`rawInput.repos` and lazy `rawInput.Arguments.repos`),
- * - reads touched repository names from an execute tool call's command (`gh -R`/`--repo`, `gh api repos/...`, GitHub
- *   URLs on `gh`, `git -C <dir>`, `cd <dir> && git ...`, `git clone <url>`, and worktree folder paths),
- * - normalises names through `parseRepoQuery` (`search/sources/repos.ts`) so R2 matches `#1265` and `context_search`.
+ * - reads touched repository names from an execute tool call's command (`gh -R`/`--repo`, `gh api repos/...`,
+ *   `gh repo clone`, GitHub URLs on `gh`, `git -C <dir>`, `cd`/`Push-Location`/`Set-Location <dir> && git ...`,
+ *   `git clone <url>`, and explicit worktree/`repos/<repo>` path markers),
+ * - normalises names through `parseRepoQuery` (`search/sources/repos.ts`) so R2 matches `#1265` and `context_search`,
+ * - excludes `*-arc` record repos and `private-repo` (matching `coders-repo-memory/repo-check.md`).
  *
- * Pure: no filesystem I/O, no `git` subprocess, no clock. Worktree folders whose path does not name a repository
- * (such as `wt-<task>` outside `<repo>/.worktrees/`) are skipped rather than guessed or probed on disk.
+ * Pure: no filesystem I/O, no `git` subprocess, no clock. Arbitrary directory basenames and task-only `wt-*` folders
+ * are skipped rather than guessed or probed on disk so false nudges stay near zero.
  */
 
 import { parseRepoQuery } from "../../search/sources/repos.js";
@@ -35,8 +37,11 @@ export type TouchedRepo = NormalizedRepo & {
 
 const EMPTY_TOUCHED: readonly TouchedRepo[] = [];
 
+/** Cap command scanning length so huge PR/commit bodies never add parsing cost. */
+export const MAX_COMMAND_SCAN_CHARS = 2_048;
+
 /** Fast pre-check so non-git/gh shell titles pay one regex test and zero allocations. */
-const HAS_GIT_OR_GH = /(?:^|[\s;&|(`'"/])(?:git|gh)(?=\s)/;
+const HAS_GIT_OR_GH = /(?:^|[\s;&|(`'"/=])(?:git|gh)(?=\s)/i;
 
 /** Strict ASCII characters permitted in a validated repository segment (matches `repository-facts.ts`). */
 const SAFE_REPO_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
@@ -45,8 +50,18 @@ const GH_API_REPOS_PATH = /^\/?repos\/([A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A
 const GITHUB_URL_REPO =
   /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*)(?:\/|\.git|\?|$)/i;
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const PS_VAR_NAME = /^\$[A-Za-z_][A-Za-z0-9_]*$/;
+const PS_VAR_ASSIGN = /^\$[A-Za-z_][A-Za-z0-9_]*=$/;
+const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 
-/** Generic path basenames that never identify a repository on their own. */
+/** Characters that a backslash escapes outside quotes (everything else keeps `\` for Windows paths). */
+const BASH_ESCAPE_NEXT = new Set([" ", "\t", "\r", "\n", "'", '"', ";", "&", "|", "<", ">", "(", ")", "$", "`", "\\"]);
+const DOUBLE_QUOTE_ESCAPE_NEXT = new Set(['"', "\\", "$", "`", "\n"]);
+
+/** Shell/PowerShell directory-change commands whose target directory applies to a chained `git` call. */
+const CD_COMMANDS: ReadonlySet<string> = new Set(["cd", "chdir", "pushd", "push-location", "set-location", "sl"]);
+
+/** Non-repo or legacy alias directory names skipped even under `repos/<name>` or worktree markers. */
 const NON_REPO_BASENAMES: ReadonlySet<string> = new Set([
   ".",
   "..",
@@ -117,9 +132,26 @@ function lastSegment(full: string): string {
   return slash >= 0 ? full.slice(slash + 1) : full;
 }
 
+/** Strips a leading `host/` segment containing a dot (e.g. `github.com/owner/repo` -> `owner/repo`). */
+function stripLeadingHost(full: string): string {
+  const segments = full.split("/");
+  if (segments.length >= 3 && segments[0].includes(".")) {
+    return segments.slice(1).join("/");
+  }
+  return full;
+}
+
 /** Stable map key for deduplicating `NormalizedRepo` entries. */
 export function repoKey(repo: NormalizedRepo): string {
   return repo.full ?? repo.bare;
+}
+
+/**
+ * Record/plan repositories excluded from R2 nudges (matching `coders-repo-memory/repo-check.md`):
+ * `*-arc` record repos (`arc-arc`, `ops-arc`, `local-arc`, ...) and `private-repo`.
+ */
+export function isExcludedRecordRepo(repo: Pick<NormalizedRepo, "bare">): boolean {
+  return repo.bare.endsWith("-arc") || repo.bare === "private-repo";
 }
 
 /** Normalise a repository name or `fold:<slug>` reference the same way `context_search` and `#1265` do. */
@@ -140,7 +172,8 @@ export function normalizeSearchedRepo(raw: string): NormalizedRepo | null {
     return null;
   }
   if (parsed.kind === "full") {
-    return { full: parsed.full, bare: lastSegment(parsed.full) };
+    const full = stripLeadingHost(parsed.full);
+    return { full, bare: lastSegment(full) };
   }
   return { bare: parsed.repo };
 }
@@ -184,12 +217,7 @@ function parseRawInputObject(raw: unknown): Fields | undefined {
   }
 }
 
-/**
- * Extracts searched repositories from a `context_search` ACP update's `rawInput`.
- * Supports Claude Code (`rawInput.repos`), Codex (`rawInput.arguments.repos`) and Antigravity
- * (`rawInput.repos` and lazy `rawInput.Arguments.repos`), plus `fold:<slug>` entries in `sources`.
- */
-export function extractSearchedReposFromSearchCall(update: Fields): NormalizedRepo[] {
+function searchPayloadContainers(update: Fields): Fields[] {
   const input = parseRawInputObject(update.rawInput);
   if (!input) {
     return [];
@@ -200,6 +228,33 @@ export function extractSearchedReposFromSearchCall(update: Fields): NormalizedRe
   }
   if (isFields(input.Arguments)) {
     containers.push(input.Arguments);
+  }
+  return containers;
+}
+
+/**
+ * Whether a `context_search` call actually performed a search (rather than listing `named_sources` or `read`ing a
+ * single hit), used to decide whether post-compaction R2 may consult `#1265`'s `SessionEntry.searchedRepos`.
+ */
+export function isActualMemorySearchAction(update: Fields): boolean {
+  for (const container of searchPayloadContainers(update)) {
+    const action = container.action;
+    if (action === "named_sources" || action === "read") {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Extracts searched repositories from a `context_search` ACP update's `rawInput`.
+ * Supports Claude Code (`rawInput.repos`), Codex (`rawInput.arguments.repos`) and Antigravity
+ * (`rawInput.repos` and lazy `rawInput.Arguments.repos`), plus `fold:<slug>` entries in `sources`.
+ */
+export function extractSearchedReposFromSearchCall(update: Fields): NormalizedRepo[] {
+  const containers = searchPayloadContainers(update);
+  if (containers.length === 0) {
+    return [];
   }
   const out: NormalizedRepo[] = [];
   const seen = new Set<string>();
@@ -269,12 +324,23 @@ function preserveCaseFull(raw: string, normalizedFull: string): string {
         .replace(/\.git$/i, "");
     }
   }
+  text = stripLeadingHost(text);
   return text.toLowerCase() === normalizedFull ? text : normalizedFull;
+}
+
+function isLocalPathLike(raw: string): boolean {
+  return raw.startsWith("/") || raw.startsWith("~") || raw.startsWith(".") || WINDOWS_DRIVE_PATH.test(raw);
 }
 
 function extractRepoFromSpec(raw: string): TouchedRepo | null {
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.startsWith("-") || trimmed.includes("$") || trimmed.includes("`")) {
+  if (
+    !trimmed ||
+    trimmed.startsWith("-") ||
+    trimmed.includes("$") ||
+    trimmed.includes("`") ||
+    isLocalPathLike(trimmed)
+  ) {
     return null;
   }
   // GitHub web URL such as https://github.com/owner/repo/pull/123
@@ -289,20 +355,20 @@ function extractRepoFromSpec(raw: string): TouchedRepo | null {
     return null;
   }
   if (parsed.kind === "full") {
-    const display = preserveCaseFull(trimmed, parsed.full);
-    return makeTouchedRepo(display, { full: parsed.full, bare: lastSegment(parsed.full) });
+    const full = stripLeadingHost(parsed.full);
+    const display = preserveCaseFull(trimmed, full);
+    return makeTouchedRepo(display, { full, bare: lastSegment(full) });
   }
   const bareDisplay = trimmed.replace(/\.git$/i, "").split("@")[0] ?? parsed.repo;
   return makeTouchedRepo(bareDisplay, { bare: parsed.repo });
 }
 
 /**
- * Extracts a repository name from a filesystem path passed to `git -C` or `cd ... && git`, using pure path
- * conventions (zero filesystem I/O, zero `git` spawns):
+ * Extracts a repository name from a filesystem path passed to `git -C` or `cd`/`Push-Location ... && git`, using
+ * explicit path conventions only (zero filesystem I/O, zero `git` spawns, no arbitrary basename guessing):
  * 1. Worktree layouts: `<repo>/.worktrees/...`, `<repo>/.git/worktrees/...`, `<repo>/worktrees/...`,
  *    `<repo>-worktrees/...`, `<repo>-wt/...`.
- * 2. Known clone root: `.../repos/<repo>(/...)`.
- * 3. Directory basename, skipping generic non-repo segments and task-only `wt-*` folders.
+ * 2. Known clone root: `.../repos/<repo>(/...)` (excluding `/tmp`, `/var/tmp`, `NON_REPO_BASENAMES`, and `wt-*`).
  */
 export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
   const trimmed = rawPath.trim();
@@ -325,7 +391,7 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
     return null;
   }
 
-  // Pass 1: explicit worktree directory markers take precedence over `/tmp` and basename rules.
+  // Pass 1: explicit worktree directory markers.
   for (let i = 0; i < parts.length; i += 1) {
     const seg = parts[i];
     if (seg === ".worktrees" && i > 0) {
@@ -343,51 +409,52 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
     }
   }
 
-  // Skip scratch paths under `/tmp/...` when no explicit worktree marker was present.
-  if (normalized.startsWith("/tmp/") || normalized === "/tmp") {
+  // Skip scratch paths under `/tmp/...` and `/var/tmp/...` when no explicit worktree marker was present.
+  if (
+    normalized === "/tmp" ||
+    normalized.startsWith("/tmp/") ||
+    normalized === "/var/tmp" ||
+    normalized.startsWith("/var/tmp/")
+  ) {
     return null;
   }
 
-  // Pass 2: explicit `.../repos/<repo>` clone directory.
+  // Pass 2: explicit `.../repos/<repo>` clone directory (still filtered by `NON_REPO_BASENAMES` and `wt-*`).
   for (let i = 0; i < parts.length - 1; i += 1) {
-    if (parts[i] === "repos") {
-      const candidate = parts[i + 1];
-      if (!candidate.toLowerCase().startsWith("wt-")) {
-        return toBareTouched(candidate);
-      }
-      return null;
+    if (parts[i].toLowerCase() === "repos") {
+      return toBareTouched(parts[i + 1]);
     }
   }
 
-  // Pass 3: final directory segment (stripping trailing `.git`).
-  let last = parts[parts.length - 1];
-  if (last === ".git" && parts.length > 1) {
-    last = parts[parts.length - 2];
-  } else if (last.endsWith(".git") && last.length > 4) {
-    last = last.slice(0, -4);
-  }
-  const lower = last.toLowerCase();
-  if (NON_REPO_BASENAMES.has(lower) || lower.startsWith("wt-")) {
-    return null;
-  }
-  return toBareTouched(last);
+  return null;
 }
 
 function toBareTouched(segment: string): TouchedRepo | null {
   const cleaned = segment.replace(/\.git$/i, "");
-  if (!cleaned || cleaned.includes("..") || !SAFE_REPO_SEGMENT.test(cleaned)) {
+  const lower = cleaned.toLowerCase();
+  if (
+    !cleaned ||
+    cleaned.includes("..") ||
+    !SAFE_REPO_SEGMENT.test(cleaned) ||
+    NON_REPO_BASENAMES.has(lower) ||
+    lower.startsWith("wt-")
+  ) {
     return null;
   }
-  return makeTouchedRepo(cleaned, { bare: cleaned.toLowerCase() });
+  return makeTouchedRepo(cleaned, { bare: lower });
 }
 
-/** Splits a shell command line into segments on unquoted `;`, `&&`, `||`, `|`, `\n` and tokenizes each segment. */
+/**
+ * Splits a shell/PowerShell command line into segments on unquoted `;`, `&&`, `||`, `|`, `\n` and tokenizes each
+ * segment. Preserves Windows path backslashes (`repos\Acme.Orders.Coop`) and skips unquoted heredoc body lines (`<<EOF`).
+ */
 function splitShellSegments(command: string): string[][] {
   const segments: string[][] = [];
   let tokens: string[] = [];
   let current = "";
   let inToken = false;
   let quote: "'" | '"' | null = null;
+  const pendingHeredocs: string[] = [];
 
   const pushToken = () => {
     if (inToken) {
@@ -407,7 +474,7 @@ function splitShellSegments(command: string): string[][] {
   for (let i = 0; i < command.length; i += 1) {
     const ch = command[i];
     if (quote) {
-      if (quote === '"' && ch === "\\" && i + 1 < command.length) {
+      if (quote === '"' && ch === "\\" && i + 1 < command.length && DOUBLE_QUOTE_ESCAPE_NEXT.has(command[i + 1])) {
         current += command[i + 1];
         i += 1;
         continue;
@@ -424,13 +491,78 @@ function splitShellSegments(command: string): string[][] {
       inToken = true;
       continue;
     }
-    if (ch === "\\" && i + 1 < command.length) {
+    if (ch === "\\" && i + 1 < command.length && BASH_ESCAPE_NEXT.has(command[i + 1])) {
       current += command[i + 1];
       inToken = true;
       i += 1;
       continue;
     }
-    if (ch === ";" || ch === "\n") {
+    // Unquoted heredoc operator `<<` or `<<-` (not here-string `<<<`): record delimiter and skip its body after `\n`.
+    if (ch === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
+      pushToken();
+      let j = i + 2;
+      if (command[j] === "-") {
+        j += 1;
+      }
+      while (j < command.length && (command[j] === " " || command[j] === "\t")) {
+        j += 1;
+      }
+      let delim = "";
+      let dQuote: "'" | '"' | null = null;
+      while (j < command.length) {
+        const dch = command[j];
+        if (dQuote) {
+          if (dch === dQuote) {
+            dQuote = null;
+          } else {
+            delim += dch;
+          }
+          j += 1;
+          continue;
+        }
+        if (dch === "'" || dch === '"') {
+          dQuote = dch;
+          j += 1;
+          continue;
+        }
+        if (dch === "\\" && j + 1 < command.length) {
+          delim += command[j + 1];
+          j += 2;
+          continue;
+        }
+        if (dch === " " || dch === "\t" || dch === "\r" || dch === "\n" || dch === ";" || dch === "&" || dch === "|") {
+          break;
+        }
+        delim += dch;
+        j += 1;
+      }
+      if (delim) {
+        pendingHeredocs.push(delim);
+      }
+      i = j - 1;
+      continue;
+    }
+    if (ch === "\n") {
+      pushSegment();
+      while (pendingHeredocs.length > 0 && i + 1 < command.length) {
+        const delim = pendingHeredocs.shift()!;
+        let lineStart = i + 1;
+        while (lineStart < command.length) {
+          let lineEnd = command.indexOf("\n", lineStart);
+          if (lineEnd < 0) {
+            lineEnd = command.length;
+          }
+          const line = command.slice(lineStart, lineEnd).replace(/\r$/, "").replace(/^\t+/, "");
+          i = lineEnd;
+          if (line === delim) {
+            break;
+          }
+          lineStart = lineEnd + 1;
+        }
+      }
+      continue;
+    }
+    if (ch === ";") {
       pushSegment();
       continue;
     }
@@ -457,15 +589,33 @@ function splitShellSegments(command: string): string[][] {
   return segments;
 }
 
+function unwrapCommandToken(tok: string): string {
+  if (tok.startsWith("$(")) {
+    return tok.slice(2);
+  }
+  if (tok.startsWith("(")) {
+    return tok.slice(1);
+  }
+  return tok;
+}
+
 function commandIndex(tokens: readonly string[]): number {
   let i = 0;
   while (i < tokens.length) {
     const tok = tokens[i];
-    if (ENV_ASSIGNMENT.test(tok)) {
+    if (ENV_ASSIGNMENT.test(tok) || PS_VAR_ASSIGN.test(tok)) {
       i += 1;
       continue;
     }
-    const base = lastSegment(tok);
+    if (PS_VAR_NAME.test(tok) && tokens[i + 1] === "=") {
+      i += 2;
+      continue;
+    }
+    if (tok === "(" || tok === "$(") {
+      i += 1;
+      continue;
+    }
+    const base = lastSegment(unwrapCommandToken(tok)).toLowerCase();
     if (base === "env" || base === "command" || base === "builtin" || base === "nice" || base === "sudo") {
       i += 1;
       while (i < tokens.length && tokens[i].startsWith("-")) {
@@ -490,18 +640,19 @@ function commandIndex(tokens: readonly string[]): number {
 }
 
 /**
- * Extracts repositories touched by `git` or `gh` invocations in a shell command line.
+ * Extracts repositories touched by `git` or `gh` invocations in a shell/PowerShell command line.
  * Returns a shared empty array with zero allocations when the command invokes neither `git` nor `gh`.
  */
 export function extractTouchedReposFromCommand(command: string): readonly TouchedRepo[] {
-  if (!command || !HAS_GIT_OR_GH.test(command)) {
+  const slice = command.length > MAX_COMMAND_SCAN_CHARS ? command.slice(0, MAX_COMMAND_SCAN_CHARS) : command;
+  if (!slice || !HAS_GIT_OR_GH.test(slice)) {
     return EMPTY_TOUCHED;
   }
-  const segments = splitShellSegments(command);
+  const segments = splitShellSegments(slice);
   const found: TouchedRepo[] = [];
   const seen = new Set<string>();
   const record = (repo: TouchedRepo | null) => {
-    if (!repo) {
+    if (!repo || isExcludedRecordRepo(repo)) {
       return;
     }
     const key = repoKey(repo);
@@ -518,9 +669,9 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
     if (start >= tokens.length) {
       continue;
     }
-    const cmd = lastSegment(tokens[start]);
+    const cmd = lastSegment(unwrapCommandToken(tokens[start])).toLowerCase();
 
-    if (cmd === "cd") {
+    if (CD_COMMANDS.has(cmd)) {
       currentCdDir = undefined;
       for (let i = start + 1; i < tokens.length; i += 1) {
         const arg = tokens[i];
@@ -602,6 +753,8 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
 
     if (cmd === "gh") {
       let subcommand: string | undefined;
+      let subsubcommand: string | undefined;
+      let consumedCloneTarget = false;
       for (let i = start + 1; i < tokens.length; i += 1) {
         const arg = tokens[i];
         if ((arg === "-R" || arg === "--repo") && i + 1 < tokens.length) {
@@ -618,7 +771,16 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
           continue;
         }
         if (!subcommand && !arg.startsWith("-")) {
-          subcommand = arg;
+          subcommand = arg.toLowerCase();
+          continue;
+        }
+        if (subcommand === "repo" && !subsubcommand && !arg.startsWith("-")) {
+          subsubcommand = arg.toLowerCase();
+          continue;
+        }
+        if (subcommand === "repo" && subsubcommand === "clone" && !consumedCloneTarget && !arg.startsWith("-")) {
+          consumedCloneTarget = true;
+          record(extractRepoFromSpec(arg));
           continue;
         }
         if (subcommand === "api" && !arg.startsWith("-")) {
@@ -648,14 +810,17 @@ function commandFromRawInput(raw: unknown): string | undefined {
     }
     return undefined;
   }
-  if (typeof raw === "string" && HAS_GIT_OR_GH.test(raw)) {
-    const parsed = parseRawInputObject(raw);
-    if (parsed) {
-      if (typeof parsed.command === "string") {
-        return parsed.command;
-      }
-      if (typeof parsed.CommandLine === "string") {
-        return parsed.CommandLine;
+  if (typeof raw === "string") {
+    const head = raw.length > MAX_COMMAND_SCAN_CHARS + 256 ? raw.slice(0, MAX_COMMAND_SCAN_CHARS + 256) : raw;
+    if (HAS_GIT_OR_GH.test(head)) {
+      const parsed = parseRawInputObject(raw);
+      if (parsed) {
+        if (typeof parsed.command === "string") {
+          return parsed.command;
+        }
+        if (typeof parsed.CommandLine === "string") {
+          return parsed.CommandLine;
+        }
       }
     }
   }

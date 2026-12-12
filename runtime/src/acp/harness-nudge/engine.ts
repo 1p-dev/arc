@@ -67,7 +67,8 @@ export type HarnessNudgesDeps = {
   persistDrift?: (state: HarnessDriftState, options: { flush: boolean }) => void;
   /**
    * Lazy fallback to `#1265`'s server-side `SessionEntry.searchedRepos`, called only at a seam when R2 is due in
-   * generation 0 (covers resumed sessions, Fold-ref `sources` searches, and adapters that omit `rawInput`).
+   * generation 0 or after a real memory search in the current generation (covers resumed sessions, automatic
+   * searches reaching `1p-dev/arc`, Fold-ref `sources` searches, and adapters that omit `rawInput`).
    */
   readSearchedRepos?: () => readonly string[];
 };
@@ -223,7 +224,11 @@ export class HarnessNudges {
     }
     let currentView = view;
     let rule = dueNudge(currentView, this.ledger, this.definition);
-    if (rule?.id === "R2" && currentView.generation === 0 && this.deps.readSearchedRepos) {
+    if (
+      rule?.id === "R2" &&
+      (currentView.generation === 0 || currentView.searchedInGeneration) &&
+      this.deps.readSearchedRepos
+    ) {
       try {
         const stored = this.deps.readSearchedRepos();
         if (stored.length > 0) {
