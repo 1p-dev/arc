@@ -285,7 +285,7 @@ export function ModelPickerPanel({
   const routingRow = routingModel ? models.find((m) => modelRowMatchesRef(m, routingModel)) : undefined;
   const routingLabel = routingRow
     ? displayModelName(routingRow)
-    : routingModel === effectiveModel
+    : routingModel && routingModel === effectiveModel
       ? state.label
       : routingModel
         ? displayModelName({ id: splitModelRef(routingModel)[1] ?? routingModel, provider: splitModelRef(routingModel)[0] ?? undefined })
@@ -452,6 +452,8 @@ export function ModelPickerPanel({
         Your routing settings choose the model. Right now that is <b className="font-semibold">{routingLabel}</b>
         {state.routeDecision && state.routeDecision.source !== "session_pin" ? ` (${state.routeDecision.label})` : ""}.
       </>
+    ) : state.needsSelection || (state.ready && !routingModel) ? (
+      "No model is available right now."
     ) : (
       "Your routing settings choose the model. It is not known yet."
     );
@@ -896,7 +898,7 @@ export function ModelPickerPanel({
         onPick={(level) => setEffortEdit({ ref: effortRef, level, fast: edit?.fast })}
         onFast={(on) => setEffortEdit({ ref: effortRef, level: edit?.level, fast: on })}
       />
-    ) : drafting ? null : (
+    ) : drafting || !effectiveModel ? null : (
       <EffortControl
         modelName={state.label}
         spec={state.spec}
@@ -964,7 +966,7 @@ export function ModelPickerPanel({
       autoUnavailable={autoChose ? undefined : autoUnavailable}
       description={barDescription}
       canUse={canUse}
-      inUse={!canUse}
+      inUse={!canUse && Boolean(effectiveModel || state.autoModel || harnessName)}
       onChoose={onBarChoose}
       onUse={() => use(draft)}
     />

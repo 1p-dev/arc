@@ -627,4 +627,106 @@ describe("Admin Accounts & Pools UI", () => {
     fireEvent.click(initialButton!);
     expect(onNewPool).toHaveBeenCalledTimes(1);
   });
+
+  it("does not show Default Pool as empty when a client-key-only router is in Default Pool, and still shows the empty state for genuinely empty pools", async () => {
+    const clientOnlyRouter = {
+      id: "cliproxy:default",
+      provider: "cliproxy",
+      source: "profile",
+      type: "api_key",
+      routerType: "cliproxy",
+      customName: "CLIProxyAPI",
+      baseUrl: "https://providers.example.test/v1",
+      routable: true,
+      place: "routable",
+    };
+    const pools = [
+      {
+        id: "default",
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: ["cliproxy:default"],
+        strategy: { kind: "inherit" as const },
+        accountCount: 1,
+      },
+      {
+        id: "pool-2",
+        name: "Pool #2",
+        isDefault: false,
+        accountOrder: [] as string[],
+        strategy: { kind: "inherit" as const },
+        accountCount: 0,
+      },
+    ];
+
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            configured: true,
+            providers: [clientOnlyRouter],
+            providerDefs: [{ id: "cliproxy", name: "CLIProxyAPI", router: true }],
+          },
+        };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "pools.list") return { ok: true, payload: { defaultPoolId: "default", pools } };
+      if (method === "routing.profiles.list") return { ok: true, payload: { profiles: [] } };
+      if (method === "providers.usedFor") {
+        return {
+          ok: true,
+          payload: {
+            profileId: "cliproxy:default",
+            stepOpen: false,
+            rows: [{ kind: "chat", place: "routable", routable: true, phrase: "pay_per_use", canBill: true }],
+          },
+        };
+      }
+      if (method === "routers.panel.status") {
+        return {
+          ok: true,
+          payload: {
+            instanceId: "cliproxy",
+            supported: true,
+            enabled: true,
+            hasBaseUrl: true,
+            routerOriginConfigured: true,
+            managementKeyLinked: false,
+            syncFailure: "no_key",
+            defaultPinnedSha256: [],
+            ready: false,
+          },
+        };
+      }
+      return { ok: false, error: { message: "unknown" } };
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <ProvidersSection />
+      </MemoryRouter>,
+    );
+
+    const routerCard = await waitFor(() => {
+      const card = container.querySelector('[data-router-connection-card="cliproxy:default"]');
+      if (!card || !card.textContent?.includes("No management key.")) {
+        throw new Error("router card with panel status not settled");
+      }
+      return card as HTMLElement;
+    });
+    expect(routerCard.textContent).toContain("0 synced accounts");
+    expect(routerCard.textContent).toContain("No management key.");
+    expect(routerCard.textContent).toContain("Chat on");
+
+    // Default Pool holds cliproxy:default, so it must NOT claim Default Pool has no accounts yet.
+    expect(container.querySelector('[data-empty-custom-pool="default"]')).toBeNull();
+    expect(container.textContent).not.toContain("Default Pool has no accounts yet");
+    expect(container.textContent).not.toContain("Pick any of your connected accounts");
+
+    // Switching to a genuinely empty pool (Pool #2) still shows the empty-pool prompt.
+    fireEvent.click(container.querySelector('[data-pool-tab="pool-2"]')!);
+    await waitFor(() => expect(container.querySelector('[data-empty-custom-pool="pool-2"]')).not.toBeNull());
+    expect(container.textContent).toContain("Pool #2 has no accounts yet");
+  });
 });

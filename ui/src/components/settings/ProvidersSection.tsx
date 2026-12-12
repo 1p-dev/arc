@@ -868,6 +868,12 @@ export function ProvidersSection({
     () => orderAccountsForPool(accountEntries, activePool, providerOrder, accountOrder, { onlyListed: poolsSupported }),
     [accountEntries, activePool, poolsSupported, providerOrder, accountOrder],
   );
+  // Router connections render in RoutersConnectionBlock above, so `orderedProviders` holds only
+  // non-router accounts. A pool that contains a connected router is not empty.
+  const activePoolHasRouter = useMemo(
+    () => Boolean(activePool && routerConnections.some((router) => activePool.accountOrder.includes(router.id))),
+    [activePool, routerConnections],
+  );
 
   // Filtered view for display only — underlying flat priority order stays intact.
   const visibleProviders = useMemo(
@@ -3046,7 +3052,7 @@ export function ProvidersSection({
             </>
           )}
         </div>
-      ) : poolsSupported && activePool && orderedProviders.length === 0 ? (
+      ) : poolsSupported && activePool && orderedProviders.length === 0 && !activePoolHasRouter ? (
         <div
           className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-8 text-center"
           data-empty-custom-pool={activePool.id}
