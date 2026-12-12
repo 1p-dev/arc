@@ -5901,9 +5901,11 @@ describe("agentCommand: a user_prompt answer", () => {
         version: 1,
         profiles: {
           [codexAccount]: {
-            type: "api_key",
+            type: "oauth",
             provider: "openai-codex",
-            key: "codex-test-key", // secret-scan-ok: inert fixture
+            access: "codex-test-access", // secret-scan-ok: inert fixture
+            refresh: "codex-test-refresh", // secret-scan-ok: inert fixture
+            expires: Date.now() + 3_600_000,
           },
           [g1OpusAccount]: {
             type: "api_key",

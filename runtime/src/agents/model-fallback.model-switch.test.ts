@@ -107,9 +107,11 @@ describe("runWithModelFallback: an agent's mid-turn model switch", () => {
         version: 1,
         profiles: {
           [codexAccount]: {
-            type: "api_key",
+            type: "oauth",
             provider: "openai-codex",
-            key: "test-codex-key", // secret-scan-ok: inert test fixture
+            access: "test-codex-access", // secret-scan-ok: inert test fixture
+            refresh: "test-codex-refresh", // secret-scan-ok: inert test fixture
+            expires: Date.now() + 3_600_000,
           },
           [g1OpusAccount]: {
             type: "api_key",
