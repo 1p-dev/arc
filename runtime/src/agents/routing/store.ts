@@ -17,6 +17,7 @@ import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
 import { runSqliteWrite } from "../../player-one-db/write-slot.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { canonicalModelKey } from "../model-key.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { emitStoreOpenFailure, emitStoreSchemaUnknown } from "../store-open-events.js";
@@ -302,9 +303,10 @@ function migrate(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS routing_pool_spawn_grants (
       parent_session_key TEXT NOT NULL,
       pool_id TEXT NOT NULL,
+      project_id TEXT NOT NULL DEFAULT '',
       covers_children INTEGER NOT NULL DEFAULT 1 CHECK (covers_children IN (0, 1)),
       expires_at INTEGER NOT NULL,
-      PRIMARY KEY (parent_session_key, pool_id)
+      PRIMARY KEY (parent_session_key, pool_id, project_id)
     );
     CREATE TABLE IF NOT EXISTS account_pools (
       id TEXT PRIMARY KEY,
@@ -1913,20 +1915,34 @@ export function redeemModelPinGrant(modelKey: string, now: number = Date.now()):
 export const POOL_SPAWN_GRANT_TTL_MS = 30 * 60 * 1000;
 
 export type PoolSpawnGrant = {
+  projectId?: string;
   coversChildren: boolean;
   expiresAt: number;
 };
 
 /**
+ * Canonical project scope for a spawn pool grant: Default Project (whether
+ * passed as `undefined`, `""`, or `DEFAULT_PROJECT_ID`) maps to `""`, while any
+ * named project keeps its own id so an approval for project A can never spend
+ * on a teammate filed in project B or Default Project.
+ */
+function normalizeSpawnGrantProjectId(projectId?: string | null): string {
+  const trimmed = projectId?.trim();
+  return !trimmed || trimmed === DEFAULT_PROJECT_ID ? "" : trimmed;
+}
+
+/**
  * The operator said yes to starting one delegated teammate on a cross-payer
  * account pool (`pool-assign` card with `targetKind: "spawn"`). Scoped to the
- * requesting parent session and target pool, time-bounded, and one-shot: the
- * parent session's own pool is never modified, and `redeemPoolSpawnGrant`
- * spends the grant atomically when the new child session is created.
+ * requesting parent session, target pool, and card project, time-bounded, and
+ * one-shot: the parent session's own pool is never modified, and
+ * `redeemPoolSpawnGrant` spends the grant atomically when the new child session
+ * is created.
  */
 export function grantPoolSpawn(params: {
   parentSessionKey: string;
   poolId: string;
+  projectId?: string | null;
   coversChildren: boolean;
   expiresAt: number;
 }): void {
@@ -1936,24 +1952,26 @@ export function grantPoolSpawn(params: {
   }
   const key = params.parentSessionKey.trim();
   const pool = params.poolId.trim().toLowerCase();
+  const project = normalizeSpawnGrantProjectId(params.projectId);
   if (!key || !pool) {
     throw new Error("invalid pool spawn grant key");
   }
   s.db
     .prepare(
-      `INSERT INTO routing_pool_spawn_grants (parent_session_key, pool_id, covers_children, expires_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(parent_session_key, pool_id) DO UPDATE SET
+      `INSERT INTO routing_pool_spawn_grants (parent_session_key, pool_id, project_id, covers_children, expires_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(parent_session_key, pool_id, project_id) DO UPDATE SET
          covers_children = excluded.covers_children,
          expires_at = excluded.expires_at`,
     )
-    .run(key, pool, params.coversChildren ? 1 : 0, params.expiresAt);
+    .run(key, pool, project, params.coversChildren ? 1 : 0, params.expiresAt);
 }
 
-/** Read a live cross-payer spawn grant for `(parentSessionKey, poolId)` without spending it. */
+/** Read a live cross-payer spawn grant for `(parentSessionKey, poolId, projectId)` without spending it. */
 export function readPoolSpawnGrant(
   parentSessionKey: string,
   poolId: string,
+  projectId?: string | null,
   now: number = Date.now(),
 ): PoolSpawnGrant | undefined {
   const s = open();
@@ -1962,35 +1980,43 @@ export function readPoolSpawnGrant(
   }
   const key = parentSessionKey.trim();
   const pool = poolId.trim().toLowerCase();
+  const project = normalizeSpawnGrantProjectId(projectId);
   if (!key || !pool) {
     return undefined;
   }
   const row = stmt(
     s,
-    `SELECT covers_children, expires_at FROM routing_pool_spawn_grants WHERE parent_session_key = ? AND pool_id = ?`,
-  ).get(key, pool) as { covers_children: number; expires_at: number } | undefined;
+    `SELECT project_id, covers_children, expires_at FROM routing_pool_spawn_grants WHERE parent_session_key = ? AND pool_id = ? AND project_id = ?`,
+  ).get(key, pool, project) as { project_id: string; covers_children: number; expires_at: number } | undefined;
   if (!row || row.expires_at <= now) {
     return undefined;
   }
   return {
+    ...(row.project_id ? { projectId: row.project_id } : {}),
     coversChildren: row.covers_children !== 0,
     expiresAt: row.expires_at,
   };
 }
 
-/** Whether a live cross-payer spawn grant is held for `(parentSessionKey, poolId)`, without spending it. */
-export function hasPoolSpawnGrant(parentSessionKey: string, poolId: string, now: number = Date.now()): boolean {
-  return readPoolSpawnGrant(parentSessionKey, poolId, now) !== undefined;
+/** Whether a live cross-payer spawn grant is held for `(parentSessionKey, poolId, projectId)`, without spending it. */
+export function hasPoolSpawnGrant(
+  parentSessionKey: string,
+  poolId: string,
+  projectId?: string | null,
+  now: number = Date.now(),
+): boolean {
+  return readPoolSpawnGrant(parentSessionKey, poolId, projectId, now) !== undefined;
 }
 
 /**
- * Atomically spend the cross-payer spawn grant for `(parentSessionKey, poolId)`.
+ * Atomically spend the cross-payer spawn grant for `(parentSessionKey, poolId, projectId)`.
  * Returns the redeemed grant's `coversChildren` flag once per grant, or
- * `undefined` when no live grant exists (already spent, missing, or expired).
+ * `undefined` when no live grant exists (already spent, missing, wrong project, or expired).
  */
 export function redeemPoolSpawnGrant(
   parentSessionKey: string,
   poolId: string,
+  projectId?: string | null,
   now: number = Date.now(),
 ): { coversChildren: boolean } | undefined {
   const s = open();
@@ -1999,23 +2025,23 @@ export function redeemPoolSpawnGrant(
   }
   const key = parentSessionKey.trim();
   const pool = poolId.trim().toLowerCase();
+  const project = normalizeSpawnGrantProjectId(projectId);
   if (!key || !pool) {
     return undefined;
   }
   const row = stmt(
     s,
     `DELETE FROM routing_pool_spawn_grants
-     WHERE parent_session_key = ? AND pool_id = ? AND expires_at > ?
+     WHERE parent_session_key = ? AND pool_id = ? AND project_id = ? AND expires_at > ?
      RETURNING covers_children`,
-  ).get(key, pool, now) as { covers_children: number } | undefined;
+  ).get(key, pool, project, now) as { covers_children: number } | undefined;
   if (row) {
     return { coversChildren: row.covers_children !== 0 };
   }
-  stmt(s, `DELETE FROM routing_pool_spawn_grants WHERE parent_session_key = ? AND pool_id = ? AND expires_at <= ?`).run(
-    key,
-    pool,
-    now,
-  );
+  stmt(
+    s,
+    `DELETE FROM routing_pool_spawn_grants WHERE parent_session_key = ? AND pool_id = ? AND project_id = ? AND expires_at <= ?`,
+  ).run(key, pool, project, now);
   return undefined;
 }
 

@@ -954,7 +954,7 @@ export async function applySessionsPatchToStore(params: {
       return { projectId: undefined, project: null };
     }
   };
-  let pendingSpawnGrant: { parentKey: string; poolId: string; coversChildren: boolean } | undefined;
+  let pendingSpawnGrant: { parentKey: string; poolId: string; projectId?: string; coversChildren: boolean } | undefined;
   if ("poolId" in patch) {
     const rawPool = patch.poolId;
     if (rawPool === null) {
@@ -1070,7 +1070,9 @@ export async function applySessionsPatchToStore(params: {
         const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
         if (!access.allowed) {
           const spawnGrant =
-            isNewChildWithParentage && parentKey ? readPoolSpawnGrant(parentKey, normalizedPoolId, now) : undefined;
+            isNewChildWithParentage && parentKey
+              ? readPoolSpawnGrant(parentKey, normalizedPoolId, access.projectId, now)
+              : undefined;
           if (!spawnGrant || !parentKey) {
             return invalid(
               `cross_payer_confirmation_required: account pool "${access.requestedPoolName}" (${access.payerSummary}) is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
@@ -1079,6 +1081,7 @@ export async function applySessionsPatchToStore(params: {
           pendingSpawnGrant = {
             parentKey,
             poolId: normalizedPoolId,
+            ...(access.projectId ? { projectId: access.projectId } : {}),
             coversChildren: spawnGrant.coversChildren,
           };
           assignedBy = "operator";
@@ -1244,7 +1247,12 @@ export async function applySessionsPatchToStore(params: {
   // this patch has passed, so a refused patch never wastes the operator's yes
   // and concurrent spawns cannot double-spend a one-shot grant.
   if (pendingSpawnGrant) {
-    const redeemed = redeemPoolSpawnGrant(pendingSpawnGrant.parentKey, pendingSpawnGrant.poolId, now);
+    const redeemed = redeemPoolSpawnGrant(
+      pendingSpawnGrant.parentKey,
+      pendingSpawnGrant.poolId,
+      pendingSpawnGrant.projectId,
+      now,
+    );
     if (!redeemed) {
       return invalid(
         `cross_payer_confirmation_required: operator approval for account pool "${pendingSpawnGrant.poolId}" has already been used or expired; request operator confirmation again`,

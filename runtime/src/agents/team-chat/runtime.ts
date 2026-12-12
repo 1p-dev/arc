@@ -63,6 +63,7 @@ import { hasPoolSpawnGrant } from "../routing/store.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
+import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { askForAccess } from "../tools/permission-request-tool.js";
@@ -553,9 +554,36 @@ export function createAgentChatRuntime(
           })();
         const project = effectiveProjectId ? getProject(effectiveProjectId) : null;
         const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
+        let grantParentKey = context.requesterSessionKey;
+        if (
+          !access.allowed &&
+          typeof args.label === "string" &&
+          args.label.trim() &&
+          typeof args.agentId === "string" &&
+          args.agentId.trim()
+        ) {
+          const takeoverPlan = await deps.labelTakeover.plan({
+            cfg: context.cfg,
+            label: args.label.trim(),
+            newSessionKey: `agent:${normalizeAgentId(args.agentId)}:subagent:a2a-pool-check`,
+            callerSessionKey: context.requesterSessionKey,
+            reach: resolveSubagentReach({
+              sessionKey: context.requesterSessionKey,
+              sandboxed: options.sandboxed,
+              runId: options.runId,
+              senderIsOwner: options.senderIsOwner,
+            }),
+          });
+          if (takeoverPlan.kind === "refused") {
+            return jsonResult({ status: "error", error: takeoverPlan.message });
+          }
+          if (takeoverPlan.kind === "planned") {
+            grantParentKey = takeoverPlan.parentKey;
+          }
+        }
         const parentEntry = (() => {
           try {
-            return (options.loadSessionEntry ?? loadSessionEntry)(context.requesterSessionKey).entry;
+            return (options.loadSessionEntry ?? loadSessionEntry)(grantParentKey).entry;
           } catch {
             return undefined;
           }
@@ -565,7 +593,9 @@ export function createAgentChatRuntime(
           parentEntry.poolAssignedBy === "operator" &&
           parentEntry.poolCoversChildren !== false;
         const hasSpawnGrant =
-          !alreadyApprovedOnParent && hasPoolSpawnGrant(context.requesterSessionKey, explicitStartPoolId);
+          !alreadyApprovedOnParent &&
+          !access.allowed &&
+          hasPoolSpawnGrant(grantParentKey, explicitStartPoolId, access.projectId);
         if (alreadyApprovedOnParent) {
           explicitStartPoolAssignedBy = "inherited";
         } else if (hasSpawnGrant) {
@@ -581,7 +611,7 @@ export function createAgentChatRuntime(
               poolName: access.requestedPoolName,
               payerSummary: access.payerSummary,
               targetKind: "spawn",
-              targetId: context.requesterSessionKey,
+              targetId: grantParentKey,
               coversChildren: true,
               ...(access.projectId ? { projectId: access.projectId } : {}),
               ...(access.projectName ? { projectName: access.projectName } : {}),

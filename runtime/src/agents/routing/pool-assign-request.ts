@@ -171,11 +171,12 @@ export async function applyPoolAssignRequest(
     (deps.grantPoolSpawn ?? grantPoolSpawn)({
       parentSessionKey: change.targetId,
       poolId: change.poolId,
+      ...(change.projectId ? { projectId: change.projectId } : {}),
       coversChildren: change.coversChildren,
       expiresAt,
     });
     log.info(
-      `evt=pool-assign-approved targetKind=spawn target=${change.targetId} pool=${change.poolId} coversChildren=${change.coversChildren}`,
+      `evt=pool-assign-approved targetKind=spawn target=${change.targetId} pool=${change.poolId} project=${change.projectId ?? "default"} coversChildren=${change.coversChildren}`,
     );
     return;
   }

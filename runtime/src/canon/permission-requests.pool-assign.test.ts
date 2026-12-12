@@ -389,6 +389,7 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
     expect(grantPoolSpawn).toHaveBeenCalledWith({
       parentSessionKey: "agent:main:aa:1ce1465d-4afe-4501-a631-56dca4534db7",
       poolId: "codex-pool",
+      projectId: "74e50146-376f-4e1b-85ac-f39107890966",
       coversChildren: true,
       expiresAt: 1_000_000 + 30 * 60 * 1000,
     });
