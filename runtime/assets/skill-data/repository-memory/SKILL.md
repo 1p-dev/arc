@@ -45,6 +45,8 @@ The goal is the current answer in one place, plus when it changed: so the next a
 
 The note is searchable once Fold Community has indexed the push, usually within minutes.
 
+After the repository is renamed or moved on GitHub, update its Fold project's owner/repo, then `memory_accounts action=connect` with the same account and space and nothing else: only a connect refreshes the owner/repo that `context_search` `repos` matches; listing the spaces does not.
+
 ## Checklist
 
 - [ ] The repository's own memory rules read, and followed where they speak
