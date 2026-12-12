@@ -62,6 +62,7 @@ const {
   resolveHarnessSessionToken,
 } = await import("../../mcp-server/harness-session/credential.js");
 const { harnessSessionActor } = await import("../../mcp-server/session-actor.js");
+const { prepareCheckedMcpToolArguments } = await import("../../mcp-server/tool-arguments.js");
 const { runMcpSessionTool } = await import("../../mcp-server/tool-runner.js");
 const { MANAGER_RESPOND_TOOL } = await import("../../mcp-server/tools/manager-respond.js");
 const { runGatewaySubagentFromSessionInput, setFallbackGatewayContext } = await import("../server-plugins.js");
@@ -521,10 +522,14 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     const { principal } = sessionPrincipal();
 
     const report40k = "b".repeat(40 * 1024);
+    const parsed40k = prepareCheckedMcpToolArguments(managerRespond(), {
+      message: report40k,
+      id: "report-40k",
+    });
     const refused40k = await runMcpSessionTool({
       tool: managerRespond(),
       actor: harnessSessionActor(principal),
-      args: { message: report40k, id: "report-40k" },
+      args: parsed40k,
     });
     expect(refused40k.isError).toBe(true);
     const text40k = JSON.stringify(refused40k);
@@ -535,7 +540,7 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     expect(text40k.toLowerCase()).not.toContain("composer");
     expect(text40k).not.toContain("<=4000");
 
-    // Body alone is <= 30 KiB, but adding `\n\nRepos searched: 1p-dev/arc` would exceed 30 KiB.
+    // Body alone is <= 30 KiB, but adding `\n\n[Arc] Repos searched: 1p-dev/arc` would exceed 30 KiB.
     const edgeBody = "c".repeat(INLINE_USER_TURN_LIMIT_BYTES - 10);
     const refusedEdge = await runMcpSessionTool({
       tool: managerRespond(),
@@ -547,13 +552,9 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
 
     // Multi-MB payload stops at schema validation (4x limit guard) before handler execution.
     const huge = "d".repeat(INLINE_USER_TURN_LIMIT_BYTES * 4 + 10);
-    const refusedHuge = await runMcpSessionTool({
-      tool: managerRespond(),
-      actor: harnessSessionActor(principal),
-      args: { message: huge, id: "report-huge" },
-    });
-    expect(refusedHuge.isError).toBe(true);
-    expect(JSON.stringify(refusedHuge)).toContain("Invalid arguments for manager_respond");
+    expect(() => prepareCheckedMcpToolArguments(managerRespond(), { message: huge, id: "report-huge" })).toThrow(
+      /Invalid arguments for manager_respond/,
+    );
     expect(doubles.agentCommand).not.toHaveBeenCalled();
   });
 
