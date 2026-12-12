@@ -185,7 +185,7 @@ describe("Player One plan check wait and pool/discovery hooks (T-1212)", () => {
     );
 
     expect(replaceItem).toHaveBeenCalledTimes(1);
-    expect(reconcilePools).toHaveBeenCalledTimes(1);
+    expect(reconcilePools).not.toHaveBeenCalled();
     expect(refreshPaidPlanDiscovery).toHaveBeenCalledTimes(1);
   });
 });
