@@ -519,9 +519,10 @@ describe("teammate action=start records child project before sessions.patch pool
       poolId: "codex-pool",
     });
     expect(permissionMocks.askForAccess).toHaveBeenCalledTimes(1);
-    const otherProjCard = (permissionMocks.askForAccess.mock.calls[0]?.[0] as { change: PoolAssignRequestChange })
-      .change;
-    expect(otherProjCard).toMatchObject({
+    const otherProjCall = permissionMocks.askForAccess.mock.calls[0]?.[0] as
+      | { change: PoolAssignRequestChange }
+      | undefined;
+    expect(otherProjCall?.change).toMatchObject({
       targetKind: "spawn",
       projectId: otherProject.id,
       projectName: "Other Project",
@@ -553,12 +554,12 @@ describe("teammate action=start records child project before sessions.patch pool
       agentSessionKey: parentKey,
       labelTakeover: {
         plan: vi.fn(async () => plannedTakeover),
-        claim: vi.fn(async () => {}),
+        claim: vi.fn(async () => ({ ok: true as const, todos: 0, wakes: [], inputs: [] })),
         positionAgent: vi.fn(() => undefined),
-        inheritPins: vi.fn(async () => {}),
-        takeInputs: vi.fn(async () => 0),
-        settle: vi.fn(async () => {}),
-        carryInputs: vi.fn(async () => 0),
+        inheritPins: vi.fn(async () => ({ carried: 0, notCarried: [] })),
+        takeInputs: vi.fn(async () => ({ carry: [], notDelivered: [] })),
+        settle: vi.fn(async () => ({}) as never),
+        carryInputs: vi.fn(async () => ({ delivered: 0, notDelivered: [] })),
       },
     });
     permissionMocks.askForAccess.mockClear();
@@ -574,14 +575,15 @@ describe("teammate action=start records child project before sessions.patch pool
       requiresConfirmation: true,
       poolId: "codex-pool",
     });
-    const takeoverCard = (permissionMocks.askForAccess.mock.calls[0]?.[0] as { change: PoolAssignRequestChange })
-      .change;
-    expect(takeoverCard).toMatchObject({
+    const takeoverCall = permissionMocks.askForAccess.mock.calls[0]?.[0] as
+      | { change: PoolAssignRequestChange }
+      | undefined;
+    expect(takeoverCall?.change).toMatchObject({
       targetKind: "spawn",
       targetId: subLeadKey,
       projectId: localOne.id,
     });
-    await applyPoolAssignRequest(takeoverCard);
+    await applyPoolAssignRequest(takeoverCall!.change);
     const takeoverStarted = await runTakeover({
       action: "start",
       agentId: "researcher",
