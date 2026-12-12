@@ -6025,9 +6025,38 @@ describe("agentCommand: a user_prompt answer", () => {
   it("drops stale authProfileOverride and pinnedProfileId on same-provider pool change, and preserves pins when no Default Pool row exists (T-1212)", async () => {
     await withTempHome(async (home) => {
       const storePath = path.join(home, "sessions.json");
-      const sessionKey = "agent:main:aa:t1212-pin-clear-session";
+      const sessionKeyB7 = "agent:main:aa:t1212-pin-clear-b7";
+      const sessionKeyB5 = "agent:main:aa:t1212-pin-clear-b5";
+      const sessionKeyP3 = "agent:main:aa:t1212-pin-clear-p3";
       const codexPoolAccount = "openai-codex:via:cliproxy:a6";
       const g1CodexAccount = "openai-codex:via:cliproxy:a9";
+
+      writeSessionStoreSeed(storePath, {
+        [sessionKeyB7]: {
+          sessionId: "s-b7",
+          updatedAt: Date.now(),
+          poolId: "codex-pool",
+          poolAssignedBy: "operator",
+          providerOverride: "openai-codex",
+          modelOverride: "gpt-6.2-sol",
+          authProfileOverride: codexPoolAccount,
+          authProfileOverrideSource: "user",
+        },
+        [sessionKeyB5]: {
+          sessionId: "s-b5",
+          updatedAt: Date.now(),
+          poolId: "codex-pool",
+          poolAssignedBy: "operator",
+        },
+        [sessionKeyP3]: {
+          sessionId: "s-p3",
+          updatedAt: Date.now(),
+          providerOverride: "openai-codex",
+          modelOverride: "gpt-6.2-sol",
+          authProfileOverride: codexPoolAccount,
+          authProfileOverrideSource: "user",
+        },
+      });
 
       const authStore: authProfilesModule.AuthProfileStore = {
         version: 1,
@@ -6089,25 +6118,13 @@ describe("agentCommand: a user_prompt answer", () => {
 
       // Case 1 (kills B7): session has authProfileOverride for codexPoolAccount; same-provider switch after
       // assign_pool("g1") must clear attemptSessionEntry.authProfileOverride on the resumed attempt.
-      writeSessionStoreSeed(storePath, {
-        [sessionKey]: {
-          sessionId: "s-b7",
-          updatedAt: Date.now(),
-          poolId: "codex-pool",
-          poolAssignedBy: "operator",
-          providerOverride: "openai-codex",
-          modelOverride: "gpt-6.2-sol",
-          authProfileOverride: codexPoolAccount,
-          authProfileOverrideSource: "user",
-        },
-      });
       const b7Calls: Array<{ poolId?: string; authProfileId?: string }> = [];
       vi.mocked(runEmbeddedPiAgent).mockImplementation(async (callParams) => {
         b7Calls.push({ poolId: callParams.poolId, authProfileId: callParams.authProfileId });
         if (b7Calls.length === 1) {
           await updateSessionStoreEntry({
             storePath,
-            sessionKey,
+            sessionKey: sessionKeyB7,
             update: async () => ({
               updatedAt: Date.now(),
               poolId: "g1",
@@ -6124,7 +6141,7 @@ describe("agentCommand: a user_prompt answer", () => {
           meta: { durationMs: 5, agentMeta: { sessionId: "s-b7", provider: "openai-codex", model: "gpt-6.3-astra" } },
         };
       });
-      await agentCommand({ message: "switch pool and model (B7)", sessionKey }, runtime);
+      await agentCommand({ message: "switch pool and model (B7)", sessionKey: sessionKeyB7 }, runtime);
       expect(b7Calls).toEqual([
         { poolId: "codex-pool", authProfileId: codexPoolAccount },
         { poolId: "g1", authProfileId: undefined },
@@ -6132,21 +6149,13 @@ describe("agentCommand: a user_prompt answer", () => {
 
       // Case 2 (kills B5): turn starts with an explicit @profile pin (activePinnedProfileId, no authProfileOverride);
       // same-provider switch after assign_pool("g1") must drop pinnedProfileId on the resumed attempt.
-      writeSessionStoreSeed(storePath, {
-        [sessionKey]: {
-          sessionId: "s-b5",
-          updatedAt: Date.now(),
-          poolId: "codex-pool",
-          poolAssignedBy: "operator",
-        },
-      });
       const b5Calls: Array<{ poolId?: string; authProfileId?: string }> = [];
       vi.mocked(runEmbeddedPiAgent).mockImplementation(async (callParams) => {
         b5Calls.push({ poolId: callParams.poolId, authProfileId: callParams.authProfileId });
         if (b5Calls.length === 1) {
           await updateSessionStoreEntry({
             storePath,
-            sessionKey,
+            sessionKey: sessionKeyB5,
             update: async () => ({
               updatedAt: Date.now(),
               poolId: "g1",
@@ -6166,7 +6175,7 @@ describe("agentCommand: a user_prompt answer", () => {
       await agentCommand(
         {
           message: "switch pool and model (B5)",
-          sessionKey,
+          sessionKey: sessionKeyB5,
           model: `openai-codex/gpt-6.2-sol@${codexPoolAccount}`,
           allowModelOverride: true,
         },
@@ -6179,17 +6188,7 @@ describe("agentCommand: a user_prompt answer", () => {
 
       // Case 3 (P3 no-Default-row): named pools exist with NO "default" row, session has no poolId (turn-start
       // route.poolId is undefined while resolveLiveSessionPoolId returns "default"). A same-provider switch with
-      // NO pool change must preserve both authProfileOverride and pinnedProfileId and leave poolId unset.
-      writeSessionStoreSeed(storePath, {
-        [sessionKey]: {
-          sessionId: "s-p3",
-          updatedAt: Date.now(),
-          providerOverride: "openai-codex",
-          modelOverride: "gpt-6.2-sol",
-          authProfileOverride: codexPoolAccount,
-          authProfileOverrideSource: "user",
-        },
-      });
+      // NO pool change must preserve authProfileOverride and leave poolId unset.
       const p3Calls: Array<{ poolId?: string; authProfileId?: string }> = [];
       vi.mocked(runEmbeddedPiAgent).mockImplementation(async (callParams) => {
         p3Calls.push({ poolId: callParams.poolId, authProfileId: callParams.authProfileId });
@@ -6204,7 +6203,7 @@ describe("agentCommand: a user_prompt answer", () => {
           meta: { durationMs: 5, agentMeta: { sessionId: "s-p3", provider: "openai-codex", model: "gpt-6.3-astra" } },
         };
       });
-      await agentCommand({ message: "switch model without changing pool (P3)", sessionKey }, runtime);
+      await agentCommand({ message: "switch model without changing pool (P3)", sessionKey: sessionKeyP3 }, runtime);
       expect(p3Calls).toEqual([
         { poolId: undefined, authProfileId: codexPoolAccount },
         { poolId: undefined, authProfileId: codexPoolAccount },
