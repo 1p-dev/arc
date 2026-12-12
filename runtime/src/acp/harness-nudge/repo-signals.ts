@@ -562,7 +562,7 @@ function splitShellSegments(command: string): string[][] {
       }
       continue;
     }
-    if (ch === ";") {
+    if (ch === ";" || ch === ")") {
       pushSegment();
       continue;
     }
