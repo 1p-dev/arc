@@ -44,7 +44,6 @@ import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.j
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
-import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { loadConfig } from "../../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
@@ -79,6 +78,7 @@ import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { openTranscriptSync, refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveVerifiedWebUploadAttachmentPaths } from "../../sessions/web-upload-attachment-paths.js";
+import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
 import {

@@ -27,7 +27,6 @@ import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appIsTheOperator, appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
 import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
-import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
 import {
@@ -78,6 +77,7 @@ import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js"
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
+import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {

@@ -545,10 +545,7 @@ export function listSidebarChats(
    CROSS JOIN valid_folders assigned_folder
    CROSS JOIN session_operator_last participation
    CROSS JOIN session_index chat`;
-      leadingConditions.push(
-        "participation.operator_id = ?",
-        "participation.session_key = assignment.session_key",
-      );
+      leadingConditions.push("participation.operator_id = ?", "participation.session_key = assignment.session_key");
       leadingValues.push(participatedByOperatorId);
     } else {
       source = `chat_folder_assignments assignment

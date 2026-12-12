@@ -37,11 +37,7 @@ type OffsetRow = {
  * Legacy pre-provenance text markers that are never human-authored words
  * (system notices, mid-turn teammate relays, and synthetic prompt prefixes).
  */
-const LEGACY_NON_HUMAN_PREFIXES: readonly string[] = [
-  "[system]",
-  "[Mid-turn message from agent",
-  "[Job complete]",
-];
+const LEGACY_NON_HUMAN_PREFIXES: readonly string[] = ["[system]", "[Mid-turn message from agent", "[Job complete]"];
 
 function extractMessageText(content: unknown): string {
   if (typeof content === "string") {
@@ -82,11 +78,7 @@ function isLegacyNonHumanText(text: string): boolean {
  * closed unless the transcript line explicitly carries `origin: "operator"`.
  */
 function isOperatorDefaultSurfaceKey(sessionKey: string): boolean {
-  return (
-    sessionKey.includes(":aa:") ||
-    sessionKey.includes(":voice:") ||
-    sessionKey.endsWith(":main")
-  );
+  return sessionKey.includes(":aa:") || sessionKey.includes(":voice:") || sessionKey.endsWith(":main");
 }
 
 function isExcludedKeyForBackfill(sessionKey: string): boolean {
@@ -116,12 +108,7 @@ export function extractOperatorTurnTimestamp(
   const msg = (nested && typeof nested === "object" ? nested : record) as Record<string, unknown>;
 
   const rawTs = msg.timestamp ?? msg.createdAt ?? record.timestamp ?? record.createdAt ?? fallbackTimestampMs;
-  const tsMs =
-    typeof rawTs === "number"
-      ? rawTs
-      : typeof rawTs === "string" && rawTs.trim()
-        ? Date.parse(rawTs)
-        : NaN;
+  const tsMs = typeof rawTs === "number" ? rawTs : typeof rawTs === "string" && rawTs.trim() ? Date.parse(rawTs) : NaN;
   if (!Number.isFinite(tsMs) || tsMs <= 0) {
     return null;
   }
@@ -260,22 +247,27 @@ export type OperatorBackfillBatchResult = {
  * the batch's writes, and sets `OPERATOR_BACKFILL_DONE_META_KEY` only after the
  * final batch finishes. Restarting mid-run resumes cleanly from the saved cursor.
  */
-export async function runOperatorParticipationBackfillBatch(params: {
-  db?: DatabaseSync;
-  operatorId?: string;
-  batchSize?: number;
-  maxUserOffsetsPerSession?: number;
-} = {}): Promise<OperatorBackfillBatchResult> {
+export async function runOperatorParticipationBackfillBatch(
+  params: {
+    db?: DatabaseSync;
+    operatorId?: string;
+    batchSize?: number;
+    maxUserOffsetsPerSession?: number;
+  } = {},
+): Promise<OperatorBackfillBatchResult> {
   const db = params.db ?? getPlayerOneDb();
-  const doneRow = db
-    .prepare("SELECT value FROM player_one_meta WHERE key = ?")
-    .get(OPERATOR_BACKFILL_DONE_META_KEY) as { value?: unknown } | undefined;
+  const doneRow = db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_DONE_META_KEY) as
+    | { value?: unknown }
+    | undefined;
   if (typeof doneRow?.value === "string" && doneRow.value.trim().length > 0) {
     return { done: true, scanned: 0, recorded: 0, cursor: null };
   }
 
   const batchSize = Math.max(1, Math.min(params.batchSize ?? DEFAULT_BATCH_SIZE, 200));
-  const maxOffsets = Math.max(1, Math.min(params.maxUserOffsetsPerSession ?? DEFAULT_MAX_USER_OFFSETS_PER_SESSION, 100));
+  const maxOffsets = Math.max(
+    1,
+    Math.min(params.maxUserOffsetsPerSession ?? DEFAULT_MAX_USER_OFFSETS_PER_SESSION, 100),
+  );
   const cursorRow = db
     .prepare("SELECT value FROM player_one_meta WHERE key = ?")
     .get(OPERATOR_BACKFILL_CURSOR_META_KEY) as { value?: unknown } | undefined;
@@ -405,11 +397,13 @@ let activeBackfillStopped = true;
  * Start the one-shot, resumable, off-the-event-loop backfill at gateway boot.
  * Skippable via `PLAYER_ONE_SKIP_OPERATOR_BACKFILL=1` or `{ skip: true }`.
  */
-export function startOperatorParticipationBackfill(options: {
-  skip?: boolean;
-  batchSize?: number;
-  yieldMs?: number;
-} = {}): void {
+export function startOperatorParticipationBackfill(
+  options: {
+    skip?: boolean;
+    batchSize?: number;
+    yieldMs?: number;
+  } = {},
+): void {
   if (options.skip === true || process.env[SKIP_OPERATOR_BACKFILL_ENV] === "1") {
     return;
   }
@@ -460,7 +454,9 @@ export function startOperatorParticipationBackfill(options: {
         })
         .catch((error: unknown) => {
           activeBackfillStopped = true;
-          log.warn(`operator participation backfill stopped on error: ${error instanceof Error ? error.message : String(error)}`);
+          log.warn(
+            `operator participation backfill stopped on error: ${error instanceof Error ? error.message : String(error)}`,
+          );
         });
     }, yieldMs);
     activeBackfillTimer.unref?.();

@@ -43,9 +43,9 @@ import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-upload
 import { hasReadingSurface } from "../../sessions/surface-presence.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
+import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
-import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";

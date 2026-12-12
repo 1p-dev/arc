@@ -474,7 +474,7 @@ function buildRecord(
       : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
     ...startedByOriginFor(input, existing),
-    ...(cleanString(input.startedByOperatorId) ?? existing?.startedByOperatorId
+    ...((cleanString(input.startedByOperatorId) ?? existing?.startedByOperatorId)
       ? { startedByOperatorId: cleanString(input.startedByOperatorId) ?? existing?.startedByOperatorId }
       : {}),
   };

@@ -22,8 +22,8 @@ import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
-import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { isNonUserReplyTurn } from "../command-auth.js";
 import { hasControlCommand } from "../command-detection.js";
@@ -642,7 +642,9 @@ export async function runPreparedReply(
     inboundProvenanceKind !== "remote_peer"
   ) {
     void recordOperatorParticipation({ sessionKey, agentId }).catch((error: unknown) => {
-      logVerbose(`operator participation index failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`);
+      logVerbose(
+        `operator participation index failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     });
   }
 

@@ -1,12 +1,12 @@
 import {
+  startOperatorParticipationBackfill,
+  stopOperatorParticipationBackfill,
+} from "../sidebar/operator-participation-backfill.js";
+import {
   prioritizeSessionLocator,
   startSessionLocatorCatchupWorker,
   stopSessionLocatorCatchupWorker,
 } from "./chat-history-index.js";
-import {
-  startOperatorParticipationBackfill,
-  stopOperatorParticipationBackfill,
-} from "../sidebar/operator-participation-backfill.js";
 import { provisionHistoryReadServiceCredential } from "./session-locator-history-credential.js";
 
 const SURFACE_PRIORITY_BRIDGE = Symbol.for("player-one.session-locator.surface-priority");

@@ -8,16 +8,8 @@ import { setProcessPlayerOneAuthServiceForTest } from "../gateway/player-one-aut
 import type { PlayerOneAuthService, PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { setSessionProjectId } from "../projects/store.js";
-import {
-  getOperatorLastAt,
-  OWNER_FALLBACK_OPERATOR_ID,
-  PRIMARY_OWNER_META_KEY,
-  recordOperatorParticipation,
-  resolveOperatorIdForClient,
-  resolveSidebarOperatorId,
-} from "./operator-participation.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import {
   extractOperatorTurnTimestamp,
   OPERATOR_BACKFILL_CURSOR_META_KEY,
@@ -28,6 +20,14 @@ import {
   startOperatorParticipationBackfill,
   stopOperatorParticipationBackfill,
 } from "./operator-participation-backfill.js";
+import {
+  getOperatorLastAt,
+  OWNER_FALLBACK_OPERATOR_ID,
+  PRIMARY_OWNER_META_KEY,
+  recordOperatorParticipation,
+  resolveOperatorIdForClient,
+  resolveSidebarOperatorId,
+} from "./operator-participation.js";
 import { listSidebarChats } from "./store.js";
 
 const OTHER_PROJECT = "20181ba8-ffd3-4c3b-ac5a-bdce297b45f6";
@@ -356,7 +356,10 @@ describe("session_operator_last: per-person participation, fallback adoption, an
     const dir = mkdtempSync(path.join(tmpdir(), "p1-backfill-"));
     try {
       const db = getPlayerOneDb();
-      const writeTranscript = (name: string, lines: unknown[]): { filePath: string; offsets: Array<{ seq: number; byteStart: number; byteLen: number; ts: number }> } => {
+      const writeTranscript = (
+        name: string,
+        lines: unknown[],
+      ): { filePath: string; offsets: Array<{ seq: number; byteStart: number; byteLen: number; ts: number }> } => {
         const filePath = path.join(dir, `${name}.jsonl`);
         let offset = 0;
         const chunks: string[] = [];
@@ -365,7 +368,12 @@ describe("session_operator_last: per-person participation, fallback adoption, an
           const text = `${JSON.stringify(line)}\n`;
           const byteLen = Buffer.byteLength(text, "utf8");
           chunks.push(text);
-          offsets.push({ seq: idx + 1, byteStart: offset, byteLen, ts: Date.parse("2026-12-01T12:00:00.000Z") + idx * 1000 });
+          offsets.push({
+            seq: idx + 1,
+            byteStart: offset,
+            byteLen,
+            ts: Date.parse("2026-12-01T12:00:00.000Z") + idx * 1000,
+          });
           offset += byteLen;
         });
         writeFileSync(filePath, chunks.join(""), "utf8");
@@ -373,11 +381,32 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       };
 
       const tVoice = writeTranscript("voice", [
-        { message: { role: "user", content: "Hello voice", timestamp: Date.parse("2026-12-09T13:00:00.000Z"), remoteLiveVoice: { speaker: "operator" } } },
-        { message: { role: "user", content: "[system] Remote live voice call ended", timestamp: Date.parse("2026-12-09T13:05:00.000Z"), provenance: { kind: "internal_system" } } },
+        {
+          message: {
+            role: "user",
+            content: "Hello voice",
+            timestamp: Date.parse("2026-12-09T13:00:00.000Z"),
+            remoteLiveVoice: { speaker: "operator" },
+          },
+        },
+        {
+          message: {
+            role: "user",
+            content: "[system] Remote live voice call ended",
+            timestamp: Date.parse("2026-12-09T13:05:00.000Z"),
+            provenance: { kind: "internal_system" },
+          },
+        },
       ]);
       const tAcp = writeTranscript("acp", [
-        { message: { role: "user", content: "Worker brief from lead", timestamp: Date.parse("2026-12-10T10:00:00.000Z"), provenance: { kind: "inter_session", origin: "operator" } } },
+        {
+          message: {
+            role: "user",
+            content: "Worker brief from lead",
+            timestamp: Date.parse("2026-12-10T10:00:00.000Z"),
+            provenance: { kind: "inter_session", origin: "operator" },
+          },
+        },
       ]);
       const tOldAa = writeTranscript("oldaa", [
         { message: { role: "user", content: "Ship the release", timestamp: Date.parse("2026-06-15T09:00:00.000Z") } },
@@ -387,11 +416,47 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       ]);
 
       importChats([
-        { sessionKey: "agent:main:aa:01-old", sessionId: "s-old", agentId: "main", messageCount: 1, createdAt: "2026-06-15T09:00:00.000Z", updatedAt: "2026-06-15T09:00:00.000Z" },
-        { sessionKey: "agent:main:acp:02-worker", sessionId: "s-acp", agentId: "main", messageCount: 1, createdAt: "2026-12-10T10:00:00.000Z", updatedAt: "2026-12-10T10:00:00.000Z" },
-        { sessionKey: "agent:main:telegram:03-contact", sessionId: "s-tg", agentId: "main", messageCount: 1, createdAt: "2026-10-30T09:00:00.000Z", updatedAt: "2026-10-30T09:00:00.000Z" },
-        { sessionKey: "agent:main:voice:04-call", sessionId: "s-voice", agentId: "main", messageCount: 2, createdAt: "2026-12-09T13:00:00.000Z", updatedAt: "2026-12-09T13:05:00.000Z" },
-        { sessionKey: "agent:main:a2a:05-stranger", sessionId: "s-a2a", agentId: "main", messageCount: 1, lastExternalUserAt: "2026-12-11T10:00:00.000Z", createdAt: "2026-12-11T10:00:00.000Z", updatedAt: "2026-12-11T10:00:00.000Z" },
+        {
+          sessionKey: "agent:main:aa:01-old",
+          sessionId: "s-old",
+          agentId: "main",
+          messageCount: 1,
+          createdAt: "2026-06-15T09:00:00.000Z",
+          updatedAt: "2026-06-15T09:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:acp:02-worker",
+          sessionId: "s-acp",
+          agentId: "main",
+          messageCount: 1,
+          createdAt: "2026-12-10T10:00:00.000Z",
+          updatedAt: "2026-12-10T10:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:telegram:03-contact",
+          sessionId: "s-tg",
+          agentId: "main",
+          messageCount: 1,
+          createdAt: "2026-10-30T09:00:00.000Z",
+          updatedAt: "2026-10-30T09:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:voice:04-call",
+          sessionId: "s-voice",
+          agentId: "main",
+          messageCount: 2,
+          createdAt: "2026-12-09T13:00:00.000Z",
+          updatedAt: "2026-12-09T13:05:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:a2a:05-stranger",
+          sessionId: "s-a2a",
+          agentId: "main",
+          messageCount: 1,
+          lastExternalUserAt: "2026-12-11T10:00:00.000Z",
+          createdAt: "2026-12-11T10:00:00.000Z",
+          updatedAt: "2026-12-11T10:00:00.000Z",
+        },
       ]);
 
       const insertIdx = db.prepare(
@@ -423,8 +488,12 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       expect(b1.scanned).toBe(2);
       expect(b1.recorded).toBe(1);
       expect(b1.cursor).toBe("agent:main:acp:02-worker");
-      expect(db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_DONE_META_KEY)).toBeUndefined();
-      expect(db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_CURSOR_META_KEY)).toEqual({
+      expect(
+        db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_DONE_META_KEY),
+      ).toBeUndefined();
+      expect(
+        db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_CURSOR_META_KEY),
+      ).toEqual({
         value: "agent:main:acp:02-worker",
       });
 
@@ -437,8 +506,12 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       // Batch 3: hits end -> sets done flag and clears cursor.
       const b3 = await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 2 });
       expect(b3.done).toBe(true);
-      expect(db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_DONE_META_KEY)).toBeDefined();
-      expect(db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_CURSOR_META_KEY)).toBeUndefined();
+      expect(
+        db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_DONE_META_KEY),
+      ).toBeDefined();
+      expect(
+        db.prepare("SELECT value FROM player_one_meta WHERE key = ?").get(OPERATOR_BACKFILL_CURSOR_META_KEY),
+      ).toBeUndefined();
 
       expect(getOperatorLastAt("op-1", "agent:main:aa:01-old")).toBe("2026-06-15T09:00:00.000Z");
       expect(getOperatorLastAt("op-1", "agent:main:voice:04-call")).toBe("2026-12-09T13:00:00.000Z");
@@ -464,21 +537,42 @@ describe("session_operator_last: per-person participation, fallback adoption, an
     expect(
       extractOperatorTurnTimestamp(
         "agent:main:aa:x",
-        { message: { role: "user", content: "hi", timestamp: ts, provenance: { kind: "external_user", origin: "operator" } } },
+        {
+          message: {
+            role: "user",
+            content: "hi",
+            timestamp: ts,
+            provenance: { kind: "external_user", origin: "operator" },
+          },
+        },
         ts,
       ),
     ).toBe("2026-12-12T15:00:00.000Z");
     expect(
       extractOperatorTurnTimestamp(
         "agent:main:aa:x",
-        { message: { role: "user", content: "hi", timestamp: ts, provenance: { kind: "external_user", origin: "direct" } } },
+        {
+          message: {
+            role: "user",
+            content: "hi",
+            timestamp: ts,
+            provenance: { kind: "external_user", origin: "direct" },
+          },
+        },
         ts,
       ),
     ).toBeNull();
     expect(
       extractOperatorTurnTimestamp(
         "agent:main:aa:x",
-        { message: { role: "user", content: "hi", timestamp: ts, provenance: { kind: "remote_peer", origin: "operator" } } },
+        {
+          message: {
+            role: "user",
+            content: "hi",
+            timestamp: ts,
+            provenance: { kind: "remote_peer", origin: "operator" },
+          },
+        },
         ts,
       ),
     ).toBeNull();

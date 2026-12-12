@@ -40,13 +40,13 @@ import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { emptySessionContextUsage, getSessionContextUsage } from "../../sessions/context-usage.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { CHAT_KINDS, type ChatKind } from "../../sessions/session-kind.js";
-import { getOperatorLastAt, resolveSidebarOperatorId } from "../../sidebar/operator-participation.js";
 import {
   assignInitialSessionProject,
   changeSessionProject,
   changeSessionProjects,
 } from "../../sessions/session-project-change.js";
 import { refreshAuthoritativeSessionTitleCache } from "../../sessions/session-title-authority.js";
+import { getOperatorLastAt, resolveSidebarOperatorId } from "../../sidebar/operator-participation.js";
 import { restoreTrashedChatLabels } from "../../trash/chat-trash-label.js";
 import { CHAT_TRASH_TYPE, trashChatFinalizeAlreadyAbsentTree, trashChatSubtreeKeys } from "../../trash/chat-trash.js";
 import { getTrashItem } from "../../trash/store.js";

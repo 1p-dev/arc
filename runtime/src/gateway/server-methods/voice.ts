@@ -44,6 +44,7 @@ import { curatedCatalogueRevision, curatedDefaultFor, curatedKindModels } from "
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
+import { resolveOperatorIdForClient } from "../../sidebar/operator-participation.js";
 import { endVoiceBotCall, getVoiceBotCall, startVoiceBotCall } from "../../voice/bot-http.js";
 import { voiceCallStarterOrigin } from "../../voice/call-starter-origin.js";
 import { stricterTurnUseContext, voiceCallTurnContext } from "../../voice/call-turn-context.js";
@@ -85,7 +86,6 @@ import { callTurnEndSilenceMs } from "../../voice/turn-end.js";
 import { liveCallSpeechForVoiceBot } from "../../voice/voice-models.js";
 import { checkElevenLabsVoicePlan } from "../../voice/voice-plan-check.js";
 import { appendSystemEntry } from "../system-entry.js";
-import { resolveOperatorIdForClient } from "../../sidebar/operator-participation.js";
 import type { GatewayRequestHandlers } from "./types.js";
 import { resolveCallerTurnUseContext, resolveDictationTurnUseContext } from "./voice-dictation.js";
 
