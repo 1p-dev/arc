@@ -1,14 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  getPluginRuntimeGatewayRequestScope,
+  withPluginRuntimeGatewayRequestScope,
+  type PluginRuntimeGatewayRequestScope,
+} from "../plugins/runtime/gateway-request-scope.js";
+import {
   deliverNodeProcessStreamEvent,
   nodeProcessStreamCount,
   registerNodeProcessStream,
   resetNodeProcessStreamsForTests,
   type NodeProcessStreamListener,
 } from "./node-process-streams.js";
-import { SIDEKICK_PROCESS_STREAM_EXIT_EVENT, SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT } from "./sidekick-process-stream.js";
+import {
+  SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
+  SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT,
+  SIDEKICK_PROCESS_STREAM_RELAY_EVENT,
+} from "./sidekick-process-stream.js";
 
 const OUT = SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT;
+const RELAY = SIDEKICK_PROCESS_STREAM_RELAY_EVENT;
 const EXIT = SIDEKICK_PROCESS_STREAM_EXIT_EVENT;
 
 function listener(nodeId = "node-a") {
@@ -171,5 +181,79 @@ describe("node process streams", () => {
   it("takes only lowercase stream ids", () => {
     expect(() => registerNodeProcessStream("Upper-Case", listener().entry)).toThrow();
     expect(() => registerNodeProcessStream("lower-case-1", listener().entry)).not.toThrow();
+  });
+
+  it("detaches stream listener callbacks from an ambient role: node gateway request scope (T-1211)", async () => {
+    const seenScopes: Record<string, Array<PluginRuntimeGatewayRequestScope | undefined>> = {
+      output: [],
+      relay: [],
+      exit: [],
+      broken: [],
+    };
+    const nodeScope: PluginRuntimeGatewayRequestScope = {
+      client: { connect: { role: "node", scopes: [] } } as unknown as PluginRuntimeGatewayRequestScope["client"],
+      isWebchatConnect: () => false,
+    };
+
+    registerNodeProcessStream("scope-ok", {
+      nodeId: "node-a",
+      onOutput: () => {
+        seenScopes.output.push(getPluginRuntimeGatewayRequestScope());
+      },
+      onRelay: () => {
+        seenScopes.relay.push(getPluginRuntimeGatewayRequestScope());
+      },
+      onExit: () => {
+        seenScopes.exit.push(getPluginRuntimeGatewayRequestScope());
+      },
+      onBroken: () => {
+        seenScopes.broken.push(getPluginRuntimeGatewayRequestScope());
+      },
+    });
+
+    await withPluginRuntimeGatewayRequestScope(nodeScope, async () => {
+      await deliverNodeProcessStreamEvent("node-a", OUT, {
+        streamId: "scope-ok",
+        seq: 1,
+        stream: "stdout",
+        data: Buffer.from("hello").toString("base64"),
+      });
+      await deliverNodeProcessStreamEvent("node-a", RELAY, {
+        streamId: "scope-ok",
+        seq: 2,
+        conn: 1,
+        data: Buffer.from("{}").toString("base64"),
+      });
+      await deliverNodeProcessStreamEvent("node-a", EXIT, {
+        streamId: "scope-ok",
+        seq: 3,
+        exitCode: 0,
+        reason: "exited",
+      });
+    });
+
+    registerNodeProcessStream("scope-broken", {
+      nodeId: "node-a",
+      onOutput: () => {},
+      onExit: () => {},
+      onBroken: () => {
+        seenScopes.broken.push(getPluginRuntimeGatewayRequestScope());
+      },
+    });
+    await withPluginRuntimeGatewayRequestScope(nodeScope, () =>
+      deliverNodeProcessStreamEvent("node-a", OUT, {
+        streamId: "scope-broken",
+        seq: 2,
+        stream: "stdout",
+        data: Buffer.from("gap").toString("base64"),
+      }),
+    );
+
+    expect(seenScopes).toEqual({
+      output: [undefined],
+      relay: [undefined],
+      exit: [undefined],
+      broken: [undefined],
+    });
   });
 });

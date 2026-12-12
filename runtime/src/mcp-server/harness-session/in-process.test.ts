@@ -1,4 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getPluginRuntimeGatewayRequestScope,
+  withPluginRuntimeGatewayRequestScope,
+  type PluginRuntimeGatewayRequestScope,
+} from "../../plugins/runtime/gateway-request-scope.js";
 import { MCP_BUDGET } from "../budget.js";
 import { resetMcpRateLimitsForTests } from "../request-budget.js";
 import {
@@ -105,6 +110,30 @@ describe("Arc's MCP door inside the gateway", () => {
       { serve: served() },
     );
     expect(answer).toEqual({ kind: "answer" });
+  });
+
+  it("detaches tool serving from an ambient role: node gateway request scope (T-1211)", async () => {
+    ensureHarnessSessionCredential({ sessionKey: SESSION, agent: "codex" });
+    const seenScopes: Array<PluginRuntimeGatewayRequestScope | undefined> = [];
+    const serve: NonNullable<HarnessMcpDeps["serve"]> = async (params) => {
+      seenScopes.push(getPluginRuntimeGatewayRequestScope());
+      const id = "id" in params.message ? params.message.id : undefined;
+      return id === undefined ? undefined : { jsonrpc: "2.0", id, result: { ok: true } };
+    };
+    const nodeScope: PluginRuntimeGatewayRequestScope = {
+      client: { connect: { role: "node", scopes: [] } } as unknown as PluginRuntimeGatewayRequestScope["client"],
+      isWebchatConnect: () => false,
+    };
+
+    const answer = await withPluginRuntimeGatewayRequestScope(nodeScope, () =>
+      answerHarnessSessionMcp(
+        { sessionKey: SESSION, message: { jsonrpc: "2.0", id: 9, method: "tools/list" } },
+        { serve },
+      ),
+    );
+
+    expect(answer).toEqual({ kind: "answer", message: { jsonrpc: "2.0", id: 9, result: { ok: true } } });
+    expect(seenScopes).toEqual([undefined]);
   });
 });
 

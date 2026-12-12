@@ -1,3 +1,4 @@
+import { withoutPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
   SIDEKICK_PROCESS_STREAM_END_REASONS,
@@ -215,25 +216,33 @@ export async function deliverNodeProcessStreamEvent(
   }
   if (entry.held) {
     entries.delete(streamId);
-    entry.listener.onBroken("an event arrived while the one before it was still held");
+    withoutPluginRuntimeGatewayRequestScope(() =>
+      entry.listener.onBroken("an event arrived while the one before it was still held"),
+    );
     return "unknown";
   }
   if (seq !== entry.lastSeq + 1) {
     entries.delete(streamId);
-    entry.listener.onBroken(`event ${seq} arrived after ${entry.lastSeq}`);
+    withoutPluginRuntimeGatewayRequestScope(() =>
+      entry.listener.onBroken(`event ${seq} arrived after ${entry.lastSeq}`),
+    );
     return "unknown";
   }
   if (event === SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT) {
     const data = typeof payload.data === "string" ? payload.data : undefined;
     if (data === undefined || data.length > MAX_ENCODED_CHUNK) {
       entries.delete(streamId);
-      entry.listener.onBroken("an output event the contract does not allow");
+      withoutPluginRuntimeGatewayRequestScope(() =>
+        entry.listener.onBroken("an output event the contract does not allow"),
+      );
       return "unknown";
     }
     entry.lastSeq = seq;
-    const delivering = entry.listener.onOutput(
-      payload.stream === "stderr" ? "stderr" : "stdout",
-      Buffer.from(data, "base64"),
+    // Process-stream bytes arrive over the node's WS connection, but stream
+    // listeners (ACP turns, MCP-over-ACP, stdio-bridge relays) run under their
+    // own session credentials and must never inherit role: "node" (T-1211).
+    const delivering = withoutPluginRuntimeGatewayRequestScope(() =>
+      entry.listener.onOutput(payload.stream === "stderr" ? "stderr" : "stdout", Buffer.from(data, "base64")),
     );
     if (delivering) {
       const held = delivering.finally(() => {
@@ -250,24 +259,29 @@ export async function deliverNodeProcessStreamEvent(
     const relay = readRelayEvent(payload);
     if (!relay || !entry.listener.onRelay) {
       entries.delete(streamId);
-      entry.listener.onBroken("a relay event the contract does not allow");
+      withoutPluginRuntimeGatewayRequestScope(() =>
+        entry.listener.onBroken("a relay event the contract does not allow"),
+      );
       return "unknown";
     }
     entry.lastSeq = seq;
-    entry.listener.onRelay(relay.conn, relay.data);
+    const onRelay = entry.listener.onRelay;
+    withoutPluginRuntimeGatewayRequestScope(() => onRelay(relay.conn, relay.data));
     return "delivered";
   }
   if (event === SIDEKICK_PROCESS_STREAM_EXIT_EVENT) {
     entry.lastSeq = seq;
     entries.delete(streamId);
-    entry.listener.onExit({
-      exitCode: finiteOrNull(payload.exitCode),
-      signal: finiteOrNull(payload.signal),
-      // Only a reason the contract names reaches a log or a caller.
-      reason: (SIDEKICK_PROCESS_STREAM_END_REASONS as readonly unknown[]).includes(payload.reason)
-        ? (payload.reason as string)
-        : "unknown",
-    });
+    withoutPluginRuntimeGatewayRequestScope(() =>
+      entry.listener.onExit({
+        exitCode: finiteOrNull(payload.exitCode),
+        signal: finiteOrNull(payload.signal),
+        // Only a reason the contract names reaches a log or a caller.
+        reason: (SIDEKICK_PROCESS_STREAM_END_REASONS as readonly unknown[]).includes(payload.reason)
+          ? (payload.reason as string)
+          : "unknown",
+      }),
+    );
     return "delivered";
   }
   return "unknown";

@@ -145,6 +145,71 @@ export function engramRecoveredLeaseFailure(input: {
   };
 }
 
+/**
+ * A launch that was refused before any run started (T-1211): e.g. a role/scope
+ * refusal or missing owner at `adapter.launch()`. Because no model turn ran,
+ * only this Memory Space waits for a short retry (minutes, backed off well
+ * under an hour); four distinct Spaces hitting the same refusal still pause
+ * sleep everywhere through the systemic counter.
+ */
+export function engramLaunchRefusedFailure(slug: string, error: string): EngramFailureClassification {
+  const detail = error.trim() ? `: ${error.trim()}` : "";
+  return {
+    scope: "memory_space",
+    permanence: "transient",
+    category: "launch",
+    code: "launch_refused",
+    reason: `Engram launch failed for Memory Space ${JSON.stringify(slug)}${detail}`,
+    remediation:
+      "No run started, so only this Memory Space waits for a short retry. If several Spaces hit the same launch refusal, sleep pauses everywhere.",
+  };
+}
+
+/**
+ * The target Memory Space binding changed while its Engram run was launching
+ * (T-1211). The coordinator aborts that launched session first, then parks
+ * only this Memory Space for a short retry; if the abort cannot be confirmed,
+ * the coordinator escalates to the global path.
+ */
+export function engramLaunchBindingChangedFailure(slug: string): EngramFailureClassification {
+  return {
+    scope: "memory_space",
+    permanence: "transient",
+    category: "target_binding",
+    code: "binding_changed_during_launch",
+    reason: `The target Memory Space binding for ${JSON.stringify(slug)} changed while its Engram run was launching.`,
+    remediation:
+      "Its launched session was stopped and only this Memory Space waits for a short retry with the current binding.",
+  };
+}
+
+/**
+ * A run that called `memory_system_sleep_complete` with suspicious or
+ * unverified completion output (no verified reduction in admitted pending work,
+ * or missing/contradictory cleanup attestation; T-1211). Parks only this
+ * Memory Space on the standard 1d->7d backoff; the 4/6 systemic counter still
+ * catches shared failures across Spaces.
+ */
+export function engramSuspiciousCompletionFailure(
+  code:
+    | "cleanup_attestation_missing"
+    | "cleanup_marker_remains"
+    | "cleanup_admitted_without_work"
+    | "completion_no_progress",
+  reason: string,
+): EngramFailureClassification {
+  return {
+    scope: "memory_space",
+    permanence: "unknown",
+    category: "completion",
+    code,
+    reason,
+    remediation:
+      "Check the run's transcript for why completion could not be verified. Only this Memory Space waits: " +
+      "sleep for it resumes when its cooldown lapses or an operator clears the cooldown.",
+  };
+}
+
 export function isPermanentMemorySpaceFailure(
   failure: EngramFailureClassification | null | undefined,
 ): failure is EngramFailureClassification & {
