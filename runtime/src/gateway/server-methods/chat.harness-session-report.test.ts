@@ -446,7 +446,7 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     });
     await settle();
     expect(first.isError, JSON.stringify(first)).toBeUndefined();
-    const firstMsg = String((doubles.agentCommand.mock.calls[0]?.[0] as { message?: unknown })?.message ?? "");
+    const firstMsg = (doubles.agentCommand.mock.calls[0]?.[0] as { message?: string } | undefined)?.message ?? "";
     expect(firstMsg).toContain("Initial status.\n\nRepos searched: none");
 
     const { storePath } = resolveSessionStorePathForAcp({ sessionKey: HARNESS });
@@ -461,7 +461,7 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     });
     await settle();
     expect(second.isError, JSON.stringify(second)).toBeUndefined();
-    const secondMsg = String((doubles.agentCommand.mock.calls[1]?.[0] as { message?: unknown })?.message ?? "");
+    const secondMsg = (doubles.agentCommand.mock.calls[1]?.[0] as { message?: string } | undefined)?.message ?? "";
     expect(secondMsg).toContain("Final report.\n\nRepos searched: 1p-dev/arc, 1p-dev/sidekick");
   });
 
@@ -483,7 +483,7 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
 
     expect(result.isError, JSON.stringify(result)).toBeUndefined();
     expect(doubles.agentCommand).toHaveBeenCalledTimes(1);
-    const delivered = String((doubles.agentCommand.mock.calls[0]?.[0] as { message?: unknown })?.message ?? "");
+    const delivered = (doubles.agentCommand.mock.calls[0]?.[0] as { message?: string } | undefined)?.message ?? "";
     expect(delivered).toContain(`${report29k}\n\nRepos searched: 1p-dev/arc`);
     expect(Buffer.byteLength(`${report29k}\n\nRepos searched: 1p-dev/arc`, "utf8")).toBeLessThanOrEqual(
       INLINE_USER_TURN_LIMIT_BYTES,
@@ -532,7 +532,7 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
           keyId: "key-1",
           displayName: "Codex",
           contactId: "contact-1",
-          scopes: new Set(["mcp.chat"]),
+          scopes: ["mcp.chat"],
         },
         sessionKey: STARTER,
         message: "z".repeat(40 * 1024),

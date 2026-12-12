@@ -42,7 +42,13 @@ function makeContext(requesterSessionKey: string): AgentChatToolContext {
   } as unknown as AgentChatToolContext;
 }
 
-function makeDeps(deliverSpy: ReturnType<typeof vi.fn>): TeamChatRuntimeDeps {
+type DeliveredCall = { input?: { text?: string } };
+
+function makeDeliverSpy(deliveryId: string) {
+  return vi.fn(async (_req: DeliveredCall) => ({ status: "accepted" as const, deliveryId }));
+}
+
+function makeDeps(deliverSpy: ReturnType<typeof makeDeliverSpy>): TeamChatRuntimeDeps {
   return {
     deliverSessionInput: deliverSpy,
     labelTakeover: {
@@ -83,7 +89,7 @@ afterEach(() => {
 
 describe("runtime-thread Repos searched report line", () => {
   it("appends Repos searched on a coder's report to its lead (none or searched list), and skips non-coders and peers", async () => {
-    const deliver = vi.fn(async () => ({ status: "accepted" as const, deliveryId: "d-1" }));
+    const deliver = makeDeliverSpy("d-1");
     const deps = makeDeps(deliver);
 
     // 1. Coder with no searched repos -> `Repos searched: none`
@@ -214,7 +220,7 @@ describe("runtime-thread Repos searched report line", () => {
   });
 
   it("lands a 29 KiB report plus the line, keeps a near-30 KiB report within 30 KiB, and refuses 40 KiB actionably", async () => {
-    const deliver = vi.fn(async () => ({ status: "accepted" as const, deliveryId: "d-2" }));
+    const deliver = makeDeliverSpy("d-2");
     const deps = makeDeps(deliver);
     entries.set(CODER, { ...entries.get(CODER)!, searchedRepos: ["1p-dev/arc"] });
     const thread = openTeamChatThread({
