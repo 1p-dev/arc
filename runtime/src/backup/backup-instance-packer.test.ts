@@ -1005,6 +1005,10 @@ describe("the token scan", () => {
     expect(hasTokenShape(["fold", "A1b2C3d4E5f6G7h8J9k0L1m2"].join("_"))).toBe(true);
     expect(hasTokenShape(["FOLD", "A1b2C3d4E5f6G7h8J9k0L1m2"].join("_"))).toBe(true);
     expect(hasTokenShape(["AKIA", "Q7X2M4N8P1R5T9V3"].join(""))).toBe(true);
+    expect(hasTokenShape(["ASIA", "Q7X2M4N8P1R5T9V3"].join(""))).toBe(true);
+    expect(hasTokenShape(["ACCA", "Q7X2M4N8P1R5T9V3"].join(""))).toBe(true);
+    expect(hasTokenShape(["AIza", "SyFakeFixtureKey0123456789abcdef"].join(""))).toBe(true);
+    expect(hasTokenShape(["ABSK", "QmVkcm9ja0FQSUtleS1maXh0dXJlLWZha2UtdmFsdWU="].join(""))).toBe(true);
   });
 
   it("finds the shapes the logs' dictionary does not hold, and masks each of them", () => {
@@ -1205,16 +1209,56 @@ describe("the token scan", () => {
       expect(hasTokenShape(`token: ${value}`), value).toBe(true);
       expect(maskTokenShapesInText(`token: ${value}`), value).not.toContain(body.slice(0, 20));
     }
-    // A commit id or a content hash: hex alone, with no prefix, is never a credential.
+    // A commit id or a content hash: hex alone, with no prefix, is never a credential,
+    // including SHA-256 digests starting with `acca` (pure hex) or lowercase AWS/base64 prefixes.
     for (const hex of [
       "6a76b7aad1c3e5f7091b2d4f6a8c0e2a4c6e8f01",
       "f2b477879",
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "accab698bdd98841bfe0cc317f19c0f396f0d76c14e6c59f9ff8a87622dd96c6",
+      "akia0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab",
+      "asia0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab",
     ]) {
       expect(hasTokenShape(`commit ${hex}`), hex).toBe(false);
+      expect(maskTokenShapesInText(`commit ${hex}`), hex).toBe(`commit ${hex}`);
+    }
+    // Base64 and base64url digests whose characters only collide case-insensitively must not warn or mask,
+    // covering both dictionary shapes and scan-only shapes (`token-scan.ts` `SCAN_ONLY_TOKEN_SPECS`).
+    for (const digest of [
+      "absk0123456789abcdef0123456789abcdef0123456=",
+      "aiza0123456789abcdef0123456789abcdef0123456=",
+      "A+aiza0123456789abcdef0123456789abcdef01234=",
+      "X/akia0123456789abcdef0123456789abcdef01234=",
+      "SK-0123456789abcdef0123456789abcdef01234567",
+      "EK_0123456789abcdef0123456789abcdef01234567",
+      "EH_0123456789abcdef0123456789abcdef01234567",
+      "RE_0123456789abcdef0123456789abcdef01234567",
+      "GHO_q7x2m4n8p1r5t9v3k6w0z8y2",
+      "YA29.q7x2m4n8p1r5t9v3k6w0z8y2",
+      "SK_LIVE_q7x2m4n8p1r5t9v3k6w0z8y2",
+      "HF_q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLPAT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "age-secret-key-1q7x2m4n8p1r5t9v3k6w0z8y2p9r5t9v3k6w0z8y2p9r5t9v3k6w0z8y2",
+    ]) {
+      expect(hasTokenShape(`digest ${digest}`), digest).toBe(false);
+      expect(maskTokenShapesInText(`digest ${digest}`), digest).toBe(`digest ${digest}`);
     }
     // Words that only start like one are not either.
     expect(hasTokenShape("the hf_hub_download helper")).toBe(false);
+  });
+
+  it("does not warn when manifest.json carries a lowercase acca... SHA-256 digest", async () => {
+    const writer = new ObservedZipPartWriter({ outDir: root, exportId: "accadigest", scanForTokenShapes: true });
+    await writer.append(
+      "manifest.json",
+      JSON.stringify({
+        exportId: "acca0123456789abcdef01",
+        entities: [{ sha256: "accab698bdd98841bfe0cc317f19c0f396f0d76c14e6c59f9ff8a87622dd96c6" }],
+      }),
+    );
+    await writer.close();
+    expect(writer.warningCount).toBe(0);
+    expect(writer.allWarnings).toEqual([]);
   });
 
   it("fails on a private key in a system store, and neither fails nor warns on a certificate or public key", async () => {
