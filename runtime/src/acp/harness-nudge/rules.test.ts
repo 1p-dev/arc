@@ -10,7 +10,6 @@ import {
   harnessNudgeText,
   R1_COOLDOWN_CALLS,
   R1_MAX_PER_JOB,
-  R2_COOLDOWN_CALLS,
   R2_MAX_PER_JOB,
   type HarnessNudgeLedger,
 } from "./rules.js";
@@ -98,9 +97,7 @@ describe("R4, close to the harness's own compaction", () => {
 describe("R2, working in an unsearched repository", () => {
   const claude = HARNESSES.claude;
   const repoA = { display: "Acme-Org/Acme.Orders.Coop", full: "acme-org/acme.orders.coop", bare: "acme.orders.coop" };
-  const repoB = { display: "Acme.Shops.Coop", bare: "acme.shops.coop" };
-  const repoC = { display: "Acme.Kit.Libraries", bare: "acme.kit.libraries" };
-  const repoD = { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" };
+  const makeRepo = (n: number) => ({ display: `1p-dev/repo-${n}`, full: `1p-dev/repo-${n}`, bare: `repo-${n}` });
 
   it("nudges once per repo per generation, naming it under Arc's tag, and re-arms after compaction", () => {
     const now = view({ calls: 10, unsearchedRepos: [repoA] });
@@ -112,46 +109,41 @@ describe("R2, working in an unsearched repository", () => {
     );
 
     const ledger = rule.sent(now, freshLedger());
-    // Same repo never nudges a second time in the same generation, even past cool-down or in a new job.
-    expect(dueNudge(view({ calls: 10 + R2_COOLDOWN_CALLS, unsearchedRepos: [repoA] }), ledger, claude)).toBeUndefined();
-    expect(
-      dueNudge(view({ calls: 10 + R2_COOLDOWN_CALLS, unsearchedRepos: [repoA] }), freshLedger(ledger), claude),
-    ).toBeUndefined();
+    // Same repo never nudges a second time in the same generation, even later or in a new job.
+    expect(dueNudge(view({ calls: 200, unsearchedRepos: [repoA] }), ledger, claude)).toBeUndefined();
+    expect(dueNudge(view({ calls: 200, unsearchedRepos: [repoA] }), freshLedger(ledger), claude)).toBeUndefined();
 
     // Compaction (generation bump) re-arms R2 for the same repo right away.
     const afterCompact = view({ calls: 15, generation: 1, unsearchedRepos: [repoA] });
     expect(dueNudge(afterCompact, ledger, claude)?.id).toBe("R2");
   });
 
-  it("enforces cool-down and per-job cap across distinct unsearched repos, and resets the cap on a new job", () => {
+  it("nudges each distinct unsearched repo in quick succession with no call gap, stops at the 8-per-job cap (9th blocked), and resets the cap on a new job", () => {
+    expect(R2_MAX_PER_JOB).toBe(8);
     let ledger: HarnessNudgeLedger = freshLedger();
-    let calls = 10;
-    const repos = [repoA, repoB, repoC];
+    const nineRepos = Array.from({ length: 9 }, (_, i) => makeRepo(i + 1));
+
+    // Back-to-back calls (1 call apart, no cool-down): repos 1..8 each get their own nudge immediately.
     for (let i = 0; i < R2_MAX_PER_JOB; i += 1) {
-      const now = view({ calls, unsearchedRepos: repos.slice(0, i + 1) });
+      const now = view({ calls: 10 + i, unsearchedRepos: nineRepos.slice(0, i + 1) });
       const rule = dueNudge(now, ledger, claude);
       expect(rule?.id).toBe("R2");
-      expect(rule?.text(now, ledger)).toContain(repos[i].display);
+      expect(rule?.text(now, ledger)).toContain(nineRepos[i].display);
       ledger = rule!.sent(now, ledger);
-      // Cool-down blocks a second distinct unsearched repo until R2_COOLDOWN_CALLS have passed.
-      if (i + 1 < repos.length) {
-        expect(
-          dueNudge(view({ calls: calls + R2_COOLDOWN_CALLS - 1, unsearchedRepos: repos }), ledger, claude),
-        ).toBeUndefined();
-      }
-      calls += R2_COOLDOWN_CALLS;
     }
-    // Cap reached for this job even for a fourth unsearched repo past cool-down.
-    expect(dueNudge(view({ calls, unsearchedRepos: [...repos, repoD] }), ledger, claude)).toBeUndefined();
-    // A new job resets r2Sent while keeping r2NudgedRepos (so repoD fires, not repoA).
+
+    // 9th distinct unsearched repo in the same job is capped.
+    const ninthView = view({ calls: 18, unsearchedRepos: nineRepos });
+    expect(dueNudge(ninthView, ledger, claude)).toBeUndefined();
+
+    // A new job resets r2Sent while keeping r2NudgedRepos (so the 9th repo fires, not repo 1).
     const nextJob = freshLedger(ledger);
-    const nextView = view({ calls, unsearchedRepos: [...repos, repoD] });
-    const rule = dueNudge(nextView, nextJob, claude)!;
+    const rule = dueNudge(ninthView, nextJob, claude)!;
     expect(rule.id).toBe("R2");
-    expect(rule.text(nextView, nextJob)).toContain(repoD.display);
+    expect(rule.text(ninthView, nextJob)).toContain(nineRepos[8].display);
   });
 
-  it("sits in [R4, R2, R1] order: R4 beats R2, R2 beats R1 without starving R1", () => {
+  it("sits in [R4, R2, R1] order: R4 beats R2, R2 beats R1 without losing R1 on a later seam", () => {
     expect(HARNESS_NUDGE_RULES.map((rule) => rule.id)).toEqual(["R4", "R2", "R1"]);
     const bothR4AndR2 = view({ used: 900_000, size: 1_000_000, unsearchedRepos: [repoA], hunting: true });
     expect(dueNudge(bothR4AndR2, freshLedger(), claude)?.id).toBe("R4");
@@ -159,7 +151,7 @@ describe("R2, working in an unsearched repository", () => {
     const bothR2AndR1 = view({ calls: 70, unsearchedRepos: [repoA], hunting: true });
     const r2 = dueNudge(bothR2AndR1, freshLedger(), claude)!;
     expect(r2.id).toBe("R2");
-    // Once R2 is sent, R1 fires at the next seam without starvation.
+    // Once R2 has nudged repoA, R1 fires at the next seam without starvation.
     const afterR2 = r2.sent(bothR2AndR1, freshLedger());
     expect(dueNudge(bothR2AndR1, afterR2, claude)?.id).toBe("R1");
   });

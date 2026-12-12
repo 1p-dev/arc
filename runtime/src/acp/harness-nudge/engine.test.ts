@@ -477,14 +477,39 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     await nudges.atSeam();
     expect(sent.map((n) => n.rule)).toEqual(["R2"]);
 
-    // Next seam: R2 is on cool-down, so R1 fires.
+    // Next seam: R2 has already nudged Acme.Orders.Coop, so R1 fires.
     nudges.heard(call("Read file"));
     await nudges.atSeam();
     expect(sent.map((n) => n.rule)).toEqual(["R2", "R1"]);
 
-    // Next seam: both R2 and R1 are on cool-down, so drift fires alone.
+    // Next seam: R1 is on cool-down, so drift fires alone.
     nudges.heard(call("Read file"));
     await nudges.atSeam();
     expect(sent.map((n) => n.rule)).toEqual(["R2", "R1", "drift"]);
+  });
+
+  it("nudges several unsearched repos touched in a row with no call gap, and stops at 8 per job", async () => {
+    const { nudges, sent } = r2Engine();
+    const repos = [
+      "Acme.Orders.Coop",
+      "Acme.Shops.Coop",
+      "Acme.Kit.Libraries",
+      "Acme.Finder",
+      "Acme.Local",
+      "Acme.Base.Core",
+      "Acme.Signals",
+      "Acme.Common",
+      "Acme.Status.Global",
+    ];
+    for (const repo of repos) {
+      nudges.heard(call(`git -C ~/repos/${repo} status`, "execute"));
+      await nudges.atSeam();
+    }
+    expect(sent).toHaveLength(8);
+    expect(sent.map((n) => n.rule)).toEqual(Array(8).fill("R2"));
+    for (let i = 0; i < 8; i += 1) {
+      expect(sent[i]?.chatText).toContain(repos[i]);
+    }
+    expect(sent.some((n) => n.chatText.includes("Acme.Status.Global"))).toBe(false);
   });
 });

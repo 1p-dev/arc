@@ -6,8 +6,8 @@
  * - R1: a hunting call after `HUNT_AFTER_CALLS` calls with no memory search. Cool-down `R1_COOLDOWN_CALLS`, at most
  *   `R1_MAX_PER_JOB` in one job (one of Arc's turns started by a prompt; a steered message starts none).
  * - R2: a git or gh call touching a repository whose memory has not been searched in the current context generation.
- *   Nudges once per repo per generation, with cool-down `R2_COOLDOWN_CALLS` and cap `R2_MAX_PER_JOB` per job; cleared
- *   when compaction bumps `generation`.
+ *   Nudges once per unsearched repo per generation with no call gap between distinct repos, capped at `R2_MAX_PER_JOB`
+ *   (8) per job; cleared when compaction bumps `generation`.
  * - R4: `used` at `R4_AT` of the point where the harness compacts on its own (`acp.capabilities.compaction.at`),
  *   once per generation of its context.
  *
@@ -21,8 +21,8 @@ import { repoMatchesSearched, type NormalizedRepo, type TouchedRepo } from "./re
 
 export const R1_COOLDOWN_CALLS = 60;
 export const R1_MAX_PER_JOB = 3;
-export const R2_COOLDOWN_CALLS = R1_COOLDOWN_CALLS;
-export const R2_MAX_PER_JOB = R1_MAX_PER_JOB;
+/** Hard ceiling on R2 nudges per job; firing once per unsearched repo per generation is the spam guard. */
+export const R2_MAX_PER_JOB = 8;
 /** The share of the compaction point at which R4 fires. */
 export const R4_AT = 0.9;
 
@@ -45,9 +45,7 @@ export type HarnessNudgeLedger = {
   /** `calls` when R1 was last sent. */
   r1At?: number;
   r2Sent: number;
-  /** `calls` when R2 was last sent in `r2Generation`. */
-  r2At?: number;
-  /** The generation `r2At` and `r2NudgedRepos` belong to. */
+  /** The generation `r2NudgedRepos` belongs to. */
   r2Generation?: number;
   /** Repositories already nudged by R2 in `r2Generation` (nudge once per repo per generation). */
   r2NudgedRepos?: readonly NormalizedRepo[];
@@ -56,13 +54,12 @@ export type HarnessNudgeLedger = {
 };
 
 export function freshLedger(previous?: HarnessNudgeLedger): HarnessNudgeLedger {
-  // A new job clears R1's and R2's per-job counts only: cool-downs run on calls across jobs, R2's nudged repos and
-  // R4 belong to the context's generation, which a job does not end.
+  // A new job clears R1's and R2's per-job counts only: R1's cool-down runs on calls across jobs, while R2's nudged
+  // repos and R4 belong to the context's generation, which a job does not end.
   return {
     r1Sent: 0,
     r2Sent: 0,
     ...(previous?.r1At !== undefined ? { r1At: previous.r1At } : {}),
-    ...(previous?.r2At !== undefined ? { r2At: previous.r2At } : {}),
     ...(previous?.r2Generation !== undefined ? { r2Generation: previous.r2Generation } : {}),
     ...(previous?.r2NudgedRepos?.length ? { r2NudgedRepos: previous.r2NudgedRepos } : {}),
     ...(previous?.r4Generation !== undefined ? { r4Generation: previous.r4Generation } : {}),
@@ -123,12 +120,7 @@ const R2: HarnessNudgeRule = {
   id: "R2",
   notice: "repo-memory-nudge",
   applies: (facts) => facts.acp.memorySearchCall !== undefined,
-  due: (view, ledger) =>
-    nextUnsearchedRepo(view, ledger) !== undefined &&
-    ledger.r2Sent < R2_MAX_PER_JOB &&
-    (ledger.r2Generation !== view.generation ||
-      ledger.r2At === undefined ||
-      view.calls - ledger.r2At >= R2_COOLDOWN_CALLS),
+  due: (view, ledger) => nextUnsearchedRepo(view, ledger) !== undefined && ledger.r2Sent < R2_MAX_PER_JOB,
   text: (view, ledger) => formatR2NudgeText(nextUnsearchedRepo(view, ledger)?.display ?? "this repository"),
   sent: (view, ledger) => {
     const target = nextUnsearchedRepo(view, ledger);
@@ -139,7 +131,6 @@ const R2: HarnessNudgeRule = {
     return {
       ...ledger,
       r2Sent: ledger.r2Sent + 1,
-      r2At: view.calls,
       r2Generation: view.generation,
       ...(nextNudged.length > 0 ? { r2NudgedRepos: nextNudged } : {}),
     };
@@ -168,7 +159,7 @@ const R4: HarnessNudgeRule = {
 /**
  * In order of urgency: the first due one goes at a seam, the next at the one after.
  * R4 (imminent compaction) goes first; R2 (specific unsearched repo) sits ahead of generic R1 (60-call hunt) and
- * enters cool-down once sent so it never starves R1 or drift.
+ * fires once per unsearched repo (capped at `R2_MAX_PER_JOB` per job), so R1 is not lost and fires at a later seam.
  */
 export const HARNESS_NUDGE_RULES: readonly HarnessNudgeRule[] = [R4, R2, R1];
 
