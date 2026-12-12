@@ -42,7 +42,8 @@ const HAS_GIT_OR_GH = /(?:^|[\s;&|(`'"/])(?:git|gh)(?=\s)/;
 const SAFE_REPO_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const SAFE_REPO_DISPLAY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}){0,3}$/;
 const GH_API_REPOS_PATH = /^\/?repos\/([A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*)(?:\/|\?|$)/;
-const GITHUB_URL_REPO = /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*)(?:\/|\.git|\?|$)/i;
+const GITHUB_URL_REPO =
+  /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*)(?:\/|\.git|\?|$)/i;
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 /** Generic path basenames that never identify a repository on their own. */
@@ -251,14 +252,21 @@ function preserveCaseFull(raw: string, normalizedFull: string): string {
   }
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
     try {
-      text = new URL(text).pathname.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\.git$/i, "");
+      text = new URL(text).pathname
+        .replace(/^\/+/, "")
+        .replace(/\/+$/, "")
+        .replace(/\.git$/i, "");
     } catch {
       return normalizedFull;
     }
   } else {
     const colon = text.indexOf(":");
     if (colon > 0 && !text.slice(0, colon).includes("/")) {
-      text = text.slice(colon + 1).replace(/^\/+/, "").replace(/\/+$/, "").replace(/\.git$/i, "");
+      text = text
+        .slice(colon + 1)
+        .replace(/^\/+/, "")
+        .replace(/\/+$/, "")
+        .replace(/\.git$/i, "");
     }
   }
   return text.toLowerCase() === normalizedFull ? text : normalizedFull;

@@ -31,7 +31,7 @@ export const R4_AT = 0.9;
  * `arc-000000000000/plans/coders-repo-memory/03-r2-nudge-text.md`).
  */
 export const R2_NUDGE_TEMPLATE =
-  'You\'re working in <repo> but haven\'t searched its memory in this context. Search it first: context_search with repos: ["<repo>"].';
+  "You're working in <repo> but haven't searched its memory in this context. Search it first: context_search with repos: [\"<repo>\"].";
 
 export function formatR2NudgeText(repo: string): string {
   return R2_NUDGE_TEMPLATE.replaceAll("<repo>", repo);
@@ -182,10 +182,6 @@ export function dueNudge(
 }
 
 /** What the harness reads: the text under Arc's tag, never the operator's or its lead's. */
-export function harnessNudgeText(
-  rule: HarnessNudgeRule,
-  view: HarnessNudgeView,
-  ledger?: HarnessNudgeLedger,
-): string {
+export function harnessNudgeText(rule: HarnessNudgeRule, view: HarnessNudgeView, ledger?: HarnessNudgeLedger): string {
   return `${buildHarnessSystemNoticeMarker(rule.notice)} ${rule.text(view, ledger)}`;
 }

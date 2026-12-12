@@ -18,7 +18,10 @@ describe("extractSearchedReposFromSearchCall", () => {
   it("reads repos from Claude Code, Codex, and Antigravity (eager and lazy) rawInput shapes", () => {
     expect(
       extractSearchedReposFromSearchCall({
-        rawInput: { query: "harness nudge", repos: ["1p-dev/arc", "https://github.com/Acme-Org/Acme.Orders.Coop.git"] },
+        rawInput: {
+          query: "harness nudge",
+          repos: ["1p-dev/arc", "https://github.com/Acme-Org/Acme.Orders.Coop.git"],
+        },
       }),
     ).toEqual([
       { full: "1p-dev/arc", bare: "arc" },
@@ -43,10 +46,7 @@ describe("extractSearchedReposFromSearchCall", () => {
           Arguments: { query: "tasks", repos: ["example-org/private-repo"], sources: ["fold:1p", "arc://host.example.com/1234"] },
         }),
       }),
-    ).toEqual([
-      { full: "example-org/private-repo", bare: "arc-arc" },
-      { bare: "1p" },
-    ]);
+    ).toEqual([{ full: "example-org/private-repo", bare: "arc-arc" }, { bare: "1p" }]);
   });
 
   it("returns empty for named_sources/read calls or missing rawInput", () => {

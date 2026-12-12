@@ -408,9 +408,9 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       sessionKey: KEY,
       rule: "R2",
       chatText:
-        'You\'re working in Acme.Orders.Coop but haven\'t searched its memory in this context. Search it first: context_search with repos: ["Acme.Orders.Coop"].',
+        "You're working in Acme.Orders.Coop but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme.Orders.Coop\"].",
       harnessText:
-        '[System notice from Arc (repo-memory-nudge). Not the operator, and not your manager.] You\'re working in Acme.Orders.Coop but haven\'t searched its memory in this context. Search it first: context_search with repos: ["Acme.Orders.Coop"].',
+        "[System notice from Arc (repo-memory-nudge). Not the operator, and not your manager.] You're working in Acme.Orders.Coop but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme.Orders.Coop\"].",
     });
 
     // A second git call on the same repo does not nudge again in this generation.
