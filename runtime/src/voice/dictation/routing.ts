@@ -26,6 +26,7 @@ import {
 import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import { connectionProviderName } from "../../agents/providers/provider-access-message.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
@@ -280,7 +281,10 @@ export async function resolveDictationRoutePlan(
   const store = readAuthStore(deps.authStore, params.agentDir);
   const checkOpts = { check: deps.accountUseRefusal, store, turnContext: params.turnContext };
 
-  const connected = getConnected({ cfg: params.cfg });
+  const connected = getConnected({
+    cfg: params.cfg,
+    ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+  });
   const orderedCandidates = getCandidates(connected, params.cfg);
 
   const liveCandidates: LiveDictationCandidate[] = [];
@@ -301,6 +305,7 @@ export async function resolveDictationRoutePlan(
         sttProvider: provider,
         sttUse: liveCallUse(true, allowed),
         ...(preferredProfile ? { sttCredentialId: preferredProfile } : {}),
+        ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         cfg: params.cfg,
       });
       const connection = connections.stt;
@@ -325,7 +330,8 @@ export async function resolveDictationRoutePlan(
     }
   }
 
-  const rawChunkedChain = getTranscriptionChain(params.cfg, params.agentId ? { agentId: params.agentId } : {});
+  const resolveChunked = () => getTranscriptionChain(params.cfg, params.agentId ? { agentId: params.agentId } : {});
+  const rawChunkedChain = params.turnContext ? runInTurnUseScope(params.turnContext, resolveChunked) : resolveChunked();
   const chunkedChain: RecordingTranscriber[] = [];
   const chunkedRefusals: string[] = [];
   const chunkedCheckOpts = { ...checkOpts, failClosedOnMixedTurnRefusal: true };
