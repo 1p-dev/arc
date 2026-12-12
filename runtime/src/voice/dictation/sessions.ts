@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -85,6 +86,7 @@ interface ActiveDictationSession {
   context?: DictationContext;
   cfg: PlayerOneConfig;
   agentDir?: string;
+  turnContext?: TurnUseContext;
   emit: EmitFn;
   live?: LiveSttSession;
   /** Live mode: the route plan's live candidates (already gated) and the one in use. */
@@ -511,6 +513,7 @@ export async function startDictationSession(
         context: params.context,
         cfg: params.cfg,
         agentDir,
+        turnContext: params.turnContext,
         emit: params.emit,
         live,
         liveCandidates: routePlan.liveCandidates,
@@ -577,6 +580,7 @@ export async function startDictationSession(
       context: params.context,
       cfg: params.cfg,
       agentDir,
+      turnContext: params.turnContext,
       emit: params.emit,
       chunkedChain: routePlan.chunkedChain,
       chunkQueue: Promise.resolve(),
@@ -656,9 +660,8 @@ export async function pushDictationAudio(
       return;
     }
     try {
-      const result = await withTempDownloadPath(
-        { prefix: "dictation-chunk", fileName: `chunk.${ext}` },
-        async (filePath) => {
+      const runChunk = () =>
+        withTempDownloadPath({ prefix: "dictation-chunk", fileName: `chunk.${ext}` }, async (filePath) => {
           await fs.writeFile(filePath, params.audio);
           return await transcribeWithRecordingChain(
             chain,
@@ -676,8 +679,8 @@ export async function pushDictationAudio(
               warn: (m) => logVoice.warn(m),
             },
           );
-        },
-      );
+        });
+      const result = session.turnContext ? await runInTurnUseScope(session.turnContext, runChunk) : await runChunk();
       if (session.closed) {
         return;
       }

@@ -361,6 +361,10 @@ const WIDENERS: Record<string, string> = {
     "proxyRequestTurnUseContext: a request on Arc's endpoint, by its key's own seat session or owner switch",
   "src/gateway/server-methods/voice-dictation.ts":
     "proxyRequestTurnUseContext: a harness key's voice RPC, by the server-resolved key's seat session (resolveHarnessCaller); resolveCallerTurnUseContext: an in-process call's held run (isHeldRunOfSession + readHeldRunTurnUseContext) or sessionTurnUseContext, named only by an owner connection; resolveDictationTurnUseContext: a gateway connection's owner authority and chat",
+  "src/voice/dictation/routing.ts":
+    "runInTurnUseScope: enters the dictation start turn (resolved at voice-dictation.ts from owner authority and chat, never defaulted) for transcriptionChain",
+  "src/voice/dictation/sessions.ts":
+    "runInTurnUseScope: enters the dictation session's turn (resolved at voice-dictation.ts on start, never defaulted) for chunked transcription calls",
   "src/gateway/server-methods/voice.ts":
     "resolveCallerTurnUseContext (voice.config.get, live run or session named only by an owner connection) and resolveDictationTurnUseContext (voice RPCs, by the connection's owner authority and chat)",
   "src/gateway/server-methods/agent.ts":
