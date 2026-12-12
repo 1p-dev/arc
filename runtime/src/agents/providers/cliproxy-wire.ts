@@ -155,6 +155,12 @@ export function applyCliProxySessionAffinity(
   }
 }
 
+// Zero-import mirror of `shouldApplyOpenAIResponsesStrictDefault` and
+// `applyOpenAIResponsesFunctionToolsStrictDefault` in
+// `runtime/src/agents/request-contract.ts` (re-exported by
+// `runtime/src/agents/pi-embedded-runner/openai-stream-wrappers.ts`).
+// Kept local here so `cliproxy-wire.ts` stays within
+// `runtime/src/plugin-sdk/budgets/router-model-map.json`; keep both copies in step.
 const OPENAI_RESPONSES_MODEL_ID_PATTERN = /^(?:[^/]+\/)?(?:gpt-|o[134](?:[-.]|$)|chatgpt-|codex-)/i;
 
 function shouldDefaultCliProxyResponsesStrictFalse(model: {

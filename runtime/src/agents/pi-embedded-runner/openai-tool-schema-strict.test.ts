@@ -8,7 +8,12 @@ import { stream as openaiCompletionsStream } from "@earendil-works/pi-ai/api/ope
 import { stream as openaiResponsesStream } from "@earendil-works/pi-ai/api/openai-responses";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { CURATED, curatedRowsForProvider, toModelDefinition } from "../../catalog/curated-models.js";
+import {
+  CURATED,
+  curatedProviderIds,
+  curatedRowsForProvider,
+  toModelDefinition,
+} from "../../catalog/curated-models.js";
 import { registerCuratedProviders } from "../../catalog/register-curated-providers.js";
 import { zodShapeOf } from "../../mcp-server/tools/agent-tool-shape.js";
 import { sessionSearchShape } from "../../mcp-server/tools/search-shape.js";
@@ -18,10 +23,12 @@ import { HARNESS_SESSION_ACTIONS, runHarnessSearch } from "../../search/harness-
 import { normalizeModelCompat } from "../model-compat.js";
 import { createOllamaStreamFn } from "../ollama-stream.js";
 import { convertTools as convertWsTools } from "../openai-ws-stream.js";
+import { getApiProviders, getBuiltInApiProvider } from "../pi-api-registry.js";
 import { normalizeToolParameters } from "../pi-tools.schema.js";
 import { createCliProxyStreamWrapper } from "../providers/cliproxy-wire.js";
 import { createTeammateSendTool } from "../tools/teammate-send-tool.js";
 import { prepareCheckedToolArguments, ToolArgumentRefusalError } from "../tools/tool-arguments.js";
+import { applyExtraParamsToAgent } from "./extra-params.js";
 import {
   applyOpenAIResponsesFunctionToolsStrictDefault,
   createOpenAIResponsesToolStrictDefaultWrapper,
@@ -555,6 +562,379 @@ describe("provider-family outbound wire tool schemas (context_search & teammate_
       assertTeammateSendSchemaNotExpanded(ts?.function?.parameters);
     } finally {
       fetchSpy.mockRestore();
+    }
+  });
+
+  it("azure-openai-responses: sends explicit strict:false and preserves unexpanded required", async () => {
+    const builtIn = getBuiltInApiProvider("azure-openai-responses");
+    expect(builtIn).toBeDefined();
+    const model: Model<"azure-openai-responses"> = {
+      id: "gpt-6.2-astra",
+      name: "GPT-6.2 Astra (Azure)",
+      api: "azure-openai-responses",
+      provider: "azure-openai-responses",
+      baseUrl: "https://example.openai.azure.com/openai/v1",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 1_050_000,
+      maxTokens: 128_000,
+    };
+    const payload = await captureWirePayload(
+      builtIn!.stream as unknown as StreamFn,
+      model as unknown as Model<never>,
+      buildContext(realAgentTools("azure-openai-responses")),
+    );
+    const tools = (payload.tools ?? []) as ResponsesWireTool[];
+    const cs = tools.find((t) => t.name === "context_search");
+    const ts = tools.find((t) => t.name === "teammate_send");
+    expect(cs?.strict).toBe(false);
+    expect(ts?.strict).toBe(false);
+    assertContextSearchSchemaNotExpanded(cs?.parameters);
+    assertTeammateSendSchemaNotExpanded(ts?.parameters);
+  });
+
+  it("google-vertex: preserves optional action and unexpanded required", async () => {
+    const builtIn = getBuiltInApiProvider("google-vertex");
+    expect(builtIn).toBeDefined();
+    const model: Model<"google-vertex"> = {
+      id: "gemini-3-flash",
+      name: "Gemini 3 Flash (Vertex)",
+      api: "google-vertex",
+      provider: "google-vertex",
+      baseUrl: "https://us-central1-aiplatform.googleapis.com/v1",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 1_000_000,
+      maxTokens: 65_536,
+    };
+    const payload = await captureWirePayload(
+      builtIn!.stream as unknown as StreamFn,
+      model as unknown as Model<never>,
+      buildContext(realAgentTools("google-vertex")),
+    );
+    const config = payload.config as {
+      tools?: Array<{
+        functionDeclarations?: Array<{
+          name?: string;
+          parametersJsonSchema?: JsonSchemaObject;
+          parameters?: JsonSchemaObject;
+        }>;
+      }>;
+    };
+    const decls = config?.tools?.[0]?.functionDeclarations ?? [];
+    const cs = decls.find((t) => t.name === "context_search");
+    const ts = decls.find((t) => t.name === "teammate_send");
+    assertContextSearchSchemaNotExpanded(cs?.parametersJsonSchema ?? cs?.parameters);
+    assertTeammateSendSchemaNotExpanded(ts?.parametersJsonSchema ?? ts?.parameters);
+  });
+
+  it("mistral-conversations: sends explicit strict:false and preserves unexpanded required", async () => {
+    const builtIn = getBuiltInApiProvider("mistral-conversations");
+    expect(builtIn).toBeDefined();
+    const model: Model<"mistral-conversations"> = {
+      id: "mistral-large-3",
+      name: "Mistral Large 3",
+      api: "mistral-conversations",
+      provider: "mistral",
+      baseUrl: "https://api.mistral.ai/v1",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128_000,
+      maxTokens: 16_384,
+    };
+    const payload = await captureWirePayload(
+      builtIn!.stream as unknown as StreamFn,
+      model as unknown as Model<never>,
+      buildContext(realAgentTools("mistral")),
+    );
+    const tools = (payload.tools ?? []) as CompletionsWireTool[];
+    const cs = tools.find((t) => t.function?.name === "context_search");
+    const ts = tools.find((t) => t.function?.name === "teammate_send");
+    expect(cs?.function?.strict).toBe(false);
+    expect(ts?.function?.strict).toBe(false);
+    assertContextSearchSchemaNotExpanded(cs?.function?.parameters);
+    assertTeammateSendSchemaNotExpanded(ts?.function?.parameters);
+  });
+
+  it("pi-messages: forwards unexpanded tool schemas without setting strict", async () => {
+    const builtIn = getBuiltInApiProvider("pi-messages");
+    expect(builtIn).toBeDefined();
+    const model: Model<"pi-messages"> = {
+      id: "pi-default",
+      name: "Pi Messages",
+      api: "pi-messages",
+      provider: "pi",
+      baseUrl: "https://pi.example/v1",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128_000,
+      maxTokens: 8_192,
+    };
+    const payload = await captureWirePayload(
+      builtIn!.stream as unknown as StreamFn,
+      model as unknown as Model<never>,
+      buildContext(realAgentTools("pi")),
+    );
+    const wireTools = ((payload.context as { tools?: Array<{ name?: string; parameters?: JsonSchemaObject }> })
+      ?.tools ?? []) as Array<{ name?: string; strict?: unknown; parameters?: JsonSchemaObject }>;
+    const cs = wireTools.find((t) => t.name === "context_search");
+    const ts = wireTools.find((t) => t.name === "teammate_send");
+    expect(cs?.strict).toBeUndefined();
+    expect(ts?.strict).toBeUndefined();
+    assertContextSearchSchemaNotExpanded(cs?.parameters);
+    assertTeammateSendSchemaNotExpanded(ts?.parameters);
+  });
+
+  it("exhaustiveness: every built-in registry API and every curated catalogue API is covered by this wire contract suite", () => {
+    const coveredWireApis = new Set<string>([
+      "anthropic-messages",
+      "openai-completions",
+      "openai-responses",
+      "openai-codex-responses",
+      "azure-openai-responses",
+      "google-generative-ai",
+      "google-vertex",
+      "mistral-conversations",
+      "bedrock-converse-stream",
+      "pi-messages",
+      "ollama",
+    ]);
+
+    const builtInApis = getApiProviders().map((p) => p.api);
+    expect(builtInApis.length).toBeGreaterThan(0);
+    for (const api of builtInApis) {
+      expect(coveredWireApis.has(api), `Missing wire tool-schema contract test for BUILTIN_APIS entry "${api}"`).toBe(
+        true,
+      );
+    }
+
+    const curatedApis = new Set<string>();
+    for (const providerId of curatedProviderIds()) {
+      for (const row of curatedRowsForProvider(providerId)) {
+        if (row.api) {
+          curatedApis.add(row.api);
+        }
+      }
+    }
+    expect(curatedApis.size).toBeGreaterThan(0);
+    for (const api of curatedApis) {
+      expect(coveredWireApis.has(api), `Missing wire tool-schema contract test for curated API "${api}"`).toBe(true);
+    }
+  });
+});
+
+describe("production wiring and full curated Responses sweep", () => {
+  it("applyExtraParamsToAgent enforces strict:false on an unflagged non-curated OpenAI Responses row", async () => {
+    const agent: { streamFn?: StreamFn } = {
+      streamFn: openaiResponsesStream as unknown as StreamFn,
+    };
+    const model: Model<"openai-responses"> = {
+      id: "gpt-6.9-unlisted-preview",
+      name: "GPT-6.9 Preview",
+      api: "openai-responses",
+      provider: "custom-openai-conn",
+      baseUrl: "https://api.openai.com/v1",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 1_050_000,
+      maxTokens: 128_000,
+      // No compat.supportsStrictMode and no provider-plugin wrapper: proves extra-params.ts
+      // production wiring holds the strict:false safety net directly.
+    };
+
+    applyExtraParamsToAgent(agent, undefined, model.provider, model.id);
+    const payload = await captureWirePayload(
+      agent.streamFn!,
+      model as unknown as Model<never>,
+      buildDeferredContext(model, realAgentTools(model.provider)),
+    );
+
+    const immediateTools = (payload.tools ?? []) as ResponsesWireTool[];
+    const cs = immediateTools.find((t) => t.name === "context_search");
+    expect(cs?.strict).toBe(false);
+    assertContextSearchSchemaNotExpanded(cs?.parameters);
+
+    const input = (payload.input ?? []) as Array<{ type?: string; tools?: ResponsesWireTool[] }>;
+    const deferredOut = input.find((item) => item.type === "tool_search_output");
+    const ts =
+      deferredOut?.tools?.find((t) => t.name === "teammate_send") ??
+      immediateTools.find((t) => t.name === "teammate_send");
+    expect(ts?.strict).toBe(false);
+    assertTeammateSendSchemaNotExpanded(ts?.parameters);
+  });
+
+  it("getBuiltInApiProvider (fixed-adapter seam for protocol proxy & harness pool) enforces strict:false on unflagged OpenAI/cliproxy/custom Responses rows and skips non-OpenAI hosts", async () => {
+    const responsesFixed = getBuiltInApiProvider("openai-responses");
+    const codexFixed = getBuiltInApiProvider("openai-codex-responses");
+    expect(responsesFixed).toBeDefined();
+    expect(codexFixed).toBeDefined();
+
+    // Unflagged rows that reach api.openai.com or the router through getBuiltInApiProvider:
+    for (const model of [
+      {
+        id: "gpt-6.2-astra",
+        name: "Unsplit CLIProxy GPT",
+        api: "openai-responses" as const,
+        provider: "cliproxy",
+        baseUrl: "http://127.0.0.1:8317/v1",
+        reasoning: true,
+        input: ["text" as const],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 1_050_000,
+        maxTokens: 128_000,
+      },
+      {
+        id: "gpt-6.9-unlisted-preview",
+        name: "Unlisted OpenAI",
+        api: "openai-responses" as const,
+        provider: "openai",
+        baseUrl: "https://api.openai.com/v1",
+        reasoning: true,
+        input: ["text" as const],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 1_050_000,
+        maxTokens: 128_000,
+      },
+      {
+        id: "gpt-custom-deployment",
+        name: "Custom OpenAI Responses Host",
+        api: "openai-responses" as const,
+        provider: "custom-openai-conn",
+        baseUrl: "https://api.openai.com/v1",
+        reasoning: true,
+        input: ["text" as const],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 1_050_000,
+        maxTokens: 128_000,
+      },
+    ]) {
+      const payload = await captureWirePayload(
+        responsesFixed!.stream as unknown as StreamFn,
+        model as unknown as Model<never>,
+        buildDeferredContext(model, realAgentTools(model.provider)),
+      );
+      const immediateTools = (payload.tools ?? []) as ResponsesWireTool[];
+      const cs = immediateTools.find((t) => t.name === "context_search");
+      expect(cs?.strict, `${model.provider}/${model.id}`).toBe(false);
+      assertContextSearchSchemaNotExpanded(cs?.parameters);
+
+      const input = (payload.input ?? []) as Array<{ type?: string; tools?: ResponsesWireTool[] }>;
+      const deferredOut = input.find((item) => item.type === "tool_search_output");
+      const ts =
+        deferredOut?.tools?.find((t) => t.name === "teammate_send") ??
+        immediateTools.find((t) => t.name === "teammate_send");
+      expect(ts?.strict, `${model.provider}/${model.id} teammate_send`).toBe(false);
+      assertTeammateSendSchemaNotExpanded(ts?.parameters);
+    }
+
+    // Direct openai-codex-responses through fixed adapter (normalizes pi-ai strict:null -> false):
+    const codexModel: Model<"openai-codex-responses"> = {
+      id: "gpt-6.3-astra",
+      name: "GPT-6.3 Astra",
+      api: "openai-codex-responses",
+      provider: "openai-codex",
+      baseUrl: "https://chatgpt.com/backend-api",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 872_000,
+      maxTokens: 128_000,
+    };
+    const codexPayload = await captureWirePayload(
+      codexFixed!.stream as unknown as StreamFn,
+      codexModel as unknown as Model<never>,
+      buildDeferredContext(codexModel, realAgentTools("openai-codex")),
+      FAKE_CODEX_JWT,
+    );
+    const codexCs = ((codexPayload.tools ?? []) as ResponsesWireTool[]).find((t) => t.name === "context_search");
+    expect(codexCs?.strict).toBe(false);
+
+    // Non-OpenAI Responses hosts stay untouched on the fixed adapter:
+    for (const nonOpenAi of [
+      {
+        id: "grok-4.7",
+        name: "Grok 4.7",
+        api: "openai-responses" as const,
+        provider: "xai",
+        baseUrl: "https://api.x.ai/v1",
+        reasoning: true,
+        input: ["text" as const],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 256_000,
+        maxTokens: 32_000,
+      },
+      {
+        id: "sonar",
+        name: "Sonar",
+        api: "openai-responses" as const,
+        provider: "perplexity",
+        baseUrl: "https://api.perplexity.ai",
+        reasoning: false,
+        input: ["text" as const],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128_000,
+        maxTokens: 8_192,
+      },
+    ]) {
+      const payload = await captureWirePayload(
+        responsesFixed!.stream as unknown as StreamFn,
+        nonOpenAi as unknown as Model<never>,
+        buildContext(realAgentTools(nonOpenAi.provider)),
+      );
+      const cs = ((payload.tools ?? []) as ResponsesWireTool[]).find((t) => t.name === "context_search");
+      expect(cs?.strict, `${nonOpenAi.provider}/${nonOpenAi.id}`).toBeUndefined();
+      assertContextSearchSchemaNotExpanded(cs?.parameters);
+    }
+  });
+
+  it("sweeps every curated openai-responses and openai-codex-responses row through getBuiltInApiProvider", async () => {
+    const responsesFixed = getBuiltInApiProvider("openai-responses")!;
+    const codexFixed = getBuiltInApiProvider("openai-codex-responses")!;
+    const rows = curatedProviderIds()
+      .flatMap((providerId) => curatedRowsForProvider(providerId))
+      .filter((row) => row.api === "openai-responses" || row.api === "openai-codex-responses");
+    expect(rows.length).toBeGreaterThan(20);
+
+    for (const row of rows) {
+      const def = toModelDefinition(row);
+      const isCodex = row.api === "openai-codex-responses";
+      const model = {
+        id: def.id,
+        name: def.name,
+        api: row.api,
+        provider: row.provider,
+        baseUrl: isCodex ? "https://chatgpt.com/backend-api" : "https://provider.example/v1",
+        reasoning: def.reasoning,
+        input: def.input,
+        cost: def.cost,
+        contextWindow: def.contextWindow,
+        maxTokens: def.maxTokens,
+        ...(def.compat ? { compat: def.compat } : {}),
+      } as Model<never>;
+      const streamFn = (isCodex ? codexFixed.stream : responsesFixed.stream) as unknown as StreamFn;
+      const payload = await captureWirePayload(
+        streamFn,
+        model,
+        buildContext(realAgentTools(row.provider)),
+        isCodex ? FAKE_CODEX_JWT : "test-key",
+      );
+      const tools = (payload.tools ?? []) as ResponsesWireTool[];
+      const cs = tools.find((t) => t.name === "context_search");
+      const ts = tools.find((t) => t.name === "teammate_send");
+      if (shouldApplyOpenAIResponsesStrictDefault(model)) {
+        expect(cs?.strict, `${row.provider}/${row.id} context_search`).toBe(false);
+        expect(ts?.strict, `${row.provider}/${row.id} teammate_send`).toBe(false);
+      } else {
+        expect(cs?.strict, `${row.provider}/${row.id} context_search`).toBeUndefined();
+        expect(ts?.strict, `${row.provider}/${row.id} teammate_send`).toBeUndefined();
+      }
+      assertContextSearchSchemaNotExpanded(cs?.parameters);
+      assertTeammateSendSchemaNotExpanded(ts?.parameters);
     }
   });
 });

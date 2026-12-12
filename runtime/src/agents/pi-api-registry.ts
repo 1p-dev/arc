@@ -37,7 +37,7 @@ import {
   wrapPlayerOneServedModel,
 } from "./providers/served-model-capture.js";
 import { isVirtualAccountProfileId } from "./providers/virtual-account-adapter.js";
-import { withRequestContract } from "./request-contract.js";
+import { withOpenAIResponsesStrictDefault, withRequestContract } from "./request-contract.js";
 
 export type ApiStreamFunction = (
   model: Model<Api>,
@@ -95,7 +95,9 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     const model = providerDispatchModel(requested, options?.apiKey);
     const authProfileId = readStreamAuthProfileId(options);
     const sendOptions = stripOutboundTransportMarkers(
-      stripStreamAuthProfileId(withEndpointKeyHeader(model, withRequestContract(model, options))),
+      stripStreamAuthProfileId(
+        withOpenAIResponsesStrictDefault(model, withEndpointKeyHeader(model, withRequestContract(model, options))),
+      ),
     ) as TOptions;
     const inner = wrapPlayerOneServedModel(
       model,
@@ -118,7 +120,9 @@ function wrapStreamSimple<TApi extends Api>(
     const model = providerDispatchModel(requested, options?.apiKey);
     const authProfileId = readStreamAuthProfileId(options);
     const sendOptions = stripOutboundTransportMarkers(
-      stripStreamAuthProfileId(withEndpointKeyHeader(model, withRequestContract(model, options))),
+      stripStreamAuthProfileId(
+        withOpenAIResponsesStrictDefault(model, withEndpointKeyHeader(model, withRequestContract(model, options))),
+      ),
     );
     const inner = wrapPlayerOneServedModel(
       model,
@@ -199,7 +203,7 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
       const model = providerDispatchModel(requested, options?.apiKey);
       const authProfileId = readStreamAuthProfileId(options);
       const sendOptions = stripOutboundTransportMarkers(
-        stripStreamAuthProfileId(withEndpointKeyHeader(model, options)),
+        stripStreamAuthProfileId(withOpenAIResponsesStrictDefault(model, withEndpointKeyHeader(model, options))),
       );
       return wrapPlayerOneServedModel(
         model,
@@ -211,7 +215,7 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
       const model = providerDispatchModel(requested, options?.apiKey);
       const authProfileId = readStreamAuthProfileId(options);
       const sendOptions = stripOutboundTransportMarkers(
-        stripStreamAuthProfileId(withEndpointKeyHeader(model, options)),
+        stripStreamAuthProfileId(withOpenAIResponsesStrictDefault(model, withEndpointKeyHeader(model, options))),
       );
       return wrapPlayerOneServedModel(
         model,
