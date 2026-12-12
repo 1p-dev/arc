@@ -254,8 +254,8 @@ beforeEach(async () => {
   stubs.reachableIds = new Set([OWN_ID, ARC_ID, FOLD_ID, AUTO_REPO_ID]);
   stubs.namedOnlyIds = new Set([ARC_ID, FOLD_ID]);
   stubs.getClientForSource.mockReset();
-  stubs.getClientForSource.mockImplementation((source: { id: string }) => ({
-    search: async () => [hit(source.id)],
+  stubs.getClientForSource.mockImplementation(async () => ({
+    search: async (project: string) => ({ results: [hit(project)] }),
   }));
 });
 
@@ -291,14 +291,14 @@ describe("context_search records answered repository spaces on SessionEntry", ()
 
   it("never records a timed-out repo while still recording repos that answered in the same search", async () => {
     stubs.namedOnlyIds = new Set([ARC_ID, FOLD_ID, AUTO_REPO_ID]);
-    stubs.getClientForSource.mockImplementation((source: { id: string }) => ({
-      search: async () => {
-        if (source.id === ARC_ID) {
+    stubs.getClientForSource.mockImplementation(async () => ({
+      search: async (project: string) => {
+        if (project === "project-repo-arc") {
           const err = new Error("deadline exceeded");
           err.name = "TimeoutError";
           throw err;
         }
-        return [hit(source.id)];
+        return { results: [hit(project)] };
       },
     }));
 
