@@ -121,4 +121,71 @@ describe("Player One plan check wait and pool/discovery hooks (T-1212)", () => {
     expect(reconcilePools).toHaveBeenCalledTimes(1);
     expect(refreshPaidPlanDiscovery).not.toHaveBeenCalled();
   });
+
+  it("kicks paid-plan discovery when an existing paid player-one-provider plan rotates its key", async () => {
+    const reconcilePools = vi.fn();
+    const refreshPaidPlanDiscovery = vi.fn();
+    const replaceItem = vi.fn(async () => ({ id: "item-existing" }));
+    const vault = {
+      findImportedItem: async () => ({
+        id: "item-existing",
+        status: "active",
+        accessMode: "operator-managed",
+        metadata: {},
+      }),
+      findItemsWithMaterial: async () => [],
+      createItem: async () => ({ id: "item-new" }),
+      replaceItem,
+      listItemGrants: async () => [
+        {
+          id: "grant-1",
+          principalType: "integration",
+          principalId: "provider:player-one-provider",
+          effect: "allow",
+          actions: ["use"],
+        },
+      ],
+      grantItem: async () => ({}),
+      revokeGrant: async () => {},
+    };
+    await runPlayerOnePlanCheck(
+      { trigger: "nudge" },
+      {
+        ...makeDeps({
+          check: async () => ({
+            status: "ok",
+            plans: [
+              {
+                id: "pro-plan",
+                name: "Pro",
+                tier: "paid",
+                key: "p1-paid-inert-key-rotated-2", // secret-scan-ok: inert unit fixture
+                baseUrl: "https://providers.1p.dev",
+              },
+            ],
+          }),
+          reconcilePools,
+          refreshPaidPlanDiscovery,
+        }),
+        getVaultService: async () => vault as never,
+        loadAuthProfileStore: () =>
+          ({
+            version: 1,
+            profiles: {
+              "player-one-provider:plan-pro-plan": {
+                type: "api_key",
+                provider: "player-one-provider",
+                name: "Pro",
+                keyRef: { source: "vault", id: "item-existing" },
+                metadata: { playerOnePlan: "pro-plan" },
+              },
+            },
+          }) as never,
+      },
+    );
+
+    expect(replaceItem).toHaveBeenCalledTimes(1);
+    expect(reconcilePools).toHaveBeenCalledTimes(1);
+    expect(refreshPaidPlanDiscovery).toHaveBeenCalledTimes(1);
+  });
 });

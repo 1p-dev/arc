@@ -95,4 +95,39 @@ describe("scheduleRouterCatalogReprime (T-1212)", () => {
     expect(getPrimedContextWindow("cliproxy", "model-0")).toBe(128_000);
     console.log(`[T-1212-REPRIME-MEASURE] 500-row catalogue re-prime durationMs=${durationMs}`);
   });
+
+  it("cancels a pending scheduled re-prime on a full flushRouterCaches()", async () => {
+    loadModelCatalog.mockResolvedValue([{ id: "claude-haiku-5-5", provider: "cliproxy", contextWindow: 200_000 }]);
+
+    scheduleRouterCatalogReprime({ cfg: () => ({}), debounceMs: 25, reason: "discovery" });
+    flushRouterCaches();
+
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    expect(loadModelCatalog).not.toHaveBeenCalled();
+    expect(_routerInternals.reprimeRunCount).toBe(0);
+    expect(_routerInternals.primedCatalog).toBeNull();
+  });
+
+  it("runs one follow-up re-prime when another catalogue change arrives while a re-prime is in flight", async () => {
+    let resolveFirst!: (rows: unknown[]) => void;
+    const firstPromise = new Promise<unknown[]>((resolve) => {
+      resolveFirst = resolve;
+    });
+    loadModelCatalog
+      .mockReturnValueOnce(firstPromise)
+      .mockResolvedValueOnce([{ id: "claude-sonnet-5-5", provider: "cliproxy", contextWindow: 200_000 }]);
+
+    scheduleRouterCatalogReprime({ cfg: () => ({}), debounceMs: 10, reason: "first" });
+    await vi.waitFor(() => expect(loadModelCatalog).toHaveBeenCalledTimes(1));
+
+    // A second burst arrives while the first primeRouterCatalog is still running.
+    scheduleRouterCatalogReprime({ cfg: () => ({}), debounceMs: 10, reason: "second-a" });
+    scheduleRouterCatalogReprime({ cfg: () => ({}), debounceMs: 10, reason: "second-b" });
+
+    resolveFirst([{ id: "claude-haiku-5-5", provider: "cliproxy", contextWindow: 200_000 }]);
+
+    await vi.waitFor(() => expect(_routerInternals.reprimeRunCount).toBe(2));
+    expect(loadModelCatalog).toHaveBeenCalledTimes(2);
+    expect(getPrimedContextWindow("cliproxy", "claude-sonnet-5-5")).toBe(200_000);
+  });
 });
