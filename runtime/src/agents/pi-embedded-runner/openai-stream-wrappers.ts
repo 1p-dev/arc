@@ -2,6 +2,10 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
+import {
+  applyOpenAIResponsesFunctionToolsStrictDefault,
+  shouldApplyOpenAIResponsesStrictDefault,
+} from "../request-contract.js";
 import { log } from "./logger.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 
@@ -449,6 +453,26 @@ export function createOpenAICodexDeveloperInstructionsWrapper(baseStreamFn: Stre
         ];
       }
       payloadObj.instructions = OPENAI_CODEX_STUB_INSTRUCTIONS;
+    });
+  };
+}
+
+export { applyOpenAIResponsesFunctionToolsStrictDefault, shouldApplyOpenAIResponsesStrictDefault };
+
+/**
+ * Wire-level safety net for OpenAI Responses and Codex Responses payloads:
+ * converts omitted or `null` `strict` fields on function tools to explicit
+ * `strict: false` so OpenAI's server never applies its Responses default
+ * (`strict: true`) and rewrites optional tool parameters as required (T-1212).
+ */
+export function createOpenAIResponsesToolStrictDefaultWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    if (!shouldApplyOpenAIResponsesStrictDefault(model)) {
+      return underlying(model, context, options);
+    }
+    return streamWithPayloadPatch(underlying, model, context, options, (payloadObj) => {
+      applyOpenAIResponsesFunctionToolsStrictDefault(payloadObj);
     });
   };
 }

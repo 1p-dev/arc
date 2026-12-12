@@ -172,7 +172,10 @@ export function classifyContextSearchCall(params: Record<string, unknown>): Cont
     // Operator ruling: a parameter ranked mode does not take is ignored and
     // named in one line, never a failed call, and the line reads as
     // information (`ignoredParametersNote`). `limit` is one it takes.
-    const unknown = Object.keys(params).filter((name) => present(params[name]) && !RANKED_ACCEPTED.has(name));
+    const unknown = Object.keys(params).filter(
+      (name) =>
+        present(params[name]) && !RANKED_ACCEPTED.has(name) && !(name === "action" && params.action === "search"),
+    );
     if (!retrieves) {
       return callError(
         "a ranked search needs `query` or `keywords` to search with; `brief` only ranks what they find.",

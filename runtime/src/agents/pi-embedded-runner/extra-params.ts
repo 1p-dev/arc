@@ -28,7 +28,10 @@ import {
   createSiliconFlowThinkingWrapper,
   resolveMoonshotThinkingType,
 } from "./moonshot-stream-wrappers.js";
-import { createOpenAIResponsesContextManagementWrapper } from "./openai-stream-wrappers.js";
+import {
+  createOpenAIResponsesContextManagementWrapper,
+  createOpenAIResponsesToolStrictDefaultWrapper,
+} from "./openai-stream-wrappers.js";
 import { createAgentPromptCacheKeyWrapper } from "./prompt-cache-key.js";
 import {
   appliesAnthropicNativeCacheControl,
@@ -415,6 +418,12 @@ export function applyExtraParamsToAgent(
       log.warn(`ignoring invalid parallel_tool_calls param: ${summary}`);
     }
   }
+
+  // Safety net across every OpenAI Responses and Codex Responses route
+  // (direct OpenAI, ChatGPT Codex, CLIProxyAPI, Player One Provider, Copilot,
+  // OpenCode): ensure non-strict function tools send explicit `strict: false`
+  // rather than omitted/`null` (T-1212).
+  agent.streamFn = createOpenAIResponsesToolStrictDefaultWrapper(agent.streamFn);
 
   // Outermost, so every wrapper above sees the agent's key and `agentId` symbol
   // and this rewrite runs after theirs: one prompt cache key per agent and model,

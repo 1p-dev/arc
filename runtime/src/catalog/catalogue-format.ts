@@ -630,6 +630,17 @@ export interface CuratedModelCompat {
    * curated-models.ts, in place of a model-id version check.
    */
   supportsExplicitPromptCacheMode?: boolean;
+  /**
+   * OpenAI Responses strict tool-schema mode support (pi-ai's own field).
+   * `pi-ai`'s `openai-responses` adapter defaults this to `false` and omits
+   * `strict` on function tools unless this flag is `true`, in which case it
+   * emits `"strict": false` for non-strict tools. OpenAI's Responses API
+   * defaults an omitted `strict` field to `true` and auto-normalizes compatible
+   * schemas to require every property (T-1212), so curated OpenAI Responses
+   * rows declare `supportsStrictMode: true` to match `pi-ai`'s built-in OpenAI
+   * rows and send `"strict": false` explicitly.
+   */
+  supportsStrictMode?: boolean;
 }
 
 /**
@@ -1692,6 +1703,7 @@ const COMPAT_FLAGS = [
   "supportsDeferredToolUniverse",
   "anthropicAdaptiveThinking",
   "supportsExplicitPromptCacheMode",
+  "supportsStrictMode",
 ] as const;
 const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization", "bedrockReasoning"] as const;
 const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;

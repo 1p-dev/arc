@@ -376,6 +376,9 @@ export function convertTools(tools: Context["tools"]): FunctionToolDefinition[] 
     name: tool.name,
     description: typeof tool.description === "string" ? tool.description : undefined,
     parameters: (tool.parameters ?? {}) as Record<string, unknown>,
+    // Responses API defaults an omitted `strict` field to `true` and auto-normalizes
+    // compatible schemas to require every property (T-1212); opt out explicitly.
+    strict: false,
   }));
 }
 

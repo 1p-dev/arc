@@ -789,6 +789,24 @@ describe("management actions are untouched by search validation", () => {
     expect(await search({})).toBe("SOURCES LISTING");
   });
 
+  it("treats explicit action:'search' identically to omitting action", async () => {
+    fakeDeps();
+    const omitted = await search({
+      brief: BRIEF,
+      query: "set up telegram voice notes",
+      keywords: "telegram voice",
+    });
+    fakeDeps();
+    const explicit = await search({
+      action: "search",
+      brief: BRIEF,
+      query: "set up telegram voice notes",
+      keywords: "telegram voice",
+    });
+    expect(explicit).toBe(omitted);
+    expect(explicit).not.toContain("not a search parameter");
+  });
+
   it("the old shape through the tool is the error, and nothing is searched", async () => {
     fakeDeps();
     const out = await search({ query: "telegram voice", keywords: "telegram" });

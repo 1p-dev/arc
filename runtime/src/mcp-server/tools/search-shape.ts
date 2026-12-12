@@ -33,7 +33,9 @@ export function sessionSearchShape(): z.ZodRawShape {
     action: z
       .enum(HARNESS_SESSION_ACTIONS)
       .optional()
-      .describe("read opens a via read row's file; named_sources lists named-only sources this chat can search."),
+      .describe(
+        "Default is search (leaving action out still searches); read opens a via read row's file; named_sources lists named-only sources this chat can search.",
+      ),
   };
 }
 
