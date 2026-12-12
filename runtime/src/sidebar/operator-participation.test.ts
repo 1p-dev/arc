@@ -53,7 +53,9 @@ function makeClient(
       client: { id: "webchat-ui", version: "1.0.0", platform: "web", mode: "ui" },
       role: opts?.role ?? "operator",
       scopes: opts?.scopes ?? ["operator.admin", "operator.read", "operator.write"],
-      ...(deviceId ? { device: { id: deviceId, publicKey: "pk", signature: "sig", signedAt: Date.now() } } : {}),
+      ...(deviceId
+        ? { device: { id: deviceId, publicKey: "pk", signature: "sig", signedAt: Date.now(), nonce: "n1" } }
+        : {}),
     },
     ...(opts?.softwareActor
       ? { internal: { platformCaller: { actor: opts.softwareActor } as never } }
