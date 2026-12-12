@@ -23,6 +23,7 @@ import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
+import { AUDIO_SILENCE_SAMPLE_RATE, encodePcm16Wav } from "../../media-understanding/audio-silence.js";
 import { placeKindRows, placeKindRowsFromConfig } from "../../test-utils/kind-lists.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 
@@ -411,5 +412,88 @@ describe("transcribeAudioAttachments: the turn a recording is transcribed for (T
 
   it("with no turn read, holds no scope of its own, so the key doors judge an unknown turn", async () => {
     expect(await turnSeen()).toBeNull();
+  });
+});
+
+describe("transcribeAudioAttachments: trailing silence trim & no-speech skip (T-1212)", () => {
+  function makeTonePcm16(durationMs: number, amplitude: number): Buffer {
+    const samples = Math.round((durationMs / 1_000) * AUDIO_SILENCE_SAMPLE_RATE);
+    const buf = Buffer.alloc(samples * 2);
+    for (let i = 0; i < samples; i += 1) {
+      const s = Math.sin((2 * Math.PI * 440 * i) / AUDIO_SILENCE_SAMPLE_RATE) * amplitude;
+      buf.writeInt16LE(Math.round(Math.max(-1, Math.min(1, s)) * 32_767), i * 2);
+    }
+    return buf;
+  }
+
+  it("trims trailing silence on a voice note before transcribing and logs trimmedMs without modifying the workspace file", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "voice-trim-"));
+    try {
+      const relative = "attachments/ends-in-silence.wav";
+      const filePath = path.join(root, ...relative.split("/"));
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      const originalWav = encodePcm16Wav(
+        Buffer.concat([makeTonePcm16(1_000, 0.16), Buffer.alloc(AUDIO_SILENCE_SAMPLE_RATE * 2 * 2)]),
+      );
+      await fs.writeFile(filePath, originalWav);
+
+      let transcribedBytes = 0;
+      let transcribedPath = "";
+      const info = vi.fn();
+      const result = await transcribeAudioAttachments({
+        message: "",
+        attachments: [
+          {
+            mimeType: "audio/wav",
+            fileName: "ends-in-silence.wav",
+            workspaceId: "workspace-test",
+            path: relative,
+            size: originalWav.byteLength,
+          },
+        ],
+        cfg: RECORDER_CFG,
+        workspaceRoot: root,
+        log: { info },
+        transcribeFile: async ({ filePath: seen }) => {
+          transcribedPath = seen;
+          transcribedBytes = (await fs.stat(seen)).size;
+          return { text: "Voice note text.", provider: "openai", model: "gpt-transcribe" };
+        },
+      });
+
+      expect(result.message).toBe("Voice note text.");
+      expect(transcribedBytes).toBeLessThan(originalWav.byteLength / 2);
+      // Workspace original remains untouched and temp trimmed file is cleaned up.
+      expect((await fs.stat(filePath)).size).toBe(originalWav.byteLength);
+      await expect(fs.access(transcribedPath)).rejects.toThrow();
+      expect(info).toHaveBeenCalledWith(expect.stringMatching(/trimmedMs=[1-9]\d*/));
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("skips transcribing a pure-silence voice note and logs skipped=no_speech", async () => {
+    const silenceWav = encodePcm16Wav(Buffer.alloc(AUDIO_SILENCE_SAMPLE_RATE * 2 * 2));
+    const transcribeFile = vi.fn(async () => ({ text: "Thank you." }));
+    const info = vi.fn();
+
+    const result = await transcribeAudioAttachments({
+      message: "[Audio message]",
+      attachments: [
+        {
+          content: silenceWav.toString("base64"),
+          mimeType: "audio/wav",
+          fileName: "silence.wav",
+        },
+      ],
+      cfg: RECORDER_CFG,
+      agentDir: "/tmp/agent",
+      log: { info },
+      transcribeFile: transcribeFile as never,
+    });
+
+    expect(transcribeFile).not.toHaveBeenCalled();
+    expect(result.voiceTranscriptionFailed).toBe(true);
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("skipped=no_speech"));
   });
 });

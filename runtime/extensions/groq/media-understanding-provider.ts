@@ -16,6 +16,7 @@ export const groqMediaUnderstandingProvider: MediaUnderstandingProvider = {
       baseUrl: req.baseUrl ?? DEFAULT_GROQ_AUDIO_BASE_URL,
       defaultBaseUrl: DEFAULT_GROQ_AUDIO_BASE_URL,
       defaultModel: curatedDefaultFor("groq", "transcription"),
+      verboseJson: true,
     }),
   testAccount: groqAccountTest(DEFAULT_GROQ_AUDIO_BASE_URL),
 };
