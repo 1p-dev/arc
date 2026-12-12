@@ -251,10 +251,63 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       "compat": { "supportsToolSearch": true },
       "releasedAt": "2026-11-17",
-      "tagline": "GPT-6.2 frontier tier on the ChatGPT subscription",
-      "description": "GPT-6.2 Astra (17 Nov 2026) on the ChatGPT subscription surface: OpenAI's frontier model for the hardest reasoning, coding, professional and scientific work. On Plus, Pro, Enterprise and Edu plans in ChatGPT Work and Codex. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price; it draws on the plan fastest.",
+      "tagline": "Previous GPT-6.2 frontier tier on the ChatGPT subscription",
+      "description": "GPT-6.2 Astra (17 Nov 2026) on the ChatGPT subscription surface: OpenAI's previous GPT-6.2 frontier model for the hardest reasoning, coding, professional and scientific work. On Plus, Pro, Enterprise and Edu plans in ChatGPT Work and Codex. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price; it draws on the plan fastest.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-astra)
+      "knowledgeCutoff": "2026-05-18",
+    },
+    // GPT-6.3 Astra on the ChatGPT subscription (11 Dec 2026): rolling out "in ChatGPT and Codex for all Plus, Pro,
+    // Business, Edu, and Enterprise users" with 3x GPT-6.2 Astra's usage limits on Plus, Pro and Business
+    // (https://openai.com/index/introducing-gpt-6-3-astra/, https://learn.chatgpt.com/docs/whats-new/gpt-63-astra,
+    // https://learn.chatgpt.com/docs/models; `codex -m gpt-6.3-astra`). Added BESIDE GPT-6.2 Astra (no supersede, no
+    // default change; gpt-6.2-sol stays recommended).
+    //
+    // Live account check on mai's ChatGPT Plus account (read 2026-12-11, read-only OAuth access token, no refresh):
+    // GET /backend-api/codex/models?client_version=0.177.1 lists `gpt-6.3-astra` (visibility "list",
+    // minimal_client_version "0.177.0", context_window 272000, max_context_window 872000, input_modalities
+    // text/image/audio, support_verbosity true, default_verbosity "low", service_tiers priority "2x speed, increased
+    // usage", supported_reasoning_levels low through max plus Codex's Ultra subagent mode and Persistent 24h mode).
+    // Direct POST /backend-api/codex/responses (originator "pi", no client_version) answered 200 "OK" at low, medium,
+    // high, xhigh and max, and with service_tier "priority" and text.verbosity "low"; refused "none" and "minimal"
+    // with HTTP 400: "Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'."
+    {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "family": "gpt-6.3-astra",
+      // Explicit selection only (no Auto, role chains, need picks, media chains or implicit defaults without operator
+      // approval); gated to 4.0.45+ (MANUAL_ONLY_MIN_RUNTIME).
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "openai-codex-responses",
+      "reasoning": true,
+      // Live Codex list declares text, image and audio; flat INPUT_KINDS keeps ["text", "image"] like the other rows.
+      "input": ["text", "image"],
+      // Live /backend-api/codex/models reading (2026-12-11): 272k default, 872k max; operator ruling 2026-09-24 takes
+      // the maximum (see the header).
+      "contextWindow": 872000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Estimates, matching openai.jsonc's gpt-6.3-astra row (power 10, speed 4).
+      "grades": { "power": 10, "speed": 4, "speedBasis": "estimate" },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // Live list and probe above: low through max (Ultra is Codex's subagent mode and Persistent is its 24h mode,
+      // neither an effort rung), no "none" or "minimal", verbosity supported. Account default is low; Player One's row
+      // default is high.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true },
+      "releasedAt": "2026-12-11",
+      "tagline": "OpenAI's GPT-6.3 flagship tier on the ChatGPT subscription",
+      "description": "GPT-6.3 Astra (11 Dec 2026) on the ChatGPT subscription surface: OpenAI's flagship frontier model for complex coding, visual design, research and professional work, with direct audio and video understanding. Rolling out on Plus, Pro, Business, Edu and Enterprise plans in ChatGPT and Codex, with 3x GPT-6.2 Astra's usage limits on Plus, Pro and Business. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price; it draws on the plan faster than Sol.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+      // "May 18, 2026 knowledge cutoff" (https://developers.openai.com/api/docs/models/gpt-6.3-astra)
       "knowledgeCutoff": "2026-05-18",
     },
     {

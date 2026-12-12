@@ -94,6 +94,6 @@ describe("the context-search entry point", () => {
     expect(contextSearch.createContextSearchTool).toBeTypeOf("function");
     expect(contextSearch.handleSearch).toBeTypeOf("function");
     expect(contextSearch.handleSearchWithHits).toBeTypeOf("function");
-    expect(contextSearch.MAX_SEARCH_SOURCES).toBe(8);
+    expect(contextSearch.MAX_SEARCH_SOURCES).toBe(10);
   });
 });

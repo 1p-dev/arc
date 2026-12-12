@@ -80,7 +80,8 @@ describe("the context_search tool surface", () => {
     // added to `action` enum (+16 B) and description (+57 B) so callers without
     // `context_connections` can list their reachable named-only refs on demand.
     // 4244 from 2026-12-01 (D-1201 F3): tightened raw-only parameter suffixes (-117 B).
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4244);
+    // 4399 from 2026-12-11 (T-1211): added `repos` parameter (+154 B) and bumped `sources` max 8 -> 10 (+1 B).
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4399);
   });
 
   it("pins the parameter names and their order", () => {
@@ -98,6 +99,7 @@ describe("the context_search tool surface", () => {
       "after",
       "before",
       "sources",
+      "repos",
       "providers",
       "raw",
       // 2026-10-20 (audit item A3): the opt-in for public sandboxed agents'
@@ -145,7 +147,8 @@ describe("the context_search tool surface", () => {
       keywords: 155,
       after: 121,
       before: 43,
-      sources: 104,
+      sources: 105,
+      repos: 86,
       providers: 90,
       raw: 127,
       publicChats: 119,
@@ -232,7 +235,7 @@ describe("the context_search tool surface", () => {
     // One number, two places it is visible: the cap the resolver applies and
     // the sentence the model is shown. They drifting apart is how an agent
     // learns to ask for nine sources and be trimmed to eight every time.
-    expect(MAX_SEARCH_SOURCES).toBe(8);
+    expect(MAX_SEARCH_SOURCES).toBe(10);
     const sources = tool.parameters.properties.sources as { description: string };
     expect(sources.description).toContain(String(MAX_SEARCH_SOURCES));
   });
