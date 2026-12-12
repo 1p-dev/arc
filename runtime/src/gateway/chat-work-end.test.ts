@@ -15,6 +15,7 @@ const hoisted = vi.hoisted(() => ({
   failFor: new Set<string>(),
   seatSessions: [] as Array<[string, string]>,
   seatAgents: [] as Array<[string, string]>,
+  runNoticeSessions: [] as Array<[string, string]>,
 }));
 
 vi.mock("../acp/control-plane/manager.js", () => ({
@@ -39,6 +40,12 @@ vi.mock("../seat-keys/end.js", () => ({
     return 0;
   },
 }));
+vi.mock("../run-notice/cancel.js", () => ({
+  cancelSessionRunNotices: (sessionKey: string, reason: string) => {
+    hoisted.runNoticeSessions.push([sessionKey, reason]);
+    return 0;
+  },
+}));
 vi.mock("./session-utils.js", () => ({ loadSessionEntry: () => ({ entry: undefined }) }));
 
 import { endWorkOfGoneChats, endWorkOfRemovedAgent, leadsToAgent } from "./chat-work-end.js";
@@ -49,6 +56,7 @@ beforeEach(() => {
   hoisted.failFor.clear();
   hoisted.seatSessions.length = 0;
   hoisted.seatAgents.length = 0;
+  hoisted.runNoticeSessions.length = 0;
 });
 
 const leads: Record<string, string> = {
@@ -70,6 +78,10 @@ describe("chats that are no longer a place to work", () => {
     expect(hoisted.seatSessions).toEqual([
       ["agent:claude:acp:one", "session-gone"],
       ["agent:claude:acp:two", "session-gone"],
+    ]);
+    expect(hoisted.runNoticeSessions).toEqual([
+      ["agent:claude:acp:one", "run_terminated"],
+      ["agent:claude:acp:two", "run_terminated"],
     ]);
   });
 

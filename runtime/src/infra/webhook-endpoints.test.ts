@@ -5,6 +5,7 @@ import {
   deriveEndpointId,
   getEndpointById,
   getEndpointByName,
+  getLatestRevokedSessionNoticeByName,
   listActiveEndpointsBySource,
   listEndpoints,
   recordEndpointFire,
@@ -12,6 +13,7 @@ import {
   reconcileEndpoints,
   resolveEndpoint,
   revokeEndpoint,
+  revokeSessionNoticeEndpoints,
   setEndpointEnabled,
   upsertEndpoint,
   WebhookEndpointNameInUseError,
@@ -148,5 +150,44 @@ describe("webhook endpoints registry (Plan 04, runtime-owned)", () => {
       expect(all.every((e) => e.revokedAt === null)).toBe(true);
       expect(all.find((e) => e.name === "gone")).toBeUndefined();
     });
+  });
+
+  it("revokes only active session_notice endpoints for the matching session and finds the revoked row by name", () => {
+    const a1 = createEndpoint({
+      kind: "session_notice",
+      target: { sessionKey: "agent:main:subagent:worker-1" },
+      source: "agent",
+      oneShot: true,
+    });
+    const a2 = createEndpoint({
+      kind: "session_notice",
+      target: { sessionKey: "agent:main:subagent:WORKER-1" },
+      source: "agent",
+      oneShot: true,
+    });
+    const other = createEndpoint({
+      kind: "session_notice",
+      target: { sessionKey: "agent:main:subagent:worker-2" },
+      source: "agent",
+      oneShot: true,
+    });
+    const notify = createEndpoint({
+      name: "non-notice",
+      kind: "notify",
+      target: { sessionKey: "agent:main:subagent:worker-1" },
+      source: "agent",
+    });
+
+    expect(revokeSessionNoticeEndpoints("agent:main:subagent:worker-1", "run_terminated", 12_345)).toBe(2);
+    expect(getEndpointById(a1.id)).toMatchObject({ revokedReason: "run_terminated", revokedAt: 12_345 });
+    expect(getEndpointById(a2.id)).toMatchObject({ revokedReason: "run_terminated", revokedAt: 12_345 });
+    expect(getEndpointById(other.id)?.revokedAt).toBeNull();
+    expect(getEndpointById(notify.id)?.revokedAt).toBeNull();
+    expect(revokeSessionNoticeEndpoints("agent:main:subagent:worker-1", "run_terminated", 12_346)).toBe(0);
+    expect(getLatestRevokedSessionNoticeByName(a1.name)).toMatchObject({
+      id: a1.id,
+      revokedReason: "run_terminated",
+    });
+    expect(getLatestRevokedSessionNoticeByName(other.name)).toBeNull();
   });
 });

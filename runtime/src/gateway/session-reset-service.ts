@@ -29,6 +29,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
+import { cancelSessionRunNotices } from "../run-notice/cancel.js";
 import { leadKeyOf, storedPlaceOf } from "../sessions/session-lineage.js";
 import { readTranscriptFile } from "../sessions/transcript-file.js";
 import { CHAT_IN_TRASH_CODE, CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../trash/chat-in-trash.js";
@@ -678,6 +679,11 @@ export async function performGatewaySessionReset(params: {
     });
   }
   forgetSessionStickyAccounts(resetSessionKey);
+  for (const sessionKey of new Set(
+    [resetSessionKey, target.canonicalKey, params.key].filter((k): k is string => Boolean(k)),
+  )) {
+    cancelSessionRunNotices(sessionKey, "run_terminated");
+  }
   if (hadExistingEntry) {
     await emitSessionUnboundLifecycleEvent({
       targetSessionKey: target.canonicalKey ?? params.key,

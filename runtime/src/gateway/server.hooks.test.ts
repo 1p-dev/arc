@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { HOOK_TOKEN_HEADER } from "../canon/wire-headers.js";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { drainSystemEvents, peekSystemEvents } from "../infra/system-events.js";
-import { createEndpoint, setEndpointEnabled } from "../infra/webhook-endpoints.js";
+import { createEndpoint, revokeEndpoint, setEndpointEnabled } from "../infra/webhook-endpoints.js";
 import { setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { DEDUPE_TTL_MS } from "./server-constants.js";
 import {
@@ -841,6 +841,36 @@ describe("gateway server hooks", () => {
         await withGatewayServer(async ({ port }) => {
           const res = await fetch(`http://127.0.0.1:${port}/webhooks/run-notice-get`);
           expect(res.status).toBe(405);
+          expect(sessionNotices.delivered).toEqual([]);
+        });
+      });
+    });
+
+    test("answers 410 Gone and delivers no turn for a run_notice revoked as run_terminated", async () => {
+      await withRegistry(async () => {
+        testState.hooksConfig = undefined;
+        sessionNotices.delivered = [];
+        const ep = createEndpoint({
+          name: "run-notice-terminated",
+          kind: "session_notice",
+          target: { sessionKey: "agent:main:main" },
+          source: "agent",
+          auth: { mode: "path" },
+          oneShot: true,
+          contentTypes: ["application/json"],
+          maxBytes: 4096,
+          expiresAt: Date.now() + 60_000,
+        });
+        revokeEndpoint(ep.id, "run_terminated");
+        await withGatewayServer(async ({ port }) => {
+          const res = await postHook(
+            port,
+            "/webhooks/run-notice-terminated",
+            { status: "pass", rc: 0 },
+            { token: null },
+          );
+          expect(res.status).toBe(410);
+          expect(await res.json()).toMatchObject({ ok: false, error: "endpoint_gone" });
           expect(sessionNotices.delivered).toEqual([]);
         });
       });

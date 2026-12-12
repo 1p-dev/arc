@@ -25,7 +25,8 @@
  */
 
 import { type DeliverSessionInputParams, SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
-import type { WebhookEndpoint } from "../infra/webhook-endpoints.js";
+import type { RunNoticeSessionState } from "../gateway/run-notice-liveness.js";
+import type { WebhookEndpoint, WebhookRevokeReason } from "../infra/webhook-endpoints.js";
 import type { MessageOrigin } from "../sessions/message-origin.js";
 import type { ScheduledJobMakers, ScheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { sessionNoticeProvenance, sessionNoticeTarget } from "./mint.js";
@@ -50,8 +51,10 @@ export type RunNoticeExpiryDeps = {
   /** Expired, unrevoked `session_notice` endpoints, oldest expiry first. */
   listExpired: (before: number, limit: number) => WebhookEndpoint[];
   deliver: (delivery: DeliverSessionInputParams) => Promise<unknown>;
-  /** Revokes the endpoint as `expired`. */
-  revoke: (id: string) => void;
+  /** Revokes the endpoint (defaults to `expired`; `run_terminated` when dropped for a halted/trashed session). */
+  revoke: (id: string, reason?: WebhookRevokeReason) => void;
+  /** Checks whether the target session is live (not halted, trashed, or missing) before delivering a lapse turn. */
+  checkSessionLive?: (sessionKey: string) => RunNoticeSessionState;
   /** Narrows recorded creator provenance against the receiving session's immutable ceiling. */
   narrowOrigin?: (params: {
     sessionKey: string;
@@ -69,9 +72,21 @@ type Outcome = "told" | "dropped" | "failed";
 async function tellOne(endpoint: WebhookEndpoint, now: number, deps: RunNoticeExpiryDeps): Promise<Outcome> {
   const sessionKey = sessionNoticeTarget(endpoint);
   if (!sessionKey || endpoint.expiresAt === null) {
-    deps.revoke(endpoint.id);
+    deps.revoke(endpoint.id, "expired");
     deps.log.info(`evt=run-notice-expired-dropped endpoint=${endpoint.id} reason=no-session`);
     return "dropped";
+  }
+  if (deps.checkSessionLive) {
+    const state = deps.checkSessionLive(sessionKey);
+    if (!state.live) {
+      const revokeReason: WebhookRevokeReason =
+        state.reason === "halted" || state.reason === "trashed" ? "run_terminated" : "expired";
+      deps.revoke(endpoint.id, revokeReason);
+      deps.log.info(
+        `evt=run-notice-expired-dropped endpoint=${endpoint.id} session=${sessionKey} reason=${state.reason}`,
+      );
+      return "dropped";
+    }
   }
   const prov = sessionNoticeProvenance(endpoint);
   const narrowed = prov.originRecorded

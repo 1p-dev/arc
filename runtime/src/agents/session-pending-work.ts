@@ -11,7 +11,7 @@
  */
 
 /** One thing a session still has going, as a halt's result names it. */
-export type PendingReason = "running" | "run below" | "timer" | "command" | "queued input" | "lock wait";
+export type PendingReason = "running" | "run below" | "timer" | "command" | "queued input" | "lock wait" | "run notice";
 
 export type PendingWorkCounts = {
   /** Its own run is live. */
@@ -26,6 +26,8 @@ export type PendingWorkCounts = {
   queuedInputs: number;
   /** The lock queues it waits in. */
   lockWaits: number;
+  /** Pending run-notice URLs the session minted (counted by halt; omitted by session-end-notice). */
+  runNotices?: number;
 };
 
 export function pendingReasons(counts: PendingWorkCounts): PendingReason[] {
@@ -36,5 +38,6 @@ export function pendingReasons(counts: PendingWorkCounts): PendingReason[] {
     counts.commands > 0 ? "command" : undefined,
     counts.queuedInputs > 0 ? "queued input" : undefined,
     counts.lockWaits > 0 ? "lock wait" : undefined,
+    (counts.runNotices ?? 0) > 0 ? "run notice" : undefined,
   ].filter((reason): reason is PendingReason => reason !== undefined);
 }

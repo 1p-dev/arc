@@ -244,6 +244,23 @@ export function getEndpointByName(name: string): WebhookEndpoint | null {
   return row ? hydrate(row) : null;
 }
 
+/**
+ * Most recently revoked `session_notice` endpoint with this path name, if any.
+ * Used by the HTTP ingress (`gateway/server-http.ts`) to answer 410 Gone when a
+ * runner POSTs to a notice URL whose target session was halted or ended.
+ */
+export function getLatestRevokedSessionNoticeByName(name: string): WebhookEndpoint | null {
+  const row = getDb()
+    .prepare(
+      `SELECT ${COLS} FROM webhook_endpoints
+       WHERE name = ? AND kind = 'session_notice' AND revokedAt IS NOT NULL
+       ORDER BY revokedAt DESC
+       LIMIT 1`,
+    )
+    .get(name) as RawRow | undefined;
+  return row ? hydrate(row) : null;
+}
+
 export function resolveEndpoint(name: string, nowMs: number = Date.now()): WebhookEndpoint | null {
   const row = getDb()
     .prepare(
@@ -303,6 +320,46 @@ export function revokeEndpoint(id: string, reason: WebhookRevokeReason, nowMs: n
     .prepare(`UPDATE webhook_endpoints SET revokedAt = ?, revokedReason = ? WHERE id = ? AND revokedAt IS NULL`)
     .run(...sqlParams(nowMs, reason, id));
   return Number(res.changes ?? 0) > 0;
+}
+
+/**
+ * Revoke every unrevoked `session_notice` endpoint targeting `sessionKey`.
+ * Returns how many rows were revoked. Called when a session is halted, trashed,
+ * deleted, or reset so outstanding notice URLs neither wake the session on a
+ * live POST nor fire lapse turns later.
+ */
+export function revokeSessionNoticeEndpoints(
+  sessionKey: string,
+  reason: WebhookRevokeReason = "run_terminated",
+  nowMs: number = Date.now(),
+): number {
+  const wanted = sessionKey.trim().toLowerCase();
+  if (!wanted) {
+    return 0;
+  }
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT id, target FROM webhook_endpoints
+       WHERE kind = 'session_notice' AND revokedAt IS NULL`,
+    )
+    .all() as Array<{ id: string; target: string }>;
+  const revokeStmt = db.prepare(
+    `UPDATE webhook_endpoints SET revokedAt = ?, revokedReason = ? WHERE id = ? AND revokedAt IS NULL`,
+  );
+  let revoked = 0;
+  for (const row of rows) {
+    const parsed = safeJsonObject(row.target);
+    const targetKey = typeof parsed.sessionKey === "string" ? parsed.sessionKey.trim().toLowerCase() : "";
+    if (targetKey !== wanted) {
+      continue;
+    }
+    const res = revokeStmt.run(...sqlParams(nowMs, reason, row.id));
+    if (Number(res.changes ?? 0) > 0) {
+      revoked += 1;
+    }
+  }
+  return revoked;
 }
 
 export type ListEndpointsOptions = {

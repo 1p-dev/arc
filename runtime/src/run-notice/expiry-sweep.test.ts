@@ -38,7 +38,11 @@ function mint(over: { expiresAt?: number; kind?: "session_notice" | "notify"; se
   });
 }
 
-function harness(now = AFTER, deliver?: (d: DeliverSessionInputParams) => Promise<unknown>) {
+function harness(
+  now = AFTER,
+  deliver?: (d: DeliverSessionInputParams) => Promise<unknown>,
+  extra: Partial<RunNoticeExpiryDeps> = {},
+) {
   const delivered: DeliverSessionInputParams[] = [];
   const lines: string[] = [];
   const deps: RunNoticeExpiryDeps = {
@@ -48,10 +52,11 @@ function harness(now = AFTER, deliver?: (d: DeliverSessionInputParams) => Promis
       delivered.push(d);
       return deliver ? await deliver(d) : { status: "queued" };
     }),
-    revoke: (id) => {
-      revokeEndpoint(id, "expired", now);
+    revoke: (id, reason = "expired") => {
+      revokeEndpoint(id, reason, now);
     },
     log: { info: (line) => lines.push(line), warn: (line) => lines.push(line) },
+    ...extra,
   };
   return { deps, delivered, lines };
 }
@@ -174,5 +179,49 @@ describe("telling a session its run-notice URL expired with no result", () => {
       expect(JSON.stringify(h.delivered)).not.toContain(name);
       expect(h.lines.join("\n")).not.toContain(name);
     }
+  });
+
+  it("drops and revokes expired URLs quietly without delivering a turn when the session is halted, trashed, or missing", async () => {
+    const halted1 = mint({ sessionKey: "agent:halted:subagent:1" });
+    const halted2 = mint({ sessionKey: "agent:halted:subagent:1" });
+    const halted3 = mint({ sessionKey: "agent:halted:subagent:1" });
+    const trashed = mint({ sessionKey: "agent:trashed:subagent:1" });
+    const missing = mint({ sessionKey: "agent:missing:subagent:1" });
+    const live = mint({ sessionKey: SESSION });
+
+    const h = harness(AFTER, undefined, {
+      checkSessionLive: (sessionKey) => {
+        if (sessionKey === "agent:halted:subagent:1") {
+          return { live: false, reason: "halted" };
+        }
+        if (sessionKey === "agent:trashed:subagent:1") {
+          return { live: false, reason: "trashed" };
+        }
+        if (sessionKey === "agent:missing:subagent:1") {
+          return { live: false, reason: "session_missing" };
+        }
+        return { live: true };
+      },
+    });
+
+    expect(await sweepExpiredRunNotices(h.deps)).toEqual({ told: 1, dropped: 5, failed: 0 });
+    expect(h.delivered).toHaveLength(1);
+    expect(h.delivered[0]?.sessionKey).toBe(SESSION);
+
+    for (const ep of [halted1, halted2, halted3]) {
+      expect(getEndpointById(ep.id)).toMatchObject({ revokedReason: "run_terminated", revokedAt: AFTER });
+      expect(h.lines).toContain(
+        `evt=run-notice-expired-dropped endpoint=${ep.id} session=agent:halted:subagent:1 reason=halted`,
+      );
+    }
+    expect(getEndpointById(trashed.id)).toMatchObject({ revokedReason: "run_terminated", revokedAt: AFTER });
+    expect(h.lines).toContain(
+      `evt=run-notice-expired-dropped endpoint=${trashed.id} session=agent:trashed:subagent:1 reason=trashed`,
+    );
+    expect(getEndpointById(missing.id)).toMatchObject({ revokedReason: "expired", revokedAt: AFTER });
+    expect(h.lines).toContain(
+      `evt=run-notice-expired-dropped endpoint=${missing.id} session=agent:missing:subagent:1 reason=session_missing`,
+    );
+    expect(getEndpointById(live.id)).toMatchObject({ revokedReason: "expired", revokedAt: AFTER });
   });
 });

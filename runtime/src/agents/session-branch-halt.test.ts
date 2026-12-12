@@ -561,6 +561,36 @@ describe("a manager's stop halts its branch", () => {
       );
     });
 
+    // T-1212 review P1: an idle child waiting only on a runner's run-notice URL
+    // has a pending wake and must be halted with its cancelled count rather than
+    // left un-halted while its URL is revoked silently.
+    it("halts an idle session holding pending run-notice URLs, names the count, and leaves siblings with none", async () => {
+      const checked: string[] = [];
+      const { deps, marked, recorded } = reached({
+        cancelRunNotices: (key) => {
+          checked.push(key);
+          return key === WORKER ? 2 : 0;
+        },
+      });
+      const result = await haltSessionBranch({
+        sessionKey: LEAD,
+        includeSelf: true,
+        stopperKey: MAIN,
+        stoppedAtMs: STOPPED_AT,
+        stopped: new Set(),
+        deps,
+      });
+
+      expect(checked).toEqual([LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS, FINISHED_UNDER_WORKER]);
+      expect(result.halted).toEqual([WORKER]);
+      expect(result.haltedSessions).toEqual([{ sessionKey: WORKER, why: ["run notice"], wakesRemoved: 0 }]);
+      expect(result.runNoticesCancelled).toBe(2);
+      expect(result.left).toEqual([LEAD, DONE, HARNESS, UNDER_HARNESS, FINISHED_UNDER_WORKER]);
+      expect(marked.map((entry) => entry.sessionKey)).toEqual([WORKER]);
+      expect(noticeFor(recorded, WORKER)).toContain("The halt cancelled 2 pending run-notice URLs;");
+      expect(noticeFor(recorded, DONE)).toBe("");
+    });
+
     it("goes on with the halt when the lock queues cannot be read", async () => {
       const { deps, marked } = reached({
         leaveLockQueues: async () => {
@@ -768,5 +798,52 @@ describe("the stop notice", () => {
     const quoted = quoteSessionName("x".repeat(500));
     expect(quoted.length).toBeLessThanOrEqual(82);
     expect(quoted.endsWith('…"')).toBe(true);
+  });
+
+  it("mentions cancelled run-notice URLs only when more than zero were cancelled", () => {
+    const none = buildManagerStopNotice({
+      stopper: '"notes-lead"',
+      manager: '"notes-lead"',
+      managerIsStopper: true,
+      stoppedAtMs: STOPPED_AT,
+      runNoticesCancelled: 0,
+    });
+    expect(none).not.toContain("run-notice");
+
+    const one = buildManagerStopNotice({
+      stopper: '"notes-lead"',
+      manager: '"notes-lead"',
+      managerIsStopper: true,
+      stoppedAtMs: STOPPED_AT,
+      runNoticesCancelled: 1,
+    });
+    expect(one).toContain("The halt cancelled 1 pending run-notice URL;");
+
+    const three = buildManagerStopNotice({
+      stopper: '"notes-lead"',
+      manager: '"notes-lead"',
+      managerIsStopper: true,
+      stoppedAtMs: STOPPED_AT,
+      runNoticesCancelled: 3,
+    });
+    expect(three).toContain("The halt cancelled 3 pending run-notice URLs;");
+  });
+
+  it("passes each halted session's cancelled run-notice count into its stop notice", async () => {
+    const { deps, recorded } = harness({
+      cancelRunNotices: (sessionKey) => (sessionKey === LEAD ? 3 : 0),
+    });
+    const result = await haltSessionBranch({
+      sessionKey: LEAD,
+      includeSelf: true,
+      stopperKey: MAIN,
+      targetManagerKey: MAIN,
+      stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
+      deps,
+    });
+    expect(result.runNoticesCancelled).toBe(3);
+    expect(noticeFor(recorded, LEAD)).toContain("The halt cancelled 3 pending run-notice URLs;");
+    expect(noticeFor(recorded, WORKER)).not.toContain("run-notice");
   });
 });

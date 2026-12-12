@@ -38,6 +38,7 @@ import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTe
 import { clearConfigCache } from "../config/config.js";
 import { SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { createEndpoint, getEndpointById } from "../infra/webhook-endpoints.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { insertSeatKeyRow } from "../seat-keys/store.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
@@ -308,5 +309,47 @@ describe("a reset harness chat's account pin", () => {
     expect(stickyAccountOf("ak_reset_session", "anthropic")).toBeUndefined();
     expect(stickyAccountOf("ak_reset_session", "anthropic", "conv-old")).toBeUndefined();
     expect(stickyAccountOf("ak_other_session", "anthropic")).toBe("anthropic:d2");
+  });
+});
+
+describe("pending run_notice endpoints on reset and Trash", () => {
+  function mintNotice(sessionKey: string) {
+    return createEndpoint({
+      kind: "session_notice",
+      target: { sessionKey },
+      source: "agent",
+      owner: "claude",
+      creator: "claude",
+      auth: { mode: "path" },
+      oneShot: true,
+      contentTypes: ["application/json"],
+      maxBytes: 4096,
+      expiresAt: Date.now() + 6 * 60 * 60_000,
+    });
+  }
+
+  it("revokes pending run_notice endpoints as run_terminated when a chat is reset", async () => {
+    await startHarnessChat(HARNESS_CHAT);
+    const own1 = mintNotice(HARNESS_CHAT);
+    const own2 = mintNotice(HARNESS_CHAT);
+    const other = mintNotice("agent:claude:acp:other-session");
+
+    await reset(HARNESS_CHAT);
+
+    expect(getEndpointById(own1.id)).toMatchObject({ revokedReason: "run_terminated" });
+    expect(getEndpointById(own2.id)).toMatchObject({ revokedReason: "run_terminated" });
+    expect(getEndpointById(other.id)?.revokedAt).toBeNull();
+  });
+
+  it("revokes pending run_notice endpoints as run_terminated when a chat is moved to Trash", async () => {
+    await startHarnessChat(HARNESS_CHAT);
+    await harnessTurn(HARNESS_CHAT, "say ready");
+    const own = mintNotice(HARNESS_CHAT);
+    const other = mintNotice("agent:claude:acp:other-session");
+
+    expect(await moveToTrash(HARNESS_CHAT)).toMatchObject({ ok: true, payload: { moved: true } });
+
+    expect(getEndpointById(own.id)).toMatchObject({ revokedReason: "run_terminated" });
+    expect(getEndpointById(other.id)?.revokedAt).toBeNull();
   });
 });
