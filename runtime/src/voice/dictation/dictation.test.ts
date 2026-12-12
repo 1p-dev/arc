@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
 import type { AccountUseStore } from "../../agents/auth-profiles/account-use-refusal.js";
+import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { GatewayRequestHandlerOptions } from "../../gateway/server-methods/types.js";
 import {
   createVoiceDictationHandlers,
@@ -11,7 +12,7 @@ import { AUDIO_SILENCE_SAMPLE_RATE, encodePcm16Wav } from "../../media-understan
 import { buildElevenLabsSttUrl, ElevenLabsLiveSttSession } from "./providers-elevenlabs.js";
 import { buildOpenAiDictationSessionUpdate, OpenAiLiveSttSession, resamplePcm16Mono } from "./providers-openai.js";
 import { buildXaiSttUrl, parseXaiSttMessage, XaiLiveSttSession } from "./providers-xai.js";
-import { checkDictationAccountUse, resolveDictationRoutePlan } from "./routing.js";
+import { checkDictationAccountUse, resolveDictationRoutePlan, type DictationRoutingDeps } from "./routing.js";
 import {
   activeDictationSessionCount,
   cancelDictationSession,
@@ -1457,6 +1458,10 @@ describe("account failure fall-through (T-1207)", () => {
 });
 
 describe("Chunked dictation silence skip & trim (T-1212)", () => {
+  afterEach(() => {
+    closeDictationSessionsForConn("conn-t1212-silence");
+  });
+
   function makeTonePcm16(durationMs: number, amplitude: number): Buffer {
     const samples = Math.round((durationMs / 1_000) * AUDIO_SILENCE_SAMPLE_RATE);
     const buf = Buffer.alloc(samples * 2);
@@ -1515,6 +1520,170 @@ describe("Chunked dictation silence skip & trim (T-1212)", () => {
     expect(events.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
       "Real spoken line.",
     ]);
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+});
+
+describe("Dictation turnContext forwarding & non-owner refusal (T-1212)", () => {
+  afterEach(() => {
+    for (const connId of ["conn-t1212-owner", "conn-t1212-non-owner", "conn-t1212-group", "conn-t1212-chunk-scope"]) {
+      closeDictationSessionsForConn(connId);
+    }
+  });
+  const SETTING_AT = "2026-12-07T08:00:00.000Z";
+
+  it("forwards the authenticated operator turnContext to connectedVoiceProviders, resolveVoiceCallConnections, and transcriptionChain, never synthesizing a default", async () => {
+    const store: AccountUseStore = {
+      profiles: {
+        "elevenlabs:default": { type: "api_key", provider: "elevenlabs", key: "test-el-key" }, // secret-scan-ok: unit-test dummy
+      },
+      othersUse: {
+        "elevenlabs:default": { allowed: false, by: "operator", at: SETTING_AT },
+      },
+    };
+
+    // Simulate real connectedVoiceProviders / resolveVoiceCallConnections / transcriptionChain
+    // failing closed whenever turnContext is absent or outside=true (as providerAccessStatus does).
+    const isOperatorTurn = (tc: unknown) =>
+      typeof tc === "object" && tc !== null && "outside" in tc && (tc as { outside?: boolean }).outside === false;
+
+    const seenConnectedTurn: Array<unknown> = [];
+    const seenResolveTurn: Array<unknown> = [];
+    const seenChainScope: Array<unknown> = [];
+
+    const makeDeps = (): DictationRoutingDeps => ({
+      authStore: store,
+      connectedProviders: (p) => {
+        seenConnectedTurn.push(p?.turnContext);
+        return isOperatorTurn(p?.turnContext) ? ["elevenlabs"] : [];
+      },
+      resolveListeningCandidates: (connected) =>
+        connected.includes("elevenlabs")
+          ? [{ provider: "elevenlabs", model: "scribe_v2_realtime", allowed: true }]
+          : [],
+      resolveCallConnections: async (p) => {
+        seenResolveTurn.push(p.turnContext);
+        if (!isOperatorTurn(p.turnContext)) {
+          throw new Error("refused: not_for_others");
+        }
+        return {
+          stt: { provider: p.sttProvider!, apiKey: "test-el-key", profileId: "elevenlabs:default" }, // secret-scan-ok: unit-test dummy
+        };
+      },
+      resolveTranscriptionChain: () => {
+        seenChainScope.push(currentTurnUseScope());
+        return isOperatorTurn(currentTurnUseScope())
+          ? [{ provider: "elevenlabs", model: "scribe_v2" }]
+          : [{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }];
+      },
+    });
+
+    // 1) Authenticated owner connection on an inside local session -> live ElevenLabs selected.
+    const createLiveSession = vi.fn((p: LiveSttConnectParams) => {
+      const sock = new FakeSocket();
+      const live = new ElevenLabsLiveSttSession(p, () => sock as unknown as WebSocket);
+      setTimeout(() => sock.emit("open"), 0);
+      return live;
+    });
+    const handlers = createVoiceDictationHandlers({
+      resolveLanguage: () => "en",
+      createLiveSession,
+      routing: makeDeps(),
+    });
+
+    const respondOwner = vi.fn();
+    await handlers["voice.dictation.start"]({
+      params: { sampleRate: 16_000, sessionKey: "agent:local-lead:subagent:a2a-test" },
+      respond: respondOwner,
+      client: { connId: "conn-t1212-owner", connect: { scopes: ["operator.admin"] } },
+      context: { broadcastToConnIds: vi.fn() },
+    } as unknown as GatewayRequestHandlerOptions);
+    expect(respondOwner).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ mode: "live", provider: "elevenlabs", model: "scribe_v2_realtime" }),
+    );
+    expect(seenConnectedTurn.at(-1)).toEqual({ outside: false, unattended: false });
+    expect(seenResolveTurn.at(-1)).toEqual({ outside: false, unattended: false });
+    expect(seenChainScope.at(-1)).toEqual({ outside: false, unattended: false });
+    closeDictationSessionsForConn("conn-t1212-owner");
+
+    // 2) Non-owner connection (missing operator.admin scope) -> judged outside; ElevenLabs refused, never promoted to live.
+    const respondNonOwner = vi.fn();
+    await handlers["voice.dictation.start"]({
+      params: { sampleRate: 16_000, sessionKey: "agent:main:main" },
+      respond: respondNonOwner,
+      client: { connId: "conn-t1212-non-owner", connect: { scopes: ["operator.write"] } },
+      context: { broadcastToConnIds: vi.fn() },
+    } as unknown as GatewayRequestHandlerOptions);
+    expect(seenConnectedTurn.at(-1)).toEqual({ outside: true, unattended: false });
+    expect(seenChainScope.at(-1)).toEqual({ outside: true, unattended: false });
+    expect(respondNonOwner).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ mode: "chunked", provider: "player-one-voice" }),
+    );
+    closeDictationSessionsForConn("conn-t1212-non-owner");
+
+    // 3) Owner connection on an outside/group session -> judged outside; ElevenLabs refused.
+    const respondGroup = vi.fn();
+    await handlers["voice.dictation.start"]({
+      params: { sampleRate: 16_000, sessionKey: "agent:main:telegram:group:999" },
+      respond: respondGroup,
+      client: { connId: "conn-t1212-group", connect: { scopes: ["operator.admin"] } },
+      context: { broadcastToConnIds: vi.fn() },
+    } as unknown as GatewayRequestHandlerOptions);
+    expect(seenConnectedTurn.at(-1)).toEqual({ outside: true, unattended: false });
+    expect(respondGroup).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ mode: "chunked", provider: "player-one-voice" }),
+    );
+    closeDictationSessionsForConn("conn-t1212-group");
+
+    // 4) Direct resolveDictationRoutePlan with NO turnContext -> never synthesizes a default operator turn (stays undefined / fail-closed).
+    const planNoTurn = await resolveDictationRoutePlan({ cfg: {} }, makeDeps());
+    expect(seenConnectedTurn.at(-1)).toBeUndefined();
+    expect(seenChainScope.at(-1)).toBeUndefined();
+    expect(planNoTurn.liveCandidates).toEqual([]);
+    expect(planNoTurn.chunkedChain).toEqual([{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }]);
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+
+  it("carries the session turnContext into chunked pushDictationAudio via runInTurnUseScope", async () => {
+    const scopesSeen: Array<unknown> = [];
+    const transcribeFile = vi.fn(async () => {
+      scopesSeen.push(currentTurnUseScope() ?? null);
+      return { text: "Chunked line.", provider: "player-one-voice", model: "whisper-large-v3-turbo" };
+    });
+
+    const started = await startDictationSession(
+      {
+        connId: "conn-t1212-chunk-scope",
+        cfg: {},
+        turnContext: { outside: false, unattended: false },
+        emit: () => {},
+      },
+      {
+        resolveLanguage: () => "en",
+        routing: {
+          connectedProviders: () => [],
+          resolveListeningCandidates: () => [],
+          resolveTranscriptionChain: () => [{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }],
+        },
+      },
+    );
+    await pushDictationAudio(
+      {
+        connId: "conn-t1212-chunk-scope",
+        dictationId: started.dictationId,
+        audio: Buffer.from("fake-chunk"),
+        mimeType: "audio/webm",
+      },
+      {
+        transcribeFile: transcribeFile as never,
+        prepareAudio: async () => ({ kind: "original" }),
+      },
+    );
+    await stopDictationSession({ connId: "conn-t1212-chunk-scope", dictationId: started.dictationId });
+    expect(scopesSeen).toEqual([{ outside: false, unattended: false }]);
     expect(activeDictationSessionCount()).toBe(0);
   });
 });
