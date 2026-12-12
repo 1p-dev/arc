@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DURABLE_WAKE_MAX_AGE_MS,
   getDurableWake,
   reloadDurableWakes,
   resetDurableWakeLedgerForTests,
@@ -385,5 +386,104 @@ describe("T-1210 cooldown wait lifecycle, manager notice, label retention, subag
     expect(sessionWaitsForReset("agent:local-dev:dashboard:writer", { reportsTo: LEAD_KEY })).toBe(true);
     expect(sessionWaitsForReset(WORKER_KEY, {})).toBe(true);
     expect(sessionWaitsForReset("agent:local-dev:dashboard:helper", { parentSessionKey: LEAD_KEY })).toBe(true);
+  });
+
+  it("survives four simulated gateway restarts before reset and fires once at reset + grace", async () => {
+    const delivered: Array<{ sessionKey: string; idempotencyKey: string; wake: DurableWakeInput }> = [];
+    const resumedNotices: Array<{ sessionKey: string; until: number }> = [];
+    const longResetAt = T0 + 24 * 60 * 60_000 + 15 * 60_000;
+    const row: SessionEntry = {
+      sessionId: "sess-runner-host",
+      updatedAt: T0,
+      status: "waiting",
+      waiting: { until: longResetAt, since: T0, reason: "all-accounts-resting" },
+      reportsTo: LEAD_KEY,
+    };
+    const send: DurableWakeSend = async (params) => {
+      delivered.push(params);
+      return "delivered";
+    };
+    const deps: SessionCooldownWakeDeps = {
+      now: () => Date.now(),
+      graceMs: COOLDOWN_WAKE_GRACE_MS,
+      readSession: () => ({ canonicalKey: WORKER_KEY, entry: row }),
+      isSessionTrashed: () => false,
+      send,
+      notifyResumed: async ({ sessionKey, until }) => {
+        resumedNotices.push({ sessionKey, until });
+      },
+      resolveOrigin: async () => ({ originRecorded: true }),
+    };
+    registerSessionCooldownWakeHandler(deps);
+
+    const key = scheduleSessionCooldownWake({ sessionKey: WORKER_KEY, until: longResetAt, since: T0 }, deps);
+    expect(key).toBe(sessionCooldownWakeKey(WORKER_KEY, longResetAt));
+
+    for (const hoursElapsed of [2, 8, 14, 20]) {
+      resetSessionCooldownWakesForTests();
+      vi.setSystemTime(T0 + hoursElapsed * 60 * 60_000);
+      const summary = await reloadDurableWakes({ now: () => Date.now(), send, gapMs: 0 });
+      expect(summary).toMatchObject({ found: 1, rearmed: 1, delivered: 0, parked: 0 });
+      expect(getDurableWake(key!)).toMatchObject({ state: "pending", attempts: 0 });
+    }
+
+    const remainingMs = longResetAt + COOLDOWN_WAKE_GRACE_MS - Date.now();
+    await vi.advanceTimersByTimeAsync(remainingMs - 1);
+    expect(delivered).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]?.idempotencyKey).toBe(key);
+    expect(resumedNotices).toEqual([{ sessionKey: WORKER_KEY, until: longResetAt }]);
+    expect(getDurableWake(key!)).toBeUndefined();
+  });
+
+  it("measures 7-day ledger expiry from until rather than createdAt", async () => {
+    const delivered: Array<{ sessionKey: string; idempotencyKey: string; wake: DurableWakeInput }> = [];
+    const weeklyResetAt = T0 + DURABLE_WAKE_MAX_AGE_MS - 60_000;
+    let currentRow: SessionEntry = {
+      sessionId: "sess-weekly",
+      updatedAt: T0,
+      status: "waiting",
+      waiting: { until: weeklyResetAt, since: T0, reason: "all-accounts-resting" },
+      reportsTo: LEAD_KEY,
+    };
+    const send: DurableWakeSend = async (params) => {
+      delivered.push(params);
+      return "delivered";
+    };
+    const deps: SessionCooldownWakeDeps = {
+      now: () => Date.now(),
+      graceMs: COOLDOWN_WAKE_GRACE_MS,
+      readSession: () => ({ canonicalKey: WORKER_KEY, entry: currentRow }),
+      isSessionTrashed: () => false,
+      send,
+      notifyResumed: async () => undefined,
+      resolveOrigin: async () => ({ originRecorded: true }),
+    };
+    registerSessionCooldownWakeHandler(deps);
+
+    const key = scheduleSessionCooldownWake({ sessionKey: WORKER_KEY, until: weeklyResetAt, since: T0 }, deps);
+
+    // Gateway restarts 7d + 1m after createdAt (~2m past weeklyResetAt): still fresh relative to until.
+    resetSessionCooldownWakesForTests();
+    vi.setSystemTime(T0 + DURABLE_WAKE_MAX_AGE_MS + 60_000);
+    const summary = await reloadDurableWakes({ now: () => Date.now(), send, gapMs: 0 });
+    expect(summary).toMatchObject({ found: 1, expired: 0, delivered: 1 });
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]?.idempotencyKey).toBe(key);
+
+    // A cooldown whose until itself is >7 days in the past expires on reload.
+    vi.setSystemTime(T0);
+    const oldResetAt = T0 + 60_000;
+    currentRow = {
+      ...currentRow,
+      waiting: { until: oldResetAt, since: T0, reason: "all-accounts-resting" },
+    };
+    scheduleSessionCooldownWake({ sessionKey: WORKER_KEY, until: oldResetAt, since: T0 }, deps);
+    resetSessionCooldownWakesForTests();
+    vi.setSystemTime(oldResetAt + DURABLE_WAKE_MAX_AGE_MS + 1);
+    const expiredSummary = await reloadDurableWakes({ now: () => Date.now(), send, gapMs: 0 });
+    expect(expiredSummary).toMatchObject({ found: 1, expired: 1, delivered: 0 });
   });
 });
