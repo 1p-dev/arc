@@ -1074,7 +1074,7 @@ describe("initSessionState staleness rotation", () => {
 
     expect(result.isNewSession).toBe(true);
     expect(result.sessionEntry.searchedRepos).toBeUndefined();
-    const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    const persisted = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
     expect(persisted?.searchedRepos).toBeUndefined();
   });
 });
