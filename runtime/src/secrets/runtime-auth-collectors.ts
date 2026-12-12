@@ -56,6 +56,10 @@ function collectApiKeyProfileAssignment(params: {
   context: ResolverContext;
 }): void {
   const source = apiKeySourceForProfile(params.store, params.profileId, params.profile);
+  if (source.invalidParent) {
+    removeRuntimeAuthProfile(params.store, params.profileId);
+    return;
+  }
   const {
     explicitRef: keyRef,
     inlineRef: inlineKeyRef,

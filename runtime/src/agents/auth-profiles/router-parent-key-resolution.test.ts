@@ -6,6 +6,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SecretRef } from "../../config/types.secrets.js";
 import { collectAuthStoreAssignments } from "../../secrets/runtime-auth-collectors.js";
 import { createResolverContext } from "../../secrets/runtime-shared.js";
+import { resolveOutboundTransport } from "../providers/outbound-transport.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -247,6 +248,63 @@ describe("router-derived account parent-first key resolution (T-1212)", () => {
     expect(second?.apiKey).toBe(OLD_ROUTER_KEY);
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(String(warnSpy.mock.calls[0]?.[0] ?? "")).toContain("cliproxy:missing");
+  });
+
+  it("fails closed when a virtual account's recorded parent exists but is a non-router provider (P3-1)", async () => {
+    registerVirtualAccountAdapter(stubAdapter("cliproxy"));
+    const warnSpy = vi.spyOn(log, "warn").mockImplementation(() => {});
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "openai:default": {
+          type: "api_key",
+          provider: "openai",
+          key: "sk-openai-direct-fake-key", // secret-scan-ok: synthetic test fixture
+        },
+        "anthropic:via:cliproxy:tampered": makeVirtual({
+          connectionProfileId: "openai:default",
+          prefix: "tampered",
+          keyRef: OLD_ROUTER_REF,
+        }),
+      },
+    };
+
+    const resolved = await resolveApiKeyForProfile({
+      cfg: {} as PlayerOneConfig,
+      store,
+      profileId: "anthropic:via:cliproxy:tampered",
+    });
+    expect(resolved).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(String(warnSpy.mock.calls[0]?.[0] ?? "")).toContain("non-cliproxy parent openai:default");
+
+    const transport = resolveOutboundTransport(
+      store,
+      "anthropic:via:cliproxy:tampered",
+      "anthropic/claude-sonnet-5-5",
+      "chat",
+      { baseUrl: "http://127.0.0.1:8317/v1" },
+    );
+    expect(transport.ok).toBe(false);
+    if (!transport.ok) {
+      expect(transport.reason).toBe("missing_client_token");
+    }
+
+    // Runtime secrets snapshot collector also drops the tampered virtual profile and never resolves openai:default for it.
+    const snapshotStore = structuredClone(store);
+    const context = createResolverContext({
+      sourceConfig: {} as PlayerOneConfig,
+      env: {},
+    });
+    collectAuthStoreAssignments({
+      store: snapshotStore,
+      context,
+      agentDir: "/tmp/tampered-agent",
+    });
+    expect(snapshotStore.profiles["anthropic:via:cliproxy:tampered"]).toBeUndefined();
+    expect(
+      context.assignments.some((entry) => entry.path.endsWith("auth-profiles.anthropic:via:cliproxy:tampered.key")),
+    ).toBe(false);
   });
 
   it("propagates a parent connection's new keyRef only to derived accounts of that exact connection on upsert", async () => {

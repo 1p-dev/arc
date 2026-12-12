@@ -74,8 +74,7 @@ export function RouterReplaceConfirm({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
           <div className="space-y-1.5">
             <NoticeText>
-              Replacing this connection loses its places and billing settings. Its synced accounts and pool places
-              will follow the new connection.
+              Replacing this connection loses its places and billing settings.
             </NoticeText>
             {facts.managementKeyLinked ? (
               <NoticeText>

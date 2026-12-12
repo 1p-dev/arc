@@ -3,9 +3,12 @@ import {
   beginRouterKeyRotation,
   currentRouterKeyFor,
   forgetRouterKeyRotation,
+  recordRouterKeyRetired,
   recordRouterKeyRotation,
   resetRouterKeyRotationsForTests,
+  resolveRouterKeyState,
   routerKeyFingerprint,
+  RouterKeyRetiredError,
   swapRetiredRouterKey,
 } from "./router-key-rotation.js";
 
@@ -101,5 +104,20 @@ describe("router key rotation map", () => {
     recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: OLD });
     recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: "", currentKey: NEW });
     expect(currentRouterKeyFor(OLD)).toBeUndefined();
+  });
+
+  it("retires a key with no successor after a router change and fails closed on swapRetiredRouterKey (T-1212)", () => {
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    recordRouterKeyRetired({ connectionProfileId: CONN, retiredKey: NEW });
+    expect(currentRouterKeyFor(OLD, CONN)).toBeUndefined();
+    expect(currentRouterKeyFor(NEW, CONN)).toBeUndefined();
+    expect(resolveRouterKeyState(OLD, CONN)).toEqual({ status: "retired_no_successor", connectionProfileId: CONN });
+    expect(resolveRouterKeyState(NEW, CONN)).toEqual({ status: "retired_no_successor", connectionProfileId: CONN });
+    expect(resolveRouterKeyState(NEWER, CONN)).toEqual({ status: "active" });
+    expect(() => swapRetiredRouterKey({ apiKey: OLD })).toThrow(RouterKeyRetiredError);
+    expect(() => swapRetiredRouterKey({ apiKey: NEW })).toThrow(RouterKeyRetiredError);
+    // Forgetting the connection clears the retirement too.
+    forgetRouterKeyRotation(CONN);
+    expect(resolveRouterKeyState(NEW, CONN)).toEqual({ status: "active" });
   });
 });

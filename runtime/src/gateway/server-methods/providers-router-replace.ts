@@ -15,7 +15,7 @@ import { ensureAuthProfileStore, listProfilesForProvider } from "../../agents/au
 import { authProfileDisplayName } from "../../agents/auth-profiles/accounts.js";
 import { virtualAccountProfilesOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
-import type { ProviderRecord } from "../../agents/providers/store.js";
+import { readProviders, type ProviderRecord } from "../../agents/providers/store.js";
 import { poolsContainingProfiles } from "../../agents/routing/pool-membership.js";
 import { ROUTER_MINTED_SOURCE_TYPE } from "../../vault/provenance.js";
 import { getVaultService } from "../../vault/runtime.js";
@@ -214,9 +214,7 @@ export function formatRouterReplaceConfirmMessage(facts: RouterReplaceConfirmFac
       parts.push(`It is currently ${poolText}.`);
     }
   }
-  parts.push(
-    "Replacing this connection loses its places and billing settings, and its synced accounts and pool places will follow the new connection.",
-  );
+  parts.push("Replacing this connection loses its places and billing settings.");
   if (facts.managementKeyLinked && facts.sameRouter === false) {
     parts.push("Moving to another router address also unlinks its management key.");
   }
@@ -240,6 +238,36 @@ export async function checkCliProxyReplace(params: {
   acknowledgeReplace?: string;
 }): Promise<CliProxyReplaceCheckResult> {
   const { providerId, profileId, existing, nextBaseUrl, acknowledgeReplace } = params;
+  // Also refuse a second CLIProxyAPI connection added under a different provider id (e.g. custom id with type=cliproxy).
+  let otherCliProxyProfile: string | undefined;
+  try {
+    const cliProxyIds = new Set<string>(["cliproxy"]);
+    for (const rec of readProviders()) {
+      if (rec.type?.trim().toLowerCase() === "cliproxy") {
+        cliProxyIds.add(rec.id.trim().toLowerCase());
+      }
+    }
+    const targetId = providerId.trim().toLowerCase();
+    for (const id of cliProxyIds) {
+      if (id === targetId) {
+        continue;
+      }
+      const { ownProfiles: otherProfiles } = existingOwnProfiles(id);
+      if (otherProfiles.length > 0) {
+        otherCliProxyProfile = otherProfiles.includes(`${id}:default`) ? `${id}:default` : otherProfiles[0];
+        break;
+      }
+    }
+  } catch {
+    // Providers store may be unavailable in isolated tests.
+  }
+  if (otherCliProxyProfile) {
+    return {
+      status: "second_label_refused",
+      message: `This install keeps one CLIProxyAPI connection (${otherCliProxyProfile}). Replace ${otherCliProxyProfile} instead of adding another CLIProxyAPI connection (${profileId}).`,
+    };
+  }
+
   const { ownProfiles } = existingOwnProfiles(providerId);
 
   if (ownProfiles.length > 0 && !ownProfiles.includes(profileId)) {

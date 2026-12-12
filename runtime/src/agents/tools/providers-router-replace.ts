@@ -146,7 +146,7 @@ export function describeRouterReplaceSummary(facts: RouterReplaceConfirmFacts): 
   const rotationNote = facts.isMintedKey
     ? " For the same router, run providers action=connect_router with rotate: true to rotate the client key in place while keeping places and billing."
     : "";
-  return `replace the existing CLIProxyAPI connection ${facts.existingProfileId}${addressPart} (${keyPart})${impact}. Replacing this connection loses its places and billing settings, and its synced accounts and pool places will follow the new connection.${unlinkNote}${rotationNote}`;
+  return `replace the existing CLIProxyAPI connection ${facts.existingProfileId}${addressPart} (${keyPart})${impact}. Replacing this connection loses its places and billing settings.${unlinkNote}${rotationNote}`;
 }
 
 type Verdict =

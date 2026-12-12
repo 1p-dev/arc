@@ -67,7 +67,11 @@ import {
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { providerListsModelsPerKey } from "../../agents/providers/router-discovery.js";
-import { forgetRouterKeyRotation, recordRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
+import {
+  forgetRouterKeyRotation,
+  recordRouterKeyRetired,
+  recordRouterKeyRotation,
+} from "../../agents/providers/router-key-rotation.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import {
@@ -1868,15 +1872,13 @@ export const providersHandlers: GatewayRequestHandlers = {
           const previousStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
           if (previousStore.profiles[profileId]) {
             hadExistingRouterProfile = true;
-            if (!change.endpointOrTypeChanged) {
-              const resolvedPrev = await resolveApiKeyForProfile({
-                cfg: loadConfig(),
-                store: previousStore,
-                profileId,
-                agentDir,
-              });
-              previousRouterKey = resolvedPrev?.apiKey?.trim() || undefined;
-            }
+            const resolvedPrev = await resolveApiKeyForProfile({
+              cfg: loadConfig(),
+              store: previousStore,
+              profileId,
+              agentDir,
+            });
+            previousRouterKey = resolvedPrev?.apiKey?.trim() || undefined;
           }
         } catch {
           // Best-effort: an unreadable old Vault item never blocks replacing the router connection.
@@ -1961,9 +1963,14 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       if (isCliProxyConnect && hadExistingRouterProfile) {
         if (change.endpointOrTypeChanged) {
-          // Different router: drop prior rotation mappings so an in-flight call to the old router
-          // is never rewritten to carry the new router's key.
-          forgetRouterKeyRotation(profileId);
+          // Different router: retire the old router's key with no successor so in-flight runs
+          // holding the old key fail closed instead of sending it to the new router (and never
+          // send the new router's key to the old router).
+          if (previousRouterKey) {
+            recordRouterKeyRetired({ connectionProfileId: profileId, retiredKey: previousRouterKey });
+          } else {
+            forgetRouterKeyRotation(profileId);
+          }
         } else {
           let nextRouterKey: string | undefined;
           try {

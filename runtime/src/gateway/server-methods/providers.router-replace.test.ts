@@ -13,7 +13,13 @@ import type { VirtualAccountCredential } from "../../agents/auth-profiles/types.
 import { resolveApiKeyForProvider } from "../../agents/model-auth.js";
 import { resetDiscoveryCacheForTests } from "../../agents/providers/discovery-cache.js";
 import { resolveOutboundTransport } from "../../agents/providers/outbound-transport.js";
-import { currentRouterKeyFor, resetRouterKeyRotationsForTests } from "../../agents/providers/router-key-rotation.js";
+import {
+  currentRouterKeyFor,
+  resetRouterKeyRotationsForTests,
+  resolveRouterKeyState,
+  RouterKeyRetiredError,
+  swapRetiredRouterKey,
+} from "../../agents/providers/router-key-rotation.js";
 import { closeProvidersStore, getProvider, setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import {
   clearVirtualAccountAdaptersForTests,
@@ -307,6 +313,20 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     );
     expect(secondLabelOk).toBe(false);
     expect(secondLabelErr?.message).toMatch(/one CLIProxyAPI connection/i);
+
+    // A second connection under a different provider id with type=cliproxy is also refused outright.
+    const [secondIdOk, , secondIdErr] = await call(
+      "providers.connect",
+      {
+        provider: { id: "cliproxy-second", type: "cliproxy", baseUrl: routerA.baseUrl },
+        credentialRef: second.ref,
+        projectId: "project-a",
+        requestedBy: "main",
+      },
+      operatorClient,
+    );
+    expect(secondIdOk).toBe(false);
+    expect(secondIdErr?.message).toMatch(/one CLIProxyAPI connection/i);
   });
 
   it("identifies Arc-managed keys as 'Arc-managed key' and legacy inline keys by last 4 chars only", async () => {
@@ -478,7 +498,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     expect(currentRouterKeyFor(KEY_ONE, "cliproxy:default")).toBe(KEY_TWO);
   });
 
-  it("clears router-key-rotation instead of rewriting old keys when replacing with a different router address", async () => {
+  it("retires the old router key with no successor on a different-router replace so fake router B never receives router A's key (P2-1)", async () => {
     const KEY_B = "cpa-fake-wire-key-router-b"; // secret-scan-ok: synthetic test fixture
     const routerB = await startFakeRouter(new Set([KEY_B]));
     try {
@@ -495,6 +515,40 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       );
       expect(ok1).toBe(true);
 
+      // Seed a derived virtual account and simulate an in-flight run that resolved KEY_ONE before the replace.
+      await updateAuthProfileStoreWithLock({
+        agentDir,
+        accountWrite: true,
+        updater: (store) => {
+          const virtualCred: VirtualAccountCredential = {
+            type: "api_key",
+            provider: "anthropic",
+            keyRef: { ...first.ref },
+            accountKind: "subscription",
+            servedModels: ["claude-sonnet-5-5"],
+            servedKinds: ["chat"],
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a1",
+              ref: "anthropic-a1.json",
+              label: "CLIProxyAPI",
+            },
+          };
+          store.profiles["anthropic:via:cliproxy:a1"] = virtualCred;
+          return true;
+        },
+      });
+      const preReplaceStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+      const inFlightResolved = await resolveApiKeyForProvider({
+        provider: "anthropic",
+        profileId: "anthropic:via:cliproxy:a1",
+        store: preReplaceStore,
+        agentDir,
+        cfg: {},
+      });
+      expect(inFlightResolved.apiKey).toBe(KEY_ONE);
+
       const [, getPayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
       const fingerprint = (getPayload as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
       const keyB = await captureKey("Router B key", KEY_B);
@@ -510,9 +564,63 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
         operatorClient,
       );
       expect(ok2).toBe(true);
-      // Never maps router A's old key to router B's new key.
-      expect(currentRouterKeyFor(KEY_ONE, "cliproxy:default")).toBeUndefined();
       expect(getProvider("cliproxy")?.baseUrl).toBe(`${routerB.baseUrl}/v1`);
+
+      // KEY_ONE is retired with no successor: never swapped to KEY_B, and fails closed on both virtual and direct paths.
+      expect(currentRouterKeyFor(KEY_ONE, "cliproxy:default")).toBeUndefined();
+      expect(resolveRouterKeyState(KEY_ONE, "cliproxy:default")).toEqual({
+        status: "retired_no_successor",
+        connectionProfileId: "cliproxy:default",
+      });
+      expect(() => swapRetiredRouterKey({ apiKey: KEY_ONE })).toThrow(RouterKeyRetiredError);
+
+      routerB.seenAuthHeaders.length = 0;
+      const postReplaceStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+      const staleTransport = resolveOutboundTransport(
+        postReplaceStore,
+        "anthropic:via:cliproxy:a1",
+        "anthropic/claude-sonnet-5-5",
+        "chat",
+        { clientToken: inFlightResolved.apiKey }, // secret-scan-ok: stale in-flight key under test
+      );
+      expect(staleTransport.ok).toBe(false);
+      if (!staleTransport.ok) {
+        expect(staleTransport.reason).toBe("missing_client_token");
+      }
+      // Fake router B must never receive router A's key.
+      expect(routerB.seenAuthHeaders.some((entry) => entry.auth === `Bearer ${KEY_ONE}`)).toBe(false);
+
+      // A fresh call resolves KEY_B and succeeds against router B.
+      const freshResolved = await resolveApiKeyForProvider({
+        provider: "anthropic",
+        profileId: "anthropic:via:cliproxy:a1",
+        store: postReplaceStore,
+        agentDir,
+        cfg: {},
+      });
+      const freshTransport = resolveOutboundTransport(
+        postReplaceStore,
+        "anthropic:via:cliproxy:a1",
+        "anthropic/claude-sonnet-5-5",
+        "chat",
+        { clientToken: freshResolved.apiKey }, // secret-scan-ok: runtime credential under test
+      );
+      expect(freshTransport.ok && freshTransport.mode === "virtual").toBe(true);
+      if (!freshTransport.ok || freshTransport.mode !== "virtual") {
+        throw new Error("expected virtual transport for router B");
+      }
+      const resB = await freshTransport.fetch(`${freshTransport.baseUrl}/messages`, {
+        method: "POST",
+        headers: {
+          ...freshTransport.headers,
+          Authorization: `Bearer ${freshTransport.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ model: freshTransport.wireModelId, messages: [] }),
+      });
+      expect(resB.status).toBe(200);
+      expect(routerB.seenAuthHeaders.at(-1)?.auth).toBe(`Bearer ${KEY_B}`);
+      expect(routerB.seenAuthHeaders.some((entry) => entry.auth === `Bearer ${KEY_ONE}`)).toBe(false);
     } finally {
       await routerB.close();
     }
