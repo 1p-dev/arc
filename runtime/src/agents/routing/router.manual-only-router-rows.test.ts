@@ -2,9 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
+import googleAntigravityPlugin from "../../../extensions/google-antigravity/index.js";
+import ollamaPlugin from "../../../extensions/ollama/index.js";
+import openaiCodexPlugin from "../../../extensions/openai-codex/index.js";
+import playerOneModelsPlugin from "../../../extensions/player-one-models/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { harnessArcDefaultModel } from "../../gateway/harness-pool/default-model.js";
+import { harnessPoolList } from "../../gateway/harness-pool/list.js";
 import { saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
 import { autoModelChoices, autoModelRowsForProvider } from "../auto-model/candidates.js";
@@ -43,6 +50,20 @@ import {
   resolveRoute,
 } from "./router.js";
 import { setModelIgnored, setRoutingDbPathForTests, setSessionRoute } from "./store.js";
+
+// Load bundled provider plugins through vitest rather than cold jiti transpilation (test/helpers/bundled-provider-plugins.ts).
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([
+  cliproxyPlugin,
+  googleAntigravityPlugin,
+  ollamaPlugin,
+  openaiCodexPlugin,
+  playerOneModelsPlugin,
+]);
 
 const tmpDirs: string[] = [];
 const prevEnv = {
@@ -84,7 +105,11 @@ function stubCliProxyAdapter(): VirtualAccountAdapter {
     listAccounts: async () => [],
     nameAccounts: async () => ({ ok: true, results: [] }),
     prepareRequest: () => null,
-    fetchAccountUsage: async () => ({ provider: "cliproxy", displayName: "CLIProxyAPI", windows: [] }),
+    fetchAccountUsage: async () => ({
+      provider: "cliproxy",
+      displayName: "CLIProxyAPI",
+      windows: [],
+    }),
     classifyError: () => ({
       kind: "upstream_error",
       retryable: false,
@@ -228,7 +253,9 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
       },
     };
     registerVirtualAccountProviders(
-      { registerProvider: vi.fn(), getAll: () => [] } as unknown as Parameters<typeof registerVirtualAccountProviders>[0],
+      { registerProvider: vi.fn(), getAll: () => [] } as unknown as Parameters<
+        typeof registerVirtualAccountProviders
+      >[0],
       store,
     );
     expect(getDiscoveredModelMetadata("cliproxy", "claude-opus-4-6")?.manualOnly).toBe(true);
@@ -361,10 +388,21 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     expect(agRows).toContain("claude-sonnet-5-5-high");
 
     // Even a narrowed Auto list (`only`) must not admit manualOnly rows.
-    const narrowed = autoModelRowsForProvider("cliproxy", {
-      only: new Set(["cliproxy/claude-opus-4-6", "cliproxy/gpt-6.3-astra", "cliproxy/gpt-6.2-astra"]),
-    }).map((r) => r.id);
-    expect(narrowed).toEqual(["gpt-6.2-astra"]);
+    const only = new Set(["cliproxy/claude-opus-4-6", "cliproxy/gpt-6.3-astra", "cliproxy/gpt-6.2-astra"]);
+    const narrowedRows = autoModelRowsForProvider("cliproxy", { only }).map((r) => r.id);
+    expect(narrowedRows).not.toContain("claude-opus-4-6");
+    expect(narrowedRows).not.toContain("gpt-6.3-astra");
+    expect(narrowedRows).toContain("gpt-6.2-astra");
+    const narrowedChoices = autoModelChoices({
+      providers: ["cliproxy"],
+      ignored: new Set(),
+      only,
+      kindOf: () => "subscription",
+      rowsOf: (provider) => autoModelRowsForProvider(provider, { only }),
+    });
+    expect(narrowedChoices.flatMap((c) => c.rows.map((r) => `${r.provider}/${r.id}`))).toEqual([
+      "cliproxy/gpt-6.2-astra",
+    ]);
 
     // Full autoModelChoices across cliproxy + openai-codex + google-antigravity excludes both manualOnly families.
     const choices = autoModelChoices({
@@ -492,17 +530,26 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
 
     // 3. Hand picks still work for both cliproxy/claude-opus-4-6 and cliproxy/gpt-6.3-astra (and stay under controls).
     await setSessionRoute("agent:main:hand-pick-63", { models: ["cliproxy/gpt-6.3-astra"] }, "operator");
-    const hand63 = resolveRoute({ cfg: {}, context: { agentId: "main", sessionId: "agent:main:hand-pick-63" } });
+    const hand63 = resolveRoute({
+      cfg: {},
+      context: { agentId: "main", sessionId: "agent:main:hand-pick-63" },
+    });
     expect(hand63.source).toBe("session");
     expect(chainOf(hand63)).toEqual(["cliproxy/gpt-6.3-astra"]);
 
     await setSessionRoute("agent:main:hand-pick-opus46", { models: ["cliproxy/claude-opus-4-6"] }, "operator");
-    const handOpus = resolveRoute({ cfg: {}, context: { agentId: "main", sessionId: "agent:main:hand-pick-opus46" } });
+    const handOpus = resolveRoute({
+      cfg: {},
+      context: { agentId: "main", sessionId: "agent:main:hand-pick-opus46" },
+    });
     expect(handOpus.source).toBe("session");
     expect(chainOf(handOpus)).toEqual(["cliproxy/claude-opus-4-6"]);
 
     setModelIgnored("cliproxy/gpt-6.3-astra", true);
-    const ignored63 = resolveRoute({ cfg: {}, context: { agentId: "main", sessionId: "agent:main:hand-pick-63" } });
+    const ignored63 = resolveRoute({
+      cfg: {},
+      context: { agentId: "main", sessionId: "agent:main:hand-pick-63" },
+    });
     expect(chainOf(ignored63)).not.toContain("cliproxy/gpt-6.3-astra");
 
     // 4. Unprimed config with ONLY manualOnly cliproxy rows yields no implicit default and no pick-by-need fallback.
@@ -558,8 +605,14 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
     const common = {
       harness: "opencode",
       store,
-      readProviders: () => [],
-      readList: () => [{ provider: "cliproxy", profileId: "cliproxy:default", needsOk: false }],
+      readProviders: () => [] as string[],
+      readList: (name: string, st: AuthProfileStore) =>
+        harnessPoolList({
+          harness: name,
+          record: { accounts: [{ profileId: "cliproxy:default" }] },
+          store: st,
+          familyHarnessesOf: () => [],
+        }),
     };
 
     const automatic = await harnessArcDefaultModel({
