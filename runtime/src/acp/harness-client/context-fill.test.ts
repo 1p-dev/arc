@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { HARNESSES } from "../../canon/harnesses/index.js";
 import type { HarnessContextFill } from "../../config/sessions/types.js";
 import { ARC_MCP_SERVER_NAME } from "./arc-mcp.js";
-import { HarnessContextFillRecorder, readHarnessContextFill } from "./context-fill.js";
+import { HarnessContextFillRecorder, isMemorySearchCall, readHarnessContextFill } from "./context-fill.js";
 
 /**
  * A harness session's context fill and last memory search, kept from its updates (`context-fill.ts`) for the memory
@@ -137,5 +137,27 @@ describe("reading a row's fill", () => {
 describe("Claude Code's memory-search title", () => {
   it("is Claude Code's mcp__<server>__<tool> name for Arc's context_search under Arc's server name", () => {
     expect(claude.acp.memorySearchCall?.title).toBe(`mcp__${ARC_MCP_SERVER_NAME}__context_search`);
+  });
+
+  it("matches Antigravity's eager and lazy player-one context_search calls, but not another MCP server's", () => {
+    const agy = HARNESSES.antigravity;
+    expect(isMemorySearchCall(agy, { sessionUpdate: "tool_call", title: "Run mcp_player-one_context_search" })).toBe(
+      true,
+    );
+    expect(
+      isMemorySearchCall(agy, {
+        sessionUpdate: "tool_call",
+        title: "MCP Tool context_search",
+        rawInput: JSON.stringify({ ServerName: "player-one", ToolName: "context_search", Arguments: {} }),
+      }),
+    ).toBe(true);
+    expect(
+      isMemorySearchCall(agy, {
+        sessionUpdate: "tool_call",
+        title: "MCP Tool context_search",
+        rawInput: JSON.stringify({ ServerName: "other-mcp", ToolName: "context_search", Arguments: {} }),
+      }),
+    ).toBe(false);
+    expect(isMemorySearchCall(agy, { sessionUpdate: "tool_call", title: "MCP Tool context_search" })).toBe(false);
   });
 });

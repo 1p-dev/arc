@@ -239,6 +239,7 @@ export class HarnessLiveSession {
           ...(deps.isInArc ? { isInArc: deps.isInArc } : {}),
           initialDrift: () => this.contextFill.readDriftState(),
           persistDrift: (state, options) => this.contextFill.recordDriftState(state, options),
+          readSearchedRepos: () => this.contextFill.readSearchedRepos(),
         })
       : undefined;
     this.ownTurns = new HarnessOwnTurns({

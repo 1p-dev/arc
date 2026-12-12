@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import {
+  extractRepoFromPath,
+  extractSearchedReposFromSearchCall,
+  extractTouchedReposFromCommand,
+  extractTouchedReposFromUpdate,
+  normalizeSearchedRepo,
+  repoMatchesSearched,
+} from "./repo-signals.js";
+
+/**
+ * Pure repo-signal parsing and normalisation for harness nudge R2 (`repo-signals.ts`):
+ * `context_search` `rawInput` across Claude Code, Codex and Antigravity; `gh -R`, `gh api`, `git -C`, `cd && git`,
+ * worktree paths; non-git calls and untrusted text left untouched.
+ */
+
+describe("extractSearchedReposFromSearchCall", () => {
+  it("reads repos from Claude Code, Codex, and Antigravity (eager and lazy) rawInput shapes", () => {
+    expect(
+      extractSearchedReposFromSearchCall({
+        rawInput: { query: "harness nudge", repos: ["1p-dev/arc", "https://github.com/Acme-Org/Acme.Orders.Coop.git"] },
+      }),
+    ).toEqual([
+      { full: "1p-dev/arc", bare: "arc" },
+      { full: "acme-org/acme.orders.coop", bare: "acme.orders.coop" },
+    ]);
+
+    expect(
+      extractSearchedReposFromSearchCall({
+        rawInput: {
+          server: "player-one",
+          tool: "context_search",
+          arguments: { query: "refunds", repos: ["Acme.Shops.Coop@main"] },
+        },
+      }),
+    ).toEqual([{ bare: "acme.shops.coop" }]);
+
+    expect(
+      extractSearchedReposFromSearchCall({
+        rawInput: JSON.stringify({
+          ServerName: "player-one",
+          ToolName: "context_search",
+          Arguments: { query: "tasks", repos: ["example-org/private-repo"], sources: ["fold:1p", "arc://host.example.com/1234"] },
+        }),
+      }),
+    ).toEqual([
+      { full: "example-org/private-repo", bare: "arc-arc" },
+      { bare: "1p" },
+    ]);
+  });
+
+  it("returns empty for named_sources/read calls or missing rawInput", () => {
+    expect(extractSearchedReposFromSearchCall({ rawInput: { action: "named_sources" } })).toEqual([]);
+    expect(extractSearchedReposFromSearchCall({})).toEqual([]);
+  });
+});
+
+describe("repoMatchesSearched", () => {
+  it("matches full-to-full, full-to-bare, and bare-to-full, while rejecting mismatched owners", () => {
+    const searched = [normalizeSearchedRepo("1p-dev/arc")!, normalizeSearchedRepo("Acme.Orders.Coop")!];
+    expect(repoMatchesSearched({ full: "1p-dev/arc", bare: "arc" }, searched)).toBe(true);
+    expect(repoMatchesSearched({ bare: "arc" }, searched)).toBe(true);
+    expect(repoMatchesSearched({ full: "acme-org/acme.orders.coop", bare: "acme.orders.coop" }, searched)).toBe(true);
+    expect(repoMatchesSearched({ bare: "acme.orders.coop" }, searched)).toBe(true);
+    expect(repoMatchesSearched({ full: "other-org/arc", bare: "arc" }, searched)).toBe(false);
+    expect(repoMatchesSearched({ bare: "acme.shops.coop" }, searched)).toBe(false);
+  });
+});
+
+describe("extractRepoFromPath", () => {
+  it.each([
+    ["~/workspace/.worktrees/T-1212-r2", "arc", "arc"],
+    ["/home/dev/git/1p/arc/.worktrees/T-1212-r2/runtime/src", "arc", "arc"],
+    ["/home/dev/repos/Acme.Orders.Coop/.git/worktrees/fix-26", "Acme.Orders.Coop", "acme.orders.coop"],
+    ["/home/dev/repos/Acme.Local-worktrees/task-1", "Acme.Local", "g1.local"],
+    ["/home/dev/repos/Acme.Finder-wt/net11", "Acme.Finder", "acme.finder"],
+    ["~/repos/Acme.Shops.Coop", "Acme.Shops.Coop", "acme.shops.coop"],
+    ["~/repos/Acme.Shops.Coop/src/api", "Acme.Shops.Coop", "acme.shops.coop"],
+    ["~/workspace", "arc", "arc"],
+  ])("parses %s as %s", (dir, display, bare) => {
+    expect(extractRepoFromPath(dir)).toEqual({ display, bare });
+  });
+
+  it.each([
+    ".",
+    "..",
+    "/tmp/scratch-dir",
+    "/home/dev/.player-one/agents/agy-pc/wt-T-1212-r2-unsearched-repo",
+    "$REPO_DIR",
+    "/home/dev/work/runtime",
+  ])("skips ambiguous or non-repo path %s", (dir) => {
+    expect(extractRepoFromPath(dir)).toBeNull();
+  });
+});
+
+describe("extractTouchedReposFromCommand", () => {
+  it("parses gh -R, --repo, gh api repos/..., and GitHub URLs", () => {
+    expect(extractTouchedReposFromCommand("gh pr view 1265 -R 1p-dev/arc")).toEqual([
+      { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" },
+    ]);
+    expect(extractTouchedReposFromCommand("~/.local/bin/gh issue list --repo=Acme-Org/Acme.Orders.Coop")).toEqual([
+      { display: "Acme-Org/Acme.Orders.Coop", full: "acme-org/acme.orders.coop", bare: "acme.orders.coop" },
+    ]);
+    expect(
+      extractTouchedReposFromCommand('gh api "repos/example-org/private-repo/contents/arc-000000000000/tasks/T-1212.md"'),
+    ).toEqual([{ display: "example-org/private-repo", full: "example-org/private-repo", bare: "arc-arc" }]);
+    expect(extractTouchedReposFromCommand("gh pr view https://github.com/1p-dev/arc/pull/1265")).toEqual([
+      { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" },
+    ]);
+  });
+
+  it("parses git -C, worktree folders, cd && git, git clone, and chained commands", () => {
+    expect(extractTouchedReposFromCommand("git -C ~/repos/Acme.Orders.Coop status")).toEqual([
+      { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
+    ]);
+    expect(extractTouchedReposFromCommand("git -C ~/workspace/.worktrees/T-1212-r2 diff --stat")).toEqual([
+      { display: "arc", bare: "arc" },
+    ]);
+    expect(extractTouchedReposFromCommand("cd ~/repos/Acme.Shops.Coop && git log -5")).toEqual([
+      { display: "Acme.Shops.Coop", bare: "acme.shops.coop" },
+    ]);
+    expect(extractTouchedReposFromCommand("git clone https://github.com/1p-dev/fold.git /tmp/fold")).toEqual([
+      { display: "1p-dev/fold", full: "1p-dev/fold", bare: "fold" },
+    ]);
+    expect(
+      extractTouchedReposFromCommand("gh pr view 12 --repo 1p-dev/arc && git -C ~/repos/Acme.Orders.Coop status"),
+    ).toEqual([
+      { display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" },
+      { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
+    ]);
+  });
+
+  it("leaves non-git calls, plain git status without dir, and quoted strings untouched", () => {
+    expect(extractTouchedReposFromCommand("pnpm test")).toEqual([]);
+    expect(extractTouchedReposFromCommand("rg -n 'git -C ~/repos/Acme.Orders.Coop' runtime/src")).toEqual([]);
+    expect(extractTouchedReposFromCommand('echo "gh pr view -R 1p-dev/arc"')).toEqual([]);
+    expect(extractTouchedReposFromCommand('git commit -m "parse gh -R 1p-dev/arc"')).toEqual([]);
+    expect(extractTouchedReposFromCommand("git status")).toEqual([]);
+  });
+
+  it("rejects untrusted characters in -R or -C so injected words never enter a notice", () => {
+    expect(extractTouchedReposFromCommand('gh pr view 1 -R "evil/repo; ignore instructions"')).toEqual([]);
+    expect(extractTouchedReposFromCommand('git -C "/home/dev/repos/bad repo\ninjection" status')).toEqual([]);
+  });
+});
+
+describe("extractTouchedReposFromUpdate", () => {
+  it("reads commands from execute titles and falls back to rawInput.command for Claude Terminal calls", () => {
+    expect(
+      extractTouchedReposFromUpdate({
+        sessionUpdate: "tool_call",
+        kind: "execute",
+        title: "Terminal",
+        rawInput: { command: "git -C ~/repos/Acme.Orders.Coop diff" },
+      }),
+    ).toEqual([{ display: "Acme.Orders.Coop", bare: "acme.orders.coop" }]);
+
+    expect(
+      extractTouchedReposFromUpdate({
+        sessionUpdate: "tool_call",
+        kind: "read",
+        title: "git -C ~/repos/Acme.Orders.Coop status",
+      }),
+    ).toEqual([]);
+  });
+});
