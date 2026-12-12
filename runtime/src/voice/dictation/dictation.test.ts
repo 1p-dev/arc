@@ -1,4 +1,7 @@
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
 import type { AccountUseStore } from "../../agents/auth-profiles/account-use-refusal.js";
@@ -9,7 +12,12 @@ import {
   resolveDictationTurnUseContext,
 } from "../../gateway/server-methods/voice-dictation.js";
 import { AUDIO_SILENCE_SAMPLE_RATE, encodePcm16Wav } from "../../media-understanding/audio-silence.js";
-import { buildElevenLabsSttUrl, ElevenLabsLiveSttSession } from "./providers-elevenlabs.js";
+import * as ElevenLabsMod from "./providers-elevenlabs.js";
+const { buildElevenLabsSttUrl, ElevenLabsLiveSttSession } = ElevenLabsMod;
+const ELEVENLABS_MAX_COALESCED_MS = ElevenLabsMod.ELEVENLABS_MAX_COALESCED_MS ?? 250;
+const ELEVENLABS_MAX_PENDING_MS = ElevenLabsMod.ELEVENLABS_MAX_PENDING_MS ?? 10_000;
+const ELEVENLABS_MIN_SEND_INTERVAL_MS = ElevenLabsMod.ELEVENLABS_MIN_SEND_INTERVAL_MS ?? 40;
+const ELEVENLABS_READY_FALLBACK_MS = ElevenLabsMod.ELEVENLABS_READY_FALLBACK_MS ?? 500;
 import { buildOpenAiDictationSessionUpdate, OpenAiLiveSttSession, resamplePcm16Mono } from "./providers-openai.js";
 import { buildXaiSttUrl, parseXaiSttMessage, XaiLiveSttSession } from "./providers-xai.js";
 import { checkDictationAccountUse, resolveDictationRoutePlan, type DictationRoutingDeps } from "./routing.js";
@@ -1685,5 +1693,179 @@ describe("Dictation turnContext forwarding & non-owner refusal (T-1212)", () => 
     await stopDictationSession({ connId: "conn-t1212-chunk-scope", dictationId: started.dictationId });
     expect(scopesSeen).toEqual([{ outside: false, unattended: false }]);
     expect(activeDictationSessionCount()).toBe(0);
+  });
+});
+
+function loadRealRequestWavPcm16(): Buffer {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const wavPath = path.resolve(here, "../../../../scripts/voice-smoke/request.wav");
+  const buf = fs.readFileSync(wavPath);
+  let offset = 12;
+  while (offset + 8 <= buf.length) {
+    const id = buf.toString("ascii", offset, offset + 4);
+    const size = buf.readUInt32LE(offset + 4);
+    offset += 8;
+    if (id === "data") {
+      return Buffer.from(buf.subarray(offset, Math.min(offset + size, buf.length)));
+    }
+    offset += size + (size % 2);
+  }
+  throw new Error("Could not find data chunk in scripts/voice-smoke/request.wav");
+}
+
+describe("ElevenLabsLiveSttSession readiness, pacing & bounded pre-ready queue (T-1212)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("buffers pre-session_started PCM from request.wav, coalesces and paces flush, and commits only after draining", async () => {
+    vi.useFakeTimers();
+    const realPcm = loadRealRequestWavPcm16();
+    // 24 × 64 ms frames = 1.536 s of real recorded speech starting at 0 ms.
+    const frameBytes = 2048;
+    const frames: Buffer[] = [];
+    for (let i = 0; i < 24; i += 1) {
+      frames.push(realPcm.subarray(i * frameBytes, (i + 1) * frameBytes));
+    }
+    const expectedAll = Buffer.concat(frames);
+
+    const sock = new FakeSocket();
+    const sentRecords: Array<{
+      atMs: number;
+      payload: { message_type: string; audio_base_64?: string; commit?: boolean };
+    }> = [];
+    sock.send = (data: string | Buffer) => {
+      sentRecords.push({
+        atMs: Date.now(),
+        payload: JSON.parse(typeof data === "string" ? data : data.toString("utf8")),
+      });
+    };
+
+    const session = new ElevenLabsLiveSttSession(
+      {
+        provider: "elevenlabs",
+        model: "scribe_v2_realtime",
+        apiKey: "test-key", // secret-scan-ok: unit-test dummy
+        sampleRate: 16_000,
+        callbacks: {
+          onInterim: () => {},
+          onFinal: () => {},
+          onError: () => {},
+          onClose: () => {},
+        },
+      },
+      () => sock as unknown as WebSocket,
+    );
+
+    const connectP = session.connect();
+    sock.emit("open");
+    await connectP;
+
+    // Push all 24 frames + commit BEFORE session_started arrives -> nothing sent prematurely!
+    for (const f of frames) {
+      session.sendPcm16(f);
+    }
+    session.commit();
+    expect(sentRecords).toHaveLength(0);
+
+    // session_started arrives -> first coalesced chunk (<= 250 ms) sends immediately, rest paced by ELEVENLABS_MIN_SEND_INTERVAL_MS.
+    sock.emit("message", Buffer.from(JSON.stringify({ message_type: "session_started", session_id: "el-1" })));
+    expect(sentRecords).toHaveLength(1);
+    expect(sentRecords[0].payload.commit).toBe(false);
+
+    // Advance through the paced drain.
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    const audioFrames = sentRecords.filter((r) => r.payload.commit === false);
+    const commitFrames = sentRecords.filter((r) => r.payload.commit === true);
+    expect(commitFrames).toHaveLength(1);
+    // Commit MUST arrive strictly after all audio chunks have been sent.
+    expect(sentRecords[sentRecords.length - 1].payload.commit).toBe(true);
+    // Coalesced into ~250 ms frames (24 * 64 ms = 1536 ms -> >= 6 paced frames, never 24 burst frames in 0 ms).
+    const maxChunkBytes = Math.round((16_000 * 2 * ELEVENLABS_MAX_COALESCED_MS) / 1000);
+    expect(audioFrames.length).toBeGreaterThanOrEqual(6);
+    expect(audioFrames.length).toBeLessThan(24);
+    for (let i = 0; i < audioFrames.length; i += 1) {
+      const decoded = Buffer.from(audioFrames[i].payload.audio_base_64 ?? "", "base64");
+      expect(decoded.length).toBeLessThanOrEqual(maxChunkBytes);
+      if (i > 0) {
+        expect(audioFrames[i].atMs - audioFrames[i - 1].atMs).toBeGreaterThanOrEqual(ELEVENLABS_MIN_SEND_INTERVAL_MS);
+      }
+    }
+    // Concatenated PCM matches request.wav byte-for-byte in exact chronological order.
+    const reconstructed = Buffer.concat(audioFrames.map((r) => Buffer.from(r.payload.audio_base_64 ?? "", "base64")));
+    expect(reconstructed.equals(expectedAll)).toBe(true);
+    session.close();
+  });
+
+  it("caps pre-ready buffered audio (drops oldest, keeps newest), supports fallback readiness, and clears on close", async () => {
+    vi.useFakeTimers();
+    const realPcm = loadRealRequestWavPcm16();
+    const maxBytes = Math.round((16_000 * 2 * ELEVENLABS_MAX_PENDING_MS) / 1000);
+    const chunkBytes = 16_000 * 2; // 1 s chunks
+
+    // 1) Over-cap pre-ready push -> drops oldest chunks, keeps newest 10 s, flushes after fallback readiness timer.
+    const sock = new FakeSocket();
+    const sentAudio: Buffer[] = [];
+    sock.send = (data: string | Buffer) => {
+      const parsed = JSON.parse(typeof data === "string" ? data : data.toString("utf8")) as {
+        audio_base_64?: string;
+        commit?: boolean;
+      };
+      if (parsed.audio_base_64) {
+        sentAudio.push(Buffer.from(parsed.audio_base_64, "base64"));
+      }
+    };
+    const session = new ElevenLabsLiveSttSession(
+      {
+        provider: "elevenlabs",
+        model: "scribe_v2_realtime",
+        apiKey: "test-key", // secret-scan-ok: unit-test dummy
+        sampleRate: 16_000,
+        callbacks: { onInterim: () => {}, onFinal: () => {}, onError: () => {}, onClose: () => {} },
+      },
+      () => sock as unknown as WebSocket,
+    );
+    const p = session.connect();
+    sock.emit("open");
+    await p;
+
+    // Push 13 × 1 s tagged real-PCM chunks (> 10 s cap).
+    for (let sec = 0; sec < 13; sec += 1) {
+      const slice = Buffer.alloc(chunkBytes);
+      realPcm.copy(slice, 0, 0, Math.min(chunkBytes, realPcm.length));
+      slice.writeUInt16LE(sec, 0);
+      session.sendPcm16(slice);
+    }
+    expect(sentAudio).toHaveLength(0);
+
+    // Fallback readiness timer fires after ELEVENLABS_READY_FALLBACK_MS even without session_started.
+    await vi.advanceTimersByTimeAsync(ELEVENLABS_READY_FALLBACK_MS + 3_000);
+    const combined = Buffer.concat(sentAudio);
+    expect(combined.length).toBe(maxBytes);
+    // Oldest 3 seconds (0, 1, 2) dropped; newest 10 seconds (3..12) kept in order.
+    expect(combined.readUInt16LE(0)).toBe(3);
+    expect(combined.readUInt16LE(combined.length - chunkBytes)).toBe(12);
+    session.close();
+
+    // 2) Close before readiness -> clears queue and timers, sends NOTHING.
+    const sock2 = new FakeSocket();
+    const session2 = new ElevenLabsLiveSttSession(
+      {
+        provider: "elevenlabs",
+        model: "scribe_v2_realtime",
+        apiKey: "test-key", // secret-scan-ok: unit-test dummy
+        sampleRate: 16_000,
+        callbacks: { onInterim: () => {}, onFinal: () => {}, onError: () => {}, onClose: () => {} },
+      },
+      () => sock2 as unknown as WebSocket,
+    );
+    const p2 = session2.connect();
+    sock2.emit("open");
+    await p2;
+    session2.sendPcm16(realPcm.subarray(0, 4096));
+    session2.close();
+    await vi.advanceTimersByTimeAsync(ELEVENLABS_READY_FALLBACK_MS + 500);
+    expect(sock2.sent).toEqual([]);
   });
 });

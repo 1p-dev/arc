@@ -1,11 +1,16 @@
 /** @vitest-environment jsdom */
 
+import fs from "node:fs";
+import path from "node:path";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DictationMicButton, DictationNotice, DictationVuPill } from "@/components/chat/DictationControls";
 import { VoiceOptionsBody } from "@/components/chat/VoiceOptionsBody";
-import { REARM_IDLE_STOP_MS, useLiveDictation } from "@/hooks/useLiveDictation";
+import * as LiveDictationMod from "@/hooks/useLiveDictation";
+const { REARM_IDLE_STOP_MS, useLiveDictation } = LiveDictationMod;
+const LIVE_FLUSH_PACE_MS = LiveDictationMod.LIVE_FLUSH_PACE_MS ?? 25;
+const MAX_PRE_OPEN_PCM_FRAMES = LiveDictationMod.MAX_PRE_OPEN_PCM_FRAMES ?? 156;
 import {
   decideHandsFreeRearm,
   isAgentAudioPlaybackActive,
@@ -17,19 +22,23 @@ import type { DictationServerEvent } from "@/gateway/voiceDictationApi";
 const micMockState = vi.hoisted(() => ({
   stop: vi.fn().mockResolvedValue(undefined),
   setInputDevice: vi.fn(),
+  selectMode: vi.fn(),
   rms: 0,
   startCalls: [] as Array<Record<string, unknown>>,
+  onStartMic: null as ((opts: Record<string, unknown>) => void) | null,
 }));
 
 vi.mock("@/lib/dictation-mic", () => ({
   startDictationMic: vi.fn(async (opts: Record<string, unknown>) => {
     micMockState.startCalls.push(opts);
+    micMockState.onStartMic?.(opts);
     return {
       sampleLevels: (bars: Float32Array) => {
         bars.fill(micMockState.rms);
         return micMockState.rms;
       },
       setInputDevice: micMockState.setInputDevice,
+      selectMode: micMockState.selectMode,
       stop: micMockState.stop,
     };
   }),
@@ -93,6 +102,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   micMockState.rms = 0;
   micMockState.startCalls = [];
+  micMockState.onStartMic = null;
 });
 
 afterEach(() => {
@@ -1034,5 +1044,429 @@ describe("useLiveDictation lifecycle, Auto send editing pause & spend safety", (
     } finally {
       audio.remove();
     }
+  });
+});
+
+function loadRealRecordedPcmFrames(): Buffer[] {
+  const wavPath = path.resolve(__dirname, "../../../scripts/voice-smoke/request.wav");
+  const buf = fs.readFileSync(wavPath);
+  let offset = 12;
+  let pcm = Buffer.alloc(0);
+  while (offset + 8 <= buf.length) {
+    const id = buf.toString("ascii", offset, offset + 4);
+    const size = buf.readUInt32LE(offset + 4);
+    offset += 8;
+    if (id === "data") {
+      pcm = buf.subarray(offset, Math.min(offset + size, buf.length));
+      break;
+    }
+    offset += size + (size % 2);
+  }
+  const frameBytes = 1024 * 2; // 64 ms at 16 kHz mono PCM16
+  const frames: Buffer[] = [];
+  for (let i = 0; i + frameBytes <= pcm.length; i += frameBytes) {
+    frames.push(Buffer.from(pcm.subarray(i, i + frameBytes)));
+  }
+  return frames;
+}
+
+describe("useLiveDictation pre-open buffering, pacing & cancel safety with real recorded PCM (T-1212)", () => {
+  it("opens mic at click time (0 ms), keeps the first word of request.wav in live mode, and paces the flush", async () => {
+    vi.useFakeTimers();
+    const realFrames = loadRealRecordedPcmFrames();
+    expect(realFrames.length).toBeGreaterThanOrEqual(12);
+
+    let resolveStart!: (res: unknown) => void;
+    const sentAudio: Array<{ atMs: number; dictationId: string; bytes: Buffer }> = [];
+    const gateway = {
+      request: vi.fn((method: string, params: Record<string, unknown> = {}) => {
+        if (method === "voice.dictation.start") {
+          return new Promise((resolve) => {
+            resolveStart = resolve;
+          });
+        }
+        if (method === "voice.dictation.audio") {
+          sentAudio.push({
+            atMs: Date.now(),
+            dictationId: String(params.dictationId),
+            bytes: Buffer.from(String(params.audioBase64), "base64"),
+          });
+        }
+        return Promise.resolve({ ok: true, payload: { ok: true } });
+      }),
+      on: vi.fn(() => () => {}),
+    } as unknown as GatewayClient;
+
+    let text = "";
+    let selection = { start: 0, end: 0 };
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: false,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text, selection }),
+        setTextAndSelection: (next, sel) => {
+          text = next;
+          selection = sel;
+        },
+        onSubmitText: vi.fn(),
+      }),
+    );
+
+    // Click mic at t=0 ms while voice.dictation.start will take 400 ms (matching mai).
+    let startPromise!: Promise<boolean>;
+    act(() => {
+      startPromise = result.current.start();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Mic MUST open immediately on click (before voice.dictation.start resolves!).
+    expect(micMockState.startCalls).toHaveLength(1);
+    const onPcm16 = micMockState.startCalls[0].onPcm16 as ((b64: string) => void) | undefined;
+    expect(onPcm16).toBeTypeOf("function");
+
+    // Replay the first 7 real 64 ms frames (0..448 ms — the entire first word of request.wav) while connecting.
+    for (let i = 0; i < 7; i += 1) {
+      act(() => {
+        onPcm16?.(realFrames[i].toString("base64"));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(64);
+      });
+    }
+    // Nothing sent over the wire while connecting.
+    expect(sentAudio).toHaveLength(0);
+
+    // Server resolves voice.dictation.start at ~448 ms.
+    await act(async () => {
+      resolveStart({
+        ok: true,
+        payload: {
+          dictationId: "dict-live-1",
+          mode: "live",
+          provider: "elevenlabs",
+          providerName: "ElevenLabs",
+          model: "scribe_v2_realtime",
+          language: "en",
+          maxDurationMs: 300_000,
+        },
+      });
+      await startPromise;
+    });
+
+    expect(result.current.state.phase).toBe("listening");
+    expect(micMockState.selectMode).toHaveBeenCalledWith("live");
+
+    // Flush MUST be paced: only the first buffered frame sends immediately, not all 7 in one tick.
+    expect(sentAudio).toHaveLength(1);
+    expect(sentAudio[0].bytes.equals(realFrames[0])).toBe(true);
+
+    // Frame 7 arrives live while pre-open frames 1..6 are still draining -> must stay in strict FIFO order.
+    act(() => {
+      onPcm16?.(realFrames[7].toString("base64"));
+    });
+
+    // Advance through the paced drain (7 remaining frames × LIVE_FLUSH_PACE_MS).
+    for (let step = 0; step < 8; step += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIVE_FLUSH_PACE_MS);
+      });
+    }
+
+    expect(sentAudio).toHaveLength(8);
+    // Verify exact byte-for-byte preservation of the first 512 ms (first word + onset) in chronological order.
+    for (let i = 0; i < 8; i += 1) {
+      expect(sentAudio[i].dictationId).toBe("dict-live-1");
+      expect(sentAudio[i].bytes.equals(realFrames[i])).toBe(true);
+      if (i > 0) {
+        expect(sentAudio[i].atMs - sentAudio[i - 1].atMs).toBeGreaterThanOrEqual(LIVE_FLUSH_PACE_MS);
+      }
+    }
+  });
+
+  it("opens mic at click time (0 ms) and keeps the first word of request.wav in chunked mode", async () => {
+    vi.useFakeTimers();
+    const realFrames = loadRealRecordedPcmFrames();
+    const firstWordBytes = Buffer.concat(realFrames.slice(0, 8)); // 0..512 ms real PCM16
+
+    let resolveStart!: (res: unknown) => void;
+    const sentChunks: Array<{ dictationId: string; mimeType?: string; bytes: Buffer }> = [];
+    const gateway = {
+      request: vi.fn((method: string, params: Record<string, unknown> = {}) => {
+        if (method === "voice.dictation.start") {
+          return new Promise((resolve) => {
+            resolveStart = resolve;
+          });
+        }
+        if (method === "voice.dictation.audio") {
+          sentChunks.push({
+            dictationId: String(params.dictationId),
+            mimeType: typeof params.mimeType === "string" ? params.mimeType : undefined,
+            bytes: Buffer.from(String(params.audioBase64), "base64"),
+          });
+        }
+        return Promise.resolve({ ok: true, payload: { ok: true } });
+      }),
+      on: vi.fn(() => () => {}),
+    } as unknown as GatewayClient;
+
+    // Simulate click-time MediaRecorder buffering pre-open audio from t=0 ms and flushing on selectMode("chunked").
+    let bufferedChunkForMode: Buffer | null = null;
+    micMockState.selectMode.mockImplementation((mode: string) => {
+      if (mode === "chunked" && bufferedChunkForMode) {
+        const onChunk = micMockState.startCalls[0]?.onChunk as ((b64: string, mime: string) => void) | undefined;
+        onChunk?.(bufferedChunkForMode.toString("base64"), "audio/webm");
+        bufferedChunkForMode = null;
+      }
+    });
+
+    let text = "";
+    let selection = { start: 0, end: 0 };
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: false,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text, selection }),
+        setTextAndSelection: (next, sel) => {
+          text = next;
+          selection = sel;
+        },
+        onSubmitText: vi.fn(),
+      }),
+    );
+
+    let startPromise!: Promise<boolean>;
+    act(() => {
+      startPromise = result.current.start();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Mic opened immediately at click time before voice.dictation.start resolved.
+    expect(micMockState.startCalls).toHaveLength(1);
+    bufferedChunkForMode = firstWordBytes;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
+    expect(sentChunks).toHaveLength(0);
+
+    await act(async () => {
+      resolveStart({
+        ok: true,
+        payload: {
+          dictationId: "dict-chunked-1",
+          mode: "chunked",
+          provider: "player-one-voice",
+          providerName: "Player One Voice",
+          model: "whisper-large-v3-turbo",
+          chunkMs: 3_500,
+          maxDurationMs: 300_000,
+        },
+      });
+      await startPromise;
+    });
+
+    expect(micMockState.selectMode).toHaveBeenCalledWith("chunked", { chunkMs: 3_500 });
+    expect(sentChunks).toHaveLength(1);
+    expect(sentChunks[0].dictationId).toBe("dict-chunked-1");
+    expect(sentChunks[0].mimeType).toBe("audio/webm");
+    expect(sentChunks[0].bytes.equals(firstWordBytes)).toBe(true);
+  });
+
+  it("sends zero audio when cancelled or failed during connecting", async () => {
+    vi.useFakeTimers();
+    const realFrames = loadRealRecordedPcmFrames();
+
+    let resolveStart!: (res: unknown) => void;
+    let rejectStart!: (err: unknown) => void;
+    let startAttempt = 0;
+    const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const gateway = {
+      request: vi.fn((method: string, params: Record<string, unknown> = {}) => {
+        requests.push({ method, params });
+        if (method === "voice.dictation.start") {
+          startAttempt += 1;
+          return new Promise((resolve, reject) => {
+            resolveStart = resolve;
+            rejectStart = reject;
+          });
+        }
+        return Promise.resolve({ ok: true, payload: { ok: true } });
+      }),
+      on: vi.fn(() => () => {}),
+    } as unknown as GatewayClient;
+
+    let text = "";
+    let selection = { start: 0, end: 0 };
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: false,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text, selection }),
+        setTextAndSelection: (next, sel) => {
+          text = next;
+          selection = sel;
+        },
+        onSubmitText: vi.fn(),
+      }),
+    );
+
+    // 1) Cancelled start while speaking real PCM frames -> sends NOTHING, cancels late server start.
+    let p1!: Promise<boolean>;
+    act(() => {
+      p1 = result.current.start();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const onPcm1 = micMockState.startCalls[0].onPcm16 as (b64: string) => void;
+    act(() => {
+      for (let i = 0; i < 6; i += 1) onPcm1(realFrames[i].toString("base64"));
+    });
+    await act(async () => {
+      await result.current.cancel();
+    });
+    await act(async () => {
+      resolveStart({
+        ok: true,
+        payload: {
+          dictationId: "dict-cancelled",
+          mode: "live",
+          provider: "elevenlabs",
+          providerName: "ElevenLabs",
+          model: "scribe_v2_realtime",
+          maxDurationMs: 300_000,
+        },
+      });
+      await p1;
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+
+    expect(requests.filter((r) => r.method === "voice.dictation.audio")).toHaveLength(0);
+    expect(requests.some((r) => r.method === "voice.dictation.cancel" && r.params.dictationId === "dict-cancelled")).toBe(true);
+    expect(micMockState.stop).toHaveBeenCalledWith({ discard: true });
+
+    // 2) Failed start while speaking real PCM frames -> clears buffer, sends NOTHING, next take stays clean.
+    let p2!: Promise<boolean>;
+    act(() => {
+      p2 = result.current.start();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const onPcm2 = micMockState.startCalls[1].onPcm16 as (b64: string) => void;
+    act(() => {
+      for (let i = 0; i < 5; i += 1) onPcm2(realFrames[i].toString("base64"));
+    });
+    await act(async () => {
+      rejectStart(new Error("transcriber unavailable"));
+      await p2;
+      await vi.advanceTimersByTimeAsync(500);
+    });
+
+    expect(startAttempt).toBe(2);
+    expect(requests.filter((r) => r.method === "voice.dictation.audio")).toHaveLength(0);
+    expect(result.current.state.phase).toBe("idle");
+  });
+
+  it("caps the pre-open PCM buffer and drops oldest frames beyond the cap, never the newest", async () => {
+    vi.useFakeTimers();
+    const realFrames = loadRealRecordedPcmFrames();
+    const totalFrames = MAX_PRE_OPEN_PCM_FRAMES + 15;
+    // Stamp each real PCM frame's first 2 bytes with its sequence number so we verify exact oldest-drop ordering.
+    const stampedFrames = Array.from({ length: totalFrames }, (_, idx) => {
+      const copy = Buffer.from(realFrames[idx % realFrames.length]);
+      copy.writeUInt16LE(idx, 0);
+      return copy;
+    });
+
+    let resolveStart!: (res: unknown) => void;
+    const sentSeqs: number[] = [];
+    const gateway = {
+      request: vi.fn((method: string, params: Record<string, unknown> = {}) => {
+        if (method === "voice.dictation.start") {
+          return new Promise((resolve) => {
+            resolveStart = resolve;
+          });
+        }
+        if (method === "voice.dictation.audio") {
+          const buf = Buffer.from(String(params.audioBase64), "base64");
+          sentSeqs.push(buf.readUInt16LE(0));
+        }
+        return Promise.resolve({ ok: true, payload: { ok: true } });
+      }),
+      on: vi.fn(() => () => {}),
+    } as unknown as GatewayClient;
+
+    let text = "";
+    let selection = { start: 0, end: 0 };
+    const { result } = renderHook(() =>
+      useLiveDictation({
+        gateway,
+        gatewayConnected: true,
+        inputDeviceId: "",
+        autoSubmitEnabled: false,
+        autoSubmitSensitivity: "balanced",
+        speakBackPending: false,
+        getTextAndSelection: () => ({ text, selection }),
+        setTextAndSelection: (next, sel) => {
+          text = next;
+          selection = sel;
+        },
+        onSubmitText: vi.fn(),
+      }),
+    );
+
+    let startPromise!: Promise<boolean>;
+    act(() => {
+      startPromise = result.current.start();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const onPcm = micMockState.startCalls[0].onPcm16 as (b64: string) => void;
+    act(() => {
+      for (const frame of stampedFrames) {
+        onPcm(frame.toString("base64"));
+      }
+    });
+
+    await act(async () => {
+      resolveStart({
+        ok: true,
+        payload: {
+          dictationId: "dict-bounded",
+          mode: "live",
+          provider: "elevenlabs",
+          providerName: "ElevenLabs",
+          model: "scribe_v2_realtime",
+          maxDurationMs: 300_000,
+        },
+      });
+      await startPromise;
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(MAX_PRE_OPEN_PCM_FRAMES * LIVE_FLUSH_PACE_MS + 200);
+    });
+
+    expect(sentSeqs).toHaveLength(MAX_PRE_OPEN_PCM_FRAMES);
+    expect(sentSeqs[0]).toBe(15);
+    expect(sentSeqs[sentSeqs.length - 1]).toBe(totalFrames - 1);
   });
 });
