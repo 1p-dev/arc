@@ -27,7 +27,6 @@ import {
 } from "./cdp.helpers.js";
 import { normalizeCdpWsUrl } from "./cdp.js";
 import { getChromeWebSocketUrl } from "./chrome.js";
-import { ensureStickySecretFieldTrackerOnPage } from "./secret-fields.js";
 import {
   BrowserTabNotFoundError,
   BrowserTargetUnresponsiveError,
@@ -45,6 +44,7 @@ import {
 } from "./navigation-guard.js";
 import { isSnapshotRef } from "./pw-role-snapshot.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
+import { ensureStickySecretFieldTrackerOnPage } from "./secret-fields.js";
 import { getVisualBrowserBackendForCdpUrl, type VisualBrowserBackend } from "./visual-browser-registry.js";
 
 const log = createSubsystemLogger("browser").child("attach");

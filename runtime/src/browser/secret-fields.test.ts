@@ -242,7 +242,11 @@ describe("rich in-page secret inspection never returns or logs values", () => {
     expect(inspectSecretFieldInPage(computedStyled, { tokens, name: "PIN" })).toEqual({ secret: true });
 
     // Inline fallback when getComputedStyle is unavailable.
-    const inlineStyled = element("input", { type: "text", style: "color: black; -webkit-text-security: circle;" }, "99");
+    const inlineStyled = element(
+      "input",
+      { type: "text", style: "color: black; -webkit-text-security: circle;" },
+      "99",
+    );
     expect(secretFieldProbeInPage(inlineStyled, tokens)).toBe(true);
 
     // Explicit -webkit-text-security: none is not a secret field.

@@ -753,8 +753,7 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
   };
   const nameCandidates = [input.name, element.getAttribute("aria-label"), element.getAttribute("title")];
   const anyNameLeaks = nameCandidates.some((c) => leaksValue(c));
-  const allLeakingNamesAreStatic =
-    anyNameLeaks && nameCandidates.every((c) => !leaksValue(c) || isSafeStaticName(c));
+  const allLeakingNamesAreStatic = anyNameLeaks && nameCandidates.every((c) => !leaksValue(c) || isSafeStaticName(c));
   const maskName = anyNameLeaks && !allLeakingNamesAreStatic;
   const preserveStaticName = anyNameLeaks && allLeakingNamesAreStatic;
   const maskDescription = leaksValue(input.description) || leaksValue(element.getAttribute("aria-description"));
