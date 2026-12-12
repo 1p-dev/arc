@@ -131,7 +131,7 @@ describe("R2, working in an unsearched repository", () => {
       const now = view({ calls, unsearchedRepos: repos.slice(0, i + 1) });
       const rule = dueNudge(now, ledger, claude);
       expect(rule?.id).toBe("R2");
-      expect(rule?.text(now, ledger)).toContain(repos[i]!.display);
+      expect(rule?.text(now, ledger)).toContain(repos[i].display);
       ledger = rule!.sent(now, ledger);
       // Cool-down blocks a second distinct unsearched repo until R2_COOLDOWN_CALLS have passed.
       if (i + 1 < repos.length) {
