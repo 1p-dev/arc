@@ -25,6 +25,8 @@ export type HookMappingConfig = {
   name?: string;
   /** Route this hook to a specific agent (unknown ids fall back to the default agent). */
   agentId?: string;
+  /** Optional Project ID to file this hook's ingress session in (must be a Project the target agent belongs to). */
+  projectId?: string;
   sessionKey?: string;
   messageTemplate?: string;
   textTemplate?: string;

@@ -22,7 +22,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 232,
+  "revision": 233,
   "news": null,
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
@@ -419,6 +419,18 @@
     "gpt-6.2-sol": {
       "name": "GPT-6.2 Sol",
       "reference": "openai/gpt-6.2-sol",
+    },
+    // GPT-6.3 Astra (11 Dec 2026). No global grades yet: Epoch AI has no results for it yet, and no maker-reported
+    // grade qualifies under MAKER_BENCHMARKS (scripts/models-catalogue/import-epoch.mjs). OpenAI's launch post
+    // (https://openai.com/index/introducing-gpt-6-3-astra/, read 2026-12-11) publishes Vals Index v2.3, AA Intelligence
+    // Index v5.0.2, Terminal-Bench 4.1, FrontierCode-AA 2.0, Vals Code Migration v1.1, Terminal-Bench-Science 0.1,
+    // Harvey Legal Agent Benchmark-AA v1.1, Julius DeepFinance, Data Science (internal), LVBench and KernelGen 1P, none
+    // of which are in MAKER_BENCHMARKS. Its system card (https://deploymentsafety.openai.com/gpt-6-3-astra, read
+    // 2026-12-11, Table 2) lists GPQA Diamond (no tools) 96.6% as best observed across production effort settings and
+    // 24-hour Persistent mode, evaluated without production safeguards, so it is left out as non-standard conditions.
+    "gpt-6.3-astra": {
+      "name": "GPT-6.3 Astra",
+      "reference": "openai/gpt-6.3-astra",
     },
     "gpt-oss-120b": {
       "name": "gpt-oss-120b",

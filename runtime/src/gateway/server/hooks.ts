@@ -156,6 +156,7 @@ export function createGatewayHooksRequestHandler(params: {
           // A webhook's message, stamped where it enters.
           messageOrigin: "hook",
           ...(value.hookSourceId ? { hookSourceId: value.hookSourceId } : {}),
+          ...(value.projectId ? { projectId: value.projectId } : {}),
           inputProvenance: {
             kind: "internal_system",
             sourceChannel: "hook",

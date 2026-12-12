@@ -101,6 +101,7 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
         models: [
           { id: "claude-opus-5-5", ownedBy: "anthropic" },
           { id: "claude-sonnet-5-5(high)", ownedBy: "anthropic" },
+          { id: "gpt-6.3-astra", ownedBy: "openai" },
           { id: "gpt-6.2-astra", ownedBy: "openai" },
           { id: "gemini-4-neon", ownedBy: "google" },
           { id: "local-qwen-32b", ownedBy: "local" },
@@ -122,6 +123,13 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
     expect(sonnetHigh?.pinnedEffort).toBe("high");
     expect(sonnetHigh?.api).toBe("anthropic-messages");
     expect(sonnetHigh?.costUnknown).toBe(true);
+
+    const gpt63 = enriched.find((row) => row.id === "gpt-6.3-astra");
+    expect(gpt63?.canonicalRef).toBe("openai/gpt-6.3-astra");
+    expect(gpt63?.api).toBe("openai-responses");
+    expect(gpt63?.baseUrl).toBe("http://127.0.0.1:8317/v1");
+    expect(gpt63?.contextWindowKnown).toBe(true);
+    expect(gpt63?.costUnknown).toBe(true);
 
     const gpt = enriched.find((row) => row.id === "gpt-6.2-astra");
     expect(gpt?.canonicalRef).toBe("openai/gpt-6.2-astra");

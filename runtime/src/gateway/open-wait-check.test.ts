@@ -64,6 +64,7 @@ vi.mock("../channels/operator/registry.js", () => ({
 }));
 vi.mock("../locks/store.js", () => ({
   listActiveLockRows: (resource: string) => stores.locks.filter((row) => row.resource === resource),
+  isLockClaimHeld: () => true,
 }));
 vi.mock("./session-end-notices.js", () => ({
   gatewaySessionEndDeps: () => ({ pendingWork: async () => [], readRow: () => undefined }),

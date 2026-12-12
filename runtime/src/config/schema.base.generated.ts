@@ -8630,6 +8630,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 agentId: {
                   type: "string",
                 },
+                projectId: {
+                  type: "string",
+                },
                 sessionKey: {
                   type: "string",
                 },
@@ -13766,6 +13769,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "hooks.mappings[].agentId": {
       label: "Hook Mapping Agent ID",
       help: "Target agent ID for mapping execution when action routing should not use defaults. Use dedicated automation agents to isolate webhook behavior from interactive operator sessions.",
+      tags: ["advanced"],
+    },
+    "hooks.mappings[].projectId": {
+      label: "Hook Mapping Project ID",
+      help: "Optional Project ID to file the hook-created ingress session under when the target agent belongs to multiple Projects. Must name a Project the target agent belongs to; omit to use a single-Project agent's own Project automatically.",
       tags: ["advanced"],
     },
     "hooks.mappings[].sessionKey": {

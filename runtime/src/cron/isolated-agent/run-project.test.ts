@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+const { resolveAgentProjectScope } = await import("../../agents/agent-project-scope.js");
 const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
 const { registerProjectEntityPresenceCheck } = await import("../../projects/entity-presence.js");
 const {
@@ -28,10 +29,17 @@ const {
   createProject,
   ensureEntityLinked,
   getSessionProjectId,
+  hasSessionProjectAssignment,
   setSessionProjectId,
   setSystemAgentIds,
 } = await import("../../projects/store.js");
-const { fileCronRunSessionsInJobProject, resolveCronJobProjectId } = await import("./run-project.js");
+const {
+  fileCronRunSessionsInJobProject,
+  fileHookSessionInProject,
+  isHookIngressSessionKeyForAgent,
+  resolveCronJobProjectId,
+  resolveHookSessionProjectId,
+} = await import("./run-project.js");
 
 const JOB_ID = "4ad9f60a-3f74-422f-800d-c18be31c77de";
 /** The probe's own keys: the job's chat and the per-run session under it. */
@@ -47,6 +55,7 @@ beforeEach(() => {
   // Every scheduled task in these cases exists; presence is the cron service's
   // answer in production and is not what is under test here.
   registerProjectEntityPresenceCheck("scheduled_task", () => true);
+  registerProjectEntityPresenceCheck("agent", () => true);
 });
 
 afterEach(() => {
@@ -124,5 +133,129 @@ describe("filing a cron run's sessions in the job's Project", () => {
 
     expect(getSessionProjectId(RUN_KEY)).toBe(project.id);
     expect(getSessionProjectId(secondRunKey)).toBe(project.id);
+  });
+});
+
+describe("filing a hook session in its Project (T-1211 / T-f1a4b0e66833)", () => {
+  const HOOK_KEY = "agent:local-lead:hook:ingress";
+  const GMAIL_KEY = "agent:local-lead:hook:gmail:msg-1";
+  const AGENT_HOOK_KEY = "agent:local-lead:hook:550e8400-e29b-41d4-a716-446655440000";
+
+  it("files a single-Project agent's hook session in its Project so approved relay targets there are reachable", () => {
+    const localOne = createProject({ name: "Example Org" });
+    ensureEntityLinked("agent", "local-lead", [localOne.id]);
+    ensureEntityLinked("agent", "local-lead-platform", [localOne.id]);
+    const cfg = {
+      agents: { list: [{ id: "local-lead" }, { id: "local-lead-platform" }] },
+    } as never;
+
+    // Before filing: unfiled hook session reads as Default Project, where local-lead-platform is unavailable.
+    expect(getSessionProjectId(HOOK_KEY)).toBe(DEFAULT_PROJECT_ID);
+    const scopeBefore = resolveAgentProjectScope({
+      cfg,
+      requesterSessionKey: HOOK_KEY,
+      requesterAgentId: "local-lead",
+    });
+    expect(scopeBefore.projectId).toBe(DEFAULT_PROJECT_ID);
+    expect(scopeBefore.agentIds.has("local-lead-platform")).toBe(false);
+
+    // Filing puts the hook ingress session (and gmail / /hooks/agent ingress keys) into Example Org.
+    expect(fileHookSessionInProject({ agentId: "local-lead", sessionKey: HOOK_KEY })).toBe(localOne.id);
+    expect(fileHookSessionInProject({ agentId: "local-lead", sessionKey: GMAIL_KEY })).toBe(localOne.id);
+    expect(fileHookSessionInProject({ agentId: "local-lead", sessionKey: AGENT_HOOK_KEY })).toBe(localOne.id);
+
+    expect(getSessionProjectId(HOOK_KEY)).toBe(localOne.id);
+    expect(getSessionProjectId(GMAIL_KEY)).toBe(localOne.id);
+    expect(getSessionProjectId(AGENT_HOOK_KEY)).toBe(localOne.id);
+
+    const scopeAfter = resolveAgentProjectScope({
+      cfg,
+      requesterSessionKey: HOOK_KEY,
+      requesterAgentId: "local-lead",
+    });
+    expect(scopeAfter.projectId).toBe(localOne.id);
+    expect(scopeAfter.agentIds.has("local-lead-platform")).toBe(true);
+  });
+
+  it("does not guess for a multi-Project agent unless an explicit Project is configured and permitted", () => {
+    const localOne = createProject({ name: "Example Org" });
+    const localTwo = createProject({ name: "Local Two" });
+    const forbidden = createProject({ name: "Other Team" });
+    ensureEntityLinked("agent", "multi-lead", [localOne.id, localTwo.id]);
+
+    const key = "agent:multi-lead:hook:ingress";
+    expect(resolveHookSessionProjectId({ agentId: "multi-lead" })).toBeUndefined();
+    expect(fileHookSessionInProject({ agentId: "multi-lead", sessionKey: key })).toBeUndefined();
+    expect(hasSessionProjectAssignment(key)).toBe(false);
+    expect(getSessionProjectId(key)).toBe(DEFAULT_PROJECT_ID);
+
+    // Explicit Project the agent does NOT belong to fails closed (never files there).
+    expect(
+      fileHookSessionInProject({ agentId: "multi-lead", sessionKey: key, explicitProjectId: forbidden.id }),
+    ).toBeUndefined();
+    expect(hasSessionProjectAssignment(key)).toBe(false);
+
+    // Explicit Project the agent DOES belong to files the hook session there.
+    expect(fileHookSessionInProject({ agentId: "multi-lead", sessionKey: key, explicitProjectId: localTwo.id })).toBe(
+      localTwo.id,
+    );
+    expect(getSessionProjectId(key)).toBe(localTwo.id);
+  });
+
+  it("fails closed when explicitProjectId names a Project a single-Project agent does not belong to", () => {
+    const localOne = createProject({ name: "Example Org" });
+    const other = createProject({ name: "Other" });
+    ensureEntityLinked("agent", "local-lead", [localOne.id]);
+
+    expect(
+      fileHookSessionInProject({
+        agentId: "local-lead",
+        sessionKey: HOOK_KEY,
+        explicitProjectId: other.id,
+      }),
+    ).toBeUndefined();
+    expect(hasSessionProjectAssignment(HOOK_KEY)).toBe(false);
+    expect(getSessionProjectId(HOOK_KEY)).toBe(DEFAULT_PROJECT_ID);
+
+    // Explicit DEFAULT_PROJECT_ID writes nothing (never falls back to another Project or writes Default explicitly).
+    expect(
+      fileHookSessionInProject({
+        agentId: "local-lead",
+        sessionKey: HOOK_KEY,
+        explicitProjectId: DEFAULT_PROJECT_ID,
+      }),
+    ).toBeUndefined();
+    expect(hasSessionProjectAssignment(HOOK_KEY)).toBe(false);
+  });
+
+  it("preserves a manual project_sessions move (including an explicit move to Default Project)", () => {
+    const localOne = createProject({ name: "Example Org" });
+    const moved = createProject({ name: "Manual Override" });
+    ensureEntityLinked("agent", "local-lead", [localOne.id]);
+
+    setSessionProjectId(HOOK_KEY, moved.id);
+    expect(fileHookSessionInProject({ agentId: "local-lead", sessionKey: HOOK_KEY })).toBeUndefined();
+    expect(getSessionProjectId(HOOK_KEY)).toBe(moved.id);
+
+    const defaultMovedKey = "agent:local-lead:hook:pinned-default";
+    setSessionProjectId(defaultMovedKey, DEFAULT_PROJECT_ID);
+    expect(fileHookSessionInProject({ agentId: "local-lead", sessionKey: defaultMovedKey })).toBeUndefined();
+    expect(getSessionProjectId(defaultMovedKey)).toBe(DEFAULT_PROJECT_ID);
+  });
+
+  it("never stamps non-hook chats or another agent's session key", () => {
+    const localOne = createProject({ name: "Example Org" });
+    ensureEntityLinked("agent", "local-lead", [localOne.id]);
+
+    for (const nonHookKey of [
+      "agent:local-lead:main",
+      "agent:local-lead:subagent:abc",
+      "agent:local-lead:acp:abc",
+      "agent:other-agent:hook:ingress",
+    ]) {
+      expect(isHookIngressSessionKeyForAgent(nonHookKey, "local-lead")).toBe(false);
+      expect(fileHookSessionInProject({ agentId: "local-lead", sessionKey: nonHookKey })).toBeUndefined();
+      expect(hasSessionProjectAssignment(nonHookKey)).toBe(false);
+    }
   });
 });

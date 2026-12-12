@@ -679,7 +679,7 @@ const CASES: Record<string, Record<string, unknown>> = {
   },
   tooManySources: {
     query: "anything",
-    sources: ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+    sources: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"],
   },
 };
 
@@ -1048,7 +1048,7 @@ const EXPECTED: Record<string, string> = {
     "  [fold:team-notes memory-space:team-notes] /data/memory/team-notes",
   ].join("\n"),
   tooManySources: [
-    "context_search: error | too many sources: 9 pinned, max 8 -- split into two searches or trim the list",
+    "context_search: error | too many sources: 11 pinned, max 10 -- split into two searches or trim the list",
   ].join("\n"),
 };
 

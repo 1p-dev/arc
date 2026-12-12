@@ -25,7 +25,9 @@ import {
   type WebhookEndpoint,
   WebhookEndpointNameInUseError,
 } from "../infra/webhook-endpoints.js";
-import { isHookAgentAllowed, PUBLIC_HOOKS_PREFIX, resolveHooksConfig } from "./hooks.js";
+import { DEFAULT_PROJECT_ID, getSessionProjectId, listProjectsForEntity } from "../projects/store.js";
+import { normalizeAgentId } from "../routing/session-key.js";
+import { isHookAgentAllowed, PUBLIC_HOOKS_PREFIX, resolveHooksConfig, resolveHookTargetAgentId } from "./hooks.js";
 
 export type WebhookCreateKind = "notify" | "agent_turn";
 
@@ -72,12 +74,18 @@ export type WebhookCreateDeps = {
   cfg: PlayerOneConfig;
   /** The creating agent (delivery resolution + provenance). Defaults to the runtime default agent. */
   agentId?: string;
+  /** Optional creating chat session key so `agent_turn` endpoints created inside a Project inherit it when valid. */
+  sessionKey?: string;
   now?: number;
   resolveTarget?: typeof resolveDeliveryTarget;
   create?: typeof createEndpoint;
   publicBaseUrl?: () => string | null;
   /** Whether the `/webhooks/` ingress already serves a name (a flow trigger, a consumer, a one-shot wait). */
   ingressServesName?: (name: string) => Promise<boolean>;
+  /** Test seam for Project membership lookup. */
+  listAgentProjects?: (agentId: string) => Array<{ id: string }>;
+  /** Test seam for reading the creating session's Project. */
+  getSessionProjectId?: typeof getSessionProjectId;
 };
 
 /**
@@ -189,18 +197,78 @@ export async function createWebhookEndpoint(
   const agentId = deps.agentId?.trim() || resolveDefaultAgentId(cfg);
   const resolveTarget = deps.resolveTarget ?? resolveDeliveryTarget;
   const target = input.target ?? {};
+  const storedTarget: Record<string, unknown> = { ...target };
   const channel = typeof target.channel === "string" ? target.channel : undefined;
   const to = typeof target.to === "string" ? target.to : undefined;
   const accountId = typeof target.accountId === "string" ? target.accountId : undefined;
 
   if (input.kind === "agent_turn") {
-    const targetAgentId = typeof target.agentId === "string" ? target.agentId : undefined;
-    if (!isHookAgentAllowed(hooksConfig, targetAgentId)) {
+    const rawTargetAgentId = typeof target.agentId === "string" ? target.agentId : undefined;
+    if (!isHookAgentAllowed(hooksConfig, rawTargetAgentId)) {
       return {
         ok: false,
         error: "agent_not_allowed",
-        reason: `target agent "${String(targetAgentId)}" is not permitted by hooks.allowedAgents`,
+        reason: `target agent "${String(rawTargetAgentId)}" is not permitted by hooks.allowedAgents`,
       };
+    }
+    const effectiveTargetAgentId = normalizeAgentId(
+      resolveHookTargetAgentId(hooksConfig, rawTargetAgentId) ?? resolveDefaultAgentId(cfg),
+    );
+    const hasExplicitProjectId =
+      Object.prototype.hasOwnProperty.call(target, "projectId") && target.projectId !== undefined;
+    if (hasExplicitProjectId) {
+      const requestedProjectId = typeof target.projectId === "string" ? target.projectId.trim() : "";
+      if (!requestedProjectId) {
+        return {
+          ok: false,
+          error: "invalid_project",
+          reason: "target.projectId must be a non-empty Project ID string",
+        };
+      }
+      const listAgentProjects = deps.listAgentProjects ?? ((id: string) => listProjectsForEntity("agent", id));
+      const targetMember = listAgentProjects(effectiveTargetAgentId).some((p) => p.id === requestedProjectId);
+      if (!targetMember) {
+        return {
+          ok: false,
+          error: "project_not_allowed",
+          reason: `target agent "${effectiveTargetAgentId}" is not a member of Project "${requestedProjectId}"`,
+        };
+      }
+      const creatingAgentId = deps.agentId?.trim() ? normalizeAgentId(deps.agentId) : undefined;
+      if (creatingAgentId && creatingAgentId !== effectiveTargetAgentId) {
+        const creatorMember = listAgentProjects(creatingAgentId).some((p) => p.id === requestedProjectId);
+        if (!creatorMember) {
+          return {
+            ok: false,
+            error: "project_not_allowed",
+            reason: `creating agent "${creatingAgentId}" is not a member of Project "${requestedProjectId}"`,
+          };
+        }
+      }
+      storedTarget.projectId = requestedProjectId;
+    } else if (deps.sessionKey?.trim()) {
+      // No explicit target.projectId: inherit the creating chat's Project when
+      // non-default and permitted for both target and creating agents, so a
+      // multi-project agent's webhook created inside a Project lands there
+      // (T-f1a4b0e66833 / T-1211). Best-effort: dispatch-time single-project
+      // resolution still applies when unset.
+      try {
+        const callerProjectId = (deps.getSessionProjectId ?? getSessionProjectId)(deps.sessionKey.trim());
+        if (callerProjectId && callerProjectId !== DEFAULT_PROJECT_ID) {
+          const listAgentProjects = deps.listAgentProjects ?? ((id: string) => listProjectsForEntity("agent", id));
+          const creatingAgentId = deps.agentId?.trim() ? normalizeAgentId(deps.agentId) : undefined;
+          const targetMember = listAgentProjects(effectiveTargetAgentId).some((p) => p.id === callerProjectId);
+          const creatorMember =
+            !creatingAgentId ||
+            creatingAgentId === effectiveTargetAgentId ||
+            listAgentProjects(creatingAgentId).some((p) => p.id === callerProjectId);
+          if (targetMember && creatorMember) {
+            storedTarget.projectId = callerProjectId;
+          }
+        }
+      } catch {
+        // Best-effort inheritance; dispatch-time single-project resolution still applies.
+      }
     }
   }
 
@@ -240,7 +308,7 @@ export async function createWebhookEndpoint(
     const ep: WebhookEndpoint = (deps.create ?? createEndpoint)({
       name: input.name,
       kind: input.kind,
-      target,
+      target: storedTarget,
       source: "agent",
       creator: input.creator ?? agentId,
       auth,

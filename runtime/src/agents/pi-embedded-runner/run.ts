@@ -47,7 +47,6 @@ import {
   isProfileInCooldown,
   isProfileInUsageCooldown,
   isProfileModelInCooldown,
-  markAuthProfileGood,
   markAuthProfileUsed,
   resolveAuthProfileOrderForUse,
   resolveProfilesUnavailableReason,
@@ -3903,15 +3902,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // fallback is available. Only successful attempts may set lastGood or
                 // clear the profile's recorded failure state via markAuthProfileUsed.
                 if (lastProfileId && lastAssistant?.stopReason !== "error") {
-                  await markAuthProfileGood({
-                    store: authStore,
-                    provider,
-                    profileId: lastProfileId,
-                    agentDir: params.agentDir,
-                  });
                   await markAuthProfileUsed({
                     store: authStore,
                     profileId: lastProfileId,
+                    provider,
                     agentDir: params.agentDir,
                   });
                 }

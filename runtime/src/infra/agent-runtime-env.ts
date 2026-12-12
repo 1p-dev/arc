@@ -22,6 +22,12 @@ const POSIX_ALLOWED_ENV_KEYS = new Set([
   "TMPDIR",
   "TMP",
   "TEMP",
+  // User session bus locators (T-1211): needed for `systemd-run --user` /
+  // `systemctl --user` under `vault-native` and `player-one-vault` commands.
+  // Both are non-secret paths/addresses for the gateway's own uid-scoped
+  // runtime directory and peer-authenticated user bus.
+  "XDG_RUNTIME_DIR",
+  "DBUS_SESSION_BUS_ADDRESS",
   "PLAYER_ONE_TOOLS",
   "TOOLBOX_DIR",
   "COREPACK_HOME",

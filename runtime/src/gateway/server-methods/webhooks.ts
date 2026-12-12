@@ -62,7 +62,11 @@ export const webhookHandlers: GatewayRequestHandlers = {
         contentTypes: asStringArray(p.contentTypes),
         maxBytes: typeof p.maxBytes === "number" && Number.isFinite(p.maxBytes) ? p.maxBytes : undefined,
       },
-      { cfg: loadConfig(), agentId: typeof p.agentId === "string" ? p.agentId : undefined },
+      {
+        cfg: loadConfig(),
+        agentId: typeof p.agentId === "string" ? p.agentId : undefined,
+        sessionKey: typeof p.sessionKey === "string" ? p.sessionKey : undefined,
+      },
     );
     respond(true, result, undefined);
   },

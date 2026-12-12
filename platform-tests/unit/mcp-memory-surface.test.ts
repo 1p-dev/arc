@@ -388,8 +388,8 @@ describe("memory_search", () => {
     }
     await run(harness(), "memory_search", { query: "pricing decisions for customers" });
 
-    // Twelve spaces, eight searched: the pricing space is among them though its slug sorts after ten others.
-    expect(searchedProjects).toHaveLength(8);
+    // Twelve spaces, ten searched: the pricing space is among them though its slug sorts after ten others.
+    expect(searchedProjects).toHaveLength(10);
     expect(searchedProjects).toContain(RESEARCH_PROJECT_ID);
   });
 
@@ -400,7 +400,7 @@ describe("memory_search", () => {
     }
     const result = await run(harness(), "memory_search", { query: "pricing decisions for customers" });
 
-    expect(result.text).toContain("searched 8/12");
+    expect(result.text).toContain("searched 10/12");
     expect(result.text).toContain("name others in `sources` to search them");
   });
 

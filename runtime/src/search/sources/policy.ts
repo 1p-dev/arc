@@ -34,6 +34,7 @@ import type { NamedOnlySourceKind } from "./named-only-summary.js";
 import { sourceIdsForCall } from "./named.js";
 import { operatorReach } from "./operator-reach.js";
 import { foldSourceRefs } from "./refs.js";
+import { matchRepositorySpaces, type RepoMatchCandidate, type RepoMatchResult } from "./repos.js";
 import { spaceLabelsOf, withSpaceRefs } from "./space-refs.js";
 import type { ContextSearchCallerPolicy, FanOutQuery } from "./types.js";
 import { unsearchableEntries } from "./unsearchable.js";
@@ -80,10 +81,12 @@ export type PolicySources = {
   ignoredSourceIds: string[];
   /** The one line saying so, and what the chat can search instead. */
   sourceNote?: string;
-  /** The searched sources the call named in `sources`. They take the result
-   *  budget first, and the rest fill what they leave; empty when the call
-   *  named none, or none it named was reachable. */
+  /** The searched sources the call named in `sources` or matched through `repos`.
+   *  They take the result budget first, and the rest fill what they leave; empty
+   *  when the call named none, or none it named was reachable. */
   namedSourceIds: ReadonlySet<string>;
+  /** Outcome of each repository name passed in `repos`, in call order. */
+  repoMatches?: readonly RepoMatchResult[];
   /** Each registered Fold source's id with the name answers show it by. */
   sourceRefs: ReadonlyMap<string, string>;
   /** Each memory space's shown name with its title beside it, as lists show it (`spaceLabelsOf`). */
@@ -127,7 +130,7 @@ function ownSearchableSourceIds(resourceSnapshot: ContextSourceResourceSnapshot)
 
 export function resolvePolicySources(
   agentId: string,
-  params: Pick<FanOutQuery, "sources">,
+  params: Pick<FanOutQuery, "sources" | "repos">,
   projectId: string | undefined,
   callerPolicy: ContextSearchCallerPolicy,
 ): PolicySources | FanOutRefused {
@@ -138,6 +141,18 @@ export function resolvePolicySources(
         `too many sources: ${params.sources.length} pinned, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
       ),
       unsearchedSourceIds: [...params.sources],
+    };
+  }
+  const repoQueries = Array.isArray(params.repos)
+    ? params.repos.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+    : [];
+  if (repoQueries.length > MAX_SEARCH_SOURCES) {
+    return {
+      kind: "refused",
+      text: formatError(
+        `too many repos: ${repoQueries.length} named, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
+      ),
+      unsearchedSourceIds: [...repoQueries],
     };
   }
   const { registeredSources, projectScope, resourceSnapshot, own: ownSourceIds } = chatSearchScope(agentId, projectId);
@@ -156,6 +171,8 @@ export function resolvePolicySources(
   let unsearchable: string[] = [];
   let ignoredSourceIds: string[] = [];
   let sourceNote: string | undefined;
+  let repoMatches: RepoMatchResult[] = [];
+  let matchedRepoSourceIds: string[] = [];
   let pinned = !!named && named.length > 0;
   if (callerPolicy.kind === "operator_memory") {
     const pinnedIds = named ?? [];
@@ -199,16 +216,52 @@ export function resolvePolicySources(
       pinned = dynamicSourceIds.length > 0;
     }
   } else {
+    if (repoQueries.length > 0) {
+      const reachableRepos = reachableRepositoryCandidates(
+        agentId,
+        registeredSources,
+        projectScope,
+        resourceSnapshot,
+        shownAs,
+      );
+      repoMatches = matchRepositorySpaces(repoQueries, reachableRepos);
+      matchedRepoSourceIds = [
+        ...new Set(repoMatches.flatMap((entry) => (entry.status === "matched" ? [entry.sourceId] : []))),
+      ];
+    }
+    const explicitCombined = named ? [...new Set([...named, ...matchedRepoSourceIds])] : undefined;
+    if (explicitCombined && explicitCombined.length > MAX_SEARCH_SOURCES) {
+      return {
+        kind: "refused",
+        text: formatError(
+          `too many sources: ${explicitCombined.length} named across sources and repos, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
+        ),
+        unsearchedSourceIds: [...explicitCombined],
+      };
+    }
     const resolution = resolveContextSearchSources(
       agentId,
       registeredSources,
       projectScope,
-      named ? { kind: "explicit", sourceIds: named } : { kind: "automatic" },
+      explicitCombined ? { kind: "explicit", sourceIds: explicitCombined } : { kind: "automatic" },
       resourceSnapshot,
     );
-    dynamicSourceIds = resolution.allowedSourceIds;
-    namedOnlySourceIds = named ? [] : (resolution.namedOnlySourceIds ?? []);
-    unsearchable = named ? [] : agentUnsearchable(resourceSnapshot, projectScope);
+    if (explicitCombined) {
+      dynamicSourceIds = resolution.allowedSourceIds;
+      namedOnlySourceIds = [];
+      unsearchable = [];
+    } else if (matchedRepoSourceIds.length > 0) {
+      // `repos` adds matched repository spaces ahead of automatic project sources
+      // so the trim ceiling drops automatic sources before named repositories.
+      const matchedSet = new Set(matchedRepoSourceIds);
+      dynamicSourceIds = [...matchedRepoSourceIds, ...resolution.allowedSourceIds.filter((id) => !matchedSet.has(id))];
+      namedOnlySourceIds = (resolution.namedOnlySourceIds ?? []).filter((id) => !matchedSet.has(id));
+      unsearchable = agentUnsearchable(resourceSnapshot, projectScope);
+    } else {
+      dynamicSourceIds = resolution.allowedSourceIds;
+      namedOnlySourceIds = resolution.namedOnlySourceIds ?? [];
+      unsearchable = agentUnsearchable(resourceSnapshot, projectScope);
+    }
     if (named && resolution.rejected.length > 0) {
       // Operator ruling: a pinned source this chat cannot search is ignored,
       // never fatal and never searched. The rest of the pin is searched, or
@@ -259,7 +312,9 @@ export function resolvePolicySources(
   // A memory on an account set to "only when you pick it" is searched only
   // when the call names it (section 03, "No surprise bills"), and leaves no
   // gap in the limit of eight below for the others.
-  const { kept, waitingForPick, picked } = withoutUnpicked(foldSources, named);
+  const explicitRequestedIds =
+    named || matchedRepoSourceIds.length > 0 ? [...new Set([...(named ?? []), ...matchedRepoSourceIds])] : undefined;
+  const { kept, waitingForPick, picked } = withoutUnpicked(foldSources, explicitRequestedIds);
   foldSources.splice(0, foldSources.length, ...kept);
 
   // Source-count ceiling. An explicitly pinned oversized list is the caller's
@@ -290,6 +345,7 @@ export function resolvePolicySources(
         ? (["memory_spaces"] as const)
         : classifyNamedOnlyKinds(filteredNamedOnlyIds, resourceSnapshot);
 
+  const priorityNamedIds = new Set([...(pinned ? (named ?? []) : []), ...matchedRepoSourceIds]);
   return {
     kind: "allowed",
     projectScope,
@@ -307,10 +363,52 @@ export function resolvePolicySources(
     foldRoots,
     ignoredSourceIds,
     ...(sourceNote ? { sourceNote } : {}),
-    namedSourceIds: new Set(pinned ? foldSources.filter((source) => named?.includes(source.id)).map((s) => s.id) : []),
+    namedSourceIds: new Set(foldSources.filter((source) => priorityNamedIds.has(source.id)).map((s) => s.id)),
+    ...(repoMatches.length > 0 ? { repoMatches } : {}),
     sourceRefs,
     spaceLabels,
   };
+}
+
+/**
+ * The repository spaces this chat is already allowed to search under its own
+ * policy (named-only or automatic). Out-of-project spaces are filtered out
+ * before matching, so they never widen reach and never leak as "ambiguous".
+ */
+function reachableRepositoryCandidates(
+  agentId: string,
+  registeredSources: readonly ContextSource[],
+  projectScope: ProjectContextSearchScope | undefined,
+  resourceSnapshot: ContextSourceResourceSnapshot,
+  shownAs: (id: string) => string,
+): RepoMatchCandidate[] {
+  let connected: ConnectedMemorySpace[];
+  try {
+    connected = listConnectedMemorySpaces();
+  } catch {
+    return [];
+  }
+  const repoSpaces = connected.filter((space) => space.kind === "repository");
+  if (repoSpaces.length === 0) {
+    return [];
+  }
+  const candidateIds = [...new Set(repoSpaces.map((space) => space.indexSource))];
+  const allowed = new Set(
+    resolveContextSearchSources(
+      agentId,
+      registeredSources,
+      projectScope,
+      { kind: "explicit", sourceIds: candidateIds },
+      resourceSnapshot,
+    ).allowedSourceIds,
+  );
+  return repoSpaces
+    .filter((space) => allowed.has(space.indexSource))
+    .map((space) => ({
+      sourceId: space.indexSource,
+      ref: shownAs(space.indexSource),
+      repository: space.repository,
+    }));
 }
 
 function classifyNamedOnlyKinds(

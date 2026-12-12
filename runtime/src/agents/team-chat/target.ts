@@ -1,5 +1,9 @@
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
-import { isCanonicalSubagentKey, normalizeTrustedRelayHookId } from "../../canon/outside-relay-targets.js";
+import {
+  describeTrustedRelayHookPolicyRefusal,
+  isCanonicalSubagentKey,
+  normalizeTrustedRelayHookId,
+} from "../../canon/outside-relay-targets.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
@@ -108,6 +112,9 @@ export function isConfiguredTrustedRelayHook(
 ): boolean {
   const canonicalSource = normalizeTrustedRelayHookId(hookSourceId);
   if (!canonicalSource) {
+    return false;
+  }
+  if (describeTrustedRelayHookPolicyRefusal(canonicalSource, cfg) !== null) {
     return false;
   }
   const rawHooks = resolveAgentConfig(cfg, requesterAgentId)?.trustedRelayHooks;

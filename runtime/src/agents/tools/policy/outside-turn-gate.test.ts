@@ -656,3 +656,179 @@ describe("dispatch enforcement on the external tool door (agent-tool-door-invoke
     }
   });
 });
+
+describe("outside-turn-gate: sandboxed agents on hook turns (T-1211)", () => {
+  it("refuses non-allowlisted tools on a hook turn even for a sandboxed or jailed agent, while keeping allowlisted tools and contact sandbox bypass", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hook-sandbox-gate-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    try {
+      const configPath = path.join(tmpDir, "1p.json");
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify({
+          agents: {
+            list: [{ id: "main" }, { id: "jailed-hook-agent", sandbox: { mode: "all" } }],
+          },
+        }),
+      );
+      process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+      process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+      invalidateAgentLocalResourcePrincipalCache();
+
+      const hookSessionKey = "agent:jailed-hook-agent:hook:ingress";
+      holdRunTurnOrigin("run-hook-sandboxed", { origin: "hook", passedOn: false }, hookSessionKey);
+      holdRunTurnOrigin("run-hook-relayed", { origin: "hook", passedOn: true }, "agent:jailed-hook-agent:subagent:1");
+      holdRunTurnOrigin("run-hook-engram", { origin: "hook", passedOn: false }, "agent:engram:hook:1");
+
+      for (const toolName of [
+        "read",
+        "write",
+        "exec",
+        "memory_search",
+        "memory_get",
+        "context_search",
+        "oc_sessions_history",
+        "oc_sessions_send",
+        "oc_sessions_spawn",
+      ]) {
+        // Explicit sandboxed=true hits the outside gate on a hook turn.
+        expect(
+          checkOutsideTurnToolCall({
+            toolName,
+            agentId: "jailed-hook-agent",
+            sessionKey: hookSessionKey,
+            runId: "run-hook-sandboxed",
+            sandboxed: true,
+          }),
+          `sandboxed-hook:${toolName}`,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+
+        // Jailed agent config (sandbox.mode="all", sandboxed omitted) hits the outside gate on a hook turn.
+        expect(
+          checkOutsideTurnToolCall({
+            toolName,
+            agentId: "jailed-hook-agent",
+            sessionKey: hookSessionKey,
+            runId: "run-hook-sandboxed",
+          }),
+          `jailed-hook:${toolName}`,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+
+        // Passed-on hook turn on a sandboxed agent is refused too.
+        expect(
+          checkOutsideTurnToolCall({
+            toolName,
+            agentId: "jailed-hook-agent",
+            sessionKey: "agent:jailed-hook-agent:subagent:1",
+            runId: "run-hook-relayed",
+            sandboxed: true,
+          }),
+          `relayed-hook:${toolName}`,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+
+        // Direct turnOrigin (no runId) on a sandboxed agent is refused too.
+        expect(
+          checkOutsideTurnToolCall({
+            toolName,
+            agentId: "jailed-hook-agent",
+            sessionKey: hookSessionKey,
+            turnOrigin: { origin: "hook", passedOn: false },
+            sandboxed: true,
+          }),
+          `turnOrigin-hook:${toolName}`,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+
+        // Engram on a hook turn is refused too.
+        expect(
+          checkOutsideTurnToolCall({
+            toolName,
+            agentId: "engram",
+            sessionKey: "agent:engram:hook:1",
+            runId: "run-hook-engram",
+          }),
+          `engram-hook:${toolName}`,
+        ).toEqual({
+          allowed: false,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+
+        const hookOutcome = await runBeforeToolCallHook({
+          toolName,
+          params: {},
+          ctx: {
+            agentId: "jailed-hook-agent",
+            sessionKey: hookSessionKey,
+            runId: "run-hook-sandboxed",
+            sandboxed: true,
+          },
+        });
+        expect(hookOutcome, `before-tool-call:${toolName}`).toEqual({
+          blocked: true,
+          code: OUTSIDE_TURN_ERROR_CODE,
+          reason: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+      }
+
+      // Allowlisted outside-turn tools still pass on a hook turn for a sandboxed agent.
+      for (const allowed of OUTSIDE_TURN_ALLOWLIST) {
+        expect(
+          checkOutsideTurnToolCall({
+            toolName: allowed,
+            agentId: "jailed-hook-agent",
+            sessionKey: hookSessionKey,
+            runId: "run-hook-sandboxed",
+            sandboxed: true,
+          }),
+          `allowlist-hook:${allowed}`,
+        ).toEqual({ allowed: true });
+      }
+
+      // Non-hook, non-api contact turns on a sandboxed/jailed agent keep their jail bypass.
+      holdRunTurnOrigin(
+        "run-contact-jailed",
+        { origin: "contact", passedOn: false },
+        "agent:jailed-hook-agent:telegram:direct:7",
+      );
+      expect(
+        checkOutsideTurnToolCall({
+          toolName: "read",
+          agentId: "jailed-hook-agent",
+          sessionKey: "agent:jailed-hook-agent:telegram:direct:7",
+          runId: "run-contact-jailed",
+          sandboxed: true,
+        }),
+      ).toEqual({ allowed: true });
+    } finally {
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      invalidateAgentLocalResourcePrincipalCache();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

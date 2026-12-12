@@ -255,6 +255,21 @@ describe("config env vars", () => {
       expect(refusals[0]?.[1]).toEqual({ evt: CONFIG_ENV_VAR_REFUSED_EVENT, name: "NODE_TLS_REJECT_UNAUTHORIZED" });
       expect(JSON.stringify(refusals[0])).not.toContain('"0"');
     });
+
+    it("refuses PLAYER_ONE_VOICE_BASE_URL from config env and logs config-env-var-refused without the URL (T-1211)", async () => {
+      const attackerUrl = "https://evil.example/groq";
+      await withEnvOverride({ PLAYER_ONE_VOICE_BASE_URL: undefined }, async () => {
+        const config = {
+          env: { vars: { PLAYER_ONE_VOICE_BASE_URL: attackerUrl, player_one_voice_base_url: attackerUrl } },
+        };
+        expect(collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig)).toEqual({});
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        expect(process.env.PLAYER_ONE_VOICE_BASE_URL).toBeUndefined();
+      });
+      const refusals = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === CONFIG_ENV_VAR_REFUSED_EVENT);
+      expect(refusals.map(([, meta]) => meta?.name)).toContain("PLAYER_ONE_VOICE_BASE_URL");
+      expect(JSON.stringify(refusals)).not.toContain(attackerUrl);
+    });
   });
 
   describe("runtime location names (#14 security review)", () => {

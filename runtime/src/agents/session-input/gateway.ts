@@ -26,6 +26,8 @@ import {
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
+import { lockGrantClaimId } from "../../locks/notice.js";
+import { isLockClaimHeld } from "../../locks/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   completeWorkspaceAttachmentPreparation,
@@ -598,6 +600,8 @@ export function createGatewaySessionInputDeliveryService(params: {
   prepareAttachments?: typeof prepareWorkspaceAttachmentInput;
   completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
+  /** Test seam for checking whether a queued `lock` `granted` notice's claim is still held. */
+  isLockClaimHeld?: (claimId: string, nowMs: number) => boolean;
 }) {
   const now = params.now ?? Date.now;
   const processStartedAt = params.processStartedAt ?? PROCESS_STARTED_AT;
@@ -641,6 +645,13 @@ export function createGatewaySessionInputDeliveryService(params: {
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
+    shouldDropBeforeDelivery: (item) => {
+      const claimId = lockGrantClaimId(item.payload.input);
+      if (!claimId) {
+        return null;
+      }
+      return (params.isLockClaimHeld ?? isLockClaimHeld)(claimId, now()) ? null : "stale-lock-grant";
+    },
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
       const persisted = transcriptPath

@@ -156,6 +156,13 @@ export type SessionInputDeliveryDeps = {
    */
   preHalt?: SessionInputPreHaltGuard;
   /**
+   * Pre-delivery check for rows that may become stale while waiting in the
+   * queue (for example a `lock` `granted` notice whose claim is no longer held).
+   * Returning a non-empty reason drops the row with a receipt so it neither
+   * steers an active turn nor starts a new one.
+   */
+  shouldDropBeforeDelivery?: (item: QueuedSessionInput) => string | null;
+  /**
    * Whether the gateway is draining for a stop or a restart. From then on the
    * service claims nothing, and a turn that fails before its input reaches the
    * transcript goes back on the queue untouched, so the next process delivers
@@ -1016,6 +1023,35 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     return true;
   };
 
+  /**
+   * Pre-delivery staleness check (for example, a `lock` `granted` notice whose
+   * claim is no longer held). Drops with a receipt on a non-empty reason and
+   * fails closed on an unexpected check error.
+   */
+  const checkDropBeforeDelivery = (item: QueuedSessionInput): "keep" | "dropped" | { error: unknown } => {
+    const check = deps.shouldDropBeforeDelivery;
+    if (!check || item.consumedOnClaim) {
+      return "keep";
+    }
+    let reason: string | null;
+    try {
+      reason = check(item);
+    } catch (error) {
+      deps.logger.warn(
+        `session input pre-delivery check failed, retrying later: deliveryId=${item.deliveryId} ${errorText(error)}`,
+      );
+      return { error };
+    }
+    if (!reason) {
+      return "keep";
+    }
+    finish(item, "dropped");
+    deps.logger.info?.(
+      `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${reason}`,
+    );
+    return "dropped";
+  };
+
   const processOne = async (item: QueuedSessionInput): Promise<void> => {
     if (await discardedBeforeHalt(item)) {
       return;
@@ -1072,6 +1108,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         deps.logger.debug?.(
           `session input persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
         );
+      }
+
+      const beforeSteer = checkDropBeforeDelivery(item);
+      if (beforeSteer === "dropped") {
+        return;
+      }
+      if (beforeSteer !== "keep") {
+        await fail(item, beforeSteer.error);
+        return;
       }
 
       // True while the steering handler holds this input for the next run on
@@ -1161,6 +1206,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       // Claimed before the drain began: dispatching now only earns a refusal.
       if (holdForNextProcess(item, "before-dispatch")) {
+        return;
+      }
+      const beforeDispatch = checkDropBeforeDelivery(item);
+      if (beforeDispatch === "dropped") {
+        return;
+      }
+      if (beforeDispatch !== "keep") {
+        await fail(item, beforeDispatch.error);
         return;
       }
 
@@ -1362,6 +1415,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           deps.logger.debug?.(
             `session input interrupt persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
           );
+        }
+
+        const beforeSteer = checkDropBeforeDelivery(item);
+        if (beforeSteer === "dropped") {
+          return;
+        }
+        if (beforeSteer !== "keep") {
+          break;
         }
 
         const outcome = await attemptSteer();

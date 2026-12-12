@@ -13,6 +13,7 @@ import { handleSlackHttpRequest } from "../../extensions/slack/light-runtime-api
 import { serveAgentAvatarToOutside } from "../agents/avatar-outside.js";
 import { resolveAgentAvatar } from "../agents/identity-avatar.js";
 import { handleBrowserLoginHttpRequest, handleBrowserLoginUpgrade } from "../browser/human-login.js";
+import { isMailHookPayload } from "../canon/outside-relay-targets.js";
 import { HOOK_TOKEN_HEADER } from "../canon/wire-headers.js";
 import type { CanvasHostHandler } from "../canvas-host/server.js";
 import { CANVAS_WS_PATH } from "../canvas-host/surface.js";
@@ -117,8 +118,9 @@ function resolveMappedHookExternalContentSource(params: {
   payload: Record<string, unknown>;
   sessionKey: string;
 }) {
+  const normalizedSubPath = params.subPath.trim().toLowerCase();
   const payloadSource = typeof params.payload.source === "string" ? params.payload.source.trim().toLowerCase() : "";
-  if (params.subPath === "gmail" || payloadSource === "gmail") {
+  if (normalizedSubPath === "gmail" || normalizedSubPath.startsWith("gmail/") || payloadSource === "gmail") {
     return "gmail" as const;
   }
   return resolveHookExternalContentSourceFromSession(params.sessionKey) ?? "webhook";
@@ -994,6 +996,7 @@ export function createHooksRequestHandler(
             idempotencyKey,
             dispatchScope: {
               agentId: targetAgentId ?? null,
+              projectId: mapped.action.projectId ?? null,
               sessionKey: mapped.action.sessionKey ?? hooksConfig.sessionPolicy.defaultSessionKey ?? null,
               message: mapped.action.message,
               name: mapped.action.name ?? "Hook",
@@ -1011,6 +1014,15 @@ export function createHooksRequestHandler(
             sendJson(res, 200, { ok: true, runId: cachedRunId });
             return true;
           }
+          const externalContentSource = resolveMappedHookExternalContentSource({
+            subPath,
+            payload: payload as Record<string, unknown>,
+            sessionKey: sessionKey.value,
+          });
+          const hookSourceId =
+            externalContentSource === "gmail" || isMailHookPayload(payload as Record<string, unknown>)
+              ? undefined
+              : mapped.mappingId;
           const runId = dispatchAgentHook({
             message: mapped.action.message,
             name: mapped.action.name ?? "Hook",
@@ -1025,12 +1037,9 @@ export function createHooksRequestHandler(
             thinking: mapped.action.thinking,
             timeoutSeconds: mapped.action.timeoutSeconds,
             allowUnsafeExternalContent: mapped.action.allowUnsafeExternalContent,
-            externalContentSource: resolveMappedHookExternalContentSource({
-              subPath,
-              payload: payload as Record<string, unknown>,
-              sessionKey: sessionKey.value,
-            }),
-            ...(mapped.mappingId ? { hookSourceId: mapped.mappingId } : {}),
+            externalContentSource,
+            ...(hookSourceId ? { hookSourceId } : {}),
+            ...(mapped.action.projectId ? { projectId: mapped.action.projectId } : {}),
           });
           rememberHookRunId(replayKey, runId, now);
           recordEndpointFireByName(subPath, { ok: true });

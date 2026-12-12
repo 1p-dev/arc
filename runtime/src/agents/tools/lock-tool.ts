@@ -79,7 +79,7 @@ export const LockInput = Type.Object(
     ),
     on_expire: optionalStringEnum(LOCK_WAKE_MODES, {
       description:
-        "How you are told it timed out or came to you: wake (default) takes your next turn, interrupt joins a running one.",
+        "How you are told it timed out: wake (default) takes your next turn, interrupt joins a running one. Grants always steer a running turn or wake an idle one.",
     }),
     claim_id: Type.Optional(Type.String({ maxLength: 64, description: "break: only this claim, from status." })),
   },

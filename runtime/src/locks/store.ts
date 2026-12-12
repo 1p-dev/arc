@@ -179,6 +179,14 @@ export function listActiveLockRows(resource?: string): LockRow[] {
   return rows.map(fromRow);
 }
 
+/** Whether `id` is still a held, unexpired claim in the table. */
+export function isLockClaimHeld(id: string, now: number): boolean {
+  const row = getPlayerOneDb()
+    .prepare(`SELECT 1 FROM ${LOCKS_TABLE} WHERE id = ? AND state = 'held' AND expires_at > ?`)
+    .get(id, now);
+  return row !== undefined;
+}
+
 /** The most recent ended rows of one resource, newest first. */
 export function listEndedLockRows(resource: string, limit: number): LockRow[] {
   const rows = getPlayerOneDb()

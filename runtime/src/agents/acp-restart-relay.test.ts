@@ -7,7 +7,10 @@ import { startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 const delivered = vi.hoisted(() => ({
   deliver: vi.fn(async (_params: unknown) => ({ deliveryId: "d-9", status: "queued" as const })),
 }));
-vi.mock("./session-input/system-delivery.js", () => ({ deliverSystemSessionInput: delivered.deliver }));
+vi.mock("./session-input/system-delivery.js", () => ({
+  deliverSystemSessionInput: delivered.deliver,
+  cancelSystemSessionInput: vi.fn(async () => ({ cancelled: false as const, reason: "missing" as const })),
+}));
 
 /**
  * Roll 55 on mai: a gateway restart cut a harness's turn, its resume failed,

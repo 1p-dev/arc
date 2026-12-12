@@ -32,6 +32,11 @@
       "wire": "anthropic-messages"
     },
     {
+      "routerId": "gpt-6.3-astra",
+      "canonical": "openai/gpt-6.3-astra",
+      "wire": "openai-responses"
+    },
+    {
       "routerId": "gpt-6.2-astra",
       "canonical": "openai/gpt-6.2-astra",
       "wire": "openai-responses"

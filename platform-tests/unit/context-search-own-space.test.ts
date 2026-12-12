@@ -269,7 +269,7 @@ describe("the caller's own Memory Space is always searched", () => {
     // Enough shared members to fill every slot on their own, named so they sort
     // ahead of the owner's Space by every tiebreak the old order used.
     for (let index = 0; index < MAX_SEARCH_SOURCES + 2; index++) {
-      seedSpace({ slug: `aaa-shared-${index}`, projectId });
+      seedSpace({ slug: `aaa-shared-${String(index).padStart(2, "0")}`, projectId });
     }
     // The fleet's real shape for an agent's own memory: a legacy engram, which
     // ranked LAST under the old priority (legacy access) and was trimmed away.

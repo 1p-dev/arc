@@ -205,4 +205,105 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
     expect(r).toMatchObject({ ok: false, error: "invalid_auth" });
     expect(getEndpointByName("signed")).toBeNull();
   });
+
+  it("validates explicit target.projectId on agent_turn and inherits the creating session's Project when permitted (T-1211)", async () => {
+    const projectCfg = {
+      hooks: { enabled: true, token: "tok" },
+      agents: { list: [{ id: "main", default: true }, { id: "local-lead" }, { id: "other-agent" }] },
+    } as unknown as PlayerOneConfig;
+    const memberships: Record<string, Array<{ id: string }>> = {
+      main: [{ id: "00000000-0000-0000-0000-000000000000" }, { id: "proj-local-one" }, { id: "proj-other" }],
+      "local-lead": [{ id: "proj-local-one" }],
+      "other-agent": [{ id: "proj-other" }],
+    };
+    const listAgentProjects = (id: string) => memberships[id] ?? [];
+
+    // 1. Valid explicit target.projectId accepted and trimmed.
+    const ok = await createWebhookEndpoint(
+      {
+        name: "local-alerts",
+        kind: "agent_turn",
+        target: { agentId: "local-lead", projectId: "  proj-local-one  ", deliver: false },
+      },
+      deps({ cfg: projectCfg, agentId: "local-lead", listAgentProjects }),
+    );
+    expect(ok.ok).toBe(true);
+    expect(getEndpointByName("local-alerts")?.target).toMatchObject({
+      agentId: "local-lead",
+      projectId: "proj-local-one",
+    });
+
+    // 2. Blank or non-string target.projectId refused.
+    const blank = await createWebhookEndpoint(
+      {
+        name: "blank-proj",
+        kind: "agent_turn",
+        target: { agentId: "local-lead", projectId: "   ", deliver: false },
+      },
+      deps({ cfg: projectCfg, agentId: "local-lead", listAgentProjects }),
+    );
+    expect(blank).toMatchObject({ ok: false, error: "invalid_project" });
+
+    // 3. Project the target agent does NOT belong to is refused.
+    const wrongTargetProj = await createWebhookEndpoint(
+      {
+        name: "wrong-target-proj",
+        kind: "agent_turn",
+        target: { agentId: "local-lead", projectId: "proj-other", deliver: false },
+      },
+      deps({ cfg: projectCfg, agentId: "main", listAgentProjects }),
+    );
+    expect(wrongTargetProj).toMatchObject({ ok: false, error: "project_not_allowed" });
+
+    // 4. Project the creating agent does NOT belong to is refused even if target (main) belongs to it.
+    const wrongCreatorProj = await createWebhookEndpoint(
+      {
+        name: "wrong-creator-proj",
+        kind: "agent_turn",
+        target: { agentId: "main", projectId: "proj-other", deliver: false },
+      },
+      deps({ cfg: projectCfg, agentId: "local-lead", listAgentProjects }),
+    );
+    expect(wrongCreatorProj).toMatchObject({ ok: false, error: "project_not_allowed" });
+
+    // 5. Inheriting creating session's non-default Project when both creator and target belong to it.
+    const inherited = await createWebhookEndpoint(
+      {
+        name: "main-in-local-one",
+        kind: "agent_turn",
+        target: { agentId: "main", deliver: false },
+      },
+      deps({
+        cfg: projectCfg,
+        agentId: "main",
+        sessionKey: "agent:main:chat:1",
+        listAgentProjects,
+        getSessionProjectId: () => "proj-local-one",
+      }),
+    );
+    expect(inherited.ok).toBe(true);
+    expect(getEndpointByName("main-in-local-one")?.target).toMatchObject({
+      agentId: "main",
+      projectId: "proj-local-one",
+    });
+
+    // 6. When creating session's Project is NOT one the target agent belongs to, leave target.projectId unset
+    //    so dispatch-time single-Project resolution files the hook in the target agent's own Project.
+    const crossAgent = await createWebhookEndpoint(
+      {
+        name: "main-creates-for-local-lead",
+        kind: "agent_turn",
+        target: { agentId: "local-lead", deliver: false },
+      },
+      deps({
+        cfg: projectCfg,
+        agentId: "main",
+        sessionKey: "agent:main:chat:2",
+        listAgentProjects,
+        getSessionProjectId: () => "proj-other",
+      }),
+    );
+    expect(crossAgent.ok).toBe(true);
+    expect(getEndpointByName("main-creates-for-local-lead")?.target.projectId).toBeUndefined();
+  });
 });

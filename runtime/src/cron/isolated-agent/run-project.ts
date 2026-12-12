@@ -4,6 +4,8 @@ import {
   listProjectsForEntity,
   setSessionProjectId,
 } from "../../projects/store.js";
+import { isAcpSessionKey, isSubagentSessionKey, normalizeAgentId } from "../../routing/session-key.js";
+import { normalizeSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 
 /**
  * The Project a scheduled task belongs to, from the project graph.
@@ -72,4 +74,108 @@ export function fileCronRunSessionsInJobProject(params: {
     }
   }
   return projectId;
+}
+
+/**
+ * True only for dedicated `agent:<agentId>:hook:*` ingress rows belonging to
+ * `agentId` (never `main`, subagent, ACP, or another agent's session key).
+ *
+ * Mirrors `resolveCronSession`'s hook-ingress predicate (T-1210 D2): routing a
+ * hook into a non-hook chat must never overwrite that chat's Project assignment.
+ */
+export function isHookIngressSessionKeyForAgent(sessionKey: string, agentId: string): boolean {
+  const normalizedKey = normalizeSessionKey(sessionKey);
+  const parsedKey = parseAgentSessionKey(normalizedKey);
+  if (!parsedKey) {
+    return false;
+  }
+  if (parsedKey.agentId !== normalizeAgentId(agentId)) {
+    return false;
+  }
+  return !isSubagentSessionKey(normalizedKey) && !isAcpSessionKey(normalizedKey) && parsedKey.rest.startsWith("hook:");
+}
+
+/**
+ * Resolve the Project a hook-created session should be filed in.
+ *
+ * Precedence:
+ * 1. An explicit producer-configured `projectId` (from a persisted
+ *    `webhook_endpoints` target or `hooks.mappings` config entry -- never from
+ *    an inbound HTTP request body), honoured ONLY when the target agent belongs
+ *    to that Project. Fails closed (returns `undefined`) if the Project does not
+ *    exist, the target agent is not a member, or the Project is the Default one.
+ * 2. Otherwise, the target agent's sole Project when it belongs to exactly one
+ *    non-default Project. An agent in several Projects has no single answer, so
+ *    this leaves it unfiled rather than guessing.
+ */
+export function resolveHookSessionProjectId(params: {
+  agentId: string;
+  explicitProjectId?: string;
+}): string | undefined {
+  const agentId = normalizeAgentId(params.agentId);
+  if (!agentId) {
+    return undefined;
+  }
+  let agentProjects: ReturnType<typeof listProjectsForEntity>;
+  try {
+    agentProjects = listProjectsForEntity("agent", agentId);
+  } catch {
+    return undefined;
+  }
+  const explicit = typeof params.explicitProjectId === "string" ? params.explicitProjectId.trim() : "";
+  if (explicit) {
+    const matched = agentProjects.find((project) => project.id === explicit);
+    if (!matched || matched.id === DEFAULT_PROJECT_ID) {
+      return undefined;
+    }
+    return matched.id;
+  }
+  if (agentProjects.length === 1 && agentProjects[0].id !== DEFAULT_PROJECT_ID) {
+    return agentProjects[0].id;
+  }
+  return undefined;
+}
+
+/**
+ * File a hook-created ingress session (`agent:<agentId>:hook:*`) in its target
+ * Project before the turn runs.
+ *
+ * Hooks dispatch through `runCronIsolatedAgentTurn` with an ephemeral random
+ * `jobId` that is never linked as a `scheduled_task`, so
+ * `fileCronRunSessionsInJobProject` always left hook sessions unfiled (Default
+ * Project). That put a project-scoped agent's hook chat outside its own Project
+ * and caused `resolveAgentProjectScope` to refuse approved `outsideRelayTargets`
+ * in the agent's Project (T-1211 / T-f1a4b0e66833).
+ *
+ * Stamped only when unset (`!hasSessionProjectAssignment`), so moving a hook
+ * chat by hand (`project_sessions`) is never undone on later POSTs, and never
+ * writes `DEFAULT_PROJECT_ID` explicitly. Never throws.
+ */
+export function fileHookSessionInProject(params: {
+  agentId: string;
+  sessionKey: string;
+  explicitProjectId?: string;
+  onError?: (error: unknown) => void;
+}): string | undefined {
+  const normalizedKey = normalizeSessionKey(params.sessionKey);
+  if (!normalizedKey || !isHookIngressSessionKeyForAgent(normalizedKey, params.agentId)) {
+    return undefined;
+  }
+  try {
+    if (hasSessionProjectAssignment(normalizedKey)) {
+      return undefined;
+    }
+    const projectId = resolveHookSessionProjectId({
+      agentId: params.agentId,
+      explicitProjectId: params.explicitProjectId,
+    });
+    if (!projectId || projectId === DEFAULT_PROJECT_ID) {
+      return undefined;
+    }
+    setSessionProjectId(normalizedKey, projectId);
+    return projectId;
+  } catch (error) {
+    params.onError?.(error);
+    return undefined;
+  }
 }
