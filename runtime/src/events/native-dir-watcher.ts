@@ -215,6 +215,16 @@ const DIFF_FILTER_YIELD_EVERY = 1_000;
 // Strictly above @parcel/watcher's 500 ms C++ debounce so post-burst readdir
 // runs after an active copy/delete burst finishes rather than mid-flight.
 const RECONCILE_SETTLE_MS = 600;
+// Keep emitted delete dedup entries past @parcel/watcher's 500 ms C++ debounce
+// plus host load jitter so native delete callbacks arriving after
+// `runPostBurstReconcile()` or `untrackTreeInto()` do not re-emit the same path.
+const DELETE_DEDUP_TTL_MS = 2_000;
+const MAX_BURST_EMITTED_DELETES = 65_536;
+// Keep recently untracked directory paths longer than `DELETE_DEDUP_TTL_MS` so
+// even a stalled native delete arriving past the dedup window still carries
+// `isDirectory: true` instead of being misclassified as a file removal for Fold.
+const RECENTLY_DELETED_DIR_TTL_MS = 10_000;
+const MAX_RECENTLY_DELETED_DIRS = 16_384;
 const MAX_MOVED_DIR_PREFIXES = 500;
 const OVERFLOW_RE = /overflow|IN_Q_OVERFLOW/i;
 
@@ -656,6 +666,89 @@ function createSubSubscriptionIndex() {
   };
 }
 
+export type ExpiringPathTracker = {
+  readonly size: number;
+  readonly maxEntries: number;
+  add(path: string, now?: number): void;
+  has(path: string, now?: number): boolean;
+  delete(path: string): boolean;
+  prune(now?: number): number;
+  earliestExpiry(): number | undefined;
+  clear(): void;
+};
+
+/**
+ * Bounded insertion-ordered TTL tracker for watcher path deduplication and
+ * recent directory-delete classification.
+ *
+ * Uses monotonic `performance.now()` by default and refreshes insertion order
+ * (`delete` + `set`) on every `add()`, so expiry deadlines stay non-decreasing:
+ * `prune(now)` stops at the first unexpired entry in O(k_expired), and
+ * `maxEntries` evicts the oldest entries in O(1) so large bursts stay bounded.
+ */
+export function createExpiringPathTracker(ttlMs: number, maxEntries: number): ExpiringPathTracker {
+  const entries = new Map<string, number>();
+  const safeTtlMs = Math.max(1, ttlMs);
+  const safeMaxEntries = Math.max(1, maxEntries);
+
+  function prune(now = performance.now()): number {
+    let removed = 0;
+    for (const [key, expiresAt] of entries) {
+      if (expiresAt > now) {
+        break;
+      }
+      entries.delete(key);
+      removed += 1;
+    }
+    return removed;
+  }
+
+  return {
+    get size(): number {
+      return entries.size;
+    },
+    get maxEntries(): number {
+      return safeMaxEntries;
+    },
+    add(path: string, now = performance.now()): void {
+      const headExpiry = entries.values().next().value;
+      if (headExpiry !== undefined && headExpiry <= now) {
+        prune(now);
+      }
+      entries.delete(path);
+      while (entries.size >= safeMaxEntries) {
+        const oldest = entries.keys().next().value;
+        if (oldest === undefined) {
+          break;
+        }
+        entries.delete(oldest);
+      }
+      entries.set(path, now + safeTtlMs);
+    },
+    has(path: string, now = performance.now()): boolean {
+      const expiresAt = entries.get(path);
+      if (expiresAt === undefined) {
+        return false;
+      }
+      if (expiresAt <= now) {
+        entries.delete(path);
+        return false;
+      }
+      return true;
+    },
+    delete(path: string): boolean {
+      return entries.delete(path);
+    },
+    prune,
+    earliestExpiry(): number | undefined {
+      return entries.values().next().value;
+    },
+    clear(): void {
+      entries.clear();
+    },
+  };
+}
+
 /**
  * Start watching `options.root` with `@parcel/watcher` (default) or bounded
  * `chokidar` fallback.
@@ -724,8 +817,11 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
   let drainingUnsubscribes = false;
   /** Directories with subfolders that were renamed/moved away (guards against stale Linux inotify watches). */
   const movedDirPrefixes = new Set<string>();
-  /** Paths whose delete was already emitted in the current burst (dedup across overlapping watches/expansions). */
-  const burstEmittedDeletes = new Set<string>();
+  /** Paths whose delete was recently emitted (per-path TTL dedup past parcel's 500 ms debounce). */
+  const burstEmittedDeletes = createExpiringPathTracker(DELETE_DEDUP_TTL_MS, MAX_BURST_EMITTED_DELETES);
+  /** Directories recently untracked by delete/reconcile so late deletes never mis-type as files. */
+  const recentlyDeletedDirs = createExpiringPathTracker(RECENTLY_DELETED_DIR_TTL_MS, MAX_RECENTLY_DELETED_DIRS);
+  let burstDeletePruneTimer: ReturnType<typeof setTimeout> | null = null;
   /** Paths whose create was already emitted by `expandCreatedDirectory` in the current burst (dedup only). */
   const burstEmittedCreates = new Set<string>();
   /** Parent directories touched by deletes or creates in the current burst (for real-disk readdir reconciliation). */
@@ -859,11 +955,48 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
   }
 
+  function scheduleBurstDeletePrune(): void {
+    if (closed || burstDeletePruneTimer) {
+      return;
+    }
+    const nextDeleteExpiry = burstEmittedDeletes.earliestExpiry();
+    const nextDirExpiry = recentlyDeletedDirs.earliestExpiry();
+    const earliest = Math.min(nextDeleteExpiry ?? Number.POSITIVE_INFINITY, nextDirExpiry ?? Number.POSITIVE_INFINITY);
+    if (!Number.isFinite(earliest)) {
+      return;
+    }
+    const delayMs = Math.max(25, Math.ceil(earliest - performance.now()) + 10);
+    burstDeletePruneTimer = setTimeout(() => {
+      burstDeletePruneTimer = null;
+      if (closed) {
+        return;
+      }
+      const now = performance.now();
+      burstEmittedDeletes.prune(now);
+      recentlyDeletedDirs.prune(now);
+      scheduleBurstDeletePrune();
+    }, delayMs);
+    burstDeletePruneTimer.unref?.();
+  }
+
+  function clearBurstDeletedPath(callerPath: string): void {
+    burstEmittedDeletes.delete(callerPath);
+    recentlyDeletedDirs.delete(callerPath);
+  }
+
+  function pruneExpiredBurstDeletes(): void {
+    const now = performance.now();
+    burstEmittedDeletes.prune(now);
+    recentlyDeletedDirs.prune(now);
+    scheduleBurstDeletePrune();
+  }
+
   function untrackTreeInto(
     callerPath: string,
     out: DirWatchEvent[],
     opts?: { recordMove?: boolean; recordEmitted?: boolean },
   ): void {
+    const now = performance.now();
     const parent = nodePath.dirname(callerPath);
     const siblings = dirChildren.get(parent);
     if (siblings) {
@@ -873,10 +1006,15 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
     }
     if (!knownDirs.has(callerPath)) {
+      const wasDir = recentlyDeletedDirs.has(callerPath, now);
       if (opts?.recordEmitted) {
-        burstEmittedDeletes.add(callerPath);
+        burstEmittedDeletes.add(callerPath, now);
+        if (wasDir) {
+          recentlyDeletedDirs.add(callerPath, now);
+        }
+        scheduleBurstDeletePrune();
       }
-      out.push({ type: "delete", path: callerPath, isDirectory: false });
+      out.push({ type: "delete", path: callerPath, isDirectory: wasDir });
       return;
     }
 
@@ -894,17 +1032,19 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
             stack.push(child);
           } else {
             if (opts?.recordEmitted) {
-              burstEmittedDeletes.add(child);
+              burstEmittedDeletes.add(child, now);
             }
             out.push({ type: "delete", path: child, isDirectory: false });
           }
         }
       }
+      recentlyDeletedDirs.add(dir, now);
       if (opts?.recordEmitted) {
-        burstEmittedDeletes.add(dir);
+        burstEmittedDeletes.add(dir, now);
       }
       dirDeletes.push({ type: "delete", path: dir, isDirectory: true });
     }
+    scheduleBurstDeletePrune();
     if (opts?.recordMove && dirDeletes.length > 1) {
       recordMovedDirPrefix(callerPath);
     }
@@ -1148,9 +1288,9 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           // created their sub-subscription in this call): their own native
           // create event already scheduled `expandCreatedDirectory` for them.
           const skipWatchedSubdir = isRealDir && nativelyWatchedDirs.has(childCaller) && !isNewlySubbed;
+          clearBurstDeletedPath(childCaller);
           if (!alreadyTracked) {
             trackEntry(childCaller, isRealDir);
-            burstEmittedDeletes.delete(childCaller);
             burstEmittedCreates.add(childCaller);
             discovered.push({ type: "create", path: childCaller, isDirectory: isRealDir });
           }
@@ -1198,7 +1338,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         rawQueueHead >= rawQueue.length &&
         burstTouchedParents.size === 0
       ) {
-        burstEmittedDeletes.clear();
+        pruneExpiredBurstDeletes();
         burstEmittedCreates.clear();
         burstSawCreate = false;
       }
@@ -1266,7 +1406,6 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
 
       if (ev.type === "create") {
-        burstEmittedDeletes.delete(ev.path);
         const subPath = toSubscribePath(ev.path);
         let st: fs.Stats;
         try {
@@ -1276,6 +1415,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           // stale inotify watch, or already unlinked before delivery).
           continue;
         }
+        clearBurstDeletedPath(ev.path);
         // Keep `ev.path` in `movedDirPrefixes` even when recreated at the same
         // path: recreating `n/` creates a new inode while Linux's stale inotify
         // watch descriptor stays attached to the moved inode (`n2/s`) and still
@@ -1302,7 +1442,6 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
       }
 
       // update: drop ghost updates under moved prefixes when the old path does not exist.
-      burstEmittedDeletes.delete(ev.path);
       if (isUnderMovedDirPrefix(ev.path)) {
         try {
           fs.lstatSync(toSubscribePath(ev.path));
@@ -1310,6 +1449,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           continue;
         }
       }
+      clearBurstDeletedPath(ev.path);
       const isDir = knownDirs.has(ev.path);
       const updateParent = nodePath.dirname(ev.path);
       const wasTracked = isDir || (dirChildren.get(updateParent)?.has(ev.path) ?? false);
@@ -1373,7 +1513,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         if (burstTouchedParents.size > 0) {
           schedulePostBurstReconcile();
         } else if (pendingDirExpansions === 0) {
-          burstEmittedDeletes.clear();
+          pruneExpiredBurstDeletes();
           burstEmittedCreates.clear();
           burstSawCreate = false;
         }
@@ -1421,7 +1561,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     const startEpoch = activityEpoch;
     const parents = Array.from(burstTouchedParents);
     burstTouchedParents.clear();
-    burstEmittedDeletes.clear();
+    pruneExpiredBurstDeletes();
     burstEmittedCreates.clear();
     burstSawCreate = false;
 
@@ -1490,6 +1630,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
             if (childRel && isIgnoredRel(childRel)) {
               continue;
             }
+            clearBurstDeletedPath(childCaller);
             liveNames.add(entry.name);
             liveEntries.push({
               name: entry.name,
@@ -1526,6 +1667,7 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
           // Disk -> mirror: emit creates for live children absent from mirror.
           if (treeSeeded) {
             for (const item of liveEntries) {
+              clearBurstDeletedPath(item.callerPath);
               if (!dirChildren.get(dir)?.has(item.callerPath)) {
                 trackEntry(item.callerPath, item.isRealDir);
                 recovered.push({ type: "create", path: item.callerPath, isDirectory: item.isRealDir });
@@ -2059,6 +2201,12 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
         clearTimeout(reconcileTimer);
         reconcileTimer = null;
       }
+      if (burstDeletePruneTimer) {
+        clearTimeout(burstDeletePruneTimer);
+        burstDeletePruneTimer = null;
+      }
+      burstEmittedDeletes.clear();
+      recentlyDeletedDirs.clear();
       if (retryTimer) {
         clearTimeout(retryTimer);
         retryTimer = null;
