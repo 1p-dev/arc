@@ -1105,6 +1105,40 @@ export function refreshProviderDiscovery(opts?: {
 }
 
 /**
+ * Wait up to `timeoutMs` for an already in-flight provider discovery refresh
+ * to settle. Returns `true` when no refresh is running or it settled within
+ * the budget, and `false` when it is still running after `timeoutMs`. Never
+ * starts a refresh and never throws.
+ */
+export async function waitForProviderDiscoveryInFlight(timeoutMs: number): Promise<boolean> {
+  const active = refreshInFlight;
+  if (!active) {
+    return true;
+  }
+  const boundedMs = Math.max(0, timeoutMs);
+  if (boundedMs === 0) {
+    return false;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      active.then(
+        () => true,
+        () => true,
+      ),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), boundedMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
  * Fire-and-forget refresh when the cache is stale (called from the per-run
  * registry build). Never blocks the dispatch hot path; errors are swallowed.
  */

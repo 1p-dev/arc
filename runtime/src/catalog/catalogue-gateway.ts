@@ -28,7 +28,9 @@ import { checkAndFixModelRouting } from "./model-routing-check.js";
 /** Reloads everything that reads the catalogue, after a refresh changed it. */
 export function reloadAfterModelCatalogueChange(change: ModelCatalogueChange, log: RefreshLog): void {
   const flushed = flushModelProviderCaches();
-  flushRouterCaches();
+  // Keep the prior primed catalogue live while `primeRouterCatalog` rebuilds
+  // off-tick below, so concurrent turns never see a transient empty prime.
+  flushRouterCaches({ keepPrimedCatalog: true });
   if (flushed.failed.length > 0) {
     log.warn(
       `[model-catalogue] revision ${change.revision}: cache flush failed for ${flushed.failed.map((f) => f.cache).join(", ")}`,

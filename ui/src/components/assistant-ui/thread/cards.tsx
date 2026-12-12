@@ -667,7 +667,16 @@ const ErrorBubbleCard = ({
   );
 
   const cleanMessage = stripLeadingWarningEmoji(message);
-  const canSwitch = !isCorrupt && !isIncomplete && !!chatModel && switchTargets.length > 0;
+  // A "no provider connected" refusal (noConnectedProviderFailure: reason "auth",
+  // 0 attempts, action "/admin/accounts") must never contradict itself by showing
+  // "Switch model: <X>" chips if a provider connects while this row stays in the
+  // transcript. Its action is Open Accounts.
+  const isNoConnectedProvider =
+    modelFailure?.reason === "auth" &&
+    failureAttempts.length === 0 &&
+    modelFailure.action?.path === "/admin/accounts";
+  const canSwitch =
+    !isCorrupt && !isIncomplete && !isNoConnectedProvider && !!chatModel && switchTargets.length > 0;
   const canReset = isCorrupt && !!chatModel;
   // A card with its own ways on (the Player One AI used-up card: Connect your own
   // AI, Buy a plan) offers those instead of Continue, which would meet the same limit.
@@ -839,7 +848,7 @@ const ErrorBubbleCard = ({
               )}
             </div>
           )}
-          {modelFailure?.action.path === "/admin/models" && failureLinks.length === 0 && (
+          {(modelFailure?.action?.path === "/admin/models" || isNoConnectedProvider) && failureLinks.length === 0 && modelFailure?.action && (
             <div className="mt-2">
               <Link
                 to={modelFailure.action.path}

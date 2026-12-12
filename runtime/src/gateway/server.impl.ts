@@ -17,6 +17,7 @@ import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
+import { scheduleRouterCatalogReprime } from "../agents/routing/router.js";
 import { createGatewaySessionInputDeliveryService, resolveTranscriptPath } from "../agents/session-input/gateway.js";
 import { setResumedInputDelivery } from "../agents/session-input/resumed-inputs.js";
 import { dropQueuedSessionInputsForSession } from "../agents/session-input/store.js";
@@ -1616,6 +1617,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // the UI's connected-models store already listens for.
   setCatalogChangedSink((reason) => {
     recheckEngramModelAdmission({ refreshUsage: true });
+    scheduleRouterCatalogReprime({ cfg: loadConfig, reason });
     broadcast("config.changed", { reasons: [`catalog:${reason}`] });
   });
 

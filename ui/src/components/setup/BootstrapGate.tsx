@@ -18,6 +18,9 @@ import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { browserLanguage } from "@/components/BrowserLanguageHint";
 import { browserTimeZone } from "@/lib/timezones";
 import {
+  KICKOFF_ROUTE_WAIT_MAX_ATTEMPTS,
+  KICKOFF_ROUTE_WAIT_POLL_MS,
+  KICKOFF_WAITING_MESSAGE,
   ONBOARDING_SESSION_KEY,
   ONBOARDING_SESSION_PATH,
 } from "@/lib/onboardingSession";
@@ -313,37 +316,117 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
   const transitioned = useRef(false);
   const providersButtonRef = useRef<HTMLButtonElement>(null);
   const [providerError, setProviderError] = useState<string | null>(null);
+  const [waitingForRoute, setWaitingForRoute] = useState(false);
   const [showModal, setShowModal] = useState(false);
 
   // Ask the server to ensure the durable typed kickoff exists once. The server
-  // inspects the fixed transcript and queue, skips reloads after a failure
-  // (`reason: "failed"`), and retries only when the operator clicks Try again.
+  // inspects the fixed transcript and queue, holds with `waiting_for_route`
+  // while a first provider save / discovery / plan check is still landing,
+  // skips reloads after a failure (`reason: "failed"`), and retries failed runs
+  // only when the operator clicks Try again.
   useEffect(() => {
     let cancelled = false;
+    let settled = false;
+    let inFlight = false;
+    let pendingEventTrigger = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let retryCount = 0;
+    let waitTimer: ReturnType<typeof setTimeout> | undefined;
+    let rpcRetryCount = 0;
+    let routeWaitAttempts = 0;
+    let unsubConfig: (() => void) | undefined;
 
-    const ensureKickoff = () => {
+    const clearTimers = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
+      if (waitTimer) {
+        clearTimeout(waitTimer);
+        waitTimer = undefined;
+      }
+    };
+
+    const stopWaiting = () => {
+      if (waitTimer) {
+        clearTimeout(waitTimer);
+        waitTimer = undefined;
+      }
+      if (unsubConfig) {
+        unsubConfig();
+        unsubConfig = undefined;
+      }
+    };
+
+    const ensureConfigListener = () => {
+      if (unsubConfig || typeof gw.on !== "function") return;
+      unsubConfig = gw.on("config.changed", () => {
+        if (cancelled || settled) return;
+        if (inFlight) {
+          pendingEventTrigger = true;
+          return;
+        }
+        if (waitTimer) {
+          clearTimeout(waitTimer);
+          waitTimer = undefined;
+        }
+        ensureKickoff("event");
+      });
+    };
+
+    const ensureKickoff = (trigger: "initial" | "poll" | "event" = "initial") => {
+      if (cancelled || settled || inFlight) return;
+      inFlight = true;
+      pendingEventTrigger = false;
+
       gw.request("onboarding.kickoff", buildKickoffRequestParams())
         .then((response) => {
           if (!response.ok) throw new Error("onboarding kickoff was not accepted");
           if (cancelled) return;
+          inFlight = false;
+          rpcRetryCount = 0;
           const payload = response.payload as OnboardingKickoffPayload | undefined;
+          if (payload?.ensured === false && payload.reason === "waiting_for_route") {
+            setWaitingForRoute(true);
+            ensureConfigListener();
+            if (pendingEventTrigger) {
+              pendingEventTrigger = false;
+              ensureKickoff("event");
+              return;
+            }
+            if (trigger !== "event") {
+              routeWaitAttempts += 1;
+            }
+            if (routeWaitAttempts < KICKOFF_ROUTE_WAIT_MAX_ATTEMPTS) {
+              waitTimer = setTimeout(() => {
+                waitTimer = undefined;
+                ensureKickoff("poll");
+              }, KICKOFF_ROUTE_WAIT_POLL_MS);
+            }
+            return;
+          }
+          settled = true;
+          stopWaiting();
+          setWaitingForRoute(false);
           if (payload?.ensured === false && payload.reason === "failed") {
             setProviderError((current) => current ?? DEFAULT_KICKOFF_FAILED_ERROR);
           }
         })
         .catch(() => {
-          if (cancelled) return;
-          retryCount += 1;
-          retryTimer = setTimeout(ensureKickoff, Math.min(500 * (2 ** retryCount), 5000));
+          inFlight = false;
+          if (cancelled || settled) return;
+          rpcRetryCount += 1;
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            ensureKickoff("poll");
+          }, Math.min(500 * (2 ** rpcRetryCount), 5000));
         });
     };
 
-    ensureKickoff();
+    ensureKickoff("initial");
     return () => {
       cancelled = true;
-      if (retryTimer) clearTimeout(retryTimer);
+      clearTimers();
+      stopWaiting();
     };
   }, [gw]);
 
@@ -353,7 +436,14 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
       .then((response) => {
         if (!response.ok) {
           setProviderError(DEFAULT_KICKOFF_FAILED_ERROR);
+          return;
         }
+        const payload = response.payload as OnboardingKickoffPayload | undefined;
+        if (payload?.ensured === false && payload.reason === "waiting_for_route") {
+          setWaitingForRoute(true);
+          return;
+        }
+        setWaitingForRoute(false);
       })
       .catch(() => {
         setProviderError(DEFAULT_KICKOFF_FAILED_ERROR);
@@ -380,6 +470,7 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
       if (info.error) setProviderError(info.error);
       return;
     }
+    setWaitingForRoute(false);
     setProviderError(null);
     gw.request("onboarding.status", {})
       .then((res) => {
@@ -454,6 +545,15 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
               <p className="text-sm text-muted-foreground mt-1">
                 Let's get you set up.
               </p>
+              {waitingForRoute && !providerError && (
+                <p
+                  role="status"
+                  className="mt-2 inline-flex items-center justify-center gap-1.5 text-xs text-muted-foreground"
+                >
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <span>{KICKOFF_WAITING_MESSAGE}</span>
+                </p>
+              )}
             </div>
           }
         />
