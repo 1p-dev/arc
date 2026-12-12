@@ -8,6 +8,7 @@ import {
   analyzePcm16Silence,
   encodePcm16Wav,
   prepareAudioForTranscription,
+  tryDecodePcm16WavBuffer,
 } from "./audio-silence.js";
 
 function makeSinePcm16(
@@ -191,5 +192,53 @@ describe("prepareAudioForTranscription (T-1212)", () => {
       },
     });
     expect(prepared).toEqual({ kind: "original", fallbackReason: "ffmpeg_error" });
+  });
+
+  it("never drops real speech (single take and 3-minute continuous speech) and trims trailing silence on it", async () => {
+    // Repo's own 3.1 s spoken English fixture ("Please say the word banana three times", 16 kHz mono PCM16).
+    const fixturePath = path.resolve(import.meta.dirname, "../../../scripts/voice-smoke/request.wav");
+    const fixtureWav = await fs.readFile(fixturePath);
+    const parsed = tryDecodePcm16WavBuffer(fixtureWav);
+    expect(parsed).not.toBeNull();
+    const speechPcm = parsed!.pcm16;
+    const sampleRate = parsed!.sampleRate;
+    const speechMs = Math.round((speechPcm.byteLength / 2 / sampleRate) * 1_000);
+    expect(speechMs).toBeGreaterThan(2_500);
+
+    // 1) Short real speech clip as-is -> never silence.
+    const asIs = await prepareAudioForTranscription({ filePath: fixturePath, fileName: "request.wav" });
+    expect(asIs.kind).not.toBe("silence");
+
+    // 2) Short real speech + 2 s trailing silence -> trims silence and keeps full spoken phrase + pad.
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "audio-silence-speech-"));
+    try {
+      const tail2s = Buffer.alloc(sampleRate * 2 * 2);
+      const withTailPath = path.join(dir, "speech-with-tail.wav");
+      await fs.writeFile(withTailPath, encodePcm16Wav(Buffer.concat([speechPcm, tail2s]), sampleRate));
+      const trimmed = await prepareAudioForTranscription({ filePath: withTailPath, fileName: "speech-with-tail.wav" });
+      expect(trimmed.kind).toBe("trimmed");
+      if (trimmed.kind === "trimmed") {
+        expect(trimmed.trimmedMs).toBeGreaterThanOrEqual(1_600);
+        expect(trimmed.durationMs - trimmed.trimmedMs).toBeGreaterThanOrEqual(speechMs - 200);
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+
+    // 3) ~3-minute continuous real speech (no long pauses) -> never silence; trims 2 s trailing silence cleanly.
+    const repeats = Math.ceil(180_000 / speechMs);
+    const longSpeechPcm = Buffer.concat(Array.from({ length: repeats }, () => speechPcm));
+    const longAsIs = analyzePcm16Silence(longSpeechPcm, sampleRate);
+    expect(longAsIs.kind).not.toBe("silence");
+
+    const longWithTail = analyzePcm16Silence(
+      Buffer.concat([longSpeechPcm, Buffer.alloc(sampleRate * 2 * 2)]),
+      sampleRate,
+    );
+    expect(longWithTail.kind).toBe("trim");
+    if (longWithTail.kind === "trim") {
+      expect(longWithTail.trimmedMs).toBeGreaterThanOrEqual(1_600);
+      expect(longWithTail.trimEndMs).toBeGreaterThanOrEqual(repeats * speechMs - 200);
+    }
   });
 });
