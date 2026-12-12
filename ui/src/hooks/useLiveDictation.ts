@@ -105,6 +105,10 @@ const STOP_FLUSH_WAIT_MS = 1_500;
 const DEFAULT_MAX_DURATION_MS = 5 * 60 * 1_000;
 export const REARM_IDLE_STOP_MS = 8_000;
 const REARM_COUNTDOWN_TRIGGER_SILENCE_MS = 650;
+/** Bounded pre-open PCM16 queue cap (~10 s at 64 ms/frame); drops oldest beyond cap, never newest. */
+export const MAX_PRE_OPEN_PCM_FRAMES = 156;
+/** Pace queued pre-open PCM16 frames over the gateway WS so a slow connect never bursts dozens of RPCs in one tick. */
+export const LIVE_FLUSH_PACE_MS = 25;
 
 function formatMicError(err: unknown): string {
   if (err instanceof DOMException) {
@@ -143,6 +147,9 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
   const countdownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stopFlushResolverRef = useRef<(() => void) | null>(null);
   const generationRef = useRef(0);
+  const liveSendQueueRef = useRef<string[]>([]);
+  const liveFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLiveSendAtRef = useRef(0);
 
   // Auto-send & hands-free state refs (read inside interval without re-creating timers)
   const isRearmedRef = useRef(false);
@@ -187,21 +194,67 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     clearCountdown();
   }, [clearCountdown, clearRearmIdleTimer]);
 
-  const teardownLocal = useCallback(async () => {
-    clearTimers();
-    unsubscribeEventsRef.current?.();
-    unsubscribeEventsRef.current = null;
-    const mic = micRef.current;
-    micRef.current = null;
-    if (mic) {
-      await mic.stop().catch(() => {});
+  const clearLiveSendQueue = useCallback(() => {
+    if (liveFlushTimerRef.current) {
+      clearTimeout(liveFlushTimerRef.current);
+      liveFlushTimerRef.current = null;
     }
-    if (stopFlushResolverRef.current) {
-      const resolve = stopFlushResolverRef.current;
-      stopFlushResolverRef.current = null;
-      resolve();
-    }
-  }, [clearTimers]);
+    liveSendQueueRef.current.length = 0;
+    lastLiveSendAtRef.current = 0;
+  }, []);
+
+  const sendOneQueuedLiveFrame = useCallback(
+    (dictationId: string, gen: number) => {
+      liveFlushTimerRef.current = null;
+      if (
+        generationRef.current !== gen ||
+        phaseRef.current !== "listening" ||
+        sessionRef.current?.dictationId !== dictationId ||
+        sessionRef.current?.mode !== "live"
+      ) {
+        clearLiveSendQueue();
+        return;
+      }
+      const next = liveSendQueueRef.current.shift();
+      if (!next) return;
+      lastLiveSendAtRef.current = Date.now();
+      void sendVoiceDictationAudio(optionsRef.current.gateway, {
+        dictationId,
+        audioBase64: next,
+      }).catch(() => {
+        // Fatal errors arrive via server event or gateway disconnect.
+      });
+      if (liveSendQueueRef.current.length > 0) {
+        liveFlushTimerRef.current = setTimeout(() => {
+          sendOneQueuedLiveFrame(dictationId, gen);
+        }, LIVE_FLUSH_PACE_MS);
+      }
+    },
+    [clearLiveSendQueue],
+  );
+
+  const teardownLocal = useCallback(
+    async (opts?: { discard?: boolean; invalidate?: boolean }) => {
+      if (opts?.invalidate) {
+        generationRef.current++;
+      }
+      clearTimers();
+      clearLiveSendQueue();
+      unsubscribeEventsRef.current?.();
+      unsubscribeEventsRef.current = null;
+      const mic = micRef.current;
+      micRef.current = null;
+      if (mic) {
+        await mic.stop(opts?.discard ? { discard: true } : undefined).catch(() => {});
+      }
+      if (stopFlushResolverRef.current) {
+        const resolve = stopFlushResolverRef.current;
+        stopFlushResolverRef.current = null;
+        resolve();
+      }
+    },
+    [clearLiveSendQueue, clearTimers],
+  );
 
   const resetToIdle = useCallback(() => {
     phaseRef.current = "idle";
@@ -287,11 +340,34 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         };
       }
 
-      // Stop mic first (flushes any trailing chunk in chunked mode)
+      // Stop mic first (flushes any trailing chunk in chunked mode; discards if never finished connecting)
       const mic = micRef.current;
       micRef.current = null;
       if (mic) {
-        await mic.stop().catch(() => {});
+        await mic.stop(!activeSession ? { discard: true } : undefined).catch(() => {});
+      }
+
+      if (generationRef.current !== gen) {
+        clearLiveSendQueue();
+        return;
+      }
+
+      // Drain any remaining queued live frames before telling the gateway to commit and stop.
+      if (activeSession?.mode === "live" && optionsRef.current.gatewayConnected && !alreadyClosed) {
+        if (liveFlushTimerRef.current) {
+          clearTimeout(liveFlushTimerRef.current);
+          liveFlushTimerRef.current = null;
+        }
+        const pending = liveSendQueueRef.current.splice(0, liveSendQueueRef.current.length);
+        for (const audioBase64 of pending) {
+          if (generationRef.current !== gen || alreadyClosed) break;
+          await sendVoiceDictationAudio(optionsRef.current.gateway, {
+            dictationId: activeSession.dictationId,
+            audioBase64,
+          }).catch(() => {});
+        }
+      } else {
+        clearLiveSendQueue();
       }
 
       if (generationRef.current !== gen) return;
@@ -338,7 +414,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         }
       }
     },
-    [clearTimers, resetToIdle, teardownLocal],
+    [clearLiveSendQueue, clearTimers, resetToIdle, teardownLocal],
   );
 
   const stop = useCallback(async () => {
@@ -356,6 +432,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     if (phaseRef.current === "idle") return;
     generationRef.current++;
     const activeSession = sessionRef.current;
+    clearLiveSendQueue();
 
     if (bufferRef.current) {
       const { text: currentText, selection } = optionsRef.current.getTextAndSelection();
@@ -363,13 +440,13 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       optionsRef.current.setTextAndSelection(cancelled.text, cancelled.selection);
     }
 
-    await teardownLocal();
+    await teardownLocal({ discard: true });
     resetToIdle();
 
     if (activeSession && optionsRef.current.gatewayConnected) {
       void cancelVoiceDictation(optionsRef.current.gateway, activeSession.dictationId).catch(() => {});
     }
-  }, [resetToIdle, teardownLocal]);
+  }, [clearLiveSendQueue, resetToIdle, teardownLocal]);
 
   const commitAndStopForSend = useCallback((): string => {
     if (phaseRef.current === "idle") {
@@ -377,6 +454,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
     }
     generationRef.current++;
     const activeSession = sessionRef.current;
+    clearLiveSendQueue();
     let finalText = optionsRef.current.getTextAndSelection().text;
 
     if (bufferRef.current) {
@@ -386,14 +464,14 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
       optionsRef.current.setTextAndSelection(committed.text, committed.selection);
     }
 
-    void teardownLocal();
+    void teardownLocal({ discard: !activeSession });
     resetToIdle();
 
     if (activeSession && optionsRef.current.gatewayConnected) {
       void stopVoiceDictation(optionsRef.current.gateway, activeSession.dictationId).catch(() => {});
     }
     return finalText;
-  }, [resetToIdle, teardownLocal]);
+  }, [clearLiveSendQueue, resetToIdle, teardownLocal]);
 
   const start = useCallback(async (startOpts?: { rearmed?: boolean }): Promise<boolean> => {
     if (phaseRef.current !== "idle") return false;
@@ -404,6 +482,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
 
     const rearmed = startOpts?.rearmed === true;
     const gen = ++generationRef.current;
+    clearLiveSendQueue();
     phaseRef.current = "connecting";
     isRearmedRef.current = rearmed;
     autoSendPausedRef.current = false;
@@ -426,14 +505,110 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
 
     let started: DictationStartResult | null = null;
     try {
-      started = await startVoiceDictation(optionsRef.current.gateway, {
+      // Open the microphone on click in parallel with `voice.dictation.start` so speech
+      // spoken during the gateway/provider handshake is buffered instead of lost.
+      const serverPromise = startVoiceDictation(optionsRef.current.gateway, {
         sessionKey: optionsRef.current.sessionKey,
         agentId: optionsRef.current.agentId,
         sampleRate: 16_000,
         context: optionsRef.current.getContext?.(),
       });
+
+      const micPromise = startDictationMic({
+        mode: "auto",
+        deviceId: optionsRef.current.inputDeviceId || undefined,
+        onPcm16: (audioBase64) => {
+          if (phaseRef.current === "connecting") {
+            if (generationRef.current !== gen) return;
+            liveSendQueueRef.current.push(audioBase64);
+            while (liveSendQueueRef.current.length > MAX_PRE_OPEN_PCM_FRAMES) {
+              liveSendQueueRef.current.shift();
+            }
+            return;
+          }
+          const active = sessionRef.current;
+          if (
+            generationRef.current !== gen ||
+            phaseRef.current !== "listening" ||
+            !active ||
+            active.mode !== "live"
+          ) {
+            return;
+          }
+          const now = Date.now();
+          const elapsed = now - lastLiveSendAtRef.current;
+          if (
+            liveSendQueueRef.current.length > 0 ||
+            liveFlushTimerRef.current !== null ||
+            elapsed < LIVE_FLUSH_PACE_MS
+          ) {
+            liveSendQueueRef.current.push(audioBase64);
+            while (liveSendQueueRef.current.length > MAX_PRE_OPEN_PCM_FRAMES) {
+              liveSendQueueRef.current.shift();
+            }
+            if (liveFlushTimerRef.current === null) {
+              const delay = Math.max(0, LIVE_FLUSH_PACE_MS - elapsed);
+              liveFlushTimerRef.current = setTimeout(() => {
+                sendOneQueuedLiveFrame(active.dictationId, gen);
+              }, delay);
+            }
+            return;
+          }
+          lastLiveSendAtRef.current = now;
+          void sendVoiceDictationAudio(optionsRef.current.gateway, {
+            dictationId: active.dictationId,
+            audioBase64,
+          }).catch(() => {
+            // Fatal errors arrive via server event or gateway disconnect.
+          });
+        },
+        onChunk: (audioBase64, mimeType) => {
+          const active = sessionRef.current;
+          if (!active || active.mode !== "chunked") return;
+          void sendVoiceDictationAudio(optionsRef.current.gateway, {
+            dictationId: active.dictationId,
+            audioBase64,
+            mimeType,
+          }).catch(() => {});
+        },
+      }).then((openedMic) => {
+        if (generationRef.current !== gen) {
+          void openedMic.stop({ discard: true }).catch(() => {});
+          return null;
+        }
+        micRef.current = openedMic;
+        return openedMic;
+      });
+
+      const [serverResult, micResult] = await Promise.allSettled([serverPromise, micPromise]);
+
+      if (serverResult.status === "fulfilled") {
+        started = serverResult.value;
+      }
+
       if (generationRef.current !== gen) {
-        void cancelVoiceDictation(optionsRef.current.gateway, started.dictationId).catch(() => {});
+        clearLiveSendQueue();
+        if (micResult.status === "fulfilled" && micResult.value) {
+          await micResult.value.stop({ discard: true }).catch(() => {});
+        }
+        if (started) {
+          void cancelVoiceDictation(optionsRef.current.gateway, started.dictationId).catch(() => {});
+        }
+        return false;
+      }
+
+      if (serverResult.status === "rejected") {
+        throw serverResult.reason;
+      }
+      if (micResult.status === "rejected") {
+        throw micResult.reason;
+      }
+      const mic = micResult.value;
+      if (!started || !mic) {
+        clearLiveSendQueue();
+        if (started) {
+          void cancelVoiceDictation(optionsRef.current.gateway, started.dictationId).catch(() => {});
+        }
         return false;
       }
 
@@ -475,6 +650,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         }
         if (event.kind === "error") {
           if (event.fatal) {
+            clearLiveSendQueue();
             toast.error(`${event.message} Your text is kept.`);
             void finishStop();
           } else {
@@ -516,35 +692,6 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         handleServerEvent,
       );
 
-      const mic = await startDictationMic({
-        mode: started.mode,
-        deviceId: optionsRef.current.inputDeviceId || undefined,
-        chunkMs: started.chunkMs,
-        onPcm16: (audioBase64) => {
-          if (phaseRef.current !== "listening" || sessionRef.current?.dictationId !== info.dictationId) return;
-          void sendVoiceDictationAudio(optionsRef.current.gateway, {
-            dictationId: info.dictationId,
-            audioBase64,
-          }).catch(() => {
-            // Fatal errors arrive via server event or gateway disconnect.
-          });
-        },
-        onChunk: (audioBase64, mimeType) => {
-          if (sessionRef.current?.dictationId !== info.dictationId) return;
-          void sendVoiceDictationAudio(optionsRef.current.gateway, {
-            dictationId: info.dictationId,
-            audioBase64,
-            mimeType,
-          }).catch(() => {});
-        },
-      });
-
-      if (generationRef.current !== gen) {
-        await mic.stop().catch(() => {});
-        void cancelVoiceDictation(optionsRef.current.gateway, info.dictationId).catch(() => {});
-        return false;
-      }
-
       micRef.current = mic;
       phaseRef.current = "listening";
       setState({
@@ -555,6 +702,16 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
         rearmed,
         autoSendCountdownActive: false,
       });
+
+      if (started.mode === "live") {
+        mic.selectMode?.("live");
+        if (liveSendQueueRef.current.length > 0) {
+          sendOneQueuedLiveFrame(info.dictationId, gen);
+        }
+      } else {
+        clearLiveSendQueue();
+        mic.selectMode?.("chunked", { chunkMs: started.chunkMs });
+      }
 
       // Hands-free Rule 1: after an automatic rearm, if no speech starts within 8 s,
       // stop the loop and return to idle so room noise does not keep a paid mic open.
@@ -647,15 +804,25 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
 
       return true;
     } catch (err) {
+      clearLiveSendQueue();
       if (started) {
         void cancelVoiceDictation(optionsRef.current.gateway, started.dictationId).catch(() => {});
       }
-      await teardownLocal();
+      await teardownLocal({ discard: true });
       resetToIdle();
       toast.error(formatMicError(err));
       return false;
     }
-  }, [applyEventToBuffer, clearCountdown, clearRearmIdleTimer, finishStop, resetToIdle, teardownLocal]);
+  }, [
+    applyEventToBuffer,
+    clearCountdown,
+    clearLiveSendQueue,
+    clearRearmIdleTimer,
+    finishStop,
+    resetToIdle,
+    sendOneQueuedLiveFrame,
+    teardownLocal,
+  ]);
 
   // Spend safety: close stream & disarm hands-free loop whenever the tab hides.
   useEffect(() => {
@@ -674,12 +841,13 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
   useEffect(() => {
     if (options.gatewayConnected) return;
     if (phaseRef.current === "listening" || phaseRef.current === "connecting") {
+      generationRef.current++;
       if (bufferRef.current) {
         const { text: currentText, selection } = optionsRef.current.getTextAndSelection();
         const committed = commitDictationBuffer(bufferRef.current, currentText, selection);
         optionsRef.current.setTextAndSelection(committed.text, committed.selection);
       }
-      void teardownLocal();
+      void teardownLocal({ discard: true });
       resetToIdle();
       toast.error("Connection lost — kept your dictated text.");
     }
@@ -689,7 +857,7 @@ export function useLiveDictation(options: UseLiveDictationOptions): LiveDictatio
   useEffect(() => {
     return () => {
       const activeSession = sessionRef.current;
-      void teardownLocal();
+      void teardownLocal({ discard: true, invalidate: true });
       if (activeSession && optionsRef.current.gatewayConnected) {
         void cancelVoiceDictation(optionsRef.current.gateway, activeSession.dictationId).catch(() => {});
       }
