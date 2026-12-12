@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type WebSocket from "ws";
 import type { AccountUseStore } from "../../agents/auth-profiles/account-use-refusal.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
@@ -1457,6 +1457,11 @@ describe("account failure fall-through (T-1207)", () => {
 });
 
 describe("Dictation turnContext forwarding & non-owner refusal (T-1212)", () => {
+  afterEach(() => {
+    for (const connId of ["conn-t1212-owner", "conn-t1212-non-owner", "conn-t1212-group", "conn-t1212-chunk-scope"]) {
+      closeDictationSessionsForConn(connId);
+    }
+  });
   const SETTING_AT = "2026-12-07T08:00:00.000Z";
 
   it("forwards the authenticated operator turnContext to connectedVoiceProviders, resolveVoiceCallConnections, and transcriptionChain, never synthesizing a default", async () => {
