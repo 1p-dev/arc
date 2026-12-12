@@ -519,8 +519,11 @@ export function resolveOutboundTransport(
     );
   }
 
-  const parentKey = parentProfile?.type === "api_key" ? parentProfile.key?.trim() : undefined;
-  const heldAuth = options?.clientToken?.trim() || profile.key?.trim() || parentKey; // secret-scan-ok: runtime credential
+  const parentKey =
+    parentProfile?.type === "api_key" && !isVirtualAccountCredential(parentProfile)
+      ? parentProfile.key?.trim()
+      : undefined;
+  const heldAuth = options?.clientToken?.trim() || parentKey || profile.key?.trim(); // secret-scan-ok: runtime credential
   // A run that resolved its key before a rotation still holds the retired one: it sends the current key instead, so
   // the router can drop the old key without a 401 window (router-key-rotation.ts, T-1206).
   const clientAuth = currentRouterKeyFor(heldAuth, via.connectionProfileId) ?? heldAuth;

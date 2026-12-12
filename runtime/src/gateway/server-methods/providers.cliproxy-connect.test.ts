@@ -519,9 +519,9 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
       expect(getProvider("cliproxy")?.baseUrl).toBe(`${router.baseUrl}/v1`);
       expect(mocks.upserts.map((u) => u.profileId)).toEqual(["cliproxy:router-a"]);
 
-      // The operator is allowed to change the shared provider endpoint when connecting the second account.
+      // A second cliproxy label is refused: an install keeps one CLIProxyAPI connection (T-1212).
       const operatorClient = { connect: { client: { id: "player-one-control-ui", displayName: "Control UI" } } };
-      const [opOk, opPayload] = await call(
+      const [secondLabelOk, , secondLabelErr] = await call(
         "providers.connect",
         {
           provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
@@ -532,8 +532,31 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
         },
         operatorClient,
       );
+      expect(secondLabelOk).toBe(false);
+      expect(secondLabelErr?.code).toBe(ErrorCodes.INVALID_REQUEST);
+      expect(secondLabelErr?.message).toMatch(/one CLIProxyAPI connection/i);
+
+      // The operator may replace the existing cliproxy connection at the new endpoint once confirmed.
+      const [, getPayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const replaceFingerprint = (
+        getPayload as { replaceConfirm?: { fingerprint?: string } } | undefined
+      )?.replaceConfirm?.fingerprint;
+      expect(replaceFingerprint).toBeTruthy();
+
+      const [opOk, opPayload] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
+          credentialRef: secondKey.ref,
+          profileLabel: "router-a",
+          projectId: "project-a",
+          requestedBy: "main",
+          acknowledgeReplace: replaceFingerprint,
+        },
+        operatorClient,
+      );
       expect(opOk).toBe(true);
-      expect(opPayload).toMatchObject({ ok: true, profileId: "cliproxy:router-b", provider: "cliproxy" });
+      expect(opPayload).toMatchObject({ ok: true, profileId: "cliproxy:router-a", provider: "cliproxy" });
       expect(getProvider("cliproxy")?.baseUrl).toBe(`${routerB.baseUrl}/v1`);
     } finally {
       await routerB.close();
@@ -583,6 +606,11 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
       );
 
       // Reconnecting at the SAME address preserves the linked management key and pinned digest.
+      const [, getSamePayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const sameFingerprint = (
+        getSamePayload as { replaceConfirm?: { fingerprint?: string } } | undefined
+      )?.replaceConfirm?.fingerprint;
+      expect(sameFingerprint).toBeTruthy();
       const [sameOk] = await call(
         "providers.connect",
         {
@@ -591,6 +619,7 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
           profileLabel: "default",
           projectId: "project-a",
           requestedBy: "main",
+          acknowledgeReplace: sameFingerprint,
         },
         operatorClient,
       );
@@ -607,6 +636,11 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
         provenance: { sourceType: "user-prompt", sourceId: "user-prompt:cliproxy-g29-b", consumers: ["main"] },
         material: "cpa-router-b-key", // secret-scan-ok: synthetic test fixture
       });
+      const [, getMovePayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const moveFingerprint = (
+        getMovePayload as { replaceConfirm?: { fingerprint?: string } } | undefined
+      )?.replaceConfirm?.fingerprint;
+      expect(moveFingerprint).toBeTruthy();
       const [moveOk] = await call(
         "providers.connect",
         {
@@ -615,6 +649,7 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
           profileLabel: "default",
           projectId: "project-a",
           requestedBy: "main",
+          acknowledgeReplace: moveFingerprint,
         },
         operatorClient,
       );
@@ -712,14 +747,20 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
         provenance: { sourceType: "user-prompt", sourceId: "user-prompt:cliproxy-b", consumers: ["main"] },
         material: "cpa-router-b-key", // secret-scan-ok: synthetic test fixture
       });
+      const [, getRouterAPayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const routerAFingerprint = (
+        getRouterAPayload as { replaceConfirm?: { fingerprint?: string } } | undefined
+      )?.replaceConfirm?.fingerprint;
+      expect(routerAFingerprint).toBeTruthy();
       const [bOk] = await call(
         "providers.connect",
         {
           provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
           credentialRef: keyB.ref,
-          profileLabel: "router-b",
+          profileLabel: "router-a",
           projectId: "project-a",
           requestedBy: "main",
+          acknowledgeReplace: routerAFingerprint,
         },
         operatorClient,
       );
@@ -749,7 +790,7 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
       const [connectAOk] = await call("providers.connect", {
         provider: { id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl },
         credentialRef: keyForA.ref,
-        profileLabel: "router-a",
+        profileLabel: "default",
         projectId: "project-a",
         requestedBy: "main",
       });
@@ -759,6 +800,11 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
       // Advance past the 30-minute fresh capture window relative to the item's stored createdAt.
       nowSpy.mockReturnValue(storedItem.createdAt + 31 * 60_000);
       const operatorClient = { connect: { client: { id: "player-one-control-ui", displayName: "Control UI" } } };
+      const [, getAgedPayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const agedFingerprint = (
+        getAgedPayload as { replaceConfirm?: { fingerprint?: string } } | undefined
+      )?.replaceConfirm?.fingerprint;
+      expect(agedFingerprint).toBeTruthy();
       for (const method of ["providers.connect", "providers.discover"] as const) {
         const [ok, , err] = await call(
           method,
@@ -767,6 +813,7 @@ describe("CLIProxyAPI router connect, read-only discover, provenance parity, and
             credentialRef: keyForA.ref,
             projectId: "project-a",
             requestedBy: "main",
+            ...(method === "providers.connect" ? { acknowledgeReplace: agedFingerprint } : {}),
           },
           operatorClient,
         );

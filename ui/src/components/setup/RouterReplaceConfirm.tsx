@@ -1,0 +1,121 @@
+import { AlertTriangle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Notice, NoticeText } from "@/components/ui/notice";
+import { shortRouterAddress, type RouterReplaceConfirmFacts } from "@/lib/routerReplaceConfirm";
+
+/**
+ * One-time confirmation shown before adding a second CLIProxyAPI connection when one already exists (T-1212).
+ * Shown before any new key is captured into the Vault: choosing Keep makes zero writes; choosing Replace
+ * proceeds with the existing connection's fingerprint so `providers.connect` replaces it cleanly.
+ */
+export function RouterReplaceConfirm({
+  facts,
+  onKeep,
+  onReplace,
+}: {
+  facts: RouterReplaceConfirmFacts;
+  onKeep: () => void;
+  onReplace: () => void;
+}) {
+  const routerAddress = shortRouterAddress(facts.existingBaseUrl) ?? facts.existingBaseUrl ?? "No address set";
+  const keyDisplay = facts.keyLastChars ? `${facts.keyLabel} (${facts.keyLastChars})` : facts.keyLabel;
+  const syncedText =
+    facts.syncedAccountCount === 1
+      ? "1 synced account"
+      : facts.syncedAccountCount > 1
+        ? `${facts.syncedAccountCount} synced accounts`
+        : undefined;
+  const poolsText = facts.poolNames.length > 0 ? facts.poolNames.join(", ") : undefined;
+
+  return (
+    <div className="max-w-xl space-y-5" data-router-replace-confirm>
+      <div className="space-y-1.5">
+        <h3 className="text-base font-semibold text-foreground">
+          Replace existing CLIProxyAPI connection?
+        </h3>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          This install keeps one CLIProxyAPI connection. Adding another replaces the one currently connected.
+        </p>
+      </div>
+
+      <dl className="space-y-2 rounded-xl border border-border bg-card p-4 text-sm">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <dt className="text-muted-foreground">Connected router</dt>
+          <dd className="font-mono text-xs text-foreground" data-router-replace-address>
+            {routerAddress}
+          </dd>
+        </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <dt className="text-muted-foreground">Client key</dt>
+          <dd className="font-medium text-foreground" data-router-replace-key>
+            {keyDisplay}
+          </dd>
+        </div>
+        {syncedText ? (
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <dt className="text-muted-foreground">Synced accounts</dt>
+            <dd className="text-foreground" data-router-replace-accounts>
+              {syncedText}
+            </dd>
+          </div>
+        ) : null}
+        {poolsText ? (
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <dt className="text-muted-foreground">Account pools</dt>
+            <dd className="text-foreground" data-router-replace-pools>
+              {poolsText}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+
+      <Notice tone="warning" accent data-router-replace-loss>
+        <div className="flex items-start gap-2.5">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+          <div className="space-y-1.5">
+            <NoticeText>
+              Replacing this connection loses its places and billing settings. Its synced accounts and pool places
+              will follow the new connection.
+            </NoticeText>
+            {facts.managementKeyLinked ? (
+              <NoticeText>
+                Moving to a different router address also unlinks its management key.
+              </NoticeText>
+            ) : null}
+          </div>
+        </div>
+      </Notice>
+
+      {facts.isMintedKey ? (
+        <p className="text-sm leading-relaxed text-muted-foreground" data-router-replace-rotation-hint>
+          For the same router, ask your agent to rotate the key in place with{" "}
+          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+            providers connect_router (rotate: true)
+          </code>{" "}
+          to keep places and billing intact.
+        </p>
+      ) : null}
+
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onKeep}
+          data-router-replace-keep
+          className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
+        >
+          Keep existing
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          onClick={onReplace}
+          data-router-replace-proceed
+          className="w-full sm:w-auto [@media(pointer:coarse)]:min-h-11"
+        >
+          Replace connection
+        </Button>
+      </div>
+    </div>
+  );
+}

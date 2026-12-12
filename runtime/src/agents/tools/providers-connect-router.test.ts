@@ -91,6 +91,7 @@ function harness(
     rowGoneAfterConnect?: boolean;
     namingFails?: boolean;
     usedFor?: typeof HELD_USED_FOR | typeof ROUTABLE_USED_FOR | null;
+    replaceConfirm?: Awaited<ReturnType<NonNullable<ConnectRouterDeps["readReplaceConfirm"]>>>;
   } = {},
 ) {
   const log: string[] = [];
@@ -150,6 +151,7 @@ function harness(
       }
     },
     mintedKeyExists: async () => over.minted === true,
+    readReplaceConfirm: async () => over.replaceConfirm,
     addKey: async (params: { clientKey: string; managementKeyItemId: string; routerRoot: string }) => {
       log.push(`add ${params.routerRoot} ${params.clientKey === FAKE_CLIENT} ${params.managementKeyItemId}`);
       return over.addOk === false ? { ok: false as const, message: "the router refused" } : { ok: true as const };
@@ -341,6 +343,44 @@ describe("providers connect_router", () => {
     // No confirm was asked, so nothing is named: the agent is pointed at name_router_accounts, which asks.
     expect(namings).toEqual([]);
     expect(String(done.note)).toContain("providers name_router_accounts names them (it asks first)");
+  });
+
+  it("asks for a one-time confirm and passes acknowledgeReplace when replacing a same-router pasted key (T-1212)", async () => {
+    const record: ProviderRecord = {
+      id: "cliproxy",
+      type: "cliproxy",
+      baseUrl: ENDPOINT,
+      enabled: true,
+      discovery: true,
+      position: 0,
+      meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
+    };
+    const replaceConfirm = {
+      profileId: "cliproxy:default",
+      routerAddress: "https://router.example.test",
+      keyLabel: "CLIProxyAPI pasted key",
+      isMintedKey: false,
+      syncedAccountCount: 2,
+      poolNames: ["Default Pool"],
+      fingerprint: "replace-fp-same-router",
+    };
+    const { deps, connects } = harness({ record, replaceConfirm });
+    const first = (await executeConnectRouter(CALL, CTX, deps)) as Record<string, unknown>;
+    expect(first.status).toBe("confirm_required");
+    expect(String(first.message)).toContain("https://router.example.test");
+    expect(String(first.message)).toContain("CLIProxyAPI pasted key");
+    expect(String(first.message)).toContain("places and billing settings");
+    expect(connects).toHaveLength(0);
+
+    const token = tokenOf(first as { message?: string }); // secret-scan-ok: confirm token extracted from tool output
+    expect(token).toBeTruthy();
+    const second = (await executeConnectRouter(
+      { ...CALL, confirm: token, reason: "Operator asked to switch to a managed router key" },
+      CTX,
+      deps,
+    )) as Record<string, unknown>;
+    expect(second).toMatchObject({ status: "ok", profile: "cliproxy:default" });
+    expect(connects[0]).toMatchObject({ acknowledgeReplace: "replace-fp-same-router" });
   });
 
   it("keeps the connection when naming fails, and says so", async () => {

@@ -1,0 +1,276 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cardOf, renderAddAccount } from "@/test/helpers/add-account";
+import { routerConnectedAccountName, shortRouterAddress } from "@/lib/routerReplaceConfirm";
+
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  vaultCreate: vi.fn(),
+  vaultDelete: vi.fn(),
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => ({ request: mocks.request, httpBaseUrl: "https://gateway.example.test", token: "test-token" }),
+  useGatewayStatus: () => ({ status: "connected" }),
+}));
+
+vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/jobsApi")>()),
+  useProviderUsage: () => ({ data: null, loading: false, refreshing: false, error: null, refetch: () => {} }),
+}));
+
+vi.mock("@/gateway/vaultApi", () => ({
+  createVaultApi: () => ({
+    create: mocks.vaultCreate,
+    delete: mocks.vaultDelete,
+  }),
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({
+    enabled: true,
+    ready: true,
+    allProjects: false,
+    scope: { kind: "project", projectId: "test-project" },
+    scopeProjectId: "test-project",
+    requireProjectId: () => "test-project",
+    lastProjectId: "test-project",
+    selectedProjectId: "test-project",
+  }),
+}));
+
+const CLIPROXY_ROW = {
+  id: "cliproxy",
+  label: "CLIProxyAPI",
+  authKinds: ["api_key"],
+  connectableByAgent: true,
+  card: {
+    auth: "api_key",
+    description: "Connect your own CLIProxyAPI router with its address and client key",
+    keyPlaceholder: "CLIProxyAPI client key",
+    logo: "cliproxy.png",
+    baseUrlField: {
+      label: "Router address",
+      placeholder: "https://router.example.com",
+      hint: "Your CLIProxyAPI router URL (with or without /v1).",
+    },
+  },
+  newAccount: {
+    key: { serves: ["chat", "image-generation"], phrase: "pay_per_use" },
+    signIn: { serves: ["chat"], phrase: "in_your_plan" },
+  },
+};
+
+const EXISTING_PASTED = {
+  profileId: "cliproxy:default",
+  routerAddress: "http://127.0.0.1:8317",
+  keyLabel: "Router key alpha",
+  isMintedKey: false,
+  syncedAccountCount: 2,
+  poolNames: ["Default Pool", "Work"],
+  fingerprint: "fp-existing-pasted",
+};
+
+const EXISTING_MINTED = {
+  profileId: "cliproxy:default",
+  routerAddress: "https://router.example.test",
+  keyLabel: "Arc-managed key",
+  isMintedKey: true,
+  syncedAccountCount: 3,
+  poolNames: ["Default Pool"],
+  fingerprint: "fp-existing-minted",
+};
+
+beforeEach(() => {
+  window.localStorage.clear();
+  mocks.request.mockReset();
+  mocks.vaultCreate.mockReset();
+  mocks.vaultDelete.mockReset();
+  mocks.vaultCreate.mockResolvedValue({
+    item: { ref: { source: "vault", provider: "player-one", id: "vault-captured-2" } },
+  });
+  mocks.vaultDelete.mockResolvedValue({ ok: true });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
+  it("formats the connected line with the router address", () => {
+    expect(shortRouterAddress("http://127.0.0.1:8317/v1")).toBe("http://127.0.0.1:8317");
+    expect(routerConnectedAccountName("CLIProxyAPI", "http://127.0.0.1:8317/v1")).toBe(
+      "CLIProxyAPI (http://127.0.0.1:8317)",
+    );
+    expect(routerConnectedAccountName("CLIProxyAPI", undefined)).toBe("CLIProxyAPI");
+  });
+
+  it("shows the replace confirm before capturing a key, and Keep existing makes zero writes", async () => {
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "providers.available") return { ok: true, payload: { providers: [CLIPROXY_ROW] } };
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      if (method === "providers.get") return { ok: true, payload: { replaceConfirm: EXISTING_PASTED } };
+      return { ok: true, payload: {} };
+    });
+
+    const onConnectStart = vi.fn();
+    renderAddAccount({ onConnectStart });
+
+    const card = await waitFor(() => {
+      const btn = cardOf("CLIProxyAPI");
+      expect(btn).toBeTruthy();
+      return btn!;
+    });
+    fireEvent.click(card);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Replace your CLIProxyAPI connection\?/i)).toBeTruthy();
+    });
+    expect(screen.getByText("http://127.0.0.1:8317")).toBeTruthy();
+    expect(screen.getByText("Router key alpha")).toBeTruthy();
+    expect(screen.getByText(/Default Pool, Work/)).toBeTruthy();
+    expect(screen.getByText(/loses this connection's places and billing settings/i)).toBeTruthy();
+    expect(screen.queryByText(/rotate: true/)).toBeNull();
+    // Key input is not mounted yet, nothing captured or started.
+    expect(screen.queryByPlaceholderText("CLIProxyAPI client key")).toBeNull();
+    expect(mocks.vaultCreate).not.toHaveBeenCalled();
+    expect(onConnectStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Keep existing/i }));
+    await waitFor(() => {
+      expect(cardOf("CLIProxyAPI")).toBeTruthy();
+    });
+    expect(mocks.vaultCreate).not.toHaveBeenCalled();
+    expect(onConnectStart).not.toHaveBeenCalled();
+    expect(mocks.request.mock.calls.some(([m]) => m === "providers.connect")).toBe(false);
+  });
+
+  it("shows the Arc-managed key rotation pointer when the existing connection is minted", async () => {
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "providers.available") return { ok: true, payload: { providers: [CLIPROXY_ROW] } };
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      if (method === "providers.get") return { ok: true, payload: { replaceConfirm: EXISTING_MINTED } };
+      return { ok: true, payload: {} };
+    });
+
+    renderAddAccount();
+    const card = await waitFor(() => cardOf("CLIProxyAPI")!);
+    fireEvent.click(card);
+
+    await waitFor(() => {
+      expect(screen.getByText("Arc-managed key")).toBeTruthy();
+    });
+    expect(screen.getByText(/rotate: true/)).toBeTruthy();
+    expect(screen.getByText(/loses this connection's places and billing settings/i)).toBeTruthy();
+  });
+
+  it("replaces with acknowledgeReplace on Yes and names the router on the connected line", async () => {
+    const connectCalls: Array<Record<string, unknown>> = [];
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "providers.available") return { ok: true, payload: { providers: [CLIPROXY_ROW] } };
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      if (method === "providers.get") return { ok: true, payload: { replaceConfirm: EXISTING_PASTED } };
+      if (method === "providers.connect") {
+        connectCalls.push(params);
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            profileId: "cliproxy:default",
+            provider: "cliproxy",
+            baseUrl: "http://127.0.0.1:9417/v1",
+          },
+        };
+      }
+      if (method === "providers.places") {
+        return {
+          ok: true,
+          payload: {
+            profileId: "cliproxy:default",
+            stepOpen: false,
+            rows: [],
+          },
+        };
+      }
+      if (method === "models.flushCaches") return { ok: true, payload: { ok: true } };
+      return { ok: true, payload: {} };
+    });
+
+    const onConnectStart = vi.fn();
+    renderAddAccount({ onConnectStart });
+
+    const card = await waitFor(() => cardOf("CLIProxyAPI")!);
+    fireEvent.click(card);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Replace connection/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Replace connection/i }));
+
+    const addressInput = await waitFor(() => screen.getByPlaceholderText("https://router.example.com"));
+    const keyInput = screen.getByPlaceholderText("CLIProxyAPI client key");
+    fireEvent.change(addressInput, { target: { value: "http://127.0.0.1:9417" } });
+    fireEvent.change(keyInput, { target: { value: "cpa-fake-new-key-9999" } }); // secret-scan-ok: test input
+
+    const saveBtn = screen.getByRole("button", { name: /Save & continue/i });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(connectCalls).toHaveLength(1);
+    });
+    expect(connectCalls[0]).toMatchObject({
+      acknowledgeReplace: "fp-existing-pasted",
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/CLIProxyAPI \(http:\/\/127\.0\.0\.1:9417\) is connected/i)).toBeTruthy();
+    });
+  });
+
+  it("discards a captured Vault item and shows the confirm if a connection appeared mid-flow", async () => {
+    let connectAttempt = 0;
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "providers.available") return { ok: true, payload: { providers: [CLIPROXY_ROW] } };
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      if (method === "providers.get") return { ok: true, payload: {} };
+      if (method === "providers.connect") {
+        connectAttempt += 1;
+        return {
+          ok: false,
+          error: {
+            message: "Replace existing CLIProxyAPI connection?",
+            details: {
+              safeToDiscardCredentialRef: true,
+              routerReplaceConfirm: EXISTING_PASTED,
+            },
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    renderAddAccount();
+    const card = await waitFor(() => cardOf("CLIProxyAPI")!);
+    fireEvent.click(card);
+
+    const addressInput = await waitFor(() => screen.getByPlaceholderText("https://router.example.com"));
+    const keyInput = screen.getByPlaceholderText("CLIProxyAPI client key");
+    fireEvent.change(addressInput, { target: { value: "http://127.0.0.1:8317" } });
+    fireEvent.change(keyInput, { target: { value: "cpa-fake-raced-key" } }); // secret-scan-ok: test input
+
+    fireEvent.click(screen.getByRole("button", { name: /Save & continue/i }));
+
+    await waitFor(() => {
+      expect(connectAttempt).toBe(1);
+      expect(screen.getByText(/Replace your CLIProxyAPI connection\?/i)).toBeTruthy();
+    });
+    expect(mocks.vaultDelete).toHaveBeenCalledWith({
+      source: "vault",
+      provider: "player-one",
+      id: "vault-captured-2",
+    });
+  });
+});

@@ -3,6 +3,7 @@ import {
   deleteAuthProfilesForProvider,
   ensureAuthProfileStore,
   listProfilesForProvider,
+  resolveApiKeyForProfile,
   setAuthProfileOrder,
   upsertAuthProfileWithLock,
 } from "../../agents/auth-profiles.js";
@@ -66,7 +67,7 @@ import {
 } from "../../agents/providers/player-one-plans.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { providerListsModelsPerKey } from "../../agents/providers/router-discovery.js";
-import { forgetRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
+import { forgetRouterKeyRotation, recordRouterKeyRotation } from "../../agents/providers/router-key-rotation.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import {
@@ -172,6 +173,7 @@ import { disconnectGate } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
 import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
+import { buildCliProxyReplaceConfirmFacts, checkCliProxyReplace } from "./providers-router-replace.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const PLAN_CHECK_META_PROTECTED_MESSAGE =
@@ -283,6 +285,7 @@ const RAW_PROVIDER_CREDENTIAL_FIELDS = new Set([
 ]);
 const PROVIDER_CONNECT_FIELDS = new Set([
   "accountPlan",
+  "acknowledgeReplace",
   "credentialRef",
   "holdBillingUses",
   "profileLabel",
@@ -391,6 +394,7 @@ function parseConnectParams(params: Record<string, unknown>):
       requestedBy?: string;
       confirmedLink?: ConfirmedKeyLink;
       requestedFrom?: string;
+      acknowledgeReplace?: string;
     }
   | { ok: false; message: string } {
   if (hasRawProviderCredentialField(params)) {
@@ -442,6 +446,13 @@ function parseConnectParams(params: Record<string, unknown>):
   ) {
     return { ok: false, message: "requestedFrom must be the session key the confirm was given in" };
   }
+  const acknowledgeReplace = params.acknowledgeReplace;
+  if (
+    acknowledgeReplace !== undefined &&
+    (typeof acknowledgeReplace !== "string" || !acknowledgeReplace.trim() || acknowledgeReplace.length > 200)
+  ) {
+    return { ok: false, message: "acknowledgeReplace must be a non-empty string" };
+  }
   try {
     return {
       ok: true,
@@ -452,6 +463,7 @@ function parseConnectParams(params: Record<string, unknown>):
       ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
       ...(confirmedLink.value ? { confirmedLink: confirmedLink.value } : {}),
       ...(typeof requestedFrom === "string" ? { requestedFrom: requestedFrom.trim() } : {}),
+      ...(typeof acknowledgeReplace === "string" ? { acknowledgeReplace: acknowledgeReplace.trim() } : {}),
     };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -976,7 +988,20 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { id } = params as { id: string };
     const record = getProvider(id);
-    respond(true, { provider: record ? withoutPlanModels(record) : null }, undefined);
+    const replaceConfirm = isCliProxyTarget(id, record?.type)
+      ? await buildCliProxyReplaceConfirmFacts({
+          providerId: normalizeProviderId(id),
+          existing: record,
+        })
+      : undefined;
+    respond(
+      true,
+      {
+        provider: record ? withoutPlanModels(record) : null,
+        ...(replaceConfirm ? { replaceConfirm } : {}),
+      },
+      undefined,
+    );
   },
 
   "providers.set": async ({ params, respond, client }) => {
@@ -1070,6 +1095,36 @@ export const providersHandlers: GatewayRequestHandlers = {
         },
         "operator",
       );
+      if (isCliProxyConnect && hadExistingRouterProfile) {
+        if (change.endpointOrTypeChanged) {
+          // Different router: drop prior rotation mappings so an in-flight call to the old router
+          // is never rewritten to carry the new router's key.
+          forgetRouterKeyRotation(profileId);
+        } else {
+          let nextRouterKey: string | undefined;
+          try {
+            // Resolving on the updated store also binds the new key to `nextBaseUrl`.
+            const resolvedNext = await resolveApiKeyForProfile({
+              cfg: loadConfig(),
+              store: authStore,
+              profileId,
+              agentDir,
+            });
+            nextRouterKey = resolvedNext?.apiKey?.trim() || undefined;
+          } catch {
+            nextRouterKey = undefined;
+          }
+          if (previousRouterKey && nextRouterKey && previousRouterKey !== nextRouterKey) {
+            recordRouterKeyRotation({
+              connectionProfileId: profileId,
+              retiredKey: previousRouterKey,
+              currentKey: nextRouterKey,
+            });
+          } else {
+            forgetRouterKeyRotation(profileId);
+          }
+        }
+      }
       if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
         forgetRouterPanelSessions(parsed.value.id);
       }
@@ -1760,6 +1815,40 @@ export const providersHandlers: GatewayRequestHandlers = {
           return;
         }
       }
+      // An install keeps one CLIProxyAPI connection (T-1212): refuse a second label, and require an explicit
+      // one-time replace confirmation bound to the existing connection before linking any new Vault item.
+      if (isCliProxyTarget(providerId, parsed.value.type)) {
+        const replaceCheck = await checkCliProxyReplace({
+          providerId,
+          profileId,
+          existing,
+          nextBaseUrl,
+          acknowledgeReplace: credentialInput.acknowledgeReplace,
+        });
+        if (replaceCheck.status === "second_label_refused") {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, replaceCheck.message, {
+              details: { safeToDiscardCredentialRef: true },
+            }),
+          );
+          return;
+        }
+        if (replaceCheck.status === "confirm_required") {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, replaceCheck.message, {
+              details: {
+                safeToDiscardCredentialRef: true,
+                routerReplaceConfirm: replaceCheck.facts,
+              },
+            }),
+          );
+          return;
+        }
+      }
       // A confirmed link from anyone but the operator: the same session's sandbox and Vault use, checked here too.
       if (credentialInput.confirmedLink && !isOperatorCaller(client)) {
         const callerProblem = await confirmedLinkCallerProblem({
@@ -1800,6 +1889,29 @@ export const providersHandlers: GatewayRequestHandlers = {
         : await linkProviderVaultCredential(vaultInput);
       // Read before the write: an account already routable for chat (a reconnect) does not remove Player One AI.
       const wasRoutableForChat = isRoutableOwnChatAccountNow(`${providerId}:${label}`);
+      const isCliProxyConnect = isCliProxyTarget(providerId, parsed.value.type);
+      const agentDir = resolvePlayerOneCodingAgentDir();
+      let hadExistingRouterProfile = false;
+      let previousRouterKey: string | undefined;
+      if (isCliProxyConnect) {
+        try {
+          const previousStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+          if (previousStore.profiles[profileId]) {
+            hadExistingRouterProfile = true;
+            if (!change.endpointOrTypeChanged) {
+              const resolvedPrev = await resolveApiKeyForProfile({
+                cfg: loadConfig(),
+                store: previousStore,
+                profileId,
+                agentDir,
+              });
+              previousRouterKey = resolvedPrev?.apiKey?.trim() || undefined;
+            }
+          }
+        } catch {
+          // Best-effort: an unreadable old Vault item never blocks replacing the router connection.
+        }
+      }
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
@@ -1817,7 +1929,7 @@ export const providersHandlers: GatewayRequestHandlers = {
           // keeps the earlier answer (canon/account-plan.ts).
           ...(credentialInput.accountPlan !== undefined ? accountPlanMetadata(credentialInput.accountPlan) : {}),
         }),
-        agentDir: resolvePlayerOneCodingAgentDir(),
+        agentDir,
         // A new key's uses that can bill start off until the last step of adding confirms them.
         // An agent's connect is held whatever it asks: no call an agent makes leaves a use that bills automatic.
         ...(credentialInput.holdBillingUses || !isOperatorCaller(client)
@@ -1877,6 +1989,36 @@ export const providersHandlers: GatewayRequestHandlers = {
         },
         "connect",
       );
+      if (isCliProxyConnect && hadExistingRouterProfile) {
+        if (change.endpointOrTypeChanged) {
+          // Different router: drop prior rotation mappings so an in-flight call to the old router
+          // is never rewritten to carry the new router's key.
+          forgetRouterKeyRotation(profileId);
+        } else {
+          let nextRouterKey: string | undefined;
+          try {
+            // Resolving on the updated store also binds the new key to `nextBaseUrl`.
+            const resolvedNext = await resolveApiKeyForProfile({
+              cfg: loadConfig(),
+              store: authStore,
+              profileId,
+              agentDir,
+            });
+            nextRouterKey = resolvedNext?.apiKey?.trim() || undefined;
+          } catch {
+            nextRouterKey = undefined;
+          }
+          if (previousRouterKey && nextRouterKey && previousRouterKey !== nextRouterKey) {
+            recordRouterKeyRotation({
+              connectionProfileId: profileId,
+              retiredKey: previousRouterKey,
+              currentKey: nextRouterKey,
+            });
+          } else {
+            forgetRouterKeyRotation(profileId);
+          }
+        }
+      }
       if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
         forgetRouterPanelSessions(parsed.value.id);
         if (providerId !== parsed.value.id) {
@@ -1908,7 +2050,16 @@ export const providersHandlers: GatewayRequestHandlers = {
       emitCatalogChanged("providers.connect");
       // An own AI routable for chat removes Player One AI, in the background (never fails this connect).
       afterChatUseMayHaveStarted({ profileId: `${providerId}:${label}`, wasRoutableForChat });
-      respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
+      respond(
+        true,
+        {
+          ok: true,
+          profileId: `${providerId}:${label}`,
+          provider: providerId,
+          ...(nextBaseUrl ? { baseUrl: nextBaseUrl } : {}),
+        },
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, providerConnectErrorShape(err));
     }

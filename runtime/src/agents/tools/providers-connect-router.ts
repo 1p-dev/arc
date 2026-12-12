@@ -38,6 +38,10 @@ import {
   type RouterVaultValidationResult,
   validateRouterManagementKeyVaultItem,
 } from "../../gateway/router-panel/vault-key.js";
+import {
+  buildCliProxyReplaceConfirmFacts,
+  type RouterReplaceConfirmFacts,
+} from "../../gateway/server-methods/providers-router-replace.js";
 import { bindCredential } from "../../infra/net/bound-credential-guard.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type {
@@ -78,6 +82,7 @@ import {
   type VerifyRouterTurnConnectionParams,
   verifyRouterConnectionThroughTurnPath,
 } from "./providers-connect-router.verify.js";
+import { describeRouterReplaceSummary } from "./providers-router-replace.js";
 import { type AccountUsedFor, connectedUsesNote, readUsedFor } from "./providers-used-for.js";
 
 export const CONNECT_ROUTER_CONFIRM_KIND = "providers:connect-router";
@@ -129,6 +134,12 @@ export type ConnectRouterDeps = {
   nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
   /** Read `Used for` rows for the connected/rotated profile so the reply aligns with `action=connect`. */
   readUsedFor?: (profileId: string) => Promise<AccountUsedFor | undefined>;
+  /** Read existing CLIProxyAPI connection facts when replacing a non-minted connection on the same router. */
+  readReplaceConfirm?: (params: {
+    providerId: string;
+    existing: ProviderRecord | undefined;
+    nextBaseUrl?: string;
+  }) => Promise<RouterReplaceConfirmFacts | undefined>;
   now?: () => number;
 };
 
@@ -336,12 +347,24 @@ export async function executeConnectRouter(
     return err("vault_unavailable", "The Vault did not say what this item is, so it can't be confirmed.");
   }
   const host = writeRoot.host;
-  // Our own setup asks nothing more once the management key already goes to this router (design, section 6).
+  // Replacing an existing non-minted CLIProxyAPI connection on the same router always requires an explicit
+  // one-time confirm naming what it replaces (T-1212); only seamless rotation (`rotate: true`) skips it when unchanged.
+  const replaceFacts =
+    !rotate && existing
+      ? await (deps.readReplaceConfirm ?? buildCliProxyReplaceConfirmFacts)({
+          providerId: provider,
+          existing,
+          nextBaseUrl: endpoint,
+        })
+      : undefined;
+  // Our own setup asks nothing more once the management key already goes to this router (design, section 6),
+  // unless we are replacing an existing pasted-key connection on this router.
   const alreadyThere =
     existing !== undefined &&
     normalizeRouterUpstreamRootUrl(existing.baseUrl) === routerRoot &&
     readRouterPanelMeta(existing.meta)?.managementKeyVaultItemId === validated.item.id;
-  const verdict: Verdict = alreadyThere
+  const skipConfirm = alreadyThere && !replaceFacts;
+  const verdict: Verdict = skipConfirm
     ? { ok: true, recordConfirmed: () => {} }
     : connectRouterConfirm({
         confirm: toolCallConfirmOf("providers", params),
@@ -357,6 +380,7 @@ export async function executeConnectRouter(
           itemName: validated.item.name,
           itemKind: validated.facts.kind,
           sourceType: validated.facts.sourceType,
+          ...(replaceFacts ? { replaceFacts } : {}),
           fingerprint: [
             validated.item.id,
             validated.facts.version,
@@ -364,6 +388,7 @@ export async function executeConnectRouter(
             provider,
             label,
             routerRoot,
+            ...(replaceFacts ? [replaceFacts.fingerprint] : []),
           ].join("\u0000"),
         },
       });
@@ -397,6 +422,7 @@ export async function executeConnectRouter(
     managementItem: validated.item,
     hadExistingProvider: existing !== undefined,
     alreadyThere,
+    ...(replaceFacts ? { acknowledgeReplace: replaceFacts.fingerprint } : {}),
     actor: { requestedBy: ctx.agentId, by: `agent:${ctx.agentId}` },
     recordConfirmed: verdict.recordConfirmed,
     deps,
@@ -420,6 +446,7 @@ async function mintAndConnectRouter(params: {
   managementItem: { id: string; name: string };
   hadExistingProvider: boolean;
   alreadyThere: boolean;
+  acknowledgeReplace?: string;
   /** `requestedBy` for `providers.connect`, and `by` for the link and the naming run. */
   actor: { requestedBy: string; by: string };
   recordConfirmed: () => void;
@@ -471,6 +498,7 @@ async function mintAndConnectRouter(params: {
       provider: { id: provider, type: provider, baseUrl: endpoint, api: "openai-completions", discovery: true },
       credentialRef: stored.ref,
       ...(label !== "default" ? { profileLabel: label } : {}),
+      ...(params.acknowledgeReplace ? { acknowledgeReplace: params.acknowledgeReplace } : {}),
       requestedBy: actor.requestedBy,
       // Every use that can bill stays off until the operator confirms the last step of adding it.
       holdBillingUses: true,
@@ -890,6 +918,13 @@ export async function executeConnectRouterAsOperator(
       `Arc already made a client key for ${provider}:${label}, but the connection is not complete; disconnect ${provider} first to make a new one.`,
     );
   }
+  const replaceFacts = existing
+    ? await (deps.readReplaceConfirm ?? buildCliProxyReplaceConfirmFacts)({
+        providerId: provider,
+        existing,
+        nextBaseUrl: endpoint,
+      })
+    : undefined;
   const by = `operator-extension:${pluginId}`;
   const result = await mintAndConnectRouter({
     provider,
@@ -901,6 +936,7 @@ export async function executeConnectRouterAsOperator(
     managementItem: validated.item,
     hadExistingProvider: existing !== undefined,
     alreadyThere: false,
+    ...(replaceFacts ? { acknowledgeReplace: replaceFacts.fingerprint } : {}),
     actor: { requestedBy: by, by },
     recordConfirmed: () =>
       (deps.audit ?? ((line) => log.info(line)))(
@@ -936,6 +972,7 @@ type ConnectRouterFacts = {
   itemName: string;
   itemKind: string;
   sourceType?: string;
+  replaceFacts?: RouterReplaceConfirmFacts;
   fingerprint: string;
 };
 
@@ -959,7 +996,8 @@ function connectRouterConfirm(params: {
     parts: { tool: confirm.tool, call: confirm.call },
     fingerprint: facts.fingerprint,
   };
-  const what = `send the Vault ${facts.itemKind} item "${facts.itemName}" (${facts.itemId}) to the router at ${facts.host} as its management key, have Arc make a new client key there and connect it as ${facts.provider}:${facts.label}, and then ${ROUTER_NAMING_CONFIRM_LINE}`;
+  const replacePrefix = facts.replaceFacts ? `${describeRouterReplaceSummary(facts.replaceFacts)} It would also ` : "";
+  const what = `${replacePrefix}send the Vault ${facts.itemKind} item "${facts.itemName}" (${facts.itemId}) to the router at ${facts.host} as its management key, have Arc make a new client key there and connect it as ${facts.provider}:${facts.label}, and then ${ROUTER_NAMING_CONFIRM_LINE}`;
   let refused: ConfirmRefusal | undefined;
   if (confirm.presented) {
     const reason = cleanConfirmReason(confirm.presented.reason);
