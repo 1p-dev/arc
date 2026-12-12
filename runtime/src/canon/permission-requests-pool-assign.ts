@@ -23,9 +23,9 @@ export type PoolAssignRequestChange = {
   poolName: string;
   /** Plain-word summary of who pays for this pool. */
   payerSummary: string;
-  /** Whether the assignment targets a session/task, an agent default, a project, or a pool's placement strategy. */
-  targetKind: "session" | "agent" | "project" | "placement";
-  /** Session key (`session`), agent ID (`agent`), project ID (`project`), or pool ID (`placement`). */
+  /** Whether the assignment targets a session/task, a newly spawned teammate, an agent default, a project, or a pool's placement strategy. */
+  targetKind: "session" | "spawn" | "agent" | "project" | "placement";
+  /** Session key (`session`), requesting parent session key (`spawn`), agent ID (`agent`), project ID (`project`), or pool ID (`placement`). */
   targetId: string;
   /** Whether approval covers this task and its delegated children. */
   coversChildren: boolean;
@@ -101,13 +101,14 @@ export function normalizePoolAssignRequestChange(
   }
   const targetKind =
     raw.targetKind === "session" ||
+    raw.targetKind === "spawn" ||
     raw.targetKind === "agent" ||
     raw.targetKind === "project" ||
     raw.targetKind === "placement"
       ? raw.targetKind
       : undefined;
   if (!targetKind) {
-    return { ok: false, reason: 'targetKind must be "session", "agent", "project", or "placement"' };
+    return { ok: false, reason: 'targetKind must be "session", "spawn", "agent", "project", or "placement"' };
   }
   const targetId = typeof raw.targetId === "string" ? raw.targetId.trim() : "";
   if (!targetId || !TARGET_ID_PATTERN.test(targetId)) {
@@ -282,6 +283,11 @@ function scopeWords(change: PoolAssignRequestChange): string {
   if (change.targetKind === "agent") {
     return `agent ${change.targetId}${change.coversChildren ? " and its tasks" : ""}`;
   }
+  if (change.targetKind === "spawn") {
+    return change.coversChildren
+      ? "the new teammate session and its children (this chat stays as it is)"
+      : "the new teammate session only (this chat stays as it is)";
+  }
   return change.coversChildren ? "this task and its children" : "this chat/task only";
 }
 
@@ -329,6 +335,12 @@ export function describePoolAssignChangeAsked(change: PoolAssignRequestChange): 
   const projectPhrase = change.projectName
     ? `project ${change.projectName}'s allowed pools`
     : "this project's allowed pools";
+  if (change.targetKind === "spawn") {
+    return (
+      `start a teammate on account pool ${change.poolName} (paid by ${change.payerSummary}), which is outside ${projectPhrase}, ` +
+      `covering ${scopeWords(change)}`
+    );
+  }
   return (
     `use account pool ${change.poolName} (paid by ${change.payerSummary}), which is outside ${projectPhrase}, ` +
     `covering ${scopeWords(change)}`
@@ -353,6 +365,19 @@ export function describePoolAssignRequestOutcome(
     }
   }
   const scope = scopeWords(change);
+  if (change.targetKind === "spawn") {
+    switch (status) {
+      case "approved":
+        return `The operator approved starting a teammate on account pool ${change.poolName} (paid by ${change.payerSummary}) for ${scope}. Continue the task.`;
+      case "denied":
+        return `The operator declined starting a teammate on account pool ${change.poolName} (paid by ${change.payerSummary}) for ${scope}. Nothing changed. Continue within the project's allowed pools.`;
+      case "expired":
+        return (
+          `Nobody answered the request to start a teammate on account pool ${change.poolName} (paid by ${change.payerSummary}) in time, so nothing changed. ` +
+          "Continue within the project's allowed pools, and ask again only if you still need it."
+        );
+    }
+  }
   switch (status) {
     case "approved":
       return `The operator approved using account pool ${change.poolName} (paid by ${change.payerSummary}) for ${scope}. Continue the task.`;
