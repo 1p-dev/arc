@@ -19,6 +19,7 @@ import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import type { AccountUseRefusal } from "../../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { prepareAudioForTranscription } from "../../media-understanding/audio-silence.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
   transcribeWithRecordingChain,
@@ -110,6 +111,8 @@ interface ActiveDictationSession {
   startedAtMs: number;
   interimCount: number;
   finalCount: number;
+  trimmedMsTotal: number;
+  skippedNoSpeechCount: number;
 }
 
 interface SessionStore {
@@ -134,6 +137,7 @@ export interface DictationManagerDeps {
   createLiveSession?: LiveSttSessionFactory;
   resolveLanguage?: typeof operatorLanguageForTurn;
   transcribeFile?: typeof transcribeAudioFileWithProvider;
+  prepareAudio?: typeof prepareAudioForTranscription;
   idleTimeoutMs?: number;
   maxDurationMs?: number;
   stopFlushTimeoutMs?: number;
@@ -183,8 +187,14 @@ function finalizeSession(
   session.stopResolve?.();
   session.stopResolve = undefined;
   const durationMs = Date.now() - session.startedAtMs;
+  const silenceMeta =
+    session.mode === "chunked"
+      ? session.finalCount === 0 && session.skippedNoSpeechCount > 0
+        ? ` skipped=no_speech skippedChunks=${session.skippedNoSpeechCount}`
+        : ` trimmedMs=${session.trimmedMsTotal}${session.skippedNoSpeechCount > 0 ? ` skippedChunks=${session.skippedNoSpeechCount}` : ""}`
+      : "";
   logVoice.info(
-    `evt=dictation.closed id=${session.dictationId} mode=${session.mode} provider=${session.provider} model=${session.model} reason=${reason} durationMs=${durationMs} interims=${session.interimCount} finals=${session.finalCount}`,
+    `evt=dictation.closed id=${session.dictationId} mode=${session.mode} provider=${session.provider} model=${session.model} reason=${reason} durationMs=${durationMs} interims=${session.interimCount} finals=${session.finalCount}${silenceMeta}`,
   );
   if (opts.emitClosed !== false) {
     session.emit({ dictationId: session.dictationId, kind: "closed", reason });
@@ -525,6 +535,8 @@ export async function startDictationSession(
         startedAtMs: Date.now(),
         interimCount: 0,
         finalCount: 0,
+        trimmedMsTotal: 0,
+        skippedNoSpeechCount: 0,
       };
       sessionRef = session;
       store.byId.set(dictationId, session);
@@ -588,6 +600,8 @@ export async function startDictationSession(
       startedAtMs: Date.now(),
       interimCount: 0,
       finalCount: 0,
+      trimmedMsTotal: 0,
+      skippedNoSpeechCount: 0,
     };
     store.byId.set(dictationId, session);
     store.byConn.set(params.connId, dictationId);
@@ -652,6 +666,7 @@ export async function pushDictationAudio(
   }
 
   const transcribeFile = deps.transcribeFile ?? transcribeAudioFileWithProvider;
+  const prepareAudio = deps.prepareAudio ?? prepareAudioForTranscription;
   const mime = params.mimeType || "audio/webm";
   const ext = mime.includes("mp4") ? "m4a" : "webm";
 
@@ -660,35 +675,62 @@ export async function pushDictationAudio(
       return;
     }
     try {
+      let chunkTrimmedMs = 0;
+      let skippedNoSpeech = false;
       const runChunk = () =>
         withTempDownloadPath({ prefix: "dictation-chunk", fileName: `chunk.${ext}` }, async (filePath) => {
           await fs.writeFile(filePath, params.audio);
-          return await transcribeWithRecordingChain(
-            chain,
-            (transcriber) =>
-              transcribeFile({
-                filePath,
-                cfg: session.cfg,
-                agentDir: session.agentDir,
-                mime,
-                ...transcriber,
-                ...(session.language ? { language: session.language } : {}),
-                ...(session.context?.prompt ? { prompt: session.context.prompt } : {}),
-              }),
-            {
-              warn: (m) => logVoice.warn(m),
-            },
-          );
+          const prepared = await prepareAudio({ filePath, fileName: `chunk.${ext}` });
+          if (prepared.kind === "silence") {
+            skippedNoSpeech = true;
+            return { text: undefined };
+          }
+          const runChain = (targetPath: string, targetMime: string) =>
+            transcribeWithRecordingChain(
+              chain,
+              (transcriber) =>
+                transcribeFile({
+                  filePath: targetPath,
+                  cfg: session.cfg,
+                  agentDir: session.agentDir,
+                  mime: targetMime,
+                  ...transcriber,
+                  ...(session.language ? { language: session.language } : {}),
+                  ...(session.context?.prompt ? { prompt: session.context.prompt } : {}),
+                }),
+              {
+                warn: (m) => logVoice.warn(m),
+              },
+            );
+          if (prepared.kind === "trimmed") {
+            chunkTrimmedMs = prepared.trimmedMs;
+            return await withTempDownloadPath(
+              { prefix: "dictation-chunk-trim", fileName: prepared.fileName },
+              async (trimmedPath) => {
+                await fs.writeFile(trimmedPath, prepared.buffer);
+                return await runChain(trimmedPath, prepared.mime);
+              },
+            );
+          }
+          return await runChain(filePath, mime);
         });
       const result = session.turnContext ? await runInTurnUseScope(session.turnContext, runChunk) : await runChunk();
       if (session.closed) {
         return;
       }
+      if (skippedNoSpeech) {
+        session.skippedNoSpeechCount += 1;
+        logVoice.info(
+          `evt=dictation.chunk_skipped id=${session.dictationId} bytes=${params.audio.length} skipped=no_speech`,
+        );
+        return;
+      }
+      session.trimmedMsTotal += chunkTrimmedMs;
       const text = result.text?.trim();
       if (text) {
         session.finalCount += 1;
         logVoice.info(
-          `evt=dictation.chunk_transcribed id=${session.dictationId} bytes=${params.audio.length} chars=${text.length} provider=${result.provider ?? session.provider} model=${result.model ?? session.model}`,
+          `evt=dictation.chunk_transcribed id=${session.dictationId} bytes=${params.audio.length} chars=${text.length} trimmedMs=${chunkTrimmedMs} provider=${result.provider ?? session.provider} model=${result.model ?? session.model}`,
         );
         session.emit({ dictationId: session.dictationId, kind: "final", text });
       }

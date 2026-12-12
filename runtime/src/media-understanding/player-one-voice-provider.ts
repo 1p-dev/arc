@@ -309,6 +309,7 @@ export function createPlayerOneVoiceMediaUnderstandingProvider(
           baseUrl: PLAYER_ONE_VOICE_UPSTREAM_BASE_URL,
           defaultBaseUrl: PLAYER_ONE_VOICE_UPSTREAM_BASE_URL,
           defaultModel: curatedDefaultFor(PLAYER_ONE_VOICE_PROVIDER_ID, "transcription"),
+          verboseJson: true,
         });
       }
       if (!proxy.ok) {
@@ -335,6 +336,7 @@ export function createPlayerOneVoiceMediaUnderstandingProvider(
         baseUrl,
         defaultBaseUrl: PLAYER_ONE_VOICE_UPSTREAM_BASE_URL,
         defaultModel: curatedDefaultFor(PLAYER_ONE_VOICE_PROVIDER_ID, "transcription"),
+        verboseJson: true,
         maxRedirects: 0,
         onErrorResponse: async (res) => {
           const rawDetail = await readErrorResponse(res);

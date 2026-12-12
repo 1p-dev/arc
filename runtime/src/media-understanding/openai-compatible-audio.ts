@@ -14,7 +14,74 @@ type OpenAiCompatibleAudioParams = AudioTranscriptionRequest & {
   defaultModel: string | undefined;
   maxRedirects?: number;
   onErrorResponse?: (res: Response) => Promise<void>;
+  /**
+   * Opt in to `response_format=verbose_json` and `temperature=0` on Whisper-compatible
+   * endpoints (Groq / Player One Voice) so segments flagged by the model's own acoustic
+   * `no_speech_prob` / `avg_logprob` signals can be dropped. Never enable on models such
+   * as `gpt-transcribe` that only support plain `json`.
+   */
+  verboseJson?: boolean;
 };
+
+export type WhisperVerboseSegment = {
+  text?: string;
+  no_speech_prob?: number;
+  avg_logprob?: number;
+  compression_ratio?: number;
+};
+
+export type WhisperVerboseResponse = {
+  text?: string;
+  segments?: WhisperVerboseSegment[];
+};
+
+const WHISPER_NO_SPEECH_HARD_THRESHOLD = 0.8;
+const WHISPER_NO_SPEECH_THRESHOLD = 0.6;
+const WHISPER_LOW_LOGPROB_THRESHOLD = -1.0;
+
+/**
+ * Acoustic-only Whisper segment filter (no word or phrase list).
+ * Drops segments whose model-reported `no_speech_prob` marks them as silence/non-speech.
+ * Falls back cleanly to `payload.text` when an endpoint or proxy returns plain JSON without `segments`.
+ */
+export function extractWhisperVerboseTranscript(payload: WhisperVerboseResponse): {
+  text: string | undefined;
+  droppedSegments: number;
+  usedSegments: boolean;
+} {
+  if (!Array.isArray(payload.segments) || payload.segments.length === 0) {
+    return {
+      text: payload.text?.trim() || undefined,
+      droppedSegments: 0,
+      usedSegments: false,
+    };
+  }
+  const kept: string[] = [];
+  let droppedSegments = 0;
+  for (const seg of payload.segments) {
+    const noSpeech = typeof seg?.no_speech_prob === "number" ? seg.no_speech_prob : undefined;
+    const avgLogprob = typeof seg?.avg_logprob === "number" ? seg.avg_logprob : undefined;
+    const isNoSpeech =
+      noSpeech !== undefined &&
+      (noSpeech >= WHISPER_NO_SPEECH_HARD_THRESHOLD ||
+        (noSpeech >= WHISPER_NO_SPEECH_THRESHOLD &&
+          avgLogprob !== undefined &&
+          avgLogprob < WHISPER_LOW_LOGPROB_THRESHOLD));
+    if (isNoSpeech) {
+      droppedSegments += 1;
+      continue;
+    }
+    const piece = typeof seg?.text === "string" ? seg.text.trim() : "";
+    if (piece) {
+      kept.push(piece);
+    }
+  }
+  return {
+    text: kept.join(" ").trim(),
+    droppedSegments,
+    usedSegments: true,
+  };
+}
 
 function resolveModel(model: string | undefined, fallback: string | undefined): string {
   const resolved = model?.trim() || fallback;
@@ -43,6 +110,10 @@ export async function transcribeOpenAiCompatibleAudio(
   });
   form.append("file", blob, fileName);
   form.append("model", model);
+  if (params.verboseJson) {
+    form.append("response_format", "verbose_json");
+    form.append("temperature", "0");
+  }
   if (params.language?.trim()) {
     form.append("language", params.language.trim());
   }
@@ -71,7 +142,13 @@ export async function transcribeOpenAiCompatibleAudio(
     }
     await assertOkOrThrowHttpError(res, "Audio transcription failed");
 
-    const payload = (await res.json()) as { text?: string };
+    const payload = (await res.json()) as WhisperVerboseResponse;
+    if (params.verboseJson) {
+      const extracted = extractWhisperVerboseTranscript(payload);
+      if (extracted.usedSegments) {
+        return { text: extracted.text ?? "", model };
+      }
+    }
     const text = requireTranscriptionText(payload.text, "Audio transcription response missing text");
     return { text, model };
   } finally {

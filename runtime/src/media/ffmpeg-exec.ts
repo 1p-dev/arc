@@ -28,6 +28,14 @@ export async function runFfmpeg(args: string[], options?: MediaExecOptions): Pro
   return stdout.toString();
 }
 
+export async function runFfmpegBuffer(args: string[], options?: MediaExecOptions): Promise<Buffer> {
+  const { stdout } = await execFileAsync("ffmpeg", args, {
+    ...resolveExecOptions(MEDIA_FFMPEG_TIMEOUT_MS, options),
+    encoding: "buffer",
+  });
+  return Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
+}
+
 export function parseFfprobeCsvFields(stdout: string, maxFields: number): string[] {
   return stdout
     .trim()

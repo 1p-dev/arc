@@ -22,8 +22,80 @@ const MIC_SAMPLE_RATE = 16_000;
 const MIC_GATE_OPEN_FACTOR = 2.5;
 const MIC_GATE_OPEN_MARGIN = 0.0025;
 const MIC_GATE_HOLD_SAMPLES = Math.round(MIC_SAMPLE_RATE * 0.8);
-const VAD_MIN_VOICED_FRAMES = 6;
-const CHUNKED_VAD_THRESHOLD = 0.025;
+const CHUNKED_VAD_POLL_MS = 40;
+const CHUNKED_VAD_MIN_VOICED_FRAMES = 4;
+const CHUNKED_VAD_MIN_FINAL_VOICED_FRAMES = 2;
+const CHUNKED_VAD_MIN_THRESHOLD = 0.012;
+const CHUNKED_VAD_NOISE_FACTOR = 2.0;
+const CHUNKED_VAD_NOISE_MARGIN = 0.003;
+const CHUNKED_VAD_MIN_NOISE_FLOOR = 0.0008;
+const CHUNKED_VAD_MAX_NOISE_FLOOR = 0.045;
+
+export interface ChunkedDictationVad {
+  /** Feed one RMS sample (0..1) and return whether it cleared the adaptive speech threshold. */
+  observe(rms: number): boolean;
+  /** Consume the current chunk's voiced-frame count and decide whether the chunk should be uploaded. */
+  consumeChunk(isFinal: boolean): boolean;
+  /** Current adaptive noise floor (exposed for testing). */
+  readonly noiseFloor: number;
+  /** Voiced frames seen in the current chunk (exposed for testing). */
+  readonly voicedFrames: number;
+}
+
+/**
+ * Adaptive noise-floor VAD for chunked dictation.
+ * - Raises the threshold in noisy rooms so ambient noise never counts as speech.
+ * - Drops silent/noise-only final chunks on Stop / Auto-send instead of uploading them to Whisper.
+ * - Keeps quiet speech in a quiet room (threshold floors at 0.012 RMS).
+ */
+export function createChunkedDictationVad(): ChunkedDictationVad {
+  let noiseFloor = 0.004;
+  let initialized = false;
+  let voicedFrames = 0;
+
+  return {
+    get noiseFloor() {
+      return noiseFloor;
+    },
+    get voicedFrames() {
+      return voicedFrames;
+    },
+    observe(rms: number): boolean {
+      const level = Number.isFinite(rms) && rms > 0 ? rms : 0;
+      if (!initialized) {
+        noiseFloor =
+          level <= CHUNKED_VAD_MAX_NOISE_FLOOR
+            ? Math.max(CHUNKED_VAD_MIN_NOISE_FLOOR, level)
+            : 0.004;
+        initialized = true;
+      } else if (level < noiseFloor) {
+        noiseFloor = noiseFloor * 0.8 + level * 0.2;
+      } else {
+        // Track steady ambient noise slowly upward without chasing speech bursts.
+        const cap = Math.min(level, CHUNKED_VAD_MAX_NOISE_FLOOR);
+        const currentThreshold = Math.max(
+          CHUNKED_VAD_MIN_THRESHOLD,
+          noiseFloor * CHUNKED_VAD_NOISE_FACTOR + CHUNKED_VAD_NOISE_MARGIN,
+        );
+        const rate = level < currentThreshold ? 0.08 : 0.005;
+        noiseFloor = noiseFloor * (1 - rate) + cap * rate;
+      }
+      noiseFloor = Math.min(CHUNKED_VAD_MAX_NOISE_FLOOR, Math.max(CHUNKED_VAD_MIN_NOISE_FLOOR, noiseFloor));
+      const threshold = Math.max(CHUNKED_VAD_MIN_THRESHOLD, noiseFloor * CHUNKED_VAD_NOISE_FACTOR + CHUNKED_VAD_NOISE_MARGIN);
+      if (level >= threshold) {
+        voicedFrames += 1;
+        return true;
+      }
+      return false;
+    },
+    consumeChunk(isFinal: boolean): boolean {
+      const count = voicedFrames;
+      voicedFrames = 0;
+      const minFrames = isFinal ? CHUNKED_VAD_MIN_FINAL_VOICED_FRAMES : CHUNKED_VAD_MIN_VOICED_FRAMES;
+      return count >= minFrames;
+    },
+  };
+}
 
 const DICTATION_MIC_WORKLET_SRC = /* js */ `
 class DictationMicProcessor extends AudioWorkletProcessor {
@@ -133,9 +205,16 @@ export async function startDictationMic(options: {
   let destination: MediaStreamAudioDestinationNode | null = null;
   let recorder: MediaRecorder | null = null;
   let cycleTimer: ReturnType<typeof setTimeout> | undefined;
-  let chunkVoicedFrames = 0;
+  let vadTimer: ReturnType<typeof setInterval> | undefined;
+  const chunkedVad = options.mode === "chunked" ? createChunkedDictationVad() : null;
   let stopRequested = false;
   let resolveFinalChunk: (() => void) | null = null;
+
+  const observeChunkedVadNow = () => {
+    if (!chunkedVad || closed) return;
+    analyser.getByteTimeDomainData(timeBuf);
+    chunkedVad.observe(rmsAmplitude(timeBuf));
+  };
 
   const mimeType =
     typeof MediaRecorder === "undefined"
@@ -215,6 +294,7 @@ export async function startDictationMic(options: {
     destination = audioCtx.createMediaStreamDestination();
     source.connect(destination);
     const chunkMs = Math.max(1500, options.chunkMs ?? 3500);
+    vadTimer = setInterval(observeChunkedVadNow, CHUNKED_VAD_POLL_MS);
 
     const startChunkRecorder = () => {
       if (closed || stopRequested || !destination) return;
@@ -226,10 +306,9 @@ export async function startDictationMic(options: {
       };
       rec.onstop = () => {
         const blob = new Blob(chunks, { type: mimeType });
-        const voiced = chunkVoicedFrames;
-        chunkVoicedFrames = 0;
         const isFinal = stopRequested;
-        if (blob.size > 0 && (isFinal || voiced >= VAD_MIN_VOICED_FRAMES)) {
+        const hasSpeech = chunkedVad ? chunkedVad.consumeChunk(isFinal) : true;
+        if (blob.size > 0 && hasSpeech) {
           void blob
             .arrayBuffer()
             .then((buf) => {
@@ -270,9 +349,6 @@ export async function startDictationMic(options: {
       }
       analyser.getByteTimeDomainData(timeBuf);
       const rms = rmsAmplitude(timeBuf);
-      if (options.mode === "chunked" && rms >= CHUNKED_VAD_THRESHOLD) {
-        chunkVoicedFrames++;
-      }
       analyser.getByteFrequencyData(freqBuf);
       const count = bars.length;
       const usableBins = Math.min(freqBuf.length, 48);
@@ -294,10 +370,15 @@ export async function startDictationMic(options: {
 
     async stop(): Promise<void> {
       if (closed) return;
+      observeChunkedVadNow();
       stopRequested = true;
       if (cycleTimer) {
         clearTimeout(cycleTimer);
         cycleTimer = undefined;
+      }
+      if (vadTimer) {
+        clearInterval(vadTimer);
+        vadTimer = undefined;
       }
       if (recorder && recorder.state === "recording") {
         await new Promise<void>((resolve) => {

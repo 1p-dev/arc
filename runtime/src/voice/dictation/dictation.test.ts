@@ -8,6 +8,7 @@ import {
   createVoiceDictationHandlers,
   resolveDictationTurnUseContext,
 } from "../../gateway/server-methods/voice-dictation.js";
+import { AUDIO_SILENCE_SAMPLE_RATE, encodePcm16Wav } from "../../media-understanding/audio-silence.js";
 import { buildElevenLabsSttUrl, ElevenLabsLiveSttSession } from "./providers-elevenlabs.js";
 import { buildOpenAiDictationSessionUpdate, OpenAiLiveSttSession, resamplePcm16Mono } from "./providers-openai.js";
 import { buildXaiSttUrl, parseXaiSttMessage, XaiLiveSttSession } from "./providers-xai.js";
@@ -1456,6 +1457,73 @@ describe("account failure fall-through (T-1207)", () => {
   });
 });
 
+describe("Chunked dictation silence skip & trim (T-1212)", () => {
+  afterEach(() => {
+    closeDictationSessionsForConn("conn-t1212-silence");
+  });
+
+  function makeTonePcm16(durationMs: number, amplitude: number): Buffer {
+    const samples = Math.round((durationMs / 1_000) * AUDIO_SILENCE_SAMPLE_RATE);
+    const buf = Buffer.alloc(samples * 2);
+    for (let i = 0; i < samples; i += 1) {
+      const s = Math.sin((2 * Math.PI * 440 * i) / AUDIO_SILENCE_SAMPLE_RATE) * amplitude;
+      buf.writeInt16LE(Math.round(Math.max(-1, Math.min(1, s)) * 32_767), i * 2);
+    }
+    return buf;
+  }
+
+  it("skips a pure-silence final chunk and trims trailing silence on a silence-ended chunk", async () => {
+    const events: DictationEventPayload[] = [];
+    const seenMimes: Array<string | undefined> = [];
+    const seenByteLengths: number[] = [];
+    const transcribeFile = vi.fn(async (params: { filePath: string; mime?: string }) => {
+      const stat = await (await import("node:fs/promises")).stat(params.filePath);
+      seenMimes.push(params.mime);
+      seenByteLengths.push(stat.size);
+      return { text: "Real spoken line.", provider: "player-one-voice", model: "whisper-large-v3-turbo" };
+    });
+
+    const started = await startDictationSession(
+      { connId: "conn-t1212-silence", cfg: {}, emit: (e) => events.push(e) },
+      {
+        resolveLanguage: () => "en",
+        routing: {
+          connectedProviders: () => [],
+          resolveListeningCandidates: () => [],
+          resolveTranscriptionChain: () => [{ provider: "player-one-voice", model: "whisper-large-v3-turbo" }],
+        },
+      },
+    );
+    expect(started.mode).toBe("chunked");
+
+    // Chunk 1: 1 s speech followed by 2 s trailing silence -> trimmed to ~1.25 s WAV before transcribing.
+    const speechWithTail = encodePcm16Wav(
+      Buffer.concat([makeTonePcm16(1_000, 0.16), Buffer.alloc(AUDIO_SILENCE_SAMPLE_RATE * 2 * 2)]),
+    );
+    await pushDictationAudio(
+      { connId: "conn-t1212-silence", dictationId: started.dictationId, audio: speechWithTail, mimeType: "audio/wav" },
+      { transcribeFile: transcribeFile as never },
+    );
+
+    // Chunk 2 (silent final chunk on Stop / Auto-send): 2 s pure silence -> skipped completely, never calls STT.
+    const pureSilence = encodePcm16Wav(Buffer.alloc(AUDIO_SILENCE_SAMPLE_RATE * 2 * 2));
+    await pushDictationAudio(
+      { connId: "conn-t1212-silence", dictationId: started.dictationId, audio: pureSilence, mimeType: "audio/wav" },
+      { transcribeFile: transcribeFile as never },
+    );
+
+    await stopDictationSession({ connId: "conn-t1212-silence", dictationId: started.dictationId });
+
+    expect(transcribeFile).toHaveBeenCalledTimes(1);
+    expect(seenMimes).toEqual(["audio/wav"]);
+    expect(seenByteLengths[0]).toBeLessThan(speechWithTail.byteLength / 2);
+    expect(events.filter((e) => e.kind === "final").map((e) => (e.kind === "final" ? e.text : ""))).toEqual([
+      "Real spoken line.",
+    ]);
+    expect(activeDictationSessionCount()).toBe(0);
+  });
+});
+
 describe("Dictation turnContext forwarding & non-owner refusal (T-1212)", () => {
   afterEach(() => {
     for (const connId of ["conn-t1212-owner", "conn-t1212-non-owner", "conn-t1212-group", "conn-t1212-chunk-scope"]) {
@@ -1609,7 +1677,10 @@ describe("Dictation turnContext forwarding & non-owner refusal (T-1212)", () => 
         audio: Buffer.from("fake-chunk"),
         mimeType: "audio/webm",
       },
-      { transcribeFile: transcribeFile as never },
+      {
+        transcribeFile: transcribeFile as never,
+        prepareAudio: async () => ({ kind: "original" }),
+      },
     );
     await stopDictationSession({ connId: "conn-t1212-chunk-scope", dictationId: started.dictationId });
     expect(scopesSeen).toEqual([{ outside: false, unattended: false }]);
