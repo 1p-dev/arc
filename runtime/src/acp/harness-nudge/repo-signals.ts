@@ -3,9 +3,12 @@
  * - reads searched repository names from a `context_search` tool call's `rawInput` (`repos`, plus `fold:<slug>` in
  *   `sources`), across Claude Code (`rawInput.repos`), Codex (`rawInput.arguments.repos`) and Antigravity
  *   (`rawInput.repos` and lazy `rawInput.Arguments.repos`),
- * - reads touched repository names from an execute tool call's command (`gh -R`/`--repo`, `gh api repos/...`,
- *   `gh repo clone`, GitHub URLs on `gh`, `git -C <dir>`, `cd`/`Push-Location`/`Set-Location <dir> && git ...`,
- *   `git clone <url>`, and explicit worktree/`repos/<repo>` path markers),
+ * - reads touched repository names from code-reading/changing shell commands (`git show`, `git grep`, `git diff`,
+ *   `git log -p`/`-S`/`-G`/`-L`, mutating git ops, `gh pr diff`/`checkout`/`create`/`merge`, `gh repo clone`,
+ *   `gh api repos/.../contents/...`, and `cat`/`Get-Content`/`head`/`tail`/`sed`/`awk`/`rg`/`grep` on explicit
+ *   worktree/`repos/<repo>` paths) and ACP `read`/`edit`/`search` tool calls on clone/worktree paths,
+ * - ignores metadata commands (`git fetch`, `ls-remote`, `ls-tree`, `branch`, `status`, `remote`, plain `git log`,
+ *   `gh pr list`/`view`/`checks`/`status`, `gh issue`/`run`/`workflow`, non-content `gh api`),
  * - normalises names through `parseRepoQuery` (`search/sources/repos.ts`) so R2 matches `#1265` and `context_search`,
  * - excludes `*-arc` record repos and `private-repo` (matching `coders-repo-memory/repo-check.md`).
  *
@@ -59,26 +62,160 @@ const EMPTY_TOUCHED: readonly TouchedRepo[] = [];
 /** Cap command scanning length so huge PR/commit bodies never add parsing cost. */
 export const MAX_COMMAND_SCAN_CHARS = 2_048;
 
-/** Fast pre-check so non-git/gh shell titles pay one regex test and zero allocations. */
-const HAS_GIT_OR_GH = /(?:^|[\s;&|(`'"/=])(?:git|gh)(?=\s)/i;
+/** Fast pre-check so non-repo shell titles pay one regex test and zero allocations. */
+const HAS_REPO_COMMAND_SIGNAL =
+  /(?:^|[\s;&|(`'"/=])(?:git|gh)(?:\.exe)?(?=\s)|(?:^|[\s;&|(`'"/=\\])(?:repos[\\/]|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|$)|\.?worktrees(?:[\\/]|$))/i;
+/** Fast pre-check for stringified rawInput on file read/edit/search updates. */
+const HAS_PATH_REPO_MARKER =
+  /(?:^|[\s"'/=\\])(?:repos[\\/]|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|["'\s]|$)|\.?worktrees(?:[\\/]|["'\s]|$))/i;
 
 /** Strict ASCII characters permitted in a validated repository segment (matches `repository-facts.ts`). */
 const SAFE_REPO_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const SAFE_REPO_DISPLAY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}){0,3}$/;
-const GH_API_REPOS_PATH = /^\/?repos\/([A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*)(?:\/|\?|$)/;
+const GH_API_CODE_PATH =
+  /^\/?repos\/([A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*)\/(?:contents|git\/blobs)(?:\/|\?|$)/i;
 const GITHUB_URL_REPO =
   /^https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*)(?:\/|\.git|\?|$)/i;
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const PS_VAR_NAME = /^\$[A-Za-z_][A-Za-z0-9_]*$/;
 const PS_VAR_ASSIGN = /^\$[A-Za-z_][A-Za-z0-9_]*=$/;
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
+const EXCLUDED_NON_REPO_PATH_SEGMENTS = [
+  "/.gemini/",
+  "/.1p/workspaces/",
+  "/.easy/workspaces/",
+  "/.openclaw/workspaces/",
+] as const;
 
 /** Characters that a backslash escapes outside quotes (everything else keeps `\` for Windows paths). */
 const BASH_ESCAPE_NEXT = new Set([" ", "\t", "\r", "\n", "'", '"', ";", "&", "|", "<", ">", "(", ")", "$", "`", "\\"]);
 const DOUBLE_QUOTE_ESCAPE_NEXT = new Set(['"', "\\", "$", "`", "\n"]);
 
-/** Shell/PowerShell directory-change commands whose target directory applies to a chained `git` call. */
+/** Shell/PowerShell directory-change commands whose target directory applies to a chained `git` or file-read call. */
 const CD_COMMANDS: ReadonlySet<string> = new Set(["cd", "chdir", "pushd", "push-location", "set-location", "sl"]);
+
+/** Git subcommands that read or modify repository file contents / working tree (metadata subcommands excluded). */
+const GIT_CODE_SUBCOMMANDS: ReadonlySet<string> = new Set([
+  "show",
+  "grep",
+  "diff",
+  "difftool",
+  "range-diff",
+  "blame",
+  "annotate",
+  "cat-file",
+  "add",
+  "commit",
+  "checkout",
+  "switch",
+  "restore",
+  "merge",
+  "rebase",
+  "cherry-pick",
+  "revert",
+  "apply",
+  "am",
+  "stash",
+  "reset",
+  "rm",
+  "mv",
+  "pull",
+  "clone",
+  "format-patch",
+  "bisect",
+]);
+
+/** `gh pr` subcommands that read or change repository code (listings/views/checks/status excluded). */
+const GH_PR_CODE_SUBCOMMANDS: ReadonlySet<string> = new Set(["diff", "checkout", "create", "merge"]);
+
+/** `gh` flags that consume a separate following value token (not a repo spec or subcommand). */
+const GH_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "-H",
+  "--header",
+  "--hostname",
+  "-X",
+  "--method",
+  "-f",
+  "--field",
+  "-F",
+  "--raw-field",
+  "-q",
+  "--jq",
+  "-t",
+  "--template",
+  "--body",
+  "--body-file",
+  "--title",
+  "--base",
+  "--head",
+]);
+
+/** Shell/PowerShell commands that read file contents directly without taking a leading pattern operand. */
+const DIRECT_FILE_READ_COMMANDS: ReadonlySet<string> = new Set([
+  "cat",
+  "head",
+  "tail",
+  "less",
+  "more",
+  "nl",
+  "bat",
+  "get-content",
+  "gc",
+  "type",
+]);
+
+/** Shell/PowerShell commands whose first positional operand is a pattern/script unless `-e`/`-f`/`-Pattern` is given. */
+const PATTERN_FILE_READ_COMMANDS: ReadonlySet<string> = new Set([
+  "rg",
+  "grep",
+  "egrep",
+  "fgrep",
+  "sed",
+  "awk",
+  "select-string",
+  "sls",
+]);
+
+const DIRECT_READ_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "-n",
+  "--lines",
+  "-c",
+  "--bytes",
+  "-totalcount",
+  "-head",
+  "-tail",
+  "-first",
+  "-last",
+  "-encoding",
+  "-delimiter",
+  "-readcount",
+]);
+
+const PATTERN_READ_CASE_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "-m",
+  "--max-count",
+  "-A",
+  "-B",
+  "-C",
+  "--context",
+  "--after-context",
+  "--before-context",
+  "-g",
+  "--glob",
+  "-t",
+  "--type",
+  "--type-not",
+  "--max-depth",
+  "-j",
+  "--threads",
+]);
+
+const PATTERN_READ_LOWER_VALUE_FLAGS: ReadonlySet<string> = new Set(["-context", "-encoding", "-exclude", "-include"]);
+
+const PATTERN_VALUE_FLAGS: ReadonlySet<string> = new Set(["-e", "--regexp", "-f", "--file", "-pattern"]);
+const FILE_READ_PATH_VALUE_FLAGS: ReadonlySet<string> = new Set(["-path", "-literalpath"]);
+const TOUCH_UPDATE_KINDS: ReadonlySet<unknown> = new Set(["execute", "read", "edit", "search"]);
+const FILE_PATH_INPUT_KEYS = ["Path", "file_path", "path", "TargetFile", "SearchPath", "DirectoryPath"] as const;
 
 /** Non-repo or legacy alias directory names skipped even under `repos/<name>` or worktree markers. */
 const NON_REPO_BASENAMES: ReadonlySet<string> = new Set([
@@ -561,8 +698,8 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
     trimmed.startsWith("-") ||
     trimmed.includes("$") ||
     trimmed.includes("`") ||
-    trimmed.includes("*") ||
-    trimmed.includes("?")
+    trimmed.includes("\n") ||
+    trimmed.includes("\r")
   ) {
     return null;
   }
@@ -570,8 +707,12 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
   if (!normalized || normalized === "." || normalized === ".." || normalized === "~") {
     return null;
   }
+  const lowerNormalized = normalized.toLowerCase();
+  if (EXCLUDED_NON_REPO_PATH_SEGMENTS.some((seg) => lowerNormalized.includes(seg))) {
+    return null;
+  }
   const parts = normalized.split("/").filter(Boolean);
-  if (parts.length === 0) {
+  if (parts.length === 0 || /\s-/.test(parts[0])) {
     return null;
   }
 
@@ -774,13 +915,66 @@ function splitShellSegments(command: string): string[][] {
 }
 
 function unwrapCommandToken(tok: string): string {
-  if (tok.startsWith("$(")) {
-    return tok.slice(2);
+  let out = tok;
+  while (out.startsWith("$(") || out.startsWith("(")) {
+    out = out.startsWith("$(") ? out.slice(2) : out.slice(1);
   }
-  if (tok.startsWith("(")) {
-    return tok.slice(1);
+  return out;
+}
+
+function isGitLogCodeRead(argsAfter: readonly string[]): boolean {
+  for (const arg of argsAfter) {
+    if (arg === "--") {
+      break;
+    }
+    if (
+      arg === "-p" ||
+      arg === "-u" ||
+      arg === "--patch" ||
+      arg === "--patch-with-raw" ||
+      arg === "--patch-with-stat" ||
+      arg === "--cc" ||
+      arg === "-S" ||
+      arg === "-G" ||
+      arg === "-L" ||
+      arg.startsWith("-S") ||
+      arg.startsWith("-G") ||
+      arg.startsWith("-L") ||
+      arg === "--pickaxe-all" ||
+      arg === "--pickaxe-regex"
+    ) {
+      return true;
+    }
   }
-  return tok;
+  return false;
+}
+
+function isGitCodeTouchSubcommand(subcommand: string | undefined, argsAfter: readonly string[]): boolean {
+  if (!subcommand) {
+    return false;
+  }
+  const sub = subcommand.toLowerCase();
+  if (GIT_CODE_SUBCOMMANDS.has(sub)) {
+    return true;
+  }
+  if (sub === "log") {
+    return isGitLogCodeRead(argsAfter);
+  }
+  if (sub === "worktree") {
+    return argsAfter[0]?.toLowerCase() === "add";
+  }
+  if (sub === "push") {
+    return !argsAfter.some((arg) => arg === "--delete" || arg === "-d" || arg.startsWith(":"));
+  }
+  return false;
+}
+
+function isRelativeFilePath(arg: string): boolean {
+  return !arg.startsWith("/") && !arg.startsWith("~") && !WINDOWS_DRIVE_PATH.test(arg);
+}
+
+function isRedirectionOperator(tok: string): boolean {
+  return /^(?:\d*>>?|\d*<&|\d*>&|&>>?)$/.test(tok);
 }
 
 function commandIndex(tokens: readonly string[]): number {
@@ -824,12 +1018,14 @@ function commandIndex(tokens: readonly string[]): number {
 }
 
 /**
- * Extracts repositories touched by `git` or `gh` invocations in a shell/PowerShell command line.
- * Returns a shared empty array with zero allocations when the command invokes neither `git` nor `gh`.
+ * Extracts repositories whose code is read or changed by `git`, `gh`, or file-reading shell/PowerShell invocations.
+ * Metadata-only `git` (`fetch`, `ls-remote`, `ls-tree`, `branch`, `status`, `remote`, plain `log`) and `gh`
+ * (`pr list`/`view`/`checks`/`status`, `issue`, `run`, non-content `api`) commands are ignored.
+ * Returns a shared empty array with zero allocations when the command has no repo command or path marker.
  */
 export function extractTouchedReposFromCommand(command: string): readonly TouchedRepo[] {
   const slice = command.length > MAX_COMMAND_SCAN_CHARS ? command.slice(0, MAX_COMMAND_SCAN_CHARS) : command;
-  if (!slice || !HAS_GIT_OR_GH.test(slice)) {
+  if (!slice || !HAS_REPO_COMMAND_SIGNAL.test(slice)) {
     return EMPTY_TOUCHED;
   }
   const segments = splitShellSegments(slice);
@@ -853,7 +1049,8 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
     if (start >= tokens.length) {
       continue;
     }
-    const cmd = lastSegment(unwrapCommandToken(tokens[start])).toLowerCase();
+    const rawCmd = lastSegment(unwrapCommandToken(tokens[start])).toLowerCase();
+    const cmd = rawCmd.endsWith(".exe") ? rawCmd.slice(0, -4) : rawCmd;
 
     if (CD_COMMANDS.has(cmd)) {
       currentCdDir = undefined;
@@ -873,36 +1070,31 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
     }
 
     if (cmd === "git") {
-      let explicitDir = false;
+      const explicitDirs: string[] = [];
       let subcommand: string | undefined;
       let subIndex = -1;
       for (let i = start + 1; i < tokens.length; i += 1) {
         const arg = tokens[i];
         if (arg === "-C" && i + 1 < tokens.length) {
-          explicitDir = true;
-          record(extractRepoFromPath(tokens[i + 1]));
+          explicitDirs.push(tokens[i + 1]);
           i += 1;
           continue;
         }
         if (arg.startsWith("-C") && arg.length > 2) {
-          explicitDir = true;
-          record(extractRepoFromPath(arg.slice(2)));
+          explicitDirs.push(arg.slice(2));
           continue;
         }
         if ((arg === "--git-dir" || arg === "--work-tree") && i + 1 < tokens.length) {
-          explicitDir = true;
-          record(extractRepoFromPath(tokens[i + 1]));
+          explicitDirs.push(tokens[i + 1]);
           i += 1;
           continue;
         }
         if (arg.startsWith("--git-dir=")) {
-          explicitDir = true;
-          record(extractRepoFromPath(arg.slice("--git-dir=".length)));
+          explicitDirs.push(arg.slice("--git-dir=".length));
           continue;
         }
         if (arg.startsWith("--work-tree=")) {
-          explicitDir = true;
-          record(extractRepoFromPath(arg.slice("--work-tree=".length)));
+          explicitDirs.push(arg.slice("--work-tree=".length));
           continue;
         }
         if (GIT_GLOBAL_VALUE_FLAGS.has(arg)) {
@@ -916,7 +1108,11 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
         subIndex = i;
         break;
       }
-      if (subcommand === "clone" && subIndex >= 0) {
+      const argsAfter = subIndex >= 0 ? tokens.slice(subIndex + 1) : [];
+      if (!isGitCodeTouchSubcommand(subcommand, argsAfter)) {
+        continue;
+      }
+      if (subcommand?.toLowerCase() === "clone" && subIndex >= 0) {
         for (let i = subIndex + 1; i < tokens.length; i += 1) {
           const arg = tokens[i];
           if (GIT_CLONE_VALUE_FLAGS.has(arg)) {
@@ -929,7 +1125,11 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
           record(extractRepoFromSpec(arg));
           break;
         }
-      } else if (!explicitDir && currentCdDir) {
+      } else if (explicitDirs.length > 0) {
+        for (const dir of explicitDirs) {
+          record(extractRepoFromPath(dir));
+        }
+      } else if (currentCdDir) {
         record(extractRepoFromPath(currentCdDir));
       }
       continue;
@@ -939,44 +1139,144 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
       let subcommand: string | undefined;
       let subsubcommand: string | undefined;
       let consumedCloneTarget = false;
+      const ghCandidates: Array<TouchedRepo | null> = [];
+      const ghApiCodeCandidates: Array<TouchedRepo | null> = [];
       for (let i = start + 1; i < tokens.length; i += 1) {
         const arg = tokens[i];
         if ((arg === "-R" || arg === "--repo") && i + 1 < tokens.length) {
-          record(extractRepoFromSpec(tokens[i + 1]));
+          ghCandidates.push(extractRepoFromSpec(tokens[i + 1]));
           i += 1;
           continue;
         }
         if (arg.startsWith("--repo=")) {
-          record(extractRepoFromSpec(arg.slice("--repo=".length)));
+          ghCandidates.push(extractRepoFromSpec(arg.slice("--repo=".length)));
           continue;
         }
         if (arg.startsWith("-R") && arg.length > 2 && arg[2] !== "-") {
-          record(extractRepoFromSpec(arg.slice(2)));
+          ghCandidates.push(extractRepoFromSpec(arg.slice(2)));
+          continue;
+        }
+        if (GH_VALUE_FLAGS.has(arg) && i + 1 < tokens.length) {
+          i += 1;
           continue;
         }
         if (!subcommand && !arg.startsWith("-")) {
           subcommand = arg.toLowerCase();
           continue;
         }
-        if (subcommand === "repo" && !subsubcommand && !arg.startsWith("-")) {
+        if ((subcommand === "repo" || subcommand === "pr") && !subsubcommand && !arg.startsWith("-")) {
           subsubcommand = arg.toLowerCase();
           continue;
         }
         if (subcommand === "repo" && subsubcommand === "clone" && !consumedCloneTarget && !arg.startsWith("-")) {
           consumedCloneTarget = true;
-          record(extractRepoFromSpec(arg));
+          ghCandidates.push(extractRepoFromSpec(arg));
           continue;
         }
         if (subcommand === "api" && !arg.startsWith("-")) {
-          const apiMatch = GH_API_REPOS_PATH.exec(arg);
+          const apiMatch = GH_API_CODE_PATH.exec(arg);
           if (apiMatch) {
-            record(extractRepoFromSpec(apiMatch[1]));
+            ghApiCodeCandidates.push(extractRepoFromSpec(apiMatch[1]));
             continue;
           }
         }
         if (GITHUB_URL_REPO.test(arg)) {
-          record(extractRepoFromSpec(arg));
+          ghCandidates.push(extractRepoFromSpec(arg));
         }
+      }
+      if (
+        (subcommand === "pr" && subsubcommand && GH_PR_CODE_SUBCOMMANDS.has(subsubcommand)) ||
+        (subcommand === "repo" && subsubcommand === "clone")
+      ) {
+        for (const candidate of ghCandidates) {
+          record(candidate);
+        }
+      } else if (subcommand === "api") {
+        for (const candidate of ghApiCodeCandidates) {
+          record(candidate);
+        }
+      }
+      continue;
+    }
+
+    const isDirectRead = DIRECT_FILE_READ_COMMANDS.has(cmd);
+    const isPatternRead = !isDirectRead && PATTERN_FILE_READ_COMMANDS.has(cmd);
+    if (isDirectRead || isPatternRead) {
+      let hasPattern = !isPatternRead;
+      let afterDoubleDash = false;
+      let sawPathArg = false;
+      let matchedExplicitPath = false;
+      let sawRelativePath = false;
+      for (let i = start + 1; i < tokens.length; i += 1) {
+        const arg = tokens[i];
+        if (!afterDoubleDash && isRedirectionOperator(arg)) {
+          i += 1;
+          continue;
+        }
+        if (!afterDoubleDash && arg === "--") {
+          afterDoubleDash = true;
+          continue;
+        }
+        if (!afterDoubleDash && arg.startsWith("-")) {
+          const lowerFlag = arg.toLowerCase();
+          if (FILE_READ_PATH_VALUE_FLAGS.has(lowerFlag) && i + 1 < tokens.length) {
+            const pathVal = tokens[i + 1];
+            sawPathArg = true;
+            const repo = extractRepoFromPath(pathVal);
+            if (repo) {
+              matchedExplicitPath = true;
+              record(repo);
+            } else if (isRelativeFilePath(pathVal)) {
+              sawRelativePath = true;
+            }
+            i += 1;
+            continue;
+          }
+          if (isPatternRead && PATTERN_VALUE_FLAGS.has(lowerFlag) && i + 1 < tokens.length) {
+            hasPattern = true;
+            i += 1;
+            continue;
+          }
+          if (
+            isPatternRead &&
+            (lowerFlag.startsWith("-e") ||
+              lowerFlag.startsWith("--regexp=") ||
+              lowerFlag.startsWith("-f") ||
+              lowerFlag.startsWith("--file=") ||
+              lowerFlag.startsWith("-pattern:"))
+          ) {
+            hasPattern = true;
+            continue;
+          }
+          if (isDirectRead && DIRECT_READ_VALUE_FLAGS.has(lowerFlag) && i + 1 < tokens.length) {
+            i += 1;
+            continue;
+          }
+          if (
+            isPatternRead &&
+            (PATTERN_READ_CASE_VALUE_FLAGS.has(arg) || PATTERN_READ_LOWER_VALUE_FLAGS.has(lowerFlag)) &&
+            i + 1 < tokens.length
+          ) {
+            i += 1;
+            continue;
+          }
+          continue;
+        }
+        if (!hasPattern) {
+          hasPattern = true;
+          continue;
+        }
+        sawPathArg = true;
+        const repo = extractRepoFromPath(arg);
+        if (repo) {
+          matchedExplicitPath = true;
+          record(repo);
+        } else if (isRelativeFilePath(arg)) {
+          sawRelativePath = true;
+        }
+      }
+      if (sawPathArg && !matchedExplicitPath && sawRelativePath && currentCdDir) {
+        record(extractRepoFromPath(currentCdDir));
       }
     }
   }
@@ -996,7 +1296,7 @@ function commandFromRawInput(raw: unknown): string | undefined {
   }
   if (typeof raw === "string") {
     const head = raw.length > MAX_COMMAND_SCAN_CHARS + 256 ? raw.slice(0, MAX_COMMAND_SCAN_CHARS + 256) : raw;
-    if (HAS_GIT_OR_GH.test(head)) {
+    if (HAS_REPO_COMMAND_SIGNAL.test(head)) {
       const parsed = parseRawInputObject(raw);
       if (parsed) {
         if (typeof parsed.command === "string") {
@@ -1011,35 +1311,93 @@ function commandFromRawInput(raw: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * Extracts touched repositories from an ACP `tool_call` or `tool_call_update` update.
- * Inspects execute titles first and falls back to `rawInput.command` / `rawInput.CommandLine`
- * (Claude Code titles Bash calls `"Terminal"` and passes the command in `rawInput.command`).
- */
-export function extractTouchedReposFromUpdate(update: Fields): readonly TouchedRepo[] {
-  const kind = update.kind;
-  if (kind !== undefined && kind !== "execute") {
+function filePathFromTitle(title: string): string | undefined {
+  const trimmed = title.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  for (const prefix of ["File ", "Read ", "Edit ", "Write ", "View "]) {
+    if (trimmed.startsWith(prefix)) {
+      const rest = trimmed.slice(prefix.length).trim();
+      return rest.includes("/") || rest.includes("\\") ? rest : undefined;
+    }
+  }
+  if (!trimmed.includes(" ") && (trimmed.includes("/") || trimmed.includes("\\"))) {
+    return trimmed;
+  }
+  return undefined;
+}
+
+function filePathsFromRawInput(raw: unknown): string[] {
+  const paths: string[] = [];
+  const collectFromObject = (obj: Fields) => {
+    for (const key of FILE_PATH_INPUT_KEYS) {
+      const val = obj[key];
+      if (typeof val === "string" && val.trim()) {
+        paths.push(val);
+      }
+    }
+  };
+  if (isFields(raw)) {
+    collectFromObject(raw);
+    return paths;
+  }
+  if (typeof raw === "string") {
+    const head = raw.length > MAX_COMMAND_SCAN_CHARS + 256 ? raw.slice(0, MAX_COMMAND_SCAN_CHARS + 256) : raw;
+    if (HAS_PATH_REPO_MARKER.test(head)) {
+      const parsed = parseRawInputObject(raw);
+      if (parsed) {
+        collectFromObject(parsed);
+      }
+    }
+  }
+  return paths;
+}
+
+function extractTouchedReposFromFileUpdate(update: Fields, includeTitle: boolean): readonly TouchedRepo[] {
+  const candidates = filePathsFromRawInput(update.rawInput);
+  if (Array.isArray(update.locations)) {
+    for (const loc of update.locations) {
+      if (isFields(loc) && typeof loc.path === "string" && loc.path.trim()) {
+        candidates.push(loc.path);
+      }
+    }
+  }
+  if (includeTitle && typeof update.title === "string") {
+    const fromTitle = filePathFromTitle(update.title);
+    if (fromTitle) {
+      candidates.push(fromTitle);
+    }
+  }
+  if (candidates.length === 0) {
     return EMPTY_TOUCHED;
   }
-  const title = typeof update.title === "string" ? update.title : undefined;
-  if (update.sessionUpdate === "tool_call_update" && kind !== "execute" && update.rawInput === undefined) {
-    return EMPTY_TOUCHED;
+  const found: TouchedRepo[] = [];
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    const repo = extractRepoFromPath(candidate);
+    if (!repo || isExcludedRecordRepo(repo)) {
+      continue;
+    }
+    const key = repoKey(repo);
+    if (!seen.has(key)) {
+      seen.add(key);
+      found.push(repo);
+    }
   }
-  const fromTitle = title && kind === "execute" ? extractTouchedReposFromCommand(title) : EMPTY_TOUCHED;
-  const rawCommand = commandFromRawInput(update.rawInput);
-  if (!rawCommand || rawCommand === title) {
-    return fromTitle;
+  return found.length > 0 ? found : EMPTY_TOUCHED;
+}
+
+function mergeTouchedRepos(first: readonly TouchedRepo[], second: readonly TouchedRepo[]): readonly TouchedRepo[] {
+  if (first.length === 0) {
+    return second;
   }
-  const fromInput = extractTouchedReposFromCommand(rawCommand);
-  if (fromTitle.length === 0) {
-    return fromInput;
+  if (second.length === 0) {
+    return first;
   }
-  if (fromInput.length === 0) {
-    return fromTitle;
-  }
-  const seen = new Set(fromTitle.map(repoKey));
-  const merged = [...fromTitle];
-  for (const repo of fromInput) {
+  const seen = new Set(first.map(repoKey));
+  const merged = [...first];
+  for (const repo of second) {
     const key = repoKey(repo);
     if (!seen.has(key)) {
       seen.add(key);
@@ -1047,4 +1405,34 @@ export function extractTouchedReposFromUpdate(update: Fields): readonly TouchedR
     }
   }
   return merged;
+}
+
+/**
+ * Extracts touched repositories from an ACP `tool_call` or `tool_call_update` update.
+ * - For `execute` updates: inspects command titles and `rawInput.command` / `rawInput.CommandLine`.
+ * - For `read` / `edit` / `search` updates: inspects `rawInput` file path fields, ACP `locations`, and `"File ..."` titles.
+ */
+export function extractTouchedReposFromUpdate(update: Fields): readonly TouchedRepo[] {
+  const kind = update.kind;
+  if (kind !== undefined && !TOUCH_UPDATE_KINDS.has(kind)) {
+    return EMPTY_TOUCHED;
+  }
+  const hasPayload = update.rawInput !== undefined || Array.isArray(update.locations);
+  if (update.sessionUpdate === "tool_call_update" && !TOUCH_UPDATE_KINDS.has(kind) && !hasPayload) {
+    return EMPTY_TOUCHED;
+  }
+  if (kind === "read" || kind === "edit" || kind === "search") {
+    return extractTouchedReposFromFileUpdate(update, true);
+  }
+  const title = typeof update.title === "string" ? update.title : undefined;
+  const fromTitle = title && kind === "execute" ? extractTouchedReposFromCommand(title) : EMPTY_TOUCHED;
+  const rawCommand = commandFromRawInput(update.rawInput);
+  const fromCommand = rawCommand && rawCommand !== title ? extractTouchedReposFromCommand(rawCommand) : EMPTY_TOUCHED;
+  const fromExecute = mergeTouchedRepos(fromTitle, fromCommand);
+  if (kind === "execute") {
+    return fromExecute;
+  }
+  // `tool_call_update` without `kind`: may carry either a streamed shell command or streamed file path fields.
+  const fromFile = extractTouchedReposFromFileUpdate(update, false);
+  return mergeTouchedRepos(fromExecute, fromFile);
 }

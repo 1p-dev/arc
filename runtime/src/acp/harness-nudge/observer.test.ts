@@ -174,15 +174,17 @@ describe("what the observer sees", () => {
     });
 
     // Already searched repo (via -R, -C, or worktree path) is not flagged.
-    observer.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
-    observer.heard(call("git -C ~/workspace/.worktrees/T-1212-r2 status", "execute"));
+    observer.heard(call("gh pr diff 1265 -R 1p-dev/arc", "execute"));
+    observer.heard(call("git -C ~/workspace/.worktrees/T-1212-r2 diff", "execute"));
     expect(observer.view.unsearchedRepos).toBeUndefined();
 
-    // Non-git commands are untouched.
+    // Non-git and metadata-only commands are untouched.
     observer.heard(call("pnpm --dir runtime test", "execute"));
+    observer.heard(call("gh pr list --repo Acme-Org/Acme.Orders --state open --limit 10", "execute"));
+    observer.heard(call("git -C ~/repos/Acme.Orders.Coop status", "execute"));
     expect(observer.view.unsearchedRepos).toBeUndefined();
 
-    // Moving to a second unsearched repo flags it.
+    // Moving to a second unsearched repo flags it (on code read/diff).
     observer.heard(call("git -C ~/repos/Acme.Orders.Coop diff", "execute"));
     expect(observer.view.unsearchedRepos).toEqual([{ display: "Acme.Orders.Coop", bare: "acme.orders.coop" }]);
 
@@ -196,10 +198,10 @@ describe("what the observer sees", () => {
     });
     expect(observer.view.unsearchedRepos).toBeUndefined();
 
-    // Compaction clears the searched set so touching 1p-dev/arc again re-arms R2.
+    // Compaction clears the searched set so touching 1p-dev/arc code again re-arms R2.
     observer.heard({ sessionUpdate: "tool_call", toolCallId: "c2", title: "Compact conversation", kind: "think" });
     expect(observer.view.generation).toBe(1);
-    observer.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    observer.heard(call("gh pr diff 1265 -R 1p-dev/arc", "execute"));
     expect(observer.view.unsearchedRepos).toEqual([{ display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" }]);
   });
 
@@ -218,7 +220,7 @@ describe("what the observer sees", () => {
       }),
     });
     expect(observer.view.searchedInGeneration).toBe(true);
-    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
+    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
     expect(observer.view.unsearchedRepos).toBeUndefined();
 
     // Usage drop to under half signals compaction, forgets the searched set, and resets searchedInGeneration, while
@@ -226,7 +228,7 @@ describe("what the observer sees", () => {
     observer.heard(usage(120_000));
     expect(observer.view.generation).toBe(1);
     expect(observer.view.searchedInGeneration).toBeUndefined();
-    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
+    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
     expect(observer.view.unsearchedRepos).toEqual([{ display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" }]);
 
     // Listing named_sources does not mark searchedInGeneration; a plain search does.
@@ -261,9 +263,23 @@ describe("what the observer sees", () => {
 
     // Absorbing connected repos never marks anything searched, but upgrades bare paths to canonical owner/repo.
     observer.absorbKnownRepos(["1p-dev/arc", "Acme-Org/Acme.Shops.Coop"]);
-    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
-    observer.heard(call("gh pr view 1274 -R 1p-dev/arc", "execute"));
+    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    observer.heard(call("gh pr diff 1274 -R 1p-dev/arc", "execute"));
     expect(observer.view.unsearchedRepos).toEqual([{ display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" }]);
+
+    // File read tool calls in a clone also flag unsearched repos using canonical owner/repo.
+    observer.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "r-coop",
+      title: "File repos/Acme.Shops.Coop/docs/technical.md",
+      kind: "read",
+      status: "pending",
+    });
+    expect(observer.view.unsearchedRepos).toContainEqual({
+      display: "Acme-Org/Acme.Shops.Coop",
+      full: "acme-org/acme.shops.coop",
+      bare: "acme.shops.coop",
+    });
 
     // Discovering a second owner for the same bare name reverts a bare touch back to unresolved while keeping explicit full.
     observer.heard(call("git -C ~/repos/fold diff", "execute"));

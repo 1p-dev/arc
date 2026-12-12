@@ -96,6 +96,35 @@ function hasNonEmptyReplyText(update: Fields): boolean {
   return typeof content.text === "string" && content.text.trim().length > 0;
 }
 
+function isRepoTouchKind(kind: unknown): boolean {
+  return kind === "execute" || kind === "read" || kind === "edit" || kind === "search";
+}
+
+function rawInputSignature(raw: unknown): string {
+  if (typeof raw === "string") {
+    return raw;
+  }
+  if (!isFields(raw)) {
+    return "";
+  }
+  for (const key of [
+    "command",
+    "CommandLine",
+    "file_path",
+    "Path",
+    "path",
+    "TargetFile",
+    "SearchPath",
+    "DirectoryPath",
+  ]) {
+    const val = raw[key];
+    if (typeof val === "string") {
+      return val;
+    }
+  }
+  return "";
+}
+
 /** One harness session's view, as its updates come. */
 export class HarnessNudgeObserver {
   private callsSinceSearch = 0;
@@ -179,9 +208,9 @@ export class HarnessNudgeObserver {
       }
       return;
     }
-    // A call starts with its `tool_call`; its `tool_call_update`s only change it (e.g. streamed command `rawInput`).
+    // A call starts with its `tool_call`; its `tool_call_update`s only change it (e.g. streamed command/path `rawInput`).
     if (update.sessionUpdate !== "tool_call") {
-      if (update.kind === "execute" || update.rawInput !== undefined) {
+      if (isRepoTouchKind(update.kind) || update.rawInput !== undefined || Array.isArray(update.locations)) {
         this.recordTouchedRepos(update);
       }
       return;
@@ -202,7 +231,7 @@ export class HarnessNudgeObserver {
     if (this.callsSinceSearch > HUNT_AFTER_CALLS && isHuntingCall(update)) {
       this.hunting = true;
     }
-    if (update.kind === "execute") {
+    if (isRepoTouchKind(update.kind)) {
       this.recordTouchedRepos(update);
     }
   }
@@ -235,28 +264,20 @@ export class HarnessNudgeObserver {
     const id = typeof update.toolCallId === "string" ? update.toolCallId : undefined;
     if (id) {
       const title = typeof update.title === "string" ? update.title : "";
-      const raw = update.rawInput;
-      const rawCmd =
-        typeof raw === "string"
-          ? raw
-          : isFields(raw)
-            ? typeof raw.command === "string"
-              ? raw.command
-              : typeof raw.CommandLine === "string"
-                ? raw.CommandLine
-                : ""
-            : "";
+      const rawSig = rawInputSignature(update.rawInput);
+      const locSig = Array.isArray(update.locations) ? String(update.locations.length) : "";
+      const sig = locSig ? `${rawSig}\0${locSig}` : rawSig;
       if (
         update.sessionUpdate === "tool_call_update" &&
         id === this.lastExecuteId &&
         title === this.lastExecuteTitle &&
-        rawCmd === this.lastExecuteRaw
+        sig === this.lastExecuteRaw
       ) {
         return;
       }
       this.lastExecuteId = id;
       this.lastExecuteTitle = title;
-      this.lastExecuteRaw = rawCmd;
+      this.lastExecuteRaw = sig;
     }
     const touched = extractTouchedReposFromUpdate(update);
     if (touched.length === 0) {
