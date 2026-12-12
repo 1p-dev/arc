@@ -179,11 +179,7 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     addSubagentRunForTests(run);
 
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({
-      cfg,
-      agentSessionKey: LEAD,
-      reach: "descendants",
-    });
+    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
     const killed = await killControlledSubagentRun({ cfg, controller, entry: run });
     expect(killed.status).toBe("ok");
 
@@ -201,12 +197,7 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
   });
 
   it("sweep guard drops 3 unrevoked expired notices on an already-halted session quietly and logs each drop", async () => {
-    await seedSession(WORKER, {
-      label: "runner-98",
-      spawnedBy: LEAD,
-      haltedAt: NOW + 1000,
-      haltedBy: LEAD,
-    });
+    await seedSession(WORKER, { label: "runner-98", spawnedBy: LEAD, haltedAt: NOW + 1000, haltedBy: LEAD });
     const eps = [mintFor(WORKER), mintFor(WORKER), mintFor(WORKER)];
 
     const swept = runSweep(EXPIRES_AFTER_DEFAULT);
@@ -222,12 +213,7 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
   });
 
   it("refuses a live POST to a halted session's notice URL with 410, delivers no turn, and revokes the row", async () => {
-    await seedSession(WORKER, {
-      label: "runner-98",
-      spawnedBy: LEAD,
-      haltedAt: NOW + 1000,
-      haltedBy: LEAD,
-    });
+    await seedSession(WORKER, { label: "runner-98", spawnedBy: LEAD, haltedAt: NOW + 1000, haltedBy: LEAD });
     const ep = mintFor(WORKER);
     const deliverSessionNotice = vi.fn(async () => ({ status: "queued" }));
 
@@ -277,11 +263,7 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     };
     addSubagentRunForTests(run);
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({
-      cfg,
-      agentSessionKey: LEAD,
-      reach: "descendants",
-    });
+    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
     await killControlledSubagentRun({ cfg, controller, entry: run });
     expect(typeof loadSessionEntry(WORKER).entry?.haltedAt).toBe("number");
 
@@ -353,11 +335,7 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     };
     addSubagentRunForTests(run);
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({
-      cfg,
-      agentSessionKey: LEAD,
-      reach: "descendants",
-    });
+    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
     await killControlledSubagentRun({ cfg, controller, entry: run });
 
     expect(resolveWaitRef(WORKER, wait, { project: null, nowMs: NOW })).toBe("ended");
@@ -373,16 +351,8 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
 
     await seedSession(LEAD, { label: "top-lead" });
     await seedSession(BRANCH_LEAD, { label: "branch-lead", spawnedBy: LEAD, reportsTo: LEAD });
-    await seedSession(IDLE_CHILD, {
-      label: "idle-child",
-      spawnedBy: BRANCH_LEAD,
-      reportsTo: BRANCH_LEAD,
-    });
-    await seedSession(DONE_CHILD, {
-      label: "done-child",
-      spawnedBy: BRANCH_LEAD,
-      reportsTo: BRANCH_LEAD,
-    });
+    await seedSession(IDLE_CHILD, { label: "idle-child", spawnedBy: BRANCH_LEAD, reportsTo: BRANCH_LEAD });
+    await seedSession(DONE_CHILD, { label: "done-child", spawnedBy: BRANCH_LEAD, reportsTo: BRANCH_LEAD });
 
     const insert = getChatCatalogDb().prepare(
       `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
@@ -421,11 +391,7 @@ describe("T-1212: run_notice cancellation, sweep guard, live POST guard, resume,
     addSubagentRunForTests(branchRun);
 
     const cfg = loadSessionEntry(LEAD).cfg;
-    const controller = resolveSubagentController({
-      cfg,
-      agentSessionKey: LEAD,
-      reach: "descendants",
-    });
+    const controller = resolveSubagentController({ cfg, agentSessionKey: LEAD, reach: "descendants" });
     const killed = await killControlledSubagentRun({ cfg, controller, entry: branchRun });
     expect(killed.status).toBe("ok");
 

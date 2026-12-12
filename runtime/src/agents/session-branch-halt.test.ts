@@ -28,12 +28,7 @@ const quietLog = (): TaggedLogger => ({ info: vi.fn(), warn: vi.fn() }) as unkno
 function harness(overrides: Partial<BranchHaltDeps> = {}) {
   const quieted: Array<{ sessionKey: string; haltedAtMs: number }> = [];
   const recorded: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
-  const marked: Array<{
-    sessionKey: string;
-    haltedAt: number;
-    haltedBy: string;
-    wakes?: unknown[];
-  }> = [];
+  const marked: Array<{ sessionKey: string; haltedAt: number; haltedBy: string; wakes?: unknown[] }> = [];
   const commandsEndedFor: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
   const deps: BranchHaltDeps = {
     markHalted: async (sessionKey, halt) => {
@@ -68,11 +63,7 @@ function harness(overrides: Partial<BranchHaltDeps> = {}) {
 const commands = (report: { ended?: string[]; notEnded?: string[] } = {}) => {
   const ended = report.ended ?? [];
   const notEnded = report.notEnded ?? [];
-  return {
-    marked: ended.length + notEnded.length,
-    end: async () => ({ ended, notEnded }),
-    dropOwedExits: vi.fn(),
-  };
+  return { marked: ended.length + notEnded.length, end: async () => ({ ended, notEnded }), dropOwedExits: vi.fn() };
 };
 
 const noticeFor = (recorded: Array<{ sessionKey: string; text: string }>, key: string) =>
@@ -115,12 +106,7 @@ describe("a manager's stop halts its branch", () => {
         schedule: { kind: "at" as const, at: new Date(STOPPED_AT + 600_000).toISOString() },
         sessionTarget: `session:${LEAD}` as const,
         wakeMode: "now" as const,
-        payload: {
-          kind: "sessionInput" as const,
-          systemMessage: "Report.",
-          uiMessage: "Report",
-          maxRuns: 1,
-        },
+        payload: { kind: "sessionInput" as const, systemMessage: "Report.", uiMessage: "Report", maxRuns: 1 },
       },
     };
     const { deps, marked } = harness({
@@ -194,12 +180,7 @@ describe("a manager's stop halts its branch", () => {
     });
 
     expect(noticeFor(recorded, LEAD)).toBe(
-      buildManagerStopNotice({
-        stopper: '"main"',
-        manager: '"main"',
-        managerIsStopper: true,
-        stoppedAtMs: STOPPED_AT,
-      }),
+      buildManagerStopNotice({ stopper: '"main"', manager: '"main"', managerIsStopper: true, stoppedAtMs: STOPPED_AT }),
     );
     const worker = noticeFor(recorded, WORKER);
     expect(worker).toContain('"main", above you, stopped the branch');
@@ -377,11 +358,7 @@ describe("a manager's stop halts its branch", () => {
           throw new Error("registry unavailable");
         }
         return sessionKey === DONE
-          ? {
-              marked: 1,
-              end: async () => Promise.reject(new Error("supervisor gone")),
-              dropOwedExits: () => {},
-            }
+          ? { marked: 1, end: async () => Promise.reject(new Error("supervisor gone")), dropOwedExits: () => {} }
           : commands();
       },
     });
