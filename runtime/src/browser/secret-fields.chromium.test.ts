@@ -164,7 +164,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           "--password-store=basic",
           "about:blank",
         ],
-        { stdio: ["ignore", "pipe", "pipe"] },
+        { stdio: ["ignore", "pipe", "pipe"], detached: true },
       );
 
       const wsUrl = await new Promise<string>((resolve, reject) => {
@@ -198,11 +198,19 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         await closePlaywrightBrowserConnection({ cdpUrl }).catch(() => {});
       }
       if (chromeProc && chromeProc.exitCode === null && !chromeProc.killed) {
-        chromeProc.kill("SIGKILL");
+        try {
+          if (chromeProc.pid) {
+            process.kill(-chromeProc.pid, "SIGKILL");
+          } else {
+            chromeProc.kill("SIGKILL");
+          }
+        } catch {
+          chromeProc.kill("SIGKILL");
+        }
         await new Promise<void>((resolve) => chromeProc.once("exit", () => resolve()));
       }
       if (userDataDir) {
-        fs.rmSync(userDataDir, { recursive: true, force: true });
+        fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
       await new Promise<void>((resolve) => fixture?.close(() => resolve()));
     }, 30_000);
