@@ -65,6 +65,12 @@ export type HarnessNudgesDeps = {
   initialDrift?: () => HarnessDriftState;
   /** Persists updated drift progress (`flush: true` when a drift nudge fires, `false` when buffered for turn end). */
   persistDrift?: (state: HarnessDriftState, options: { flush: boolean }) => void;
+  /**
+   * Lazy fallback to `#1265`'s server-side `SessionEntry.searchedRepos`, called only at a seam when R2 is due in
+   * generation 0 or after a real memory search in the current generation (covers resumed sessions, automatic
+   * searches reaching `1p-dev/arc`, Fold-ref `sources` searches, and adapters that omit `rawInput`).
+   */
+  readSearchedRepos?: () => readonly string[];
 };
 
 /** How long a seam waits for a call the harness may have started right after it. */
@@ -216,9 +222,28 @@ export class HarnessNudges {
     if (this.deps.callsInFlight() > 0) {
       return;
     }
-    const rule = dueNudge(view, this.ledger, this.definition);
+    let currentView = view;
+    let rule = dueNudge(currentView, this.ledger, this.definition);
+    if (
+      rule?.id === "R2" &&
+      (currentView.generation === 0 || currentView.searchedInGeneration) &&
+      this.deps.readSearchedRepos
+    ) {
+      try {
+        const stored = this.deps.readSearchedRepos();
+        if (stored.length > 0) {
+          this.observer.absorbSearchedRepos(stored);
+          currentView = this.observer.view;
+          rule = dueNudge(currentView, this.ledger, this.definition);
+        }
+      } catch (error) {
+        log.warn(
+          `evt=harness-nudge-searched-repos-read-failed session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+        );
+      }
+    }
     if (rule) {
-      await this.sendMemoryRule(rule, view);
+      await this.sendMemoryRule(rule, currentView);
       return;
     }
     // Separate from memory/compaction nudges (Frank, 2 Dec 2026): only runs when no memory/compaction rule fired on
@@ -241,8 +266,8 @@ export class HarnessNudges {
       outcome = await this.deps.deliver({
         sessionKey: this.sessionKey,
         rule: rule.id,
-        harnessText: harnessNudgeText(rule, view),
-        chatText: rule.text(view),
+        harnessText: harnessNudgeText(rule, view, this.ledger),
+        chatText: rule.text(view, this.ledger),
       });
     } catch (error) {
       log.warn(

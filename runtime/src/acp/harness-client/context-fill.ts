@@ -61,17 +61,50 @@ export function readHarnessContextFill(entry: Pick<SessionEntry, "harnessContext
   } satisfies HarnessContextFill;
 }
 
+function rawInputRecord(raw: unknown): Fields | undefined {
+  if (isFields(raw)) {
+    return raw;
+  }
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return isFields(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Whether an ACP session update is the harness's call to Arc's `context_search`, by the title its definition declares
  * (`acp.memorySearchCall`); the memory nudges read the same (`acp/harness-nudge/observer.ts`).
  */
 export function isMemorySearchCall(definition: Pick<HarnessDefinition, "acp">, update: unknown): boolean {
-  const title = definition.acp.memorySearchCall?.title;
-  if (!title || !isFields(update)) {
+  const spec = definition.acp.memorySearchCall;
+  if (!spec || !isFields(update)) {
     return false;
   }
   const call = update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update";
-  return call && typeof update.title === "string" && update.title.trim() === title;
+  if (!call || typeof update.title !== "string") {
+    return false;
+  }
+  const trimmed = update.title.trim();
+  if (trimmed === spec.title) {
+    return true;
+  }
+  if (!spec.alternateTitles?.includes(trimmed)) {
+    return false;
+  }
+  if (!spec.serverField) {
+    return true;
+  }
+  const input = rawInputRecord(update.rawInput);
+  return input?.[spec.serverField.field] === spec.serverField.value;
 }
 
 export type HarnessContextFillDeps = {
@@ -80,6 +113,8 @@ export type HarnessContextFillDeps = {
   write?: (sessionKey: string, fill: HarnessContextFill) => Promise<void>;
   /** The fill the row holds when the session opens here (a restart keeps the count); the row by default. */
   read?: (sessionKey: string) => HarnessContextFill | undefined;
+  /** Reads `#1265`'s `SessionEntry.searchedRepos` lazily when R2 checks an unsearched repo; the row by default. */
+  readSearchedRepos?: (sessionKey: string) => readonly string[];
 };
 
 /** One harness session's fill, as its updates come. */
@@ -179,6 +214,11 @@ export class HarnessContextFillRecorder {
     }
   }
 
+  /** Reads `#1265`'s server-side `SessionEntry.searchedRepos` on demand (never called on every update). */
+  readSearchedRepos(): readonly string[] {
+    return (this.deps.readSearchedRepos ?? readStoredSearchedRepos)(this.sessionKey);
+  }
+
   /** One of Arc's turns ended: it counts, and the fill is written on the row. */
   async turnEnded(): Promise<void> {
     const fill = { ...this.current() };
@@ -194,6 +234,16 @@ function readStoredFill(sessionKey: string): HarnessContextFill | undefined {
     return readHarnessContextFill(SessionStore.get(storePath, sessionKey));
   } catch {
     return undefined;
+  }
+}
+
+function readStoredSearchedRepos(sessionKey: string): readonly string[] {
+  try {
+    const { storePath } = resolveSessionStorePathForAcp({ sessionKey });
+    const repos = SessionStore.get(storePath, sessionKey)?.searchedRepos;
+    return Array.isArray(repos) ? [...repos] : [];
+  } catch {
+    return [];
   }
 }
 

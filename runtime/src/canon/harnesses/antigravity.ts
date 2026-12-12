@@ -185,10 +185,14 @@ export const ANTIGRAVITY_HARNESS = {
       seen: "agy 1.5.18, Arc's transcript of a live session and agy's own conversation records, 26 Nov 2026",
     },
     // An MCP tool's call is titled `Run mcp_<server>_<tool>`, kind `other` (Arc's transcripts of agy-pc, 1,701 such
-    // calls up to 30 Nov 2026), and Arc's MCP is listed as `player-one` (`ARC_MCP_SERVER_NAME`).
+    // calls up to 30 Nov 2026), or `MCP Tool <tool>`, kind `execute`, with `rawInput.ServerName === "player-one"` when
+    // invoked through agy's lazy `call_mcp_tool` wrapper (Arc's transcripts of agy-pc, 12 Dec 2026); Arc's MCP is
+    // listed as `player-one` (`ARC_MCP_SERVER_NAME`).
     memorySearchCall: {
       title: "Run mcp_player-one_context_search",
-      seen: "agy 1.5.18, Arc's transcripts, 30 Nov 2026",
+      alternateTitles: ["MCP Tool context_search"],
+      serverField: { field: "ServerName", value: "player-one" },
+      seen: "agy 1.5.18 (`Run mcp_player-one_context_search`, 30 Nov 2026) and lazy `call_mcp_tool` (`MCP Tool context_search`, 12 Dec 2026)",
     },
     // For the memory nudges (`acp/harness-nudge/`): it sends `usage_update { used, size }` (the 27 Nov wire trace),
     // but no compaction over ACP and no point it compacts at. Its binary has compaction internally
