@@ -654,4 +654,176 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       await routerB.close();
     }
   });
+
+  it("keeps the key working on a different-router address change with the same key (PROBE-E) and on moving back A -> B -> A (PROBE-F)", async () => {
+    const KEY_B = "cpa-fake-wire-key-router-b-ef"; // secret-scan-ok: synthetic test fixture
+    const routerB = await startFakeRouter(new Set([KEY_ONE, KEY_B]));
+    try {
+      const keyOneA = await captureKey("Router A key one", KEY_ONE);
+      const [ok1] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+          credentialRef: keyOneA.ref,
+          projectId: "project-a",
+          requestedBy: "main",
+        },
+        operatorClient,
+      );
+      expect(ok1).toBe(true);
+
+      await updateAuthProfileStoreWithLock({
+        agentDir,
+        accountWrite: true,
+        updater: (store) => {
+          const virtualCred: VirtualAccountCredential = {
+            type: "api_key",
+            provider: "anthropic",
+            keyRef: { ...keyOneA.ref },
+            accountKind: "subscription",
+            servedModels: ["claude-sonnet-5-5"],
+            servedKinds: ["chat"],
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a1",
+              ref: "anthropic-a1.json",
+              label: "CLIProxyAPI",
+            },
+          };
+          store.profiles["anthropic:via:cliproxy:a1"] = virtualCred;
+          return true;
+        },
+      });
+
+      const sendVirtualCall = async () => {
+        const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+        const resolved = await resolveApiKeyForProvider({
+          provider: "anthropic",
+          profileId: "anthropic:via:cliproxy:a1",
+          store,
+          agentDir,
+          cfg: {},
+        });
+        const transport = resolveOutboundTransport(
+          store,
+          "anthropic:via:cliproxy:a1",
+          "anthropic/claude-sonnet-5-5",
+          "chat",
+          { clientToken: resolved.apiKey }, // secret-scan-ok: runtime credential under test
+        );
+        expect(transport.ok && transport.mode === "virtual").toBe(true);
+        if (!transport.ok || transport.mode !== "virtual") {
+          throw new Error("expected virtual transport");
+        }
+        const res = await transport.fetch(`${transport.baseUrl}/messages`, {
+          method: "POST",
+          headers: {
+            ...transport.headers,
+            Authorization: `Bearer ${transport.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ model: transport.wireModelId, messages: [] }),
+        });
+        return res.status;
+      };
+
+      // Initial call at router A with KEY_ONE -> 200.
+      routerA.seenAuthHeaders.length = 0;
+      expect(await sendVirtualCall()).toBe(200);
+      expect(routerA.seenAuthHeaders.at(-1)?.auth).toBe(`Bearer ${KEY_ONE}`);
+
+      // PROBE-E: Move to router B keeping the SAME key value KEY_ONE (new hostname for same router).
+      const [, getE] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const fpE = (getE as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
+      const keyOneB = await captureKey("Router B same key one", KEY_ONE);
+      const [okE] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
+          credentialRef: keyOneB.ref,
+          projectId: "project-a",
+          requestedBy: "main",
+          acknowledgeReplace: fpE,
+        },
+        operatorClient,
+      );
+      expect(okE).toBe(true);
+      expect(resolveRouterKeyState(KEY_ONE, "cliproxy:default")).toEqual({ status: "active" });
+      expect(swapRetiredRouterKey({ apiKey: KEY_ONE })).toEqual({ apiKey: KEY_ONE });
+      routerB.seenAuthHeaders.length = 0;
+      expect(await sendVirtualCall()).toBe(200);
+      expect(routerB.seenAuthHeaders.at(-1)?.auth).toBe(`Bearer ${KEY_ONE}`);
+
+      // PROBE-F: First move back to router A (KEY_ONE), then replace to router B with a DIFFERENT key (KEY_B,
+      // which retires KEY_ONE with no successor), then move back to router A with KEY_ONE (which un-retires KEY_ONE).
+      const [, getResetA] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const fpResetA = (getResetA as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
+      const keyOneResetA = await captureKey("Router A reset key one", KEY_ONE);
+      const [okResetA] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+          credentialRef: keyOneResetA.ref,
+          projectId: "project-a",
+          requestedBy: "main",
+          acknowledgeReplace: fpResetA,
+        },
+        operatorClient,
+      );
+      expect(okResetA).toBe(true);
+
+      const [, getF1] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const fpF1 = (getF1 as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
+      const keyBItem = await captureKey("Router B key B", KEY_B);
+      const [okF1] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerB.baseUrl },
+          credentialRef: keyBItem.ref,
+          projectId: "project-a",
+          requestedBy: "main",
+          acknowledgeReplace: fpF1,
+        },
+        operatorClient,
+      );
+      expect(okF1).toBe(true);
+      expect(resolveRouterKeyState(KEY_ONE, "cliproxy:default")).toEqual({
+        status: "retired_no_successor",
+        connectionProfileId: "cliproxy:default",
+      });
+      routerB.seenAuthHeaders.length = 0;
+      expect(await sendVirtualCall()).toBe(200);
+      expect(routerB.seenAuthHeaders.at(-1)?.auth).toBe(`Bearer ${KEY_B}`);
+
+      // Move back to router A with KEY_ONE -> un-retires KEY_ONE and retires KEY_B.
+      const [, getF2] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const fpF2 = (getF2 as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
+      const keyOneBack = await captureKey("Router A key one back", KEY_ONE);
+      const [okF2] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+          credentialRef: keyOneBack.ref,
+          projectId: "project-a",
+          requestedBy: "main",
+          acknowledgeReplace: fpF2,
+        },
+        operatorClient,
+      );
+      expect(okF2).toBe(true);
+      expect(resolveRouterKeyState(KEY_ONE, "cliproxy:default")).toEqual({ status: "active" });
+      expect(resolveRouterKeyState(KEY_B, "cliproxy:default")).toEqual({
+        status: "retired_no_successor",
+        connectionProfileId: "cliproxy:default",
+      });
+      expect(() => swapRetiredRouterKey({ apiKey: KEY_B })).toThrow(RouterKeyRetiredError);
+
+      routerA.seenAuthHeaders.length = 0;
+      expect(await sendVirtualCall()).toBe(200);
+      expect(routerA.seenAuthHeaders.at(-1)?.auth).toBe(`Bearer ${KEY_ONE}`);
+    } finally {
+      await routerB.close();
+    }
+  });
 });

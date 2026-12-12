@@ -120,4 +120,22 @@ describe("router key rotation map", () => {
     forgetRouterKeyRotation(CONN);
     expect(resolveRouterKeyState(NEW, CONN)).toEqual({ status: "active" });
   });
+
+  it("keeps the key active on an address move with the same key, and un-retires a key moved back (P1)", () => {
+    // Same key on a new hostname: never retired.
+    recordRouterKeyRetired({ connectionProfileId: CONN, retiredKey: OLD, currentKey: OLD });
+    expect(resolveRouterKeyState(OLD, CONN)).toEqual({ status: "active" });
+    expect(swapRetiredRouterKey({ apiKey: OLD })).toEqual({ apiKey: OLD });
+
+    // A(OLD) -> B(NEW) -> A(OLD): OLD is un-retired and active again, while NEW is now retired.
+    recordRouterKeyRetired({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    expect(resolveRouterKeyState(OLD, CONN)).toEqual({ status: "retired_no_successor", connectionProfileId: CONN });
+    expect(resolveRouterKeyState(NEW, CONN)).toEqual({ status: "active" });
+
+    recordRouterKeyRetired({ connectionProfileId: CONN, retiredKey: NEW, currentKey: OLD });
+    expect(resolveRouterKeyState(OLD, CONN)).toEqual({ status: "active" });
+    expect(swapRetiredRouterKey({ apiKey: OLD })).toEqual({ apiKey: OLD });
+    expect(resolveRouterKeyState(NEW, CONN)).toEqual({ status: "retired_no_successor", connectionProfileId: CONN });
+    expect(() => swapRetiredRouterKey({ apiKey: NEW })).toThrow(RouterKeyRetiredError);
+  });
 });

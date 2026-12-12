@@ -96,24 +96,50 @@ export function recordRouterKeyRotation(params: {
 }
 
 /**
- * Record that `retiredKey` was retired for `connectionProfileId` with NO successor to swap it to
- * (for example, the connection moved to a different router address, T-1212). Every previously retired
- * key for this connection also loses its successor so send paths fail closed instead of forwarding an
- * old router's key to a new router (or vice versa).
+ * Record a router address/endpoint move for `connectionProfileId` (T-1212).
+ *
+ * - Drops any active same-router swap (`current = undefined`) so no previously retired key is rewritten
+ *   to carry the new router's key.
+ * - Un-retires `currentKey` (if provided) so keeping the same key on a new hostname or moving back to an
+ *   earlier router/key (`A(K1) -> B(KB) -> A(K1)`) immediately works without a restart.
+ * - Retires `retiredKey` with no successor ONLY when it differs from `currentKey`, so an in-flight call
+ *   carrying an old router's key fails closed instead of reaching the new router.
  */
-export function recordRouterKeyRetired(params: { connectionProfileId: string; retiredKey: string }): void {
+export function recordRouterKeyRetired(params: {
+  connectionProfileId: string;
+  retiredKey?: string;
+  currentKey?: string;
+}): void {
   const connection = params.connectionProfileId.trim();
-  const retiredKey = params.retiredKey.trim();
-  if (!connection || !retiredKey) {
+  const retiredKey = params.retiredKey?.trim() ?? "";
+  const currentKey = params.currentKey?.trim() ?? "";
+  if (!connection) {
     return;
   }
   const { byRetired, byConnection } = state();
-  const entry = byConnection.get(connection) ?? { current: undefined, retired: new Set<string>() };
-  const retiredPrint = routerKeyFingerprint(retiredKey);
+  const existing = byConnection.get(connection);
+  const entry: ConnectionRotation = existing ?? { current: undefined, retired: new Set<string>() };
   entry.current = undefined;
-  entry.retired.add(retiredPrint);
-  byConnection.set(connection, entry);
-  byRetired.set(retiredPrint, connection);
+
+  const currentPrint = currentKey ? routerKeyFingerprint(currentKey) : undefined;
+  if (currentPrint) {
+    entry.retired.delete(currentPrint);
+    if (byRetired.get(currentPrint) === connection) {
+      byRetired.delete(currentPrint);
+    }
+  }
+
+  const retiredPrint = retiredKey ? routerKeyFingerprint(retiredKey) : undefined;
+  if (retiredPrint && retiredPrint !== currentPrint) {
+    entry.retired.add(retiredPrint);
+    byRetired.set(retiredPrint, connection);
+  }
+
+  if (entry.retired.size > 0) {
+    byConnection.set(connection, entry);
+  } else {
+    byConnection.delete(connection);
+  }
 }
 
 /** Drop everything held for `connectionProfileId` (its router connection was removed). */

@@ -1962,38 +1962,41 @@ export const providersHandlers: GatewayRequestHandlers = {
         "connect",
       );
       if (isCliProxyConnect && hadExistingRouterProfile) {
+        let nextRouterKey: string | undefined;
+        try {
+          // Resolving on the updated store also binds the new key to `nextBaseUrl`.
+          const resolvedNext = await resolveApiKeyForProfile({
+            cfg: loadConfig(),
+            store: authStore,
+            profileId,
+            agentDir,
+          });
+          nextRouterKey = resolvedNext?.apiKey?.trim() || undefined;
+        } catch {
+          nextRouterKey = undefined;
+        }
         if (change.endpointOrTypeChanged) {
-          // Different router: retire the old router's key with no successor so in-flight runs
-          // holding the old key fail closed instead of sending it to the new router (and never
-          // send the new router's key to the old router).
-          if (previousRouterKey) {
-            recordRouterKeyRetired({ connectionProfileId: profileId, retiredKey: previousRouterKey });
-          } else {
-            forgetRouterKeyRotation(profileId);
-          }
-        } else {
-          let nextRouterKey: string | undefined;
-          try {
-            // Resolving on the updated store also binds the new key to `nextBaseUrl`.
-            const resolvedNext = await resolveApiKeyForProfile({
-              cfg: loadConfig(),
-              store: authStore,
-              profileId,
-              agentDir,
-            });
-            nextRouterKey = resolvedNext?.apiKey?.trim() || undefined;
-          } catch {
-            nextRouterKey = undefined;
-          }
-          if (previousRouterKey && nextRouterKey && previousRouterKey !== nextRouterKey) {
-            recordRouterKeyRotation({
+          // Different router: un-retire `nextRouterKey` (so keeping the same key on a new hostname or
+          // moving back A -> B -> A works) and retire `previousRouterKey` with no successor only when it
+          // differs from `nextRouterKey` (so in-flight runs fail closed instead of leaking router A's key
+          // to router B).
+          if (previousRouterKey || nextRouterKey) {
+            recordRouterKeyRetired({
               connectionProfileId: profileId,
-              retiredKey: previousRouterKey,
-              currentKey: nextRouterKey,
+              ...(previousRouterKey ? { retiredKey: previousRouterKey } : {}),
+              ...(nextRouterKey ? { currentKey: nextRouterKey } : {}),
             });
           } else {
             forgetRouterKeyRotation(profileId);
           }
+        } else if (previousRouterKey && nextRouterKey && previousRouterKey !== nextRouterKey) {
+          recordRouterKeyRotation({
+            connectionProfileId: profileId,
+            retiredKey: previousRouterKey,
+            currentKey: nextRouterKey,
+          });
+        } else {
+          forgetRouterKeyRotation(profileId);
         }
       }
       if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
