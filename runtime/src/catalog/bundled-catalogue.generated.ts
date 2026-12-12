@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 232,
+  "revision": 233,
   "news": null,
   "newsHistory": [
     {
@@ -48,13 +48,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "f1dcc77b216cb6056093d59e872631ec409815de60dea8fae9af65f4c99049cc",
-      "url": "openai.f1dcc77b216cb605.json"
+      "sha256": "14874a7861eb3c459b5d6bbe29addcbc2c33b948e28b0e55094951f79f582075",
+      "url": "openai.14874a7861eb3c45.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "3aa25e9b8f60dc116689e888d3a877ea285a55400e11ffc68dbb73a4aca35f4e",
-      "url": "openai-codex.3aa25e9b8f60dc11.json"
+      "sha256": "95a5711c85edcb17576089a83350ccd11057556c546c6d8bd92b931a6d5271cd",
+      "url": "openai-codex.95a5711c85edcb17.json"
     },
     {
       "id": "xai",
@@ -577,6 +577,10 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     "gpt-6.2-sol": {
       "name": "GPT-6.2 Sol",
       "reference": "openai/gpt-6.2-sol"
+    },
+    "gpt-6.3-astra": {
+      "name": "GPT-6.3 Astra",
+      "reference": "openai/gpt-6.3-astra"
     },
     "gpt-oss-120b": {
       "name": "gpt-oss-120b",
@@ -1730,9 +1734,68 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsExplicitPromptCacheMode": true
       },
       "releasedAt": "2026-11-17",
-      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price",
-      "description": "GPT-6.2 Astra (17 Nov 2026): OpenAI's frontier model for the hardest reasoning, coding, professional and scientific work, cheaper than GPT-6 Astra. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max that cannot be switched off. $8/$40 per 1M tokens, double input and 1.5 times output above 272K prompt tokens. At four times GPT-6.2 Sol's price, route it at work that earns it.",
+      "tagline": "OpenAI's previous GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price",
+      "description": "GPT-6.2 Astra (17 Nov 2026): OpenAI's previous GPT-6.2 frontier model for the hardest reasoning, coding, professional and scientific work, cheaper than GPT-6 Astra. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max that cannot be switched off. $8/$40 per 1M tokens, double input and 1.5 times output above 272K prompt tokens. At four times GPT-6.2 Sol's price, route it at work that earns it.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+      "knowledgeCutoff": "2026-05-18"
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "family": "gpt-6.3-astra",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "medium",
+        "default": "high",
+        "toggles": {
+          "verbosity": true
+        }
+      },
+      "fast": {
+        "kind": "service-tier",
+        "tier": "priority"
+      },
+      "compat": {
+        "supportsToolSearch": true,
+        "supportsExplicitPromptCacheMode": true
+      },
+      "releasedAt": "2026-12-11",
+      "tagline": "OpenAI's GPT-6.3 flagship frontier tier, at 4x GPT-6.2 Sol's price",
+      "description": "GPT-6.3 Astra (11 Dec 2026): OpenAI's flagship frontier model for complex coding, visual design, research and professional work, with direct audio input and video understanding in the Responses API and 25% faster API serving than GPT-6.2 Astra. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max that cannot be switched off. $8/$40 per 1M tokens ($0.40 cached, $10 30-minute cache write), double input and cache and 1.5 times output above 272K prompt tokens; supports Fast mode (2x) and no Ultrafast mode. At four times GPT-6.2 Sol's price, route it at work that earns it.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
       "knowledgeCutoff": "2026-05-18"
     },
     {
@@ -2545,9 +2608,67 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true
       },
       "releasedAt": "2026-11-17",
-      "tagline": "GPT-6.2 frontier tier on the ChatGPT subscription",
-      "description": "GPT-6.2 Astra (17 Nov 2026) on the ChatGPT subscription surface: OpenAI's frontier model for the hardest reasoning, coding, professional and scientific work. On Plus, Pro, Enterprise and Edu plans in ChatGPT Work and Codex. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price; it draws on the plan fastest.",
+      "tagline": "Previous GPT-6.2 frontier tier on the ChatGPT subscription",
+      "description": "GPT-6.2 Astra (17 Nov 2026) on the ChatGPT subscription surface: OpenAI's previous GPT-6.2 frontier model for the hardest reasoning, coding, professional and scientific work. On Plus, Pro, Enterprise and Edu plans in ChatGPT Work and Codex. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price; it draws on the plan fastest.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+      "knowledgeCutoff": "2026-05-18"
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "family": "gpt-6.3-astra",
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "openai-codex-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 872000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 10,
+        "speed": 4,
+        "speedBasis": "estimate",
+        "cost": 0
+      },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "medium",
+        "default": "high",
+        "toggles": {
+          "verbosity": true
+        }
+      },
+      "fast": {
+        "kind": "service-tier",
+        "tier": "priority"
+      },
+      "compat": {
+        "supportsToolSearch": true
+      },
+      "releasedAt": "2026-12-11",
+      "tagline": "OpenAI's GPT-6.3 flagship tier on the ChatGPT subscription",
+      "description": "GPT-6.3 Astra (11 Dec 2026) on the ChatGPT subscription surface: OpenAI's flagship frontier model for complex coding, visual design, research and professional work, with direct audio and video understanding. Rolling out on Plus, Pro, Business, Edu and Enterprise plans in ChatGPT and Codex, with 3x GPT-6.2 Astra's usage limits on Plus, Pro and Business. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price; it draws on the plan faster than Sol.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
       "knowledgeCutoff": "2026-05-18"
     },
     {

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   HARNESS_JOURNAL_SEARCH_BRIEF,
+  HARNESS_REPO_MEMORY_RULE,
   OPERATOR_MAY_NOT_BE_WATCHING_BRIEF,
 } from "../../acp/control-plane/harness-mcp.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
@@ -181,8 +182,11 @@ describe("a harness agent's hand-over", () => {
     ).systemPrompt;
     const opened = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, real)).systemPrompt;
     for (const prompt of [started, opened]) {
+      expect(prompt).toContain(HARNESS_REPO_MEMORY_RULE);
       expect(prompt).toContain(HARNESS_JOURNAL_SEARCH_BRIEF);
-      expect(prompt.split("`context_search`")).toHaveLength(2);
+      expect(prompt.indexOf(HARNESS_REPO_MEMORY_RULE)).toBeLessThan(prompt.indexOf(HARNESS_JOURNAL_SEARCH_BRIEF));
+      expect(prompt.split(HARNESS_REPO_MEMORY_RULE)).toHaveLength(2);
+      expect(prompt.split(HARNESS_JOURNAL_SEARCH_BRIEF)).toHaveLength(2);
     }
     // Item 3's line comes with a starter only: a chat the operator opened has them in it.
     expect(started).toContain(OPERATOR_MAY_NOT_BE_WATCHING_BRIEF);
@@ -192,6 +196,7 @@ describe("a harness agent's hand-over", () => {
       { agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" },
       { ...real, hasArcMcp: () => false },
     );
+    expect(offline.systemPrompt).not.toContain(HARNESS_REPO_MEMORY_RULE);
     expect(offline.systemPrompt).not.toContain(HARNESS_JOURNAL_SEARCH_BRIEF);
   });
 

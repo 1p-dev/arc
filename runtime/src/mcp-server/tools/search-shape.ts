@@ -50,7 +50,7 @@ export function memorySearchShape(): z.ZodRawShape {
       ),
     sources: z
       .array(z.string())
-      .max(8)
+      .max(10)
       .optional()
       .describe(
         "Memory spaces to search, by ref (as memory_spaces or a hit gives it), or an older name (`fold:<slug>`, a slug). Named spaces take places first. Without it, the spaces whose descriptions fit the query best.",

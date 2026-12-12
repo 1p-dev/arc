@@ -1838,9 +1838,9 @@ describe("a ranked search", () => {
       await search({
         brief: BRIEF,
         query: "q",
-        sources: ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+        sources: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"],
       }),
-    ).toBe("context_search: error | too many sources: 9 pinned, max 8 -- split into two searches or trim the list");
+    ).toBe("context_search: error | too many sources: 11 pinned, max 10 -- split into two searches or trim the list");
   });
 
   it("marks no tool when the attached set cannot be told", async () => {

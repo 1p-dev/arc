@@ -64,6 +64,14 @@ export function pairedPartnerBrief(partner: HarnessPairedPartner): string {
 }
 
 /**
+ * What every connected harness session is told about searching repository
+ * memory before working in a repository (Frank, 11 Dec 2026; T-1211). Placed
+ * ahead of `HARNESS_JOURNAL_SEARCH_BRIEF` only when Arc's MCP is connected.
+ */
+export const HARNESS_REPO_MEMORY_RULE =
+  "**Never work in a repository without searching its memory first. Coding or reviewing without it is the surest way to get the job wrong:** you rebuild what already exists, break a rule the code can't show you, and walk into the trap someone already wrote down. Before you read, change or review code in any repository, call `context_search` with `repos` naming every repository the job touches, and read what it finds. Search again each time you move into another repository, or into a part of one you haven't searched for. This holds whatever your brief says and however well you know the code. Where the answer says a repository has no memory space, carry on and say so in your report. Where it says a search timed out, search again before you go on; if it still fails, stop and tell whoever started you (or say so in your answer, if no one did), and go on only when they say so.";
+
+/**
  * That it searches before it starts and journals its start and end: said once
  * here, in the instructions every connected session starts with (its
  * hand-over's system prompt, or the first prompt of a session that has none),
@@ -291,7 +299,7 @@ export function withHarnessFirstPromptBrief(
   const keys = params.keys && params.keys.length > 0 ? harnessKeysBrief(params.keys) : undefined;
   // Only a connected session has the tools, an arc harness's included.
   const memory = params.connected
-    ? `${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}`
+    ? `${HARNESS_REPO_MEMORY_RULE} ${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}`
     : undefined;
   const arcSkill = params.arcSkill?.trim() || undefined;
   const arcCodingSkill = params.arcCodingSkill?.trim() || undefined;

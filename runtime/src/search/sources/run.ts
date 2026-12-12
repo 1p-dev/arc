@@ -9,7 +9,7 @@
 
 import { withTimeout } from "../../infra/timeout.js";
 import { describeStrandFailure } from "../context-search-shared.js";
-import type { FanOutBucket, PlannedSource, SearchSource, SourceHit, SourceQuery } from "./types.js";
+import type { FanOutBucket, PlannedSource, SearchSource, SourceHit, SourceQuery, TimedOutSource } from "./types.js";
 
 export type SourceRun = {
   /** One per angle, in angle order. */
@@ -20,6 +20,10 @@ export type SourceRun = {
   strandReturnedRows: Set<string>;
   /** Sources whose search failed or refused, once per angle, in fan-out order. */
   rejectedLabels: string[];
+  /** Sources that timed out or were shed for capacity without answering in any angle. */
+  timedOutSources: TimedOutSource[];
+  /** First failure reason per source id for strands that never answered. */
+  failedReasons: Map<string, string>;
   backpressureSkips: number;
 };
 
@@ -66,8 +70,11 @@ export async function runPlannedSources(planned: readonly PlannedSource[], angle
     strandRan: new Set(),
     strandReturnedRows: new Set(),
     rejectedLabels: [],
+    timedOutSources: [],
+    failedReasons: new Map(),
     backpressureSkips: 0,
   };
+  const timedOutBySourceId = new Map<string, TimedOutSource>();
   settled.forEach((outcome, index) => {
     const { angle, source } = searches[index];
     if (outcome.status === "fulfilled") {
@@ -79,10 +86,38 @@ export async function runPlannedSources(planned: readonly PlannedSource[], angle
       return;
     }
     run.rejectedLabels.push(source.ref);
-    if ((outcome.reason as { name?: unknown } | null | undefined)?.name === "GateSkippedError") {
+    const errorName = (outcome.reason as { name?: unknown } | null | undefined)?.name;
+    if (errorName === "GateSkippedError") {
       run.backpressureSkips++;
+      if (!timedOutBySourceId.has(source.ref)) {
+        timedOutBySourceId.set(source.ref, {
+          sourceId: source.ref,
+          shownAs: source.shownAs ?? source.ref,
+          reason: "backpressure",
+          deadlineMs: source.deadlineMs,
+        });
+      }
+    } else if (errorName === "TimeoutError" || errorName === "GateTimeoutError") {
+      if (!timedOutBySourceId.has(source.ref)) {
+        timedOutBySourceId.set(source.ref, {
+          sourceId: source.ref,
+          shownAs: source.shownAs ?? source.ref,
+          reason: "timeout",
+          deadlineMs: source.deadlineMs,
+        });
+      }
     }
-    buckets[angle].errors.push(describeStrandFailure(source.shownAs ?? source.ref, outcome.reason, source.deadlineMs));
+    const described = describeStrandFailure(source.shownAs ?? source.ref, outcome.reason, source.deadlineMs);
+    if (!run.failedReasons.has(source.ref)) {
+      const stripped = described.replace(/^\[[^\]]+\]\s*/, "");
+      run.failedReasons.set(source.ref, stripped);
+    }
+    buckets[angle].errors.push(described);
   });
+  for (const [sourceId, entry] of timedOutBySourceId) {
+    if (!run.strandRan.has(sourceId)) {
+      run.timedOutSources.push(entry);
+    }
+  }
   return run;
 }

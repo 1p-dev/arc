@@ -1,5 +1,6 @@
 import {
   deliverDurableWake,
+  DURABLE_WAKE_MAX_AGE_MS,
   forgetDurableWake,
   registerDurableWake,
   registerDurableWakeHandler,
@@ -433,6 +434,18 @@ export function createJournalWaitWakeHandler(
         ? `journal-wait ${payload.taskId} until ${payload.dueAtIso}`
         : `${JOURNAL_WAIT_WAKE_KIND} ${record.idempotencyKey}`;
     },
+    expiresAt: (record) => {
+      const payload = readJournalTimeWaitPayload(record);
+      return payload ? Math.max(record.createdAt, payload.dueAtMs) + DURABLE_WAKE_MAX_AGE_MS : undefined;
+    },
+    canRecoverParked: (record, now) => {
+      const payload = readJournalTimeWaitPayload(record);
+      if (!payload || payload.dueAtMs <= now) {
+        return false;
+      }
+      const openWait = deps.readOpenWait(payload.entryId);
+      return Boolean(openWait && deps.isSessionLive(openWait.sessionKey));
+    },
     ...(deps.send ? { send: deps.send } : {}),
     reload: async (record): Promise<DurableWakeAction> => {
       const payload = readJournalTimeWaitPayload(record);
@@ -456,7 +469,11 @@ export function createJournalWaitWakeHandler(
           ),
         };
       }
-      return { action: "rearm", finished: armReloadedTimer(record, payload, deps) };
+      return {
+        action: "rearm",
+        finished: armReloadedTimer(record, payload, deps),
+        preserveAttempts: true,
+      };
     },
   };
 }

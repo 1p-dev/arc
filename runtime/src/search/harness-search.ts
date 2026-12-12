@@ -75,9 +75,10 @@ export const HARNESS_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set([
   "relaxed",
 ]);
 
-/** What the operator's door also leaves out: the catalogues' and the raw-only knobs, and every action. */
+/** What the operator's door also leaves out: the catalogues' and the raw-only knobs, `repos`, and every action. */
 export const OPERATOR_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set([
   ...HARNESS_FIELDS_LEFT_OUT,
+  "repos",
   "keywords",
   "providers",
   "types",
