@@ -7,6 +7,7 @@ import {
 } from "../../canon/player-one-plans.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import {
@@ -1119,22 +1120,20 @@ export async function waitForProviderDiscoveryInFlight(timeoutMs: number): Promi
   if (boundedMs === 0) {
     return false;
   }
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
-      active.then(
-        () => true,
-        () => true,
-      ),
-      new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(false), boundedMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
+    return await withTimeout(
+      () =>
+        active.then(
+          () => true,
+          () => true,
+        ),
+      { timeoutMs: boundedMs, label: "provider discovery wait" },
+    );
+  } catch (err) {
+    if (TimeoutError.is(err)) {
+      return false;
     }
+    return true;
   }
 }
 

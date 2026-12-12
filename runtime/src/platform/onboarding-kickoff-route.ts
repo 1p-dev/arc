@@ -12,6 +12,7 @@ import { waitForPlayerOnePlanCheckInFlight } from "../agents/providers/player-on
 import { flushRouterCaches, primeRouterCatalog, resolveRoute } from "../agents/routing/router.js";
 import { applyOnboardingKickoffRouting } from "../commands/agent-onboarding-kickoff.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_SESSION_KEY } from "./onboarding-constants.js";
 
 /**
@@ -31,26 +32,6 @@ export type OnboardingKickoffRouteDeps = {
   primeCatalog?: (cfg?: PlayerOneConfig) => Promise<void>;
   resolveRoute?: typeof resolveRoute;
 };
-
-async function runBounded<T>(work: () => Promise<T>, budgetMs: number, fallback: T): Promise<T> {
-  if (budgetMs <= 0) {
-    return fallback;
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      work(),
-      new Promise<T>((resolve) => {
-        timer = setTimeout(() => resolve(fallback), budgetMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
-    }
-  }
-}
 
 /**
  * Check whether the onboarding kickoff turn currently resolves to a usable
@@ -102,15 +83,20 @@ export async function ensureOnboardingKickoffRouteReady(deps: OnboardingKickoffR
   const primeBudget = remainingMs();
   if (primeBudget > 0) {
     invalidateRouteCache();
-    await runBounded(
-      () =>
-        primeCatalog(readConfig()).then(
-          () => true,
-          () => false,
-        ),
-      primeBudget,
-      false,
-    );
+    try {
+      await withTimeout(
+        () =>
+          primeCatalog(readConfig()).then(
+            () => true,
+            () => false,
+          ),
+        { timeoutMs: primeBudget, label: "onboarding kickoff router prime" },
+      );
+    } catch (err) {
+      if (!TimeoutError.is(err)) {
+        return false;
+      }
+    }
     if (hasUsableRoute()) {
       return true;
     }

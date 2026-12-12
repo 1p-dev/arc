@@ -47,6 +47,7 @@ import {
   playerOnePlanProviderForTier,
   type PlayerOnePlanTier,
 } from "../../canon/player-one-plans.js";
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   getPlayerOnePlanSource,
@@ -846,22 +847,20 @@ export async function waitForPlayerOnePlanCheckInFlight(timeoutMs: number): Prom
   if (boundedMs === 0) {
     return false;
   }
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
-      active.then(
-        () => true,
-        () => true,
-      ),
-      new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(false), boundedMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer) {
-      clearTimeout(timer);
+    return await withTimeout(
+      () =>
+        active.then(
+          () => true,
+          () => true,
+        ),
+      { timeoutMs: boundedMs, label: "player-one plan check wait" },
+    );
+  } catch (err) {
+    if (TimeoutError.is(err)) {
+      return false;
     }
+    return true;
   }
 }
 
