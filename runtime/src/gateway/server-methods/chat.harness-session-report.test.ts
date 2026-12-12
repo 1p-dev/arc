@@ -46,6 +46,9 @@ const { readTurnOrigin, resetRunTurnOriginsForTest } = await import("../../agent
 const { closeChatCatalogDbForTests, recordExternalUserActivity, setChatCatalogDbPathForTests } =
   await import("../../chat-catalog/store.js");
 const { loadConfig } = await import("../../config/config.js");
+const { INLINE_USER_TURN_LIMIT_BYTES } = await import("../inline-user-turn-limit.js");
+const { sendHarnessChatMessage } = await import("./chat-send-harness.js");
+const { sanitizeChatSendMessageInput } = await import("./chat-send-sanitize.js");
 const { TEAM_CHAT_MAX_CAUSAL_HOPS } = await import("../../sessions/team-chat.js");
 const { __testing: turnChainTesting, holdTeamChatTurnChain } = await import("../../sessions/team-chat-turn-chain.js");
 const { SessionStore } = await import("../../config/sessions/session-store.js");
@@ -369,7 +372,9 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     });
     await settle();
     expect(sent.isError, JSON.stringify(sent)).toBeUndefined();
-    const run = doubles.agentCommand.mock.calls[0]?.[0] as { inputProvenance?: { chain?: unknown } };
+    const run = doubles.agentCommand.mock.calls[0]?.[0] as {
+      inputProvenance?: { chain?: unknown };
+    };
     expect(run.inputProvenance?.chain).toEqual({ id: "chain-1", hop: 8 });
 
     releaseChain();
@@ -428,5 +433,119 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
     expect(run.inputProvenance?.origin).not.toBe("operator");
     expect(starterTurn.origin).toBe("remote");
     expect(refusal).toContain("may not message a coding harness");
+  });
+
+  it("appends Repos searched: none when no repo answered, and lists searched repos when recorded on the session", async () => {
+    await writeHarnessSession(STARTER, "repo-check");
+    const { principal } = sessionPrincipal();
+
+    const first = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: "Initial status.", id: "repos-none" },
+    });
+    await settle();
+    expect(first.isError, JSON.stringify(first)).toBeUndefined();
+    const firstMsg = String((doubles.agentCommand.mock.calls[0]?.[0] as { message?: unknown })?.message ?? "");
+    expect(firstMsg).toContain("Initial status.\n\nRepos searched: none");
+
+    const { storePath } = resolveSessionStorePathForAcp({ sessionKey: HARNESS });
+    await SessionStore.update(storePath, HARNESS, async () => ({
+      searchedRepos: ["1p-dev/arc", "1p-dev/sidekick"],
+    }));
+
+    const second = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: "Final report.", id: "repos-some" },
+    });
+    await settle();
+    expect(second.isError, JSON.stringify(second)).toBeUndefined();
+    const secondMsg = String((doubles.agentCommand.mock.calls[1]?.[0] as { message?: unknown })?.message ?? "");
+    expect(secondMsg).toContain("Final report.\n\nRepos searched: 1p-dev/arc, 1p-dev/sidekick");
+  });
+
+  it("accepts a 29 KiB report plus the Repos searched line and lands within the 30 KiB limit", async () => {
+    await writeHarnessSession(STARTER, "long-report");
+    const { storePath } = resolveSessionStorePathForAcp({ sessionKey: HARNESS });
+    await SessionStore.update(storePath, HARNESS, async () => ({
+      searchedRepos: ["1p-dev/arc"],
+    }));
+    const { principal } = sessionPrincipal();
+
+    const report29k = "a".repeat(29 * 1024);
+    const result = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: report29k, id: "report-29k" },
+    });
+    await settle();
+
+    expect(result.isError, JSON.stringify(result)).toBeUndefined();
+    expect(doubles.agentCommand).toHaveBeenCalledTimes(1);
+    const delivered = String((doubles.agentCommand.mock.calls[0]?.[0] as { message?: unknown })?.message ?? "");
+    expect(delivered).toContain(`${report29k}\n\nRepos searched: 1p-dev/arc`);
+    expect(Buffer.byteLength(`${report29k}\n\nRepos searched: 1p-dev/arc`, "utf8")).toBeLessThanOrEqual(
+      INLINE_USER_TURN_LIMIT_BYTES,
+    );
+  });
+
+  it("refuses a 40 KiB report (and one pushed over 30 KiB by the footer) with exact overage and a file/PR fallback", async () => {
+    await writeHarnessSession(STARTER, "huge-report");
+    const { storePath } = resolveSessionStorePathForAcp({ sessionKey: HARNESS });
+    await SessionStore.update(storePath, HARNESS, async () => ({
+      searchedRepos: ["1p-dev/arc"],
+    }));
+    const { principal } = sessionPrincipal();
+
+    const report40k = "b".repeat(40 * 1024);
+    const refused40k = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: report40k, id: "report-40k" },
+    });
+    expect(refused40k.isError).toBe(true);
+    const text40k = JSON.stringify(refused40k);
+    expect(text40k).toContain("40960 UTF-8 bytes");
+    expect(text40k).toContain("bytes over");
+    expect(text40k).toContain("workspace file");
+    expect(text40k).toContain("PR/issue comment");
+    expect(text40k.toLowerCase()).not.toContain("composer");
+    expect(text40k).not.toContain("<=4000");
+
+    // Body alone is <= 30 KiB, but adding `\n\nRepos searched: 1p-dev/arc` would exceed 30 KiB.
+    const edgeBody = "c".repeat(INLINE_USER_TURN_LIMIT_BYTES - 10);
+    const refusedEdge = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: edgeBody, id: "report-edge" },
+    });
+    expect(refusedEdge.isError).toBe(true);
+    expect(JSON.stringify(refusedEdge)).toContain("bytes over");
+    expect(doubles.agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("gives harness chat_send an actionable refusal instead of composer instructions above 30 KiB", async () => {
+    const outcome = await sendHarnessChatMessage(
+      {
+        caller: {
+          keyId: "key-1",
+          displayName: "Codex",
+          contactId: "contact-1",
+          scopes: new Set(["mcp.chat"]),
+        },
+        sessionKey: STARTER,
+        message: "z".repeat(40 * 1024),
+        idempotencyKey: "chat-send-40k",
+      },
+      { sanitize: sanitizeChatSendMessageInput, isChatBusy: () => false },
+    );
+
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.error.message).toContain("40960 UTF-8 bytes");
+      expect(outcome.error.message).toContain("workspace file");
+      expect(outcome.error.message.toLowerCase()).not.toContain("composer");
+    }
   });
 });

@@ -28,7 +28,7 @@ import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { type ApiKeyCaller, callerHasScope } from "../api-key-caller.js";
 import {
   buildInlineUserTurnRejectionDetails,
-  formatInlineUserTurnRejection,
+  formatAgentInlineUserTurnRejection,
   getInlineUserTurnRejection,
 } from "../inline-user-turn-limit.js";
 import { ErrorCodes, type ErrorShape, errorShape } from "../protocol/index.js";
@@ -395,7 +395,7 @@ async function deliverHarnessMessage(
   if (rejection) {
     return {
       ok: false,
-      error: errorShape(ErrorCodes.INVALID_REQUEST, formatInlineUserTurnRejection(rejection), {
+      error: errorShape(ErrorCodes.INVALID_REQUEST, formatAgentInlineUserTurnRejection(rejection), {
         details: { reason: "invalid_argument", ...buildInlineUserTurnRejectionDetails(rejection) },
       }),
     };

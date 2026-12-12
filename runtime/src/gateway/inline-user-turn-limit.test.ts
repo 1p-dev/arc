@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   INLINE_USER_TURN_LIMIT_BYTES,
   extractInlineUserTextForLimit,
+  formatAgentInlineUserTurnRejection,
   formatInlineUserTurnRejection,
   getInlineUserTurnRejection,
 } from "./inline-user-turn-limit.js";
@@ -62,5 +63,19 @@ describe("inline user-turn limit", () => {
     expect(formatted).toContain("30720 bytes");
     expect(formatted).toContain("pasted-text attachment");
     expect(formatted).not.toContain(rejectedText);
+  });
+
+  it("formats agent/harness refusals with exact overage and a file/PR fallback, never composer instructions", () => {
+    const formatted = formatAgentInlineUserTurnRejection({
+      attemptedBytes: 40_960,
+      limitBytes: 30_690,
+    });
+
+    expect(formatted).toContain("40960 UTF-8 bytes");
+    expect(formatted).toContain("10270 bytes over");
+    expect(formatted).toContain("30690-byte limit");
+    expect(formatted).toContain("workspace file");
+    expect(formatted).toContain("PR/issue comment");
+    expect(formatted.toLowerCase()).not.toContain("composer");
   });
 });

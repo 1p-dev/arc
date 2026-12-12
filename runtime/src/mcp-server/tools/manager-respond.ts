@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { scrubHarnessTextFor } from "../../agents/tool-result-mask/harness-secrets.js";
+import {
+  formatAgentInlineUserTurnRejection,
+  INLINE_USER_TURN_LIMIT_BYTES,
+} from "../../gateway/inline-user-turn-limit.js";
 import { sendHarnessSessionReport } from "../../gateway/server-methods/chat-send-harness.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { appendReposSearchedLine, formatReposSearchedLine } from "../../search/searched-repos-record.js";
+import { readSessionSearchedRepos } from "../../search/searched-repos-record.runtime.js";
 import { harnessReportChain } from "../../sessions/team-chat-turn-chain.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
-import { MCP_BUDGET } from "../budget.js";
 import { defineMcpSessionTool, McpToolError, type McpToolErrorCode } from "../tool-definition.js";
 
 /**
@@ -45,7 +50,6 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
       .string()
       .trim()
       .min(1)
-      .max(MCP_BUDGET.textChars)
       .describe("What to tell them: the result, or the question and what you need to go on."),
     id: z.string().trim().min(1).max(200).optional().describe("A retry key: the same id is delivered once."),
   },
@@ -61,6 +65,22 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
     if (!chain) {
       throw new McpToolError("unavailable", LOOP_LIMIT_REFUSAL);
     }
+    // Its model has seen what its files held: the report is masked as its reply is (security re-read, G3).
+    const scrubbed = await scrubHarnessTextFor(actor.sessionKey, args.message);
+    const searchedRepos = readSessionSearchedRepos(actor.sessionKey);
+    const footerBytes = Buffer.byteLength(`\n\n${formatReposSearchedLine(searchedRepos)}`, "utf8");
+    const effectiveLimitBytes = Math.max(1, INLINE_USER_TURN_LIMIT_BYTES - footerBytes);
+    const messageBody = scrubbed.trimEnd();
+    const messageBytes = Buffer.byteLength(messageBody, "utf8");
+    if (messageBytes > effectiveLimitBytes) {
+      throw new McpToolError(
+        "invalid_argument",
+        formatAgentInlineUserTurnRejection({
+          attemptedBytes: messageBytes,
+          limitBytes: effectiveLimitBytes,
+        }),
+      );
+    }
     const outcome = await sendHarnessSessionReport(
       {
         speaker: { speakerKey: actor.speakerKey, starterSessionKey },
@@ -69,8 +89,7 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
         turn: (actor.reportTurn?.() ?? actor.turn()).origin,
         chain,
         displayName,
-        // Its model has seen what its files held: the report is masked as its reply is (security re-read, G3).
-        message: await scrubHarnessTextFor(actor.sessionKey, args.message),
+        message: appendReposSearchedLine(messageBody, searchedRepos),
         idempotencyKey: args.id ?? randomUUID(),
       },
       { log },
