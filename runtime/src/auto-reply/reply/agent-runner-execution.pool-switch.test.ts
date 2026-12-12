@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { saveAuthProfileStore, type AuthProfileStore } from "../../agents/auth-profiles/store.js";
+import { saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { ModelSwitchRequest } from "../../agents/pi-embedded-runner/run/model-switch-seam.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
@@ -177,30 +178,27 @@ describe("runAgentTurnWithFallback: mid-turn pool refresh on ModelSwitchRequest 
       },
     } as unknown as FollowupRun;
 
-    const outcome = await runAgentTurnWithFallback(
-      {
-        commandBody: "restore G1 and Opus",
-        followupRun,
-        sessionCtx: { Surface: "webchat", Provider: "webchat" } as unknown as TemplateContext,
-        typingSignals: createMockTypingController() as never,
-        blockReplyPipeline: null,
-        blockStreamingEnabled: false,
-        resolvedBlockStreamingBreak: "message_end",
-        applyReplyToMode: (payload) => payload,
-        shouldEmitToolResult: () => false,
-        shouldEmitToolOutput: () => false,
-        pendingToolTasks: new Set(),
-        resetSessionAfterRoleOrderingConflict: async () => false,
-        isSentry: false,
-        sessionKey,
-        // Intentionally returns the stale turn-start snapshot (matching agent-runner.ts).
-        getActiveSessionEntry: () => initialEntry,
-        storePath,
-        resolvedVerboseLevel: "off",
-        isOpeningTurn: false,
-      },
-      () => {},
-    );
+    const outcome = await runAgentTurnWithFallback({
+      commandBody: "restore G1 and Opus",
+      followupRun,
+      sessionCtx: { Surface: "webchat", Provider: "webchat" } as unknown as TemplateContext,
+      typingSignals: createMockTypingController() as never,
+      blockReplyPipeline: null,
+      blockStreamingEnabled: false,
+      resolvedBlockStreamingBreak: "message_end",
+      applyReplyToMode: (payload) => payload,
+      shouldEmitToolResult: () => false,
+      shouldEmitToolOutput: () => false,
+      pendingToolTasks: new Set(),
+      resetSessionAfterRoleOrderingConflict: async () => false,
+      isSentry: false,
+      sessionKey,
+      // Intentionally returns the stale turn-start snapshot (matching agent-runner.ts).
+      getActiveSessionEntry: () => initialEntry,
+      storePath,
+      resolvedVerboseLevel: "off",
+      isOpeningTurn: false,
+    });
 
     expect(outcome.kind).toBe("success");
     if (outcome.kind !== "success") {

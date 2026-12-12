@@ -5972,6 +5972,8 @@ describe("agentCommand: a user_prompt answer", () => {
             sessionKey,
             mutate: (entry) => ({
               ...entry,
+              sessionId: entry?.sessionId ?? "16ff7ec2-76d0-41c8-88c3-9009e61c8389",
+              updatedAt: Date.now(),
               poolId: "g1",
               poolAssignedBy: "agent",
               providerOverride: "anthropic",
