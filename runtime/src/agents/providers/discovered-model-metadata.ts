@@ -1,8 +1,11 @@
 import {
   curatedCanonicalRef,
   curatedRowIdForSpelling,
+  curatedRowsForProvider,
+  isCuratedManualOnly,
   isCuratedModel,
   isCuratedProvider,
+  type CuratedModel,
 } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../provider-id.js";
@@ -49,6 +52,7 @@ export type DiscoveredModelMetadata = {
   upstreams?: EnrichedRouterModel["upstreams"];
   capabilities?: EnrichedRouterModel["capabilities"];
   routerCapabilities?: RouterCapabilityReport;
+  manualOnly?: boolean;
 };
 
 /**
@@ -91,6 +95,188 @@ export function normalizeVerifiedCanonicalRef(raw: unknown): string | undefined 
   }
   const resolvedId = curatedRowIdForSpelling(parsed.provider, parsed.modelId) ?? parsed.modelId;
   return `${parsed.provider}/${resolvedId}`;
+}
+
+const MAKER_BY_PREFIX: ReadonlyArray<readonly [prefix: string, maker: string]> = [
+  ["claude-", "anthropic"],
+  ["gemini-", "google"],
+  ["gpt-oss-", "openai"],
+  ["gpt-", "openai"],
+  ["o1-", "openai"],
+  ["o3-", "openai"],
+  ["o4-", "openai"],
+  ["grok-", "xai"],
+  ["kimi-", "kimi"],
+];
+
+const ROUTER_PAREN_EFFORT_RE = /^(?<base>.+?)\((?<effort>off|minimal|low|medium|high|xhigh|max|adaptive)\)$/iu;
+const VIRTUAL_EFFORT_SUFFIX_RE = /^(?<base>.+?)-(?<effort>minimal|low|medium|high|xhigh|max)$/iu;
+const VIRTUAL_VARIANT_SUFFIX_RE = /^(?<base>.+?)-(?<variant>tiered|thinking)$/iu;
+
+export function inferCuratedMakerProvider(modelId: string): string | undefined {
+  const lower = modelId.trim().toLowerCase();
+  return MAKER_BY_PREFIX.find(([prefix]) => lower.startsWith(prefix))?.[1];
+}
+
+function claudeDotNormalized(id: string): string | undefined {
+  const dashed = id
+    .replace(/^claude-(\d+)\.(\d+)-/iu, "claude-$1-$2-")
+    .replace(/^claude-([a-z]+)-(\d+)\.(\d+)$/iu, "claude-$1-$2-$3");
+  return dashed !== id ? dashed : undefined;
+}
+
+function findDirectCuratedRow(provider: string, modelId: string): { provider: string; row: CuratedModel } | undefined {
+  const normalizedProvider = normalizeProviderId(provider) || provider.trim().toLowerCase();
+  const rows = curatedRowsForProvider(normalizedProvider);
+  if (rows.length === 0) {
+    return undefined;
+  }
+  const candidates = [modelId];
+  const dashed = claudeDotNormalized(modelId);
+  if (dashed) {
+    candidates.push(dashed);
+  }
+  for (const candidate of candidates) {
+    const resolvedId = curatedRowIdForSpelling(normalizedProvider, candidate) ?? candidate;
+    const target = resolvedId.trim().toLowerCase();
+    const match = rows.find((row) => row.id.trim().toLowerCase() === target);
+    if (match) {
+      return { provider: normalizedProvider, row: match };
+    }
+  }
+  return undefined;
+}
+
+function stripRouterAndVirtualSuffixes(modelId: string): string {
+  let base = modelId.trim();
+  const paren = ROUTER_PAREN_EFFORT_RE.exec(base);
+  if (paren?.groups?.base) {
+    base = paren.groups.base.trim();
+  }
+  const effort = VIRTUAL_EFFORT_SUFFIX_RE.exec(base);
+  if (effort?.groups?.base) {
+    base = effort.groups.base.trim();
+  }
+  const variant = VIRTUAL_VARIANT_SUFFIX_RE.exec(base);
+  if (variant?.groups?.base) {
+    base = variant.groups.base.trim();
+  }
+  return base;
+}
+
+/**
+ * Resolve a provider/model pair (including router or virtual-account rows such as
+ * `cliproxy/gpt-6.3-astra` or `google-antigravity/claude-opus-4-6-high`) to its
+ * canonical curated catalogue row, preferring recorded discovered `canonicalRef`
+ * and falling back to direct/maker id lookup.
+ */
+export function resolveCuratedMakerRow(
+  provider: string,
+  modelId: string,
+  baseId?: string,
+): { provider: string; row: CuratedModel } | undefined {
+  const normProvider = normalizeProviderId(provider) || provider.trim().toLowerCase();
+  const trimmedId = modelId.trim();
+  if (!normProvider || !trimmedId) {
+    return undefined;
+  }
+  const discoveredRef = normalizeVerifiedCanonicalRef(
+    getDiscoveredModelMetadata(normProvider, trimmedId)?.canonicalRef,
+  );
+  if (discoveredRef) {
+    const parsed = splitCanonicalRef(discoveredRef);
+    if (parsed) {
+      const found = findDirectCuratedRow(parsed.provider, parsed.modelId);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  const effectiveBase = (baseId ?? stripRouterAndVirtualSuffixes(trimmedId)).trim() || trimmedId;
+  const candidates: Array<[string, string]> = [];
+  candidates.push([normProvider, trimmedId]);
+  if (effectiveBase !== trimmedId) {
+    candidates.push([normProvider, effectiveBase]);
+  }
+  const qualified = splitCanonicalRef(effectiveBase) ?? splitCanonicalRef(trimmedId);
+  if (qualified) {
+    candidates.push([qualified.provider, qualified.modelId]);
+  }
+  const maker = inferCuratedMakerProvider(effectiveBase) ?? inferCuratedMakerProvider(trimmedId);
+  if (maker && maker !== normProvider) {
+    candidates.push([maker, trimmedId]);
+    if (effectiveBase !== trimmedId) {
+      candidates.push([maker, effectiveBase]);
+    }
+    if (maker === "openai") {
+      candidates.push(["openai-codex", trimmedId]);
+      if (effectiveBase !== trimmedId) {
+        candidates.push(["openai-codex", effectiveBase]);
+      }
+    }
+  }
+  for (const [candidateProvider, candidateId] of candidates) {
+    const found = findDirectCuratedRow(candidateProvider, candidateId);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * True when a canonical `<provider>/<modelId>` reference resolves to a
+ * curated catalogue row marked `manualOnly: true`.
+ */
+export function isCanonicalRefManualOnly(canonicalRef: string | undefined): boolean {
+  if (!canonicalRef) {
+    return false;
+  }
+  const verified = normalizeVerifiedCanonicalRef(canonicalRef);
+  const parsed = verified ? splitCanonicalRef(verified) : undefined;
+  return parsed ? isCuratedManualOnly(parsed.provider, parsed.modelId) : false;
+}
+
+/**
+ * True when `(provider, modelId)` is marked `manualOnly: true` directly in
+ * the curated catalogue or via a matched canonical row (explicit
+ * `canonicalRef`, recorded discovered/configured router metadata, or curated
+ * maker match for router and virtual-account rows).
+ */
+export function isDelegatedManualOnly(params: {
+  provider: string;
+  modelId: string;
+  canonicalRef?: string;
+  cfg?: PlayerOneConfig;
+  /** Skip direct `isCuratedManualOnly(provider, modelId)` when a live per-key router replaces its fallback rows. */
+  skipDirectCurated?: boolean;
+}): boolean {
+  const provider = params.provider.trim();
+  const modelId = params.modelId.trim();
+  if (!provider || !modelId) {
+    return false;
+  }
+  if (!params.skipDirectCurated && isCuratedManualOnly(provider, modelId)) {
+    return true;
+  }
+  if (isCanonicalRefManualOnly(params.canonicalRef)) {
+    return true;
+  }
+  const discovered = getDiscoveredModelMetadata(provider, modelId);
+  if (discovered?.manualOnly === true || isCanonicalRefManualOnly(discovered?.canonicalRef)) {
+    return true;
+  }
+  const configured =
+    params.cfg !== undefined
+      ? resolveConfiguredMetadataFromConfig(params.cfg, provider, modelId)
+      : getConfiguredModelMetadata(provider, modelId);
+  if (isCanonicalRefManualOnly(configured?.canonicalRef)) {
+    return true;
+  }
+  if (params.skipDirectCurated && discovered && !discovered.canonicalRef) {
+    return false;
+  }
+  return resolveCuratedMakerRow(provider, modelId)?.row.manualOnly === true;
 }
 
 /**

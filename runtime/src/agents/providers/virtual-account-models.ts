@@ -1,19 +1,18 @@
 import type { ModelRegistry as PiModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
 import type { AccountKind } from "../../canon/account-kind.js";
 import type { EffortLevel } from "../../catalog/catalogue-format.js";
-import {
-  curatedRowIdForSpelling,
-  curatedRowsForProvider,
-  toModelDefinition,
-  type CuratedModel,
-} from "../../catalog/curated-models.js";
+import { toModelDefinition } from "../../catalog/curated-models.js";
 import { INERT_REGISTRATION_API_KEY } from "../../catalog/register-curated-providers.js";
 import type { ModelApi, ModelCapabilityGrade, ModelDefinitionConfig } from "../../config/types.models.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { normalizeProviderId } from "../provider-id.js";
-import { setDiscoveredModelMetadata } from "./discovered-model-metadata.js";
+import {
+  inferCuratedMakerProvider,
+  resolveCuratedMakerRow,
+  setDiscoveredModelMetadata,
+} from "./discovered-model-metadata.js";
 import type { RouterModelEffortDefinition } from "./router-provider.types.js";
 import { readProviders } from "./store.js";
 import { getVirtualAccountAdapter, type VirtualAccountModelEffort } from "./virtual-account-adapter.js";
@@ -31,6 +30,7 @@ const DEFAULT_FALLBACK_CONTEXT_WINDOW = 128_000;
 const DEFAULT_FALLBACK_MAX_TOKENS = 16_384;
 const DEFAULT_VIRTUAL_PROVIDER_BASE_URL = "http://127.0.0.1:8317/v1";
 
+const PAREN_EFFORT_SUFFIX_RE = /^(?<base>.+?)\((?<effort>off|minimal|low|medium|high|xhigh|max|adaptive)\)$/iu;
 const EFFORT_SUFFIX_RE = /^(?<base>.+?)-(?<effort>minimal|low|medium|high|xhigh|max)$/iu;
 const VARIANT_SUFFIX_RE = /^(?<base>.+?)-(?<variant>tiered|thinking)$/iu;
 
@@ -39,18 +39,6 @@ const EFFORT_ORDER: readonly EffortLevel[] = ["minimal", "low", "medium", "high"
 const NON_EFFORT_VARIANT_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   tiered: "Tiered",
 };
-
-const MAKER_BY_PREFIX: ReadonlyArray<readonly [prefix: string, maker: string]> = [
-  ["claude-", "anthropic"],
-  ["gemini-", "google"],
-  ["gpt-oss-", "openai"],
-  ["gpt-", "openai"],
-  ["o1-", "openai"],
-  ["o3-", "openai"],
-  ["o4-", "openai"],
-  ["grok-", "xai"],
-  ["kimi-", "kimi"],
-];
 
 const EFFORT_CACHE_KEY = Symbol.for("player-one.virtual-account-model-efforts");
 
@@ -99,6 +87,7 @@ export function clearVirtualAccountModelEffortsForTests(): void {
 export type SynthesizedVirtualAccountModel = {
   definition: ModelDefinitionConfig;
   canonicalRef?: string;
+  manualOnly?: boolean;
   effortCeiling?: EffortLevel;
   effortWithoutOff?: boolean;
   routerEffortLevels?: EffortLevel[];
@@ -107,56 +96,6 @@ export type SynthesizedVirtualAccountModel = {
   maxTokensKnown: boolean;
   capabilities?: Record<string, ModelCapabilityGrade>;
 };
-
-function inferMakerProvider(modelId: string): string | undefined {
-  const lower = modelId.trim().toLowerCase();
-  return MAKER_BY_PREFIX.find(([prefix]) => lower.startsWith(prefix))?.[1];
-}
-
-function findCuratedRow(provider: string, modelId: string): { provider: string; row: CuratedModel } | undefined {
-  const normalizedProvider = normalizeProviderId(provider) || provider.trim().toLowerCase();
-  const rows = curatedRowsForProvider(normalizedProvider);
-  if (rows.length === 0) {
-    return undefined;
-  }
-  const resolvedId = curatedRowIdForSpelling(normalizedProvider, modelId) ?? modelId;
-  const target = resolvedId.trim().toLowerCase();
-  const match = rows.find((row) => row.id.trim().toLowerCase() === target);
-  return match ? { provider: normalizedProvider, row: match } : undefined;
-}
-
-function resolveCuratedMakerMatch(
-  provider: string,
-  modelId: string,
-  baseId: string,
-): { provider: string; row: CuratedModel } | undefined {
-  const candidates: Array<[string, string]> = [];
-  const normProvider = normalizeProviderId(provider) || provider.trim().toLowerCase();
-  candidates.push([normProvider, modelId]);
-  if (baseId !== modelId) {
-    candidates.push([normProvider, baseId]);
-  }
-  const maker = inferMakerProvider(baseId) ?? inferMakerProvider(modelId);
-  if (maker && maker !== normProvider) {
-    candidates.push([maker, modelId]);
-    if (baseId !== modelId) {
-      candidates.push([maker, baseId]);
-    }
-    if (maker === "openai") {
-      candidates.push(["openai-codex", modelId]);
-      if (baseId !== modelId) {
-        candidates.push(["openai-codex", baseId]);
-      }
-    }
-  }
-  for (const [candidateProvider, candidateId] of candidates) {
-    const found = findCuratedRow(candidateProvider, candidateId);
-    if (found) {
-      return found;
-    }
-  }
-  return undefined;
-}
 
 function highestEffortLevel(levels: readonly EffortLevel[]): EffortLevel | undefined {
   return EFFORT_ORDER.filter((level) => levels.includes(level)).at(-1);
@@ -189,6 +128,14 @@ export function synthesizeVirtualAccountModel(params: {
   let baseId = id;
   let effortSuffix: EffortLevel | undefined;
   let variantKey: string | undefined;
+  const parenMatch = PAREN_EFFORT_SUFFIX_RE.exec(baseId);
+  if (parenMatch?.groups?.base && parenMatch.groups.effort) {
+    baseId = parenMatch.groups.base.trim();
+    const parenEffort = parenMatch.groups.effort.toLowerCase();
+    if (EFFORT_ORDER.includes(parenEffort as EffortLevel)) {
+      effortSuffix = parenEffort as EffortLevel;
+    }
+  }
   const effortMatch = EFFORT_SUFFIX_RE.exec(baseId);
   if (effortMatch?.groups?.base && effortMatch.groups.effort) {
     baseId = effortMatch.groups.base.trim();
@@ -199,8 +146,8 @@ export function synthesizeVirtualAccountModel(params: {
     baseId = variantMatch.groups.base.trim();
     variantKey = variantMatch.groups.variant.toLowerCase();
   }
-  const makerMatch = resolveCuratedMakerMatch(params.provider, id, baseId);
-  const makerProvider = makerMatch?.provider ?? inferMakerProvider(baseId);
+  const makerMatch = resolveCuratedMakerRow(params.provider, id, baseId);
+  const makerProvider = makerMatch?.provider ?? inferCuratedMakerProvider(baseId);
   const isZeroCostPlan = params.accountKind === "subscription" || params.accountKind === "included";
 
   let effortCeiling: EffortLevel | undefined = effortSuffix;
@@ -247,6 +194,7 @@ export function synthesizeVirtualAccountModel(params: {
     return {
       definition,
       canonicalRef: `${makerMatch.provider}/${makerMatch.row.id}`,
+      ...(makerMatch.row.manualOnly ? { manualOnly: true } : {}),
       ...(effortCeiling ? { effortCeiling } : {}),
       ...(effortWithoutOff ? { effortWithoutOff } : {}),
       ...(routerEffortLevels ? { routerEffortLevels } : {}),
@@ -433,6 +381,7 @@ export function registerVirtualAccountProviders(
       for (const entry of synthesized) {
         setDiscoveredModelMetadata(provider, entry.definition.id, {
           ...(entry.canonicalRef ? { canonicalRef: entry.canonicalRef } : {}),
+          ...(entry.manualOnly ? { manualOnly: true } : {}),
           ...(entry.effortCeiling ? { effortCeiling: entry.effortCeiling } : {}),
           ...(entry.effortWithoutOff ? { effortWithoutOff: entry.effortWithoutOff } : {}),
           ...(entry.routerEffortLevels?.length ? { routerEffortLevels: entry.routerEffortLevels } : {}),

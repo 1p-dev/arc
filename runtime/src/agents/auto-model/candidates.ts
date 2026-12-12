@@ -29,6 +29,7 @@ import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fie
 import { modelKey } from "../model-key.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { isDelegatedManualOnly } from "../providers/discovered-model-metadata.js";
 import { parseEffortVariantId } from "../providers/effort-variant-folding.js";
 import { synthesizeVirtualAccountModel } from "../providers/virtual-account-models.js";
 
@@ -126,6 +127,12 @@ function synthesizeAutoRow(params: {
     modelId,
     ...(params.wireModelId ? { wireModelId: params.wireModelId } : {}),
   });
+  if (
+    synth.manualOnly === true ||
+    isDelegatedManualOnly({ provider: params.provider, modelId, canonicalRef: synth.canonicalRef })
+  ) {
+    return undefined;
+  }
   const input = synth.definition.input ?? ["text"];
   if (!input.includes("text") || synth.capabilities?.chat === "unsupported") {
     return undefined;

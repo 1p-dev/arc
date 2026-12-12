@@ -592,6 +592,8 @@ export function sanitizeEnrichedRouterModels(params: {
       ...(canonicalRef && model.variant === true ? { variant: true } : {}),
       // Capabilities come strictly from the signed curated catalogue; hooks can never self-promote.
       ...(canonicalRow?.capabilities ? { capabilities: canonicalRow.capabilities } : {}),
+      // Manual-only posture comes strictly from the signed curated catalogue; hooks can never clear or fabricate it.
+      ...(canonicalRow?.manualOnly === true ? { manualOnly: true } : {}),
       ...(model.routerCapabilities ? { routerCapabilities: model.routerCapabilities } : {}),
     });
   }
@@ -677,6 +679,7 @@ function registerEachDiscoveredProvider(
         for (const model of enriched) {
           setDiscoveredModelMetadata(rec.id, model.id, {
             ...(model.canonicalRef ? { canonicalRef: model.canonicalRef } : {}),
+            ...(model.manualOnly ? { manualOnly: true } : {}),
             ...(model.maker ? { maker: model.maker } : {}),
             ...(model.mappingStatus ? { mappingStatus: model.mappingStatus } : {}),
             ...(model.contextWindowKnown !== undefined ? { contextWindowKnown: model.contextWindowKnown } : {}),

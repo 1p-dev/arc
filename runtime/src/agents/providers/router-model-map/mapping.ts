@@ -62,6 +62,7 @@ export type RouterCanonicalModelRow = {
   maxTokens?: number;
   cost?: ModelDefinitionConfig["cost"];
   capabilities?: Partial<Record<string, ModelCapabilityGrade>>;
+  manualOnly?: boolean;
 };
 
 /** Pure catalogue lookup callbacks injected by callers so this module stays leaf-only. */
@@ -434,6 +435,7 @@ export function resolveRouterModelMapping(params: {
     maxTokens: knownMaxTokens ?? SELF_HOSTED_DEFAULT_MAX_TOKENS, // secret-scan-ok: model output token limit
     ...(capabilities && Object.keys(capabilities).length > 0 ? { capabilities } : {}),
     ...(canonicalRef ? { canonicalRef } : {}),
+    ...(canonicalRow?.manualOnly ? { manualOnly: true } : {}),
     ...(maker ? { maker } : {}),
     mappingStatus,
     contextWindowKnown: knownContext !== undefined,
