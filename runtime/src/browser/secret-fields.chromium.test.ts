@@ -756,6 +756,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       const rawBrowser = await chromium.connectOverCDP(cdpUrl);
       let cleanKeys: string[] = [];
       let cleanOwnNames: string[] = [];
+      let cleanBeforeMutations = 0;
       let baselineMedianMs = 0;
       const runHeavyWorkload = async () => {
         const input = document.getElementById("chat-input") as HTMLInputElement;
@@ -811,6 +812,9 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           await cleanPage.goto(`${fixtureUrl}heavy`);
           cleanKeys = await cleanPage.evaluate(() => Object.keys(window).sort());
           cleanOwnNames = await cleanPage.evaluate(() => Object.getOwnPropertyNames(window).sort());
+          cleanBeforeMutations = await cleanPage.evaluate(
+            () => (window as unknown as { __pageMutationCount: number }).__pageMutationCount,
+          );
           const cleanBench = await cleanPage.evaluate(runHeavyWorkload);
           baselineMedianMs = cleanBench.medianMs;
         } finally {
@@ -827,20 +831,24 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       });
       const heavyTab = page.targetId;
 
-      // Limit #1: Object.keys(window) and Object.getOwnPropertyNames(window) match the clean baseline exactly.
+      // Limit #1: Object.keys(window), Object.getOwnPropertyNames(window), and load mutations match clean baseline.
       const trace = (await evaluateViaPlaywright({
         cdpUrl,
         targetId: heavyTab,
-        fn: `() => ({
-          ownKeys: Object.keys(window).sort(),
-          ownNames: Object.getOwnPropertyNames(window).sort(),
-          beforeMutations: window.__pageMutationCount,
-          errors: window.__pageErrors.slice(),
-        })`,
+        fn: `() => {
+          const res = {
+            ownKeys: Object.keys(window).sort(),
+            ownNames: Object.getOwnPropertyNames(window).sort(),
+            beforeMutations: window.__pageMutationCount,
+            errors: window.__pageErrors.slice(),
+          };
+          window.__pageMutationCount = 0;
+          return res;
+        }`,
       })) as { ownKeys: string[]; ownNames: string[]; beforeMutations: number; errors: string[] };
       expect(trace.ownKeys).toEqual(cleanKeys);
       expect(trace.ownNames).toEqual(cleanOwnNames);
-      expect(trace.beforeMutations).toBe(0);
+      expect(trace.beforeMutations).toBe(cleanBeforeMutations);
       expect(trace.errors).toEqual([]);
 
       // Run snapshot + probe and verify the page's own MutationObserver still saw ZERO DOM writes from us.
