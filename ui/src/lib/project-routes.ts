@@ -1,4 +1,4 @@
-import { isNewChatPath, parseChatRoute } from "@/lib/chat-routes";
+import { parseChatRoute } from "@/lib/chat-routes";
 
 export const PROJECT_ROUTE = "/project";
 export const PROJECT_DASHBOARD_ROUTE = "/dashboard";
@@ -85,8 +85,6 @@ export function allProjectsRouteDestination(
   allProjects: boolean,
 ): string | null {
   if (!allProjects) return null;
-
-  if (isNewChatPath(pathname)) return PROJECT_DASHBOARD_ROUTE;
 
   const normalizedPathname = pathname.toLowerCase();
   if (

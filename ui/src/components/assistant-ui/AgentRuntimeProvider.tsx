@@ -459,6 +459,7 @@ export function AgentRuntimeProvider({
     enabled: projectsEnabled,
     allProjects,
     scopeProjectId,
+    lastProjectId,
   } = useProject();
   const chatActiveFiredRef = useRef(false);
   const onChatStartedRef = useRef(onChatStarted);
@@ -492,16 +493,19 @@ export function AgentRuntimeProvider({
   // that chat received. The gateway then offers it to the other instance.
   const uploadAgentId = remoteAgent ? (roster.find((agent) => agent.isDefault)?.id ?? agentName) : agentName;
   const stampNewChatProject = useCallback(() => {
+    // Under All projects, `/` still starts a new chat in `lastProjectId` (the
+    // last-used project) so opening `/` does not change landing behaviour while
+    // the sidebar stays on All projects (T-1212).
+    const targetProjectId = !allProjects ? scopeProjectId : lastProjectId;
     if (
       !sessionKey &&
       projectsEnabled &&
-      !allProjects &&
-      scopeProjectId &&
-      scopeProjectId !== DEFAULT_PROJECT_ID
+      targetProjectId &&
+      targetProjectId !== DEFAULT_PROJECT_ID
     ) {
-      void stampSessionProject(gateway, effectiveKey, scopeProjectId).catch(() => {});
+      void stampSessionProject(gateway, effectiveKey, targetProjectId).catch(() => {});
     }
-  }, [allProjects, effectiveKey, gateway, projectsEnabled, scopeProjectId, sessionKey]);
+  }, [allProjects, effectiveKey, gateway, lastProjectId, projectsEnabled, scopeProjectId, sessionKey]);
 
   // Tell the runtime a viewer of this kind has the session open (feeds the
   // agent's standing [Active surfaces: ...] prompt line).

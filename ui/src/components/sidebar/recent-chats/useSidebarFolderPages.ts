@@ -157,9 +157,11 @@ export function useSidebarFolderPages({
         return;
       }
       const payload = response.payload as SidebarChatPagePayload;
+      const listFilter = sidebarChatsListFilter(filter);
+      const sortByOperator = listFilter.participated === true;
       const added = (payload.sessions ?? [])
-        .filter((row) => sidebarRowVisibility(sidebarChatsListFilter(filter).kinds)(row.sessionKey, row.agentId, row.chatKind))
-        .map(rowToSidebarSession);
+        .filter((row) => sidebarRowVisibility(listFilter.kinds, listFilter.participated)(row.sessionKey, row.agentId, row.chatKind))
+        .map((row) => rowToSidebarSession(row, { sortByOperator }));
       const previousRows = append ? (pagesRef.current[folderId]?.sessions ?? []) : [];
       const known = new Set(previousRows.map((row) => row.key));
       const nextCursor = payload.nextCursor ?? null;

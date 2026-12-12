@@ -43,13 +43,19 @@ export function readPersistedProjectScope(
         lastProjectId: storedScope,
       };
     }
+    if (usableProjectId(storedLastProjectId)) {
+      return {
+        scope: { kind: "project", projectId: storedLastProjectId },
+        lastProjectId: storedLastProjectId,
+      };
+    }
     return {
-      scope: { kind: "project", projectId: lastProjectId },
+      scope: { kind: "allProjects" },
       lastProjectId,
     };
   } catch {
     return {
-      scope: { kind: "project", projectId: defaultProjectId },
+      scope: { kind: "allProjects" },
       lastProjectId: defaultProjectId,
     };
   }

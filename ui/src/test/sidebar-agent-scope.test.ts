@@ -70,8 +70,8 @@ describe("resolveSidebarAgentRoster", () => {
 describe("stored sidebar agent selection", () => {
   beforeEach(() => localStorage.clear());
 
-  it("defaults a project to main", () => {
-    expect(readSidebarAgentSelection("project-a")).toBe("main");
+  it("defaults a project to All agents (null) when nothing is saved", () => {
+    expect(readSidebarAgentSelection("project-a")).toBeNull();
   });
 
   it("keeps independent selections per project", () => {

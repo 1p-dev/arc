@@ -133,19 +133,17 @@ describe("ProjectProvider", () => {
     expect(state.stop).not.toHaveBeenCalled();
   });
 
-  it("starts and stops the monitor when project.list is advertised", () => {
+  it("starts and stops the monitor when project.list is advertised and defaults to All projects", () => {
     const { result, unmount } = renderHook(() => useProject(), { wrapper });
     expect(result.current.enabled).toBe(true);
-    expect(result.current.scope).toEqual({
-      kind: "project",
-      projectId: DEFAULT_PROJECT_ID,
-    });
+    expect(result.current.scope).toEqual({ kind: "allProjects" });
     expect(result.current.ready).toBe(true);
-    expect(result.current.allProjects).toBe(false);
-    expect(result.current.scopeProjectId).toBe(DEFAULT_PROJECT_ID);
-    expect(result.current.requireProjectId()).toBe(DEFAULT_PROJECT_ID);
+    expect(result.current.allProjects).toBe(true);
+    expect(result.current.scopeProjectId).toBeUndefined();
+    expect(result.current.requireProjectId()).toBeNull();
+    expect(result.current.lastProjectId).toBe(DEFAULT_PROJECT_ID);
     expect(result.current.projects).toEqual(PROJECTS);
-    expect(result.current.selectedProject?.name).toBe(DEFAULT_PROJECT_NAME);
+    expect(result.current.selectedProject).toBeNull();
     expect(result.current.pinnedProjectIds).toEqual(new Set([SECOND_ID]));
     expect(result.current.canPinProjects).toBe(true);
     expect(state.start).toHaveBeenCalledWith(state.gateway);
@@ -370,7 +368,7 @@ describe("ProjectProvider", () => {
     "/chat/agent%2Fwith%2Fslash",
     "/chat/%E0%A4%A",
   ])(
-    "restores the last concrete project on a blank-chat hard load at %s",
+    "keeps All projects on a blank-chat hard load at %s while retaining lastProjectId",
     (pathname) => {
       initialEntry = pathname;
       localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
@@ -388,22 +386,20 @@ describe("ProjectProvider", () => {
         return project;
       }, { wrapper });
 
-      expect(result.current.scope).toEqual({
-        kind: "project",
-        projectId: SECOND_ID,
-      });
+      expect(result.current.scope).toEqual({ kind: "allProjects" });
+      expect(result.current.lastProjectId).toBe(SECOND_ID);
       expect(consumeReadyScope).toHaveBeenCalled();
       for (const [allProjects, projectId] of consumeReadyScope.mock.calls) {
         expect({ allProjects, projectId }).toEqual({
-          allProjects: false,
-          projectId: SECOND_ID,
+          allProjects: true,
+          projectId: undefined,
         });
       }
     },
   );
 
   it.each(["/", "/chat", "/chat/main"])(
-    "restores the last concrete project on SPA entry to %s",
+    "keeps All projects on SPA entry to %s while retaining lastProjectId",
     (pathname) => {
       initialEntry = "/project";
       localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
@@ -424,21 +420,19 @@ describe("ProjectProvider", () => {
 
       act(() => result.current.navigate(pathname));
 
-      expect(result.current.project.scope).toEqual({
-        kind: "project",
-        projectId: SECOND_ID,
-      });
+      expect(result.current.project.scope).toEqual({ kind: "allProjects" });
+      expect(result.current.project.lastProjectId).toBe(SECOND_ID);
       expect(consumeReadyScope).toHaveBeenCalled();
       for (const [allProjects, projectId] of consumeReadyScope.mock.calls) {
         expect({ allProjects, projectId }).toEqual({
-          allProjects: false,
-          projectId: SECOND_ID,
+          allProjects: true,
+          projectId: undefined,
         });
       }
     },
   );
 
-  it("falls back to Default when the blank-chat restore target is stale", () => {
+  it("falls back lastProjectId to Default when the stored lastProjectId is stale under All projects", () => {
     initialEntry = "/chat";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, "deleted-project");
     localStorage.setItem(
@@ -448,10 +442,7 @@ describe("ProjectProvider", () => {
 
     const { result } = renderHook(() => useProject(), { wrapper });
 
-    expect(result.current.scope).toEqual({
-      kind: "project",
-      projectId: DEFAULT_PROJECT_ID,
-    });
+    expect(result.current.scope).toEqual({ kind: "allProjects" });
     expect(result.current.lastProjectId).toBe(DEFAULT_PROJECT_ID);
   });
 

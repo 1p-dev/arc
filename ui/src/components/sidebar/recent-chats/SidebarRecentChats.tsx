@@ -59,11 +59,12 @@ import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/u
  */
 const SIDEBAR_MIN_HELPERS = 10;
 import {
-  DEFAULT_SIDEBAR_FILTER,
+  readPersistedSidebarFilter,
   sidebarEmptyStateText,
   sidebarFilterRequest,
   sidebarFilterScopeKey,
   sidebarFilterSummary,
+  writePersistedSidebarFilter,
   type SidebarFilter,
 } from "@/lib/sidebarFilter";
 import {
@@ -256,9 +257,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     folders.setFoldersHidden(false);
     requestAnimationFrame(() => folderTreeRef.current?.beginNew());
   };
-  // The sidebar's whole filter, not a boolean: helper chats are out of the
-  // default view, which a boolean cannot say.
-  const [chatFilter, setChatFilter] = useState<SidebarFilter>(DEFAULT_SIDEBAR_FILTER);
+  // The sidebar's whole filter, persisted per browser so a user's saved choice
+  // survives reload while new browsers default to "My chats" (T-1212).
+  const [chatFilter, setChatFilterState] = useState<SidebarFilter>(() => readPersistedSidebarFilter());
+  const setChatFilter = useCallback((next: SidebarFilter) => {
+    writePersistedSidebarFilter(next);
+    setChatFilterState(next);
+  }, []);
   // Non-null while the mark-all-read confirmation is open; the number is the
   // count the dry run reported for the current scope.
   const [markAllReadCount, setMarkAllReadCount] = useState<number | null>(null);
@@ -1225,11 +1230,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // return with every other hook: below it they would be skipped on the first
   // render and change the hook order.
   const markAllReadScope = useMemo(() => {
-    const { kinds } = sidebarFilterRequest(chatFilter);
+    const { kinds, participated } = sidebarFilterRequest(chatFilter);
     return {
       projectId: sidebarAllProjects ? undefined : (lastProjectId ?? undefined),
       agentId: projectSelectedAgentId ?? undefined,
       ...(kinds ? { kinds } : {}),
+      ...(participated ? { participated: true } : {}),
     };
   }, [sidebarAllProjects, lastProjectId, projectSelectedAgentId, chatFilter]);
   const markAllReadFilterLabel = sidebarFilterSummary({ ...chatFilter, status: "any" });

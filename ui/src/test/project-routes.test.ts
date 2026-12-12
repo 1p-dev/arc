@@ -128,9 +128,6 @@ describe("project switch navigation", () => {
 
 describe("All-projects route guard", () => {
   it.each([
-    "/",
-    "/chat",
-    "/chat/main",
     "/project",
     "/project/agents",
     "/PROJECT/knowledge",
@@ -139,6 +136,9 @@ describe("All-projects route guard", () => {
   });
 
   it.each([
+    "/",
+    "/chat",
+    "/chat/main",
     "/dashboard",
     "/agents",
     "/manage/contacts",
