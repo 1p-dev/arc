@@ -964,4 +964,262 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(events.length).toBe(beforeLate);
   });
+
+  it("createExpiringPathTracker expires entries by TTL, clears per-path, and bounds size under huge bursts", async () => {
+    const { createExpiringPathTracker } = await import("./native-dir-watcher.js");
+    const tracker = createExpiringPathTracker(2_000, 100);
+    for (let i = 0; i < 500; i++) {
+      tracker.add(`/root/f-${i}.txt`, 1_000 + i);
+    }
+    // Hard cap prevents unbounded memory growth on huge bursts; newest entries win.
+    expect(tracker.size).toBe(100);
+    expect(tracker.has("/root/f-0.txt", 1_500)).toBe(false);
+    expect(tracker.has("/root/f-399.txt", 1_500)).toBe(false);
+    expect(tracker.has("/root/f-400.txt", 1_500)).toBe(true);
+    expect(tracker.has("/root/f-499.txt", 1_500)).toBe(true);
+
+    // Explicit delete clears immediately (e.g. on recreate/update).
+    expect(tracker.delete("/root/f-450.txt")).toBe(true);
+    expect(tracker.has("/root/f-450.txt", 1_500)).toBe(false);
+    expect(tracker.size).toBe(99);
+
+    // Partial prune removes only expired entries and keeps fresher ones.
+    // f-400 expires at 1_400 + 2_000 = 3_400; f-449 expires at 1_449 + 2_000 = 3_449.
+    const pruned = tracker.prune(3_450);
+    expect(pruned).toBe(50);
+    expect(tracker.size).toBe(49);
+    expect(tracker.has("/root/f-449.txt", 3_450)).toBe(false);
+    expect(tracker.has("/root/f-451.txt", 3_450)).toBe(true);
+
+    // Once past the newest expiry (1_499 + 2_000 = 3_499), prune empties completely.
+    expect(tracker.prune(3_500)).toBe(49);
+    expect(tracker.size).toBe(0);
+    expect(tracker.earliestExpiry()).toBeUndefined();
+  });
+
+  it("deduplicates late native deletes arriving after post-burst reconcile drains and keeps directory typing (T-1211)", async () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-reconcile-dup-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const pipe = path.join(root, "pipe");
+    const a0 = path.join(pipe, "a0");
+    const ks = path.join(a0, "ks");
+    const f0 = path.join(ks, "f0.txt");
+    fs.mkdirSync(ks, { recursive: true });
+    fs.writeFileSync(f0, "hello");
+
+    const callbacks = new Map<string, (err: Error | null, events: ParcelWatcherEvent[]) => unknown>();
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (dir, fn) => {
+        callbacks.set(dir, fn);
+        return {
+          unsubscribe: async () => {
+            callbacks.delete(dir);
+          },
+        };
+      },
+    };
+
+    const events: DirWatchEvent[] = [];
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: (batch) => events.push(...batch),
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    const rootCb = callbacks.get(root);
+    expect(rootCb).toBeDefined();
+
+    // Create burst populates `burstTouchedParents` (with `pipe`) and arms the 600 ms reconcile timer.
+    rootCb?.(null, [
+      { type: "create", path: pipe },
+      { type: "create", path: a0 },
+    ]);
+    await vi.waitFor(() => expect(events.some((e) => e.path === f0 && e.type === "create")).toBe(true), {
+      timeout: 5_000,
+    });
+
+    // Delete `pipe/a0` on disk BEFORE the reconcile timer fires and BEFORE parcel's 500 ms debounce delivers.
+    fs.rmSync(a0, { recursive: true, force: true });
+
+    // Wait for `runPostBurstReconcile()` to recover deletes for `f0`, `ks`, `a0`.
+    await vi.waitFor(
+      () => {
+        const dels = events.filter((e) => e.type === "delete");
+        expect(dels.some((e) => e.path === f0)).toBe(true);
+        expect(dels.some((e) => e.path === ks)).toBe(true);
+        expect(dels.some((e) => e.path === a0)).toBe(true);
+      },
+      { timeout: 5_000 },
+    );
+
+    // Let `drainSlice()` go completely idle (`burstTouchedParents.size === 0`) — on base this wiped `burstEmittedDeletes`.
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Now deliver root's late 500 ms-debounced native deletes for the exact same paths.
+    rootCb?.(null, [
+      { type: "delete", path: f0 },
+      { type: "delete", path: ks },
+      { type: "delete", path: a0 },
+    ]);
+    await new Promise((r) => setTimeout(r, 150));
+
+    const deletes = events.filter((e) => e.type === "delete");
+    expect(deletes.filter((e) => e.path === f0)).toHaveLength(1);
+    expect(deletes.filter((e) => e.path === ks)).toHaveLength(1);
+    expect(deletes.filter((e) => e.path === a0)).toHaveLength(1);
+    expect(deletes).toHaveLength(3);
+    // Directory deletes must never be mis-typed as files.
+    expect(deletes.find((e) => e.path === ks)?.isDirectory).toBe(true);
+    expect(deletes.find((e) => e.path === a0)?.isDirectory).toBe(true);
+    expect(deletes.find((e) => e.path === f0)?.isDirectory).toBe(false);
+  });
+
+  it("delivers delete -> recreate -> delete within the dedup TTL for both native and reconciled creates (T-1211)", async () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-del-recreate-del-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const folder = path.join(root, "folder");
+    const nativeFile = path.join(folder, "native.md");
+    const reconciledFile = path.join(folder, "reconciled.md");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(nativeFile, "v1");
+    fs.writeFileSync(reconciledFile, "v1");
+
+    const callbacks = new Map<string, (err: Error | null, events: ParcelWatcherEvent[]) => unknown>();
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (dir, fn) => {
+        callbacks.set(dir, fn);
+        return { unsubscribe: async () => {} };
+      },
+      writeSnapshot: async (_dir, target) => {
+        const rows = [
+          `${Buffer.byteLength(folder)}${folder}1 1`,
+          `${Buffer.byteLength(nativeFile)}${nativeFile}1 0`,
+          `${Buffer.byteLength(reconciledFile)}${reconciledFile}1 0`,
+        ];
+        fs.writeFileSync(target, `${rows.length}\n${rows.join("\n")}\n`, "utf8");
+        return target;
+      },
+    };
+
+    const events: DirWatchEvent[] = [];
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: (batch) => events.push(...batch),
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    const rootCb = callbacks.get(root);
+    expect(rootCb).toBeDefined();
+
+    // Part A: delete -> native create -> delete well inside the 2 s dedup TTL.
+    fs.unlinkSync(nativeFile);
+    rootCb?.(null, [{ type: "delete", path: nativeFile }]);
+    await vi.waitFor(() => expect(events.filter((e) => e.path === nativeFile && e.type === "delete")).toHaveLength(1));
+
+    fs.writeFileSync(nativeFile, "v2");
+    rootCb?.(null, [{ type: "create", path: nativeFile }]);
+    await vi.waitFor(() => expect(events.filter((e) => e.path === nativeFile && e.type === "create")).toHaveLength(1));
+
+    fs.unlinkSync(nativeFile);
+    rootCb?.(null, [{ type: "delete", path: nativeFile }]);
+    await vi.waitFor(() => expect(events.filter((e) => e.path === nativeFile && e.type === "delete")).toHaveLength(2));
+
+    // Part B: delete -> recreated on disk without native create (recovered by reconcile) -> delete within 2 s TTL.
+    fs.unlinkSync(reconciledFile);
+    rootCb?.(null, [{ type: "delete", path: reconciledFile }]);
+    await vi.waitFor(() =>
+      expect(events.filter((e) => e.path === reconciledFile && e.type === "delete")).toHaveLength(1),
+    );
+
+    // Recreate on disk with NO native create event; post-burst reconcile (600 ms) recovers the create and clears dedup.
+    fs.writeFileSync(reconciledFile, "v2");
+    await vi.waitFor(
+      () => expect(events.filter((e) => e.path === reconciledFile && e.type === "create")).toHaveLength(1),
+      { timeout: 5_000 },
+    );
+
+    // Delete again immediately (still within 2 s of the 1st delete) — must NOT be suppressed.
+    fs.unlinkSync(reconciledFile);
+    rootCb?.(null, [{ type: "delete", path: reconciledFile }]);
+    await vi.waitFor(() =>
+      expect(events.filter((e) => e.path === reconciledFile && e.type === "delete")).toHaveLength(2),
+    );
+  });
+
+  it("keeps isDirectory: true on a stalled directory delete past the 2 s dedup TTL, and clears it if recreated as a file (T-1211)", async () => {
+    if (process.platform !== "linux") {
+      return;
+    }
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-late-dir-type-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const doomedDir = path.join(root, "doomed-dir");
+    fs.mkdirSync(doomedDir, { recursive: true });
+
+    const callbacks = new Map<string, (err: Error | null, events: ParcelWatcherEvent[]) => unknown>();
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (dir, fn) => {
+        callbacks.set(dir, fn);
+        return { unsubscribe: async () => {} };
+      },
+      writeSnapshot: async (_dir, target) => {
+        const rows = [`${Buffer.byteLength(doomedDir)}${doomedDir}1 1`];
+        fs.writeFileSync(target, `${rows.length}\n${rows.join("\n")}\n`, "utf8");
+        return target;
+      },
+    };
+
+    const events: DirWatchEvent[] = [];
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: (batch) => events.push(...batch),
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    const rootCb = callbacks.get(root);
+    expect(rootCb).toBeDefined();
+
+    // First delete untracks `doomed-dir` as a directory.
+    fs.rmSync(doomedDir, { recursive: true, force: true });
+    rootCb?.(null, [{ type: "delete", path: doomedDir }]);
+    await vi.waitFor(() => expect(events.filter((e) => e.path === doomedDir && e.type === "delete")).toHaveLength(1));
+    expect(events.find((e) => e.path === doomedDir && e.type === "delete")?.isDirectory).toBe(true);
+
+    // Wait past the 2 s dedup TTL so `burstEmittedDeletes` expires and prunes while idle.
+    await new Promise((r) => setTimeout(r, 2_150));
+
+    // A stalled late native delete past 2 s must STILL preserve `isDirectory: true` (never mis-typed as a file).
+    rootCb?.(null, [{ type: "delete", path: doomedDir }]);
+    await vi.waitFor(() => expect(events.filter((e) => e.path === doomedDir && e.type === "delete")).toHaveLength(2));
+    const stalled = events.filter((e) => e.path === doomedDir && e.type === "delete")[1];
+    expect(stalled?.isDirectory).toBe(true);
+
+    // If the same path is later recreated as a regular file and deleted, it must emit `isDirectory: false`.
+    fs.writeFileSync(doomedDir, "now-a-file");
+    rootCb?.(null, [{ type: "create", path: doomedDir }]);
+    await vi.waitFor(() => expect(events.some((e) => e.path === doomedDir && e.type === "create")).toBe(true));
+
+    fs.unlinkSync(doomedDir);
+    rootCb?.(null, [{ type: "delete", path: doomedDir }]);
+    await vi.waitFor(() => expect(events.filter((e) => e.path === doomedDir && e.type === "delete")).toHaveLength(3));
+    const fileDel = events.filter((e) => e.path === doomedDir && e.type === "delete")[2];
+    expect(fileDel?.isDirectory).toBe(false);
+  }, 15_000);
 });
