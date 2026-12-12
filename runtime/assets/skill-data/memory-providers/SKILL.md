@@ -36,7 +36,7 @@ When the operator asks you to add Fold or a Fold server, do it with `memory_acco
 
 ## Repository spaces
 
-A Fold Community project that indexes a git repository connects as a **repository space** (`kind: repository`, with its `repository`: owner, repo, branch). Arc never makes, renames or deletes its Fold project, and Engram never sleeps it: its writers keep it in order. It joins each project searched only when named, since a repository would crowd every search, so name it in `sources` when it matters; a project is switched on its Knowledge page, or with `action=update`, `project` and `searchMode: auto` when asked. As `update`, `save_memory` names its repository and branch: file the note with `repository-memory`. After its repository is renamed or moved on GitHub, update its Fold project's owner/repo, then `action=connect` with the same account and space and nothing else: only a connect refreshes the owner/repo that `context_search` `repos` matches, and listing the spaces again does not.
+A Fold Community project that indexes a git repository connects as a **repository space** (`kind: repository`, with its `repository`: owner, repo, branch). Arc never makes, renames or deletes its Fold project, and Engram never sleeps it: its writers keep it in order. It joins each project searched only when named, since a repository would crowd every search, so name it in `sources` when it matters; a project is switched on its Knowledge page, or with `action=update`, `project` and `searchMode: auto` when asked. As `update`, `save_memory` names its repository and branch: file the note with `repository-memory`.
 
 ## A space is connected once
 
