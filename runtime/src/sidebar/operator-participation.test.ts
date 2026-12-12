@@ -766,6 +766,24 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         }
       }
 
+      // `importChats` does not populate `lastExternalUserAt`; stamp it explicitly
+      // so `seedOperatorParticipationFromIndex` is exercised against all 10 rows.
+      const stampExt = db.prepare("UPDATE session_index SET lastExternalUserAt = ? WHERE sessionKey = ?");
+      for (const [key, ts] of [
+        ["agent:main:aa:02-seeded", "2026-12-11T10:00:00.000Z"],
+        ["agent:main:dashboard:03-share", "2026-11-10T11:00:00.000Z"],
+        ["agent:main:email:04-mail", "2026-11-11T11:00:00.000Z"],
+        ["agent:main:main", "2026-12-10T11:00:00.000Z"],
+        ["agent:other:main", "2026-10-10T11:00:00.000Z"],
+        ["agent:main:openai:05-api", "2026-11-12T11:00:00.000Z"],
+        ["agent:main:roll123-sanity", "2026-11-13T11:00:00.000Z"],
+        ["agent:main:voice:06-browser", "2026-12-09T13:00:00.000Z"],
+        ["agent:main:voice:07-telephony", "2026-12-09T14:00:00.000Z"],
+        ["agent:main:voice:08-unknown", "2026-12-09T15:00:00.000Z"],
+      ] as const) {
+        stampExt.run(ts, key);
+      }
+
       // Fast index seed MUST admit ONLY exact `agent:<id>:aa:<id>` (02-seeded), rejecting all 9 non-:aa: keys!
       expect(seedOperatorParticipationFromIndex(db, "op-1")).toBe(1);
       expect(getOperatorLastAt("op-1", "agent:main:aa:02-seeded")).toBe("2026-12-11T10:00:00.000Z");
