@@ -228,6 +228,36 @@ describe("deriveSessionTokenUsageSnapshot", () => {
     ).toBeUndefined();
   });
 
+  it("ignores a trailing all-zero synthetic error even after accumulated multi-call usage (T-1211)", () => {
+    // Repro of the 11.5M poisoned session row: ~50 tool-loop calls accumulated
+    // 11.3M cacheRead, then the run died on an account-removed synthetic error
+    // with all-zero usage. Falling back to accumulated `usage` wrote 11.3M into
+    // SessionEntry.cacheRead with totalTokensFresh=false.
+    expect(
+      deriveSessionTokenUsageSnapshot({
+        usage: { input: 250, output: 449_485, cacheRead: 11_317_345, cacheWrite: 231_134 },
+        lastCallUsage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("keeps a real completion that has non-zero prompt usage and zero output tokens", () => {
+    expect(
+      deriveSessionTokenUsageSnapshot({
+        usage: { input: 100, output: 0, cacheRead: 500, cacheWrite: 0 },
+        lastCallUsage: { input: 100, output: 0, cacheRead: 500, cacheWrite: 0 },
+      }),
+    ).toMatchObject({
+      inputTokens: 100,
+      outputTokens: 0,
+      lastCallOutputTokens: 0,
+      totalTokens: 600,
+      totalTokensFresh: true,
+      cacheRead: 500,
+      cacheWrite: 0,
+    });
+  });
+
   it("uses accumulated prompt buckets when final-call telemetry is output-only", () => {
     expect(
       deriveSessionTokenUsageSnapshot({

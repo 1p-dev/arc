@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import {
   HARNESS_JOURNAL_SEARCH_BRIEF,
+  HARNESS_REPO_MEMORY_RULE,
   HARNESS_SAVE_MEMORY_BRIEF,
   HARNESS_TURN_ENDS_BRIEF,
   HARNESS_WORKSPACE_FILES_BRIEF,
@@ -90,7 +91,7 @@ describe("a harness session's first prompt", () => {
     expect(
       withHarnessFirstPromptBrief("Hello.", { handOver: HAND_OVER, managerName: undefined, connected: true }),
     ).toBe(
-      `${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}\n\nHello.`,
+      `${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n${HARNESS_REPO_MEMORY_RULE} ${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}\n\nHello.`,
     );
     // Not connected: nothing about the MCP's tools, and that its reply is its report.
     expect(
@@ -102,12 +103,15 @@ describe("a harness session's first prompt", () => {
     expect(MANAGER_RESPOND_BRIEF).toContain("`manager_respond`");
     expect(HARNESS_JOURNAL_SEARCH_BRIEF).toContain("`journal`");
     expect(HARNESS_JOURNAL_SEARCH_BRIEF).toContain("`context_search`");
-    // Said once, after how to report.
+    // Said once, after how to report, with the repo-memory rule ahead of the search brief.
     const connected = withHarnessFirstPromptBrief("Fix it.", { managerName: "lc-manager", connected: true });
+    expect(connected.split(HARNESS_REPO_MEMORY_RULE)).toHaveLength(2);
     expect(connected.split(HARNESS_JOURNAL_SEARCH_BRIEF)).toHaveLength(2);
-    expect(connected.indexOf(MANAGER_RESPOND_BRIEF)).toBeLessThan(connected.indexOf(HARNESS_JOURNAL_SEARCH_BRIEF));
+    expect(connected.indexOf(MANAGER_RESPOND_BRIEF)).toBeLessThan(connected.indexOf(HARNESS_REPO_MEMORY_RULE));
+    expect(connected.indexOf(HARNESS_REPO_MEMORY_RULE)).toBeLessThan(connected.indexOf(HARNESS_JOURNAL_SEARCH_BRIEF));
     const without = withHarnessFirstPromptBrief("Fix it.", { managerName: "lc-manager", connected: false });
     expect(without).toBe(`${harnessManagerBrief("lc-manager")}\n${NO_PLAYER_ONE_MCP_BRIEF}\n\nFix it.`);
+    expect(without).not.toContain(HARNESS_REPO_MEMORY_RULE);
     for (const tool of ["manager_respond", "journal", "context_search", "teammate", "save_memory"]) {
       expect(without).not.toContain(tool);
     }

@@ -38,7 +38,7 @@ export type ActiveAccountCooldown = {
   provider: string;
   /** Account label (the part after the provider prefix), e.g. "work". */
   label: string;
-  /** epoch ms when the cooldown ends. */
+  /** epoch ms when the cooldown ends (latest active hold on the account, per-model included). */
   until: number;
   reason: string;
   /** Whether the whole account is cooled down or only specific model(s) on it. */
@@ -70,47 +70,44 @@ function resolveActiveCooldownForList(
   if (!stats) {
     return undefined;
   }
-  const usageUntil = stats.usageCooldownUntil;
-  if (typeof usageUntil === "number" && Number.isFinite(usageUntil) && usageUntil > now) {
-    return {
-      until: usageUntil,
-      reason: stats.usageCooldownReason ?? "rate-limit",
-      scope: "account",
-    };
-  }
-  const transientUntil = stats.cooldownUntil;
-  if (typeof transientUntil === "number" && Number.isFinite(transientUntil) && transientUntil > now) {
-    return {
-      until: transientUntil,
-      reason: "rate-limit",
-      scope: "account",
-    };
-  }
-  const disabledUntil = stats.disabledUntil;
-  if (typeof disabledUntil === "number" && Number.isFinite(disabledUntil) && disabledUntil > now) {
-    return {
-      until: disabledUntil,
-      reason: stats.disabledReason ?? "disabled",
-      scope: "account",
-    };
-  }
-  const activeModels = pruneModelCooldowns(stats.modelCooldowns, now);
-  if (activeModels) {
-    const models = Object.keys(activeModels).toSorted();
-    let soonest: { until: number; reason: string } | undefined;
-    for (const entry of Object.values(activeModels)) {
-      if (!soonest || entry.until < soonest.until) {
-        soonest = { until: entry.until, reason: entry.reason };
+  let latestAccount: { until: number; reason: string } | undefined;
+  const considerAccountHold = (until: number | undefined, reason: string) => {
+    if (typeof until === "number" && Number.isFinite(until) && until > now) {
+      if (!latestAccount || until > latestAccount.until) {
+        latestAccount = { until, reason };
       }
     }
-    if (soonest && models.length > 0) {
-      return {
-        until: soonest.until,
-        reason: soonest.reason,
-        scope: "model",
-        models,
-      };
+  };
+  considerAccountHold(stats.usageCooldownUntil, stats.usageCooldownReason ?? "rate-limit");
+  considerAccountHold(stats.cooldownUntil, "rate-limit");
+  considerAccountHold(stats.disabledUntil, stats.disabledReason ?? "disabled");
+
+  const activeModels = pruneModelCooldowns(stats.modelCooldowns, now);
+  let latestModel: { until: number; reason: string; models: string[] } | undefined;
+  if (activeModels) {
+    const models = Object.keys(activeModels).toSorted();
+    for (const modelId of models) {
+      const entry = activeModels[modelId];
+      if (!latestModel || entry.until > latestModel.until) {
+        latestModel = { until: entry.until, reason: entry.reason, models };
+      }
     }
+  }
+
+  if (latestAccount) {
+    return {
+      until: latestModel && latestModel.until > latestAccount.until ? latestModel.until : latestAccount.until,
+      reason: latestAccount.reason,
+      scope: "account",
+    };
+  }
+  if (latestModel && latestModel.models.length > 0) {
+    return {
+      until: latestModel.until,
+      reason: latestModel.reason,
+      scope: "model",
+      models: latestModel.models,
+    };
   }
   return undefined;
 }

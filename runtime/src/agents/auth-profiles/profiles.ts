@@ -1505,6 +1505,9 @@ export async function markAuthProfileGood(params: {
       if (!profile || profile.provider !== provider) {
         return false;
       }
+      if (freshStore.lastGood?.[provider] === profileId) {
+        return false;
+      }
       freshStore.lastGood = { ...freshStore.lastGood, [provider]: profileId };
       return true;
     },

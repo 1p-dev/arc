@@ -44,6 +44,7 @@ export const HookMappingSchema = z
     wakeMode: z.union([z.literal("now"), z.literal("next-sentry")]).optional(),
     name: z.string().optional(),
     agentId: z.string().optional(),
+    projectId: z.string().optional(),
     sessionKey: z.string().optional().register(sensitive),
     messageTemplate: z.string().optional(),
     textTemplate: z.string().optional(),

@@ -1,9 +1,15 @@
 import { describeAccessRefusal } from "../agents/providers/provider-access-message.js";
-import { resolveProviderAccess } from "../agents/providers/provider-access.js";
+import { providerAccessStatus, resolveProviderAccess } from "../agents/providers/provider-access.js";
 import { currentTurnUseScope, effectiveTurnUseContext } from "../agents/turn-use-scope.js";
+import {
+  PLAYER_ONE_VOICE_PROFILE_ID,
+  PLAYER_ONE_VOICE_PROVIDER_ID,
+  resolvePlayerOneVoiceProxyConfig,
+} from "../canon/player-one-voice.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { MediaUnderstandingSkipError } from "./errors.js";
+import { checkPlayerOneVoiceProxyCooldown, resolvePlayerOneVoiceProxyBearer } from "./player-one-voice-provider.js";
 
 /**
  * The key and endpoint a media provider call (audio transcription, video
@@ -44,6 +50,38 @@ export async function resolveMediaConnection(params: {
   allowed?: boolean;
 }): Promise<MediaConnection> {
   const pinned = params.entry.profile?.trim() || undefined;
+  const normalizedProvider = params.providerId.trim().toLowerCase();
+  const voiceProxy =
+    normalizedProvider === PLAYER_ONE_VOICE_PROVIDER_ID ? resolvePlayerOneVoiceProxyConfig() : undefined;
+  if (voiceProxy?.configured) {
+    if (pinned && pinned !== PLAYER_ONE_VOICE_PROFILE_ID) {
+      throw new MediaUnderstandingSkipError(
+        "no-connection",
+        currentTurnUseScope() !== undefined && effectiveTurnUseContext(undefined).outside
+          ? "The account this entry names cannot serve now."
+          : `The account ${pinned} this entry names cannot serve now. Check it on the Accounts page (Admin → Accounts).`,
+        "unavailable",
+      );
+    }
+    const status = providerAccessStatus({
+      provider: params.providerId,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      kind: params.kind,
+      ...(params.entry.model ? { modelId: params.entry.model } : {}),
+    });
+    if (!status.ok) {
+      throw new MediaUnderstandingSkipError("no-connection", describeAccessRefusal(status), status.reason);
+    }
+    if (voiceProxy.ok) {
+      checkPlayerOneVoiceProxyCooldown(voiceProxy.baseUrl);
+    }
+    const { baseUrl, bearer } = await resolvePlayerOneVoiceProxyBearer();
+    return {
+      apiKey: bearer, // secret-scan-ok: short-lived instance token for audience models
+      baseUrl,
+    };
+  }
   const access = await resolveProviderAccess({
     provider: params.providerId,
     cfg: params.cfg,

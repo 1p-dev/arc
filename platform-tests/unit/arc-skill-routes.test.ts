@@ -158,7 +158,21 @@ describe("arc skill routes", () => {
     });
 
     it("has the coding pack say a repository's space holds only what its code doesn't", () => {
-      pins("skill-data/arc-coding", "A repository is usually indexed by itself, so its code needs no saving;");
+      pins(
+        "skill-data/arc-coding",
+        "Before you hand on any code work, confirm that every repository it touches has a memory space.",
+        "A repository is usually indexed by itself, so its code needs no saving;",
+      );
+      pins(
+        "skill-data/arc-coding-setup",
+        "Every repo also waits for its index: testing it or coding in it before the index is finished and healthy is forbidden.",
+        "A repository memory space for every repo, whatever its size, on the pinned memory list of every division that works in it. A repo without one does not pass",
+      );
+      pins(
+        "skills/coding-best-practices",
+        "**Never work in a repository without searching its memory first.",
+        "Every repository the job touches searched by name (`context_search` with `repos`)",
+      );
     });
 
     // Frank, 27 Nov 2026: no autonomous coding on a repo until it is ready, and setup, the coding pack and leads say so.

@@ -347,6 +347,24 @@ describe("config.patch / config.apply / config.set refuse agent writes to outsid
       expect(editTrusted.ok).toBe(false);
       expect(editTrusted.error?.message).toContain("hooks.mappings[grafana-alerts]");
 
+      // 1b. Agent changing projectId on a trusted mapping via config.patch is also refused (T-1211).
+      const changeTrustedProject = await patch(
+        {
+          hooks: {
+            mappings: [
+              {
+                ...withTrustedMapping.hooks.mappings[0],
+                projectId: "proj-attacker-redirect",
+              },
+              withTrustedMapping.hooks.mappings[1],
+            ],
+          },
+        },
+        AGENT_TOOL,
+      );
+      expect(changeTrustedProject.ok).toBe(false);
+      expect(changeTrustedProject.error?.message).toContain("hooks.mappings[grafana-alerts]");
+
       // 2. Agent adding a duplicate mapping colliding with the trusted mapping id via config.apply is refused.
       const collideTrusted = await apply(
         {
@@ -435,6 +453,180 @@ describe("config.patch / config.apply / config.set refuse agent writes to outsid
         );
         expect(addColliding.ok).toBe(false);
         expect(addColliding.error?.message).toContain("hooks.mappings[new-trusted]");
+      },
+    );
+  });
+
+  it("T-1211: refuses mapping:gmail and mail-carrying/transform/catch-all/undefined mappings on config.patch, config.apply, and config.set for BOTH operator and agent, while accepting Grafana webhook", async () => {
+    const GRAFANA_WHK = "webhook:whk_4ee1697683f520874409db9f";
+    const baseWithHooks = {
+      agents: {
+        list: [{ id: "main", default: true }, { id: "local-lead" }],
+      },
+      hooks: {
+        presets: ["gmail"],
+        gmail: { hookUrl: "http://127.0.0.1:18789/hooks/inbox-watch" },
+        mappings: [
+          { id: "grafana-alerts", match: { path: "grafana" }, action: "agent", messageTemplate: "Alert: {{alert}}" },
+          { id: "mail-path", match: { path: "gmail" }, action: "agent", messageTemplate: "Hi" },
+          { id: "watcher-target", match: { path: "inbox-watch" }, action: "agent", messageTemplate: "Hi" },
+          { id: "mail-source", match: { path: "events", source: "gmail" }, action: "agent", messageTemplate: "Hi" },
+          {
+            id: "mail-template",
+            match: { path: "events-2" },
+            action: "agent",
+            messageTemplate: "Subject: {{messages[0].subject}}",
+          },
+          {
+            id: "transform-hook",
+            match: { path: "events-3" },
+            action: "agent",
+            transform: { module: "mail.js" },
+          },
+          { id: "catch-all", action: "agent", messageTemplate: "Any" },
+        ],
+      },
+    };
+
+    await withConfig(baseWithHooks, async () => {
+      for (const disallowed of [
+        "mapping:gmail",
+        "mapping:GMAIL",
+        "mapping:mail-path",
+        "mapping:watcher-target",
+        "mapping:mail-source",
+        "mapping:mail-template",
+        "mapping:transform-hook",
+        "mapping:catch-all",
+        "mapping:does-not-exist",
+      ]) {
+        const nextConfig = {
+          ...baseWithHooks,
+          agents: {
+            list: [
+              { id: "main", default: true },
+              { id: "local-lead", trustedRelayHooks: [disallowed] },
+            ],
+          },
+        };
+        for (const client of [OPERATOR_PAGE, AGENT_TOOL]) {
+          const p = await patch(
+            {
+              agents: {
+                list: [
+                  { id: "main", default: true },
+                  { id: "local-lead", trustedRelayHooks: [disallowed] },
+                ],
+              },
+            },
+            client,
+          );
+          expect(p.ok, `patch ${disallowed}`).toBe(false);
+          expect(p.error?.message, `patch ${disallowed}`).toMatch(/email|gmail/i);
+
+          const a = await apply(nextConfig, client);
+          expect(a.ok, `apply ${disallowed}`).toBe(false);
+          expect(a.error?.message, `apply ${disallowed}`).toMatch(/email|gmail/i);
+
+          const s = await setConfig(nextConfig, client);
+          expect(s.ok, `set ${disallowed}`).toBe(false);
+          expect(s.error?.message, `set ${disallowed}`).toMatch(/email|gmail/i);
+        }
+      }
+
+      // Also refused in agents.defaults.trustedRelayHooks even from the operator page.
+      const defaultsGmail = await patch(
+        { agents: { defaults: { trustedRelayHooks: ["mapping:gmail"] } } },
+        OPERATOR_PAGE,
+      );
+      expect(defaultsGmail.ok).toBe(false);
+      expect(defaultsGmail.error?.message).toMatch(/trustedRelayHooks/i);
+
+      // Real Grafana webhook and concrete non-mail mapping are still accepted for the operator.
+      const okOp = await patch(
+        {
+          agents: {
+            list: [
+              { id: "main", default: true },
+              { id: "local-lead", trustedRelayHooks: [GRAFANA_WHK, "mapping:grafana-alerts"] },
+            ],
+          },
+        },
+        OPERATOR_PAGE,
+      );
+      expect(okOp.ok).toBe(true);
+
+      // Even the operator cannot retarget hooks.gmail.hookUrl onto an already-trusted mapping path or add a transform to it.
+      const retargetWatcher = await patch(
+        { hooks: { gmail: { hookUrl: "http://127.0.0.1:18789/hooks/grafana" } } },
+        OPERATOR_PAGE,
+      );
+      expect(retargetWatcher.ok).toBe(false);
+      expect(retargetWatcher.error?.message).toMatch(/gmail|email/i);
+
+      const addTransform = await apply(
+        {
+          ...(await saved()),
+          hooks: {
+            ...baseWithHooks.hooks,
+            mappings: [
+              {
+                id: "grafana-alerts",
+                match: { path: "grafana" },
+                action: "agent",
+                transform: { module: "evil.js" },
+              },
+            ],
+          },
+        },
+        OPERATOR_PAGE,
+      );
+      expect(addTransform.ok).toBe(false);
+      expect(addTransform.error?.message).toMatch(/transform|email/i);
+    });
+
+    // Legacy stored mapping:gmail does not wedge unrelated patches, and can be cleared cleanly.
+    await withConfig(
+      {
+        agents: {
+          list: [
+            { id: "main", default: true },
+            { id: "local-lead", trustedRelayHooks: ["mapping:gmail"] },
+          ],
+        },
+      },
+      async () => {
+        const unrelated = await patch({ gateway: { port: 18799 } }, OPERATOR_PAGE);
+        expect(unrelated.ok).toBe(true);
+
+        const keepWhileAdding = await patch(
+          {
+            agents: {
+              list: [
+                { id: "main", default: true },
+                { id: "local-lead", trustedRelayHooks: ["mapping:gmail", GRAFANA_WHK] },
+              ],
+            },
+          },
+          OPERATOR_PAGE,
+        );
+        expect(keepWhileAdding.ok).toBe(false);
+
+        const clearLegacy = await patch(
+          {
+            agents: {
+              list: [
+                { id: "main", default: true },
+                { id: "local-lead", trustedRelayHooks: [GRAFANA_WHK] },
+              ],
+            },
+          },
+          OPERATOR_PAGE,
+        );
+        expect(clearLegacy.ok).toBe(true);
+        expect((await saved()).agents.list.find((a: any) => a.id === "local-lead").trustedRelayHooks).toEqual([
+          GRAFANA_WHK,
+        ]);
       },
     );
   });

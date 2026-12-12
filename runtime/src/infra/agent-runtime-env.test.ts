@@ -113,6 +113,30 @@ describe("agent runtime environment", () => {
     });
   });
 
+  it("passes user session bus variables through under vault-native without widening credential or agent sockets", () => {
+    const env = buildAgentRuntimeBaseEnv({
+      installationProfile: "vault-native",
+      platform: "linux",
+      sourceEnv: {
+        PATH: "/usr/bin",
+        HOME: "/home/gateway",
+        XDG_RUNTIME_DIR: "/run/user/1000",
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+        SSH_AUTH_SOCK: "/run/user/1000/agent.sock",
+        HTTPS_PROXY: "http://proxy.invalid:8080",
+        OPENAI_API_KEY: "not-for-children", // secret-scan-ok
+        PLAYER_ONE_GATEWAY_TOKEN: "not-for-children", // secret-scan-ok
+      },
+    });
+
+    expect(env).toEqual({
+      PATH: "/usr/bin",
+      HOME: "/home/gateway",
+      XDG_RUNTIME_DIR: "/run/user/1000",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+    });
+  });
+
   it("keeps Windows development variables without claiming isolation", () => {
     const env = buildAgentRuntimeBaseEnv({
       installationProfile: "vault-native",

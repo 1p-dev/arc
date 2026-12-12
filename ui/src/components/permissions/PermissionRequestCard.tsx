@@ -506,7 +506,7 @@ function ChangeDetail({ change }: { change: Change }) {
         ? "Clears this agent's trusted relay hooks; webhook relays will wake relay targets as outside turns only. Nothing is written if the list changes before you answer."
         : change.hooks.length === 0
           ? "Sets trusted relay hooks to empty; webhook relays will wake relay targets as outside turns only. Nothing is written if the list changes before you answer."
-          : "Relays from these hooks wake an approved operator relay target with its own rights (such as exec, timer, and teammate_send). Relayed alert text stays fenced as external content, which is a soft framing boundary — only approve hooks you control. Nothing is written if the list changes before you answer.";
+          : "Relays from these hooks wake an approved operator relay target with its own rights (such as exec, timer, and teammate_send). Hooks carrying email cannot be named here (Gmail and mail-carrying mappings are refused, and custom mappings that forward email cannot always be detected automatically — only approve hooks you control that do not forward email or outsiders' text). Relayed alert text stays fenced as external content, which is a soft framing boundary. Nothing is written if the list changes before you answer.";
     return (
       <>
         {shownHooks.length > 0 ? (

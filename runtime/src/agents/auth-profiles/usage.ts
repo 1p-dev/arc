@@ -717,26 +717,42 @@ export async function markAuthProfileUsed(params: {
   store: AuthProfileStore;
   profileId: string;
   agentDir?: string;
+  /**
+   * When set, also records `lastGood[provider] = profileId` in the same locked
+   * write if the profile belongs to that provider (folding `markAuthProfileGood`
+   * + `markAuthProfileUsed` into a single lock/save at turn end).
+   */
+  provider?: string;
 }): Promise<void> {
-  const { store, profileId, agentDir } = params;
+  const { store, profileId, agentDir, provider } = params;
   const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({
     agentDir,
     updater: (freshStore) => {
-      if (!freshStore.profiles[profileId]) {
+      const profile = freshStore.profiles[profileId];
+      if (!profile) {
         return false;
+      }
+      if (provider && profile.provider === provider && freshStore.lastGood?.[provider] !== profileId) {
+        freshStore.lastGood = { ...freshStore.lastGood, [provider]: profileId };
       }
       updateUsageStatsEntry(freshStore, profileId, (existing) => resetUsageStats(existing, { lastUsed: Date.now() }));
       return true;
     },
   });
   if (updated) {
+    if (provider && updated.lastGood) {
+      store.lastGood = updated.lastGood;
+    }
     store.usageStats = updated.usageStats;
     return;
   }
-  if (!store.profiles[profileId]) {
+  const profile = store.profiles[profileId];
+  if (!profile) {
     return;
   }
-
+  if (provider && profile.provider === provider) {
+    store.lastGood = { ...store.lastGood, [provider]: profileId };
+  }
   updateUsageStatsEntry(store, profileId, (existing) => resetUsageStats(existing, { lastUsed: Date.now() }));
   // Keep the caller's local view useful, but never write this stale snapshot
   // after lock acquisition failed: it may contain a pre-rotation credential.

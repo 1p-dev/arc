@@ -35,6 +35,8 @@ import {
   sameTrustedRelayHooks,
   TRUSTED_MAPPING_HOOK_PREFIX,
   TRUSTED_WEBHOOK_HOOK_PREFIX,
+  trustedRelayHooksMailConfigRefusals,
+  validateTrustedRelayHooksAgainstConfig,
 } from "../../canon/outside-relay-targets.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
@@ -240,7 +242,7 @@ const SiteAdminInput = {
           type: ["array", "null"],
           items: { type: "string" },
           description:
-            "Webhook endpoint IDs (whk_...) or hooks.mappings IDs whose relays from this agent to an approved operator relay target wake the target with its own rights (such as exec, timer, and teammate_send), or null to clear. Must be its own update_agent call and always requires operator approval on a confirm card (never written directly).",
+            "Webhook endpoint IDs (whk_...) or non-mail hooks.mappings IDs whose relays from this agent to an approved operator relay target wake the target with its own rights (such as exec, timer, and teammate_send), or null to clear. Hooks carrying email (including mapping:gmail and mail-carrying mappings) cannot be named. Must be its own update_agent call and always requires operator approval on a confirm card (never written directly).",
         },
       },
     },
@@ -848,8 +850,6 @@ async function resolveTrustedRelayHookLabels(
         if (raw) {
           labels[hookId] = raw;
         }
-      } else if (mappingId === "gmail") {
-        labels[hookId] = "built-in Gmail preset (/hooks/gmail)";
       }
     }
   }
@@ -1352,6 +1352,22 @@ export function applyConfigOp(
   }
 
   if (section === "hooks") {
+    const mailRefusals = trustedRelayHooksMailConfigRefusals(
+      { agents: config.agents, hooks: hooksBefore },
+      { agents: config.agents, hooks: config.hooks },
+    );
+    if (mailRefusals.length > 0) {
+      if (hooksBefore === undefined) {
+        delete config.hooks;
+      } else {
+        config.hooks = hooksBefore;
+      }
+      return {
+        ok: false,
+        error: "invalid_param",
+        message: `Refusing update_config: ${mailRefusals.join("; ")}`,
+      };
+    }
     const trustedHookPaths = changedOperatorOnlyOutsideRelayPaths(
       { agents: config.agents, hooks: hooksBefore },
       { agents: config.agents, hooks: config.hooks },
@@ -1674,6 +1690,10 @@ export function createSiteAdminTool(
             if (!normalizedHooks.ok) {
               return err("invalid_param", normalizedHooks.reason);
             }
+            const mailPolicy = validateTrustedRelayHooksAgainstConfig(normalizedHooks.hooks, config);
+            if (!mailPolicy.ok) {
+              return err("invalid_param", mailPolicy.reason);
+            }
             const currentHooks = readCanonicalTrustedRelayHooks(agent.trustedRelayHooks);
             if (sameTrustedRelayHooks(currentHooks, normalizedHooks.hooks)) {
               return ok({
@@ -1945,6 +1965,16 @@ export function createSiteAdminTool(
             }
             const trustedHookKeys = trustedRelayHooksUpdateKeys(op.updates ?? {});
             if (trustedHookKeys.length > 0) {
+              if (op.updates && Object.hasOwn(op.updates, "trustedRelayHooks")) {
+                const normalizedHooks = normalizeTrustedRelayHooksValue(op.updates.trustedRelayHooks);
+                if (!normalizedHooks.ok) {
+                  return err("invalid_param", `ops[${i}]: ${normalizedHooks.reason}`);
+                }
+                const mailPolicy = validateTrustedRelayHooksAgainstConfig(normalizedHooks.hooks, config);
+                if (!mailPolicy.ok) {
+                  return err("invalid_param", `ops[${i}]: ${mailPolicy.reason}`);
+                }
+              }
               return err(
                 "operator_only",
                 `ops[${i}]: trustedRelayHooks requires operator approval on a confirm card; call site_admin update_agent directly with trustedRelayHooks alone, not inside a batch.`,

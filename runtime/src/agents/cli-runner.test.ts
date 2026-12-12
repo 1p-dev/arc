@@ -56,6 +56,7 @@ vi.mock("../process/supervisor/index.js", () => ({
 
 vi.mock("./session-input/system-delivery.js", () => ({
   deliverSystemSessionInput: hoisted.deliverSystemSessionInputMock,
+  cancelSystemSessionInput: vi.fn(async () => ({ cancelled: false as const, reason: "missing" as const })),
 }));
 
 vi.mock("./bootstrap-files.js", () => ({

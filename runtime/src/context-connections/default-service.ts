@@ -49,7 +49,7 @@ async function sourceRecords(): Promise<ConnectionSourceRecord[]> {
 }
 
 async function buildDefaultService(): Promise<ContextConnectionsService> {
-  const [{ DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID }, { MAX_SEARCH_SOURCES }] = await Promise.all([
+  const [{ DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID }, { MAX_PROJECT_AUTOMATIC_SOURCES }] = await Promise.all([
     import("../projects/store.js"),
     import("../search/context-search-scope.js"),
   ]);
@@ -58,7 +58,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     defaultProjectId: DEFAULT_PROJECT_ID,
     primaryAgentId: "main",
     passthroughAgentId: PASSTHROUGH_AGENT_ID,
-    sourceLimit: MAX_SEARCH_SOURCES,
+    sourceLimit: MAX_PROJECT_AUTOMATIC_SOURCES,
 
     async resolveProject(value) {
       const { resolveProjectIdByIdOrName } = await import("../projects/store.js");

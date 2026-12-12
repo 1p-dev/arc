@@ -777,4 +777,72 @@ describe("exec agent Vault runtime", () => {
       }
     },
   );
+
+  it("keeps XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS for player-one-vault env commands while scrubbing secrets", async () => {
+    const prevXdg = process.env.XDG_RUNTIME_DIR;
+    const prevDbus = process.env.DBUS_SESSION_BUS_ADDRESS;
+    const prevSsh = process.env.SSH_AUTH_SOCK;
+    process.env.XDG_RUNTIME_DIR = "/run/user/1000";
+    process.env.DBUS_SESSION_BUS_ADDRESS = "unix:path=/run/user/1000/bus";
+    process.env.SSH_AUTH_SOCK = "/run/user/1000/agent.sock";
+    process.env.LEGACY_COMPAT_API_KEY = "legacy-environment-value"; // secret-scan-ok
+    try {
+      const command = "player-one-vault env NUGET_TOKEN=vault:{item-1} -- systemd-run --user --scope true";
+      runtimeMocks.findVaultCommandRefs.mockReturnValue(["item-1"]);
+      runtimeMocks.prepareAgentExecVaultReferenceUse.mockResolvedValue({
+        bindingId: "binding-1",
+        sessionId: "session-1",
+        sessionIds: ["session-1"],
+        environment: {
+          PLAYER_ONE_VAULT_REF_CAPABILITIES: '{"item-1":"cap-1"}',
+        },
+      });
+      runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
+        expect(input.env.XDG_RUNTIME_DIR).toBe("/run/user/1000");
+        expect(input.env.DBUS_SESSION_BUS_ADDRESS).toBe("unix:path=/run/user/1000/bus");
+        expect(input.env.LEGACY_COMPAT_API_KEY).toBeUndefined();
+        expect(input.env.SSH_AUTH_SOCK).toBeUndefined();
+        const env = await input.augmentEnvironment({
+          env: input.env,
+          runtimeIdentity: "uid:1000",
+          runtimeUid: 1000,
+        });
+        expect(env).toMatchObject({
+          XDG_RUNTIME_DIR: "/run/user/1000",
+          DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+          PLAYER_ONE_VAULT_REF_CAPABILITIES: '{"item-1":"cap-1"}',
+        });
+        throw new Error("prepared vault session-bus sentinel");
+      });
+      const tool = createExecTool({
+        host: "gateway",
+        security: "full",
+        ask: "off",
+        agentId: "worker-a",
+        sessionKey: "agent:worker-a:test:vault-bus",
+        cwd: process.cwd(),
+        allowBackground: false,
+      });
+
+      await expect(tool.execute("vault-session-bus", { command })).rejects.toThrow(
+        "prepared vault session-bus sentinel",
+      );
+    } finally {
+      if (prevXdg === undefined) {
+        delete process.env.XDG_RUNTIME_DIR;
+      } else {
+        process.env.XDG_RUNTIME_DIR = prevXdg;
+      }
+      if (prevDbus === undefined) {
+        delete process.env.DBUS_SESSION_BUS_ADDRESS;
+      } else {
+        process.env.DBUS_SESSION_BUS_ADDRESS = prevDbus;
+      }
+      if (prevSsh === undefined) {
+        delete process.env.SSH_AUTH_SOCK;
+      } else {
+        process.env.SSH_AUTH_SOCK = prevSsh;
+      }
+    }
+  });
 });

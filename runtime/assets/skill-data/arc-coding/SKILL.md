@@ -22,7 +22,7 @@ This adds what code needs to the role skills; it changes none of them. A coding 
 
 ## For the lead
 
-- **A repository's memory space is always on the worker's memory list,** with the arc-repo's, wherever one exists. A repository is usually indexed by itself, so its code needs no saving; its space holds what the code doesn't say.
+- **Before you hand on any code work, confirm that every repository it touches has a memory space.** Search with `repos` naming them: the answer says which have one. Name those repositories in the brief, and keep each repository your division works in, with its memory space, on your pinned memory list. A repository with no memory space gets no coding until it has one (`arc-coding-setup`), unless the operator says to go on without it. A repository is usually indexed by itself, so its code needs no saving; its space holds what the code doesn't say.
 - **One branch per round for each repository it touches, named after the round, and that branch is its pull request,** so a round ships, is reviewed and is rolled back as one piece. Check the round as a whole before it is merged; then its branches are deleted.
 - **One long-lived worker per area of a repository** (a package, a service, a feature). Send each job back to the worker that holds that area.
 - **Shared things get one owner at a time:** a test runner, a deploy target, a branch. Say in the operator's rules which lock each needs.

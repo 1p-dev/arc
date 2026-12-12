@@ -301,7 +301,8 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     selectAuthProfile: vi.fn(() => ({ profileId: undefined, allInCooldown: false })),
   }));
 
-  vi.doMock("../usage.js", () => ({
+  vi.doMock("../usage.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../usage.js")>()),
     normalizeUsage: vi.fn((usage?: unknown) => (usage && typeof usage === "object" ? usage : undefined)),
     derivePromptTokens: vi.fn((usage?: { input?: number; cacheRead?: number; cacheWrite?: number }) =>
       usage

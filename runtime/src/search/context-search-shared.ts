@@ -153,6 +153,7 @@ export type ContextSearchParams = {
   query2?: string;
   keywords?: string;
   sources?: string[];
+  repos?: string[];
   limit?: number;
   timeout?: number;
   types?: string[];

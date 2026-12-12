@@ -183,9 +183,18 @@ export function resolveElevatedPermissions(params: {
     return { enabled, allowed: false, failures };
   }
   // Every allowFrom below matches on who the sender says it is, and the
-  // ingress could not verify that (`SenderIdentityUnverified`).
+  // ingress could not verify that (`SenderIdentityUnverified`). Inbound email
+  // never carries owner/elevated authority regardless of DMARC or allowFrom (D-1211).
   if (params.ctx.SenderIdentityUnverified === true) {
     failures.push({ gate: "sender", key: "ctx.SenderIdentityUnverified" });
+    return { enabled, allowed: false, failures };
+  }
+  if (
+    params.ctx.Provider?.trim().toLowerCase() === "email" ||
+    params.ctx.Surface?.trim().toLowerCase() === "email" ||
+    (!params.ctx.Provider && !params.ctx.Surface && params.provider.trim().toLowerCase() === "email")
+  ) {
+    failures.push({ gate: "provider", key: "email.never_owner" });
     return { enabled, allowed: false, failures };
   }
 

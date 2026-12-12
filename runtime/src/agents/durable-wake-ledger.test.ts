@@ -285,6 +285,111 @@ describe("rule c: boot pacing and the per-boot cap", () => {
     expect(capLines[0]).toContain("parked 2 record(s)");
   });
 
+  it("does not count rearm or drop actions against the per-boot deliver cap", async () => {
+    const now = Date.now();
+    const totalDeliver = MAX_DURABLE_WAKE_RELOAD_ACTIONS + 2;
+    const totalRearm = MAX_DURABLE_WAKE_RELOAD_ACTIONS + 5;
+    const totalDrop = 3;
+    const kinds = new Map<string, "deliver" | "rearm" | "drop">();
+
+    // Seed deliver records newest so they hit the cap first, then drop and rearm older.
+    let offset = 0;
+    for (let i = 0; i < totalDeliver; i += 1) {
+      const key = `deliver:${i}`;
+      kinds.set(key, "deliver");
+      seed({ idempotencyKey: key, createdAt: now - offset++ * 1_000 });
+    }
+    for (let i = 0; i < totalDrop; i += 1) {
+      const key = `drop:${i}`;
+      kinds.set(key, "drop");
+      seed({ idempotencyKey: key, createdAt: now - offset++ * 1_000 });
+    }
+    for (let i = 0; i < totalRearm; i += 1) {
+      const key = `rearm:${i}`;
+      kinds.set(key, "rearm");
+      seed({ idempotencyKey: key, createdAt: now - offset++ * 1_000 });
+    }
+
+    installHandler({
+      reload: (record) => {
+        const mode = kinds.get(record.idempotencyKey);
+        if (mode === "drop") {
+          return { action: "drop" };
+        }
+        if (mode === "rearm") {
+          return {
+            action: "rearm",
+            finished: new Promise<DurableWakeInput | undefined>(() => {}),
+            preserveAttempts: true,
+          };
+        }
+        return { action: "deliver", wake: wake() };
+      },
+    });
+
+    const summary = await reloadDurableWakes({ gapMs: 0, send: async () => "delivered" });
+
+    expect(summary).toMatchObject({
+      delivered: MAX_DURABLE_WAKE_RELOAD_ACTIONS,
+      rearmed: totalRearm,
+      dropped: totalDrop,
+      parked: 2,
+    });
+    expect(getDurableWake(`deliver:${totalDeliver - 1}`)).toMatchObject({
+      state: "parked",
+      parkedReason: "per-boot-cap",
+      attempts: 0,
+    });
+    expect(getDurableWake(`rearm:${totalRearm - 1}`)).toMatchObject({
+      state: "pending",
+      attempts: 0,
+    });
+  });
+
+  it("preserves attempts on clean rearm when preserveAttempts is set, while a throwing reload still burns attempts", async () => {
+    let resolveFinished!: (input: DurableWakeInput | undefined) => void;
+    installHandler({
+      reload: (record) => {
+        if (record.idempotencyKey === "wake:throws") {
+          throw new Error("corrupt reload state");
+        }
+        return {
+          action: "rearm",
+          preserveAttempts: true,
+          finished: new Promise<DurableWakeInput | undefined>((resolve) => {
+            resolveFinished = resolve;
+          }),
+        };
+      },
+    });
+    seed({ idempotencyKey: "wake:future" });
+    seed({ idempotencyKey: "wake:throws" });
+
+    const delivered: string[] = [];
+    const send: DurableWakeSend = async ({ idempotencyKey }) => {
+      delivered.push(idempotencyKey);
+      return "delivered";
+    };
+
+    for (let boot = 0; boot < MAX_DURABLE_WAKE_ATTEMPTS + 1; boot += 1) {
+      await reloadDurableWakes({ gapMs: 0, send });
+    }
+
+    expect(getDurableWake("wake:throws")).toMatchObject({
+      state: "parked",
+      parkedReason: "attempts",
+      attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+    });
+    expect(getDurableWake("wake:future")).toMatchObject({
+      state: "pending",
+      attempts: 0,
+    });
+
+    resolveFinished(wake("arrived after 4 restarts"));
+    await vi.waitFor(() => expect(delivered).toEqual(["wake:future"]));
+    expect(getDurableWake("wake:future")).toBeUndefined();
+  });
+
   it("charges an attempt per boot, so three boots that never finish the work park the record", async () => {
     installHandler({
       // A reload that never gets as far as a delivery: the gateway dies here
@@ -337,6 +442,155 @@ describe("rule e: expiry", () => {
     expect(getDurableWake("stale")).toBeUndefined();
     expect(getDurableWake("fresh")).toBeUndefined(); // delivered, so retired
     expect(logInfoMock.mock.calls.map(([line]) => String(line)).join("\n")).toContain("dropped 1 record(s) older");
+  });
+
+  it("honors a handler's expiresAt override when deciding 7-day expiry", async () => {
+    const now = Date.now();
+    const dueAtMs = now - 60_000; // due 1 minute ago, even though created 7d + 1m ago
+    installHandler({
+      expiresAt: (record) => {
+        const due = record.payload.dueAtMs;
+        return typeof due === "number" ? due + DURABLE_WAKE_MAX_AGE_MS : undefined;
+      },
+    });
+    seed({
+      idempotencyKey: "still-fresh-by-due",
+      createdAt: now - DURABLE_WAKE_MAX_AGE_MS - 60_000,
+      payload: { dueAtMs },
+    });
+    seed({
+      idempotencyKey: "expired-by-due",
+      createdAt: now - DURABLE_WAKE_MAX_AGE_MS - 120_000,
+      payload: { dueAtMs: now - DURABLE_WAKE_MAX_AGE_MS - 1 },
+    });
+
+    const delivered: string[] = [];
+    const summary = await reloadDurableWakes({
+      gapMs: 0,
+      now: () => now,
+      send: async ({ idempotencyKey }) => {
+        delivered.push(idempotencyKey);
+        return "delivered";
+      },
+    });
+
+    expect(summary).toMatchObject({ expired: 1, delivered: 1 });
+    expect(delivered).toEqual(["still-fresh-by-due"]);
+    expect(getDurableWake("expired-by-due")).toBeUndefined();
+  });
+
+  it("lets a handler recover legacy parked records, but never records parked for exhausted attempts", async () => {
+    const canRecoverParked = vi.fn((_record: DurableWakeRecord, _now: number) => true);
+    installHandler({
+      canRecoverParked,
+      reload: () => ({
+        action: "rearm",
+        preserveAttempts: true,
+        finished: new Promise<DurableWakeInput | undefined>(() => {}),
+      }),
+    });
+    // Write one legacy parked record (no parkedReason) and one attempts-exhausted parked record.
+    fs.writeFileSync(
+      ledgerFile,
+      JSON.stringify([
+        {
+          kind: KIND,
+          idempotencyKey: "wake:legacy-parked",
+          sessionKey: "agent:ops:main",
+          agentId: "ops",
+          createdAt: Date.now(),
+          attempts: 3,
+          state: "parked",
+          payload: {},
+        },
+        {
+          kind: KIND,
+          idempotencyKey: "wake:attempts-parked",
+          sessionKey: "agent:ops:main",
+          agentId: "ops",
+          createdAt: Date.now(),
+          attempts: 3,
+          state: "parked",
+          parkedReason: "attempts",
+          payload: {},
+        },
+      ]),
+    );
+
+    const summary = await reloadDurableWakes({ gapMs: 0, send: async () => "delivered" });
+
+    expect(summary).toMatchObject({ found: 2, rearmed: 1, parked: 0 });
+    expect(canRecoverParked).toHaveBeenCalledTimes(1);
+    expect(canRecoverParked.mock.calls[0]?.[0]?.idempotencyKey).toBe("wake:legacy-parked");
+    expect(getDurableWake("wake:legacy-parked")).toMatchObject({
+      state: "pending",
+      attempts: 0,
+      attemptsHealed: true,
+    });
+    expect(getDurableWake("wake:attempts-parked")).toMatchObject({
+      state: "parked",
+      parkedReason: "attempts",
+      attempts: 3,
+    });
+  });
+
+  it("one-shot heals a legacy pending row at MAX_DURABLE_WAKE_ATTEMPTS, but still parks a crash-looping row after 3 more boots", async () => {
+    let shouldThrow = true;
+    installHandler({
+      canRecoverParked: () => true,
+      reload: () => {
+        if (shouldThrow) {
+          throw new Error("reload crash");
+        }
+        return {
+          action: "rearm",
+          preserveAttempts: true,
+          finished: new Promise<DurableWakeInput | undefined>(() => {}),
+        };
+      },
+    });
+    fs.writeFileSync(
+      ledgerFile,
+      JSON.stringify([
+        {
+          kind: KIND,
+          idempotencyKey: "wake:pending-at-3",
+          sessionKey: "agent:ops:main",
+          agentId: "ops",
+          createdAt: Date.now(),
+          attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+          state: "pending",
+          payload: {},
+        },
+      ]),
+    );
+
+    // Boot 1 heals once (attempts 3 -> 0, attemptsHealed: true) then burns attempt 1 on throw.
+    for (let boot = 0; boot < MAX_DURABLE_WAKE_ATTEMPTS; boot += 1) {
+      const s = await reloadDurableWakes({ gapMs: 0, send: async () => "delivered" });
+      expect(s.failed).toBe(1);
+      expect(getDurableWake("wake:pending-at-3")).toMatchObject({
+        state: "pending",
+        attempts: boot + 1,
+        attemptsHealed: true,
+      });
+    }
+
+    // Boot 4 sees attempts === 3 with attemptsHealed: true -> never healed a second time -> parks.
+    const fourth = await reloadDurableWakes({ gapMs: 0, send: async () => "delivered" });
+    expect(fourth.parked).toBe(1);
+    expect(getDurableWake("wake:pending-at-3")).toMatchObject({
+      state: "parked",
+      parkedReason: "attempts",
+      attempts: MAX_DURABLE_WAKE_ATTEMPTS,
+      attemptsHealed: true,
+    });
+
+    // Boot 5 stays permanently parked even if reload stops throwing.
+    shouldThrow = false;
+    const fifth = await reloadDurableWakes({ gapMs: 0, send: async () => "delivered" });
+    expect(fifth).toMatchObject({ rearmed: 0, delivered: 0 });
+    expect(getDurableWake("wake:pending-at-3")?.state).toBe("parked");
   });
 
   it("ages out a parked record too, so the list does not grow for ever", async () => {

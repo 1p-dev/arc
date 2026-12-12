@@ -78,6 +78,7 @@ import {
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
+import { normalizeSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { turnUseContext } from "../../sessions/turn-use-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import { effectiveCronJobOrigin } from "../creator-owner.js";
@@ -93,7 +94,7 @@ import {
   resolveCronDeliveryBestEffort,
 } from "./delivery-dispatch.js";
 import { resolveDeliveryTarget } from "./delivery-target.js";
-import { resolveCronRunElevation } from "./elevation.js";
+import { type CronRunElevation, resolveCronRunElevation } from "./elevation.js";
 import {
   CRON_TASK_FAILURE_PREFIX,
   buildCronJobLabel,
@@ -106,7 +107,7 @@ import {
 import { cronFallbacks, cronRoutingContext, resolveCronModelSelection } from "./model-selection.js";
 import { buildCronAgentDefaultsConfig } from "./run-config.js";
 import { recordCronRunGeneration } from "./run-generation.js";
-import { fileCronRunSessionsInJobProject } from "./run-project.js";
+import { fileCronRunSessionsInJobProject, fileHookSessionInProject } from "./run-project.js";
 import { resolveCronAgentSessionKey } from "./session-key.js";
 import { resolveCronSession } from "./session.js";
 import { resolveCronSkillsSnapshot } from "./skills-snapshot.js";
@@ -256,6 +257,8 @@ export async function runCronIsolatedAgentTurn(params: {
   messageOrigin?: Extract<MessageOrigin, "hook" | "cron">;
   /** Producer-stamped webhook endpoint ID (`whk_...`) or `hooks.mappings` ID for a hook run (T-1210). */
   hookSourceId?: string;
+  /** Producer-configured Project ID for a hook run (`webhook_endpoints.target.projectId` or `hooks.mappings[].projectId`). Never read from HTTP request bodies (T-1211). */
+  projectId?: string;
   /** Optional non-user provenance override (defaults to `internal_system` for cron or hook runs). */
   inputProvenance?: InputProvenance;
 }): Promise<RunCronAgentTurnResult> {
@@ -322,6 +325,24 @@ export async function runCronIsolatedAgentTurn(params: {
     params.job.payload.kind === "agentTurn" ? params.job.payload.externalContentSource : undefined;
   const hookExternalContentSource =
     payloadHookExternalContentSource ?? resolveHookExternalContentSource(baseSessionKey);
+  const isExternalHook = hookExternalContentSource !== undefined || isExternalHookSession(baseSessionKey);
+  const isHookIngressSession = Boolean(
+    parseAgentSessionKey(normalizeSessionKey(agentSessionKey))?.rest.startsWith("hook:"),
+  );
+  const isHookTurn =
+    params.messageOrigin === "hook" ||
+    params.inputProvenance?.origin === "hook" ||
+    params.inputProvenance?.sourceChannel === "hook" ||
+    isExternalHook ||
+    isHookIngressSession;
+  const effectiveMessageOrigin = isHookTurn
+    ? "hook"
+    : (params.messageOrigin ?? effectiveCronJobOrigin(params.job, params.cfg) ?? "cron");
+  // Hook turns (any mapping, preset, or registry webhook) and any cron job whose
+  // effective origin is not positively "operator" (including explicit "cron" or
+  // unstamped jobs with no maker) are outside and must never carry owner
+  // authority (T-1211). Scheduled cron jobs from the operator keep owner rights.
+  const senderIsOwner = !isHookTurn && effectiveMessageOrigin === "operator";
 
   const workspaceDirRaw = resolveAgentWorkspaceDir(params.cfg, agentId);
   const agentDir = resolveAgentDir(params.cfg, agentId);
@@ -383,17 +404,31 @@ export async function runCronIsolatedAgentTurn(params: {
       });
     }
   };
-  // A scheduled task that belongs to a Project does its work there. Nothing
-  // wrote a session-to-Project row for a cron run before this, so every run
-  // session was catalogued in the Default Project whatever the job said
-  // (0.3.206 integration-5, abnormality 3). See run-project.ts.
+  // A scheduled task or hook run that belongs to a Project does its work there.
+  // Nothing wrote a session-to-Project row before this, so every cron/hook
+  // session was catalogued in the Default Project (0.3.206 integration-5,
+  // abnormality 3; T-1211). See run-project.ts.
   if (!isFastTestEnv) {
-    fileCronRunSessionsInJobProject({
-      jobId: params.job.id,
-      sessionKeys: [agentSessionKey, runSessionKey],
-      onError: (error) =>
-        logWarn(`cron: could not file run session in the job's Project: jobId=${params.job.id} error=${String(error)}`),
-    });
+    if (params.messageOrigin === "hook") {
+      fileHookSessionInProject({
+        agentId,
+        sessionKey: agentSessionKey,
+        explicitProjectId: params.projectId,
+        onError: (error) =>
+          logWarn(
+            `hook: could not file hook session in Project: agentId=${agentId} sessionKey=${agentSessionKey} error=${String(error)}`,
+          ),
+      });
+    } else {
+      fileCronRunSessionsInJobProject({
+        jobId: params.job.id,
+        sessionKeys: [agentSessionKey, runSessionKey],
+        onError: (error) =>
+          logWarn(
+            `cron: could not file run session in the job's Project: jobId=${params.job.id} error=${String(error)}`,
+          ),
+      });
+    }
   }
   const withRunSession = (
     result: Omit<RunCronAgentTurnResult, "sessionId" | "sessionKey">,
@@ -504,13 +539,15 @@ export async function runCronIsolatedAgentTurn(params: {
   // decision is logged because it is otherwise invisible until a command is
   // refused, and an operator reading a refusal needs to know whether the run
   // ever had a decision to refuse.
-  const cronElevation = resolveCronRunElevation({
-    cfg: params.cfg,
-    agentId,
-    job: params.job,
-    sessionElevatedLevel: cronSession.sessionEntry.elevatedLevel,
-    agentElevatedDefault: agentCfg?.elevatedDefault,
-  });
+  const cronElevation: CronRunElevation = isHookTurn
+    ? { decision: "unresolved (hook turn)" }
+    : resolveCronRunElevation({
+        cfg: params.cfg,
+        agentId,
+        job: params.job,
+        sessionElevatedLevel: cronSession.sessionEntry.elevatedLevel,
+        agentElevatedDefault: agentCfg?.elevatedDefault,
+      });
   logInfo(`[cron:${params.job.id}] elevation ${cronElevation.decision}`);
   if (cronElevation.ownerAssumed) {
     // The job carried no owner: the operator was assumed for this run. The
@@ -537,7 +574,6 @@ export async function runCronIsolatedAgentTurn(params: {
 
   // SECURITY: Wrap external hook content with security boundaries to prevent prompt injection
   // unless explicitly allowed via a dangerous config override.
-  const isExternalHook = hookExternalContentSource !== undefined || isExternalHookSession(baseSessionKey);
   const allowUnsafeExternalContent =
     agentPayload?.allowUnsafeExternalContent === true ||
     (isGmailHook && params.cfg.hooks?.gmail?.allowUnsafeExternalContent === true);
@@ -716,7 +752,7 @@ export async function runCronIsolatedAgentTurn(params: {
           sessionKey: agentSessionKey,
           messageChannel,
           agentAccountId: resolvedDelivery.accountId,
-          senderIsOwner: true,
+          senderIsOwner,
           sessionFile,
           currentTokenCount: candidate.persistedInputTokens,
           workspaceDir,
@@ -768,10 +804,6 @@ export async function runCronIsolatedAgentTurn(params: {
       fallbackCompaction.includePendingInputTokens(estimateModelFallbackPendingInputTokens(promptText));
       let fallbackAttemptIndex = 0;
       let turnPersisted = false;
-      const effectiveMessageOrigin =
-        params.messageOrigin === "hook"
-          ? "hook"
-          : (params.messageOrigin ?? effectiveCronJobOrigin(params.job, params.cfg) ?? "cron");
       const fallbackResult = await runWithModelFallback({
         cfg: cfgWithAgentDefaults,
         provider,
@@ -870,7 +902,7 @@ export async function runCronIsolatedAgentTurn(params: {
           }
           const isolatedInputProvenance: InputProvenance =
             params.inputProvenance ??
-            (params.messageOrigin === "hook"
+            (isHookTurn
               ? {
                   kind: "internal_system",
                   sourceChannel: "hook",
@@ -903,9 +935,9 @@ export async function runCronIsolatedAgentTurn(params: {
             // Cron runs execute inside the runtime process and need the same
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,
-            // Cron jobs are trusted local automation, so isolated runs should
-            // inherit owner-only tooling like local `1p agent` runs.
-            senderIsOwner: true,
+            // Scheduled cron jobs from the operator keep owner-only tooling;
+            // hook turns and outside-made jobs are outside and never carry senderIsOwner.
+            senderIsOwner,
             // Resolved from the job owner's channel identity, so the run gets
             // what that person gets in their own chat and nothing more.
             bashElevated: cronElevation.defaults,

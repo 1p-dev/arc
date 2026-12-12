@@ -104,14 +104,20 @@ const OUTBOUND_TRUST_ENV_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The phone-notification settings: a relay's address (`PLAYER_ONE_APNS_RELAY_BASE_URL`,
- * `PLAYER_ONE_FCM_RELAY_BASE_URL`) receives every notification and the relay's
- * credential with it, and a provider key (`PLAYER_ONE_APNS_*`,
- * `PLAYER_ONE_FCM_SERVICE_ACCOUNT_*`) decides who sends them. The host's alone,
- * as their twins under `gateway.push` are the operator's
- * (`push/config-write-guard.ts`).
+ * The phone-notification settings and Player One Voice proxy settings: a relay's
+ * address (`PLAYER_ONE_APNS_RELAY_BASE_URL`, `PLAYER_ONE_FCM_RELAY_BASE_URL`)
+ * receives every notification and the relay's credential with it, a provider key
+ * (`PLAYER_ONE_APNS_*`, `PLAYER_ONE_FCM_SERVICE_ACCOUNT_*`) decides who sends
+ * them, and `PLAYER_ONE_VOICE_BASE_URL` receives the instance's own
+ * `models`-audience token and voice audio. The host's alone, as push's twins
+ * under `gateway.push` are the operator's (`push/config-write-guard.ts`).
  */
-const PUSH_DELIVERY_ENV_PREFIXES = ["PLAYER_ONE_APNS_", "PLAYER_ONE_FCM_", "PLAYER_ONE_PUSH_"] as const;
+const PLATFORM_DELIVERY_ENV_PREFIXES = [
+  "PLAYER_ONE_APNS_",
+  "PLAYER_ONE_FCM_",
+  "PLAYER_ONE_PUSH_",
+  "PLAYER_ONE_VOICE_",
+] as const;
 
 export function isOutboundTrustEnvVarName(rawKey: string): boolean {
   const key = normalizeEnvVarKey(rawKey);
@@ -119,7 +125,9 @@ export function isOutboundTrustEnvVarName(rawKey: string): boolean {
     return false;
   }
   const upper = key.toUpperCase();
-  return OUTBOUND_TRUST_ENV_KEYS.has(upper) || PUSH_DELIVERY_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
+  return (
+    OUTBOUND_TRUST_ENV_KEYS.has(upper) || PLATFORM_DELIVERY_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))
+  );
 }
 
 export function isDangerousHostEnvVarName(rawKey: string): boolean {

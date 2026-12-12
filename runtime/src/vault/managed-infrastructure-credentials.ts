@@ -4,8 +4,13 @@ import {
   type AuthProfileCredential,
   type AuthProfileStore,
 } from "../agents/auth-profiles.js";
+import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
 import { updateAuthProfileStoreWithLock } from "../agents/auth-profiles/store.js";
-import { PLAYER_ONE_VOICE_PROFILE_ID, PLAYER_ONE_VOICE_PROVIDER_ID } from "../canon/player-one-voice.js";
+import {
+  PLAYER_ONE_VOICE_PROFILE_ID,
+  PLAYER_ONE_VOICE_PROVIDER_ID,
+  resolvePlayerOneVoiceProxyConfig,
+} from "../canon/player-one-voice.js";
 import {
   LEGACY_MANAGED_GROQ_PROFILE_ID,
   MANAGED_GROQ_ENV_NAME,
@@ -43,6 +48,7 @@ const managementContext: VaultAuthorizationContext = {
 
 export type ManagedGroqCredentialSyncResult =
   | { status: "not-configured" }
+  | { status: "proxy-configured"; removedProfileIds: string[]; removedVaultItemIds: string[] }
   | {
       status: "synced";
       itemId: string;
@@ -240,16 +246,56 @@ function managedProfileCredential(existing: AuthProfileCredential | undefined, i
   };
 }
 
+function staleManagedGroqProfileIds(store: AuthProfileStore): string[] {
+  const stale = new Set(legacyGroqProfileIds(store, new Set()));
+  const managedProfile = store.profiles[MANAGED_GROQ_PROFILE_ID];
+  if (managedProfile && isManagedInfrastructureCredential(managedProfile)) {
+    stale.add(MANAGED_GROQ_PROFILE_ID);
+  }
+  return [...stale];
+}
+
 /**
  * Synchronize the shared runtime Groq key into a native vault item on every
  * installation. The process environment remains the infrastructure-owned
  * rotation source, but agents receive neither the variable nor a vault grant.
+ *
+ * When `PLAYER_ONE_VOICE_BASE_URL` is set, Player One Voice authenticates to
+ * the platform's model proxy with the instance's own `models`-audience token
+ * and needs no `GROQ_API_KEY`: sync is skipped, and any stale managed Groq
+ * profiles and vault items from an earlier release are removed.
  */
 export async function syncManagedGroqCredential(
   input: { env?: NodeJS.ProcessEnv | Record<string, string | undefined> } = {},
   dependencies: ManagedGroqCredentialSyncDependencies = defaultDependencies,
 ): Promise<ManagedGroqCredentialSyncResult> {
-  const value = (input.env ?? process.env)[MANAGED_GROQ_ENV_NAME]?.trim(); // secret-scan-ok
+  const env = input.env ?? process.env;
+  if (resolvePlayerOneVoiceProxyConfig(env).configured) {
+    const authStore = dependencies.loadAuthProfileStore({ mode: "canonical-no-external-sync" });
+    const removedProfileIds = staleManagedGroqProfileIds(authStore);
+    if (removedProfileIds.length > 0 && !(await dependencies.removeAuthProfilesWithLock(removedProfileIds))) {
+      throw new Error(`Unable to remove the platform key's old Groq profiles (${removedProfileIds.join(", ")})`);
+    }
+    const service = await dependencies.getVaultService();
+    const managedItems = await Promise.all(
+      [MANAGED_GROQ_SOURCE_ID, ...LEGACY_GROQ_SOURCE_IDS].map((sourceId) =>
+        service.findImportedItem(managementContext, sourceId),
+      ),
+    );
+    const removedVaultItemIds: string[] = [];
+    const seen = new Set<string>();
+    for (const candidate of managedItems) {
+      if (!candidate || seen.has(candidate.id)) {
+        continue;
+      }
+      seen.add(candidate.id);
+      await service.deleteItem(managementContext, candidate.id, { force: true });
+      removedVaultItemIds.push(candidate.id);
+    }
+    return { status: "proxy-configured", removedProfileIds, removedVaultItemIds };
+  }
+
+  const value = env[MANAGED_GROQ_ENV_NAME]?.trim(); // secret-scan-ok
   if (!value) {
     return { status: "not-configured" };
   }

@@ -705,6 +705,7 @@ export type StreamOutboundTransportContext = {
   now?: () => number;
   onTrace?: (meta: ResponseTraceMeta) => void;
   onFailureTrace?: (trace: VirtualAccountFailureTrace) => void;
+  onOutboundTransportError?: (error: OutboundTransportError) => void;
 };
 
 type StreamCallOptionsLike = {
@@ -789,7 +790,9 @@ export function prepareOutboundStreamCall<
       upstreamError: sanitizeFailureTraceText(failure.message),
     });
     ctx.onFailureTrace?.(trace);
-    throw new OutboundTransportError({ ...failure, trace });
+    const error = new OutboundTransportError({ ...failure, trace });
+    ctx.onOutboundTransportError?.(error);
+    throw error;
   };
   if (!resolved.ok) {
     return failClosed(resolved);

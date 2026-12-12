@@ -122,6 +122,8 @@ describe("the trusted-relay-hooks permission request card", () => {
     expect(chip).toContain(HOOK_LABEL);
     const note = container.querySelector("[data-permission-request-trusted-hooks-note]")?.textContent ?? "";
     expect(note).toContain("with its own rights");
+    expect(note).toContain("Hooks carrying email cannot be named");
+    expect(note).toContain("cannot always be detected automatically");
     expect(note).toContain("soft framing boundary");
     expect(container.querySelector("[data-permission-request-permissions-link]")?.getAttribute("href")).toBe(
       "/agents/local-lead/settings/permissions",

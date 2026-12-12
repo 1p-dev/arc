@@ -23,7 +23,7 @@ import { type EffectiveContextSources } from "../knowledge/context-source-resolv
 import { getProject, listProjectsForEntity } from "../projects/store.js";
 import { formatError } from "./context-search-format.js";
 import {
-  MAX_SEARCH_SOURCES,
+  MAX_PROJECT_AUTOMATIC_SOURCES,
   buildProjectContextSearchScope,
   resolveContextSearchSources,
 } from "./context-search-scope.js";
@@ -94,7 +94,7 @@ export async function handleSources(agentId: string, projectId?: string): Promis
 
   const lines: string[] = [];
   lines.push(
-    `context_search: project sources | ${visible.allowedSourceIds.length} visible | ${selected.size}/${MAX_SEARCH_SOURCES} connected`,
+    `context_search: project sources | ${visible.allowedSourceIds.length} visible | ${selected.size}/${MAX_PROJECT_AUTOMATIC_SOURCES} connected`,
   );
   lines.push("");
   lines.push("Built-in (always active):");
@@ -203,9 +203,9 @@ export async function handleSetDefaults(
   if (sourceIds.length === 0) {
     return "context_search: error | sourceIds must be a non-empty array";
   }
-  if (sourceIds.length > MAX_SEARCH_SOURCES) {
+  if (sourceIds.length > MAX_PROJECT_AUTOMATIC_SOURCES) {
     return formatError(
-      `too many sources: ${sourceIds.length} requested, max ${MAX_SEARCH_SOURCES} project connections. ` +
+      `too many sources: ${sourceIds.length} requested, max ${MAX_PROJECT_AUTOMATIC_SOURCES} project connections. ` +
         `Every fold source is one remote request per query per call -- pick the ones that matter, ` +
         `and pin sources:[...] per call for one-off wide searches.`,
     );
@@ -239,9 +239,9 @@ export async function handleAddDefaults(
 
   const before = new Set(buildProjectSourceManagementSnapshot(agentId, projectId).selectedSourceIds);
   const union = new Set([...before, ...sourceIds]);
-  if (union.size > MAX_SEARCH_SOURCES) {
+  if (union.size > MAX_PROJECT_AUTOMATIC_SOURCES) {
     return formatError(
-      `too many sources: adding these would make ${union.size} project connections (max ${MAX_SEARCH_SOURCES}). ` +
+      `too many sources: adding these would make ${union.size} project connections (max ${MAX_PROJECT_AUTOMATIC_SOURCES}). ` +
         `Current: ${[...before].join(", ") || "(none)"}. ` +
         `remove_defaults first, or pin sources:[...] per call for one-off searches.`,
     );

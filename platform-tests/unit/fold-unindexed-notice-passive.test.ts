@@ -29,7 +29,10 @@ vi.mock("../../runtime/src/gateway/system-entry.js", async () => {
   return { ...actual, appendSystemEntryInSessionLane };
 });
 
-vi.mock("../../runtime/src/agents/session-input/system-delivery.js", () => ({ deliverSystemSessionInput }));
+vi.mock("../../runtime/src/agents/session-input/system-delivery.js", () => ({
+  deliverSystemSessionInput,
+  cancelSystemSessionInput: vi.fn(async () => ({ cancelled: false as const, reason: "missing" as const })),
+}));
 
 vi.mock("../../runtime/src/config/io.js", async () => {
   const actual = await vi.importActual<typeof import("../../runtime/src/config/io.js")>(
@@ -45,9 +48,7 @@ vi.mock("../../runtime/src/knowledge/fold-runtime/service.js", async () => {
   return { ...actual, getFoldRuntimeService: () => ({ sweepTargets: async () => [] }) };
 });
 
-const { deliverFoldUnindexedNoticePassively } = await import(
-  "../../runtime/src/knowledge/fold-unindexed-sweep.js"
-);
+const { deliverFoldUnindexedNoticePassively } = await import("../../runtime/src/knowledge/fold-unindexed-sweep.js");
 
 function entry(runtimeId: string, actionable: number) {
   return {
@@ -113,8 +114,8 @@ describe("the fold notice delivery", () => {
 
   it("throws when the append is refused, so the pass records nothing it could not write", async () => {
     appendSystemEntryInSessionLane.mockResolvedValue({ ok: false, error: "transcript file not found" } as never);
-    await expect(deliverFoldUnindexedNoticePassively({ entries: [entry("rt-player-one", 1)], text: "one" })).rejects.toThrow(
-      "transcript file not found",
-    );
+    await expect(
+      deliverFoldUnindexedNoticePassively({ entries: [entry("rt-player-one", 1)], text: "one" }),
+    ).rejects.toThrow("transcript file not found");
   });
 });

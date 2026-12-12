@@ -123,10 +123,83 @@
       "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
       // 2026-11-17: the GPT-6.2 models entry (developers.openai.com/api/docs/changelog).
       "releasedAt": "2026-11-17",
-      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price",
-      "description": "GPT-6.2 Astra (17 Nov 2026): OpenAI's frontier model for the hardest reasoning, coding, professional and scientific work, cheaper than GPT-6 Astra. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max that cannot be switched off. $8/$40 per 1M tokens, double input and 1.5 times output above 272K prompt tokens. At four times GPT-6.2 Sol's price, route it at work that earns it.",
+      "tagline": "OpenAI's previous GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price",
+      "description": "GPT-6.2 Astra (17 Nov 2026): OpenAI's previous GPT-6.2 frontier model for the hardest reasoning, coding, professional and scientific work, cheaper than GPT-6 Astra. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max that cannot be switched off. $8/$40 per 1M tokens, double input and 1.5 times output above 272K prompt tokens. At four times GPT-6.2 Sol's price, route it at work that earns it.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-astra)
+      "knowledgeCutoff": "2026-05-18",
+    },
+    // GPT-6.3 Astra (11 Dec 2026), read on 2026-12-11 from OpenAI's model page
+    // (https://developers.openai.com/api/docs/models/gpt-6.3-astra), pricing page
+    // (https://developers.openai.com/api/docs/pricing), changelog (https://developers.openai.com/api/docs/changelog,
+    // Dec 11), "Using GPT-6.3" guide (https://developers.openai.com/api/docs/guides/latest-model), and launch post
+    // (https://openai.com/index/introducing-gpt-6-3-astra/). Added BESIDE GPT-6.2 Astra (no supersede, no recommended,
+    // no alias or default changes). Placed after GPT-6.2 Astra so role-ordered chains keep 6.2 Astra in its existing
+    // slot until explicitly moved.
+    //
+    // Deliberately NOT `recommended`: gpt-6.2-sol stays recommended. Astra is four times 6.2 Sol's price, so it must
+    // not become the silent default for every session.
+    //
+    // Live probe, 2026-12-11, mai's OpenAI API key (`openai:default`), minimal Responses requests (max_output_tokens
+    // 32): GET /v1/models and GET /v1/models/gpt-6.3-astra answer 200. It answers 200 at low, medium, high, xhigh and
+    // max, with service_tier "priority" (served as tier "fast") and with text.verbosity "low", and refuses "none" and
+    // "minimal" with HTTP 400: "Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'."
+    {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "family": "gpt-6.3-astra",
+      // Explicit selection only (no Auto, role chains, need picks, media chains or implicit defaults without operator
+      // approval); gated to 4.0.45+ (MANUAL_ONLY_MIN_RUNTIME).
+      "manualOnly": true,
+      "minRuntimeVersion": "4.0.45",
+      "api": "openai-responses",
+      "reasoning": true,
+      // OpenAI documents text, image and audio input (plus the video_read tool) in the Responses API; the catalogue's
+      // flat INPUT_KINDS vocabulary holds text, image and document, so this row keeps ["text", "image"] like the other
+      // GPT-6 rows here.
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      // Standard tier, up to 272K input tokens, from the model and pricing pages (read 2026-12-11): $8.00 input, $40.00
+      // output, $0.40 cached input, $10.00 for a 30-minute cache write, $20.00 for a 12-hour one. Above 272K input
+      // tokens, long-context rates apply to the entire request: $16 input, $0.80 cached input, $60 output, $20 for 30m
+      // or $40 for 12h cache writes. Batch is half Standard; Fast mode is 2x Standard; eligible Background requests are
+      // 30% below Standard (2h window) or 40% below (8h window). Neither Ultrafast nor Flex is supported. Regional
+      // processing adds 10% and FedRAMP adds 10% (10% total when both apply); Private Inference adds 40%.
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10 },
+      // Both grades are ESTIMATES (no Artificial Analysis API key read; nothing here times 6.3 Astra yet).
+      // Power 10: OpenAI's launch post (https://openai.com/index/introducing-gpt-6-3-astra/, read 2026-12-11) quotes
+      // Artificial Analysis Intelligence Index v5.0.2 side by side: GPT-6.3 Astra 64.0, Claude Opus 5.5 59.1 (power 10
+      // here), Gemini 4 Neon 61.5 (power 10 here), Claude Fable 5.2 64.8 (power 10 here). Ordering against rows already
+      // graded places 6.3 Astra at 10 (not a conversion from the index).
+      // Speed 4: GPT-6 Astra measured 14.21 s for 500 tokens on OpenAI (speed 4); OpenAI's launch post states standard
+      // and fast API serving speeds are 25% faster than 6.2 Astra (~11.4 s on that baseline, still speed 4). Replace
+      // both when a measurement arrives.
+      "grades": { "power": 10, "speed": 4, "speedBasis": "estimate" },
+      // Unverified, exactly as GPT-6.2 Astra's note above says.
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // Model page lists low, medium, high, xhigh and max (no none; persistent reasoning omits reasoning effort); live
+      // probe above confirmed low through max answer 200 and none/minimal return 400, with text.verbosity "low"
+      // accepted. `native` is medium; Player One's row default is high.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      // "GPT-6.3 Astra supports Fast mode" at 2x Standard (model page); probed live with service_tier "priority"
+      // answered as tier "fast". Does not support Ultrafast mode.
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      // tool_search is a listed tool and prompt_caching a listed feature (model page); explicit breakpoints are
+      // documented for GPT-5.6 and later (https://developers.openai.com/api/docs/guides/prompt-caching, #849).
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      // 2026-12-11: the GPT-6.3 Astra entry (https://developers.openai.com/api/docs/changelog).
+      "releasedAt": "2026-12-11",
+      "tagline": "OpenAI's GPT-6.3 flagship frontier tier, at 4x GPT-6.2 Sol's price",
+      "description": "GPT-6.3 Astra (11 Dec 2026): OpenAI's flagship frontier model for complex coding, visual design, research and professional work, with direct audio input and video understanding in the Responses API and 25% faster API serving than GPT-6.2 Astra. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max that cannot be switched off. $8/$40 per 1M tokens ($0.40 cached, $10 30-minute cache write), double input and cache and 1.5 times output above 272K prompt tokens; supports Fast mode (2x) and no Ultrafast mode. At four times GPT-6.2 Sol's price, route it at work that earns it.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+      // "May 18, 2026 knowledge cutoff" (https://developers.openai.com/api/docs/models/gpt-6.3-astra)
       "knowledgeCutoff": "2026-05-18",
     },
     // GPT-6 Sol and Luna (22 Sep 2026) bring Astra's advances to cheaper tiers and superseded the whole GPT-5.6 line

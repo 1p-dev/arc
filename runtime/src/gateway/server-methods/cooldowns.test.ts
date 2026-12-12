@@ -161,14 +161,15 @@ describe("cooldowns RPC handlers (per-account)", () => {
     expect(cooldowns[1].reason).toBe("weekly-limit");
   });
 
-  it("cooldowns.list distinguishes account-wide cooldowns from model-scoped modelCooldowns", async () => {
+  it("cooldowns.list distinguishes account-wide cooldowns from model-scoped modelCooldowns and reports the latest model hold", async () => {
     const t1 = Date.now() + 60_000;
     const t2 = Date.now() + 120_000;
-    const t3 = Date.now() + 300_000;
+    const t3 = Date.now() + 180_000;
+    const t4 = Date.now() + 300_000;
     mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
       makeStore({
         "anthropic:default": { cooldownUntil: t1 },
-        "anthropic:work": { disabledUntil: t3, disabledReason: "auth" },
+        "anthropic:work": { disabledUntil: t4, disabledReason: "auth" },
         "openai:default": {
           modelCooldowns: {
             "gpt-5.4": { until: t2, reason: "model_rate_limit" },
@@ -197,10 +198,132 @@ describe("cooldowns RPC handlers (per-account)", () => {
       }),
       expect.objectContaining({
         profileId: "openai:default",
-        until: t2,
-        reason: "model_rate_limit",
+        until: t3,
+        reason: "model_cooldown",
         scope: "model",
         models: ["claude-opus-5-5", "gpt-5.4"],
+      }),
+      expect.objectContaining({
+        profileId: "anthropic:work",
+        until: t4,
+        reason: "auth",
+        scope: "account",
+      }),
+    ]);
+    expect(cooldowns[0].models).toBeUndefined();
+    expect(cooldowns[2].models).toBeUndefined();
+  });
+
+  it("cooldowns.list extends an active account hold to a later per-model cooldown until the account hold expires (T-1211)", async () => {
+    const usageReset = 1_796_959_200_356;
+    const modelUntil = 1_796_959_228_912;
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
+      makeStore({
+        "anthropic:work": {
+          usageCooldownUntil: usageReset,
+          usageCooldownReason: "5h-limit",
+          modelCooldowns: {
+            "claude-sonnet-5-5": { until: modelUntil, reason: "model_cooldown" },
+          },
+        },
+      }),
+    );
+    vi.useFakeTimers();
+    try {
+      // While both holds are active: account-scoped (whole account is benched), until = latest hold.
+      vi.setSystemTime(usageReset - 60_000);
+      const bothActive = await invoke("cooldowns.list", {});
+      expect(bothActive.ok).toBe(true);
+      expect((bothActive.payload as { cooldowns: unknown[] }).cooldowns).toEqual([
+        {
+          profileId: "anthropic:work",
+          provider: "anthropic",
+          label: "Work Claude",
+          until: modelUntil,
+          reason: "5h-limit",
+          scope: "account",
+        },
+      ]);
+
+      // Once usageCooldownUntil has passed, the later per-model cooldown stays visible as model-scoped.
+      vi.setSystemTime(usageReset + 10_000);
+      const modelOnly = await invoke("cooldowns.list", {});
+      expect(modelOnly.ok).toBe(true);
+      expect((modelOnly.payload as { cooldowns: unknown[] }).cooldowns).toEqual([
+        {
+          profileId: "anthropic:work",
+          provider: "anthropic",
+          label: "Work Claude",
+          until: modelUntil,
+          reason: "model_cooldown",
+          scope: "model",
+          models: ["claude-sonnet-5-5"],
+        },
+      ]);
+
+      // After both holds expire, the account leaves the list.
+      vi.setSystemTime(modelUntil + 1_000);
+      const cleared = await invoke("cooldowns.list", {});
+      expect(cleared.ok).toBe(true);
+      expect((cleared.payload as { cooldowns: unknown[] }).cooldowns).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cooldowns.list always reports the latest active hold across account and per-model layers", async () => {
+    const t1 = Date.now() + 60_000;
+    const t2 = Date.now() + 120_000;
+    const t3 = Date.now() + 180_000;
+    mocks.loadAuthProfileStoreForRuntime.mockReturnValue(
+      makeStore({
+        "anthropic:default": {
+          usageCooldownUntil: t1,
+          usageCooldownReason: "5h-limit",
+          disabledUntil: t3,
+          disabledReason: "suspended",
+        },
+        "anthropic:work": {
+          cooldownUntil: t1,
+          disabledUntil: t2,
+          disabledReason: "auth",
+          modelCooldowns: {
+            "claude-sonnet-5-5": { until: t3, reason: "model_cooldown" },
+            "claude-haiku-4-5": { until: PAST, reason: "model_cooldown" },
+          },
+        },
+        "openai:default": {
+          usageCooldownUntil: t2,
+          usageCooldownReason: "weekly-limit",
+          modelCooldowns: {
+            "gpt-5.4": { until: t1, reason: "model_rate_limit" },
+          },
+        },
+      }),
+    );
+    const res = await invoke("cooldowns.list", {});
+    expect(res.ok).toBe(true);
+    const { cooldowns } = res.payload as {
+      cooldowns: Array<{
+        profileId: string;
+        until: number;
+        reason: string;
+        scope: "account" | "model";
+        models?: string[];
+      }>;
+    };
+    expect(cooldowns).toEqual([
+      expect.objectContaining({
+        profileId: "openai:default",
+        until: t2,
+        reason: "weekly-limit",
+        scope: "account",
+      }),
+      expect.objectContaining({
+        profileId: "anthropic:default",
+        until: t3,
+        reason: "suspended",
+        scope: "account",
       }),
       expect.objectContaining({
         profileId: "anthropic:work",
@@ -209,8 +332,9 @@ describe("cooldowns RPC handlers (per-account)", () => {
         scope: "account",
       }),
     ]);
-    expect(cooldowns[0].models).toBeUndefined();
-    expect(cooldowns[2].models).toBeUndefined();
+    for (const row of cooldowns) {
+      expect(row.models).toBeUndefined();
+    }
   });
 
   it("cooldowns.clear lifts all Arc pause layers on one account by profileId and invalidates usage cache", async () => {

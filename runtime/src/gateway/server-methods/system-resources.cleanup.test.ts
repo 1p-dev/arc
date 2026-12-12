@@ -8,6 +8,7 @@ vi.mock("../../agents/session-input/system-delivery.js", () => ({
     delivered.push(params);
     return { deliveryId: "delivery-1", status: "queued" };
   }),
+  cancelSystemSessionInput: vi.fn(async () => ({ cancelled: false as const, reason: "missing" as const })),
 }));
 
 vi.mock("../../config/config.js", () => ({

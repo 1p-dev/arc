@@ -152,7 +152,7 @@ import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
 import { resolveProviderCapabilities } from "../../provider-capabilities.js";
 import { getDiscoveredModelMetadata } from "../../providers/discovered-model-metadata.js";
-import { createOutboundTransportStreamWrapper } from "../../providers/outbound-transport.js";
+import { createOutboundTransportStreamWrapper, OutboundTransportError } from "../../providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../../providers/served-model-capture.js";
 import { isVirtualAccountProfileId, type VirtualAccountFailureTrace } from "../../providers/virtual-account-adapter.js";
 import { withRequestContractStream } from "../../request-contract.js";
@@ -183,7 +183,7 @@ import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
 import { resolveTurnToolDispatch, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
-import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
+import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type UsageLike } from "../../usage.js";
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
 import { isRunnerAbortError, isSessionsYieldAbort } from "../abort.js";
 import { persistPendingChatAbortToSessionManager } from "../chat-abort-persistence.js";
@@ -3388,8 +3388,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         params.authProfileId ? { profileId: params.authProfileId } : undefined,
       );
       let virtualAccountFailureTrace: VirtualAccountFailureTrace | undefined;
+      let outboundTransportError: OutboundTransportError | undefined;
       if (params.authProfileId) {
-        activeSession.agent.streamFunction = createOutboundTransportStreamWrapper(activeSession.agent.streamFunction, {
+        const wrappedOutbound = createOutboundTransportStreamWrapper(activeSession.agent.streamFunction, {
           agentDir,
           profileId: params.authProfileId,
           kind: "chat",
@@ -3397,7 +3398,21 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           onFailureTrace: (trace) => {
             virtualAccountFailureTrace = trace;
           },
+          onOutboundTransportError: (error) => {
+            outboundTransportError = error;
+          },
         });
+        activeSession.agent.streamFunction = (streamModel, streamContext, streamOptions) => {
+          outboundTransportError = undefined;
+          try {
+            return wrappedOutbound(streamModel, streamContext, streamOptions);
+          } catch (error) {
+            if (error instanceof OutboundTransportError) {
+              outboundTransportError = error;
+            }
+            throw error;
+          }
+        };
       }
 
       // The cache-break warning reads the route's own cache lifetime: a longer gap expired it, and a route that caches
@@ -3997,6 +4012,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         didSendViaMessagingTool,
         getLastToolError,
         getUsageTotals,
+        getLastCallUsage,
         getCompactionCount,
       } = subscription;
 
@@ -5174,6 +5190,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         .slice()
         .toReversed()
         .find((m) => m.role === "assistant");
+      const lastAssistantUsage = normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike);
+      // When a multi-call attempt ends on a synthetic zero-usage error assistant
+      // message (e.g., an account removed mid-run), `lastAssistant.usage` is all
+      // zeros. Preserve the last real provider call's usage from this attempt so
+      // session accounting never falls back to the accumulated multi-call sum.
+      const attemptLastCallUsage = hasNonzeroUsage(lastAssistantUsage) ? lastAssistantUsage : getLastCallUsage?.();
 
       const toolMetasNormalized = toolMetas
         .filter(
@@ -5200,9 +5222,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               // only. `getUsageTotals()` above sums every sub-call, which
               // re-counts the cached prefix per call under prompt caching and
               // overstates the window usage (mirrors run.ts:lastCallUsage).
-              lastCallPromptTokens: /* secret-scan-ok: function call */ derivePromptTokens(
-                normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike),
-              ),
+              lastCallPromptTokens: /* secret-scan-ok: function call */ derivePromptTokens(attemptLastCallUsage),
               contextWindowTokens: compactionBoundaries?.contextWindowTokens,
               ...(compactionBoundaries?.contextWindowEstimated ? { contextWindowEstimated: true } : {}),
               warningBoundaryTokens: compactionBoundaries?.warningBoundaryTokens,
@@ -5212,7 +5232,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
               // come from the LAST call only: each sub-call re-reports the
               // cached prefix in cacheRead, so the summed totals above
               // overstate it N-fold on tool-loop turns.
-              lastCallUsage: normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike),
+              lastCallUsage: attemptLastCallUsage,
             },
             {
               agentId: hookAgentId,
@@ -5272,6 +5292,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           lastAssistant?.errorMessage && isCloudCodeAssistFormatError(lastAssistant.errorMessage),
         ),
         attemptUsage: getUsageTotals(),
+        lastCallUsage: attemptLastCallUsage,
         compactionCount: getCompactionCount(),
         playerOneCompactionRequest:
           playerOneCompactionPausedRequest ?? playerOneCompactionScheduler?.getPendingRequest(),
@@ -5289,6 +5310,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           : {}),
         ...(promptDryRun ? { promptDryRun: promptDryRun.result() } : {}),
         ...(virtualAccountFailureTrace ? { virtualAccountFailureTrace } : {}),
+        ...(outboundTransportError ? { outboundTransportError } : {}),
       };
     } finally {
       // Always tear down the session (and release the lock) before we leave this attempt.

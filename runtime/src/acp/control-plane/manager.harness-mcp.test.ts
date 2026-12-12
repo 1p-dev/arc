@@ -105,6 +105,7 @@ let HARNESS_TURN_ENDS_BRIEF: string;
 let NO_MANAGER_MCP_BRIEF: string;
 let NO_PLAYER_ONE_MCP_BRIEF: string;
 let HARNESS_JOURNAL_SEARCH_BRIEF: string;
+let HARNESS_REPO_MEMORY_RULE: string;
 let HARNESS_SAVE_MEMORY_BRIEF: string;
 let HARNESS_WORKSPACE_FILES_BRIEF: string;
 /** What a connected harness is told of memory and the journal: search first, journal, save what it learned. */
@@ -174,10 +175,11 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
       NO_MANAGER_MCP_BRIEF,
       NO_PLAYER_ONE_MCP_BRIEF,
       HARNESS_JOURNAL_SEARCH_BRIEF,
+      HARNESS_REPO_MEMORY_RULE,
       HARNESS_SAVE_MEMORY_BRIEF,
       HARNESS_WORKSPACE_FILES_BRIEF,
     } = await import("./harness-mcp.js"));
-    MEMORY_BRIEF = `${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}`;
+    MEMORY_BRIEF = `${HARNESS_REPO_MEMORY_RULE} ${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}`;
     hoisted.store.clear();
     hoisted.store.set(KEY, { spawnedBy: STARTER });
     hoisted.requireAcpRuntimeBackendMock.mockReset();

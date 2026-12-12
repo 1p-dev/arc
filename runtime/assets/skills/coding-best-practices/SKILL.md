@@ -11,6 +11,8 @@ disable-model-invocation: true
 
 # Coding best practices
 
+**Never work in a repository without searching its memory first. Coding or reviewing without it is the surest way to get the job wrong:** you rebuild what already exists, break a rule the code can't show you, and walk into the trap someone already wrote down. Before you read, change or review code in any repository, call `context_search` with `repos` naming every repository the job touches, and read what it finds. Search again each time you move into another repository, or into a part of one you haven't searched for. This holds whatever your brief says and however well you know the code. Where the answer says a repository has no memory space, carry on and say so in your report. Where it says a search timed out, search again before you go on; if it still fails, stop and tell whoever started you (or say so in your answer, if no one did), and go on only when they say so.
+
 Agents who never saw your conversation will read and change this code, so write it for them. A repository's own rules come first and win where they differ from these. Your operator can replace this list with their own.
 
 ## Before you start
@@ -20,7 +22,7 @@ Agents who never saw your conversation will read and change this code, so write 
 - [ ] Memory searched first, every space that indexes the repository and its planning repository, from three angles?
 - [ ] Its AGENTS.md, CLAUDE.md and files of that kind read in full, at its root and where you work?
 - [ ] Know which repository and branch you are in? If you were asked to build something sizeable outside any repository, tell whoever started you before writing much.
-- [ ] Is a memory or code-search source connected to it (`context_search({ action: "sources" })` lists this project's Fold sources; look for the repository's)? Search it before reading files cold. If a source you were told to use errors or finds nothing it should, stop and tell whoever started you, and go on only when they say so in so many words: never code blind.
+- [ ] Every repository the job touches searched by name (`context_search` with `repos`), and the answer read: which have a memory space, which have none, and none left timed out? If a source you were told to use errors or finds nothing it should, stop and tell whoever started you, and go on only when they say so in so many words: never code blind.
 - [ ] What already exists named, in a line, to whoever started you, before any code: reuse, extend or new, and why?
 - [ ] Know how it builds and tests, and where tests should run (its runners or CI, not always this machine)?
 - [ ] Up to date with the remote, in your own branch or worktree, and know who else works in this area (your team, other coders), so you don't collide?
