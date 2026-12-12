@@ -166,7 +166,7 @@ beforeEach(() => {
 afterEach(async () => {
   await runtime?.stop();
   while (pendingStoreWrites.size > 0) {
-    await Promise.allSettled([...pendingStoreWrites]);
+    await Promise.allSettled(pendingStoreWrites);
   }
   restoreStoreMutate?.();
   restoreStoreMutate = undefined;
