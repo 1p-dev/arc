@@ -1,6 +1,7 @@
 import type { BrowserActionOk, BrowserActionPathResult, BrowserActionTabResult } from "./client-actions-types.js";
 import { buildProfileQuery, withBaseUrl } from "./client-actions-url.js";
 import { fetchBrowserJson } from "./client-fetch.js";
+import type { SecretFieldTextContext, SecretFieldVerdict } from "./secret-fields.js";
 import {
   DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   resolveBrowserActionTransportTimeoutMs,
@@ -178,18 +179,24 @@ export type BrowserSecretFields = {
   targetId: string;
   /** Per ref: whether it is a secret field, or null when its element could not be asked. */
   isSecret: Record<string, boolean | null>; // secret-scan-ok: a type, not a credential
+  /** Optional per-ref boolean verdicts (including value-derived name/description/placeholder flags). */
+  details?: Record<string, SecretFieldVerdict>;
 };
 
 /** Which of these snapshot refs are password, one-time-code or card fields (secret-fields.ts). */
 export async function browserSecretFields(
   baseUrl: string | undefined,
-  opts: { refs: string[]; targetId?: string; profile?: string },
+  opts: { refs: string[]; targetId?: string; profile?: string; texts?: Record<string, SecretFieldTextContext> },
 ): Promise<BrowserSecretFields> {
   const q = buildProfileQuery(opts.profile);
   return await fetchBrowserJson<BrowserSecretFields>(withBaseUrl(baseUrl, `/secret-fields${q}`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refs: opts.refs, targetId: opts.targetId }),
+    body: JSON.stringify({
+      refs: opts.refs,
+      targetId: opts.targetId,
+      ...(opts.texts && Object.keys(opts.texts).length > 0 ? { texts: opts.texts } : {}),
+    }),
     timeoutMs: DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS,
   });
 }

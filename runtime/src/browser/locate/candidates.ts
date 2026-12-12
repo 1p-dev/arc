@@ -8,6 +8,7 @@
  * Pure. Measured by scripts/probes/browser-locate, which imports this module.
  */
 
+import { VALUE_ROLES } from "../secret-fields.js";
 import { INTERACTIVE_ROLES } from "../snapshot-roles.js";
 
 export type LocateKind = "click" | "type" | "select";
@@ -119,13 +120,29 @@ function parseSnapshot(text: string): SnapshotNode[] {
   return nodes;
 }
 
+/** Synthetic state markers added by `goal/view.ts` (`structuralValues`), safe to keep on field labels. */
+const STRUCTURAL_VALUE_MARKERS: ReadonlySet<string> = new Set(["(filled)", "(empty)"]);
+
 function ownLabel(node: SnapshotNode): string {
+  if (VALUE_ROLES.has(node.role)) {
+    // Never fold an input field's inline value or child `- text:` value into its locate label or
+    // `Closest:` entry, even if an upstream caller skipped snapshot masking.
+    const marker = STRUCTURAL_VALUE_MARKERS.has(node.inline) ? node.inline : "";
+    return squash([node.name, marker].filter(Boolean).join(" "));
+  }
   const parts = [node.name, node.inline, ...node.childText].filter(Boolean);
   return squash(parts.filter((part, index) => parts.indexOf(part) === index).join(" "));
 }
 
 function subtreeParts(node: SnapshotNode, skip: SnapshotNode, out: string[]): string[] {
   if (node === skip) {
+    return out;
+  }
+  if (VALUE_ROLES.has(node.role)) {
+    // Never pull an input field's typed value or child text into a sibling control's `near:` context.
+    if (node.name) {
+      out.push(node.name);
+    }
     return out;
   }
   out.push(node.name || node.inline, ...node.childText);
@@ -137,7 +154,11 @@ function subtreeParts(node: SnapshotNode, skip: SnapshotNode, out: string[]): st
 
 /** The subtree's text without the element itself, its own label, or repeats. */
 function subtreeText(node: SnapshotNode, skip: SnapshotNode): string {
-  const own = new Set([skip.name, skip.inline, ...skip.childText].filter(Boolean));
+  const own = new Set(
+    VALUE_ROLES.has(skip.role)
+      ? [skip.name].filter(Boolean)
+      : [skip.name, skip.inline, ...skip.childText].filter(Boolean),
+  );
   const seen = new Set<string>();
   const kept: string[] = [];
   for (const part of subtreeParts(node, skip, [])) {

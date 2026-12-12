@@ -12,10 +12,13 @@
  * shown to be safe.
  */
 
-import { findSnapshotValueLines, MASKED_VALUE } from "../secret-fields.js";
+import { findSnapshotValueLines, MASKED_VALUE, type SecretFieldProbeAnswer } from "../secret-fields.js";
 
 /** Asks which refs are secret fields; answers `null` where the browser masks its own snapshot. */
-export type SecretProbe = (refs: string[]) => Promise<Record<string, boolean | null> | null>;
+export type SecretProbe = (refs: string[]) => Promise<Record<string, SecretFieldProbeAnswer> | null>;
+
+const isSafeAnswer = (answer: SecretFieldProbeAnswer | undefined): boolean =>
+  answer === false || (typeof answer === "object" && answer !== null && answer.secret === false);
 
 export type SecretHeld = {
   /** Names of the fields (their labels, never their values). */
@@ -42,7 +45,7 @@ export async function secretFieldsHeld(params: {
     try {
       const answers = await params.probe([...new Set(toAsk.map((line) => line.ref))]);
       if (answers !== null) {
-        held.push(...toAsk.filter((line) => answers[line.ref] !== false));
+        held.push(...toAsk.filter((line) => !isSafeAnswer(answers[line.ref])));
       }
     } catch {
       unchecked = true;

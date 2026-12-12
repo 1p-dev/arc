@@ -1,11 +1,12 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { maskAriaNodesFallback } from "../../browser/cdp.aria-mask.js";
 import { browserAct, browserConsoleMessages } from "../../browser/client-actions.js";
 import { browserSnapshot, browserTabs } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
 import { describeOpenTabs } from "../../browser/errors.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
-import { MASKED_VALUE, maskSecretValues, type SecretFieldProbe, VALUE_ROLES } from "../../browser/secret-fields.js";
+import { maskSecretValues, type SecretFieldProbe } from "../../browser/secret-fields.js";
 import { resolveBrowserActionTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
 import { wrapExternalContent } from "../../security/external-content.js";
@@ -302,9 +303,7 @@ export async function executeSnapshotAction(params: {
     const payload = params.secretProbe
       ? {
           ...rest,
-          nodes: rest.nodes.map((node) =>
-            node.value && VALUE_ROLES.has((node.role ?? "").toLowerCase()) ? { ...node, value: MASKED_VALUE } : node,
-          ),
+          nodes: maskAriaNodesFallback(rest.nodes),
         }
       : rest;
     const wrapped = wrapBrowserExternalJson({

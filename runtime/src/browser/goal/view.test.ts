@@ -50,6 +50,22 @@ describe("what the decision model sees of a typed value", () => {
   it("leaves other roles and their text alone", () => {
     expect(structuralValues(LOGIN)).toContain('- link "Hilfe: Konto" [ref=e6]: text');
   });
+
+  it("replaces block-form textbox values (with /placeholder) with (filled) or (empty)", () => {
+    const synthetic = ["sk", "test", "goalview0123456789abcdef0123456789"].join("-"); // secret-scan-ok: synthetic test key
+    const blockPage = [
+      '- dialog "Add an account" [ref=e23]:',
+      '  - textbox "API key" [ref=e978]:',
+      "    - /placeholder: CLIProxyAPI client key",
+      `    - text: ${synthetic}`,
+      '  - textbox "Empty with placeholder" [ref=e979]:',
+      "    - /placeholder: Paste here",
+    ].join("\n");
+    const view = structuralValues(blockPage);
+    expect(view).not.toContain(synthetic);
+    expect(view).toContain('- textbox "API key" [ref=e978]: (filled)');
+    expect(view).toContain('- textbox "Empty with placeholder" [ref=e979]: (empty)');
+  });
 });
 
 describe("whether a click moved the page", () => {

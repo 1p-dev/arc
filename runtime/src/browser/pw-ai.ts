@@ -43,6 +43,7 @@ export {
   responseBodyViaPlaywright,
   scrollIntoViewViaPlaywright,
   quietViaPlaywright,
+  inspectSecretFieldsViaPlaywright,
   secretFieldsViaPlaywright,
   selectOptionViaPlaywright,
   setDeviceViaPlaywright,

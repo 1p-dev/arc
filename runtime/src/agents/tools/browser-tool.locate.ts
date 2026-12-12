@@ -39,7 +39,7 @@ import { pageStructureFingerprint, stillShows } from "../../browser/locate/page-
 import { LOCATE_FIND_MAX_CHARS, type LocateStep } from "../../browser/locate/questions.js";
 import { timingLine } from "../../browser/locate/timing.js";
 import { isCoveredRefusal } from "../../browser/pw-tools-core.shared.js";
-import { maskSecretValues, type SecretFieldProbe } from "../../browser/secret-fields.js";
+import { maskSecretValues, scrubTypedText, type SecretFieldProbe } from "../../browser/secret-fields.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import { executeActAction } from "./browser-tool.actions.js";
 import type { Dismissal, DismissalPlace } from "./browser-tool.locate.cover.js";
@@ -493,9 +493,11 @@ async function runRefBatch(
       return null;
     }
     // Any other failure may have come after some steps ran: say so, and do not act again.
+    const typedValues = steps.map((step) => step.text ?? "").filter(Boolean);
+    const safeReason = scrubTypedText(reason, typedValues);
     const reports = steps.map((step): StepReport => ({ ref: step.ref, kind: step.kind, outcome: "not-run" }));
     return {
-      lines: [`The batch did not finish: ${reason}. Some steps may have run; take a snapshot to look.`],
+      lines: [`The batch did not finish: ${safeReason}. Some steps may have run; take a snapshot to look.`],
       reports,
       ok: false,
     };
@@ -518,7 +520,10 @@ async function runRefBatch(
       reports[index].outcome = "acted";
       continue;
     }
-    lines.push(`${step.kind} on ${step.ref} failed: ${result.error ?? "no reason given"}`);
+    const stepErr = step.text
+      ? scrubTypedText(result.error ?? "no reason given", [step.text])
+      : (result.error ?? "no reason given");
+    lines.push(`${step.kind} on ${step.ref} failed: ${stepErr}`);
     reports[index].outcome = "failed";
     break;
   }
@@ -675,7 +680,8 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
           failure = undefined;
           break;
         } catch (error) {
-          failure = error instanceof Error ? error.message : String(error);
+          const rawFailure = error instanceof Error ? error.message : String(error);
+          failure = step.text ? scrubTypedText(rawFailure, [step.text]) : rawFailure;
           // After a cut-off the page is not the one the step was located on, and a plain look would bypass the gates.
           if (!hasRef(step) && !retriedStale && cutOffRuns === 0 && isSidekickStaleElementRefusal(failure)) {
             retriedStale = true;

@@ -145,4 +145,23 @@ describe("with the page's own answers, from the elements' type and autocomplete"
     });
     expect(held.fields).toEqual([]);
   });
+
+  it("holds a block-form password field (with /placeholder) and understands rich SecretFieldVerdict probes", async () => {
+    const synthetic = ["sk", "test", "gate0123456789abcdef0123456789abcd"].join("-"); // secret-scan-ok: synthetic test key
+    const blockPage = [
+      '- textbox "Router address" [ref=e8]:',
+      "  - /placeholder: https://router.example.com",
+      "  - text: https://router.example.test/v1",
+      '- textbox "API key" [ref=e5]:',
+      "  - /placeholder: CLIProxyAPI client key",
+      `  - text: ${synthetic}`,
+    ].join("\n");
+    const held = await secretFieldsHeld({
+      snapshot: blockPage,
+      typedRefs: new Set(),
+      probe: async () => ({ e8: { secret: false }, e5: { secret: true } }),
+    });
+    expect(held.fields).toEqual(["API key"]);
+    expect(held.unchecked).toBe(false);
+  });
 });

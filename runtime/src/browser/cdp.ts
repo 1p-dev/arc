@@ -1,5 +1,6 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { CDP_PAGE_COMMAND_TIMEOUT_MS, CDP_RENDERER_PROBE_TIMEOUT_MS } from "./cdp-timeouts.js";
+import { maskAriaNodesViaCdp } from "./cdp.aria-mask.js";
 import {
   appendCdpPath,
   CdpCommandTimeoutError,
@@ -390,7 +391,8 @@ export async function snapshotAria(
       nodes?: RawAXNode[];
     };
     const nodes = Array.isArray(res?.nodes) ? res.nodes : [];
-    return { nodes: formatAriaSnapshot(nodes, limit) };
+    const formatted = formatAriaSnapshot(nodes, limit);
+    return { nodes: await maskAriaNodesViaCdp(send, formatted) };
   });
 }
 
