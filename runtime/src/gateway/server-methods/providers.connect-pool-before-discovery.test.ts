@@ -205,10 +205,35 @@ async function capturedKey(title: string): Promise<VaultRef> {
   return { source: "vault", provider: "player-one", id: item.id };
 }
 
-async function connect(provider: Record<string, unknown>, credentialRef: VaultRef): Promise<boolean> {
+async function readReplaceFingerprint(providerId: string): Promise<string | undefined> {
+  const respond = vi.fn();
+  await providersHandlers["providers.get"]({
+    params: { id: providerId },
+    respond: respond as never,
+    context: {} as never,
+    client: null,
+    req: { type: "req", id: "req-get", method: "providers.get" },
+    isWebchatConnect: () => false,
+  });
+  const [, payload] = respond.mock.calls[0] as [boolean, { replaceConfirm?: { fingerprint?: string } } | undefined];
+  return payload?.replaceConfirm?.fingerprint;
+}
+
+async function connect(
+  provider: Record<string, unknown>,
+  credentialRef: VaultRef,
+  options?: { acknowledgeReplace?: string },
+): Promise<boolean> {
   const respond = vi.fn();
   await providersHandlers["providers.connect"]({
-    params: { provider, credentialRef, projectId: "project-a", requestedBy: "main", holdBillingUses: true },
+    params: {
+      provider,
+      credentialRef,
+      projectId: "project-a",
+      requestedBy: "main",
+      holdBillingUses: true,
+      ...(options?.acknowledgeReplace ? { acknowledgeReplace: options.acknowledgeReplace } : {}),
+    },
     respond: respond as never,
     context: {} as never,
     client: null,
@@ -306,8 +331,14 @@ describe("providers.connect places a new key in its pool before its first discov
     const defaultAfterFirst = readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder;
     const g1AfterFirst = readAccountPool("g1")?.accountOrder;
 
-    await connect({ id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl }, ref);
-    await connect({ id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl }, await capturedKey("router key again"));
+    await connect({ id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl }, ref, {
+      acknowledgeReplace: await readReplaceFingerprint("cliproxy"),
+    });
+    await connect(
+      { id: "cliproxy", type: "cliproxy", baseUrl: router.baseUrl },
+      await capturedKey("router key again"),
+      { acknowledgeReplace: await readReplaceFingerprint("cliproxy") },
+    );
 
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(defaultAfterFirst);
     expect(readAccountPool("g1")?.accountOrder).toEqual(g1AfterFirst);

@@ -32,9 +32,11 @@ type HarnessDescriptor = {
   wsUrl: string;
   gatewayToken: string;
   fakeRouterUrl: string;
+  fakeRouterBUrl: string;
   controlUrl: string;
   keyOne: string;
   keyTwo: string;
+  keyB: string;
   sessionKey: string;
   logPath: string;
 };
@@ -43,6 +45,7 @@ type RecordedRequest = {
   method: string;
   url: string;
   auth: string | null;
+  status: number;
 };
 
 let harness: ChildProcessWithoutNullStreams | undefined;
@@ -142,8 +145,8 @@ async function triggerLiveRouterTest(controlUrl: string): Promise<Record<string,
   const res = await fetch(`${controlUrl}/test-cliproxy`, { method: "POST" });
   const text = await res.text();
   expect(res.ok, `providers.testAccount failed: ${text}`).toBe(true);
-  const body = JSON.parse(text) as { ok?: boolean; result?: Record<string, unknown> };
-  return body.result ?? {};
+  const body = JSON.parse(text) as { ok?: boolean; result?: { result?: Record<string, unknown> } & Record<string, unknown> };
+  return (body.result?.result as Record<string, unknown> | undefined) ?? body.result ?? {};
 }
 
 async function readProvidersGet(controlUrl: string): Promise<Record<string, unknown>> {
@@ -316,6 +319,74 @@ test.describe("CLIProxyAPI replace confirmation and wire key cutover (T-1212)", 
       expect(authReqs.some((r) => r.auth === `Bearer ${descriptor.keyOne}`), `reqs=${JSON.stringify(reqs)}`).toBe(
         false,
       );
+    });
+
+    const confirmReplaceTo = async (routerUrl: string, keyValue: string) => {
+      await openCliProxyChooser();
+      const confirmPanel = page.locator("[data-router-replace-confirm]");
+      await expect(confirmPanel).toBeVisible({ timeout: 20_000 });
+      await page.locator("[data-router-replace-proceed]").click();
+
+      const addressInput = page.getByPlaceholder("https://router.example.com");
+      const keyInput = page.getByPlaceholder("CLIProxyAPI client key");
+      await expect(addressInput).toBeVisible({ timeout: 20_000 });
+      await addressInput.fill(routerUrl);
+      await keyInput.fill(keyValue);
+      const consent = page.getByRole("checkbox");
+      if ((await consent.isVisible().catch(() => false)) && !(await consent.isChecked())) {
+        await consent.click();
+      }
+      await page.getByRole("button", { name: "Save provider" }).click();
+
+      await expect(page.getByText(`CLIProxyAPI (${routerUrl}) is connected`, { exact: false })).toBeVisible({
+        timeout: 30_000,
+      });
+      await closeDialog();
+    };
+
+    await test.step("4. Same-key address change (router A -> router B with KEY_TWO) still gets HTTP 200 on router B", async () => {
+      await confirmReplaceTo(descriptor.fakeRouterBUrl, descriptor.keyTwo);
+      await clearRouterRequests(descriptor.fakeRouterBUrl);
+      const testRes = await triggerLiveRouterTest(descriptor.controlUrl);
+      expect(testRes.ok, `same-key move testAccount failed: ${JSON.stringify(testRes)}`).toBe(true);
+      const reqs = await readRouterRequests(descriptor.fakeRouterBUrl);
+      const authReqs = reqs.filter((r) => r.auth !== null);
+      expect(authReqs.length, `reqs=${JSON.stringify(reqs)}`).toBeGreaterThan(0);
+      expect(
+        authReqs.every((r) => r.auth === `Bearer ${descriptor.keyTwo}` && r.status === 200),
+        `reqs=${JSON.stringify(reqs)}`,
+      ).toBe(true);
+    });
+
+    await test.step("5. A -> B -> A move (A(KEY_ONE) -> B(KEY_B) -> A(KEY_ONE)) gets HTTP 200 at each step", async () => {
+      // Move to router A with KEY_ONE -> 200 on A.
+      await confirmReplaceTo(descriptor.fakeRouterUrl, descriptor.keyOne);
+      await clearRouterRequests(descriptor.fakeRouterUrl);
+      const testA1 = await triggerLiveRouterTest(descriptor.controlUrl);
+      expect(testA1.ok, `A(KEY_ONE) testAccount failed: ${JSON.stringify(testA1)}`).toBe(true);
+      const reqsA1 = (await readRouterRequests(descriptor.fakeRouterUrl)).filter((r) => r.auth !== null);
+      expect(reqsA1.length).toBeGreaterThan(0);
+      expect(reqsA1.every((r) => r.auth === `Bearer ${descriptor.keyOne}` && r.status === 200)).toBe(true);
+
+      // Move to router B with KEY_B -> 200 on B, zero KEY_ONE on B.
+      await clearRouterRequests(descriptor.fakeRouterBUrl);
+      await confirmReplaceTo(descriptor.fakeRouterBUrl, descriptor.keyB);
+      await clearRouterRequests(descriptor.fakeRouterBUrl);
+      const testB = await triggerLiveRouterTest(descriptor.controlUrl);
+      expect(testB.ok, `B(KEY_B) testAccount failed: ${JSON.stringify(testB)}`).toBe(true);
+      const reqsB = (await readRouterRequests(descriptor.fakeRouterBUrl)).filter((r) => r.auth !== null);
+      expect(reqsB.length).toBeGreaterThan(0);
+      expect(reqsB.every((r) => r.auth === `Bearer ${descriptor.keyB}` && r.status === 200)).toBe(true);
+      expect(reqsB.some((r) => r.auth === `Bearer ${descriptor.keyOne}`)).toBe(false);
+
+      // Move back to router A with KEY_ONE -> un-retired and 200 on A.
+      await confirmReplaceTo(descriptor.fakeRouterUrl, descriptor.keyOne);
+      await clearRouterRequests(descriptor.fakeRouterUrl);
+      const testA2 = await triggerLiveRouterTest(descriptor.controlUrl);
+      expect(testA2.ok, `A(KEY_ONE) return testAccount failed: ${JSON.stringify(testA2)}`).toBe(true);
+      const reqsA2 = (await readRouterRequests(descriptor.fakeRouterUrl)).filter((r) => r.auth !== null);
+      expect(reqsA2.length).toBeGreaterThan(0);
+      expect(reqsA2.every((r) => r.auth === `Bearer ${descriptor.keyOne}` && r.status === 200)).toBe(true);
     });
 
     await context.close();

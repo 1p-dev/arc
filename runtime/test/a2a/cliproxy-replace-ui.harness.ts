@@ -21,6 +21,7 @@ const START_TIMEOUT_MS = 10 * 60 * 1000;
 const SEED_KEY = "inert-test-key-seed"; // secret-scan-ok: inert fixture
 const KEY_ONE = "cpa-e2e-fake-key-one-1111"; // secret-scan-ok: synthetic test fixture
 const KEY_TWO = "cpa-e2e-fake-key-two-2222"; // secret-scan-ok: synthetic test fixture
+const KEY_B = "cpa-e2e-fake-key-b-3333"; // secret-scan-ok: synthetic test fixture
 
 export type CliProxyReplaceHarnessDescriptor = {
   name: string;
@@ -28,9 +29,11 @@ export type CliProxyReplaceHarnessDescriptor = {
   wsUrl: string;
   gatewayToken: string;
   fakeRouterUrl: string;
+  fakeRouterBUrl: string;
   controlUrl: string;
   keyOne: string;
   keyTwo: string;
+  keyB: string;
   sessionKey: string;
   logPath: string;
 };
@@ -39,14 +42,15 @@ type RecordedRequest = {
   method: string;
   url: string;
   auth: string | null;
+  status: number;
 };
 
-async function startFakeRouterServer(): Promise<{
+async function startFakeRouterServer(acceptedKeys: readonly string[]): Promise<{
   baseUrl: string;
   requests: RecordedRequest[];
   close: () => Promise<void>;
 }> {
-  const accepted = new Set([KEY_ONE, KEY_TWO]);
+  const accepted = new Set(acceptedKeys);
   const requests: RecordedRequest[] = [];
   const server = http.createServer((req, res) => {
     const url = req.url ?? "/";
@@ -63,15 +67,23 @@ async function startFakeRouterServer(): Promise<{
       res.end(JSON.stringify({ ok: true }));
       return;
     }
-    const auth = typeof req.headers.authorization === "string" ? req.headers.authorization : null;
-    requests.push({ method: req.method ?? "GET", url, auth });
-    const token = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : undefined; // secret-scan-ok: header parse in fake router
+    const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : null;
+    const xApiKey = typeof req.headers["x-api-key"] === "string" ? req.headers["x-api-key"] : null;
+    const xGoogKey = typeof req.headers["x-goog-api-key"] === "string" ? req.headers["x-goog-api-key"] : null;
+    const token =
+      (authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : undefined) ??
+      xApiKey ??
+      xGoogKey ??
+      undefined; // secret-scan-ok: header parse in fake router
+    const auth = token ? `Bearer ${token}` : null;
     if (!token || !accepted.has(token)) {
+      requests.push({ method: req.method ?? "GET", url, auth, status: 401 });
       res.statusCode = 401;
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ error: "unauthorized" }));
       return;
     }
+    requests.push({ method: req.method ?? "GET", url, auth, status: 200 });
     res.statusCode = 200;
     res.setHeader("content-type", "application/json");
     if (url === "/v1/models" || url.startsWith("/v1/models?")) {
@@ -79,6 +91,20 @@ async function startFakeRouterServer(): Promise<{
         JSON.stringify({
           object: "list",
           data: [{ id: "claude-sonnet-5-5", object: "model", owned_by: "anthropic" }],
+        }),
+      );
+      return;
+    }
+    if (url.includes("/messages")) {
+      res.end(
+        JSON.stringify({
+          id: "msg_fake_1",
+          type: "message",
+          role: "assistant",
+          model: "claude-sonnet-5-5",
+          content: [{ type: "text", text: "ok" }],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 1, output_tokens: 1 },
         }),
       );
       return;
@@ -148,18 +174,29 @@ async function startControlServer(instance: PlayerOneInstance): Promise<{
 }
 
 async function giveLocalProvider(instance: PlayerOneInstance): Promise<void> {
-  const snapshot = await instance.rpc<{ hash?: string }>("config.get", {});
-  await instance.rpc("config.patch", {
-    raw: JSON.stringify({
-      models: {
-        providers: {
-          ollama: { baseUrl: "http://127.0.0.1:11434", models: [{ id: "test-local", name: "Test local" }] },
-        },
-      },
-    }),
-    baseHash: snapshot.hash,
-    acknowledged_skills_loaded: true,
-  });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const snapshot = await instance.rpc<{ hash?: string }>("config.get", {});
+    try {
+      await instance.rpc("config.patch", {
+        raw: JSON.stringify({
+          models: {
+            providers: {
+              ollama: { baseUrl: "http://127.0.0.1:11434", models: [{ id: "test-local", name: "Test local" }] },
+            },
+          },
+        }),
+        baseHash: snapshot.hash,
+        acknowledged_skills_loaded: true,
+      });
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (attempt === 4 || !msg.includes("config changed since last load")) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
 }
 
 async function seedOpenAiAccount(instance: PlayerOneInstance): Promise<void> {
@@ -188,7 +225,8 @@ async function main(): Promise<void> {
     throw new Error("usage: cliproxy-replace-ui.harness.ts <descriptor.json>");
   }
 
-  const fakeRouter = await startFakeRouterServer();
+  const fakeRouter = await startFakeRouterServer([KEY_ONE, KEY_TWO]);
+  const fakeRouterB = await startFakeRouterServer([KEY_TWO, KEY_B]);
   let instance: PlayerOneInstance | undefined;
   let control: { url: string; close: () => Promise<void> } | undefined;
   let stopping = false;
@@ -200,6 +238,7 @@ async function main(): Promise<void> {
     stopping = true;
     process.stdout.write(`cliproxy-replace-ui-harness stopping on ${signal}\n`);
     await control?.close().catch(() => undefined);
+    await fakeRouterB.close().catch(() => undefined);
     await fakeRouter.close().catch(() => undefined);
     await instance?.stop().catch(() => undefined);
     process.exit(0);
@@ -226,6 +265,7 @@ async function main(): Promise<void> {
   });
 
   if (stopping) {
+    await fakeRouterB.close().catch(() => undefined);
     await fakeRouter.close().catch(() => undefined);
     await instance.stop().catch(() => undefined);
     process.exit(0);
@@ -245,9 +285,11 @@ async function main(): Promise<void> {
       wsUrl: instance.wsUrl,
       gatewayToken: instance.gatewayToken,
       fakeRouterUrl: fakeRouter.baseUrl,
+      fakeRouterBUrl: fakeRouterB.baseUrl,
       controlUrl: control.url,
       keyOne: KEY_ONE,
       keyTwo: KEY_TWO,
+      keyB: KEY_B,
       sessionKey: "agent:main:main",
       logPath: instance.logPath,
     };
@@ -255,6 +297,7 @@ async function main(): Promise<void> {
     process.stdout.write(`cliproxy-replace-ui-harness ready ${descriptorPath}\n`);
   } catch (err) {
     await control?.close().catch(() => undefined);
+    await fakeRouterB.close().catch(() => undefined);
     await fakeRouter.close().catch(() => undefined);
     await instance.stop().catch(() => undefined);
     throw err;
