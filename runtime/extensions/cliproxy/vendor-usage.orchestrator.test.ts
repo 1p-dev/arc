@@ -512,4 +512,141 @@ describe("router account usage through ProviderUsageOrchestrator and the real cl
     await loadProviderUsageSummary({ config: {}, now: t0 + 30_000, force: false, auth, fetch: fetchFn });
     expect(apiCalls).toHaveLength(callsAfterFirst);
   });
+
+  it("refreshes a Claude router account's plan immediately on a usage reset (Max 5x -> Max 20x) and on force refresh within the 6h cache window", async () => {
+    const t0 = Date.parse("2026-12-11T09:10:00Z");
+    setDerivedStore(["a8"]);
+
+    let profileCalls = 0;
+    let tier = "default_claude_max_5x";
+    let fiveHour: { utilization: number; resets_at?: string } = {
+      utilization: 45,
+      resets_at: "2026-12-11T14:00:00Z",
+    };
+    let sevenDay: { utilization: number; resets_at?: string } = {
+      utilization: 60,
+      resets_at: "2026-12-17T00:00:00Z",
+    };
+
+    const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v8/management/credentials") {
+        return json({ files: [] });
+      }
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { url?: string }) : undefined;
+      if (body?.url?.endsWith("/api/oauth/profile")) {
+        profileCalls += 1;
+        return json({
+          status_code: 200,
+          body: JSON.stringify({
+            account: { has_claude_max: true, has_claude_pro: false },
+            organization: { organization_type: "claude_max", rate_limit_tier: tier },
+          }),
+        });
+      }
+      return json({
+        status_code: 200,
+        body: JSON.stringify({ five_hour: fiveHour, seven_day: sevenDay }),
+      });
+    }) as unknown as typeof fetch;
+
+    const auth = routerAuths([{ ref: "idx-a8", type: "claude", prefix: "a8" }]);
+
+    // 1. Initial read captures Claude Max 5x at t0.
+    const first = await loadProviderUsageSummary({ config: {}, now: t0, auth, fetch: fetchFn });
+    expect(first.providers.find((p) => p.profileId === "cliproxy:a8")).toMatchObject({
+      plan: "Claude Max 5x",
+      planObservedAt: t0,
+    });
+    expect(profileCalls).toBe(1);
+
+    // 2. 10m later, normal utilization growth stays on cached plan (zero extra profile call).
+    fiveHour = { utilization: 55, resets_at: "2026-12-11T14:00:00Z" };
+    await loadProviderUsageSummary({ config: {}, now: t0 + TEN_MINUTES_MS, auth, fetch: fetchFn });
+    await flushBackgroundRefresh();
+    expect(profileCalls).toBe(1);
+
+    // 3. 20m later (well inside 6h TTL), account upgrades to Max 20x and usage resets to 0%/0%.
+    tier = "default_claude_max_20x";
+    fiveHour = { utilization: 0 };
+    sevenDay = { utilization: 0 };
+    await loadProviderUsageSummary({ config: {}, now: t0 + 2 * TEN_MINUTES_MS, auth, fetch: fetchFn });
+    await flushBackgroundRefresh();
+    expect(profileCalls).toBe(2);
+    const afterUpgrade = await loadProviderUsageSummary({
+      config: {},
+      now: t0 + 2 * TEN_MINUTES_MS + 1_000,
+      auth,
+      fetch: fetchFn,
+    });
+    expect(afterUpgrade.providers.find((p) => p.profileId === "cliproxy:a8")).toMatchObject({
+      plan: "Claude Max 20x",
+      planObservedAt: t0 + 2 * TEN_MINUTES_MS,
+    });
+
+    // 4. Explicit force refresh bypasses the 6h cache even with unchanged 0%/0% windows.
+    tier = "default_claude_max_5x";
+    const forced = await loadProviderUsageSummary({
+      config: {},
+      now: t0 + 2 * TEN_MINUTES_MS + 60_000,
+      force: true,
+      auth,
+      fetch: fetchFn,
+    });
+    expect(profileCalls).toBe(3);
+    expect(forced.providers.find((p) => p.profileId === "cliproxy:a8")).toMatchObject({
+      plan: "Claude Max 5x",
+      planObservedAt: t0 + 2 * TEN_MINUTES_MS + 60_000,
+    });
+  });
+
+  it("gates the router daily plan backstop so a 403 /api/oauth/profile does not hammer every 10 minutes when fetchedAt >= 24h", async () => {
+    const t0 = Date.parse("2026-12-11T10:00:00Z");
+    const staleFetchedAt = t0 - 25 * 60 * 60 * 1000;
+    let profileCalls = 0;
+
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/auth-files")) {
+        return json({
+          files: [
+            {
+              auth_index: "idx-a8",
+              type: "claude",
+              status: "active",
+              email: "d3@example.com",
+            },
+          ],
+        });
+      }
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as { url?: string };
+      if (parsed.url?.includes("/api/oauth/profile")) {
+        profileCalls += 1;
+        return json({ status_code: 403, body: JSON.stringify({ error: "forbidden" }) });
+      }
+      return json({
+        status_code: 200,
+        body: JSON.stringify({
+          five_hour: { utilization: 25, resets_at: "2026-12-11T15:00:00Z" },
+          seven_day: { utilization: 10, resets_at: "2026-12-18T10:00:00Z" },
+        }),
+      });
+    }) as unknown as typeof fetch;
+
+    const auth = routerAuths([{ ref: "idx-a8", type: "claude", prefix: "a8" }]).map((entry) => ({
+      ...entry,
+      account: {
+        ...entry.account,
+        plan: "Claude Max 5x",
+        fetchedAt: staleFetchedAt,
+      },
+    }));
+
+    // 6 polls across 1 hour (t0, +10m, +20m, +30m, +40m, +50m): the daily backstop triggers once at t0,
+    // then the 30-min miss cache holds so at most 2 profile calls occur in 60 min (<= 1 per 30 min).
+    for (let i = 0; i < 6; i += 1) {
+      await loadProviderUsageSummary({ config: {}, now: t0 + i * TEN_MINUTES_MS, auth, fetch: fetchFn });
+      await flushBackgroundRefresh();
+    }
+    expect(profileCalls).toBeLessThanOrEqual(2);
+  });
 });

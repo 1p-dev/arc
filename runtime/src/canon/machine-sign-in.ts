@@ -260,7 +260,19 @@ export function nodeIdOfMachineSignInProfile(profileId: string, provider?: Machi
  */
 export const MACHINE_SIGN_IN_METADATA = {
   plan: "plan",
+  /** Epoch ms (as a decimal string) when `plan` was last observed from a session. */
+  planAt: "planAt",
   computerName: "computerName",
   /** "1" when `email` is what the person told, which nothing checked. */
   emailTold: "emailTold",
 } as const;
+
+/** Parse `metadata.planAt` as a positive finite epoch-ms timestamp, or undefined when absent/invalid. */
+export function parseMachineSignInPlanAt(metadata: Readonly<Record<string, string>> | undefined): number | undefined {
+  const raw = metadata?.[MACHINE_SIGN_IN_METADATA.planAt];
+  if (typeof raw !== "string" || !raw.trim()) {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : undefined;
+}

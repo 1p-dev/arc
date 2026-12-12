@@ -10,6 +10,7 @@
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
   MACHINE_SIGN_IN_METADATA,
+  parseMachineSignInPlanAt,
   type MachineSignInProvider,
   type MachineSignInStatus,
   isMachineSignInProvider,
@@ -29,6 +30,9 @@ function accountLogEventPrefix(provider: MachineSignInProvider): string {
   // Keep Antigravity's historical evt=agy-account-* names intact for logs and checks.
   return provider === GOOGLE_ANTIGRAVITY_PROVIDER ? "agy-account" : "machine-sign-in";
 }
+
+/** Minimum gap before rewriting `metadata.planAt` when a session reports the same plan name. */
+export const MACHINE_SIGN_IN_PLAN_AT_REFRESH_MS = 60 * 60_000;
 
 /** The longest email kept: an address, never a message. */
 const MAX_EMAIL = 254;
@@ -111,7 +115,16 @@ export function applyMachineSignIn(
     metadata[MACHINE_SIGN_IN_METADATA.computerName] = computerName.slice(0, 200);
   }
   if (change.kind === "plan") {
+    const prevPlan = metadata[MACHINE_SIGN_IN_METADATA.plan];
+    const prevPlanAt = parseMachineSignInPlanAt(metadata);
     metadata[MACHINE_SIGN_IN_METADATA.plan] = change.name;
+    if (
+      prevPlan !== change.name ||
+      prevPlanAt === undefined ||
+      now - prevPlanAt >= MACHINE_SIGN_IN_PLAN_AT_REFRESH_MS
+    ) {
+      metadata[MACHINE_SIGN_IN_METADATA.planAt] = String(Math.trunc(now));
+    }
   }
   let email = existing?.email;
   if (change.kind === "told" && change.email) {

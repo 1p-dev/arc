@@ -22,9 +22,12 @@ const STATUS_WORDS: Record<string, string> = {
 
 export function formatAntigravityAccountLine(facts: ProviderMachineSignInLineFacts): string {
   const onlyFor = facts.onlyHarnessDisplayName?.replace(/ CLI$/u, "") ?? "Antigravity";
+  const planText = facts.plan
+    ? `${facts.plan}${typeof facts.planAt === "number" ? ` (last read ${new Date(facts.planAt).toISOString()})` : ""}`
+    : "not known yet";
   const parts = [
     `Google Antigravity, signed in on ${facts.computerName ?? "its computer"}.`,
-    `Plan: ${facts.plan ?? "not known yet"}.`,
+    `Plan: ${planText}.`,
     `Status: ${(facts.status && STATUS_WORDS[facts.status]) ?? facts.status ?? "not known"}.`,
     `Used for ${onlyFor} only.`,
   ];

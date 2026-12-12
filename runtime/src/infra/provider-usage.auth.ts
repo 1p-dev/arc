@@ -530,6 +530,18 @@ export async function resolveVirtualAccountUsageAuthForProfile(params: {
   const fallbackLabel = cred.via.prefix;
   const viaLabel = cred.via.label.trim() || cred.via.adapter;
   const readSkip = usageReadSkipOf(params.store, params.profileId);
+  const storedAccount = (
+    params.store as { accounts?: Record<string, { fetchedAt?: number; details?: { viaRef?: string } }> }
+  ).accounts?.[params.profileId];
+  const storedViaRef =
+    typeof storedAccount?.details?.viaRef === "string" ? storedAccount.details.viaRef.trim() : undefined;
+  const storedFetchedAt =
+    storedViaRef === cred.via.ref &&
+    typeof storedAccount?.fetchedAt === "number" &&
+    Number.isFinite(storedAccount.fetchedAt) &&
+    storedAccount.fetchedAt > 0
+      ? storedAccount.fetchedAt
+      : undefined;
 
   if (key.ok) {
     return {
@@ -542,6 +554,7 @@ export async function resolveVirtualAccountUsageAuthForProfile(params: {
         // Never copy operator email/orgName here (#706 keeps emails operator-only at usage.status).
         name: fallbackLabel,
         ...(planLabel ? { plan: planLabel } : {}),
+        ...(storedFetchedAt !== undefined ? { fetchedAt: storedFetchedAt } : {}),
       },
       credentialType: cred.accountKind === "api" ? "api_key" : "oauth",
       virtualAccount: {

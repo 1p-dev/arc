@@ -181,6 +181,7 @@ export function ProviderDetailModal({
   defaultName,
   account,
   planTier,
+  planObservedAt,
   credential,
   customName,
   onRename,
@@ -232,6 +233,8 @@ export function ProviderDetailModal({
   account?: ProviderAccount | null;
   /** Plan tier chip override; else derived from the account's planLabel. */
   planTier?: string;
+  /** When the displayed plan label was last read from the provider or session (epoch ms). */
+  planObservedAt?: number;
   /** Credential summary for key/env/config providers (no OAuth account). */
   credential?: { authType?: string; keyPreview?: string; source?: string };
   /** Operator-defined name for this exact provider connection. */
@@ -344,7 +347,10 @@ export function ProviderDetailModal({
     : accountWindowFacts(account, effectiveCredential, effectiveAddress, resolvedViaLabel, routerManagementHeldUntil);
   const effectiveUses = uses ?? effectiveUsedFor?.answer.rows;
   const lines = billingLines(effectiveUses);
-  const synced = account ? fmtDateTime(account.fetchedAt) : undefined;
+  const syncedAt = account
+    ? Math.max(account.fetchedAt || 0, planObservedAt || 0) || undefined
+    : undefined;
+  const synced = syncedAt ? fmtDateTime(syncedAt) : undefined;
   const statusUrl = providerStatusUrl(providerId, catalogueLinks);
   const pageLinks = PROVIDER_PANEL_LINKS.flatMap(({ key, label }) => {
     const href = safeExternalUrl(catalogueLinks?.[key]);
@@ -395,12 +401,35 @@ export function ProviderDetailModal({
   ].filter((part): part is string => Boolean(part));
 
   const body = (usage: ProviderUsageSnapshot | undefined, refresh?: UsageRefresh): ReactNode => {
-    const usagePlan =
-      usage?.plan && usage.plan.trim().toLowerCase() !== effectiveTitle.toLowerCase()
-        ? usage.plan.replace(/^(claude|chatgpt)\s+/i, "").trim() || usage.plan
+    const freshUsagePlan =
+      usage && !usage.stale && !usage.error && usage.plan && usage.plan.trim().toLowerCase() !== effectiveTitle.toLowerCase()
+        ? usage.plan.trim()
         : undefined;
-    const resolvedPlanTier = planTier ?? usagePlan;
-    const badge = planBadge(account, resolvedPlanTier);
+    const usagePlan = freshUsagePlan
+      ? freshUsagePlan.replace(/^(claude|chatgpt)\s+/i, "").trim() || freshUsagePlan
+      : undefined;
+    const usageObservedAt = usage && !usage.stale && !usage.error ? (usage.planObservedAt ?? 0) : 0;
+    const baselineObservedAt = Math.max(account?.fetchedAt ?? 0, planObservedAt ?? 0);
+    const preferLiveUsagePlan = Boolean(usagePlan) && (!planTier || usageObservedAt > baselineObservedAt);
+    const resolvedPlanTier = preferLiveUsagePlan ? usagePlan : (planTier ?? usagePlan);
+    const effectiveAccountForFacts =
+      account && preferLiveUsagePlan && freshUsagePlan
+        ? { ...account, planLabel: freshUsagePlan, fetchedAt: Math.max(account.fetchedAt || 0, usageObservedAt) }
+        : account;
+    const liveFacts =
+      effectiveAccountForFacts === account
+        ? facts
+        : managedByPlayerOne
+          ? withManagedConnection(accountWindowFacts(effectiveAccountForFacts, undefined, undefined, resolvedViaLabel))
+          : accountWindowFacts(effectiveAccountForFacts, effectiveCredential, effectiveAddress, resolvedViaLabel, routerManagementHeldUntil);
+    const liveSynced =
+      effectiveAccountForFacts && usageObservedAt > (syncedAt ?? 0)
+        ? fmtDateTime(usageObservedAt)
+        : synced;
+    const livePlanLastRead = !effectiveAccountForFacts
+      ? fmtDateTime(planObservedAt ?? usage?.planObservedAt)
+      : undefined;
+    const badge = planBadge(effectiveAccountForFacts, resolvedPlanTier);
     const hasLeftColumn =
       hasUseInArcSection ||
       hasInteractiveUsedFor ||
@@ -428,19 +457,19 @@ export function ProviderDetailModal({
         note={managedByPlayerOne ? MANAGED_BILLING_MEANING : catalogueAccount?.billingNote}
         {...(managedByPlayerOne ? { meaning: MANAGED_BILLING_MEANING } : {})}
         onPlan={planAnswer}
-        facts={facts.billing}
+        facts={liveFacts.billing}
       />
     );
     const factsColumn =
       Boolean(usageNode) ||
-      facts.groups.length > 0 ||
+      liveFacts.groups.length > 0 ||
       (hasInteractiveUsedFor && hasBilling) ||
       noDetails ||
       routerPanelEligible ? (
         <div className={COLUMN} data-provider-detail-column="facts">
           {usageNode}
           {hasInteractiveUsedFor ? billingNode : null}
-          {facts.groups.map((group) => (
+          {liveFacts.groups.map((group) => (
             <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
           ))}
           {routerPanelEligible ? <RouterPanelSection instanceId={providerId} /> : null}
@@ -450,7 +479,7 @@ export function ProviderDetailModal({
         </div>
       ) : null;
     const aboutRow =
-      hasAbout || synced ? (
+      hasAbout || liveSynced || livePlanLastRead ? (
         <div className={cn(COLUMN, "col-span-full")} data-provider-detail-row="about">
           <ProviderAbout
             providerName={effectiveTitle}
@@ -458,7 +487,12 @@ export function ProviderDetailModal({
             statusUrl={statusUrl}
             links={pageLinks}
           />
-          {synced ? <p className="text-xs text-muted-foreground">Account details last synced {synced}</p> : null}
+          {liveSynced ? <p className="text-xs text-muted-foreground">Account details last synced {liveSynced}</p> : null}
+          {livePlanLastRead ? (
+            <p className="text-xs text-muted-foreground" data-plan-last-read>
+              Plan last read {livePlanLastRead}
+            </p>
+          ) : null}
         </div>
       ) : null;
     return (

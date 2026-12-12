@@ -716,4 +716,70 @@ describe("provider-usage via virtual account delegation", () => {
     });
     expect(replaced.providers[0]?.plan).toBeUndefined();
   });
+
+  it("feeds matching viaRef fetchedAt from store.accounts into resolveVirtualAccountUsageAuthForProfile for the daily plan backstop", async () => {
+    const tOld = Date.parse("2026-12-10T10:00:00Z");
+    const baseStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": {
+          type: "api_key" as const,
+          provider: "cliproxy",
+          key: ROUTER_CLIENT_KEY,
+        },
+        "anthropic:via:cliproxy:a8": {
+          type: "api_key" as const,
+          provider: "anthropic",
+          key: ROUTER_CLIENT_KEY,
+          accountKind: "subscription" as const,
+          display: { plan: "Claude Max 5x" },
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a8",
+            ref: "ref-a8",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+      accounts: {
+        "anthropic:via:cliproxy:a8": {
+          provider: "anthropic",
+          profileSource: "oauth" as const,
+          planLabel: "Claude Max 5x",
+          fetchedAt: tOld,
+          details: { viaRef: "ref-a8" },
+        },
+      },
+    };
+    const resolveManagementKey = async () => ({
+      ok: true as const,
+      secret: MANAGEMENT_KEY, // secret-scan-ok: test fixture
+      routerRoot: "https://router.example.test",
+    });
+
+    const matchingAuth = await resolveVirtualAccountUsageAuthForProfile({
+      store: baseStore as unknown as Parameters<typeof resolveVirtualAccountUsageAuthForProfile>[0]["store"],
+      profileId: "anthropic:via:cliproxy:a8",
+      resolveManagementKey,
+    });
+    expect(matchingAuth?.account?.fetchedAt).toBe(tOld);
+
+    // Mismatched viaRef in store.accounts must NOT leak fetchedAt onto a different upstream slot.
+    const mismatchedStore = {
+      ...baseStore,
+      accounts: {
+        "anthropic:via:cliproxy:a8": {
+          ...baseStore.accounts["anthropic:via:cliproxy:a8"],
+          details: { viaRef: "ref-other-slot" },
+        },
+      },
+    };
+    const mismatchedAuth = await resolveVirtualAccountUsageAuthForProfile({
+      store: mismatchedStore as unknown as Parameters<typeof resolveVirtualAccountUsageAuthForProfile>[0]["store"],
+      profileId: "anthropic:via:cliproxy:a8",
+      resolveManagementKey,
+    });
+    expect(mismatchedAuth?.account?.fetchedAt).toBeUndefined();
+  });
 });

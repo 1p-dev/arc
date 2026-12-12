@@ -54,6 +54,8 @@ export interface MachineSignInRow {
   status: MachineSignInStatus;
   statusAt: number;
   plan?: string;
+  /** When `plan` was last observed from a session (ms since epoch). */
+  planAt?: number;
   /** The one harness that uses it (`antigravity`). */
   onlyHarness?: string;
 }
@@ -70,6 +72,7 @@ export function parseMachineSignInRow(value: unknown): MachineSignInRow | undefi
   const computerName = text(row.computerName);
   const email = text(row.email);
   const plan = text(row.plan);
+  const planAt = typeof row.planAt === "number" && Number.isFinite(row.planAt) && row.planAt > 0 ? row.planAt : undefined;
   const onlyHarness = text(row.onlyHarness);
   return {
     nodeId,
@@ -79,6 +82,7 @@ export function parseMachineSignInRow(value: unknown): MachineSignInRow | undefi
     ...(email ? { email } : {}),
     ...(email && row.emailUnchecked === true ? { emailUnchecked: true as const } : {}),
     ...(plan ? { plan } : {}),
+    ...(plan && planAt !== undefined ? { planAt } : {}),
     ...(onlyHarness ? { onlyHarness } : {}),
   };
 }

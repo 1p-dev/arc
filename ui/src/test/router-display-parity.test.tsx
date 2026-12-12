@@ -166,4 +166,25 @@ describe("ProviderDetailModal: router-derived display parity (T-1203 Part 2)", (
     expect(within(dialog).queryByText("Identifiers")).not.toBeInTheDocument();
     expect(within(dialog).getByText("How Arc reaches this account.")).toBeInTheDocument();
   });
+
+  it("renders Plan last read for a machine sign-in without an OAuth account record", () => {
+    render(
+      <ProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="google-antigravity"
+        profileId="google-antigravity:node-1"
+        title="Google Antigravity"
+        account={null}
+        planTier="Antigravity Starter Quota"
+        planObservedAt={Date.parse("2026-12-10T22:07:48Z")}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Antigravity Starter Quota")).toBeInTheDocument();
+    const lastRead = dialog.querySelector("[data-plan-last-read]");
+    expect(lastRead).not.toBeNull();
+    expect(lastRead).toHaveTextContent(/^Plan last read /);
+  });
 });
