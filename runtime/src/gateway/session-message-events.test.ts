@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { loadGatewaySessionRow } from "./session-utils.js";
@@ -22,7 +22,37 @@ installGatewayTestHooks({ minimalGateway: false });
 const cleanupDirs: string[] = [];
 const PLAYER_ONE_META_KEY = "__playerOne" as const;
 
+async function resetHostResourceSubsystems(): Promise<void> {
+  // Import lazily so test-helpers.mocks.ts installs its config mock before
+  // these modules evaluate their `../config/config.js` imports.
+  const [{ resetResourceGovernorForTests }, { resetResourceMonitorForTests }] = await Promise.all([
+    import("../infra/resource-governor.js"),
+    import("../infra/resource-monitor.js"),
+  ]);
+  resetResourceGovernorForTests();
+  resetResourceMonitorForTests();
+}
+
+// Full boot starts the real resource monitor and load governor against the host
+// container's live memory and disk readings. Under crowded runner load those
+// append durable `resource-pressure` system entries into `agent:main:main`,
+// shifting raw `messageSeq` slots on pre-seeded transcripts. Reset and disable
+// both so these tests observe only the transcript events they trigger.
+beforeEach(async () => {
+  await resetHostResourceSubsystems();
+  const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  if (!configPath) {
+    throw new Error("PLAYER_ONE_CONFIG_PATH is not set");
+  }
+  await fs.writeFile(
+    configPath,
+    `${JSON.stringify({ resources: { enabled: false, governor: { enabled: false } } }, null, 2)}\n`,
+    "utf-8",
+  );
+});
+
 afterEach(async () => {
+  await resetHostResourceSubsystems();
   await Promise.all(cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
