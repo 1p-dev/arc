@@ -106,7 +106,9 @@ export async function buildCliProxyReplaceConfirmFacts(params: {
 }): Promise<RouterReplaceConfirmFacts | undefined> {
   const { providerId, existing } = params;
   const { authStore, ownProfiles } = existingOwnProfiles(providerId);
-  if (!existing && ownProfiles.length === 0) {
+  // Only an existing stored connection credential constitutes a connection to replace:
+  // a bare seeded provider row with no auth profile yet is connecting its first key.
+  if (ownProfiles.length === 0) {
     return undefined;
   }
 

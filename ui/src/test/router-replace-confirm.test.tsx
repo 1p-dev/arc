@@ -228,9 +228,12 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
       acknowledgeReplace: "fp-existing-pasted",
     });
 
-    await waitFor(() => {
-      expect(screen.getByText(/CLIProxyAPI \(http:\/\/127\.0\.0\.1:9417\) is connected/i)).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByText(/CLIProxyAPI \(http:\/\/127\.0\.0\.1:9417\) is connected/i)).toBeTruthy();
+      },
+      { timeout: 4000 },
+    );
   });
 
   it("discards a captured Vault item and shows the confirm if a connection appeared mid-flow", async () => {

@@ -192,7 +192,12 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  async function captureKey(title: string, value: string, sourceType = "provider-ui-capture"): Promise<{ id: string; ref: VaultRef }> {
+  async function captureKey(
+    title: string,
+    value: string,
+    sourceType = "provider-ui-capture",
+    boundEndpoint?: string,
+  ): Promise<{ id: string; ref: VaultRef }> {
     const item = await vaultService.createItem(operatorCtx, {
       metadata: {
         kind: "api-key",
@@ -204,6 +209,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
           sourceId: `provider-connect:cliproxy:${title}`,
           provider: "cliproxy",
           consumers: ["provider:cliproxy"],
+          ...(boundEndpoint ? { boundEndpoint } : {}),
         },
       },
       material: Buffer.from(value, "utf8"),
@@ -304,7 +310,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
   });
 
   it("identifies Arc-managed keys as 'Arc-managed key' and legacy inline keys by last 4 chars only", async () => {
-    const minted = await captureKey("Generated key", KEY_ONE, "router-minted");
+    const minted = await captureKey("Generated key", KEY_ONE, "router-minted", `${routerA.baseUrl}/v1`);
     const [ok] = await call(
       "providers.connect",
       {
