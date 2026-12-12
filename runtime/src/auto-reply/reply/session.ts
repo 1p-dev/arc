@@ -464,9 +464,12 @@ async function initSessionStateInner(params: {
     await SessionStore.update(storePath, sessionKey, async () => ({
       todos: undefined,
       hydrated: undefined,
+      searchedRepos: undefined,
       harnessAccounts: undefined,
       postCompactionHold: undefined,
     }));
+    delete sessionEntry.searchedRepos;
+    delete sessionStore[sessionKey]?.searchedRepos;
     delete sessionEntry.harnessAccounts;
     delete sessionStore[sessionKey]?.harnessAccounts;
     delete sessionEntry.postCompactionHold;

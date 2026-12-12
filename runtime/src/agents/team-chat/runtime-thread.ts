@@ -5,6 +5,7 @@ import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { callGateway } from "../../gateway/call.js";
 import {
+  extractInlineUserTextForLimit,
   formatAgentInlineUserTurnRejection,
   getInlineUserTurnRejection,
   INLINE_USER_TURN_LIMIT_BYTES,
@@ -20,7 +21,9 @@ import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
-  appendReposSearchedLineWithinLimit,
+  appendReposSearchedLine,
+  neutralizeForgedReposSearchedLines,
+  reposSearchedFooterBytes,
   shouldAppendReposSearchedLine,
   stripReposSearchedFooter,
 } from "../../search/searched-repos-record.js";
@@ -1311,22 +1314,44 @@ export async function startTeamChatExchange(params: {
             loadSessionEntry: params.context.loadSessionEntry,
           })
         : null;
-    const deliveredMessageText = reposReport
-      ? appendReposSearchedLineWithinLimit(baseMessageText, reposReport.repos, INLINE_USER_TURN_LIMIT_BYTES)
-      : baseMessageText;
-    const inlineRejection = getInlineUserTurnRejection(deliveredMessageText, {
-      stripAttachmentManifests: true,
-    });
-    if (inlineRejection) {
-      return {
-        ok: false,
-        result: jsonResult({
-          status: "error",
-          error: formatAgentInlineUserTurnRejection(inlineRejection),
-          threadId: current.threadId,
-          ...(!shouldCreateSession ? { sessionKey: oriented.recipientSessionKey } : {}),
-        }),
-      };
+    let deliveredMessageText = baseMessageText;
+    if (reposReport) {
+      const neutralizedBody = neutralizeForgedReposSearchedLines(baseMessageText).trimEnd();
+      const effectiveLimitBytes = Math.max(
+        1,
+        INLINE_USER_TURN_LIMIT_BYTES - reposSearchedFooterBytes(reposReport.repos),
+      );
+      const inlineBytes = Buffer.byteLength(extractInlineUserTextForLimit(neutralizedBody), "utf8");
+      if (inlineBytes > effectiveLimitBytes) {
+        return {
+          ok: false,
+          result: jsonResult({
+            status: "error",
+            error: formatAgentInlineUserTurnRejection({
+              attemptedBytes: inlineBytes,
+              limitBytes: effectiveLimitBytes,
+            }),
+            threadId: current.threadId,
+            sessionKey: oriented.recipientSessionKey,
+          }),
+        };
+      }
+      deliveredMessageText = appendReposSearchedLine(neutralizedBody, reposReport.repos);
+    } else {
+      const inlineRejection = getInlineUserTurnRejection(baseMessageText, {
+        stripAttachmentManifests: true,
+      });
+      if (inlineRejection) {
+        return {
+          ok: false,
+          result: jsonResult({
+            status: "error",
+            error: formatAgentInlineUserTurnRejection(inlineRejection),
+            threadId: current.threadId,
+            ...(!shouldCreateSession ? { sessionKey: oriented.recipientSessionKey } : {}),
+          }),
+        };
+      }
     }
 
     // Set once the new session is created and kept: a failure after it (its
@@ -1532,20 +1557,40 @@ export async function queueTeamChatPost(params: {
           loadSessionEntry: params.context.loadSessionEntry,
         })
       : null;
-    const deliveredPostText = reposReport
-      ? appendReposSearchedLineWithinLimit(basePostText, reposReport.repos, INLINE_USER_TURN_LIMIT_BYTES)
-      : basePostText;
-    const postInlineRejection = getInlineUserTurnRejection(deliveredPostText, {
-      stripAttachmentManifests: true,
-    });
-    if (postInlineRejection) {
-      return {
-        ok: false,
-        result: jsonResult({
-          status: "error",
-          error: formatAgentInlineUserTurnRejection(postInlineRejection),
-        }),
-      };
+    let deliveredPostText = basePostText;
+    if (reposReport) {
+      const neutralizedBody = neutralizeForgedReposSearchedLines(basePostText).trimEnd();
+      const effectiveLimitBytes = Math.max(
+        1,
+        INLINE_USER_TURN_LIMIT_BYTES - reposSearchedFooterBytes(reposReport.repos),
+      );
+      const inlineBytes = Buffer.byteLength(extractInlineUserTextForLimit(neutralizedBody), "utf8");
+      if (inlineBytes > effectiveLimitBytes) {
+        return {
+          ok: false,
+          result: jsonResult({
+            status: "error",
+            error: formatAgentInlineUserTurnRejection({
+              attemptedBytes: inlineBytes,
+              limitBytes: effectiveLimitBytes,
+            }),
+          }),
+        };
+      }
+      deliveredPostText = appendReposSearchedLine(neutralizedBody, reposReport.repos);
+    } else {
+      const postInlineRejection = getInlineUserTurnRejection(basePostText, {
+        stripAttachmentManifests: true,
+      });
+      if (postInlineRejection) {
+        return {
+          ok: false,
+          result: jsonResult({
+            status: "error",
+            error: formatAgentInlineUserTurnRejection(postInlineRejection),
+          }),
+        };
+      }
     }
     const postMessagesMatch = (storedMessage: string): boolean => {
       if (approvedHookRelay) {
@@ -1554,7 +1599,6 @@ export async function queueTeamChatPost(params: {
       if (reposReport) {
         return (
           storedMessage === deliveredPostText ||
-          stripReposSearchedFooter(storedMessage) === basePostText.trimEnd() ||
           stripReposSearchedFooter(storedMessage) === stripReposSearchedFooter(deliveredPostText)
         );
       }

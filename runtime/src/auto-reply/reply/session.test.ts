@@ -1044,6 +1044,39 @@ describe("initSessionState staleness rotation", () => {
     expect(result.sessionEntry.verboseLevel).toBeUndefined();
     expect(result.sessionEntry.thinkingLevel).toBeUndefined();
   });
+
+  it("clears live searchedRepos when /new starts a new session", async () => {
+    const storePath = await createStorePath("player-one-new-clears-searched-repos-");
+    const sessionKey = "agent:main:telegram:dm:clear-repos-user";
+    await writeSessionStoreFast(storePath, {
+      [sessionKey]: {
+        sessionId: "old-session-with-repos",
+        updatedAt: Date.now(),
+        searchedRepos: ["1p-dev/arc", "1p-dev/sidekick"],
+      },
+    });
+
+    const result = await initSessionState({
+      ctx: {
+        Body: "/new",
+        RawBody: "/new",
+        CommandBody: "/new",
+        From: "clear-repos-user",
+        To: "bot",
+        ChatType: "direct",
+        SessionKey: sessionKey,
+        Provider: "telegram",
+        Surface: "telegram",
+      },
+      cfg: { session: { store: storePath, idleMinutes: 999 } } as PlayerOneConfig,
+      commandAuthorized: true,
+    });
+
+    expect(result.isNewSession).toBe(true);
+    expect(result.sessionEntry.searchedRepos).toBeUndefined();
+    const persisted = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+    expect(persisted?.searchedRepos).toBeUndefined();
+  });
 });
 
 describe("drainFormattedSystemEvents", () => {

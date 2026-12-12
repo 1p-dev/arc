@@ -237,7 +237,7 @@ describe("a harness session's credential on /mcp", () => {
     expect(report).toHaveBeenCalledTimes(1);
     expect(report.mock.calls[0]?.[0]).toMatchObject({
       speaker: { speakerKey: SESSION, starterSessionKey: STARTER },
-      message: "done\n\nRepos searched: none",
+      message: "done\n\n[Arc] Repos searched: none",
     });
     await client.close();
   });

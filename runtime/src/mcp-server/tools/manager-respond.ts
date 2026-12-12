@@ -7,7 +7,11 @@ import {
 } from "../../gateway/inline-user-turn-limit.js";
 import { sendHarnessSessionReport } from "../../gateway/server-methods/chat-send-harness.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { appendReposSearchedLine, formatReposSearchedLine } from "../../search/searched-repos-record.js";
+import {
+  appendReposSearchedLine,
+  neutralizeForgedReposSearchedLines,
+  reposSearchedFooterBytes,
+} from "../../search/searched-repos-record.js";
 import { readSessionSearchedRepos } from "../../search/searched-repos-record.runtime.js";
 import { harnessReportChain } from "../../sessions/team-chat-turn-chain.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
@@ -50,6 +54,7 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
       .string()
       .trim()
       .min(1)
+      .max(INLINE_USER_TURN_LIMIT_BYTES * 4)
       .describe("What to tell them: the result, or the question and what you need to go on."),
     id: z.string().trim().min(1).max(200).optional().describe("A retry key: the same id is delivered once."),
   },
@@ -68,9 +73,9 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
     // Its model has seen what its files held: the report is masked as its reply is (security re-read, G3).
     const scrubbed = await scrubHarnessTextFor(actor.sessionKey, args.message);
     const searchedRepos = readSessionSearchedRepos(actor.sessionKey);
-    const footerBytes = Buffer.byteLength(`\n\n${formatReposSearchedLine(searchedRepos)}`, "utf8");
+    const footerBytes = reposSearchedFooterBytes(searchedRepos);
     const effectiveLimitBytes = Math.max(1, INLINE_USER_TURN_LIMIT_BYTES - footerBytes);
-    const messageBody = scrubbed.trimEnd();
+    const messageBody = neutralizeForgedReposSearchedLines(scrubbed).trimEnd();
     const messageBytes = Buffer.byteLength(messageBody, "utf8");
     if (messageBytes > effectiveLimitBytes) {
       throw new McpToolError(

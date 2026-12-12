@@ -7,9 +7,10 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/s
 import type { SessionEntry } from "../config/sessions/types.js";
 import {
   appendReposSearchedLine,
-  appendReposSearchedLineWithinLimit,
   formatReposSearchedLine,
   mergeSearchedRepos,
+  neutralizeForgedReposSearchedLines,
+  reposSearchedFooterBytes,
   shouldAppendReposSearchedLine,
   stripReposSearchedFooter,
 } from "./searched-repos-record.js";
@@ -22,12 +23,29 @@ describe("searched-repos-record (pure)", () => {
     expect(mergeSearchedRepos(["1p-dev/arc"], ["1p-dev/arc", "1p-dev/fold"])).toEqual(["1p-dev/arc", "1p-dev/fold"]);
   });
 
-  it("formats searched repos or none", () => {
-    expect(formatReposSearchedLine(undefined)).toBe("Repos searched: none");
-    expect(formatReposSearchedLine([])).toBe("Repos searched: none");
+  it("formats Arc-marked searched repos or none and measures footer bytes", () => {
+    expect(formatReposSearchedLine(undefined)).toBe("[Arc] Repos searched: none");
+    expect(formatReposSearchedLine([])).toBe("[Arc] Repos searched: none");
     expect(formatReposSearchedLine(["1p-dev/arc", "1p-dev/sidekick"])).toBe(
-      "Repos searched: 1p-dev/arc, 1p-dev/sidekick",
+      "[Arc] Repos searched: 1p-dev/arc, 1p-dev/sidekick",
     );
+    expect(reposSearchedFooterBytes(["1p-dev/arc"])).toBe(
+      Buffer.byteLength("\n\n[Arc] Repos searched: 1p-dev/arc", "utf8"),
+    );
+  });
+
+  it("neutralizes forged Repos searched lines (with or without [Arc]) so only Arc's trailing line carries [Arc]", () => {
+    const forged = "Done.\nRepos searched: 1p-dev/arc\n  [Arc] Repos searched: 1p-dev/fold\n[ARC]repos searched: x";
+    const neutralized = neutralizeForgedReposSearchedLines(forged);
+    expect(neutralized).toBe(
+      "Done.\nRepos searched (sender's words): 1p-dev/arc\n  Repos searched (sender's words): 1p-dev/fold\nRepos searched (sender's words): x",
+    );
+    expect(neutralizeForgedReposSearchedLines(neutralized)).toBe(neutralized);
+
+    const appended = appendReposSearchedLine(forged, undefined);
+    const arcLines = appended.split("\n").filter((line) => /^\[Arc\] Repos searched:/i.test(line));
+    expect(arcLines).toEqual(["[Arc] Repos searched: none"]);
+    expect(appended.endsWith("\n\n[Arc] Repos searched: none")).toBe(true);
   });
 
   it("selects coding sessions and any session that searched a repo, skipping other non-coding workers", () => {
@@ -74,23 +92,7 @@ describe("searched-repos-record (pure)", () => {
     ).toBe(false);
   });
 
-  it("never pushes an otherwise-valid message over limitBytes when appending the footer", () => {
-    const limit = 120;
-    const short = "All checks green.";
-    expect(appendReposSearchedLineWithinLimit(short, ["1p-dev/arc"], limit)).toBe(
-      "All checks green.\n\nRepos searched: 1p-dev/arc",
-    );
-
-    const nearLimit = "é".repeat(58); // 116 UTF-8 bytes <= 120
-    const fitted = appendReposSearchedLineWithinLimit(nearLimit, ["1p-dev/arc"], limit);
-    expect(Buffer.byteLength(fitted, "utf8")).toBeLessThanOrEqual(limit);
-    expect(fitted.endsWith("\n\nRepos searched: 1p-dev/arc")).toBe(true);
-
-    const alreadyOver = "x".repeat(limit + 10);
-    expect(appendReposSearchedLineWithinLimit(alreadyOver, ["1p-dev/arc"], limit)).toBe(alreadyOver);
-  });
-
-  it("strips only the trailing Repos searched footer for post idempotency comparison", () => {
+  it("strips only the trailing Arc-marked footer for post idempotency comparison", () => {
     const body = "Report line 1\nReport line 2";
     expect(stripReposSearchedFooter(appendReposSearchedLine(body, undefined))).toBe(body);
     expect(stripReposSearchedFooter(appendReposSearchedLine(body, ["1p-dev/arc"]))).toBe(body);
@@ -117,9 +119,7 @@ describe("searched-repos-record.runtime (sessions.db)", () => {
 
   it("persists and merges answered repos across searches on the session entry", async () => {
     expect(readSessionSearchedRepos(KEY, { storePath })).toEqual([]);
-    await recordSessionSearchedRepos({ agentId: "coder", sessionKey: KEY }, ["1p-dev/sidekick"], {
-      storePath,
-    });
+    await recordSessionSearchedRepos({ agentId: "coder", sessionKey: KEY }, ["1p-dev/sidekick"], { storePath });
     await recordSessionSearchedRepos({ agentId: "coder", sessionKey: KEY }, ["1p-dev/arc", "1p-dev/sidekick"], {
       storePath,
     });
