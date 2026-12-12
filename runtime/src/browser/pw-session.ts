@@ -429,19 +429,10 @@ async function observeContext(context: BrowserContext, opts?: ObserveContextOpti
   });
 
   if (installTasks.length > 0) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        Promise.all(installTasks),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, CONTEXT_SECRET_TRACKER_TIMEOUT_MS);
-        }),
-      ]);
-    } finally {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
-    }
+    await withTimeout(() => Promise.all(installTasks), {
+      timeoutMs: CONTEXT_SECRET_TRACKER_TIMEOUT_MS,
+      label: "sticky secret-field tracker context install",
+    }).catch(() => {});
   }
 }
 

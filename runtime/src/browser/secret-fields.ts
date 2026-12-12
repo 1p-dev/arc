@@ -13,6 +13,7 @@
 // VALUE_ROLES, parseSnapshotValueLine, findSnapshotValueLines, and secretFieldProbeInPage
 // with sidekick `browser/chromium/src/agent/masking.ts`. Keep the token list in step.
 
+import { withTimeout } from "../infra/timeout.js";
 import {
   blockTextValue,
   containsValueDerivedText,
@@ -466,22 +467,12 @@ const stickyTrackerInitScriptInFlight = new WeakMap<object, Promise<void>>();
 const stickyTrackerEvaluatedFrames = new WeakSet<object>();
 const stickyTrackerSkipExistingFramesPages = new WeakSet<object>();
 
-async function awaitWithTimeout(promise: Promise<unknown>, timeoutMs: number): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+async function runStickyTrackerStep(promise: Promise<unknown>, timeoutMs: number, label: string): Promise<boolean> {
   try {
-    return await Promise.race([
-      promise.then(
-        () => true,
-        () => false,
-      ),
-      new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(false), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
+    await withTimeout(() => promise, { timeoutMs, label });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -521,9 +512,10 @@ export async function ensureStickySecretFieldTrackerOnPage(
   if (!stickyTrackerInitScriptDone.has(candidate)) {
     let initPromise = stickyTrackerInitScriptInFlight.get(candidate);
     if (!initPromise) {
-      initPromise = awaitWithTimeout(
+      initPromise = runStickyTrackerStep(
         candidate.addInitScript(installStickySecretFieldTrackerInPage, tokens),
         timeoutMs,
+        "sticky secret-field tracker addInitScript",
       ).then(() => {
         stickyTrackerInitScriptDone.add(candidate);
         stickyTrackerInitScriptInFlight.delete(candidate);
@@ -546,7 +538,11 @@ export async function ensureStickySecretFieldTrackerOnPage(
       if (stickyTrackerEvaluatedFrames.has(frame)) {
         return;
       }
-      const ok = await awaitWithTimeout(frame.evaluate(installStickySecretFieldTrackerInPage, tokens), timeoutMs);
+      const ok = await runStickyTrackerStep(
+        frame.evaluate(installStickySecretFieldTrackerInPage, tokens),
+        timeoutMs,
+        "sticky secret-field tracker frame evaluate",
+      );
       if (ok) {
         stickyTrackerEvaluatedFrames.add(frame);
       }
