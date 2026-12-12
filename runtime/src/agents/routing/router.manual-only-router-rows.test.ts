@@ -2,13 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MANUAL_ONLY_MIN_RUNTIME } from "../../catalog/catalogue-format.js";
-import {
-  bundledCatalogue,
-  currentCatalogue,
-  replaceCatalogue,
-  type CatalogueSnapshot,
-} from "../../catalog/catalogue-holder.js";
+import { isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { harnessArcDefaultModel } from "../../gateway/harness-pool/default-model.js";
 import { saveAuthProfileStore } from "../auth-profiles/store.js";
@@ -101,63 +95,14 @@ function stubCliProxyAdapter(): VirtualAccountAdapter {
   };
 }
 
-/**
- * Ensures the catalogue in hand carries `gpt-6.3-astra` with `manualOnly: true` on `openai` and `openai-codex`
- * (matching PR #1256's revision-233 rows when running before #1256 merges, or using the bundled rows once merged).
- */
-function withGpt63AstraManualOnlyCatalogue(): void {
-  const base: CatalogueSnapshot = currentCatalogue();
-  const hasOpenAi63 = base.providers
-    .find((p) => p.id === "openai")
-    ?.models.some((m) => m.id === "gpt-6.3-astra");
-  const hasCodex63 = base.providers
-    .find((p) => p.id === "openai-codex")
-    ?.models.some((m) => m.id === "gpt-6.3-astra");
-  if (hasOpenAi63 && hasCodex63) {
-    return;
-  }
-  const providers = base.providers.map((provider) => {
-    if (provider.id !== "openai" && provider.id !== "openai-codex") {
-      return provider;
-    }
-    if (provider.models.some((m) => m.id === "gpt-6.3-astra")) {
-      return provider;
-    }
-    const base62 = provider.models.find((m) => m.id === "gpt-6.2-astra");
-    if (!base62) {
-      throw new Error(`Expected ${provider.id}/gpt-6.2-astra in bundled catalogue`);
-    }
-    const { recommended: _recommended, ...rest } = base62;
-    const row63 = {
-      ...rest,
-      id: "gpt-6.3-astra",
-      name: "GPT-6.3 Astra",
-      family: "gpt-6.3-astra",
-      manualOnly: true,
-      minRuntimeVersion: MANUAL_ONLY_MIN_RUNTIME,
-      releasedAt: "2026-12-11",
-      grades: { power: 10, speed: 4, speedBasis: "estimate" as const, cost: 9 },
-      tagline: "OpenAI's GPT-6.3 flagship frontier tier, at 4x GPT-6.2 Sol's price",
-    };
-    return {
-      ...provider,
-      models: [...provider.models, row63],
-    };
-  });
-  replaceCatalogue({
-    ...base,
-    index: {
-      ...base.index,
-      families: {
-        ...base.index.families,
-        "gpt-6.3-astra": {
-          name: "GPT-6.3 Astra",
-          reference: "openai/gpt-6.3-astra",
-        },
-      },
-    },
-    providers,
-  });
+/** Verifies the real bundled catalogue carries the manualOnly rows under test (no synthetic catalogue rows). */
+function assertBundledManualOnlyRows(): void {
+  expect(isCuratedManualOnly("anthropic", "claude-opus-4-6")).toBe(true);
+  expect(isCuratedManualOnly("openai", "gpt-6.3-astra")).toBe(true);
+  expect(isCuratedManualOnly("openai-codex", "gpt-6.3-astra")).toBe(true);
+  expect(isCuratedManualOnly("anthropic", "claude-opus-5-5")).toBe(false);
+  expect(isCuratedManualOnly("openai", "gpt-6.2-astra")).toBe(false);
+  expect(isCuratedManualOnly("openai-codex", "gpt-6.2-astra")).toBe(false);
 }
 
 function makeVirtualAccount(params: {
@@ -183,7 +128,6 @@ function makeVirtualAccount(params: {
 }
 
 afterEach(() => {
-  replaceCatalogue(bundledCatalogue());
   clearDiscoveredModelMetadata();
   clearVirtualAccountAdaptersForTests();
   clearVirtualAccountModelEffortsForTests();
@@ -213,7 +157,7 @@ afterEach(() => {
 
 describe("manualOnly carried onto router and virtual-account rows (T-1211)", () => {
   it("carries manualOnly from canonical curated rows in virtual-account synthesis and metadata registration", () => {
-    withGpt63AstraManualOnlyCatalogue();
+    assertBundledManualOnlyRows();
 
     const claudeViaCliProxy = synthesizeVirtualAccountModel({
       provider: "cliproxy",
@@ -294,7 +238,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
 
   it("carries manualOnly through router model enrichment, sanitization, and loadModelCatalog while keeping rows visible", async () => {
     freshStores();
-    withGpt63AstraManualOnlyCatalogue();
+    assertBundledManualOnlyRows();
 
     const rawModels = [
       { id: "claude-opus-4-6", ownedBy: "anthropic" },
@@ -375,7 +319,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
 
   it("skips manualOnly Claude and GPT-6.3 Astra router/virtual-account rows in Auto candidates", () => {
     const dir = freshStores();
-    withGpt63AstraManualOnlyCatalogue();
+    assertBundledManualOnlyRows();
 
     const store: AuthProfileStore = {
       version: 1,
@@ -443,7 +387,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
 
   it("skips manualOnly cliproxy rows in router automatic lists and pick-by-need, while hand picks still work", async () => {
     const dir = freshStores();
-    withGpt63AstraManualOnlyCatalogue();
+    assertBundledManualOnlyRows();
     connect("cliproxy");
 
     // Prime the router catalog from cliproxy rows where manualOnly rows lead the list.
@@ -599,7 +543,7 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
 
   it("skips manualOnly cliproxy rows in harnessArcDefaultModel while keeping explicit among picks working", async () => {
     freshStores();
-    withGpt63AstraManualOnlyCatalogue();
+    assertBundledManualOnlyRows();
 
     const store: AuthProfileStore = {
       version: 1,

@@ -100,6 +100,7 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
         baseUrl: CLIPROXY_DEFAULT_BASE_URL,
         models: [
           { id: "claude-opus-5-5", ownedBy: "anthropic" },
+          { id: "claude-opus-4-6", ownedBy: "anthropic" },
           { id: "claude-sonnet-5-5(high)", ownedBy: "anthropic" },
           { id: "gpt-6.3-astra", ownedBy: "openai" },
           { id: "gpt-6.2-astra", ownedBy: "openai" },
@@ -117,6 +118,12 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
     expect(opus?.contextWindowKnown).toBe(true);
     expect(opus?.costUnknown).toBe(true);
     expect(opus?.costMode).toBe("unknown");
+    expect(opus?.manualOnly).toBeUndefined();
+
+    const opus46 = enriched.find((row) => row.id === "claude-opus-4-6");
+    expect(opus46?.canonicalRef).toBe("anthropic/claude-opus-4-6");
+    expect(opus46?.api).toBe("anthropic-messages");
+    expect(opus46?.manualOnly).toBe(true);
 
     const sonnetHigh = enriched.find((row) => row.id === "claude-sonnet-5-5(high)");
     expect(sonnetHigh?.canonicalRef).toBe("anthropic/claude-sonnet-5-5");
@@ -130,12 +137,14 @@ describe("cliproxy model mapping, operator overrides, and cost modes", () => {
     expect(gpt63?.baseUrl).toBe("http://127.0.0.1:8317/v1");
     expect(gpt63?.contextWindowKnown).toBe(true);
     expect(gpt63?.costUnknown).toBe(true);
+    expect(gpt63?.manualOnly).toBe(true);
 
     const gpt = enriched.find((row) => row.id === "gpt-6.2-astra");
     expect(gpt?.canonicalRef).toBe("openai/gpt-6.2-astra");
     expect(gpt?.api).toBe("openai-responses");
     expect(gpt?.baseUrl).toBe("http://127.0.0.1:8317/v1");
     expect(gpt?.costUnknown).toBe(true);
+    expect(gpt?.manualOnly).toBeUndefined();
 
     // Unprobed Gemini falls back to openai-completions until /v1beta is verified.
     const gemini = enriched.find((row) => row.id === "gemini-4-neon");
