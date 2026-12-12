@@ -2,6 +2,17 @@ import { resolveSessionEntryByKey } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { resolveActivePoolForContext, type ActivePoolResolutionDeps } from "./active-pool.js";
+import { DEFAULT_ACCOUNT_POOL_ID } from "./pools-store.js";
+
+/**
+ * Whether two active pool refs denote the same pool: `undefined`, empty, and
+ * `"default"` all denote Default Pool (for example when `account_pools` holds
+ * named pools without a `"default"` row, turn-start `route.poolId` is
+ * `undefined` while `resolveActivePoolForContext` returns `"default"`).
+ */
+export function sameActivePoolId(a: string | undefined, b: string | undefined): boolean {
+  return (a?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID) === (b?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID);
+}
 
 /**
  * Re-read a session's active account pool mid-turn (T-1212).

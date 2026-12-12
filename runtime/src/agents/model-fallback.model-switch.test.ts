@@ -246,6 +246,129 @@ describe("runWithModelFallback: an agent's mid-turn model switch", () => {
         toModel: "gpt-6.2-sol",
       });
       expect(fencedResult.model).toBe("gpt-6.2-sol");
+
+      // Clearing stale namedProfileId on a pool change (B3): a kept-out ("only when picked") account named
+      // before the pool change must NOT bypass not_routable in the new pool after assign_pool + switch.
+      const keptOutOpus = "anthropic:via:cliproxy:kept-out";
+      const b3Store: AuthProfileStore = {
+        ...authStore,
+        profiles: {
+          ...authStore.profiles,
+          [keptOutOpus]: {
+            type: "api_key",
+            provider: "anthropic",
+            key: "test-kept-out-key", // secret-scan-ok: inert test fixture
+          },
+        },
+        accountPlace: {
+          [codexAccount]: "routable",
+          [keptOutOpus]: "not_routable",
+        },
+        arcUse: {
+          [codexAccount]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" },
+          [keptOutOpus]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" },
+        },
+      };
+      saveAuthProfileStore(b3Store, agentDir);
+      writeAccountPool({
+        id: "g1-kept-out",
+        name: "G1 Kept Out",
+        isDefault: false,
+        accountOrder: [keptOutOpus, codexAccount],
+        strategy: { kind: "inherit" },
+      });
+      await updateSessionStoreEntry({
+        storePath,
+        sessionKey,
+        update: async () => ({
+          poolId: "codex-pool",
+          poolAssignedBy: "operator",
+          updatedAt: Date.now(),
+        }),
+      });
+      const b3Calls: Call[] = [];
+      const b3Result = await runWithModelFallback({
+        cfg,
+        provider: sol.provider,
+        model: sol.model,
+        agentDir,
+        poolId: "codex-pool",
+        namedProfileId: keptOutOpus,
+        includeFallbackTransition: true,
+        resolvePoolId: () =>
+          resolveLiveSessionPoolId({
+            storePath,
+            sessionKey,
+            agentId: "main",
+            fallbackPoolId: "codex-pool",
+          }),
+        run: async (provider, model, options) => {
+          b3Calls.push({ ref: `${provider}/${model}`, options });
+          if (b3Calls.length === 1) {
+            await updateSessionStoreEntry({
+              storePath,
+              sessionKey,
+              update: async () => ({
+                poolId: "g1-kept-out",
+                poolAssignedBy: "agent",
+                updatedAt: Date.now(),
+              }),
+            });
+            throw new ModelSwitchRequest({ from: sol, target: opus });
+          }
+          return "fell back because stale namedProfileId was cleared";
+        },
+      });
+      // Opus is skipped (keptOutOpus is not_routable and no longer named after pool change); turn falls back to Sol.
+      expect(b3Calls.map((c) => c.ref)).toEqual(["openai-codex/gpt-6.2-sol", "openai-codex/gpt-6.2-sol"]);
+      expect(b3Calls[1]?.options?.poolId).toBe("g1-kept-out");
+      expect(b3Result.model).toBe("gpt-6.2-sol");
+
+      // No Default Pool row (P3): when account_pools holds named pools without a "default" row, turn-start
+      // poolId is undefined while resolveLiveSessionPoolId returns "default". A switch with NO pool change
+      // must treat undefined and "default" as the same pool, preserving activeNamedProfileId and leaving
+      // options.poolId unset.
+      await updateSessionStoreEntry({
+        storePath,
+        sessionKey,
+        update: async () => ({
+          poolId: undefined,
+          poolAssignedBy: undefined,
+          updatedAt: Date.now(),
+        }),
+      });
+      const noDefaultCalls: Call[] = [];
+      const noDefaultResult = await runWithModelFallback({
+        cfg,
+        provider: sol.provider,
+        model: sol.model,
+        agentDir,
+        poolId: undefined,
+        namedProfileId: keptOutOpus,
+        includeFallbackTransition: true,
+        resolvePoolId: () =>
+          resolveLiveSessionPoolId({
+            storePath,
+            sessionKey,
+            agentId: "main",
+            fallbackPoolId: undefined,
+          }),
+        run: async (provider, model, options) => {
+          noDefaultCalls.push({ ref: `${provider}/${model}`, options });
+          if (noDefaultCalls.length === 1) {
+            throw new ModelSwitchRequest({ from: sol, target: opus });
+          }
+          return "preserved named pin without default row";
+        },
+      });
+      expect(noDefaultCalls.map((c) => c.ref)).toEqual(["openai-codex/gpt-6.2-sol", "anthropic/claude-opus-5-5"]);
+      expect(noDefaultCalls[1]?.options?.poolId).toBeUndefined();
+      expect(noDefaultCalls[1]?.options?.fallbackTransition).toBeUndefined();
+      expect(noDefaultResult).toMatchObject({
+        result: "preserved named pin without default row",
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+      });
     } finally {
       resetModelFallbackFixture();
       fs.rmSync(tmpDir, { recursive: true, force: true });

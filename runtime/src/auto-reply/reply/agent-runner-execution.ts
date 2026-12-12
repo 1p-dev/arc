@@ -40,7 +40,7 @@ import {
 } from "../../agents/pi-embedded-runner/run/images.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
-import { resolveLiveSessionPoolId } from "../../agents/routing/live-session-pool.js";
+import { resolveLiveSessionPoolId, sameActivePoolId } from "../../agents/routing/live-session-pool.js";
 import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import { CONTEXT_RECOVERY_PRESERVED_NOTICE } from "../../canon/displacement.js";
 import {
@@ -380,7 +380,9 @@ async function runAgentTurnWithFallbackUnchecked(
             fallbackPoolId: liveRunPoolId,
             fallbackEntry: params.getActiveSessionEntry(),
           });
-          liveRunPoolId = refreshed;
+          if (!sameActivePoolId(refreshed, liveRunPoolId)) {
+            liveRunPoolId = refreshed;
+          }
           return refreshed;
         },
         turnContext,
@@ -527,7 +529,7 @@ async function runAgentTurnWithFallbackUnchecked(
             model,
           });
           const attemptPoolId = runOptions && "poolId" in runOptions ? runOptions.poolId : liveRunPoolId;
-          const poolChangedOnSwitch = attemptPoolId !== params.followupRun.run.poolId;
+          const poolChangedOnSwitch = !sameActivePoolId(attemptPoolId, params.followupRun.run.poolId);
           return (async () => {
             let attemptCompactionCount = 0;
             try {

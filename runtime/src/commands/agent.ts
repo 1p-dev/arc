@@ -138,7 +138,7 @@ import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
-import { resolveLiveSessionPoolId } from "../agents/routing/live-session-pool.js";
+import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
 import { isHardPoolFenceId } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
@@ -2866,7 +2866,9 @@ async function agentCommandInternalAdmitted(
             fallbackPoolId: liveRunPoolId,
             fallbackEntry: sessionEntryForRun,
           });
-          liveRunPoolId = refreshed;
+          if (!sameActivePoolId(refreshed, liveRunPoolId)) {
+            liveRunPoolId = refreshed;
+          }
           return refreshed;
         },
         runId,
@@ -2917,7 +2919,7 @@ async function agentCommandInternalAdmitted(
           const isFallbackRetry = runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
           fallbackAttemptIndex += 1;
           const attemptPoolId = runOptions && "poolId" in runOptions ? runOptions.poolId : liveRunPoolId;
-          const poolChangedOnSwitch = attemptPoolId !== effectiveRunPoolId;
+          const poolChangedOnSwitch = !sameActivePoolId(attemptPoolId, effectiveRunPoolId);
           const attemptSessionEntry =
             poolChangedOnSwitch && sessionEntryForRun
               ? {

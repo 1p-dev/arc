@@ -103,7 +103,7 @@ import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routabil
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
-import { isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -2270,7 +2270,9 @@ export async function runWithModelFallback<T>(params: {
       // failure: no attempt row, no account marks, no transition card.
       if (params.resolvePoolId) {
         const refreshedPoolId = params.resolvePoolId();
-        if (refreshedPoolId !== activePoolId) {
+        const prevNorm = activePoolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
+        const nextNorm = refreshedPoolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
+        if (nextNorm !== prevNorm) {
           activePoolId = refreshedPoolId;
           activeNamedProfileId = undefined;
           poolRefreshedOnSwitch = true;

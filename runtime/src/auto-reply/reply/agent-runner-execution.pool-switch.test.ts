@@ -223,4 +223,139 @@ describe("runAgentTurnWithFallback: mid-turn pool refresh on ModelSwitchRequest 
     expect(outcome.fallbackModel).toBe("claude-opus-5-5");
     expect(outcome.fallbackAttempts).toEqual([]);
   });
+
+  it("preserves authProfileId and leaves poolId unset on a no-change switch when account_pools has no default row (T-1212 P3)", async () => {
+    const agentDir = path.join(tmpDir, "agent-nodefault");
+    fs.mkdirSync(agentDir, { recursive: true });
+    const storePath = path.join(tmpDir, "sessions-nodefault.json");
+    const sessionKey = "agent:main:aa:nodefault-session";
+    const sessionId = "16ff7ec2-a032-47e2-8cb6-nodefault000";
+    const anthropicPin = "anthropic:via:cliproxy:a8";
+
+    const authStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [anthropicPin]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: "test-opus-key", // secret-scan-ok: inert fixture
+        },
+      },
+      accountPlace: {
+        [anthropicPin]: "routable",
+      },
+      arcUse: {
+        [anthropicPin]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" },
+      },
+    };
+    saveAuthProfileStore(authStore, agentDir);
+
+    const cfg = makeModelFallbackCfg();
+    // Named pool exists, NO "default" row: turn-start run.poolId is undefined while resolveLiveSessionPoolId returns "default".
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: [anthropicPin],
+      strategy: { kind: "inherit" },
+    });
+
+    const initialEntry: SessionEntry = {
+      sessionId,
+      updatedAt: Date.now(),
+      authProfileOverride: anthropicPin,
+      authProfileOverrideSource: "user",
+    } as SessionEntry;
+    await mutateSessionStoreEntry({
+      storePath,
+      sessionKey,
+      mutate: () => initialEntry,
+    });
+
+    const calls: Array<{
+      provider?: string;
+      model?: string;
+      poolId?: string;
+      authProfileId?: string;
+    }> = [];
+    runEmbeddedPiAgentMock.mockImplementation(async (callParams: Record<string, unknown>) => {
+      calls.push({
+        provider: callParams.provider as string | undefined,
+        model: callParams.model as string | undefined,
+        poolId: callParams.poolId as string | undefined,
+        authProfileId: callParams.authProfileId as string | undefined,
+      });
+      if (calls.length === 1) {
+        throw new ModelSwitchRequest({
+          from: { provider: "anthropic", model: "claude-opus-5-5" },
+          target: { provider: "anthropic", model: "claude-sonnet-4-5" },
+        });
+      }
+      return {
+        payloads: [{ text: "kept pin on sonnet" }],
+        meta: {
+          durationMs: 8,
+          agentMeta: {
+            sessionId,
+            provider: "anthropic",
+            model: "claude-sonnet-4-5",
+          },
+        },
+      };
+    });
+
+    const followupRun = {
+      prompt: "switch to sonnet without changing pool",
+      enqueuedAt: Date.now(),
+      run: {
+        agentId: "main",
+        agentDir,
+        sessionId,
+        sessionKey,
+        sessionFile: path.join(tmpDir, `${sessionId}.jsonl`),
+        workspaceDir: tmpDir,
+        config: cfg,
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        poolId: undefined,
+        authProfileId: anthropicPin,
+        authProfileIdSource: "user",
+        thinkLevel: "xhigh",
+        verboseLevel: "off",
+        reasoningLevel: "off",
+        timeoutMs: 30_000,
+        blockReplyBreak: "message_end",
+      },
+    } as unknown as FollowupRun;
+
+    const outcome = await runAgentTurnWithFallback({
+      commandBody: "switch to sonnet without changing pool",
+      followupRun,
+      sessionCtx: { Surface: "webchat", Provider: "webchat" } as unknown as TemplateContext,
+      typingSignals: createMockTypingController() as never,
+      blockReplyPipeline: null,
+      blockStreamingEnabled: false,
+      resolvedBlockStreamingBreak: "message_end",
+      applyReplyToMode: (payload) => payload,
+      shouldEmitToolResult: () => false,
+      shouldEmitToolOutput: () => false,
+      pendingToolTasks: new Set(),
+      resetSessionAfterRoleOrderingConflict: async () => false,
+      isSentry: false,
+      sessionKey,
+      getActiveSessionEntry: () => initialEntry,
+      storePath,
+      resolvedVerboseLevel: "off",
+      isOpeningTurn: false,
+    });
+
+    expect(outcome.kind).toBe("success");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      poolId: undefined,
+      authProfileId: anthropicPin,
+    });
+  });
 });
