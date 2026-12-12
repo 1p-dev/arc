@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { buildLocateCandidates, fitsKind, optionLine } from "./candidates.js";
+import { actedLine, stoppedLine } from "./decide.js";
 
 const CHECKOUT = [
   "- generic [active] [ref=e1]:",
@@ -92,6 +93,59 @@ describe("buildLocateCandidates", () => {
   it("returns nothing for an empty or unreadable snapshot", () => {
     expect(buildLocateCandidates("")).toEqual([]);
     expect(buildLocateCandidates("not a snapshot\n\tat all")).toEqual([]);
+  });
+
+  it("never folds a field's inline or block child text into Closest labels or sibling near context", () => {
+    const syntheticSk = ["sk", "test", "cand9f8e7d6c5b4a3210fedcba9876543210"].join("-"); // secret-scan-ok: synthetic test key
+    const syntheticAiza = ["AIza", "SyTestCand0123456789abcdefghijklmno"].join(""); // secret-scan-ok: synthetic test key
+    // Deliberately unmasked snapshot: even if an upstream caller skipped maskSecretValues,
+    // candidate building must never leak typed values into labels, Closest:, or near:.
+    const unmasked = [
+      '- dialog "Add an account" [ref=e23]:',
+      '  - textbox "Router address" [ref=e973]:',
+      "    - /placeholder: https://router.example.com",
+      "    - text: https://router.example.test/v1",
+      '  - textbox "API key" [ref=e978]:',
+      "    - /placeholder: CLIProxyAPI client key",
+      `    - text: ${syntheticSk}`,
+      `  - textbox "Backup token" [ref=e980]: ${syntheticAiza}`,
+      '  - button "Show" [ref=e979]',
+    ].join("\n");
+
+    const candidates = buildLocateCandidates(unmasked);
+    const apiKey = candidates.find((c) => c.ref === "e978");
+    const backup = candidates.find((c) => c.ref === "e980");
+    const show = candidates.find((c) => c.ref === "e979");
+
+    expect(apiKey?.label).toBe("API key");
+    expect(backup?.label).toBe("Backup token");
+    expect(show?.near).not.toContain(syntheticSk);
+    expect(show?.near).not.toContain(syntheticAiza);
+
+    const stopped = stoppedLine(
+      { kind: "click", find: 'the "Save provider" button' },
+      { kind: "none", options: candidates.map((candidate) => ({ candidate, p: 0 })) },
+    );
+    expect(stopped).not.toContain(syntheticSk);
+    expect(stopped).not.toContain(syntheticSk.slice(0, 8));
+    expect(stopped).not.toContain(syntheticAiza);
+    expect(stopped).toContain('e978 textbox "API key"');
+
+    const acted = actedLine(
+      { kind: "type", find: "the API key box" },
+      { kind: "act", candidate: apiKey!, p: 0.9, via: "judgement" },
+      "typesafe/jev-1.13.0",
+    );
+    expect(acted).not.toContain(syntheticSk);
+    expect(acted).toContain('e978 textbox "API key"');
+  });
+
+  it("keeps the goal loop's (filled) and (empty) structural markers on textbox labels", () => {
+    const candidates = buildLocateCandidates(
+      ['- textbox "Email" [ref=e2]: (filled)', '- textbox "Code" [ref=e3]: (empty)'].join("\n"),
+    );
+    expect(candidates.find((c) => c.ref === "e2")?.label).toBe("Email (filled)");
+    expect(candidates.find((c) => c.ref === "e3")?.label).toBe("Code (empty)");
   });
 });
 

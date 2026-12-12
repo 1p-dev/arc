@@ -36,4 +36,43 @@ describe("secretFieldsViaPlaywright", () => {
 
     expect(result).toEqual({ e1: true, e2: false, e3: null });
   });
+
+  it("inspectSecretFieldsViaPlaywright passes field texts, returns boolean verdicts only, and fails closed on errors", async () => {
+    const seen: unknown[] = [];
+    getPwToolsCoreSessionMocks().refLocator.mockImplementation(((_page: unknown, ref: string) => ({
+      evaluate: async (_fn: unknown, input: unknown) => {
+        seen.push({ ref, input });
+        if (ref === "e1") {
+          return { secret: true, maskName: true };
+        }
+        if (ref === "e2") {
+          return { secret: false };
+        }
+        throw new Error("detached");
+      },
+    })) as never);
+
+    const inspected = await mod.inspectSecretFieldsViaPlaywright({
+      cdpUrl: "http://127.0.0.1:1",
+      targetId: "T1",
+      refs: ["e1", "e2", "e3"],
+      texts: { e1: { name: "API key: redacted", placeholder: "CLIProxyAPI client key" } },
+    });
+
+    expect(inspected).toEqual({
+      isSecret: { e1: true, e2: false, e3: null },
+      details: {
+        e1: { secret: true, maskName: true },
+        e2: { secret: false },
+        e3: { secret: null },
+      },
+    });
+    expect(seen[0]).toMatchObject({
+      ref: "e1",
+      input: {
+        name: "API key: redacted",
+        placeholder: "CLIProxyAPI client key",
+      },
+    });
+  });
 });

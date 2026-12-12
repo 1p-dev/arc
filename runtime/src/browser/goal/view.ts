@@ -3,7 +3,13 @@
  * facts it keeps about a page. Pure.
  */
 
-import { findSnapshotValueLines, MASKED_VALUE, parseSnapshotValueLine } from "../secret-fields.js";
+import {
+  blockTextValue,
+  findSnapshotFieldBlocks,
+  findSnapshotValueLines,
+  MASKED_VALUE,
+  parseSnapshotValueLine,
+} from "../secret-fields.js";
 
 const TYPING_ROLES = new Set(["textbox", "searchbox", "spinbutton"]);
 /** Roles that can also hold what was typed (an editable combobox); their options, when they print some, are the page's own. */
@@ -17,24 +23,63 @@ const BARE_FIELD = /^(\s*- )('?)([a-z]+)\b.*?\[ref=[^\]]+\](?:\s*\[[^\]]+\])*'?$
  * A masked value from the extension counts as filled.
  */
 export function structuralValues(snapshot: string): string {
-  return snapshot
-    .split("\n")
-    .map((line, index) => {
-      const parsed = parseSnapshotValueLine(line, index);
-      if (!parsed) {
-        // An empty field prints no colon at all: `- textbox "Email" [ref=e3]`.
-        const bare = BARE_FIELD.exec(line);
-        return bare && TYPING_ROLES.has(bare[3]) ? `${line}: (empty)` : line;
+  const lines = snapshot.split("\n");
+  const blocksByIndex = new Map(
+    findSnapshotFieldBlocks(snapshot)
+      .filter((block) => block.isBlock)
+      .map((block) => [block.index, block]),
+  );
+  const dropped = new Set<number>();
+  const out: string[] = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    if (dropped.has(index)) {
+      continue;
+    }
+    const line = lines[index];
+    const block = blocksByIndex.get(index);
+    if (block) {
+      const textVal = blockTextValue(block);
+      if (TYPING_ROLES.has(block.role)) {
+        for (const child of block.children) {
+          dropped.add(child.index);
+        }
+        out.push(`${block.indent}- ${block.key}: ${textVal !== null ? "(filled)" : "(empty)"}`);
+        continue;
       }
-      if (CHOOSING_ROLES.has(parsed.role) && parsed.value !== null) {
-        return `${parsed.indent}- ${parsed.key}: ${parsed.value.trim() !== "" ? "(filled)" : "(empty)"}`;
+      if (CHOOSING_ROLES.has(block.role) && textVal !== null) {
+        for (const child of block.children) {
+          if (child.kind === "text") {
+            dropped.add(child.index);
+          }
+        }
+        out.push(`${block.indent}- ${block.key}: (filled)`);
+        continue;
       }
-      if (!TYPING_ROLES.has(parsed.role)) {
-        return line;
-      }
-      return `${parsed.indent}- ${parsed.key}: ${parsed.value !== null && parsed.value.trim() !== "" ? "(filled)" : "(empty)"}`;
-    })
-    .join("\n");
+      out.push(line);
+      continue;
+    }
+    const parsed = parseSnapshotValueLine(line, index);
+    if (!parsed) {
+      // An empty field prints no colon at all: `- textbox "Email" [ref=e3]`.
+      const bare = BARE_FIELD.exec(line);
+      out.push(bare && TYPING_ROLES.has(bare[3]) ? `${line}: (empty)` : line);
+      continue;
+    }
+    if (CHOOSING_ROLES.has(parsed.role) && parsed.value !== null) {
+      out.push(`${parsed.indent}- ${parsed.key}: ${parsed.value.trim() !== "" ? "(filled)" : "(empty)"}`);
+      continue;
+    }
+    if (!TYPING_ROLES.has(parsed.role)) {
+      out.push(line);
+      continue;
+    }
+    out.push(
+      `${parsed.indent}- ${parsed.key}: ${parsed.value !== null && parsed.value.trim() !== "" ? "(filled)" : "(empty)"}`,
+    );
+  }
+
+  return out.join("\n");
 }
 
 /** A value Playwright quoted for YAML, as the text it holds. */

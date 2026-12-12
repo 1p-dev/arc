@@ -1,4 +1,5 @@
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
+import { maskAriaNodesViaCdp } from "./cdp.aria-mask.js";
 import { type AriaSnapshotNode, formatAriaSnapshot, type RawAXNode } from "./cdp.js";
 import {
   assertBrowserNavigationAllowed,
@@ -35,21 +36,20 @@ export async function snapshotAriaViaPlaywright(opts: {
     targetId: opts.targetId,
   });
   ensurePageState(page);
-  const res = (await withPageScopedCdpClient({
+  const formatted = await withPageScopedCdpClient({
     cdpUrl: opts.cdpUrl,
     page,
     targetId: opts.targetId,
     fn: async (send) => {
       await send("Accessibility.enable").catch(() => {});
-      return (await send("Accessibility.getFullAXTree")) as {
+      const res = (await send("Accessibility.getFullAXTree")) as {
         nodes?: RawAXNode[];
       };
+      const nodes = Array.isArray(res?.nodes) ? res.nodes : [];
+      return await maskAriaNodesViaCdp(send, formatAriaSnapshot(nodes, limit));
     },
-  })) as {
-    nodes?: RawAXNode[];
-  };
-  const nodes = Array.isArray(res?.nodes) ? res.nodes : [];
-  return { nodes: formatAriaSnapshot(nodes, limit) };
+  });
+  return { nodes: formatted };
 }
 
 export async function snapshotAiViaPlaywright(opts: {

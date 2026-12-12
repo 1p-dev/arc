@@ -11,7 +11,7 @@
  */
 
 import { browserSecretFields } from "../../browser/client-actions-core.js";
-import { type SecretFieldProbe } from "../../browser/secret-fields.js";
+import { type SecretFieldProbe, type SecretFieldVerdict } from "../../browser/secret-fields.js";
 import type { SnapshotPlace } from "./browser-tool.locate.js";
 
 export type SecretProbePlace = {
@@ -28,11 +28,18 @@ export function createSecretProbe(
   place: SecretProbePlace,
   fetchSecretFields: typeof browserSecretFields = browserSecretFields,
 ): SecretFieldProbe {
-  return async (refs, tab) => {
+  return async (refs, tab, texts) => {
     const targetId = tab ?? place.targetId?.();
+    const hasTexts = Boolean(texts && Object.keys(texts).length > 0);
     const { proxyRequest } = place;
     if (!proxyRequest) {
-      return (await fetchSecretFields(place.baseUrl, { refs, targetId, profile: place.profile })).isSecret;
+      const answer = await fetchSecretFields(place.baseUrl, {
+        refs,
+        targetId,
+        profile: place.profile,
+        ...(hasTexts ? { texts } : {}),
+      });
+      return hasTexts && answer.details ? answer.details : answer.isSecret;
     }
     if ((await place.maskedByExtension?.()) === true) {
       return null;
@@ -41,11 +48,14 @@ export function createSecretProbe(
       method: "POST",
       path: "/secret-fields",
       profile: place.profile,
-      body: { refs, targetId },
+      body: { refs, targetId, ...(hasTexts ? { texts } : {}) },
       // Not an escalation to the relay: a browser that serves no such route answers, and the snapshot is masked
       // whole. Attaching to a person's browser just to ask this would be worse than the leak it prevents.
       holdToProxy: true,
-    })) as { isSecret?: Record<string, boolean | null> };
+    })) as { isSecret?: Record<string, boolean | null>; details?: Record<string, SecretFieldVerdict> };
+    if (hasTexts && answer.details) {
+      return answer.details;
+    }
     if (!answer.isSecret) {
       throw new Error("the browser did not say which fields hold a secret");
     }

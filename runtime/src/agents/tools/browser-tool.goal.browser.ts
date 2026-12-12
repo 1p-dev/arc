@@ -11,6 +11,7 @@ import { browserCover, browserQuiet, browserSecretFields } from "../../browser/c
 import type { GoalCover } from "../../browser/goal/cover.js";
 import type { GoalDeps } from "../../browser/goal/loop.js";
 import { QUIET_MAX_MS, QUIET_MS } from "../../browser/quiet.js";
+import { maskSecretValues } from "../../browser/secret-fields.js";
 import { executeActAction } from "./browser-tool.actions.js";
 import { takeSnapshot, type SnapshotPlace } from "./browser-tool.locate.js";
 import { toGoalError } from "./browser-tool.refusal.js";
@@ -215,7 +216,11 @@ export function createGoalBrowser(place: Place, effects: BrowserEffects = goalBr
       if (answer.targetId && answer.covered) {
         targetId = answer.targetId;
       }
-      return answer.covered ? { covered: true, dialog: answer.dialog, snapshot: answer.snapshot } : { covered: false };
+      if (!answer.covered) {
+        return { covered: false };
+      }
+      const masked = await maskSecretValues(answer.snapshot, probe, answer.targetId ?? targetId);
+      return { covered: true, dialog: answer.dialog, snapshot: masked.snapshot };
     },
   };
 }

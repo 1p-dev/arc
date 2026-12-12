@@ -13,6 +13,7 @@ import {
 import { friendlyError } from "./pw-tools-core.friendly-error.js";
 import { normalizeTimeoutMs, requireRef, requireRefOrSelector, toAIFriendlyError } from "./pw-tools-core.shared.js";
 import { closePageViaPlaywright, resizeViewportViaPlaywright } from "./pw-tools-core.snapshot.js";
+import { scrubTypedText } from "./secret-fields.js";
 import { DEFAULT_BROWSER_ACTION_TIMEOUT_MS, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 
 type TargetOpts = {
@@ -230,7 +231,11 @@ export async function typeViaPlaywright(opts: {
       await locator.press("Enter", { timeout });
     }
   } catch (err) {
-    throw await friendlyError(err, label, locator, page);
+    const friendly = await friendlyError(err, label, locator, page);
+    if (text) {
+      friendly.message = scrubTypedText(friendly.message, [text]);
+    }
+    throw friendly;
   }
 }
 
@@ -268,7 +273,11 @@ export async function fillFormViaPlaywright(opts: {
     try {
       await locator.fill(value, { timeout });
     } catch (err) {
-      throw toAIFriendlyError(err, ref);
+      const friendly = toAIFriendlyError(err, ref);
+      if (value) {
+        friendly.message = scrubTypedText(friendly.message, [value]);
+      }
+      throw friendly;
     }
   }
 }
