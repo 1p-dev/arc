@@ -21,6 +21,9 @@ const CODER_REPORT_SKILLS: ReadonlySet<string> = new Set(["coding-best-practices
 /** Matches any sender-written line trying to mimic Arc's footer, with or without `[Arc]`. */
 const FORGED_REPOS_SEARCHED_LINE_RE = /^([ \t]*)(?:\[Arc\][ \t]*)?Repos searched:/gim;
 
+/** Matches the `[Arc] Repos searched:` mark anywhere in the body (e.g. bold or blockquote). */
+const FORGED_ARC_REPOS_SEARCHED_INLINE_RE = /\[Arc\][ \t]*Repos searched:/gi;
+
 const REPOS_SEARCHED_FOOTER_RE = /(?:^|\n\n)\[Arc\] Repos searched: [^\n]+$/;
 
 /**
@@ -79,11 +82,14 @@ export function reposSearchedFooterBytes(repos: readonly string[] | undefined): 
 }
 
 /**
- * Neutralize any sender-written line resembling `Repos searched:` or
- * `[Arc] Repos searched:` so only Arc's own trailing line carries the `[Arc]` mark.
+ * Neutralize any sender-written line resembling `Repos searched:` or any
+ * inline `[Arc] Repos searched:` mark (such as bold or blockquoted) so only
+ * Arc's own trailing line carries the `[Arc]` mark.
  */
 export function neutralizeForgedReposSearchedLines(message: string): string {
-  return message.replace(FORGED_REPOS_SEARCHED_LINE_RE, "$1Repos searched (sender's words):");
+  return message
+    .replace(FORGED_REPOS_SEARCHED_LINE_RE, "$1Repos searched (sender's words):")
+    .replace(FORGED_ARC_REPOS_SEARCHED_INLINE_RE, "Repos searched (sender's words):");
 }
 
 /**
