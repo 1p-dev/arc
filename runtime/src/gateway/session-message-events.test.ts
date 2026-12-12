@@ -1,8 +1,11 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { type PlayerOneConfig, writeConfigFile } from "../config/config.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
+import { resetResourceGovernorForTests } from "../infra/resource-governor.js";
+import { resetResourceMonitorForTests } from "../infra/resource-monitor.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { loadGatewaySessionRow } from "./session-utils.js";
 import { testState } from "./test-helpers.mocks.js";
@@ -22,7 +25,25 @@ installGatewayTestHooks({ minimalGateway: false });
 const cleanupDirs: string[] = [];
 const PLAYER_ONE_META_KEY = "__playerOne" as const;
 
+// Full boot starts the real resource monitor and load governor against the host
+// container's live memory and disk readings. Under crowded runner load those
+// append durable `resource-pressure` system entries into `agent:main:main`,
+// shifting raw `messageSeq` slots on pre-seeded transcripts. Reset and disable
+// both so these tests observe only the transcript events they trigger.
+beforeEach(async () => {
+  resetResourceGovernorForTests();
+  resetResourceMonitorForTests();
+  await writeConfigFile({
+    resources: {
+      enabled: false,
+      governor: { enabled: false },
+    },
+  } as PlayerOneConfig);
+});
+
 afterEach(async () => {
+  resetResourceGovernorForTests();
+  resetResourceMonitorForTests();
   await Promise.all(cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
