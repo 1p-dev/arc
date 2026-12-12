@@ -755,9 +755,7 @@ export function startMaintenanceScheduler(opts: {
     // Detach the shared timer from any caller's gateway request scope (T-1211):
     // a job registered or controlled inside a role: "node" handler must never
     // poison subsequent maintenance runs with that request's client identity.
-    timer = withoutPluginRuntimeGatewayRequestScope(() =>
-      setTimeout(onTimer, timerDelay(earliest - monotonicNow())),
-    );
+    timer = withoutPluginRuntimeGatewayRequestScope(() => setTimeout(onTimer, timerDelay(earliest - monotonicNow())));
   };
 
   /**

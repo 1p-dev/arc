@@ -399,10 +399,7 @@ export class EngramCoordinator {
     );
     this.tickTimer.unref?.();
     this.healthTimer = withoutPluginRuntimeGatewayRequestScope(() =>
-      this.setIntervalFn(
-        () => runPeriodicTask(HEALTH_TICK_TASK, () => this.startHealthTick()),
-        COORDINATOR_TICK_MS,
-      ),
+      this.setIntervalFn(() => runPeriodicTask(HEALTH_TICK_TASK, () => this.startHealthTick()), COORDINATOR_TICK_MS),
     );
     this.healthTimer.unref?.();
     // The first scan runs now, as it always has, and the scan's job takes the
@@ -1635,140 +1632,140 @@ export class EngramCoordinator {
     }
     const watcher = withoutPluginRuntimeGatewayRequestScope(() =>
       (async () => {
-      let watchedAgentRunId = agentRunId;
-      while (this.started) {
-        const beforeWait = getActiveEngramBySession(sessionKey, this.db);
-        if (!beforeWait || beforeWait.id !== queueId || !beforeWait.agentRunId) {
-          return;
-        }
-        if (beforeWait.agentRunId !== watchedAgentRunId) {
-          watchedAgentRunId = beforeWait.agentRunId;
-        }
-        let result: Awaited<ReturnType<EngramRuntimeAdapter["waitForRun"]>>;
-        try {
-          result = await adapter.waitForRun(watchedAgentRunId, RUN_WATCH_POLL_MS);
-        } catch (error) {
-          result = { status: "error", error: asError(error) };
-        }
-        if (result.status === "timeout" && result.waitExpired === true) {
-          continue;
-        }
-        const active = getActiveEngramBySession(sessionKey, this.db);
-        if (!active || active.id !== queueId || !active.agentRunId) {
-          return;
-        }
-        if (active.agentRunId !== watchedAgentRunId) {
-          watchedAgentRunId = active.agentRunId;
-          continue;
-        }
-        const completion = this.completionIntents.get(queueId);
-        const gate = this.operationGates.get(queueId);
-        if (!completion && gate && gate.activeLeaseIds.size > 0 && gate.phase === "open") {
-          await new Promise<void>((resolve) => setTimeout(resolve, CONTINUATION_ADOPTION_GRACE_MS));
-          continue;
-        }
-        if (result.status !== "ok" || completion?.agentRunId !== watchedAgentRunId || !completion.outcome) {
-          this.clearRunGuards(queueId);
-          if (result.status === "ok") {
-            // The session ended cleanly and simply never made the call: the
-            // space's own problem (#710). A command that errored stays on
-            // the global path below; that is a different failure.
-            await this.failUnverifiedCompletion(active, "Engram session ended without verified completion");
+        let watchedAgentRunId = agentRunId;
+        while (this.started) {
+          const beforeWait = getActiveEngramBySession(sessionKey, this.db);
+          if (!beforeWait || beforeWait.id !== queueId || !beforeWait.agentRunId) {
             return;
           }
-          const detail = result.error ? `: ${result.error}` : "";
-          // The command itself errored (a provider transport failure, say):
-          // classified so the operator reads a recoverable state and the
-          // cooldown reschedules the run, not an ambiguous unverified end.
-          await this.failSuspicious(
-            active,
-            `Engram session ended without verified completion${detail}`,
-            "failed",
-            engramRunErroredFailure(active.slug, result.error),
-          );
-          return;
-        }
-
-        const outcome = completion.outcome;
-        if (!completion.persisted) {
-          this.clearRunGuards(queueId);
-          await this.failSuspicious(
-            active,
-            "Engram session ended before its accepted completion result was durably persisted.",
-            "failed",
-          );
-          return;
-        }
-        if (outcome.status !== "faulted") {
-          let finalBinding: EngramTargetBinding;
+          if (beforeWait.agentRunId !== watchedAgentRunId) {
+            watchedAgentRunId = beforeWait.agentRunId;
+          }
+          let result: Awaited<ReturnType<EngramRuntimeAdapter["waitForRun"]>>;
           try {
-            finalBinding = await adapter.resolveTargetBinding(active.slug);
+            result = await adapter.waitForRun(watchedAgentRunId, RUN_WATCH_POLL_MS);
           } catch (error) {
+            result = { status: "error", error: asError(error) };
+          }
+          if (result.status === "timeout" && result.waitExpired === true) {
+            continue;
+          }
+          const active = getActiveEngramBySession(sessionKey, this.db);
+          if (!active || active.id !== queueId || !active.agentRunId) {
+            return;
+          }
+          if (active.agentRunId !== watchedAgentRunId) {
+            watchedAgentRunId = active.agentRunId;
+            continue;
+          }
+          const completion = this.completionIntents.get(queueId);
+          const gate = this.operationGates.get(queueId);
+          if (!completion && gate && gate.activeLeaseIds.size > 0 && gate.phase === "open") {
+            await new Promise<void>((resolve) => setTimeout(resolve, CONTINUATION_ADOPTION_GRACE_MS));
+            continue;
+          }
+          if (result.status !== "ok" || completion?.agentRunId !== watchedAgentRunId || !completion.outcome) {
+            this.clearRunGuards(queueId);
+            if (result.status === "ok") {
+              // The session ended cleanly and simply never made the call: the
+              // space's own problem (#710). A command that errored stays on
+              // the global path below; that is a different failure.
+              await this.failUnverifiedCompletion(active, "Engram session ended without verified completion");
+              return;
+            }
+            const detail = result.error ? `: ${result.error}` : "";
+            // The command itself errored (a provider transport failure, say):
+            // classified so the operator reads a recoverable state and the
+            // cooldown reschedules the run, not an ambiguous unverified end.
+            await this.failSuspicious(
+              active,
+              `Engram session ended without verified completion${detail}`,
+              "failed",
+              engramRunErroredFailure(active.slug, result.error),
+            );
+            return;
+          }
+
+          const outcome = completion.outcome;
+          if (!completion.persisted) {
             this.clearRunGuards(queueId);
             await this.failSuspicious(
               active,
-              `Engram target binding could not be verified at settlement: ${asError(error)}`,
+              "Engram session ended before its accepted completion result was durably persisted.",
               "failed",
             );
             return;
           }
-          if (!sameTargetBinding(active.targetBinding, finalBinding)) {
-            this.clearRunGuards(queueId);
+          if (outcome.status !== "faulted") {
+            let finalBinding: EngramTargetBinding;
+            try {
+              finalBinding = await adapter.resolveTargetBinding(active.slug);
+            } catch (error) {
+              this.clearRunGuards(queueId);
+              await this.failSuspicious(
+                active,
+                `Engram target binding could not be verified at settlement: ${asError(error)}`,
+                "failed",
+              );
+              return;
+            }
+            if (!sameTargetBinding(active.targetBinding, finalBinding)) {
+              this.clearRunGuards(queueId);
+              await this.failSuspicious(
+                active,
+                "Engram target binding changed before the completed run settled.",
+                "failed",
+              );
+              return;
+            }
+          }
+          if (outcome.status === "faulted") {
+            try {
+              await this.settleAcceptedFault(active, completion);
+            } catch (error) {
+              await this.failClosedCoordinator(error, "Engram could not safely settle an accepted failure");
+            }
+            return;
+          }
+          this.clearRunGuards(queueId);
+
+          let run: EngramRun;
+          try {
+            run = finishEngramRun(
+              {
+                runId: active.id,
+                status: outcome.status,
+                pendingAfter: outcome.pendingAfter,
+                pendingSnapshotAfter: outcome.pendingSnapshotAfter,
+                cleanupCompleted: outcome.cleanupCompleted,
+                summary: outcome.summary,
+              },
+              this.db,
+            );
+          } catch (error) {
             await this.failSuspicious(
               active,
-              "Engram target binding changed before the completed run settled.",
+              `Engram completion could not be persisted after command settlement: ${asError(error)}`,
               "failed",
             );
             return;
           }
-        }
-        if (outcome.status === "faulted") {
-          try {
-            await this.settleAcceptedFault(active, completion);
-          } catch (error) {
-            await this.failClosedCoordinator(error, "Engram could not safely settle an accepted failure");
+          const initialCleanupIncomplete =
+            active.pendingSnapshot.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY) &&
+            outcome.cleanupCompleted !== true;
+          if (!initialCleanupIncomplete) {
+            try {
+              recordEngramProbationarySuccess({ runStartedAt: run.startedAt, now: this.now() }, this.db);
+            } catch (error) {
+              // The run is already durably complete. Leaving probation in place is
+              // conservative and must not turn a successful pass into a global fault.
+              log.warn(`failed to record Engram probationary success: ${asError(error)}`);
+            }
           }
+          this.emitUpdate();
+          this.kick();
           return;
         }
-        this.clearRunGuards(queueId);
-
-        let run: EngramRun;
-        try {
-          run = finishEngramRun(
-            {
-              runId: active.id,
-              status: outcome.status,
-              pendingAfter: outcome.pendingAfter,
-              pendingSnapshotAfter: outcome.pendingSnapshotAfter,
-              cleanupCompleted: outcome.cleanupCompleted,
-              summary: outcome.summary,
-            },
-            this.db,
-          );
-        } catch (error) {
-          await this.failSuspicious(
-            active,
-            `Engram completion could not be persisted after command settlement: ${asError(error)}`,
-            "failed",
-          );
-          return;
-        }
-        const initialCleanupIncomplete =
-          active.pendingSnapshot.includes(MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY) &&
-          outcome.cleanupCompleted !== true;
-        if (!initialCleanupIncomplete) {
-          try {
-            recordEngramProbationarySuccess({ runStartedAt: run.startedAt, now: this.now() }, this.db);
-          } catch (error) {
-            // The run is already durably complete. Leaving probation in place is
-            // conservative and must not turn a successful pass into a global fault.
-            log.warn(`failed to record Engram probationary success: ${asError(error)}`);
-          }
-        }
-        this.emitUpdate();
-        this.kick();
-        return;
-      }
       })().finally(() => this.runWatchers.delete(queueId)),
     );
     this.runWatchers.set(queueId, watcher);

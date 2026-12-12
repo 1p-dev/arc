@@ -2240,31 +2240,21 @@ export function requeueActiveEngramsForShutdown(
         updatedAtIso,
         item.slug,
       );
-      const memory = db
-        .prepare("SELECT sleep_enabled FROM engram_memory_settings WHERE slug = ?")
-        .get(item.slug) as { sleep_enabled: number } | undefined;
+      const memory = db.prepare("SELECT sleep_enabled FROM engram_memory_settings WHERE slug = ?").get(item.slug) as
+        | { sleep_enabled: number }
+        | undefined;
       if (!memory || memory.sleep_enabled !== 1) {
         continue;
       }
       const nextId = randomUUID();
       const headPriority = Math.max(item.priority, queuedBounds.max_priority ?? item.priority);
-      const headQueuedAt =
-        queuedBounds.min_queued_at !== null ? Math.max(0, headBaseQueuedAt + index) : item.queued_at;
+      const headQueuedAt = queuedBounds.min_queued_at !== null ? Math.max(0, headBaseQueuedAt + index) : item.queued_at;
       const headNotBeforeAt = Math.min(item.not_before_at, finishedAt);
       db.prepare(
         `INSERT INTO engram_queue
            (id, slug, trigger_kind, reason, priority, status, queued_at, not_before_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
-      ).run(
-        nextId,
-        item.slug,
-        item.trigger_kind,
-        item.reason,
-        headPriority,
-        headQueuedAt,
-        headNotBeforeAt,
-        finishedAt,
-      );
+      ).run(nextId, item.slug, item.trigger_kind, item.reason, headPriority, headQueuedAt, headNotBeforeAt, finishedAt);
       requeuedIds.push(nextId);
     }
     db.exec("COMMIT");

@@ -7,6 +7,7 @@ import {
   setFallbackGatewayContextResolver,
 } from "../gateway/server-plugins.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
+import { MEMORY_SPACE_BASELINE_VERSION } from "../memory-spaces/provider.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import {
   getPluginRuntimeGatewayRequestScope,
@@ -65,17 +66,40 @@ function createNodeScope(context: GatewayRequestContext): PluginRuntimeGatewayRe
 
 function targetBinding(slug: string): EngramTargetBinding {
   return {
-    memorySpaceId: `space:${slug}`,
-    slug,
+    memoryId: `memory:${slug}`,
     bindingVersion: 1,
-    physicalRootFingerprint: `root:${slug}`,
-    workspaceRoot: `/tmp/${slug}`,
-    foldUrl: `https://fold.example/${slug}`,
-    foldId: `fold:${slug}`,
-    foldLayout: "flat",
-    indexedRoot: "/memory",
-    nestedRoots: [],
-    zonePolicies: {},
+    rootFingerprint: `root:${slug}`,
+    workspaceId: `workspace:${slug}`,
+    basePath: null,
+    foldSourceId: `fold:${slug}`,
+    foldProjectSlug: slug,
+    foldProjectId: `fold-project:${slug}`,
+    foldEndpointUrl: null,
+    layout: "two-zone",
+    indexedRoot: "memory",
+    excludedRoots: [],
+    zones: [{ path: "inbox", policy: "curated" }],
+  };
+}
+
+function baselineResult(slug: string) {
+  return {
+    version: MEMORY_SPACE_BASELINE_VERSION,
+    status: "healthy" as const,
+    identity: {
+      id: `memory:${slug}`,
+      bindingVersion: 1,
+      rootFingerprint: `root:${slug}`,
+    },
+    layout: "modern" as const,
+    paths: {
+      system: "system",
+      inbox: "memory/inbox",
+      library: "memory/library",
+    },
+    createdDirectories: [],
+    code: null,
+    reason: null,
   };
 }
 
@@ -139,12 +163,7 @@ describe("EngramCoordinator request-scope isolation (T-1211)", () => {
         },
       ],
       resolveTargetBinding: (slug) => targetBinding(slug),
-      maintainBaseline: async (slug) => ({
-        slug,
-        baselineVersion: 1,
-        upgraded: false,
-        initialCleanupRequired: false,
-      }),
+      maintainBaseline: async (slug) => baselineResult(slug),
       inspectPending: async () => ({
         hasWork: true,
         inboxFiles: 1,
@@ -168,7 +187,7 @@ describe("EngramCoordinator request-scope isolation (T-1211)", () => {
         }
       },
       waitForRun: async () => new Promise<{ status: "ok" }>(() => {}),
-      deliverHealthCheck: async () => {},
+      injectHealthCheck: async () => ({ inputId: "health:1" }),
       sessionActivityAt: async () => null,
     };
 

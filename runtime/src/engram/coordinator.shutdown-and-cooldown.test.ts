@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
+import { MEMORY_SPACE_BASELINE_VERSION } from "../memory-spaces/provider.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { EngramCoordinator } from "./coordinator.js";
 import {
@@ -46,45 +47,66 @@ function seedSpaces(db: DatabaseSync, slugs: string[]): void {
     })),
     db,
   );
+  const markEstablished = db.prepare("UPDATE engram_memory_settings SET initial_cleanup_pending = 0 WHERE slug = ?");
+  for (const slug of slugs) {
+    markEstablished.run(slug);
+  }
 }
 
 function targetBinding(slug: string, version = 1): EngramTargetBinding {
   return {
-    memorySpaceId: `space:${slug}`,
-    slug,
+    memoryId: `memory:${slug}`,
     bindingVersion: version,
-    physicalRootFingerprint: `root:${slug}:${version}`,
-    workspaceRoot: `/tmp/${slug}`,
-    foldUrl: `https://fold.example/${slug}`,
-    foldId: `fold:${slug}`,
-    foldLayout: "flat",
-    indexedRoot: "/memory",
-    nestedRoots: [],
-    zonePolicies: {},
+    rootFingerprint: `root:${slug}:${version}`,
+    workspaceId: `workspace:${slug}`,
+    basePath: null,
+    foldSourceId: `fold:${slug}`,
+    foldProjectSlug: slug,
+    foldProjectId: `fold-project:${slug}`,
+    foldEndpointUrl: null,
+    layout: "two-zone",
+    indexedRoot: "memory",
+    excludedRoots: [],
+    zones: [{ path: "inbox", policy: "curated" }],
   };
 }
 
-function createAdapter(
-  slugs: string[],
-  overrides: Partial<EngramRuntimeAdapter> = {},
-): EngramRuntimeAdapter {
+function baselineResult(slug: string) {
+  return {
+    version: MEMORY_SPACE_BASELINE_VERSION,
+    status: "healthy" as const,
+    identity: {
+      id: `memory:${slug}`,
+      bindingVersion: 1,
+      rootFingerprint: `root:${slug}:1`,
+    },
+    layout: "modern" as const,
+    paths: {
+      system: "system",
+      inbox: "memory/inbox",
+      library: "memory/library",
+    },
+    createdDirectories: [],
+    code: null,
+    reason: null,
+  };
+}
+
+function createAdapter(slugs: string[], overrides: Partial<EngramRuntimeAdapter> = {}): EngramRuntimeAdapter {
   let runSeq = 0;
   return {
     listMemorySpaces: () =>
       slugs.map((slug) => ({
         slug,
+        memoryId: `memory:${slug}`,
+        bindingVersion: 1,
         title: slug,
         sleepEnabled: true,
         thresholdFiles: 1,
         thresholdMinutes: 60,
       })),
     resolveTargetBinding: (slug) => targetBinding(slug),
-    maintainBaseline: async (slug) => ({
-      slug,
-      baselineVersion: 1,
-      upgraded: false,
-      initialCleanupRequired: false,
-    }),
+    maintainBaseline: async (slug) => baselineResult(slug),
     inspectPending: async (slug): Promise<EngramPendingWork> => ({
       hasWork: true,
       inboxFiles: 1,
@@ -96,7 +118,7 @@ function createAdapter(
       return { agentRunId: `agent-run:${runSeq}` };
     },
     waitForRun: async () => new Promise<{ status: "ok" }>(() => {}),
-    deliverHealthCheck: async () => {},
+    injectHealthCheck: async () => ({ inputId: "health:1" }),
     sessionActivityAt: async () => null,
     ...overrides,
   };
@@ -220,11 +242,7 @@ describe("EngramCoordinator graceful stop (Part 2, T-1211)", () => {
     // Re-queued at the HEAD of the queue (ahead of higher-priority atlas-memory and penny-memory)
     // with a fresh queue ID so re-running cannot collide with engram_runs.id / idx_engram_runs_queue.
     const queueAfterStop = listEngramQueue({}, db).items;
-    expect(queueAfterStop.map((item) => item.slug)).toEqual([
-      "local-arc-memory",
-      "atlas-memory",
-      "penny-memory",
-    ]);
+    expect(queueAfterStop.map((item) => item.slug)).toEqual(["local-arc-memory", "atlas-memory", "penny-memory"]);
     expect(queueAfterStop[0]).toMatchObject({
       slug: "local-arc-memory",
       status: "queued",

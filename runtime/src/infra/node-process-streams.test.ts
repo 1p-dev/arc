@@ -191,7 +191,7 @@ describe("node process streams", () => {
       broken: [],
     };
     const nodeScope: PluginRuntimeGatewayRequestScope = {
-      client: { connect: { role: "node", scopes: [] } } as PluginRuntimeGatewayRequestScope["client"],
+      client: { connect: { role: "node", scopes: [] } } as unknown as PluginRuntimeGatewayRequestScope["client"],
       isWebchatConnect: () => false,
     };
 

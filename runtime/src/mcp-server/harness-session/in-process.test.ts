@@ -121,7 +121,7 @@ describe("Arc's MCP door inside the gateway", () => {
       return id === undefined ? undefined : { jsonrpc: "2.0", id, result: { ok: true } };
     };
     const nodeScope: PluginRuntimeGatewayRequestScope = {
-      client: { connect: { role: "node", scopes: [] } } as PluginRuntimeGatewayRequestScope["client"],
+      client: { connect: { role: "node", scopes: [] } } as unknown as PluginRuntimeGatewayRequestScope["client"],
       isWebchatConnect: () => false,
     };
 

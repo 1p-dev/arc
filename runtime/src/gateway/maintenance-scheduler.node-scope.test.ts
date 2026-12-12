@@ -82,6 +82,7 @@ describe("maintenance scheduler request-scope isolation (T-1211)", () => {
 
     const scheduler = startMaintenanceScheduler({
       jobs: [],
+      acceptRegistrations: true,
       log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
     schedulers.push(scheduler);
