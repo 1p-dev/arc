@@ -64,6 +64,7 @@ import {
   clearSessionStoreCacheForTest,
   loadSessionStore,
   mutateSessionStoreEntry,
+  updateSessionStoreEntry,
   type SessionEntry,
 } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
@@ -5969,12 +5970,10 @@ describe("agentCommand: a user_prompt answer", () => {
         });
         if (embeddedCalls.length === 1) {
           // Mid-turn assign_pool(session, "g1") updates sessions.db before models(action="switch") pauses the turn.
-          await mutateSessionStoreEntry({
+          await updateSessionStoreEntry({
             storePath,
             sessionKey,
-            mutate: (entry) => ({
-              ...entry,
-              sessionId: entry?.sessionId ?? "16ff7ec2-76d0-41c8-88c3-9009e61c8389",
+            update: async () => ({
               updatedAt: Date.now(),
               poolId: "g1",
               poolAssignedBy: "agent",

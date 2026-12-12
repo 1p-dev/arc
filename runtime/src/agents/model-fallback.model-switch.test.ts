@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mutateSessionStoreEntry } from "../config/sessions/store.js";
+import { mutateSessionStoreEntry, updateSessionStoreEntry } from "../config/sessions/store.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { saveAuthProfileStore } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
@@ -180,12 +180,10 @@ describe("runWithModelFallback: an agent's mid-turn model switch", () => {
           calls.push({ ref: `${provider}/${model}`, options });
           if (calls.length === 1) {
             // Mid-turn routing(action="assign_pool", scope="session", poolId="g1") followed by models(action="switch").
-            await mutateSessionStoreEntry({
+            await updateSessionStoreEntry({
               storePath,
               sessionKey,
-              mutate: (existing) => ({
-                ...existing,
-                sessionId: existing?.sessionId ?? "16ff7ec2-76d0-41c8-88c3-9009e61c8389",
+              update: async () => ({
                 poolId: "g1",
                 poolAssignedBy: "agent",
                 updatedAt: Date.now(),
@@ -208,12 +206,10 @@ describe("runWithModelFallback: an agent's mid-turn model switch", () => {
       expect(result.attempts).toEqual([]);
 
       // Without a pool change, switching to Opus while still fenced in codex-pool remains blocked and falls back to Sol.
-      await mutateSessionStoreEntry({
+      await updateSessionStoreEntry({
         storePath,
         sessionKey,
-        mutate: (existing) => ({
-          ...existing,
-          sessionId: existing?.sessionId ?? "16ff7ec2-76d0-41c8-88c3-9009e61c8389",
+        update: async () => ({
           poolId: "codex-pool",
           poolAssignedBy: "operator",
           updatedAt: Date.now(),
