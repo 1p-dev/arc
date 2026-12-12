@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import type { PlayerOnePlanCheck } from "../../plugin-sdk/player-one-plans.js";
 import {
   runPlayerOnePlanCheck,
   waitForPlayerOnePlanCheckInFlight,
   type PlayerOnePlanDeps,
 } from "./player-one-plans.js";
-import type { PlayerOnePlanCheck } from "../../plugin-sdk/player-one-plans.js";
 
 function makeDeps(params: {
   check: () => Promise<PlayerOnePlanCheck>;
@@ -104,7 +104,12 @@ describe("Player One plan check wait and pool/discovery hooks (T-1212)", () => {
               tier: "free-trial",
               key: "p1-trial-inert-key-1", // secret-scan-ok: inert unit fixture
               baseUrl: "https://providers.1p.dev",
-              model: { ref: "anthropic/claude-haiku-5-5", wire: "anthropic-messages", effort: "low", tools: [] },
+              model: {
+                ref: "anthropic/claude-haiku-5-5",
+                wire: "anthropic-messages",
+                effort: "low",
+                tools: [],
+              },
             },
           ],
         }),

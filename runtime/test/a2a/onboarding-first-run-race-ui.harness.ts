@@ -245,7 +245,10 @@ async function startProxyAndControlServer(params: {
           return;
         }
 
-        if (req.method === "POST" && (url.pathname === "/v1/chat/completions" || url.pathname === "/chat/completions")) {
+        if (
+          req.method === "POST" &&
+          (url.pathname === "/v1/chat/completions" || url.pathname === "/chat/completions")
+        ) {
           const rawBody = await readStreamText(req);
           const parsed = JSON.parse(rawBody) as Record<string, unknown>;
           const originalModel = typeof parsed.model === "string" ? parsed.model : "openai-128k";
@@ -398,7 +401,15 @@ async function main(): Promise<void> {
     }),
     config: {
       agents: {
-        list: [{ id: "main", default: true, name: "Ready", workspace: mainWorkspace, tools: resolveTools("main") }],
+        list: [
+          {
+            id: "main",
+            default: true,
+            name: "Ready",
+            workspace: mainWorkspace,
+            tools: resolveTools("main"),
+          },
+        ],
       },
     },
   });

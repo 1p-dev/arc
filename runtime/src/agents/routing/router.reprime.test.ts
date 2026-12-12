@@ -69,10 +69,7 @@ describe("scheduleRouterCatalogReprime (T-1212)", () => {
     expect(getPrimedContextWindow("anthropic", "claude-sonnet-5-5")).toBe(200_000);
 
     // Finish loading the refreshed catalogue containing newly discovered router models.
-    resolveNextCatalog([
-      ...initialRows,
-      { id: "claude-haiku-5-5", provider: "cliproxy", contextWindow: 200_000 },
-    ]);
+    resolveNextCatalog([...initialRows, { id: "claude-haiku-5-5", provider: "cliproxy", contextWindow: 200_000 }]);
 
     await vi.waitFor(() => expect(_routerInternals.reprimeRunCount).toBe(1));
     expect(loadModelCatalog).toHaveBeenCalledTimes(2);

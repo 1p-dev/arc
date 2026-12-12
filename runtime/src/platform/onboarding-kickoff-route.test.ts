@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  ensureOnboardingKickoffRouteReady,
-  ONBOARDING_KICKOFF_ROUTE_WAIT_MS,
-} from "./onboarding-kickoff-route.js";
+import { ensureOnboardingKickoffRouteReady, ONBOARDING_KICKOFF_ROUTE_WAIT_MS } from "./onboarding-kickoff-route.js";
 import { ensureOnboardingKickoff, ONBOARDING_SESSION_KEY } from "./onboarding-kickoff.js";
 
 afterEach(() => {
