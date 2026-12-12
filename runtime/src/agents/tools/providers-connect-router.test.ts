@@ -368,10 +368,10 @@ describe("providers connect_router", () => {
     };
     const { deps, connects } = harness({ record, replaceConfirm });
     const first = (await executeConnectRouter(CALL, CTX, deps)) as Record<string, unknown>;
-    expect(first.status).toBe("confirm_required");
+    expect(first).toMatchObject({ status: "error", error: "confirm_required" });
     expect(String(first.message)).toContain("https://router.example.test");
     expect(String(first.message)).toContain("CLIProxyAPI pasted key");
-    expect(String(first.message)).toContain("places and billing settings");
+    expect(String(first.message)).toContain("loses its places and billing settings");
     expect(connects).toHaveLength(0);
 
     const token = tokenOf(first as { message?: string }); // secret-scan-ok: confirm token extracted from tool output

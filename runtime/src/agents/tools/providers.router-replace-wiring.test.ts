@@ -124,6 +124,6 @@ describe("providers connect: one-time confirm for replacing CLIProxyAPI (T-1212)
         ctx: { ...CTX, sandboxed: true },
       }),
     );
-    expect(answer.error).toBe("sandbox_refused");
+    expect(answer.error).toBe("sandboxed");
   });
 });

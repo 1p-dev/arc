@@ -214,8 +214,11 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     const keyInput = screen.getByPlaceholderText("CLIProxyAPI client key");
     fireEvent.change(addressInput, { target: { value: "http://127.0.0.1:9417" } });
     fireEvent.change(keyInput, { target: { value: "cpa-fake-new-key-9999" } }); // secret-scan-ok: test input
+    const consentBox = screen.getByRole("checkbox") as HTMLInputElement;
+    if (!consentBox.checked) fireEvent.click(consentBox);
 
-    const saveBtn = screen.getByRole("button", { name: /Save & continue/i });
+    const saveBtn = screen.getByRole("button", { name: "Save provider" });
+    await waitFor(() => expect(saveBtn).not.toBeDisabled());
     fireEvent.click(saveBtn);
 
     await waitFor(() => {
@@ -260,8 +263,12 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     const keyInput = screen.getByPlaceholderText("CLIProxyAPI client key");
     fireEvent.change(addressInput, { target: { value: "http://127.0.0.1:8317" } });
     fireEvent.change(keyInput, { target: { value: "cpa-fake-raced-key" } }); // secret-scan-ok: test input
+    const consentBox = screen.getByRole("checkbox") as HTMLInputElement;
+    if (!consentBox.checked) fireEvent.click(consentBox);
 
-    fireEvent.click(screen.getByRole("button", { name: /Save & continue/i }));
+    const saveBtn = screen.getByRole("button", { name: "Save provider" });
+    await waitFor(() => expect(saveBtn).not.toBeDisabled());
+    fireEvent.click(saveBtn);
 
     await waitFor(() => {
       expect(connectAttempt).toBe(1);

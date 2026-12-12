@@ -216,7 +216,11 @@ test.describe("CLIProxyAPI replace confirmation and wire key cutover (T-1212)", 
       await expect(addressInput).toBeVisible({ timeout: 20_000 });
       await addressInput.fill(descriptor.fakeRouterUrl);
       await keyInput.fill(descriptor.keyOne);
-      await page.getByRole("button", { name: /Save & continue/i }).click();
+      const consent = page.getByRole("checkbox");
+      if ((await consent.isVisible().catch(() => false)) && !(await consent.isChecked())) {
+        await consent.click();
+      }
+      await page.getByRole("button", { name: "Save provider" }).click();
 
       await expect(
         page.getByText(`CLIProxyAPI (${descriptor.fakeRouterUrl}) is connected`, { exact: false }),
@@ -271,7 +275,11 @@ test.describe("CLIProxyAPI replace confirmation and wire key cutover (T-1212)", 
       await expect(addressInput).toBeVisible({ timeout: 20_000 });
       await addressInput.fill(descriptor.fakeRouterUrl);
       await keyInput.fill(descriptor.keyTwo);
-      await page.getByRole("button", { name: /Save & continue/i }).click();
+      const consent = page.getByRole("checkbox");
+      if ((await consent.isVisible().catch(() => false)) && !(await consent.isChecked())) {
+        await consent.click();
+      }
+      await page.getByRole("button", { name: "Save provider" }).click();
 
       await expect(
         page.getByText(`CLIProxyAPI (${descriptor.fakeRouterUrl}) is connected`, { exact: false }),
