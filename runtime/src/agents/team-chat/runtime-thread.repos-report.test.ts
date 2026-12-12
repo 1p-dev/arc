@@ -51,7 +51,7 @@ function makeDeliverSpy(deliveryId: string) {
 function makeDeps(deliverSpy: ReturnType<typeof makeDeliverSpy>): TeamChatRuntimeDeps {
   return {
     deliverSessionInput: deliverSpy,
-    arcTeam: { read: () => undefined },
+    arcTeams: { read: () => undefined },
     labelTakeover: {
       carryInputs: vi.fn(async () => ({ carried: 0, skipped: 0 })),
     },
