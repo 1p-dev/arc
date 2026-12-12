@@ -336,10 +336,7 @@ export function seedOperatorParticipationFromIndex(
   return Number(result.changes ?? 0);
 }
 
-async function readParsedOffset(
-  handle: Awaited<ReturnType<typeof open>>,
-  offset: OffsetRow,
-): Promise<unknown | undefined> {
+async function readParsedOffset(handle: Awaited<ReturnType<typeof open>>, offset: OffsetRow): Promise<unknown> {
   if (offset.byteLen <= 0 || offset.byteLen > MAX_OFFSET_READ_BYTES) {
     return undefined;
   }
