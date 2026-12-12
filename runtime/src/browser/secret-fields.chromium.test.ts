@@ -805,7 +805,8 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         };
       };
       try {
-        const cleanPage = await rawBrowser.contexts()[0]!.newPage();
+        const cleanCtx = rawBrowser.contexts()[0] ?? (await rawBrowser.newContext());
+        const cleanPage = await cleanCtx.newPage();
         try {
           await cleanPage.goto(`${fixtureUrl}heavy`);
           cleanKeys = await cleanPage.evaluate(() => Object.keys(window).sort());
