@@ -143,6 +143,7 @@ export function buildEngramSessionContextEntry(params: {
   binding: EngramTargetBinding;
   ownerRole: EngramOwnerRole | null;
   cleanupInstructions?: string | null;
+  totalPendingInboxFiles?: number;
   idempotencyKey: string;
   requestTimestampMs: number;
 }): InputSystemEntry {
@@ -180,6 +181,12 @@ export function buildEngramSessionContextEntry(params: {
           : "This is an Engram session. Process only the admitted work described below.",
     "",
     `## Admitted inbox items (${snapshot.pending.inboxEntries.length})`,
+    ...(params.totalPendingInboxFiles !== undefined &&
+    params.totalPendingInboxFiles > snapshot.pending.inboxEntries.length
+      ? [
+          `(${params.totalPendingInboxFiles - snapshot.pending.inboxEntries.length} more pending inbox item(s) are deferred to later runs; process only the items listed below.)`,
+        ]
+      : []),
     ...(snapshot.pending.inboxEntries.length > 0
       ? snapshot.pending.inboxEntries.map(
           (entry) =>

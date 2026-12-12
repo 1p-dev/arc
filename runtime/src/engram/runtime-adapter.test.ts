@@ -251,6 +251,7 @@ describe("gateway Engram runtime adapter", () => {
       inboxFiles: 2,
       pendingKeys: snapshot.pending.pendingKeys,
       hasZoneWork: true,
+      inboxEntries: snapshot.pending.inboxEntries,
     });
     expect(harness.inspectPending).toHaveBeenCalledOnce();
     expect(harness.inspectPending).toHaveBeenCalledWith({ slug: snapshot.slug }, { signal });

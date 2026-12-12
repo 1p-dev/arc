@@ -189,6 +189,21 @@ describe("Engram session context", () => {
     );
   });
 
+  it("notes deferred pending inbox items without changing the admitted count heading", () => {
+    const target = snapshot();
+    const entry = buildEngramSessionContextEntry({
+      snapshot: target,
+      binding: targetBindingFromMemorySpaceSnapshot(target),
+      ownerRole: { content: "# Travel agent", sourcePath: "/data/agents/travel-agent/ROLE.md" },
+      totalPendingInboxFiles: 462,
+      idempotencyKey: "engram:context:queue-batch",
+      requestTimestampMs: REQUEST_TIMESTAMP_MS,
+    });
+
+    expect(entry.text).toContain("## Admitted inbox items (1)");
+    expect(entry.text).toContain("461 more pending inbox item(s) are deferred to later runs");
+  });
+
   it("labels compatibility fallback roots as removable while reserving intake roots", () => {
     const target = snapshot();
     target.zoneRootsExplicit = false;

@@ -102,6 +102,10 @@ function toPendingWork(pending: MemorySpacePendingInputs): EngramPendingWork {
     inboxFiles: pending.inboxFiles,
     pendingKeys: [...pending.pendingKeys],
     hasZoneWork: pending.organizeOnce.length > 0,
+    inboxEntries: pending.inboxEntries.map((entry) => ({
+      name: entry.name,
+      sizeBytes: entry.sizeBytes,
+    })),
   };
 }
 
@@ -328,6 +332,9 @@ export function createGatewayEngramRuntimeAdapter(params: {
         binding,
         ownerRole: role,
         cleanupInstructions,
+        ...(request.pending.totalPendingInboxFiles !== undefined
+          ? { totalPendingInboxFiles: request.pending.totalPendingInboxFiles }
+          : {}),
         idempotencyKey: `engram:context:${request.sessionKey}`,
         requestTimestampMs: now(),
       });
