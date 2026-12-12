@@ -9,14 +9,12 @@
 
 import type { SessionEntry } from "../config/sessions/types.js";
 import { isAcpSessionKey } from "../routing/session-key.js";
+import { isManagerRole } from "../sessions/session-role.js";
 
 export const REPOS_SEARCHED_LINE_PREFIX = "[Arc] Repos searched: ";
 
 /** Cap displayed entries on the footer line so pathological lists cannot crowd out a report. */
 const MAX_DISPLAYED_REPOS = 50;
-
-/** Skills whose presence marks an ordinary agent session as a coder for report footers. */
-const CODER_REPORT_SKILLS: ReadonlySet<string> = new Set(["coding-best-practices", "arc-coding"]);
 
 /** Matches any sender-written line trying to mimic Arc's footer, with or without `[Arc]`. */
 const FORGED_REPOS_SEARCHED_LINE_RE = /^([ \t]*)(?:\[Arc\][ \t]*)?Repos searched:/gim;
@@ -94,25 +92,26 @@ export function neutralizeForgedReposSearchedLines(message: string): string {
 
 /**
  * Whether a report to this session's lead should carry the `[Arc] Repos searched:` line.
- * Applies to coding sessions (harness, `coding`/`harness` profile, or
- * `coding-best-practices` / `arc-coding` loaded) plus any session that actually
- * searched a repository space; non-coding workers that never touched a repo get no line.
+ * Applies to any session that actually searched a repository space, and (with `none`
+ * when empty) only to dedicated coder sessions (harness/ACP coders or `coding`/`harness`
+ * profile, never manager sessions). Loading `arc-coding` or `coding-best-practices` does
+ * not make a manager or general worker a coder.
  */
 export function shouldAppendReposSearchedLine(params: {
   sessionKey: string;
-  entry: Pick<SessionEntry, "loadedSkills" | "searchedRepos" | "acp"> | undefined;
+  entry: Pick<SessionEntry, "role" | "searchedRepos" | "acp"> | undefined;
   profileId?: string;
 }): boolean {
+  if (Array.isArray(params.entry?.searchedRepos) && params.entry.searchedRepos.length > 0) {
+    return true;
+  }
+  if (isManagerRole(params.entry?.role)) {
+    return false;
+  }
   if (isAcpSessionKey(params.sessionKey) || Boolean(params.entry?.acp)) {
     return true;
   }
   if (params.profileId === "coding" || params.profileId === "harness") {
-    return true;
-  }
-  if (params.entry?.loadedSkills?.some((skill) => CODER_REPORT_SKILLS.has(skill))) {
-    return true;
-  }
-  if (Array.isArray(params.entry?.searchedRepos) && params.entry.searchedRepos.length > 0) {
     return true;
   }
   return false;

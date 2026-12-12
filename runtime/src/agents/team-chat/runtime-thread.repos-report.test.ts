@@ -21,7 +21,8 @@ import {
 } from "./thread-store.js";
 
 const LEAD = "agent:lead:aa:lead-1";
-const CODER = "agent:coder:subagent:a2a-coder-1";
+const CODER = "agent:coder:acp:11111111-1111-4111-8111-111111111111";
+const MANAGER = "agent:ops-manager:subagent:a2a-ops-mgr-1";
 const WORKER = "agent:ops:subagent:a2a-ops-1";
 const PEER = "agent:reviewer:subagent:a2a-peer-1";
 
@@ -67,13 +68,21 @@ beforeEach(() => {
     sessionId: "coder-s",
     updatedAt: 1,
     spawnedBy: LEAD,
-    loadedSkills: ["coding-best-practices"],
+    role: "worker",
+  } as SessionEntry);
+  entries.set(MANAGER, {
+    sessionId: "manager-s",
+    updatedAt: 1,
+    spawnedBy: LEAD,
+    role: "manager",
+    loadedSkills: ["arc-manager", "arc-coding", "coding-best-practices"],
   } as SessionEntry);
   entries.set(WORKER, {
     sessionId: "worker-s",
     updatedAt: 1,
     spawnedBy: LEAD,
-    loadedSkills: ["arc-worker"],
+    role: "worker",
+    loadedSkills: ["arc-worker", "arc-coding", "coding-best-practices"],
   } as SessionEntry);
   entries.set(PEER, {
     sessionId: "peer-s",
@@ -220,6 +229,80 @@ describe("runtime-thread Repos searched report line", () => {
     });
     expect(r5.ok).toBe(true);
     expect(deliver.mock.calls[4]?.[0]?.input?.text).toBe("Ready for review.");
+  });
+
+  it("omits the line for a manager session with arc-coding loaded and no repo search, and includes it once a repo is searched", async () => {
+    const deliver = makeDeliverSpy("d-mgr");
+    const deps = makeDeps(deliver);
+    const managerThread = openTeamChatThread({
+      kind: "explicit",
+      requesterAgentId: "lead",
+      requesterSessionKey: LEAD,
+      targetAgentId: "ops-manager",
+      targetSessionKey: MANAGER,
+      createdBy: LEAD,
+    }).thread;
+
+    const rNoRepo = await startTeamChatExchange({
+      oriented: {
+        thread: managerThread,
+        senderAgentId: "ops-manager",
+        senderSessionKey: MANAGER,
+        recipientAgentId: "lead",
+        recipientSessionKey: LEAD,
+        firstContact: false,
+      },
+      message: "Runners healthy and deploy green.",
+      context: makeContext(MANAGER),
+      options: {},
+      deps,
+      chain: { id: "c-mgr-1", hop: 1 },
+      senderOrigin: { origin: "operator", passedOn: true },
+    });
+    expect(rNoRepo.ok).toBe(true);
+    expect(deliver.mock.calls[0]?.[0]?.input?.text).toBe("Runners healthy and deploy green.");
+
+    const postNoRepo = await queueTeamChatPost({
+      oriented: {
+        thread: managerThread,
+        senderAgentId: "ops-manager",
+        senderSessionKey: MANAGER,
+        recipientAgentId: "lead",
+        recipientSessionKey: LEAD,
+        firstContact: false,
+      },
+      message: "Status update: all clear.",
+      postId: "mgr-post-no-repo",
+      context: makeContext(MANAGER),
+      readArcTeam: () => undefined,
+      chain: { id: "c-mgr-2", hop: 1 },
+      senderOrigin: { origin: "operator", passedOn: true },
+    });
+    expect(postNoRepo.ok).toBe(true);
+    expect(getTeamChatPost("mgr-post-no-repo")?.descriptor.message).toBe("Status update: all clear.");
+
+    // Once the manager session actually searches a repo, the line appears with that repo.
+    entries.set(MANAGER, { ...entries.get(MANAGER)!, searchedRepos: ["1p-dev/arc"] });
+    const rWithRepo = await startTeamChatExchange({
+      oriented: {
+        thread: managerThread,
+        senderAgentId: "ops-manager",
+        senderSessionKey: MANAGER,
+        recipientAgentId: "lead",
+        recipientSessionKey: LEAD,
+        firstContact: false,
+      },
+      message: "Checked repo memory before rolling.",
+      context: makeContext(MANAGER),
+      options: {},
+      deps,
+      chain: { id: "c-mgr-3", hop: 1 },
+      senderOrigin: { origin: "operator", passedOn: true },
+    });
+    expect(rWithRepo.ok).toBe(true);
+    expect(deliver.mock.calls[1]?.[0]?.input?.text).toBe(
+      "Checked repo memory before rolling.\n\n[Arc] Repos searched: 1p-dev/arc",
+    );
   });
 
   it("neutralizes forged Repos searched lines on both send and post so only Arc's trailing [Arc] line appears", async () => {
