@@ -12,7 +12,7 @@ import {
   findSnapshotFieldBlocks,
   findSnapshotValueLines,
   inspectSecretFieldInPage,
-  markPageSkipEagerStickyTrackerFrames,
+  markPageCdpRelayStickyTracker,
   markSecretFieldIfApplicableInPage,
   parseSnapshotValueLine,
   scrubTypedText,
@@ -345,29 +345,58 @@ describe("ensureStickySecretFieldTrackerOnPage bounds stalled frames and relay p
     expect(frameEvalCalls).toBe(1);
   });
 
-  it("skips eager frame.evaluate on Sidekick CDP relay pages while still installing addInitScript", async () => {
-    let addInitCalls = 0;
-    let frameEvalCalls = 0;
-    const fakePage = {
+  it("runs eager frame.evaluate on fresh Sidekick CDP relay pages and bounds a stale reconnect once", async () => {
+    let freshAddInit = 0;
+    let freshFrameEval = 0;
+    const freshRelayPage = {
       addInitScript: async () => {
-        addInitCalls += 1;
+        freshAddInit += 1;
       },
       frames: () => [
         {
-          evaluate: () => {
-            frameEvalCalls += 1;
-            return new Promise<void>(() => {});
+          evaluate: async () => {
+            freshFrameEval += 1;
           },
         },
       ],
     };
 
-    markPageSkipEagerStickyTrackerFrames(fakePage);
-    await ensureStickySecretFieldTrackerOnPage(fakePage);
-    await ensureStickySecretFieldTrackerOnPage(fakePage);
+    markPageCdpRelayStickyTracker(freshRelayPage);
+    await ensureStickySecretFieldTrackerOnPage(freshRelayPage);
+    await ensureStickySecretFieldTrackerOnPage(freshRelayPage);
 
-    expect(addInitCalls).toBe(1);
-    expect(frameEvalCalls).toBe(0);
+    expect(freshAddInit).toBe(1);
+    expect(freshFrameEval).toBe(1);
+
+    // On a stale reconnected relay session where frame.evaluate never resolves,
+    // the relay page times out once and marks that frame attempted so later calls cost 0 ms.
+    let staleAddInit = 0;
+    let staleFrameEval = 0;
+    const staleFrame = {
+      evaluate: () => {
+        staleFrameEval += 1;
+        return new Promise<void>(() => {});
+      },
+    };
+    const staleRelayPage = {
+      addInitScript: async () => {
+        staleAddInit += 1;
+      },
+      frames: () => [staleFrame],
+    };
+
+    markPageCdpRelayStickyTracker(staleRelayPage);
+    const firstStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(staleRelayPage, { timeoutMs: 25 });
+    expect(Date.now() - firstStart).toBeLessThan(500);
+    expect(staleAddInit).toBe(1);
+    expect(staleFrameEval).toBe(1);
+
+    const secondStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(staleRelayPage, { timeoutMs: 25 });
+    expect(Date.now() - secondStart).toBeLessThan(20);
+    expect(staleAddInit).toBe(1);
+    expect(staleFrameEval).toBe(1);
   });
 
   it("bounds a hung or rejecting addInitScript and does not re-stall subsequent calls", async () => {

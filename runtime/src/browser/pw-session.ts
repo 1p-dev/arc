@@ -47,7 +47,7 @@ import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
 import {
   ensureStickySecretFieldTrackerOnPage,
   installStickySecretFieldTrackerInPage,
-  markPageSkipEagerStickyTrackerFrames,
+  markPageCdpRelayStickyTracker,
   SECRET_AUTOCOMPLETE_TOKENS,
 } from "./secret-fields.js";
 import { getVisualBrowserBackendForCdpUrl, type VisualBrowserBackend } from "./visual-browser-registry.js";
@@ -392,11 +392,12 @@ type ObserveContextOptions = {
   /**
    * Sidekick CDP relays keep one persistent tab CDP session across Playwright
    * reconnects, so Chromium may not re-emit `Runtime.executionContextCreated`
-   * for the pre-existing main world on reconnect. Skip eager `frame.evaluate`
-   * there while still installing `addInitScript` for future navigations and
-   * relying on bounded fail-closed probes for already-loaded pages.
+   * for the pre-existing main world on reconnect, while a fresh connect emits
+   * it normally. Marking relay pages keeps eager `frame.evaluate` on fresh
+   * connects (protecting already-loaded pages before any probe) while bounding
+   * a stale reconnect once at `STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS`.
    */
-  skipExistingFrames?: boolean;
+  isCdpRelay?: boolean;
 };
 
 async function observeContext(context: BrowserContext, opts?: ObserveContextOptions): Promise<void> {
@@ -406,7 +407,7 @@ async function observeContext(context: BrowserContext, opts?: ObserveContextOpti
   observedContexts.add(context);
   ensureContextState(context);
 
-  const skipExistingFrames = Boolean(opts?.skipExistingFrames);
+  const isCdpRelay = Boolean(opts?.isCdpRelay);
   const installTasks: Array<Promise<unknown>> = [];
   if (typeof context.addInitScript === "function") {
     const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
@@ -415,17 +416,17 @@ async function observeContext(context: BrowserContext, opts?: ObserveContextOpti
 
   for (const page of context.pages()) {
     ensurePageState(page);
-    if (skipExistingFrames) {
-      markPageSkipEagerStickyTrackerFrames(page);
+    if (isCdpRelay) {
+      markPageCdpRelayStickyTracker(page);
     }
-    installTasks.push(ensureStickySecretFieldTrackerOnPage(page, { skipExistingFrames }).catch(() => {}));
+    installTasks.push(ensureStickySecretFieldTrackerOnPage(page).catch(() => {}));
   }
   context.on("page", (page) => {
     ensurePageState(page);
-    if (skipExistingFrames) {
-      markPageSkipEagerStickyTrackerFrames(page);
+    if (isCdpRelay) {
+      markPageCdpRelayStickyTracker(page);
     }
-    void ensureStickySecretFieldTrackerOnPage(page, { skipExistingFrames }).catch(() => {});
+    void ensureStickySecretFieldTrackerOnPage(page).catch(() => {});
   });
 
   if (installTasks.length > 0) {
@@ -605,7 +606,7 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
           markBrowserAgentConnectionAttached(agentProfile, normalized);
         }
         browser.on("disconnected", onDisconnected);
-        await observeBrowser(browser, { skipExistingFrames: isCdpRelay });
+        await observeBrowser(browser, { isCdpRelay });
         return connected;
       } catch (err) {
         lastErr = err;
@@ -1115,15 +1116,15 @@ export async function createPageViaPlaywright(opts: { cdpUrl: string; url: strin
   const { browser } = await connectBrowser(opts.cdpUrl);
   const isCdpRelay = Boolean(cdpRelayConnectOptionsForUrl(normalizeCdpUrl(opts.cdpUrl))?.noDefaults);
   const context = browser.contexts()[0] ?? (await browser.newContext());
-  await observeContext(context, { skipExistingFrames: isCdpRelay });
+  await observeContext(context, { isCdpRelay });
   ensureContextState(context);
 
   const page = await context.newPage();
   ensurePageState(page);
   if (isCdpRelay) {
-    markPageSkipEagerStickyTrackerFrames(page);
+    markPageCdpRelayStickyTracker(page);
   }
-  await ensureStickySecretFieldTrackerOnPage(page, { skipExistingFrames: isCdpRelay });
+  await ensureStickySecretFieldTrackerOnPage(page);
 
   // Navigate to the URL
   const targetUrl = opts.url.trim() || "about:blank";

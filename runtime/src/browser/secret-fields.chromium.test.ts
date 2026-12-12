@@ -6,7 +6,20 @@ import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveChromiumHeadlessShell } from "./cdp-relay/cdp-relay.test-harness.js";
+import {
+  hasChromiumHeadlessShell,
+  resolveChromiumHeadlessShell,
+  startChromiumNode,
+  type ChromiumNode,
+} from "./cdp-relay/cdp-relay.test-harness.js";
+import type { CdpClientFrame } from "./cdp-relay/contract.js";
+import {
+  deliverCdpRelayEventForNode,
+  ensureCdpRelayEndpointForNode,
+  stopCdpRelayEndpointForNode,
+  type CdpRelayNodeInvoke,
+} from "./cdp-relay/registry.js";
+import { resolveBrowserConfig } from "./config.js";
 import { buildLocateCandidates } from "./locate/candidates.js";
 import { actedLine, stoppedLine } from "./locate/decide.js";
 import { closePlaywrightBrowserConnection, createPageViaPlaywright, listPagesViaPlaywright } from "./pw-session.js";
@@ -14,7 +27,10 @@ import { coverViaPlaywright } from "./pw-tools-core.cover.js";
 import { clickViaPlaywright, evaluateViaPlaywright, typeViaPlaywright } from "./pw-tools-core.interactions.js";
 import { inspectSecretFieldsViaPlaywright } from "./pw-tools-core.secret-fields.js";
 import { snapshotAiViaPlaywright, snapshotAriaViaPlaywright } from "./pw-tools-core.snapshot.js";
-import { maskSecretValues, type SecretFieldProbe } from "./secret-fields.js";
+import { cdpRelayProfileName } from "./relay-profiles.js";
+import { createBrowserRouteDispatcher } from "./routes/dispatcher.js";
+import { maskSecretValues, type SecretFieldProbe, type SecretFieldVerdict } from "./secret-fields.js";
+import { createBrowserRouteContext, type BrowserServerState } from "./server-context.js";
 
 /**
  * End-to-end guard through real headless Chromium + Playwright CDP:
@@ -1055,5 +1071,141 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         await rawBrowser.close().catch(() => {});
       }
     }, 30_000);
+
+    it.skipIf(!hasChromiumHeadlessShell())(
+      "masks a pre-loaded Sidekick CDP relay password shown after a non-probing first connect (RL3)",
+      async () => {
+        const nodeId = "sidekick-secret-fields-rl3";
+        const profile = cdpRelayProfileName(nodeId);
+        let node: ChromiumNode | null = null;
+        let relayCdpUrl: string | null = null;
+        try {
+          node = await startChromiumNode();
+          const invoke: CdpRelayNodeInvoke = async ({ params }) => {
+            const action = params as { action: string; message?: CdpClientFrame };
+            try {
+              if (action.action === "attach") {
+                return { ok: true, payloadJSON: JSON.stringify(await node!.transport.attach({})) };
+              }
+              if (action.action === "send") {
+                const message = await node!.transport.send(action.message as CdpClientFrame);
+                return { ok: true, payloadJSON: JSON.stringify({ message }) };
+              }
+              await node!.transport.detach();
+              return { ok: true, payloadJSON: JSON.stringify({ ok: true }) };
+            } catch (err) {
+              return { ok: false, error: { code: "UNAVAILABLE", message: String(err) } };
+            }
+          };
+          const endpoint = await ensureCdpRelayEndpointForNode({
+            nodeId,
+            label: "Headless Chromium RL3",
+            invoke,
+            ownerSessionKey: "agent:main:relay-secret-rl3",
+          });
+          relayCdpUrl = endpoint.cdpUrl;
+          node.onEvent((frame) => {
+            if (frame.sessionId) {
+              deliverCdpRelayEventForNode(nodeId, frame);
+            }
+          });
+
+          const state: BrowserServerState = {
+            server: null,
+            port: 0,
+            resolved: resolveBrowserConfig({ enabled: true, evaluateEnabled: true }, {}),
+            profiles: new Map(),
+          };
+          const dispatch = createBrowserRouteDispatcher(createBrowserRouteContext({ getState: () => state })).dispatch;
+
+          // Person loads the provider card and types into the password field BEFORE Arc connects Playwright.
+          let rawId = 9000;
+          const sendRaw = (method: string, params?: Record<string, unknown>) =>
+            node!.transport.send({ id: ++rawId, sessionId: endpoint.sessionId, method, ...(params ? { params } : {}) });
+          await sendRaw("Page.navigate", { url: `${fixtureUrl}provider-card` });
+          await expect
+            .poll(async () => {
+              const res = await sendRaw("Runtime.evaluate", {
+                expression: "Boolean(document.getElementById('card-api-key'))",
+                returnByValue: true,
+              });
+              return (res.result as { result?: { value?: unknown } } | undefined)?.result?.value;
+            })
+            .toBe(true);
+
+          const relaySecret = ["sk", "test", "relayrl3secret0123456789abcdef01"].join("-"); // secret-scan-ok: synthetic test key
+          const fillRes = await sendRaw("Runtime.evaluate", {
+            expression: `(() => {
+              const el = document.getElementById("card-api-key");
+              el.value = ${JSON.stringify(relaySecret)};
+              el.dispatchEvent(new Event("input", { bubbles: true }));
+              return el.getAttribute("type");
+            })()`,
+            returnByValue: true,
+          });
+          expect((fillRes.result as { result?: { value?: unknown } } | undefined)?.result?.value).toBe("password");
+
+          // Arc's first Playwright call over the relay is non-probing (POST /screenshot).
+          const shot = await dispatch({
+            method: "POST",
+            path: "/screenshot",
+            query: { profile },
+            body: { type: "png", profile },
+          });
+          expect(shot.status, JSON.stringify(shot.body)).toBe(200);
+
+          // Person presses Show AFTER Arc connected, BEFORE any snapshot probe.
+          const showRes = await sendRaw("Runtime.evaluate", {
+            expression: `(() => {
+              document.getElementById("reveal-btn").click();
+              return document.getElementById("card-api-key").getAttribute("type");
+            })()`,
+            returnByValue: true,
+          });
+          expect((showRes.result as { result?: { value?: unknown } } | undefined)?.result?.value).toBe("text");
+
+          // Agent takes an AI snapshot and masks via POST /secret-fields.
+          const snapRes = await dispatch({
+            method: "GET",
+            path: "/snapshot",
+            query: { profile, format: "ai", refs: "aria" },
+          });
+          expect(snapRes.status, JSON.stringify(snapRes.body)).toBe(200);
+          const snapBody = snapRes.body as { snapshot: string; targetId: string };
+          expect(snapBody.snapshot).toContain(relaySecret);
+
+          let probeDetails: Record<string, SecretFieldVerdict> = {};
+          const routeProbe: SecretFieldProbe = async (refs, targetId, texts) => {
+            const res = await dispatch({
+              method: "POST",
+              path: "/secret-fields",
+              query: { profile },
+              body: {
+                refs,
+                ...(texts ? { texts } : {}),
+                ...(targetId ? { targetId } : {}),
+                profile,
+              },
+            });
+            expect(res.status, JSON.stringify(res.body)).toBe(200);
+            probeDetails = (res.body as { details: Record<string, SecretFieldVerdict> }).details;
+            return probeDetails;
+          };
+
+          const masked = await maskSecretValues(snapBody.snapshot, routeProbe, snapBody.targetId);
+          expect(Object.values(probeDetails).some((v) => v.secret === true)).toBe(true);
+          expect(masked.snapshot).not.toContain(relaySecret);
+          expect(masked.snapshot).not.toContain(relaySecret.slice(0, 8));
+          expect(masked.snapshot).toContain("API key");
+        } finally {
+          if (relayCdpUrl) {
+            await closePlaywrightBrowserConnection({ cdpUrl: relayCdpUrl }).catch(() => {});
+          }
+          await stopCdpRelayEndpointForNode(nodeId, "RL3 test finished").catch(() => {});
+          await node?.stop().catch(() => {});
+        }
+      },
+      60_000,
+    );
   },
 );

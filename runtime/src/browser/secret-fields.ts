@@ -454,18 +454,32 @@ type TrackerInstallablePage = {
 };
 
 export const STICKY_TRACKER_INSTALL_TIMEOUT_MS = 1500;
+/**
+ * Short eager-frame deadline for Sidekick CDP relay pages: a fresh relay
+ * connect finishes `frame.evaluate` in ~5 ms (protecting pages already loaded
+ * before Arc connected), while a stale reconnected session without a main-world
+ * `Runtime.executionContextCreated` times out once here instead of hanging
+ * `navigate` or stalling later calls.
+ */
+export const STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS = 300;
 
 export type EnsureStickySecretFieldTrackerOptions = {
-  /** Skip eager `frame.evaluate` on already-open frames (e.g. before `navigate` or on a Sidekick CDP relay). */
+  /** Skip eager `frame.evaluate` on already-open frames (e.g. before `navigate`, which replaces the document). */
   skipExistingFrames?: boolean;
   /** Bound each `addInitScript` / `frame.evaluate` call so an unresponsive or reconnected session never hangs callers. */
   timeoutMs?: number;
+  /**
+   * When true (default for Sidekick CDP relay pages), mark a frame attempted
+   * even if eager `frame.evaluate` times out so a stale reconnected session
+   * pays the short deadline once instead of on every subsequent call.
+   */
+  markFrameDoneOnTimeout?: boolean;
 };
 
 const stickyTrackerInitScriptDone = new WeakSet<object>();
 const stickyTrackerInitScriptInFlight = new WeakMap<object, Promise<void>>();
 const stickyTrackerEvaluatedFrames = new WeakSet<object>();
-const stickyTrackerSkipExistingFramesPages = new WeakSet<object>();
+const stickyTrackerCdpRelayPages = new WeakSet<object>();
 
 async function runStickyTrackerStep(promise: Promise<unknown>, timeoutMs: number, label: string): Promise<boolean> {
   try {
@@ -477,15 +491,15 @@ async function runStickyTrackerStep(promise: Promise<unknown>, timeoutMs: number
 }
 
 /**
- * Mark a `Page` (such as one reached over a Sidekick CDP relay whose persistent
- * tab session may not re-emit a main-world `Runtime.executionContextCreated` on
- * reconnect) to skip eager `frame.evaluate` calls while still registering the
- * init script for future navigations and relying on bounded fail-closed probes
- * for already-loaded documents.
+ * Mark a `Page` reached over a Sidekick CDP relay so eager `frame.evaluate`
+ * still runs (protecting already-loaded pages on a fresh relay connect), but
+ * uses `STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS` and marks timed-out frames
+ * attempted once so a stale reconnected session neither hangs `navigate` nor
+ * stalls subsequent calls.
  */
-export function markPageSkipEagerStickyTrackerFrames(page: unknown): void {
+export function markPageCdpRelayStickyTracker(page: unknown): void {
   if (page && typeof page === "object") {
-    stickyTrackerSkipExistingFramesPages.add(page);
+    stickyTrackerCdpRelayPages.add(page);
   }
 }
 
@@ -506,7 +520,13 @@ export async function ensureStickySecretFieldTrackerOnPage(
   if (typeof candidate.addInitScript !== "function" || typeof candidate.frames !== "function") {
     return;
   }
-  const timeoutMs = Math.max(1, opts?.timeoutMs ?? STICKY_TRACKER_INSTALL_TIMEOUT_MS);
+  const isRelayPage = stickyTrackerCdpRelayPages.has(candidate);
+  const initTimeoutMs = Math.max(1, opts?.timeoutMs ?? STICKY_TRACKER_INSTALL_TIMEOUT_MS);
+  const frameTimeoutMs = Math.max(
+    1,
+    opts?.timeoutMs ?? (isRelayPage ? STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS : STICKY_TRACKER_INSTALL_TIMEOUT_MS),
+  );
+  const markFrameDoneOnTimeout = opts?.markFrameDoneOnTimeout ?? isRelayPage;
   const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
 
   if (!stickyTrackerInitScriptDone.has(candidate)) {
@@ -514,7 +534,7 @@ export async function ensureStickySecretFieldTrackerOnPage(
     if (!initPromise) {
       initPromise = runStickyTrackerStep(
         candidate.addInitScript(installStickySecretFieldTrackerInPage, tokens),
-        timeoutMs,
+        initTimeoutMs,
         "sticky secret-field tracker addInitScript",
       ).then(() => {
         stickyTrackerInitScriptDone.add(candidate);
@@ -525,7 +545,7 @@ export async function ensureStickySecretFieldTrackerOnPage(
     await initPromise;
   }
 
-  if (opts?.skipExistingFrames || stickyTrackerSkipExistingFramesPages.has(candidate)) {
+  if (opts?.skipExistingFrames) {
     return;
   }
 
@@ -540,10 +560,10 @@ export async function ensureStickySecretFieldTrackerOnPage(
       }
       const ok = await runStickyTrackerStep(
         frame.evaluate(installStickySecretFieldTrackerInPage, tokens),
-        timeoutMs,
+        frameTimeoutMs,
         "sticky secret-field tracker frame evaluate",
       );
-      if (ok) {
+      if (ok || markFrameDoneOnTimeout) {
         stickyTrackerEvaluatedFrames.add(frame);
       }
     }),
