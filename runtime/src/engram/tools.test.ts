@@ -450,6 +450,35 @@ describe("native Engram tools", () => {
     expect(mocks.provider.files.deleteDirectory).not.toHaveBeenCalled();
   });
 
+  it("refuses deleting or moving an unadmitted inbox file before invoking the provider", async () => {
+    const caller = { agentId: "engram", sessionKey: SESSION_KEY };
+    const deleteDeferred = await createEngramWorkspaceDeleteFileTool(caller, dependencies).execute("delete-deferred", {
+      path: "memory/inbox/deferred.md",
+    });
+    const moveDeferred = await createEngramWorkspaceMoveFileTool(caller, dependencies).execute("move-deferred", {
+      path: "memory/inbox/deferred.md",
+      destinationPath: "memory/concepts/deferred.md",
+    });
+    const deleteAdmitted = await createEngramWorkspaceDeleteFileTool(caller, dependencies).execute("delete-admitted", {
+      path: "memory/inbox/pending.md",
+    });
+
+    expect(payload(deleteDeferred)).toMatchObject({
+      error: "engram_target_unavailable",
+      message: "engram_mutation_outside_sleep_policy:memory/inbox/deferred.md",
+    });
+    expect(payload(moveDeferred)).toMatchObject({
+      error: "engram_target_unavailable",
+      message: "engram_mutation_outside_sleep_policy:memory/inbox/deferred.md",
+    });
+    expect(payload(deleteAdmitted)).toHaveProperty("result");
+    expect(mocks.provider.files.delete).toHaveBeenCalledTimes(1);
+    expect(mocks.provider.files.delete).toHaveBeenCalledWith(
+      expect.objectContaining({ path: "memory/inbox/pending.md" }),
+    );
+    expect(mocks.provider.files.move).not.toHaveBeenCalled();
+  });
+
   it("fails a deferred mutation when the coordinator revokes its lease before commit", async () => {
     mocks.revokeOnAssert = 2;
     const result = await createEngramWorkspaceWriteFileTool(

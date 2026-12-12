@@ -97,6 +97,30 @@ function resolvePathPolicy(
   return { targetPath, relativeToIndex, zone, contract: null };
 }
 
+const INBOX_KEY_PREFIX = "inbox:";
+
+function admittedInboxItems(target: NativeEngramActiveTarget): Set<string> {
+  return new Set(
+    target.pendingSnapshot
+      .filter((key) => key.startsWith(INBOX_KEY_PREFIX))
+      .map((key) => key.slice(INBOX_KEY_PREFIX.length)),
+  );
+}
+
+function isInboxPath(policy: ResolvedPathPolicy): boolean {
+  return policy.relativeToIndex === "inbox" || (policy.relativeToIndex?.startsWith("inbox/") ?? false);
+}
+
+function assertAdmittedInboxSource(
+  target: NativeEngramActiveTarget,
+  policy: ResolvedPathPolicy & { targetPath: string },
+): void {
+  const rest = policy.relativeToIndex?.startsWith("inbox/") ? policy.relativeToIndex.slice("inbox/".length) : "";
+  if (!rest || rest.includes("/") || !admittedInboxItems(target).has(rest)) {
+    deny(policy.targetPath);
+  }
+}
+
 function organizeOncePending(target: NativeEngramActiveTarget, zonePath: string): Set<string> {
   const prefix = `zone:${zonePath}:`;
   return new Set(target.pendingSnapshot.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
@@ -151,6 +175,9 @@ function assertSingleMutation(
     deny(policy.targetPath);
   }
   if (policy.zone.policy === "curated" || policy.zone.policy === "sharded") {
+    if (kind === "delete" && isInboxPath(policy)) {
+      assertAdmittedInboxSource(target, policy);
+    }
     return;
   }
   if (isManifestPath(policy)) {
@@ -176,6 +203,12 @@ function assertMoveMutation(target: NativeEngramActiveTarget, rawSource: unknown
   }
   if (source.zone.policy === "untouched" || destination.zone.policy === "untouched") {
     deny(source.zone.policy === "untouched" ? source.targetPath : destination.targetPath);
+  }
+  if (isInboxPath(destination)) {
+    deny(destination.targetPath);
+  }
+  if (isInboxPath(source)) {
+    assertAdmittedInboxSource(target, source);
   }
   const sourceOrganizeOnce = source.zone.policy === "organize-once";
   if (sourceOrganizeOnce) {
