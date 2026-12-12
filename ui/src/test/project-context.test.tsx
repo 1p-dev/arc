@@ -235,10 +235,7 @@ describe("ProjectProvider", () => {
     rerender();
     // Held, not re-resolved: `features` is null here, which is what used to
     // reset the scope to `unresolved` and tear every consumer down.
-    expect(result.current.scope).toEqual({
-      kind: "project",
-      projectId: DEFAULT_PROJECT_ID,
-    });
+    expect(result.current.scope).toEqual({ kind: "allProjects" });
     expect(result.current.ready).toBe(true);
 
     state.autoPublishOnStart = false;
@@ -252,10 +249,7 @@ describe("ProjectProvider", () => {
     });
     rerender();
     expect(result.current.ready).toBe(true);
-    expect(result.current.scope).toEqual({
-      kind: "project",
-      projectId: DEFAULT_PROJECT_ID,
-    });
+    expect(result.current.scope).toEqual({ kind: "allProjects" });
     expect(result.current.projects).toEqual(PROJECTS);
 
     act(() => {
@@ -467,7 +461,7 @@ describe("ProjectProvider", () => {
     expect(result.current.lastProjectId).toBe(SECOND_ID);
   });
 
-  it("lets blank-chat intent win over a legacy scope=all seed", () => {
+  it("keeps All projects on /chat?scope=all while retaining lastProjectId", () => {
     initialEntry = "/chat?scope=all";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -477,13 +471,11 @@ describe("ProjectProvider", () => {
 
     const { result } = renderHook(() => useProject(), { wrapper });
 
-    expect(result.current.scope).toEqual({
-      kind: "project",
-      projectId: SECOND_ID,
-    });
+    expect(result.current.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.lastProjectId).toBe(SECOND_ID);
   });
 
-  it("lets blank-chat intent win over a legacy scope=all seed on SPA entry", () => {
+  it("keeps All projects on SPA entry to /chat?scope=all while retaining lastProjectId", () => {
     initialEntry = "/project";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -498,13 +490,11 @@ describe("ProjectProvider", () => {
 
     act(() => result.current.navigate("/chat?scope=all"));
 
-    expect(result.current.project.scope).toEqual({
-      kind: "project",
-      projectId: SECOND_ID,
-    });
+    expect(result.current.project.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
   });
 
-  it("keeps a manual All-projects choice until a fresh blank navigation", () => {
+  it("keeps All projects across blank-chat navigations and preserves lastProjectId", () => {
     initialEntry = "/chat";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -517,23 +507,17 @@ describe("ProjectProvider", () => {
       navigate: useNavigate(),
     }), { wrapper });
     const consumedLocationKey = result.current.location.key;
-    expect(result.current.project.scopeProjectId).toBe(SECOND_ID);
-
-    act(() => result.current.project.setAllProjects(true));
-
-    expect(result.current.location.key).toBe(consumedLocationKey);
     expect(result.current.project.allProjects).toBe(true);
+    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
 
     act(() => result.current.navigate("/chat"));
 
     expect(result.current.location.key).not.toBe(consumedLocationKey);
-    expect(result.current.project.scope).toEqual({
-      kind: "project",
-      projectId: SECOND_ID,
-    });
+    expect(result.current.project.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
   });
 
-  it("restores the last project for a same-path replace with a fresh key", () => {
+  it("keeps All projects for a same-path replace with a fresh key", () => {
     initialEntry = "/chat";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -547,19 +531,14 @@ describe("ProjectProvider", () => {
     }), { wrapper });
     const consumedLocationKey = result.current.location.key;
 
-    act(() => result.current.project.setAllProjects(true));
-    expect(result.current.project.allProjects).toBe(true);
-
     act(() => result.current.navigate("/chat", { replace: true }));
 
     expect(result.current.location.key).not.toBe(consumedLocationKey);
-    expect(result.current.project.scope).toEqual({
-      kind: "project",
-      projectId: SECOND_ID,
-    });
+    expect(result.current.project.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
   });
 
-  it("re-arms the same blank location after leaving it", () => {
+  it("keeps All projects after navigating away from /chat and back", () => {
     initialEntry = "/chat";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -573,26 +552,25 @@ describe("ProjectProvider", () => {
     }), { wrapper });
     const blankLocationKey = result.current.location.key;
 
-    act(() => result.current.project.setAllProjects(true));
     act(() => result.current.navigate("/project"));
     expect(result.current.project.allProjects).toBe(true);
 
     act(() => result.current.navigate(-1));
 
     expect(result.current.location.key).toBe(blankLocationKey);
-    expect(result.current.project.scope).toEqual({
-      kind: "project",
-      projectId: SECOND_ID,
-    });
+    expect(result.current.project.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
   });
 
   it("seeds legacy scope=all on a hard load, except for Search's type scope", () => {
+    localStorage.setItem(PROJECT_SCOPE_STORAGE_KEY, DEFAULT_PROJECT_ID);
     initialEntry = "/jobs/view/active?scope=all";
     const allResult = renderHook(() => useProject(), { wrapper });
     expect(allResult.result.current.scope).toEqual({ kind: "allProjects" });
     allResult.unmount();
 
     localStorage.clear();
+    localStorage.setItem(PROJECT_SCOPE_STORAGE_KEY, DEFAULT_PROJECT_ID);
     initialEntry = "/search?scope=all&q=refund";
     const searchResult = renderHook(() => useProject(), { wrapper });
     expect(searchResult.result.current.scope).toEqual({
