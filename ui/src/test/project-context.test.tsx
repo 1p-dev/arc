@@ -263,7 +263,7 @@ describe("ProjectProvider", () => {
     expect(result.current.ready).toBe(true);
     expect(result.current.projects).toEqual(PROJECTS);
     expect(result.current.pinnedProjectIds).toEqual(new Set([SECOND_ID]));
-    expect(consumeScope).toHaveBeenCalledWith(DEFAULT_PROJECT_ID, PROJECTS);
+    expect(consumeScope).toHaveBeenCalledWith(undefined, PROJECTS);
   });
 
   // The scope survives a blip, but a selection that no longer exists on the
