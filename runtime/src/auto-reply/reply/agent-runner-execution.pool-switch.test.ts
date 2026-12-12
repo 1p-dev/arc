@@ -6,8 +6,10 @@ import { saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { ModelSwitchRequest } from "../../agents/pi-embedded-runner/run/model-switch-seam.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
-import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
-import { makeModelFallbackCfg } from "../../agents/test-helpers/model-fallback-config-fixture.js";
+import {
+  makeModelFallbackCfg,
+  resetModelFallbackFixture,
+} from "../../agents/test-helpers/model-fallback-config-fixture.js";
 import { updateSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
@@ -33,12 +35,11 @@ describe("runAgentTurnWithFallback: mid-turn pool refresh on ModelSwitchRequest 
   beforeEach(() => {
     setLoggerOverride({ level: "silent" });
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-runner-exec-pool-switch-"));
-    setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
     runEmbeddedPiAgentMock.mockReset();
   });
 
   afterEach(() => {
-    setRoutingDbPathForTests(null);
+    resetModelFallbackFixture();
     setLoggerOverride(null);
     resetLogger();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -78,6 +79,7 @@ describe("runAgentTurnWithFallback: mid-turn pool refresh on ModelSwitchRequest 
     };
     saveAuthProfileStore(authStore, agentDir);
 
+    const cfg = makeModelFallbackCfg();
     writeAccountPool({
       id: "codex-pool",
       name: "Codex Pool",
@@ -153,7 +155,6 @@ describe("runAgentTurnWithFallback: mid-turn pool refresh on ModelSwitchRequest 
       };
     });
 
-    const cfg = makeModelFallbackCfg();
     const followupRun = {
       prompt: "restore G1 and Opus",
       enqueuedAt: Date.now(),

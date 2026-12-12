@@ -11,8 +11,7 @@ import { type ModelFallbackRunOptions, runWithModelFallback } from "./model-fall
 import { ModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { resolveLiveSessionPoolId } from "./routing/live-session-pool.js";
 import { writeAccountPool } from "./routing/pools-store.js";
-import { setRoutingDbPathForTests } from "./routing/store.js";
-import { makeModelFallbackCfg } from "./test-helpers/model-fallback-config-fixture.js";
+import { makeModelFallbackCfg, resetModelFallbackFixture } from "./test-helpers/model-fallback-config-fixture.js";
 
 /**
  * An agent's own mid-turn model switch (private-repo/1p/tasks/model-switch-mid-turn.md):
@@ -100,7 +99,7 @@ describe("runWithModelFallback: an agent's mid-turn model switch", () => {
       const agentDir = path.join(tmpDir, "agent");
       fs.mkdirSync(agentDir, { recursive: true });
       const storePath = path.join(tmpDir, "sessions.json");
-      setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
+      const cfg = makeModelFallbackCfg();
 
       const codexAccount = "openai-codex:via:cliproxy:a6";
       const g1OpusAccount = "anthropic:via:cliproxy:a8";
@@ -156,7 +155,6 @@ describe("runWithModelFallback: an agent's mid-turn model switch", () => {
         }),
       });
 
-      const cfg = makeModelFallbackCfg();
       const sol = { provider: "openai-codex", model: "gpt-6.2-sol" };
       const opus = { provider: "anthropic", model: "claude-opus-5-5" };
       const calls: Call[] = [];
@@ -249,7 +247,7 @@ describe("runWithModelFallback: an agent's mid-turn model switch", () => {
       });
       expect(fencedResult.model).toBe("gpt-6.2-sol");
     } finally {
-      setRoutingDbPathForTests(null);
+      resetModelFallbackFixture();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
