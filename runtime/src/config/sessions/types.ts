@@ -884,6 +884,13 @@ export type SessionEntry = {
     notes: Record<string, string>;
   };
   /**
+   * Repository memory spaces that actually answered a `context_search` in this
+   * session (`search/searched-repos-record.ts`), kept by the runtime so coder
+   * reports carry an authoritative `Repos searched:` line. Never includes
+   * timed-out, refused, or trimmed sources; cleared on conversation reset.
+   */
+  searchedRepos?: string[];
+  /**
    * G1 fork extension: conversation modes enabled for this session. Modes are
    * runtime state, separate from the skills and tools they make available.
    */
@@ -1170,6 +1177,8 @@ export function resetSessionConversationAccounting<T extends Partial<SessionEntr
     // The hydration record is keyed by the compaction count, which restarts at
     // 0 here: one written at 0 would read as current in the new, empty window.
     hydrated: undefined,
+    // Searched repository memory spaces belong to one conversation; a reset clears them.
+    searchedRepos: undefined,
     // Harness account pins belong to one conversation; a reset lets the next
     // conversation pick fresh on the harness pool (unlike harnessKeys).
     harnessAccounts: undefined,
@@ -1269,7 +1278,12 @@ export type SessionLastRequest = {
 export type SessionAccountMoveCause = "limit" | "cache_cold" | "compaction" | "unavailable";
 
 /** A session's move from one account to another, and when (epoch ms). */
-export type SessionAccountMove = { from: string; to: string; at: number; cause: SessionAccountMoveCause };
+export type SessionAccountMove = {
+  from: string;
+  to: string;
+  at: number;
+  cause: SessionAccountMoveCause;
+};
 
 /**
  * The account a harness session's key is on, for one provider, and when the pool last wrote it (epoch ms). With

@@ -67,6 +67,8 @@ export type FanOutRan = {
   namedSourceIds: ReadonlySet<string>;
   /** Outcome of each repository name passed in `repos`, in call order. */
   repoMatches?: readonly RepoMatchResult[];
+  /** Repository labels that actually answered in `strandRan` during this fan-out. */
+  answeredRepos?: readonly string[];
   /** Each Fold source's id with the name answers show it by (`foldSourceRef`). */
   sourceRefs: ReadonlyMap<string, string>;
   /** Each memory space's shown name with its title beside it, for the lines that list spaces (`spaceLabelsOf`). */
@@ -96,6 +98,13 @@ export async function runContextSearchFanOut(
     return plan;
   }
   const run = await runPlannedSources(plan.planned, plan.angles);
+  const answeredRepos = [
+    ...new Set(
+      [...plan.repositoryLabels.entries()]
+        .filter(([sourceId]) => run.strandRan.has(sourceId))
+        .map(([, label]) => label),
+    ),
+  ];
   return {
     kind: "ran",
     startTime,
@@ -116,6 +125,7 @@ export async function runContextSearchFanOut(
     ...(plan.sourceNote ? { sourceNote: plan.sourceNote } : {}),
     namedSourceIds: plan.namedSourceIds,
     ...(plan.repoMatches ? { repoMatches: plan.repoMatches } : {}),
+    ...(answeredRepos.length > 0 ? { answeredRepos } : {}),
     sourceRefs: plan.sourceRefs,
     spaceLabels: plan.spaceLabels,
     resourceSnapshot: plan.resourceSnapshot,

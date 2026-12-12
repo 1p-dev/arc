@@ -54,6 +54,8 @@ const LIVE_ROW_OWNS = [
   "loadedSkills",
   // The hydration record is written mid-run by context_search, the same way.
   "hydrated",
+  // Repository memory spaces that answered context_search mid-run (`search/searched-repos-record.ts`).
+  "searchedRepos",
   "conversationModes",
   "todos",
   // The `pins` tool writes this mid-run too: a session pins for itself in its

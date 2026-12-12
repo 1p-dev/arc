@@ -68,6 +68,20 @@ export function formatInlineUserTurnRejection(rejection: InlineUserTurnRejection
   return `Attempted inline text: ${rejection.attemptedBytes} UTF-8 bytes. Limit: ${rejection.limitBytes} bytes. Cut the long text, then paste it into the composer again so Arc adds it as a pasted-text attachment.`;
 }
 
+/**
+ * Refusal text for a harness or agent tool (`manager_respond`, `chat_send`,
+ * `chat_start`, `teammate`): never tells a model to "paste it into the
+ * composer". Names exact UTF-8 bytes sent, the limit, how far over it is,
+ * and the working fallback path so the caller recovers on its first retry.
+ */
+export function formatAgentInlineUserTurnRejection(rejection: InlineUserTurnRejection): string {
+  const overBytes = Math.max(1, rejection.attemptedBytes - rejection.limitBytes);
+  return (
+    `Message is ${rejection.attemptedBytes} UTF-8 bytes (${overBytes} bytes over the ${rejection.limitBytes}-byte limit). ` +
+    `Put the full report in a workspace file or a PR/issue comment, and send a short summary with its path or link.`
+  );
+}
+
 export function buildInlineUserTurnRejectionDetails(
   rejection: InlineUserTurnRejection,
 ): InlineUserTurnRejectionDetails {

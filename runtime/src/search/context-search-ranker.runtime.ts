@@ -34,6 +34,7 @@ import {
   scoresFromJudgement,
   type KeyedCandidate,
 } from "./context-search-rankers.js";
+import { recordSessionSearchedRepos } from "./searched-repos-record.runtime.js";
 
 const log = createSubsystemLogger("context-search");
 
@@ -155,7 +156,7 @@ function memorySpaceRoots(): readonly string[] {
  * ranker's model. It is declared in routing/needs.ts, whose default rules give
  * it the fast need, and re-exported here for the ranker's callers.
  */
-export { SEARCH_RANKING_ROUTING_SCOPE };
+export { SEARCH_RANKING_ROUTING_SCOPE, recordSessionSearchedRepos };
 
 export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedSearchDeps {
   const chooser = createHelperModelChooser(ctx, { scope: SEARCH_RANKING_ROUTING_SCOPE, label: "search ranking" });
@@ -183,6 +184,8 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
         },
         keys,
       ),
+    recordSearchedRepos: (repos) =>
+      recordSessionSearchedRepos({ agentId: ctx.agentId, sessionKey: ctx.sessionKey }, repos),
     log: (entry) => {
       log.info("ranked search", { ...entry, agentId: ctx.agentId });
     },

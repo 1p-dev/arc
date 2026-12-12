@@ -326,7 +326,16 @@ export function createContextSearchTool(
           case "raw": {
             // Today's search, byte for byte (context-search.raw-pin.test.ts),
             // with one line first when a brief came along, which raw ignores.
-            const text = await handleSearch(agentId, p, workspaceDir, projectId, callerPolicy);
+            const onAnsweredRepos =
+              sessionKey && callerPolicy.kind === "agent"
+                ? async (repos: readonly string[]) => {
+                    const mod = await import("./context-search-ranker.runtime.js");
+                    if (typeof mod.recordSessionSearchedRepos === "function") {
+                      await mod.recordSessionSearchedRepos({ agentId, sessionKey }, repos);
+                    }
+                  }
+                : undefined;
+            const text = await handleSearch(agentId, p, workspaceDir, projectId, callerPolicy, onAnsweredRepos);
             return typeof p.brief === "string" && p.brief.trim() ? `${RAW_BRIEF_NOTE}\n${text}` : text;
           }
           case "ranked": {
@@ -337,7 +346,7 @@ export function createContextSearchTool(
             if (pointersOnly(hydrate)) {
               const { createRankedSearchDeps } = await import("./context-search-ranker.runtime.js");
               return await handleRankedSearch(
-                { agentId, workspaceDir, projectId, callerPolicy },
+                { agentId, workspaceDir, projectId, sessionKey, callerPolicy },
                 p,
                 call.brief,
                 createRankedSearchDeps({ agentId, workspaceDir, sessionKey, ...options }),
@@ -347,7 +356,7 @@ export function createContextSearchTool(
             const { createHydratedSearchDeps } = await import("./context-search-hydrated.runtime.js");
             const { handleHydratedSearch } = await import("./context-search-hydrated.js");
             return await handleHydratedSearch(
-              { agentId, workspaceDir, projectId, callerPolicy },
+              { agentId, workspaceDir, projectId, sessionKey, callerPolicy },
               p,
               call.brief,
               hydrate,
@@ -443,8 +452,9 @@ export async function handleSearch(
   workspaceDir?: string,
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
+  onAnsweredRepos?: (repos: readonly string[]) => Promise<void>,
 ): Promise<string> {
-  return (await handleSearchWithHits(agentId, params, workspaceDir, projectId, callerPolicy)).text;
+  return (await handleSearchWithHits(agentId, params, workspaceDir, projectId, callerPolicy, onAnsweredRepos)).text;
 }
 
 /** handleSearch plus the structured hits behind the text -- for RPC consumers
@@ -463,7 +473,13 @@ export async function handleSearchWithHits(
   workspaceDir?: string,
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
-): Promise<{ text: string; hits: ContextSearchHit[]; unsearchedSourceIds: string[]; notSearched: string | null }> {
+  onAnsweredRepos?: (repos: readonly string[]) => Promise<void>,
+): Promise<{
+  text: string;
+  hits: ContextSearchHit[];
+  unsearchedSourceIds: string[];
+  notSearched: string | null;
+}> {
   // Two-query mode: when query2 is set, per-provider defaults halve so total
   // output stays roughly comparable to single-query mode. User-supplied
   // provider caps always win.
@@ -510,6 +526,9 @@ export async function handleSearchWithHits(
   );
   if (fan.kind === "refused") {
     return { text: fan.text, hits: [], unsearchedSourceIds: fan.unsearchedSourceIds, notSearched: fan.text };
+  }
+  if (fan.answeredRepos && fan.answeredRepos.length > 0 && onAnsweredRepos) {
+    await onAnsweredRepos(fan.answeredRepos);
   }
   const {
     buckets,

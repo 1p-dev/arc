@@ -267,6 +267,8 @@ export type RankedSearchDeps = {
   /** Of these explanation keys, the ones this session has not been told since
    *  its last compaction; they are recorded as told (`takeExplanations`). */
   explanations: (keys: readonly string[]) => ReadonlySet<string>;
+  /** Record repository memory spaces that answered in `strandRan` on this session's entry. */
+  recordSearchedRepos?: (repos: readonly string[]) => Promise<void>;
   log: (entry: RankedSearchLog) => void;
 };
 
@@ -274,6 +276,7 @@ export type RankedSearchContext = {
   agentId: string;
   workspaceDir?: string;
   projectId?: string;
+  sessionKey?: string;
   /** Who is searching; an agent unless said (`sources/types.ts`). */
   callerPolicy?: ContextSearchCallerPolicy;
 };
@@ -668,7 +671,7 @@ export type GatheredCandidates =
 export async function gatherRankedCandidates(
   ctx: RankedSearchContext,
   params: ContextSearchParams,
-  deps: Pick<RankedSearchDeps, "workspaces" | "memorySpaceRoots">,
+  deps: Pick<RankedSearchDeps, "workspaces" | "memorySpaceRoots" | "recordSearchedRepos">,
 ): Promise<GatheredCandidates> {
   const fan = await runContextSearchFanOut(
     ctx.agentId,
@@ -680,6 +683,9 @@ export async function gatherRankedCandidates(
   );
   if (fan.kind === "refused") {
     return { kind: "refused", text: fan.text };
+  }
+  if (fan.answeredRepos && fan.answeredRepos.length > 0 && (ctx.callerPolicy?.kind ?? "agent") === "agent") {
+    await deps.recordSearchedRepos?.(fan.answeredRepos);
   }
   const results = applyCatalogueGates(mergeQueryAngles(fan.buckets.map((bucket) => bucket.results)));
   const workspaceIds = [

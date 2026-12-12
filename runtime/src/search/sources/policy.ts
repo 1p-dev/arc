@@ -17,6 +17,7 @@ import {
 import { memoryBindingOwnedByCaller, memoryReachedAutomatically } from "../../knowledge/context-source-resolver.js";
 import { memoryUse } from "../../memory-providers/accounts/connection.js";
 import { memoryAccountPlaces } from "../../memory-providers/accounts/store.js";
+import { repositoryName } from "../../memory-providers/repository-facts.js";
 import { listConnectedMemorySpaces, type ConnectedMemorySpace } from "../../memory-space-registry/registry.js";
 import { foldRootLocations, formatError } from "../context-search-format.js";
 import { foldSourceSlug } from "../context-search-providers.js";
@@ -34,7 +35,7 @@ import type { NamedOnlySourceKind } from "./named-only-summary.js";
 import { sourceIdsForCall } from "./named.js";
 import { operatorReach } from "./operator-reach.js";
 import { foldSourceRefs } from "./refs.js";
-import { matchRepositorySpaces, type RepoMatchCandidate, type RepoMatchResult } from "./repos.js";
+import { formatRepoTarget, matchRepositorySpaces, type RepoMatchCandidate, type RepoMatchResult } from "./repos.js";
 import { spaceLabelsOf, withSpaceRefs } from "./space-refs.js";
 import type { ContextSearchCallerPolicy, FanOutQuery } from "./types.js";
 import { unsearchableEntries } from "./unsearchable.js";
@@ -87,6 +88,8 @@ export type PolicySources = {
   namedSourceIds: ReadonlySet<string>;
   /** Outcome of each repository name passed in `repos`, in call order. */
   repoMatches?: readonly RepoMatchResult[];
+  /** Repository label (`owner/repo`, or `owner/repo@branch` when multiple branches exist) for each planned repository Fold source. */
+  repositoryLabels: ReadonlyMap<string, string>;
   /** Each registered Fold source's id with the name answers show it by. */
   sourceRefs: ReadonlyMap<string, string>;
   /** Each memory space's shown name with its title beside it, as lists show it (`spaceLabelsOf`). */
@@ -346,6 +349,7 @@ export function resolvePolicySources(
         : classifyNamedOnlyKinds(filteredNamedOnlyIds, resourceSnapshot);
 
   const priorityNamedIds = new Set([...(pinned ? (named ?? []) : []), ...matchedRepoSourceIds]);
+  const repositoryLabels = repositoryLabelsForSources(foldSources);
   return {
     kind: "allowed",
     projectScope,
@@ -365,9 +369,49 @@ export function resolvePolicySources(
     ...(sourceNote ? { sourceNote } : {}),
     namedSourceIds: new Set(foldSources.filter((source) => priorityNamedIds.has(source.id)).map((s) => s.id)),
     ...(repoMatches.length > 0 ? { repoMatches } : {}),
+    repositoryLabels,
     sourceRefs,
     spaceLabels,
   };
+}
+
+/**
+ * Label every planned Fold source that indexes a repository memory space:
+ * `owner/repo`, or `owner/repo@branch` when multiple connected spaces share
+ * the same `owner/repo`. Covers repos reached via `repos`, `sources`, or
+ * automatic project sources; trimmed and refused sources are already absent.
+ */
+function repositoryLabelsForSources(foldSources: readonly ContextSource[]): ReadonlyMap<string, string> {
+  if (foldSources.length === 0) {
+    return new Map();
+  }
+  let connected: ConnectedMemorySpace[];
+  try {
+    connected = listConnectedMemorySpaces();
+  } catch {
+    return new Map();
+  }
+  const repoSpaces = connected.filter((space) => space.kind === "repository");
+  if (repoSpaces.length === 0) {
+    return new Map();
+  }
+  const countsByName = new Map<string, number>();
+  for (const space of repoSpaces) {
+    const key = repositoryName(space.repository).toLowerCase();
+    countsByName.set(key, (countsByName.get(key) ?? 0) + 1);
+  }
+  const plannedIds = new Set(foldSources.map((source) => source.id));
+  const labels = new Map<string, string>();
+  for (const space of repoSpaces) {
+    if (!plannedIds.has(space.indexSource)) {
+      continue;
+    }
+    const key = repositoryName(space.repository).toLowerCase();
+    const label =
+      (countsByName.get(key) ?? 0) > 1 ? formatRepoTarget(space.repository) : repositoryName(space.repository);
+    labels.set(space.indexSource, label);
+  }
+  return labels;
 }
 
 /**

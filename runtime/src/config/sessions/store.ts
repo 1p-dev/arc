@@ -1784,6 +1784,7 @@ function changedPluginSessionState(
   placeChanged: string[];
   revived: string[];
   stampChanged: boolean;
+  searchedReposChanged: boolean;
 } {
   if (!existing) {
     return {
@@ -1794,6 +1795,7 @@ function changedPluginSessionState(
       placeChanged: [],
       revived: [],
       stampChanged: false,
+      searchedReposChanged: false,
     };
   }
   // A drop is not the only way a stale snapshot loses an intentional change.
@@ -1878,6 +1880,9 @@ function changedPluginSessionState(
     // most worker turns: kept like the rest, but a stale snapshot of it is
     // routine, so it is kept without the warning.
     stampChanged: existing.lastReportedAt !== next.lastReportedAt,
+    // Repository memory spaces answered mid-run by `context_search`: kept
+    // silently like `lastReportedAt`, since a run-start snapshot routinely lacks them.
+    searchedReposChanged: !isDeepStrictEqual(existing.searchedRepos, next.searchedRepos),
   };
 }
 
@@ -1922,11 +1927,18 @@ async function persistResolvedSessionEntry(params: {
       changed.hydratedChanged ||
       changed.placeChanged.length > 0 ||
       changed.revived.length > 0;
-    if (changed.stampChanged && !warned && params.resolved.existing) {
-      // Only the stamp: the live row's, present or absent.
-      const { lastReportedAt: _stale, ...rest } = next;
-      const live = params.resolved.existing.lastReportedAt;
-      next = live === undefined ? rest : { ...rest, lastReportedAt: live };
+    if ((changed.stampChanged || changed.searchedReposChanged) && !warned && params.resolved.existing) {
+      // Routine mid-run bookkeeping: keep the live row's values, present or absent.
+      if (changed.stampChanged) {
+        const { lastReportedAt: _stale, ...rest } = next;
+        const live = params.resolved.existing.lastReportedAt;
+        next = live === undefined ? rest : { ...rest, lastReportedAt: live };
+      }
+      if (changed.searchedReposChanged) {
+        const { searchedRepos: _stale, ...rest } = next;
+        const live = params.resolved.existing.searchedRepos;
+        next = live === undefined ? rest : { ...rest, searchedRepos: live };
+      }
     }
     if (warned) {
       // A writer that did NOT declare intent to change plugin state is about

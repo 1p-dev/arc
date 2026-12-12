@@ -98,15 +98,17 @@ describe("SessionEntry cache fields", () => {
     });
   });
 
-  it("clears the hydration record and harness account pins on reset", () => {
+  it("clears the hydration record, searched repos and harness account pins on reset", () => {
     const reset = resetSessionConversationAccounting({
       compactionCount: 0,
       hydrated: { compactionCount: 0, skills: { "skill-a": "d1" }, notes: { "notes/x.md": "h1" } },
+      searchedRepos: ["1p-dev/arc"],
       harnessAccounts: { anthropic: { profileId: "anthropic:d4", at: 2 } },
     });
 
     expect(reset.compactionCount).toBe(0);
     expect(reset.hydrated).toBeUndefined();
+    expect(reset.searchedRepos).toBeUndefined();
     expect(reset.harnessAccounts).toBeUndefined();
   });
 });

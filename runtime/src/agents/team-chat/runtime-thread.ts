@@ -4,6 +4,13 @@ import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { callGateway } from "../../gateway/call.js";
+import {
+  extractInlineUserTextForLimit,
+  formatAgentInlineUserTurnRejection,
+  getInlineUserTurnRejection,
+  INLINE_USER_TURN_LIMIT_BYTES,
+  InlineUserTurnRejectedError,
+} from "../../gateway/inline-user-turn-limit.js";
 import { stampReportToLead } from "../../gateway/session-report-stamp.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { formatErrorMessage } from "../../infra/errors.js";
@@ -13,6 +20,13 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import {
+  appendReposSearchedLine,
+  neutralizeForgedReposSearchedLines,
+  reposSearchedFooterBytes,
+  shouldAppendReposSearchedLine,
+  stripReposSearchedFooter,
+} from "../../search/searched-repos-record.js";
 import { wrapExternalContent } from "../../security/external-content.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
 import {
@@ -43,6 +57,7 @@ import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "..
 import { type ScheduledJobsCarrier, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
 import type { PlacementAnswer, PlacementRequest, TeamRef } from "../../teams/placement/types.js";
 import type { Team } from "../../teams/types.js";
+import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
@@ -1145,6 +1160,49 @@ async function mayReachSession(params: {
   return guard.check(params.holderKey).allowed;
 }
 
+/**
+ * When a worker reports to its own lead (`leadKeyOf`), return the searched
+ * repository list to append on coding sessions (harness, `coding`/`harness`
+ * profile, or `coding-best-practices`/`arc-coding` loaded) and on any session
+ * that actually searched a repository space. Non-coding workers that never
+ * touched a repo get `null` (no line).
+ */
+function resolveTeamChatReposReport(params: {
+  senderSessionKey: string;
+  senderAgentId: string;
+  recipientSessionKey: string;
+  loadSessionEntry: AgentChatToolContext["loadSessionEntry"];
+}): { repos: string[] } | null {
+  let senderEntry: SessionEntry | undefined;
+  try {
+    senderEntry = params.loadSessionEntry(params.senderSessionKey).entry;
+  } catch {
+    return null;
+  }
+  const lead = leadKeyOf(senderEntry);
+  if (!lead || lead.trim().toLowerCase() !== params.recipientSessionKey.trim().toLowerCase()) {
+    return null;
+  }
+  let profileId: string | undefined;
+  try {
+    profileId = resolveAgentProfileId(params.senderAgentId);
+  } catch {
+    profileId = undefined;
+  }
+  if (
+    !shouldAppendReposSearchedLine({
+      sessionKey: params.senderSessionKey,
+      entry: senderEntry,
+      profileId,
+    })
+  ) {
+    return null;
+  }
+  return {
+    repos: Array.isArray(senderEntry?.searchedRepos) ? [...senderEntry.searchedRepos] : [],
+  };
+}
+
 export async function startTeamChatExchange(params: {
   oriented: OrientedThread;
   /** The project a start named for its new chat (`start-project.ts`), already checked. */
@@ -1244,9 +1302,57 @@ export async function startTeamChatExchange(params: {
       ...harnessDriverStamp(oriented.senderSessionKey, oriented.recipientSessionKey),
     };
     const redactedMessage = redactTeamChatMessage(params.message).text;
-    const deliveredMessageText = approvedHookRelay
+    const baseMessageText = approvedHookRelay
       ? wrapRelayedWebhookMessage(redactedMessage, oriented.senderSessionKey)
       : redactedMessage;
+    const reposReport =
+      !shouldCreateSession && !approvedHookRelay
+        ? resolveTeamChatReposReport({
+            senderSessionKey: oriented.senderSessionKey,
+            senderAgentId: oriented.senderAgentId,
+            recipientSessionKey: oriented.recipientSessionKey,
+            loadSessionEntry: params.context.loadSessionEntry,
+          })
+        : null;
+    let deliveredMessageText = baseMessageText;
+    if (reposReport) {
+      const neutralizedBody = neutralizeForgedReposSearchedLines(baseMessageText).trimEnd();
+      const effectiveLimitBytes = Math.max(
+        1,
+        INLINE_USER_TURN_LIMIT_BYTES - reposSearchedFooterBytes(reposReport.repos),
+      );
+      const inlineBytes = Buffer.byteLength(extractInlineUserTextForLimit(neutralizedBody), "utf8");
+      if (inlineBytes > effectiveLimitBytes) {
+        return {
+          ok: false,
+          result: jsonResult({
+            status: "error",
+            error: formatAgentInlineUserTurnRejection({
+              attemptedBytes: inlineBytes,
+              limitBytes: effectiveLimitBytes,
+            }),
+            threadId: current.threadId,
+            sessionKey: oriented.recipientSessionKey,
+          }),
+        };
+      }
+      deliveredMessageText = appendReposSearchedLine(neutralizedBody, reposReport.repos);
+    } else {
+      const inlineRejection = getInlineUserTurnRejection(baseMessageText, {
+        stripAttachmentManifests: true,
+      });
+      if (inlineRejection) {
+        return {
+          ok: false,
+          result: jsonResult({
+            status: "error",
+            error: formatAgentInlineUserTurnRejection(inlineRejection),
+            threadId: current.threadId,
+            ...(!shouldCreateSession ? { sessionKey: oriented.recipientSessionKey } : {}),
+          }),
+        };
+      }
+    }
 
     // Set once the new session is created and kept: a failure after it (its
     // first message not delivered) still names it.
@@ -1371,7 +1477,12 @@ export async function startTeamChatExchange(params: {
         ok: false,
         result: jsonResult({
           status: "error",
-          error: error instanceof Error ? error.message : String(error),
+          error:
+            error instanceof InlineUserTurnRejectedError
+              ? formatAgentInlineUserTurnRejection(error.details)
+              : error instanceof Error
+                ? error.message
+                : String(error),
           threadId: current.threadId,
           ...(sessionKey ? { sessionKey } : {}),
           ...(holderKey ? { heldBy: holderKey } : {}),
@@ -1435,13 +1546,64 @@ export async function queueTeamChatPost(params: {
       targetSessionKey: oriented.recipientSessionKey,
     });
     const redactedMessage = redactTeamChatMessage(params.message).text;
-    const deliveredPostText = approvedHookRelay
+    const basePostText = approvedHookRelay
       ? wrapRelayedWebhookMessage(redactedMessage, oriented.senderSessionKey)
       : redactedMessage;
-    const postMessagesMatch = (storedMessage: string): boolean =>
-      approvedHookRelay
-        ? normalizeWrappedRelayForCompare(storedMessage) === normalizeWrappedRelayForCompare(deliveredPostText)
-        : storedMessage === deliveredPostText;
+    const reposReport = !approvedHookRelay
+      ? resolveTeamChatReposReport({
+          senderSessionKey: oriented.senderSessionKey,
+          senderAgentId: oriented.senderAgentId,
+          recipientSessionKey: oriented.recipientSessionKey,
+          loadSessionEntry: params.context.loadSessionEntry,
+        })
+      : null;
+    let deliveredPostText = basePostText;
+    if (reposReport) {
+      const neutralizedBody = neutralizeForgedReposSearchedLines(basePostText).trimEnd();
+      const effectiveLimitBytes = Math.max(
+        1,
+        INLINE_USER_TURN_LIMIT_BYTES - reposSearchedFooterBytes(reposReport.repos),
+      );
+      const inlineBytes = Buffer.byteLength(extractInlineUserTextForLimit(neutralizedBody), "utf8");
+      if (inlineBytes > effectiveLimitBytes) {
+        return {
+          ok: false,
+          result: jsonResult({
+            status: "error",
+            error: formatAgentInlineUserTurnRejection({
+              attemptedBytes: inlineBytes,
+              limitBytes: effectiveLimitBytes,
+            }),
+          }),
+        };
+      }
+      deliveredPostText = appendReposSearchedLine(neutralizedBody, reposReport.repos);
+    } else {
+      const postInlineRejection = getInlineUserTurnRejection(basePostText, {
+        stripAttachmentManifests: true,
+      });
+      if (postInlineRejection) {
+        return {
+          ok: false,
+          result: jsonResult({
+            status: "error",
+            error: formatAgentInlineUserTurnRejection(postInlineRejection),
+          }),
+        };
+      }
+    }
+    const postMessagesMatch = (storedMessage: string): boolean => {
+      if (approvedHookRelay) {
+        return normalizeWrappedRelayForCompare(storedMessage) === normalizeWrappedRelayForCompare(deliveredPostText);
+      }
+      if (reposReport) {
+        return (
+          storedMessage === deliveredPostText ||
+          stripReposSearchedFooter(storedMessage) === stripReposSearchedFooter(deliveredPostText)
+        );
+      }
+      return storedMessage === deliveredPostText;
+    };
     if (params.postId) {
       const existing = getTeamChatPost(params.postId);
       if (existing) {
