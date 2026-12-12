@@ -44,7 +44,11 @@ import {
 } from "./navigation-guard.js";
 import { isSnapshotRef } from "./pw-role-snapshot.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
-import { ensureStickySecretFieldTrackerOnPage } from "./secret-fields.js";
+import {
+  ensureStickySecretFieldTrackerOnPage,
+  installStickySecretFieldTrackerInPage,
+  SECRET_AUTOCOMPLETE_TOKENS,
+} from "./secret-fields.js";
 import { getVisualBrowserBackendForCdpUrl, type VisualBrowserBackend } from "./visual-browser-registry.js";
 
 const log = createSubsystemLogger("browser").child("attach");
@@ -381,17 +385,36 @@ export function ensurePageState(page: Page): PageState {
   return state;
 }
 
-function observeContext(context: BrowserContext) {
+const CONTEXT_SECRET_TRACKER_TIMEOUT_MS = 1500;
+
+async function observeContext(context: BrowserContext): Promise<void> {
   if (observedContexts.has(context)) {
     return;
   }
   observedContexts.add(context);
   ensureContextState(context);
 
+  const installTasks: Array<Promise<unknown>> = [];
+  if (typeof context.addInitScript === "function") {
+    const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
+    installTasks.push(context.addInitScript(installStickySecretFieldTrackerInPage, tokens).catch(() => {}));
+  }
+
   for (const page of context.pages()) {
     ensurePageState(page);
+    installTasks.push(ensureStickySecretFieldTrackerOnPage(page).catch(() => {}));
   }
-  context.on("page", (page) => ensurePageState(page));
+  context.on("page", (page) => {
+    ensurePageState(page);
+    void ensureStickySecretFieldTrackerOnPage(page).catch(() => {});
+  });
+
+  if (installTasks.length > 0) {
+    await Promise.race([
+      Promise.all(installTasks),
+      new Promise<void>((resolve) => setTimeout(resolve, CONTEXT_SECRET_TRACKER_TIMEOUT_MS)),
+    ]);
+  }
 }
 
 export function ensureContextState(context: BrowserContext): ContextState {
@@ -404,10 +427,8 @@ export function ensureContextState(context: BrowserContext): ContextState {
   return state;
 }
 
-function observeBrowser(browser: Browser) {
-  for (const context of browser.contexts()) {
-    observeContext(context);
-  }
+async function observeBrowser(browser: Browser): Promise<void> {
+  await Promise.all(browser.contexts().map((context) => observeContext(context)));
 }
 
 async function ensureVisualBrowserAutomationAttached(connected: ConnectedBrowser): Promise<void> {
@@ -566,7 +587,7 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
           markBrowserAgentConnectionAttached(agentProfile, normalized);
         }
         browser.on("disconnected", onDisconnected);
-        observeBrowser(browser);
+        await observeBrowser(browser);
         return connected;
       } catch (err) {
         lastErr = err;
@@ -1075,6 +1096,7 @@ export async function createPageViaPlaywright(opts: { cdpUrl: string; url: strin
 }> {
   const { browser } = await connectBrowser(opts.cdpUrl);
   const context = browser.contexts()[0] ?? (await browser.newContext());
+  await observeContext(context);
   ensureContextState(context);
 
   const page = await context.newPage();

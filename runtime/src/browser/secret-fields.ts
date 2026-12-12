@@ -96,12 +96,15 @@ export type SecretFieldInPageInput = {
 };
 
 /**
- * Installs a zero-trace, idempotent in-page sticky secret-field tracker. Standalone
- * (closes over nothing) so Playwright can register it via `page.addInitScript` and run
- * it on already-loaded frames. Leaves no enumerable globals, makes zero DOM writes,
- * swallows all errors, and observes only `type`/`autocomplete` attribute mutations
- * (never `class`, `style`, `childList`, or `characterData`) so typing and scrolling
- * incur zero observer callbacks.
+ * Installs an idempotent in-page sticky secret-field tracker. Standalone (closes over
+ * nothing) so Playwright can register it via `context.addInitScript` / `page.addInitScript`
+ * and run it on already-loaded frames. Leaves no enumerable or string-keyed `window` globals
+ * (`Object.keys`/`Object.getOwnPropertyNames` unchanged; state lives under a single
+ * non-enumerable, non-configurable, frozen `Symbol.for(...)` property), makes zero DOM writes,
+ * swallows all errors, observes only `type`/`autocomplete` attribute mutations (never `class`,
+ * `style`, `childList`, or `characterData`), and attaches a passive capture-phase `input`
+ * listener using `composedPath()[0]` to mark shadow-DOM and SPA-mounted `-webkit-text-security`
+ * fields on operator input before any snapshot.
  */
 export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
   try {
@@ -112,30 +115,30 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
     }
     const stateKey = Symbol.for("__arcSecretFieldsState__");
     type StickyState = {
-      secrets: WeakSet<Element>;
-      seenNonEmpty: WeakSet<Element>;
-      staticNames: WeakMap<Element, string[]>;
-      observing: boolean;
+      readonly secrets: WeakSet<Element>;
+      readonly seenNonEmpty: WeakSet<Element>;
+      readonly staticNames: WeakMap<Element, string[]>;
+      readonly observedDocs: WeakSet<Document>;
     };
     let state = (win as Record<symbol, StickyState | undefined>)[stateKey];
     if (!state) {
-      state = {
+      state = Object.freeze({
         secrets: new WeakSet<Element>(),
         seenNonEmpty: new WeakSet<Element>(),
         staticNames: new WeakMap<Element, string[]>(),
-        observing: false,
-      };
+        observedDocs: new WeakSet<Document>(),
+      });
       Object.defineProperty(win, stateKey, {
         value: state,
         enumerable: false,
-        configurable: true,
+        configurable: false,
         writable: false,
       });
     }
-    if (state.observing) {
+    if (state.observedDocs.has(doc)) {
       return;
     }
-    state.observing = true;
+    state.observedDocs.add(doc);
 
     const normText = (raw: string | null | undefined): string =>
       typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().toLowerCase() : "";
@@ -221,6 +224,10 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
       if (typeof el.getAttribute !== "function") {
         return;
       }
+      if (state.secrets.has(el)) {
+        recordStaticNamesIfEmpty(el);
+        return;
+      }
       const tag = el.tagName ? el.tagName.toLowerCase() : "";
       const type = (el.getAttribute("type") ?? "").trim().toLowerCase();
       if (
@@ -248,6 +255,24 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
       doc.addEventListener("DOMContentLoaded", scanExisting, { once: true });
     } else {
       scanExisting();
+    }
+
+    if (typeof doc.addEventListener === "function") {
+      doc.addEventListener(
+        "input",
+        (event) => {
+          try {
+            const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+            const target = (path[0] ?? event.target) as Element | null;
+            if (target && target.nodeType === 1) {
+              rememberIfSecret(target);
+            }
+          } catch {
+            // never let exceptions escape to the page
+          }
+        },
+        { capture: true, passive: true },
+      );
     }
 
     if (typeof MutationObserver === "function") {
@@ -310,24 +335,24 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, token
     const host = view ?? globalThis;
     const stateKey = Symbol.for("__arcSecretFieldsState__");
     type StickyState = {
-      secrets: WeakSet<Element>;
-      seenNonEmpty: WeakSet<Element>;
-      staticNames: WeakMap<Element, string[]>;
-      observing: boolean;
+      readonly secrets: WeakSet<Element>;
+      readonly seenNonEmpty: WeakSet<Element>;
+      readonly staticNames: WeakMap<Element, string[]>;
+      readonly observedDocs: WeakSet<Document>;
     };
     let state = (host as Record<symbol, StickyState | undefined>)[stateKey];
     if (!state) {
-      state = {
+      state = Object.freeze({
         secrets: new WeakSet<Element>(),
         seenNonEmpty: new WeakSet<Element>(),
         staticNames: new WeakMap<Element, string[]>(),
-        observing: false,
-      };
+        observedDocs: new WeakSet<Document>(),
+      });
       try {
         Object.defineProperty(host, stateKey, {
           value: state,
           enumerable: false,
-          configurable: true,
+          configurable: false,
           writable: false,
         });
       } catch {
@@ -476,24 +501,24 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
   const host = view ?? globalThis;
   const stateKey = Symbol.for("__arcSecretFieldsState__");
   type StickyState = {
-    secrets: WeakSet<Element>;
-    seenNonEmpty: WeakSet<Element>;
-    staticNames: WeakMap<Element, string[]>;
-    observing: boolean;
+    readonly secrets: WeakSet<Element>;
+    readonly seenNonEmpty: WeakSet<Element>;
+    readonly staticNames: WeakMap<Element, string[]>;
+    readonly observedDocs: WeakSet<Document>;
   };
   let state = (host as Record<symbol, StickyState | undefined>)[stateKey];
   if (!state) {
-    state = {
+    state = Object.freeze({
       secrets: new WeakSet<Element>(),
       seenNonEmpty: new WeakSet<Element>(),
       staticNames: new WeakMap<Element, string[]>(),
-      observing: false,
-    };
+      observedDocs: new WeakSet<Document>(),
+    });
     try {
       Object.defineProperty(host, stateKey, {
         value: state,
         enumerable: false,
-        configurable: true,
+        configurable: false,
         writable: false,
       });
     } catch {
@@ -552,24 +577,24 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
   const host = view ?? globalThis;
   const stateKey = Symbol.for("__arcSecretFieldsState__");
   type StickyState = {
-    secrets: WeakSet<Element>;
-    seenNonEmpty: WeakSet<Element>;
-    staticNames: WeakMap<Element, string[]>;
-    observing: boolean;
+    readonly secrets: WeakSet<Element>;
+    readonly seenNonEmpty: WeakSet<Element>;
+    readonly staticNames: WeakMap<Element, string[]>;
+    readonly observedDocs: WeakSet<Document>;
   };
   let state = (host as Record<symbol, StickyState | undefined>)[stateKey];
   if (!state) {
-    state = {
+    state = Object.freeze({
       secrets: new WeakSet<Element>(),
       seenNonEmpty: new WeakSet<Element>(),
       staticNames: new WeakMap<Element, string[]>(),
-      observing: false,
-    };
+      observedDocs: new WeakSet<Document>(),
+    });
     try {
       Object.defineProperty(host, stateKey, {
         value: state,
         enumerable: false,
-        configurable: true,
+        configurable: false,
         writable: false,
       });
     } catch {
@@ -577,49 +602,107 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
     }
   }
   const doc = element.ownerDocument;
-  if (!state.observing && doc && typeof MutationObserver === "function") {
-    state.observing = true;
+  if (doc && !state.observedDocs.has(doc)) {
+    state.observedDocs.add(doc);
     try {
       const obsTokens = input.tokens;
       const obsHasToken = (attr: string | null | undefined): boolean => {
         const ac = (attr ?? "").trim().toLowerCase();
         return ac !== "" && ac.split(/\s+/).some((token) => obsTokens.includes(token));
       };
-      const observer = new MutationObserver((records) => {
-        try {
-          for (let i = 0; i < records.length; i += 1) {
-            const record = records[i];
-            const target = record.target;
-            if (!target || target.nodeType !== 1) {
-              continue;
+      const obsIsStyled = (el: Element): boolean => {
+        let ts = "";
+        if (view && typeof view.getComputedStyle === "function") {
+          try {
+            const c = view.getComputedStyle(el);
+            ts = (
+              c.getPropertyValue("-webkit-text-security") ||
+              (c as unknown as Record<string, string>).webkitTextSecurity ||
+              ""
+            )
+              .trim()
+              .toLowerCase();
+          } catch {
+            ts = "";
+          }
+        }
+        if (!ts) {
+          const inline = (el.getAttribute("style") ?? "").toLowerCase();
+          const m = /(?:^|;)\s*-webkit-text-security\s*:\s*([^;!]+)/.exec(inline);
+          if (m?.[1]) {
+            ts = m[1].trim();
+          }
+        }
+        return ts !== "" && ts !== "none";
+      };
+      if (typeof doc.addEventListener === "function") {
+        doc.addEventListener(
+          "input",
+          (event) => {
+            try {
+              const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+              const target = (path[0] ?? event.target) as Element | null;
+              if (
+                !target ||
+                target.nodeType !== 1 ||
+                typeof target.getAttribute !== "function" ||
+                state.secrets.has(target)
+              ) {
+                return;
+              }
+              const tTag = target.tagName ? target.tagName.toLowerCase() : "";
+              const tType = (target.getAttribute("type") ?? "").trim().toLowerCase();
+              if (
+                (tTag === "input" && tType === "password") ||
+                obsHasToken(target.getAttribute("autocomplete")) ||
+                obsIsStyled(target)
+              ) {
+                state.secrets.add(target);
+              }
+            } catch {
+              // never let exceptions escape to the page
             }
-            const el = target as Element;
-            const tTag = el.tagName ? el.tagName.toLowerCase() : "";
-            if (record.attributeName === "type") {
-              if (tTag !== "input") {
+          },
+          { capture: true, passive: true },
+        );
+      }
+      if (typeof MutationObserver === "function") {
+        const observer = new MutationObserver((records) => {
+          try {
+            for (let i = 0; i < records.length; i += 1) {
+              const record = records[i];
+              const target = record.target;
+              if (!target || target.nodeType !== 1) {
                 continue;
               }
-              const oldType = (record.oldValue ?? "").trim().toLowerCase();
-              const curType = (el.getAttribute("type") ?? "").trim().toLowerCase();
-              if (oldType === "password" || curType === "password") {
-                state.secrets.add(el);
-              }
-            } else if (record.attributeName === "autocomplete") {
-              if (obsHasToken(record.oldValue) || obsHasToken(el.getAttribute("autocomplete"))) {
-                state.secrets.add(el);
+              const el = target as Element;
+              const tTag = el.tagName ? el.tagName.toLowerCase() : "";
+              if (record.attributeName === "type") {
+                if (tTag !== "input") {
+                  continue;
+                }
+                const oldType = (record.oldValue ?? "").trim().toLowerCase();
+                const curType = (el.getAttribute("type") ?? "").trim().toLowerCase();
+                if (oldType === "password" || curType === "password") {
+                  state.secrets.add(el);
+                }
+              } else if (record.attributeName === "autocomplete") {
+                if (obsHasToken(record.oldValue) || obsHasToken(el.getAttribute("autocomplete"))) {
+                  state.secrets.add(el);
+                }
               }
             }
+          } catch {
+            // never let exceptions escape to the page
           }
-        } catch {
-          // never let exceptions escape to the page
-        }
-      });
-      observer.observe(doc, {
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["type", "autocomplete"],
-        attributeOldValue: true,
-      });
+        });
+        observer.observe(doc, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["type", "autocomplete"],
+          attributeOldValue: true,
+        });
+      }
     } catch {
       // ignore if document cannot be observed
     }

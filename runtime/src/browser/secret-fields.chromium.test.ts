@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { resolveChromiumHeadlessShell } from "./cdp-relay/cdp-relay.test-harness.js";
 import { buildLocateCandidates } from "./locate/candidates.js";
 import { actedLine, stoppedLine } from "./locate/decide.js";
-import { closePlaywrightBrowserConnection, createPageViaPlaywright } from "./pw-session.js";
+import { closePlaywrightBrowserConnection, createPageViaPlaywright, listPagesViaPlaywright } from "./pw-session.js";
 import { coverViaPlaywright } from "./pw-tools-core.cover.js";
 import { clickViaPlaywright, evaluateViaPlaywright, typeViaPlaywright } from "./pw-tools-core.interactions.js";
 import { inspectSecretFieldsViaPlaywright } from "./pw-tools-core.secret-fields.js";
@@ -263,6 +263,53 @@ const LABEL_PREFIX_HTML = `<!doctype html>
 </body>
 </html>`;
 
+/** P3-2 (open shadow DOM), P3-4 (SPA -webkit-text-security own/parent class), and Mu2/Mu3/Mu4/Mu8 fixtures. */
+const SHADOW_AND_SPA_HTML = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Shadow and SPA secret fields</title>
+  <style>
+    .spa-secret { -webkit-text-security: disc; }
+    .spa-parent-secret { -webkit-text-security: circle; }
+    .focus-unmask { -webkit-text-security: disc; }
+  </style>
+</head>
+<body>
+  <div id="shadow-host"></div>
+  <div id="spa-mount"></div>
+  <script>
+    // P3-2 (S1): Open shadow DOM password component with show toggle.
+    const host = document.getElementById("shadow-host");
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML =
+      '<input id="shadow-pw" type="password" aria-label="Shadow key" placeholder="Shadow secret" />' +
+      '<button id="shadow-show" type="button" aria-label="Show shadow">Show shadow</button>';
+    shadow.getElementById("shadow-show").addEventListener("click", () => {
+      shadow.getElementById("shadow-pw").type = "text";
+    });
+
+    // Mount SPA fields AFTER DOMContentLoaded (setTimeout) so scanExisting has already finished.
+    window.__mountSpaFields = () => {
+      const mount = document.getElementById("spa-mount");
+      mount.innerHTML =
+        '<input id="spa-pw" type="password" aria-label="SPA password" placeholder="SPA pw" />' +
+        '<input id="spa-styled-probe" type="text" class="spa-secret" aria-label="SPA styled probe" placeholder="SPA styled" />' +
+        '<input id="spa-styled-own" type="text" class="spa-secret" aria-label="SPA own class" placeholder="Own class" />' +
+        '<div id="spa-parent" class="spa-parent-secret">' +
+        '  <input id="spa-styled-parent" type="text" aria-label="SPA parent class" placeholder="Parent class" />' +
+        '</div>' +
+        '<input id="spa-focus-unmask" type="text" class="focus-unmask" aria-label="Focus unmask" placeholder="Focus unmask" />';
+      // Removing .focus-unmask on focus ensures input & probe both see "none"; only fill-time mark sees "disc".
+      const fu = document.getElementById("spa-focus-unmask");
+      fu.addEventListener("focus", () => {
+        fu.classList.remove("focus-unmask");
+      });
+    };
+  </script>
+</body>
+</html>`;
+
 /** Limit #1 & #2: heavy page (2000 nodes) with page's own MutationObserver and typing/scrolling workload. */
 const HEAVY_PAGE_HTML = `<!doctype html>
 <html>
@@ -314,7 +361,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
     beforeAll(async () => {
       fixture = http.createServer((req, res) => {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        const pathname = req.url ?? "/";
+        const pathname = (req.url ?? "/").split("?")[0];
         if (pathname === "/provider-card") {
           res.end(PROVIDER_CARD_SHOW_HTML);
         } else if (pathname === "/pre-toggled") {
@@ -323,6 +370,8 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           res.end(STYLED_FIELDS_HTML);
         } else if (pathname === "/label-prefix") {
           res.end(LABEL_PREFIX_HTML);
+        } else if (pathname === "/shadow-spa") {
+          res.end(SHADOW_AND_SPA_HTML);
         } else if (pathname === "/heavy") {
           res.end(HEAVY_PAGE_HTML);
         } else {
@@ -752,7 +801,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
     }, 30_000);
 
     it("leaves no visible window/DOM trace, preserves page MutationObserver behaviour, and adds near-zero cost on a heavy page", async () => {
-      // Baseline: clean page with NO sticky secret tracker installed.
+      // Baseline: fresh isolated BrowserContext with NO sticky secret tracker installed.
       const rawBrowser = await chromium.connectOverCDP(cdpUrl);
       let cleanKeys: string[] = [];
       let cleanOwnNames: string[] = [];
@@ -777,6 +826,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           const t0 = performance.now();
           for (let i = 0; i < 100; i += 1) {
             input.value = `typing-${round}-${i}`;
+            input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
             input.className = i % 2 === 0 ? "active" : "idle";
             const row = list.children[i % 200] as HTMLElement | undefined;
             if (row) {
@@ -806,19 +856,23 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         };
       };
       try {
-        const cleanCtx = rawBrowser.contexts()[0] ?? (await rawBrowser.newContext());
-        const cleanPage = await cleanCtx.newPage();
+        const cleanCtx = await rawBrowser.newContext();
         try {
-          await cleanPage.goto(`${fixtureUrl}heavy`);
-          cleanKeys = await cleanPage.evaluate(() => Object.keys(window).sort());
-          cleanOwnNames = await cleanPage.evaluate(() => Object.getOwnPropertyNames(window).sort());
-          cleanBeforeMutations = await cleanPage.evaluate(
-            () => (window as unknown as { __pageMutationCount: number }).__pageMutationCount,
-          );
-          const cleanBench = await cleanPage.evaluate(runHeavyWorkload);
-          baselineMedianMs = cleanBench.medianMs;
+          const cleanPage = await cleanCtx.newPage();
+          try {
+            await cleanPage.goto(`${fixtureUrl}heavy`);
+            cleanKeys = await cleanPage.evaluate(() => Object.keys(window).sort());
+            cleanOwnNames = await cleanPage.evaluate(() => Object.getOwnPropertyNames(window).sort());
+            cleanBeforeMutations = await cleanPage.evaluate(
+              () => (window as unknown as { __pageMutationCount: number }).__pageMutationCount,
+            );
+            const cleanBench = await cleanPage.evaluate(runHeavyWorkload);
+            baselineMedianMs = cleanBench.medianMs;
+          } finally {
+            await cleanPage.close().catch(() => {});
+          }
         } finally {
-          await cleanPage.close().catch(() => {});
+          await cleanCtx.close().catch(() => {});
         }
       } finally {
         await rawBrowser.close().catch(() => {});
@@ -881,6 +935,125 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       console.info(
         `[secret-fields heavy-page bench] nodes=2000 baselineMs=${baselineMedianMs.toFixed(2)} trackedMs=${bench.medianMs.toFixed(2)} addedMs=${addedMs.toFixed(2)} filterCallbacks=${bench.filterCallbacks} pageMutations=${bench.pageMutations}`,
       );
+    }, 30_000);
+
+    it("masks an operator-opened tab filled and shown via raw CDP before any agent call (P2-1 G1)", async () => {
+      // Simulate the operator opening a new tab directly in the browser (raw connectOverCDP),
+      // typing a key and pressing Show without any agent call touching that tab first.
+      const rawBrowser = await chromium.connectOverCDP(cdpUrl);
+      const markerUrl = `${fixtureUrl}provider-card?op=g1`;
+      let opPage: Awaited<ReturnType<ReturnType<typeof rawBrowser.contexts>[number]["newPage"]>> | undefined;
+      try {
+        const ctx = rawBrowser.contexts()[0] ?? (await rawBrowser.newContext());
+        opPage = await ctx.newPage();
+        await opPage.goto(markerUrl);
+        await opPage.fill("#card-api-key", SYNTHETIC_SK);
+        await opPage.click("#reveal-btn");
+        expect(await opPage.getAttribute("#card-api-key", "type")).toBe("text");
+
+        const pages = await listPagesViaPlaywright({ cdpUrl });
+        const opTab = pages.find((p) => p.url === markerUrl);
+        expect(opTab?.targetId).toBeDefined();
+        const opTargetId = opTab!.targetId;
+
+        const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: opTargetId });
+        expect(rawAi.snapshot).toContain(SYNTHETIC_SK);
+
+        const probe: SecretFieldProbe = async (refs, tab, texts) =>
+          (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? opTargetId, refs, texts })).details;
+        const maskedAi = await maskSecretValues(rawAi.snapshot, probe, opTargetId);
+        expect(maskedAi.snapshot).not.toContain(SYNTHETIC_SK);
+        expect(maskedAi.snapshot).not.toContain(SYNTHETIC_SK.slice(0, 8));
+        expect(maskedAi.snapshot).toContain('textbox "API key"');
+        expect(maskedAi.snapshot).toContain("- text: [masked]");
+
+        const aria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: opTargetId });
+        const ariaJson = JSON.stringify(aria);
+        expect(ariaJson).not.toContain(SYNTHETIC_SK);
+        expect(ariaJson).not.toContain(SYNTHETIC_SK.slice(0, 8));
+      } finally {
+        await opPage?.close().catch(() => {});
+        await rawBrowser.close().catch(() => {});
+      }
+    }, 30_000);
+
+    it("masks open shadow-DOM passwords (S1), SPA-mounted passwords toggled pre-look (Mu2), page-filled styled fields (Mu3), SPA class-removed styled fields (C3/C4), and focus-unmasked agent fills (Mu4/Mu8)", async () => {
+      const rawBrowser = await chromium.connectOverCDP(cdpUrl);
+      const markerUrl = `${fixtureUrl}shadow-spa?case=all`;
+      let tabPage: Awaited<ReturnType<ReturnType<typeof rawBrowser.contexts>[number]["newPage"]>> | undefined;
+      try {
+        const ctx = rawBrowser.contexts()[0] ?? (await rawBrowser.newContext());
+        tabPage = await ctx.newPage();
+        await tabPage.goto(markerUrl);
+
+        // 1. P3-2 (S1): operator types into open shadow-DOM password and toggles Show before any agent call.
+        const shadowKey = ["sk", "test", "shadow11223344556677889900aabbcc"].join("-"); // secret-scan-ok: synthetic test key
+        await tabPage.locator("#shadow-host >> #shadow-pw").fill(shadowKey);
+        await tabPage.locator("#shadow-host >> #shadow-show").click();
+
+        // Mount SPA fields AFTER DOMContentLoaded (scanExisting has already finished).
+        await tabPage.evaluate(() => (window as unknown as { __mountSpaFields: () => void }).__mountSpaFields());
+
+        // 2. Mu2: SPA-mounted password set via DOM .value (no input event, no agent fill), then type flipped to text.
+        const spaPwKey = ["sk", "test", "spapw99887766554433221100ddeeff"].join("-"); // secret-scan-ok: synthetic test key
+        await tabPage.evaluate((val) => {
+          const el = document.getElementById("spa-pw") as HTMLInputElement;
+          el.value = val;
+          el.type = "text";
+        }, spaPwKey);
+
+        // 3. Mu3: SPA-mounted -webkit-text-security field filled via DOM .value (no input event, no agent fill), still styled.
+        const spaProbeKey = ["AIza", "SySpaProbe1234567890abcdefghijkl"].join(""); // secret-scan-ok: synthetic test key
+        await tabPage.evaluate((val) => {
+          (document.getElementById("spa-styled-probe") as HTMLInputElement).value = val;
+        }, spaProbeKey);
+
+        // 4. P3-4 (C3 & C4): operator types into SPA-mounted own-class and parent-class styled fields, then removes classes pre-look.
+        const spaOwnKey = "11223344556677889900aabbccddeeff11223344"; // secret-scan-ok: synthetic test key
+        const spaParentKey = "ffeeddccbbaa00998877665544332211ffeeddcc"; // secret-scan-ok: synthetic test key
+        await tabPage.locator("#spa-styled-own").fill(spaOwnKey);
+        await tabPage.locator("#spa-styled-parent").fill(spaParentKey);
+        await tabPage.evaluate(() => {
+          document.getElementById("spa-styled-own")?.classList.remove("spa-secret");
+          document.getElementById("spa-parent")?.classList.remove("spa-parent-secret");
+        });
+
+        const pages = await listPagesViaPlaywright({ cdpUrl });
+        const spaTab = pages.find((p) => p.url === markerUrl);
+        expect(spaTab?.targetId).toBeDefined();
+        const spaTargetId = spaTab!.targetId;
+
+        // 5. Mu4 & Mu8: agent fills a styled field whose focus handler removes -webkit-text-security before input/probe fire.
+        const focusUnmaskKey = ["sk", "test", "focusunmask0123456789abcdef0123"].join("-"); // secret-scan-ok: synthetic test key
+        await typeViaPlaywright({
+          cdpUrl,
+          targetId: spaTargetId,
+          selector: "#spa-focus-unmask",
+          text: focusUnmaskKey,
+        });
+
+        const allSecrets = [shadowKey, spaPwKey, spaProbeKey, spaOwnKey, spaParentKey, focusUnmaskKey];
+        const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: spaTargetId });
+        for (const secret of allSecrets) {
+          expect(rawAi.snapshot).toContain(secret);
+        }
+
+        const probe: SecretFieldProbe = async (refs, tab, texts) =>
+          (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? spaTargetId, refs, texts })).details;
+        const maskedAi = await maskSecretValues(rawAi.snapshot, probe, spaTargetId);
+        const aria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: spaTargetId });
+        const ariaJson = JSON.stringify(aria);
+
+        for (const secret of allSecrets) {
+          expect(maskedAi.snapshot).not.toContain(secret);
+          expect(maskedAi.snapshot).not.toContain(secret.slice(0, 8));
+          expect(ariaJson).not.toContain(secret);
+          expect(ariaJson).not.toContain(secret.slice(0, 8));
+        }
+      } finally {
+        await tabPage?.close().catch(() => {});
+        await rawBrowser.close().catch(() => {});
+      }
     }, 30_000);
   },
 );

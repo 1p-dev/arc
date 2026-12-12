@@ -286,7 +286,7 @@ describe("rich in-page secret inspection never returns or logs values", () => {
     });
   });
 
-  it("leaves no enumerable or string-keyed properties on its host window", () => {
+  it("leaves no enumerable or string-keyed properties on its host window and freezes the symbol state", () => {
     const fakeWin: Record<string, unknown> = {};
     const field = {
       tagName: "INPUT",
@@ -303,5 +303,10 @@ describe("rich in-page secret inspection never returns or logs values", () => {
 
     expect(Object.keys(fakeWin)).toEqual(keysBefore);
     expect(Object.getOwnPropertyNames(fakeWin)).toEqual(namesBefore);
+
+    const sym = Symbol.for("__arcSecretFieldsState__");
+    const desc = Object.getOwnPropertyDescriptor(fakeWin, sym);
+    expect(desc).toMatchObject({ enumerable: false, configurable: false, writable: false });
+    expect(Object.isFrozen(desc?.value)).toBe(true);
   });
 });
