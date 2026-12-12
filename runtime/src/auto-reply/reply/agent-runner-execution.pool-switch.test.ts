@@ -10,7 +10,7 @@ import {
   makeModelFallbackCfg,
   resetModelFallbackFixture,
 } from "../../agents/test-helpers/model-fallback-config-fixture.js";
-import { updateSessionStoreEntry } from "../../config/sessions/store.js";
+import { mutateSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import type { TemplateContext } from "../templating.js";
@@ -106,10 +106,10 @@ describe("runAgentTurnWithFallback: mid-turn pool refresh on ModelSwitchRequest 
       authProfileOverrideSource: "auto",
     } as SessionEntry;
 
-    await updateSessionStoreEntry({
+    await mutateSessionStoreEntry({
       storePath,
       sessionKey,
-      update: async () => initialEntry,
+      mutate: () => initialEntry,
     });
 
     const calls: Array<{
@@ -129,11 +129,12 @@ describe("runAgentTurnWithFallback: mid-turn pool refresh on ModelSwitchRequest 
       });
       if (calls.length === 1) {
         // Mid-turn assign_pool(session, "g1") updates sessions.db; activeSessionEntry snapshot stays stale.
-        await updateSessionStoreEntry({
+        await mutateSessionStoreEntry({
           storePath,
           sessionKey,
-          update: async (existing) => ({
+          mutate: (existing) => ({
             ...existing,
+            sessionId: existing?.sessionId ?? sessionId,
             poolId: "g1",
             poolAssignedBy: "agent",
             updatedAt: Date.now(),
