@@ -195,3 +195,36 @@ export function resolveProjectScope({
     lastProjectId: projectId,
   };
 }
+
+export type NewChatProjectScope = {
+  enabled: boolean;
+  allProjects: boolean;
+  scopeProjectId: string | undefined;
+  lastProjectId?: string;
+};
+
+/**
+ * The concrete non-default project a new chat or browser call started from `/`
+ * belongs to.
+ *
+ * When a concrete project is selected, it uses that project. Under All
+ * projects, `/` still opens new chats and calls in `lastProjectId` (the
+ * last-used project) so defaulting the sidebar to All projects does not change
+ * where new chats land or what routing/pool the composer displays (T-1212).
+ * Returns `undefined` when Projects is disabled or the target is the Default
+ * Project (where no stamp is needed and routing resolves against Default
+ * Project).
+ */
+export function resolveNewChatProjectId(
+  scope: NewChatProjectScope | null | undefined,
+  defaultProjectId: string,
+): string | undefined {
+  if (!scope || !scope.enabled) return undefined;
+  const candidate = !scope.allProjects
+    ? scope.scopeProjectId
+    : scope.lastProjectId;
+  if (!usableProjectId(candidate) || candidate === defaultProjectId) {
+    return undefined;
+  }
+  return candidate;
+}

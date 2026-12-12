@@ -19,7 +19,12 @@ const state = vi.hoisted(() => {
     gateway,
     toast: { success: vi.fn(), error: vi.fn() },
     /** What ProjectContext says; null is no provider at all. */
-    project: null as null | { enabled: boolean; allProjects: boolean; scopeProjectId: string | undefined },
+    project: null as null | {
+      enabled: boolean;
+      allProjects: boolean;
+      scopeProjectId: string | undefined;
+      lastProjectId?: string;
+    },
   };
 });
 
@@ -291,9 +296,30 @@ describe("ChatModelContext: the chat's account pool", () => {
       ).toBe(true),
     );
     first.unmount();
-    // Anywhere else the chat has no project of its own, so the runtime is not told one.
+    // Under All projects, a new chat from `/` lands in `lastProjectId` (T-1212),
+    // so the composer's routing/pool lookup asks about `lastProjectId` too.
+    state.gateway.request.mockClear();
+    state.project = {
+      enabled: true,
+      allProjects: true,
+      scopeProjectId: undefined,
+      lastProjectId: "p-local-one",
+    };
+    const allProjectsWithLast = mount();
+    await waitFor(() =>
+      expect(asked().some((context) => context.projectId === "p-local-one")).toBe(true),
+    );
+    allProjectsWithLast.unmount();
+
+    // Anywhere else the chat has no non-default project of its own, so the runtime is not told one.
     for (const project of [
       { enabled: true, allProjects: true, scopeProjectId: "p-local-one" },
+      {
+        enabled: true,
+        allProjects: true,
+        scopeProjectId: undefined,
+        lastProjectId: "00000000-0000-0000-0000-000000000000",
+      },
       { enabled: false, allProjects: false, scopeProjectId: "p-local-one" },
       { enabled: true, allProjects: false, scopeProjectId: "00000000-0000-0000-0000-000000000000" },
       { enabled: true, allProjects: false, scopeProjectId: undefined },

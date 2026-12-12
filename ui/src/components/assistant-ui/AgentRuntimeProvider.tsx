@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { newChatSessionKey } from "@/lib/harness-agents";
+import { resolveNewChatProjectId } from "@/lib/project-scope";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -493,16 +494,16 @@ export function AgentRuntimeProvider({
   // that chat received. The gateway then offers it to the other instance.
   const uploadAgentId = remoteAgent ? (roster.find((agent) => agent.isDefault)?.id ?? agentName) : agentName;
   const stampNewChatProject = useCallback(() => {
-    // Under All projects, `/` still starts a new chat in `lastProjectId` (the
-    // last-used project) so opening `/` does not change landing behaviour while
-    // the sidebar stays on All projects (T-1212).
-    const targetProjectId = !allProjects ? scopeProjectId : lastProjectId;
-    if (
-      !sessionKey &&
-      projectsEnabled &&
-      targetProjectId &&
-      targetProjectId !== DEFAULT_PROJECT_ID
-    ) {
+    const targetProjectId = resolveNewChatProjectId(
+      {
+        enabled: projectsEnabled,
+        allProjects,
+        scopeProjectId,
+        lastProjectId,
+      },
+      DEFAULT_PROJECT_ID,
+    );
+    if (!sessionKey && targetProjectId) {
       void stampSessionProject(gateway, effectiveKey, targetProjectId).catch(() => {});
     }
   }, [allProjects, effectiveKey, gateway, lastProjectId, projectsEnabled, scopeProjectId, sessionKey]);

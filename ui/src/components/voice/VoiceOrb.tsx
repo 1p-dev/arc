@@ -19,6 +19,8 @@ import {
   type SessionOverridesDraft,
 } from "@/contexts/ChatModelContext";
 import { useProjectOptional } from "@/contexts/ProjectContext";
+import { resolveNewChatProjectId } from "@/lib/project-scope";
+import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import type { VoiceSetupNeed } from "./voiceRepairRequest";
 import { useGateway } from "@/gateway/hooks";
@@ -524,8 +526,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   }, []);
 
   const { settings: form, update: updateVoiceSettings } = useVoiceSettings();
-  // A new call's chat is filed in the sidebar's project, as a new text chat is (none under All projects).
-  const callProjectId = useProjectOptional()?.scopeProjectId;
+  // A new call's chat is filed in the same project as a new text chat
+  // (`resolveNewChatProjectId`, shared with AgentRuntimeProvider and ChatModelContext).
+  const callProjectId = resolveNewChatProjectId(useProjectOptional(), DEFAULT_PROJECT_ID);
   // Read through a ref inside the client factory: the client is built once per
   // call, and must not be rebuilt just because the mic preference changed
   // (`setInputDevice` applies that to the live call instead).
