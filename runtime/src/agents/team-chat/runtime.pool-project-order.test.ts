@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PoolAssignRequestChange } from "../../canon/permission-requests-pool-assign.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { SessionsPatchParams } from "../../gateway/protocol/index.js";
@@ -18,7 +19,6 @@ import {
   setSystemAgentIds,
   updateProject,
 } from "../../projects/store.js";
-import type { PoolAssignRequestChange } from "../../canon/permission-requests-pool-assign.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
 import { writeAccountPool } from "../routing/pools-store.js";
 import { grantPoolSpawn, setRoutingDbPathForTests } from "../routing/store.js";

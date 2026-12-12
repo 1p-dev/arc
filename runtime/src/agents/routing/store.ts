@@ -2011,10 +2011,11 @@ export function redeemPoolSpawnGrant(
   if (row) {
     return { coversChildren: row.covers_children !== 0 };
   }
-  stmt(
-    s,
-    `DELETE FROM routing_pool_spawn_grants WHERE parent_session_key = ? AND pool_id = ? AND expires_at <= ?`,
-  ).run(key, pool, now);
+  stmt(s, `DELETE FROM routing_pool_spawn_grants WHERE parent_session_key = ? AND pool_id = ? AND expires_at <= ?`).run(
+    key,
+    pool,
+    now,
+  );
   return undefined;
 }
 
