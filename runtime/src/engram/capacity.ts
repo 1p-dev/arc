@@ -1,4 +1,5 @@
 import { resolveAgentDir } from "../agents/agent-scope.js";
+import { resolveContextTokensForModel } from "../agents/context.js";
 import { hasAvailableAuthForProvider } from "../agents/model-auth.js";
 import { splitTrailingAuthProfile } from "../agents/model-ref-profile.js";
 import { normalizeProviderId, parseModelRef } from "../agents/model-selection.js";
@@ -32,6 +33,74 @@ export type EngramProviderReadinessDependencies = {
   resolveAgentDir?: typeof resolveAgentDir;
   hasAvailableAuthForProvider?: typeof hasAvailableAuthForProvider;
 };
+
+export const ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS = 200_000;
+
+export type EngramContextWindowDependencies = {
+  loadConfig?: typeof loadConfig;
+  resolveRoute?: typeof resolveRoute;
+  resolveContextTokensForModel?: typeof resolveContextTokensForModel;
+};
+
+/**
+ * Effective context window for Engram's sleep route: the smallest window across
+ * the primary model and every configured fallback, so a run that falls back to
+ * a smaller model cannot overflow either. Any model whose window is unknown
+ * uses the conservative 200k default (still subject to `agents.defaults.contextTokens`).
+ */
+export function getEngramRouteContextWindowTokens(dependencies: EngramContextWindowDependencies = {}): number {
+  try {
+    const cfg = (dependencies.loadConfig ?? loadConfig)();
+    const route = (dependencies.resolveRoute ?? resolveRoute)({
+      cfg,
+      context: { agentId: "engram", scope: "sleep" },
+    });
+    const resolveWindow = dependencies.resolveContextTokensForModel ?? resolveContextTokensForModel;
+    const rawCap = cfg.agents?.defaults?.contextTokens;
+    const contextTokensCap = typeof rawCap === "number" && Number.isFinite(rawCap) && rawCap > 0 ? rawCap : undefined;
+    const refs: Array<{ provider: string; model: string }> = [];
+    if (route.primary) {
+      refs.push({ provider: route.primary.provider, model: route.primary.model });
+    }
+    for (const fallback of route.fallbacks) {
+      const parsed = parseModelRef(splitTrailingAuthProfile(fallback).model, route.primary?.provider, cfg);
+      if (parsed) {
+        refs.push({ provider: parsed.provider, model: parsed.model });
+      }
+    }
+    if (refs.length === 0) {
+      return contextTokensCap !== undefined
+        ? Math.min(ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS, Math.trunc(contextTokensCap))
+        : ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS;
+    }
+    const windows: number[] = [];
+    for (const ref of refs) {
+      const windowSize = resolveWindow({
+        cfg,
+        provider: ref.provider,
+        model: ref.model,
+        ...(contextTokensCap !== undefined ? { contextTokensCap } : {}),
+        fallbackContextTokens: ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS,
+        allowAsyncLoad: false,
+      });
+      if (typeof windowSize === "number" && Number.isFinite(windowSize) && windowSize > 0) {
+        windows.push(Math.trunc(windowSize));
+      } else {
+        windows.push(
+          contextTokensCap !== undefined
+            ? Math.min(ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS, Math.trunc(contextTokensCap))
+            : ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS,
+        );
+      }
+    }
+    if (windows.length > 0) {
+      return Math.min(...windows);
+    }
+  } catch {
+    // Fall back to the conservative 200k default when routing/config lookup fails.
+  }
+  return ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS;
+}
 
 const PROVIDER_WAIT_REASON = "Engram is waiting for a connected model provider.";
 

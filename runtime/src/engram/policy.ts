@@ -1,7 +1,33 @@
 import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../memory-spaces/provider.js";
 import type { EngramMemorySettings, EngramPendingWork, EngramQueueReason } from "./types.js";
 
-const MINIMUM_START_INTERVAL_MINUTES = 60;
+export const ENGRAM_MINIMUM_START_INTERVAL_MINUTES = 60;
+const MINIMUM_START_INTERVAL_MINUTES = ENGRAM_MINIMUM_START_INTERVAL_MINUTES;
+
+export const ENGRAM_BATCH_REFERENCE_CONTEXT_TOKENS = 200_000;
+export const ENGRAM_BATCH_BASE_MAX_ITEMS = 25;
+export const ENGRAM_BATCH_MIN_ITEMS = 5;
+export const ENGRAM_BATCH_MAX_ITEMS = 75;
+export const ENGRAM_BATCH_BASE_MAX_BYTES = 128 * 1024;
+export const ENGRAM_BATCH_MIN_BYTES = 32 * 1024;
+export const ENGRAM_BATCH_MAX_BYTES = 384 * 1024;
+/** Conservative per-item byte estimate when a pending key carries no size (e.g. organize-once or stub adapter). */
+export const ENGRAM_BATCH_UNKNOWN_ITEM_ESTIMATE_BYTES = 4 * 1024;
+
+export type EngramAdmissionBudget = {
+  maxItems: number;
+  maxBytes: number;
+  contextWindowTokens: number;
+};
+
+export type EngramAdmissionBatch = {
+  pending: EngramPendingWork;
+  truncated: boolean;
+  totalOrdinaryItems: number;
+  admittedOrdinaryItems: number;
+  admittedBytes: number;
+  totalPendingInboxFiles: number;
+};
 
 export const ENGRAM_PERIODIC_CLEANUP_PENDING_KEY = "cleanup:periodic";
 export const ENGRAM_PERIODIC_CLEANUP_SUCCESS_INTERVAL = 15;
@@ -174,4 +200,113 @@ export function verifiedEngramProgress(before: readonly string[], after: readonl
   const admitted = new Set(before);
   const admittedStillPending = after.filter((key) => admitted.has(key));
   return admittedStillPending.length < before.length;
+}
+
+/**
+ * Bound one Engram run's admitted item count and total inbox/zone bytes against
+ * the routed model's context window. Scaled from a 200k reference (25 items /
+ * 128 KiB) up to a 3x cap (75 items / 384 KiB at >=600k, e.g. 1M models) and
+ * down to 0.25x (5 items / 32 KiB) for smaller windows.
+ */
+export function resolveEngramAdmissionBudget(contextWindowTokens: number | undefined): EngramAdmissionBudget {
+  const resolvedTokens =
+    typeof contextWindowTokens === "number" && Number.isFinite(contextWindowTokens) && contextWindowTokens > 0
+      ? Math.trunc(contextWindowTokens)
+      : ENGRAM_BATCH_REFERENCE_CONTEXT_TOKENS;
+  const scale = Math.min(3, Math.max(0.25, resolvedTokens / ENGRAM_BATCH_REFERENCE_CONTEXT_TOKENS));
+  const maxItems = Math.min(
+    ENGRAM_BATCH_MAX_ITEMS,
+    Math.max(ENGRAM_BATCH_MIN_ITEMS, Math.floor(ENGRAM_BATCH_BASE_MAX_ITEMS * scale)),
+  );
+  const maxBytes = Math.min(
+    ENGRAM_BATCH_MAX_BYTES,
+    Math.max(ENGRAM_BATCH_MIN_BYTES, Math.floor(ENGRAM_BATCH_BASE_MAX_BYTES * scale)),
+  );
+  return {
+    maxItems,
+    maxBytes,
+    /* secret-scan-ok -- context window token count */ contextWindowTokens: resolvedTokens,
+  };
+}
+
+function isCleanupPendingKey(key: string): boolean {
+  return key === MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY || key === ENGRAM_PERIODIC_CLEANUP_PENDING_KEY;
+}
+
+/**
+ * Select one deterministic FIFO batch of ordinary pending items within `budget`,
+ * retaining any due cleanup keys alongside it. Always admits at least one
+ * ordinary item when any exists so a single large file (<=1 MiB) never wedges
+ * a Memory Space.
+ */
+export function selectEngramAdmissionBatch(
+  pending: EngramPendingWork,
+  budget: EngramAdmissionBudget,
+): EngramAdmissionBatch {
+  const seen = new Set<string>();
+  const cleanupKeys: string[] = [];
+  const ordinaryKeys: string[] = [];
+  for (const key of pending.pendingKeys) {
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    if (isCleanupPendingKey(key)) {
+      cleanupKeys.push(key);
+    } else {
+      ordinaryKeys.push(key);
+    }
+  }
+
+  const sizeByKey = new Map<string, number>();
+  for (const entry of pending.inboxEntries ?? []) {
+    sizeByKey.set(`inbox:${entry.name}`, Math.max(0, entry.sizeBytes));
+  }
+
+  const selectedOrdinary: string[] = [];
+  let admittedBytes = 0;
+  for (const key of ordinaryKeys) {
+    const itemBytes = sizeByKey.get(key) ?? ENGRAM_BATCH_UNKNOWN_ITEM_ESTIMATE_BYTES;
+    if (selectedOrdinary.length === 0) {
+      selectedOrdinary.push(key);
+      admittedBytes += itemBytes;
+      continue;
+    }
+    if (selectedOrdinary.length + 1 > budget.maxItems || admittedBytes + itemBytes > budget.maxBytes) {
+      break;
+    }
+    selectedOrdinary.push(key);
+    admittedBytes += itemBytes;
+  }
+
+  const admittedKeys = [...selectedOrdinary, ...cleanupKeys];
+  const admittedSet = new Set(admittedKeys);
+  const admittedInboxCount = selectedOrdinary.filter((key) => key.startsWith("inbox:")).length;
+  const admittedZoneCount = selectedOrdinary.filter((key) => key.startsWith("zone:")).length;
+  const totalInboxCount = Math.max(
+    pending.inboxFiles,
+    pending.inboxEntries?.length ?? 0,
+    ordinaryKeys.filter((key) => key.startsWith("inbox:")).length,
+  );
+  const truncated = selectedOrdinary.length < ordinaryKeys.length;
+
+  return {
+    pending: {
+      hasWork: admittedKeys.length > 0,
+      inboxFiles: admittedInboxCount,
+      pendingKeys: admittedKeys,
+      hasZoneWork: admittedZoneCount > 0,
+      ...(pending.inboxEntries
+        ? {
+            inboxEntries: pending.inboxEntries.filter((entry) => admittedSet.has(`inbox:${entry.name}`)),
+          }
+        : {}),
+      ...(truncated ? { totalPendingInboxFiles: totalInboxCount } : {}),
+    },
+    truncated,
+    totalOrdinaryItems: ordinaryKeys.length,
+    admittedOrdinaryItems: selectedOrdinary.length,
+    admittedBytes,
+    totalPendingInboxFiles: totalInboxCount,
+  };
 }

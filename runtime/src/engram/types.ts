@@ -124,11 +124,22 @@ export type EngramLegacyMemorySpace = {
   faultReason?: string | null;
 };
 
+export type EngramPendingInboxEntry = {
+  /** Path-free direct child filename inside the inbox directory. */
+  name: string;
+  /** Physical file size captured by the pending scan. */
+  sizeBytes: number;
+};
+
 export type EngramPendingWork = {
   hasWork: boolean;
   inboxFiles: number;
   pendingKeys: string[];
   hasZoneWork: boolean;
+  /** Optional per-file inbox sizes captured by the pending walk, for byte-bounded admission. */
+  inboxEntries?: EngramPendingInboxEntry[];
+  /** Total pending inbox count before batch admission trimmed the run's set. */
+  totalPendingInboxFiles?: number;
 };
 
 export const ENGRAM_FAILURE_SCOPES = ["memory_space", "system"] as const;

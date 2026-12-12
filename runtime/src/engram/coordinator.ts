@@ -23,6 +23,7 @@ import {
 import {
   getEngramCapacityDecision,
   getEngramProviderReadinessDecision,
+  getEngramRouteContextWindowTokens,
   type EngramCapacityDecision,
   type EngramProviderReadinessDecision,
 } from "./capacity.js";
@@ -42,9 +43,12 @@ import {
 import { flushEngramFoldNotifications } from "./fold-notify.js";
 import { inspectPendingWithinDeadline, PendingScanDeferrals, type PendingScanResult } from "./pending-scan.js";
 import {
+  ENGRAM_MINIMUM_START_INTERVAL_MINUTES,
   ENGRAM_RUN_IDLE_LIMIT_MS,
   ENGRAM_PERIODIC_CLEANUP_PENDING_KEY,
   evaluateAutomaticEngramCandidate,
+  resolveEngramAdmissionBudget,
+  selectEngramAdmissionBatch,
   verifiedEngramProgress,
   withRequiredInitialCleanup,
 } from "./policy.js";
@@ -176,7 +180,11 @@ type AdmissionFreshness = "fresh" | "cached";
 
 /** A provider-readiness or capacity check in flight, for the admission revision it was asked under. */
 type ReadinessFlight = { revision: number; decision: Promise<EngramProviderReadinessDecision> };
-type CapacityFlight = { revision: number; reservePercent: number; decision: Promise<EngramCapacityDecision> };
+type CapacityFlight = {
+  revision: number;
+  reservePercent: number;
+  decision: Promise<EngramCapacityDecision>;
+};
 
 // Monotonic, so a wall-clock step neither cuts a scan slice short nor stretches it.
 const monotonicNow = (): number => performance.now();
@@ -228,6 +236,8 @@ export type EngramCoordinatorDependencies = {
   getRuntimeAdapter?: () => EngramRuntimeAdapter;
   getCapacityDecision?: (reservePercent: number) => Promise<EngramCapacityDecision>;
   getProviderReadinessDecision?: () => Promise<EngramProviderReadinessDecision>;
+  /** Resolves Engram's effective context window (min across primary + fallbacks) for batch admission. */
+  getContextWindowTokens?: () => number;
   /** Test seam. Production always uses the five-minute default. */
   startupGraceMs?: number;
   getGovernorStatus?: () => GovernorStatus;
@@ -275,6 +285,7 @@ export class EngramCoordinator {
   private readonly runtimeAdapter: () => EngramRuntimeAdapter;
   private readonly capacityDecision: (reservePercent: number) => Promise<EngramCapacityDecision>;
   private readonly providerReadinessDecision: () => Promise<EngramProviderReadinessDecision>;
+  private readonly contextWindowTokens: () => number;
   private readonly startupGraceMs: number;
   private readonly governorStatus: () => GovernorStatus;
   private readonly diskSafeguardActive: () => boolean;
@@ -308,6 +319,8 @@ export class EngramCoordinator {
   private controlGeneration = 0;
   private controlCancellationReason: string | null = null;
   private readonly runWatchers = new Map<string, Promise<void>>();
+  /** Active runs whose admitted pending set was bounded to a batch; used to re-queue any tail after settlement. */
+  private readonly batchTruncatedRuns = new Set<string>();
   // Deliberately process-local. A restart before command settlement leaves the
   // durable run active, so normal lease recovery faults it instead of trusting
   // a completion whose tool result may never have reached the transcript.
@@ -352,6 +365,9 @@ export class EngramCoordinator {
       });
     this.capacityDecision = deps.getCapacityDecision ?? getEngramCapacityDecision;
     this.providerReadinessDecision = deps.getProviderReadinessDecision ?? getEngramProviderReadinessDecision;
+    this.contextWindowTokens =
+      /* secret-scan-ok -- context window token count */ deps.getContextWindowTokens ??
+      getEngramRouteContextWindowTokens;
     this.startupGraceMs = Math.max(0, deps.startupGraceMs ?? STARTUP_GRACE_MS);
     this.governorStatus = deps.getGovernorStatus ?? getResourceGovernorStatus;
     this.diskSafeguardActive = deps.isDiskSafeguardActive ?? (() => getDiskSafeguardStatus().active);
@@ -1492,6 +1508,8 @@ export class EngramCoordinator {
         cancelActiveEngram(claimed.id, "No pending work remained at launch time.", this.db);
         return;
       }
+      const admissionBudget = resolveEngramAdmissionBudget(this.contextWindowTokens());
+      const batch = selectEngramAdmissionBatch(pending, admissionBudget);
       const previousLastStartedAt = currentMemory.lastStartedAt;
       const sessionKey = `agent:${ENGRAM_AGENT_ID}:sleep:${claimed.slug}:${claimed.id}`;
       const launchLeaseExpiresAt = this.now() + LAUNCH_LEASE_MS;
@@ -1500,7 +1518,7 @@ export class EngramCoordinator {
           queueId: claimed.id,
           sessionKey,
           targetBinding,
-          pendingSnapshot: pending.pendingKeys,
+          pendingSnapshot: batch.pending.pendingKeys,
           leaseOwner: this.ownerId,
           leaseExpiresAt: launchLeaseExpiresAt,
         },
@@ -1513,7 +1531,7 @@ export class EngramCoordinator {
       }
       sessionMayExist = true;
       const admittedPending = {
-        ...pending,
+        ...batch.pending,
         hasWork: prepared.pendingSnapshot.length > 0,
         pendingKeys: prepared.pendingSnapshot,
       };
@@ -1615,6 +1633,9 @@ export class EngramCoordinator {
         },
         this.db,
       );
+      if (batch.truncated) {
+        this.batchTruncatedRuns.add(claimed.id);
+      }
       this.watchRun(claimed.id, sessionKey, launched.agentRunId, adapter);
     } catch (error) {
       const cancellation = this.launchCancellationReason(generation, claimed.slug);
@@ -1727,6 +1748,7 @@ export class EngramCoordinator {
             }
             return;
           }
+          const wasBatchTruncated = this.batchTruncatedRuns.has(queueId);
           this.clearRunGuards(queueId);
 
           let run: EngramRun;
@@ -1762,11 +1784,15 @@ export class EngramCoordinator {
               log.warn(`failed to record Engram probationary success: ${asError(error)}`);
             }
           }
+          this.requeueBatchTailIfNeeded({ active, run, outcome, wasBatchTruncated });
           this.emitUpdate();
           this.kick();
           return;
         }
-      })().finally(() => this.runWatchers.delete(queueId)),
+      })().finally(() => {
+        this.batchTruncatedRuns.delete(queueId);
+        this.runWatchers.delete(queueId);
+      }),
     );
     this.runWatchers.set(queueId, watcher);
   }
@@ -2776,7 +2802,49 @@ export class EngramCoordinator {
     return new Promise<boolean>((resolve) => gate.drainWaiters.add((state) => resolve(state === "drained")));
   }
 
+  private requeueBatchTailIfNeeded(params: {
+    active: EngramQueueItem;
+    run: EngramRun;
+    outcome: EngramCompletionOutcome;
+    wasBatchTruncated: boolean;
+  }): void {
+    const { active, run, outcome, wasBatchTruncated } = params;
+    if (!wasBatchTruncated || outcome.status !== "partial" || (outcome.pendingAfter ?? 0) <= 0) {
+      return;
+    }
+    try {
+      const now = this.now();
+      const memory = getEngramMemorySettings(active.slug, this.db);
+      if (!memory?.sleepEnabled || (memory.cooldownUntil !== null && memory.cooldownUntil > now)) {
+        return;
+      }
+      const settings = getEngramCoordinatorSettings(this.db);
+      const intervalMinutes = Math.max(
+        ENGRAM_MINIMUM_START_INTERVAL_MINUTES,
+        Math.trunc(settings.minStartIntervalMinutes),
+      );
+      const startedAt = parsedTime(memory.lastStartedAt) ?? run.startedAt;
+      const notBeforeAt = Math.max(now, startedAt + intervalMinutes * 60_000);
+      const hasInboxRemaining = (outcome.pendingSnapshotAfter ?? []).some((key) => key.startsWith("inbox:"));
+      enqueueEngram(
+        {
+          slug: active.slug,
+          triggerKind: "automatic",
+          reason: hasInboxRemaining ? "files" : "zone",
+          priority: hasInboxRemaining ? 30 : 10,
+          notBeforeAt,
+        },
+        this.db,
+      );
+    } catch (error) {
+      // The run is already durably complete; failing to schedule the follow-up
+      // batch (e.g. Space disabled or removed concurrently) must not fault it.
+      log.warn(`failed to re-queue remaining Engram batch for ${active.slug}: ${asError(error)}`);
+    }
+  }
+
   private clearRunGuards(queueId: string): void {
+    this.batchTruncatedRuns.delete(queueId);
     this.completionIntents.delete(queueId);
     const gate = this.operationGates.get(queueId);
     if (!gate) {

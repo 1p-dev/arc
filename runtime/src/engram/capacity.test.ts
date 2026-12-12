@@ -21,7 +21,13 @@ vi.mock("../agents/model-auth.js", () => ({
   hasAvailableAuthForProvider: mocks.hasAvailableAuthForProvider,
 }));
 
-import { evaluateEngramCapacity, getEngramCapacityDecision, getEngramProviderReadinessDecision } from "./capacity.js";
+import {
+  ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS,
+  evaluateEngramCapacity,
+  getEngramCapacityDecision,
+  getEngramProviderReadinessDecision,
+  getEngramRouteContextWindowTokens,
+} from "./capacity.js";
 
 beforeEach(() => {
   mocks.loadConfig.mockClear();
@@ -187,5 +193,49 @@ describe("Engram provider capacity", () => {
       "anthropic",
       "openai-codex",
     ]);
+  });
+
+  it("uses the smallest context window across primary and fallback models and falls back to 200k when unknown", () => {
+    expect(
+      getEngramRouteContextWindowTokens({
+        loadConfig: () => ({}) as never,
+        resolveRoute: () => ({
+          primary: { provider: "anthropic", model: "claude-opus-5-5" },
+          fallbacks: ["openai-codex/gpt-5.3-codex", "anthropic/claude-sonnet-4-5"],
+          source: "default",
+        }),
+        resolveContextTokensForModel: ({ model }) => {
+          if (model === "claude-opus-5-5") {
+            return 1_000_000;
+          }
+          if (model === "gpt-5.3-codex") {
+            return 400_000;
+          }
+          return 128_000;
+        },
+      }),
+    ).toBe(128_000);
+
+    // Unknown fallback uses the conservative 200k default rather than gambling on the 1M primary.
+    expect(
+      getEngramRouteContextWindowTokens({
+        loadConfig: () => ({}) as never,
+        resolveRoute: () => ({
+          primary: { provider: "anthropic", model: "claude-opus-5-5" },
+          fallbacks: ["custom/unknown-model"],
+          source: "default",
+        }),
+        resolveContextTokensForModel: ({ model, fallbackContextTokens }) =>
+          model === "claude-opus-5-5" ? 1_000_000 : fallbackContextTokens,
+      }),
+    ).toBe(ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS);
+
+    // No route falls back to 200k.
+    expect(
+      getEngramRouteContextWindowTokens({
+        loadConfig: () => ({}) as never,
+        resolveRoute: () => ({ fallbacks: [], source: "none", reason: "no provider connected" }),
+      }),
+    ).toBe(ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS);
   });
 });

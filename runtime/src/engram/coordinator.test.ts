@@ -62,6 +62,7 @@ vi.mock("./capacity.js", () => ({
     provider: "test",
     reason: null,
   }),
+  getEngramRouteContextWindowTokens: () => 200_000,
 }));
 
 const BASE_TIME = Date.parse("2026-07-21T12:00:00.000Z");

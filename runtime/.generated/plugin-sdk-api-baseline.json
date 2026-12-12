@@ -4190,7 +4190,7 @@
           "exportName": "EngramMemoryCoordinatorState",
           "kind": "type",
           "source": {
-            "line": 290,
+            "line": 301,
             "path": "src/engram/types.ts"
           }
         },
@@ -4199,7 +4199,7 @@
           "exportName": "EngramMemoryDeletion",
           "kind": "type",
           "source": {
-            "line": 246,
+            "line": 257,
             "path": "src/engram/types.ts"
           }
         },
@@ -4235,7 +4235,7 @@
           "exportName": "EngramSleepTriggerInput",
           "kind": "type",
           "source": {
-            "line": 241,
+            "line": 252,
             "path": "src/engram/types.ts"
           }
         },
@@ -4244,7 +4244,7 @@
           "exportName": "EngramSleepTriggerResult",
           "kind": "type",
           "source": {
-            "line": 277,
+            "line": 288,
             "path": "src/engram/types.ts"
           }
         }
