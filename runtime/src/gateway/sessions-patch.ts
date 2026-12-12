@@ -1071,7 +1071,7 @@ export async function applySessionsPatchToStore(params: {
         if (!access.allowed) {
           const spawnGrant =
             isNewChildWithParentage && parentKey ? readPoolSpawnGrant(parentKey, normalizedPoolId, now) : undefined;
-          if (!spawnGrant) {
+          if (!spawnGrant || !parentKey) {
             return invalid(
               `cross_payer_confirmation_required: account pool "${access.requestedPoolName}" (${access.payerSummary}) is outside this project's allowed pools (${access.allowedPools.join(", ")}); request operator confirmation before switching payers`,
             );

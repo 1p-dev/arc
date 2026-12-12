@@ -395,7 +395,7 @@ export function createAgentChatRuntime(
     let startProjectId: string | undefined;
     // Explicit account pool `start` named (already cross-payer checked).
     let explicitStartPoolId: string | undefined;
-    let explicitStartPoolAssignedBy: "agent" | "inherited" = "agent";
+    let explicitStartPoolAssignedBy: "operator" | "agent" | "inherited" = "agent";
     // Optional paired partner (`pairWith`), validated before creating the session.
     let pairWith: ResolvedPairTarget | undefined;
     if (action === "start") {
