@@ -234,7 +234,7 @@ describe("Engram provider capacity", () => {
     expect(
       getEngramRouteContextWindowTokens({
         loadConfig: () => ({}) as never,
-        resolveRoute: () => ({ primary: null, fallbacks: [], source: "none" }),
+        resolveRoute: () => ({ fallbacks: [], source: "none" }),
       }),
     ).toBe(ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS);
   });

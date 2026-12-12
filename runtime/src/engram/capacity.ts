@@ -75,7 +75,7 @@ export function getEngramRouteContextWindowTokens(dependencies: EngramContextWin
     }
     const windows: number[] = [];
     for (const ref of refs) {
-      const /* secret-scan-ok -- context window token count */ tokens = resolveWindow({
+      const tokens = resolveWindow({ // secret-scan-ok -- context window token count
         cfg,
         provider: ref.provider,
         model: ref.model,

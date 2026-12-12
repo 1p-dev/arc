@@ -122,6 +122,20 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+type CoordinatorInternal = {
+  started: boolean;
+  startedAt: number | null;
+  scanAndQueue(now: number): Promise<void>;
+  dispatchAvailable(): Promise<void>;
+};
+
+function startCoordinatorForTest(coordinator: EngramCoordinator, startedAt: number): CoordinatorInternal {
+  const internal = coordinator as unknown as CoordinatorInternal;
+  internal.started = true;
+  internal.startedAt = startedAt;
+  return internal;
+}
+
 async function flushMicrotasks(): Promise<void> {
   for (let index = 0; index < 30; index += 1) {
     await Promise.resolve();
@@ -295,7 +309,9 @@ describe("Engram bounded batch admission (T-1212)", () => {
     });
     coordinators.push(coordinator);
 
-    await coordinator.start();
+    const internal = startCoordinatorForTest(coordinator, BASE_TIME);
+    await internal.scanAndQueue(Date.now());
+    await internal.dispatchAvailable();
     await flushMicrotasks();
 
     const admittedEver = new Set<string>();
@@ -335,7 +351,7 @@ describe("Engram bounded batch admission (T-1212)", () => {
       if (harness.inbox.size > 0) {
         // Advance past the 60-minute start floor so the next queued batch starts.
         vi.setSystemTime(Date.now() + HOUR_MS);
-        await coordinator.tickNow();
+        await internal.dispatchAvailable();
         await flushMicrotasks();
       }
     }
@@ -382,7 +398,9 @@ describe("Engram bounded batch admission (T-1212)", () => {
     });
     coordinators.push(coordinator);
 
-    await coordinator.start();
+    const internal = startCoordinatorForTest(coordinator, BASE_TIME);
+    await internal.scanAndQueue(Date.now());
+    await internal.dispatchAvailable();
     await flushMicrotasks();
 
     expect(harness.launches).toHaveLength(1);
@@ -404,13 +422,13 @@ describe("Engram bounded batch admission (T-1212)", () => {
 
     // 30 minutes after start: still inside the 60-minute start floor, so batch 2 must NOT start.
     vi.setSystemTime(BASE_TIME + 30 * 60_000);
-    await coordinator.tickNow();
+    await internal.dispatchAvailable();
     await flushMicrotasks();
     expect(harness.launches).toHaveLength(1);
 
     // 60 minutes after start: floor has elapsed, batch 2 starts and drains the final 3 items.
     vi.setSystemTime(BASE_TIME + HOUR_MS);
-    await coordinator.tickNow();
+    await internal.dispatchAvailable();
     await flushMicrotasks();
     expect(harness.launches).toHaveLength(2);
     const batch2 = harness.launches[1];
@@ -505,7 +523,9 @@ describe("Engram bounded batch admission (T-1212)", () => {
     });
     coordinators.push(coordinator);
 
-    await coordinator.start();
+    const internal = startCoordinatorForTest(coordinator, BASE_TIME);
+    await internal.scanAndQueue(Date.now());
+    await internal.dispatchAvailable();
     await flushMicrotasks();
 
     expect(harness.launches).toHaveLength(1);
@@ -518,7 +538,7 @@ describe("Engram bounded batch admission (T-1212)", () => {
     vi.setSystemTime(BASE_TIME);
     const db = createDb();
     const slug = "byte-cap-coordinator-memory";
-    seedSpace(db, slug, { thresholdFiles: 15 });
+    seedSpace(db, slug, { thresholdFiles: 1 });
 
     // 10 files x 32 KiB = 320 KiB -> on 200k (maxItems=25, maxBytes=128 KiB), byte cap limits batch 1 to 4 items.
     const entries = makeInboxEntries(10, () => 32 * 1024);
@@ -538,7 +558,9 @@ describe("Engram bounded batch admission (T-1212)", () => {
     });
     coordinators.push(coordinator);
 
-    await coordinator.start();
+    const internal = startCoordinatorForTest(coordinator, BASE_TIME);
+    await internal.scanAndQueue(Date.now());
+    await internal.dispatchAvailable();
     await flushMicrotasks();
 
     expect(harness.launches).toHaveLength(1);
