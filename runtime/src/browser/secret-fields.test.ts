@@ -8,9 +8,11 @@
 import { describe, expect, it } from "vitest";
 import {
   containsValueDerivedText,
+  ensureStickySecretFieldTrackerOnPage,
   findSnapshotFieldBlocks,
   findSnapshotValueLines,
   inspectSecretFieldInPage,
+  markPageSkipEagerStickyTrackerFrames,
   markSecretFieldIfApplicableInPage,
   parseSnapshotValueLine,
   scrubTypedText,
@@ -308,5 +310,96 @@ describe("rich in-page secret inspection never returns or logs values", () => {
     const desc = Object.getOwnPropertyDescriptor(fakeWin, sym);
     expect(desc).toMatchObject({ enumerable: false, configurable: false, writable: false });
     expect(Object.isFrozen(desc?.value)).toBe(true);
+  });
+});
+
+describe("ensureStickySecretFieldTrackerOnPage bounds stalled frames and relay pages", () => {
+  it("does not hang navigate/skipExistingFrames callers when an existing frame.evaluate never resolves", async () => {
+    let addInitCalls = 0;
+    let frameEvalCalls = 0;
+    const hungFrame = {
+      evaluate: () => {
+        frameEvalCalls += 1;
+        return new Promise<void>(() => {});
+      },
+    };
+    const fakePage = {
+      addInitScript: async () => {
+        addInitCalls += 1;
+      },
+      frames: () => [hungFrame],
+    };
+
+    const firstStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(fakePage, { timeoutMs: 25 });
+    expect(Date.now() - firstStart).toBeLessThan(500);
+    expect(addInitCalls).toBe(1);
+    expect(frameEvalCalls).toBe(1);
+
+    // A subsequent navigate call skips existing frames and must return immediately
+    // rather than awaiting the hung frame.evaluate promise.
+    const navStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(fakePage, { skipExistingFrames: true, timeoutMs: 25 });
+    expect(Date.now() - navStart).toBeLessThan(20);
+    expect(addInitCalls).toBe(1);
+    expect(frameEvalCalls).toBe(1);
+  });
+
+  it("skips eager frame.evaluate on Sidekick CDP relay pages while still installing addInitScript", async () => {
+    let addInitCalls = 0;
+    let frameEvalCalls = 0;
+    const fakePage = {
+      addInitScript: async () => {
+        addInitCalls += 1;
+      },
+      frames: () => [
+        {
+          evaluate: () => {
+            frameEvalCalls += 1;
+            return new Promise<void>(() => {});
+          },
+        },
+      ],
+    };
+
+    markPageSkipEagerStickyTrackerFrames(fakePage);
+    await ensureStickySecretFieldTrackerOnPage(fakePage);
+    await ensureStickySecretFieldTrackerOnPage(fakePage);
+
+    expect(addInitCalls).toBe(1);
+    expect(frameEvalCalls).toBe(0);
+  });
+
+  it("bounds a hung or rejecting addInitScript and does not re-stall subsequent calls", async () => {
+    let hungInitCalls = 0;
+    const hungInitPage = {
+      addInitScript: () => {
+        hungInitCalls += 1;
+        return new Promise<void>(() => {});
+      },
+      frames: () => [],
+    };
+
+    const start = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(hungInitPage, { timeoutMs: 25 });
+    expect(Date.now() - start).toBeLessThan(500);
+    expect(hungInitCalls).toBe(1);
+
+    const secondStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(hungInitPage, { timeoutMs: 25 });
+    expect(Date.now() - secondStart).toBeLessThan(20);
+    expect(hungInitCalls).toBe(1);
+
+    let rejectingInitCalls = 0;
+    const rejectingInitPage = {
+      addInitScript: async () => {
+        rejectingInitCalls += 1;
+        throw new Error("addScriptToEvaluateOnNewDocument refused");
+      },
+      frames: () => [],
+    };
+    await ensureStickySecretFieldTrackerOnPage(rejectingInitPage);
+    await ensureStickySecretFieldTrackerOnPage(rejectingInitPage);
+    expect(rejectingInitCalls).toBe(1);
   });
 });

@@ -206,7 +206,7 @@ export async function navigateViaPlaywright(opts: {
   const timeout = Math.max(1000, Math.min(120_000, opts.timeoutMs ?? DEFAULT_BROWSER_OPERATION_TIMEOUT_MS));
   let page = await getPageForTargetId(opts);
   ensurePageState(page);
-  await ensureStickySecretFieldTrackerOnPage(page);
+  await ensureStickySecretFieldTrackerOnPage(page, { skipExistingFrames: true });
   const navigate = async () => await page.goto(url, { timeout });
   let response;
   try {
@@ -224,7 +224,7 @@ export async function navigateViaPlaywright(opts: {
     }).catch(() => {});
     page = await getPageForTargetId(opts);
     ensurePageState(page);
-    await ensureStickySecretFieldTrackerOnPage(page);
+    await ensureStickySecretFieldTrackerOnPage(page, { skipExistingFrames: true });
     response = await navigate();
   }
   await assertBrowserNavigationRedirectChainAllowed({

@@ -452,14 +452,62 @@ type TrackerInstallablePage = {
   }>;
 };
 
-const stickyTrackerInstalledPages = new WeakMap<object, Promise<void>>();
+export const STICKY_TRACKER_INSTALL_TIMEOUT_MS = 1500;
+
+export type EnsureStickySecretFieldTrackerOptions = {
+  /** Skip eager `frame.evaluate` on already-open frames (e.g. before `navigate` or on a Sidekick CDP relay). */
+  skipExistingFrames?: boolean;
+  /** Bound each `addInitScript` / `frame.evaluate` call so an unresponsive or reconnected session never hangs callers. */
+  timeoutMs?: number;
+};
+
+const stickyTrackerInitScriptDone = new WeakSet<object>();
+const stickyTrackerInitScriptInFlight = new WeakMap<object, Promise<void>>();
+const stickyTrackerEvaluatedFrames = new WeakSet<object>();
+const stickyTrackerSkipExistingFramesPages = new WeakSet<object>();
+
+async function awaitWithTimeout(promise: Promise<unknown>, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.then(
+        () => true,
+        () => false,
+      ),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 /**
- * Idempotently installs the zero-trace sticky secret-field tracker on a Playwright `Page`
- * (once per `Page`, cached by `WeakMap`) so both future navigations/iframes (`addInitScript`)
- * and already-loaded frames receive it. No-op on minimal test page stubs.
+ * Mark a `Page` (such as one reached over a Sidekick CDP relay whose persistent
+ * tab session may not re-emit a main-world `Runtime.executionContextCreated` on
+ * reconnect) to skip eager `frame.evaluate` calls while still registering the
+ * init script for future navigations and relying on bounded fail-closed probes
+ * for already-loaded documents.
  */
-export async function ensureStickySecretFieldTrackerOnPage(page: unknown): Promise<void> {
+export function markPageSkipEagerStickyTrackerFrames(page: unknown): void {
+  if (page && typeof page === "object") {
+    stickyTrackerSkipExistingFramesPages.add(page);
+  }
+}
+
+/**
+ * Idempotently installs the sticky secret-field tracker on a Playwright `Page`
+ * so both future navigations/iframes (`addInitScript`) and already-loaded frames
+ * receive it. Each step is bounded by a short timeout and never caches a hung
+ * `frame.evaluate` promise across callers. No-op on minimal test page stubs.
+ */
+export async function ensureStickySecretFieldTrackerOnPage(
+  page: unknown,
+  opts?: EnsureStickySecretFieldTrackerOptions,
+): Promise<void> {
   if (!page || typeof page !== "object") {
     return;
   }
@@ -467,24 +515,43 @@ export async function ensureStickySecretFieldTrackerOnPage(page: unknown): Promi
   if (typeof candidate.addInitScript !== "function" || typeof candidate.frames !== "function") {
     return;
   }
-  const existing = stickyTrackerInstalledPages.get(candidate);
-  if (existing) {
-    return await existing;
-  }
+  const timeoutMs = Math.max(1, opts?.timeoutMs ?? STICKY_TRACKER_INSTALL_TIMEOUT_MS);
   const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
-  const install = (async () => {
-    await candidate.addInitScript!(installStickySecretFieldTrackerInPage, tokens).catch(() => {});
-    const frames = candidate.frames!();
-    await Promise.all(
-      frames.map((frame) =>
-        typeof frame?.evaluate === "function"
-          ? frame.evaluate(installStickySecretFieldTrackerInPage, tokens).catch(() => {})
-          : Promise.resolve(),
-      ),
-    );
-  })();
-  stickyTrackerInstalledPages.set(candidate, install);
-  await install;
+
+  if (!stickyTrackerInitScriptDone.has(candidate)) {
+    let initPromise = stickyTrackerInitScriptInFlight.get(candidate);
+    if (!initPromise) {
+      initPromise = awaitWithTimeout(
+        candidate.addInitScript(installStickySecretFieldTrackerInPage, tokens),
+        timeoutMs,
+      ).then(() => {
+        stickyTrackerInitScriptDone.add(candidate);
+        stickyTrackerInitScriptInFlight.delete(candidate);
+      });
+      stickyTrackerInitScriptInFlight.set(candidate, initPromise);
+    }
+    await initPromise;
+  }
+
+  if (opts?.skipExistingFrames || stickyTrackerSkipExistingFramesPages.has(candidate)) {
+    return;
+  }
+
+  const frames = candidate.frames();
+  await Promise.all(
+    frames.map(async (frame) => {
+      if (!frame || typeof frame !== "object" || typeof frame.evaluate !== "function") {
+        return;
+      }
+      if (stickyTrackerEvaluatedFrames.has(frame)) {
+        return;
+      }
+      const ok = await awaitWithTimeout(frame.evaluate(installStickySecretFieldTrackerInPage, tokens), timeoutMs);
+      if (ok) {
+        stickyTrackerEvaluatedFrames.add(frame);
+      }
+    }),
+  );
 }
 
 /**
