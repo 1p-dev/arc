@@ -59,6 +59,24 @@ const REDACTED: Row[] = [
     expected: "ASIASH…FAKE",
   },
   {
+    name: "ACCA AWS context-specific credential id",
+    input: "ACCASHAKEDOWN0006FAKE", // secret-scan-ok: synthetic fixture
+    secret: "ACCASHAKEDOWN0006FAKE", // secret-scan-ok: synthetic fixture
+    expected: "ACCASH…FAKE",
+  },
+  {
+    name: "AIza Google API key",
+    input: "AIzaShakedown0006FakeKey123456789", // secret-scan-ok: synthetic fixture
+    secret: "AIzaShakedown0006FakeKey123456789", // secret-scan-ok: synthetic fixture
+    expected: "AIzaSh…6789",
+  },
+  {
+    name: "ABSK Amazon Bedrock API key",
+    input: "ABSKQmVkcm9ja0FQSUtleS1maXh0dXJlLWZha2UtdmFsdWU=", // secret-scan-ok: synthetic fixture
+    secret: "ABSKQmVkcm9ja0FQSUtleS1maXh0dXJlLWZha2UtdmFsdWU=", // secret-scan-ok: synthetic fixture
+    expected: "ABSKQm…dWU=",
+  },
+  {
     name: "PEM block with a non-standard label (shakedown control 4, was INTACT)",
     input: "-----BEGIN FAKE TEST KEY-----\nshakedown0006notarealkey\n-----END FAKE TEST KEY-----",
     secret: "shakedown0006notarealkey",
@@ -152,6 +170,19 @@ const UNTOUCHED = [
   "flow trigger https://gw.example/webhooks/my-flow-trigger-hook-2026 configured",
   "documentation: RUN_ON_NOTIFY_URL=<url> before run-on.sh or LOCK_NOTIFY_URL=<url>",
   'shell variable: RUN_ON_NOTIFY_URL="$NOTIFY_URL" bash scripts/runners/run-on.sh',
+  // Lowercase hex SHA-256 digests starting with AWS IAM prefixes (`acca` is pure hex) must never redact.
+  "sha256 accab698bdd98841bfe0cc317f19c0f396f0d76c14e6c59f9ff8a87622dd96c6",
+  "sha256 akia0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab",
+  "sha256 asia0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab",
+  // Mixed-case or lowercase base64 / base64url digests whose leading chars only match case-insensitively.
+  "digest absk0123456789abcdef0123456789abcdef0123456=",
+  "digest aiza0123456789abcdef0123456789abcdef0123456=",
+  "digest A+aiza0123456789abcdef0123456789abcdef01234=",
+  "digest X/akia0123456789abcdef0123456789abcdef01234=",
+  "digest SK-0123456789abcdef0123456789abcdef01234567",
+  "digest EK_0123456789abcdef0123456789abcdef01234567",
+  "digest EH_0123456789abcdef0123456789abcdef01234567",
+  "digest RE_0123456789abcdef0123456789abcdef01234567",
 ];
 
 describe("the redaction dictionary", () => {

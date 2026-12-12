@@ -345,6 +345,19 @@ describe("the instance scope", () => {
     expect(fs.existsSync(path.join(dir, "instance", "config.json"))).toBe(true);
   });
 
+  it("completes a secrets-off full backup when instance.json carries an acca... SHA-256 digest", async () => {
+    // Real SHA-256 of '{"siteName":"Canary 71015"}' is accab698bdd98841bfe0cc317f19c0f396f0d76c14e6c59f9ff8a87622dd96c6.
+    // Under case-insensitive AWS IAM matching (`ACCA[A-Z0-9]{12,}`), instance/instance.json failed with TokenShapeError.
+    const siteSettings = JSON.stringify({ siteName: "Canary 71015" });
+    fs.writeFileSync(path.join(state, "site-settings.json"), siteSettings);
+
+    const { record } = await runInstanceExport();
+    expect(record.status, await bundleTokenNote()).toBe("ready");
+    expect(writtenBundle.text).toContain("accab698bdd98841bfe0cc317f19c0f396f0d76c14e6c59f9ff8a87622dd96c6");
+    const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
+    expect(ready?.details?.warningCount ?? 0).toBe(0);
+  });
+
   it("carries a credential-shaped string in the customer's own file with a warning, never a failure", async () => {
     const workspaceId = seedUnlinkedWorkspace();
     const localPath = path.join(root, "unlinked-workspace");

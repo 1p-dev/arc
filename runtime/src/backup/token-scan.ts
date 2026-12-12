@@ -66,10 +66,12 @@ import { createReadStream } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import {
+  CASE_SENSITIVE_TOKEN_SHAPE_PATTERNS,
   getDefaultRedactPatterns,
   isMaskedToken,
   redactSensitiveText,
   TOKEN_SHAPE_PATTERNS,
+  toRedactPatternString,
 } from "../logging/redact.js";
 import { isCustomerContentArchivePath, resolveCensusPathOwner } from "./census.js";
 import { EXPORT_WARNINGS_LISTED, INSTANCE_ARCHIVE_PATHS, censusKey, type ExportWarning } from "./full-contracts.js";
@@ -191,22 +193,22 @@ const PRIVATE_KEY_PEM_BLOCK = String.raw`-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9
  * is the last group, as in the dictionary, so a mask is recognised and an
  * identifier that only starts like one (no digit) is not a hit.
  */
-const SCAN_ONLY_TOKEN_SHAPES: readonly string[] = [
+const SCAN_ONLY_TOKEN_SPECS: readonly { source: string; caseSensitive?: boolean }[] = [
   // GitHub OAuth, user-to-server, server-to-server and refresh tokens.
-  String.raw`\b(gh[ousr]_[A-Za-z0-9]{20,})\b`,
+  { source: String.raw`\b(gh[ousr]_[A-Za-z0-9]{20,})\b`, caseSensitive: true },
   // Google OAuth access tokens and refresh tokens.
-  String.raw`\b(ya29\.[A-Za-z0-9_-]{20,})`,
-  String.raw`\b(1//0[A-Za-z0-9_-]{20,})`,
+  { source: String.raw`\b(ya29\.[A-Za-z0-9_-]{20,})`, caseSensitive: true },
+  { source: String.raw`\b(1//0[A-Za-z0-9_-]{20,})` },
   // Stripe live secret and restricted keys.
-  String.raw`\b((?:sk|rk)_live_[A-Za-z0-9]{16,})\b`,
+  { source: String.raw`\b((?:sk|rk)_live_[A-Za-z0-9]{16,})\b`, caseSensitive: true },
   // Hugging Face access tokens and GitLab personal access tokens.
-  String.raw`\b(hf_[A-Za-z0-9]{30,})\b`,
-  String.raw`\b(glpat-[A-Za-z0-9_-]{20,})\b`,
+  { source: String.raw`\b(hf_[A-Za-z0-9]{30,})\b`, caseSensitive: true },
+  { source: String.raw`\b(glpat-[A-Za-z0-9_-]{20,})\b`, caseSensitive: true },
   // An age identity (a private key).
-  String.raw`\b(AGE-SECRET-KEY-1[0-9A-Z]{50,})\b`,
+  { source: String.raw`\b(AGE-SECRET-KEY-1[0-9A-Z]{50,})\b`, caseSensitive: true },
   // Webhook URLs whose path is the credential.
-  String.raw`hooks\.slack\.com/(?:services|workflows|triggers)/([A-Za-z0-9_/-]{20,})`,
-  String.raw`discord(?:app)?\.com/api/webhooks/(\d{5,}/[A-Za-z0-9_-]{20,})`,
+  { source: String.raw`hooks\.slack\.com/(?:services|workflows|triggers)/([A-Za-z0-9_/-]{20,})` },
+  { source: String.raw`discord(?:app)?\.com/api/webhooks/(\d{5,}/[A-Za-z0-9_-]{20,})` },
 ];
 
 let compiledPatterns: RegExp[] | null = null;
@@ -217,10 +219,12 @@ let compiledPatterns: RegExp[] | null = null;
  */
 function tokenShapePatterns(): RegExp[] {
   compiledPatterns ??= [
-    ...TOKEN_SHAPE_PATTERNS.filter((source) => !source.startsWith("-----BEGIN ")),
-    PRIVATE_KEY_PEM_BLOCK,
-    ...SCAN_ONLY_TOKEN_SHAPES,
-  ].map((source) => new RegExp(source, "gi"));
+    ...TOKEN_SHAPE_PATTERNS.filter((source) => !source.startsWith("-----BEGIN ")).map(
+      (source) => new RegExp(source, CASE_SENSITIVE_TOKEN_SHAPE_PATTERNS.has(source) ? "g" : "gi"),
+    ),
+    new RegExp(PRIVATE_KEY_PEM_BLOCK, "gi"),
+    ...SCAN_ONLY_TOKEN_SPECS.map((entry) => new RegExp(entry.source, entry.caseSensitive ? "g" : "gi")),
+  ];
   return compiledPatterns;
 }
 
@@ -281,7 +285,10 @@ let maskPatterns: string[] | null = null;
  * packer carries masked rather than refused (database rows and snapshots).
  */
 export function maskTokenShapesInText(text: string): string {
-  maskPatterns ??= [...getDefaultRedactPatterns(), ...SCAN_ONLY_TOKEN_SHAPES];
+  maskPatterns ??= [
+    ...getDefaultRedactPatterns(),
+    ...SCAN_ONLY_TOKEN_SPECS.map((entry) => toRedactPatternString(entry.source, entry.caseSensitive === true)),
+  ];
   return redactSensitiveText(text, { mode: "tools", patterns: maskPatterns });
 }
 
