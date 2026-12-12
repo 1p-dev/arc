@@ -329,4 +329,80 @@ describe("pool-assign permission request (cross-payer confirm card)", () => {
       }).ok,
     ).toBe(false);
   });
+
+  it("validates, describes, and applies targetKind='spawn' as a one-shot spawn grant without writing the parent session", async () => {
+    const spawnRaw = {
+      kind: "pool-assign",
+      poolId: "codex-pool",
+      poolName: "Codex Pool",
+      payerSummary: "Codex Pool (codex-pool)",
+      targetKind: "spawn",
+      targetId: "agent:main:aa:1ce1465d-4afe-4501-a631-56dca4534db7",
+      coversChildren: true,
+      projectId: "74e50146-376f-4e1b-85ac-f39107890966",
+      projectName: "Example Org",
+    };
+
+    const norm = normalizePermissionRequestChange(spawnRaw);
+    expect(norm.ok).toBe(true);
+    if (!norm.ok || norm.change.kind !== "pool-assign") {
+      throw new Error("expected valid spawn pool-assign");
+    }
+    expect(norm.change).toEqual(spawnRaw);
+
+    const asked = describePermissionChangeAsked(norm.change);
+    expect(asked).toContain("start a teammate on account pool Codex Pool");
+    expect(asked).toContain("paid by Codex Pool (codex-pool)");
+    expect(asked).toContain("project Example Org's allowed pools");
+    expect(asked).toContain("the new teammate session and its children (this chat stays as it is)");
+
+    const approved = describePermissionRequestOutcome(
+      { requester: "Main", target: "Main", self: true },
+      norm.change,
+      "approved",
+    );
+    expect(approved).toContain("starting a teammate on account pool Codex Pool");
+    expect(approved).toContain("the new teammate session and its children (this chat stays as it is)");
+
+    const writeSessionPool = vi.fn(async () => {});
+    const writeAgentPool = vi.fn();
+    const grantPoolSpawn = vi.fn();
+    const codexPool: AccountPool = {
+      id: "codex-pool",
+      name: "Codex Pool",
+      isDefault: false,
+      accountOrder: ["openai-codex:via:cliproxy:a6"],
+      strategy: { kind: "inherit" },
+    };
+
+    await applyPoolAssignRequest(norm.change, {
+      readPool: (id) => (id === "codex-pool" ? codexPool : undefined),
+      writeSessionPool,
+      writeAgentPool,
+      grantPoolSpawn,
+      now: () => 1_000_000,
+    });
+
+    expect(writeSessionPool).not.toHaveBeenCalled();
+    expect(writeAgentPool).not.toHaveBeenCalled();
+    expect(grantPoolSpawn).toHaveBeenCalledTimes(1);
+    expect(grantPoolSpawn).toHaveBeenCalledWith({
+      parentSessionKey: "agent:main:aa:1ce1465d-4afe-4501-a631-56dca4534db7",
+      poolId: "codex-pool",
+      projectId: "74e50146-376f-4e1b-85ac-f39107890966",
+      coversChildren: true,
+      expiresAt: 1_000_000 + 30 * 60 * 1000,
+    });
+
+    // Deleted or renamed pool fails stale and writes no grant.
+    grantPoolSpawn.mockClear();
+    await expect(
+      applyPoolAssignRequest(norm.change, {
+        readPool: () => undefined,
+        writeSessionPool,
+        grantPoolSpawn,
+      }),
+    ).rejects.toBeInstanceOf(PermissionRequestStaleError);
+    expect(grantPoolSpawn).not.toHaveBeenCalled();
+  });
 });

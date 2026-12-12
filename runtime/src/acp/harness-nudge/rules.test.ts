@@ -4,10 +4,13 @@ import type { HarnessNudgeView } from "./observer.js";
 import {
   compactionPoint,
   dueNudge,
+  formatR2NudgeText,
   freshLedger,
+  HARNESS_NUDGE_RULES,
   harnessNudgeText,
   R1_COOLDOWN_CALLS,
   R1_MAX_PER_JOB,
+  R2_MAX_PER_JOB,
   type HarnessNudgeLedger,
 } from "./rules.js";
 
@@ -88,5 +91,73 @@ describe("R4, close to the harness's own compaction", () => {
 
   it("never applies to Antigravity, which declares no point it compacts at", () => {
     expect(dueNudge(view({ used: 1_040_000, size: 1_048_576 }), freshLedger(), HARNESSES.antigravity)).toBeUndefined();
+  });
+});
+
+describe("R2, working in an unsearched repository", () => {
+  const claude = HARNESSES.claude;
+  const repoA = { display: "Acme-Org/Acme.Orders.Coop", full: "acme-org/acme.orders.coop", bare: "acme.orders.coop" };
+  const makeRepo = (n: number) => ({ display: `1p-dev/repo-${n}`, full: `1p-dev/repo-${n}`, bare: `repo-${n}` });
+
+  it("nudges once per repo per generation, naming it under Arc's tag, and re-arms after compaction", () => {
+    const now = view({ calls: 10, unsearchedRepos: [repoA] });
+    const rule = dueNudge(now, freshLedger(), claude)!;
+    expect(rule.id).toBe("R2");
+    expect(rule.text(now, freshLedger())).toBe(formatR2NudgeText(repoA.display));
+    expect(harnessNudgeText(rule, now, freshLedger())).toBe(
+      `[System notice from Arc (repo-memory-nudge). Not the operator, and not your manager.] ${formatR2NudgeText(repoA.display)}`,
+    );
+
+    const ledger = rule.sent(now, freshLedger());
+    // Same repo never nudges a second time in the same generation, even later or in a new job.
+    expect(dueNudge(view({ calls: 200, unsearchedRepos: [repoA] }), ledger, claude)).toBeUndefined();
+    expect(dueNudge(view({ calls: 200, unsearchedRepos: [repoA] }), freshLedger(ledger), claude)).toBeUndefined();
+
+    // Compaction (generation bump) re-arms R2 for the same repo right away.
+    const afterCompact = view({ calls: 15, generation: 1, unsearchedRepos: [repoA] });
+    expect(dueNudge(afterCompact, ledger, claude)?.id).toBe("R2");
+  });
+
+  it("nudges each distinct unsearched repo in quick succession with no call gap, stops at the 8-per-job cap (9th blocked), and resets the cap on a new job", () => {
+    expect(R2_MAX_PER_JOB).toBe(8);
+    let ledger: HarnessNudgeLedger = freshLedger();
+    const nineRepos = Array.from({ length: 9 }, (_, i) => makeRepo(i + 1));
+
+    // Back-to-back calls (1 call apart, no cool-down): repos 1..8 each get their own nudge immediately.
+    for (let i = 0; i < R2_MAX_PER_JOB; i += 1) {
+      const now = view({ calls: 10 + i, unsearchedRepos: nineRepos.slice(0, i + 1) });
+      const rule = dueNudge(now, ledger, claude);
+      expect(rule?.id).toBe("R2");
+      expect(rule?.text(now, ledger)).toContain(nineRepos[i].display);
+      ledger = rule!.sent(now, ledger);
+    }
+
+    // 9th distinct unsearched repo in the same job is capped.
+    const ninthView = view({ calls: 18, unsearchedRepos: nineRepos });
+    expect(dueNudge(ninthView, ledger, claude)).toBeUndefined();
+
+    // A new job resets r2Sent while keeping r2NudgedRepos (so the 9th repo fires, not repo 1).
+    const nextJob = freshLedger(ledger);
+    const rule = dueNudge(ninthView, nextJob, claude)!;
+    expect(rule.id).toBe("R2");
+    expect(rule.text(ninthView, nextJob)).toContain(nineRepos[8].display);
+  });
+
+  it("sits in [R4, R2, R1] order: R4 beats R2, R2 beats R1 without losing R1 on a later seam", () => {
+    expect(HARNESS_NUDGE_RULES.map((rule) => rule.id)).toEqual(["R4", "R2", "R1"]);
+    const bothR4AndR2 = view({ used: 900_000, size: 1_000_000, unsearchedRepos: [repoA], hunting: true });
+    expect(dueNudge(bothR4AndR2, freshLedger(), claude)?.id).toBe("R4");
+
+    const bothR2AndR1 = view({ calls: 70, unsearchedRepos: [repoA], hunting: true });
+    const r2 = dueNudge(bothR2AndR1, freshLedger(), claude)!;
+    expect(r2.id).toBe("R2");
+    // Once R2 has nudged repoA, R1 fires at the next seam without starvation.
+    const afterR2 = r2.sent(bothR2AndR1, freshLedger());
+    expect(dueNudge(bothR2AndR1, afterR2, claude)?.id).toBe("R1");
+  });
+
+  it("never applies to a harness whose memory search Arc cannot see", () => {
+    const blind = { ...claude, acp: { ...claude.acp, memorySearchCall: undefined } };
+    expect(dueNudge(view({ unsearchedRepos: [repoA] }), freshLedger(), blind)).toBeUndefined();
   });
 });

@@ -21,6 +21,7 @@ import { loadModelCatalog } from "../agents/model-catalog.js";
 import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
 import * as modelFallbackModule from "../agents/model-fallback.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
+import { ModelSwitchRequest } from "../agents/pi-embedded-runner/run/model-switch-seam.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { applyPlayerOnePlanModel } from "../agents/providers/player-one-plan-models.js";
 import { getProvider, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
@@ -63,6 +64,7 @@ import {
   clearSessionStoreCacheForTest,
   loadSessionStore,
   mutateSessionStoreEntry,
+  updateSessionStoreEntry,
   type SessionEntry,
 } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
@@ -5873,6 +5875,339 @@ describe("agentCommand: a user_prompt answer", () => {
         fallbackSpy.mockRestore();
         clearVirtualAccountAdaptersForTests();
       }
+    });
+  });
+
+  it("refreshes the active pool on mid-turn ModelSwitchRequest after assign_pool so continuation runs on Opus in G1 with no fallback (T-1212)", async () => {
+    await withTempHome(async (home) => {
+      const storePath = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:aa:1ce1465d-4afe-4501-a631-56dca4534db7";
+      const codexAccount = "openai-codex:via:cliproxy:a6";
+      const g1OpusAccount = "anthropic:via:cliproxy:a8";
+
+      writeSessionStoreSeed(storePath, {
+        [sessionKey]: {
+          sessionId: "16ff7ec2-76d0-41c8-88c3-9009e61c8389",
+          updatedAt: Date.now(),
+          poolId: "codex-pool",
+          poolAssignedBy: "operator",
+          providerOverride: "openai-codex",
+          modelOverride: "gpt-6.2-sol",
+          authProfileOverride: codexAccount,
+          authProfileOverrideSource: "auto",
+        },
+      });
+
+      const authStore: authProfilesModule.AuthProfileStore = {
+        version: 1,
+        profiles: {
+          [codexAccount]: {
+            type: "oauth",
+            provider: "openai-codex",
+            access: "codex-test-access", // secret-scan-ok: inert fixture
+            refresh: "codex-test-refresh", // secret-scan-ok: inert fixture
+            expires: Date.now() + 3_600_000,
+          },
+          [g1OpusAccount]: {
+            type: "api_key",
+            provider: "anthropic",
+            key: "opus-test-key", // secret-scan-ok: inert fixture
+          },
+        },
+        accountPlace: {
+          [codexAccount]: "routable",
+          [g1OpusAccount]: "routable",
+        },
+        arcUse: {
+          [codexAccount]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" },
+          [g1OpusAccount]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" },
+        },
+      };
+      vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
+      const cfg = mockConfig(home, storePath, {
+        model: { primary: "openai-codex/gpt-6.2-sol" },
+        models: {
+          "openai-codex/gpt-6.2-sol": {},
+          "anthropic/claude-opus-5-5": {},
+        },
+      });
+      authProfilesModule.saveAuthProfileStore(authStore);
+      authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
+
+      writeAccountPool({
+        id: "codex-pool",
+        name: "Codex Pool",
+        isDefault: false,
+        accountOrder: [codexAccount],
+        strategy: { kind: "inherit" },
+      });
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: [g1OpusAccount, codexAccount],
+        strategy: { kind: "inherit" },
+      });
+      writeRoutingTable({
+        default: { models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6.2-sol"] },
+      });
+      flushRouterCaches();
+
+      const embeddedCalls: Array<{
+        provider?: string;
+        model?: string;
+        poolId?: string;
+        authProfileId?: string;
+        fallbackTransition?: unknown;
+      }> = [];
+      vi.mocked(runEmbeddedPiAgent).mockImplementation(async (callParams) => {
+        embeddedCalls.push({
+          provider: callParams.provider,
+          model: callParams.model,
+          poolId: callParams.poolId,
+          authProfileId: callParams.authProfileId,
+          fallbackTransition: callParams.fallbackTransition,
+        });
+        if (embeddedCalls.length === 1) {
+          // Mid-turn assign_pool(session, "g1") updates sessions.db before models(action="switch") pauses the turn.
+          await updateSessionStoreEntry({
+            storePath,
+            sessionKey,
+            update: async () => ({
+              updatedAt: Date.now(),
+              poolId: "g1",
+              poolAssignedBy: "agent",
+              providerOverride: "anthropic",
+              modelOverride: "claude-opus-5-5",
+              authProfileOverride: undefined,
+              authProfileOverrideSource: undefined,
+            }),
+          });
+          throw new ModelSwitchRequest({
+            from: { provider: "openai-codex", model: "gpt-6.2-sol" },
+            target: { provider: "anthropic", model: "claude-opus-5-5" },
+          });
+        }
+        return {
+          payloads: [{ text: "back on Opus in G1" }],
+          meta: {
+            durationMs: 12,
+            agentMeta: {
+              sessionId: "16ff7ec2-76d0-41c8-88c3-9009e61c8389",
+              provider: "anthropic",
+              model: "claude-opus-5-5",
+            },
+          },
+        };
+      });
+
+      const result = await agentCommand({ message: "restore G1 and Opus", sessionKey }, runtime);
+      expect(embeddedCalls).toHaveLength(2);
+      expect(embeddedCalls[0]).toMatchObject({
+        provider: "openai-codex",
+        model: "gpt-6.2-sol",
+        poolId: "codex-pool",
+      });
+      expect(embeddedCalls[1]).toMatchObject({
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        poolId: "g1",
+        fallbackTransition: undefined,
+      });
+      expect(embeddedCalls[1]?.authProfileId).toBeUndefined();
+      expect(result?.meta?.agentMeta).toMatchObject({
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+      });
+    });
+  });
+
+  it("drops stale authProfileOverride and pinnedProfileId on same-provider pool change, and preserves pins when no Default Pool row exists (T-1212)", async () => {
+    await withTempHome(async (home) => {
+      const storePath = path.join(home, "sessions.json");
+      const sessionKeyB7 = "agent:main:aa:t1212-pin-clear-b7";
+      const sessionKeyB5 = "agent:main:aa:t1212-pin-clear-b5";
+      const sessionKeyP3 = "agent:main:aa:t1212-pin-clear-p3";
+      const codexPoolAccount = "openai-codex:via:cliproxy:a6";
+      const g1CodexAccount = "openai-codex:via:cliproxy:a9";
+
+      writeSessionStoreSeed(storePath, {
+        [sessionKeyB7]: {
+          sessionId: "s-b7",
+          updatedAt: Date.now(),
+          poolId: "codex-pool",
+          poolAssignedBy: "operator",
+          providerOverride: "openai-codex",
+          modelOverride: "gpt-6.2-sol",
+          authProfileOverride: codexPoolAccount,
+          authProfileOverrideSource: "user",
+        },
+        [sessionKeyB5]: {
+          sessionId: "s-b5",
+          updatedAt: Date.now(),
+          poolId: "codex-pool",
+          poolAssignedBy: "operator",
+        },
+        [sessionKeyP3]: {
+          sessionId: "s-p3",
+          updatedAt: Date.now(),
+          providerOverride: "openai-codex",
+          modelOverride: "gpt-6.2-sol",
+          authProfileOverride: codexPoolAccount,
+          authProfileOverrideSource: "user",
+        },
+      });
+
+      const authStore: authProfilesModule.AuthProfileStore = {
+        version: 1,
+        profiles: {
+          [codexPoolAccount]: {
+            type: "oauth",
+            provider: "openai-codex",
+            access: "codex-a6-access", // secret-scan-ok: inert fixture
+            refresh: "codex-a6-refresh", // secret-scan-ok: inert fixture
+            expires: Date.now() + 3_600_000,
+          },
+          [g1CodexAccount]: {
+            type: "oauth",
+            provider: "openai-codex",
+            access: "codex-a9-access", // secret-scan-ok: inert fixture
+            refresh: "codex-a9-refresh", // secret-scan-ok: inert fixture
+            expires: Date.now() + 3_600_000,
+          },
+        },
+        accountPlace: {
+          [codexPoolAccount]: "routable",
+          [g1CodexAccount]: "routable",
+        },
+        arcUse: {
+          [codexPoolAccount]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" },
+          [g1CodexAccount]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" },
+        },
+      };
+      vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
+      const cfg = mockConfig(home, storePath, {
+        model: { primary: "openai-codex/gpt-6.2-sol" },
+        models: {
+          "openai-codex/gpt-6.2-sol": {},
+          "openai-codex/gpt-6.3-astra": {},
+        },
+      });
+      authProfilesModule.saveAuthProfileStore(authStore);
+      authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
+
+      // Named pools only (no "default" row) so we also verify the no-Default-row P3 case below.
+      writeAccountPool({
+        id: "codex-pool",
+        name: "Codex Pool",
+        isDefault: false,
+        accountOrder: [codexPoolAccount],
+        strategy: { kind: "inherit" },
+      });
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: [g1CodexAccount],
+        strategy: { kind: "inherit" },
+      });
+      writeRoutingTable({
+        default: { models: ["openai-codex/gpt-6.2-sol", "openai-codex/gpt-6.3-astra"] },
+      });
+      flushRouterCaches();
+
+      // Case 1 (kills B7): session has authProfileOverride for codexPoolAccount; same-provider switch after
+      // assign_pool("g1") must clear attemptSessionEntry.authProfileOverride on the resumed attempt.
+      const b7Calls: Array<{ poolId?: string; authProfileId?: string }> = [];
+      vi.mocked(runEmbeddedPiAgent).mockImplementation(async (callParams) => {
+        b7Calls.push({ poolId: callParams.poolId, authProfileId: callParams.authProfileId });
+        if (b7Calls.length === 1) {
+          await updateSessionStoreEntry({
+            storePath,
+            sessionKey: sessionKeyB7,
+            update: async () => ({
+              updatedAt: Date.now(),
+              poolId: "g1",
+              poolAssignedBy: "agent",
+            }),
+          });
+          throw new ModelSwitchRequest({
+            from: { provider: "openai-codex", model: "gpt-6.2-sol" },
+            target: { provider: "openai-codex", model: "gpt-6.3-astra" },
+          });
+        }
+        return {
+          payloads: [{ text: "b7 ok" }],
+          meta: { durationMs: 5, agentMeta: { sessionId: "s-b7", provider: "openai-codex", model: "gpt-6.3-astra" } },
+        };
+      });
+      await agentCommand({ message: "switch pool and model (B7)", sessionKey: sessionKeyB7 }, runtime);
+      expect(b7Calls).toEqual([
+        { poolId: "codex-pool", authProfileId: codexPoolAccount },
+        { poolId: "g1", authProfileId: undefined },
+      ]);
+
+      // Case 2 (kills B5): turn starts with an explicit @profile pin (activePinnedProfileId, no authProfileOverride);
+      // same-provider switch after assign_pool("g1") must drop pinnedProfileId on the resumed attempt.
+      const b5Calls: Array<{ poolId?: string; authProfileId?: string }> = [];
+      vi.mocked(runEmbeddedPiAgent).mockImplementation(async (callParams) => {
+        b5Calls.push({ poolId: callParams.poolId, authProfileId: callParams.authProfileId });
+        if (b5Calls.length === 1) {
+          await updateSessionStoreEntry({
+            storePath,
+            sessionKey: sessionKeyB5,
+            update: async () => ({
+              updatedAt: Date.now(),
+              poolId: "g1",
+              poolAssignedBy: "agent",
+            }),
+          });
+          throw new ModelSwitchRequest({
+            from: { provider: "openai-codex", model: "gpt-6.2-sol" },
+            target: { provider: "openai-codex", model: "gpt-6.3-astra" },
+          });
+        }
+        return {
+          payloads: [{ text: "b5 ok" }],
+          meta: { durationMs: 5, agentMeta: { sessionId: "s-b5", provider: "openai-codex", model: "gpt-6.3-astra" } },
+        };
+      });
+      await agentCommand(
+        {
+          message: "switch pool and model (B5)",
+          sessionKey: sessionKeyB5,
+          model: `openai-codex/gpt-6.2-sol@${codexPoolAccount}`,
+          allowModelOverride: true,
+        },
+        runtime,
+      );
+      expect(b5Calls).toEqual([
+        { poolId: "codex-pool", authProfileId: codexPoolAccount },
+        { poolId: "g1", authProfileId: undefined },
+      ]);
+
+      // Case 3 (P3 no-Default-row): named pools exist with NO "default" row, session has no poolId (turn-start
+      // route.poolId is undefined while resolveLiveSessionPoolId returns "default"). A same-provider switch with
+      // NO pool change must preserve authProfileOverride and leave poolId unset.
+      const p3Calls: Array<{ poolId?: string; authProfileId?: string }> = [];
+      vi.mocked(runEmbeddedPiAgent).mockImplementation(async (callParams) => {
+        p3Calls.push({ poolId: callParams.poolId, authProfileId: callParams.authProfileId });
+        if (p3Calls.length === 1) {
+          throw new ModelSwitchRequest({
+            from: { provider: "openai-codex", model: "gpt-6.2-sol" },
+            target: { provider: "openai-codex", model: "gpt-6.3-astra" },
+          });
+        }
+        return {
+          payloads: [{ text: "p3 ok" }],
+          meta: { durationMs: 5, agentMeta: { sessionId: "s-p3", provider: "openai-codex", model: "gpt-6.3-astra" } },
+        };
+      });
+      await agentCommand({ message: "switch model without changing pool (P3)", sessionKey: sessionKeyP3 }, runtime);
+      expect(p3Calls).toEqual([
+        { poolId: undefined, authProfileId: codexPoolAccount },
+        { poolId: undefined, authProfileId: codexPoolAccount },
+      ]);
     });
   });
 });

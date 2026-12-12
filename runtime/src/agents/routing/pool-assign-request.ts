@@ -26,6 +26,7 @@ import {
   writeAgentPool,
 } from "./pools-store.js";
 import { assignProjectAccountPools } from "./project-pool-assign.js";
+import { grantPoolSpawn, POOL_SPAWN_GRANT_TTL_MS } from "./store.js";
 
 const log = createSubsystemLogger("routing/pool-assign");
 
@@ -34,6 +35,8 @@ export type ApplyPoolAssignDeps = {
   writePool?: typeof writeAccountPool;
   writeAgentPool?: typeof writeAgentPool;
   writeSessionPool?: (sessionKey: string, poolId: string, coversChildren: boolean) => Promise<void>;
+  grantPoolSpawn?: typeof grantPoolSpawn;
+  now?: () => number;
   getProject?: (projectId: string) => { id: string; name?: string } | null;
   assignProjectPools?: (input: {
     projectId: string;
@@ -160,6 +163,21 @@ export async function applyPoolAssignRequest(
   if (change.targetKind === "agent") {
     (deps.writeAgentPool ?? writeAgentPool)(change.targetId, change.poolId);
     log.info(`evt=pool-assign-approved targetKind=agent target=${change.targetId} pool=${change.poolId}`);
+    return;
+  }
+
+  if (change.targetKind === "spawn") {
+    const expiresAt = (deps.now ?? Date.now)() + POOL_SPAWN_GRANT_TTL_MS;
+    (deps.grantPoolSpawn ?? grantPoolSpawn)({
+      parentSessionKey: change.targetId,
+      poolId: change.poolId,
+      ...(change.projectId ? { projectId: change.projectId } : {}),
+      coversChildren: change.coversChildren,
+      expiresAt,
+    });
+    log.info(
+      `evt=pool-assign-approved targetKind=spawn target=${change.targetId} pool=${change.poolId} project=${change.projectId ?? "default"} coversChildren=${change.coversChildren}`,
+    );
     return;
   }
 

@@ -365,3 +365,181 @@ describe("the 200-step drift nudge for arc harness workers", () => {
     expect(alreadyNudged.sent).toEqual([]);
   });
 });
+
+describe("R2, mid-job unsearched repository nudge in the engine", () => {
+  function r2Engine(options?: {
+    harness?: keyof typeof HARNESSES;
+    readSearchedRepos?: () => readonly string[];
+    inArc?: boolean;
+  }) {
+    const sent: HarnessNudge[] = [];
+    const harness = HARNESSES[options?.harness ?? "claude"];
+    const nudges = new HarnessNudges(KEY, harness, {
+      deliver: async (nudge) => {
+        sent.push(nudge);
+        return "injected";
+      },
+      callsInFlight: () => 0,
+      settle: async () => {},
+      ...(options?.readSearchedRepos ? { readSearchedRepos: options.readSearchedRepos } : {}),
+      ...(options?.inArc ? { isInArc: async () => true } : {}),
+    });
+    return { nudges, sent, harness };
+  }
+
+  it("nudges once on an unsearched git repo, stays silent on a searched repo, and re-arms after compaction", async () => {
+    const { nudges, sent, harness } = r2Engine();
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "s1",
+      title: harness.acp.memorySearchCall!.title,
+      kind: "other",
+      rawInput: { query: "start", repos: ["1p-dev/arc"] },
+    });
+    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
+    await nudges.atSeam();
+    expect(sent).toEqual([]);
+
+    // Moving to a second unsearched repo fires R2 once.
+    nudges.heard(call("git -C ~/repos/Acme.Orders.Coop diff", "execute"));
+    await nudges.atSeam();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toEqual({
+      sessionKey: KEY,
+      rule: "R2",
+      chatText:
+        "You're working in Acme.Orders.Coop but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme.Orders.Coop\"].",
+      harnessText:
+        "[System notice from Arc (repo-memory-nudge). Not the operator, and not your manager.] You're working in Acme.Orders.Coop but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme.Orders.Coop\"].",
+    });
+
+    // A second git call on the same repo does not nudge again in this generation.
+    nudges.heard(call("git -C ~/repos/Acme.Orders.Coop log -5", "execute"));
+    await nudges.atSeam();
+    expect(sent).toHaveLength(1);
+
+    // Searching memory logs acted=yes for R2.
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "s2",
+      title: harness.acp.memorySearchCall!.title,
+      kind: "other",
+      rawInput: { query: "dsp", repos: ["Acme-Org/Acme.Orders.Coop"] },
+    });
+    expect(hoisted.logs.at(-1)).toBe(`evt=harness-nudge-acted rule=R2 session=${KEY} acted=yes calls=1`);
+
+    // Compaction clears searched repos so touching 1p-dev/arc again fires R2.
+    nudges.heard({ sessionUpdate: "tool_call", toolCallId: "c1", title: "Compact conversation", kind: "think" });
+    nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    await nudges.atSeam();
+    expect(sent.map((n) => n.rule)).toEqual(["R2", "R2"]);
+    expect(sent[1]?.chatText).toContain("1p-dev/arc");
+  });
+
+  it("consults #1265 searchedRepos fallback in generation 0 and after a post-compaction search, never before searching after compaction", async () => {
+    const readSearchedRepos = vi.fn(() => ["1p-dev/arc"]);
+    const { nudges, sent, harness } = r2Engine({ readSearchedRepos });
+
+    // Non-git calls never touch the fallback.
+    nudges.heard(call("Read file"));
+    nudges.heard(call("pnpm test", "execute"));
+    await nudges.atSeam();
+    expect(readSearchedRepos).not.toHaveBeenCalled();
+
+    // Git call on 1p-dev/arc triggers the fallback once in generation 0, absorbs 1p-dev/arc, and suppresses R2.
+    nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    expect(readSearchedRepos).not.toHaveBeenCalled();
+    await nudges.atSeam();
+    expect(readSearchedRepos).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
+
+    // Subsequent calls on 1p-dev/arc are already in the observer's set and don't call the fallback again.
+    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
+    await nudges.atSeam();
+    expect(readSearchedRepos).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([]);
+
+    // After compaction with NO search yet (or only named_sources), stale pre-compaction store is NOT read so R2 re-arms.
+    nudges.heard({ sessionUpdate: "tool_call", toolCallId: "c1", title: "Compact conversation", kind: "think" });
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "ns1",
+      title: harness.acp.memorySearchCall!.title,
+      kind: "other",
+      rawInput: { action: "named_sources" },
+    });
+    nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    await nudges.atSeam();
+    expect(readSearchedRepos).toHaveBeenCalledTimes(1);
+    expect(sent.map((n) => n.rule)).toEqual(["R2"]);
+
+    // After a second compaction followed by a plain or Fold-UUID context_search (no `repos` param), the fallback runs
+    // once at the seam and prevents a false nudge for 1p-dev/arc while still nudging an unsearched repo.
+    nudges.heard({ sessionUpdate: "tool_call", toolCallId: "c2", title: "Compact conversation", kind: "think" });
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "s-plain",
+      title: harness.acp.memorySearchCall!.title,
+      kind: "other",
+      rawInput: {
+        query: "harness nudge",
+        sources: ["fold-community://host.example.com/00000000-0000-4000-8000-000000000000"],
+      },
+    });
+    nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    await nudges.atSeam();
+    expect(readSearchedRepos).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(1);
+
+    nudges.heard(call("git -C ~/repos/Acme.Orders.Coop diff", "execute"));
+    await nudges.atSeam();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.chatText).toContain("Acme.Orders.Coop");
+  });
+
+  it("does not starve R1 or drift when R2 fires first", async () => {
+    const { nudges, sent } = r2Engine({ harness: "claude", inArc: true });
+    for (let i = 0; i < 199; i += 1) {
+      nudges.heard(call("Read file"));
+    }
+    // Step 200 is a hunting git command in an unsearched repo: R2, R1, and drift are all due.
+    nudges.heard(call("git -C ~/repos/Acme.Orders.Coop grep refund", "execute"));
+    await nudges.atSeam();
+    expect(sent.map((n) => n.rule)).toEqual(["R2"]);
+
+    // Next seam: R2 has already nudged Acme.Orders.Coop, so R1 fires.
+    nudges.heard(call("Read file"));
+    await nudges.atSeam();
+    expect(sent.map((n) => n.rule)).toEqual(["R2", "R1"]);
+
+    // Next seam: R1 is on cool-down, so drift fires alone.
+    nudges.heard(call("Read file"));
+    await nudges.atSeam();
+    expect(sent.map((n) => n.rule)).toEqual(["R2", "R1", "drift"]);
+  });
+
+  it("nudges several unsearched repos touched in a row with no call gap, and stops at 8 per job", async () => {
+    const { nudges, sent } = r2Engine();
+    const repos = [
+      "Acme.Orders.Coop",
+      "Acme.Shops.Coop",
+      "Acme.Kit.Libraries",
+      "Acme.Finder",
+      "Acme.Local",
+      "Acme.Base.Core",
+      "Acme.Signals",
+      "Acme.Common",
+      "Acme.Status.Global",
+    ];
+    for (const repo of repos) {
+      nudges.heard(call(`git -C ~/repos/${repo} status`, "execute"));
+      await nudges.atSeam();
+    }
+    expect(sent).toHaveLength(8);
+    expect(sent.map((n) => n.rule)).toEqual(Array(8).fill("R2"));
+    for (let i = 0; i < 8; i += 1) {
+      expect(sent[i]?.chatText).toContain(repos[i]);
+    }
+    expect(sent.some((n) => n.chatText.includes("Acme.Status.Global"))).toBe(false);
+  });
+});

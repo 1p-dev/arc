@@ -59,9 +59,11 @@ import {
   normalizeAccountPoolId,
   readAccountPool,
 } from "../routing/pools-store.js";
+import { hasPoolSpawnGrant } from "../routing/store.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
+import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { askForAccess } from "../tools/permission-request-tool.js";
@@ -394,7 +396,7 @@ export function createAgentChatRuntime(
     let startProjectId: string | undefined;
     // Explicit account pool `start` named (already cross-payer checked).
     let explicitStartPoolId: string | undefined;
-    let explicitStartPoolAssignedBy: "agent" | "inherited" = "agent";
+    let explicitStartPoolAssignedBy: "operator" | "agent" | "inherited" = "agent";
     // Optional paired partner (`pairWith`), validated before creating the session.
     let pairWith: ResolvedPairTarget | undefined;
     if (action === "start") {
@@ -552,9 +554,36 @@ export function createAgentChatRuntime(
           })();
         const project = effectiveProjectId ? getProject(effectiveProjectId) : null;
         const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
+        let grantParentKey = context.requesterSessionKey;
+        if (
+          !access.allowed &&
+          typeof args.label === "string" &&
+          args.label.trim() &&
+          typeof args.agentId === "string" &&
+          args.agentId.trim()
+        ) {
+          const takeoverPlan = await deps.labelTakeover.plan({
+            cfg: context.cfg,
+            label: args.label.trim(),
+            newSessionKey: `agent:${normalizeAgentId(args.agentId)}:subagent:a2a-pool-check`,
+            callerSessionKey: context.requesterSessionKey,
+            reach: resolveSubagentReach({
+              sessionKey: context.requesterSessionKey,
+              sandboxed: options.sandboxed,
+              runId: options.runId,
+              senderIsOwner: options.senderIsOwner,
+            }),
+          });
+          if (takeoverPlan.kind === "refused") {
+            return jsonResult({ status: "error", error: takeoverPlan.message });
+          }
+          if (takeoverPlan.kind === "planned") {
+            grantParentKey = takeoverPlan.parentKey;
+          }
+        }
         const parentEntry = (() => {
           try {
-            return (options.loadSessionEntry ?? loadSessionEntry)(context.requesterSessionKey).entry;
+            return (options.loadSessionEntry ?? loadSessionEntry)(grantParentKey).entry;
           } catch {
             return undefined;
           }
@@ -563,8 +592,16 @@ export function createAgentChatRuntime(
           parentEntry?.poolId?.trim().toLowerCase() === explicitStartPoolId &&
           parentEntry.poolAssignedBy === "operator" &&
           parentEntry.poolCoversChildren !== false;
+        const hasSpawnGrant =
+          !alreadyApprovedOnParent &&
+          !access.allowed &&
+          hasPoolSpawnGrant(grantParentKey, explicitStartPoolId, access.projectId);
         if (alreadyApprovedOnParent) {
           explicitStartPoolAssignedBy = "inherited";
+        } else if (hasSpawnGrant) {
+          // Redeemed atomically by `sessions.patch` when the new child row is committed;
+          // the parent session's own pool stays untouched.
+          explicitStartPoolAssignedBy = "operator";
         } else if (!access.allowed) {
           const asked = await askForAccess({
             requesterId: context.requesterAgentId,
@@ -573,8 +610,8 @@ export function createAgentChatRuntime(
               poolId: access.requestedPoolId,
               poolName: access.requestedPoolName,
               payerSummary: access.payerSummary,
-              targetKind: "session",
-              targetId: context.requesterSessionKey,
+              targetKind: "spawn",
+              targetId: grantParentKey,
               coversChildren: true,
               ...(access.projectId ? { projectId: access.projectId } : {}),
               ...(access.projectName ? { projectName: access.projectName } : {}),
@@ -582,7 +619,7 @@ export function createAgentChatRuntime(
             reason:
               typeof args.reason === "string" && args.reason.trim()
                 ? args.reason.trim()
-                : `Use account pool ${access.requestedPoolName} (${access.payerSummary}) for this task and its delegated teammate.`,
+                : `Start a delegated teammate on account pool ${access.requestedPoolName} (${access.payerSummary}); this chat stays as it is.`,
             sessionKey: context.requesterSessionKey,
             operatorDeviceTurn: options.operatorDeviceTurn,
           });

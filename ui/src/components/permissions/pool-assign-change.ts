@@ -15,7 +15,7 @@ export interface PoolAssignChange {
   poolName: string;
   /** Who pays, one line, as the runtime wrote it. */
   payerSummary: string;
-  targetKind: "session" | "agent" | "project" | "placement";
+  targetKind: "session" | "spawn" | "agent" | "project" | "placement";
   targetId: string;
   /** Whether approval covers the task's delegated children too. */
   coversChildren: boolean;
@@ -46,6 +46,7 @@ export function readPoolAssignChange(raw: Record<string, unknown>): PoolAssignCh
   const targetId = line(raw.targetId);
   const targetKind =
     raw.targetKind === "session" ||
+    raw.targetKind === "spawn" ||
     raw.targetKind === "agent" ||
     raw.targetKind === "project" ||
     raw.targetKind === "placement"
@@ -92,6 +93,11 @@ export function poolAssignAppliesTo(change: PoolAssignChange): string {
   if (change.targetKind === "project") return projectScope(change);
   if (change.targetKind === "agent") {
     return `Agent ${change.targetId}${change.coversChildren ? " and its tasks" : ""}`;
+  }
+  if (change.targetKind === "spawn") {
+    return change.coversChildren
+      ? "The new teammate and its children (this chat stays as it is)"
+      : "The new teammate only (this chat stays as it is)";
   }
   // The words the operator's own dialog uses for the same scope.
   return appliesToWords(change.coversChildren);

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PoolAssignRequestChange } from "../../canon/permission-requests-pool-assign.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { SessionsPatchParams } from "../../gateway/protocol/index.js";
@@ -18,8 +19,9 @@ import {
   setSystemAgentIds,
   updateProject,
 } from "../../projects/store.js";
+import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
 import { writeAccountPool } from "../routing/pools-store.js";
-import { setRoutingDbPathForTests } from "../routing/store.js";
+import { grantPoolSpawn, setRoutingDbPathForTests } from "../routing/store.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
 
@@ -37,7 +39,7 @@ const STARTER = "agent:main:main";
 
 function testConfig(): PlayerOneConfig {
   return {
-    agents: { list: [{ id: "main" }, { id: "researcher" }] },
+    agents: { list: [{ id: "main" }, { id: "researcher" }, { id: "local-lead" }] },
     tools: { sessions: { visibility: "all" } },
     session: { agentToAgent: { maxPingPongTurns: 7 } },
   } as PlayerOneConfig;
@@ -110,9 +112,12 @@ describe("teammate action=start records child project before sessions.patch pool
   });
 
   function makeRuntime(opts?: {
+    agentSessionKey?: string;
     projectOf?: (sessionKey: string) => string | undefined;
     beforePatch?: (params: SessionsPatchParams) => void;
+    labelTakeover?: Partial<import("./runtime-thread.js").TeamChatRuntimeDeps["labelTakeover"]>;
   }) {
+    const starterKey = opts?.agentSessionKey ?? STARTER;
     const cfg = testConfig();
     const deliver = vi.fn(async (_params: DeliverSessionInputParams) => ({
       deliveryId: "delivery-1",
@@ -166,7 +171,7 @@ describe("teammate action=start records child project before sessions.patch pool
 
     const run = createAgentChatRuntime(
       {
-        agentSessionKey: STARTER,
+        agentSessionKey: starterKey,
         config: cfg,
         callGateway: callGateway as never,
         loadSessionEntry: ((key: string) => ({
@@ -181,9 +186,10 @@ describe("teammate action=start records child project before sessions.patch pool
         deliverSessionInput: deliver,
         projectOf: opts?.projectOf ?? (() => undefined),
         resolveAgentProjectScope: () => ({
-          projectId: getSessionProjectId(STARTER),
-          agentIds: new Set(["main", "researcher"]),
+          projectId: getSessionProjectId(starterKey),
+          agentIds: new Set(["main", "researcher", "local-lead"]),
         }),
+        ...(opts?.labelTakeover ? { labelTakeover: opts.labelTakeover as never } : {}),
       },
     );
     return { run, deliver, callGateway };
@@ -351,5 +357,245 @@ describe("teammate action=start records child project before sessions.patch pool
       poolId: "client-b",
     });
     expect(permissionMocks.askForAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("approving a teammate start cross-pool card applies only to the new child and its children, leaving the parent pool and model unchanged (T-1212)", async () => {
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:via:cliproxy:a8"],
+      strategy: { kind: "inherit" },
+    });
+    const localOne = createProject({
+      name: "Example Org",
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+    });
+    linkEntity("agent", "local-lead", localOne.id);
+    linkEntity("agent", "researcher", localOne.id);
+
+    const parentKey = "agent:main:aa:1ce1465d-4afe-4501-a631-56dca4534db7";
+    setSessionProjectId(parentKey, localOne.id);
+    store[parentKey] = {
+      sessionId: "16ff7ec2-76d0-41c8-88c3-9009e61c8389",
+      updatedAt: 10,
+      poolId: "g1",
+      poolAssignedBy: "operator",
+      providerOverride: "anthropic",
+      modelOverride: "claude-opus-5-5",
+    } as SessionEntry;
+
+    const { run } = makeRuntime({ agentSessionKey: parentKey });
+
+    // 1. Cross-pool start raises a targetKind="spawn" card targeting the parent for a child-only grant.
+    const pending = await run({
+      action: "start",
+      agentId: "local-lead",
+      poolId: "codex-pool",
+      message: "Start Local Co-op planner on Codex Pool",
+    });
+    expect(pending.details).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      poolId: "codex-pool",
+      coversChildren: true,
+    });
+    expect(permissionMocks.askForAccess).toHaveBeenCalledTimes(1);
+    const askedCall = permissionMocks.askForAccess.mock.calls[0]?.[0] as {
+      change: PoolAssignRequestChange;
+    };
+    expect(askedCall.change).toMatchObject({
+      kind: "pool-assign",
+      poolId: "codex-pool",
+      targetKind: "spawn",
+      targetId: parentKey,
+      coversChildren: true,
+      projectName: "Example Org",
+    });
+
+    // 2. Operator approves the card: parent session pool and model pin must NOT move.
+    const writeSessionPoolSpy = vi.fn(async () => {});
+    await applyPoolAssignRequest(askedCall.change, {
+      writeSessionPool: writeSessionPoolSpy,
+    });
+    expect(writeSessionPoolSpy).not.toHaveBeenCalled();
+    expect(store[parentKey]?.poolId).toBe("g1");
+    expect(store[parentKey]?.poolAssignedBy).toBe("operator");
+    expect(store[parentKey]?.providerOverride).toBe("anthropic");
+    expect(store[parentKey]?.modelOverride).toBe("claude-opus-5-5");
+
+    // 3. Parent retries the start: child receives codex-pool as operator-approved, parent stays on g1/Opus.
+    const started = await run({
+      action: "start",
+      agentId: "local-lead",
+      poolId: "codex-pool",
+      message: "Start Local Co-op planner on Codex Pool",
+    });
+    expect(started.details).toMatchObject({ status: "accepted" });
+    const childKey = (started.details as { sessionKey: string }).sessionKey;
+    expect(store[childKey]?.poolId).toBe("codex-pool");
+    expect(store[childKey]?.poolAssignedBy).toBe("operator");
+    expect(store[childKey]?.poolCoversChildren).toBe(true);
+    expect(store[parentKey]?.poolId).toBe("g1");
+    expect(store[parentKey]?.poolAssignedBy).toBe("operator");
+    expect(store[parentKey]?.providerOverride).toBe("anthropic");
+    expect(store[parentKey]?.modelOverride).toBe("claude-opus-5-5");
+
+    // 4. Child spawns a grandchild without re-asking: grandchild inherits codex-pool.
+    const { run: runFromChild } = makeRuntime({ agentSessionKey: childKey });
+    const grandchild = await runFromChild({
+      action: "start",
+      agentId: "researcher",
+      message: "Investigate Co-op schema",
+    });
+    expect(grandchild.details).toMatchObject({ status: "accepted" });
+    const grandchildKey = (grandchild.details as { sessionKey: string }).sessionKey;
+    expect(store[grandchildKey]?.poolId).toBe("codex-pool");
+    expect(store[grandchildKey]?.poolAssignedBy).toBe("inherited");
+
+    // 5. A second start by the parent cannot reuse the spent one-shot grant and asks again.
+    permissionMocks.askForAccess.mockClear();
+    const secondStart = await run({
+      action: "start",
+      agentId: "local-lead",
+      poolId: "codex-pool",
+      message: "Start a second planner without a fresh approval",
+    });
+    expect(secondStart.details).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      poolId: "codex-pool",
+    });
+    expect(permissionMocks.askForAccess).toHaveBeenCalledTimes(1);
+
+    // 6. An expired spawn grant is ignored and requires a fresh card.
+    permissionMocks.askForAccess.mockClear();
+    grantPoolSpawn({
+      parentSessionKey: parentKey,
+      poolId: "codex-pool",
+      projectId: localOne.id,
+      coversChildren: true,
+      expiresAt: Date.now() - 1,
+    });
+    const expiredStart = await run({
+      action: "start",
+      agentId: "local-lead",
+      poolId: "codex-pool",
+      message: "Start planner after grant expired",
+    });
+    expect(expiredStart.details).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      poolId: "codex-pool",
+    });
+    expect(permissionMocks.askForAccess).toHaveBeenCalledTimes(1);
+
+    // 7. A live spawn grant for Example Org does NOT skip confirmation for a start filed in another project (P2).
+    const otherProject = createProject({
+      name: "Other Project",
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+    });
+    linkEntity("agent", "local-lead", otherProject.id);
+    grantPoolSpawn({
+      parentSessionKey: parentKey,
+      poolId: "codex-pool",
+      projectId: localOne.id,
+      coversChildren: true,
+      expiresAt: Date.now() + 30 * 60 * 1000,
+    });
+    permissionMocks.askForAccess.mockClear();
+    const otherProjectStart = await run({
+      action: "start",
+      agentId: "local-lead",
+      project: otherProject.id,
+      poolId: "codex-pool",
+      message: "Try using Example Org grant in Other Project",
+    });
+    expect(otherProjectStart.details).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      poolId: "codex-pool",
+    });
+    expect(permissionMocks.askForAccess).toHaveBeenCalledTimes(1);
+    const otherProjCall = permissionMocks.askForAccess.mock.calls[0]?.[0] as
+      | { change: PoolAssignRequestChange }
+      | undefined;
+    expect(otherProjCall?.change).toMatchObject({
+      targetKind: "spawn",
+      projectId: otherProject.id,
+      projectName: "Other Project",
+    });
+
+    // 8. A takeover start whose position sits under a sub-lead keys the spawn grant on the holder's manager, not the requester (P3).
+    const subLeadKey = "agent:local-lead:subagent:a2a-sublead";
+    setSessionProjectId(subLeadKey, localOne.id);
+    store[subLeadKey] = {
+      sessionId: "s-sublead",
+      updatedAt: 11,
+      poolId: "g1",
+      poolAssignedBy: "operator",
+    } as SessionEntry;
+    const holderKey = "agent:researcher:subagent:a2a-ended-holder";
+    const plannedTakeover = {
+      kind: "planned" as const,
+      mode: "take-over" as const,
+      label: "co-op-worker",
+      holderKey,
+      agentId: "researcher",
+      movedTo: "co-op-worker~old",
+      claimLabel: "co-op-worker~claim",
+      parentKey: subLeadKey,
+      position: {},
+      endedAs: "stopped" as const,
+    };
+    const { run: runTakeover } = makeRuntime({
+      agentSessionKey: parentKey,
+      labelTakeover: {
+        plan: vi.fn(async () => plannedTakeover),
+        claim: vi.fn(async () => ({ ok: true as const, todos: 0, wakes: [], inputs: [] })),
+        positionAgent: vi.fn(() => undefined),
+        inheritPins: vi.fn(async () => ({ carried: 0, notCarried: [] })),
+        takeInputs: vi.fn(async () => ({ carry: [], notDelivered: [] })),
+        settle: vi.fn(async () => ({}) as never),
+        carryInputs: vi.fn(async () => ({ delivered: 0, notDelivered: [] })),
+      },
+    });
+    permissionMocks.askForAccess.mockClear();
+    const takeoverPending = await runTakeover({
+      action: "start",
+      agentId: "researcher",
+      label: "co-op-worker",
+      poolId: "codex-pool",
+      message: "Take over co-op-worker on Codex Pool",
+    });
+    expect(takeoverPending.details).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      poolId: "codex-pool",
+    });
+    const takeoverCall = permissionMocks.askForAccess.mock.calls[0]?.[0] as
+      | { change: PoolAssignRequestChange }
+      | undefined;
+    expect(takeoverCall?.change).toMatchObject({
+      targetKind: "spawn",
+      targetId: subLeadKey,
+      projectId: localOne.id,
+    });
+    await applyPoolAssignRequest(takeoverCall!.change);
+    const takeoverStarted = await runTakeover({
+      action: "start",
+      agentId: "researcher",
+      label: "co-op-worker",
+      poolId: "codex-pool",
+      message: "Take over co-op-worker on Codex Pool",
+    });
+    expect(takeoverStarted.details).toMatchObject({ status: "accepted" });
+    const takeoverChildKey = (takeoverStarted.details as { sessionKey: string }).sessionKey;
+    expect(store[takeoverChildKey]?.poolId).toBe("codex-pool");
+    expect(store[takeoverChildKey]?.poolAssignedBy).toBe("operator");
+    expect(store[subLeadKey]?.poolId).toBe("g1");
+    expect(store[parentKey]?.poolId).toBe("g1");
   });
 });

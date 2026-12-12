@@ -99,6 +99,39 @@ describe("the pool-assign request card", () => {
     expect(container.querySelector('[data-pool-fact="applies-to"]')?.textContent).toBe("Agent helper and its tasks");
   });
 
+  it("renders a spawn pool-assign card saying it covers the new teammate and its children while this chat stays as it is", () => {
+    const { container } = render(
+      card({
+        ...session,
+        poolId: "codex-pool",
+        poolName: "Codex Pool",
+        payerSummary: "Codex Pool (codex-pool)",
+        targetKind: "spawn",
+        targetId: "agent:main:aa:1ce1465d-4afe-4501-a631-56dca4534db7",
+        coversChildren: true,
+      }),
+    );
+    expect(container.querySelector('[data-pool-fact="pool"]')?.textContent).toBe("Codex Pool");
+    expect(container.querySelector('[data-pool-fact="applies-to"]')?.textContent).toBe(
+      "The new teammate and its children (this chat stays as it is)",
+    );
+
+    const { container: singleContainer } = render(
+      card({
+        ...session,
+        poolId: "codex-pool",
+        poolName: "Codex Pool",
+        payerSummary: "Codex Pool (codex-pool)",
+        targetKind: "spawn",
+        targetId: "agent:main:aa:1ce1465d-4afe-4501-a631-56dca4534db7",
+        coversChildren: false,
+      }),
+    );
+    expect(singleContainer.querySelector('[data-pool-fact="applies-to"]')?.textContent).toBe(
+      "The new teammate only (this chat stays as it is)",
+    );
+  });
+
   it("renders a pool placement card with the pool name and target placement", () => {
     const { container } = render(
       card({

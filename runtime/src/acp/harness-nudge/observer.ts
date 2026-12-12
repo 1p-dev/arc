@@ -11,6 +11,16 @@
 
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { isMemorySearchCall } from "../harness-client/context-fill.js";
+import {
+  extractSearchedReposFromSearchCall,
+  extractTouchedReposFromUpdate,
+  isActualMemorySearchAction,
+  normalizeSearchedRepo,
+  repoKey,
+  repoMatchesSearched,
+  type NormalizedRepo,
+  type TouchedRepo,
+} from "./repo-signals.js";
 
 type Fields = Record<string, unknown>;
 
@@ -27,6 +37,9 @@ export const HUNT_AFTER_CALLS = 60;
 
 /** Below this many tokens a fall in `used` is too small to read as a compaction. */
 const COMPACTION_FALL_FLOOR = 20_000;
+/** Cap per-session repo sets so memory stays bounded even in long-lived sessions. */
+const MAX_TRACKED_SEARCHED_REPOS = 64;
+const MAX_TRACKED_UNSEARCHED_REPOS = 32;
 
 /**
  * A shell command that hunts through code: `grep`, `rg`, `find` and their kin, as the command's first word or after a
@@ -63,6 +76,10 @@ export type HarnessNudgeView = {
   size?: number;
   /** Compactions seen: each one starts a new generation of its context. */
   generation: number;
+  /** Whether a real memory search (not `named_sources`/`read`) was heard in the current generation. */
+  searchedInGeneration?: boolean;
+  /** Repositories touched by git/gh calls in the current generation that have not been searched yet (R2). */
+  unsearchedRepos?: readonly TouchedRepo[];
 };
 
 /** Whether an `agent_message_chunk` update carries non-whitespace text. */
@@ -87,6 +104,16 @@ export class HarnessNudgeObserver {
   private generation = 0;
   /** A memory search heard since `takeSearched` was last asked. */
   private searched = false;
+  /** Whether a real memory search was heard in the current generation (cleared at compaction). */
+  private searchedInGeneration = false;
+  /** Last execute tool call id + command fields so repeated `tool_call_update` frames skip re-parsing. */
+  private lastExecuteId: string | undefined;
+  private lastExecuteTitle: string | undefined;
+  private lastExecuteRaw: string | undefined;
+  /** Repositories searched in the current generation (cleared at compaction). */
+  private readonly searchedRepos = new Map<string, NormalizedRepo>();
+  /** Repositories touched by git/gh calls in the current generation without a prior search (cleared at compaction). */
+  private readonly unsearchedRepos = new Map<string, TouchedRepo>();
 
   constructor(private readonly definition: Pick<HarnessDefinition, "acp">) {}
 
@@ -126,19 +153,29 @@ export class HarnessNudgeObserver {
       this.callsSinceSearch = 0;
       this.hunting = false;
       this.searched = true;
+      if (isActualMemorySearchAction(update)) {
+        this.searchedInGeneration = true;
+      }
+      const searchedRepos = extractSearchedReposFromSearchCall(update);
+      if (searchedRepos.length > 0) {
+        this.recordSearchedRepos(searchedRepos);
+      }
       if (update.sessionUpdate === "tool_call") {
         this.inReply = false;
         this.steps += 1;
       }
       return;
     }
-    // A call starts with its `tool_call`; its `tool_call_update`s only change it.
+    // A call starts with its `tool_call`; its `tool_call_update`s only change it (e.g. streamed command `rawInput`).
     if (update.sessionUpdate !== "tool_call") {
+      if (update.kind === "execute" || update.rawInput !== undefined) {
+        this.recordTouchedRepos(update);
+      }
       return;
     }
     const compactionTitle = this.definition.acp.capabilities?.compaction?.call?.title;
     if (compactionTitle && typeof update.title === "string" && update.title.trim() === compactionTitle) {
-      this.generation += 1;
+      this.bumpGeneration();
       // The fill it reported was the old generation's: adapters end the compaction call before they send the new one
       // (claude-agent-acp 0.109.0 finishes the call, then sends usage; codex-acp 1.13.1 only after the next model
       // call), so the old figure must not read as close to compacting in the new generation.
@@ -151,6 +188,91 @@ export class HarnessNudgeObserver {
     this.callsSinceSearch += 1;
     if (this.callsSinceSearch > HUNT_AFTER_CALLS && isHuntingCall(update)) {
       this.hunting = true;
+    }
+    if (update.kind === "execute") {
+      this.recordTouchedRepos(update);
+    }
+  }
+
+  private bumpGeneration(): void {
+    this.generation += 1;
+    this.searchedInGeneration = false;
+    this.searchedRepos.clear();
+    this.unsearchedRepos.clear();
+  }
+
+  private recordSearchedRepos(repos: readonly NormalizedRepo[]): void {
+    for (const repo of repos) {
+      const key = repoKey(repo);
+      if (!this.searchedRepos.has(key) && this.searchedRepos.size < MAX_TRACKED_SEARCHED_REPOS) {
+        this.searchedRepos.set(key, repo);
+      }
+    }
+    if (this.unsearchedRepos.size > 0) {
+      for (const [key, touched] of this.unsearchedRepos) {
+        if (repoMatchesSearched(touched, this.searchedRepos.values())) {
+          this.unsearchedRepos.delete(key);
+        }
+      }
+    }
+  }
+
+  private recordTouchedRepos(update: Fields): void {
+    const id = typeof update.toolCallId === "string" ? update.toolCallId : undefined;
+    if (id) {
+      const title = typeof update.title === "string" ? update.title : "";
+      const raw = update.rawInput;
+      const rawCmd =
+        typeof raw === "string"
+          ? raw
+          : isFields(raw)
+            ? typeof raw.command === "string"
+              ? raw.command
+              : typeof raw.CommandLine === "string"
+                ? raw.CommandLine
+                : ""
+            : "";
+      if (
+        update.sessionUpdate === "tool_call_update" &&
+        id === this.lastExecuteId &&
+        title === this.lastExecuteTitle &&
+        rawCmd === this.lastExecuteRaw
+      ) {
+        return;
+      }
+      this.lastExecuteId = id;
+      this.lastExecuteTitle = title;
+      this.lastExecuteRaw = rawCmd;
+    }
+    const touched = extractTouchedReposFromUpdate(update);
+    if (touched.length === 0) {
+      return;
+    }
+    for (const repo of touched) {
+      if (repoMatchesSearched(repo, this.searchedRepos.values())) {
+        continue;
+      }
+      const key = repoKey(repo);
+      if (!this.unsearchedRepos.has(key) && this.unsearchedRepos.size < MAX_TRACKED_UNSEARCHED_REPOS) {
+        this.unsearchedRepos.set(key, repo);
+      }
+    }
+  }
+
+  /**
+   * Absorbs server-side searched repository names (from `#1265`'s `SessionEntry.searchedRepos` fallback) into the
+   * current generation's searched set and clears any now-covered pending unsearched repos.
+   */
+  absorbSearchedRepos(rawRepos: readonly string[]): void {
+    const normalized: NormalizedRepo[] = [];
+    for (const raw of rawRepos) {
+      const parsed = normalizeSearchedRepo(raw);
+      if (parsed) {
+        normalized.push(parsed);
+      }
+    }
+    if (normalized.length > 0) {
+      this.recordSearchedRepos(normalized);
     }
   }
 
@@ -166,7 +288,7 @@ export class HarnessNudgeObserver {
         last >= COMPACTION_FALL_FLOOR &&
         used < last / 2
       ) {
-        this.generation += 1;
+        this.bumpGeneration();
       }
       this.used = used;
     }
@@ -191,6 +313,8 @@ export class HarnessNudgeObserver {
       ...(this.used !== undefined ? { used: this.used } : {}),
       ...(this.size !== undefined ? { size: this.size } : {}),
       generation: this.generation,
+      ...(this.searchedInGeneration ? { searchedInGeneration: true } : {}),
+      ...(this.unsearchedRepos.size > 0 ? { unsearchedRepos: [...this.unsearchedRepos.values()] } : {}),
     };
   }
 }
