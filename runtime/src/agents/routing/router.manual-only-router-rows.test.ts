@@ -12,7 +12,8 @@ import { isCuratedManualOnly } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { harnessArcDefaultModel } from "../../gateway/harness-pool/default-model.js";
 import { harnessPoolList } from "../../gateway/harness-pool/list.js";
-import { saveAuthProfileStore } from "../auth-profiles/store.js";
+import { recheckAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../auth-profiles/types.js";
 import { autoModelChoices, autoModelRowsForProvider } from "../auto-model/candidates.js";
 import {
@@ -69,7 +70,10 @@ const tmpDirs: string[] = [];
 const prevEnv = {
   stateDir: process.env.PLAYER_ONE_STATE_DIR,
   agentDir: process.env.PLAYER_ONE_AGENT_DIR,
+  singleStore: process.env.PLAYER_ONE_AUTH_SINGLE_STORE,
 };
+process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+recheckAuthSingleStoreEnabled();
 
 function makeTmpDir(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -81,6 +85,9 @@ function freshStores(): string {
   const dir = makeTmpDir("router-manual-only-router-rows-");
   process.env.PLAYER_ONE_STATE_DIR = dir;
   process.env.PLAYER_ONE_AGENT_DIR = dir;
+  process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+  recheckAuthSingleStoreEnabled();
+  clearRuntimeAuthProfileStoreSnapshots();
   setRoutingDbPathForTests(path.join(dir, "routing.db"));
   setProvidersDbPathForTests(path.join(dir, "providers.db"));
   flushRouterCaches();
@@ -156,6 +163,7 @@ afterEach(() => {
   clearDiscoveredModelMetadata();
   clearVirtualAccountAdaptersForTests();
   clearVirtualAccountModelEffortsForTests();
+  clearRuntimeAuthProfileStoreSnapshots();
   _routerInternals.primedCatalogForTests = null;
   setRoutingDbPathForTests(null);
   setProvidersDbPathForTests(null);
@@ -172,6 +180,12 @@ afterEach(() => {
   } else {
     process.env.PLAYER_ONE_AGENT_DIR = prevEnv.agentDir;
   }
+  if (prevEnv.singleStore === undefined) {
+    delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+  } else {
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevEnv.singleStore;
+  }
+  recheckAuthSingleStoreEnabled();
   while (tmpDirs.length > 0) {
     const dir = tmpDirs.pop();
     if (dir) {
@@ -599,6 +613,15 @@ describe("manualOnly carried onto router and virtual-account rows (T-1211)", () 
           type: "api_key",
           provider: "cliproxy",
           key: "router-key", // secret-scan-ok: inert fixture
+        },
+      },
+      ownerBilling: {
+        "cliproxy:default": {
+          default: {
+            mode: "flat_rate",
+            by: "operator",
+            at: "2026-12-11T00:00:00.000Z",
+          },
         },
       },
     };
