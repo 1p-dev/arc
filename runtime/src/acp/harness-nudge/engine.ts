@@ -27,7 +27,8 @@ import {
   isDriftNudgeEligible,
   type HarnessDriftState,
 } from "./drift.js";
-import { HarnessNudgeObserver } from "./observer.js";
+import { HarnessNudgeObserver, type HarnessNudgeView } from "./observer.js";
+import { normalizeSearchedRepo, type NormalizedRepo } from "./repo-signals.js";
 import { dueNudge, freshLedger, harnessNudgeText, type HarnessNudgeLedger, type HarnessNudgeRuleId } from "./rules.js";
 
 const log = createSubsystemLogger("harness-nudge");
@@ -268,7 +269,7 @@ export class HarnessNudges {
     if (this.deps.callsInFlight() > 0) {
       return;
     }
-    let currentView = view;
+    let currentView: HarnessNudgeView = view;
     let rule = dueNudge(currentView, this.ledger, this.definition);
     if (rule?.id === "R2") {
       let readStoreForSearch = false;
@@ -287,34 +288,34 @@ export class HarnessNudges {
           );
         }
       }
-      if (rule?.id === "R2" && this.observer.hasRawBareUnsearchedRepos()) {
-        if (this.deps.readConnectedRepos) {
-          try {
-            const connected = await this.deps.readConnectedRepos();
-            if (connected.length > 0) {
-              this.observer.absorbKnownRepos(connected);
-              currentView = this.observer.view;
-              rule = dueNudge(currentView, this.ledger, this.definition);
-            }
-          } catch (error) {
-            log.warn(
-              `evt=harness-nudge-connected-repos-read-failed session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
-            );
+      let connectedRepos: readonly NormalizedRepo[] | undefined;
+      if (rule?.id === "R2" && this.deps.readConnectedRepos) {
+        try {
+          const connected = await this.deps.readConnectedRepos();
+          if (connected.length > 0) {
+            this.observer.absorbKnownRepos(connected);
           }
+          connectedRepos = connected
+            .map((raw) => normalizeSearchedRepo(raw))
+            .filter((repo): repo is NormalizedRepo => repo !== null);
+          currentView = { ...this.observer.view, connectedRepos };
+          rule = dueNudge(currentView, this.ledger, this.definition);
+        } catch (error) {
+          log.warn(
+            `evt=harness-nudge-connected-repos-read-failed session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+          );
         }
+      }
+      if (rule?.id === "R2" && this.observer.hasRawBareUnsearchedRepos()) {
         // Identity-only fallback for a bare post-compaction path when connected repos did not resolve it
         // (e.g. after a restart or a transient registry error): never marks any repo searched.
-        if (
-          rule?.id === "R2" &&
-          !readStoreForSearch &&
-          this.deps.readSearchedRepos &&
-          this.observer.hasUnresolvedBareUnsearchedRepos()
-        ) {
+        if (!readStoreForSearch && this.deps.readSearchedRepos && this.observer.hasUnresolvedBareUnsearchedRepos()) {
           try {
             const stored = this.deps.readSearchedRepos();
             if (stored.length > 0) {
               this.observer.absorbKnownRepos(stored);
-              currentView = this.observer.view;
+              currentView =
+                connectedRepos !== undefined ? { ...this.observer.view, connectedRepos } : this.observer.view;
               rule = dueNudge(currentView, this.ledger, this.definition);
             }
           } catch (error) {

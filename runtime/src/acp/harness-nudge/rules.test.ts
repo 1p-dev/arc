@@ -4,6 +4,7 @@ import type { HarnessNudgeView } from "./observer.js";
 import {
   compactionPoint,
   dueNudge,
+  formatR2bNudgeText,
   formatR2NudgeText,
   freshLedger,
   HARNESS_NUDGE_RULES,
@@ -178,5 +179,46 @@ describe("R2, working in an unsearched repository", () => {
     const rule2 = dueNudge(explicitView, afterBare, claude)!;
     expect(rule2.id).toBe("R2");
     expect(rule2.text(explicitView, afterBare)).toBe(formatR2NudgeText("1p-dev/fold"));
+  });
+
+  it("sends R2b when connectedRepos is loaded and omits the touched repo, and R2 for connected repos or when connectedRepos is absent", () => {
+    const telemetryFull = {
+      display: "Acme-Org/metrics-stack",
+      full: "acme-org/metrics-stack",
+      bare: "metrics-stack",
+    };
+    const telemetryBare = { display: "metrics-stack", bare: "metrics-stack" };
+    const radiate = {
+      display: "Acme-Org/Acme.Signals",
+      full: "acme-org/acme.signals",
+      bare: "acme.signals",
+    };
+    const connected = [{ full: "acme-org/acme.signals", bare: "acme.signals" }];
+
+    // Repo with no connected memory space gets R2b under the same repo-memory-nudge prefix and cadence.
+    const noSpaceView = view({ unsearchedRepos: [telemetryFull], connectedRepos: connected });
+    const rule = dueNudge(noSpaceView, freshLedger(), claude)!;
+    expect(rule.id).toBe("R2");
+    expect(rule.text(noSpaceView, freshLedger())).toBe(
+      "Acme-Org/metrics-stack has no memory space. Don't change code here: tell your lead and move on.",
+    );
+    expect(harnessNudgeText(rule, noSpaceView, freshLedger())).toBe(
+      "[System notice from Arc (repo-memory-nudge). Not the operator, and not your manager.] Acme-Org/metrics-stack has no memory space. Don't change code here: tell your lead and move on.",
+    );
+
+    // Same repo does not re-fire in the same generation.
+    const afterR2b = rule.sent(noSpaceView, freshLedger());
+    expect(dueNudge(noSpaceView, afterR2b, claude)).toBeUndefined();
+
+    // Bare repo with no space also gets R2b; connected Acme.Signals gets standard R2.
+    const bareNoSpaceView = view({ unsearchedRepos: [telemetryBare], connectedRepos: connected });
+    expect(rule.text(bareNoSpaceView, freshLedger())).toBe(formatR2bNudgeText("metrics-stack"));
+
+    const connectedView = view({ unsearchedRepos: [radiate], connectedRepos: connected });
+    expect(rule.text(connectedView, freshLedger())).toBe(formatR2NudgeText("Acme-Org/Acme.Signals"));
+
+    // Without connectedRepos (read unavailable/failed), falls back to standard R2 search-first text.
+    const fallbackView = view({ unsearchedRepos: [telemetryFull] });
+    expect(rule.text(fallbackView, freshLedger())).toBe(formatR2NudgeText("Acme-Org/metrics-stack"));
   });
 });

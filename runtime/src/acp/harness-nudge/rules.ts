@@ -37,6 +37,27 @@ export function formatR2NudgeText(repo: string): string {
   return R2_NUDGE_TEMPLATE.replaceAll("<repo>", repo);
 }
 
+/**
+ * Reminder template for R2b (a code read in a repository with no connected repository memory space; mirrors
+ * `arc-000000000000/plans/coders-repo-memory/03-r2-nudge-text.md`, section "R2b").
+ */
+export const R2B_NO_MEMORY_SPACE_TEMPLATE =
+  "<repo> has no memory space. Don't change code here: tell your lead and move on.";
+
+export function formatR2bNudgeText(repo: string): string {
+  return R2B_NO_MEMORY_SPACE_TEMPLATE.replaceAll("<repo>", repo);
+}
+
+/** Whether a touched repo matches any connected repository memory space. */
+export function isRepoConnected(repo: NormalizedRepo, connectedRepos: readonly NormalizedRepo[]): boolean {
+  if (repo.full) {
+    return connectedRepos.some((connected) =>
+      connected.full ? connected.full === repo.full : connected.bare === repo.bare,
+    );
+  }
+  return connectedRepos.some((connected) => connected.bare === repo.bare);
+}
+
 export type HarnessNudgeRuleId = "R1" | "R2" | "R4";
 
 /** What this session was already told: R1 and R2 per job, R2 per-repo per generation, R4 per generation. */
@@ -125,7 +146,14 @@ const R2: HarnessNudgeRule = {
   notice: "repo-memory-nudge",
   applies: (facts) => facts.acp.memorySearchCall !== undefined,
   due: (view, ledger) => nextUnsearchedRepo(view, ledger) !== undefined && ledger.r2Sent < R2_MAX_PER_JOB,
-  text: (view, ledger) => formatR2NudgeText(nextUnsearchedRepo(view, ledger)?.display ?? "this repository"),
+  text: (view, ledger) => {
+    const target = nextUnsearchedRepo(view, ledger);
+    const name = target?.display ?? "this repository";
+    if (target && view.connectedRepos !== undefined && !isRepoConnected(target, view.connectedRepos)) {
+      return formatR2bNudgeText(name);
+    }
+    return formatR2NudgeText(name);
+  },
   sent: (view, ledger) => {
     const target = nextUnsearchedRepo(view, ledger);
     const prevNudged = ledger.r2Generation === view.generation ? (ledger.r2NudgedRepos ?? []) : [];

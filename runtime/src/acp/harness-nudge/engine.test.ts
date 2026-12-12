@@ -651,6 +651,56 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     );
   });
 
+  it("sends R2b for code reads in a repo with no connected memory space (metrics-stack), R2 for connected repos (Acme.Signals), and falls back to R2 on read error", async () => {
+    const readConnectedRepos = vi.fn(async () => ["1p-dev/arc", "Acme-Org/Acme.Signals"]);
+    const { nudges, sent } = r2Engine({ harness: "antigravity", readConnectedRepos });
+
+    // Bare touch in metrics-stack (not connected) -> R2b with exact frozen text and repo-memory-nudge prefix.
+    nudges.heard(call('git -C repos\\metrics-stack grep -n "alert" origin/main -- rules/', "execute"));
+    expect(readConnectedRepos).not.toHaveBeenCalled();
+    await nudges.atSeam();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toEqual({
+      sessionKey: KEY,
+      rule: "R2",
+      chatText: "metrics-stack has no memory space. Don't change code here: tell your lead and move on.",
+      harnessText:
+        "[System notice from Arc (repo-memory-nudge). Not the operator, and not your manager.] metrics-stack has no memory space. Don't change code here: tell your lead and move on.",
+    });
+
+    // Explicit owner/repo touch in Acme-Org/metrics-stack (not connected) in a fresh generation -> R2b with full name.
+    nudges.heard({ sessionUpdate: "usage_update", used: 400_000, size: 1_048_576 });
+    nudges.heard({ sessionUpdate: "usage_update", used: 20_000, size: 1_048_576 });
+    nudges.heard(call("gh pr diff 4 -R Acme-Org/metrics-stack", "execute"));
+    await nudges.atSeam();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.chatText).toBe(
+      "Acme-Org/metrics-stack has no memory space. Don't change code here: tell your lead and move on.",
+    );
+
+    // Connected repo (Acme.Signals) resolves to canonical owner/name and gets standard R2 search-first text.
+    nudges.heard(call("git -C repos\\Acme.Signals diff", "execute"));
+    await nudges.atSeam();
+    expect(sent).toHaveLength(3);
+    expect(sent[2]?.chatText).toBe(
+      "You're working in Acme-Org/Acme.Signals but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme-Org/Acme.Signals\"].",
+    );
+
+    // On a connected-spaces read failure, metrics-stack falls back to today's R2 search-first text.
+    const failing = r2Engine({
+      harness: "antigravity",
+      readConnectedRepos: async () => {
+        throw new Error("db unavailable");
+      },
+    });
+    failing.nudges.heard(call("gh pr diff 4 -R Acme-Org/metrics-stack", "execute"));
+    await failing.nudges.atSeam();
+    expect(failing.sent).toHaveLength(1);
+    expect(failing.sent[0]?.chatText).toBe(
+      "You're working in Acme-Org/metrics-stack but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme-Org/metrics-stack\"].",
+    );
+  });
+
   it("does not nudge on metadata commands or local-arc queue reads, and nudges on code reads/file reads in clones", async () => {
     const readConnectedRepos = vi.fn(async () => [
       "1p-dev/arc",

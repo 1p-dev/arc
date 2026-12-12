@@ -85,6 +85,11 @@ export type HarnessNudgeView = {
   unsearchedRepos?: readonly TouchedRepo[];
   /** Bare repo names among `unsearchedRepos` known to be ambiguous across multiple owners (never matched to an owner/repo). */
   ambiguousBareRepos?: readonly string[];
+  /**
+   * Connected repository memory spaces when the seam's connected-spaces read succeeded; omitted when unavailable or
+   * failed so R2 falls back to search-first wording instead of R2b.
+   */
+  connectedRepos?: readonly NormalizedRepo[];
 };
 
 /** Whether an `agent_message_chunk` update carries non-whitespace text. */
