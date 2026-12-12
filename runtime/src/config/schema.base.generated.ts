@@ -970,6 +970,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 exclusiveMinimum: 0,
                 maximum: 9007199254740991,
               },
+              processIdleMinutes: {
+                type: "integer",
+                minimum: 0,
+                maximum: 9007199254740991,
+              },
               installCommand: {
                 type: "string",
               },
@@ -12751,6 +12756,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "acp.runtime.ttlMinutes": {
       label: "ACP Runtime TTL (minutes)",
       help: "Idle runtime TTL in minutes for ACP session workers before eligible cleanup.",
+      tags: ["advanced"],
+    },
+    "acp.runtime.processIdleMinutes": {
+      label: "ACP Harness Process Idle Timeout (minutes)",
+      help: "Minutes a per-session harness adapter process (such as Antigravity or Codex) may sit idle before Arc ends the process while keeping the session resumable. Default 20; set 0 to disable.",
       tags: ["advanced"],
     },
     "acp.runtime.installCommand": {

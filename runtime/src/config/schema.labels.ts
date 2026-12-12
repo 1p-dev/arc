@@ -356,6 +356,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "acp.stream.maxSessionUpdateChars": "ACP Stream Max Session Update Chars",
   "acp.stream.tagVisibility": "ACP Stream Tag Visibility",
   "acp.runtime.ttlMinutes": "ACP Runtime TTL (minutes)",
+  "acp.runtime.processIdleMinutes": "ACP Harness Process Idle Timeout (minutes)",
   "acp.runtime.installCommand": "ACP Runtime Install Command",
   "acp.logins": "ACP Harness Sign-in Tokens (retired)",
   models: "Models",
