@@ -1162,9 +1162,9 @@ async function mayReachSession(params: {
 
 /**
  * When a worker reports to its own lead (`leadKeyOf`), return the searched
- * repository list to append on coding sessions (harness, `coding`/`harness`
- * profile, or `coding-best-practices`/`arc-coding` loaded) and on any session
- * that actually searched a repository space. Non-coding workers that never
+ * repository list to append on dedicated coder sessions (harness/ACP or
+ * `coding`/`harness` profile, never managers) and on any session that actually
+ * searched a repository space. Managers and non-coding workers that never
  * touched a repo get `null` (no line).
  */
 function resolveTeamChatReposReport(params: {
