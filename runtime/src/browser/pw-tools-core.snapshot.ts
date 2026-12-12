@@ -23,6 +23,7 @@ import {
   withRendererDiagnosis,
 } from "./pw-session.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
+import { ensureStickySecretFieldTrackerOnPage } from "./secret-fields.js";
 import { DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 
 export async function snapshotAriaViaPlaywright(opts: {
@@ -36,6 +37,7 @@ export async function snapshotAriaViaPlaywright(opts: {
     targetId: opts.targetId,
   });
   ensurePageState(page);
+  await ensureStickySecretFieldTrackerOnPage(page);
   const formatted = await withPageScopedCdpClient({
     cdpUrl: opts.cdpUrl,
     page,
@@ -63,6 +65,7 @@ export async function snapshotAiViaPlaywright(opts: {
     targetId: opts.targetId,
   });
   ensurePageState(page);
+  await ensureStickySecretFieldTrackerOnPage(page);
 
   const snapshotTimeoutMs = Math.max(500, Math.min(60_000, Math.floor(opts.timeoutMs ?? 5000)));
   let snapshot = await withRendererDiagnosis({
@@ -108,6 +111,7 @@ export async function snapshotRoleViaPlaywright(opts: {
     targetId: opts.targetId,
   });
   ensurePageState(page);
+  await ensureStickySecretFieldTrackerOnPage(page);
 
   if (opts.refsMode === "aria") {
     // A frame needs no selector of its own: the whole-page snapshot already
@@ -202,6 +206,7 @@ export async function navigateViaPlaywright(opts: {
   const timeout = Math.max(1000, Math.min(120_000, opts.timeoutMs ?? DEFAULT_BROWSER_OPERATION_TIMEOUT_MS));
   let page = await getPageForTargetId(opts);
   ensurePageState(page);
+  await ensureStickySecretFieldTrackerOnPage(page);
   const navigate = async () => await page.goto(url, { timeout });
   let response;
   try {
@@ -219,6 +224,7 @@ export async function navigateViaPlaywright(opts: {
     }).catch(() => {});
     page = await getPageForTargetId(opts);
     ensurePageState(page);
+    await ensureStickySecretFieldTrackerOnPage(page);
     response = await navigate();
   }
   await assertBrowserNavigationRedirectChainAllowed({

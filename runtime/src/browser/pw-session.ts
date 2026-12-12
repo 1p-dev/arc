@@ -27,6 +27,7 @@ import {
 } from "./cdp.helpers.js";
 import { normalizeCdpWsUrl } from "./cdp.js";
 import { getChromeWebSocketUrl } from "./chrome.js";
+import { ensureStickySecretFieldTrackerOnPage } from "./secret-fields.js";
 import {
   BrowserTabNotFoundError,
   BrowserTargetUnresponsiveError,
@@ -1078,6 +1079,7 @@ export async function createPageViaPlaywright(opts: { cdpUrl: string; url: strin
 
   const page = await context.newPage();
   ensurePageState(page);
+  await ensureStickySecretFieldTrackerOnPage(page);
 
   // Navigate to the URL
   const targetUrl = opts.url.trim() || "about:blank";

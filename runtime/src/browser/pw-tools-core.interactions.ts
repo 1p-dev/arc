@@ -13,7 +13,12 @@ import {
 import { friendlyError } from "./pw-tools-core.friendly-error.js";
 import { normalizeTimeoutMs, requireRef, requireRefOrSelector, toAIFriendlyError } from "./pw-tools-core.shared.js";
 import { closePageViaPlaywright, resizeViewportViaPlaywright } from "./pw-tools-core.snapshot.js";
-import { scrubTypedText } from "./secret-fields.js";
+import {
+  ensureStickySecretFieldTrackerOnPage,
+  markSecretFieldIfApplicableInPage,
+  scrubTypedText,
+  SECRET_AUTOCOMPLETE_TOKENS,
+} from "./secret-fields.js";
 import { DEFAULT_BROWSER_ACTION_TIMEOUT_MS, DEFAULT_BROWSER_OPERATION_TIMEOUT_MS } from "./timeouts.js";
 
 type TargetOpts = {
@@ -83,6 +88,7 @@ export async function clickViaPlaywright(opts: {
 }): Promise<void> {
   const resolved = requireRefOrSelector(opts.ref, opts.selector);
   const page = await getRestoredPageForTarget(opts);
+  await ensureStickySecretFieldTrackerOnPage(page);
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
@@ -217,15 +223,33 @@ export async function typeViaPlaywright(opts: {
   const resolved = requireRefOrSelector(opts.ref, opts.selector);
   const text = opts.text ?? "";
   const page = await getRestoredPageForTarget(opts);
+  await ensureStickySecretFieldTrackerOnPage(page);
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
+  const markTokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
+  const tryMarkSecretField = async (): Promise<boolean | null> => {
+    if (typeof locator.evaluate !== "function") {
+      return false;
+    }
+    try {
+      return await locator.evaluate(markSecretFieldIfApplicableInPage, markTokens, {
+        timeout: Math.min(timeout, 500),
+      });
+    } catch {
+      return null;
+    }
+  };
+  const preMarked = await tryMarkSecretField();
   try {
     if (opts.slowly) {
       await locator.click({ timeout });
       await locator.type(text, { timeout, delay: 75 });
     } else {
       await locator.fill(text, { timeout });
+    }
+    if (preMarked === null) {
+      await tryMarkSecretField();
     }
     if (opts.submit) {
       await locator.press("Enter", { timeout });
@@ -246,7 +270,9 @@ export async function fillFormViaPlaywright(opts: {
   timeoutMs?: number;
 }): Promise<void> {
   const page = await getRestoredPageForTarget(opts);
+  await ensureStickySecretFieldTrackerOnPage(page);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
+  const markTokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
   for (const field of opts.fields) {
     const ref = field.ref.trim();
     const type = (field.type || DEFAULT_FILL_FIELD_TYPE).trim() || DEFAULT_FILL_FIELD_TYPE;
@@ -270,8 +296,24 @@ export async function fillFormViaPlaywright(opts: {
       }
       continue;
     }
+    const tryMarkSecretField = async (): Promise<boolean | null> => {
+      if (typeof locator.evaluate !== "function") {
+        return false;
+      }
+      try {
+        return await locator.evaluate(markSecretFieldIfApplicableInPage, markTokens, {
+          timeout: Math.min(timeout, 500),
+        });
+      } catch {
+        return null;
+      }
+    };
+    const preMarked = await tryMarkSecretField();
     try {
       await locator.fill(value, { timeout });
+      if (preMarked === null) {
+        await tryMarkSecretField();
+      }
     } catch (err) {
       const friendly = toAIFriendlyError(err, ref);
       if (value) {

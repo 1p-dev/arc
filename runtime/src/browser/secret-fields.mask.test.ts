@@ -161,6 +161,21 @@ describe("masking the secret fields of a snapshot", () => {
       expect(maskedBlock.snapshot).toContain("  - /placeholder: [masked]");
       expect(maskedBlock.snapshot).toContain("  - text: [masked]");
     });
+
+    it("preserves a confirmed static label (maskName: false) even when the typed value starts with that label", async () => {
+      const valueStartingWithLabel = `Password-${SYNTHETIC_SK}`;
+      const snap = `- textbox "Password" [ref=e5]: ${valueStartingWithLabel}`;
+      const kept = await maskSecretValues(snap, async () => ({
+        e5: { secret: true, maskName: false },
+      }));
+      expect(kept.masked).toBe(1);
+      expect(kept.snapshot).toBe('- textbox "Password" [ref=e5]: [masked]');
+      expect(kept.snapshot).not.toContain(SYNTHETIC_SK);
+
+      // Without an explicit maskName: false clearance (e.g. probe failed closed), still masks the label.
+      const failClosed = await maskSecretValues(snap, async () => ({ e5: null }));
+      expect(failClosed.snapshot).toBe('- textbox "[masked]" [ref=e5]: [masked]');
+    });
   });
 
   it("masks the fields past the probe's cap rather than read them", async () => {

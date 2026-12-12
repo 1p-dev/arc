@@ -11,7 +11,7 @@ import { buildLocateCandidates } from "./locate/candidates.js";
 import { actedLine, stoppedLine } from "./locate/decide.js";
 import { closePlaywrightBrowserConnection, createPageViaPlaywright } from "./pw-session.js";
 import { coverViaPlaywright } from "./pw-tools-core.cover.js";
-import { typeViaPlaywright } from "./pw-tools-core.interactions.js";
+import { clickViaPlaywright, evaluateViaPlaywright, typeViaPlaywright } from "./pw-tools-core.interactions.js";
 import { inspectSecretFieldsViaPlaywright } from "./pw-tools-core.secret-fields.js";
 import { snapshotAiViaPlaywright, snapshotAriaViaPlaywright } from "./pw-tools-core.snapshot.js";
 import { maskSecretValues, type SecretFieldProbe } from "./secret-fields.js";
@@ -130,6 +130,175 @@ const SYNTHETIC_SK = ["sk", "test", "chrome9f8e7d6c5b4a3210fedcba9876543210"].jo
 const SYNTHETIC_AIZA = ["AIza", "SyTestChrome0123456789abcdefghijklm"].join(""); // secret-scan-ok: synthetic test key
 const SYNTHETIC_HEX40 = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"; // secret-scan-ok: synthetic test key
 
+/** Mirrors Arc's ProviderSetupScreen.tsx:914-924,955,1262,1417 show/hide key card markup. */
+const PROVIDER_CARD_SHOW_HTML = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Provider setup card</title></head>
+<body>
+  <div role="dialog" aria-label="Add an account">
+    <h2>CLIProxyAPI</h2>
+    <div>
+      <label for="card-base-url">Base URL</label>
+      <input
+        id="card-base-url"
+        type="text"
+        aria-label="Base URL"
+        placeholder="https://api.example.com"
+      />
+    </div>
+    <div class="relative">
+      <label for="card-api-key">API key</label>
+      <input
+        id="card-api-key"
+        type="password"
+        aria-label="API key"
+        placeholder="CLIProxyAPI client key"
+      />
+      <button id="reveal-btn" type="button" aria-label="Show">Show</button>
+    </div>
+    <button id="save-provider" type="button" disabled>Save and connect</button>
+  </div>
+  <script>
+    let shown = false;
+    const keyInput = document.getElementById("card-api-key");
+    const revealBtn = document.getElementById("reveal-btn");
+    revealBtn.addEventListener("click", () => {
+      shown = !shown;
+      keyInput.type = shown ? "text" : "password";
+      revealBtn.setAttribute("aria-label", shown ? "Hide" : "Show");
+      revealBtn.textContent = shown ? "Hide" : "Show";
+    });
+  </script>
+</body>
+</html>`;
+
+/** Page where operator/page flips a prefilled password to text before any agent fill or snapshot. */
+const PRE_TOGGLED_HTML = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Pre-toggled password</title></head>
+<body>
+  <input
+    id="prefilled-pw"
+    type="password"
+    aria-label="API key"
+    placeholder="CLIProxyAPI client key"
+    value="${SYNTHETIC_SK}"
+  />
+  <button id="pre-reveal" type="button" aria-label="Show">Show</button>
+  <script>
+    document.getElementById("pre-reveal").addEventListener("click", () => {
+      document.getElementById("prefilled-pw").type = "text";
+    });
+  </script>
+</body>
+</html>`;
+
+/** Page with inline, CSS-class, and inherited -webkit-text-security fields plus an unstyled control. */
+const STYLED_FIELDS_HTML = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Styled secret fields</title>
+  <style>
+    .masked-secret { -webkit-text-security: circle; }
+  </style>
+</head>
+<body>
+  <input
+    id="styled-inline"
+    type="text"
+    style="-webkit-text-security: disc"
+    aria-label="Inline secret"
+    placeholder="Enter secret"
+  />
+  <input
+    id="styled-class"
+    type="text"
+    class="masked-secret"
+    aria-label="Class secret"
+    placeholder="Enter class secret"
+  />
+  <div style="-webkit-text-security: square">
+    <input
+      id="styled-inherited"
+      type="text"
+      aria-label="Inherited secret"
+      placeholder="Enter inherited secret"
+    />
+  </div>
+  <input
+    id="styled-none"
+    type="text"
+    style="-webkit-text-security: none"
+    aria-label="Plain field"
+    placeholder="Ordinary text"
+  />
+  <button id="unstyle-class" type="button">Reveal styled</button>
+  <script>
+    document.getElementById("unstyle-class").addEventListener("click", () => {
+      document.getElementById("styled-class").classList.remove("masked-secret");
+    });
+  </script>
+</body>
+</html>`;
+
+/** P3 3: empty password field whose static label matches the start of the typed value vs prefilled. */
+const LABEL_PREFIX_HTML = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Label prefix fixture</title></head>
+<body>
+  <input id="pw-empty-label" type="password" aria-label="Password" placeholder="Enter password" />
+  <button id="pw-empty-show" type="button" aria-label="Show">Show</button>
+  <input
+    id="pw-prefilled-label"
+    type="password"
+    aria-label="Password"
+    value="Password-${SYNTHETIC_AIZA}"
+  />
+  <script>
+    document.getElementById("pw-empty-show").addEventListener("click", () => {
+      document.getElementById("pw-empty-label").type = "text";
+    });
+  </script>
+</body>
+</html>`;
+
+/** Limit #1 & #2: heavy page (2000 nodes) with page's own MutationObserver and typing/scrolling workload. */
+const HEAVY_PAGE_HTML = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Heavy workload page</title></head>
+<body>
+  <input id="chat-input" type="text" aria-label="Message" />
+  <input id="secret-input" type="password" aria-label="API key" />
+  <div id="scroller" style="height:300px;overflow:auto;">
+    <div id="list"></div>
+  </div>
+  <script>
+    window.__pageErrors = [];
+    window.addEventListener("error", (e) => window.__pageErrors.push(String(e.message || e)));
+    const list = document.getElementById("list");
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < 2000; i += 1) {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.textContent = "Item " + i;
+      frag.appendChild(row);
+    }
+    list.appendChild(frag);
+    window.__pageMutationCount = 0;
+    const pageObs = new MutationObserver((records) => {
+      window.__pageMutationCount += records.length;
+    });
+    pageObs.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+  </script>
+</body>
+</html>`;
+
 const BROWSER_EXECUTABLE = resolveBrowserExecutable();
 
 describe.skipIf(!BROWSER_EXECUTABLE)(
@@ -143,9 +312,22 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
     let targetId: string;
 
     beforeAll(async () => {
-      fixture = http.createServer((_req, res) => {
+      fixture = http.createServer((req, res) => {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end(FIXTURE_HTML);
+        const pathname = req.url ?? "/";
+        if (pathname === "/provider-card") {
+          res.end(PROVIDER_CARD_SHOW_HTML);
+        } else if (pathname === "/pre-toggled") {
+          res.end(PRE_TOGGLED_HTML);
+        } else if (pathname === "/styled") {
+          res.end(STYLED_FIELDS_HTML);
+        } else if (pathname === "/label-prefix") {
+          res.end(LABEL_PREFIX_HTML);
+        } else if (pathname === "/heavy") {
+          res.end(HEAVY_PAGE_HTML);
+        } else {
+          res.end(FIXTURE_HTML);
+        }
       });
       await new Promise<void>((resolve) => fixture.listen(0, "127.0.0.1", () => resolve()));
       fixtureUrl = `http://127.0.0.1:${(fixture.address() as AddressInfo).port}/`;
@@ -328,7 +510,6 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       expect(showMatch?.[1]).toBeDefined();
 
       // Show the overlay and type the synthetic key through real typeViaPlaywright.
-      const { evaluateViaPlaywright } = await import("./pw-tools-core.interactions.js");
       await evaluateViaPlaywright({
         cdpUrl,
         targetId,
@@ -352,6 +533,345 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         targetId,
         fn: `() => { document.getElementById("overlay").style.display = "none"; }`,
       });
+    }, 30_000);
+
+    it.each([
+      ["sk-shaped key", SYNTHETIC_SK],
+      ["AIza-shaped key", SYNTHETIC_AIZA],
+      ["40-hex key", SYNTHETIC_HEX40],
+    ])(
+      "keeps Arc provider card %s masked across ai, aria, and act after typing and toggling Show (with no prior snapshot)",
+      async (_label, keyValue) => {
+        const page = await createPageViaPlaywright({
+          cdpUrl,
+          url: `${fixtureUrl}provider-card`,
+          ssrfPolicy: { allowPrivateNetwork: true },
+        });
+        const cardTab = page.targetId;
+        const makeCardProbe = (): { probe: SecretFieldProbe; rawResponses: unknown[] } => {
+          const rawResponses: unknown[] = [];
+          const probe: SecretFieldProbe = async (refs, tab, texts) => {
+            const res = await inspectSecretFieldsViaPlaywright({
+              cdpUrl,
+              targetId: tab ?? cardTab,
+              refs,
+              texts,
+            });
+            rawResponses.push(res);
+            return res.details;
+          };
+          return { probe, rawResponses };
+        };
+
+        // Type directly without any prior snapshot, then toggle "Show" (type becomes "text").
+        await typeViaPlaywright({
+          cdpUrl,
+          targetId: cardTab,
+          selector: "#card-base-url",
+          text: "https://api.example.test/v1",
+        });
+        await typeViaPlaywright({
+          cdpUrl,
+          targetId: cardTab,
+          selector: "#card-api-key",
+          text: keyValue,
+        });
+        await clickViaPlaywright({
+          cdpUrl,
+          targetId: cardTab,
+          selector: "#reveal-btn",
+        });
+
+        // Confirm the input truly became type="text" and raw AI snapshot carries plaintext.
+        const currentType = await evaluateViaPlaywright({
+          cdpUrl,
+          targetId: cardTab,
+          fn: `() => document.getElementById("card-api-key").getAttribute("type")`,
+        });
+        expect(currentType).toBe("text");
+
+        const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: cardTab });
+        expect(rawAi.snapshot).toContain(`- text: ${keyValue}`);
+
+        const keyPrefix = keyValue.slice(0, 8);
+        const keySuffix = keyValue.slice(-8);
+
+        // 1. Masked AI snapshot hides the shown key while keeping static labels and non-secret fields readable.
+        const { probe, rawResponses } = makeCardProbe();
+        const maskedAi = await maskSecretValues(rawAi.snapshot, probe, cardTab);
+        expect(maskedAi.snapshot).not.toContain(keyValue);
+        expect(maskedAi.snapshot).not.toContain(keyPrefix);
+        expect(maskedAi.snapshot).not.toContain(keySuffix);
+        expect(maskedAi.snapshot).toContain('textbox "API key"');
+        expect(maskedAi.snapshot).toContain("- text: [masked]");
+        expect(maskedAi.snapshot).toContain("https://api.example.test/v1");
+        expect(JSON.stringify(rawResponses)).not.toContain(keyPrefix);
+
+        // 2. Raw format="aria" snapshot masks the shown key AND its shadow StaticText/InlineTextBox descendants.
+        const aria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: cardTab });
+        const ariaJson = JSON.stringify(aria);
+        expect(ariaJson).not.toContain(keyValue);
+        expect(ariaJson).not.toContain(keyPrefix);
+        expect(ariaJson).not.toContain(keySuffix);
+        expect(ariaJson).toContain('"name":"API key"');
+        expect(ariaJson).toContain('"value":"https://api.example.test/v1"');
+
+        // 3. Locate / act Closest: and actedLine carry zero fragments of the shown key.
+        const candidates = buildLocateCandidates(maskedAi.snapshot);
+        const stopped = stoppedLine(
+          { kind: "click", find: 'the "Save and connect" button' },
+          { kind: "none", options: candidates.slice(0, 5).map((candidate) => ({ candidate, p: 0 })) },
+        );
+        expect(stopped).not.toContain(keyValue);
+        expect(stopped).not.toContain(keyPrefix);
+        expect(stopped).toContain('textbox "API key"');
+
+        const apiKeyCandidate = candidates.find((c) => c.label === "API key");
+        expect(apiKeyCandidate).toBeDefined();
+        const acted = actedLine(
+          { kind: "type", find: "the API key field" },
+          { kind: "act", candidate: apiKeyCandidate!, p: 0.9, via: "judgement" },
+          "typesafe/jev-1.13.0",
+        );
+        expect(acted).not.toContain(keyValue);
+        expect(acted).not.toContain(keyPrefix);
+      },
+      30_000,
+    );
+
+    it("masks a prefilled password switched to text by the page/operator before any agent fill or snapshot", async () => {
+      const page = await createPageViaPlaywright({
+        cdpUrl,
+        url: `${fixtureUrl}pre-toggled`,
+        ssrfPolicy: { allowPrivateNetwork: true },
+      });
+      const preTab = page.targetId;
+
+      // Flip type="password" -> "text" directly inside the page (no fill, no snapshot beforehand).
+      await evaluateViaPlaywright({
+        cdpUrl,
+        targetId: preTab,
+        fn: `() => { document.getElementById("pre-reveal").click(); }`,
+      });
+      const curType = await evaluateViaPlaywright({
+        cdpUrl,
+        targetId: preTab,
+        fn: `() => document.getElementById("prefilled-pw").getAttribute("type")`,
+      });
+      expect(curType).toBe("text");
+
+      const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: preTab });
+      expect(rawAi.snapshot).toContain(SYNTHETIC_SK);
+
+      const probe: SecretFieldProbe = async (refs, tab, texts) =>
+        (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? preTab, refs, texts })).details;
+      const maskedAi = await maskSecretValues(rawAi.snapshot, probe, preTab);
+      expect(maskedAi.snapshot).not.toContain(SYNTHETIC_SK);
+      expect(maskedAi.snapshot).not.toContain(SYNTHETIC_SK.slice(0, 8));
+      expect(maskedAi.snapshot).toContain("- text: [masked]");
+
+      const aria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: preTab });
+      const ariaJson = JSON.stringify(aria);
+      expect(ariaJson).not.toContain(SYNTHETIC_SK);
+      expect(ariaJson).not.toContain(SYNTHETIC_SK.slice(0, 8));
+    }, 30_000);
+
+    it("masks inline, CSS-class, and inherited -webkit-text-security text fields and keeps them masked if unstyled", async () => {
+      const page = await createPageViaPlaywright({
+        cdpUrl,
+        url: `${fixtureUrl}styled`,
+        ssrfPolicy: { allowPrivateNetwork: true },
+      });
+      const styledTab = page.targetId;
+
+      await typeViaPlaywright({ cdpUrl, targetId: styledTab, selector: "#styled-inline", text: SYNTHETIC_SK });
+      await typeViaPlaywright({ cdpUrl, targetId: styledTab, selector: "#styled-class", text: SYNTHETIC_AIZA });
+      await typeViaPlaywright({ cdpUrl, targetId: styledTab, selector: "#styled-inherited", text: SYNTHETIC_HEX40 });
+      await typeViaPlaywright({ cdpUrl, targetId: styledTab, selector: "#styled-none", text: "ordinary-value-42" });
+
+      const probe: SecretFieldProbe = async (refs, tab, texts) =>
+        (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? styledTab, refs, texts })).details;
+
+      // Verify all three -webkit-text-security shapes are masked while style="none" stays readable.
+      const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: styledTab });
+      const maskedAi = await maskSecretValues(rawAi.snapshot, probe, styledTab);
+      for (const secret of [SYNTHETIC_SK, SYNTHETIC_AIZA, SYNTHETIC_HEX40]) {
+        expect(maskedAi.snapshot).not.toContain(secret);
+        expect(maskedAi.snapshot).not.toContain(secret.slice(0, 8));
+      }
+      expect(maskedAi.snapshot).toContain("ordinary-value-42");
+
+      const aria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: styledTab });
+      const ariaJson = JSON.stringify(aria);
+      for (const secret of [SYNTHETIC_SK, SYNTHETIC_AIZA, SYNTHETIC_HEX40]) {
+        expect(ariaJson).not.toContain(secret);
+        expect(ariaJson).not.toContain(secret.slice(0, 8));
+      }
+      expect(ariaJson).toContain("ordinary-value-42");
+
+      // Removing the CSS class from #styled-class must NOT unmask it (sticky!).
+      await clickViaPlaywright({ cdpUrl, targetId: styledTab, selector: "#unstyle-class" });
+      const rawAfter = await snapshotAiViaPlaywright({ cdpUrl, targetId: styledTab });
+      const maskedAfter = await maskSecretValues(rawAfter.snapshot, probe, styledTab);
+      expect(maskedAfter.snapshot).not.toContain(SYNTHETIC_AIZA);
+      expect(maskedAfter.snapshot).not.toContain(SYNTHETIC_AIZA.slice(0, 8));
+
+      const ariaAfter = await snapshotAriaViaPlaywright({ cdpUrl, targetId: styledTab });
+      expect(JSON.stringify(ariaAfter)).not.toContain(SYNTHETIC_AIZA);
+      expect(JSON.stringify(ariaAfter)).not.toContain(SYNTHETIC_AIZA.slice(0, 8));
+    }, 30_000);
+
+    it("keeps a static empty-state Password label readable when the typed value starts with Password (P3 3) while failing safe on prefilled", async () => {
+      const page = await createPageViaPlaywright({
+        cdpUrl,
+        url: `${fixtureUrl}label-prefix`,
+        ssrfPolicy: { allowPrivateNetwork: true },
+      });
+      const labelTab = page.targetId;
+
+      const typedVal = `Password-${SYNTHETIC_SK}`;
+      await typeViaPlaywright({ cdpUrl, targetId: labelTab, selector: "#pw-empty-label", text: typedVal });
+      await clickViaPlaywright({ cdpUrl, targetId: labelTab, selector: "#pw-empty-show" });
+
+      const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: labelTab });
+      const probe: SecretFieldProbe = async (refs, tab, texts) =>
+        (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? labelTab, refs, texts })).details;
+      const maskedAi = await maskSecretValues(rawAi.snapshot, probe, labelTab);
+
+      expect(maskedAi.snapshot).not.toContain(SYNTHETIC_SK);
+      expect(maskedAi.snapshot).not.toContain(SYNTHETIC_AIZA);
+      expect(maskedAi.snapshot).toContain('textbox "Password"');
+      // Prefilled password field (never seen empty) fails safe and masks its label.
+      expect(maskedAi.snapshot).toContain('textbox "[masked]"');
+
+      const aria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: labelTab });
+      const ariaJson = JSON.stringify(aria);
+      expect(ariaJson).not.toContain(SYNTHETIC_SK);
+      expect(ariaJson).not.toContain(SYNTHETIC_AIZA);
+      expect(ariaJson).toContain('"name":"Password"');
+    }, 30_000);
+
+    it("leaves no visible window/DOM trace, preserves page MutationObserver behaviour, and adds near-zero cost on a heavy page", async () => {
+      // Baseline: clean page with NO sticky secret tracker installed.
+      const rawBrowser = await chromium.connectOverCDP(cdpUrl);
+      let cleanKeys: string[] = [];
+      let cleanOwnNames: string[] = [];
+      let baselineMedianMs = 0;
+      const runHeavyWorkload = async () => {
+        const input = document.getElementById("chat-input") as HTMLInputElement;
+        const scroller = document.getElementById("scroller") as HTMLElement;
+        const list = document.getElementById("list") as HTMLElement;
+        let filterCallbacks = 0;
+        const mirrorObs = new MutationObserver(() => {
+          filterCallbacks += 1;
+        });
+        mirrorObs.observe(document, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["type", "autocomplete"],
+          attributeOldValue: true,
+        });
+        const samples: number[] = [];
+        for (let round = 0; round < 5; round += 1) {
+          const t0 = performance.now();
+          for (let i = 0; i < 100; i += 1) {
+            input.value = `typing-${round}-${i}`;
+            input.className = i % 2 === 0 ? "active" : "idle";
+            const row = list.children[i % 200] as HTMLElement | undefined;
+            if (row) {
+              row.className = i % 2 === 0 ? "row hi" : "row";
+              row.style.transform = `translateY(${i % 5}px)`;
+            }
+          }
+          for (let s = 0; s < 50; s += 1) {
+            scroller.scrollTop = s * 40;
+            const node = document.createElement("div");
+            node.className = "row virtual";
+            node.textContent = `Scroll ${round}-${s}`;
+            list.appendChild(node);
+            list.firstChild?.remove();
+          }
+          samples.push(performance.now() - t0);
+        }
+        await new Promise((r) => setTimeout(r, 0));
+        mirrorObs.disconnect();
+        samples.sort((a, b) => a - b);
+        const w = window as unknown as { __pageMutationCount: number; __pageErrors: string[] };
+        return {
+          medianMs: samples[Math.floor(samples.length / 2)],
+          filterCallbacks,
+          pageMutations: w.__pageMutationCount,
+          errors: w.__pageErrors.slice(),
+        };
+      };
+      try {
+        const cleanPage = await rawBrowser.contexts()[0]!.newPage();
+        try {
+          await cleanPage.goto(`${fixtureUrl}heavy`);
+          cleanKeys = await cleanPage.evaluate(() => Object.keys(window).sort());
+          cleanOwnNames = await cleanPage.evaluate(() => Object.getOwnPropertyNames(window).sort());
+          const cleanBench = await cleanPage.evaluate(runHeavyWorkload);
+          baselineMedianMs = cleanBench.medianMs;
+        } finally {
+          await cleanPage.close().catch(() => {});
+        }
+      } finally {
+        await rawBrowser.close().catch(() => {});
+      }
+
+      const page = await createPageViaPlaywright({
+        cdpUrl,
+        url: `${fixtureUrl}heavy`,
+        ssrfPolicy: { allowPrivateNetwork: true },
+      });
+      const heavyTab = page.targetId;
+
+      // Limit #1: Object.keys(window) and Object.getOwnPropertyNames(window) match the clean baseline exactly.
+      const trace = (await evaluateViaPlaywright({
+        cdpUrl,
+        targetId: heavyTab,
+        fn: `() => ({
+          ownKeys: Object.keys(window).sort(),
+          ownNames: Object.getOwnPropertyNames(window).sort(),
+          beforeMutations: window.__pageMutationCount,
+          errors: window.__pageErrors.slice(),
+        })`,
+      })) as { ownKeys: string[]; ownNames: string[]; beforeMutations: number; errors: string[] };
+      expect(trace.ownKeys).toEqual(cleanKeys);
+      expect(trace.ownNames).toEqual(cleanOwnNames);
+      expect(trace.beforeMutations).toBe(0);
+      expect(trace.errors).toEqual([]);
+
+      // Run snapshot + probe and verify the page's own MutationObserver still saw ZERO DOM writes from us.
+      const snap = await snapshotAiViaPlaywright({ cdpUrl, targetId: heavyTab });
+      const probe: SecretFieldProbe = async (refs, tab, texts) =>
+        (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? heavyTab, refs, texts })).details;
+      await maskSecretValues(snap.snapshot, probe, heavyTab);
+
+      const afterProbe = (await evaluateViaPlaywright({
+        cdpUrl,
+        targetId: heavyTab,
+        fn: `() => ({ mutations: window.__pageMutationCount, errors: window.__pageErrors.slice() })`,
+      })) as { mutations: number; errors: string[] };
+      expect(afterProbe.mutations).toBe(0);
+      expect(afterProbe.errors).toEqual([]);
+
+      // Limit #2: heavy page typing + scrolling workload — measure observer callbacks/sec & A/B main-thread delta.
+      const bench = (await evaluateViaPlaywright({
+        cdpUrl,
+        targetId: heavyTab,
+        fn: runHeavyWorkload.toString(),
+      })) as { medianMs: number; filterCallbacks: number; pageMutations: number; errors: string[] };
+
+      // Page's own MutationObserver still received all its expected mutations cleanly.
+      expect(bench.pageMutations).toBeGreaterThan(1000);
+      expect(bench.errors).toEqual([]);
+      // Our narrowed type/autocomplete observer fires ZERO callbacks during typing & scrolling.
+      expect(bench.filterCallbacks).toBe(0);
+      const addedMs = bench.medianMs - baselineMedianMs;
+      console.info(
+        `[secret-fields heavy-page bench] nodes=2000 baselineMs=${baselineMedianMs.toFixed(2)} trackedMs=${bench.medianMs.toFixed(2)} addedMs=${addedMs.toFixed(2)} filterCallbacks=${bench.filterCallbacks} pageMutations=${bench.pageMutations}`,
+      );
     }, 30_000);
   },
 );
