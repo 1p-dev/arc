@@ -62,7 +62,7 @@ describe("searched-repos-record (pure)", () => {
     expect(appended.endsWith("\n\n[Arc] Repos searched: none")).toBe(true);
   });
 
-  it("selects coding sessions and any session that searched a repo, skipping other non-coding workers", () => {
+  it("selects dedicated coder sessions and any session that searched a repo, skipping managers and non-coding workers", () => {
     expect(
       shouldAppendReposSearchedLine({
         sessionKey: "agent:claude:acp:11111111-1111-4111-8111-111111111111",
@@ -78,18 +78,38 @@ describe("searched-repos-record (pure)", () => {
     ).toBe(true);
     expect(
       shouldAppendReposSearchedLine({
-        sessionKey: "agent:worker:subagent:a2a-2",
-        entry: { loadedSkills: ["coding-best-practices"] },
-        profileId: "worker",
+        sessionKey: "agent:ops-manager:subagent:a2a-mgr-1",
+        entry: {
+          role: "manager",
+          loadedSkills: ["arc-manager", "arc-coding", "coding-best-practices"],
+        } as SessionEntry,
+        profileId: "coordinator",
+      }),
+    ).toBe(false);
+    expect(
+      shouldAppendReposSearchedLine({
+        sessionKey: "agent:ops-manager:subagent:a2a-mgr-2",
+        entry: {
+          role: "manager",
+          searchedRepos: ["1p-dev/arc"],
+        },
+        profileId: "coordinator",
       }),
     ).toBe(true);
     expect(
       shouldAppendReposSearchedLine({
-        sessionKey: "agent:worker:subagent:a2a-3",
-        entry: { loadedSkills: ["arc-coding"] },
+        sessionKey: "agent:ops-manager:subagent:a2a-mgr-3",
+        entry: { role: "manager" },
+        profileId: "coding",
+      }),
+    ).toBe(false);
+    expect(
+      shouldAppendReposSearchedLine({
+        sessionKey: "agent:worker:subagent:a2a-2",
+        entry: { loadedSkills: ["coding-best-practices", "arc-coding"] } as SessionEntry,
         profileId: "worker",
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       shouldAppendReposSearchedLine({
         sessionKey: "agent:research:subagent:a2a-4",
@@ -100,7 +120,7 @@ describe("searched-repos-record (pure)", () => {
     expect(
       shouldAppendReposSearchedLine({
         sessionKey: "agent:ops:subagent:a2a-5",
-        entry: { loadedSkills: ["arc-worker"] },
+        entry: { loadedSkills: ["arc-worker"] } as SessionEntry,
         profileId: "worker",
       }),
     ).toBe(false);
