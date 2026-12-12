@@ -210,15 +210,22 @@ export function engramMemoryParkCooldownMs(consecutiveParks: number): number {
 }
 
 /**
- * Short per-Space retry backoff for pre-run launch refusals (T-1211): starts at
- * 5 minutes and doubles up to a 30-minute cap (well under an hour), burning
- * zero model budget while still feeding the 4-Space systemic counter.
+ * Short per-Space retry backoff for pre-run launch refusals (T-1211): parks
+ * 1..4 retry at 5m -> 10m -> 20m -> 30m (burning zero model budget while still
+ * feeding the 4-Space systemic counter), then fall back to the standard
+ * 1d -> 7d backoff (`engramMemoryParkCooldownMs`) so a persistent single-Space
+ * refusal cannot flood notices every 30 minutes forever.
  */
 export const ENGRAM_PRE_RUN_RETRY_BASE_COOLDOWN_MS = 5 * 60 * 1000;
 export const ENGRAM_PRE_RUN_RETRY_MAX_COOLDOWN_MS = 30 * 60 * 1000;
+export const ENGRAM_PRE_RUN_SHORT_RETRY_LIMIT = 4;
 
 export function engramMemoryPreRunRetryCooldownMs(consecutiveParks: number): number {
-  const exponent = Math.max(0, Math.min(Math.trunc(consecutiveParks) - 1, 16));
+  const count = Math.trunc(consecutiveParks);
+  if (count > ENGRAM_PRE_RUN_SHORT_RETRY_LIMIT) {
+    return engramMemoryParkCooldownMs(count - ENGRAM_PRE_RUN_SHORT_RETRY_LIMIT);
+  }
+  const exponent = Math.max(0, Math.min(count - 1, 16));
   return Math.min(ENGRAM_PRE_RUN_RETRY_BASE_COOLDOWN_MS * 2 ** exponent, ENGRAM_PRE_RUN_RETRY_MAX_COOLDOWN_MS);
 }
 
@@ -2180,11 +2187,11 @@ export function cancelActiveEngram(
  * without recording a failure episode or opening any cooldown (T-1211).
  *
  * Active `engram_runs` rows are settled as `cancelled`, their old queue rows
- * are removed (preserving `idx_engram_runs_queue` uniqueness), each Space's
- * `last_started_at` is restored to its latest non-cancelled run so the
- * interrupted run does not impose a 60-minute floor after restart, and fresh
+ * are removed (preserving `idx_engram_runs_queue` uniqueness), and fresh
  * queued rows are inserted ahead of existing queued items in their original
- * relative order. The 5-minute startup grace still guards restarts.
+ * relative order. Each Space keeps its `last_started_at` so the 60-minute
+ * per-Space start floor still bounds repeated config/SIGUSR1 restarts, and the
+ * 5-minute startup grace still guards restarts.
  */
 export function requeueActiveEngramsForShutdown(
   reason: string,
@@ -2193,7 +2200,6 @@ export function requeueActiveEngramsForShutdown(
 ): { cancelledRunIds: string[]; requeuedIds: string[] } {
   const shutdownReason = requireNonEmpty(reason, "cancellation_reason");
   const finishedAt = requireTimestamp(now, "now");
-  const updatedAtIso = new Date(finishedAt).toISOString();
   const cancelledRunIds: string[] = [];
   const requeuedIds: string[] = [];
   db.exec("BEGIN IMMEDIATE");
@@ -2224,22 +2230,6 @@ export function requeueActiveEngramsForShutdown(
     for (let index = 0; index < active.length; index += 1) {
       const item = active[index];
       cancelledRunIds.push(cancelQueueRowInTransaction(item, shutdownReason, finishedAt, db));
-      const previousRun = db
-        .prepare(
-          `SELECT MAX(started_at) AS prev_started_at
-             FROM engram_runs
-            WHERE slug = ? AND status != 'cancelled'`,
-        )
-        .get(item.slug) as { prev_started_at: number | null } | undefined;
-      const restoredLastStartedAt =
-        previousRun && previousRun.prev_started_at !== null
-          ? new Date(previousRun.prev_started_at).toISOString()
-          : null;
-      db.prepare("UPDATE engram_memory_settings SET last_started_at = ?, updated_at = ? WHERE slug = ?").run(
-        restoredLastStartedAt,
-        updatedAtIso,
-        item.slug,
-      );
       const memory = db.prepare("SELECT sleep_enabled FROM engram_memory_settings WHERE slug = ?").get(item.slug) as
         | { sleep_enabled: number }
         | undefined;

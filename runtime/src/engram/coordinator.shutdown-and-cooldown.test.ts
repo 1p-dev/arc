@@ -236,6 +236,7 @@ describe("EngramCoordinator graceful stop (Part 2, T-1211)", () => {
       cooldownUntil: null,
       faultAt: null,
       faultReason: null,
+      lastStartedAt: new Date(BASE_TIME).toISOString(),
     });
     expect(getEngramRun(active.run.id, db)?.status).toBe("cancelled");
 
@@ -250,9 +251,10 @@ describe("EngramCoordinator graceful stop (Part 2, T-1211)", () => {
     expect(queueAfterStop[0].id).not.toBe(active.claimed.id);
 
     // Restart with the standard 5-minute startup grace: nothing launches during grace,
-    // and once grace expires local-arc-memory launches FIRST cleanly.
+    // local-arc-memory still obeys its 60-minute per-Space start floor across restarts (M1),
+    // and once the 60-minute floor passes it launches FIRST ahead of remaining queued spaces.
     const launchedSlugs: string[] = [];
-    const restartedAdapter = createAdapter(["local-arc-memory", "atlas-memory", "penny-memory"], {
+    const restartedAdapter = createAdapter(["local-arc-memory", "atlas-memory", "penny-memory", "marco-memory"], {
       launch: async (request) => {
         launchedSlugs.push(request.slug);
         return { agentRunId: `restarted-run:${request.slug}` };
@@ -282,9 +284,21 @@ describe("EngramCoordinator graceful stop (Part 2, T-1211)", () => {
     await restartInternal.dispatchAvailable();
     expect(launchedSlugs).toEqual([]);
 
-    // After startup grace: local-arc-memory launches FIRST (head of queue, not blocked by 60m floor)
-    // and markEngramRunning succeeds with a fresh run row.
+    // Right after 5-minute startup grace (only 10 min since BASE_TIME): local-arc-memory is still
+    // held by the 60-minute per-Space start floor, while atlas-memory and penny-memory can run.
     vi.setSystemTime(restartInternal.startedAt + 5 * 60_000 + 1_000);
+    await restartInternal.dispatchAvailable();
+    expect(launchedSlugs).toEqual(["atlas-memory", "penny-memory"]);
+    expect(listEngramQueue({}, db).items.find((item) => item.slug === "local-arc-memory")?.status).toBe("queued");
+
+    // Once the 60-minute start floor has elapsed (and another space is queued behind it),
+    // local-arc-memory claims FIRST at the head of the queue and markEngramRunning succeeds cleanly.
+    seedSpaces(db, ["marco-memory"]);
+    enqueueEngram({ slug: "marco-memory", triggerKind: "automatic", reason: "files", priority: 30 }, db);
+    // Clear the two running slots so a fresh claim picks from queued spaces.
+    db.prepare("DELETE FROM engram_queue WHERE slug IN ('atlas-memory', 'penny-memory')").run();
+    vi.setSystemTime(BASE_TIME + 60 * 60_000 + 1_000);
+    launchedSlugs.length = 0;
     await restartInternal.dispatchAvailable();
     expect(launchedSlugs[0]).toBe("local-arc-memory");
     const runningNow = listEngramQueue({}, db).items.find((item) => item.slug === "local-arc-memory");
@@ -356,9 +370,18 @@ describe("EngramCoordinator scoped cooldowns and pre-run retries (Part 3, T-1211
     });
     expect(notices.at(-1)?.kind).toBe("memory_cooldown");
 
-    // Verify short backoff schedule: 5m -> 10m -> 20m -> 30m cap (well under an hour),
-    // and that each retry actually runs once the short cooldown lapses (not blocked by 60m floor).
-    const expectedDelays = [10 * 60_000, 20 * 60_000, 30 * 60_000, 30 * 60_000];
+    // Verify short backoff schedule for parks 1..4 (5m -> 10m -> 20m -> 30m),
+    // then switch to the standard 1d -> 2d -> 4d -> 7d backoff from park 5 onward (M2)
+    // so a persistent single-Space refusal cannot flood notices every 30 minutes forever.
+    const expectedDelays = [
+      10 * 60_000,
+      20 * 60_000,
+      30 * 60_000,
+      ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS,
+      2 * ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS,
+      4 * ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS,
+      7 * ENGRAM_CIRCUIT_DEFAULT_COOLDOWN_MS,
+    ];
     for (const expectedDelay of expectedDelays) {
       const parkedUntil = getEngramMemorySettings("dex-memory", db)!.cooldownUntil!;
       vi.setSystemTime(parkedUntil + 1_000);
@@ -367,7 +390,7 @@ describe("EngramCoordinator scoped cooldowns and pre-run retries (Part 3, T-1211
       expect(getEngramMemorySettings("dex-memory", db)?.cooldownUntil).toBe(Date.now() + expectedDelay);
       expect(getEngramCoordinatorSettings(db).cooldownUntil).toBeNull();
     }
-    expect(launchCalls).toBe(5);
+    expect(launchCalls).toBe(8);
   });
 
   it("escalates to the global safety cooldown when 4 distinct Spaces hit the same pre-run refusal", async () => {
