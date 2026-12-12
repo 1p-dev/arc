@@ -787,11 +787,133 @@ const announcedProblems = new Set<string>();
 /** Dedupe for the per-message quarantine fail-open notice; see its emit site. */
 const announcedQuarantineFailOpen = new Set<string>();
 
-export function flushRouterCaches(): void {
+/**
+ * Trailing debounce for background router catalogue re-primes triggered by
+ * catalogue/discovery events (`setCatalogChangedSink`). Coalesces bursts (e.g.
+ * `providers.connect` + `discovery` + `providers.confirmPlaces`) into one
+ * non-blocking re-prime while keeping the previous `primedCatalog` live until
+ * the fresh one swaps in.
+ */
+export const ROUTER_REPRIME_DEBOUNCE_MS = 200;
+
+let reprimeTimer: ReturnType<typeof setTimeout> | null = null;
+let reprimeImmediate: ReturnType<typeof setImmediate> | null = null;
+let reprimeInFlight: Promise<void> | null = null;
+let reprimeDirty = false;
+let reprimePendingCfg: (() => PlayerOneConfig | undefined) | undefined;
+let reprimePendingReason: string | undefined;
+let reprimePendingDebounceMs = ROUTER_REPRIME_DEBOUNCE_MS;
+let lastReprimeDurationMs: number | undefined;
+let reprimeRunCount = 0;
+
+export function cancelScheduledRouterCatalogReprime(): void {
+  if (reprimeTimer) {
+    clearTimeout(reprimeTimer);
+    reprimeTimer = null;
+  }
+  if (reprimeImmediate) {
+    clearImmediate(reprimeImmediate);
+    reprimeImmediate = null;
+  }
+  reprimeDirty = false;
+  reprimePendingCfg = undefined;
+  reprimePendingReason = undefined;
+}
+
+/**
+ * Coalesce and schedule an off-tick router catalogue re-prime without dropping
+ * the currently primed catalogue. Any turn arriving while the re-prime is
+ * pending or running keeps reading the previous `primedCatalog` until the new
+ * maps swap in atomically.
+ */
+export function scheduleRouterCatalogReprime(params?: {
+  cfg?: () => PlayerOneConfig | undefined;
+  debounceMs?: number;
+  reason?: string;
+}): void {
+  const debounceMs = Math.max(0, params?.debounceMs ?? ROUTER_REPRIME_DEBOUNCE_MS);
+  reprimePendingCfg = params?.cfg ?? reprimePendingCfg;
+  reprimePendingReason = params?.reason ?? reprimePendingReason;
+  reprimePendingDebounceMs = debounceMs;
+
+  if (reprimeInFlight) {
+    reprimeDirty = true;
+    return;
+  }
+
+  if (reprimeTimer) {
+    clearTimeout(reprimeTimer);
+    reprimeTimer = null;
+  }
+  if (reprimeImmediate) {
+    clearImmediate(reprimeImmediate);
+    reprimeImmediate = null;
+  }
+
+  const startOffLoop = () => {
+    reprimeTimer = null;
+    if (reprimeInFlight) {
+      reprimeDirty = true;
+      return;
+    }
+    reprimeImmediate = setImmediate(() => {
+      reprimeImmediate = null;
+      if (reprimeInFlight) {
+        reprimeDirty = true;
+        return;
+      }
+      const cfgFn = reprimePendingCfg;
+      const reason = reprimePendingReason ?? "catalog";
+      reprimeDirty = false;
+      reprimeInFlight = (async () => {
+        const startedAt = performance.now();
+        // Drop routing/account caches without nulling `primedCatalog` so
+        // concurrent turns keep the prior snapshot while the rebuild runs.
+        flushRouterCaches({ keepPrimedCatalog: true });
+        await primeRouterCatalog(cfgFn?.());
+        const elapsedMs = Math.round((performance.now() - startedAt) * 100) / 100;
+        lastReprimeDurationMs = elapsedMs;
+        reprimeRunCount += 1;
+        if (elapsedMs >= 50) {
+          log.info(`router catalogue re-primed in ${elapsedMs}ms (reason=${reason})`);
+        } else {
+          log.debug(`router catalogue re-primed in ${elapsedMs}ms (reason=${reason})`);
+        }
+      })()
+        .catch((err: unknown) => {
+          log.warn(`scheduled router catalogue re-prime failed: ${err instanceof Error ? err.message : String(err)}`);
+        })
+        .finally(() => {
+          reprimeInFlight = null;
+          if (reprimeDirty) {
+            reprimeDirty = false;
+            scheduleRouterCatalogReprime({
+              cfg: reprimePendingCfg,
+              debounceMs: reprimePendingDebounceMs,
+              reason: reprimePendingReason,
+            });
+          }
+        });
+    });
+    reprimeImmediate.unref?.();
+  };
+
+  if (debounceMs === 0) {
+    startOffLoop();
+    return;
+  }
+  reprimeTimer = setTimeout(startOffLoop, debounceMs);
+  reprimeTimer.unref?.();
+}
+
+export function flushRouterCaches(opts?: { keepPrimedCatalog?: boolean }): void {
   resetKeptOutProviderCache();
   resetChainAccountFacts();
   compiledCache = null;
-  primedCatalog = null;
+  if (!opts?.keepPrimedCatalog) {
+    cancelScheduledRouterCatalogReprime();
+    primedCatalog = null;
+  }
   announcedProblems.clear();
   announcedQuarantineFailOpen.clear();
   resetRoutingStoreFailure();
@@ -3326,6 +3448,19 @@ export const _routerInternals = {
   formatPoolRefusalReason,
   get compiledCache() {
     return compiledCache;
+  },
+  get primedCatalog() {
+    return primedCatalog;
+  },
+  get lastReprimeDurationMs() {
+    return lastReprimeDurationMs;
+  },
+  get reprimeRunCount() {
+    return reprimeRunCount;
+  },
+  resetReprimeStatsForTests() {
+    lastReprimeDurationMs = undefined;
+    reprimeRunCount = 0;
   },
   set primedCatalogForTests(value: PrimedCatalog | null) {
     primedCatalog = value;

@@ -38,6 +38,7 @@ import {
   PLAYER_ONE_PLAN_MARKER_PROVIDER_ID,
   PLAYER_ONE_PLAN_PROFILE_MARKER,
   PLAYER_ONE_PLAN_SOURCE_TYPE,
+  PLAYER_ONE_PROVIDER_ID,
   PLAYER_ONE_TRIAL_PROVIDER_ID,
   playerOnePlanAccountName,
   playerOnePlanIdOfProfile,
@@ -46,6 +47,7 @@ import {
   playerOnePlanProviderForTier,
   type PlayerOnePlanTier,
 } from "../../canon/player-one-plans.js";
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   getPlayerOnePlanSource,
@@ -59,9 +61,11 @@ import { getVaultService } from "../../vault/runtime.js";
 import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata } from "../../vault/types.js";
 import { loadAuthProfileStore, upsertAuthProfileWithLock } from "../auth-profiles.js";
+import { reconcileAccountPoolMembership } from "../auth-profiles/pool-members.js";
 import type { AuthProfileCredential } from "../auth-profiles/types.js";
 import { inheritAccountPools, removeProfilesFromAccountPools } from "../routing/pools-store.js";
 import { cleanRoutingAfterProviderRemoved } from "../routing/removed-account-entries.js";
+import { clearProviderDiscoveryBackoff, refreshProviderDiscovery } from "./discovery-cache.js";
 import { emitCatalogChanged } from "./events.js";
 import { getKnownProvider } from "./known-providers.js";
 import {
@@ -212,6 +216,10 @@ export type PlayerOnePlanDeps = {
     providerIds: readonly string[],
     hasRemainingProfiles: (normalizedProviderId: string) => boolean,
   ) => Promise<unknown>;
+  /** Places newly written plan accounts into Default Pool immediately so discovery and routing see them without waiting on the watcher debounce. */
+  reconcilePools?: () => void;
+  /** Starts live per-key discovery when a paid `player-one-provider` plan account is added or rotated. */
+  refreshPaidPlanDiscovery?: () => void;
 };
 
 const defaultDeps: PlayerOnePlanDeps = {
@@ -236,6 +244,17 @@ const defaultDeps: PlayerOnePlanDeps = {
       preserveModelSwitches: true,
       hasRemainingProfiles,
     }),
+  reconcilePools: () => {
+    try {
+      reconcileAccountPoolMembership();
+    } catch {
+      // Best-effort pool membership sync; routing.db may be unavailable in unit tests.
+    }
+  },
+  refreshPaidPlanDiscovery: () => {
+    clearProviderDiscoveryBackoff(PLAYER_ONE_PROVIDER_ID);
+    void refreshProviderDiscovery().catch(() => {});
+  },
 };
 
 /** The plan code's effects, with a test's overrides. */
@@ -813,6 +832,38 @@ let current: Run | undefined;
 let queued: Queued | undefined;
 const queuedUses: Queued[] = [];
 
+/**
+ * Wait up to `timeoutMs` for an already in-flight Player One plan check (for
+ * example the first sign-in claim check) to settle. Returns `true` when no
+ * check is running or it settled within the budget, and `false` when it is
+ * still running after `timeoutMs`. Never starts a check and never throws.
+ */
+export async function waitForPlayerOnePlanCheckInFlight(timeoutMs: number): Promise<boolean> {
+  const active = current?.promise;
+  if (!active) {
+    return true;
+  }
+  const boundedMs = Math.max(0, timeoutMs);
+  if (boundedMs === 0) {
+    return false;
+  }
+  try {
+    return await withTimeout(
+      () =>
+        active.then(
+          () => true,
+          () => true,
+        ),
+      { timeoutMs: boundedMs, label: "player-one plan check wait" },
+    );
+  } catch (err) {
+    if (TimeoutError.is(err)) {
+      return false;
+    }
+    return true;
+  }
+}
+
 function startRun(input: PlayerOnePlanCheckInput, overrides?: Partial<PlayerOnePlanDeps>): Run {
   const run: Run = { input, promise: Promise.resolve() as unknown as Promise<PlayerOnePlanCheckResult> };
   current = run;
@@ -1102,6 +1153,13 @@ async function checkOnce(
   const usageNotices = Object.fromEntries(
     Object.entries(latestMarker?.usageNotices ?? previous?.usageNotices ?? {}).filter(([planId]) => keyed.has(planId)),
   );
+  if (added.length > 0) {
+    try {
+      d.reconcilePools?.();
+    } catch {
+      // Best-effort pool membership sync; routing.db may be unavailable in unit tests.
+    }
+  }
   writePlayerOnePlanMarker(
     {
       at: d.now(),
@@ -1120,6 +1178,17 @@ async function checkOnce(
     d,
   );
   if (added.length > 0 || removed.length > 0 || rotated.length > 0) {
+    const changedPlanIds = new Set([...added, ...rotated]);
+    const paidPlanChanged = summaries.some(
+      (plan) => changedPlanIds.has(plan.id) && playerOnePlanProviderForTier(plan.tier) === PLAYER_ONE_PROVIDER_ID,
+    );
+    if (paidPlanChanged) {
+      try {
+        d.refreshPaidPlanDiscovery?.();
+      } catch {
+        // Best-effort per-key discovery kick for paid Player One Provider plans.
+      }
+    }
     d.emitCatalogChanged("player-one-plans");
   }
   log.info(

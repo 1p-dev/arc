@@ -18,6 +18,9 @@ import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { browserLanguage } from "@/components/BrowserLanguageHint";
 import { browserTimeZone } from "@/lib/timezones";
 import {
+  KICKOFF_ROUTE_WAIT_MAX_ATTEMPTS,
+  KICKOFF_ROUTE_WAIT_POLL_MS,
+  KICKOFF_WAITING_MESSAGE,
   ONBOARDING_SESSION_KEY,
   ONBOARDING_SESSION_PATH,
 } from "@/lib/onboardingSession";
@@ -313,52 +316,161 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
   const transitioned = useRef(false);
   const providersButtonRef = useRef<HTMLButtonElement>(null);
   const [providerError, setProviderError] = useState<string | null>(null);
+  const [waitingForRoute, setWaitingForRoute] = useState(false);
+  const [waitingExhausted, setWaitingExhausted] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const startKickoffRef = useRef<((retry?: boolean) => void) | null>(null);
 
   // Ask the server to ensure the durable typed kickoff exists once. The server
-  // inspects the fixed transcript and queue, skips reloads after a failure
-  // (`reason: "failed"`), and retries only when the operator clicks Try again.
+  // inspects the fixed transcript and queue, holds with `waiting_for_route`
+  // while a first provider save / discovery / plan check is still landing,
+  // skips reloads after a failure (`reason: "failed"`), and retries failed runs
+  // only when the operator clicks Try again. Both the initial mount and manual
+  // Try again share this wait loop so retrying into `waiting_for_route` still
+  // listens to `config.changed` and polls cleanly.
   useEffect(() => {
     let cancelled = false;
+    let runId = 0;
+    let settled = false;
+    let inFlight = false;
+    let pendingEventTrigger = false;
+    let activeRetry = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let retryCount = 0;
+    let waitTimer: ReturnType<typeof setTimeout> | undefined;
+    let rpcRetryCount = 0;
+    let routeWaitAttempts = 0;
+    let unsubConfig: (() => void) | undefined;
 
-    const ensureKickoff = () => {
-      gw.request("onboarding.kickoff", buildKickoffRequestParams())
+    const clearTimers = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
+      if (waitTimer) {
+        clearTimeout(waitTimer);
+        waitTimer = undefined;
+      }
+    };
+
+    const stopWaiting = () => {
+      if (waitTimer) {
+        clearTimeout(waitTimer);
+        waitTimer = undefined;
+      }
+      if (unsubConfig) {
+        unsubConfig();
+        unsubConfig = undefined;
+      }
+    };
+
+    const ensureConfigListener = () => {
+      if (unsubConfig || typeof gw.on !== "function") return;
+      unsubConfig = gw.on("config.changed", () => {
+        if (cancelled || settled) return;
+        if (inFlight) {
+          pendingEventTrigger = true;
+          return;
+        }
+        if (waitTimer) {
+          clearTimeout(waitTimer);
+          waitTimer = undefined;
+        }
+        ensureKickoff("event");
+      });
+    };
+
+    const ensureKickoff = (trigger: "initial" | "poll" | "event" = "initial") => {
+      if (cancelled || settled || inFlight) return;
+      inFlight = true;
+      pendingEventTrigger = false;
+      const myRun = runId;
+
+      gw.request("onboarding.kickoff", buildKickoffRequestParams(activeRetry))
         .then((response) => {
+          if (cancelled || myRun !== runId) return;
           if (!response.ok) throw new Error("onboarding kickoff was not accepted");
-          if (cancelled) return;
+          inFlight = false;
+          rpcRetryCount = 0;
           const payload = response.payload as OnboardingKickoffPayload | undefined;
+          if (payload?.ensured === false && payload.reason === "waiting_for_route") {
+            setWaitingForRoute(true);
+            ensureConfigListener();
+            if (pendingEventTrigger) {
+              pendingEventTrigger = false;
+              ensureKickoff("event");
+              return;
+            }
+            if (trigger !== "event") {
+              routeWaitAttempts += 1;
+            }
+            if (routeWaitAttempts < KICKOFF_ROUTE_WAIT_MAX_ATTEMPTS) {
+              setWaitingExhausted(false);
+              waitTimer = setTimeout(() => {
+                waitTimer = undefined;
+                ensureKickoff("poll");
+              }, KICKOFF_ROUTE_WAIT_POLL_MS);
+            } else {
+              setWaitingExhausted(true);
+            }
+            return;
+          }
+          settled = true;
+          stopWaiting();
+          setWaitingForRoute(false);
+          setWaitingExhausted(false);
           if (payload?.ensured === false && payload.reason === "failed") {
             setProviderError((current) => current ?? DEFAULT_KICKOFF_FAILED_ERROR);
           }
         })
         .catch(() => {
-          if (cancelled) return;
-          retryCount += 1;
-          retryTimer = setTimeout(ensureKickoff, Math.min(500 * (2 ** retryCount), 5000));
+          if (cancelled || myRun !== runId) return;
+          inFlight = false;
+          if (settled) return;
+          if (activeRetry && trigger === "initial") {
+            settled = true;
+            stopWaiting();
+            setWaitingForRoute(false);
+            setWaitingExhausted(false);
+            setProviderError(DEFAULT_KICKOFF_FAILED_ERROR);
+            return;
+          }
+          rpcRetryCount += 1;
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            ensureKickoff("poll");
+          }, Math.min(500 * (2 ** rpcRetryCount), 5000));
         });
     };
 
-    ensureKickoff();
+    const startKickoff = (retry = false) => {
+      if (cancelled) return;
+      runId += 1;
+      clearTimers();
+      stopWaiting();
+      settled = false;
+      inFlight = false;
+      pendingEventTrigger = false;
+      activeRetry = retry;
+      rpcRetryCount = 0;
+      routeWaitAttempts = 0;
+      setProviderError(null);
+      setWaitingExhausted(false);
+      ensureKickoff("initial");
+    };
+
+    startKickoffRef.current = startKickoff;
+    startKickoff(false);
     return () => {
+      startKickoffRef.current = null;
       cancelled = true;
-      if (retryTimer) clearTimeout(retryTimer);
+      clearTimers();
+      stopWaiting();
     };
   }, [gw]);
 
   const handleRetryKickoff = useCallback(() => {
-    setProviderError(null);
-    gw.request("onboarding.kickoff", buildKickoffRequestParams(true))
-      .then((response) => {
-        if (!response.ok) {
-          setProviderError(DEFAULT_KICKOFF_FAILED_ERROR);
-        }
-      })
-      .catch(() => {
-        setProviderError(DEFAULT_KICKOFF_FAILED_ERROR);
-      });
-  }, [gw]);
+    startKickoffRef.current?.(true);
+  }, []);
 
   // Hand off into the full app exactly once, on the onboarding session's own
   // (fixed, known) URL. No reload: the providers + live connection above the
@@ -380,6 +492,8 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
       if (info.error) setProviderError(info.error);
       return;
     }
+    setWaitingForRoute(false);
+    setWaitingExhausted(false);
     setProviderError(null);
     gw.request("onboarding.status", {})
       .then((res) => {
@@ -454,6 +568,38 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
               <p className="text-sm text-muted-foreground mt-1">
                 Let's get you set up.
               </p>
+              {waitingForRoute && !providerError && (
+                <div className="mt-2 flex flex-col items-center gap-2">
+                  <p
+                    role="status"
+                    className="inline-flex items-center justify-center gap-1.5 text-xs text-muted-foreground"
+                  >
+                    {!waitingExhausted && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    )}
+                    <span>{KICKOFF_WAITING_MESSAGE}</span>
+                  </p>
+                  {waitingExhausted && (
+                    <div className="flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleRetryKickoff}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-border bg-background hover:bg-accent transition-colors"
+                      >
+                        <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                        Try again
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowModal(true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-border bg-background hover:bg-accent transition-colors"
+                      >
+                        Manage providers
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           }
         />

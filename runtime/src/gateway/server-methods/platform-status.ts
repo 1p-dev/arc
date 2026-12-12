@@ -16,6 +16,7 @@ import { setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneBuildInfo as getBuildInfo } from "../../platform/build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState, type GatewayWarmupHost } from "../../platform/gateway-warmup.js";
+import { ensureOnboardingKickoffRouteReady } from "../../platform/onboarding-kickoff-route.js";
 import { ensureOnboardingKickoff } from "../../platform/onboarding-kickoff.js";
 import {
   clearUpdateGate,
@@ -179,6 +180,7 @@ export const platformStatusHandlers: GatewayRequestHandlers = {
         true,
         await ensureOnboardingKickoff({
           retry,
+          ensureRouteReady: () => ensureOnboardingKickoffRouteReady(),
           ...(languageCheck?.ok ? { languageHint: languageCheck.language } : {}),
           ...(timezoneCheck?.ok ? { timezoneHint: timezoneCheck.timeZone } : {}),
         }),

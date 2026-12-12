@@ -7,6 +7,7 @@ import {
 } from "../../canon/player-one-plans.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import {
@@ -1102,6 +1103,38 @@ export function refreshProviderDiscovery(opts?: {
     }
   });
   return done;
+}
+
+/**
+ * Wait up to `timeoutMs` for an already in-flight provider discovery refresh
+ * to settle. Returns `true` when no refresh is running or it settled within
+ * the budget, and `false` when it is still running after `timeoutMs`. Never
+ * starts a refresh and never throws.
+ */
+export async function waitForProviderDiscoveryInFlight(timeoutMs: number): Promise<boolean> {
+  const active = refreshInFlight;
+  if (!active) {
+    return true;
+  }
+  const boundedMs = Math.max(0, timeoutMs);
+  if (boundedMs === 0) {
+    return false;
+  }
+  try {
+    return await withTimeout(
+      () =>
+        active.then(
+          () => true,
+          () => true,
+        ),
+      { timeoutMs: boundedMs, label: "provider discovery wait" },
+    );
+  } catch (err) {
+    if (TimeoutError.is(err)) {
+      return false;
+    }
+    return true;
+  }
 }
 
 /**
