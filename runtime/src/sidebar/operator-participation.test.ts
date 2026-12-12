@@ -446,6 +446,45 @@ describe("session_operator_last: per-person participation, fallback adoption, an
     expect(cleared.sessionKeys).toEqual(["agent:main:aa:moved"]);
     const remaining = sessionIndexMarkAllRead({ dryRun: true });
     expect(remaining.count).toBe(1);
+
+    // Delete-cascade trigger removes `session_operator_last` rows when `session_index` deletes the chat (M13).
+    getPlayerOneDb().prepare("DELETE FROM session_index WHERE sessionKey = ?").run("agent:main:aa:moved");
+    expect(getOperatorLastAt("op-1", "agent:main:aa:moved")).toBeNull();
+
+    // Key-fragment hiding (`excludeSessionKeyContains`) applies to normal views, but is lifted in My chats (M12).
+    importChats([
+      {
+        sessionKey: "agent:main:acp:participated-worker",
+        sessionId: "acp-p1",
+        agentId: "main",
+        title: "Worker chat",
+        messageCount: 2,
+        createdAt: "2026-12-12T12:00:00.000Z",
+        updatedAt: "2026-12-12T12:00:00.000Z",
+      },
+    ]);
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:acp:participated-worker",
+      agentId: "main",
+      operatorId: "op-1",
+      activityAtMs: Date.parse("2026-12-12T12:05:00.000Z"),
+      emitEvent: false,
+    });
+    const normalHidden = listSidebarChats({
+      projectId: DEFAULT_PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      excludeSessionKeyContains: [":acp:"],
+    });
+    expect(normalHidden.sessions.some((s) => s.sessionKey === "agent:main:acp:participated-worker")).toBe(false);
+    const myChatsVisible = listSidebarChats({
+      projectId: DEFAULT_PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      excludeSessionKeyContains: [":acp:"],
+      participatedByOperatorId: "op-1",
+    });
+    expect(myChatsVisible.sessions.map((s) => s.sessionKey)).toEqual(["agent:main:acp:participated-worker"]);
   });
 
   it("enforces fail-closed allowlist on index seed and transcript backfill (excluding email, share, openai, telephony, and CLI probes)", async () => {
@@ -638,6 +677,33 @@ describe("session_operator_last: per-person participation, fallback adoption, an
           },
         },
       ]);
+      // 8. inter_session on :aa: (M4), :direct: channel seed (M5), and :group: chat (M6) -> ALL rejected!
+      const tInterSession = writeTranscript("intersession", [
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "Relayed agent message",
+              timestamp: Date.parse("2026-11-14T11:00:00.000Z"),
+              provenance: { kind: "inter_session", origin: "operator" },
+            },
+          },
+        },
+      ]);
+      const tGroup = writeTranscript("group", [
+        {
+          role: "user",
+          entry: {
+            message: {
+              role: "user",
+              content: "Group message",
+              timestamp: Date.parse("2026-11-15T11:00:00.000Z"),
+              provenance: { kind: "external_user", origin: "operator" },
+            },
+          },
+        },
+      ]);
 
       importChats([
         {
@@ -738,6 +804,30 @@ describe("session_operator_last: per-person participation, fallback adoption, an
           createdAt: "2026-12-09T15:00:00.000Z",
           updatedAt: "2026-12-09T15:00:00.000Z",
         },
+        {
+          sessionKey: "agent:main:aa:09-intersession",
+          sessionId: "s-intersession",
+          agentId: "main",
+          messageCount: 1,
+          createdAt: "2026-11-14T11:00:00.000Z",
+          updatedAt: "2026-11-14T11:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:telegram:direct:10-dm",
+          sessionId: "s-direct",
+          agentId: "main",
+          messageCount: 1,
+          createdAt: "2026-11-14T12:00:00.000Z",
+          updatedAt: "2026-11-14T12:00:00.000Z",
+        },
+        {
+          sessionKey: "agent:main:telegram:group:11-grp",
+          sessionId: "s-group",
+          agentId: "main",
+          messageCount: 1,
+          createdAt: "2026-11-15T11:00:00.000Z",
+          updatedAt: "2026-11-15T11:00:00.000Z",
+        },
       ]);
 
       const insertIdx = db.prepare(
@@ -759,6 +849,8 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         ["s-v-browser", tBrowserVoice],
         ["s-v-phone", tTelephonyVoice],
         ["s-v-unknown", tUnknownVoice],
+        ["s-intersession", tInterSession],
+        ["s-group", tGroup],
       ] as const) {
         insertIdx.run(sid, t.filePath);
         for (const o of t.offsets) {
@@ -780,11 +872,13 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         ["agent:main:voice:06-browser", "2026-12-09T13:00:00.000Z"],
         ["agent:main:voice:07-telephony", "2026-12-09T14:00:00.000Z"],
         ["agent:main:voice:08-unknown", "2026-12-09T15:00:00.000Z"],
+        ["agent:main:telegram:direct:10-dm", "2026-11-14T12:00:00.000Z"],
+        ["agent:main:telegram:group:11-grp", "2026-11-15T11:00:00.000Z"],
       ] as const) {
         stampExt.run(ts, key);
       }
 
-      // Fast index seed MUST admit ONLY exact `agent:<id>:aa:<id>` (02-seeded), rejecting all 9 non-:aa: keys!
+      // Fast index seed MUST admit ONLY exact `agent:<id>:aa:<id>` (02-seeded), rejecting all 11 non-:aa: keys!
       expect(seedOperatorParticipationFromIndex(db, "op-1")).toBe(1);
       expect(getOperatorLastAt("op-1", "agent:main:aa:02-seeded")).toBe("2026-12-11T10:00:00.000Z");
       expect(getOperatorLastAt("op-1", "agent:main:dashboard:03-share")).toBeNull();
@@ -792,6 +886,8 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       expect(getOperatorLastAt("op-1", "agent:main:openai:05-api")).toBeNull();
       expect(getOperatorLastAt("op-1", "agent:main:roll123-sanity")).toBeNull();
       expect(getOperatorLastAt("op-1", "agent:main:voice:07-telephony")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:telegram:direct:10-dm")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:telegram:group:11-grp")).toBeNull();
 
       // Run resumable transcript backfill in batches of 4 -> verifies cursor persistence & done-only-at-end.
       const b1 = await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 4 });
@@ -822,7 +918,7 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       expect(getOperatorLastAt("op-1", "agent:main:main")).toBe("2026-12-10T11:00:00.000Z");
       expect(getOperatorLastAt("op-1", "agent:main:voice:06-browser")).toBe("2026-12-09T13:00:00.000Z");
 
-      // Rejected: pre-origin :main, dashboard share, email, openai, CLI probe, telephony voice, unverified voice.
+      // Rejected: pre-origin :main, dashboard share, email, openai, CLI probe, telephony voice, unverified voice, inter_session, group.
       expect(getOperatorLastAt("op-1", "agent:other:main")).toBeNull();
       expect(getOperatorLastAt("op-1", "agent:main:dashboard:03-share")).toBeNull();
       expect(getOperatorLastAt("op-1", "agent:main:email:04-mail")).toBeNull();
@@ -830,6 +926,9 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       expect(getOperatorLastAt("op-1", "agent:main:roll123-sanity")).toBeNull();
       expect(getOperatorLastAt("op-1", "agent:main:voice:07-telephony")).toBeNull();
       expect(getOperatorLastAt("op-1", "agent:main:voice:08-unknown")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:aa:09-intersession")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:telegram:direct:10-dm")).toBeNull();
+      expect(getOperatorLastAt("op-1", "agent:main:telegram:group:11-grp")).toBeNull();
 
       // Re-running after done is a no-op.
       expect(await runOperatorParticipationBackfillBatch({ db, operatorId: "op-1", batchSize: 4 })).toEqual({
@@ -926,6 +1025,49 @@ describe("session_operator_last: per-person participation, fallback adoption, an
             content: "hi",
             timestamp: ts,
             provenance: { kind: "remote_peer", origin: "operator" },
+          },
+        },
+        ts,
+      ),
+    ).toBeNull();
+    // inter_session, group keys, and email/telephony sourceChannel are always rejected (M4, M6).
+    expect(
+      extractOperatorTurnTimestamp(
+        "agent:main:aa:x",
+        {
+          message: {
+            role: "user",
+            content: "hi",
+            timestamp: ts,
+            provenance: { kind: "inter_session", origin: "operator" },
+          },
+        },
+        ts,
+      ),
+    ).toBeNull();
+    expect(
+      extractOperatorTurnTimestamp(
+        "agent:main:telegram:group:123",
+        {
+          message: {
+            role: "user",
+            content: "hi",
+            timestamp: ts,
+            provenance: { kind: "external_user", origin: "operator" },
+          },
+        },
+        ts,
+      ),
+    ).toBeNull();
+    expect(
+      extractOperatorTurnTimestamp(
+        "agent:main:aa:x",
+        {
+          message: {
+            role: "user",
+            content: "hi",
+            timestamp: ts,
+            provenance: { kind: "external_user", sourceChannel: "email" },
           },
         },
         ts,

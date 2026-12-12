@@ -224,7 +224,16 @@ export function extractOperatorTurnTimestamp(
   if (prov && typeof prov === "object") {
     const kind = typeof prov.kind === "string" ? prov.kind : undefined;
     const origin = typeof prov.origin === "string" ? prov.origin : undefined;
+    const sourceChannel = typeof prov.sourceChannel === "string" ? prov.sourceChannel.trim().toLowerCase() : undefined;
     if (kind === "inter_session" || kind === "internal_system" || kind === "remote_peer") {
+      return null;
+    }
+    if (
+      sourceChannel === "email" ||
+      sourceChannel === "gmail" ||
+      sourceChannel === "telephony" ||
+      sourceChannel === "phone"
+    ) {
       return null;
     }
     if (origin !== undefined) {
