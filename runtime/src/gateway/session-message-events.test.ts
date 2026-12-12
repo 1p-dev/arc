@@ -2,10 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { type PlayerOneConfig, writeConfigFile } from "../config/config.js";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
-import { resetResourceGovernorForTests } from "../infra/resource-governor.js";
-import { resetResourceMonitorForTests } from "../infra/resource-monitor.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { loadGatewaySessionRow } from "./session-utils.js";
 import { testState } from "./test-helpers.mocks.js";
@@ -25,25 +22,37 @@ installGatewayTestHooks({ minimalGateway: false });
 const cleanupDirs: string[] = [];
 const PLAYER_ONE_META_KEY = "__playerOne" as const;
 
+async function resetHostResourceSubsystems(): Promise<void> {
+  // Import lazily so test-helpers.mocks.ts installs its config mock before
+  // these modules evaluate their `../config/config.js` imports.
+  const [{ resetResourceGovernorForTests }, { resetResourceMonitorForTests }] = await Promise.all([
+    import("../infra/resource-governor.js"),
+    import("../infra/resource-monitor.js"),
+  ]);
+  resetResourceGovernorForTests();
+  resetResourceMonitorForTests();
+}
+
 // Full boot starts the real resource monitor and load governor against the host
 // container's live memory and disk readings. Under crowded runner load those
 // append durable `resource-pressure` system entries into `agent:main:main`,
 // shifting raw `messageSeq` slots on pre-seeded transcripts. Reset and disable
 // both so these tests observe only the transcript events they trigger.
 beforeEach(async () => {
-  resetResourceGovernorForTests();
-  resetResourceMonitorForTests();
-  await writeConfigFile({
-    resources: {
-      enabled: false,
-      governor: { enabled: false },
-    },
-  } as PlayerOneConfig);
+  await resetHostResourceSubsystems();
+  const configPath = process.env.PLAYER_ONE_CONFIG_PATH;
+  if (!configPath) {
+    throw new Error("PLAYER_ONE_CONFIG_PATH is not set");
+  }
+  await fs.writeFile(
+    configPath,
+    `${JSON.stringify({ resources: { enabled: false, governor: { enabled: false } } }, null, 2)}\n`,
+    "utf-8",
+  );
 });
 
 afterEach(async () => {
-  resetResourceGovernorForTests();
-  resetResourceMonitorForTests();
+  await resetHostResourceSubsystems();
   await Promise.all(cleanupDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
 });
 
