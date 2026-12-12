@@ -1222,7 +1222,8 @@ describe("the token scan", () => {
       expect(hasTokenShape(`commit ${hex}`), hex).toBe(false);
       expect(maskTokenShapesInText(`commit ${hex}`), hex).toBe(`commit ${hex}`);
     }
-    // Base64 and base64url digests whose characters only collide case-insensitively must not warn or mask.
+    // Base64 and base64url digests whose characters only collide case-insensitively must not warn or mask,
+    // covering both dictionary shapes and scan-only shapes (`token-scan.ts` `SCAN_ONLY_TOKEN_SPECS`).
     for (const digest of [
       "absk0123456789abcdef0123456789abcdef0123456=",
       "aiza0123456789abcdef0123456789abcdef0123456=",
@@ -1232,6 +1233,12 @@ describe("the token scan", () => {
       "EK_0123456789abcdef0123456789abcdef01234567",
       "EH_0123456789abcdef0123456789abcdef01234567",
       "RE_0123456789abcdef0123456789abcdef01234567",
+      "GHO_q7x2m4n8p1r5t9v3k6w0z8y2",
+      "YA29.q7x2m4n8p1r5t9v3k6w0z8y2",
+      "SK_LIVE_q7x2m4n8p1r5t9v3k6w0z8y2",
+      "HF_q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLPAT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "age-secret-key-1q7x2m4n8p1r5t9v3k6w0z8y2p9r5t9v3k6w0z8y2p9r5t9v3k6w0z8y2",
     ]) {
       expect(hasTokenShape(`digest ${digest}`), digest).toBe(false);
       expect(maskTokenShapesInText(`digest ${digest}`), digest).toBe(`digest ${digest}`);

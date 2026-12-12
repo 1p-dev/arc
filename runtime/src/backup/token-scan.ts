@@ -49,7 +49,7 @@
 // entry masks any label in the logs (ruled 2026-09-30).
 //
 // The scan's view also adds shapes the logs' dictionary does not hold
-// (`SCAN_ONLY_TOKEN_SHAPES`): GitHub OAuth, user and app tokens, Google OAuth
+// (`SCAN_ONLY_TOKEN_SPECS`): GitHub OAuth, user and app tokens, Google OAuth
 // access and refresh tokens, Stripe live keys, Hugging Face and GitLab tokens,
 // age identities, and Slack and Discord webhook URLs, whose path is the
 // credential. A bare run of hex (a git commit) is never a shape: every shape
@@ -240,12 +240,12 @@ function looksRandom(token: string): boolean {
 
 /**
  * Written the way an environment variable is named: capitals and digits in
- * words joined by underscores (`FOLD_TOKEN_G1`). The dictionary matches
- * without regard to case, so the Fold key shape (`fold_` and eight more) also
- * matches such a NAME, wherever a config or a store mentions it: a key of
- * `env.vars`, a `${FOLD_TOKEN_G1}` reference. Every prefix the dictionary
- * knows is issued in lower case or carries no underscore, so a real key is
- * never written like this.
+ * words joined by underscores (`FOLD_TOKEN_G1`). Fixed-case prefixes match
+ * case-sensitively, while the Fold key shape (`fold_` and eight more) still
+ * matches without regard to case, so it also matches such a NAME wherever a
+ * config or a store mentions it: a key of `env.vars`, a `${FOLD_TOKEN_G1}`
+ * reference. Every prefix the dictionary knows is issued in lower case or
+ * carries no underscore, so a real key is never written like this.
  */
 function isEnvironmentVariableName(token: string): boolean {
   return /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(token);
