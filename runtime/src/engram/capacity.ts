@@ -75,7 +75,7 @@ export function getEngramRouteContextWindowTokens(dependencies: EngramContextWin
     }
     const windows: number[] = [];
     for (const ref of refs) {
-      const tokens = resolveWindow({ // secret-scan-ok -- context window token count
+      const windowSize = resolveWindow({
         cfg,
         provider: ref.provider,
         model: ref.model,
@@ -83,8 +83,8 @@ export function getEngramRouteContextWindowTokens(dependencies: EngramContextWin
         fallbackContextTokens: ENGRAM_DEFAULT_CONTEXT_WINDOW_TOKENS,
         allowAsyncLoad: false,
       });
-      if (typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0) {
-        windows.push(Math.trunc(tokens));
+      if (typeof windowSize === "number" && Number.isFinite(windowSize) && windowSize > 0) {
+        windows.push(Math.trunc(windowSize));
       } else {
         windows.push(
           contextTokensCap !== undefined
