@@ -184,7 +184,7 @@ describe("EngramCoordinator graceful stop (Part 2, T-1211)", () => {
     vi.setSystemTime(BASE_TIME);
 
     const db = createDb();
-    seedSpaces(db, ["local-arc-memory", "atlas-memory", "penny-memory"]);
+    seedSpaces(db, ["local-arc-memory", "atlas-memory", "penny-memory", "marco-memory"]);
     const abortAll = vi.fn();
     const notices: EngramOperatorFaultNotice[] = [];
 
@@ -293,7 +293,6 @@ describe("EngramCoordinator graceful stop (Part 2, T-1211)", () => {
 
     // Once the 60-minute start floor has elapsed (and another space is queued behind it),
     // local-arc-memory claims FIRST at the head of the queue and markEngramRunning succeeds cleanly.
-    seedSpaces(db, ["marco-memory"]);
     enqueueEngram({ slug: "marco-memory", triggerKind: "automatic", reason: "files", priority: 30 }, db);
     // Clear the two running slots so a fresh claim picks from queued spaces.
     db.prepare("DELETE FROM engram_queue WHERE slug IN ('atlas-memory', 'penny-memory')").run();
