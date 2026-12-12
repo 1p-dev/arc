@@ -249,6 +249,12 @@ export type ModelFallbackRunOptions = {
    * or migrated router pins). Forwarded to the embedded runner as `allowedProfileIds`.
    */
   allowedProfileIds?: readonly string[];
+  /**
+   * Refreshed active account pool id after a mid-turn pool change + model switch
+   * (T-1212). Present when `resolvePoolId` returned a different pool on
+   * `ModelSwitchRequest`; callers forward it over their turn-start snapshot.
+   */
+  poolId?: string;
 };
 
 export type BeforeUndersizedCandidateParams = {
@@ -1410,6 +1416,12 @@ export async function runWithModelFallback<T>(params: {
   /** Active account pool id for pool-ordered same-model failover (D-1203). */
   poolId?: string;
   /**
+   * Live pool reader consulted on a mid-turn `ModelSwitchRequest` (T-1212).
+   * Picks up a session pool change made mid-turn before the switch so the
+   * resumed attempt runs inside the updated pool rather than the turn-start snapshot.
+   */
+  resolvePoolId?: () => string | undefined;
+  /**
    * The turn the walk runs (`agents/turn-use-context-of-run.ts`): a candidate's accounts its switches keep from such a
    * turn are not counted, as the run itself leaves them out (T-1206).
    */
@@ -1478,6 +1490,10 @@ export async function runWithModelFallback<T>(params: {
   let switchTarget: ModelCandidate | undefined;
   /** The last switch's target, kept after its dispatch for the hop back. */
   let lastSwitchTarget: ModelCandidate | undefined;
+  /** Live pool and named-profile state; refreshed when a mid-turn switch follows a pool change. */
+  let activePoolId = params.poolId;
+  let activeNamedProfileId = params.namedProfileId;
+  let poolRefreshedOnSwitch = false;
   /** The candidates passed over on context fit so far, as explainer trace rows
    * (skipped, with the measured fit text), in candidate order. */
   const deferredTraceRows = (): TraceStep[] =>
@@ -1684,11 +1700,11 @@ export async function runWithModelFallback<T>(params: {
     }
     if (authStore) {
       const nowCheck = Date.now();
-      const hasHardPoolFence = isHardPoolFenceId(params.poolId);
+      const hasHardPoolFence = isHardPoolFenceId(activePoolId);
       const namedProfile =
-        params.namedProfileId &&
-        (candidateAllowedProfiles === undefined || candidateAllowedProfiles.includes(params.namedProfileId))
-          ? [params.namedProfileId]
+        activeNamedProfileId &&
+        (candidateAllowedProfiles === undefined || candidateAllowedProfiles.includes(activeNamedProfileId))
+          ? [activeNamedProfileId]
           : undefined;
       let profileIds: string[];
       let poolFenced = false;
@@ -1699,7 +1715,7 @@ export async function runWithModelFallback<T>(params: {
           store: authStore,
           provider: candidate.provider,
           modelId: candidate.model,
-          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(activePoolId ? { poolId: activePoolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
           ...(namedProfile ? { named: namedProfile } : {}),
@@ -1714,7 +1730,7 @@ export async function runWithModelFallback<T>(params: {
           store: authStore,
           provider: candidate.provider,
           modelId: candidate.model,
-          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(activePoolId ? { poolId: activePoolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
           ...(namedProfile ? { named: namedProfile } : {}),
@@ -1727,7 +1743,7 @@ export async function runWithModelFallback<T>(params: {
             store: authStore,
             provider: candidate.provider,
             modelId: candidate.model,
-            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(activePoolId ? { poolId: activePoolId } : {}),
             ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
             routableFor: "chat",
             ...(namedProfile ? { named: namedProfile } : {}),
@@ -1810,7 +1826,7 @@ export async function runWithModelFallback<T>(params: {
           store: authStore,
           provider: candidate.provider,
           modelId: candidate.model,
-          ...(params.poolId ? { poolId: params.poolId } : {}),
+          ...(activePoolId ? { poolId: activePoolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
           ...(namedProfile ? { named: namedProfile } : {}),
@@ -1826,10 +1842,10 @@ export async function runWithModelFallback<T>(params: {
           : undefined;
         const error = turnRefusal
           ? accountUseRefusalMessage(authStore, turnRefusal.profileId, turnRefusal.refusal, params.turnContext)
-          : params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+          : activePoolId === UNREADABLE_ACCOUNT_POOL_ID
             ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
             : hasHardPoolFence || poolFenced
-              ? `No eligible account in pool "${params.poolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
+              ? `No eligible account in pool "${activePoolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
               : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
         const skipReason = turnRefusal ? ("no_usable_account" as const) : ("auth" as const);
         attempts.push({
@@ -2159,6 +2175,9 @@ export async function runWithModelFallback<T>(params: {
     if (switchThinkLevel) {
       runOptions = { ...runOptions, thinkLevel: switchThinkLevel };
     }
+    if (poolRefreshedOnSwitch) {
+      runOptions = { ...runOptions, poolId: activePoolId };
+    }
     lastDispatchedCandidate = candidate;
     const attemptRun = await runFallbackAttempt({
       run: params.run,
@@ -2249,6 +2268,14 @@ export async function runWithModelFallback<T>(params: {
       // The agent switched its own model mid-turn and the turn paused at a
       // safe seam. Run the target next; it resumes the persisted turn. Not a
       // failure: no attempt row, no account marks, no transition card.
+      if (params.resolvePoolId) {
+        const refreshedPoolId = params.resolvePoolId();
+        if (refreshedPoolId !== activePoolId) {
+          activePoolId = refreshedPoolId;
+          activeNamedProfileId = undefined;
+          poolRefreshedOnSwitch = true;
+        }
+      }
       const target: ModelCandidate = { provider: err.target.provider, model: err.target.model };
       if (err.target.thinkLevel) {
         switchThinkLevels.set(target, err.target.thinkLevel);

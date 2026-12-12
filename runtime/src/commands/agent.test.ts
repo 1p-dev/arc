@@ -22,6 +22,7 @@ import { ModelFallbackFailureError } from "../agents/model-fallback-failure.js";
 import * as modelFallbackModule from "../agents/model-fallback.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { ModelSwitchRequest } from "../agents/pi-embedded-runner/run/model-switch-seam.js";
 import { applyPlayerOnePlanModel } from "../agents/providers/player-one-plan-models.js";
 import { getProvider, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import {
@@ -5873,6 +5874,148 @@ describe("agentCommand: a user_prompt answer", () => {
         fallbackSpy.mockRestore();
         clearVirtualAccountAdaptersForTests();
       }
+    });
+  });
+
+  it("refreshes the active pool on mid-turn ModelSwitchRequest after assign_pool so continuation runs on Opus in G1 with no fallback (T-1212)", async () => {
+    await withTempHome(async (home) => {
+      const storePath = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:aa:1ce1465d-4afe-4501-a631-56dca4534db7";
+      const codexAccount = "openai-codex:via:cliproxy:a6";
+      const g1OpusAccount = "anthropic:via:cliproxy:a8";
+
+      writeSessionStoreSeed(storePath, {
+        [sessionKey]: {
+          sessionId: "16ff7ec2-76d0-41c8-88c3-9009e61c8389",
+          updatedAt: Date.now(),
+          poolId: "codex-pool",
+          poolAssignedBy: "operator",
+          providerOverride: "openai-codex",
+          modelOverride: "gpt-6.2-sol",
+          authProfileOverride: codexAccount,
+          authProfileOverrideSource: "auto",
+        },
+      });
+
+      const authStore: authProfilesModule.AuthProfileStore = {
+        version: 1,
+        profiles: {
+          [codexAccount]: {
+            type: "api_key",
+            provider: "openai-codex",
+            key: "codex-test-key", // secret-scan-ok: inert fixture
+          },
+          [g1OpusAccount]: {
+            type: "api_key",
+            provider: "anthropic",
+            key: "opus-test-key", // secret-scan-ok: inert fixture
+          },
+        },
+        accountPlace: {
+          [codexAccount]: "routable",
+          [g1OpusAccount]: "routable",
+        },
+        arcUse: {
+          [codexAccount]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" },
+          [g1OpusAccount]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" },
+        },
+      };
+      vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
+      const cfg = mockConfig(home, storePath, {
+        model: { primary: "openai-codex/gpt-6.2-sol" },
+        models: {
+          "openai-codex/gpt-6.2-sol": {},
+          "anthropic/claude-opus-5-5": {},
+        },
+      });
+      authProfilesModule.saveAuthProfileStore(authStore);
+      authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
+
+      writeAccountPool({
+        id: "codex-pool",
+        name: "Codex Pool",
+        isDefault: false,
+        accountOrder: [codexAccount],
+        strategy: { kind: "inherit" },
+      });
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: [g1OpusAccount, codexAccount],
+        strategy: { kind: "inherit" },
+      });
+      writeRoutingTable({
+        default: { models: ["anthropic/claude-opus-5-5", "openai-codex/gpt-6.2-sol"] },
+      });
+      flushRouterCaches();
+
+      const embeddedCalls: Array<{
+        provider?: string;
+        model?: string;
+        poolId?: string;
+        authProfileId?: string;
+        fallbackTransition?: unknown;
+      }> = [];
+      vi.mocked(runEmbeddedPiAgent).mockImplementation(async (callParams) => {
+        embeddedCalls.push({
+          provider: callParams.provider,
+          model: callParams.model,
+          poolId: callParams.poolId,
+          authProfileId: callParams.authProfileId,
+          fallbackTransition: callParams.fallbackTransition,
+        });
+        if (embeddedCalls.length === 1) {
+          // Mid-turn assign_pool(session, "g1") updates sessions.db before models(action="switch") pauses the turn.
+          await mutateSessionStoreEntry({
+            storePath,
+            sessionKey,
+            mutate: (entry) => ({
+              ...entry,
+              poolId: "g1",
+              poolAssignedBy: "agent",
+              providerOverride: "anthropic",
+              modelOverride: "claude-opus-5-5",
+              authProfileOverride: undefined,
+              authProfileOverrideSource: undefined,
+            }),
+          });
+          throw new ModelSwitchRequest({
+            from: { provider: "openai-codex", model: "gpt-6.2-sol" },
+            target: { provider: "anthropic", model: "claude-opus-5-5" },
+          });
+        }
+        return {
+          payloads: [{ text: "back on Opus in G1" }],
+          meta: {
+            durationMs: 12,
+            agentMeta: {
+              sessionId: "16ff7ec2-76d0-41c8-88c3-9009e61c8389",
+              provider: "anthropic",
+              model: "claude-opus-5-5",
+            },
+          },
+        };
+      });
+
+      const result = await agentCommand({ message: "restore G1 and Opus", sessionKey }, runtime);
+      expect(embeddedCalls).toHaveLength(2);
+      expect(embeddedCalls[0]).toMatchObject({
+        provider: "openai-codex",
+        model: "gpt-6.2-sol",
+        poolId: "codex-pool",
+      });
+      expect(embeddedCalls[1]).toMatchObject({
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        poolId: "g1",
+        fallbackTransition: undefined,
+      });
+      expect(embeddedCalls[1]?.authProfileId).toBeUndefined();
+      expect(result?.meta?.agentMeta).toMatchObject({
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+      });
     });
   });
 });

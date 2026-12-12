@@ -138,6 +138,7 @@ import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
+import { resolveLiveSessionPoolId } from "../agents/routing/live-session-pool.js";
 import { isHardPoolFenceId } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
@@ -2770,6 +2771,8 @@ async function agentCommandInternalAdmitted(
       // post-prompt fallback continues the stored turn; a pre-prompt fallback
       // still has to start the original task.
       let fallbackAttemptIndex = 0;
+      const effectiveRunPoolId = effectiveTurnPoolId ?? sessionEntryForRun?.poolId?.trim() ?? undefined;
+      let liveRunPoolId = effectiveRunPoolId;
       // A fallback continues only after Pi confirms the actionable input is in
       // SessionManager. Error classes cannot reveal whether prompt submission
       // happened (OAuth refresh can fail before it with the same auth reason).
@@ -2804,7 +2807,7 @@ async function agentCommandInternalAdmitted(
             skillsSnapshot,
             provider: candidate.provider,
             model: candidate.model,
-            ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+            ...(liveRunPoolId ? { poolId: liveRunPoolId } : {}),
             ...(() => {
               const rawAuth = resolveProviderScopedAuthProfile({
                 provider: candidate.provider,
@@ -2832,7 +2835,6 @@ async function agentCommandInternalAdmitted(
             allowGatewaySubagentBinding: opts.allowGatewaySubagentBinding,
           }),
       });
-      const effectiveRunPoolId = effectiveTurnPoolId ?? sessionEntryForRun?.poolId?.trim() ?? undefined;
       // What the turn is for the accounts it may use (T-1206), read as the run reads it, so the walk passes over a
       // model whose accounts are all switched off for it; handed to the caller for its own side calls (T-1207).
       const runTurnContext = readTurnUseContextOfRun({
@@ -2855,6 +2857,18 @@ async function agentCommandInternalAdmitted(
         ...(pinRan ? { pickedModel: true } : {}),
         ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
         ...(effectiveRunPoolId ? { poolId: effectiveRunPoolId } : {}),
+        resolvePoolId: () => {
+          const refreshed = resolveLiveSessionPoolId({
+            storePath,
+            sessionKey,
+            agentId: sessionAgentId,
+            projectId: sessionProjectId,
+            fallbackPoolId: liveRunPoolId,
+            fallbackEntry: sessionEntryForRun,
+          });
+          liveRunPoolId = refreshed;
+          return refreshed;
+        },
         runId,
         agentDir,
         includeFallbackTransition: true,
@@ -2902,12 +2916,23 @@ async function agentCommandInternalAdmitted(
           const isFirstDispatchedCandidate = fallbackAttemptIndex === 0;
           const isFallbackRetry = runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
           fallbackAttemptIndex += 1;
+          const attemptPoolId = runOptions && "poolId" in runOptions ? runOptions.poolId : liveRunPoolId;
+          const poolChangedOnSwitch = attemptPoolId !== effectiveRunPoolId;
+          const attemptSessionEntry =
+            poolChangedOnSwitch && sessionEntryForRun
+              ? {
+                  ...sessionEntryForRun,
+                  poolId: attemptPoolId,
+                  authProfileOverride: undefined,
+                  authProfileOverrideSource: undefined,
+                }
+              : sessionEntryForRun;
           return runAgentAttempt({
             providerOverride,
             modelOverride,
             candidateAbortSignal: runOptions?.signal,
             cfg,
-            sessionEntry: sessionEntryForRun,
+            sessionEntry: attemptSessionEntry,
             sessionId,
             sessionKey,
             sessionAgentId,
@@ -2945,8 +2970,8 @@ async function agentCommandInternalAdmitted(
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
-            ...(activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
-            ...(effectiveRunPoolId ? { poolId: effectiveRunPoolId } : {}),
+            ...(!poolChangedOnSwitch && activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
+            ...(attemptPoolId ? { poolId: attemptPoolId } : {}),
             onAgentEvent: (evt) => {
               // Track lifecycle end for fallback emission below.
               if (

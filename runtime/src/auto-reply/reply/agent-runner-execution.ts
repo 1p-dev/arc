@@ -40,6 +40,7 @@ import {
 } from "../../agents/pi-embedded-runner/run/images.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import { resolveLiveSessionPoolId } from "../../agents/routing/live-session-pool.js";
 import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
 import { CONTEXT_RECOVERY_PRESERVED_NOTICE } from "../../canon/displacement.js";
 import {
@@ -194,6 +195,7 @@ async function runAgentTurnWithFallbackUnchecked(
   // one fallback cycle. Once the input is durable, no later retry may submit it
   // again, even when the whole primary-to-fallback chain restarts.
   let turnPersisted = false;
+  let liveRunPoolId = params.followupRun.run.poolId;
   const fallbackCompaction = createModelFallbackCompactionController({
     initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(activeSessionEntryAtStart),
     pendingInputTokens: estimateModelFallbackPendingInputTokens(
@@ -214,6 +216,12 @@ async function runAgentTurnWithFallbackUnchecked(
         ...embeddedContext,
         ...senderContext,
         ...runBaseParams,
+        ...(liveRunPoolId !== params.followupRun.run.poolId
+          ? {
+              poolId: liveRunPoolId,
+              authProfileId: undefined,
+            }
+          : {}),
         ...(candidate.allowedProfileIds !== undefined
           ? {
               allowedProfileIds: candidate.allowedProfileIds,
@@ -364,6 +372,17 @@ async function runAgentTurnWithFallbackUnchecked(
       params.opts?.onTurnUseContext?.(turnContext);
       const fallbackResult = await runWithModelFallback({
         ...resolveModelFallbackOptions(params.followupRun.run),
+        resolvePoolId: () => {
+          const refreshed = resolveLiveSessionPoolId({
+            storePath: params.storePath,
+            sessionKey: params.sessionKey,
+            agentId: params.followupRun.run.agentId,
+            fallbackPoolId: liveRunPoolId,
+            fallbackEntry: params.getActiveSessionEntry(),
+          });
+          liveRunPoolId = refreshed;
+          return refreshed;
+        },
         turnContext,
         runId,
         includeFallbackTransition: true,
@@ -507,6 +526,8 @@ async function runAgentTurnWithFallbackUnchecked(
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             model,
           });
+          const attemptPoolId = runOptions && "poolId" in runOptions ? runOptions.poolId : liveRunPoolId;
+          const poolChangedOnSwitch = attemptPoolId !== params.followupRun.run.poolId;
           return (async () => {
             let attemptCompactionCount = 0;
             try {
@@ -529,6 +550,13 @@ async function runAgentTurnWithFallbackUnchecked(
                 groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
                 ...senderContext,
                 ...runBaseParams,
+                ...(poolChangedOnSwitch
+                  ? {
+                      poolId: attemptPoolId,
+                      authProfileId: undefined,
+                      authProfileIdSource: undefined,
+                    }
+                  : {}),
                 ...(runOptions?.allowedProfileIds !== undefined
                   ? {
                       allowedProfileIds: runOptions.allowedProfileIds,
