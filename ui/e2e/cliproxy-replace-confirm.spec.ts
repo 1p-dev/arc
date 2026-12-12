@@ -242,7 +242,7 @@ test.describe("CLIProxyAPI replace confirmation and wire key cutover (T-1212)", 
       const confirmPanel = page.locator("[data-router-replace-confirm]");
       await expect(confirmPanel).toBeVisible({ timeout: 20_000 });
       await expect(confirmPanel).toContainText(descriptor.fakeRouterUrl);
-      await expect(confirmPanel).toContainText("loses this connection's places and billing settings");
+      await expect(confirmPanel).toContainText("loses its places and billing settings");
       await capture(page, "02-replace-confirm.png");
 
       await page.locator("[data-router-replace-keep]").click();

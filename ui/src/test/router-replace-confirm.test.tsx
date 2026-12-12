@@ -64,20 +64,24 @@ const CLIPROXY_ROW = {
 };
 
 const EXISTING_PASTED = {
-  profileId: "cliproxy:default",
-  routerAddress: "http://127.0.0.1:8317",
+  provider: "cliproxy",
+  existingProfileId: "cliproxy:default",
+  existingBaseUrl: "http://127.0.0.1:8317",
   keyLabel: "Router key alpha",
   isMintedKey: false,
+  managementKeyLinked: false,
   syncedAccountCount: 2,
   poolNames: ["Default Pool", "Work"],
   fingerprint: "fp-existing-pasted",
 };
 
 const EXISTING_MINTED = {
-  profileId: "cliproxy:default",
-  routerAddress: "https://router.example.test",
+  provider: "cliproxy",
+  existingProfileId: "cliproxy:default",
+  existingBaseUrl: "https://router.example.test",
   keyLabel: "Arc-managed key",
   isMintedKey: true,
+  managementKeyLinked: true,
   syncedAccountCount: 3,
   poolNames: ["Default Pool"],
   fingerprint: "fp-existing-minted",
@@ -117,22 +121,18 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     });
 
     const onConnectStart = vi.fn();
-    renderAddAccount({ onConnectStart });
+    renderAddAccount(undefined, { onConnectStart });
 
-    const card = await waitFor(() => {
-      const btn = cardOf("CLIProxyAPI");
-      expect(btn).toBeTruthy();
-      return btn!;
-    });
+    const card = await waitFor(() => cardOf("cliproxy"));
     fireEvent.click(card);
 
     await waitFor(() => {
-      expect(screen.getByText(/Replace your CLIProxyAPI connection\?/i)).toBeTruthy();
+      expect(screen.getByText(/Replace existing CLIProxyAPI connection\?/i)).toBeTruthy();
     });
-    expect(screen.getByText("http://127.0.0.1:8317")).toBeTruthy();
+    expect(screen.getByText(/127\.0\.0\.1:8317/)).toBeTruthy();
     expect(screen.getByText("Router key alpha")).toBeTruthy();
     expect(screen.getByText(/Default Pool, Work/)).toBeTruthy();
-    expect(screen.getByText(/loses this connection's places and billing settings/i)).toBeTruthy();
+    expect(screen.getByText(/loses its places and billing settings/i)).toBeTruthy();
     expect(screen.queryByText(/rotate: true/)).toBeNull();
     // Key input is not mounted yet, nothing captured or started.
     expect(screen.queryByPlaceholderText("CLIProxyAPI client key")).toBeNull();
@@ -141,7 +141,7 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Keep existing/i }));
     await waitFor(() => {
-      expect(cardOf("CLIProxyAPI")).toBeTruthy();
+      expect(cardOf("cliproxy")).toBeTruthy();
     });
     expect(mocks.vaultCreate).not.toHaveBeenCalled();
     expect(onConnectStart).not.toHaveBeenCalled();
@@ -157,14 +157,14 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     });
 
     renderAddAccount();
-    const card = await waitFor(() => cardOf("CLIProxyAPI")!);
+    const card = await waitFor(() => cardOf("cliproxy"));
     fireEvent.click(card);
 
     await waitFor(() => {
       expect(screen.getByText("Arc-managed key")).toBeTruthy();
     });
     expect(screen.getByText(/rotate: true/)).toBeTruthy();
-    expect(screen.getByText(/loses this connection's places and billing settings/i)).toBeTruthy();
+    expect(screen.getByText(/loses its places and billing settings/i)).toBeTruthy();
   });
 
   it("replaces with acknowledgeReplace on Yes and names the router on the connected line", async () => {
@@ -200,9 +200,9 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     });
 
     const onConnectStart = vi.fn();
-    renderAddAccount({ onConnectStart });
+    renderAddAccount(undefined, { onConnectStart });
 
-    const card = await waitFor(() => cardOf("CLIProxyAPI")!);
+    const card = await waitFor(() => cardOf("cliproxy"));
     fireEvent.click(card);
 
     await waitFor(() => {
@@ -253,7 +253,7 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     });
 
     renderAddAccount();
-    const card = await waitFor(() => cardOf("CLIProxyAPI")!);
+    const card = await waitFor(() => cardOf("cliproxy"));
     fireEvent.click(card);
 
     const addressInput = await waitFor(() => screen.getByPlaceholderText("https://router.example.com"));
@@ -265,7 +265,7 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
 
     await waitFor(() => {
       expect(connectAttempt).toBe(1);
-      expect(screen.getByText(/Replace your CLIProxyAPI connection\?/i)).toBeTruthy();
+      expect(screen.getByText(/Replace existing CLIProxyAPI connection\?/i)).toBeTruthy();
     });
     expect(mocks.vaultDelete).toHaveBeenCalledWith({
       source: "vault",

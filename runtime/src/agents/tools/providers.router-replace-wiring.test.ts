@@ -20,10 +20,12 @@ const CALL = {
 };
 
 const PASTED_FACTS: RouterReplaceConfirmFacts = {
-  profileId: "cliproxy:default",
-  routerAddress: "http://127.0.0.1:8317",
+  provider: "cliproxy",
+  existingProfileId: "cliproxy:default",
+  existingBaseUrl: "http://127.0.0.1:8317",
   keyLabel: "My router key",
   isMintedKey: false,
+  managementKeyLinked: false,
   syncedAccountCount: 3,
   poolNames: ["Default Pool", "Work"],
   fingerprint: "fp-router-pasted",
@@ -77,7 +79,7 @@ describe("providers connect: one-time confirm for replacing CLIProxyAPI (T-1212)
     expect(answer.message).toContain("My router key");
     expect(answer.message).toContain("3 synced accounts");
     expect(answer.message).toContain("Default Pool, Work");
-    expect(answer.message).toContain("loses this connection's places and billing settings");
+    expect(answer.message).toContain("loses its places and billing settings");
     expect(answer.message).not.toContain("rotate: true");
     expect(tokenOf(answer.message)).not.toBe("");
     expect(sent).toEqual([{}]);
@@ -89,7 +91,7 @@ describe("providers connect: one-time confirm for replacing CLIProxyAPI (T-1212)
     expect(answer.error).toBe("confirm_required");
     expect(answer.message).toContain("Arc-managed key");
     expect(answer.message).toContain("rotate: true");
-    expect(answer.message).toContain("loses this connection's places and billing settings");
+    expect(answer.message).toContain("loses its places and billing settings");
   });
 
   it("replaces with acknowledgeReplace once the confirm token and reason come back, and records the call", async () => {

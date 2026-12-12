@@ -356,10 +356,12 @@ describe("providers connect_router", () => {
       meta: { routerPanel: { managementKeyVaultItemId: "mgmt-1" } },
     };
     const replaceConfirm = {
-      profileId: "cliproxy:default",
-      routerAddress: "https://router.example.test",
+      provider: "cliproxy",
+      existingProfileId: "cliproxy:default",
+      existingBaseUrl: "https://router.example.test",
       keyLabel: "CLIProxyAPI pasted key",
       isMintedKey: false,
+      managementKeyLinked: true,
       syncedAccountCount: 2,
       poolNames: ["Default Pool"],
       fingerprint: "replace-fp-same-router",

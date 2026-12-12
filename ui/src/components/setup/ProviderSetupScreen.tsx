@@ -547,7 +547,9 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         // committed the auth profile. Later structured failures and transport
         // errors are ambiguous, so the runtime marks the safe case explicitly.
         discardCapturedRef = connectRes.error?.details?.safeToDiscardCredentialRef === true;
-        const replaceFacts = parseRouterReplaceConfirmFacts(connectRes.error?.details?.routerReplaceConfirm);
+        const replaceFacts = parseRouterReplaceConfirmFacts(
+          (connectRes.error?.details as Record<string, unknown> | undefined)?.routerReplaceConfirm,
+        );
         if (replaceFacts && onReplaceRequired) {
           if (capturedRef && discardCapturedRef) await vault.delete(capturedRef).catch(() => {});
           setPhase("enter-key");

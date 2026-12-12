@@ -1095,36 +1095,6 @@ export const providersHandlers: GatewayRequestHandlers = {
         },
         "operator",
       );
-      if (isCliProxyConnect && hadExistingRouterProfile) {
-        if (change.endpointOrTypeChanged) {
-          // Different router: drop prior rotation mappings so an in-flight call to the old router
-          // is never rewritten to carry the new router's key.
-          forgetRouterKeyRotation(profileId);
-        } else {
-          let nextRouterKey: string | undefined;
-          try {
-            // Resolving on the updated store also binds the new key to `nextBaseUrl`.
-            const resolvedNext = await resolveApiKeyForProfile({
-              cfg: loadConfig(),
-              store: authStore,
-              profileId,
-              agentDir,
-            });
-            nextRouterKey = resolvedNext?.apiKey?.trim() || undefined;
-          } catch {
-            nextRouterKey = undefined;
-          }
-          if (previousRouterKey && nextRouterKey && previousRouterKey !== nextRouterKey) {
-            recordRouterKeyRotation({
-              connectionProfileId: profileId,
-              retiredKey: previousRouterKey,
-              currentKey: nextRouterKey,
-            });
-          } else {
-            forgetRouterKeyRotation(profileId);
-          }
-        }
-      }
       if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
         forgetRouterPanelSessions(parsed.value.id);
       }

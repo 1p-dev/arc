@@ -19,7 +19,7 @@ import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
 } from "../../agents/providers/virtual-account-adapter.js";
-import { clearAllBoundCredentialsForTests } from "../../infra/net/bound-credential-guard.js";
+import { resetBoundCredentialsForTests } from "../../infra/net/bound-credential-guard.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
@@ -69,6 +69,9 @@ const operatorCtx: VaultAuthorizationContext = {
   principalType: "operator",
   principalId: "test-operator",
   projectId: "project-a",
+  operator: true,
+  consumer: "test",
+  purpose: "cliproxy router replace test",
 };
 
 const operatorClient = {
@@ -150,13 +153,17 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     clearRuntimeAuthProfileStoreSnapshots();
     resetDiscoveryCacheForTests();
     resetRouterKeyRotationsForTests();
-    clearAllBoundCredentialsForTests();
+    resetBoundCredentialsForTests();
     clearVirtualAccountAdaptersForTests();
     registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
 
-    vaultStore = await VaultStore.open({
+    vaultStore = new VaultStore({
       dbPath: path.join(tmpDir, "vault.sqlite"),
-      keyProvider: new StaticVaultKeyProvider("test-vault-passphrase"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-key",
+        keys: { "test-key": Buffer.alloc(32, 7) },
+        protection: "memory",
+      }),
     });
     vaultService = new VaultService({ store: vaultStore });
     mocks.vaultService = vaultService;
@@ -170,7 +177,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     clearRuntimeAuthProfileStoreSnapshots();
     resetDiscoveryCacheForTests();
     resetRouterKeyRotationsForTests();
-    clearAllBoundCredentialsForTests();
+    resetBoundCredentialsForTests();
     closeProvidersStore();
     setProvidersDbPathForTests(null);
     vaultStore.close();
@@ -244,10 +251,12 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     expect(err2?.details?.safeToDiscardCredentialRef).toBe(true);
     const confirm = err2?.details?.routerReplaceConfirm as Record<string, unknown>;
     expect(confirm).toMatchObject({
-      profileId: "cliproxy:default",
-      routerAddress: routerA.baseUrl,
+      provider: "cliproxy",
+      existingProfileId: "cliproxy:default",
+      existingBaseUrl: routerA.baseUrl,
       keyLabel: "Router key alpha",
       isMintedKey: false,
+      managementKeyLinked: false,
     });
     expect(typeof confirm.fingerprint).toBe("string");
     // Secrets never leak into confirm facts or error text.
@@ -255,7 +264,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     expect(JSON.stringify(err2)).not.toContain(KEY_TWO);
 
     // Second Vault item was never granted integration access or written to auth-profiles.
-    const secondGrants = await vaultService.listGrants(operatorCtx, second.id);
+    const secondGrants = vaultStore.listGrants(second.id);
     expect(secondGrants.some((g) => g.principalType === "integration" && g.principalId === "provider:cliproxy")).toBe(
       false,
     );
