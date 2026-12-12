@@ -151,6 +151,12 @@ describe("router-derived account parent-first key resolution (T-1212)", () => {
     );
     expect(virtualAssignment?.ref).toEqual(NEW_ROUTER_REF);
     expect(virtualAssignment?.vaultConsumer).toBe("provider:cliproxy");
+    // Collector also syncs the snapshot profile's keyRef to the parent's ref and applies the parent's resolved key (M5).
+    expect((snapshotStore.profiles["anthropic:via:cliproxy:a1"] as { keyRef?: SecretRef }).keyRef).toEqual(
+      NEW_ROUTER_REF,
+    );
+    virtualAssignment?.apply(NEW_ROUTER_KEY);
+    expect((snapshotStore.profiles["anthropic:via:cliproxy:a1"] as { key?: string }).key).toBe(NEW_ROUTER_KEY);
   });
 
   it("matches strictly on the derived account's recorded parent connectionProfileId and leaves non-router profiles untouched", async () => {
@@ -305,6 +311,80 @@ describe("router-derived account parent-first key resolution (T-1212)", () => {
     expect(
       context.assignments.some((entry) => entry.path.endsWith("auth-profiles.anthropic:via:cliproxy:tampered.key")),
     ).toBe(false);
+  });
+
+  it("refuses chaining when a virtual account's recorded parent is itself another virtual account (M2)", async () => {
+    registerVirtualAccountAdapter(stubAdapter("cliproxy"));
+    const warnSpy = vi.spyOn(log, "warn").mockImplementation(() => {});
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:via:cliproxy:a1": makeVirtual({
+          connectionProfileId: "cliproxy:default",
+          prefix: "a1",
+          keyRef: NEW_ROUTER_REF,
+        }),
+        "anthropic:via:cliproxy:chained": makeVirtual({
+          connectionProfileId: "anthropic:via:cliproxy:a1",
+          prefix: "chained",
+          keyRef: OLD_ROUTER_REF,
+        }),
+      },
+    };
+
+    const resolved = await resolveApiKeyForProfile({
+      cfg: {} as PlayerOneConfig,
+      store,
+      profileId: "anthropic:via:cliproxy:chained",
+    });
+    expect(resolved).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(
+      apiKeySourceForProfile(store, "anthropic:via:cliproxy:chained", store.profiles["anthropic:via:cliproxy:chained"]),
+    ).toMatchObject({ value: undefined, valueRef: undefined, fromParent: false, invalidParent: true });
+  });
+
+  it("prefers the parent connection's inline key over a stale virtual profile key in resolveOutboundTransport when clientToken is omitted (M4)", () => {
+    registerVirtualAccountAdapter({
+      ...stubAdapter("cliproxy"),
+      prepareRequest: (conn, via, req) => ({
+        baseUrl: conn.baseUrl,
+        api: "anthropic-messages",
+        token: conn.clientToken, // secret-scan-ok: adapter passthrough in test
+        wireModelId: `${via.prefix}/${req.modelId}`,
+        headers: {},
+      }),
+    });
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": {
+          type: "api_key",
+          provider: "cliproxy",
+          key: NEW_ROUTER_KEY,
+        },
+        "anthropic:via:cliproxy:a1": {
+          ...makeVirtual({
+            connectionProfileId: "cliproxy:default",
+            prefix: "a1",
+            keyRef: OLD_ROUTER_REF,
+          }),
+          key: OLD_ROUTER_KEY,
+        },
+      },
+    };
+
+    const transport = resolveOutboundTransport(
+      store,
+      "anthropic:via:cliproxy:a1",
+      "anthropic/claude-sonnet-5-5",
+      "chat",
+      { baseUrl: "http://127.0.0.1:8317/v1" },
+    );
+    expect(transport.ok && transport.mode === "virtual").toBe(true);
+    if (transport.ok && transport.mode === "virtual") {
+      expect(transport.token).toBe(NEW_ROUTER_KEY);
+    }
   });
 
   it("propagates a parent connection's new keyRef only to derived accounts of that exact connection on upsert", async () => {

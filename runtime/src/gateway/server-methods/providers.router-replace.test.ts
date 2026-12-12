@@ -498,7 +498,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     expect(currentRouterKeyFor(KEY_ONE, "cliproxy:default")).toBe(KEY_TWO);
   });
 
-  it("retires the old router key with no successor on a different-router replace so fake router B never receives router A's key (P2-1)", async () => {
+  it("retires the old router key with no successor on a different-router replace so fake router B never receives router A's key (P2-1 / M7)", async () => {
     const KEY_B = "cpa-fake-wire-key-router-b"; // secret-scan-ok: synthetic test fixture
     const routerB = await startFakeRouter(new Set([KEY_B]));
     try {
@@ -515,7 +515,25 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       );
       expect(ok1).toBe(true);
 
-      // Seed a derived virtual account and simulate an in-flight run that resolved KEY_ONE before the replace.
+      // Perform a same-router replace first (KEY_ONE -> KEY_TWO) so an active rotation entry exists (non-vacuous M7).
+      const [, getSamePayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
+      const sameFp = (getSamePayload as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
+      const secondSame = await captureKey("Router A rotated key", KEY_TWO);
+      const [okSame] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+          credentialRef: secondSame.ref,
+          projectId: "project-a",
+          requestedBy: "main",
+          acknowledgeReplace: sameFp,
+        },
+        operatorClient,
+      );
+      expect(okSame).toBe(true);
+      expect(currentRouterKeyFor(KEY_ONE, "cliproxy:default")).toBe(KEY_TWO);
+
+      // Seed a derived virtual account and simulate an in-flight run that resolved KEY_TWO before moving to router B.
       await updateAuthProfileStoreWithLock({
         agentDir,
         accountWrite: true,
@@ -523,7 +541,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
           const virtualCred: VirtualAccountCredential = {
             type: "api_key",
             provider: "anthropic",
-            keyRef: { ...first.ref },
+            keyRef: { ...secondSame.ref },
             accountKind: "subscription",
             servedModels: ["claude-sonnet-5-5"],
             servedKinds: ["chat"],
@@ -547,7 +565,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
         agentDir,
         cfg: {},
       });
-      expect(inFlightResolved.apiKey).toBe(KEY_ONE);
+      expect(inFlightResolved.apiKey).toBe(KEY_TWO);
 
       const [, getPayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
       const fingerprint = (getPayload as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
@@ -566,13 +584,20 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       expect(ok2).toBe(true);
       expect(getProvider("cliproxy")?.baseUrl).toBe(`${routerB.baseUrl}/v1`);
 
-      // KEY_ONE is retired with no successor: never swapped to KEY_B, and fails closed on both virtual and direct paths.
+      // Both KEY_ONE (previously rotated) and KEY_TWO (just replaced) are retired with no successor:
+      // neither swaps to KEY_B, and both fail closed on virtual and direct paths.
       expect(currentRouterKeyFor(KEY_ONE, "cliproxy:default")).toBeUndefined();
+      expect(currentRouterKeyFor(KEY_TWO, "cliproxy:default")).toBeUndefined();
       expect(resolveRouterKeyState(KEY_ONE, "cliproxy:default")).toEqual({
         status: "retired_no_successor",
         connectionProfileId: "cliproxy:default",
       });
+      expect(resolveRouterKeyState(KEY_TWO, "cliproxy:default")).toEqual({
+        status: "retired_no_successor",
+        connectionProfileId: "cliproxy:default",
+      });
       expect(() => swapRetiredRouterKey({ apiKey: KEY_ONE })).toThrow(RouterKeyRetiredError);
+      expect(() => swapRetiredRouterKey({ apiKey: KEY_TWO })).toThrow(RouterKeyRetiredError);
 
       routerB.seenAuthHeaders.length = 0;
       const postReplaceStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
@@ -587,8 +612,12 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       if (!staleTransport.ok) {
         expect(staleTransport.reason).toBe("missing_client_token");
       }
-      // Fake router B must never receive router A's key.
-      expect(routerB.seenAuthHeaders.some((entry) => entry.auth === `Bearer ${KEY_ONE}`)).toBe(false);
+      // Fake router B must never receive either of router A's keys.
+      expect(
+        routerB.seenAuthHeaders.some(
+          (entry) => entry.auth === `Bearer ${KEY_ONE}` || entry.auth === `Bearer ${KEY_TWO}`,
+        ),
+      ).toBe(false);
 
       // A fresh call resolves KEY_B and succeeds against router B.
       const freshResolved = await resolveApiKeyForProvider({
