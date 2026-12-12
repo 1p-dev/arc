@@ -85,6 +85,7 @@ import { callTurnEndSilenceMs } from "../../voice/turn-end.js";
 import { liveCallSpeechForVoiceBot } from "../../voice/voice-models.js";
 import { checkElevenLabsVoicePlan } from "../../voice/voice-plan-check.js";
 import { appendSystemEntry } from "../system-entry.js";
+import { resolveOperatorIdForClient } from "../../sidebar/operator-participation.js";
 import type { GatewayRequestHandlers } from "./types.js";
 import { resolveCallerTurnUseContext, resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -581,9 +582,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const supportsPreparationAck = Boolean(
         getVoiceTunnelClient()?.supportsCapability?.(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK),
       );
+      const startedByOrigin = voiceCallStarterOrigin(client);
+      const startedByOperatorId =
+        startedByOrigin === "operator" ? (resolveOperatorIdForClient(client) ?? undefined) : undefined;
       const session = startVoiceSession({
         // Who started the call, from this connection (`voice/call-starter-origin.ts`), never the request body.
-        startedByOrigin: voiceCallStarterOrigin(client),
+        startedByOrigin,
+        ...(startedByOperatorId ? { startedByOperatorId } : {}),
         agentId: requestAgentId,
         callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
         instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,

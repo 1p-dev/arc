@@ -40,6 +40,7 @@ import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { emptySessionContextUsage, getSessionContextUsage } from "../../sessions/context-usage.js";
 import { isWellFormedSessionKey, normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { CHAT_KINDS, type ChatKind } from "../../sessions/session-kind.js";
+import { getOperatorLastAt, resolveSidebarOperatorId } from "../../sidebar/operator-participation.js";
 import {
   assignInitialSessionProject,
   changeSessionProject,
@@ -690,7 +691,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "session_index.get": async ({ params, respond }: any) => {
+  "session_index.get": async ({ params, respond, client }: any) => {
     const sessionKey = readSessionKey(params);
     if (!sessionKey) {
       refuseSessionKey(respond, params);
@@ -698,10 +699,15 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
     }
     try {
       const row = sessionIndexGet(sessionKey);
+      const lastOperatorAt = row ? getOperatorLastAt(resolveSidebarOperatorId(client), row.sessionKey) : null;
       // How the chat draws its messages between agents, from its own record.
       respond(true, {
         session: row
-          ? { ...withChatTrashState(row), ...chatDisplayFacts(row.sessionKey, loadSessionEntry(row.sessionKey).entry) }
+          ? {
+              ...withChatTrashState(row),
+              ...chatDisplayFacts(row.sessionKey, loadSessionEntry(row.sessionKey).entry),
+              lastOperatorAt,
+            }
           : row,
       });
     } catch (err: any) {
@@ -796,7 +802,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
   // `dryRun` returns the count alone so the confirmation can name a number
   // before anything is written. Each cleared chat emits the same read signal
   // opening one does, so every other client updates without a refetch.
-  "session_index.mark_all_read": async ({ params, respond }: any) => {
+  "session_index.mark_all_read": async ({ params, respond, client }: any) => {
     const p = (params ?? {}) as Record<string, unknown>;
     try {
       // The kinds axis is the sidebar's Chats filter: Lead, Helpers, Scheduled
@@ -806,10 +812,12 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       const kinds = Array.isArray(p.kinds)
         ? p.kinds.filter((v): v is ChatKind => typeof v === "string" && (CHAT_KINDS as readonly string[]).includes(v))
         : undefined;
+      const participatedByOperatorId = p.participated === true ? resolveSidebarOperatorId(client) : undefined;
       const result = sessionIndexMarkAllRead({
         projectId: typeof p.projectId === "string" && p.projectId ? p.projectId : undefined,
         agentId: typeof p.agentId === "string" && p.agentId ? p.agentId : undefined,
         kinds,
+        ...(participatedByOperatorId ? { participatedByOperatorId } : {}),
         dryRun: p.dryRun === true,
       });
       if (result.sessionKeys.length > 0) {
@@ -817,6 +825,7 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
           projectId: typeof p.projectId === "string" ? p.projectId : undefined,
           agentId: typeof p.agentId === "string" ? p.agentId : undefined,
           ...(kinds && kinds.length > 0 ? { kinds } : {}),
+          ...(p.participated === true ? { participated: true } : {}),
           count: result.count,
         });
       }

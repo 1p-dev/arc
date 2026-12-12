@@ -27,6 +27,7 @@ import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appIsTheOperator, appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
 import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
+import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
 import {
@@ -1932,6 +1933,19 @@ export const agentHandlers: GatewayRequestHandlers = {
           sessionKey: resolvedSessionKey,
           agentId: externalAgentId,
         });
+        if (ownerAuthority.source === "connection" || ownerAuthority.source === "owner-turn") {
+          try {
+            await recordOperatorParticipation({
+              sessionKey: resolvedSessionKey,
+              agentId: externalAgentId,
+              ...(ownerAuthority.source === "connection" ? { client } : {}),
+            });
+          } catch (error) {
+            context.logGateway.warn(
+              `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
         // File the session under the Project its binding names. Inbound channel
         // messages carry no Project of their own, so without this they resolve
         // to the default one -- which is not somewhere a customer-facing agent

@@ -141,6 +141,8 @@ export type VoiceSessionRecord = {
   metadata?: Record<string, unknown>;
   /** Who started the call (`VoiceSessionStartInput.startedByOrigin`); a reconnect keeps the more outside. */
   startedByOrigin?: MessageOrigin;
+  /** Operator id of the authenticated human who started this call, when `startedByOrigin === "operator"`. */
+  startedByOperatorId?: string;
 };
 
 export type VoiceSessionStartInput = {
@@ -179,6 +181,8 @@ export type VoiceSessionStartInput = {
    * carries the more outside of it and the speaker's (`fast-voice-ask-agent.ts`, T-inside-rule).
    */
   startedByOrigin?: MessageOrigin;
+  /** Operator id of the authenticated human who started this call, when `startedByOrigin === "operator"`. */
+  startedByOperatorId?: string;
 };
 
 export type VoiceSessionLookup = {
@@ -470,6 +474,9 @@ function buildRecord(
       : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
     ...startedByOriginFor(input, existing),
+    ...(cleanString(input.startedByOperatorId) ?? existing?.startedByOperatorId
+      ? { startedByOperatorId: cleanString(input.startedByOperatorId) ?? existing?.startedByOperatorId }
+      : {}),
   };
 }
 

@@ -48,6 +48,8 @@ export type SidebarChatRow = {
   participantCount: number;
   lastTextAt: string | null;
   updatedAt: string;
+  /** When the requesting operator last wrote in this chat (populated in `participated` mode). */
+  lastOperatorAt?: string | null;
 };
 
 export type SidebarFolderStat = SidebarFolderRef & {
@@ -80,6 +82,11 @@ export type SidebarChatListOptions = {
   kinds?: readonly string[];
   /** Read state, when the caller wants Read as well as Unread. */
   unreadState?: "unread" | "read";
+  /**
+   * When set, list only chats this operator has written in (`session_operator_last`),
+   * ordered by `session_operator_last.last_at DESC, session_key ASC`.
+   */
+  participatedByOperatorId?: string;
   limit?: number;
   cursor?: SidebarChatCursor;
   includeFolderStats?: boolean;
@@ -102,6 +109,7 @@ type SidebarChatDbRow = Omit<SidebarChatRow, "isPinned" | "unread" | "chatKind" 
   unread: number;
   chatKind: string;
   sortAt: string;
+  lastOperatorAt?: string | null;
 };
 
 type QueryParts = {
@@ -278,12 +286,15 @@ function commonQueryParts(options: SidebarChatListOptions, includeUnreadFilter: 
     values.push(...excludedAgents);
   }
 
-  // An explicit kind ask is the authority on what the caller wants to see:
-  // the sidebar still sends its standing key-fragment hiding (cron, flowdown,
-  // subagent keys) with every request, and applying it under "Scheduled runs"
-  // or "Flow runs" would hide exactly the rows asked for.
+  // An explicit kind ask or operator-participation mode is the authority on
+  // what the caller wants to see: the sidebar still sends its standing
+  // key-fragment hiding (cron, flowdown, subagent keys) with every request,
+  // and applying it under "Scheduled runs", "Flow runs" or "My chats" (e.g. a
+  // helper chat the operator stepped into) would hide rows asked for.
   const askedKinds = cleanTextList(options.kinds);
-  const hiddenFragments = askedKinds.length > 0 ? [] : cleanTextList(options.excludeSessionKeyContains);
+  const participatedMode = Boolean(options.participatedByOperatorId?.trim());
+  const hiddenFragments =
+    askedKinds.length > 0 || participatedMode ? [] : cleanTextList(options.excludeSessionKeyContains);
   if (hiddenFragments.length > 0) {
     const hidden = hiddenFragments
       .map((fragment) =>
@@ -336,11 +347,18 @@ function rowToSidebarChat(row: SidebarChatDbRow): SidebarChatRow {
     participantCount: Number(row.participantCount ?? 0),
     lastTextAt: row.lastTextAt,
     updatedAt: row.updatedAt,
+    ...(row.lastOperatorAt !== undefined ? { lastOperatorAt: row.lastOperatorAt } : {}),
   };
 }
 
 function readFolderStats(options: SidebarChatListOptions, db: DatabaseSync): SidebarFolderStat[] {
   const query = commonQueryParts(options, false);
+  const operatorId = options.participatedByOperatorId?.trim();
+  const participationJoin = operatorId ? "CROSS JOIN session_operator_last participation" : "";
+  const participationConditions = operatorId
+    ? ["participation.operator_id = ?", "participation.session_key = assignment.session_key"]
+    : [];
+  const participationValues: SQLInputValue[] = operatorId ? [operatorId] : [];
   const rows = db
     .prepare(
       `${folderCtes()}
@@ -350,16 +368,18 @@ function readFolderStats(options: SidebarChatListOptions, db: DatabaseSync): Sid
               COALESCE(SUM(chat.unreadAgentCount), 0) AS unreadCount
          FROM valid_folders folder
    CROSS JOIN chat_folder_assignments assignment
+   ${participationJoin}
    CROSS JOIN session_index chat
         WHERE assignment.project_id = folder.project_id
           AND assignment.folder_id = folder.folder_id
           AND chat.sessionKey = assignment.session_key
           AND chat.projectId = assignment.project_id
+          ${participationConditions.length > 0 ? `AND ${participationConditions.join(" AND ")}` : ""}
           AND ${query.conditions.join(" AND ")}
      GROUP BY assignment.project_id, assignment.folder_id
      ORDER BY assignment.project_id ASC, assignment.folder_id ASC`,
     )
-    .all(...folderCteValues(options), ...query.values) as Array<{
+    .all(...folderCteValues(options), ...participationValues, ...query.values) as Array<{
     projectId: string;
     folderId: string;
     chatCount: number;
@@ -386,6 +406,14 @@ function readPrefetchedFolderPages(
   }
 
   const query = commonQueryParts(options, true);
+  const operatorId = options.participatedByOperatorId?.trim();
+  const sortExpr = operatorId ? "participation.last_at" : CHAT_SORT_AT;
+  const participationJoin = operatorId ? "CROSS JOIN session_operator_last participation" : "";
+  const participationSelect = operatorId ? ", participation.last_at AS lastOperatorAt" : "";
+  const participationConditions = operatorId
+    ? ["participation.operator_id = ?", "participation.session_key = assignment.session_key"]
+    : [];
+  const participationValues: SQLInputValue[] = operatorId ? [operatorId] : [];
   const rows = db
     .prepare(
       `${folderCtes()},
@@ -401,15 +429,16 @@ function readPrefetchedFolderPages(
                requested.ordinal AS folderOrdinal,
                chat.sessionKey, chat.sessionId, chat.agentId, chat.title,
                chat.isPinned, chat.pinLabel, chat.unread, chat.unreadAgentCount,
-               chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt,
-               ${CHAT_SORT_AT} AS sortAt,
+               chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt${participationSelect},
+               ${sortExpr} AS sortAt,
                ROW_NUMBER() OVER (
                  PARTITION BY assignment.project_id, assignment.folder_id
-                 ORDER BY ${CHAT_SORT_AT} DESC, chat.sessionKey ASC
+                 ORDER BY ${sortExpr} DESC, chat.sessionKey ASC
                ) AS pageRank
           FROM requested_folders requested
     CROSS JOIN valid_folders folder
     CROSS JOIN chat_folder_assignments assignment
+    ${participationJoin}
     CROSS JOIN session_index chat
          WHERE folder.project_id = requested.project_id
            AND folder.folder_id = requested.folder_id
@@ -417,6 +446,7 @@ function readPrefetchedFolderPages(
            AND assignment.folder_id = folder.folder_id
            AND chat.sessionKey = assignment.session_key
            AND chat.projectId = assignment.project_id
+           ${participationConditions.length > 0 ? `AND ${participationConditions.join(" AND ")}` : ""}
            AND ${query.conditions.join(" AND ")}
        )
        SELECT *
@@ -424,7 +454,13 @@ function readPrefetchedFolderPages(
         WHERE pageRank <= ?
      ORDER BY folderOrdinal ASC, pageRank ASC`,
     )
-    .all(...folderCteValues(options), JSON.stringify(requestedFolders), ...query.values, limit + 1) as Array<
+    .all(
+      ...folderCteValues(options),
+      JSON.stringify(requestedFolders),
+      ...participationValues,
+      ...query.values,
+      limit + 1,
+    ) as Array<
     SidebarChatDbRow & {
       folderId: string;
       folderOrdinal: number;
@@ -454,26 +490,71 @@ export function listSidebarChats(
   const limit = normalizeLimit(options.limit);
   const projectId = requiredText(options.projectId, "sidebar_project_id_required");
   const folder = options.folder === null ? null : normalizeFolderRef(options.folder);
-  const normalizedOptions = { ...options, projectId, folder };
+  const participatedByOperatorId =
+    options.participatedByOperatorId === undefined
+      ? undefined
+      : requiredText(options.participatedByOperatorId, "sidebar_operator_id_required");
+  const normalizedOptions = { ...options, projectId, folder, participatedByOperatorId };
   const query = commonQueryParts(normalizedOptions, true);
 
-  // Unfiled chats: walk the recency index and drop the filed ones. One folder:
-  // start from that folder's assignments and sort only its chats.
+  const sortExpr = participatedByOperatorId ? "participation.last_at" : CHAT_SORT_AT;
+  const sortKeyExpr = participatedByOperatorId ? "participation.session_key" : "chat.sessionKey";
+  const participationSelect = participatedByOperatorId ? ", participation.last_at AS lastOperatorAt" : "";
+
+  // Unfiled chats: walk the matching recency index (session_operator_last in
+  // "My chats" mode, session_index otherwise) and drop the filed ones. One
+  // folder: start from that folder's assignments and sort only its chats.
   // CROSS JOIN fixes that order whatever statistics the database holds.
   let source: string;
+  const leadingConditions: string[] = [];
+  const leadingValues: SQLInputValue[] = [];
   if (folder === null) {
-    source = `session_index chat
+    if (participatedByOperatorId) {
+      source = `session_operator_last participation
+    CROSS JOIN session_index chat
+     LEFT JOIN chat_folder_assignments assignment
+            ON assignment.project_id = chat.projectId
+           AND assignment.session_key = chat.sessionKey
+     LEFT JOIN valid_folders assigned_folder
+            ON assigned_folder.project_id = assignment.project_id
+           AND assigned_folder.folder_id = assignment.folder_id`;
+      leadingConditions.push("participation.operator_id = ?");
+      leadingValues.push(participatedByOperatorId);
+      if (!normalizedOptions.allProjects) {
+        leadingConditions.push("participation.project_id = ?");
+        leadingValues.push(projectId);
+      }
+      if (normalizedOptions.agentId !== undefined && !cleanTextList(normalizedOptions.kinds).includes("helper")) {
+        leadingConditions.push("participation.agent_id = ?");
+        leadingValues.push(requiredText(normalizedOptions.agentId, "sidebar_agent_id_required"));
+      }
+      leadingConditions.push("chat.sessionKey = participation.session_key");
+    } else {
+      source = `session_index chat
     LEFT JOIN chat_folder_assignments assignment
            ON assignment.project_id = chat.projectId
           AND assignment.session_key = chat.sessionKey
     LEFT JOIN valid_folders assigned_folder
            ON assigned_folder.project_id = assignment.project_id
           AND assigned_folder.folder_id = assignment.folder_id`;
+    }
     query.conditions.push("assigned_folder.folder_id IS NULL");
   } else {
-    source = `chat_folder_assignments assignment
+    if (participatedByOperatorId) {
+      source = `chat_folder_assignments assignment
+   CROSS JOIN valid_folders assigned_folder
+   CROSS JOIN session_operator_last participation
+   CROSS JOIN session_index chat`;
+      leadingConditions.push(
+        "participation.operator_id = ?",
+        "participation.session_key = assignment.session_key",
+      );
+      leadingValues.push(participatedByOperatorId);
+    } else {
+      source = `chat_folder_assignments assignment
    CROSS JOIN valid_folders assigned_folder
    CROSS JOIN session_index chat`;
+    }
     query.conditions.push(
       "assignment.project_id = ?",
       "assignment.folder_id = ?",
@@ -489,11 +570,14 @@ export function listSidebarChats(
     const sortAt = requiredText(options.cursor.sortAt, "sidebar_cursor_sort_at_required");
     const sessionKey = requiredText(options.cursor.sessionKey, "sidebar_cursor_session_key_required");
     query.conditions.push(
-      `(${CHAT_SORT_AT} < ?
-        OR (${CHAT_SORT_AT} = ? AND chat.sessionKey > ?))`,
+      `(${sortExpr} < ?
+        OR (${sortExpr} = ? AND ${sortKeyExpr} > ?))`,
     );
     query.values.push(sortAt, sortAt, sessionKey);
   }
+
+  const allConditions = [...leadingConditions, ...query.conditions];
+  const allValues = [...leadingValues, ...query.values];
 
   const rows = db
     .prepare(
@@ -501,14 +585,14 @@ export function listSidebarChats(
        SELECT chat.sessionKey, chat.sessionId, chat.agentId, chat.title,
               chat.projectId,
               chat.isPinned, chat.pinLabel, chat.unread, chat.unreadAgentCount,
-              chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt,
-              ${CHAT_SORT_AT} AS sortAt
+              chat.kind, chat.chatKind, chat.participantCount, chat.lastTextAt, chat.updatedAt${participationSelect},
+              ${sortExpr} AS sortAt
          FROM ${source}
-        WHERE ${query.conditions.join(" AND ")}
-     ORDER BY ${CHAT_SORT_AT} DESC, chat.sessionKey ASC
+        WHERE ${allConditions.join(" AND ")}
+     ORDER BY ${sortExpr} DESC, ${sortKeyExpr} ASC
         LIMIT ?`,
     )
-    .all(...folderCteValues(normalizedOptions), ...query.values, limit + 1) as SidebarChatDbRow[];
+    .all(...folderCteValues(normalizedOptions), ...allValues, limit + 1) as SidebarChatDbRow[];
 
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;

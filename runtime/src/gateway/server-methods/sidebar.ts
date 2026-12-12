@@ -1,3 +1,4 @@
+import { resolveSidebarOperatorId } from "../../sidebar/operator-participation.js";
 import { listSidebarChats, type SidebarChatCursor, type SidebarFolderRef } from "../../sidebar/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
@@ -63,7 +64,7 @@ function readCursor(value: unknown): SidebarChatCursor | null | undefined {
 }
 
 export const sidebarHandlers: GatewayRequestHandlers = {
-  "sidebar.chats.list": ({ params, respond }) => {
+  "sidebar.chats.list": ({ params, respond, client }) => {
     const projectId = requiredText(params.projectId);
     const folder = readFolderRef(params.folder);
     const agentId = params.agentId === undefined ? undefined : requiredText(params.agentId);
@@ -71,6 +72,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
     const allProjectFoldersValue = optionalBoolean(params.allProjectFolders);
     const unreadOnlyValue = optionalBoolean(params.unreadOnly);
     const includeFolderStatsValue = optionalBoolean(params.includeFolderStats);
+    const participatedValue = optionalBoolean(params.participated);
     const allProjects = allProjectsValue ?? false;
     const allProjectFolders = allProjectFoldersValue ?? false;
     const cursor = readCursor(params.cursor);
@@ -93,6 +95,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
       (params.allProjectFolders !== undefined && allProjectFoldersValue === undefined) ||
       (params.unreadOnly !== undefined && unreadOnlyValue === undefined) ||
       (params.includeFolderStats !== undefined && includeFolderStatsValue === undefined) ||
+      (params.participated !== undefined && participatedValue === undefined) ||
       (!allProjectFolders && folder !== null && folder.projectId !== projectId) ||
       (!allProjectFolders && prefetchFolders?.some((entry) => entry.projectId !== projectId) === true) ||
       params.folderId !== undefined ||
@@ -118,6 +121,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
     }
 
     try {
+      const participatedByOperatorId = participatedValue === true ? resolveSidebarOperatorId(client) : undefined;
       respond(
         true,
         listSidebarChats({
@@ -129,6 +133,7 @@ export const sidebarHandlers: GatewayRequestHandlers = {
           unreadOnly: unreadOnlyValue ?? false,
           kinds,
           unreadState,
+          ...(participatedByOperatorId ? { participatedByOperatorId } : {}),
           limit,
           cursor: cursor ?? undefined,
           includeFolderStats: includeFolderStatsValue ?? false,

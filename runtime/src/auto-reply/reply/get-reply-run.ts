@@ -23,6 +23,7 @@ import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-m
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
+import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { isNonUserReplyTurn } from "../command-auth.js";
 import { hasControlCommand } from "../command-detection.js";
@@ -618,6 +619,32 @@ export async function runPreparedReply(
       ...(isReasoningTagProvider(provider) ? { enforceFinalTag: true } : {}),
     },
   };
+
+  // Record owner participation for inbound external messaging channels (Telegram,
+  // WhatsApp, etc.). Webchat is recorded with exact per-person identity in
+  // `chat.send`; email (D-1211) and telephony (unauthenticated caller ID) never
+  // count as the operator; inter-session/system/remote_peer turns never count.
+  const inboundOriginFacts = messageOriginFacts(ctx, sessionCtx);
+  const inboundChannel = inboundOriginFacts.messageProvider?.trim().toLowerCase();
+  const inboundProvenanceKind = inboundOriginFacts.inputProvenance?.kind;
+  if (
+    sessionKey &&
+    command.senderIsOwner === true &&
+    command.ownerAuthoritySource === "connection" &&
+    inboundChannel &&
+    !isInternalMessageChannel(inboundChannel) &&
+    inboundChannel !== "email" &&
+    inboundChannel !== "gmail" &&
+    inboundChannel !== "telephony" &&
+    inboundChannel !== "phone" &&
+    inboundProvenanceKind !== "inter_session" &&
+    inboundProvenanceKind !== "internal_system" &&
+    inboundProvenanceKind !== "remote_peer"
+  ) {
+    void recordOperatorParticipation({ sessionKey, agentId }).catch((error: unknown) => {
+      logVerbose(`operator participation index failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
 
   const { runReplyAgent } = await loadAgentRunnerRuntime();
   return runReplyAgent({

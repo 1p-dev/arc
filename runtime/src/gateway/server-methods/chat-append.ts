@@ -45,6 +45,7 @@ import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../..
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
+import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
@@ -382,6 +383,13 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
           // always reserved.
           steerMode: hostedOwner ? "interrupt" : "defer",
         });
+        if (hostedOwner) {
+          void recordOperatorParticipation({ sessionKey, agentId, client }).catch((error: unknown) => {
+            context.logGateway.warn(
+              `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
+        }
         respond(true, {
           ok: true,
           deliveryId: receipt.deliveryId,

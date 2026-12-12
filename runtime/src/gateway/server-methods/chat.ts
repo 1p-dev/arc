@@ -44,6 +44,7 @@ import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.j
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
+import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
 import { loadConfig } from "../../config/config.js";
 import { mergeSessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
@@ -2383,6 +2384,20 @@ export const chatHandlers: GatewayRequestHandlers = {
           context.logGateway.warn(
             `external-user activity index failed: ${error instanceof Error ? error.message : String(error)}`,
           );
+        }
+        if (turnOwnerAuthority.source === "connection") {
+          try {
+            await recordOperatorParticipation({
+              sessionKey,
+              agentId,
+              client,
+              activityAtMs: now,
+            });
+          } catch (error) {
+            context.logGateway.warn(
+              `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
         }
       }
       const { onModelSelected, ...replyPipeline } = createChannelReplyPipeline({
