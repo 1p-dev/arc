@@ -550,6 +550,48 @@ describe("the panel", () => {
     expect(within(row(FLAGSHIP)).queryByLabelText("routing default")).toBeNull();
   });
 
+  it("shows a plain unavailable line and hides effort when no account is connected (never a fake Model placeholder)", async () => {
+    mocks.models = [];
+    mocks.providers = [];
+    mocks.ctx = chatModel({
+      effectiveModel: null,
+      routingModel: null,
+      activeModel: null,
+      defaultModel: null,
+      modelReady: true,
+      needsModelSelection: true,
+    });
+    renderPicker();
+    expect(trigger().querySelector("[data-composer-model-label]")?.textContent).toBe("Select a model");
+    await openPicker();
+    const bar = document.querySelector("[data-model-use-bar]")!;
+    expect(bar).toHaveTextContent("No model is available right now.");
+    expect(bar.textContent).not.toContain("Right now that is");
+    expect(bar.textContent).not.toContain("Model.");
+    expect(bar.textContent).not.toContain("In use");
+    expect(document.querySelector("[data-effort-shape]")).toBeNull();
+    expect(document.body.textContent).not.toContain("for Model");
+  });
+
+  it("never falls back to the placeholder Model name while routing has not settled yet", async () => {
+    mocks.models = [];
+    mocks.providers = [];
+    mocks.ctx = chatModel({
+      effectiveModel: null,
+      routingModel: null,
+      activeModel: null,
+      defaultModel: null,
+      modelReady: false,
+      needsModelSelection: false,
+    });
+    renderPicker();
+    await openPicker();
+    const bar = document.querySelector("[data-model-use-bar]")!;
+    expect(bar).toHaveTextContent("Your routing settings choose the model. It is not known yet.");
+    expect(bar.textContent).not.toContain("Right now that is Model");
+    expect(document.querySelector("[data-effort-shape]")).toBeNull();
+  });
+
   it("un-pins through Your routing and Use", async () => {
     mocks.ctx = chatModel({ activeModel: ref(MINI), effectiveModel: ref(MINI) });
     renderPicker();

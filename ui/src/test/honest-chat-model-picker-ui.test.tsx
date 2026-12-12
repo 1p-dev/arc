@@ -602,4 +602,34 @@ describe("New-chat and active-chat composer trigger chip: routeDecision, tempora
     expect(sanitizeUiModelLabel("Claude Opus 5.5 (via:cliproxy:a1)")).toBe("Claude Opus 5.5");
     expect(sanitizeUiModelLabel("google-antigravity:via:cliproxy:a8")).toBe("google-antigravity");
   });
+
+  it("shows no placeholder Model name in the footer or effort row when routing.test answers no model is connected", async () => {
+    mocks.models = [];
+    mocks.routingTestPayload = {
+      route: { candidates: [], dropped: [], poolId: "default" },
+      passedOver: [],
+    };
+
+    render(
+      <MemoryRouter>
+        <ChatModelProvider>
+          <ModelEffortPicker />
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(trigger()).toHaveAttribute("aria-busy", "false"));
+
+    fireEvent.click(trigger());
+    const bar = await waitFor(() => {
+      const el = document.querySelector("[data-model-use-bar]");
+      if (!el) throw new Error("picker bar not mounted");
+      return el as HTMLElement;
+    });
+    expect(bar).toHaveTextContent("No model is available right now.");
+    expect(bar.textContent).not.toContain("Right now that is Model");
+    expect(bar.textContent).not.toContain("In use");
+    expect(document.querySelector("[data-effort-shape]")).toBeNull();
+    expect(document.body.textContent).not.toContain("Effort None for Model");
+  });
 });
