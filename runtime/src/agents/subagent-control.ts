@@ -24,6 +24,7 @@ import {
 import { logVerbose } from "../globals.js";
 import { leaveLockQueues } from "../locks/service.js";
 import { isSubagentSessionKey, parseAgentSessionKey, type ParsedAgentSessionKey } from "../routing/session-key.js";
+import { cancelSessionRunNotices } from "../run-notice/cancel.js";
 import { endSeatKeysOfSession } from "../seat-keys/end.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { turnProvenanceStamp } from "../sessions/message-origin.js";
@@ -812,6 +813,7 @@ async function haltStoppedBranch(params: {
       quiet: quietGatewaySession,
       markBackgroundCommands: markerForOneHalt(),
       leaveLockQueues,
+      cancelRunNotices: (key) => cancelSessionRunNotices(key, "run_terminated"),
       recordStop: recordGatewaySessionStop,
       // Not awaited: the line queues behind the manager's own run, which a stop does not wait for.
       tellManager: async (stopped) => {
@@ -826,6 +828,10 @@ async function haltStoppedBranch(params: {
   // session, should this miss one.
   for (const key of new Set([...result.halted, ...result.left, ...result.failed])) {
     await endSeatKeysOfSession(key, "halted");
+    // Cancel any remaining run-notice URLs across the walked branch, including
+    // sessions `haltSessionBranch` left or failed to mark; already-revoked rows
+    // from `cancelRunNotices` above are a no-op (T-1212).
+    cancelSessionRunNotices(key, "run_terminated");
     // And a harness's adapter process it keeps between turns: on a paired computer a process stream, which counts
     // against that computer's cap until it ends (mai, 1 Dec 2026). The session resumes at its next message.
     endGatewayHarnessProcesses(key);

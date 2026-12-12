@@ -262,6 +262,30 @@ describe("dispatchRegistryEndpoint: a session_notice endpoint", () => {
     expect(spendEndpoint).not.toHaveBeenCalled();
   });
 
+  it("answers 410, delivers no turn, and revokes the URL when the target session is halted or trashed", async () => {
+    for (const reason of ["halted", "trashed"] as const) {
+      const deliverSessionNotice = vi.fn(async () => ({}));
+      const spendEndpoint = vi.fn();
+      const revokeUnavailableSessionNotice = vi.fn();
+      const d = deps({
+        hooksConfig: null,
+        deliverSessionNotice,
+        spendEndpoint,
+        checkSessionNoticeTarget: () => ({ live: false, reason }),
+        revokeUnavailableSessionNotice,
+      });
+      const r = await call(notice(), body, d);
+      expect(r).toMatchObject({
+        status: 410,
+        body: { ok: false, error: "endpoint_gone" },
+        fire: { ok: false, error: `session_${reason}` },
+      });
+      expect(deliverSessionNotice).not.toHaveBeenCalled();
+      expect(spendEndpoint).not.toHaveBeenCalled();
+      expect(revokeUnavailableSessionNotice).toHaveBeenCalledWith("whk_1");
+    }
+  });
+
   it("delivers nothing for an endpoint that names no session", async () => {
     const deliverSessionNotice = vi.fn(async () => ({}));
     const r = await call(notice({ target: {} }), body, deps({ deliverSessionNotice }));

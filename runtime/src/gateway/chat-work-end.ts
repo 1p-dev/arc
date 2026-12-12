@@ -25,6 +25,7 @@
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { cancelSessionRunNotices } from "../run-notice/cancel.js";
 import { endSeatKeysOfAgent, endSeatKeysOfSession } from "../seat-keys/end.js";
 import { leadKeyOf, MAX_LINEAGE_DEPTH } from "../sessions/session-lineage.js";
 import { loadSessionEntry } from "./session-utils.js";
@@ -50,6 +51,9 @@ export async function endWorkOfGoneChats(sessionKeys: readonly string[], why: Ch
     // claims, so the key's row says the chat went, not that a seat was
     // given back; and it holds when that release cannot run.
     await endSeatKeysOfSession(sessionKey, "session-gone");
+    // Pending run-notice URLs end with the chat too so neither a live POST nor
+    // a later lapse wakes a trashed or removed-agent session (T-1212).
+    cancelSessionRunNotices(sessionKey, "run_terminated");
   }
 }
 

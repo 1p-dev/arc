@@ -103,6 +103,12 @@ export type BranchHaltDeps = {
    * it again.
    */
   leaveLockQueues: (sessionKey: string) => Promise<string[]>;
+  /**
+   * Cancel every pending `session_notice` URL the session minted (`run-notice/cancel.ts`)
+   * so neither a live POST nor a later lapse wakes the halted session. Returns how many
+   * URLs were cancelled.
+   */
+  cancelRunNotices?: (sessionKey: string) => number | Promise<number>;
   /** Queue the stop notice into a session's transcript, behind its stopped run. */
   recordStop: (params: { sessionKey: string; text: string; idempotencyKey: string }) => Promise<void>;
   /**
@@ -153,6 +159,8 @@ export type BranchHaltResult = {
   queuedInputsDropped: number;
   /** The lock queues the halted sessions were waiting in, which they left. */
   lockWaitsLeft: number;
+  /** The pending run-notice URLs the halted sessions had minted that were cancelled. */
+  runNoticesCancelled: number;
   /** The background commands the halted sessions had started that it ended. */
   commandsEnded: number;
   /** The process ids of those it could not end, or could not confirm ended. */
@@ -197,12 +205,15 @@ export function buildManagerStopNotice(params: {
   commandsEnded?: readonly string[];
   /** The locks whose queue the halt took this session out of. */
   lockWaitsLeft?: readonly string[];
+  /** How many pending run-notice URLs the halt cancelled for this session. */
+  runNoticesCancelled?: number;
 }): string {
   const at = Number.isFinite(params.stoppedAtMs) ? new Date(params.stoppedAtMs).toISOString() : "an unknown time";
   const wakes =
     `A timer or callback that wakes you does not resume you.` +
     describeCommandsEnded(params.commandsEnded) +
-    describeLockWaitsLeft(params.lockWaitsLeft);
+    describeLockWaitsLeft(params.lockWaitsLeft) +
+    describeRunNoticesCancelled(params.runNoticesCancelled);
   if (params.alone) {
     // Its reports carry on, and come under whoever takes its position over.
     const by = params.managerIsStopper ? `${params.stopper}, your manager,` : `${params.stopper}, above you,`;
@@ -261,6 +272,22 @@ function describeLockWaitsLeft(resources: readonly string[] | undefined): string
   return (
     ` The halt took you out of the queue for the ${locks} ${named.join(", ")}${more}; ` +
     `once resumed, wait for ${them} again if you still need ${them}.`
+  );
+}
+
+/**
+ * The notice's one clause on the pending run-notice URLs the halt cancelled,
+ * included only when at least one URL was cancelled so a resumed session knows
+ * to check any remote runs started before the halt and mint fresh URLs.
+ */
+function describeRunNoticesCancelled(count: number | undefined): string {
+  if (!count || count <= 0) {
+    return "";
+  }
+  const noun = count === 1 ? "run-notice URL" : "run-notice URLs";
+  return (
+    ` The halt cancelled ${count} pending ${noun}; ` +
+    `once resumed, check any remote runs you started before the halt and get new URLs with run_notice for new runs.`
   );
 }
 
@@ -390,6 +417,7 @@ export async function haltSessionBranch(params: {
     wakesRemoved: 0,
     queuedInputsDropped: 0,
     lockWaitsLeft: 0,
+    runNoticesCancelled: 0,
     commandsEnded: 0,
     commandsNotEnded: [],
     failed: [],
@@ -453,6 +481,7 @@ export async function haltSessionBranch(params: {
       key: string;
       managerKey: string | undefined;
       lockWaitsLeft: string[];
+      runNoticesCancelled: number;
       marked: Omit<HaltedSession, "sessionKey">;
     }> = [];
     for (const [key, managerKey] of managers) {
@@ -500,11 +529,24 @@ export async function haltSessionBranch(params: {
         // Exits it is still owed go only now that it is halted; a session the
         // halt leaves keeps them (re-check 2).
         commandsOf.get(key)?.dropOwedExits();
+        let runNoticesCancelled = 0;
+        if (deps.cancelRunNotices) {
+          try {
+            runNoticesCancelled = await deps.cancelRunNotices(key);
+          } catch (error) {
+            log.warn(
+              { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+              "could not cancel this session's run-notice URLs; the rest of the halt goes on",
+            );
+          }
+        }
+        result.runNoticesCancelled += runNoticesCancelled;
         const label = deps.nameOf(key);
         toNotify.push({
           key,
           managerKey,
           lockWaitsLeft,
+          runNoticesCancelled,
           marked: { ...(label ? { label } : {}), why, wakesRemoved: quieted.wakes.length },
         });
       } catch (error) {
@@ -527,7 +569,7 @@ export async function haltSessionBranch(params: {
       result.commandsEnded += report.ended.length;
       result.commandsNotEnded.push(...report.notEnded);
     }
-    for (const { key, managerKey, lockWaitsLeft, marked } of toNotify) {
+    for (const { key, managerKey, lockWaitsLeft, runNoticesCancelled, marked } of toNotify) {
       try {
         const text = buildManagerStopNotice({
           stopper,
@@ -537,6 +579,7 @@ export async function haltSessionBranch(params: {
           stoppedAtMs: params.stoppedAtMs,
           commandsEnded: reports.get(key)?.ended,
           lockWaitsLeft,
+          runNoticesCancelled,
         });
         await deps.recordStop({ sessionKey: key, text, idempotencyKey: `manager-stop:${key}:${params.stoppedAtMs}` });
         // Running or idle: the halt knows who stopped it, which its run's end does not.
@@ -573,6 +616,7 @@ export async function haltSessionBranch(params: {
         wakes: result.wakesRemoved,
         queued: result.queuedInputsDropped,
         lockWaits: result.lockWaitsLeft,
+        runNoticesCancelled: result.runNoticesCancelled,
         commands: result.commandsEnded,
         commandsNotEnded: result.commandsNotEnded.length,
         failed: result.failed.length,

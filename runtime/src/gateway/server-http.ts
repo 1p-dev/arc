@@ -21,9 +21,11 @@ import { loadConfig } from "../config/config.js";
 import { isRequestBodyLimitError, readRequestBodyWithLimit, requestBodyErrorToText } from "../infra/http-body.js";
 import {
   getEndpointByName,
+  getLatestRevokedSessionNoticeByName,
   recordEndpointFireByName,
   resolveEndpoint,
   type WebhookEndpoint,
+  type WebhookEndpointKind,
   revokeEndpoint,
 } from "../infra/webhook-endpoints.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
@@ -80,6 +82,7 @@ import { handleProtocolProxyHttpRequest } from "./protocol-proxy-http.js";
 import { handlePublicUrlHttpRequest } from "./public-url-http.js";
 import { handlePushGatewayKeyHttpRequest } from "./push-gateway-key-http.js";
 import { answerRouterHostRequest, isRouterHostRequest } from "./router-origin.js";
+import { checkRunNoticeSessionLive } from "./run-notice-liveness.js";
 import { DEDUPE_MAX, DEDUPE_TTL_MS } from "./server-constants.js";
 import { authorizeCanvasRequest, enforcePluginRouteGatewayAuth, isCanvasPath } from "./server/http-auth.js";
 import {
@@ -431,7 +434,7 @@ function decodeHookSubPath(raw: string): string {
 
 type GatewayRegistryLookup =
   | { kind: "active"; endpoint: WebhookEndpoint }
-  | { kind: "inactive"; status: number; error: string; reason: string };
+  | { kind: "inactive"; status: number; error: string; reason: string; endpointKind?: WebhookEndpointKind };
 
 /**
  * Resolve a name against the runtime registry, distinguishing "no such endpoint"
@@ -460,13 +463,27 @@ function lookupGatewayRegistryEndpoint(name: string, nowMs: number = Date.now())
       return { kind: "active", endpoint: active };
     }
     const row = getEndpointByName(name); // excludes revoked rows
-    if (!row || (row.source !== "agent" && row.source !== "runtime")) {
+    if (!row) {
+      const revoked = getLatestRevokedSessionNoticeByName(name);
+      if (revoked?.revokedReason === "run_terminated") {
+        return {
+          kind: "inactive",
+          status: 410,
+          error: "endpoint_gone",
+          reason: "the target session was halted or ended; this notice URL is no longer active",
+          endpointKind: "session_notice",
+        };
+      }
+      return null;
+    }
+    if (row.source !== "agent" && row.source !== "runtime") {
       return null;
     }
     if (!row.enabled) {
       return {
         kind: "inactive",
         ...ENDPOINT_DISABLED_RESPONSE,
+        endpointKind: row.kind,
       };
     }
     if (typeof row.expiresAt === "number" && row.expiresAt <= nowMs) {
@@ -475,6 +492,7 @@ function lookupGatewayRegistryEndpoint(name: string, nowMs: number = Date.now())
         status: 410,
         error: "endpoint_expired",
         reason: "this webhook has expired; create a new one to accept requests",
+        endpointKind: row.kind,
       };
     }
     return null;
@@ -642,6 +660,10 @@ export function createHooksRequestHandler(
         // A run's report into the session that minted it (`run-notice/`), through the durable queue.
         deliverSessionNotice: async (delivery) =>
           (await import("../agents/session-input/system-delivery.js")).deliverSystemSessionInput(delivery),
+        checkSessionNoticeTarget: (sessionKey) => checkRunNoticeSessionLive(sessionKey, { ignoreMissing: true }),
+        revokeUnavailableSessionNotice: (id) => {
+          revokeEndpoint(id, "run_terminated");
+        },
         spendEndpoint: (id) => {
           revokeEndpoint(id, "one_shot_fired");
         },
@@ -684,7 +706,9 @@ export function createHooksRequestHandler(
     }
     const name = decodeHookSubPath(url.pathname.slice(PUBLIC_HOOKS_PREFIX.length).replace(/^\/+/, ""));
     const lookup = name ? lookupGatewayRegistryEndpoint(name) : null;
-    if (lookup?.kind !== "active" || lookup.endpoint.kind !== "session_notice") {
+    const isSessionNoticeActive = lookup?.kind === "active" && lookup.endpoint.kind === "session_notice";
+    const isSessionNoticeInactive = lookup?.kind === "inactive" && lookup.endpointKind === "session_notice";
+    if (!isSessionNoticeActive && !isSessionNoticeInactive) {
       return false;
     }
     if (url.searchParams.has("token") || req.method !== "POST") {
@@ -694,6 +718,14 @@ export function createHooksRequestHandler(
       }
       res.setHeader("Content-Type", "text/plain; charset=utf-8");
       res.end(req.method !== "POST" ? "Method Not Allowed" : "Query parameters are not allowed.");
+      return true;
+    }
+    if (lookup.kind === "inactive") {
+      sendJson(res, lookup.status, {
+        ok: false,
+        error: lookup.error,
+        reason: lookup.reason,
+      });
       return true;
     }
     return await handleRegistryEndpoint(req, res, lookup.endpoint, name, url, null);
@@ -781,7 +813,7 @@ export function createHooksRequestHandler(
           ok: false,
           error: lookup.error,
           reason: lookup.reason,
-          name: subPath,
+          ...(lookup.endpointKind === "session_notice" ? {} : { name: subPath }),
         });
         return true;
       }

@@ -29,6 +29,7 @@ import {
   resolveHookTargetAgentId,
 } from "./hooks.js";
 import type { HookNotifyDispatchPayload, HookNotifyResult } from "./server/hooks.js";
+import type { RunNoticeSessionState } from "./run-notice-liveness.js";
 
 export type RegistryDispatchResult = {
   status: number;
@@ -42,6 +43,10 @@ export type RegistryDispatchDeps = {
   hooksConfig: HooksConfigResolved | null;
   /** A session_notice endpoint's delivery into its session (`deliverSystemSessionInput`). */
   deliverSessionNotice?: (p: DeliverSessionInputParams) => Promise<unknown>;
+  /** Checks whether a `session_notice` endpoint's target session is still live (not halted or trashed). */
+  checkSessionNoticeTarget?: (sessionKey: string) => RunNoticeSessionState;
+  /** Revokes an unspent `session_notice` endpoint whose target session is halted or trashed. */
+  revokeUnavailableSessionNotice?: (id: string) => void;
   /** Narrows recorded creator provenance on a `session_notice` endpoint against the receiving session. */
   narrowSessionNoticeOrigin?: (params: {
     sessionKey: string;
@@ -159,6 +164,21 @@ export async function dispatchRegistryEndpoint(
         body: { ok: false, error: "session notice cannot be delivered" },
         fire: { ok: false, error: "no delivery" },
       };
+    }
+    if (deps.checkSessionNoticeTarget) {
+      const targetState = deps.checkSessionNoticeTarget(noticeSession);
+      if (!targetState.live) {
+        deps.revokeUnavailableSessionNotice?.(endpoint.id);
+        return {
+          status: 410,
+          body: {
+            ok: false,
+            error: "endpoint_gone",
+            reason: `target session is ${targetState.reason}; this notice URL is no longer active`,
+          },
+          fire: { ok: false, error: `session_${targetState.reason}` },
+        };
+      }
     }
     const read = readRunResult(payload);
     if (!read.ok) {

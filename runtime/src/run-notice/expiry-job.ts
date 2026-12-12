@@ -8,6 +8,7 @@
 
 import { narrowNoticeOriginForSession } from "../agents/turn-origin.js";
 import { registerMaintenanceJob } from "../gateway/maintenance-scheduler.js";
+import { checkRunNoticeSessionLive } from "../gateway/run-notice-liveness.js";
 import { listExpiredUnrevokedEndpoints, revokeEndpoint } from "../infra/webhook-endpoints.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { RUN_NOTICE_EXPIRY_SWEEP, sweepExpiredRunNotices, type RunNoticeExpiryDeps } from "./expiry-sweep.js";
@@ -22,9 +23,10 @@ function liveDeps(): RunNoticeExpiryDeps {
     // The same delivery the dispatch uses for the result itself (`gateway/server-http.ts`).
     deliver: async (delivery) =>
       (await import("../agents/session-input/system-delivery.js")).deliverSystemSessionInput(delivery),
-    revoke: (id) => {
-      revokeEndpoint(id, "expired");
+    revoke: (id, reason = "expired") => {
+      revokeEndpoint(id, reason);
     },
+    checkSessionLive: checkRunNoticeSessionLive,
     narrowOrigin: narrowNoticeOriginForSession,
     log,
   };

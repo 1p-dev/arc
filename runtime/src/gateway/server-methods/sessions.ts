@@ -46,6 +46,7 @@ import {
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
 import { endSeatKeysOfSession } from "../../seat-keys/end.js";
+import { cancelSessionRunNotices } from "../../run-notice/cancel.js";
 import { buildDashboardSessionKey } from "../../sessions/dashboard-session-key.js";
 import {
   listModelCopyCaptures,
@@ -2816,6 +2817,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       // The seat keys made for its seats end with it, as with a halt; the
       // delete's runtime cleanup above has ended its harness. Never throws.
       await endSeatKeysOfSession(target.canonicalKey ?? key, "session-gone");
+      for (const sessionKey of new Set([target.canonicalKey, key].filter((k): k is string => Boolean(k)))) {
+        cancelSessionRunNotices(sessionKey, "run_terminated");
+      }
     }
     if (deleted && internalDeleteKind === "ephemeral") {
       // A chat that never ran leaves only its catalogue row, which its spawn
