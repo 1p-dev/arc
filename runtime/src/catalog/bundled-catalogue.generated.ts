@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 233,
+  "revision": 234,
   "news": null,
   "newsHistory": [
     {
@@ -48,13 +48,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "14874a7861eb3c459b5d6bbe29addcbc2c33b948e28b0e55094951f79f582075",
-      "url": "openai.14874a7861eb3c45.json"
+      "sha256": "10cdd9f210872a5cc9fca6a09365ace2cba9512f761f42333498453347405fa6",
+      "url": "openai.10cdd9f210872a5c.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "95a5711c85edcb17576089a83350ccd11057556c546c6d8bd92b931a6d5271cd",
-      "url": "openai-codex.95a5711c85edcb17.json"
+      "sha256": "e64f92f5cf89cb21b3dfe323bda749d7a7b6bedfd2fb1bdcd4bf2414980dbc30",
+      "url": "openai-codex.e64f92f5cf89cb21.json"
     },
     {
       "id": "xai",
@@ -183,13 +183,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "opencode",
-      "sha256": "da4d8650e26ad6fb1d36f5f1c163e79f22672cb85807e352a8d88cefe401a863",
-      "url": "opencode.da4d8650e26ad6fb.json"
+      "sha256": "d50910d517f5762146dfa3e01f417a98fad54c02b95139a23cc29e13b3859903",
+      "url": "opencode.d50910d517f57621.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "aec082e111c7cdf695cc6b57754496e0e004279d1f28fb34d9314c5f700f3025",
-      "url": "opencode-go.aec082e111c7cdf6.json"
+      "sha256": "237eaf2f7059b1922a7d750013941488b9bb9782e51e74f17fc4952de402da57",
+      "url": "opencode-go.237eaf2f7059b192.json"
     },
     {
       "id": "huggingface",
@@ -198,8 +198,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "6810d783a0be526ee091695cfc929c60465ee668843290b5e01b3208c137a34c",
-      "url": "github-copilot.6810d783a0be526e.json"
+      "sha256": "8a87b90e670db7b95f8e5e619fe2d8f82537c1b283ed127657fa1539b929ee74",
+      "url": "github-copilot.8a87b90e670db7b9.json"
     },
     {
       "id": "amazon-bedrock",
@@ -1731,7 +1731,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "compat": {
         "supportsToolSearch": true,
-        "supportsExplicitPromptCacheMode": true
+        "supportsExplicitPromptCacheMode": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-11-17",
       "tagline": "OpenAI's previous GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price",
@@ -1790,7 +1791,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "compat": {
         "supportsToolSearch": true,
-        "supportsExplicitPromptCacheMode": true
+        "supportsExplicitPromptCacheMode": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-12-11",
       "tagline": "OpenAI's GPT-6.3 flagship frontier tier, at 4x GPT-6.2 Sol's price",
@@ -1848,7 +1850,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "compat": {
         "supportsToolSearch": true,
-        "supportsExplicitPromptCacheMode": true
+        "supportsExplicitPromptCacheMode": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-09-22",
       "tagline": "The GPT-6 Sol that can switch thinking off",
@@ -1911,7 +1914,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "compat": {
         "supportsToolSearch": true,
-        "supportsExplicitPromptCacheMode": true
+        "supportsExplicitPromptCacheMode": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient model for high-volume work",
@@ -1969,7 +1973,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "compat": {
         "supportsToolSearch": true,
-        "supportsExplicitPromptCacheMode": true
+        "supportsExplicitPromptCacheMode": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-10-26",
       "tagline": "OpenAI's fast GPT-6.1 for visual reasoning and computer use",
@@ -2028,7 +2033,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "compat": {
         "supportsToolSearch": true,
-        "supportsExplicitPromptCacheMode": true
+        "supportsExplicitPromptCacheMode": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-11-17",
       "tagline": "OpenAI's go-to GPT-6.2 for coding and everyday work",
@@ -2442,7 +2448,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tier": "priority"
       },
       "compat": {
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-09-03",
       "tagline": "The first GPT-6 Astra, on the ChatGPT subscription",
@@ -2497,7 +2504,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tier": "priority"
       },
       "compat": {
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-09-22",
       "tagline": "An earlier Sol, for plans without GPT-6.2",
@@ -2552,7 +2560,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tier": "priority"
       },
       "compat": {
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-09-22",
       "tagline": "Most efficient GPT-6 for focused, high-volume work",
@@ -2605,7 +2614,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tier": "priority"
       },
       "compat": {
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-11-17",
       "tagline": "Previous GPT-6.2 frontier tier on the ChatGPT subscription",
@@ -2663,7 +2673,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tier": "priority"
       },
       "compat": {
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-12-11",
       "tagline": "OpenAI's GPT-6.3 flagship tier on the ChatGPT subscription",
@@ -2720,7 +2731,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "tier": "priority"
       },
       "compat": {
-        "supportsToolSearch": true
+        "supportsToolSearch": true,
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-11-17",
       "tagline": "OpenAI's go-to GPT-6.2 for coding and everyday work",
@@ -12745,6 +12757,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "medium",
         "default": "high"
       },
+      "compat": {
+        "supportsStrictMode": true
+      },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Zen",
       "description": "GPT-6 Sol through OpenCode Zen: OpenAI's GPT-6 model for complex coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above.",
@@ -12791,6 +12806,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "medium",
         "default": "high"
       },
+      "compat": {
+        "supportsStrictMode": true
+      },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient GPT-6, through Zen",
       "description": "GPT-6 Luna through OpenCode Zen: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens up to 272K tokens.",
@@ -12835,6 +12853,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         ],
         "native": "medium",
         "default": "high"
+      },
+      "compat": {
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-11-17",
       "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through Zen",
@@ -12881,6 +12902,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "medium",
         "default": "high",
         "note": "Always thinks; reasoning cannot be switched off."
+      },
+      "compat": {
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-11-17",
       "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through Zen",
@@ -13577,6 +13601,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "medium",
         "default": "high"
       },
+      "compat": {
+        "supportsStrictMode": true
+      },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient GPT-6 on the Go plan",
       "description": "GPT-6 Luna on OpenCode Go: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision. Covered by the Go subscription, with a $15 monthly limit (about 21,130 requests a month).",
@@ -14096,6 +14123,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "medium",
         "default": "medium"
       },
+      "compat": {
+        "supportsStrictMode": true
+      },
       "releasedAt": "2026-09-03",
       "tagline": "The first GPT-6 Astra, at 5x GPT-6 Sol's rate",
       "description": "GPT-6 Astra on GitHub Copilot: OpenAI's first GPT-6 Astra, for long-horizon coding and agentic work. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, five times GPT-6 Sol. GPT-6.2 Astra is newer and draws less, at $8/$40.",
@@ -14137,6 +14167,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         ],
         "native": "medium",
         "default": "medium"
+      },
+      "compat": {
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-09-22",
       "tagline": "Workhorse GPT-6 for coding, on your Copilot plan",
@@ -14180,6 +14213,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "medium",
         "default": "medium"
       },
+      "compat": {
+        "supportsStrictMode": true
+      },
       "releasedAt": "2026-09-22",
       "tagline": "The cheapest model on Copilot, for quick high-volume work",
       "description": "GPT-6 Luna on GitHub Copilot: OpenAI's most efficient GPT-6, for quick, focused tasks. Draws your plan's AI credits at $0.10/$0.50 per 1M tokens in/out, the lowest rate on Copilot.",
@@ -14222,6 +14258,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         ],
         "native": "medium",
         "default": "medium"
+      },
+      "compat": {
+        "supportsStrictMode": true
       },
       "releasedAt": "2026-09-29",
       "tagline": "The previous Sol, GPT-6.1, on your Copilot plan",

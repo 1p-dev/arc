@@ -1,5 +1,11 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { clampEffortLevel, curatedEffortSpec, type EffortLevel } from "../../catalog/curated-models.js";
+import {
+  clampEffortLevel,
+  curatedEffortSpec,
+  isCuratedModel,
+  isCuratedProvider,
+  type EffortLevel,
+} from "../../catalog/curated-models.js";
 import { streamSimple } from "../pi-api-registry.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 import { log } from "./logger.js";
@@ -9,6 +15,7 @@ type OpenAIServiceTier = "auto" | "default" | "flex" | "priority";
 
 const OPENAI_RESPONSES_APIS = new Set(["openai-responses"]);
 const OPENAI_RESPONSES_PROVIDERS = new Set(["openai", "azure-openai", "azure-openai-responses"]);
+const OPENAI_STRICT_TOOL_PROVIDERS = new Set(["openai", "openai-codex", "azure-openai", "azure-openai-responses"]);
 
 function isDirectOpenAIBaseUrl(baseUrl: unknown): boolean {
   if (typeof baseUrl !== "string" || !baseUrl.trim()) {
@@ -275,7 +282,8 @@ export function createOpenAIResponsesContextManagementWrapper(
     const useServerCompaction = shouldEnableOpenAIResponsesServerCompaction(model, extraParams);
     const stripStore = shouldStripResponsesStore(model, forceStore);
     const stripPromptCache = responsesPromptCacheStrip(model);
-    if (!forceStore && !useServerCompaction && !stripStore && stripPromptCache === "none") {
+    const defaultStrictFalse = shouldApplyOpenAIResponsesStrictDefault(model);
+    if (!forceStore && !useServerCompaction && !stripStore && stripPromptCache === "none" && !defaultStrictFalse) {
       return underlying(model, context, options);
     }
 
@@ -286,14 +294,18 @@ export function createOpenAIResponsesContextManagementWrapper(
       ...options,
       onPayload: (payload) => {
         if (payload && typeof payload === "object") {
+          const payloadObj = payload as Record<string, unknown>;
           applyOpenAIResponsesPayloadOverrides({
-            payloadObj: payload as Record<string, unknown>,
+            payloadObj,
             forceStore,
             stripStore,
             stripPromptCache,
             useServerCompaction,
             compactThreshold,
           });
+          if (defaultStrictFalse) {
+            applyOpenAIResponsesFunctionToolsStrictDefault(payloadObj);
+          }
         }
         return originalOnPayload?.(payload, model);
       },
@@ -432,6 +444,9 @@ export function createOpenAICodexDeveloperInstructionsWrapper(baseStreamFn: Stre
       return underlying(model, context, options);
     }
     return streamWithPayloadPatch(underlying, model, context, options, (payloadObj) => {
+      if (shouldApplyOpenAIResponsesStrictDefault(model)) {
+        applyOpenAIResponsesFunctionToolsStrictDefault(payloadObj);
+      }
       const instructions = payloadObj.instructions;
       if (typeof instructions !== "string" || !instructions.trim() || instructions === OPENAI_CODEX_STUB_INSTRUCTIONS) {
         return;
@@ -449,6 +464,125 @@ export function createOpenAICodexDeveloperInstructionsWrapper(baseStreamFn: Stre
         ];
       }
       payloadObj.instructions = OPENAI_CODEX_STUB_INSTRUCTIONS;
+    });
+  };
+}
+
+function isCuratedOpenAIResponsesModelId(modelId: unknown): boolean {
+  if (typeof modelId !== "string") {
+    return false;
+  }
+  const trimmed = modelId.trim();
+  if (!trimmed) {
+    return false;
+  }
+  if (isCuratedModel("openai", trimmed) || isCuratedModel("openai-codex", trimmed)) {
+    return true;
+  }
+  const slash = trimmed.indexOf("/");
+  if (slash > 0 && slash < trimmed.length - 1) {
+    const bare = trimmed.slice(slash + 1);
+    return isCuratedModel("openai", bare) || isCuratedModel("openai-codex", bare);
+  }
+  return false;
+}
+
+/**
+ * Whether an outgoing Responses payload targets an OpenAI-family backend where
+ * an omitted or `null` `strict` field on function tools defaults to server-side
+ * strict mode (T-1212). Non-OpenAI `openai-responses` hosts (such as xAI or
+ * Perplexity) stay untouched unless their row opts in via
+ * `compat.supportsStrictMode: true`.
+ */
+export function shouldApplyOpenAIResponsesStrictDefault(model: {
+  api?: unknown;
+  provider?: unknown;
+  id?: unknown;
+  baseUrl?: unknown;
+  compat?: unknown;
+}): boolean {
+  const compat =
+    model.compat && typeof model.compat === "object" ? (model.compat as { supportsStrictMode?: unknown }) : undefined;
+  if (compat?.supportsStrictMode === false) {
+    return false;
+  }
+  if (model.api === "openai-codex-responses") {
+    return true;
+  }
+  if (model.api !== "openai-responses") {
+    return false;
+  }
+  if (compat?.supportsStrictMode === true) {
+    return true;
+  }
+  if (typeof model.provider === "string" && OPENAI_STRICT_TOOL_PROVIDERS.has(model.provider.toLowerCase())) {
+    return true;
+  }
+  if (isDirectOpenAIBaseUrl(model.baseUrl)) {
+    return true;
+  }
+  if (
+    typeof model.provider === "string" &&
+    !isCuratedProvider(model.provider) &&
+    isCuratedOpenAIResponsesModelId(model.id)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function normalizeResponsesFunctionToolStrictList(tools: unknown): void {
+  if (!Array.isArray(tools)) {
+    return;
+  }
+  for (const entry of tools) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      continue;
+    }
+    const tool = entry as Record<string, unknown>;
+    if (tool.type === "function" && (tool.strict === undefined || tool.strict === null)) {
+      tool.strict = false;
+    }
+  }
+}
+
+/**
+ * Ensure every non-strict function tool in an OpenAI Responses / Codex Responses
+ * payload carries an explicit `strict: false` (covering both top-level `tools`
+ * and mid-session deferred `tool_search_output.tools` items). Explicit
+ * `strict: true` (JSON-schema constrained sampling) and non-function tools are
+ * left untouched.
+ */
+export function applyOpenAIResponsesFunctionToolsStrictDefault(payloadObj: Record<string, unknown>): void {
+  normalizeResponsesFunctionToolStrictList(payloadObj.tools);
+  if (!Array.isArray(payloadObj.input)) {
+    return;
+  }
+  for (const item of payloadObj.input) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    if (record.type === "tool_search_output") {
+      normalizeResponsesFunctionToolStrictList(record.tools);
+    }
+  }
+}
+
+/**
+ * Wire-level safety net for OpenAI Responses and Codex Responses payloads:
+ * converts omitted or `null` `strict` fields on function tools to explicit
+ * `strict: false` so OpenAI's server never applies its Responses default
+ * (`strict: true`) and rewrites optional tool parameters as required (T-1212).
+ */
+export function createOpenAIResponsesToolStrictDefaultWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    if (!shouldApplyOpenAIResponsesStrictDefault(model)) {
+      return underlying(model, context, options);
+    }
+    return streamWithPayloadPatch(underlying, model, context, options, (payloadObj) => {
+      applyOpenAIResponsesFunctionToolsStrictDefault(payloadObj);
     });
   };
 }

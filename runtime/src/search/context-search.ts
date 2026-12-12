@@ -268,9 +268,18 @@ export function createContextSearchTool(
         },
         action: {
           type: "string",
-          enum: ["sources", "named_sources", "sync", "set_defaults", "add_defaults", "remove_defaults", "read"],
+          enum: [
+            "search",
+            "sources",
+            "named_sources",
+            "sync",
+            "set_defaults",
+            "add_defaults",
+            "remove_defaults",
+            "read",
+          ],
           description:
-            "Instead of searching: read opens a via read row's file; named_sources lists named-only sources (optional query); sources lists the project's custom Fold sources, sync re-discovers them, set_defaults, add_defaults and remove_defaults replace, add or remove them.",
+            "Default is search (leaving action out still searches). Other actions: read opens a via read row's file; named_sources lists named-only sources (optional query); sources lists the project's custom Fold sources, sync re-discovers them, set_defaults, add_defaults and remove_defaults replace, add or remove them.",
         },
         sourceIds: {
           type: "array",

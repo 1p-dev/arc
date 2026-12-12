@@ -81,7 +81,8 @@ describe("the context_search tool surface", () => {
     // `context_connections` can list their reachable named-only refs on demand.
     // 4244 from 2026-12-01 (D-1201 F3): tightened raw-only parameter suffixes (-117 B).
     // 4399 from 2026-12-11 (T-1211): added `repos` parameter (+154 B) and bumped `sources` max 8 -> 10 (+1 B).
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4399);
+    // 4456 from 2026-12-12 (T-1212): added explicit `search` action (+9 B in enum, +48 B in description noting leaving action out still searches).
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(4456);
   });
 
   it("pins the parameter names and their order", () => {
@@ -161,7 +162,7 @@ describe("the context_search tool surface", () => {
       verbose: 73,
       detail: 66,
       relaxed: 66,
-      action: 261,
+      action: 309,
       sourceIds: 91,
       source: 18,
       path: 15,
@@ -192,13 +193,16 @@ describe("the context_search tool surface", () => {
     }
   });
 
-  it("pins the seven actions", () => {
-    // These are not searches. The set is closed: `sources` reads standalone Fold
+  it("pins the eight actions", () => {
+    // `search` is the default (omitting `action` runs the same search). The
+    // remaining seven are not searches: `sources` reads standalone Fold
     // sources, `named_sources` lists reachable named-only refs read-only, `sync`
     // refreshes, and the three defaults verbs write, each already covered for
     // behaviour by the source-policy and compact-directory suites; `read` opens
     // a Fold-only file (context-search-read.test.ts).
     expect((tool.parameters.properties.action as { enum: string[] }).enum).toEqual([
+      // 2026-12-12 (T-1212): explicit default so strict-mode callers can still select search.
+      "search",
       "sources",
       // 2026-11-30 (T-7167e40c142b): scoped read-only discovery of reachable named-only refs.
       "named_sources",

@@ -155,6 +155,65 @@ export function applyCliProxySessionAffinity(
   }
 }
 
+const OPENAI_RESPONSES_MODEL_ID_PATTERN = /^(?:[^/]+\/)?(?:gpt-|o[134](?:[-.]|$)|chatgpt-|codex-)/i;
+
+function shouldDefaultCliProxyResponsesStrictFalse(model: {
+  api?: unknown;
+  provider?: unknown;
+  id?: unknown;
+  compat?: unknown;
+}): boolean {
+  if (model.api !== "openai-responses" && model.api !== "openai-codex-responses") {
+    return false;
+  }
+  const compat =
+    model.compat && typeof model.compat === "object" ? (model.compat as { supportsStrictMode?: unknown }) : undefined;
+  if (compat?.supportsStrictMode === false) {
+    return false;
+  }
+  if (model.api === "openai-codex-responses" || compat?.supportsStrictMode === true) {
+    return true;
+  }
+  if (typeof model.provider === "string") {
+    const provider = model.provider.trim().toLowerCase();
+    if (provider === "openai" || provider === "openai-codex") {
+      return true;
+    }
+  }
+  return typeof model.id === "string" && OPENAI_RESPONSES_MODEL_ID_PATTERN.test(model.id.trim());
+}
+
+function normalizeCliProxyResponsesFunctionToolsStrict(tools: unknown): void {
+  if (!Array.isArray(tools)) {
+    return;
+  }
+  for (const entry of tools) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      continue;
+    }
+    const tool = entry as Record<string, unknown>;
+    if (tool.type === "function" && (tool.strict === undefined || tool.strict === null)) {
+      tool.strict = false;
+    }
+  }
+}
+
+function applyCliProxyResponsesToolStrictDefault(payload: Record<string, unknown>): void {
+  normalizeCliProxyResponsesFunctionToolsStrict(payload.tools);
+  if (!Array.isArray(payload.input)) {
+    return;
+  }
+  for (const item of payload.input) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    if (record.type === "tool_search_output") {
+      normalizeCliProxyResponsesFunctionToolsStrict(record.tools);
+    }
+  }
+}
+
 /**
  * CLIProxyAPI transport and session-affinity stream wrapper:
  * 1. Forces HTTP SSE (`transport: "sse"`) on `openai-responses` rows because
@@ -162,31 +221,47 @@ export function applyCliProxySessionAffinity(
  * 2. Runs outer `onPayload` hooks first (including core's non-direct OpenAI
  *    `responsesPromptCacheStrip`), then injects the session-affinity key so
  *    CLIProxyAPI pins turns to one upstream account instead of thrashing caches.
+ * 3. Ensures OpenAI Responses / Codex Responses function tools carry explicit
+ *    `strict: false` rather than omitted/`null` (T-1212), while leaving
+ *    non-OpenAI Responses models (such as Grok) untouched.
  */
 export function createCliProxyStreamWrapper(baseStreamFn: StreamFn): StreamFn {
   return (model, context, options) => {
     const affinityKey = resolveCliProxyAffinityKey(options);
     const forceSse = model.api === "openai-responses";
+    const defaultStrictFalse = shouldDefaultCliProxyResponsesStrictFalse(model);
     const originalOnPayload = options?.onPayload;
 
-    if (!forceSse && !affinityKey) {
+    if (!forceSse && !affinityKey && !defaultStrictFalse) {
       return baseStreamFn(model, context, options);
     }
 
+    const needsPayloadPatch = Boolean(affinityKey) || defaultStrictFalse;
     const nextOptions: Parameters<StreamFn>[2] = {
       ...options,
       ...(forceSse ? { transport: "sse" as const } : {}),
-      ...(affinityKey
+      ...(needsPayloadPatch
         ? {
             onPayload: (payload, currentModel) => {
+              const effectiveModel = currentModel ?? model;
+              if (
+                payload &&
+                typeof payload === "object" &&
+                !Array.isArray(payload) &&
+                shouldDefaultCliProxyResponsesStrictFalse(effectiveModel)
+              ) {
+                applyCliProxyResponsesToolStrictDefault(payload as Record<string, unknown>);
+              }
               const outerResult = originalOnPayload?.(payload, currentModel);
               const target = outerResult !== undefined ? outerResult : payload;
               if (target && typeof target === "object" && !Array.isArray(target)) {
-                applyCliProxySessionAffinity(
-                  target as Record<string, unknown>,
-                  currentModel?.api ?? model.api,
-                  affinityKey,
-                );
+                const payloadObj = target as Record<string, unknown>;
+                if (affinityKey) {
+                  applyCliProxySessionAffinity(payloadObj, effectiveModel.api, affinityKey);
+                }
+                if (shouldDefaultCliProxyResponsesStrictFalse(effectiveModel)) {
+                  applyCliProxyResponsesToolStrictDefault(payloadObj);
+                }
               }
               return outerResult;
             },

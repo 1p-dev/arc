@@ -91,9 +91,14 @@ export const OPERATOR_FIELDS_LEFT_OUT: ReadonlySet<string> = new Set([
 ]);
 
 /** The read-only actions a harness session may send: anything else changes the project's search defaults. */
+export const HARNESS_SEARCH_ACTION = "search";
 export const HARNESS_READ_ACTION = "read";
 export const HARNESS_NAMED_SOURCES_ACTION = "named_sources";
-export const HARNESS_SESSION_ACTIONS = [HARNESS_READ_ACTION, HARNESS_NAMED_SOURCES_ACTION] as const;
+export const HARNESS_SESSION_ACTIONS = [
+  HARNESS_SEARCH_ACTION,
+  HARNESS_READ_ACTION,
+  HARNESS_NAMED_SOURCES_ACTION,
+] as const;
 
 /** Every source but Fold off: the operator's door searches memory and code indexes, never chats or catalogues. */
 const FOLD_ONLY: NonNullable<ContextSearchParams["providers"]> = {
@@ -253,12 +258,13 @@ async function runSessionSearch(
   // The schema already holds these out; refused here too, so no path past it reaches the agent tool.
   if (
     args.action !== undefined &&
+    args.action !== HARNESS_SEARCH_ACTION &&
     args.action !== HARNESS_READ_ACTION &&
     args.action !== HARNESS_NAMED_SOURCES_ACTION
   ) {
     throw new HarnessSearchRefusal(
       "invalid_argument",
-      'Only actions "read" and "named_sources" are open here: the other actions change the project\'s search defaults. Nothing was changed.',
+      'Only actions "search", "read" and "named_sources" are open here: the other actions change the project\'s search defaults. Nothing was changed.',
     );
   }
   if (args[PUBLIC_CHATS_PARAM] !== undefined) {

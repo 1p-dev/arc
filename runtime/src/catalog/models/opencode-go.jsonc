@@ -323,6 +323,7 @@
         "native": "medium",
         "default": "high",
       },
+      "compat": { "supportsStrictMode": true },
       // GPT-6 Luna's public release, as openai.jsonc records it.
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient GPT-6 on the Go plan",

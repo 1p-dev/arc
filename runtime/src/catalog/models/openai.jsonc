@@ -120,7 +120,7 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       // tool_search is a listed tool and prompt caching a listed feature (the model page); explicit breakpoints are
       // documented for GPT-5.6 and later (https://developers.openai.com/api/docs/guides/prompt-caching, #849).
-      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true, "supportsStrictMode": true },
       // 2026-11-17: the GPT-6.2 models entry (developers.openai.com/api/docs/changelog).
       "releasedAt": "2026-11-17",
       "tagline": "OpenAI's previous GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price",
@@ -193,7 +193,7 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       // tool_search is a listed tool and prompt_caching a listed feature (model page); explicit breakpoints are
       // documented for GPT-5.6 and later (https://developers.openai.com/api/docs/guides/prompt-caching, #849).
-      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true, "supportsStrictMode": true },
       // 2026-12-11: the GPT-6.3 Astra entry (https://developers.openai.com/api/docs/changelog).
       "releasedAt": "2026-12-11",
       "tagline": "OpenAI's GPT-6.3 flagship frontier tier, at 4x GPT-6.2 Sol's price",
@@ -234,7 +234,7 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       // prompt_cache_options and explicit breakpoints: OpenAI documents them for GPT-5.6 and later
       // (https://developers.openai.com/api/docs/guides/prompt-caching, read 2026-09-25; #849).
-      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true, "supportsStrictMode": true },
       "releasedAt": "2026-09-22",
       "tagline": "The GPT-6 Sol that can switch thinking off",
       "description": "GPT-6 Sol (22 Sep 2026): built for complex coding and agentic workflows, bringing much of GPT-6 Astra's strengths into a faster, cheaper model. OpenAI reports about half as many mistakes as GPT-5.6 Sol, with stronger factual reliability and clearer communication. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $2/$10 per 1M tokens.",
@@ -279,7 +279,7 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       // prompt_cache_options and explicit breakpoints: OpenAI documents them for GPT-5.6 and later
       // (https://developers.openai.com/api/docs/guides/prompt-caching, read 2026-09-25; #849).
-      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true, "supportsStrictMode": true },
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient model for high-volume work",
       "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens. It also works as a decision model through OpenAI's Decisions API, when no TypeSafe key is connected or when chosen under Admin, Models, Decision Models.",
@@ -325,7 +325,7 @@
       },
       // "Fast mode: 2x Standard" (the model page).
       "fast": { "kind": "service-tier", "tier": "priority" },
-      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true, "supportsStrictMode": true },
       // 2026-10-26: "Released GPT-6.1 Terra" (developers.openai.com/api/docs/changelog).
       "releasedAt": "2026-10-26",
       "tagline": "OpenAI's fast GPT-6.1 for visual reasoning and computer use",
@@ -382,7 +382,7 @@
       },
       // "Fast mode: 2x Standard rates" (the model page).
       "fast": { "kind": "service-tier", "tier": "priority" },
-      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true, "supportsStrictMode": true },
       // 2026-11-17: the GPT-6.2 models entry (developers.openai.com/api/docs/changelog).
       "releasedAt": "2026-11-17",
       "tagline": "OpenAI's go-to GPT-6.2 for coding and everyday work",

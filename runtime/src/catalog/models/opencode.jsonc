@@ -235,6 +235,7 @@
         "native": "medium",
         "default": "high",
       },
+      "compat": { "supportsStrictMode": true },
       // GPT-6 Sol's public release, as openai.jsonc records it.
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's GPT-6 coding and agent model, through Zen",
@@ -264,6 +265,7 @@
         "native": "medium",
         "default": "high",
       },
+      "compat": { "supportsStrictMode": true },
       // GPT-6 Luna's public release, as openai.jsonc records it.
       "releasedAt": "2026-09-22",
       "tagline": "OpenAI's most efficient GPT-6, through Zen",
@@ -296,6 +298,7 @@
         "native": "medium",
         "default": "high",
       },
+      "compat": { "supportsStrictMode": true },
       // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog); Zen's release_date agrees.
       "releasedAt": "2026-11-17",
       "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through Zen",
@@ -329,6 +332,7 @@
         "default": "high",
         "note": "Always thinks; reasoning cannot be switched off.",
       },
+      "compat": { "supportsStrictMode": true },
       // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog); Zen's release_date agrees.
       "releasedAt": "2026-11-17",
       "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through Zen",

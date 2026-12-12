@@ -106,9 +106,7 @@ vi.mock("../../runtime/src/plugins/tools.js", async (importOriginal) => {
   const { createContextSearchTool: buildSearchTool } = await import("../../runtime/src/search/context-search.js");
   return {
     ...actual,
-    resolvePluginTools: (params: {
-      context: { agentId?: string; workspaceDir?: string; sessionKey?: string };
-    }) => {
+    resolvePluginTools: (params: { context: { agentId?: string; workspaceDir?: string; sessionKey?: string } }) => {
       const agentId = params.context.agentId ?? "main";
       const sessionKey = params.context.sessionKey;
       return [
@@ -583,7 +581,7 @@ describe("native, hydrated, harness and MCP compact named-only source directory"
       const searchToolSchema = tools.find((tool) => tool.name === "context_search");
       const actionProp = (searchToolSchema?.inputSchema.properties as Record<string, { enum?: string[] }> | undefined)
         ?.action;
-      expect(actionProp?.enum).toEqual(["read", "named_sources"]);
+      expect(actionProp?.enum).toEqual(["search", "read", "named_sources"]);
 
       // Direct call to context_connections fails closed on a read-only harness.
       const connAttempt = await client.callTool({
@@ -593,10 +591,7 @@ describe("native, hydrated, harness and MCP compact named-only source directory"
       expect(connAttempt.isError).toBe(true);
 
       // Management actions on context_search remain refused on session MCP.
-      for (const blocked of [
-        { action: "sources" },
-        { action: "add_defaults", sourceIds: ["fold:core-notes-fold"] },
-      ]) {
+      for (const blocked of [{ action: "sources" }, { action: "add_defaults", sourceIds: ["fold:core-notes-fold"] }]) {
         const refused = await client.callTool({ name: "context_search", arguments: blocked });
         expect(refused.isError).toBe(true);
       }

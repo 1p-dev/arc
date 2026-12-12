@@ -345,6 +345,7 @@ describe("convertTools", () => {
       name: "exec",
       description: "Run a command",
       parameters: { type: "object", properties: { cmd: { type: "string" } } },
+      strict: false,
     });
   });
 
