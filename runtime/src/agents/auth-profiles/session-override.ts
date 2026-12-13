@@ -1,8 +1,7 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
+import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
-import { isProfileInCooldown } from "../auth-profiles/usage.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { sessionCacheColdAt } from "../pi-embedded-runner/run/session-cache-cold.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
@@ -72,6 +71,7 @@ function isOverrideInActivePool(profileId: string, activePoolId: string | undefi
 export async function resolveSessionAuthProfileOverride(params: {
   cfg: PlayerOneConfig;
   provider: string;
+  modelId?: string;
   agentDir: string;
   sessionEntry?: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;
@@ -86,7 +86,7 @@ export async function resolveSessionAuthProfileOverride(params: {
   /** Optional active account pool ID (D-1203) to fence sticky/placed accounts strictly to the active pool. */
   poolId?: string;
 }): Promise<string | undefined> {
-  const { cfg, provider, agentDir, sessionEntry, sessionStore, sessionKey, storePath } = params;
+  const { cfg, provider, modelId, agentDir, sessionEntry, sessionStore, sessionKey, storePath } = params;
   const activePoolId = params.poolId?.trim() || undefined;
   const hasHardPoolFence = isPoolListFenced(activePoolId);
   if (!sessionEntry || !sessionStore || !sessionKey) {
@@ -103,6 +103,7 @@ export async function resolveSessionAuthProfileOverride(params: {
         cfg,
         store,
         provider,
+        ...(modelId ? { modelId } : {}),
         poolId: activePoolId,
         routableFor: "chat",
         ...(sessionAccountSource(sessionEntry) === "user" ? { named: [current] } : {}),
@@ -135,6 +136,7 @@ export async function resolveSessionAuthProfileOverride(params: {
     cfg,
     store,
     provider,
+    ...(modelId ? { modelId } : {}),
     ...(activePoolId ? { poolId: activePoolId } : {}),
     routableFor: "chat",
     ...(namedByUser ? { named: [namedByUser] } : {}),
@@ -165,6 +167,7 @@ export async function resolveSessionAuthProfileOverride(params: {
     cfg,
     store,
     provider,
+    ...(modelId ? { modelId } : {}),
     ...(activePoolId ? { poolId: activePoolId } : {}),
     mayUseReserved: true,
     ...(params.coldMove
@@ -176,7 +179,7 @@ export async function resolveSessionAuthProfileOverride(params: {
   if (!written && !sessionEntry.authProfileOverride?.trim()) {
     // Nothing the placer could take (every account cooled, or one stored under a provider alias): the first
     // available in the order, as the placer's own, so the turn still has an account.
-    written = order.find((profileId) => !isProfileInCooldown(store, profileId)) ?? order[0];
+    written = order.find((profileId) => !isProfileUnavailableForModel(store, profileId, modelId)) ?? order[0];
     sessionEntry.authProfileOverride = written;
     sessionEntry.authProfileOverrideSource = "auto";
     sessionEntry.authProfileOverrideCompactionCount = sessionEntry.compactionCount ?? 0;

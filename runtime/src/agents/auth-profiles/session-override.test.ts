@@ -184,4 +184,39 @@ describe("a chat keeps its account for life", () => {
       expect(sessionEntry).toMatchObject({ authProfileOverride: moved, authProfileOverrideSource: "auto" });
     });
   });
+
+  it("moves off an auto account whose per-model cooldown is active when modelId is provided (T-1213)", async () => {
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      await writeAnthropicStore(agentDir, {
+        "anthropic:d1": {
+          modelCooldowns: {
+            "claude-opus-5-5": { until: Date.now() + 60 * 60 * 1000, reason: "account_model_cooldown" },
+          },
+        },
+      });
+      const sessionEntry: SessionEntry = {
+        sessionId: "s1",
+        updatedAt: Date.now(),
+        authProfileOverride: "anthropic:d1",
+        authProfileOverrideSource: "auto",
+        authProfileOverrideCompactionCount: 0,
+        compactionCount: 0,
+      };
+
+      const moved = await resolveSessionAuthProfileOverride({
+        cfg: { auth: { order: { anthropic: [...ids] } } },
+        provider: "anthropic",
+        modelId: "claude-opus-5-5",
+        agentDir,
+        sessionEntry,
+        sessionStore: { "agent:main:main": sessionEntry },
+        sessionKey: "agent:main:main",
+      });
+      expect(moved).not.toBe("anthropic:d1");
+      expect(ids).toContain(moved);
+      expect(sessionEntry).toMatchObject({ authProfileOverride: moved, authProfileOverrideSource: "auto" });
+    });
+  });
 });
