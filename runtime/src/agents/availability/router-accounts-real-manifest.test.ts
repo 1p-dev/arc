@@ -409,7 +409,10 @@ describe("T-1206: router accounts remain routable and unpruned when subscription
       ).toBe(true);
 
       const route = resolveRoute({ cfg: {} as PlayerOneConfig, context: { poolId } });
-      expect(route.primary, `route primary pool=${poolId}`).toBe("google-gemini-cli/gemini-2.5-pro");
+      expect(route.primary, `route primary pool=${poolId}`).toEqual({
+        provider: "google-gemini-cli",
+        model: "gemini-2.5-pro",
+      });
       expect(route.fallbacks, `route fallbacks pool=${poolId}`).toContain("anthropic/claude-opus-5-5");
     }
 
