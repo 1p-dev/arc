@@ -38,7 +38,14 @@ function hasAllowedProtocol(value: string): boolean {
     return false;
   }
   // A bare scheme (`mailto:`) parses; it opens nothing and is refused.
-  return PROTOCOLS.includes(url.protocol) && url.href.length > url.protocol.length;
+  if (!PROTOCOLS.includes(url.protocol) || url.href.length <= url.protocol.length) return false;
+  // Require `scheme://` (forward slashes only) for hierarchical web schemes so
+  // scheme-without-slashes forms (`https:host`, `https:/path`, `https:\\host`)
+  // cannot pass validation or resolve relative to an `https:` page.
+  if (url.protocol === "https:" || url.protocol === "http:") {
+    if (!value.trim().toLowerCase().startsWith(`${url.protocol}//`)) return false;
+  }
+  return true;
 }
 
 /**
