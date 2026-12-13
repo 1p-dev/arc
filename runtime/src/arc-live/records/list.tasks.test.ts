@@ -37,7 +37,10 @@ const okOf = (answer: RecordsAnswer) => {
 const ask = (extra: Partial<Parameters<typeof listRecords>[0]> = {}) =>
   listRecords(
     { projectId: PROJECT, kind: "task", limit: 1000, offset: 0, newest: true, ...extra },
-    fakeSources({ workspaces: { [PROJECT]: [workspace] }, repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] } }),
+    fakeSources({
+      workspaces: { [PROJECT]: [workspace] },
+      repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] },
+    }),
   );
 
 describe("where a filed task's status puts it", () => {

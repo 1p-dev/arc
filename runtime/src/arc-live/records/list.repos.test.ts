@@ -61,7 +61,11 @@ afterEach(() => {
 const ask = (extra: Partial<Parameters<typeof listRecords>[0]> = {}, sourcesOptions = {}) =>
   listRecords(
     { projectId: PROJECT, kind: "decision", limit: 1000, offset: 0, ...extra },
-    fakeSources({ workspaces: { [PROJECT]: [workspace] }, repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] }, ...sourcesOptions }),
+    fakeSources({
+      workspaces: { [PROJECT]: [workspace] },
+      repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] },
+      ...sourcesOptions,
+    }),
   );
 
 const okOf = (answer: RecordsAnswer) => {
@@ -83,7 +87,11 @@ describe("arc.records.list over every records repo the arc names", () => {
     ]);
     expect(answer.items[0]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/1p-arc\/blob\//);
     expect(answer.items[2]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/arc-arc\/blob\//);
-    expect(answer).toMatchObject({ total: 4, totals: { "example-org/arc-records": 1, "example-org/company-records": 3 }, truncated: false });
+    expect(answer).toMatchObject({
+      total: 4,
+      totals: { "example-org/arc-records": 1, "example-org/company-records": 3 },
+      truncated: false,
+    });
     expect(answer).not.toHaveProperty("missing");
   });
 
@@ -187,7 +195,12 @@ describe("the marked list in an arc's map", () => {
       ),
     ).toEqual([
       { name: "Arc", owner: "example-org", repo: "arc-records", divisions: null },
-      { name: "Company", owner: "example-org", repo: "company-records", divisions: ["acme-abcdef012345", "brand-0000aaaa1111"] },
+      {
+        name: "Company",
+        owner: "example-org",
+        repo: "company-records",
+        divisions: ["acme-abcdef012345", "brand-0000aaaa1111"],
+      },
       { name: "media-records", owner: "example-org", repo: "media-records", divisions: null },
     ]);
   });
@@ -195,9 +208,9 @@ describe("the marked list in an arc's map", () => {
   it("is none without its mark, and ends at the first line that is not a list line", () => {
     expect(parseArcRecordRepos("- Arc: `example-org/arc-records`")).toBeNull();
     expect(
-      parseArcRecordRepos("<!-- records-repos -->\n- Arc: `example-org/arc-records`\n\n- Later: `example-org/company-records`")?.map(
-        (repo) => repo.repo,
-      ),
+      parseArcRecordRepos(
+        "<!-- records-repos -->\n- Arc: `example-org/arc-records`\n\n- Later: `example-org/company-records`",
+      )?.map((repo) => repo.repo),
     ).toEqual(["arc-records"]);
   });
 
@@ -214,12 +227,16 @@ describe("the marked list in an arc's map", () => {
         "- Folders: `example-org/company-records` `../x` `a/b` `__proto__` `ok-division`",
       ].join("\n"),
     );
-    expect(parsed).toEqual([{ name: "Folders", owner: "example-org", repo: "company-records", divisions: ["ok-division"] }]);
+    expect(parsed).toEqual([
+      { name: "Folders", owner: "example-org", repo: "company-records", divisions: ["ok-division"] },
+    ]);
   });
 
   it("keeps a shown name printable and short, and reads at most its cap of repos", () => {
     const [one] =
-      parseArcRecordRepos(`<!-- records-repos -->\n- Co\u0007mp‮any ${"x".repeat(100)}: \`example-org/company-records\``) ?? [];
+      parseArcRecordRepos(
+        `<!-- records-repos -->\n- Co\u0007mp‮any ${"x".repeat(100)}: \`example-org/company-records\``,
+      ) ?? [];
     let printable = true;
     for (const ch of one?.name ?? "") {
       printable &&= (ch.codePointAt(0) ?? 0) >= 0x20 && ch !== "\u202e";

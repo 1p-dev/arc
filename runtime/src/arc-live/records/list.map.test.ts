@@ -46,7 +46,10 @@ afterEach(() => {
 const ask = () =>
   listRecords(
     { projectId: PROJECT, kind: "task", limit: 1, offset: 0 },
-    fakeSources({ workspaces: { [PROJECT]: [workspace] }, repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] } }),
+    fakeSources({
+      workspaces: { [PROJECT]: [workspace] },
+      repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] },
+    }),
   );
 
 const okOf = (answer: RecordsAnswer) => {

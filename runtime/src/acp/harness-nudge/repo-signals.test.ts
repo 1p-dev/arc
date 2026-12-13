@@ -356,7 +356,9 @@ describe("extractTouchedReposFromCommand", () => {
 
     expect(extractTouchedReposFromCommand("cd /home/operator/repos/arc-arc && timeout 60 git pull")).toEqual([]);
     expect(
-      extractTouchedReposFromCommand('gh api "repos/example-org/records-arc/contents/arc-abcdef012345/tasks/T-1212.md"'),
+      extractTouchedReposFromCommand(
+        'gh api "repos/example-org/records-arc/contents/arc-abcdef012345/tasks/T-1212.md"',
+      ),
     ).toEqual([]);
     expect(extractTouchedReposFromCommand("gh pr diff 10 -R example-org/ops-arc")).toEqual([]);
     expect(extractTouchedReposFromCommand("git -C ~/repos/private-repo log -p -1")).toEqual([]);

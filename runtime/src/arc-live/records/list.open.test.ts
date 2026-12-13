@@ -37,7 +37,10 @@ const okOf = (answer: RecordsAnswer) => {
 const ask = (extra: Partial<Parameters<typeof listRecords>[0]> = {}) =>
   listRecords(
     { projectId: PROJECT, kind: "decision", limit: 1000, offset: 0, ...extra },
-    fakeSources({ workspaces: { [PROJECT]: [workspace] }, repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] } }),
+    fakeSources({
+      workspaces: { [PROJECT]: [workspace] },
+      repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] },
+    }),
   );
 
 describe("whether a decision is open", () => {
@@ -127,7 +130,12 @@ describe("arc.records.list's open decisions over several repos", () => {
   it("counts each repo's kept decisions in totals, and a repo tab reads its own settled a page at a time", async () => {
     write(
       path.join(workspace, "arc", "ARC.md"),
-      ["<!-- records-repos -->", "- Arc: `example-org/arc-records`", "- Company: `example-org/company-records`", ""].join("\n"),
+      [
+        "<!-- records-repos -->",
+        "- Arc: `example-org/arc-records`",
+        "- Company: `example-org/company-records`",
+        "",
+      ].join("\n"),
     );
     makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), {
       url: scpOrigin("example-org/arc-records.git"),

@@ -197,7 +197,9 @@ describe("createNodesTool Sidekick file actions", () => {
     const result = await tool.execute("call-1", { action: "fs_list", path: "/Users/operator/Documents" });
 
     const text = result?.content?.[0];
-    expect(text && "text" in text ? text.text : "").toContain("/Users/operator/Documents (in Documents (rw)): 1 entry.");
+    expect(text && "text" in text ? text.text : "").toContain(
+      "/Users/operator/Documents (in Documents (rw)): 1 entry.",
+    );
   });
 
   it("stats one path and reads a short file straight into the result", async () => {
@@ -246,7 +248,9 @@ describe("createNodesTool Sidekick file actions", () => {
         createDirs: true,
       },
     });
-    expect(result?.content).toEqual([{ type: "text", text: "Appended 11 bytes to /Users/operator/Documents/notes.txt." }]);
+    expect(result?.content).toEqual([
+      { type: "text", text: "Appended 11 bytes to /Users/operator/Documents/notes.txt." },
+    ]);
   });
 
   it("puts a long text file on disk and keeps a readable head in the transcript", async () => {
@@ -351,7 +355,9 @@ describe("createNodesTool Sidekick file actions", () => {
 
   it("never puts binary content in the transcript", async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d]).toString("base64");
-    answerWith({ "fs.read": { path: "/Users/operator/Documents/logo.png", encoding: "base64", content: png, size: 5 } });
+    answerWith({
+      "fs.read": { path: "/Users/operator/Documents/logo.png", encoding: "base64", content: png, size: 5 },
+    });
     const tool = createNodesTool();
 
     const result = await tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/logo.png" });
@@ -437,7 +443,9 @@ describe("createNodesTool Sidekick file actions", () => {
     answerWith({ "fs.read": { ok: false, error: { code: "SIDEKICK_TOOL_NOT_GRANTED", details: { tool: "files" } } } });
     const tool = createNodesTool();
 
-    await expect(tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/a.txt" })).rejects.toThrow(
+    await expect(
+      tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/a.txt" }),
+    ).rejects.toThrow(
       "Sidekick on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
     );
   });
@@ -449,7 +457,9 @@ describe("createNodesTool Sidekick file actions", () => {
     answerWith({ "fs.read": { ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } } });
     const tool = createNodesTool();
 
-    await expect(tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/a.txt" })).rejects.toThrow(
+    await expect(
+      tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/a.txt" }),
+    ).rejects.toThrow(
       "the user's Sidekick is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
   });
@@ -473,9 +483,9 @@ describe("createNodesTool Sidekick file actions", () => {
     gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: SIDEKICK_FS_TOO_LARGE"));
     const tool = createNodesTool();
 
-    await expect(tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/big.csv" })).rejects.toThrow(
-      "read a smaller range with offset/maxBytes",
-    );
+    await expect(
+      tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/big.csv" }),
+    ).rejects.toThrow("read a smaller range with offset/maxBytes");
   });
 
   it("says so when the computer is too old to serve files, and never invokes it", async () => {

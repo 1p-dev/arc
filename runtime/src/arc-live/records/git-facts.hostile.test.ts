@@ -50,7 +50,10 @@ describe("a hostile .git/config cannot stall the checkout search", () => {
     expect(value).toBeNull();
     expect(ms).toBeLessThan(100);
     // A URL of ordinary length still reads, trailing and leading slashes trimmed.
-    expect(remoteOwnerRepo("https://github.com//example-org/arc-records///")).toEqual({ owner: "example-org", repo: "arc-records" });
+    expect(remoteOwnerRepo("https://github.com//example-org/arc-records///")).toEqual({
+      owner: "example-org",
+      repo: "arc-records",
+    });
   });
 
   it("a config past 64 KiB is not read, so its checkout is not a checkout", async () => {

@@ -39,7 +39,11 @@ describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
     ["an empty path", scpOrigin(""), null],
     ["an empty host", ["git", ":example-org/arc-records.git"].join("@"), null],
     ["a space in the path", scpOrigin("1p dev/arc-arc.git"), null],
-    ["a trailing slash", "https://github.com/example-org/arc-records.git/", { owner: "example-org", repo: "arc-records" }],
+    [
+      "a trailing slash",
+      "https://github.com/example-org/arc-records.git/",
+      { owner: "example-org", repo: "arc-records" },
+    ],
     ["an encoded slash", "https://github.com/example-org%2Farc-records", { owner: "example-org", repo: "arc-records" }],
     ["a port", "ssh://git@github.com:22/example-org/arc-records.git", { owner: "example-org", repo: "arc-records" }], // pii-ok -- a git remote URL in a fixture, not an address
     ["an upper-case host", "HTTPS://GITHUB.COM/example-org/arc-records", { owner: "example-org", repo: "arc-records" }],
@@ -51,14 +55,21 @@ describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
   });
 
   it("names GitHub only for a GitHub host, whatever the user part holds", () => {
-    expect(githubOwnerRepo(scpOrigin("example-org/arc-records.git"))).toEqual({ owner: "example-org", repo: "arc-records" });
+    expect(githubOwnerRepo(scpOrigin("example-org/arc-records.git"))).toEqual({
+      owner: "example-org",
+      repo: "arc-records",
+    });
     expect(githubOwnerRepo(scpOrigin("example-org/arc-records.git", "a@b"))).toBeNull();
     expect(githubOwnerRepo(scpOrigin("example-org/arc-records.git", "git", "gitlab.com"))).toBeNull();
   });
 
   it("compares owner and repo without case", () => {
-    expect(sameRepository({ owner: "Example-Org", repo: "Arc-Records" }, { owner: "example-org", repo: "arc-records" })).toBe(true);
-    expect(sameRepository({ owner: "example-org", repo: "arc" }, { owner: "example-org", repo: "arc-records" })).toBe(false);
+    expect(
+      sameRepository({ owner: "Example-Org", repo: "Arc-Records" }, { owner: "example-org", repo: "arc-records" }),
+    ).toBe(true);
+    expect(sameRepository({ owner: "example-org", repo: "arc" }, { owner: "example-org", repo: "arc-records" })).toBe(
+      false,
+    );
   });
 });
 
