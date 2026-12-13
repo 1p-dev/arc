@@ -1,0 +1,58 @@
+# Identity / public-boundary scan on pull requests.
+#
+# Runs on GitHub-hosted ubuntu-24.04 with read-only contents permission and no
+# package install (pure Node.js, zero dependencies) so public fork PRs never
+# touch self-hosted runners and runs stay well under a minute.
+#
+# Scans the PR commit range (--range) while the initial public-tree sweep is in
+# flight; flips to whole-tree (--all --public-only) once the sweep completes.
+name: Identity scan
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Scan mode (range against main, or whole public tree)
+        type: choice
+        default: all
+        options:
+          - all
+          - range
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-scan-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  identity-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Run identity scan (PR range)
+        if: github.event_name == 'pull_request' || inputs.mode == 'range'
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # Default pull_request checkout is refs/pull/<n>/merge for both same-repo and fork PRs:
+            # HEAD^1 is the base commit and HEAD^2 is the exact PR head commit.
+            BASE="$(git rev-parse HEAD^1)"
+            HEAD="$(git rev-parse HEAD^2)"
+          else
+            git fetch --no-tags --filter=blob:none origin "+refs/heads/main:refs/remotes/origin/main"
+            BASE="$(git merge-base origin/main HEAD)"
+            HEAD="HEAD"
+          fi
+          node scripts/identity-scan.mjs --range "${BASE}..${HEAD}" --public-only
+
+      - name: Run identity scan (whole public tree)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'all'
+        run: node scripts/identity-scan.mjs --all --public-only
