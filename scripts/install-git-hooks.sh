@@ -12,9 +12,10 @@ ROOT="$(git rev-parse --show-toplevel)"
 # clone's secret scan ran at all.
 git -C "$ROOT" config core.hooksPath scripts/git-hooks
 
-chmod +x "$ROOT/scripts/git-hooks/pre-commit" "$ROOT/scripts/secret-scan.mjs" 2>/dev/null || true
+chmod +x "$ROOT/scripts/git-hooks/pre-commit" "$ROOT/scripts/secret-scan.mjs" "$ROOT/scripts/identity-scan.mjs" 2>/dev/null || true
 
 echo "Installed git hooks."
 echo "  core.hooksPath -> scripts/git-hooks (relative to each working tree)"
 echo "Try it:  node scripts/secret-scan.mjs --help"
-echo "Audit the whole repo:  node scripts/secret-scan.mjs --all"
+echo "         node scripts/identity-scan.mjs --help"
+echo "Audit the whole repo:  node scripts/secret-scan.mjs --all && node scripts/identity-scan.mjs --all --public-only"
