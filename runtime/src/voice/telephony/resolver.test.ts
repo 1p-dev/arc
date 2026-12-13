@@ -65,6 +65,7 @@ function deps(overrides: Partial<TelephonyResolverDeps> = {}): TelephonyResolver
     touchVoiceSession: vi.fn(),
     rebindVoiceSessionCall: vi.fn(),
     updateVoiceSessionMetadata: vi.fn(),
+    moveVoiceSessionToChat: vi.fn(),
     hasActiveVoiceCall: vi.fn(() => false),
     armVoiceSessionPreparationLease: vi.fn(),
     appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true, messageId: "m1" })),
@@ -72,6 +73,9 @@ function deps(overrides: Partial<TelephonyResolverDeps> = {}): TelephonyResolver
     insertCall: vi.fn(),
     bindCallProviderId: vi.fn(() => true),
     stampCallTurn: vi.fn(() => true),
+    updateCallSessionKey: vi.fn(() => true),
+    readOwnerPin: vi.fn(async () => undefined),
+    evaluateOwnerPinAttempt: vi.fn(async () => ({ status: "unset" as const, replacementText: "" })),
     ...overrides,
   };
 }

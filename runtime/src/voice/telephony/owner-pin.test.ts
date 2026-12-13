@@ -124,13 +124,19 @@ function liveResolverDeps(
   overrides: {
     now?: () => number;
     pin?: string;
-    notifyLockout?: ReturnType<typeof vi.fn>;
+    notifyLockout?: (params: {
+      kind: "call" | "hour";
+      at: number;
+      callerNumber?: string;
+      count: number;
+      lockedUntil?: number;
+    }) => Promise<void>;
     appendedEntries?: Array<Record<string, unknown>>;
   } = {},
 ): Partial<TelephonyResolverDeps> {
   const nowFn = overrides.now ?? (() => 1_700_000_000_000);
   const appended = overrides.appendedEntries ?? [];
-  const notifyLockout = overrides.notifyLockout ?? vi.fn(async () => {});
+  const notifyLockout = overrides.notifyLockout ?? (async () => {});
   return {
     now: nowFn,
     ensureChat: vi.fn(async () => ({ created: true, sessionId: "s-1" })),
@@ -219,7 +225,9 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       deps: d,
     });
     expect(turn1.kind).toBe("turn");
-    if (turn1.kind !== "turn") return;
+    if (turn1.kind !== "turn") {
+      return;
+    }
     expect(turn1.sessionKey).toBe("agent:main:voice:call-hold-1");
     expect(turn1.senderIsOwner).toBe(false);
     expect(hasActiveVoiceCall("agent:main:voice:call-hold-1")).toBe(true);
@@ -251,7 +259,9 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       deps: d,
     });
     expect(turn2.kind).toBe("turn");
-    if (turn2.kind !== "turn") return;
+    if (turn2.kind !== "turn") {
+      return;
+    }
     expect(turn2.sessionKey).toBe("agent:main:main");
     expect(turn2.senderIsOwner).toBe(true);
     expect(turn2.words).toBe(PIN_CONFIRMED_JOINED_MAIN_OUTCOME_LINE);
@@ -343,7 +353,9 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       deps: d,
     });
     expect(t1.kind).toBe("turn");
-    if (t1.kind !== "turn") return;
+    if (t1.kind !== "turn") {
+      return;
+    }
     // Verified right away on keypad, stayed in holding chat so browser call on main is untouched.
     expect(t1.sessionKey).toBe("agent:main:voice:call-keypad-1");
     expect(t1.senderIsOwner).toBe(true);
@@ -415,7 +427,9 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       deps: d,
     });
     expect(c2t3.kind).toBe("turn");
-    if (c2t3.kind !== "turn") return;
+    if (c2t3.kind !== "turn") {
+      return;
+    }
     expect(c2t3.senderIsOwner).toBe(false);
     expect(c2t3.words).toMatch(/^PIN checks are locked until \d{2}:\d{2}\.$/);
     expect(notifyLockout).toHaveBeenCalledTimes(2);
@@ -431,7 +445,9 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       deps: d,
     });
     expect(c3DuringLock.kind).toBe("turn");
-    if (c3DuringLock.kind !== "turn") return;
+    if (c3DuringLock.kind !== "turn") {
+      return;
+    }
     expect(c3DuringLock.senderIsOwner).toBe(false);
     expect(c3DuringLock.words).toMatch(/^PIN checks are locked until \d{2}:\d{2}\.$/);
 
@@ -488,7 +504,9 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       deps: d,
     });
     expect(unarmed.kind).toBe("turn");
-    if (unarmed.kind !== "turn") return;
+    if (unarmed.kind !== "turn") {
+      return;
+    }
     expect(unarmed.words).toBe("Wait, is [PIN] or [PIN] working?");
     expect(unarmed.message).not.toContain(PIN);
     expect(unarmed.message).not.toContain("four eight two nine one zero");

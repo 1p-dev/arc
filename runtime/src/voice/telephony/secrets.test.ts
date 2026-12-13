@@ -152,7 +152,7 @@ describe("telephony owner PIN in the vault", () => {
           sandboxed: false,
           passthrough: false,
         },
-        created.itemId,
+        { itemId: created.itemId, mode: "read" },
       ),
     ).rejects.toThrow();
 

@@ -242,7 +242,7 @@ function ownerPinItemMetadata(): VaultItemMetadata {
 }
 
 function readOwnerPinSetting(): OwnerPinSetting | undefined {
-  const raw = getPhoneLinesSetting<unknown>(OWNER_PIN_SETTING_KEY);
+  const raw = getPhoneLinesSetting(OWNER_PIN_SETTING_KEY);
   if (!raw || typeof raw !== "object") {
     return undefined;
   }

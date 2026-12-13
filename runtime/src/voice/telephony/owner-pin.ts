@@ -435,7 +435,7 @@ type LockoutSetting = { lockedUntil: number; setAt: number };
 
 /** Return the active 1-hour lockout expiry timestamp if currently locked, else undefined. */
 export function getOwnerPinLockedUntil(now: number = Date.now()): number | undefined {
-  const stored = getPhoneLinesSetting<LockoutSetting>(PIN_LOCKED_UNTIL_SETTING_KEY);
+  const stored = getPhoneLinesSetting(PIN_LOCKED_UNTIL_SETTING_KEY) as LockoutSetting | undefined;
   if (
     stored &&
     typeof stored.lockedUntil === "number" &&
@@ -664,7 +664,7 @@ export async function maybeSendMissingPinUpgradeNotice(
   overrides: Partial<UpgradeNoticeDeps> = {},
 ): Promise<{ sent: boolean; skippedReason?: string }> {
   const deps: UpgradeNoticeDeps = { ...DEFAULT_UPGRADE_NOTICE_DEPS, ...overrides };
-  if (deps.getSetting<{ sentAt?: number }>(PIN_UPGRADE_NOTICE_DONE_KEY)) {
+  if (deps.getSetting(PIN_UPGRADE_NOTICE_DONE_KEY)) {
     return { sent: false, skippedReason: "already-done" };
   }
   const hasOperatorNumbers = deps.listPhoneLines().some((line) => line.operatorNumbers.length > 0);

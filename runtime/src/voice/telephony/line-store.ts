@@ -870,7 +870,7 @@ export function updateCallSessionKey(providerCallId: string, sessionKey: string)
 // Neither ever stores a PIN value or any digit the caller spoke.
 
 /** Read one JSON setting from `phone_lines_settings`; undefined when absent or store unavailable. */
-export function getPhoneLinesSetting<T>(key: string): T | undefined {
+export function getPhoneLinesSetting(key: string): unknown {
   const s = open();
   if (!s) {
     return undefined;
@@ -882,7 +882,7 @@ export function getPhoneLinesSetting<T>(key: string): T | undefined {
     if (!row) {
       return undefined;
     }
-    return JSON.parse(row.value_json) as T;
+    return JSON.parse(row.value_json) as unknown;
   } catch (err) {
     log.warn(`phone lines setting "${key}" read failed: ${err instanceof Error ? err.message : String(err)}`);
     return undefined;

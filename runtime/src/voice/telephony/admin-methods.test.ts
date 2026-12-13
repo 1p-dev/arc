@@ -469,11 +469,9 @@ describe("phoneLines.pin.*", () => {
     const status = drive(createPhoneLinesPinStatusHandler());
     const set = drive(createPhoneLinesPinSetHandler());
     const clear = drive(createPhoneLinesPinClearHandler());
-    expect((await status({}, { connect: { scopes: ["operator.write"] } })).error?.code).toBe("phone_line_owner_only");
-    expect((await set({ pin: "482910" }, { connect: { scopes: ["operator.write"] } })).error?.code).toBe(
-      "phone_line_owner_only",
-    );
-    expect((await clear({}, null)).error?.code).toBe("phone_line_owner_only");
+    expect((await status({}, ["operator.write"])).error?.code).toBe("phone_line_owner_only");
+    expect((await set({ pin: "482910" }, ["operator.write"])).error?.code).toBe("phone_line_owner_only");
+    expect((await clear({}, undefined)).error?.code).toBe("phone_line_owner_only");
   });
 
   it("validates PIN rules, rejects mismatches, and never leaks the PIN in responses", async () => {
