@@ -266,7 +266,7 @@ async function seedMintedKeyAndLinkManagement(
 
     await instance.rpc("providers.connect", {
       provider: { id: "cliproxy", type: "cliproxy", baseUrl: `${fakeRouterUrl}/v1` },
-      label: "default",
+      profileLabel: "default",
       credentialRef: minted.ref,
     });
     await instance.rpc("routers.panel.setManagementKey", {
