@@ -311,6 +311,7 @@ How the runtime finds the search, voice, memory and flow components.
 | `PLAYER_ONE_APNS_RELAY_BASE_URL` | Push relay endpoint. |  | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_RELAY_TIMEOUT_MS` | Push relay request timeout. | from config | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_TEAM_ID` | Push notification team id. |  | `runtime/src/infra/push-apns.ts` |
+| `PLAYER_ONE_EXTRA_PROXY_HOSTS` | Comma-separated additional HTTPS hostnames allowed for Player One provider and trial proxies beside the built-in `providers.1p.dev`. Strict hostnames only (optional `:443`; no IP literals, wildcards, schemes, paths or userinfo); invalid entries are ignored with one warning line. Host-only (`isOutboundTrustEnvVarName`): refused in config `env.vars` and skill env. | unset (`providers.1p.dev` only) | `runtime/src/agents/providers/player-one-proxy-hosts.ts` |
 | `PLAYER_ONE_FCM_RELAY_ALLOW_HTTP` | Allow an unencrypted relay endpoint for Android notifications, on loopback only. | off | `runtime/src/infra/push-fcm.relay.ts` |
 | `PLAYER_ONE_FCM_RELAY_BASE_URL` | Relay endpoint for Android notifications. | from config | `runtime/src/infra/push-fcm.relay.ts` |
 | `PLAYER_ONE_FCM_RELAY_TIMEOUT_MS` | Android notification relay request timeout. | from config | `runtime/src/infra/push-fcm.relay.ts` |
