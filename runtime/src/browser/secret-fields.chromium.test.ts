@@ -326,6 +326,63 @@ const SHADOW_AND_SPA_HTML = `<!doctype html>
 </body>
 </html>`;
 
+/** R1-R3 node-replacement fixture: cloneNode-and-swap, React-style element recreation, and pre-probe Show swap. */
+const NODE_REPLACEMENT_HTML = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Node replacement secret fields</title></head>
+<body>
+  <div>
+    <input id="nr-plain" type="text" aria-label="Workspace name" placeholder="Workspace" />
+  </div>
+  <div id="nr-r1-wrap">
+    <input id="nr-r1-pw" type="password" aria-label="Clone key" placeholder="Paste clone key" />
+    <button id="nr-r1-show" type="button">Show clone</button>
+  </div>
+  <div id="nr-r2-wrap">
+    <input id="nr-r2-pw" type="password" aria-label="Recreated key" placeholder="Paste recreated key" />
+    <button id="nr-r2-recreate" type="button">Recreate key</button>
+  </div>
+  <div id="nr-r3-wrap">
+    <input id="nr-r3-pw" type="password" aria-label="Swapped key" placeholder="Paste swapped key" />
+    <button id="nr-r3-swap" type="button">Swap key</button>
+  </div>
+  <script>
+    // R1: toggle Show, then cloneNode(true) and replace the original input.
+    document.getElementById("nr-r1-show").addEventListener("click", () => {
+      const orig = document.getElementById("nr-r1-pw");
+      orig.type = "text";
+      const clone = orig.cloneNode(true);
+      clone.id = "nr-r1-clone";
+      orig.replaceWith(clone);
+    });
+    // R2: unmount password input and mount a fresh <input type="text"> with the value (React key change).
+    document.getElementById("nr-r2-recreate").addEventListener("click", () => {
+      const orig = document.getElementById("nr-r2-pw");
+      const val = orig.value;
+      const fresh = document.createElement("input");
+      fresh.id = "nr-r2-fresh";
+      fresh.type = "text";
+      fresh.setAttribute("aria-label", "Recreated key");
+      fresh.setAttribute("placeholder", "Paste recreated key");
+      fresh.value = val;
+      orig.replaceWith(fresh);
+    });
+    // R3: swap password input directly for a fresh <input type="text"> on Show before any probe.
+    document.getElementById("nr-r3-swap").addEventListener("click", () => {
+      const orig = document.getElementById("nr-r3-pw");
+      const val = orig.value;
+      const fresh = document.createElement("input");
+      fresh.id = "nr-r3-fresh";
+      fresh.type = "text";
+      fresh.setAttribute("aria-label", "Swapped key");
+      fresh.setAttribute("placeholder", "Paste swapped key");
+      fresh.value = val;
+      orig.replaceWith(fresh);
+    });
+  </script>
+</body>
+</html>`;
+
 /** Limit #1 & #2: heavy page (2000 nodes) with page's own MutationObserver and typing/scrolling workload. */
 const HEAVY_PAGE_HTML = `<!doctype html>
 <html>
@@ -388,6 +445,8 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           res.end(LABEL_PREFIX_HTML);
         } else if (pathname === "/shadow-spa") {
           res.end(SHADOW_AND_SPA_HTML);
+        } else if (pathname === "/node-replacement") {
+          res.end(NODE_REPLACEMENT_HTML);
         } else if (pathname === "/heavy") {
           res.end(HEAVY_PAGE_HTML);
         } else {
@@ -1066,6 +1125,71 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           expect(ariaJson).not.toContain(secret);
           expect(ariaJson).not.toContain(secret.slice(0, 8));
         }
+      } finally {
+        await tabPage?.close().catch(() => {});
+        await rawBrowser.close().catch(() => {});
+      }
+    }, 30_000);
+
+    it("mitigates DOM node replacement (R1 cloneNode-and-swap, R2 React-style recreate, R3 pre-probe swap) while keeping ordinary text unmasked", async () => {
+      const rawBrowser = await chromium.connectOverCDP(cdpUrl);
+      const markerUrl = `${fixtureUrl}node-replacement?case=r123`;
+      let tabPage: Awaited<ReturnType<ReturnType<typeof rawBrowser.contexts>[number]["newPage"]>> | undefined;
+      try {
+        const ctx = rawBrowser.contexts()[0] ?? (await rawBrowser.newContext());
+        tabPage = await ctx.newPage();
+        await tabPage.goto(markerUrl);
+
+        const r1Key = ["sk", "test", "r1clone99887766554433221100aabb"].join("-"); // secret-scan-ok: synthetic test key
+        const r2Key = ["AIza", "SyR2Recreate0123456789abcdefghijk"].join(""); // secret-scan-ok: synthetic test key
+        const r3Key = "99887766554433221100ffeeddccbbaa99887766"; // secret-scan-ok: synthetic test key
+        const ordinaryValue = "ordinary-workspace-label";
+
+        // Fill ordinary field + R3 (pre-probe operator swap) BEFORE any agent call touches this tab.
+        await tabPage.fill("#nr-plain", ordinaryValue);
+        await tabPage.fill("#nr-r3-pw", r3Key);
+        await tabPage.click("#nr-r3-swap");
+        expect(await tabPage.getAttribute("#nr-r3-fresh", "type")).toBe("text");
+
+        const pages = await listPagesViaPlaywright({ cdpUrl });
+        const nrTab = pages.find((p) => p.url === markerUrl);
+        expect(nrTab?.targetId).toBeDefined();
+        const nrTargetId = nrTab!.targetId;
+
+        // R1: agent types into password input, then Show clones and replaces the DOM node.
+        await typeViaPlaywright({ cdpUrl, targetId: nrTargetId, selector: "#nr-r1-pw", text: r1Key });
+        await clickViaPlaywright({ cdpUrl, targetId: nrTargetId, selector: "#nr-r1-show" });
+        expect(await tabPage.getAttribute("#nr-r1-clone", "type")).toBe("text");
+
+        // R2: agent types into password input, then page recreates a fresh <input type="text"> with the value.
+        await typeViaPlaywright({ cdpUrl, targetId: nrTargetId, selector: "#nr-r2-pw", text: r2Key });
+        await clickViaPlaywright({ cdpUrl, targetId: nrTargetId, selector: "#nr-r2-recreate" });
+        expect(await tabPage.getAttribute("#nr-r2-fresh", "type")).toBe("text");
+
+        // Confirm raw AI snapshot really exposes all three replaced plaintext inputs.
+        const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: nrTargetId });
+        for (const secret of [r1Key, r2Key, r3Key]) {
+          expect(rawAi.snapshot).toContain(secret);
+        }
+
+        const probe: SecretFieldProbe = async (refs, tab, texts) =>
+          (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? nrTargetId, refs, texts })).details;
+        const maskedAi = await maskSecretValues(rawAi.snapshot, probe, nrTargetId);
+        const aria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: nrTargetId });
+        const ariaJson = JSON.stringify(aria);
+
+        for (const secret of [r1Key, r2Key, r3Key]) {
+          expect(maskedAi.snapshot).not.toContain(secret);
+          expect(maskedAi.snapshot).not.toContain(secret.slice(0, 8));
+          expect(maskedAi.snapshot).not.toContain(secret.slice(-8));
+          expect(ariaJson).not.toContain(secret);
+          expect(ariaJson).not.toContain(secret.slice(0, 8));
+          expect(ariaJson).not.toContain(secret.slice(-8));
+        }
+
+        // Ordinary text in a non-secret field that never matched a secret stays unmasked.
+        expect(maskedAi.snapshot).toContain(ordinaryValue);
+        expect(ariaJson).toContain(ordinaryValue);
       } finally {
         await tabPage?.close().catch(() => {});
         await rawBrowser.close().catch(() => {});

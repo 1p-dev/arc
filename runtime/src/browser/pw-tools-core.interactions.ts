@@ -248,7 +248,7 @@ export async function typeViaPlaywright(opts: {
     } else {
       await locator.fill(text, { timeout });
     }
-    if (preMarked === null) {
+    if (preMarked !== false) {
       await tryMarkSecretField();
     }
     if (opts.submit) {
@@ -311,7 +311,7 @@ export async function fillFormViaPlaywright(opts: {
     const preMarked = await tryMarkSecretField();
     try {
       await locator.fill(value, { timeout });
-      if (preMarked === null) {
+      if (preMarked !== false) {
         await tryMarkSecretField();
       }
     } catch (err) {
