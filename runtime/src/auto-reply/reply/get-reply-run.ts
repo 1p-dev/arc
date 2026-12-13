@@ -322,7 +322,13 @@ export async function runPreparedReply(
   // answers, the stored one belongs to the model the chat selected.
   let turnThinkLevel: ThinkLevel | undefined = directives.hasThinkDirective ? directives.thinkLevel : undefined;
   // Extract first-token think hint from the user body (external_user turns only).
-  if (!resolvedThinkLevel && prefixedBodyBase && allowTextCommands && !isNonUserReplyTurn(ctx, opts)) {
+  if (
+    !resolvedThinkLevel &&
+    prefixedBodyBase &&
+    allowTextCommands &&
+    !isNonUserReplyTurn(ctx, opts) &&
+    ctx.UiResponse === undefined
+  ) {
     const parts = prefixedBodyBase.split(/\s+/);
     const maybeLevel = normalizeThinkLevel(parts[0]);
     if (maybeLevel && (maybeLevel !== "xhigh" || supportsXHighThinking(provider, model))) {
