@@ -302,7 +302,7 @@ describe("the census names one owner for every store", () => {
       return fs.existsSync(config) ? Object.keys(JSON.parse(fs.readFileSync(config, "utf8")) as object) : [];
     });
     const seed = Object.keys(
-      JSON.parse(fs.readFileSync(path.join(repoRoot, "ops", "deploy", "1p.json"), "utf8")) as object,
+      JSON.parse(fs.readFileSync(path.join(repoRoot, "deploy", "1p.json"), "utf8")) as object,
     );
     const missing = [...new Set([...schemaKeys, ...fixtureKeys, ...seed])].filter((key) => !censusConfigEntry(key));
     expect(missing).toEqual([]);
