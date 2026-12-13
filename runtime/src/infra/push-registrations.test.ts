@@ -11,6 +11,7 @@ import {
   STALE_AFTER_DAYS,
 } from "./device-pairing.js";
 import { checkPushToken } from "./push-apps.js";
+import { loadApnsRegistration, registerApnsRegistration, registerApnsToken } from "./push-apns.js";
 import {
   listPushRegistrations,
   peekPushRegistrationCount,
@@ -304,6 +305,96 @@ describe("a registration never outlives its pairing", () => {
     const { forgotten } = await forgetStaleDevices({ connectedDeviceIds: [], now: longAfter, baseDir });
     expect(forgotten).toEqual(["phone-1"]);
     expect(await listPushRegistrations(baseDir)).toEqual([]);
+  });
+
+  it("clears direct and relay APNs registrations when a paired device is removed, forgotten, revoked, or swept", async () => {
+    await pair("phone-1");
+    await pair("phone-2");
+    await registerApnsToken({
+      nodeId: "phone-1",
+      token: APNS_A,
+      topic: "dev.1p.sidekick",
+      environment: "production",
+      baseDir,
+    });
+    await registerApnsRegistration({
+      nodeId: "phone-2",
+      transport: "relay",
+      relayHandle: "relay-handle-2",
+      sendGrant: "send-grant-2", // secret-scan-ok: test fixture
+      installationId: "install-2",
+      topic: "dev.1p.sidekick",
+      environment: "production",
+      distribution: "official",
+      baseDir,
+    });
+
+    await removePairedDevice("phone-1", baseDir);
+    expect(await loadApnsRegistration("phone-1", baseDir)).toBeNull();
+    expect(await loadApnsRegistration("phone-2", baseDir)).not.toBeNull();
+
+    // Non-revoking removal (forget / self-unpair) clears relay APNs registration too.
+    await removePairedDevice("phone-2", baseDir, { revoke: false });
+    expect(await loadApnsRegistration("phone-2", baseDir)).toBeNull();
+
+    // Token revocation clears APNs registration.
+    await pair("phone-3");
+    await registerApnsToken({
+      nodeId: "phone-3",
+      token: APNS_B,
+      topic: "dev.1p.sidekick",
+      environment: "sandbox",
+      baseDir,
+    });
+    expect(await revokeDeviceToken({ deviceId: "phone-3", role: "operator", baseDir })).not.toBeNull();
+    expect(await loadApnsRegistration("phone-3", baseDir)).toBeNull();
+
+    // Stale sweep clears APNs registration.
+    await pair("phone-4");
+    await registerApnsToken({
+      nodeId: "phone-4",
+      token: APNS_C,
+      topic: "dev.1p.sidekick",
+      environment: "sandbox",
+      baseDir,
+    });
+    const longAfter = Date.now() + (STALE_AFTER_DAYS + 1) * 24 * 60 * 60 * 1000;
+    const { forgotten } = await forgetStaleDevices({ connectedDeviceIds: [], now: longAfter, baseDir });
+    expect(forgotten).toEqual(["phone-4"]);
+    expect(await loadApnsRegistration("phone-4", baseDir)).toBeNull();
+
+    // Replacing a reinstalled device on approval clears the retired device's APNs registration.
+    const originalReq = await requestDevicePairing(
+      {
+        deviceId: "phone-5-old",
+        publicKey: "public-key-phone-5-old",
+        machineId: "machine-phone-5",
+        role: "operator",
+        scopes: ["operator.write"],
+      },
+      baseDir,
+    );
+    await approveDevicePairing(originalReq.request.requestId, baseDir);
+    await registerApnsToken({
+      nodeId: "phone-5-old",
+      token: APNS_A,
+      topic: "dev.1p.sidekick",
+      environment: "production",
+      baseDir,
+    });
+    const reinstallReq = await requestDevicePairing(
+      {
+        deviceId: "phone-5-new",
+        publicKey: "public-key-phone-5-new",
+        machineId: "machine-phone-5",
+        role: "operator",
+        scopes: ["operator.write"],
+      },
+      baseDir,
+    );
+    const approved = await approveDevicePairing(reinstallReq.request.requestId, { replace: true }, baseDir);
+    expect(approved?.status === "approved" && approved.replaced).toEqual(["phone-5-old"]);
+    expect(await loadApnsRegistration("phone-5-old", baseDir)).toBeNull();
   });
 });
 

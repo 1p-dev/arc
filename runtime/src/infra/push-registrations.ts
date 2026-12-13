@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { createAsyncLock, readJsonFile, resolvePairingPaths, writeJsonAtomic } from "./pairing-files.js";
+import { clearApnsRegistration } from "./push-apns.js";
 import { isPushAppId, isPushKind, type PushAppId, type PushKind } from "./push-apps.js";
 import { removeVoipTokensForDevices, removeVoipTokensOfOtherUsers } from "./push-voip-tokens.js";
 
@@ -401,9 +402,21 @@ export async function unregisterPushToken(params: {
   });
 }
 
+async function clearApnsRegistrationsForDevices(deviceIds: Iterable<string>, baseDir?: string): Promise<void> {
+  const results = await Promise.allSettled(
+    [...deviceIds].map(async (deviceId) => await clearApnsRegistration(deviceId, baseDir)),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+  }
+}
+
 /**
  * Every removal path for a paired device owes the store this call. Returns how
- * many phone tokens went. Live Activities and VoIP tokens (`push-voip-tokens.ts`) go with them.
+ * many phone tokens went. Live Activities, VoIP tokens (`push-voip-tokens.ts`),
+ * and APNs wake/push registrations (`push-apns.ts`) go with them.
  */
 export async function removePushRegistrationsForDevices(
   deviceIds: Iterable<string>,
@@ -413,9 +426,10 @@ export async function removePushRegistrationsForDevices(
   if (gone.size === 0) {
     return 0;
   }
-  // Both files, each whatever the other does: a failure on one must not leave the other's tokens behind.
-  const [voip, own] = await Promise.allSettled([
+  // All three stores, each whatever the others do: a failure on one must not leave another's tokens behind.
+  const [voip, apns, own] = await Promise.allSettled([
     removeVoipTokensForDevices(gone, baseDir),
+    clearApnsRegistrationsForDevices(gone, baseDir),
     withLock(async () => {
       const store = await loadPushStore(baseDir);
       const kept = store.registrations.filter((row) => !gone.has(row.deviceId));
@@ -432,6 +446,9 @@ export async function removePushRegistrationsForDevices(
   }
   if (voip.status === "rejected") {
     throw voip.reason;
+  }
+  if (apns.status === "rejected") {
+    throw apns.reason;
   }
   return own.value;
 }
