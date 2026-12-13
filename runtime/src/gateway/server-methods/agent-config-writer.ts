@@ -55,14 +55,14 @@ export function isOperatorCaller(client: GatewayClient | null | undefined): bool
  *
  * Enforces the owner flag at the RPC boundary for money/payer mutations
  * (`pools.*` writes, `onboard.auth.remove`, T-1208):
- * - refuses agents, loopback `gateway-client` tools, local runtime capabilities,
- *   software platform callers, outside/downloaded apps, and missing clients
- *   (`isOperatorCaller`);
- * - refuses non-owner API keys (`apiKeyCaller` without `mcp.owner`);
+ * - refuses agents, loopback `gateway-client` tools, all API keys (which
+ *   connect as `gateway-client`, plus defence-in-depth `apiKeyCaller` check),
+ *   local runtime capabilities, software platform callers, outside/downloaded
+ *   apps, and missing clients (`isOperatorCaller`);
  * - allows this installation's own apps minted by the owner (`appIsTheOperator`);
  * - requires `role === "operator"` (when set) and `operator.admin` scope on
- *   every other connection so a write-only device or key cannot change which
- *   accounts pay or disconnect a provider.
+ *   every other connection so a write-only device cannot change which accounts
+ *   pay or disconnect a provider.
  */
 export function isOwnerOperatorCaller(client: GatewayClient | null | undefined): boolean {
   if (!isOperatorCaller(client)) {

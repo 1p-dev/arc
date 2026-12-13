@@ -5,9 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfigCache } from "../../config/config.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
-import { type AccountPool, readAccountPool, writeAccountPool } from "../routing/pools-store.js";
-import { closeRoutingStore } from "../routing/store.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  isRoutingStorePoolsLost,
+  resetRoutingDbDegradedWarnForTests,
+} from "../routing/pool-fence-seen.js";
+import { readPoolMembershipMarker, reconcilePoolMembership } from "../routing/pool-membership.js";
+import {
+  type AccountPool,
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  readAccountPool,
+  writeAccountPool,
+} from "../routing/pools-store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
 import { checkOutsideTurnToolCall } from "./policy/outside-turn-gate.js";
 import { createProjectGetTool } from "./project-get.js";
 import { runRoutingPoolAction } from "./routing-pools.js";
@@ -709,6 +724,166 @@ describe("routing tool set_pool_placement", () => {
         process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
       }
       clearConfigCache();
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("raises a confirm card instead of writing directly on a scheduled-job operator turn (M7)", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-scheduled-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    closeRoutingStore();
+    try {
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:default"],
+        strategy: { kind: "inherit" },
+      });
+      const rpc = vi.fn(async () => ({ ok: true }));
+      const askAccess = vi.fn(async () => ({
+        ok: true as const,
+        message: "Waiting for operator confirmation.",
+        requestId: "req-g1-scheduled",
+        question: "Main asks to set account placement for account pool G1 to fill.",
+        alreadyAsked: false,
+      }));
+      const res = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: "g1", placement: "fill" },
+        {
+          sessionKey: operatorTurn.sessionKey,
+          operatorDeviceTurn: {
+            sessionKey: operatorTurn.sessionKey,
+            origin: { origin: "operator", passedOn: false, scheduledJobs: ["daily-brief"] },
+          },
+          rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+          askAccess: askAccess as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+        },
+      );
+      expect(res).toMatchObject({
+        status: "pending",
+        requiresConfirmation: true,
+        requestId: "req-g1-scheduled",
+        poolId: "g1",
+        placement: "fill",
+      });
+      expect(rpc).not.toHaveBeenCalled();
+      expect(askAccess).toHaveBeenCalledTimes(1);
+      expect(readAccountPool("g1")?.placement).toBeUndefined();
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("holds pre-loss named-pool accounts out of Default when set_pool_placement runs during routing.db loss (#1119)", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-loss-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    process.env.PLAYER_ONE_AGENT_DIR = tempDir;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    clearRuntimeAuthProfileStoreSnapshots();
+    resetRoutingDbDegradedWarnForTests();
+    closeRoutingStore();
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(join(tempDir, "1p.db"));
+    const dbPath = join(tempDir, "routing.db");
+    setRoutingDbPathForTests(dbPath);
+    try {
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:acct-a": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "tok-a",
+            refresh: "ref-a",
+            expires: Date.now() + 3_600_000,
+          },
+          "anthropic:g1": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "tok-g1",
+            refresh: "ref-g1",
+            expires: Date.now() + 3_600_000,
+          },
+        },
+      };
+      writeFileSync(join(tempDir, "auth-profiles.json"), JSON.stringify(store), "utf8");
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:acct-a"],
+        strategy: { kind: "inherit" },
+      });
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:g1"],
+        strategy: { kind: "inherit" },
+      });
+      expect(isPoolFenceSeen()).toBe(true);
+
+      // Simulate routing.db loss and empty recreation on a fenced install.
+      closeRoutingStore();
+      rmSync(dbPath, { force: true });
+      rmSync(`${dbPath}-wal`, { force: true });
+      rmSync(`${dbPath}-shm`, { force: true });
+      setRoutingDbPathForTests(dbPath);
+      expect(isRoutingStoreAvailable()).toBe(false);
+      expect(isRoutingStorePoolsLost()).toBe(true);
+
+      const res = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: DEFAULT_ACCOUNT_POOL_ID, placement: "fill" },
+        {
+          sessionKey: operatorTurn.sessionKey,
+          operatorDeviceTurn: operatorTurn,
+        },
+      );
+      expect(res).toMatchObject({ status: "ok", poolId: DEFAULT_ACCOUNT_POOL_ID, placement: "fill" });
+      expect(isRoutingStoreAvailable()).toBe(true);
+      expect(readPoolMembershipMarker()).toBeDefined();
+      expect(
+        reconcilePoolMembership({
+          candidates: [{ id: "anthropic:acct-a" }, { id: "anthropic:g1" }],
+        }),
+      ).toEqual({ seeded: false, placed: [] });
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder ?? []).toEqual([]);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.placement).toBe("fill");
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      closeRoutingStore();
+      closePlayerOneDb();
+      setRoutingDbPathForTests(null);
+      setPlayerOneDbPathForTests(null);
+      resetRoutingDbDegradedWarnForTests();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
       rmSync(tempDir, { recursive: true, force: true });
     }
   });

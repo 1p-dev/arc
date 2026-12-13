@@ -191,6 +191,13 @@ describe("owner-flag gate on pools.* writes and onboard.auth.remove (T-1208)", (
       },
       internal: { localRuntimeCapability: { capabilityId: "cap_1" } },
     } as unknown as GatewayClient,
+    "non-operator role (role='node') with CLI id and admin scope": {
+      connect: {
+        role: "node",
+        scopes: [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE],
+        client: { id: GATEWAY_CLIENT_IDS.CLI, displayName: "Node" },
+      },
+    } as unknown as GatewayClient,
     "missing client (null)": null,
   };
 
