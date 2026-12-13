@@ -1,4 +1,9 @@
-import { type AppMarkedClient, appTurnIsOutside } from "../../apps/permissions/index.js";
+import {
+  appCallProject,
+  appConnectionOf,
+  type AppMarkedClient,
+  appTurnIsOutside,
+} from "../../apps/permissions/index.js";
 import { hasOwnerApiKeyScope } from "../../canon/api-key-scopes.js";
 import { readFlowRunStarterOrigin } from "../../flowdown/builds/maker-origin.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
@@ -41,12 +46,18 @@ export function gatewayRuntimeParams(
     __startedByApp: _runtimeOnly,
     __starterOrigin: _starterOnly,
     __artifactAllowed: _artifactOnly,
+    __appProjectId: _appProjectOnly,
     ...rest
   } = params ?? {};
   // An app whose turns are outside (`appTurnIsOutside`), as the connect handler marked it (`client.internal.app`), never
   // as the caller says. This installation's own apps act as the owner, so their runs start as the operator's do.
   if (appTurnIsOutside(client)) {
-    return { ...rest, __startedByApp: true };
+    const app = appConnectionOf(client);
+    return {
+      ...rest,
+      __startedByApp: true,
+      ...(app ? { __appProjectId: appCallProject(app) } : {}),
+    };
   }
   // A non-owner API key (without `mcp.owner`) or software platform caller starting a flow run cannot borrow an
   // operator-built flow's owner flag.

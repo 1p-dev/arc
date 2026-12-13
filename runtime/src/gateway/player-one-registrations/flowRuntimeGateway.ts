@@ -64,7 +64,8 @@ import {
   validateUrgentReason,
 } from "../../notifications/index.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
-import { projectMembershipSet } from "../../projects/store.js";
+import { flowProjectEntityId, listProjectsForEntity, projectMembershipSet } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { isMailApiUrl, wrapExternalContent } from "../../security/external-content.js";
 /**
  * The half of the Flowdown runtime gateway that needs the plugin api:
@@ -457,26 +458,53 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     if (!invocation.ok) {
       throw new Error(`${invocation.code}: ${invocation.message}`);
     }
+    const isOwner = params.__artifactAllowed === true;
     const parentRunId = typeof params.parentRunId === "string" ? params.parentRunId : null;
     const starterCap = flowRunStarterOrigin(params);
     // An owner's explicit-artifact run has no build row; stamp starterOrigin "operator" so its
     // grant stays unrestricted on start and resume (unless a restricted parent caps it).
     const ownerExplicitArtifact =
-      !build &&
-      params.artifact !== undefined &&
-      params.artifact !== null &&
-      params.__artifactAllowed === true &&
-      starterCap === null;
+      !build && params.artifact !== undefined && params.artifact !== null && isOwner && starterCap === null;
+    const requestedProjectId =
+      typeof params.projectId === "string" && params.projectId.trim() ? params.projectId.trim() : undefined;
+    const requestedAgentId =
+      typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : undefined;
+    const appProjectId =
+      typeof params.__appProjectId === "string" && params.__appProjectId.trim()
+        ? params.__appProjectId.trim()
+        : undefined;
+
+    // On a sealed build, a non-owner cannot redirect `flowPath` to another folder's
+    // bindings, nor claim an arbitrary `projectId` or `agentId` outside what the
+    // build and caller may use (T-1208).
+    const resolvedProjectId = isOwner
+      ? requestedProjectId
+      : resolveNonOwnerFlowProjectId({
+          build,
+          workspaceId,
+          flowName,
+          requestedProjectId,
+          appProjectId,
+        });
+    const resolvedAgentId = isOwner
+      ? requestedAgentId
+      : resolveNonOwnerFlowAgentId({
+          build,
+          requestedAgentId,
+          scopeProjectId: resolvedProjectId ?? appProjectId,
+        });
+    const resolvedFlowPath = isOwner && typeof params.flowPath === "string" ? params.flowPath : build?.flowPath;
+
     const run = await startArtifactRun({
       workspaceId,
       flowName,
-      projectId: typeof params.projectId === "string" ? params.projectId : undefined,
+      projectId: resolvedProjectId,
       artifact: (params.artifact ?? build?.artifact) as any,
       shape: build?.shape,
       input,
       invocationReason: invocation.reason,
-      agentId: typeof params.agentId === "string" ? params.agentId : undefined,
-      flowPath: typeof params.flowPath === "string" ? params.flowPath : build?.flowPath,
+      agentId: resolvedAgentId,
+      flowPath: resolvedFlowPath,
       parentRunId,
       callerStep: typeof params.callerStep === "string" ? params.callerStep : null,
       gatewayUrl: typeof params.gatewayUrl === "string" ? params.gatewayUrl : undefined,
@@ -1353,6 +1381,65 @@ function callerMayStartOwnArtifact(client?: FlowGatewayClient | null): boolean {
     !isPlatformCallerClient(client) &&
     isOperatorCaller(client as Parameters<typeof isOperatorCaller>[0])
   );
+}
+
+function resolveNonOwnerFlowProjectId(params: {
+  build: ReturnType<typeof getFlowBuild>;
+  workspaceId: string;
+  flowName: string;
+  requestedProjectId?: string;
+  appProjectId?: string;
+}): string | undefined {
+  const { build, workspaceId, flowName, requestedProjectId, appProjectId } = params;
+  if (requestedProjectId && appProjectId && requestedProjectId !== appProjectId) {
+    throw new Error("flow_project_not_allowed: caller may not start this flow in another project.");
+  }
+  if (build?.executionProjectId) {
+    if (requestedProjectId && requestedProjectId !== build.executionProjectId) {
+      throw new Error("flow_project_not_allowed: projectId does not match the build's sealed project.");
+    }
+    if (appProjectId && appProjectId !== build.executionProjectId) {
+      throw new Error("flow_project_not_allowed: caller may not start a build sealed to another project.");
+    }
+    return build.executionProjectId;
+  }
+  const memberships = listProjectsForEntity("flow", flowProjectEntityId(workspaceId, flowName));
+  const allowedProjects = memberships.length > 0 ? memberships.map((m) => m.id) : [DEFAULT_PROJECT_ID];
+  if (requestedProjectId) {
+    if (!allowedProjects.includes(requestedProjectId)) {
+      throw new Error("flow_project_not_allowed: projectId is not allowed for this flow.");
+    }
+    return requestedProjectId;
+  }
+  if (appProjectId) {
+    if (!allowedProjects.includes(appProjectId)) {
+      throw new Error("flow_project_not_allowed: caller may not start a flow outside its project.");
+    }
+    return appProjectId;
+  }
+  return undefined;
+}
+
+function resolveNonOwnerFlowAgentId(params: {
+  build: ReturnType<typeof getFlowBuild>;
+  requestedAgentId?: string;
+  scopeProjectId?: string;
+}): string | undefined {
+  const { build, requestedAgentId, scopeProjectId } = params;
+  if (!requestedAgentId) {
+    return undefined;
+  }
+  const allowedByBuild = new Set(["main", DEFAULT_RAW_LLM_AGENT_ID, ...(build?.artifact?.runtimeAgents ?? [])]);
+  if (!allowedByBuild.has(requestedAgentId)) {
+    throw new Error("flow_agent_not_allowed: agentId is not declared by this build.");
+  }
+  if (scopeProjectId && requestedAgentId !== DEFAULT_RAW_LLM_AGENT_ID) {
+    const agentProjects = listProjectsForEntity("agent", requestedAgentId);
+    if (agentProjects.length > 0 && !agentProjects.some((p) => p.id === scopeProjectId)) {
+      throw new Error("flow_agent_not_allowed: agentId is not available in this project.");
+    }
+  }
+  return requestedAgentId;
 }
 function register(api: PlayerOnePluginApi, method: string, handler: FlowRuntimeMethodHandler): void {
   api.registerGatewayMethod(method, (async ({ params, respond, client }) => {

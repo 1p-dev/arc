@@ -44,6 +44,10 @@ import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-upload
 import { hasReadingSurface } from "../../sessions/surface-presence.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
+import {
+  recordOperatorParticipation,
+  shouldRecordHostedChatAppendParticipation,
+} from "../../sidebar/operator-participation.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
@@ -384,6 +388,13 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
           // always reserved.
           steerMode: hostedOwner ? "interrupt" : "defer",
         });
+        if (shouldRecordHostedChatAppendParticipation({ hostedOwner, client })) {
+          void recordOperatorParticipation({ sessionKey, agentId, client }).catch((error: unknown) => {
+            context.logGateway.warn(
+              `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          });
+        }
         respond(true, {
           ok: true,
           deliveryId: receipt.deliveryId,
