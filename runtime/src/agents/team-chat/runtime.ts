@@ -67,6 +67,7 @@ import { resolveSubagentReach } from "../subagent-reach.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
 import { askForAccess } from "../tools/permission-request-tool.js";
+import { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } from "../tools/policy/outside-turn-gate.js";
 import { raiseTakeOnApprovalCard, TAKE_ON_CARD_BUSY, takeOnCardWaiting } from "../tools/policy/take-on-card.js";
 import {
   diskHoldFields,
@@ -480,6 +481,16 @@ export function createAgentChatRuntime(
         return jsonResult({ status: "error", error: readHandOver.message });
       }
       handOver = isEmptyHandOver(readHandOver.value) ? undefined : readHandOver.value;
+      if (
+        handOver &&
+        (context.outsideTurn || context.senderOrigin.sessionRefused === true || context.senderOrigin.unreadable === true)
+      ) {
+        return jsonResult({
+          status: "forbidden",
+          code: OUTSIDE_TURN_ERROR_CODE,
+          error: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+      }
       // The team the new session joins (arc) and its role, refused by shape
       // before anything is created, as the hand-over above.
       const arcStart = parseArcStart(args);
