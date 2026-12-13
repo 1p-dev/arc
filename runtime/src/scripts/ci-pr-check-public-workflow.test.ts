@@ -1,0 +1,226 @@
+/**
+ * Pins the GitHub-hosted public PR/main check (`.github/workflows/pr-check-public.yml`),
+ * its README Checks badge (Q7), and the staged `arc-private` workflow copies under
+ * `ops/ci-runner/arc-private-workflows/` (open-source plan step 5, T-1213, Mai N3).
+ */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { parse, parseDocument } from "yaml";
+
+const repoRoot = [process.cwd(), dirname(fileURLToPath(import.meta.url))]
+  .flatMap((location) => [
+    location,
+    resolve(location, ".."),
+    resolve(location, "../.."),
+    resolve(location, "../../.."),
+  ])
+  .find((location) => existsSync(resolve(location, ".github/workflows")));
+if (!repoRoot) throw new Error("could not resolve the repository root");
+
+const PUBLIC_CI_PATH = resolve(repoRoot, ".github/workflows/pr-check-public.yml");
+const ARC_PRIVATE_DIR = resolve(repoRoot, "ops/ci-runner/arc-private-workflows");
+const ARC_PRIVATE_WORKFLOWS = join(ARC_PRIVATE_DIR, ".github/workflows");
+
+type WorkflowStep = {
+  name?: string;
+  uses?: string;
+  with?: Record<string, unknown>;
+  run?: string;
+  if?: string;
+};
+
+type WorkflowJob = {
+  "runs-on"?: unknown;
+  uses?: string;
+  if?: string;
+  "timeout-minutes"?: number;
+  steps?: WorkflowStep[];
+};
+
+type Workflow = {
+  on?: unknown;
+  permissions?: Record<string, string>;
+  concurrency?: { group?: string; "cancel-in-progress"?: unknown };
+  env?: Record<string, string>;
+  jobs?: Record<string, WorkflowJob>;
+};
+
+const INJECTION_RE = /\$\{\{\s*(github\.event\.|inputs\.|github\.head_ref)/;
+
+function triggerNames(workflow: Workflow): string[] {
+  const on = workflow.on;
+  if (typeof on === "string") return [on];
+  if (Array.isArray(on)) return on.map(String);
+  return on && typeof on === "object" ? Object.keys(on) : [];
+}
+
+describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
+  const text = readFileSync(PUBLIC_CI_PATH, "utf8");
+  const workflow = parse(text) as Workflow;
+  const jobs = Object.entries(workflow.jobs ?? {});
+
+  it("parses cleanly as YAML with pull_request, push to main, and workflow_dispatch only", () => {
+    const doc = parseDocument(text);
+    expect(doc.errors).toEqual([]);
+    expect(triggerNames(workflow).sort()).toEqual(["pull_request", "push", "workflow_dispatch"]);
+    const on = workflow.on as {
+      pull_request?: { branches?: string[]; types?: string[] };
+      push?: { branches?: string[] };
+    };
+    expect(on.pull_request?.branches).toEqual(["main"]);
+    expect(on.pull_request?.types).toEqual(["opened", "synchronize", "reopened", "ready_for_review"]);
+    expect(on.push?.branches).toEqual(["main"]);
+  });
+
+  it("runs every job exclusively on GitHub-hosted ubuntu-24.04, never self-hosted", () => {
+    expect(jobs.length).toBeGreaterThan(0);
+    for (const [id, job] of jobs) {
+      expect(job["runs-on"], id).toBe("ubuntu-24.04");
+      expect(job["timeout-minutes"], id).toBeGreaterThan(0);
+    }
+    expect(text).not.toMatch(/runs-on:\s*\[?\s*self-hosted|runner-host/);
+  });
+
+  it("guards automatic triggers to public repos while allowing workflow_dispatch and fork PRs", () => {
+    for (const [id, job] of jobs) {
+      expect(job.if, id).toBe(
+        "(!github.event.repository.private || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)",
+      );
+    }
+    // Public fork PRs must be allowed on GitHub-hosted runners (gated by GitHub's approval setting).
+    expect(text).not.toContain("head.repo.full_name == github.repository");
+  });
+
+  it("mirrors PR #1294 hardening: contents:read, persist-credentials:false, zero secrets, no script injection", () => {
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    expect(text).not.toMatch(/secrets\.|GITHUB_TOKEN|id-token|:\s*write\b/);
+
+    for (const [id, job] of jobs) {
+      const checkouts = (job.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@"));
+      expect(checkouts.length, `${id} checkout`).toBeGreaterThan(0);
+      for (const checkout of checkouts) {
+        expect(checkout.with?.["persist-credentials"], id).toBe(false);
+        expect(checkout.with?.["fetch-depth"], id).toBe(0);
+      }
+      for (const step of job.steps ?? []) {
+        if (step.run) {
+          expect(step.run, `${id}:${step.name ?? "(unnamed)"}`).not.toMatch(INJECTION_RE);
+        }
+      }
+    }
+  });
+
+  it("cancels superseded PR runs without cancelling main push runs for the badge", () => {
+    expect(workflow.concurrency?.group).toBe(
+      "pr-check-public-${{ github.event.pull_request.number || github.ref }}",
+    );
+    expect(workflow.concurrency?.["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
+  });
+
+  it("handles browser-lane PRs by installing Playwright Chromium instead of failing (T-1211)", () => {
+    expect(text).toContain("runner image: browser");
+    expect(text).toContain("NEEDS_BROWSER=1");
+    expect(text).toContain("playwright-core install --with-deps chromium chromium-headless-shell");
+    expect(text).toContain('bash scripts/check-landing.sh --since "$BASE"');
+  });
+
+  it("avoids pipefail grep -q SIGPIPE traps on git diff checks", () => {
+    expect(text).not.toMatch(/git diff[^\n]*\|\s*grep\s+-q/);
+  });
+
+  it("wires the README Checks badge to pr-check-public.yml on main (Q7)", () => {
+    const readme = readFileSync(resolve(repoRoot, "README.md"), "utf8");
+    expect(readme).toContain(
+      "[![Checks](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml/badge.svg?branch=main)](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml)",
+    );
+  });
+});
+
+describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows/", () => {
+  const expectedFiles = [
+    "battery.yml",
+    "checks.yml",
+    "gateway-build.yml",
+    "models-publish.yml",
+    "player-one-vault-build.yml",
+    "release-on-main.yml",
+    "search-indexer-build.yml",
+    "ui-assets-backfill.yml",
+    "ui-build.yml",
+    "voice-bot-build.yml",
+  ];
+
+  it("stages all expected workflows, actionlint config, and Ops checklist README", () => {
+    expect(existsSync(join(ARC_PRIVATE_DIR, ".github/actionlint.yaml"))).toBe(true);
+    expect(existsSync(join(ARC_PRIVATE_DIR, "README.md"))).toBe(true);
+    const actual = readdirSync(ARC_PRIVATE_WORKFLOWS)
+      .filter((name) => /\.ya?ml$/.test(name))
+      .sort();
+    expect(actual).toEqual(expectedFiles);
+  });
+
+  it.each(expectedFiles)("%s parses cleanly, has no outsider triggers, and has no script injection", (name) => {
+    const raw = readFileSync(join(ARC_PRIVATE_WORKFLOWS, name), "utf8");
+    const doc = parseDocument(raw);
+    expect(doc.errors, name).toEqual([]);
+    const wf = parse(raw) as Workflow;
+    const triggers = triggerNames(wf);
+    expect(triggers.length, name).toBeGreaterThan(0);
+    for (const trigger of triggers) {
+      expect(["workflow_dispatch", "workflow_call"], `${name} trigger ${trigger}`).toContain(trigger);
+    }
+    for (const [id, job] of Object.entries(wf.jobs ?? {})) {
+      for (const step of job.steps ?? []) {
+        if (step.run) {
+          expect(step.run, `${name}:${id}:${step.name ?? "(unnamed)"}`).not.toMatch(INJECTION_RE);
+        }
+      }
+    }
+  });
+
+  it("checks out public 1p-dev/arc with persist-credentials:false in all arc-targeting workflows", () => {
+    const arcCheckoutWorkflows = expectedFiles.filter((name) => name !== "ui-assets-backfill.yml");
+    for (const name of arcCheckoutWorkflows) {
+      const wf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, name), "utf8")) as Workflow;
+      const checkouts = Object.entries(wf.jobs ?? {}).flatMap(([id, job]) =>
+        (job.steps ?? [])
+          .filter((step) => step.uses?.startsWith("actions/checkout@"))
+          .map((step) => ({ id, step })),
+      );
+      expect(checkouts.length, name).toBeGreaterThan(0);
+      for (const { id, step } of checkouts) {
+        // ui-assets-cdn checks out arc-private itself for scripts/ci/ui-assets-to-cdn.sh.
+        if (name === "ui-build.yml" && id === "ui-assets-cdn") {
+          expect(step.with?.["persist-credentials"], `${name}:${id}`).toBe(false);
+          continue;
+        }
+        expect(step.with?.repository, `${name}:${id}`).toBe("${{ vars.ARC_REPO || '1p-dev/arc' }}");
+        expect(step.with?.["persist-credentials"], `${name}:${id}`).toBe(false);
+      }
+    }
+  });
+
+  it("keeps every published container image at ghcr.io/1p-dev/1p/* (Mai N3)", () => {
+    const imageMap: Record<string, string> = {
+      "gateway-build.yml": "1p-dev/1p/gateway",
+      "ui-build.yml": "1p-dev/1p/ui",
+      "voice-bot-build.yml": "1p-dev/1p/voice-bot",
+      "search-indexer-build.yml": "1p-dev/1p/search-indexer",
+      "player-one-vault-build.yml": "1p-dev/1p/vault-bin",
+      "ui-assets-backfill.yml": "1p-dev/1p/ui",
+    };
+    for (const [name, image] of Object.entries(imageMap)) {
+      const wf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, name), "utf8")) as Workflow;
+      expect(wf.env?.REGISTRY, name).toBe("ghcr.io");
+      expect(wf.env?.IMAGE_NAME, name).toBe(image);
+    }
+  });
+
+  it("clears BATTERY_WORKFLOW_SHA in arc-private battery.yml so cross-repo commits do not force-all", () => {
+    const raw = readFileSync(join(ARC_PRIVATE_WORKFLOWS, "battery.yml"), "utf8");
+    expect(raw).not.toContain("BATTERY_WORKFLOW_SHA: ${{ github.workflow_sha }}");
+    expect(raw).toContain("BATTERY_WORKFLOW_SHA: ''");
+  });
+});

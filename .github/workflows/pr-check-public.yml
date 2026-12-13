@@ -1,0 +1,222 @@
+# Public PR and main-branch check, running on GitHub-hosted ubuntu-24.04.
+#
+# Why (open-source plan step 5, Mai N3 / Q7, 13 Dec 2026):
+# On a public repository, no self-hosted runner may ever serve a public trigger
+# (pull_request, fork PRs, etc.). This workflow runs exclusively on GitHub's
+# ubuntu-24.04 runners with read-only contents permission, persist-credentials
+# disabled, and zero secrets.
+#
+# Private-repo cost guard: while 1p-dev/arc is still private, every job is
+# skipped on pull_request and push so it spends zero hosted minutes; internal
+# PRs continue on pr-check.yml until cutover. workflow_dispatch is always
+# allowed so maintainers can prove this workflow before going public.
+#
+# Important GitHub-side fence (N3): on a public repository, pull_request runs
+# the workflow files from the PR itself, so an outsider could add their own
+# `runs-on: self-hosted` job. The actual enforcement lives in GitHub settings:
+# every self-hosted runner group excludes public repos, zero repo-level
+# self-hosted runners exist on 1p-dev/arc, and fork PRs from first-time
+# outside contributors require maintainer approval.
+#
+# Browser lane (T-1211): when check-landing selects a *.chromium.test.ts file
+# (`runner image: browser`), this workflow installs Playwright's Chromium and
+# headless shell with OS dependencies on ubuntu-24.04 and runs the full plan.
+name: Public CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "**/*.md"
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: >-
+          Optional base git revision to diff against (defaults to merge-base
+          with origin/main on a branch, or HEAD~1 on main).
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-public-${{ github.event.pull_request.number || github.ref }}
+  # Cancel superseded PR pushes; let push-to-main runs finish for the README Checks badge.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  check-landing:
+    # Public repo only for automatic triggers (zero private hosted minutes before
+    # cutover); workflow_dispatch always runs so maintainers can verify now.
+    # Draft PRs wait until marked ready. Fork PRs run on hosted ubuntu-24.04
+    # (gated by GitHub's first-time contributor approval setting).
+    if: (!github.event.repository.private || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history and blobs so merge-base/diff work offline after
+          # persist-credentials: false strips the checkout token.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve diff base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          INPUT_BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          BASE=""
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # Default pull_request checkout is refs/pull/<n>/merge (both same-repo
+            # and fork PRs): HEAD^1 is the exact base commit on main.
+            BASE="$(git rev-parse HEAD^1)"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "$ZERO_SHA" ] \
+              && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              BASE="$PUSH_BEFORE"
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              BASE="$(git rev-parse HEAD~1)"
+            else
+              BASE="$(git rev-parse HEAD)"
+            fi
+          else
+            if [ -n "$INPUT_BASE" ]; then
+              if ! [[ "$INPUT_BASE" =~ ^[A-Za-z0-9._/^~-]+$ ]] || [[ "$INPUT_BASE" == -* ]]; then
+                echo "::error::Invalid base revision: '$INPUT_BASE'"
+                exit 1
+              fi
+              BASE="$(git rev-parse --verify "${INPUT_BASE}^{commit}")"
+            elif git rev-parse --verify origin/main >/dev/null 2>&1 \
+              && [ "$(git merge-base origin/main HEAD)" != "$(git rev-parse HEAD)" ]; then
+              BASE="$(git merge-base origin/main HEAD)"
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              BASE="$(git rev-parse HEAD~1)"
+            else
+              BASE="$(git rev-parse HEAD)"
+            fi
+          fi
+          echo "event=$EVENT_NAME head=$(git rev-parse HEAD) base=$BASE"
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Enable corepack
+        run: corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate
+
+      - name: Plan checks
+        run: |
+          set -euo pipefail
+          bash scripts/check-landing.sh --list --since "$BASE" | tee "$RUNNER_TEMP/plan.txt"
+          if grep -qx 'runner image: browser' "$RUNNER_TEMP/plan.txt"; then
+            echo "NEEDS_BROWSER=1" >> "$GITHUB_ENV"
+          fi
+          if grep -q 'Nothing to check' "$RUNNER_TEMP/plan.txt"; then
+            echo "NOTHING_CORE=1" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$(git diff --name-only "$BASE" HEAD -- ui/)" ]; then
+            echo "CHECK_UI=1" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$(git diff --name-only "$BASE" HEAD -- packages/web-sdk/)" ]; then
+            echo "CHECK_WEB_SDK=1" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$(git diff --name-only "$BASE" HEAD -- services/search-indexer/)" ]; then
+            echo "CHECK_SEARCH_INDEXER=1" >> "$GITHUB_ENV"
+          fi
+
+      # Private GitHub-hosted ubuntu-24.04 runners have 7 GiB RAM (public ones
+      # have 16 GiB). Add swap on low-RAM runners so tsgo and plugin-sdk dts
+      # emit never OOM during pre-cutover verification.
+      - name: Add swap on low-RAM runners
+        if: env.NOTHING_CORE != '1' || env.CHECK_UI == '1' || env.CHECK_SEARCH_INDEXER == '1'
+        run: |
+          set -euo pipefail
+          mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
+          if [ "${mem_kb:-0}" -lt 12582912 ]; then
+            sudo fallocate -l 8G /mnt/ci.swap
+            sudo chmod 600 /mnt/ci.swap
+            sudo mkswap /mnt/ci.swap
+            sudo swapon /mnt/ci.swap
+            free -g
+          else
+            echo "Runner has >= 12 GiB RAM; swap not needed."
+          fi
+
+      - name: Install core dependencies
+        if: env.NOTHING_CORE != '1' || env.CHECK_SEARCH_INDEXER == '1'
+        run: |
+          set -euo pipefail
+          pnpm --dir runtime install --frozen-lockfile
+          if [ "${NOTHING_CORE:-}" != "1" ]; then
+            npm --prefix platform-tests ci
+            npm --prefix ui ci
+          fi
+
+      - name: Install UI dependencies
+        if: env.NOTHING_CORE == '1' && env.CHECK_UI == '1'
+        run: npm --prefix ui ci
+
+      # Browser lane (T-1211): install Playwright's Chromium and headless shell
+      # with OS dependencies only when check-landing selects *.chromium.test.ts.
+      - name: Install Chromium for browser lane
+        if: env.NOTHING_CORE != '1' && env.NEEDS_BROWSER == '1'
+        run: pnpm --dir runtime exec playwright-core install --with-deps chromium chromium-headless-shell
+
+      # check-landing imports the plugin SDK through runtime/dist, which a fresh
+      # checkout lacks.
+      - name: Build runtime dist
+        if: env.NOTHING_CORE != '1'
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: |
+          set -euo pipefail
+          pnpm --dir runtime run build && bash scripts/ci/battery-artefacts.sh build
+          # The dist's plugin-SDK declarations are now built from this tree, so
+          # check-landing skips its own declaration build.
+          echo "RUN_ON_DIST_TREE=$(git rev-parse HEAD:runtime)" >> "$GITHUB_ENV"
+
+      - name: Run check-landing
+        if: env.NOTHING_CORE != '1'
+        env:
+          # Hosted runners are slower than the dev box; scale self-timed test budgets.
+          PLAYER_ONE_TEST_TIMEOUT_SCALE: "3"
+        run: bash scripts/check-landing.sh --since "$BASE"
+
+      - name: Run UI checks
+        if: env.CHECK_UI == '1'
+        run: |
+          set -euo pipefail
+          npm --prefix ui run typecheck
+          npm --prefix ui run lint
+          npm --prefix ui test
+
+      - name: Run web-sdk checks
+        if: env.CHECK_WEB_SDK == '1'
+        run: |
+          set -euo pipefail
+          npm --prefix packages/web-sdk ci --no-audit --no-fund
+          npm --prefix packages/web-sdk run typecheck
+          npm --prefix packages/web-sdk test
+
+      - name: Run search-indexer checks
+        if: env.CHECK_SEARCH_INDEXER == '1'
+        run: |
+          set -euo pipefail
+          npm --prefix services/search-indexer ci
+          npm --prefix services/search-indexer run typecheck
+          npm --prefix services/search-indexer test
