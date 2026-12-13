@@ -107,6 +107,31 @@ export function readFlowRunParentId(runId: string | undefined): string | undefin
   }
 }
 
+/**
+ * Whether a buildless run (acceptance smoke or an owner's explicit-artifact `flow.runs.start`)
+ * was explicitly stamped `"operator"` by the runtime on `flow_runs.starterOrigin`.
+ * Any run referencing a build (`buildId` non-empty) returns false so builds always decide their
+ * own maker via `readFlowRunMakerOrigin`.
+ */
+export function isOperatorBuildlessFlowRun(runId: string | undefined): boolean {
+  const id = runId?.trim();
+  if (!id) {
+    return false;
+  }
+  try {
+    const row = getOrchestrationDb()
+      .prepare("SELECT buildId, starterOrigin FROM flow_runs WHERE id = ?")
+      .get(id) as { buildId?: unknown; starterOrigin?: unknown } | undefined;
+    if (!row) {
+      return false;
+    }
+    const hasBuild = typeof row.buildId === "string" && row.buildId.trim().length > 0;
+    return !hasBuild && row.starterOrigin === "operator";
+  } catch {
+    return false;
+  }
+}
+
 /** The recorded maker of the build a run runs, capped by its starter; undefined for none, an unknown run, or no store. */
 export function readFlowRunMakerOrigin(runId: string | undefined): MessageOrigin | undefined {
   const id = runId?.trim();

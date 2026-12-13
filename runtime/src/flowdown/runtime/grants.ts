@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { readFlowRunMakerOrigin, readFlowRunParentId } from "../builds/maker-origin.js";
+import { isOperatorBuildlessFlowRun, readFlowRunMakerOrigin, readFlowRunParentId } from "../builds/maker-origin.js";
 import type { FlowRun } from "../lib/types.js";
 
 export interface FlowRuntimeGrantLimits {
@@ -24,11 +24,16 @@ export interface FlowRuntimeGrant {
    */
   askAgentDeclaredAgents: Set<string>;
   /**
-   * Whether `flow.runtime.askAgent` is held to `askAgentDeclaredAgents`,
-   * `maxAgentCalls`, and `maxPromptChars` on this grant (false for runs whose
-   * recorded build maker and ancestor chain are all the operator, regardless of
-   * trigger; true for outside-made, unknown-maker, non-owner-started, or
-   * restricted-parent child runs).
+   * Agents a restricted run (`enforceAskAgentGrant === true`) may reach via
+   * `flow.runtime.callAgent`: declared `runtimeAgents` plus `"passthrough"` only,
+   * with no default `"main"` and no implicit run agent.
+   */
+  callAgentRestrictedAgents: Set<string>;
+  /**
+   * Whether `flow.runtime.askAgent` and `flow.runtime.callAgent` are held to the
+   * declared-agent restriction (false for runs whose recorded build maker and
+   * ancestor chain are all the operator, regardless of trigger; true for
+   * outside-made, unknown-maker, non-owner-started, or restricted-parent child runs).
    */
   enforceAskAgentGrant: boolean;
   limits: Required<FlowRuntimeGrantLimits>;
@@ -166,7 +171,7 @@ export function isRestrictedAskAgentFlowRun(run: FlowRun): boolean {
     visited.add(currentId);
 
     const makerOrigin = readFlowRunMakerOrigin(currentId);
-    if (makerOrigin !== "operator") {
+    if (makerOrigin !== "operator" && !isOperatorBuildlessFlowRun(currentId)) {
       return true;
     }
 
@@ -196,6 +201,7 @@ export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeG
     allowedMethods: new Set(options.allowedMethods ?? DEFAULT_ALLOWED_METHODS),
     agents: new Set([...baseAgents, ...declaredAgents]),
     askAgentDeclaredAgents: new Set(declaredAgents),
+    callAgentRestrictedAgents: new Set([DEFAULT_RAW_LLM_AGENT_ID, ...declaredAgents]),
     enforceAskAgentGrant: options.enforceAskAgentGrant ?? isRestrictedAskAgentFlowRun(run),
     limits,
     usage: {
@@ -246,12 +252,20 @@ export function validateFlowRuntimeGrant(params: {
       : typeof params.payload.agentId === "string" && params.payload.agentId.trim()
         ? params.payload.agentId.trim()
         : null;
-    const allowedAgents = isAskAgent ? grant.askAgentDeclaredAgents : grant.agents;
+    const allowedAgents = isAskAgent
+      ? grant.askAgentDeclaredAgents
+      : grant.enforceAskAgentGrant
+        ? grant.callAgentRestrictedAgents
+        : grant.agents;
     if (agentId && !allowedAgents.has(agentId)) {
       return {
         ok: false,
         status: 403,
-        message: isAskAgent ? refusedAskAgentMessage(agentId) : refusedAgentMessage(agentId),
+        message: isAskAgent
+          ? refusedAskAgentMessage(agentId)
+          : grant.enforceAskAgentGrant
+            ? refusedRestrictedCallAgentMessage(agentId)
+            : refusedAgentMessage(agentId),
         refusal: { runId: grant.runId, method: params.method, agentId },
       };
     }
@@ -285,6 +299,14 @@ function refusedAgentMessage(agentId: string): string {
     `runtime grant does not allow agent ${agentId}. A compiled flow may call passthrough, the agent its run ` +
     `belongs to, and each agent its FLOW.md names as \`agent:<id>\` under ## Requires. Name it as ` +
     `\`agent:${agentId}\` in FLOW.md and rebuild, or omit agentId for a plain model call.`
+  );
+}
+
+function refusedRestrictedCallAgentMessage(agentId: string): string {
+  return (
+    `runtime grant does not allow agent ${agentId}. A flow not made by the operator may call only passthrough ` +
+    `and agents its FLOW.md names as \`agent:<id>\` under ## Requires. Name it as \`agent:${agentId}\` in ` +
+    `FLOW.md and rebuild, or omit agentId for a plain model call.`
   );
 }
 

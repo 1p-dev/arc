@@ -226,6 +226,7 @@ export async function runFlowPatchConfig(params: {
       );
     }
 
+    const nextMakerOrigin = patchedFlowMakerOrigin(prior.makerOrigin, flowBuildMakerOriginOfTurn(params.patchingTurn));
     const acceptance = await withFlowBuildAcceptanceCopy(stagedBuildArtifact, (acceptanceArtifact, acceptanceCwd) =>
       runAcceptanceSmokeSuite({
         workspaceId,
@@ -239,6 +240,7 @@ export async function runFlowPatchConfig(params: {
         directCallable: Boolean(prior.entryPointInputSchema),
         cases: smokeCases,
         smokeTimeoutMs: params.smokeTimeoutMs,
+        makerOrigin: nextMakerOrigin,
       }),
     );
 
@@ -269,7 +271,7 @@ export async function runFlowPatchConfig(params: {
           specHashes: prior.specHashes,
           status: "built",
           entryPointInputSchema: prior.entryPointInputSchema ?? null,
-          makerOrigin: patchedFlowMakerOrigin(prior.makerOrigin, flowBuildMakerOriginOfTurn(params.patchingTurn)),
+          makerOrigin: nextMakerOrigin,
         },
         triggers: {
           workspaceId,
@@ -622,6 +624,7 @@ export async function runFlowInstantiate(params: {
       }
     }
 
+    const nextMakerOrigin = patchedFlowMakerOrigin(prior.makerOrigin, flowBuildMakerOriginOfTurn(params.patchingTurn));
     const acceptance = await withFlowBuildAcceptanceCopy(stagedBuildArtifact, (acceptanceArtifact) =>
       runAcceptanceSmokeSuite({
         workspaceId,
@@ -632,6 +635,7 @@ export async function runFlowInstantiate(params: {
         directCallable: Boolean(prior.entryPointInputSchema),
         cases: smokeCases,
         smokeTimeoutMs: params.smokeTimeoutMs,
+        makerOrigin: nextMakerOrigin,
       }),
     );
 
@@ -653,7 +657,7 @@ export async function runFlowInstantiate(params: {
         specHashes: prior.specHashes,
         status: "built",
         entryPointInputSchema: prior.entryPointInputSchema ?? null,
-        makerOrigin: patchedFlowMakerOrigin(prior.makerOrigin, flowBuildMakerOriginOfTurn(params.patchingTurn)),
+        makerOrigin: nextMakerOrigin,
       },
       triggers: {
         workspaceId,

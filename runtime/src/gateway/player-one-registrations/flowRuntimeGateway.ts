@@ -3,6 +3,7 @@ import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
 import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
 import { createWorkerListTool } from "../../agents/tools/jobs/workers.js";
 import { type AppMarkedClient, appTurnIsOutside } from "../../apps/permissions/index.js";
+import { hasOwnerApiKeyScope } from "../../canon/api-key-scopes.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -456,6 +457,12 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     if (!invocation.ok) {
       throw new Error(`${invocation.code}: ${invocation.message}`);
     }
+    const parentRunId = typeof params.parentRunId === "string" ? params.parentRunId : null;
+    const starterCap = flowRunStarterOrigin(params);
+    // An owner's explicit-artifact run has no build row; stamp starterOrigin "operator" so its
+    // grant stays unrestricted on start and resume (unless a restricted parent caps it).
+    const ownerExplicitArtifact =
+      !build && params.artifact !== undefined && params.artifact !== null && params.__artifactAllowed === true && starterCap === null;
     const run = await startArtifactRun({
       workspaceId,
       flowName,
@@ -466,7 +473,7 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
       invocationReason: invocation.reason,
       agentId: typeof params.agentId === "string" ? params.agentId : undefined,
       flowPath: typeof params.flowPath === "string" ? params.flowPath : build?.flowPath,
-      parentRunId: typeof params.parentRunId === "string" ? params.parentRunId : null,
+      parentRunId,
       callerStep: typeof params.callerStep === "string" ? params.callerStep : null,
       gatewayUrl: typeof params.gatewayUrl === "string" ? params.gatewayUrl : undefined,
       triggeredBy: isPlainObject(params.triggeredBy)
@@ -476,8 +483,10 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
           : undefined,
       buildId: build?.id,
       sourceHash: build?.sourceHash,
-      // An app's start is outside whatever build it names; a child run keeps its parent's cap.
-      starterOrigin: flowRunStarterOrigin(params),
+      // An outside app or non-owner key start is capped to "api" whatever build it names;
+      // a child run keeps its parent's cap; an owner explicit-artifact run carries "operator".
+      starterOrigin: ownerExplicitArtifact ? "operator" : starterCap,
+      ...(ownerExplicitArtifact && !parentRunId ? { runtimeGrant: { enforceAskAgentGrant: false } } : {}),
       onRuntimeError: (failure) => requestFlowRunHealing(failure),
     });
     return { run, build: build ?? null };
@@ -1326,7 +1335,7 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
 function parseUrgency(value: unknown): Urgency {
   return normalizeNotificationLevel(typeof value === "string" ? value : undefined);
 }
-type FlowGatewayClient = AppMarkedClient &
+export type FlowGatewayClient = AppMarkedClient &
   PlatformCallerMarkedClient & {
     internal?: {
       apiKeyCaller?: { scopes?: readonly string[] } | null;
@@ -1339,7 +1348,7 @@ function isNonOwnerApiKeyClient(client?: FlowGatewayClient | null): boolean {
     return false;
   }
   const scopes = Array.isArray(caller.scopes) ? caller.scopes : [];
-  return !scopes.includes("mcp.owner");
+  return !hasOwnerApiKeyScope(scopes);
 }
 
 /**
