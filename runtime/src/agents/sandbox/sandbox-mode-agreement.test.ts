@@ -6,7 +6,7 @@ import { isA2aOpenEligible } from "../../a2a/open/eligibility.js";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { clearConfigCache } from "../../config/io.js";
-import { resolveAgentProfile } from "../agent-profiles/resolve.js";
+import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
 import {
   invalidateAgentLocalResourcePrincipalCache,
   isAgentJailed,
@@ -78,7 +78,7 @@ describe("sandbox mode classifier agrees with runtime across every reader", () =
     expect(isA2aOpenEligible("ssh-no-mode")).toBe(false);
     expect(resolveSandboxRuntimeStatus({ cfg, sessionKey: "agent:ssh-no-mode:main" }).sandboxed).toBe(false);
     expect(isToolReachableBySandboxAgent(cfg, "ssh-no-mode", "exec")).toBe(true);
-    expect(resolveAgentProfile("ssh-no-mode").profile).not.toBe("public");
+    expect(resolveAgentProfileId("ssh-no-mode")).not.toBe("public");
   });
 
   it("does not jail agents when agents.defaults.sandbox only sets uploadQuotaMb (no mode)", () => {
@@ -98,7 +98,7 @@ describe("sandbox mode classifier agrees with runtime across every reader", () =
       expect(isA2aOpenEligible(agentId), agentId).toBe(false);
       expect(resolveSandboxRuntimeStatus({ cfg, sessionKey: `agent:${agentId}:main` }).sandboxed, agentId).toBe(false);
       expect(isToolReachableBySandboxAgent(cfg, agentId, "exec"), agentId).toBe(true);
-      expect(resolveAgentProfile(agentId).profile, agentId).not.toBe("public");
+      expect(resolveAgentProfileId(agentId), agentId).not.toBe("public");
     }
   });
 
@@ -118,7 +118,7 @@ describe("sandbox mode classifier agrees with runtime across every reader", () =
     expect(isA2aOpenEligible("helper")).toBe(true);
     expect(resolveSandboxRuntimeStatus({ cfg, sessionKey: "agent:helper:main" }).sandboxed).toBe(true);
     expect(isToolReachableBySandboxAgent(cfg, "helper", "exec")).toBe(false);
-    expect(resolveAgentProfile("helper").profile).toBe("public");
+    expect(resolveAgentProfileId("helper")).toBe("public");
   });
 
   it("agrees that mode='none' and mode='disabled' are not sandboxed everywhere", () => {

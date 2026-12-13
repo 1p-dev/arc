@@ -466,6 +466,26 @@ export function createAgentChatRuntime(
           return jsonResult({ status: "forbidden", error: refusal.message });
         }
       }
+      // Outside turns cannot attach hand-over pins, skills or tools to a newly
+      // started teammate session; inside turns keep full hand-over support.
+      const hasRawHandOverArg = [
+        args.pinnedFiles,
+        args.pinnedText,
+        args.skills,
+        args.tools,
+        args.preCompactionPins,
+        args.postCompactionPins,
+      ].some((value) => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null));
+      if (
+        hasRawHandOverArg &&
+        (context.outsideTurn || context.senderOrigin.sessionRefused === true || context.senderOrigin.unreadable === true)
+      ) {
+        return jsonResult({
+          status: "forbidden",
+          code: OUTSIDE_TURN_ERROR_CODE,
+          error: OUTSIDE_TURN_REFUSAL_MESSAGE,
+        });
+      }
       // What the new session is handed, refused here by shape before anything
       // is created; the files and tools themselves are checked once its row
       // exists (`createTeamChatSession`).
@@ -481,16 +501,6 @@ export function createAgentChatRuntime(
         return jsonResult({ status: "error", error: readHandOver.message });
       }
       handOver = isEmptyHandOver(readHandOver.value) ? undefined : readHandOver.value;
-      if (
-        handOver &&
-        (context.outsideTurn || context.senderOrigin.sessionRefused === true || context.senderOrigin.unreadable === true)
-      ) {
-        return jsonResult({
-          status: "forbidden",
-          code: OUTSIDE_TURN_ERROR_CODE,
-          error: OUTSIDE_TURN_REFUSAL_MESSAGE,
-        });
-      }
       // The team the new session joins (arc) and its role, refused by shape
       // before anything is created, as the hand-over above.
       const arcStart = parseArcStart(args);
