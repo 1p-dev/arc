@@ -14,7 +14,8 @@
 
 import { createHash, randomUUID } from "crypto";
 import { fetchWithSsrFGuard, withStrictGuardedFetchMode } from "../../../infra/net/fetch-guard.js";
-import { SsrFBlockedError } from "../../../infra/net/ssrf.js";
+import { normalizeHostname } from "../../../infra/net/hostname.js";
+import { SsrFBlockedError, type SsrFPolicy } from "../../../infra/net/ssrf.js";
 import { TimeoutError } from "../../../infra/timeout.js";
 import { readResponseWithLimit } from "../../../media/read-response-with-limit.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../../player-one-db/orchestration-store.js";
@@ -548,11 +549,42 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
         }
       }
     }
+    // Owner opt-in (`impl.allowPrivateNetwork: true`) applies ONLY to the
+    // author-fixed scheme, host, and port verified in step 3b. Never enable
+    // blanket `policy.allowPrivateNetwork`: scope it to `allowedHostnames` for
+    // the authored host and block redirects that change scheme or port on that
+    // host so redirects to other local services or IMDS stay blocked.
+    const optedInPrivateOrigin = http.allowPrivateNetwork === true ? fixedOrigin.origin : undefined;
+    const optedInPrivateHost = optedInPrivateOrigin
+      ? normalizeHostname(new URL(optedInPrivateOrigin).hostname)
+      : undefined;
+    const ssrfPolicy: SsrFPolicy | undefined = optedInPrivateHost
+      ? { allowedHostnames: [optedInPrivateHost] }
+      : undefined;
+    const fetchImpl: typeof globalThis.fetch | undefined = optedInPrivateOrigin
+      ? async (fetchInput, fetchInit) => {
+          const hopUrl = new URL(
+            typeof fetchInput === "string"
+              ? fetchInput
+              : fetchInput instanceof URL
+                ? fetchInput.toString()
+                : fetchInput.url,
+          );
+          if (normalizeHostname(hopUrl.hostname) === optedInPrivateHost && hopUrl.origin !== optedInPrivateOrigin) {
+            throw new SsrFBlockedError(
+              "Blocked redirect: allowPrivateNetwork applies only to the authored URL's scheme, host, and port",
+            );
+          }
+          return await globalThis.fetch(fetchInput, fetchInit);
+        }
+      : undefined;
     guarded = await fetchWithSsrFGuard(
       withStrictGuardedFetchMode({
         url: resolvedUrl,
         init,
         timeoutMs,
+        ...(ssrfPolicy ? { policy: ssrfPolicy } : {}),
+        ...(fetchImpl ? { fetchImpl } : {}),
         auditContext: "dynamic-tool",
         auditTarget: fixedOrigin.origin,
       }),
@@ -560,7 +592,13 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
   } catch (err) {
     const isTimeout = isTimeoutError(err);
     const isSsrf = err instanceof SsrFBlockedError;
-    const msg = isTimeout ? `timeout after ${timeoutMs}ms` : err instanceof Error ? err.message : String(err);
+    const msg = isTimeout
+      ? `timeout after ${timeoutMs}ms`
+      : isSsrf
+        ? `${err.message}. Private/local network hosts are blocked by default; if this tool intentionally calls a private or local host, the owner can opt in by setting impl.allowPrivateNetwork: true via tool_update (applies only to the authored URL's host and port).`
+        : err instanceof Error
+          ? err.message
+          : String(err);
     return finish(
       {
         ok: false,

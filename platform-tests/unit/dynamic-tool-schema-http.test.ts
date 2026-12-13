@@ -188,6 +188,16 @@ describe("the http implementation", () => {
     expect(issuePaths(withIdem({}))).toEqual(["impl.idempotency.key_from"]);
     expect(validateDefinition(withIdem({ key_from: ["input.ref"] })).valid).toBe(true);
   });
+
+  it("validates allowPrivateNetwork as an optional boolean", () => {
+    const withPrivate = (allowPrivateNetwork: unknown) =>
+      base({ impl: { kind: "http", method: "GET", url: "http://127.0.0.1:8807/x", allowPrivateNetwork } });
+    expect(issuePaths(withPrivate("true"))).toEqual(["impl.allowPrivateNetwork"]);
+    expect(issuePaths(withPrivate(1))).toEqual(["impl.allowPrivateNetwork"]);
+    expect(validateDefinition(withPrivate(true)).valid).toBe(true);
+    expect(validateDefinition(withPrivate(false)).valid).toBe(true);
+    expect(validateDefinition(withPrivate(undefined)).valid).toBe(true);
+  });
 });
 
 describe("secrets never go in the URL", () => {

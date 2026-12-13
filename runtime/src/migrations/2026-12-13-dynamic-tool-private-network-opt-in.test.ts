@@ -1,0 +1,161 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { DynamicToolDefinition } from "../agents/tools/dynamic/schema.js";
+import { readDefinitionSync } from "../agents/tools/dynamic/storage.js";
+import {
+  claimGatewayProcessOwnership,
+  resetGatewayProcessOwnershipForTests,
+} from "../infra/gateway-process-ownership.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/store.js";
+import {
+  createDynamicToolPrivateNetworkOptInMigration,
+  DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID,
+} from "./2026-12-13-dynamic-tool-private-network-opt-in.js";
+import { PLAYER_ONE_MIGRATIONS, runPlayerOneMigrations } from "./index.js";
+
+function writeTool(stateDir: string, def: DynamicToolDefinition): void {
+  const dir = path.join(stateDir, "dynamic-tools", def.name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "definition.json"), JSON.stringify(def, null, 2) + "\n", {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+}
+
+function makeHttpTool(
+  name: string,
+  url: string,
+  extra: Partial<DynamicToolDefinition> & { allowPrivateNetwork?: boolean } = {},
+): DynamicToolDefinition {
+  const { allowPrivateNetwork, ...rest } = extra;
+  return {
+    name,
+    description: `Dynamic HTTP tool ${name} for migration test`,
+    input_schema: { type: "object", properties: {} },
+    impl: {
+      kind: "http",
+      method: "GET",
+      url,
+      ...(allowPrivateNetwork !== undefined ? { allowPrivateNetwork } : {}),
+    },
+    response: { fields: ["ok"] },
+    availableToAgents: ["support"],
+    createdAt: "2026-07-01T00:00:00.000Z",
+    createdBy: "main",
+    version: 1,
+    ...rest,
+  };
+}
+
+describe("2026-12-13-dynamic-tool-private-network-opt-in", () => {
+  let stateDir: string;
+  const savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+  const silentLog = { info() {}, warn() {} };
+
+  beforeEach(() => {
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "dyn-private-optin-mig-"));
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
+  });
+
+  afterEach(() => {
+    closePlayerOneDb();
+    resetGatewayProcessOwnershipForTests();
+    if (savedStateDir === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+    }
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  it("is registered in PLAYER_ONE_MIGRATIONS", () => {
+    expect(PLAYER_ONE_MIGRATIONS.map((entry) => entry.id)).toContain(DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID);
+  });
+
+  it("sets allowPrivateNetwork: true on live private-host HTTP tools and leaves all others untouched", () => {
+    writeTool(stateDir, makeHttpTool("sandbox_calendar_freebusy", "http://127.0.0.1:8807/freebusy"));
+    writeTool(stateDir, makeHttpTool("sandbox_lan_crm", "http://192.168.1.25:8080/api"));
+    writeTool(stateDir, makeHttpTool("sandbox_local_host", "http://service.local/status"));
+    writeTool(stateDir, makeHttpTool("sandbox_public_api", "https://api.example.com/v1/items"));
+    writeTool(
+      stateDir,
+      makeHttpTool("sandbox_explicit_false", "http://127.0.0.1:9999/nope", { allowPrivateNetwork: false }),
+    );
+    writeTool(
+      stateDir,
+      makeHttpTool("sandbox_retired_local", "http://127.0.0.1:18789/old", {
+        retiredAt: "2026-07-02T00:00:00.000Z",
+      }),
+    );
+    writeTool(stateDir, {
+      name: "sandbox_instance_info",
+      description: "Alias tool untouched by HTTP migration",
+      input_schema: { type: "object", properties: {} },
+      impl: { kind: "alias", target: "instance_info" },
+      response: { fields: ["version"] },
+      availableToAgents: ["support"],
+      createdAt: "2026-07-01T00:00:00.000Z",
+      createdBy: "main",
+      version: 1,
+    });
+
+    const mig = createDynamicToolPrivateNetworkOptInMigration();
+    const ctx = { db: {} as never, log: silentLog };
+
+    expect(mig.verify(ctx)).toBe(false);
+
+    mig.run(ctx);
+    expect(mig.verify(ctx)).toBe(true);
+
+    // Live private/local HTTP tools received allowPrivateNetwork: true
+    for (const name of ["sandbox_calendar_freebusy", "sandbox_lan_crm", "sandbox_local_host"]) {
+      const def = readDefinitionSync(name);
+      expect(def?.impl.kind === "http" && def.impl.allowPrivateNetwork).toBe(true);
+    }
+    // Public HTTP tool stays strict (no allowPrivateNetwork added)
+    const pub = readDefinitionSync("sandbox_public_api");
+    expect(pub?.impl.kind === "http" && pub.impl.allowPrivateNetwork).toBeUndefined();
+    // Explicit opt-out is preserved
+    const explicitFalse = readDefinitionSync("sandbox_explicit_false");
+    expect(explicitFalse?.impl.kind === "http" && explicitFalse.impl.allowPrivateNetwork).toBe(false);
+    // Retired private tool stays untouched
+    const retired = readDefinitionSync("sandbox_retired_local");
+    expect(retired?.impl.kind === "http" && retired.impl.allowPrivateNetwork).toBeUndefined();
+
+    // Idempotent: a second run changes nothing
+    const beforeSecondRun = fs.readFileSync(
+      path.join(stateDir, "dynamic-tools", "sandbox_calendar_freebusy", "definition.json"),
+      "utf8",
+    );
+    mig.run(ctx);
+    expect(mig.verify(ctx)).toBe(true);
+    expect(
+      fs.readFileSync(path.join(stateDir, "dynamic-tools", "sandbox_calendar_freebusy", "definition.json"), "utf8"),
+    ).toBe(beforeSecondRun);
+  });
+
+  it("verifies cleanly on an empty install without rewriting anything", () => {
+    const mig = createDynamicToolPrivateNetworkOptInMigration();
+    expect(mig.verify({ db: {} as never, log: silentLog })).toBe(true);
+  });
+
+  it("runs cleanly through runPlayerOneMigrations and records its marker once", () => {
+    claimGatewayProcessOwnership();
+    writeTool(stateDir, makeHttpTool("sandbox_calendar_freebusy", "http://127.0.0.1:8807/freebusy"));
+    const first = runPlayerOneMigrations({
+      migrations: [createDynamicToolPrivateNetworkOptInMigration()],
+      log: silentLog,
+    });
+    expect(first.results).toMatchObject([
+      { id: DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID, outcome: "ran", verified: true },
+    ]);
+    const second = runPlayerOneMigrations({
+      migrations: [createDynamicToolPrivateNetworkOptInMigration()],
+      log: silentLog,
+    });
+    expect(second.results).toMatchObject([{ id: DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID, outcome: "already-marked" }]);
+  });
+});

@@ -632,6 +632,8 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
     );
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe("ssrf_blocked");
+    expect(result.error?.message).toContain("impl.allowPrivateNetwork: true");
+    expect(result.error?.message).toContain("tool_update");
     expect(result.meta.outcome).toBe("executor_error");
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -727,5 +729,128 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
     expect(cancelled).toBe(true);
     // 2 MiB / 256 KiB = 8 chunks; stops on the 9th chunk without buffering all 16.
     expect(chunksPulled).toBeLessThanOrEqual(10);
+  });
+
+  it.each([
+    ["loopback IPv4", "http://127.0.0.1:8807/freebusy", undefined],
+    ["localhost hostname", "http://localhost:8807/freebusy", { localhost: [{ address: "127.0.0.1", family: 4 }] }],
+    ["private DNS host", "https://crm.internal.example/api/status", { "crm.internal.example": [{ address: "10.0.0.42", family: 4 }] }],
+  ])("allows authored %s host when owner explicitly opts in with allowPrivateNetwork", async (_label, url, extraDns) => {
+    if (extraDns) {
+      Object.assign(dnsMap, extraDns);
+    }
+    const fetchSpy = stubFetch(() => jsonResponse({ status: "ok" }));
+    const result = await run(
+      def({
+        impl: { kind: "http", method: "GET", url, allowPrivateNetwork: true },
+        response: { fields: ["status"] },
+      } as Partial<DynamicToolDefinition>),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.payload).toEqual({ status: "ok" });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses opt-in when caller input tries to change the host or port", async () => {
+    const fetchSpy = stubFetch(() => jsonResponse({ status: "should-not-run" }));
+    // Attempt 1: template placeholder directly in host or port
+    const templatedHost = await run(
+      def({
+        input_schema: { type: "object", properties: { host: { type: "string" } } },
+        impl: { kind: "http", method: "GET", url: "http://{{input.host}}/admin", allowPrivateNetwork: true },
+        response: { fields: ["status"] },
+      } as Partial<DynamicToolDefinition>),
+      { host: "127.0.0.1:18789" },
+    );
+    expect(templatedHost.ok).toBe(false);
+    expect(templatedHost.error?.code).toBe("origin_not_fixed");
+
+    const templatedPort = await run(
+      def({
+        input_schema: { type: "object", properties: { port: { type: "string" } } },
+        impl: { kind: "http", method: "GET", url: "http://127.0.0.1:{{input.port}}/admin", allowPrivateNetwork: true },
+        response: { fields: ["status"] },
+      } as Partial<DynamicToolDefinition>),
+      { port: "18789" },
+    );
+    expect(templatedPort.ok).toBe(false);
+    expect(templatedPort.error?.code).toBe("origin_not_fixed");
+
+    // Attempt 2: path substitution injecting authority / userinfo to switch host or port
+    const pivotedAuthority = await run(
+      def({
+        input_schema: { type: "object", properties: { path: { type: "string" } } },
+        impl: { kind: "http", method: "GET", url: "http://127.0.0.1:8807{{input.path}}", allowPrivateNetwork: true },
+        response: { fields: ["status"] },
+      } as Partial<DynamicToolDefinition>),
+      { path: "@127.0.0.1:18789/admin" },
+    );
+    expect(pivotedAuthority.ok).toBe(false);
+    expect(pivotedAuthority.error?.code).toBe("origin_not_fixed");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not let caller arguments switch on allowPrivateNetwork when the definition is strict", async () => {
+    const fetchSpy = stubFetch(() => jsonResponse({ ok: true }));
+    const result = await run(
+      def({
+        input_schema: { type: "object", properties: { allowPrivateNetwork: { type: "boolean" } } },
+        impl: { kind: "http", method: "GET", url: "http://127.0.0.1:8807/freebusy" },
+        response: { fields: ["ok"] },
+      } as Partial<DynamicToolDefinition>),
+      { allowPrivateNetwork: true },
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("ssrf_blocked");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("re-checks redirects with opt-in: allows same-origin, blocks other private hosts and other ports on the same host", async () => {
+    // Same-origin redirect on opted-in private host passes.
+    const sameOriginFetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "http://127.0.0.1:8807/v2/freebusy" } }))
+      .mockResolvedValueOnce(jsonResponse({ status: "same-origin-ok" }));
+    vi.stubGlobal("fetch", sameOriginFetch);
+    const okRes = await run(
+      def({
+        impl: { kind: "http", method: "GET", url: "http://127.0.0.1:8807/freebusy", allowPrivateNetwork: true },
+        response: { fields: ["status"] },
+      } as Partial<DynamicToolDefinition>),
+    );
+    expect(okRes.ok).toBe(true);
+    expect(okRes.payload).toEqual({ status: "same-origin-ok" });
+
+    // Redirect from opted-in private host to link-local metadata IP is blocked.
+    const imdsFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data/" } }),
+      );
+    vi.stubGlobal("fetch", imdsFetch);
+    const imdsRes = await run(
+      def({
+        impl: { kind: "http", method: "GET", url: "http://127.0.0.1:8807/freebusy", allowPrivateNetwork: true },
+        response: { fields: ["status"] },
+      } as Partial<DynamicToolDefinition>),
+    );
+    expect(imdsRes.ok).toBe(false);
+    expect(imdsRes.error?.code).toBe("ssrf_blocked");
+    expect(imdsFetch).toHaveBeenCalledTimes(1);
+
+    // Redirect from opted-in private host to a different port on the same host is blocked.
+    const otherPortFetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "http://127.0.0.1:18789/admin" } }));
+    vi.stubGlobal("fetch", otherPortFetch);
+    const otherPortRes = await run(
+      def({
+        impl: { kind: "http", method: "GET", url: "http://127.0.0.1:8807/freebusy", allowPrivateNetwork: true },
+        response: { fields: ["status"] },
+      } as Partial<DynamicToolDefinition>),
+    );
+    expect(otherPortRes.ok).toBe(false);
+    expect(otherPortRes.error?.code).toBe("ssrf_blocked");
+    expect(otherPortFetch).toHaveBeenCalledTimes(1);
   });
 });
