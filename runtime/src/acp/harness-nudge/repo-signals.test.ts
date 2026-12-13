@@ -52,7 +52,7 @@ describe("extractSearchedReposFromSearchCall", () => {
         rawInput: JSON.stringify({
           ServerName: "player-one",
           ToolName: "context_search",
-          Arguments: { query: "tasks", repos: ["1p-dev/arc"], sources: ["fold:1p", "arc://host.example.com/1234"] },
+          Arguments: { query: "tasks", repos: ["1p-dev/arc"], sources: ["fold:1p", "arc://instance.example.com/1234"] },
         }),
       }),
     ).toEqual([{ full: "1p-dev/arc", bare: "arc" }, { bare: "1p" }]);

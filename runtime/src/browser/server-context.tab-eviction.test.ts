@@ -115,20 +115,20 @@ describe("managed browser tab eviction order", () => {
   it("evicts the oldest idle about:blank tab first instead of a newly opened tab at index 0", async () => {
     // 8 existing tabs in Chromium newest-first order: index 0 is freshly opened, tail has idle about:blank.
     const existing: FakeCdpTab[] = [
-      makeTab("TAB_NEWEST", "https://host.example.com/admin/accounts"),
-      makeTab("TAB_2", "https://host.example.com/chat/1"),
-      makeTab("TAB_3", "https://host.example.com/"),
-      makeTab("TAB_4", "https://host.example.com/"),
-      makeTab("TAB_5", "https://host.example.com/"),
+      makeTab("TAB_NEWEST", "https://instance.example.com/admin/accounts"),
+      makeTab("TAB_2", "https://instance.example.com/chat/1"),
+      makeTab("TAB_3", "https://instance.example.com/"),
+      makeTab("TAB_4", "https://instance.example.com/"),
+      makeTab("TAB_5", "https://instance.example.com/"),
       makeTab("TAB_6", "https://example.com/old"),
       makeTab("TAB_OLD_IDLE", "https://example.com/oldest"),
       makeTab("TAB_OLD_BLANK", "about:blank"),
     ];
     expect(existing.length).toBe(MANAGED_BROWSER_PAGE_TAB_LIMIT);
-    const opened = makeTab("TAB_JUST_OPENED", "https://host.example.com/admin/accounts");
+    const opened = makeTab("TAB_JUST_OPENED", "https://instance.example.com/admin/accounts");
     const { ops, closedIds } = setupOpenTabHarness(existing, opened);
 
-    await ops.openTab("https://host.example.com/admin/accounts");
+    await ops.openTab("https://instance.example.com/admin/accounts");
     await flushEviction();
 
     expect(closedIds).toEqual(["TAB_OLD_BLANK"]);
@@ -138,19 +138,19 @@ describe("managed browser tab eviction order", () => {
 
   it("evicts the oldest unowned non-blank tab when no unowned blank tab exists", async () => {
     const existing: FakeCdpTab[] = [
-      makeTab("TAB_NEWEST", "https://host.example.com/admin/accounts"),
-      makeTab("TAB_2", "https://host.example.com/chat/1"),
-      makeTab("TAB_3", "https://host.example.com/chat/2"),
-      makeTab("TAB_4", "https://host.example.com/chat/3"),
-      makeTab("TAB_5", "https://host.example.com/chat/4"),
-      makeTab("TAB_6", "https://host.example.com/chat/5"),
-      makeTab("TAB_7", "https://host.example.com/chat/6"),
+      makeTab("TAB_NEWEST", "https://instance.example.com/admin/accounts"),
+      makeTab("TAB_2", "https://instance.example.com/chat/1"),
+      makeTab("TAB_3", "https://instance.example.com/chat/2"),
+      makeTab("TAB_4", "https://instance.example.com/chat/3"),
+      makeTab("TAB_5", "https://instance.example.com/chat/4"),
+      makeTab("TAB_6", "https://instance.example.com/chat/5"),
+      makeTab("TAB_7", "https://instance.example.com/chat/6"),
       makeTab("TAB_OLDEST", "https://example.com/oldest"),
     ];
-    const opened = makeTab("TAB_JUST_OPENED", "https://host.example.com/admin/accounts");
+    const opened = makeTab("TAB_JUST_OPENED", "https://instance.example.com/admin/accounts");
     const { ops, closedIds } = setupOpenTabHarness(existing, opened);
 
-    await ops.openTab("https://host.example.com/admin/accounts");
+    await ops.openTab("https://instance.example.com/admin/accounts");
     await flushEviction();
 
     expect(closedIds).toEqual(["TAB_OLDEST"]);
@@ -158,12 +158,12 @@ describe("managed browser tab eviction order", () => {
 
   it("never evicts a tab held by a live session, even if it is the oldest or about:blank", async () => {
     const existing: FakeCdpTab[] = [
-      makeTab("TAB_OWNED_NEWEST", "https://host.example.com/admin/accounts"),
-      makeTab("TAB_2", "https://host.example.com/chat/1"),
-      makeTab("TAB_3", "https://host.example.com/chat/2"),
-      makeTab("TAB_4", "https://host.example.com/chat/3"),
-      makeTab("TAB_5", "https://host.example.com/chat/4"),
-      makeTab("TAB_6", "https://host.example.com/chat/5"),
+      makeTab("TAB_OWNED_NEWEST", "https://instance.example.com/admin/accounts"),
+      makeTab("TAB_2", "https://instance.example.com/chat/1"),
+      makeTab("TAB_3", "https://instance.example.com/chat/2"),
+      makeTab("TAB_4", "https://instance.example.com/chat/3"),
+      makeTab("TAB_5", "https://instance.example.com/chat/4"),
+      makeTab("TAB_6", "https://instance.example.com/chat/5"),
       makeTab("TAB_UNOWNED_OLDER", "https://example.com/stale"),
       makeTab("TAB_OWNED_BLANK", "about:blank"),
     ];
@@ -178,10 +178,10 @@ describe("managed browser tab eviction order", () => {
       profile: "player-one",
     });
 
-    const opened = makeTab("TAB_JUST_OPENED", "https://host.example.com/admin/accounts");
+    const opened = makeTab("TAB_JUST_OPENED", "https://instance.example.com/admin/accounts");
     const { ops, closedIds } = setupOpenTabHarness(existing, opened);
 
-    await ops.openTab("https://host.example.com/admin/accounts");
+    await ops.openTab("https://instance.example.com/admin/accounts");
     await flushEviction();
 
     expect(closedIds).toEqual(["TAB_UNOWNED_OLDER"]);
@@ -195,10 +195,10 @@ describe("managed browser tab eviction order", () => {
       trackSessionBrowserTab({ sessionKey: `agent:chat:${i}`, targetId: id, profile: "player-one" });
       return makeTab(id, i === MANAGED_BROWSER_PAGE_TAB_LIMIT - 1 ? "about:blank" : `https://example.com/${i}`);
     });
-    const opened = makeTab("TAB_JUST_OPENED", "https://host.example.com/admin/accounts");
+    const opened = makeTab("TAB_JUST_OPENED", "https://instance.example.com/admin/accounts");
     const { ops, closedIds } = setupOpenTabHarness(existing, opened);
 
-    await ops.openTab("https://host.example.com/admin/accounts");
+    await ops.openTab("https://instance.example.com/admin/accounts");
     await flushEviction();
 
     expect(closedIds).toEqual([]);

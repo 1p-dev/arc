@@ -264,13 +264,13 @@ describe("buildNodeShellStartedText", () => {
   it("names the shell beside the computer", () => {
     const text = buildNodeShellStartedText({
       sessionId: "tender-gulf",
-      computerName: "host.example.com",
+      computerName: "WORKSTATION1",
       shell: { name: "pwsh", version: "7.4" },
       session: { state: "new", idleTimeoutMs: 1_800_000 },
       substitutedRefs: [],
       retainMs: 30 * 60 * 1000,
     });
-    expect(text.startsWith("Started on host.example.com (pwsh 7.4, session tender-gulf).")).toBe(true);
+    expect(text.startsWith("Started on WORKSTATION1 (pwsh 7.4, session tender-gulf).")).toBe(true);
   });
 
   it("names the shell the same way the finished header does", () => {
@@ -297,19 +297,19 @@ describe("buildNodeShellStartedText", () => {
   it("says the shell is pending rather than inventing one the ack did not carry", () => {
     const text = buildNodeShellStartedText({
       sessionId: "tender-gulf",
-      computerName: "host.example.com",
+      computerName: "WORKSTATION1",
       session: { state: "new" },
       substitutedRefs: [],
       retainMs: 30 * 60 * 1000,
     });
-    expect(text.startsWith("Started on host.example.com (shell pending, session tender-gulf).")).toBe(true);
+    expect(text.startsWith("Started on WORKSTATION1 (shell pending, session tender-gulf).")).toBe(true);
     expect(text).not.toContain("pwsh");
   });
 
   it("names a shell that reported no version", () => {
     const text = buildNodeShellStartedText({
       sessionId: "tender-gulf",
-      computerName: "host.example.com",
+      computerName: "WORKSTATION1",
       shell: { name: "bash" },
       session: { state: "new" },
       substitutedRefs: [],

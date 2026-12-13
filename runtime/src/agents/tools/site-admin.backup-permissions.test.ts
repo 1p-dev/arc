@@ -2,7 +2,7 @@
  * The dated config copies `site_admin` keeps under `config-backups/` are
  * owner-only. Each is a whole config, and other users on the machine could
  * traverse the state dir (then including the per-agent runtime principals, now
- * retired): host.example.com and mai had the folder at 0775 with 0664 copies, so any of
+ * retired): server1 and mai had the folder at 0775 with 0664 copies, so any of
  * them could list it and read old configs.
  *
  * Real config file and a real write over a temporary state dir.

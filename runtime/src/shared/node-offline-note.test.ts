@@ -9,13 +9,13 @@ import { describeOfflineNode, describeOfflineNodes, formatNodeSeenAt } from "./n
 const AT = Date.UTC(2026, 8, 7, 0, 31, 12);
 
 function offline(over: Partial<NodeListNode> = {}): NodeListNode {
-  return { nodeId: "host.example.com", displayName: "host.example.com", connected: false, ...over };
+  return { nodeId: "workstation1", displayName: "WORKSTATION1", connected: false, ...over };
 }
 
 describe("describeOfflineNode", () => {
   it("names the computer and the moment the gateway watched it go", () => {
     expect(describeOfflineNode(offline({ disconnectedAtMs: AT }))).toBe(
-      "host.example.com is paired but disconnected since 2026-09-07T00:31Z",
+      "WORKSTATION1 is paired but disconnected since 2026-09-07T00:31Z",
     );
   });
 
@@ -24,12 +24,12 @@ describe("describeOfflineNode", () => {
     // that connected this morning and dropped a minute ago answers with this
     // morning. Calling that a disconnect time would be a lie the user acts on.
     expect(describeOfflineNode(offline({ lastSeenMs: AT }))).toBe(
-      "host.example.com is paired but disconnected, last seen 2026-09-07T00:31Z",
+      "WORKSTATION1 is paired but disconnected, last seen 2026-09-07T00:31Z",
     );
   });
 
   it("says only what it knows when there is no stamp at all", () => {
-    expect(describeOfflineNode(offline())).toBe("host.example.com is paired but disconnected");
+    expect(describeOfflineNode(offline())).toBe("WORKSTATION1 is paired but disconnected");
   });
 
   it("prefers the shown label over the machine's raw displayName", () => {
@@ -47,7 +47,7 @@ describe("describeOfflineNodes", () => {
   it("ends the refusal with what to do, which is not to retry", () => {
     const text = describeOfflineNodes([offline({ disconnectedAtMs: AT })]);
     expect(text).toBe(
-      "host.example.com is paired but disconnected since 2026-09-07T00:31Z. " +
+      "WORKSTATION1 is paired but disconnected since 2026-09-07T00:31Z. " +
         "Ask the user to open Sidekick on it rather than retrying.",
     );
   });
@@ -62,7 +62,7 @@ describe("describeOfflineNodes", () => {
       offline({ nodeId: "old", displayName: "OLD-PC", lastSeenMs: AT - 86_400_000 }),
       offline({ disconnectedAtMs: AT }),
     ]);
-    expect(text.indexOf("host.example.com")).toBeLessThan(text.indexOf("OLD-PC"));
+    expect(text.indexOf("WORKSTATION1")).toBeLessThan(text.indexOf("OLD-PC"));
   });
 });
 

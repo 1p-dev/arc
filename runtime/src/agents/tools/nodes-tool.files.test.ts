@@ -61,7 +61,7 @@ const FILES_COMMANDS = ["fs.list", "fs.stat", "fs.read", "fs.write"];
 function sidekickPc(caps: string[] = ["sidekick.mode:control", "sidekick.tool:files", "sidekick.files:rw:Documents"]) {
   return {
     nodeId: "pc-1",
-    displayName: "host.example.com",
+    displayName: "WORKSTATION1",
     connected: true,
     commands: FILES_COMMANDS,
     caps,
@@ -511,6 +511,6 @@ describe("createNodesTool Sidekick file actions", () => {
 
     await expect(
       tool.execute("call-1", { action: "fs_write", path: "/Users/operator/Documents/a.txt", content: "hi" }),
-    ).rejects.toThrow(/2 computers can run fs\.write \(host.example.com, Ada's Mac\); pass node/);
+    ).rejects.toThrow(/2 computers can run fs\.write \(WORKSTATION1, Ada's Mac\); pass node/);
   });
 });

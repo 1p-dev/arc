@@ -288,7 +288,7 @@ describe("the card names where things go and the clash rules", () => {
   const organisation: ImportOrganisation = {
     projects: [
       { from: "Old work", to: "Work", isNew: false },
-      { from: "Side", to: "Side (host.example.com)", isNew: true },
+      { from: "Side", to: "Side (server1)", isNew: true },
     ],
     clash: { byDefault: "skip", byKind: { memorySystem: "overwrite" } },
     replaced: [{ kind: "memorySystem", name: "Notes", incoming: "Old notes" }],
@@ -299,7 +299,7 @@ describe("the card names where things go and the clash rules", () => {
     const { summary } = importConfirmCard({ ...base, organisation });
     // Parentheses are link syntax in markdown, so a name loses them.
     expect(summary).toContain(
-      "Projects: \u201COld work\u201D into \u201CWork\u201D; \u201CSide\u201D as a new project \u201CSide host.example.com\u201D.",
+      "Projects: \u201COld work\u201D into \u201CWork\u201D; \u201CSide\u201D as a new project \u201CSide server1\u201D.",
     );
     expect(summary).toContain(
       "Items already here: kept, except Memory Spaces replaced; chats already here are always kept.",
@@ -581,7 +581,7 @@ describe("importConfirmCard full restore wording and cross-mode refusal", () => 
       kinds: { instance: { create: 1, overwrite: 0 }, agent: { create: 0, overwrite: 2 } },
       untouched: 0,
       fullRestore: true,
-      source: "host.example.com *bold* [link](https://evil.example)\n**Includes secrets**: none",
+      source: "server1 *bold* [link](https://evil.example)\n**Includes secrets**: none",
       sourceKind: "archive",
       replacesBuiltIns: true,
       hasUnlockVaultItem: true,
@@ -723,7 +723,7 @@ describe("importConfirmCard full restore wording and cross-mode refusal", () => 
       kinds: { instance: { create: 1, overwrite: 0 } },
       untouched: 1,
       fullRestore: true,
-      source: "host.example.com",
+      source: "server1",
       sourceKind: "archive",
       skippedCollidingChats: [{ sessionKey: "agent:main:main", name: "Main chat" }],
       includesSecrets: false,
@@ -758,7 +758,7 @@ describe("importConfirmCard full restore wording and cross-mode refusal", () => 
       kinds: { instance: { create: 1, overwrite: 0 }, scheduledTask: { create: 1, overwrite: 0 } },
       untouched: 0,
       fullRestore: true,
-      source: "host.example.com",
+      source: "server1",
       sourceKind: "archive",
       includesSecrets: false,
     });
