@@ -690,10 +690,7 @@ function scanRange(root, scanner, opts) {
 
   let commitsScanned = diffChunks.length;
   if (!opts.noMessages) {
-    const msgLog = git(
-      ["log", "--no-merges", "--format=%x00%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B", opts.range],
-      root,
-    );
+    const msgLog = git(["log", "--no-merges", "--format=%x00%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B", opts.range], root);
     const records = msgLog.split("\0").filter(Boolean);
     commitsScanned = Math.max(commitsScanned, records.length);
     for (const rec of records) {
@@ -711,11 +708,10 @@ function runStreamingCommits(root, spec, scanner) {
   return new Promise((resolve, reject) => {
     const findings = [];
     let commitsScanned = 0;
-    const child = spawn(
-      "git",
-      ["log", "--format=%x00%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B", spec],
-      { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const child = spawn("git", ["log", "--format=%x00%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B", spec], {
+      cwd: root,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
 
     let carry = "";
     let stderr = "";

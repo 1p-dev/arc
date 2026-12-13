@@ -40,8 +40,10 @@ jobs:
 
       - name: Run identity scan (PR range)
         if: github.event_name == 'pull_request' || inputs.mode == 'range'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "$EVENT_NAME" = "pull_request" ]; then
             # Default pull_request checkout is refs/pull/<n>/merge for both same-repo and fork PRs:
             # HEAD^1 is the base commit and HEAD^2 is the exact PR head commit.
             BASE="$(git rev-parse HEAD^1)"

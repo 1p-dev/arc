@@ -112,12 +112,12 @@ describe("identity-scan public structural rules (isolated per-rule fixtures)", (
     {
       ruleId: "arc-division-id",
       rel: "runtime/src/sample.ts",
-      line: ["const div = \"", "arc-", "a1b2c3d4e5f6", "\";\n"].join(""),
+      line: ['const div = "', "arc-", "a1b2c3d4e5f6", '";\n'].join(""),
     },
     {
       ruleId: "internal-workspace-id",
       rel: "runtime/src/sample.ts",
-      line: ["const ws = \"", "websites-workspace-", "12ab34cd", "\";\n"].join(""),
+      line: ['const ws = "', "websites-workspace-", "12ab34cd", '";\n'].join(""),
     },
     {
       ruleId: "internal-backup-artifact",
