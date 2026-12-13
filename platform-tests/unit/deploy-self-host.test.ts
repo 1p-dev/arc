@@ -62,10 +62,13 @@ describe("top-level self-host deploy directory (T-31f364023e09)", () => {
     expect(compose).not.toContain("8081:8080");
 
     // Fold and voice-bot are optional profiles; Fold is disabled unless FOLD_URL is set.
+    // Compose interpolates ${VAR:?} across ALL services before filtering profiles, so
+    // optional-profile vars must never use `:?` or default `docker compose up -d` fails.
     expect(compose).toContain('profiles: ["fold"]');
     expect(compose).toContain('profiles: ["voice-bot"]');
     expect(compose).toContain("FOLD_URL: ${FOLD_URL:-}");
     expect(compose).not.toMatch(/^\s*FOLD_URL:\s*http:\/\/fold:3030\s*$/mu);
+    expect(compose).not.toContain("${FOLD_TOKEN:?");
 
     // Third-party and Fold images are pinned (never :latest).
     expect(compose).toMatch(/TRAEFIK_IMAGE:-traefik:v3\.3\.\d+/u);

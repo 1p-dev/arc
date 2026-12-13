@@ -268,15 +268,15 @@ services:
     entrypoint:
       - /bin/sh
       - -c
-      - "find /data -maxdepth 1 -exec chown fold:fold {} + 2>/dev/null; exec su -s /bin/sh fold -c /app/fold"
+      - '[ -n "$${ADMIN_BOOTSTRAP_TOKEN:-}" ] || { echo "FATAL: set FOLD_TOKEN in deploy/.env when using --profile fold" >&2; exit 1; }; find /data -maxdepth 1 -exec chown fold:fold {} + 2>/dev/null; exec su -s /bin/sh fold -c /app/fold'
     networks:
       - arc
     environment:
       PORT: "3030"
       DATABASE_PATH: /data/fold.db
       QDRANT_URL: http://qdrant:6334
-      ADMIN_BOOTSTRAP_TOKEN: "${FOLD_TOKEN:?Set FOLD_TOKEN in deploy/.env when using --profile fold}" # secret-scan-ok: env interpolation only
-      ADMIN_API_KEY: ${FOLD_TOKEN} # secret-scan-ok: env interpolation only
+      ADMIN_BOOTSTRAP_TOKEN: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
+      ADMIN_API_KEY: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-} # secret-scan-ok: env interpolation only
       OPENROUTER_LLM_ENABLED: "false"
       # Route Fold's LLM calls through the runtime's passthrough agent.
