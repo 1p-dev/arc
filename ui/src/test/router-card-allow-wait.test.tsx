@@ -274,7 +274,7 @@ describe("ProvidersSection: client-key-only CLIProxyAPI card Allow flow", () => 
     // Clicking Allow on the router card opens the Used-for confirmation step directly (no hunt under Settings).
     fireEvent.click(within(waitBanner).getByRole("button", { name: "Allow" }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText("CLIProxyAPI is connected")).toBeInTheDocument();
+    expect(await within(dialog).findByText("CLIProxyAPI (router.example.test) is connected")).toBeInTheDocument();
     expect(within(dialog).getByRole("switch", { name: /^Chat:/ })).toHaveAttribute("aria-checked", "true");
 
     // Confirming "Use automatically" writes providers.confirmPlaces and updates the card to Chat on.

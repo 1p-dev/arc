@@ -10,8 +10,9 @@ import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fie
 import { customApiWire } from "../custom-api-wire.js";
 import { recordVirtualAccountFailureTrace, sanitizeFailureTraceText } from "./outbound-transport-trace.js";
 import { bindRouterCredentialOfProfile, resolveConnectionBaseUrl } from "./router-credential-binding.js";
-import { currentRouterKeyFor, swapRetiredRouterKey } from "./router-key-rotation.js";
+import { resolveRouterKeyState, swapRetiredRouterKey } from "./router-key-rotation.js";
 import { readStreamAuthProfileId } from "./served-model-capture.js";
+import { getProvider } from "./store.js";
 import {
   getVirtualAccountAdapter,
   type AdapterConnectionContext,
@@ -510,6 +511,37 @@ export function resolveOutboundTransport(
   }
 
   const parentProfile = store.profiles[via.connectionProfileId];
+  const parentMatchesAdapter = (() => {
+    if (!parentProfile) {
+      return true;
+    }
+    if (parentProfile.type !== "api_key" || isVirtualAccountCredential(parentProfile)) {
+      return false;
+    }
+    const wantAdapter = via.adapter.trim().toLowerCase();
+    const parentProv = parentProfile.provider.trim().toLowerCase();
+    if (parentProv === wantAdapter) {
+      return true;
+    }
+    try {
+      const rec = getProvider(parentProv);
+      if (rec?.type?.trim().toLowerCase() === wantAdapter) {
+        return true;
+      }
+      if (rec?.type && getVirtualAccountAdapter(rec.type)?.id?.trim().toLowerCase() === wantAdapter) {
+        return true;
+      }
+    } catch {
+      // Providers store may be unavailable in isolated tests.
+    }
+    return getVirtualAccountAdapter(parentProv)?.id?.trim().toLowerCase() === wantAdapter;
+  })();
+  if (!parentMatchesAdapter) {
+    return fail(
+      "missing_client_token",
+      `Router connection ${via.connectionProfileId} is not a ${via.adapter} router connection for ${trimmedProfileId}; this call was not sent.`,
+    );
+  }
   const parentProvider = parentProfile?.provider ?? via.adapter;
   const baseUrl = options?.baseUrl?.trim() || resolveConnectionBaseUrl(parentProvider, options?.cfg);
   if (!baseUrl) {
@@ -519,11 +551,22 @@ export function resolveOutboundTransport(
     );
   }
 
-  const parentKey = parentProfile?.type === "api_key" ? parentProfile.key?.trim() : undefined;
-  const heldAuth = options?.clientToken?.trim() || profile.key?.trim() || parentKey; // secret-scan-ok: runtime credential
-  // A run that resolved its key before a rotation still holds the retired one: it sends the current key instead, so
-  // the router can drop the old key without a 401 window (router-key-rotation.ts, T-1206).
-  const clientAuth = currentRouterKeyFor(heldAuth, via.connectionProfileId) ?? heldAuth;
+  const parentKey =
+    parentProfile?.type === "api_key" && !isVirtualAccountCredential(parentProfile)
+      ? parentProfile.key?.trim()
+      : undefined;
+  const heldAuth = options?.clientToken?.trim() || parentKey || profile.key?.trim(); // secret-scan-ok: runtime credential
+  // A run that resolved its key before a rotation still holds the retired one: on the same router it sends the
+  // current key instead (T-1206); after a move to a different router it fails closed so the old router's key never
+  // reaches the new router (T-1212).
+  const keyState = resolveRouterKeyState(heldAuth, via.connectionProfileId);
+  if (keyState.status === "retired_no_successor") {
+    return fail(
+      "missing_client_token",
+      `Router connection ${via.connectionProfileId}'s previous client key was retired when the router changed; this call was not sent.`,
+    );
+  }
+  const clientAuth = keyState.status === "swapped" ? keyState.currentKey : heldAuth;
   if (!clientAuth) {
     return fail(
       "missing_client_token",

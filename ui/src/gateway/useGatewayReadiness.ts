@@ -258,5 +258,23 @@ export function useGatewayReadiness(): GatewayReadiness {
     setHasModels(false);
   }, []);
 
+  // When blocked on the first-run provider gate (`hasModels === false`), a hosted
+  // install's background Player One claim plan check can land after `hello-ok` and
+  // broadcast `catalog:player-one-plans`. Recheck live so the user enters the
+  // welcome chat with no reload. Deliberately ignores `catalog:providers.connect`
+  // so AddAccountDialog is never unmounted before its last step completes.
+  useEffect(() => {
+    if (status !== "connected" || hasModels !== false || typeof gw.on !== "function") {
+      return;
+    }
+    return gw.on("config.changed", (payload: unknown) => {
+      const reasons = (payload as { reasons?: unknown } | null)?.reasons;
+      if (!Array.isArray(reasons) || !reasons.includes("catalog:player-one-plans")) {
+        return;
+      }
+      void runLiveOnboardCheck(false);
+    });
+  }, [status, hasModels, gw, runLiveOnboardCheck]);
+
   return { loading, hasModels, hasPlugin, onboarded, onboardingPending, error, recheck, forceSetup };
 }

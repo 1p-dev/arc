@@ -19,7 +19,25 @@
 
 import { createHash } from "node:crypto";
 
-type ConnectionRotation = { current: string; retired: Set<string> };
+type ConnectionRotation = { current?: string; retired: Set<string> };
+
+export type RouterKeyResolution =
+  | { status: "active" }
+  | { status: "swapped"; currentKey: string }
+  | { status: "retired_no_successor"; connectionProfileId: string };
+
+/** Thrown when a direct stream call carries a router key retired by moving to a different router (T-1212). */
+export class RouterKeyRetiredError extends Error {
+  readonly connectionProfileId: string;
+
+  constructor(connectionProfileId: string) {
+    super(
+      `The previous client key for router connection ${connectionProfileId} was retired when the router changed; this call was not sent.`,
+    );
+    this.name = "RouterKeyRetiredError";
+    this.connectionProfileId = connectionProfileId;
+  }
+}
 
 type RotationState = {
   /** Retired fingerprint -> the connection that retired it. */
@@ -77,6 +95,53 @@ export function recordRouterKeyRotation(params: {
   byRetired.set(retiredPrint, connection);
 }
 
+/**
+ * Record a router address/endpoint move for `connectionProfileId` (T-1212).
+ *
+ * - Drops any active same-router swap (`current = undefined`) so no previously retired key is rewritten
+ *   to carry the new router's key.
+ * - Un-retires `currentKey` (if provided) so keeping the same key on a new hostname or moving back to an
+ *   earlier router/key (`A(K1) -> B(KB) -> A(K1)`) immediately works without a restart.
+ * - Retires `retiredKey` with no successor ONLY when it differs from `currentKey`, so an in-flight call
+ *   carrying an old router's key fails closed instead of reaching the new router.
+ */
+export function recordRouterKeyRetired(params: {
+  connectionProfileId: string;
+  retiredKey?: string;
+  currentKey?: string;
+}): void {
+  const connection = params.connectionProfileId.trim();
+  const retiredKey = params.retiredKey?.trim() ?? "";
+  const currentKey = params.currentKey?.trim() ?? "";
+  if (!connection) {
+    return;
+  }
+  const { byRetired, byConnection } = state();
+  const existing = byConnection.get(connection);
+  const entry: ConnectionRotation = existing ?? { current: undefined, retired: new Set<string>() };
+  entry.current = undefined;
+
+  const currentPrint = currentKey ? routerKeyFingerprint(currentKey) : undefined;
+  if (currentPrint) {
+    entry.retired.delete(currentPrint);
+    if (byRetired.get(currentPrint) === connection) {
+      byRetired.delete(currentPrint);
+    }
+  }
+
+  const retiredPrint = retiredKey ? routerKeyFingerprint(retiredKey) : undefined;
+  if (retiredPrint && retiredPrint !== currentPrint) {
+    entry.retired.add(retiredPrint);
+    byRetired.set(retiredPrint, connection);
+  }
+
+  if (entry.retired.size > 0) {
+    byConnection.set(connection, entry);
+  } else {
+    byConnection.delete(connection);
+  }
+}
+
 /** Drop everything held for `connectionProfileId` (its router connection was removed). */
 export function forgetRouterKeyRotation(connectionProfileId: string): void {
   const connection = connectionProfileId.trim();
@@ -94,29 +159,51 @@ export function forgetRouterKeyRotation(connectionProfileId: string): void {
 }
 
 /**
- * The key to send instead of `value`, when `value` is a router key Arc retired; undefined when `value` is not one.
- * With `connectionProfileId`, only that connection's retirements count.
+ * Inspect whether `value` is active, swapped to a newer key on the same router, or retired with no
+ * successor (the connection moved to a different router). With `connectionProfileId`, only that
+ * connection's retirements count.
  */
-export function currentRouterKeyFor(value: string | undefined, connectionProfileId?: string): string | undefined {
+export function resolveRouterKeyState(value: string | undefined, connectionProfileId?: string): RouterKeyResolution {
   const { byRetired, byConnection } = state();
   if (byRetired.size === 0 || typeof value !== "string" || !value.trim()) {
-    return undefined;
+    return { status: "active" };
   }
   const connection = byRetired.get(routerKeyFingerprint(value));
   if (!connection || (connectionProfileId !== undefined && connectionProfileId.trim() !== connection)) {
-    return undefined;
+    return { status: "active" };
   }
-  return byConnection.get(connection)?.current;
+  const current = byConnection.get(connection)?.current;
+  if (current) {
+    return { status: "swapped", currentKey: current };
+  }
+  return { status: "retired_no_successor", connectionProfileId: connection };
+}
+
+/**
+ * The key to send instead of `value`, when `value` is a router key Arc rotated on the same router;
+ * undefined when `value` is not one (or was retired with no successor).
+ * With `connectionProfileId`, only that connection's retirements count.
+ */
+export function currentRouterKeyFor(value: string | undefined, connectionProfileId?: string): string | undefined {
+  const resolved = resolveRouterKeyState(value, connectionProfileId);
+  return resolved.status === "swapped" ? resolved.currentKey : undefined;
 }
 
 /**
  * `options` with a retired router key in `apiKey` swapped for its connection's current key; the same object otherwise.
+ * Fails closed (`RouterKeyRetiredError`) when `apiKey` was retired with no successor (moved to a different router).
  * For the stream paths that send a call's own key as it is (a call on the router connection itself).
  */
 export function swapRetiredRouterKey<T extends { apiKey?: unknown } | undefined>(options: T): T {
   const apiKey = options?.apiKey; // secret-scan-ok: a call option read, not a value
-  const current = typeof apiKey === "string" ? currentRouterKeyFor(apiKey) : undefined;
-  return current && options ? { ...options, apiKey: current } : options;
+  if (typeof apiKey !== "string") {
+    return options;
+  }
+  const resolved = resolveRouterKeyState(apiKey);
+  if (resolved.status === "retired_no_successor") {
+    throw new RouterKeyRetiredError(resolved.connectionProfileId);
+  }
+  return resolved.status === "swapped" && options ? { ...options, apiKey: resolved.currentKey } : options; // secret-scan-ok: swapped runtime key
 }
 
 /**

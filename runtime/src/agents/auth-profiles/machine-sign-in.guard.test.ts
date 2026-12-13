@@ -59,7 +59,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   },
   "src/agents/auth-profiles/oauth-refresh-attempt.ts": { branches: 1, machine: "OAuth only" },
   "src/agents/auth-profiles/oauth-refresh-rescue.ts": { branches: 1, machine: "OAuth only" },
-  "src/agents/auth-profiles/oauth.ts": { branches: 9, machine: "resolveApiKeyForProfile returns null first" },
+  "src/agents/auth-profiles/oauth.ts": {
+    branches: 12,
+    machine:
+      "resolveApiKeyForProfile returns null first; apiKeySourceForProfile and isRouterConnectionParentForAdapter accept api_key only so a machine sign-in returns no source",
+  },
   "src/agents/auth-profiles/onboard-status.ts": {
     branches: 7,
     machine:
@@ -73,7 +77,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     branches: 1,
     machine: 'explicitly skips `type === "machine"` in isSubscriptionSignIn; oauth branch only reads accountId',
   },
-  "src/agents/auth-profiles/profiles.ts": { branches: 12, machine: "stored as is; nothing to vault" },
+  "src/agents/auth-profiles/profiles.ts": {
+    branches: 13,
+    machine: "stored as is; nothing to vault; syncDerivedVirtualAccountCredentials skips non-api_key credentials",
+  },
   "src/agents/auth-profiles/repair.ts": { branches: 3, machine: "OAuth only" },
   "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },
   "src/agents/auth-profiles/store.ts": { branches: 10, machine: "parsed apart; no inline secret; saved as is" },
@@ -102,9 +109,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/pi-model-discovery.ts": { branches: 3, machine: "API keys only" },
   "src/agents/providers/account-test/chat.ts": { branches: 4, machine: "no secrets to redact; OAuth refresh only" },
   "src/agents/providers/outbound-transport.ts": {
-    branches: 3,
+    branches: 4,
     machine:
-      "parent key fallback checks api_key only; machine has no via binding. A :via: id is kept direct only for oauth/token; a machine credential under one fails closed (machine ids are never :via:)",
+      "parent adapter guard and parent key fallback check api_key only; machine has no via binding and fails closed if referenced as a router parent. A :via: id is kept direct only for oauth/token; a machine credential under one fails closed (machine ids are never :via:)",
   },
   "src/agents/providers/player-one-plans-own-chat.ts": {
     branches: 1,
@@ -147,6 +154,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/gateway/server-methods/providers-minted-binding.ts": {
     branches: 2,
     machine: "Vault-ref read for api_key/token credentials, not a sign-in: a key Arc made for a router is a Vault item",
+  },
+  "src/gateway/server-methods/providers-router-replace.ts": {
+    branches: 2,
+    machine: "api_key only; a machine sign-in holds no CLIProxyAPI client key and falls through to its profile label",
   },
   "src/gateway/server-methods/providers.ts": {
     branches: 2,

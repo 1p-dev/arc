@@ -48,6 +48,9 @@ describe("secretFieldsViaPlaywright", () => {
         if (ref === "e2") {
           return { secret: false };
         }
+        if (ref === "e4") {
+          return { secret: true, maskName: false };
+        }
         throw new Error("detached");
       },
     })) as never);
@@ -55,16 +58,20 @@ describe("secretFieldsViaPlaywright", () => {
     const inspected = await mod.inspectSecretFieldsViaPlaywright({
       cdpUrl: "http://127.0.0.1:1",
       targetId: "T1",
-      refs: ["e1", "e2", "e3"],
-      texts: { e1: { name: "API key: redacted", placeholder: "CLIProxyAPI client key" } },
+      refs: ["e1", "e2", "e3", "e4"],
+      texts: {
+        e1: { name: "API key: redacted", placeholder: "CLIProxyAPI client key" },
+        e4: { name: "Password" },
+      },
     });
 
     expect(inspected).toEqual({
-      isSecret: { e1: true, e2: false, e3: null },
+      isSecret: { e1: true, e2: false, e3: null, e4: true },
       details: {
         e1: { secret: true, maskName: true },
         e2: { secret: false },
         e3: { secret: null },
+        e4: { secret: true, maskName: false },
       },
     });
     expect(seen[0]).toMatchObject({

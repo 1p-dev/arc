@@ -119,7 +119,7 @@ export type OnboardingTranscriptEntry = {
   hasVisibleAssistantText: boolean;
 };
 
-export type OnboardingKickoffSkipReason = "pending" | "responded" | "failed";
+export type OnboardingKickoffSkipReason = "pending" | "responded" | "failed" | "waiting_for_route";
 
 export type OnboardingKickoffDecision =
   | {
@@ -308,6 +308,13 @@ type EnsureOnboardingKickoffDependencies = {
    */
   deliveryStatus?: CheckSessionInputDeliveryStatus;
   /**
+   * Optional route-readiness guard invoked right before enqueueing a kickoff
+   * turn. Returning `false` holds the kickoff without enqueueing (`reason:
+   * "waiting_for_route"`) so a slow provider save or late Player One plan check
+   * never causes a failing first turn on a fresh install.
+   */
+  ensureRouteReady?: () => Promise<boolean>;
+  /**
    * The session-input host. The default is the runtime's durable typed
    * system-entry delivery, the same service the plugin runtime bound as its
    * session-input deliver (coordinator ruling R3, 2026-08-30).
@@ -350,6 +357,13 @@ export async function ensureOnboardingKickoff(
     }
     idempotencyKey = `onboarding-kickoff:${session.sessionId}:retry:dropped:${queued.deliveryId}`;
     attempt += 1;
+  }
+
+  if (dependencies.ensureRouteReady) {
+    const ready = await dependencies.ensureRouteReady();
+    if (!ready) {
+      return { ensured: false, reason: "waiting_for_route" };
+    }
   }
 
   const languageHint =

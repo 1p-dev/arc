@@ -13,6 +13,8 @@ import { createVaultSecretRefResolver } from "../../vault/runtime.js";
 import { FailoverError, resolveFailoverReasonFromError } from "../failover-error.js";
 import { exchangeProviderOAuthCredential, ProviderOAuthRefreshNotSupportedError } from "../provider-oauth-refresh.js";
 import { bindRouterCredentialOfProfile } from "../providers/router-credential-binding.js";
+import { getProvider } from "../providers/store.js";
+import { getVirtualAccountAdapter } from "../providers/virtual-account-adapter.js";
 import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
@@ -978,6 +980,13 @@ async function resolveProfileSecretString(params: {
   return resolvedValue;
 }
 
+const missingRouterParentLogged = new Set<string>();
+
+/** For tests: reset the one-shot missing-parent warning deduplication set. */
+export function resetMissingRouterParentLogForTests(): void {
+  missingRouterParentLogged.clear();
+}
+
 /** A router account's copied key belongs to the router connection, not the upstream service. */
 export function secretProviderForProfile(store: AuthProfileStore, cred: AuthProfileCredential): string {
   if (!isVirtualAccountCredential(cred)) {
@@ -985,6 +994,87 @@ export function secretProviderForProfile(store: AuthProfileStore, cred: AuthProf
   }
   const parent = store.profiles[cred.via.connectionProfileId];
   return parent?.provider?.trim() || cred.via.adapter.trim() || cred.provider;
+}
+
+/** Whether `parent` is a non-virtual router connection belonging to `adapterId`. */
+function isRouterConnectionParentForAdapter(parent: AuthProfileCredential, adapterId: string): boolean {
+  if (parent.type !== "api_key" || isVirtualAccountCredential(parent)) {
+    return false;
+  }
+  const wantAdapter = adapterId.trim().toLowerCase();
+  const parentProvider = parent.provider.trim().toLowerCase();
+  if (!wantAdapter || !parentProvider) {
+    return false;
+  }
+  if (parentProvider === wantAdapter) {
+    return true;
+  }
+  try {
+    const rec = getProvider(parentProvider);
+    if (rec?.type?.trim().toLowerCase() === wantAdapter) {
+      return true;
+    }
+    if (rec?.type && getVirtualAccountAdapter(rec.type)?.id?.trim().toLowerCase() === wantAdapter) {
+      return true;
+    }
+  } catch {
+    // Providers store may be absent in isolated unit tests.
+  }
+  return getVirtualAccountAdapter(parentProvider)?.id?.trim().toLowerCase() === wantAdapter;
+}
+
+/**
+ * Resolve the `api_key` credential source for a profile.
+ *
+ * Derived router accounts (`<provider>:via:<adapter>:<prefix>`) carry a copied `keyRef` from adapter sync,
+ * but their parent connection profile (`cred.via.connectionProfileId`) is authoritative so replacing or
+ * rotating the connection's client key takes effect immediately — including on installs whose on-disk
+ * store already diverged before this fix (T-1212). Non-router profiles are returned untouched.
+ *
+ * - If the recorded parent exists and is a router connection for `cred.via.adapter`, uses the parent's credential.
+ * - If the recorded parent exists but is NOT a router connection for `cred.via.adapter` (e.g. a direct upstream
+ *   provider account), fails closed (`invalidParent: true`) and logs once.
+ * - If the recorded parent is absent from `store`, falls back to the copied credential and logs once.
+ */
+export function apiKeySourceForProfile(
+  store: AuthProfileStore,
+  profileId: string,
+  cred: AuthProfileCredential,
+): { value: string | undefined; valueRef: unknown; fromParent: boolean; invalidParent?: boolean } {
+  if (cred.type !== "api_key") {
+    return { value: undefined, valueRef: undefined, fromParent: false };
+  }
+  if (!isVirtualAccountCredential(cred)) {
+    return { value: cred.key, valueRef: cred.keyRef, fromParent: false };
+  }
+  const connectionProfileId = cred.via.connectionProfileId.trim();
+  const parent = connectionProfileId ? store.profiles[connectionProfileId] : undefined;
+  if (parent) {
+    if (!isRouterConnectionParentForAdapter(parent, cred.via.adapter)) {
+      const logKey = `invalid\0${profileId}\0${connectionProfileId}`;
+      if (!missingRouterParentLogged.has(logKey)) {
+        missingRouterParentLogged.add(logKey);
+        log.warn(
+          `router account ${profileId} references non-${cred.via.adapter} parent ${connectionProfileId}; refusing key resolution`,
+        );
+      }
+      return { value: undefined, valueRef: undefined, fromParent: false, invalidParent: true };
+    }
+    if (
+      parent.type === "api_key" &&
+      (parent.keyRef !== undefined || (typeof parent.key === "string" && parent.key.trim().length > 0))
+    ) {
+      return { value: parent.key, valueRef: parent.keyRef, fromParent: true };
+    }
+  }
+  const logKey = `${profileId}\0${connectionProfileId}`;
+  if (!missingRouterParentLogged.has(logKey)) {
+    missingRouterParentLogged.add(logKey);
+    log.warn(
+      `router account ${profileId} references missing parent connection ${connectionProfileId || "(none)"}; falling back to copied credential`,
+    );
+  }
+  return { value: cred.key, valueRef: cred.keyRef, fromParent: false };
 }
 
 export async function resolveApiKeyForProfile(
@@ -1017,11 +1107,12 @@ export async function resolveApiKeyForProfile(
   const refDefaults = configForRefResolution.secrets?.defaults;
 
   if (cred.type === "api_key") {
+    const keySource = apiKeySourceForProfile(store, profileId, cred);
     const key = await resolveProfileSecretString({
       profileId,
       provider: secretProviderForProfile(store, cred),
-      value: cred.key,
-      valueRef: cred.keyRef,
+      value: keySource.value,
+      valueRef: keySource.valueRef,
       refDefaults,
       configForRefResolution,
       cache: refResolveCache,

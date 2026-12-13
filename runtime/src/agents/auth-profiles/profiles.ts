@@ -646,6 +646,40 @@ function placeNewApiKey(
   });
 }
 
+/**
+ * Propagate an updated router connection's credential (`keyRef` or inline `key`) onto every derived
+ * virtual account whose recorded `via.connectionProfileId` names this exact connection (T-1212).
+ */
+function syncDerivedVirtualAccountCredentials(
+  store: AuthProfileStore,
+  connectionProfileId: string,
+  credential: AuthProfileCredential, // secret-scan-ok: credential shape only
+): void {
+  if (credential.type !== "api_key" || isVirtualAccountCredential(credential)) {
+    return;
+  }
+  const hasKeyRef = credential.keyRef !== undefined;
+  const hasKey = typeof credential.key === "string" && credential.key.trim().length > 0;
+  if (!hasKeyRef && !hasKey) {
+    return;
+  }
+  for (const derivedId of virtualAccountProfilesOf(store, connectionProfileId)) {
+    const derived = store.profiles[derivedId];
+    if (!isVirtualAccountCredential(derived)) {
+      continue;
+    }
+    const nextDerived = { ...derived };
+    if (hasKeyRef) {
+      nextDerived.keyRef = { ...credential.keyRef! };
+      delete nextDerived.key;
+    } else if (hasKey) {
+      nextDerived.key = credential.key;
+      delete nextDerived.keyRef;
+    }
+    store.profiles[derivedId] = nextDerived;
+  }
+}
+
 function applyAuthProfileUpdate(
   store: AuthProfileStore,
   profileId: string,
@@ -657,6 +691,7 @@ function applyAuthProfileUpdate(
     store.profiles[profileId], // secret-scan-ok: credential shape only
     credential,
   );
+  syncDerivedVirtualAccountCredentials(store, profileId, store.profiles[profileId]);
   if (isNew) {
     appendNewProfileToExplicitOrder(store, profileId, credential.provider);
     placeNewApiKey(store, profileId, options);

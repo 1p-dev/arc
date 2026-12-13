@@ -131,9 +131,9 @@ async function inspectAriaNodeViaCdp(
     }
     return {
       secret: typeof verdict.secret === "boolean" ? verdict.secret : null,
-      ...(verdict.maskName === true ? { maskName: true } : {}),
-      ...(verdict.maskDescription === true ? { maskDescription: true } : {}),
-      ...(verdict.maskPlaceholder === true ? { maskPlaceholder: true } : {}),
+      ...(typeof verdict.maskName === "boolean" ? { maskName: verdict.maskName } : {}),
+      ...(typeof verdict.maskDescription === "boolean" ? { maskDescription: verdict.maskDescription } : {}),
+      ...(typeof verdict.maskPlaceholder === "boolean" ? { maskPlaceholder: verdict.maskPlaceholder } : {}),
     };
   } catch {
     return { secret: null };
@@ -171,7 +171,11 @@ export async function maskAriaNodesViaCdp(send: CdpSendFn, nodes: AriaSnapshotNo
         const rawVal = typeof node.value === "string" && node.value !== "" ? node.value : undefined;
         out[index] = {
           ...fallback,
-          ...(verdict.maskName === true ? { name: MASKED_VALUE } : {}),
+          ...(verdict.maskName === true
+            ? { name: MASKED_VALUE }
+            : verdict.maskName === false && typeof node.name === "string"
+              ? { name: node.name }
+              : {}),
           ...(verdict.maskDescription === true ? { description: MASKED_VALUE } : {}),
           ...(rawVal !== undefined ? { value: MASKED_VALUE } : {}),
         };

@@ -12,7 +12,13 @@ import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderL
 import { PlayerOnePlansCard } from "./PlayerOnePlansCard";
 import { isPlayerOneTrialProvider, PLAYER_ONE_PROVIDER_ID } from "./playerOnePlans";
 import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
+import { RouterReplaceConfirm } from "@/components/setup/RouterReplaceConfirm";
 import type { AddressAlsoMoves } from "@/lib/routerAddress";
+import {
+  parseRouterReplaceConfirmFacts,
+  routerConnectedAccountName,
+  type RouterReplaceConfirmFacts,
+} from "@/lib/routerReplaceConfirm";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useGateway } from "@/gateway/hooks";
@@ -244,6 +250,7 @@ type Step =
       address?: AddressChange;
       fromChooser: boolean;
       keyForm?: boolean;
+      acknowledgeReplace?: string;
     }
   | { step: "used-for"; profileId: string; accountName: string }
   /** `afterSave`: straight from the connect step, with nothing shown since the save. */
@@ -285,13 +292,73 @@ function AddAccountSteps({
   onDone: () => void;
 }) {
   const gateway = useGateway();
+  const gatewayRef = useRef(gateway);
+  gatewayRef.current = gateway;
   const memoryOnly = isMemoryOpening(opensOn);
   const [step, setStep] = useState<Step>(() => firstStep(opensOn));
+  // One-time CLIProxyAPI replace check before mounting the key form or capturing a key into the Vault (T-1212).
+  const [routerCheck, setRouterCheck] = useState<{
+    key: string;
+    loading: boolean;
+    facts?: RouterReplaceConfirmFacts;
+  } | null>(null);
+  const skipRouterFetchKeyRef = useRef<string | null>(null);
+  const isCliProxyConnect = step.step === "connect" && step.providerId.trim().toLowerCase() === "cliproxy";
+  const routerCheckKey =
+    step.step === "connect" && isCliProxyConnect
+      ? `${step.providerId}:${step.profileId ?? ""}:${step.acknowledgeReplace ?? ""}`
+      : null;
+  useEffect(() => {
+    if (!routerCheckKey || step.step !== "connect" || step.acknowledgeReplace) {
+      setRouterCheck(null);
+      return;
+    }
+    if (skipRouterFetchKeyRef.current === routerCheckKey) {
+      skipRouterFetchKeyRef.current = null;
+      return;
+    }
+    let cancelled = false;
+    setRouterCheck({ key: routerCheckKey, loading: true });
+    void (async () => {
+      let facts: RouterReplaceConfirmFacts | undefined;
+      try {
+        const res = await gatewayRef.current.request("providers.get", { id: "cliproxy" });
+        if (res?.ok) {
+          facts = parseRouterReplaceConfirmFacts((res.payload as { replaceConfirm?: unknown } | undefined)?.replaceConfirm);
+        }
+      } catch {
+        // If the pre-check fails, providers.connect still enforces the gate server-side.
+      }
+      if (cancelled) return;
+      // An explicit reconnect / Change address from Router Settings (profileId set) already targets that row.
+      if (step.profileId && facts) {
+        setStep((prev) =>
+          prev.step === "connect" && prev.providerId === step.providerId && prev.profileId === step.profileId
+            ? { ...prev, acknowledgeReplace: facts.fingerprint }
+            : prev,
+        );
+        setRouterCheck({ key: routerCheckKey, loading: false });
+        return;
+      }
+      setRouterCheck({ key: routerCheckKey, loading: false, ...(facts ? { facts } : {}) });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [routerCheckKey]); // eslint-disable-line react-hooks/exhaustive-deps -- keyed on the active connect step
   const connectStartRef = useRef(onConnectStart);
   connectStartRef.current = onConnectStart;
-  // Mounted only while open (see above), so a connect step here is a live one. Memory cards do not create AI pool accounts.
+  // Mounted only while open (see above), so a connect step here is a live one. Memory cards do not create AI pool accounts,
+  // and a CLIProxyAPI add waits for the replace check/confirm before registering a pool add target (so No writes nothing).
+  const awaitingRouterCheckForStart =
+    isCliProxyConnect &&
+    !step.profileId &&
+    !step.acknowledgeReplace &&
+    (routerCheck === null || routerCheck.key !== routerCheckKey || routerCheck.loading || Boolean(routerCheck.facts));
   const connectingTo =
-    step.step === "connect" && !step.profileId && !step.providerId.startsWith("memory:") ? step.providerId : undefined;
+    step.step === "connect" && !step.profileId && !step.providerId.startsWith("memory:") && !awaitingRouterCheckForStart
+      ? step.providerId
+      : undefined;
   useEffect(() => {
     if (connectingTo) connectStartRef.current?.(connectingTo);
   }, [connectingTo]);
@@ -430,6 +497,19 @@ function AddAccountSteps({
 
   const choice = allChoices.find((entry) => entry.id === step.providerId);
   const reconnecting = Boolean(step.profileId);
+  const awaitingRouterCheck =
+    isCliProxyConnect &&
+    !reconnecting &&
+    !step.acknowledgeReplace &&
+    (routerCheck === null || routerCheck.key !== routerCheckKey || routerCheck.loading);
+  const pendingRouterReplace =
+    isCliProxyConnect &&
+    !reconnecting &&
+    !step.acknowledgeReplace &&
+    routerCheck?.key === routerCheckKey &&
+    !routerCheck.loading
+      ? routerCheck.facts
+      : undefined;
   return (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -483,6 +563,19 @@ function AddAccountSteps({
           // A new Player One Provider account comes with a plan: its card checks for one first (A-1201-11). A
           // reconnect of a key account opens the key form, as before.
           <PlayerOnePlansCard onDone={onDone} onUseKey={() => setStep({ ...step, keyForm: true })} />
+        ) : awaitingRouterCheck ? (
+          <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground" aria-busy="true">
+            Checking existing connection…
+          </div>
+        ) : pendingRouterReplace ? (
+          <RouterReplaceConfirm
+            facts={pendingRouterReplace}
+            onKeep={step.fromChooser ? toChooser : onDone}
+            onReplace={() => {
+              setRouterCheck(null);
+              setStep({ ...step, acknowledgeReplace: pendingRouterReplace.fingerprint });
+            }}
+          />
         ) : (
         <ProviderSetupScreen
           key={`${step.providerId} ${step.profileId ?? ""}`}
@@ -491,6 +584,13 @@ function AddAccountSteps({
           initialProfileId={step.profileId}
           {...(step.address?.current ? { initialBaseUrl: step.address.current } : {})}
           {...(step.address?.alsoMoves ? { addressAlsoMoves: step.address.alsoMoves } : {})}
+          {...(step.acknowledgeReplace ? { acknowledgeReplace: step.acknowledgeReplace } : {})}
+          onReplaceRequired={(facts) => {
+            const nextKey = `${step.providerId}:${step.profileId ?? ""}:`;
+            skipRouterFetchKeyRef.current = nextKey;
+            setRouterCheck({ key: nextKey, loading: false, facts });
+            setStep({ ...step, acknowledgeReplace: undefined });
+          }}
           notice={step.notice}
           onBusyChange={onBusyChange}
           onBack={toChooser}
@@ -502,10 +602,11 @@ function AddAccountSteps({
               return;
             }
             const provider = account.profileId.split(":")[0] ?? account.profileId;
+            const baseName = accountDisplayName({ providerName: providerDisplayName(provider) });
             setStep({
               step: "used-for",
               profileId: account.profileId,
-              accountName: accountDisplayName({ providerName: providerDisplayName(provider) }),
+              accountName: account.baseUrl ? routerConnectedAccountName(baseName, account.baseUrl) : baseName,
             });
           }}
         />

@@ -137,6 +137,8 @@ export type ArcHarnessRuntimeDeps = {
   nudge?: LiveSessionDeps["nudge"];
   /** Whether a session belongs to an arc (for the periodic drift reminder); omitted means not in an arc. */
   isInArc?: LiveSessionDeps["isInArc"];
+  /** Identity-only connected repository names (`owner/repo`) for resolving bare R2 repo paths off `heard()`. */
+  readConnectedRepos?: LiveSessionDeps["readConnectedRepos"];
   /**
    * The clock of a harness on its own sign-in (its sign-in hook, `agents/harnesses/sign-in.ts`), and where what its
    * turns find of the sign-in is written (its account); tests give their own.
@@ -224,6 +226,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
       ...(deps.nudge ? { nudge: deps.nudge } : {}),
       ...(deps.isInArc ? { isInArc: deps.isInArc } : {}),
+      ...(deps.readConnectedRepos ? { readConnectedRepos: deps.readConnectedRepos } : {}),
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
       reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
       now: this.now,

@@ -128,4 +128,59 @@ describe("the failure card's Switch model chips", () => {
     expect(screen.queryByTitle(`Switch to ${METERED.name}`)).toBeNull();
     expect(screen.queryByText(/Switch model:/)).toBeNull();
   });
+
+  it("never contradicts a 'No model provider is connected' card with Switch model chips and keeps Open Accounts (T-1212)", () => {
+    const noProviderFailure = {
+      reason: "auth",
+      title: "No model provider is connected",
+      message: "Connect a model provider on the Accounts page.",
+      action: { label: "Open Accounts", path: "/admin/accounts" },
+      attempts: [],
+      availableProviders: [],
+    };
+
+    // Case 1: Models connected right after the failure row was written — card must NOT contradict itself with Switch model.
+    state.models = [METERED, ALWAYS];
+    state.providers = [row(METERED.provider), row(ALWAYS.provider)];
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          <SystemNoticeCard
+            system={{
+              type: "auth",
+              severity: "error",
+              data: { rawError: "No model to run on: no model provider is connected", modelFailure: noProviderFailure },
+            }}
+            text="⚠️ No model provider is connected. Connect a model provider on the Accounts page."
+          />
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("No model provider is connected")).toBeInTheDocument();
+    expect(screen.queryByText(/Switch model:/)).toBeNull();
+    expect(screen.queryByText(/Adjust/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Open Accounts" })).toHaveAttribute("href", "/admin/accounts");
+
+    // Case 2: Real "no provider" failure later in normal use (zero connected models) still shows Open Accounts.
+    cleanup();
+    state.models = [];
+    state.providers = [];
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          <SystemNoticeCard
+            system={{
+              type: "auth",
+              severity: "error",
+              data: { rawError: "No model to run on: no model provider is connected", modelFailure: noProviderFailure },
+            }}
+            text="⚠️ No model provider is connected. Connect a model provider on the Accounts page."
+          />
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("No model provider is connected")).toBeInTheDocument();
+    expect(screen.queryByText(/Switch model:/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Open Accounts" })).toHaveAttribute("href", "/admin/accounts");
+  });
 });

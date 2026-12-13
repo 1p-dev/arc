@@ -8,9 +8,12 @@
 import { describe, expect, it } from "vitest";
 import {
   containsValueDerivedText,
+  ensureStickySecretFieldTrackerOnPage,
   findSnapshotFieldBlocks,
   findSnapshotValueLines,
   inspectSecretFieldInPage,
+  markPageCdpRelayStickyTracker,
+  markSecretFieldIfApplicableInPage,
   parseSnapshotValueLine,
   scrubTypedText,
   SECRET_AUTOCOMPLETE_TOKENS,
@@ -177,5 +180,254 @@ describe("rich in-page secret inspection never returns or logs values", () => {
     expect(scrubbed).not.toContain(syntheticSk);
     expect(scrubbed).toContain("[masked]");
     expect(scrubbed).toContain("locator('aria-ref=e5')");
+  });
+
+  it("remembers a password field after its type switches to text (show key toggle)", () => {
+    const attrs: Record<string, string> = { type: "password", "aria-label": "API key" };
+    const toggleable = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => attrs[name] ?? null,
+      value: syntheticSk,
+    } as unknown as Element;
+
+    // First seen as password (either via probe or fill-time mark).
+    expect(inspectSecretFieldInPage(toggleable, { tokens, name: "API key" })).toEqual({ secret: true });
+
+    // Toggle "Show key": type becomes text, no DOM password signal remains.
+    attrs.type = "text";
+    expect(secretFieldProbeInPage(toggleable, tokens)).toBe(true);
+    expect(inspectSecretFieldInPage(toggleable, { tokens, name: "API key" })).toEqual({ secret: true });
+  });
+
+  it("marks password and styled fields at fill time so a subsequent show-key toggle stays masked", () => {
+    const attrs: Record<string, string> = { type: "password", "aria-label": "API key" };
+    const input = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => attrs[name] ?? null,
+      value: "",
+    } as unknown as Element;
+
+    expect(markSecretFieldIfApplicableInPage(input, tokens)).toBe(true);
+    (input as unknown as { value: string }).value = syntheticSk;
+    attrs.type = "text";
+
+    expect(inspectSecretFieldInPage(input, { tokens, name: "API key" })).toEqual({ secret: true });
+
+    const plain = element("input", { type: "text", "aria-label": "Name" }, "Ada");
+    expect(markSecretFieldIfApplicableInPage(plain, tokens)).toBe(false);
+    expect(inspectSecretFieldInPage(plain, { tokens, name: "Name" })).toEqual({ secret: false });
+  });
+
+  it("masks text fields styled with -webkit-text-security via computed style or inline style", () => {
+    const computedStyled = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => (name === "type" ? "text" : name === "aria-label" ? "PIN" : null),
+      value: syntheticSk,
+      ownerDocument: {
+        defaultView: {
+          getComputedStyle: () => ({
+            getPropertyValue: (prop: string) => (prop === "-webkit-text-security" ? "disc" : ""),
+          }),
+        },
+      },
+    } as unknown as Element;
+
+    expect(secretFieldProbeInPage(computedStyled, tokens)).toBe(true);
+    expect(inspectSecretFieldInPage(computedStyled, { tokens, name: "PIN" })).toEqual({ secret: true });
+
+    // Sticky even if the computed style is later switched back to "none".
+    (
+      computedStyled as unknown as {
+        ownerDocument: { defaultView: { getComputedStyle: () => { getPropertyValue: () => string } } };
+      }
+    ).ownerDocument.defaultView.getComputedStyle = () => ({ getPropertyValue: () => "none" });
+    expect(inspectSecretFieldInPage(computedStyled, { tokens, name: "PIN" })).toEqual({ secret: true });
+
+    // Inline fallback when getComputedStyle is unavailable.
+    const inlineStyled = element(
+      "input",
+      { type: "text", style: "color: black; -webkit-text-security: circle;" },
+      "99",
+    );
+    expect(secretFieldProbeInPage(inlineStyled, tokens)).toBe(true);
+
+    // Explicit -webkit-text-security: none is not a secret field.
+    const unstyled = element("input", { type: "text", style: "-webkit-text-security: none;" }, "hello");
+    expect(secretFieldProbeInPage(unstyled, tokens)).toBe(false);
+  });
+
+  it("keeps a static empty-state label readable when a typed value starts with that label (P3 3), while failing safe on prefilled or mutated labels", () => {
+    const attrs: Record<string, string> = { type: "password", "aria-label": "Password" };
+    const field = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => attrs[name] ?? null,
+      value: "",
+    } as unknown as Element;
+
+    // Seen empty first (at fill time or initial probe) -> records static label "Password".
+    expect(markSecretFieldIfApplicableInPage(field, tokens)).toBe(true);
+    (field as unknown as { value: string }).value = `Password-${syntheticSk}`;
+
+    expect(inspectSecretFieldInPage(field, { tokens, name: "Password" })).toEqual({
+      secret: true,
+      maskName: false,
+    });
+
+    // If the page mutates aria-label to include the typed suffix, it is NOT a static label and must mask.
+    attrs["aria-label"] = `Password-${syntheticSk.slice(0, 8)}`;
+    expect(inspectSecretFieldInPage(field, { tokens, name: attrs["aria-label"] })).toEqual({
+      secret: true,
+      maskName: true,
+    });
+
+    // A field loaded already prefilled (never seen empty) fails safe and masks the label.
+    const prefilled = element("input", { type: "password", "aria-label": "Password" }, `Password-${syntheticSk}`);
+    expect(inspectSecretFieldInPage(prefilled, { tokens, name: "Password" })).toEqual({
+      secret: true,
+      maskName: true,
+    });
+  });
+
+  it("leaves no enumerable or string-keyed properties on its host window and freezes the symbol state", () => {
+    const fakeWin: Record<string, unknown> = {};
+    const field = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => (name === "type" ? "password" : null),
+      value: "",
+      ownerDocument: { defaultView: fakeWin },
+    } as unknown as Element;
+    const keysBefore = Object.keys(fakeWin);
+    const namesBefore = Object.getOwnPropertyNames(fakeWin);
+
+    markSecretFieldIfApplicableInPage(field, tokens);
+    secretFieldProbeInPage(field, tokens);
+    inspectSecretFieldInPage(field, { tokens, name: "API key" });
+
+    expect(Object.keys(fakeWin)).toEqual(keysBefore);
+    expect(Object.getOwnPropertyNames(fakeWin)).toEqual(namesBefore);
+
+    const sym = Symbol.for("__arcSecretFieldsState__");
+    const desc = Object.getOwnPropertyDescriptor(fakeWin, sym);
+    expect(desc).toMatchObject({ enumerable: false, configurable: false, writable: false });
+    expect(Object.isFrozen(desc?.value)).toBe(true);
+  });
+});
+
+describe("ensureStickySecretFieldTrackerOnPage bounds stalled frames and relay pages", () => {
+  it("does not hang navigate/skipExistingFrames callers when an existing frame.evaluate never resolves", async () => {
+    let addInitCalls = 0;
+    let frameEvalCalls = 0;
+    const hungFrame = {
+      evaluate: () => {
+        frameEvalCalls += 1;
+        return new Promise<void>(() => {});
+      },
+    };
+    const fakePage = {
+      addInitScript: async () => {
+        addInitCalls += 1;
+      },
+      frames: () => [hungFrame],
+    };
+
+    const firstStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(fakePage, { timeoutMs: 25 });
+    expect(Date.now() - firstStart).toBeLessThan(500);
+    expect(addInitCalls).toBe(1);
+    expect(frameEvalCalls).toBe(1);
+
+    // A subsequent navigate call skips existing frames and must return immediately
+    // rather than awaiting the hung frame.evaluate promise.
+    const navStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(fakePage, { skipExistingFrames: true, timeoutMs: 25 });
+    expect(Date.now() - navStart).toBeLessThan(20);
+    expect(addInitCalls).toBe(1);
+    expect(frameEvalCalls).toBe(1);
+  });
+
+  it("runs eager frame.evaluate on fresh Sidekick CDP relay pages and bounds a stale reconnect once", async () => {
+    let freshAddInit = 0;
+    let freshFrameEval = 0;
+    const freshFrame = {
+      evaluate: async () => {
+        freshFrameEval += 1;
+      },
+    };
+    const freshRelayPage = {
+      addInitScript: async () => {
+        freshAddInit += 1;
+      },
+      frames: () => [freshFrame],
+    };
+
+    markPageCdpRelayStickyTracker(freshRelayPage);
+    await ensureStickySecretFieldTrackerOnPage(freshRelayPage);
+    await ensureStickySecretFieldTrackerOnPage(freshRelayPage);
+
+    expect(freshAddInit).toBe(1);
+    expect(freshFrameEval).toBe(1);
+
+    // On a stale reconnected relay session where frame.evaluate never resolves,
+    // the relay page times out once and marks that frame attempted so later calls cost 0 ms.
+    let staleAddInit = 0;
+    let staleFrameEval = 0;
+    const staleFrame = {
+      evaluate: () => {
+        staleFrameEval += 1;
+        return new Promise<void>(() => {});
+      },
+    };
+    const staleRelayPage = {
+      addInitScript: async () => {
+        staleAddInit += 1;
+      },
+      frames: () => [staleFrame],
+    };
+
+    markPageCdpRelayStickyTracker(staleRelayPage);
+    const firstStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(staleRelayPage, { timeoutMs: 25 });
+    expect(Date.now() - firstStart).toBeLessThan(500);
+    expect(staleAddInit).toBe(1);
+    expect(staleFrameEval).toBe(1);
+
+    const secondStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(staleRelayPage, { timeoutMs: 25 });
+    expect(Date.now() - secondStart).toBeLessThan(20);
+    expect(staleAddInit).toBe(1);
+    expect(staleFrameEval).toBe(1);
+  });
+
+  it("bounds a hung or rejecting addInitScript and does not re-stall subsequent calls", async () => {
+    let hungInitCalls = 0;
+    const hungInitPage = {
+      addInitScript: () => {
+        hungInitCalls += 1;
+        return new Promise<void>(() => {});
+      },
+      frames: () => [],
+    };
+
+    const start = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(hungInitPage, { timeoutMs: 25 });
+    expect(Date.now() - start).toBeLessThan(500);
+    expect(hungInitCalls).toBe(1);
+
+    const secondStart = Date.now();
+    await ensureStickySecretFieldTrackerOnPage(hungInitPage, { timeoutMs: 25 });
+    expect(Date.now() - secondStart).toBeLessThan(20);
+    expect(hungInitCalls).toBe(1);
+
+    let rejectingInitCalls = 0;
+    const rejectingInitPage = {
+      addInitScript: async () => {
+        rejectingInitCalls += 1;
+        throw new Error("addScriptToEvaluateOnNewDocument refused");
+      },
+      frames: () => [],
+    };
+    await ensureStickySecretFieldTrackerOnPage(rejectingInitPage);
+    await ensureStickySecretFieldTrackerOnPage(rejectingInitPage);
+    expect(rejectingInitCalls).toBe(1);
   });
 });
