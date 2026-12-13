@@ -92,7 +92,8 @@ describe("CDP isolated-world sticky secret tracker", () => {
     });
 
     const evalCall = sent.find((c) => c.method === "Runtime.evaluate");
-    expect(evalCall?.params?.executionContextId).toBe(42);
+    expect(evalCall?.params?.contextId).toBe(42);
+    expect(evalCall?.params?.executionContextId).toBeUndefined();
   });
 
   it("reuses an existing isolated executionContextId from Runtime.executionContextCreated without creating a second world", async () => {

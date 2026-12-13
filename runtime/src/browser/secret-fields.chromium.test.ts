@@ -1120,7 +1120,9 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       }
     }, 30_000);
 
-    it("leaves zero tracker symbols on window and resists pre-planted Symbol.for(__arcSecretFieldsState__) poisoning", async () => {
+    it(
+      "leaves zero tracker symbols on window and resists pre-planted Symbol.for(__arcSecretFieldsState__) poisoning",
+      async () => {
       // 1. Clean page: after fill, Show, AI snapshot+probe, and ARIA snapshot, page window exposes zero tracker symbols.
       const cleanCard = await createPageViaPlaywright({
         cdpUrl,
@@ -1158,7 +1160,12 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         ssrfPolicy: { allowPrivateNetwork: true },
       });
       const poisonKey = ["sk", "test", "preplant0123456789abcdef98765432"].join("-"); // secret-scan-ok: synthetic test key
-      await typeViaPlaywright({ cdpUrl, targetId: poisonPage.targetId, selector: "#pp-note", text: "ordinary-note-123" });
+      await typeViaPlaywright({
+        cdpUrl,
+        targetId: poisonPage.targetId,
+        selector: "#pp-note",
+        text: "ordinary-note-123",
+      });
       await typeViaPlaywright({ cdpUrl, targetId: poisonPage.targetId, selector: "#pp-api-key", text: poisonKey });
       await clickViaPlaywright({ cdpUrl, targetId: poisonPage.targetId, selector: "#pp-show" });
 

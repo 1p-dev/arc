@@ -341,7 +341,7 @@ export async function ensureIsolatedWorldOnCurrentFrames(
       ctxIds.push(ctxId);
       await boundedStep(
         controller.send("Runtime.evaluate", {
-          executionContextId: ctxId,
+          contextId: ctxId,
           expression: installExpr,
           returnByValue: true,
         }),
@@ -434,7 +434,7 @@ export type IsolatedLocatorEvalResult<T> =
   | { usedIsolatedWorld: true; ok: true; value: T }
   | { usedIsolatedWorld: true; ok: false };
 
-function buildArmBridgeExpression<A, R>(evName: string, fn: (element: Element | null, arg: A) => R, arg: A): string {
+function buildArmBridgeExpression<A>(evName: string, fn: (element: Element | null, arg: A) => unknown, arg: A): string {
   return `(() => {
     try {
       const win = typeof window !== "undefined" ? window : globalThis;
@@ -537,7 +537,7 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
       ctxIds.map(async (ctxId) => {
         const res = (await boundedStep(
           controller.send("Runtime.evaluate", {
-            executionContextId: ctxId,
+            contextId: ctxId,
             expression: armExpr,
             returnByValue: true,
           }),
@@ -567,7 +567,7 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
       armedContexts.map(async (ctxId) => {
         const res = (await boundedStep(
           controller.send("Runtime.evaluate", {
-            executionContextId: ctxId,
+            contextId: ctxId,
             expression: harvestExpr,
             returnByValue: true,
           }),
@@ -591,7 +591,7 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
         armedContexts.map((ctxId) =>
           controller
             .send("Runtime.evaluate", {
-              executionContextId: ctxId,
+              contextId: ctxId,
               expression: harvestExpr,
               returnByValue: true,
             })
