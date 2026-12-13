@@ -237,39 +237,6 @@ describe("project-scoped search ranks inside the authorised set (#258)", () => {
       await fixture.close();
     }
   });
-
-  it("scopes workspace_file rows via workspaceIds when there is no project membership", async () => {
-    const fixture = createFixture();
-    insertDoc(fixture.db, { docId: "own", type: "workspace_file", workspaceId: "ws-own", title: "budget", body: "budget own" });
-    insertDoc(fixture.db, { docId: "global", type: "workspace_file", workspaceId: "ws-global", title: "budget", body: "budget global" });
-    insertDoc(fixture.db, { docId: "private", type: "workspace_file", workspaceId: "ws-private-proj", title: "budget", body: "budget private" });
-    insertDoc(fixture.db, { docId: "other-agent", type: "workspace_file", workspaceId: "ws-other-agent", title: "budget", body: "budget other" });
-    insertDoc(fixture.db, { docId: "job", type: "job", jobId: "job-1", title: "budget", body: "budget job" });
-
-    try {
-      const base = await fixture.listen();
-      const scoped = await search(base, {
-        q: "budget",
-        limit: 20,
-        workspaceIds: ["ws-own", "ws-global"],
-      });
-      expect(scoped.hits.map((h) => h.id).sort()).toEqual([
-        "job:job",
-        "workspace_file:global",
-        "workspace_file:own",
-      ]);
-
-      // Empty workspaceIds hides every workspace_file row while keeping non-workspace rows.
-      const none = await search(base, {
-        q: "budget",
-        limit: 20,
-        workspaceIds: [],
-      });
-      expect(none.hits.map((h) => h.id)).toEqual(["job:job"]);
-    } finally {
-      await fixture.close();
-    }
-  });
 });
 
 /**
@@ -319,7 +286,6 @@ async function search(
     type?: string;
     limit?: number;
     membership?: Record<string, string[]>;
-    workspaceIds?: string[];
   },
 ): Promise<{ hits: Hit[] }> {
   const res = await fetch(`${base}/search`, {

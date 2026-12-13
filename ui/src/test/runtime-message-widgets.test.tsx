@@ -21,6 +21,11 @@ const testState = vi.hoisted(() => ({
 vi.mock("@assistant-ui/react", () => ({
   MessagePrimitive: {
     Root: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    Content: () => (
+      <span data-testid="message-primitive-content">
+        {typeof testState.message?.content === "string" ? testState.message.content : null}
+      </span>
+    ),
   },
   useMessage: () => testState.message,
 }));
@@ -251,6 +256,7 @@ describe("internal runtime message widgets", () => {
 
     expect(screen.queryByRole("group", { name: "Saved to Vault" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Details submitted" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("message-primitive-content")).toBeInTheDocument();
   });
 
   it.each([

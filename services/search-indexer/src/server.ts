@@ -1368,12 +1368,10 @@ export function createServer(params: {
       const parsed: ParsedFilter =
         combinedFilters.length === 0
           ? { sql: "", params: [] }
-          : combinedFilters.length === 1
-            ? combinedFilters[0]!
-            : {
-                sql: combinedFilters.map((f) => `(${f.sql})`).join(" AND "),
-                params: combinedFilters.flatMap((f) => f.params),
-              };
+          : {
+              sql: combinedFilters.map((f) => `(${f.sql})`).join(" AND "),
+              params: combinedFilters.flatMap((f) => f.params),
+            };
       profile.buildMs = performance.now() - start;
 
       const SELECT_COLS = SEARCH_HIT_COLUMNS;
@@ -1406,7 +1404,7 @@ export function createServer(params: {
         FROM search_fts
         JOIN search_documents d ON d.rowid = search_fts.rowid
         WHERE search_fts MATCH ?`;
-        if (parsed.sql) { sql += ` AND ${parsed.sql}`; p.push(...parsed.params); }
+        if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
         sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY search_fts.rank";
         sql += " LIMIT ? OFFSET ?";
         p.push(fetchLimit, offset);
@@ -1432,7 +1430,7 @@ export function createServer(params: {
       } else {
         const p: unknown[] = [];
         let sql = `SELECT ${SELECT_COLS}, NULL AS score, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1`;
-        if (parsed.sql) { sql += ` AND ${parsed.sql}`; p.push(...parsed.params); }
+        if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
         sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY d.updated_at_ts DESC";
         sql += " LIMIT ? OFFSET ?";
         p.push(fetchLimit, offset);
