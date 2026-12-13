@@ -57,7 +57,7 @@ export const LOGIN_MAX_QUEUED_VERIFICATIONS = 256;
 /** The environment variable that sets the mode. */
 export const LOGIN_THROTTLE_MODE_ENV = "PLAYER_ONE_LOGIN_THROTTLE";
 
-/** Total `/api/auth/device-exchange` requests one address may make per window (allows phone QR 2s polling). */
+/** Non-pending `/api/auth/device-exchange` requests one address may make per window (`202 pending` polls are uncounted). */
 export const DEVICE_EXCHANGE_MAX_REQUESTS = 60;
 /** Request-rate window for `/api/auth/device-exchange`. */
 export const DEVICE_EXCHANGE_REQUEST_WINDOW_MS = 60 * 1000;
@@ -331,8 +331,11 @@ export function createLoginThrottle(options: LoginThrottleOptions = {}): LoginTh
  * Per-IP rate limit for `/api/auth/device-exchange`.
  *
  * Uses two independent sliding-window buckets per visitor IP:
- * - A request-rate bucket (default 60/min) that stops rapid flooding while
- *   still leaving room for legitimate phone QR `202 pending` polling (30/min).
+ * - A request-rate bucket (default 60/min) charged on completed or failed
+ *   exchanges (`200` / `400`). Valid `202 pending` phone QR polls are NOT
+ *   counted, because only a holder of a valid code and PKCE verifier reaches
+ *   pending and two phones signing in from one home/office address would
+ *   otherwise hit ~60 polls/min and abort.
  * - A failed-attempt bucket (default 10 failed `400` attempts/min -> 5 min
  *   lockout) that stops code/verifier guessing without penalising `202 pending`
  *   polls.
@@ -421,17 +424,25 @@ export function createDeviceExchangeThrottle(options: DeviceExchangeThrottleOpti
         if (enforced) {
           return { kind: "throttled", retryAfterMs, reason: "rate" };
         }
-      } else {
+      }
+
+      function recordRequest(): void {
         requests.recordFailure(subject);
+        const afterRequest = requests.check(subject);
+        if (!afterRequest.allowed) {
+          noteLimit(`rate:${ipKey}`, client, enforced, "rate", afterRequest.retryAfterMs || requestWindowMs);
+        }
       }
 
       return {
         kind: "allowed",
         attempt: {
           succeeded() {
+            recordRequest();
             failures.reset(subject);
           },
           failed() {
+            recordRequest();
             failures.recordFailure(subject);
             const afterFailure = failures.check(subject);
             if (!afterFailure.allowed) {

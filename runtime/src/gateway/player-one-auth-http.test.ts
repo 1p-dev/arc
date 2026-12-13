@@ -2397,34 +2397,63 @@ describe("sign-in throttle", () => {
       expect(blocked.status).toBe(429);
       expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
 
-      // 2. A phone behind a trusted proxy polling `202 pending` more than 10 times is unaffected.
-      for (let i = 0; i < 15; i += 1) {
-        const poll = await dispatch(handler, {
-          method: "POST",
-          path: "/api/auth/device-exchange",
-          body: { code, codeVerifier: verifier, deviceId: "phone-1", deviceName: "Pixel" },
-          remoteAddress: "10.0.0.5",
-          headers: { "x-forwarded-for": OPERATOR },
-        });
-        expect(poll.status).toBe(202);
+      // 2. Two phones behind the same trusted-proxy IP polling `202 pending` every 2s
+      // over two minutes (~120 polls total) never trip either rate bucket.
+      const verifierTwo = "phone-qr-verifier-long-enough-for-pkce-s256-check-2";
+      const codeTwo = await service.issueDeviceCode({
+        userId: "seed-user",
+        state: "state-value-long-enough-2",
+        challenge: deriveCodeChallenge(verifierTwo),
+        redirectUri: "https://1p.dev/sidekick-app/connect",
+        deviceName: "iPhone",
+        platform: "ios",
+        ownOrigin: null,
+        approveAfterClaim: true,
+      });
+      expect(codeTwo).toBeTruthy();
+
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const start = Date.now();
+        for (let tick = 0; tick < 60; tick += 1) {
+          vi.setSystemTime(start + tick * 2_000);
+          const pollA = await dispatch(handler, {
+            method: "POST",
+            path: "/api/auth/device-exchange",
+            body: { code, codeVerifier: verifier, deviceId: "phone-1", deviceName: "Pixel" },
+            remoteAddress: "10.0.0.5",
+            headers: { "x-forwarded-for": OPERATOR },
+          });
+          const pollB = await dispatch(handler, {
+            method: "POST",
+            path: "/api/auth/device-exchange",
+            body: { code: codeTwo, codeVerifier: verifierTwo, deviceId: "phone-2", deviceName: "iPhone" },
+            remoteAddress: "10.0.0.5",
+            headers: { "x-forwarded-for": OPERATOR },
+          });
+          expect(pollA.status).toBe(202);
+          expect(pollB.status).toBe(202);
+        }
+      } finally {
+        vi.useRealTimers();
       }
 
-      // 3. Request-rate flooding past maxRequests returns 429 even for valid pending polls.
+      // 3. Request-rate flooding past maxRequests on non-pending outcomes returns 429.
       const tightExchange = createDeviceExchangeThrottle({ maxRequests: 4, maxFailures: 10 });
       const floodHandler = createPlayerOneAuthHttpHandler({ service, deviceExchangeThrottle: tightExchange });
       for (let i = 0; i < 4; i += 1) {
-        const poll = await dispatch(floodHandler, {
+        const bad = await dispatch(floodHandler, {
           method: "POST",
           path: "/api/auth/device-exchange",
-          body: { code, codeVerifier: verifier, deviceId: "phone-1", deviceName: "Pixel" },
+          body: { code: `flood-code-${i}`, codeVerifier: verifier },
           remoteAddress: OPERATOR,
         });
-        expect(poll.status).toBe(202);
+        expect(bad.status).toBe(400);
       }
       const flooded = await dispatch(floodHandler, {
         method: "POST",
         path: "/api/auth/device-exchange",
-        body: { code, codeVerifier: verifier, deviceId: "phone-1", deviceName: "Pixel" },
+        body: { code: "flood-code-4", codeVerifier: verifier },
         remoteAddress: OPERATOR,
       });
       expect(flooded.status).toBe(429);

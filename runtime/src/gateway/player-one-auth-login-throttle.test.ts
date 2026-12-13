@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_LOGIN_THROTTLE_MODE,
   LOGIN_MAX_QUEUED_VERIFICATIONS,
@@ -247,20 +247,38 @@ describe("device-exchange throttle", () => {
     }
   });
 
-  it("caps request rate per IP while sparing loopback and untrusted-proxy addresses", () => {
+  it("caps non-pending request rate per IP, skips pending polls for two concurrent pollers over two minutes, and spares loopback and untrusted-proxy", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const lines: string[] = [];
     const exchange = createDeviceExchangeThrottle({
       maxRequests: 3,
       maxFailures: 10,
       log: (line) => lines.push(line),
     });
+    const defaultExchange = createDeviceExchangeThrottle();
     try {
+      // Two concurrent phones polling every 2s from one address over 2 minutes (~120 polls)
+      // never trip the default 60/min request bucket or the failure bucket.
+      const sharedOffice: LoginClient = { address: "198.51.100.42", via: "direct" };
+      const start = Date.now();
+      for (let tick = 0; tick < 60; tick += 1) {
+        vi.setSystemTime(start + tick * 2_000);
+        for (let phone = 0; phone < 2; phone += 1) {
+          const decision = defaultExchange.admit({ client: sharedOffice });
+          expect(decision.kind).toBe("allowed");
+          if (decision.kind === "allowed") {
+            decision.attempt.pending();
+          }
+        }
+      }
+
+      // Non-pending outcomes (e.g. repeated completed/failed exchanges) still trip maxRequests.
       const attacker: LoginClient = { address: "203.0.113.10", via: "direct" };
       for (let i = 0; i < 3; i += 1) {
         const d = exchange.admit({ client: attacker });
         expect(d.kind).toBe("allowed");
         if (d.kind === "allowed") {
-          d.attempt.pending();
+          d.attempt.succeeded();
         }
       }
       expect(exchange.admit({ client: attacker })).toMatchObject({ kind: "throttled", reason: "rate" });
@@ -269,11 +287,21 @@ describe("device-exchange throttle", () => {
       const loopback: LoginClient = { address: "127.0.0.1", via: "loopback" };
       const untrusted: LoginClient = { address: "10.0.0.5", via: "untrusted-proxy" };
       for (let i = 0; i < 5; i += 1) {
-        expect(exchange.admit({ client: loopback }).kind).toBe("allowed");
-        expect(exchange.admit({ client: untrusted }).kind).toBe("allowed");
+        const lb = exchange.admit({ client: loopback });
+        expect(lb.kind).toBe("allowed");
+        if (lb.kind === "allowed") {
+          lb.attempt.failed();
+        }
+        const up = exchange.admit({ client: untrusted });
+        expect(up.kind).toBe("allowed");
+        if (up.kind === "allowed") {
+          up.attempt.failed();
+        }
       }
     } finally {
+      defaultExchange.dispose();
       exchange.dispose();
+      vi.useRealTimers();
     }
   });
 });
