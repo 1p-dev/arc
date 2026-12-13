@@ -9,7 +9,7 @@ metadata:
     emoji: "🧾"
     guides: [job_create]
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): The JOB tier's how-to, moved out of work-router on 2026-11-13 (Frank, v4.0.25: the router decides where work goes, the destination's skill holds how). It guides job_create, so a load of the tool by name brings it; work-router names it for the JOB route. job-planning and job-coordinator are the planner's and the coordinator's protocols, not the creator's, which is why this is a skill of its own.
+# dev (not loaded -- frontmatter comment): The JOB tier's how-to, moved out of work-router on 2026-11-13 (the router decides where work goes, the destination's skill holds how). It guides job_create, so a load of the tool by name brings it; work-router names it for the JOB route. job-planning and job-coordinator are the planner's and the coordinator's protocols, not the creator's, which is why this is a skill of its own.
 ---
 
 # Starting a job

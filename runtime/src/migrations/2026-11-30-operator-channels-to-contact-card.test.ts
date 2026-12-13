@@ -819,6 +819,15 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     // 3. Alerts page operator.setConfig -> saving email / clearing whatsapp must NOT delete non-owned rows.
     const respond = vi.fn();
     await operatorHandlers["operator.setConfig"]({
+      client: {
+        connect: {
+          minProtocol: 1,
+          maxProtocol: 1,
+          role: "operator",
+          scopes: ["operator.read", "operator.write"],
+          client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
+        },
+      },
       params: {
         channels: {
           email: [
@@ -1081,7 +1090,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     expect(readMigratedOperatorRouting(paths)).toEqual(MASKED_MAI_OPERATOR_JSON.routing);
   });
 
-  it("promotes an existing non-owned card row to verifiedBy='operator' when set matches all other fields (N7)", async () => {
+  it("promotes an existing non-owned card row to verifiedBy='operator' only on operator UI setConfig, not via the agent tool (N7, T-2fc70f194207)", async () => {
     registerNotificationChannel(makeConfiguredStub("telegram", "chat_id"));
     registerNotificationChannel(makeConfiguredStub("email", "address"));
 
@@ -1094,17 +1103,54 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     const beforeChannels = normaliseChannelTargets(readOperatorChannelConfig(paths).channels);
     expect(beforeChannels.email?.some((t) => t.address === "operator-secondary@example.com")).toBe(false);
 
-    // Calling operator_channel_config set with the exact same address/account (and null label/targetMetadata)
-    // must STILL promote that existing row to verifiedBy="operator" instead of treating it as unchanged.
+    // Calling the agent tool operator_channel_config set stamps verifiedBy="agent:main" (never "operator"),
+    // so the row stays unverified for operator routing until the operator verifies it via the UI.
     const tool = createOperatorChannelConfigTool("main", "sess:test");
-    await tool.execute("call-promote", {
+    await tool.execute("call-agent-set", {
       action: "set",
       channels: {
         email: [{ address: "operator-secondary@example.com", account: "acct_mail_primary" }],
       },
     });
 
-    const card = getContact("frank")!;
+    let card = getContact("frank")!;
+    expect(card.channels.find((c) => c.id === "cch_mai_email_secondary")).toMatchObject({
+      address: "operator-secondary@example.com",
+      account: "acct_mail_primary",
+      verified: true,
+      verifiedBy: "agent:main",
+    });
+    expect(
+      Boolean(
+        normaliseChannelTargets(readOperatorChannelConfig(paths).channels).email?.some(
+          (t) => t.address === "operator-secondary@example.com",
+        ),
+      ),
+    ).toBe(false);
+
+    // Calling operator.setConfig from an operator-authenticated UI connection promotes that existing row
+    // to verifiedBy="operator" instead of treating it as unchanged.
+    const respond = vi.fn();
+    await operatorHandlers["operator.setConfig"]({
+      client: {
+        connect: {
+          minProtocol: 1,
+          maxProtocol: 1,
+          role: "operator",
+          scopes: ["operator.read", "operator.write"],
+          client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
+        },
+      },
+      params: {
+        channels: {
+          email: [{ address: "operator-secondary@example.com", account: "acct_mail_primary" }],
+        },
+      },
+      respond,
+    } as never);
+    expect(respond).toHaveBeenCalledWith(true, expect.anything());
+
+    card = getContact("frank")!;
     expect(card.channels.find((c) => c.id === "cch_mai_email_secondary")).toMatchObject({
       address: "operator-secondary@example.com",
       account: "acct_mail_primary",

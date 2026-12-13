@@ -32,6 +32,7 @@ import {
   type OperatorChannelTarget,
 } from "../../../channels/operator/registry.js";
 import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../../channels/operator/store.js";
+import { agentVerifier } from "../../../flowdown/runtime/contacts.js";
 import {
   canonicalizeOperatorRouting,
   mergeOperatorRouting,
@@ -85,8 +86,8 @@ async function readConfig(): Promise<ConfigShape> {
   };
 }
 
-async function writeConfig(c: ConfigShape): Promise<void> {
-  await writeOperatorChannelConfig(c);
+async function writeConfig(c: ConfigShape, agentId: string | undefined): Promise<void> {
+  await writeOperatorChannelConfig(c, undefined, { verifiedBy: agentVerifier(agentId) });
 }
 
 export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: string) {
@@ -127,7 +128,7 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
 
           const newRouting = mergeOperatorRouting(config.routing, incomingRouting);
           const next: ConfigShape = { channels: merged, routing: newRouting };
-          await writeConfig(next);
+          await writeConfig(next, agentId);
           return ok({ ...next, message: "Operator channel config updated." });
         }
 
@@ -143,7 +144,7 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
             newRouting[k] = v.filter((c) => c !== channelId);
           }
           const next: ConfigShape = { channels: newChannels, routing: newRouting };
-          await writeConfig(next);
+          await writeConfig(next, agentId);
           return ok({ removed: channelId, ...next });
         }
 

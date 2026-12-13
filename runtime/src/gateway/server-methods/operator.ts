@@ -35,6 +35,7 @@ import {
   readOperatorChannelConfig,
   writeOperatorChannelConfig,
 } from "../../channels/operator/store.js";
+import { agentVerifier, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import {
   getNotificationChannel,
   isAcceptedNotificationLevel,
@@ -83,6 +84,7 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
+import { isOperatorChatConnection } from "../operator-chat-connection.js";
 import { operatorAnswerOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
@@ -180,6 +182,22 @@ function safeListUnverifiedOperatorChannelRows() {
   } catch {
     return [];
   }
+}
+
+/**
+ * Who vouches for channel targets saved through `operator.setConfig`.
+ * Only an operator-authenticated UI connection (`isOperatorChatConnection`)
+ * stamps `"operator"`; every other caller adds the row without vouching for it.
+ */
+function resolveConfigVerifier(client: GatewayRequestHandlerOptions["client"]): string {
+  if (isOperatorChatConnection(client)) {
+    return OPERATOR_VERIFIER;
+  }
+  const identity = resolveCallerIdentity(client);
+  if (identity.kind === "api-key") {
+    return `api-key:${identity.caller.keyId}`;
+  }
+  return agentVerifier(client?.connect?.client?.id);
 }
 
 export const operatorHandlers: GatewayRequestHandlers = {
@@ -462,7 +480,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
   //   - a single target object (legacy shortcut; wrapped to a one-element array)
   //   - `null` to disable the channel entirely
   // Routing is merged per urgency tier.
-  "operator.setConfig": async ({ params: raw, respond }) => {
+  "operator.setConfig": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     try {
       const existing = readOperatorChannelConfig();
@@ -491,7 +509,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
       );
 
       const next = { channels: mergedChannels, routing: mergedRouting };
-      await writeOperatorChannelConfig(next);
+      await writeOperatorChannelConfig(next, undefined, { verifiedBy: resolveConfigVerifier(client) });
       const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
       respond(true, {
         ...next,

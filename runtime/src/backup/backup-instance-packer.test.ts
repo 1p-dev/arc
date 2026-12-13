@@ -1007,8 +1007,13 @@ describe("the token scan", () => {
     expect(hasTokenShape(["AKIA", "Q7X2M4N8P1R5T9V3"].join(""))).toBe(true);
     expect(hasTokenShape(["ASIA", "Q7X2M4N8P1R5T9V3"].join(""))).toBe(true);
     expect(hasTokenShape(["ACCA", "Q7X2M4N8P1R5T9V3"].join(""))).toBe(true);
+    expect(hasTokenShape(["AWPA", "Q7X2M4N8P1R5T9V3"].join(""))).toBe(true);
+    expect(hasTokenShape(["AWPO", "Q7X2M4N8P1R5T9V3"].join(""))).toBe(true);
     expect(hasTokenShape(["AIza", "SyFakeFixtureKey0123456789abcdef"].join(""))).toBe(true);
     expect(hasTokenShape(["ABSK", "QmVkcm9ja0FQSUtleS1maXh0dXJlLWZha2UtdmFsdWU="].join(""))).toBe(true);
+    expect(hasTokenShape(["sk", "org", "live", "FakeFixture0123456789abcd"].join("_"))).toBe(true);
+    expect(hasTokenShape(["xwfp", "FakeFixture0123456789"].join("-"))).toBe(true);
+    expect(hasTokenShape(["1", "", "xFakeRefreshToken0123456789abcd"].join("/"))).toBe(true);
   });
 
   it("finds the shapes the logs' dictionary does not hold, and masks each of them", () => {
@@ -1019,7 +1024,12 @@ describe("the token scan", () => {
       githubApp: ["ghs", body].join("_"),
       googleAccess: ["ya29", body].join("."),
       googleRefresh: ["1", "", `0${body}`].join("/"),
+      googleRefreshDocExample: ["1", "", `x${body}`].join("/"),
       stripeLive: ["sk", "live", body].join("_"),
+      stripeOrgLive: ["sk", "org", "live", body].join("_"),
+      slackWorkflow: ["xwfp", body.slice(0, 20)].join("-"),
+      awsWorkloadAccount: ["AWPA", "Q7X2M4N8P1R5T9V3"].join(""),
+      awsWorkloadOrg: ["AWPO", "Q7X2M4N8P1R5T9V3"].join(""),
       ageIdentity: ["AGE", "SECRET", "KEY", `1${body.toUpperCase()}${body.toUpperCase()}`].join("-"),
       slackWebhook: `https://hooks.slack.com/services/T0${body.slice(0, 8)}/B0${body.slice(0, 8)}/${body}`, // secret-scan-ok: a fake webhook URL built from pieces, which the scan must recognise
       discordWebhook: `https://discord.com/api/webhooks/123456789012/${body}`,
@@ -1027,7 +1037,7 @@ describe("the token scan", () => {
     for (const [name, value] of Object.entries(shapes)) {
       expect(hasTokenShape(`seen in a file: ${value} (end)`), name).toBe(true);
       const masked = maskTokenShapesInText(`seen in a file: ${value} (end)`);
-      expect(masked, name).not.toContain(body);
+      expect(masked, name).not.toContain(value);
       expect(hasTokenShape(masked), name).toBe(false);
     }
     // Words that only start like one are not credentials.
@@ -1252,6 +1262,15 @@ describe("the token scan", () => {
       "GHO_q7x2m4n8p1r5t9v3k6w0z8y2",
       "YA29.q7x2m4n8p1r5t9v3k6w0z8y2",
       "SK_LIVE_q7x2m4n8p1r5t9v3k6w0z8y2",
+      "SK_ORG_LIVE_q7x2m4n8p1r5t9v3k6w0z8y2",
+      "XWFP-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "awpa0123456789abcdef0123456789abcdef0123456=",
+      "awpo0123456789abcdef0123456789abcdef0123456=",
+      "AWPAabcdefghijkl0123",
+      "AWPOabcdefghijkl0123",
+      "1//XFakeRefreshToken0123456789abcd",
+      "1//aFakeNonRefreshPath0123456789abcd",
+      "https://example.com/v1//x0123456789abcdefghijkl",
       "HF_q7x2m4n8p1r5t9v3k6w0z8y2",
       "GLPAT-q7x2m4n8p1r5t9v3k6w0z8y2",
       "GLPTT-q7x2m4n8p1r5t9v3k6w0z8y2",
@@ -1276,6 +1295,8 @@ describe("the token scan", () => {
     }
     // Words that only start like one are not either.
     expect(hasTokenShape("the hf_hub_download helper")).toBe(false);
+    expect(hasTokenShape("the sk_org_live_example_only_alpha identifier")).toBe(false);
+    expect(hasTokenShape("the xwfp-example-only-alpha identifier")).toBe(false);
     expect(hasTokenShape("the glrt-example-only-alpha-words identifier")).toBe(false);
   });
 
