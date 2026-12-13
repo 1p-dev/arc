@@ -1,5 +1,7 @@
 // Pure formatting helpers and secret masking shared across the thread UI.
 
+import { TOKEN_SHAPE_SPECS } from "../../../../../runtime/src/canon/token-shapes.js";
+
 /** Format a Date to a human-readable time string, relative to `now`
  *  (pass a ticking value to keep "Nm ago" labels live; defaults to the
  *  current instant for one-off calls). */
@@ -51,25 +53,76 @@ export function formatTokenCount(n: number): string {
 
 // Defence-in-depth masking for accidental secrets in legacy or external output.
 // Native vault references and brokered use should never put values in the UI.
+// Shares the runtime's `TOKEN_SHAPE_SPECS` canon so UI masking stays in step
+// with log redaction and secrets-off backup scans.
 
-const SECRET_PATTERNS = [
-  /\b(sk-[a-zA-Z0-9]{20,})\b/g,                        // OpenAI-style sk-...
-  /\b(pk-[a-zA-Z0-9]{20,})\b/g,                        // pk-...
-  /\b(ghp_[a-zA-Z0-9]{36,})\b/g,                       // GitHub PAT
-  /\b(gho_[a-zA-Z0-9]{36,})\b/g,                       // GitHub OAuth
-  /\b(glpat-[a-zA-Z0-9\-_]{20,})\b/g,                  // GitLab PAT
-  /\b(xox[bpsa]-[a-zA-Z0-9-]{10,})\b/g,                // Slack tokens
-  /\b(Bearer\s+[a-zA-Z0-9\-_.]{20,})\b/g,              // Bearer tokens
-  /\b(vault:[a-f0-9-]{36})\b/g,                        // Vault tokens
+const CANON_SECRET_PATTERNS: readonly RegExp[] = TOKEN_SHAPE_SPECS.map(
+  (spec) => new RegExp(spec.source, spec.caseSensitive ? "g" : "gi"),
+);
+
+const UI_EXTRA_SECRET_PATTERNS: readonly RegExp[] = [
+  /\b(pk-[A-Za-z0-9_-]{20,})\b/g,                               // pk-...
+  /\b(gho_[A-Za-z0-9]{36,})\b/g,                                // GitHub OAuth
+  /\b(glpat-[A-Za-z0-9\-_]{20,})\b/g,                           // GitLab PAT
+  /\b(vault:[a-f0-9-]{36})\b/g,                                 // Vault tokens
   /\b([A-Z0-9]{6,}-[A-Z0-9]{6,}-[A-Z0-9]{6,}-[A-Z0-9]{6,})\b/g, // XXXX-XXXX-XXXX-XXXX keys
-  /\b([a-zA-Z0-9]{32,})\b/g,                           // 32+ char hex/alnum (generic API keys)
 ];
+
+const STRUCTURED_SECRET_PATTERNS: readonly RegExp[] = [
+  ...CANON_SECRET_PATTERNS,
+  ...UI_EXTRA_SECRET_PATTERNS,
+];
+
+// Narrowed generic catch-all for unknown key shapes: 32+ alphanumeric chars
+// that mix letters and digits, excluding URL path segments (so `/__files__/<id>/`
+// stays intact) and pure lowercase hex digests of length 32, 40, or 64.
+const GENERIC_KEY_RE = /\b[A-Za-z0-9]{32,}\b/g;
+
+function isPureLowercaseHexDigest(token: string): boolean {
+  return (token.length === 32 || token.length === 40 || token.length === 64) && /^[0-9a-f]+$/.test(token);
+}
+
+function isInsideUrlPathSegment(source: string, start: number, end: number): boolean {
+  let tokenStart = start;
+  while (tokenStart > 0 && !/[\s"'`<>()[\]{}]/.test(source[tokenStart - 1])) {
+    tokenStart -= 1;
+  }
+  const prefix = source.slice(tokenStart, start);
+  // Query strings and fragments (`?key=...`, `#token=...`) are not path segments.
+  if (prefix.includes("?") || prefix.includes("#")) {
+    return false;
+  }
+  const before = start > 0 ? source[start - 1] : "";
+  const after = end < source.length ? source[end] : "";
+  if (before === "/" || after === "/") {
+    return true;
+  }
+  return /^(?:https?:\/\/|\/)/.test(prefix) && prefix.includes("/");
+}
 
 export function maskSecrets(text: string): string {
   let masked = text;
-  for (const pattern of SECRET_PATTERNS) {
+  for (const pattern of STRUCTURED_SECRET_PATTERNS) {
     pattern.lastIndex = 0;
-    masked = masked.replace(pattern, (match) => (match.length < 20 ? "******" : match));
+    masked = masked.replace(pattern, (match, captured?: unknown) => {
+      if (typeof captured === "string" && captured.length > 0 && captured !== match) {
+        return match.replace(captured, "******");
+      }
+      return "******";
+    });
   }
+  GENERIC_KEY_RE.lastIndex = 0;
+  masked = masked.replace(GENERIC_KEY_RE, (match, offset: number, source: string) => {
+    if (!/[A-Za-z]/.test(match) || !/[0-9]/.test(match)) {
+      return match;
+    }
+    if (isPureLowercaseHexDigest(match)) {
+      return match;
+    }
+    if (isInsideUrlPathSegment(source, offset, offset + match.length)) {
+      return match;
+    }
+    return "******";
+  });
   return masked;
 }
