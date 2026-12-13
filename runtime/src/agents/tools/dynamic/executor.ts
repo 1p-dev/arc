@@ -554,6 +554,8 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
     // blanket `policy.allowPrivateNetwork`: scope it to `allowedHostnames` for
     // the authored host and block redirects that change scheme or port on that
     // host so redirects to other local services or IMDS stay blocked.
+    // An opted-in DNS name skips checks on its DNS answers, by design, so
+    // DNS-named private/LAN hosts (such as split-DNS or tailnet names) work.
     const optedInPrivateOrigin = http.allowPrivateNetwork === true ? fixedOrigin.origin : undefined;
     const optedInPrivateHost = optedInPrivateOrigin
       ? normalizeHostname(new URL(optedInPrivateOrigin).hostname)

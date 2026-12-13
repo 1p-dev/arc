@@ -62,6 +62,8 @@ export function buildRcloneBrokeredConnection(input: RcloneBrokeredRemoteInput):
   );
 }
 
+const RESERVED_BROKERED_OPTION_KEYS = new Set(["client_id", "client_secret", "token", "token_url"]);
+
 /**
  * Backend environment variables (`RCLONE_<BACKEND>_*`) for a child-mode
  * memory-only remote (`:<backend>:<path>`). Keeps the short-lived access token,
@@ -72,17 +74,19 @@ export function buildRcloneBrokeredConnection(input: RcloneBrokeredRemoteInput):
 export function buildRcloneBrokeredChildEnv(input: RcloneBrokeredRemoteInput): Record<string, string> {
   const serialized = validateAndSerializeBrokeredToken(input);
   const prefix = `RCLONE_${input.backend.toUpperCase()}_`;
-  const env: Record<string, string> = {
-    [`${prefix}CLIENT_ID`]: BROKER_CLIENT,
-    [`${prefix}CLIENT_SECRET`]: BROKER_CLIENT, // secret-scan-ok: placeholder, not a credential
-    [`${prefix}TOKEN`]: serialized, // secret-scan-ok: in-memory projection
-    [`${prefix}TOKEN_URL`]: input.tokenUrl,
-  };
+  const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(input.options)) {
     if (!/^[a-z0-9_]+$/u.test(key)) {
       throw new Error("rclone option key is invalid");
     }
+    if (RESERVED_BROKERED_OPTION_KEYS.has(key)) {
+      throw new Error(`rclone option key '${key}' is reserved for broker credentials`);
+    }
     env[`${prefix}${key.toUpperCase()}`] = value;
   }
+  env[`${prefix}CLIENT_ID`] = BROKER_CLIENT;
+  env[`${prefix}CLIENT_SECRET`] = BROKER_CLIENT; // secret-scan-ok: placeholder, not a credential
+  env[`${prefix}TOKEN`] = serialized; // secret-scan-ok: in-memory projection
+  env[`${prefix}TOKEN_URL`] = input.tokenUrl;
   return env;
 }

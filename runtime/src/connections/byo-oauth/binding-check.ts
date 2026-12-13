@@ -51,38 +51,51 @@ export type ByoBindingCheckInput = {
   context: VaultAuthorizationContext;
 };
 
-export function byoBindingAllowed(
+export function byoBindingProblem(
   input: ByoBindingCheckInput,
   consumer: string,
   apiTargets: readonly ByoApiTarget[],
-): boolean {
+): string | undefined {
+  const useHint = apiTargets.length > 0 ? "; obtain this binding with `connections use` instead" : "";
+  const invalid = `${consumer} vault binding is invalid${useHint}`;
   const policy = input.binding.policy;
   if (input.session?.consumer !== consumer || input.context?.consumer !== consumer || policy?.protocol !== "http") {
-    return false;
+    return invalid;
   }
   const proxy = policy.transport === "proxy";
   if (!proxy && policy.transport !== "structured") {
-    return false;
+    return invalid;
   }
   const host = policy.host.toLowerCase();
   const target = apiTargets.find((entry) => entry.host.toLowerCase() === host);
   if (!target || policy.scheme !== "https" || policy.port !== 443 || policy.allowPrivateNetwork) {
-    return false;
+    return invalid;
   }
   if (
     policy.injection.type !== "bearer" ||
     (policy.injection.header !== undefined && policy.injection.header.toLowerCase() !== "authorization")
   ) {
-    return false;
+    return invalid;
   }
   if (proxy ? !policy.envAliases.includes(byoTokenEnvAlias(consumer)) : policy.envAliases.length > 0) {
-    return false;
+    return invalid;
   }
   if (!coversTokenFreeLinks(policy.tokenFreeLinks, target.tokenFreeLinks)) {
-    return false;
+    return `${consumer} vault binding is invalid: missing required token-free link rules; obtain this binding with \`connections use\` instead`;
   }
-  return (
-    policy.pathPrefixes.length > 0 &&
-    policy.pathPrefixes.every((prefix) => target.pathPrefixes.some((allowed) => prefix.startsWith(allowed)))
-  );
+  if (
+    policy.pathPrefixes.length === 0 ||
+    !policy.pathPrefixes.every((prefix) => target.pathPrefixes.some((allowed) => prefix.startsWith(allowed)))
+  ) {
+    return invalid;
+  }
+  return undefined;
+}
+
+export function byoBindingAllowed(
+  input: ByoBindingCheckInput,
+  consumer: string,
+  apiTargets: readonly ByoApiTarget[],
+): boolean {
+  return byoBindingProblem(input, consumer, apiTargets) === undefined;
 }

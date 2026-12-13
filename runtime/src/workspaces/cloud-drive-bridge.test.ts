@@ -8,6 +8,7 @@ import {
   resetWorkspaceConnectionRuntimeForTests,
 } from "./connection-runtime-store.js";
 import { bisyncSessionName } from "./mounts.js";
+import { buildRcloneBrokeredChildEnv } from "./rclone-connection-string.js";
 import { redactRcloneSecrets } from "./rclone-redaction.js";
 
 const ACCESS = "access-token-value"; // secret-scan-ok: fixture
@@ -154,6 +155,21 @@ describe("the memory-only bridge for Dropbox, OneDrive and Box", () => {
       again.release();
     },
   );
+
+  it("refuses reserved broker credential option keys in buildRcloneBrokeredChildEnv", () => {
+    for (const reservedKey of ["token_url", "client_id", "client_secret", "token"]) {
+      expect(() =>
+        buildRcloneBrokeredChildEnv({
+          backend: "onedrive",
+          accessToken: ACCESS,
+          expiresAt: Date.now() + 3_600_000,
+          lease: "lease-1",
+          tokenUrl: "http://127.0.0.1:43210/token",
+          options: { [reservedKey]: "attacker-value" },
+        }),
+      ).toThrow(/reserved/);
+    }
+  });
 
   it("resolves a named remote (WebDAV, S3, SFTP) with no credential and no lease", async () => {
     const rt = runtime();
