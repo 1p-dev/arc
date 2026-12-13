@@ -58,6 +58,7 @@ import {
   CURRENT_PLAYER_ONE_SESSION_VERSION,
   findSessionEntriesByLabel,
   isSessionLabelTaken,
+  resolveAllAgentSessionStoreTargetsSync,
   type SessionEntry,
 } from "../config/sessions.js";
 import { isTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES } from "../infra/team-chat-display.js";
@@ -86,7 +87,7 @@ import { normalizeScheduledJobs, normalizeScheduledJobsCarrier } from "../sessio
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 import { sessionExistsRefusal } from "./session-create-only.js";
-import { resolveGatewaySessionStoreTargets } from "./session-utils.js";
+import { isStorePathTemplate } from "./session-utils.lookup.js";
 import { applyHarnessChatModelPatch } from "./sessions-patch-harness-model.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {
@@ -518,9 +519,11 @@ export async function applySessionsPatchToStore(params: {
         // another unjailed store (while ignoring jailed stores so a sandboxed agent
         // cannot squat on an internal label).
         const patchingAgentJailed = isAgentJailed(sessionAgentId);
-        const otherStoreTargets = resolveGatewaySessionStoreTargets(cfg).filter(
-          (target) => target.storePath !== params.storePath,
-        );
+        const storeConfig = cfg.session?.store;
+        const otherStoreTargets =
+          storeConfig && !isStorePathTemplate(storeConfig)
+            ? []
+            : resolveAllAgentSessionStoreTargetsSync(cfg).filter((target) => target.storePath !== params.storePath);
         if (otherStoreTargets.length > 0) {
           const crossStoreHolders = findSessionEntriesByLabel(otherStoreTargets, parsed.label).filter(
             (holder) => holder.sessionKey !== storeKey && (patchingAgentJailed || !isAgentJailed(holder.agentId)),
