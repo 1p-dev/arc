@@ -91,6 +91,22 @@ export function readFlowRunStarterOrigin(runId: string | undefined): MessageOrig
   }
 }
 
+/** The parent run id a run records (`flow_runs.parentRunId`); undefined for none, an unknown run, or no store. */
+export function readFlowRunParentId(runId: string | undefined): string | undefined {
+  const id = runId?.trim();
+  if (!id) {
+    return undefined;
+  }
+  try {
+    const row = getOrchestrationDb().prepare("SELECT parentRunId FROM flow_runs WHERE id = ?").get(id) as
+      | { parentRunId?: unknown }
+      | undefined;
+    return typeof row?.parentRunId === "string" && row.parentRunId.trim() ? row.parentRunId.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The recorded maker of the build a run runs, capped by its starter; undefined for none, an unknown run, or no store. */
 export function readFlowRunMakerOrigin(runId: string | undefined): MessageOrigin | undefined {
   const id = runId?.trim();

@@ -43,23 +43,36 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function operatorBuild() {
+function buildWithMaker(makerOrigin: MessageOrigin | null, flowName = "deploy-notes") {
   return createFlowBuild({
     workspaceId: "ws-starter",
-    flowName: "deploy-notes",
-    flowPath: join(dir, "deploy-notes", "FLOW.md"),
+    flowName,
+    flowPath: join(dir, flowName, "FLOW.md"),
     artifact: { command: "node", args: ["flow.mjs"] },
-    makerOrigin: "operator",
+    ...(makerOrigin !== null ? { makerOrigin } : {}),
   } as Parameters<typeof createFlowBuild>[0]);
 }
 
-function runOf(buildId: string, starterOrigin?: MessageOrigin | null, parentRunId?: string) {
+function operatorBuild(flowName = "deploy-notes") {
+  return buildWithMaker("operator", flowName);
+}
+
+function runOf(
+  buildId: string,
+  starterOrigin?: MessageOrigin | null,
+  parentRunId?: string,
+  overrides: {
+    agentId?: string;
+    triggeredBy?: { kind: "manual" | "webhook" | "trigger" | "poller" | "event" | "ask_flow"; ref: string };
+    inputs?: Record<string, unknown>;
+  } = {},
+) {
   return createRun({
     flowName: "deploy-notes",
     flowPath: join(dir, "deploy-notes", "FLOW.md"),
-    inputs: {},
-    triggeredBy: { kind: "manual", ref: "flow.runs.start" },
-    agentId: "main",
+    inputs: overrides.inputs ?? {},
+    triggeredBy: overrides.triggeredBy ?? { kind: "manual", ref: "flow.runs.start" },
+    agentId: overrides.agentId ?? "main",
     sessionId: `flow-session-${Math.random().toString(36).slice(2)}`,
     workspaceId: "ws-starter",
     projectId: DEFAULT_PROJECT_ID,
@@ -116,10 +129,101 @@ describe("item 11: who started a run caps its build's maker", () => {
     expect(readFlowRunMakerOrigin(runOf(operatorBuild().id, flowRunStarterOrigin(params)).id)).toBe("operator");
   });
 
-  it("enforces flow.runtime.askAgent grant when starterOrigin is api (or inherited by a child) while keeping operator runs open", () => {
+  it("keeps owner-made flows unrestricted on flow.runtime.askAgent regardless of trigger (webhook, channel, poller, cron, API)", () => {
     const build = operatorBuild();
-    const apiRun = runOf(build.id, "api");
-    const apiGrant = createFlowRuntimeGrant({ ...apiRun, agentId: "support" });
+    for (const trigger of [
+      { triggeredBy: { kind: "webhook" as const, ref: "wh_1" } },
+      { triggeredBy: { kind: "trigger" as const, ref: "sub_chan" }, inputs: { trigger: { type: "channel.message" } } },
+      { triggeredBy: { kind: "poller" as const, ref: "poll_1" } },
+      { triggeredBy: { kind: "manual" as const, ref: "flow.runs.start" } },
+    ]) {
+      const ownerRun = runOf(build.id, null, undefined, { agentId: "support", ...trigger });
+      const ownerGrant = createFlowRuntimeGrant(ownerRun, { limits: { maxAgentCalls: 1, maxPromptChars: 5 } });
+      expect(ownerGrant.enforceAskAgentGrant, trigger.triggeredBy.kind).toBe(false);
+      expect(
+        validateFlowRuntimeGrant({
+          grantId: ownerGrant.id,
+          method: "flow.runtime.askAgent",
+          payload: { runId: ownerRun.id, agent: "main", prompt: "longer prompt for owner" },
+        }).ok,
+        trigger.triggeredBy.kind,
+      ).toBe(true);
+    }
+  });
+
+  it("restricts outside-made and unknown-maker flows on flow.runtime.askAgent to declared runtimeAgents only (no default main, no implicit run agent)", () => {
+    const outsideBuild = buildWithMaker("contact", "outside-flow");
+    const outsideRun = runOf(outsideBuild.id, null, undefined, { agentId: "main" });
+    const outsideGrant = createFlowRuntimeGrant(outsideRun, {
+      runtimeAgents: ["reviewer"],
+      limits: { maxAgentCalls: 1, maxPromptChars: 12 },
+    });
+    expect(outsideGrant.enforceAskAgentGrant).toBe(true);
+    // No default "main" and no implicit run agent (even when run.agentId is "main"):
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: outsideGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: outsideRun.id, agent: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403, refusal: { runId: outsideRun.id, method: "flow.runtime.askAgent", agentId: "main" } });
+    // Declared agent passes and honours prompt size and call limits:
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: outsideGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: outsideRun.id, agent: "reviewer", prompt: "x".repeat(13) },
+      }),
+    ).toMatchObject({ ok: false, status: 413 });
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: outsideGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: outsideRun.id, agent: "reviewer", prompt: "x".repeat(12) },
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: outsideGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: outsideRun.id, agent: "reviewer", prompt: "second" },
+      }),
+    ).toMatchObject({ ok: false, status: 429 });
+
+    // Implicit run agent ("support") is also refused when not declared under ## Requires:
+    const outsideSupportRun = runOf(outsideBuild.id, null, undefined, { agentId: "support" });
+    const outsideSupportGrant = createFlowRuntimeGrant(outsideSupportRun);
+    expect(outsideSupportGrant.enforceAskAgentGrant).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: outsideSupportGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: outsideSupportRun.id, agent: "support", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    // Unknown maker (makerOrigin: null) fails closed as outside:
+    const unknownBuild = buildWithMaker(null, "unknown-maker-flow");
+    const unknownRun = runOf(unknownBuild.id, null, undefined, { agentId: "main" });
+    const unknownGrant = createFlowRuntimeGrant(unknownRun);
+    expect(unknownGrant.enforceAskAgentGrant).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: unknownGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: unknownRun.id, agent: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("enforces flow.runtime.askAgent grant when starterOrigin is api or when a child is started by a restricted parent (F2)", () => {
+    const ownerChildBuild = operatorBuild("owner-child");
+    const outsideParentBuild = buildWithMaker("contact", "outside-parent");
+    const unknownParentBuild = buildWithMaker(null, "unknown-parent");
+
+    // Non-owner starterOrigin ("api") on an operator build:
+    const apiRun = runOf(ownerChildBuild.id, "api", undefined, { agentId: "main" });
+    const apiGrant = createFlowRuntimeGrant(apiRun);
     expect(apiGrant.enforceAskAgentGrant).toBe(true);
     expect(
       validateFlowRuntimeGrant({
@@ -129,25 +233,73 @@ describe("item 11: who started a run caps its build's maker", () => {
       }),
     ).toMatchObject({ ok: false, status: 403 });
 
-    const childRun = runOf(build.id, flowRunStarterOrigin({ parentRunId: apiRun.id }), apiRun.id);
-    const childGrant = createFlowRuntimeGrant({ ...childRun, agentId: "support" });
-    expect(childGrant.enforceAskAgentGrant).toBe(true);
+    // Child of an api-started parent (even if child build is operator-made):
+    const apiChildRun = runOf(ownerChildBuild.id, flowRunStarterOrigin({ parentRunId: apiRun.id }), apiRun.id, {
+      agentId: "main",
+      triggeredBy: { kind: "ask_flow", ref: "cor_api_child" },
+    });
+    const apiChildGrant = createFlowRuntimeGrant(apiChildRun);
+    expect(apiChildGrant.enforceAskAgentGrant).toBe(true);
     expect(
       validateFlowRuntimeGrant({
-        grantId: childGrant.id,
+        grantId: apiChildGrant.id,
         method: "flow.runtime.askAgent",
-        payload: { runId: childRun.id, agent: "main", prompt: "hi" },
+        payload: { runId: apiChildRun.id, agent: "main", prompt: "hi" },
       }),
     ).toMatchObject({ ok: false, status: 403 });
 
-    const ownerRun = runOf(build.id, null);
-    const ownerGrant = createFlowRuntimeGrant({ ...ownerRun, agentId: "support" });
-    expect(ownerGrant.enforceAskAgentGrant).toBe(false);
+    // Child of an outside-made parent running an operator-made child flow (even without starterOrigin):
+    const outsideParent = runOf(outsideParentBuild.id, null, undefined, { agentId: "main" });
+    const childOfOutsideParent = runOf(ownerChildBuild.id, null, outsideParent.id, {
+      agentId: "main",
+      triggeredBy: { kind: "ask_flow", ref: "cor_outside_child" },
+    });
+    const childOfOutsideGrant = createFlowRuntimeGrant(childOfOutsideParent, { runtimeAgents: ["declared-bot"] });
+    expect(childOfOutsideGrant.enforceAskAgentGrant).toBe(true);
     expect(
       validateFlowRuntimeGrant({
-        grantId: ownerGrant.id,
+        grantId: childOfOutsideGrant.id,
         method: "flow.runtime.askAgent",
-        payload: { runId: ownerRun.id, agent: "main", prompt: "hi" },
+        payload: { runId: childOfOutsideParent.id, agent: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: childOfOutsideGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: childOfOutsideParent.id, agent: "declared-bot", prompt: "hi" },
+      }).ok,
+    ).toBe(true);
+
+    // Child of an unknown-maker parent running an operator-made child flow:
+    const unknownParent = runOf(unknownParentBuild.id, null, undefined, { agentId: "main" });
+    const childOfUnknownParent = runOf(ownerChildBuild.id, null, unknownParent.id, {
+      agentId: "main",
+      triggeredBy: { kind: "ask_flow", ref: "cor_unknown_child" },
+    });
+    const childOfUnknownGrant = createFlowRuntimeGrant(childOfUnknownParent);
+    expect(childOfUnknownGrant.enforceAskAgentGrant).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: childOfUnknownGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: childOfUnknownParent.id, agent: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    // Control: operator-made child of an operator-made parent stays unrestricted:
+    const ownerParent = runOf(ownerChildBuild.id, null, undefined, { agentId: "support" });
+    const ownerChild = runOf(ownerChildBuild.id, null, ownerParent.id, {
+      agentId: "support",
+      triggeredBy: { kind: "ask_flow", ref: "cor_owner_child" },
+    });
+    const ownerChildGrant = createFlowRuntimeGrant(ownerChild);
+    expect(ownerChildGrant.enforceAskAgentGrant).toBe(false);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: ownerChildGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: ownerChild.id, agent: "main", prompt: "hi" },
       }).ok,
     ).toBe(true);
   });

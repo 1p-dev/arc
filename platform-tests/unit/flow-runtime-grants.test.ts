@@ -244,7 +244,7 @@ describe("callAgent is the metered method", () => {
   });
 });
 
-describe("askAgent honours the run's grant on non-owner-triggered runs (S1-19a)", () => {
+describe("askAgent honours declared runtimeAgents on restricted (non-owner / unknown-maker) runs (S1-19a)", () => {
   const askAgent = (grantId: string, payload: Record<string, unknown> = {}) =>
     validateFlowRuntimeGrant({
       grantId,
@@ -252,23 +252,29 @@ describe("askAgent honours the run's grant on non-owner-triggered runs (S1-19a)"
       payload: { runId: "run_1", ...payload },
     });
 
-  it("refuses undeclared agents, enforces maxAgentCalls, and enforces maxPromptChars on webhook-triggered runs", () => {
-    const grant = createFlowRuntimeGrant(
-      run({
-        agentId: "support",
-        triggeredBy: { kind: "webhook", ref: "wh_1" },
-      }),
-      { limits: { maxAgentCalls: 1, maxPromptChars: 12 }, runtimeAgents: ["reviewer"] },
-    );
+  it("fails closed when a run has no recorded operator maker: no default main, no implicit run agent, declared agents allowed with limits", () => {
+    const grant = createFlowRuntimeGrant(run({ agentId: "main" }), {
+      limits: { maxAgentCalls: 1, maxPromptChars: 12 },
+      runtimeAgents: ["reviewer"],
+    });
     expect(grant.enforceAskAgentGrant).toBe(true);
 
-    const refusedAgent = askAgent(grant.id, { agent: "main", prompt: "hi" });
-    expect(refusedAgent).toMatchObject({
+    // No default "main" and no implicit run agent:
+    const refusedMain = askAgent(grant.id, { agent: "main", prompt: "hi" });
+    expect(refusedMain).toMatchObject({
       ok: false,
       status: 403,
       refusal: { runId: "run_1", method: "flow.runtime.askAgent", agentId: "main" },
     });
     expect(grant.usage.agentCalls).toBe(0);
+
+    const supportGrant = createFlowRuntimeGrant(run({ agentId: "support" }));
+    expect(supportGrant.enforceAskAgentGrant).toBe(true);
+    expect(askAgent(supportGrant.id, { agent: "support", prompt: "hi" })).toMatchObject({
+      ok: false,
+      status: 403,
+      refusal: { runId: "run_1", method: "flow.runtime.askAgent", agentId: "support" },
+    });
 
     const oversized = askAgent(grant.id, { agent: "reviewer", prompt: "x".repeat(13) });
     expect(oversized).toMatchObject({ ok: false, status: 413 });
@@ -283,46 +289,16 @@ describe("askAgent honours the run's grant on non-owner-triggered runs (S1-19a)"
     expect(grant.usage.agentCalls).toBe(1);
   });
 
-  it("enforces the grant on channel/email trigger subscriptions while keeping owner manual and cron runs open", () => {
-    const channelGrant = createFlowRuntimeGrant(
+  it("keeps owner-made runs open when enforceAskAgentGrant is false (regardless of trigger)", () => {
+    const ownerWebhookGrant = createFlowRuntimeGrant(
       run({
         agentId: "support",
-        triggeredBy: { kind: "trigger", ref: "sub_chan" },
-        inputs: { trigger: { type: "channel.message" } },
+        triggeredBy: { kind: "webhook", ref: "wh_1" },
       }),
+      { enforceAskAgentGrant: false, limits: { maxAgentCalls: 1, maxPromptChars: 5 } },
     );
-    expect(channelGrant.enforceAskAgentGrant).toBe(true);
-    expect(askAgent(channelGrant.id, { agent: "main", prompt: "hi" })).toMatchObject({ ok: false, status: 403 });
-
-    const emailGrant = createFlowRuntimeGrant(
-      run({
-        agentId: "support",
-        triggeredBy: { kind: "trigger", ref: "sub_mail" },
-        inputs: { trigger: { type: "email.message" } },
-      }),
-    );
-    expect(emailGrant.enforceAskAgentGrant).toBe(true);
-    expect(askAgent(emailGrant.id, { agent: "main", prompt: "hi" })).toMatchObject({ ok: false, status: 403 });
-
-    const ownerManualGrant = createFlowRuntimeGrant(
-      run({
-        agentId: "support",
-        triggeredBy: { kind: "manual", ref: "flow.runs.start" },
-      }),
-      { limits: { maxAgentCalls: 1, maxPromptChars: 5 } },
-    );
-    expect(ownerManualGrant.enforceAskAgentGrant).toBe(false);
-    expect(askAgent(ownerManualGrant.id, { agent: "main", prompt: "longer prompt for owner" }).ok).toBe(true);
-
-    const ownerCronGrant = createFlowRuntimeGrant(
-      run({
-        agentId: "support",
-        triggeredBy: { kind: "trigger", ref: "sub_cron" },
-        inputs: { trigger: { type: "cron" } },
-      }),
-    );
-    expect(ownerCronGrant.enforceAskAgentGrant).toBe(false);
-    expect(askAgent(ownerCronGrant.id, { agent: "main", prompt: "cron run" }).ok).toBe(true);
+    expect(ownerWebhookGrant.enforceAskAgentGrant).toBe(false);
+    expect(askAgent(ownerWebhookGrant.id, { agent: "main", prompt: "longer prompt for owner" }).ok).toBe(true);
   });
 });
 

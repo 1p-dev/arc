@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   markCompleted: vi.fn(),
   markFailed: vi.fn(),
   publishEvent: vi.fn(),
+  readFlowRunMakerOrigin: vi.fn(),
+  readFlowRunStarterOrigin: vi.fn(),
   startArtifactRun: vi.fn(),
   validateJsonSchema: vi.fn(),
   state: {
@@ -24,6 +26,11 @@ vi.mock("../../runtime/src/flowdown/runtime/artifact-runner.js", () => ({
 
 vi.mock("../../runtime/src/flowdown/builds/registry.js", () => ({
   getLatestSuccessfulFlowBuild: mocks.getLatestSuccessfulFlowBuild,
+}));
+
+vi.mock("../../runtime/src/flowdown/builds/maker-origin.js", () => ({
+  readFlowRunMakerOrigin: mocks.readFlowRunMakerOrigin,
+  readFlowRunStarterOrigin: mocks.readFlowRunStarterOrigin,
 }));
 
 vi.mock("../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js", () => ({
@@ -114,6 +121,8 @@ beforeEach(() => {
   mocks.state.askStatus = "open";
   mocks.state.askHardDeadlineMs = Date.now() + 120_000;
   mocks.validateJsonSchema.mockReturnValue({ valid: true, errors: [] });
+  mocks.readFlowRunMakerOrigin.mockReturnValue("operator");
+  mocks.readFlowRunStarterOrigin.mockReturnValue(undefined);
   mocks.createAsk.mockImplementation((params: Record<string, unknown>) => params);
   mocks.getLatestSuccessfulFlowBuild.mockReturnValue({
     id: "child-build",
@@ -266,6 +275,74 @@ describe("Flowdown ask_flow acceptance isolation", () => {
         }),
       }),
     }));
+  });
+
+  it("carries a restricted parent's origin onto the child run via starterOrigin and leaves owner parents uncapped (F2)", async () => {
+    mocks.getRun.mockImplementation((runId: string) =>
+      runId === "parent-run"
+        ? { id: "parent-run", status: "running", workspaceId: "workspace" }
+        : { id: runId, status: "completed", output: { ok: true } },
+    );
+
+    // 1. Outside-made parent ("contact") -> child receives starterOrigin: "contact"
+    mocks.readFlowRunMakerOrigin.mockReturnValue("contact");
+    mocks.readFlowRunStarterOrigin.mockReturnValue(undefined);
+    await askFlow(api, {
+      runId: "parent-run",
+      flowName: "quote-child",
+      input: {},
+      schema: resultSchema,
+      idempotencyKey: "cor-contact",
+    });
+    await Promise.resolve();
+    expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ parentRunId: "parent-run", starterOrigin: "contact" }),
+    );
+
+    // 2. api-started parent -> child receives starterOrigin: "api"
+    mocks.readFlowRunMakerOrigin.mockReturnValue("api");
+    mocks.readFlowRunStarterOrigin.mockReturnValue("api");
+    await askFlow(api, {
+      runId: "parent-run",
+      flowName: "quote-child",
+      input: {},
+      schema: resultSchema,
+      idempotencyKey: "cor-api",
+    });
+    await Promise.resolve();
+    expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ parentRunId: "parent-run", starterOrigin: "api" }),
+    );
+
+    // 3. Unknown-maker parent -> child fails closed with starterOrigin: "api"
+    mocks.readFlowRunMakerOrigin.mockReturnValue(undefined);
+    mocks.readFlowRunStarterOrigin.mockReturnValue(undefined);
+    await askFlow(api, {
+      runId: "parent-run",
+      flowName: "quote-child",
+      input: {},
+      schema: resultSchema,
+      idempotencyKey: "cor-unknown",
+    });
+    await Promise.resolve();
+    expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ parentRunId: "parent-run", starterOrigin: "api" }),
+    );
+
+    // 4. Operator-made parent -> child receives starterOrigin: null
+    mocks.readFlowRunMakerOrigin.mockReturnValue("operator");
+    mocks.readFlowRunStarterOrigin.mockReturnValue(undefined);
+    await askFlow(api, {
+      runId: "parent-run",
+      flowName: "quote-child",
+      input: {},
+      schema: resultSchema,
+      idempotencyKey: "cor-owner",
+    });
+    await Promise.resolve();
+    expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ parentRunId: "parent-run", starterOrigin: null }),
+    );
   });
 });
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { readFlowRunMakerOrigin, readFlowRunStarterOrigin } from "../builds/maker-origin.js";
+import { readFlowRunMakerOrigin, readFlowRunParentId } from "../builds/maker-origin.js";
 import type { FlowRun } from "../lib/types.js";
 
 export interface FlowRuntimeGrantLimits {
@@ -18,9 +18,17 @@ export interface FlowRuntimeGrant {
   allowedMethods: Set<string>;
   agents: Set<string>;
   /**
-   * Whether `flow.runtime.askAgent` is held to `agents`, `maxAgentCalls`, and
-   * `maxPromptChars` on this grant (true for runs triggered by a non-owner or
-   * external trigger; false for owner-run flows, keeping owner flows unchanged).
+   * Agents explicitly declared as `agent:<id>` under `## Requires` (`runtimeAgents`).
+   * When `enforceAskAgentGrant` is true, `flow.runtime.askAgent` may ask only these
+   * declared agents — there is no default `"main"` and no implicit run agent.
+   */
+  askAgentDeclaredAgents: Set<string>;
+  /**
+   * Whether `flow.runtime.askAgent` is held to `askAgentDeclaredAgents`,
+   * `maxAgentCalls`, and `maxPromptChars` on this grant (false for runs whose
+   * recorded build maker and ancestor chain are all the operator, regardless of
+   * trigger; true for outside-made, unknown-maker, non-owner-started, or
+   * restricted-parent child runs).
    */
   enforceAskAgentGrant: boolean;
   limits: Required<FlowRuntimeGrantLimits>;
@@ -131,38 +139,48 @@ function grantMap(): Map<string, FlowRuntimeGrant> {
   return resolveGlobalSingleton(RUNTIME_GRANTS_KEY, () => new Map<string, FlowRuntimeGrant>());
 }
 
+const MAX_PARENT_RUN_CHAIN_DEPTH = 16;
+
 /**
- * Whether a flow run was triggered by a non-owner (external trigger, non-owner
- * starterOrigin such as an outside app/API key, or a build not authored by the
- * operator). Owner-run flows (manual operator runs, acceptance smoke, and
- * operator-authored scheduled/cron runs) return false.
+ * Whether `flow.runtime.askAgent` must be held to declared `runtimeAgents` and
+ * grant limits on this run:
+ * - A flow whose recorded build maker (`flow_builds.makerOrigin`, capped by
+ *   `flow_runs.starterOrigin`) is `"operator"` stays unrestricted whatever
+ *   triggered it (webhook, channel, poller, cron, API), unless an ancestor run
+ *   in its `parentRunId` chain is restricted.
+ * - An outside-made flow, an unknown-maker flow (missing `makerOrigin`, missing
+ *   build, or unreadable store — fail closed), a non-owner-started run
+ *   (`starterOrigin !== "operator"`), or a child run descended from any
+ *   restricted parent returns true.
  */
-export function isNonOwnerTriggeredFlowRun(run: FlowRun): boolean {
-  const starterOrigin = readFlowRunStarterOrigin(run.id);
-  if (starterOrigin !== undefined && starterOrigin !== "operator") {
-    return true;
-  }
-  if (run.buildId) {
-    const makerOrigin = readFlowRunMakerOrigin(run.id);
+export function isRestrictedAskAgentFlowRun(run: FlowRun): boolean {
+  const visited = new Set<string>();
+  let currentId: string | undefined = typeof run.id === "string" && run.id.trim() ? run.id.trim() : undefined;
+  let nextParentHint: string | undefined =
+    typeof run.parentRunId === "string" && run.parentRunId.trim() ? run.parentRunId.trim() : undefined;
+
+  for (let depth = 0; depth <= MAX_PARENT_RUN_CHAIN_DEPTH; depth += 1) {
+    if (!currentId || visited.has(currentId)) {
+      return true;
+    }
+    visited.add(currentId);
+
+    const makerOrigin = readFlowRunMakerOrigin(currentId);
     if (makerOrigin !== "operator") {
       return true;
     }
-  }
-  const triggerKind = run.triggeredBy?.kind;
-  if (triggerKind === "webhook" || triggerKind === "event" || triggerKind === "poller") {
-    return true;
-  }
-  if (triggerKind === "trigger") {
-    const triggerInput =
-      run.inputs && typeof run.inputs === "object" && !Array.isArray(run.inputs)
-        ? (run.inputs as { trigger?: { type?: unknown } }).trigger
-        : undefined;
-    const triggerType = typeof triggerInput?.type === "string" ? triggerInput.type.trim().toLowerCase() : "";
-    if (triggerType !== "cron" && triggerType !== "schedule") {
-      return true;
+
+    const parentId =
+      depth === 0 ? (nextParentHint ?? readFlowRunParentId(currentId)) : readFlowRunParentId(currentId);
+    nextParentHint = undefined;
+    if (!parentId) {
+      return false;
     }
+    currentId = parentId;
   }
-  return false;
+
+  // Chain exceeded MAX_PARENT_RUN_CHAIN_DEPTH: fail closed.
+  return true;
 }
 
 export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeGrantOptions = {}): FlowRuntimeGrant {
@@ -170,14 +188,16 @@ export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeG
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const defaultAgents = [run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID];
   const baseAgents = options.agents?.length ? options.agents : defaultAgents;
+  const declaredAgents = (options.runtimeAgents ?? []).map((id) => id.trim()).filter((id) => id.length > 0);
   const grant: FlowRuntimeGrant = {
     id: `grant_${randomUUID().replace(/-/g, "")}`,
     runId: run.id,
     flowName: run.flowName,
     expiresAt: Date.now() + (options.expiresInMs ?? limits.maxRuntimeMinutes * 60_000),
     allowedMethods: new Set(options.allowedMethods ?? DEFAULT_ALLOWED_METHODS),
-    agents: new Set([...baseAgents, ...(options.runtimeAgents ?? [])]),
-    enforceAskAgentGrant: options.enforceAskAgentGrant ?? isNonOwnerTriggeredFlowRun(run),
+    agents: new Set([...baseAgents, ...declaredAgents]),
+    askAgentDeclaredAgents: new Set(declaredAgents),
+    enforceAskAgentGrant: options.enforceAskAgentGrant ?? isRestrictedAskAgentFlowRun(run),
     limits,
     usage: {
       agentCalls: 0,
@@ -217,21 +237,22 @@ export function validateFlowRuntimeGrant(params: {
     params.method === "flow.runtime.callAgent" ||
     (params.method === "flow.runtime.askAgent" && grant.enforceAskAgentGrant);
   if (enforceAgentGrant) {
-    const agentId =
-      params.method === "flow.runtime.askAgent"
-        ? typeof params.payload.agent === "string" && params.payload.agent.trim()
-          ? params.payload.agent.trim()
-          : typeof params.payload.agentId === "string" && params.payload.agentId.trim()
-            ? params.payload.agentId.trim()
-            : null
+    const isAskAgent = params.method === "flow.runtime.askAgent";
+    const agentId = isAskAgent
+      ? typeof params.payload.agent === "string" && params.payload.agent.trim()
+        ? params.payload.agent.trim()
         : typeof params.payload.agentId === "string" && params.payload.agentId.trim()
           ? params.payload.agentId.trim()
-          : null;
-    if (agentId && !grant.agents.has(agentId)) {
+          : null
+      : typeof params.payload.agentId === "string" && params.payload.agentId.trim()
+        ? params.payload.agentId.trim()
+        : null;
+    const allowedAgents = isAskAgent ? grant.askAgentDeclaredAgents : grant.agents;
+    if (agentId && !allowedAgents.has(agentId)) {
       return {
         ok: false,
         status: 403,
-        message: refusedAgentMessage(agentId),
+        message: isAskAgent ? refusedAskAgentMessage(agentId) : refusedAgentMessage(agentId),
         refusal: { runId: grant.runId, method: params.method, agentId },
       };
     }
@@ -265,6 +286,14 @@ function refusedAgentMessage(agentId: string): string {
     `runtime grant does not allow agent ${agentId}. A compiled flow may call passthrough, the agent its run ` +
     `belongs to, and each agent its FLOW.md names as \`agent:<id>\` under ## Requires. Name it as ` +
     `\`agent:${agentId}\` in FLOW.md and rebuild, or omit agentId for a plain model call.`
+  );
+}
+
+function refusedAskAgentMessage(agentId: string): string {
+  return (
+    `runtime grant does not allow agent ${agentId}. A flow not made by the operator may ask only agents its ` +
+    `FLOW.md names as \`agent:<id>\` under ## Requires. Name it as \`agent:${agentId}\` in FLOW.md and rebuild, ` +
+    `or omit agent for a plain model call.`
   );
 }
 
