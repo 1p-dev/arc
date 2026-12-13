@@ -384,6 +384,78 @@ describe("secret-bearing files in a site folder", () => {
     expect((await get("/")).body).toContain("live");
     expect((await get("/assets/app.css")).body).toBe("body{}");
   });
+
+  it.each([
+    { dirPath: ".git", rest: "/config", file: ".git/config", content: "PRIVATE repo config" },
+    { dirPath: "sub/.ssh", rest: "/id_ed25519", file: "sub/.ssh/id_ed25519", content: "PRIVATE ssh key" },
+    { dirPath: ".env.d", rest: "/secret.txt", file: ".env.d/secret.txt", content: "PRIVATE env dir" },
+  ])(
+    "serves nothing when a persisted mount root itself is under $dirPath",
+    async ({ dirPath, rest, file, content }) => {
+      const absFile = path.join(workspaceDir, file);
+      await fs.mkdir(path.dirname(absFile), { recursive: true });
+      await fs.writeFile(absFile, content, "utf-8");
+      await registerMount(dirPath);
+
+      const res = await get(rest);
+      expect(res.status, dirPath).toBe(404);
+      expect(res.body, dirPath).not.toContain("PRIVATE");
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "serves nothing when a persisted mount root is a symlink to .git inside the workspace",
+    async () => {
+      const gitConfig = path.join(workspaceDir, ".git", "config");
+      await fs.mkdir(path.dirname(gitConfig), { recursive: true });
+      await fs.writeFile(gitConfig, "PRIVATE repo config", "utf-8");
+      await fs.symlink(".git", path.join(workspaceDir, "public-repo"));
+      await registerMount("public-repo");
+
+      const res = await get("/config");
+      expect(res.status).toBe(404);
+      expect(res.body).not.toContain("PRIVATE");
+    },
+  );
+
+  it.each([".git", "sub/.ssh", ".env.d"])("refuses to mount a secret-bearing directory %s", async (dirPath) => {
+    const absDir = path.join(workspaceDir, dirPath);
+    await fs.mkdir(absDir, { recursive: true });
+    requireWorkspaceBasePathAccess.mockResolvedValue({
+      workspace: { id: "ws-1", localPath: workspaceDir },
+      basePath: dirPath,
+    });
+    initHostSite(stateDir);
+
+    const result = await createHostSiteTool({ agentId: "writer", sessionKey: "agent:writer:main" }).execute("call", {
+      action: "mount",
+      workspaceId: "ws-1",
+      dirPath,
+    });
+
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ error: "protected_path" });
+  });
+
+  it.runIf(process.platform !== "win32")(
+    "refuses to mount a workspace symlink that points to .git",
+    async () => {
+      await fs.mkdir(path.join(workspaceDir, ".git"), { recursive: true });
+      await fs.symlink(".git", path.join(workspaceDir, "linked-git"));
+      requireWorkspaceBasePathAccess.mockResolvedValue({
+        workspace: { id: "ws-1", localPath: workspaceDir },
+        basePath: "linked-git",
+      });
+      initHostSite(stateDir);
+
+      const result = await createHostSiteTool({ agentId: "writer", sessionKey: "agent:writer:main" }).execute("call", {
+        action: "mount",
+        workspaceId: "ws-1",
+        dirPath: "linked-git",
+      });
+
+      expect(JSON.parse(result.content[0].text)).toMatchObject({ error: "protected_path" });
+    },
+  );
 });
 
 describe("making a mount", () => {

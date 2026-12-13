@@ -549,6 +549,25 @@ async function crossedContentInWorkspace(workspaceRoot: string, realPath: string
   }
 }
 
+/**
+ * Whether a path sits inside a secret-bearing segment (`.git`, `.ssh`, `.env*`,
+ * `.npmrc`) measured from the workspace's real root rather than only from the
+ * mount root, so mounting a secret-bearing directory directly (or through a
+ * workspace link) never hides those segments from the check.
+ */
+async function secretBearingInWorkspace(workspaceRoot: string, targetPath: string): Promise<boolean> {
+  try {
+    const workspaceReal = await fs.realpath(workspaceRoot);
+    if (!isPathInside(workspaceReal, targetPath)) {
+      return true;
+    }
+    const relative = path.relative(workspaceReal, targetPath);
+    return relative !== "" && namesSecretBearingFile(relative);
+  } catch {
+    return true;
+  }
+}
+
 async function protectedFromServing(realPath: string): Promise<string | undefined> {
   try {
     await keptAgentProtectedPathPolicy().assertPath({ path: realPath, operation: "serve" }, { allowHardlinks: true });
@@ -656,7 +675,11 @@ export async function tryServeMountedSite(
     res.end("bad path");
     return true;
   }
-  if (namesSecretBearingFile(path.relative(root, target))) {
+  if (
+    namesSecretBearingFile(path.relative(root, target)) ||
+    namesSecretBearingFile(mount.dirPath) ||
+    (await secretBearingInWorkspace(ws.localPath, target))
+  ) {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("file not found");
     return true;
@@ -691,7 +714,10 @@ export async function tryServeMountedSite(
       if (!isPathInside(root, opened.realPath)) {
         throw new Error("outside the mount");
       }
-      if (namesSecretBearingFile(path.relative(root, opened.realPath))) {
+      if (
+        namesSecretBearingFile(path.relative(root, opened.realPath)) ||
+        (await secretBearingInWorkspace(ws.localPath, opened.realPath))
+      ) {
         throw new Error("secret-bearing file");
       }
       if (await crossedContentInWorkspace(ws.localPath, opened.realPath)) {
@@ -1813,6 +1839,12 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               return fail(
                 "protected_path",
                 "Files another Arc sent (a share's incoming folder, the transfer inbox) are never hosted.",
+              );
+            }
+            if (namesSecretBearingFile(dirPath) || (await secretBearingInWorkspace(ws.localPath, mountRoot))) {
+              return fail(
+                "protected_path",
+                "Secret-bearing directories (.git, .ssh, .env*, .npmrc) are never hosted.",
               );
             }
             const protectedReason = await protectedFromServing(mountRoot);
