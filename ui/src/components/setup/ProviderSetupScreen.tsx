@@ -302,7 +302,6 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const onPlan = onPlanAnswer ?? selectedAccount?.planUnlessDeclined === true;
   const planSwitchId = useId();
   const [tokenValue, setTokenValue] = useState("");
-  const [showKey, setShowKey] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [oauthAuthUrl, setOauthAuthUrl] = useState<string | null>(null);
   const [oauthSessionId, setOauthSessionId] = useState<string | null>(null);
@@ -311,6 +310,14 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const [deviceSignIn, setDeviceSignIn] = useState<DeviceSignIn | null>(null);
   // A sign-in card's token form, folded under "Use a token instead" until asked for.
   const [tokenFormOpen, setTokenFormOpen] = useState(false);
+  // Scope key reveal to the active provider, phase and token-fallback fold so switching cards,
+  // retrying after an error, or reopening the token form never mounts a fresh input as type="text".
+  const showKeyScope = `${initialProviderId}:${selected?.id ?? ""}:${phase}:${tokenFormOpen ? "1" : "0"}`;
+  const [shownKeyScope, setShownKeyScope] = useState<string | null>(null);
+  const showKey = shownKeyScope === showKeyScope;
+  useEffect(() => {
+    setShownKeyScope(null);
+  }, [showKeyScope]);
   const tokenFormId = useId();
   const [callbackUrl, setCallbackUrl] = useState("");
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);
@@ -460,8 +467,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     void createVaultApi(gw, { projectId: capturedProjectId }).delete(staleRef).catch(() => {});
   }, [cpCredentialProjectId, cpCredentialRef, gw]);
 
-  // The card is opened once, on mount.
-  const autoSelectedRef = useRef(false);
+  // The card is opened once per initialProviderId.
+  const autoSelectedRef = useRef<string | null>(null);
   // The account the last connect or sign-in wrote, handed to onSuccess.
   const connectedRef = useRef<ProviderConnected | undefined>(undefined);
 
@@ -473,6 +480,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     );
     setOnPlan(undefined);
     setTokenValue("");
+    setShownKeyScope(null);
     setCallbackUrl("");
     setErrorMsg(null);
     setOauthAuthUrl(null);
@@ -813,12 +821,15 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     setPhase("restarting");
   }, []);
 
-  // Open the card on mount. A generic card's id resolves once the connectable
-  // list has loaded; a card this build does not have goes back to the chooser.
+  // Open the card on mount or when initialProviderId changes. A generic card's id
+  // resolves once the connectable list has loaded; a card this build does not have
+  // goes back to the chooser.
   useEffect(() => {
-    if (autoSelectedRef.current) return;
+    if (autoSelectedRef.current === initialProviderId) return;
     if (initialProviderId === CUSTOM_CHOICE_ID) {
-      autoSelectedRef.current = true;
+      autoSelectedRef.current = initialProviderId;
+      setSelected(null);
+      setShownKeyScope(null);
       setPhase("custom-provider");
       return;
     }
@@ -826,10 +837,10 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       allProviderDefs.find((p) => p.id === initialProviderId) ??
       (connectableLoaded ? fallbackProviderDefById(initialProviderId) : undefined);
     if (match) {
-      autoSelectedRef.current = true;
+      autoSelectedRef.current = initialProviderId;
       handleSelect(match);
     } else if (connectableLoaded) {
-      autoSelectedRef.current = true;
+      autoSelectedRef.current = initialProviderId;
       onBack?.();
     }
   }, [initialProviderId, allProviderDefs, connectableLoaded, connectable.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -876,6 +887,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   }, [callbackUrl, failSignIn, gw, initialProfileId, oauthSessionId]);
 
   const handleRetry = () => {
+    setShownKeyScope(null);
     if (selected?.auth === "paste-token") {
       setPhase("enter-token");
     } else if (selected?.auth === "browser-oauth") {
@@ -938,7 +950,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const revealButton = (
     <button
       type="button"
-      onClick={() => setShowKey((v) => !v)}
+      onClick={() => setShownKeyScope((prev) => (prev === showKeyScope ? null : showKeyScope))}
       className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       aria-label={showKey ? "Hide" : "Show"}
       tabIndex={-1}
