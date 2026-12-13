@@ -181,10 +181,10 @@ function resolveApprovedProxyHostState(): ApprovedProxyHostState {
       loggedInvalidEnvValues.clear();
     }
     loggedInvalidEnvValues.add(rawEnv);
-    const preview = invalidEntries.slice(0, 5).map(formatInvalidEntryForLog).join(", ");
+    const invalidSummary = invalidEntries.slice(0, 5).map(formatInvalidEntryForLog).join(", ");
     const extra = invalidEntries.length > 5 ? ` (+${invalidEntries.length - 5} more)` : "";
     console.warn(
-      `[player-one-proxy-hosts] ignored ${invalidEntries.length} invalid ${PLAYER_ONE_EXTRA_PROXY_HOSTS_ENV} ${invalidEntries.length === 1 ? "entry" : "entries"}: ${preview}${extra}`,
+      `[player-one-proxy-hosts] ignored ${invalidEntries.length} invalid ${PLAYER_ONE_EXTRA_PROXY_HOSTS_ENV} ${invalidEntries.length === 1 ? "entry" : "entries"}: ${invalidSummary}${extra}`,
     );
   }
 
