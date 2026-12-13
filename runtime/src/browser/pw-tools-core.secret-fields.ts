@@ -1,5 +1,6 @@
 import { ensurePageState, getPageForTargetId, refLocator, restoreRoleRefsForTarget } from "./pw-session.js";
 import {
+  ensureStickySecretFieldTrackerOnPage,
   inspectSecretFieldInPage,
   SECRET_AUTOCOMPLETE_TOKENS,
   SECRET_FIELDS_MAX_REFS,
@@ -25,6 +26,7 @@ export async function secretFieldsViaPlaywright(opts: {
   const refs = [...new Set(opts.refs)].slice(0, SECRET_FIELDS_MAX_REFS);
   const page = await getPageForTargetId({ cdpUrl: opts.cdpUrl, targetId: opts.targetId });
   ensurePageState(page);
+  await ensureStickySecretFieldTrackerOnPage(page);
   restoreRoleRefsForTarget({ cdpUrl: opts.cdpUrl, targetId: opts.targetId, page });
   const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
   const answers: Record<string, boolean | null> = {};
@@ -61,6 +63,7 @@ export async function inspectSecretFieldsViaPlaywright(opts: {
   const refs = [...new Set(opts.refs)].slice(0, SECRET_FIELDS_MAX_REFS);
   const page = await getPageForTargetId({ cdpUrl: opts.cdpUrl, targetId: opts.targetId });
   ensurePageState(page);
+  await ensureStickySecretFieldTrackerOnPage(page);
   restoreRoleRefsForTarget({ cdpUrl: opts.cdpUrl, targetId: opts.targetId, page });
   const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
   const isSecret: Record<string, boolean | null> = {};
@@ -82,9 +85,9 @@ export async function inspectSecretFieldsViaPlaywright(opts: {
           );
           const safeVerdict: SecretFieldVerdict = {
             secret: typeof verdict?.secret === "boolean" ? verdict.secret : null,
-            ...(verdict?.maskName === true ? { maskName: true } : {}),
-            ...(verdict?.maskDescription === true ? { maskDescription: true } : {}),
-            ...(verdict?.maskPlaceholder === true ? { maskPlaceholder: true } : {}),
+            ...(typeof verdict?.maskName === "boolean" ? { maskName: verdict.maskName } : {}),
+            ...(typeof verdict?.maskDescription === "boolean" ? { maskDescription: verdict.maskDescription } : {}),
+            ...(typeof verdict?.maskPlaceholder === "boolean" ? { maskPlaceholder: verdict.maskPlaceholder } : {}),
           };
           details[ref] = safeVerdict;
           isSecret[ref] = safeVerdict.secret;

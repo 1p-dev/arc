@@ -44,6 +44,12 @@ import {
 } from "./navigation-guard.js";
 import { isSnapshotRef } from "./pw-role-snapshot.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
+import {
+  ensureStickySecretFieldTrackerOnPage,
+  installStickySecretFieldTrackerInPage,
+  markPageCdpRelayStickyTracker,
+  SECRET_AUTOCOMPLETE_TOKENS,
+} from "./secret-fields.js";
 import { getVisualBrowserBackendForCdpUrl, type VisualBrowserBackend } from "./visual-browser-registry.js";
 
 const log = createSubsystemLogger("browser").child("attach");
@@ -380,17 +386,55 @@ export function ensurePageState(page: Page): PageState {
   return state;
 }
 
-function observeContext(context: BrowserContext) {
+const CONTEXT_SECRET_TRACKER_TIMEOUT_MS = 1500;
+
+type ObserveContextOptions = {
+  /**
+   * Sidekick CDP relays keep one persistent tab CDP session across Playwright
+   * reconnects, so Chromium may not re-emit `Runtime.executionContextCreated`
+   * for the pre-existing main world on reconnect, while a fresh connect emits
+   * it normally. Marking relay pages keeps eager `frame.evaluate` on fresh
+   * connects (protecting already-loaded pages before any probe) while bounding
+   * a stale reconnect once at `STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS`.
+   */
+  isCdpRelay?: boolean;
+};
+
+async function observeContext(context: BrowserContext, opts?: ObserveContextOptions): Promise<void> {
   if (observedContexts.has(context)) {
     return;
   }
   observedContexts.add(context);
   ensureContextState(context);
 
+  const isCdpRelay = Boolean(opts?.isCdpRelay);
+  const installTasks: Array<Promise<unknown>> = [];
+  if (typeof context.addInitScript === "function") {
+    const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
+    installTasks.push(context.addInitScript(installStickySecretFieldTrackerInPage, tokens).catch(() => {}));
+  }
+
   for (const page of context.pages()) {
     ensurePageState(page);
+    if (isCdpRelay) {
+      markPageCdpRelayStickyTracker(page);
+    }
+    installTasks.push(ensureStickySecretFieldTrackerOnPage(page).catch(() => {}));
   }
-  context.on("page", (page) => ensurePageState(page));
+  context.on("page", (page) => {
+    ensurePageState(page);
+    if (isCdpRelay) {
+      markPageCdpRelayStickyTracker(page);
+    }
+    void ensureStickySecretFieldTrackerOnPage(page).catch(() => {});
+  });
+
+  if (installTasks.length > 0) {
+    await withTimeout(() => Promise.all(installTasks), {
+      timeoutMs: CONTEXT_SECRET_TRACKER_TIMEOUT_MS,
+      label: "sticky secret-field tracker context install",
+    }).catch(() => {});
+  }
 }
 
 export function ensureContextState(context: BrowserContext): ContextState {
@@ -403,10 +447,8 @@ export function ensureContextState(context: BrowserContext): ContextState {
   return state;
 }
 
-function observeBrowser(browser: Browser) {
-  for (const context of browser.contexts()) {
-    observeContext(context);
-  }
+async function observeBrowser(browser: Browser, opts?: ObserveContextOptions): Promise<void> {
+  await Promise.all(browser.contexts().map((context) => observeContext(context, opts)));
 }
 
 async function ensureVisualBrowserAutomationAttached(connected: ConnectedBrowser): Promise<void> {
@@ -534,9 +576,8 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
         // left alone, and a person's browser behind a CDP relay cannot answer
         // `Browser.setDownloadBehavior` at all (`cdp-relay/shims.ts`), so
         // without the flag `connectOverCDP` fails at connect.
-        const noDefaults =
-          Boolean(getVisualBrowserBackendForCdpUrl(normalized)) ||
-          Boolean(cdpRelayConnectOptionsForUrl(normalized)?.noDefaults);
+        const isCdpRelay = Boolean(cdpRelayConnectOptionsForUrl(normalized)?.noDefaults);
+        const noDefaults = Boolean(getVisualBrowserBackendForCdpUrl(normalized)) || isCdpRelay;
         // Bypass proxy for loopback CDP connections (#31219)
         const browser = await withNoProxyForCdpUrl(endpoint, () =>
           chromium.connectOverCDP(endpoint, { timeout, headers, noDefaults }),
@@ -565,7 +606,7 @@ async function connectBrowser(cdpUrl: string): Promise<ConnectedBrowser> {
           markBrowserAgentConnectionAttached(agentProfile, normalized);
         }
         browser.on("disconnected", onDisconnected);
-        observeBrowser(browser);
+        await observeBrowser(browser, { isCdpRelay });
         return connected;
       } catch (err) {
         lastErr = err;
@@ -1073,11 +1114,17 @@ export async function createPageViaPlaywright(opts: { cdpUrl: string; url: strin
   type: string;
 }> {
   const { browser } = await connectBrowser(opts.cdpUrl);
+  const isCdpRelay = Boolean(cdpRelayConnectOptionsForUrl(normalizeCdpUrl(opts.cdpUrl))?.noDefaults);
   const context = browser.contexts()[0] ?? (await browser.newContext());
+  await observeContext(context, { isCdpRelay });
   ensureContextState(context);
 
   const page = await context.newPage();
   ensurePageState(page);
+  if (isCdpRelay) {
+    markPageCdpRelayStickyTracker(page);
+  }
+  await ensureStickySecretFieldTrackerOnPage(page);
 
   // Navigate to the URL
   const targetUrl = opts.url.trim() || "about:blank";

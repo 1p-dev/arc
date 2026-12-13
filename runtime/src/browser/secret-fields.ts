@@ -1,16 +1,19 @@
-// Which fields hold a secret: password inputs, one-time codes and card numbers.
+// Which fields hold a secret: password inputs (including fields later toggled to text by
+// a "show key" control), `-webkit-text-security` styled fields, one-time codes and card numbers.
 //
 // The AI snapshot prints a field's value inline (`- textbox "Password" [ref=e5]: hunter2`),
 // as a YAML block when props such as `/placeholder` are present
 // (`- textbox "API key" [ref=e5]:\n  - /placeholder: ...\n  - text: <value>`),
 // or — when a page derives the accessible name from the value — inside the quoted name
 // itself (`- textbox "<value>" [ref=e5]`). The answer always comes from the page: the
-// element's own `type` and `autocomplete`, never label-word matching.
+// element's own `type`, `autocomplete`, computed `-webkit-text-security`, and sticky
+// in-page memory of fields once seen as secret — never label-word matching.
 //
 // The pure half of the Sidekick extension's masking by ref shares SECRET_AUTOCOMPLETE_TOKENS,
 // VALUE_ROLES, parseSnapshotValueLine, findSnapshotValueLines, and secretFieldProbeInPage
 // with sidekick `browser/chromium/src/agent/masking.ts`. Keep the token list in step.
 
+import { withTimeout } from "../infra/timeout.js";
 import {
   blockTextValue,
   containsValueDerivedText,
@@ -72,7 +75,11 @@ export type SecretFieldTextContext = {
 export type SecretFieldVerdict = {
   /** Whether this element is a secret field (`null` when the element could not be asked). */
   secret: boolean | null;
-  /** True when the accessible name carries text derived from the secret field's live value. */
+  /**
+   * True when the accessible name carries text derived from the secret field's live value.
+   * Explicitly `false` when the name matched the element's empty-state static label and
+   * must remain readable even if the typed value starts with that label.
+   */
   maskName?: boolean;
   /** True when the accessible description carries text derived from the secret field's live value. */
   maskDescription?: boolean;
@@ -90,6 +97,480 @@ export type SecretFieldInPageInput = {
 };
 
 /**
+ * Installs an idempotent in-page sticky secret-field tracker. Standalone (closes over
+ * nothing) so Playwright can register it via `context.addInitScript` / `page.addInitScript`
+ * and run it on already-loaded frames. Leaves no enumerable or string-keyed `window` globals
+ * (`Object.keys`/`Object.getOwnPropertyNames` unchanged; state lives under a single
+ * non-enumerable, non-configurable, frozen `Symbol.for(...)` property), makes zero DOM writes,
+ * swallows all errors, observes only `type`/`autocomplete` attribute mutations (never `class`,
+ * `style`, `childList`, or `characterData`), and attaches a passive capture-phase `input`
+ * listener using `composedPath()[0]` to mark shadow-DOM and SPA-mounted `-webkit-text-security`
+ * fields on operator input before any snapshot.
+ */
+export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
+  try {
+    const win = typeof window !== "undefined" ? window : globalThis;
+    const doc = typeof document !== "undefined" ? document : null;
+    if (!win || !doc) {
+      return;
+    }
+    const stateKey = Symbol.for("__arcSecretFieldsState__");
+    type StickyState = {
+      readonly secrets: WeakSet<Element>;
+      readonly seenNonEmpty: WeakSet<Element>;
+      readonly staticNames: WeakMap<Element, string[]>;
+      readonly observedDocs: WeakSet<Document>;
+    };
+    let state = (win as Record<symbol, StickyState | undefined>)[stateKey];
+    if (!state) {
+      state = Object.freeze({
+        secrets: new WeakSet<Element>(),
+        seenNonEmpty: new WeakSet<Element>(),
+        staticNames: new WeakMap<Element, string[]>(),
+        observedDocs: new WeakSet<Document>(),
+      });
+      Object.defineProperty(win, stateKey, {
+        value: state,
+        enumerable: false,
+        configurable: false,
+        writable: false,
+      });
+    }
+    if (state.observedDocs.has(doc)) {
+      return;
+    }
+    state.observedDocs.add(doc);
+
+    const normText = (raw: string | null | undefined): string =>
+      typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().toLowerCase() : "";
+    const hasSecretToken = (attr: string | null | undefined): boolean => {
+      const ac = (attr ?? "").trim().toLowerCase();
+      if (!ac) {
+        return false;
+      }
+      return ac.split(/\s+/).some((token) => tokens.includes(token));
+    };
+    const isStyledSecret = (el: Element): boolean => {
+      let textSecurity = "";
+      if (typeof win.getComputedStyle === "function") {
+        try {
+          const computed = win.getComputedStyle(el);
+          textSecurity = (
+            computed.getPropertyValue("-webkit-text-security") ||
+            (computed as unknown as Record<string, string>).webkitTextSecurity ||
+            ""
+          )
+            .trim()
+            .toLowerCase();
+        } catch {
+          textSecurity = "";
+        }
+      }
+      if (!textSecurity) {
+        const inlineStyle = (el.getAttribute("style") ?? "").toLowerCase();
+        const match = /(?:^|;)\s*-webkit-text-security\s*:\s*([^;!]+)/.exec(inlineStyle);
+        if (match?.[1]) {
+          textSecurity = match[1].trim();
+        }
+      }
+      return textSecurity !== "" && textSecurity !== "none";
+    };
+    const recordStaticNamesIfEmpty = (el: Element): void => {
+      const rawVal =
+        "value" in el && typeof (el as { value?: unknown }).value === "string" ? (el as { value: string }).value : "";
+      if (rawVal.trim() !== "") {
+        state.seenNonEmpty.add(el);
+        return;
+      }
+      if (state.seenNonEmpty.has(el)) {
+        return;
+      }
+      const existing = state.staticNames.get(el) ?? [];
+      const push = (raw: string | null | undefined) => {
+        const n = normText(raw);
+        if (n && !existing.includes(n)) {
+          existing.push(n);
+        }
+      };
+      push(el.getAttribute("aria-label"));
+      push(el.getAttribute("title"));
+      const labels = (el as { labels?: ArrayLike<{ textContent?: string | null }> | null }).labels;
+      if (labels && typeof labels.length === "number") {
+        const parts: string[] = [];
+        for (let i = 0; i < labels.length; i += 1) {
+          const t = normText(labels[i]?.textContent);
+          if (t) {
+            parts.push(t);
+          }
+        }
+        push(parts.join(" "));
+      }
+      const labelledBy = (el.getAttribute("aria-labelledby") ?? "").trim();
+      if (labelledBy && typeof doc.getElementById === "function") {
+        const parts: string[] = [];
+        for (const id of labelledBy.split(/\s+/)) {
+          const refEl = doc.getElementById(id);
+          const t = normText(refEl?.textContent);
+          if (t) {
+            parts.push(t);
+          }
+        }
+        push(parts.join(" "));
+      }
+      if (existing.length > 0) {
+        state.staticNames.set(el, existing);
+      }
+    };
+    const rememberIfSecret = (el: Element): void => {
+      if (typeof el.getAttribute !== "function") {
+        return;
+      }
+      if (state.secrets.has(el)) {
+        recordStaticNamesIfEmpty(el);
+        return;
+      }
+      const tag = el.tagName ? el.tagName.toLowerCase() : "";
+      const type = (el.getAttribute("type") ?? "").trim().toLowerCase();
+      if (
+        (tag === "input" && type === "password") ||
+        hasSecretToken(el.getAttribute("autocomplete")) ||
+        isStyledSecret(el)
+      ) {
+        state.secrets.add(el);
+        recordStaticNamesIfEmpty(el);
+      }
+    };
+    const scanExisting = (): void => {
+      try {
+        const nodes = doc.querySelectorAll("input, textarea, [contenteditable]");
+        const cap = Math.min(nodes.length, 500);
+        for (let i = 0; i < cap; i += 1) {
+          rememberIfSecret(nodes[i]);
+        }
+      } catch {
+        // never let exceptions escape to the page
+      }
+    };
+
+    if (doc.readyState === "loading") {
+      doc.addEventListener("DOMContentLoaded", scanExisting, { once: true });
+    } else {
+      scanExisting();
+    }
+
+    if (typeof doc.addEventListener === "function") {
+      doc.addEventListener(
+        "input",
+        (event) => {
+          try {
+            const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+            const target = (path[0] ?? event.target) as Element | null;
+            if (target && target.nodeType === 1) {
+              rememberIfSecret(target);
+            }
+          } catch {
+            // never let exceptions escape to the page
+          }
+        },
+        { capture: true, passive: true },
+      );
+    }
+
+    if (typeof MutationObserver === "function") {
+      const observer = new MutationObserver((records) => {
+        try {
+          for (let i = 0; i < records.length; i += 1) {
+            const record = records[i];
+            const target = record.target;
+            if (!target || target.nodeType !== 1) {
+              continue;
+            }
+            const el = target as Element;
+            const tag = el.tagName ? el.tagName.toLowerCase() : "";
+            if (record.attributeName === "type") {
+              if (tag !== "input") {
+                continue;
+              }
+              const oldType = (record.oldValue ?? "").trim().toLowerCase();
+              const curType = (el.getAttribute("type") ?? "").trim().toLowerCase();
+              if (oldType === "password" || curType === "password") {
+                state.secrets.add(el);
+                recordStaticNamesIfEmpty(el);
+              }
+            } else if (record.attributeName === "autocomplete") {
+              if (hasSecretToken(record.oldValue) || hasSecretToken(el.getAttribute("autocomplete"))) {
+                state.secrets.add(el);
+                recordStaticNamesIfEmpty(el);
+              }
+            }
+          }
+        } catch {
+          // never let exceptions escape to the page
+        }
+      });
+      observer.observe(doc, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["type", "autocomplete"],
+        attributeOldValue: true,
+      });
+    }
+  } catch {
+    // never let exceptions escape to the page
+  }
+}
+
+/**
+ * Fill-time mark run inside the page on the target element right before typing/filling.
+ * Standalone (closes over nothing). If the element is currently a secret field (`type="password"`,
+ * secret `autocomplete`, computed `-webkit-text-security`), records it in the page's sticky
+ * `WeakSet` (and captures its empty-state static label when empty) so toggling "show key" later
+ * keeps it masked even if no prior snapshot ran. Returns boolean only, never the value.
+ */
+export function markSecretFieldIfApplicableInPage(element: Element | null, tokens: string[]): boolean {
+  try {
+    if (!element || typeof element.getAttribute !== "function") {
+      return false;
+    }
+    const view = element.ownerDocument?.defaultView ?? null;
+    const host = view ?? globalThis;
+    const stateKey = Symbol.for("__arcSecretFieldsState__");
+    type StickyState = {
+      readonly secrets: WeakSet<Element>;
+      readonly seenNonEmpty: WeakSet<Element>;
+      readonly staticNames: WeakMap<Element, string[]>;
+      readonly observedDocs: WeakSet<Document>;
+    };
+    let state = (host as Record<symbol, StickyState | undefined>)[stateKey];
+    if (!state) {
+      state = Object.freeze({
+        secrets: new WeakSet<Element>(),
+        seenNonEmpty: new WeakSet<Element>(),
+        staticNames: new WeakMap<Element, string[]>(),
+        observedDocs: new WeakSet<Document>(),
+      });
+      try {
+        Object.defineProperty(host, stateKey, {
+          value: state,
+          enumerable: false,
+          configurable: false,
+          writable: false,
+        });
+      } catch {
+        // ignore if host is non-extensible
+      }
+    }
+    const tag = element.tagName ? element.tagName.toLowerCase() : "";
+    const type = (element.getAttribute("type") ?? "").trim().toLowerCase();
+    const autocomplete = (element.getAttribute("autocomplete") ?? "").trim().toLowerCase();
+    let textSecurity = "";
+    if (view && typeof view.getComputedStyle === "function") {
+      try {
+        const computed = view.getComputedStyle(element);
+        textSecurity = (
+          computed.getPropertyValue("-webkit-text-security") ||
+          (computed as unknown as Record<string, string>).webkitTextSecurity ||
+          ""
+        )
+          .trim()
+          .toLowerCase();
+      } catch {
+        textSecurity = "";
+      }
+    }
+    if (!textSecurity) {
+      const inlineStyle = (element.getAttribute("style") ?? "").toLowerCase();
+      const match = /(?:^|;)\s*-webkit-text-security\s*:\s*([^;!]+)/.exec(inlineStyle);
+      if (match?.[1]) {
+        textSecurity = match[1].trim();
+      }
+    }
+    const isSecret =
+      state.secrets.has(element) ||
+      (tag === "input" && type === "password") ||
+      (autocomplete !== "" && autocomplete.split(/\s+/).some((token) => tokens.includes(token))) ||
+      (textSecurity !== "" && textSecurity !== "none");
+    if (!isSecret) {
+      return false;
+    }
+    state.secrets.add(element);
+    const rawVal =
+      "value" in element && typeof (element as { value?: unknown }).value === "string"
+        ? (element as { value: string }).value
+        : "";
+    if (rawVal.trim() !== "") {
+      state.seenNonEmpty.add(element);
+    } else if (!state.seenNonEmpty.has(element)) {
+      const normText = (raw: string | null | undefined): string =>
+        typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().toLowerCase() : "";
+      const existing = state.staticNames.get(element) ?? [];
+      const push = (raw: string | null | undefined) => {
+        const n = normText(raw);
+        if (n && !existing.includes(n)) {
+          existing.push(n);
+        }
+      };
+      push(element.getAttribute("aria-label"));
+      push(element.getAttribute("title"));
+      const labels = (element as { labels?: ArrayLike<{ textContent?: string | null }> | null }).labels;
+      if (labels && typeof labels.length === "number") {
+        const parts: string[] = [];
+        for (let i = 0; i < labels.length; i += 1) {
+          const t = normText(labels[i]?.textContent);
+          if (t) {
+            parts.push(t);
+          }
+        }
+        push(parts.join(" "));
+      }
+      const labelledBy = (element.getAttribute("aria-labelledby") ?? "").trim();
+      const doc = element.ownerDocument;
+      if (labelledBy && doc && typeof doc.getElementById === "function") {
+        const parts: string[] = [];
+        for (const id of labelledBy.split(/\s+/)) {
+          const refEl = doc.getElementById(id);
+          const t = normText(refEl?.textContent);
+          if (t) {
+            parts.push(t);
+          }
+        }
+        push(parts.join(" "));
+      }
+      if (existing.length > 0) {
+        state.staticNames.set(element, existing);
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+type TrackerInstallablePage = {
+  addInitScript?: (fn: (tokens: string[]) => void, arg: string[]) => Promise<unknown>;
+  frames?: () => Array<{
+    evaluate?: (fn: (tokens: string[]) => void, arg: string[]) => Promise<unknown>;
+  }>;
+};
+
+export const STICKY_TRACKER_INSTALL_TIMEOUT_MS = 1500;
+/**
+ * Short eager-frame deadline for Sidekick CDP relay pages: a fresh relay
+ * connect finishes `frame.evaluate` in ~5 ms (protecting pages already loaded
+ * before Arc connected), while a stale reconnected session without a main-world
+ * `Runtime.executionContextCreated` times out once here instead of hanging
+ * `navigate` or stalling later calls.
+ */
+export const STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS = 300;
+
+export type EnsureStickySecretFieldTrackerOptions = {
+  /** Skip eager `frame.evaluate` on already-open frames (e.g. before `navigate`, which replaces the document). */
+  skipExistingFrames?: boolean;
+  /** Bound each `addInitScript` / `frame.evaluate` call so an unresponsive or reconnected session never hangs callers. */
+  timeoutMs?: number;
+  /**
+   * When true (default for Sidekick CDP relay pages), mark a frame attempted
+   * even if eager `frame.evaluate` times out so a stale reconnected session
+   * pays the short deadline once instead of on every subsequent call.
+   */
+  markFrameDoneOnTimeout?: boolean;
+};
+
+const stickyTrackerInitScriptDone = new WeakSet<object>();
+const stickyTrackerInitScriptInFlight = new WeakMap<object, Promise<void>>();
+const stickyTrackerEvaluatedFrames = new WeakSet<object>();
+const stickyTrackerCdpRelayPages = new WeakSet<object>();
+
+async function runStickyTrackerStep(promise: Promise<unknown>, timeoutMs: number, label: string): Promise<boolean> {
+  try {
+    await withTimeout(() => promise, { timeoutMs, label });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Mark a `Page` reached over a Sidekick CDP relay so eager `frame.evaluate`
+ * still runs (protecting already-loaded pages on a fresh relay connect), but
+ * uses `STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS` and marks timed-out frames
+ * attempted once so a stale reconnected session neither hangs `navigate` nor
+ * stalls subsequent calls.
+ */
+export function markPageCdpRelayStickyTracker(page: unknown): void {
+  if (page && typeof page === "object") {
+    stickyTrackerCdpRelayPages.add(page);
+  }
+}
+
+/**
+ * Idempotently installs the sticky secret-field tracker on a Playwright `Page`
+ * so both future navigations/iframes (`addInitScript`) and already-loaded frames
+ * receive it. Each step is bounded by a short timeout and never caches a hung
+ * `frame.evaluate` promise across callers. No-op on minimal test page stubs.
+ */
+export async function ensureStickySecretFieldTrackerOnPage(
+  page: unknown,
+  opts?: EnsureStickySecretFieldTrackerOptions,
+): Promise<void> {
+  if (!page || typeof page !== "object") {
+    return;
+  }
+  const candidate = page as TrackerInstallablePage;
+  if (typeof candidate.addInitScript !== "function" || typeof candidate.frames !== "function") {
+    return;
+  }
+  const isRelayPage = stickyTrackerCdpRelayPages.has(candidate);
+  const initTimeoutMs = Math.max(1, opts?.timeoutMs ?? STICKY_TRACKER_INSTALL_TIMEOUT_MS);
+  const frameTimeoutMs = Math.max(
+    1,
+    opts?.timeoutMs ?? (isRelayPage ? STICKY_TRACKER_RELAY_FRAME_TIMEOUT_MS : STICKY_TRACKER_INSTALL_TIMEOUT_MS),
+  );
+  const markFrameDoneOnTimeout = opts?.markFrameDoneOnTimeout ?? isRelayPage;
+  const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
+
+  if (!stickyTrackerInitScriptDone.has(candidate)) {
+    let initPromise = stickyTrackerInitScriptInFlight.get(candidate);
+    if (!initPromise) {
+      initPromise = runStickyTrackerStep(
+        candidate.addInitScript(installStickySecretFieldTrackerInPage, tokens),
+        initTimeoutMs,
+        "sticky secret-field tracker addInitScript",
+      ).then(() => {
+        stickyTrackerInitScriptDone.add(candidate);
+        stickyTrackerInitScriptInFlight.delete(candidate);
+      });
+      stickyTrackerInitScriptInFlight.set(candidate, initPromise);
+    }
+    await initPromise;
+  }
+
+  if (opts?.skipExistingFrames) {
+    return;
+  }
+
+  const frames = candidate.frames();
+  await Promise.all(
+    frames.map(async (frame) => {
+      if (!frame || typeof frame !== "object" || typeof frame.evaluate !== "function") {
+        return;
+      }
+      if (stickyTrackerEvaluatedFrames.has(frame)) {
+        return;
+      }
+      const ok = await runStickyTrackerStep(
+        frame.evaluate(installStickySecretFieldTrackerInPage, tokens),
+        frameTimeoutMs,
+        "sticky secret-field tracker frame evaluate",
+      );
+      if (ok || markFrameDoneOnTimeout) {
+        stickyTrackerEvaluatedFrames.add(frame);
+      }
+    }),
+  );
+}
+
+/**
  * Asked inside the page, of the one element a ref resolves to. A standalone
  * function because Playwright sends it to the page as source text: it closes
  * over nothing, and the token list is passed in. `null` means there was no
@@ -99,37 +580,253 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
   if (!element || typeof element.getAttribute !== "function") {
     return null;
   }
+  const view = element.ownerDocument?.defaultView ?? null;
+  const host = view ?? globalThis;
+  const stateKey = Symbol.for("__arcSecretFieldsState__");
+  type StickyState = {
+    readonly secrets: WeakSet<Element>;
+    readonly seenNonEmpty: WeakSet<Element>;
+    readonly staticNames: WeakMap<Element, string[]>;
+    readonly observedDocs: WeakSet<Document>;
+  };
+  let state = (host as Record<symbol, StickyState | undefined>)[stateKey];
+  if (!state) {
+    state = Object.freeze({
+      secrets: new WeakSet<Element>(),
+      seenNonEmpty: new WeakSet<Element>(),
+      staticNames: new WeakMap<Element, string[]>(),
+      observedDocs: new WeakSet<Document>(),
+    });
+    try {
+      Object.defineProperty(host, stateKey, {
+        value: state,
+        enumerable: false,
+        configurable: false,
+        writable: false,
+      });
+    } catch {
+      // ignore if host is non-extensible
+    }
+  }
   const tag = element.tagName ? element.tagName.toLowerCase() : "";
   const type = (element.getAttribute("type") ?? "").trim().toLowerCase();
-  if (tag === "input" && type === "password") {
-    return true;
-  }
   const autocomplete = (element.getAttribute("autocomplete") ?? "").trim().toLowerCase();
-  if (!autocomplete) {
-    return false;
+  let textSecurity = "";
+  if (view && typeof view.getComputedStyle === "function") {
+    try {
+      const computed = view.getComputedStyle(element);
+      textSecurity = (
+        computed.getPropertyValue("-webkit-text-security") ||
+        (computed as unknown as Record<string, string>).webkitTextSecurity ||
+        ""
+      )
+        .trim()
+        .toLowerCase();
+    } catch {
+      textSecurity = "";
+    }
   }
-  return autocomplete.split(/\s+/).some((token) => tokens.includes(token));
+  if (!textSecurity) {
+    const inlineStyle = (element.getAttribute("style") ?? "").toLowerCase();
+    const match = /(?:^|;)\s*-webkit-text-security\s*:\s*([^;!]+)/.exec(inlineStyle);
+    if (match?.[1]) {
+      textSecurity = match[1].trim();
+    }
+  }
+  const isSecret =
+    state.secrets.has(element) ||
+    (tag === "input" && type === "password") ||
+    (autocomplete !== "" && autocomplete.split(/\s+/).some((token) => tokens.includes(token))) ||
+    (textSecurity !== "" && textSecurity !== "none");
+  if (isSecret) {
+    state.secrets.add(element);
+  }
+  return isSecret;
 }
 
 /**
  * Rich in-page probe for one element. Standalone (closes over nothing) so Playwright
  * and CDP can serialize it directly into the page. Checks whether the element is a secret
- * field and whether its rendered accessible name, description, or placeholder carries text
- * derived from its live value. NEVER returns or logs the element's value.
+ * field (by `type="password"`, secret `autocomplete`, computed `-webkit-text-security`, or
+ * sticky in-page memory of fields once seen as secret) and whether its rendered accessible
+ * name, description, or placeholder carries text derived from its live value. NEVER returns
+ * or logs the element's value.
  */
 export function inspectSecretFieldInPage(element: Element | null, input: SecretFieldInPageInput): SecretFieldVerdict {
   if (!element || typeof element.getAttribute !== "function") {
     return { secret: null };
   }
+  const view = element.ownerDocument?.defaultView ?? null;
+  const host = view ?? globalThis;
+  const stateKey = Symbol.for("__arcSecretFieldsState__");
+  type StickyState = {
+    readonly secrets: WeakSet<Element>;
+    readonly seenNonEmpty: WeakSet<Element>;
+    readonly staticNames: WeakMap<Element, string[]>;
+    readonly observedDocs: WeakSet<Document>;
+  };
+  let state = (host as Record<symbol, StickyState | undefined>)[stateKey];
+  if (!state) {
+    state = Object.freeze({
+      secrets: new WeakSet<Element>(),
+      seenNonEmpty: new WeakSet<Element>(),
+      staticNames: new WeakMap<Element, string[]>(),
+      observedDocs: new WeakSet<Document>(),
+    });
+    try {
+      Object.defineProperty(host, stateKey, {
+        value: state,
+        enumerable: false,
+        configurable: false,
+        writable: false,
+      });
+    } catch {
+      // ignore if host is non-extensible
+    }
+  }
+  const doc = element.ownerDocument;
+  if (doc && !state.observedDocs.has(doc)) {
+    state.observedDocs.add(doc);
+    try {
+      const obsTokens = input.tokens;
+      const obsHasToken = (attr: string | null | undefined): boolean => {
+        const ac = (attr ?? "").trim().toLowerCase();
+        return ac !== "" && ac.split(/\s+/).some((token) => obsTokens.includes(token));
+      };
+      const obsIsStyled = (el: Element): boolean => {
+        let ts = "";
+        if (view && typeof view.getComputedStyle === "function") {
+          try {
+            const c = view.getComputedStyle(el);
+            ts = (
+              c.getPropertyValue("-webkit-text-security") ||
+              (c as unknown as Record<string, string>).webkitTextSecurity ||
+              ""
+            )
+              .trim()
+              .toLowerCase();
+          } catch {
+            ts = "";
+          }
+        }
+        if (!ts) {
+          const inline = (el.getAttribute("style") ?? "").toLowerCase();
+          const m = /(?:^|;)\s*-webkit-text-security\s*:\s*([^;!]+)/.exec(inline);
+          if (m?.[1]) {
+            ts = m[1].trim();
+          }
+        }
+        return ts !== "" && ts !== "none";
+      };
+      if (typeof doc.addEventListener === "function") {
+        doc.addEventListener(
+          "input",
+          (event) => {
+            try {
+              const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+              const target = (path[0] ?? event.target) as Element | null;
+              if (
+                !target ||
+                target.nodeType !== 1 ||
+                typeof target.getAttribute !== "function" ||
+                state.secrets.has(target)
+              ) {
+                return;
+              }
+              const tTag = target.tagName ? target.tagName.toLowerCase() : "";
+              const tType = (target.getAttribute("type") ?? "").trim().toLowerCase();
+              if (
+                (tTag === "input" && tType === "password") ||
+                obsHasToken(target.getAttribute("autocomplete")) ||
+                obsIsStyled(target)
+              ) {
+                state.secrets.add(target);
+              }
+            } catch {
+              // never let exceptions escape to the page
+            }
+          },
+          { capture: true, passive: true },
+        );
+      }
+      if (typeof MutationObserver === "function") {
+        const observer = new MutationObserver((records) => {
+          try {
+            for (let i = 0; i < records.length; i += 1) {
+              const record = records[i];
+              const target = record.target;
+              if (!target || target.nodeType !== 1) {
+                continue;
+              }
+              const el = target as Element;
+              const tTag = el.tagName ? el.tagName.toLowerCase() : "";
+              if (record.attributeName === "type") {
+                if (tTag !== "input") {
+                  continue;
+                }
+                const oldType = (record.oldValue ?? "").trim().toLowerCase();
+                const curType = (el.getAttribute("type") ?? "").trim().toLowerCase();
+                if (oldType === "password" || curType === "password") {
+                  state.secrets.add(el);
+                }
+              } else if (record.attributeName === "autocomplete") {
+                if (obsHasToken(record.oldValue) || obsHasToken(el.getAttribute("autocomplete"))) {
+                  state.secrets.add(el);
+                }
+              }
+            }
+          } catch {
+            // never let exceptions escape to the page
+          }
+        });
+        observer.observe(doc, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["type", "autocomplete"],
+          attributeOldValue: true,
+        });
+      }
+    } catch {
+      // ignore if document cannot be observed
+    }
+  }
   const tag = element.tagName ? element.tagName.toLowerCase() : "";
   const type = (element.getAttribute("type") ?? "").trim().toLowerCase();
   const autocomplete = (element.getAttribute("autocomplete") ?? "").trim().toLowerCase();
+  let textSecurity = "";
+  if (view && typeof view.getComputedStyle === "function") {
+    try {
+      const computed = view.getComputedStyle(element);
+      textSecurity = (
+        computed.getPropertyValue("-webkit-text-security") ||
+        (computed as unknown as Record<string, string>).webkitTextSecurity ||
+        ""
+      )
+        .trim()
+        .toLowerCase();
+    } catch {
+      textSecurity = "";
+    }
+  }
+  if (!textSecurity) {
+    const inlineStyle = (element.getAttribute("style") ?? "").toLowerCase();
+    const match = /(?:^|;)\s*-webkit-text-security\s*:\s*([^;!]+)/.exec(inlineStyle);
+    if (match?.[1]) {
+      textSecurity = match[1].trim();
+    }
+  }
   const isSecret =
+    state.secrets.has(element) ||
     (tag === "input" && type === "password") ||
-    (autocomplete !== "" && autocomplete.split(/\s+/).some((token) => input.tokens.includes(token)));
+    (autocomplete !== "" && autocomplete.split(/\s+/).some((token) => input.tokens.includes(token))) ||
+    (textSecurity !== "" && textSecurity !== "none");
   if (!isSecret) {
     return { secret: false };
   }
+  state.secrets.add(element);
+
+  const normText = (raw: string | null | undefined): string =>
+    typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().toLowerCase() : "";
   let rawValue =
     "value" in element && typeof (element as { value?: unknown }).value === "string"
       ? (element as { value: string }).value
@@ -137,16 +834,56 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
   if (!rawValue && (element as { isContentEditable?: boolean }).isContentEditable) {
     rawValue = element.textContent ?? "";
   }
-  const val = rawValue.replace(/\s+/g, " ").trim().toLowerCase();
+  const val = normText(rawValue);
   if (!val) {
+    if (!state.seenNonEmpty.has(element)) {
+      const existing = state.staticNames.get(element) ?? [];
+      const push = (raw: string | null | undefined) => {
+        const n = normText(raw);
+        if (n && !existing.includes(n)) {
+          existing.push(n);
+        }
+      };
+      push(input.name);
+      push(element.getAttribute("aria-label"));
+      push(element.getAttribute("title"));
+      const labels = (element as { labels?: ArrayLike<{ textContent?: string | null }> | null }).labels;
+      if (labels && typeof labels.length === "number") {
+        const parts: string[] = [];
+        for (let i = 0; i < labels.length; i += 1) {
+          const t = normText(labels[i]?.textContent);
+          if (t) {
+            parts.push(t);
+          }
+        }
+        push(parts.join(" "));
+      }
+      const labelledBy = (element.getAttribute("aria-labelledby") ?? "").trim();
+      if (labelledBy && doc && typeof doc.getElementById === "function") {
+        const parts: string[] = [];
+        for (const id of labelledBy.split(/\s+/)) {
+          const refEl = doc.getElementById(id);
+          const t = normText(refEl?.textContent);
+          if (t) {
+            parts.push(t);
+          }
+        }
+        push(parts.join(" "));
+      }
+      if (existing.length > 0) {
+        state.staticNames.set(element, existing);
+      }
+    }
     return { secret: true };
   }
+  state.seenNonEmpty.add(element);
+
   const compactVal = val.replace(/[\s-]+/g, "");
   const leaksValue = (candidate: string | null | undefined): boolean => {
     if (!candidate) {
       return false;
     }
-    const text = candidate.replace(/\s+/g, " ").trim().toLowerCase();
+    const text = normText(candidate);
     if (!text) {
       return false;
     }
@@ -172,15 +909,24 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
     }
     return false;
   };
-  const maskName =
-    leaksValue(input.name) ||
-    leaksValue(element.getAttribute("aria-label")) ||
-    leaksValue(element.getAttribute("title"));
+  const isSafeStaticName = (candidate: string | null | undefined): boolean => {
+    const n = normText(candidate);
+    if (!n) {
+      return true;
+    }
+    const recorded = state.staticNames.get(element);
+    return Boolean(recorded && recorded.includes(n));
+  };
+  const nameCandidates = [input.name, element.getAttribute("aria-label"), element.getAttribute("title")];
+  const anyNameLeaks = nameCandidates.some((c) => leaksValue(c));
+  const allLeakingNamesAreStatic = anyNameLeaks && nameCandidates.every((c) => !leaksValue(c) || isSafeStaticName(c));
+  const maskName = anyNameLeaks && !allLeakingNamesAreStatic;
+  const preserveStaticName = anyNameLeaks && allLeakingNamesAreStatic;
   const maskDescription = leaksValue(input.description) || leaksValue(element.getAttribute("aria-description"));
   const maskPlaceholder = leaksValue(input.placeholder) || leaksValue(element.getAttribute("placeholder"));
   return {
     secret: true,
-    ...(maskName ? { maskName: true } : {}),
+    ...(maskName ? { maskName: true } : preserveStaticName ? { maskName: false } : {}),
     ...(maskDescription ? { maskDescription: true } : {}),
     ...(maskPlaceholder ? { maskPlaceholder: true } : {}),
   };
@@ -373,7 +1119,8 @@ async function maskPlaywrightValues(
     const shouldMaskName =
       block.name !== null &&
       block.name !== MASKED_VALUE &&
-      (verdict.maskName === true || (rawVal !== undefined && containsValueDerivedText(block.name, rawVal)));
+      (verdict.maskName === true ||
+        (verdict.maskName !== false && rawVal !== undefined && containsValueDerivedText(block.name, rawVal)));
     if (shouldMaskName) {
       key = rewriteKeyName(key, MASKED_VALUE);
       fieldMasked = true;
