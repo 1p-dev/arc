@@ -11,11 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearAgentProfileCache } from "../agents/agent-registry.js";
 import { clearRegistrationConfigCache } from "../agents/registry/profiles.js";
 import { recordPluginTool } from "../agents/tools/registry/catalog.js";
-import {
-  searchAgentsProvider,
-  searchForgeTemplatesProvider,
-  searchToolsProvider,
-} from "./context-search-providers.js";
+import { searchAgentsProvider, searchForgeTemplatesProvider, searchToolsProvider } from "./context-search-providers.js";
 
 const PROTOTYPE_QUERIES = [
   "constructor",
