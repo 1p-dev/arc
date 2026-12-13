@@ -490,9 +490,24 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       const confirmPanel = page.locator("[data-router-replace-confirm]");
       await expect(confirmPanel).toBeVisible({ timeout: 20_000 });
       await page.locator("[data-router-replace-proceed]").click();
-      await expect(page.getByText(`CLIProxyAPI (${routerUrl}) is connected`, { exact: false })).toBeVisible({
-        timeout: 30_000,
-      });
+      try {
+        await expect(page.getByText(`CLIProxyAPI (${routerUrl}) is connected`, { exact: false })).toBeVisible({
+          timeout: 15_000,
+        });
+      } catch (err) {
+        const dialogText = await page
+          .getByRole("dialog")
+          .first()
+          .textContent()
+          .catch(() => "<no dialog>");
+        const curState = await readProfileState(descriptor.controlUrl).catch(() => null);
+        const logRes = await fetch(`${descriptor.controlUrl}/gateway-log`)
+          .then((r) => r.text())
+          .catch(() => "");
+        throw new Error(
+          `confirmReplaceTo(${routerUrl}) failed: ${err instanceof Error ? err.message : String(err)} | dialogText=${JSON.stringify(dialogText)} | provider=${JSON.stringify(curState?.provider)} | log=${logRes.slice(-2000)}`,
+        );
+      }
       await closeDialog();
     };
 
