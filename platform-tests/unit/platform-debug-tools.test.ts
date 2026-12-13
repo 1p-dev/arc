@@ -192,6 +192,19 @@ describe("debug_session_read", () => {
     const out = parse(await createDebugSessionReadTool("main").execute("t", { sessionKey: "agent:main:web:gone" }));
     expect(out.error).toBe("session_not_found");
   });
+
+  it("refuses traversal agent folders from sessionKey before looking up deleted transcripts (T-1208 P3 gap 1)", async () => {
+    files.loadSessionMeta.mockResolvedValue(null);
+    files.parseAgentIdFromKey.mockReturnValue("..");
+    const out = parse(
+      await createDebugSessionReadTool("main").execute("t", {
+        sessionKey: "agent:..:x",
+        sessionId: "s1",
+      }),
+    );
+    expect(out.error).toBe("session_not_found");
+    expect(files.findDeletedTranscriptById).not.toHaveBeenCalled();
+  });
 });
 
 describe("debug_job_trace", () => {

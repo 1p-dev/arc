@@ -13,6 +13,7 @@ import {
   loadSessionMeta,
   parseAgentIdFromKey,
   resolveSessionFile,
+  safeAgentDir,
 } from "../../sessions/session-files.js";
 import {
   analyseTranscriptTokens,
@@ -62,11 +63,6 @@ _gv.__g1_tokenUsageCache = tokenUsageCache;
  * The capture slot lives on a global singleton in `infra/cpu-profile-capture.ts`,
  * so a start/stop pair survives a module evaluated twice.
  */
-/** An agent folder name from a session key, or null when it could leave the agents folder. */
-function safeAgentDir(agentDir: string | null | undefined): string | null {
-  return agentDir && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(agentDir) && !agentDir.includes("..") ? agentDir : null;
-}
-
 export const debugHandlers: GatewayRequestHandlers = {
   // --- Event loop health probe ---
 

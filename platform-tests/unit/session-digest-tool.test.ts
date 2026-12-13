@@ -134,9 +134,29 @@ describe("session_digest resolution", () => {
       expect(JSON.parse(text(await tool.execute("7", { transcriptFile: missing })))).toMatchObject({
         error: "transcript_file_not_accepted",
       });
+
+      // Opens the resolved realpath rather than the caller-supplied symlink (T-1208 P3 gap 3).
+      const alias = nodePath.join(sessions, "alias.jsonl");
+      nodeFs.symlinkSync(file, alias);
+      files.readTranscript.mockClear();
+      files.readTranscript.mockResolvedValue(entries({ message: { role: "user", content: "Resolved" } }));
+      expect(text(await tool.execute("8", { transcriptFile: alias }))).toContain("### Operator\n\nResolved");
+      expect(files.readTranscript).toHaveBeenCalledWith(nodeFs.realpathSync(file), {
+        limit: 10_000,
+        roles: ["user", "assistant"],
+      });
     } finally {
       restoreStateDirEnv(snapshot);
       nodeFs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("refuses traversal agent folders from sessionKey before looking up deleted transcripts (T-1208 P3 gap 1)", async () => {
+    const tool = createSessionDigestTool(undefined, "main");
+    files.loadSessionMeta.mockResolvedValue(null);
+    expect(JSON.parse(text(await tool.execute("9", { sessionKey: "agent:..:x" })))).toMatchObject({
+      error: "session_not_found",
+    });
+    expect(files.findDeletedTranscriptById).not.toHaveBeenCalled();
   });
 });

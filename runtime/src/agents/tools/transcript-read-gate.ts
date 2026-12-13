@@ -94,29 +94,56 @@ export function transcriptFileAgentIds(filePath: string): string[] {
 }
 
 /**
- * May a caller-named path be opened as a transcript at all? Only a real file
- * (links followed) named `*.jsonl` or `*.jsonl.deleted.*` that sits in an
- * agent's `sessions/` folder, or in the folder a configured `session.store`
- * gives an agent. Any doubt answers false (T-1208).
+ * Verify a caller-named path as a session transcript and return its resolved
+ * canonical realpath, or null when it may not be opened (T-1208).
+ *
+ * Only a real file (links followed) named `*.jsonl` or `*.jsonl.deleted.*`
+ * sitting directly inside an agent's `sessions/` folder, or directly inside the
+ * configured `session.store` folder of a known agent, is accepted. Callers
+ * should open the returned realpath rather than the caller-supplied string.
  */
-export function isSessionTranscriptFile(filePath: unknown): boolean {
+export function resolveSessionTranscriptFile(filePath: unknown): string | null {
   if (typeof filePath !== "string" || filePath === "" || filePath.includes("\0")) {
-    return false;
+    return null;
   }
   try {
-    const file = realPath(filePath);
+    const file = fs.realpathSync(path.resolve(filePath));
     if (!/\.jsonl(\.deleted\.[^/\\]*)?$/.test(path.basename(file)) || !fs.statSync(file).isFile()) {
-      return false;
+      return null;
     }
     const relative = relativeWithin(realPath(resolvePlayerOneAgentsDir()), file, { realpath: false });
     if (relative) {
       const parts = relative.split(/[\\/]/);
-      return parts.length === 3 && parts[1] === "sessions";
+      return parts.length === 3 && parts[1] === "sessions" ? file : null;
     }
-    return transcriptFileAgentIds(file).length > 0;
+    const cfg = loadConfig();
+    const store = cfg.session?.store;
+    if (!store) {
+      return null;
+    }
+    const marked = listPublicAgentMarks();
+    const knownAgents = new Set([...listAgentIds(cfg), ...(marked === "unreadable" ? [] : marked)]);
+    for (const agentId of knownAgents) {
+      const storeDir = realPath(path.dirname(resolveStorePath(store, { agentId })));
+      const within = relativeWithin(storeDir, file, { realpath: false });
+      if (within && !within.includes("/") && !within.includes("\\")) {
+        return file;
+      }
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * May a caller-named path be opened as a transcript at all? Only a real file
+ * (links followed) named `*.jsonl` or `*.jsonl.deleted.*` that sits directly
+ * in an agent's `sessions/` folder, or directly in the folder a configured
+ * `session.store` gives a known agent. Any doubt answers false (T-1208).
+ */
+export function isSessionTranscriptFile(filePath: unknown): boolean {
+  return resolveSessionTranscriptFile(filePath) !== null;
 }
 
 /** The agent a transcript file belongs to, or undefined when it is no agent's chat. */
