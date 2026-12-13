@@ -566,9 +566,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // turn limit's queue, behind only their messages already waiting (#224b).
   // Only under the one limit: "lanes" is the older order, unchanged.
   const operator = isTurnLimitOperatorFirst() && isOperatorRun(params, turnOrigin);
-  const releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext, {
-    senderIsOwner: params.senderIsOwner === true,
-  });
+  let releaseTurnOrigin: (() => void) | undefined;
   let releaseInboundReadGrant: (() => void) | undefined;
   // The run's turn travels to every key asked for in it (agents/turn-use-scope.ts): entered as the global lane calls
   // the task, since a lane runs its tasks from its own drain and would drop a scope set before enqueueing.
@@ -594,7 +592,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // can say so; the lane fires this only when the turn cannot start at once.
   const result = await enqueueSession(
     async () => {
-      const queuedResult = await enqueueGlobalInTurn(
+      // Hold the run's turn origin under the session lane so a queued turn
+      // cannot overwrite `latestRunOfSession` while an active turn is running.
+      releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext, {
+        senderIsOwner: params.senderIsOwner === true,
+      });
+      try {
+        const queuedResult = await enqueueGlobalInTurn(
         withTurnSlot(
           turnClass
             ? {
@@ -4048,6 +4052,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
         }
       }
       return queuedResult;
+      } finally {
+        releaseTurnOrigin();
+      }
     },
     {
       // #481 plumbing. NO UI CONSUMER EXISTS, by operator decision on 2026-08-20
@@ -4080,7 +4087,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     clearRunQueued(params.runId);
     noteIdleTurnEnded(params);
     releaseInboundReadGrant?.();
-    releaseTurnOrigin();
+    releaseTurnOrigin?.();
     releaseOperatorText();
   });
   return result;
