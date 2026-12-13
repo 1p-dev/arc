@@ -592,7 +592,7 @@ function runAgentAttempt(params: {
       timeZone: operatorTimeZoneForTurn({
         agentId: params.sessionAgentId,
         sessionKey: params.sessionKey,
-        telephonyTurn: params.opts.telephonyTurn,
+        telephonyTurn: isTelephonyRoutingScope(params.runContext.routing?.scope),
         senderIsOwner: params.opts.senderIsOwner,
       }),
     });
@@ -1024,7 +1024,7 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
     operatorTimeZoneForTurn({
       agentId: sessionAgentId,
       sessionKey,
-      telephonyTurn: opts.telephonyTurn,
+      telephonyTurn: isTelephonyRoutingScope(opts.runContext?.routing?.scope),
       senderIsOwner: opts.senderIsOwner,
     }),
   );
@@ -1594,7 +1594,7 @@ async function agentCommandInternalAdmitted(
           timeZone: operatorTimeZoneForTurn({
             agentId: sessionAgentId,
             sessionKey,
-            telephonyTurn: opts.telephonyTurn,
+            telephonyTurn: isTelephonyRoutingScope(opts.runContext?.routing?.scope),
             senderIsOwner: opts.senderIsOwner,
           }),
         });
