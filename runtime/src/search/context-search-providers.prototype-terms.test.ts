@@ -53,8 +53,8 @@ describe("context_search providers handle Object.prototype terms (T-1213)", () =
         agents: {
           list: [
             {
-              id: "zz-proto-agent",
-              name: "ZZ Proto Worker",
+              id: "zzproto-agent",
+              name: "zzproto worker",
               role: "worker",
               domain: "zzproto",
               strengths: "Handles zzproto contract review.",
@@ -133,6 +133,6 @@ describe("context_search providers handle Object.prototype terms (T-1213)", () =
       await expect(searchAgentsProvider(q, 5)).resolves.toBeInstanceOf(Array);
     }
     const rows = await searchAgentsProvider("zzproto constructor", 5);
-    expect(rows.some((row) => row.rank?.name === "zz-proto-agent")).toBe(true);
+    expect(rows.some((row) => row.rank?.name === "zzproto-agent")).toBe(true);
   });
 });

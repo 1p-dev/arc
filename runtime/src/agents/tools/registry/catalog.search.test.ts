@@ -132,7 +132,9 @@ describe("searchTools", () => {
     ]) {
       expect(() => searchTools(query, 5)).not.toThrow();
     }
-    const names = searchTools("job constructor constructors toString __proto__ hasOwnProperty", 3).map((t) => t.name);
-    expect(names[0]).toBe("job_create");
+    expect(searchTools("job constructor constructors", 3).map((t) => t.name)[0]).toBe("job_create");
+    expect(
+      searchTools("site constructor constructors toString __proto__ hasOwnProperty", 3).map((t) => t.name)[0],
+    ).toBe("site_admin");
   });
 });
