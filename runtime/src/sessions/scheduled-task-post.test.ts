@@ -1,5 +1,5 @@
-import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
 import { sanitizeSessionHistory } from "../agents/pi-embedded-runner/google.js";
 import { SYSTEM_ENTRY_WIRE_STAMP } from "../agents/system-message-context.js";

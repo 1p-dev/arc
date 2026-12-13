@@ -82,8 +82,10 @@ describe("Search page HTML escaping", () => {
   });
 
   it("escapes HTML markup in public visitor chat titles and snippets while keeping <mark> highlights", () => {
-    const injectedTitle = 'Visitor <b id="pwn-title">bold</b> <form action="https://evil.example"><input name="x"></form> <mark>refund</mark>';
-    const injectedBody = 'Hello <img src="x" onerror="alert(1)" /><form id="pwn-form"><button>Go</button></form> <mark>refund</mark> please';
+    const injectedTitle =
+      'Visitor <b id="pwn-title">bold</b> <form action="https://evil.example"><input name="x"></form> <mark>refund</mark>';
+    const injectedBody =
+      'Hello <img src="x" onerror="alert(1)" /><form id="pwn-form"><button>Go</button></form> <mark>refund</mark> please';
 
     state.hits = [
       {

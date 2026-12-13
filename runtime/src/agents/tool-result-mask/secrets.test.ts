@@ -184,7 +184,7 @@ describe("extractAuthProfileSecrets", () => {
           type: "machine",
           provider: "google-antigravity",
           nodeId: "node-1",
-          status: "connected",
+          status: "signed-in",
           statusAt: Date.now(),
         },
       },

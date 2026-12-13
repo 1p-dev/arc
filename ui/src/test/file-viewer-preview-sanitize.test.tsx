@@ -49,8 +49,8 @@ function buildMinimalDocxBase64(bodyXml: string, relsExtra = ""): string {
 describe("sanitizePreviewHtml", () => {
   it("strips scripts, event handlers, forms, iframes, styles, SVG, and unsafe URLs", () => {
     const dirty = [
-      '<script>window.__pwn = true</script>',
-      '<style>body { display: none }</style>',
+      "<script>window.__pwn = true</script>",
+      "<style>body { display: none }</style>",
       '<iframe src="https://evil.example"></iframe>',
       '<form action="https://evil.example"><input name="token" /><button type="submit">Send</button></form>',
       '<svg onload="alert(1)"><script>alert(2)</script></svg>',
@@ -115,7 +115,11 @@ describe("FileViewer preview sanitization", () => {
     ws.A2.l = { Target: "javascript:alert(1)" };
     ws.B1.l = { Target: "https://example.com/pricing" };
     // SheetJS emits raw `h` HTML directly into table cells when present on a cell.
-    ws.A3 = { t: "s", v: "Note", h: '<form action="https://evil.example"><input name="x"/></form><span>Cell note</span>' };
+    ws.A3 = {
+      t: "s",
+      v: "Note",
+      h: '<form action="https://evil.example"><input name="x"/></form><span>Cell note</span>',
+    };
     ws["!ref"] = "A1:B3";
     XLSX.utils.book_append_sheet(wb, ws, "Budget");
     const base64 = XLSX.write(wb, { type: "base64", bookType: "xlsx" }) as string;
@@ -146,10 +150,10 @@ describe("FileViewer preview sanitization", () => {
 
   it("renders a real .docx document while stripping unsafe hyperlink schemes", async () => {
     const base64 = buildMinimalDocxBase64(
-      '<w:p><w:r><w:t>Quarterly Summary</w:t></w:r></w:p>' +
-        '<w:p>' +
+      "<w:p><w:r><w:t>Quarterly Summary</w:t></w:r></w:p>" +
+        "<w:p>" +
         '<w:hyperlink r:id="rIdBad"><w:r><w:t>Bad Link</w:t></w:r></w:hyperlink>' +
-        '<w:r><w:t> </w:t></w:r>' +
+        "<w:r><w:t> </w:t></w:r>" +
         '<w:hyperlink r:id="rIdGood"><w:r><w:t>Good Link</w:t></w:r></w:hyperlink>' +
         "</w:p>",
       '<Relationship Id="rIdBad" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="javascript:alert(1)" TargetMode="External"/>' +

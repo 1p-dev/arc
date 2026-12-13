@@ -11,13 +11,7 @@ const MARK_CLOSE = "</mark>";
  * by React. Unclosed trailing `<mark>` tags (for example after snippet truncation) still close
  * cleanly so raw tag text never leaks into the UI.
  */
-export function HighlightedSearchText({
-  text,
-  allowMarks = true,
-}: {
-  text: string;
-  allowMarks?: boolean;
-}): ReactNode {
+export function HighlightedSearchText({ text, allowMarks = true }: { text: string; allowMarks?: boolean }): ReactNode {
   if (!text) return null;
   if (!allowMarks || !text.includes("<")) {
     return text;

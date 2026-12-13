@@ -168,9 +168,12 @@ export async function maskableSecrets(deps: MaskSecretsDeps = {}): Promise<reado
     },
     (error: unknown) => {
       vaultFailedAt = now;
-      log.warn(`vault unavailable to the tool-result mask; masking auth profiles and environment only: ${String(error)}`, {
-        evt: "tool-result-mask-vault-unavailable",
-      });
+      log.warn(
+        `vault unavailable to the tool-result mask; masking auth profiles and environment only: ${String(error)}`,
+        {
+          evt: "tool-result-mask-vault-unavailable",
+        },
+      );
       return vaultCache?.entries ?? [];
     },
   );
