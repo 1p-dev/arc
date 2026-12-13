@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { maskSecrets } from "@/components/assistant-ui/thread/utils";
 
@@ -22,11 +24,24 @@ describe("maskSecrets", () => {
       { label: "Google AIza key", secret: join("AI", "za", rep("SyA1b", 6)) },
       { label: "Google refresh 1//x token", secret: join("1//", "x", rep("Pq9R", 6)) },
       { label: "AWS AWPA key", secret: join("AW", "PA", rep("9X2K", 4)) },
-      { label: "Bearer token (27 chars)", secret: join("Bearer ", rep("t1U2", 5)), text: join("Authorization: Bearer ", rep("t1U2", 5)) },
-      { label: "Vault token (42 chars)", secret: join("vault", ":", "12345678-1234-1234-1234-123456789abc") },
+      { label: "Fold API key", secret: join("fold", "_", rep("A1b2", 6)) },
+      { label: "Resend API key", secret: join("re", "_", "Ab1cDe2f_", rep("3gHi", 6)) },
+      { label: "Player One ek_ key", secret: join("ek", "_", rep("a1B2", 5)) },
+      { label: "Player One eh_ key", secret: join("eh", "_", rep("c3D4", 5)) },
+      { label: "Player One uat_ key", secret: join("uat", "_", rep("e5F6", 5)) },
+      { label: "Player One crk_ key", secret: join("crk", "_", rep("g7H8", 5)) },
+      {
+        label: "Bearer token (27 chars)",
+        secret: join("Bearer ", rep("t1U2", 5)),
+        text: join("Authorization: Bearer ", rep("t1U2", 5)),
+      },
       { label: "XXXX-XXXX-XXXX-XXXX key (27 chars)", secret: join("ABCD12", "-", "EFGH34", "-", "IJKL56", "-", "MNOP78") },
       { label: "JWT", secret: join("eyJ", rep("aB1c", 4), ".", rep("dE2f", 3), ".", rep("gH3i", 3)) },
-      { label: "run_notice callback URL", secret: join("rn_", rep("q4R5", 5)), text: join("https://host.example/webhooks/rn_", rep("q4R5", 5)) },
+      {
+        label: "run_notice callback URL",
+        secret: join("rn_", rep("q4R5", 5)),
+        text: join("https://host.example/webhooks/rn_", rep("q4R5", 5)),
+      },
       {
         label: "PEM block",
         secret: join("-----BEGIN ", "TEST KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END ", "TEST KEY-----"),
@@ -38,16 +53,40 @@ describe("maskSecrets", () => {
       const output = maskSecrets(input);
       expect(output, label).not.toContain(secret.replace(/^Bearer\s+/, ""));
       expect(output, label).toContain("******");
+      // Idempotent across repeated masking passes.
+      expect(maskSecrets(output), `${label} idempotence`).toBe(output);
     }
   });
 
-  it("masks a random 40-character mixed alphanumeric key while leaving URLs, hex digests, and camelCase identifiers intact", () => {
+  it("masks runtime context patterns (env assignments, plain and stringified JSON fields, CLI flags, short Bearer)", () => {
+    const envVal = join("hunter2", "hunter2", "hunter2");
+    const quotedVal = join("my-unprefixed", "-fixture-val");
+    const jsonToken = join("unprefixed", "-token-val");
+    const nestedToken = join("nested", "-fixture-val");
+    expect(maskSecrets(`OPENAI_API_KEY=${envVal}`)).toBe("OPENAI_API_KEY=******");
+    expect(maskSecrets(`API_SECRET="${quotedVal}"`)).toBe('API_SECRET="******"');
+    expect(maskSecrets(JSON.stringify({ password: "correct horse battery" }))).toBe('{"password":"******"}');
+    expect(maskSecrets(JSON.stringify({ token: jsonToken }))).toBe('{"token":"******"}');
+    expect(maskSecrets(JSON.stringify({ payload: JSON.stringify({ token: nestedToken }) }))).toBe(
+      '{"payload":"{\\"token\\":\\"******\\"}"}',
+    );
+    expect(maskSecrets("curl --token abcdefghij https://api.example.test")).toBe(
+      "curl --token ****** https://api.example.test",
+    );
+    expect(maskSecrets("Authorization: Bearer abc.def")).toBe("Authorization: Bearer ******");
+    expect(
+      maskSecrets(join("RUN_ON_NOTIFY_URL=https://host.example/webhooks/rn_", rep("q4R5", 5), " bash run.sh")),
+    ).toBe("RUN_ON_NOTIFY_URL=****** bash run.sh");
+  });
+
+  it("keeps vault refs, uppercase and lowercase hex digests, session keys, URLs, and plain canon-prefixed identifiers readable", () => {
     const randomKey = join("k9M2xP7qL4", "vN8wR1tY5z", "B3cF6hJ0dG", "8sA2eU4iO9");
     expect(randomKey).toHaveLength(40);
     expect(maskSecrets(`API key: ${randomKey}`)).toBe("API key: ******");
 
     // Query parameter values are still masked (not URL path segments).
     expect(maskSecrets(`https://api.example.test/v1?key=${randomKey}`)).toBe("https://api.example.test/v1?key=******");
+    expect(maskSecrets(`https://api.example.test/v1?q=${randomKey}`)).toBe("https://api.example.test/v1?q=******");
 
     // `/__files__` URLs (both 32-hex and mixed-case path tokens) stay untouched.
     const qrHexUrl = "![QR](/__files__/a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4/whatsapp-qr.png)";
@@ -57,17 +96,69 @@ describe("maskSecrets", () => {
     const httpsPathUrl = "https://cdn.example.test/assets/A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6/img.png";
     expect(maskSecrets(httpsPathUrl)).toBe(httpsPathUrl);
 
-    // Pure lowercase hex digests of length 32 (id/md5), 40 (git SHA), and 64 (SHA-256) stay untouched.
+    // Vault references are refs, not secret values, and stay readable standalone and in context fields.
+    const vaultRef = "vault:12345678-1234-1234-1234-123456789abc";
+    const bracedVaultRef = "vault:{551135d4-2242-404e-a29a-f1f1659c6446}";
+    expect(maskSecrets(`Use ${vaultRef} and ${bracedVaultRef}`)).toBe(`Use ${vaultRef} and ${bracedVaultRef}`);
+    expect(maskSecrets(`API_KEY=${vaultRef}`)).toBe(`API_KEY=${vaultRef}`);
+    expect(maskSecrets(JSON.stringify({ apiKey: vaultRef }))).toBe(JSON.stringify({ apiKey: vaultRef }));
+
+    // Pure lowercase and uppercase hex digests of length 32, 40, and 64 stay untouched.
     const hex32 = "d41d8cd98f00b204e9800998ecf8427e";
     const gitSha = "7816266cf6858868f615e99424fa41586b587344";
     const sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    const upperHex32 = hex32.toUpperCase();
+    const upperSha1 = gitSha.toUpperCase();
+    const upperSha256 = sha256.toUpperCase();
+    const upperAccaSha256 = "ACCA0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789AB";
     expect(maskSecrets(`id=${hex32} commit=${gitSha} hash=${sha256}`)).toBe(
       `id=${hex32} commit=${gitSha} hash=${sha256}`,
     );
+    expect(maskSecrets(`id=${upperHex32} commit=${upperSha1} hash=${upperSha256} acca=${upperAccaSha256}`)).toBe(
+      `id=${upperHex32} commit=${upperSha1} hash=${upperSha256} acca=${upperAccaSha256}`,
+    );
 
-    // Long camelCase identifiers (pure letters) stay untouched.
-    const camelId = "wrapStreamFnSanitizeMalformedToolCalls";
-    expect(camelId.length).toBeGreaterThanOrEqual(32);
-    expect(maskSecrets(`See ${camelId} for details.`)).toBe(`See ${camelId} for details.`);
+    // Session keys (`agent:<id>:...`) never mask, standalone or in assignments/JSON.
+    const sessionKey = `agent:main:${join("A1b2C3d4", "E5f6G7h8", "I9j0K1l2", "M3n4O5p6")}`;
+    expect(maskSecrets(`Chat ${sessionKey} finished`)).toBe(`Chat ${sessionKey} finished`);
+    expect(maskSecrets(`sessionKey=${sessionKey}`)).toBe(`sessionKey=${sessionKey}`);
+    expect(maskSecrets(JSON.stringify({ sessionKey }))).toBe(JSON.stringify({ sessionKey }));
+
+    // Plain identifiers carrying canon prefixes stay readable.
+    const readableIdentifiers = [
+      "fold_memory_tool",
+      "fold_memory_search_tool",
+      "FOLD_TOKEN_G1",
+      "re_render_tree()",
+      "re_render_component_tree()",
+      "def re_compile_patterns_cache",
+      join("sk", "-learn-pipeline-example"),
+      "pk-example-component-name",
+      "xwfp-example-only-alpha",
+      "gsk_widget_render_helper",
+      "wrapStreamFnSanitizeMalformedToolCalls",
+    ];
+    for (const ident of readableIdentifiers) {
+      expect(maskSecrets(`See ${ident} for details.`), ident).toBe(`See ${ident} for details.`);
+    }
+  });
+
+  // Timing-safe linear-time regression tests (no wall-clock bounds):
+  // 1) Structural guard verifies the quadratic walk-back helper is gone.
+  // 2) Functional size test processes 200 KB of dot-joined 33-char mixed runs with no spaces.
+  it("contains no quadratic backward walk-back in URL path detection", () => {
+    const source = readFileSync(path.resolve(__dirname, "../components/assistant-ui/thread/utils.ts"), "utf8");
+    expect(source).not.toContain("while (tokenStart > 0");
+    expect(source).not.toContain("function isInsideUrlPathSegment");
+  });
+
+  it("masks 200 KB of dot-joined 33-character mixed runs cleanly in linear time", () => {
+    const run = `A1${"a".repeat(31)}`;
+    expect(run).toHaveLength(33);
+    const count = Math.ceil((200 * 1024) / (run.length + 1));
+    const input = Array.from({ length: count }, () => run).join(".");
+    expect(input.length).toBeGreaterThanOrEqual(200 * 1024);
+    const expected = Array.from({ length: count }, () => "******").join(".");
+    expect(maskSecrets(input)).toBe(expected);
   });
 });

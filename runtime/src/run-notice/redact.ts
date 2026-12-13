@@ -14,16 +14,13 @@
  * URLs used by named hooks, flow triggers, and telephony lines stay untouched.
  */
 
-import { RUN_NOTICE_URL_PATTERN } from "../canon/token-shapes.js";
+import { NOTIFY_URL_ENV_PATTERN, RUN_NOTICE_URL_PATTERN } from "../canon/token-shapes.js";
 
 export const RUN_NOTICE_ENDPOINT_PREFIX = "rn_";
 
 export const RUN_NOTICE_URL_REDACTED = "[run_notice callback URL redacted]";
 
-export { RUN_NOTICE_URL_PATTERN };
-
-/** Matches runner-notice environment assignments holding an HTTP(S) URL (leaves `<url>` and `$VAR` docs intact). */
-export const NOTIFY_URL_ENV_PATTERN = String.raw`\b(?:RUN_ON|LOCK)_NOTIFY_URL\b\s*[=:]\s*(["']?)(https?:\/\/[^\s"'\\]+)\1`;
+export { NOTIFY_URL_ENV_PATTERN, RUN_NOTICE_URL_PATTERN };
 
 const RUN_NOTICE_URL_RE = new RegExp(RUN_NOTICE_URL_PATTERN, "gi");
 const NOTIFY_URL_ENV_RE = new RegExp(NOTIFY_URL_ENV_PATTERN, "gi");

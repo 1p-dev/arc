@@ -1,6 +1,6 @@
-import { TOKEN_SHAPE_SPECS } from "../canon/token-shapes.js";
+import { CONTEXT_REDACT_PATTERNS, TOKEN_SHAPE_SPECS } from "../canon/token-shapes.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { NOTIFY_URL_ENV_PATTERN, RUN_NOTICE_ENDPOINT_PREFIX } from "../run-notice/redact.js";
+import { RUN_NOTICE_ENDPOINT_PREFIX } from "../run-notice/redact.js";
 import { compileConfigRegex } from "../security/config-regex.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
@@ -15,22 +15,8 @@ const DEFAULT_REDACT_MIN_LENGTH = 18;
 const DEFAULT_REDACT_KEEP_START = 6;
 const DEFAULT_REDACT_KEEP_END = 4;
 
-/** Patterns that find a credential by the words around it: an assignment, a JSON field, a flag, a header. */
-const CONTEXT_REDACT_PATTERNS: string[] = [
-  // ENV-style assignments.
-  String.raw`\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)\b\s*[=:]\s*(["']?)([^\s"'\\]+)\1`,
-  // Runner-notice callback URL assignments (narrow: only the two runner env vars).
-  NOTIFY_URL_ENV_PATTERN,
-  // JSON fields.
-  String.raw`"(?:apiKey|token|secret|password|passwd|accessToken|refreshToken)"\s*:\s*"([^"]+)"`,
-  // CLI flags.
-  String.raw`--(?:api[-_]?key|token|secret|password|passwd)\s+(["']?)([^\s"']+)\1`,
-  // Authorization headers.
-  String.raw`Authorization\s*[:=]\s*Bearer\s+([A-Za-z0-9._\-+=]+)`,
-];
-
-// Shared token-shape dictionary lives in `canon/token-shapes.ts` so logs,
-// secrets-off backup scans (`backup/token-scan.ts`), and UI masking stay aligned.
+// Shared context-based and token-shape dictionaries live in `canon/token-shapes.ts`
+// so logs, secrets-off backup scans (`backup/token-scan.ts`), and UI masking stay aligned.
 export const TOKEN_SHAPE_PATTERNS: readonly string[] = TOKEN_SHAPE_SPECS.map((entry) => entry.source);
 
 /** Token-shape sources whose prefix/body letter case is significant (compiled with `g`, not `gi`). */
