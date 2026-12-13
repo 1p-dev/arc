@@ -41,7 +41,9 @@ describe("image workflows pin their ghcr path", () => {
   }
 
   it("the Dockerfile pulls the vault-bin image from the path the workflow pushes to", () => {
-    expect(read("Dockerfile")).toContain("FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA}");
+    expect(read("Dockerfile")).toContain(
+      "FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA:-${PLAYER_ONE_VAULT_PREBUILT_TAG}}",
+    );
   });
 });
 

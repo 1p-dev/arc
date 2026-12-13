@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # Player One - Gateway Image
 # Player One runtime (gateway, built from source) in one container
 # UI is served separately (see Dockerfile.ui)
@@ -16,11 +17,27 @@
 # build args) must stay BELOW the static/lockfile layers, or the chain
 # rule re-runs the expensive installs on every build.
 
-# Static credential-broker artefact. Release CI always overrides this moving
-# local-development default with the immutable tag emitted by
-# player-one-vault-build.yml. The gateway image copies only /player-one-vault from the thin
-# artefact image; no Go source, compiler or module cache enters the tenant image.
-ARG PLAYER_ONE_VAULT_SHA=latest
+# Static credential-broker artefact.
+# - Release CI (`gateway-build.yml`) passes `PLAYER_ONE_VAULT_SHA=<12-char-sha>`
+#   emitted by `player-one-vault-build.yml`, selecting the prebuilt scratch
+#   artefact image so no Go compiler runs during release builds.
+# - Source builds (local `docker build` / `deploy/docker-compose.yml --build`)
+#   leave `PLAYER_ONE_VAULT_SHA` empty, selecting the `player-one-vault-source`
+#   stage below so `services/vault` compiles from the working tree with zero
+#   private registry dependency.
+# Either way, only `/player-one-vault` and its checksum enter the runtime image;
+# no Go source, compiler or module cache enters the tenant image.
+ARG PLAYER_ONE_VAULT_SHA=""
+# Pinned fallback tag kept solely so the unreferenced prebuilt stage parses when
+# PLAYER_ONE_VAULT_SHA is empty (BuildKit skips unreferenced stages, so this is
+# never pulled on a source build). Never `latest`.
+ARG PLAYER_ONE_VAULT_PREBUILT_TAG=377adc5ae0d4
+# Go builder base image pinned to a SHA256 digest matching services/vault/go.mod.
+# To update: docker buildx imagetools inspect golang:<version>-bookworm
+ARG PLAYER_ONE_VAULT_GO_IMAGE="golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
+# Stage selector: non-empty PLAYER_ONE_VAULT_SHA picks the prebuilt artefact
+# stage; empty picks the in-tree Go source build.
+ARG PLAYER_ONE_VAULT_STAGE=${PLAYER_ONE_VAULT_SHA:+player-one-vault-prebuilt}
 
 # Git commit + release version for build-info stamping. CI passes the real
 # values; local builds can pass --build-arg BUILD_COMMIT=$(git rev-parse
@@ -36,12 +53,29 @@ ARG PLAYER_ONE_EXTENSIONS=""
 # To update: docker buildx imagetools inspect node:24-bookworm and replace.
 ARG RUNTIME_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
 
-# player-one-vault is a prebuilt binary pulled in as a NAMED STAGE. BuildKit no
-# longer allows a variable directly in `COPY --from=<image:${VAR}>` ("variable
-# expansion is not supported for --from"). The supported form is a FROM using the
-# global ARG + a stage name, then `COPY --from=player-one-vault-bin` in the final
-# stage. The dedicated workflow publishes one scratch image per source commit.
-FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA} AS player-one-vault-bin
+# Prebuilt credential broker (used by release CI when PLAYER_ONE_VAULT_SHA is
+# set). BuildKit does not allow variable expansion directly inside `COPY --from`,
+# so both the prebuilt and source paths land in named stages and a selector stage
+# exposes whichever was chosen as `player-one-vault-bin`.
+FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA:-${PLAYER_ONE_VAULT_PREBUILT_TAG}} AS player-one-vault-prebuilt
+
+# Source-built credential broker (used when PLAYER_ONE_VAULT_SHA is empty, so
+# self-hosters and contributors can build from the public repository alone).
+FROM ${PLAYER_ONE_VAULT_GO_IMAGE} AS player-one-vault-source
+WORKDIR /src/services/vault
+COPY services/vault/go.mod services/vault/go.sum ./
+RUN --mount=type=cache,id=player-one-vault-gomod,target=/go/pkg/mod,sharing=locked \
+    go mod download && go mod verify
+COPY services/vault/ ./
+RUN --mount=type=cache,id=player-one-vault-gomod,target=/go/pkg/mod,sharing=locked \
+    --mount=type=cache,id=player-one-vault-gobuild,target=/root/.cache/go-build,sharing=locked \
+    CGO_ENABLED=0 GOOS=linux go build -mod=readonly -trimpath -buildvcs=false \
+      -ldflags='-s -w -buildid=' \
+      -o /player-one-vault ./cmd/player-one-vault \
+    && chmod 0755 /player-one-vault \
+    && cd / && sha256sum player-one-vault > /player-one-vault.sha256
+
+FROM ${PLAYER_ONE_VAULT_STAGE:-player-one-vault-source} AS player-one-vault-bin
 
 # ============================================
 # Stage 1: Player One extension deps (opt-in)
@@ -96,7 +130,7 @@ RUN --mount=type=cache,id=runtime-pnpm-store,target=/root/.local/share/pnpm/stor
     NODE_OPTIONS=--max-old-space-size=2048 pnpm install --frozen-lockfile
 
 COPY runtime/ ./
-# The canonical BOOTSTRAP.md lives in ops/deploy/templates; the runtime build's
+# The canonical BOOTSTRAP.md lives in deploy/templates; the runtime build's
 # sync-bootstrap-template step copies it into src/agents/bootstrap-templates
 # (gitignored there) and copy-bootstrap-templates stages it into
 # dist/bootstrap-templates, where agents.create seeds every new agent
@@ -105,8 +139,8 @@ COPY runtime/ ./
 # image since at least 0.3.219 lost its seed ("BOOTSTRAP template
 # unavailable; skipping bootstrap seed"). docker-setup seeds only the main
 # workspace, from /app/deploy/templates. The sync script resolves the source
-# as <package root>/../ops/deploy/templates/BOOTSTRAP.md, which is this path.
-COPY ops/deploy/templates/BOOTSTRAP.md /ops/deploy/templates/BOOTSTRAP.md
+# as <package root>/../deploy/templates/BOOTSTRAP.md, which is this path.
+COPY deploy/templates/BOOTSTRAP.md /deploy/templates/BOOTSTRAP.md
 
 # (The sandbox provisioning CLI needs no COPY of its own any more. Its home is
 # runtime/scripts, so `COPY runtime/ ./` above

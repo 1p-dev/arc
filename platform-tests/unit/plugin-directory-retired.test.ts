@@ -137,8 +137,8 @@ describe("the plugin directory is retired", () => {
 
   it("keeps every home the directory's contents moved to", () => {
     for (const file of [
-      "ops/deploy/docker-setup.mjs",
-      "ops/deploy/pin-bundled-plugins.mjs",
+      "deploy/docker-setup.mjs",
+      "deploy/pin-bundled-plugins.mjs",
       "runtime/scripts/sandbox-agent.sh",
       "scripts/probes/debug-job-session-keys.mjs",
       "runtime/assets/skills",
@@ -155,6 +155,6 @@ describe("the plugin directory is retired", () => {
     const bootstrap = read("runtime/src/config/container-bootstrap.ts");
     expect(bootstrap).toMatch(/RETIRED_PLUGIN_IDS/u);
     expect(bootstrap).toContain("removed retired plugin allow entry");
-    expect(read("ops/deploy/1p.json")).toContain("/app/team-orchestration");
+    expect(read("deploy/1p.json")).toContain("/app/team-orchestration");
   });
 });

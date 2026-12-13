@@ -2,7 +2,7 @@
  * The container pre-flight resolves nothing outside the runtime package
  * (verify-61 item 2, plugin-migration chunk 23; the deploy-40 / #584 class).
  *
- * `ops/deploy/` ships into the image as `/app/deploy`, beside `start.sh`, and
+ * `deploy/` ships into the image as `/app/deploy`, beside `start.sh`, and
  * `/app` is the runtime package and nothing else: no repository root, no
  * sibling `runtime/`, no `planning/`. So a pre-flight step that resolves
  * `../runtime/...` or a repoRoot-anchored path runs fine on a dev checkout and
@@ -20,7 +20,7 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(__dirname, "..", "..");
-const deployDir = path.join(repoRoot, "ops", "deploy");
+const deployDir = path.join(repoRoot, "deploy");
 
 const ESCAPE_PATTERNS: Array<{ name: string; regex: RegExp }> = [
   { name: 'a "..", ".." resolve above the package', regex: /"\.\."\s*,\s*"\.\."/ },
@@ -64,7 +64,7 @@ describe("the container pre-flight stays package-internal", () => {
       for (const { name: what, regex } of ESCAPE_PATTERNS) {
         expect(
           regex.test(text),
-          `ops/deploy/${name} carries ${what} -- the image ships this at /app/deploy, where the target does not exist (deploy 40 / #584 class). Package-internal inputs only; a cross-package build step belongs in runtime/scripts/.`,
+          `deploy/${name} carries ${what} -- the image ships this at /app/deploy, where the target does not exist (deploy 40 / #584 class). Package-internal inputs only; a cross-package build step belongs in runtime/scripts/.`,
         ).toBe(false);
       }
     }

@@ -114,7 +114,7 @@ _clawdock_ensure_dir() {
     echo "Clone it first:"
     echo ""
     echo "  git clone https://github.com/1p-dev/arc.git ~/player-one"
-    echo "  cd ~/player-one/runtime && ./scripts/docker/setup.sh"
+    echo "  cd ~/player-one/deploy && cp .env.example .env && docker compose up -d"
     echo ""
     echo "Or set CLAWDOCK_DIR if it's elsewhere:"
     echo ""

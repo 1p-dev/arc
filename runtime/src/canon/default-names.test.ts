@@ -36,7 +36,7 @@ describe("the default names", () => {
 
 describe("the copies a fresh install starts from", () => {
   it("seeds the main agent with no name in the seed config: its card has it, Ready until it is named", () => {
-    const seed = JSON.parse(read("ops/deploy/1p.json")) as {
+    const seed = JSON.parse(read("deploy/1p.json")) as {
       agents: { list: Array<{ id: string; name?: string; identity?: { name?: string } }> };
     };
     const main = seed.agents.list.find((entry) => entry.id === "main");
@@ -51,7 +51,7 @@ describe("the copies a fresh install starts from", () => {
   });
 
   it("has the first-run playbook use both defaults, and never call the agent Player One", () => {
-    const bootstrap = read("ops/deploy/templates/BOOTSTRAP.md");
+    const bootstrap = read("deploy/templates/BOOTSTRAP.md");
     expect(bootstrap).toContain(`the app shows you as "${DEFAULT_MAIN_AGENT_NAME}" until they give you one`);
     expect(bootstrap).toContain(`they show as "${DEFAULT_OPERATOR_NAME}", the name every new operator starts with`);
     expect(bootstrap).toContain(`you stay ${DEFAULT_MAIN_AGENT_NAME} and they stay ${DEFAULT_OPERATOR_NAME}`);

@@ -141,7 +141,7 @@ describe("canon config-path: resolution", () => {
 // so closing it fails here and forces a conscious canon update (defect
 // candidate 3 in private-repo/1p/plans/single-source-of-truth/details/config-write-map.md).
 describe("canon config-path: container preflight source pin", () => {
-  const source = readRepoFile("ops/deploy/docker-setup.mjs");
+  const source = readRepoFile("deploy/docker-setup.mjs");
 
   it("asks the canon for the config filename rather than hardcoding one", () => {
     expect(source).toContain('from "player-one/plugin-sdk/state-paths"');

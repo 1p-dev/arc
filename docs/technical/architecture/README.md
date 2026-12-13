@@ -28,7 +28,7 @@ The repository builds two images from the same source tree: the root `Dockerfile
 
 Every installation receives the runtime and the UI from the same commit, and they deploy as one unit. Nothing negotiates a version with anything else, and a mixed-version installation is a broken deploy to fix rather than a state the code supports.
 
-A reverse proxy sits in front and routes by path. The UI is the catch-all; the runtime claims the WebSocket path, `/v1`, the sign-in API, the health probe and the asset prefixes below. `ops/deploy/docker-compose.yml` shows that routing for a single-host deployment.
+A reverse proxy sits in front and routes by path. The UI is the catch-all; the runtime claims the WebSocket path, `/v1`, the sign-in API, the health probe and the asset prefixes below. `deploy/docker-compose.yml` shows that routing for a single-host deployment.
 
 The orchestration that used to live in a separate plugin under `plugin/` now compiles into the runtime. What remains in that directory is the container pre-flight script the image runs before the runtime starts.
 

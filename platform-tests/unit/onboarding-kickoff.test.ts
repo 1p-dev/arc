@@ -357,7 +357,7 @@ describe("the onboarding opening line (operator ruling, 2026-10-16)", () => {
   });
 
   it("is the playbook's whole first message, sent with no preflight before it and before the language question", () => {
-    const bootstrap = readFileSync(join(__dirname, "../../ops/deploy/templates/BOOTSTRAP.md"), "utf-8");
+    const bootstrap = readFileSync(join(__dirname, "../../deploy/templates/BOOTSTRAP.md"), "utf-8");
     const stage1 = bootstrap.split("## Stage 1: basic questions")[1]?.split("## Save what you learned")[0] ?? "";
     const opening = stage1.indexOf(`> "${ONBOARDING_OPENING_LINE}"`);
     const naming = stage1.indexOf("1. **Your name** (the question you just opened with)");

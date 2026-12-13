@@ -49,18 +49,36 @@ describe("player-one-vault packaging contract", () => {
     expect(gatewayWorkflow).toContain('TAG="${SOURCE_SHA::12}"');
     expect(gatewayWorkflow).toContain("PLAYER_ONE_VAULT_SHA=${{ steps.vault.outputs.image_tag }}");
     expect(dockerfile).toContain(
-      "FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA} AS player-one-vault-bin",
+      "FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA:-${PLAYER_ONE_VAULT_PREBUILT_TAG}} AS player-one-vault-prebuilt",
+    );
+    expect(dockerfile).toContain("FROM ${PLAYER_ONE_VAULT_GO_IMAGE} AS player-one-vault-source");
+    expect(dockerfile).toContain(
+      "FROM ${PLAYER_ONE_VAULT_STAGE:-player-one-vault-source} AS player-one-vault-bin",
     );
     expect(dockerfile).toContain(
       "COPY --from=player-one-vault-bin /player-one-vault /usr/local/bin/player-one-vault",
     );
+    // The in-tree Go builder stage is pinned to the module's exact Go version
+    // with an immutable sha256 digest (never `latest`), and the prebuilt
+    // fallback tag is a pinned 12-char commit SHA (never `latest`).
+    const dockerfileGo = /ARG PLAYER_ONE_VAULT_GO_IMAGE="golang:([\d.]+)-bookworm@sha256:[a-f0-9]{64}"/u.exec(
+      dockerfile,
+    )?.[1];
+    expect(dockerfileGo).toBe(moduleGo);
+    expect(dockerfile).toMatch(/^ARG PLAYER_ONE_VAULT_PREBUILT_TAG=[a-f0-9]{12}$/mu);
+    expect(dockerfile).toMatch(/^ARG PLAYER_ONE_VAULT_SHA=""$/mu);
     // The runtime CLI owns the bare name `1p`, so the broker ships under its
     // full name only. Pinned as an absence here and as the CLI owning that
     // name in platform-tests/unit/player-one-cli-naming.test.ts.
     expect(dockerfile).not.toMatch(/ln -s\S* player-one-vault \/usr\/local\/bin\/1p\b/u);
-    expect(dockerfile).not.toMatch(/FROM\s+golang:/);
-    expect(dockerfile).not.toMatch(/RUN\s+go\s+build/);
     expect(dockerfile).not.toMatch(/COPY\s+native\/player-one-vault/);
+    // No Go source, compiler or module cache enters the final runtime image:
+    // only the isolated `player-one-vault-source` stage touches Go, and the
+    // final stage copies only the static binary and its sha256 checksum.
+    const finalStage = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
+    expect(finalStage).not.toMatch(/FROM\s+golang:/);
+    expect(finalStage).not.toMatch(/go\s+build/);
+    expect(finalStage).not.toContain("services/vault");
   });
 
   it("keeps broker and gateway identities and lifecycles separate", () => {
@@ -144,7 +162,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("limits historical path recovery to proven durable-path changes", () => {
-    const setup = read("ops/deploy/docker-setup.mjs");
+    const setup = read("deploy/docker-setup.mjs");
     const recovery = setup.slice(
       setup.indexOf("const HISTORICAL_PATH_RECOVERY_MARKER"),
       setup.indexOf("// One-time recovery of the plugin's orchestration.db"),
@@ -188,7 +206,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("installs a root-owned system service without coupling gateway availability", () => {
-    const unit = read("ops/deploy/systemd/player-one-vault.service");
+    const unit = read("deploy/systemd/player-one-vault.service");
     const installer = read("scripts/install-player-one-vault.sh");
 
     expect(unit).toContain("User=player-one-vault");
@@ -220,11 +238,11 @@ describe("player-one-vault packaging contract", () => {
 
   it("keeps compatibility ports while allowing a pinned local artefact", () => {
     const start = read("ops/deploy/start.sh");
-    const compose = read("ops/deploy/docker-compose.yml");
+    const compose = read("deploy/docker-compose.yml");
 
     expect(start).toContain("SIDECAR_PUBLIC_PORT:-8080");
     expect(start).toContain("SIDECAR_INTERNAL_PORT:-8081");
-    expect(compose).toContain("PLAYER_ONE_VAULT_SHA: ${PLAYER_ONE_VAULT_SHA:-latest}");
+    expect(compose).toContain("PLAYER_ONE_VAULT_SHA: ${PLAYER_ONE_VAULT_SHA:-}");
     expect(compose).toContain("traefik.http.services.gateway.loadbalancer.server.port=18789");
   });
 });

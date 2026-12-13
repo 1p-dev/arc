@@ -144,7 +144,7 @@ The runtime builds the authentication handler without supplying a reachability p
 
 ## Search indexer
 
-The indexer listens on `SEARCH_INDEXER_PORT`, 4318 by default and set to 4318 in `ops/deploy/docker-compose.yml`. It has no `/health` route and no container health check.
+The indexer listens on `SEARCH_INDEXER_PORT`, 4318 by default and set to 4318 in `deploy/docker-compose.yml`. It has no `/health` route and no container health check.
 
 | Path | Method | What it checks | Status codes |
 |---|---|---|---|
@@ -279,8 +279,9 @@ The client rejects the broker as unhealthy unless the response frame's kind and 
 | Defined in | Service | Command | Interval | Timeout | Start period | Retries |
 |---|---|---|---|---|---|---|
 | `Dockerfile` | The runtime image | `curl -f http://127.0.0.1:18789/health` | 30s | 10s | 120s | 3 |
-| `ops/deploy/docker-compose.yml` | `gateway` | `curl -f http://127.0.0.1:18789/health` | 30s | 10s | 20s | 3 |
-| `ops/deploy/docker-compose.yml` | `fold` | `curl -f http://127.0.0.1:3030/health` | 30s | 10s | 15s | 3 |
+| `deploy/docker-compose.yml` | `gateway` | `curl -f http://127.0.0.1:18789/health` | 15s | 10s | 60s | 5 |
+| `deploy/docker-compose.yml` | `fold` | `curl -f http://127.0.0.1:3030/health` | 30s | 10s | 15s | 3 |
+| `deploy/docker-compose.yml` | `voice-bot` | `curl -f http://127.0.0.1:7860/health` | 30s | 10s | 20s | 3 |
 | `services/voice-bot/docker-compose.yml` | `voice-bot` | `curl -f http://127.0.0.1:7860/health` | 30s | 10s | 20s | 3 |
 | `Dockerfile.ui` | The web UI image | `wget -q --spider http://127.0.0.1/` | 10s | 3s | 5s | 3 |
 

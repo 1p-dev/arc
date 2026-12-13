@@ -23,7 +23,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const read = (rel: string): string => readFileSync(path.join(repoRoot, rel), "utf8");
 
-const dockerSetup = read("ops/deploy/docker-setup.mjs");
+const dockerSetup = read("deploy/docker-setup.mjs");
 
 /** The literal a `const NAME = "..."` declaration holds. */
 function constantIn(source: string, name: string): string {
@@ -46,7 +46,7 @@ describe("the container seed config", () => {
   it("names a file this repository actually ships", () => {
     const seed = constantIn(dockerSetup, "SEED_CONFIG");
     expect(seed.startsWith("/app/deploy/"), seed).toBe(true);
-    const shipped = path.posix.join("ops/deploy", path.posix.basename(seed));
+    const shipped = path.posix.join("deploy", path.posix.basename(seed));
     expect(existsSync(path.join(repoRoot, shipped)), `${seed} -> ${shipped} is not in the tree`).toBe(
       true,
     );
@@ -54,7 +54,7 @@ describe("the container seed config", () => {
     // The control: the check above can fail. A basename the seed does NOT use
     // is absent, so "the file is there" is a fact about this seed rather than
     // about `ops/deploy` answering yes to everything.
-    expect(existsSync(path.join(repoRoot, "ops/deploy/not-the-seed.json"))).toBe(false);
+    expect(existsSync(path.join(repoRoot, "deploy/not-the-seed.json"))).toBe(false);
   });
 
   it("is copied as a directory, so its basename is nobody's contract", () => {

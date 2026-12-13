@@ -12,7 +12,7 @@ You are adding three containers to a runtime that is already serving.
 | `fold` | `ghcr.io/example/image` | 3030 | `fold.db`, and it reads the workspace files it indexes |
 | `search-indexer` | built from `services/search-indexer/` | 4318 | one SQLite database: the FTS5 index, the cursors and the last fifty runs |
 
-All three are defined in `ops/deploy/docker-compose.yml` beside the runtime, so a single-host deployment can bring the lot up with `docker compose up -d`. The steps below name them one at a time, because the common case is adding search to a runtime that already exists. `services/search-indexer/docker-compose.example.yml` is the indexer on its own.
+All three are defined in `deploy/docker-compose.yml` beside the runtime (`search-indexer` by default; Fold and Qdrant under `--profile fold`), so a single-host deployment can bring the lot up with `docker compose --profile fold up -d`. The steps below name them one at a time, because the common case is adding search to a runtime that already exists. `services/search-indexer/docker-compose.example.yml` is the indexer on its own.
 
 This layer is not set up by asking the assistant. Once it is running the assistant drives the same runtime methods the Admin pages use, so checking an index or rebuilding one is a question you can ask it, and the pages below are where you confirm the answer.
 
@@ -26,7 +26,7 @@ This layer is not set up by asking the assistant. Once it is running the assista
 
 Fold takes one admin key and the indexer takes one API key. Both are shared between the service and the runtime, so generate them before anything starts.
 
-`FOLD_TOKEN` has a shape Fold recognises, `fold_{8 hex}_{secret}`, and `ops/deploy/.env.example` carries the generator:
+`FOLD_TOKEN` has a shape Fold recognises, `fold_{8 hex}_{secret}`, and `deploy/.env.example` carries the generator:
 
 ```
 printf "fold_$(openssl rand -hex 4)_$(openssl rand -base64 32 | tr -d '/+=' | head -c 32)\n"

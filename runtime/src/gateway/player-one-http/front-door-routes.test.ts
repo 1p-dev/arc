@@ -15,7 +15,7 @@
  *   - bare metal: `scripts/deploy/remote/front-door.sh paths`, which renders the
  *     host's Traefik file on every gateway deploy;
  *   - Compose: the Traefik labels on the gateway service in
- *     `ops/deploy/docker-compose.yml`.
+ *     `deploy/docker-compose.yml`.
  * The Kubernetes ingress lives in player-one-admin and cannot be read from
  * here; its list is the same set.
  */
@@ -59,7 +59,7 @@ function bareMetalPrefixes(): string[] {
 
 /** Every path a Traefik label on the Compose gateway service sends to it. */
 function composePrefixes(): string[] {
-  const compose = readFileSync(join(repoRoot, "ops", "deploy", "docker-compose.yml"), "utf8");
+  const compose = readFileSync(join(repoRoot, "deploy", "docker-compose.yml"), "utf8");
   const routers = [...compose.matchAll(/traefik\.http\.routers\.([\w-]+)\.service=gateway"/g)].map((m) => m[1]);
   const prefixes: string[] = [];
   for (const router of routers) {

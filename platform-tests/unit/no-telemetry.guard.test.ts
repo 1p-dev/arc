@@ -260,7 +260,7 @@ describe("a build tool with telemetry of its own is only used with its opt-out (
   }
 
   it("keeps Traefik's version check and anonymous usage stats off in the self-host compose file", () => {
-    const compose = read("ops/deploy/docker-compose.yml");
+    const compose = read("deploy/docker-compose.yml");
     expect(compose).toContain('"--global.checkNewVersion=false"');
     expect(compose).toContain('"--global.sendAnonymousUsage=false"');
   });
