@@ -22,6 +22,22 @@ import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynam
  * consumer of the secret store keeps the real implementation.
  */
 
+let dnsMap: Record<string, Array<{ address: string; family: number }>> = {};
+
+vi.mock("node:dns/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:dns/promises")>();
+  return {
+    ...actual,
+    lookup: vi.fn(async (hostname: string) => {
+      const entry = dnsMap[hostname.toLowerCase()];
+      if (entry) {
+        return entry;
+      }
+      return [{ address: "93.184.216.34", family: 4 }];
+    }),
+  };
+});
+
 let secrets: Record<string, string> = {};
 
 vi.mock("../../runtime/src/agents/tools/dynamic/secret-store.js", async (importOriginal) => ({
@@ -33,6 +49,8 @@ vi.mock("../../runtime/src/agents/tools/dynamic/secret-store.js", async (importO
 const { executeDynamicTool, previewResolvedRequest } = await import(
   "../../runtime/src/agents/tools/dynamic/executor.js"
 );
+
+const EXPECTED_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 let dir: string;
 const savedEnv: Record<string, string | undefined> = {};
@@ -87,6 +105,7 @@ beforeEach(() => {
   );
   invalidateSandboxCache();
   secrets = {};
+  dnsMap = {};
 });
 
 afterEach(() => {
@@ -598,5 +617,115 @@ describe("audit trail", () => {
       } as Partial<DynamicToolDefinition>),
     );
     expect(JSON.stringify(auditRows())).not.toContain("sk-live-secret-value");
+  });
+});
+
+describe("outbound SSRF guard, redirects, and response size cap", () => {
+  it.each([
+    ["loopback IPv4", "http://127.0.0.1:8080/internal"],
+    ["link-local metadata", "http://169.254.169.254/latest/meta-data/"],
+    ["localhost hostname", "http://localhost:8080/internal"],
+  ])("blocks direct %s destinations before calling upstream", async (_label, url) => {
+    const fetchSpy = stubFetch(() => jsonResponse({ blocked: "should-not-run" }));
+    const result = await run(
+      def({ impl: { kind: "http", method: "GET", url }, response: { fields: ["blocked"] } } as Partial<DynamicToolDefinition>),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("ssrf_blocked");
+    expect(result.meta.outcome).toBe("executor_error");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("blocks a hostname whose DNS resolves to a private address", async () => {
+    dnsMap["private.acme.test"] = [{ address: "10.0.0.42", family: 4 }];
+    const fetchSpy = stubFetch(() => jsonResponse({ ok: true }));
+    const result = await run(
+      def({ impl: { kind: "http", method: "GET", url: "https://private.acme.test/probe" } } as Partial<DynamicToolDefinition>),
+    );
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("ssrf_blocked");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("re-checks redirect targets and blocks redirects to loopback or private hosts", async () => {
+    const fetchSpy = vi.fn(async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1:8080/secret" } }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const result = await run(def({ response: { fields: ["ok"] } }));
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("ssrf_blocked");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect((fetchSpy.mock.calls[0]?.[1] as RequestInit).redirect).toBe("manual");
+  });
+
+  it("strips authorization and custom secret headers on cross-origin redirects", async () => {
+    secrets = { acme_key: "sk-live-secret-value" };
+    dnsMap["other.acme.test"] = [{ address: "93.184.216.35", family: 4 }];
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "https://other.acme.test/final" } }))
+      .mockResolvedValueOnce(jsonResponse({ status: "redirected" }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const result = await run(
+      def({
+        impl: {
+          kind: "http",
+          method: "GET",
+          url: "https://api.acme.test/probe",
+          headers: { Authorization: "Bearer {{secret:acme_key}}", "X-Api-Key": "{{secret:acme_key}}" },
+        },
+        response: { fields: ["status"] },
+      } as Partial<DynamicToolDefinition>),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.payload).toEqual({ status: "redirected" });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const secondHeaders = new Headers((fetchSpy.mock.calls[1]?.[1] as RequestInit).headers);
+    expect(secondHeaders.get("authorization")).toBeNull();
+    expect(secondHeaders.get("x-api-key")).toBeNull();
+  });
+
+  it("rejects an upstream response whose Content-Length exceeds the cap", async () => {
+    stubFetch(
+      () =>
+        new Response("{}", {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "content-length": String(EXPECTED_MAX_RESPONSE_BYTES + 1),
+          },
+        }),
+    );
+    const result = await run(def({ response: { fields: ["ok"] } }));
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("response_too_large");
+    expect(result.meta.statusCode).toBe(200);
+    expect(result.meta.outcome).toBe("executor_error");
+  });
+
+  it("stops reading and rejects a streamed response that grows past the cap", async () => {
+    let chunksPulled = 0;
+    let cancelled = false;
+    const chunk = new Uint8Array(256 * 1024).fill(65);
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (chunksPulled >= 16) {
+          controller.close();
+          return;
+        }
+        chunksPulled += 1;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    stubFetch(() => new Response(stream, { status: 200, headers: { "content-type": "text/plain" } }));
+    const result = await run(def({ response: { fields: ["text"] } }));
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe("response_too_large");
+    expect(result.meta.statusCode).toBe(200);
+    expect(cancelled).toBe(true);
+    // 2 MiB / 256 KiB = 8 chunks; stops on the 9th chunk without buffering all 16.
+    expect(chunksPulled).toBeLessThanOrEqual(10);
   });
 });
