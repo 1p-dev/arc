@@ -154,6 +154,8 @@ export function wrapStreamFnPreContentTimeoutRetry(
           isPreContentTransientNetworkError({
             error: failure.error,
             message: failure.message,
+            elapsedMs: failure.elapsedMs,
+            maxElapsedMs,
           }));
 
       if (emitted) {

@@ -2126,12 +2126,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     injected: Boolean(assessment.injected),
                     ...(failureTrace ? { failureTrace } : {}),
                   });
-                  if (
-                    (reported.genuineRateLimit ||
-                      (reported.failoverReason === "rate_limit" && reported.cooldownUntil !== undefined)) &&
-                    attemptProfileId &&
-                    !assessment.injected
-                  ) {
+                  if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
                     limitedProfiles.add(attemptProfileId);
                   }
                   if (reported.connectionUnreachable) {

@@ -3671,19 +3671,25 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           );
         },
       });
-      if (!params.compactOnly && !params.skipPreContentRetry) {
+      if (!params.compactOnly) {
         const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
         loopbackRetryBudget = retryBudget;
         restoreRetryBudget = () => retryBudget.restore();
         retryBudgetCleanup = attachRetryBudgetRestore(activeSession, retryBudget);
+        if (params.skipPreContentRetry) {
+          // Cooling probe: suppress both wrapper retries and Pi's prompt-path auto-retry for this attempt.
+          retryBudget.suppressPiRetryForCurrentCall();
+        }
         activeSession.agent.streamFunction = wrapStreamFnPreContentTimeoutRetry(activeSession.agent.streamFunction, {
-          maxRetries: retryBudget.maxFastTimeoutRetries,
+          maxRetries: params.skipPreContentRetry ? 0 : retryBudget.maxFastTimeoutRetries,
           runAbortSignal: runAbortController.signal,
           shouldSkipRetry: () => loopbackRetriesExhausted,
           onCallStart: () => {
             loopbackRetriesExhausted = false;
             preContentRetriesExhausted = false;
-            retryBudget.restore();
+            if (!params.skipPreContentRetry) {
+              retryBudget.restore();
+            }
           },
           onRetry: ({ provider, model, attempt, maxRetries, delayMs, elapsedMs }) => {
             log.warn(

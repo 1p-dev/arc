@@ -230,14 +230,25 @@ export function isFastUpstreamTimeoutError(params: {
 }
 
 /**
- * Matches pre-output transient transport/network drops (e.g., Anthropic SDK
+ * Matches fast pre-output transient transport/network drops (e.g., Anthropic SDK
  * `"Connection error."`, `ECONNRESET`, `socket hang up`, premature stream end)
- * that have no HTTP status code and are NOT long stall guards or aborts.
- * Used alongside `isFastUpstreamTimeoutError` so `continueAgentRun` turns
- * (`resumeFailedTurn` / `inputSystemEntry`, which bypass Pi's auto-retry) still
- * retry healthy accounts before failing over to another account or model.
+ * within `maxElapsedMs` that have no HTTP status code and are NOT long stall
+ * guards or aborts. Used alongside `isFastUpstreamTimeoutError` so
+ * `continueAgentRun` turns (`resumeFailedTurn` / `inputSystemEntry`, which
+ * bypass Pi's auto-retry) still retry healthy accounts before failing over to
+ * another account or model.
  */
-export function isPreContentTransientNetworkError(params: { error?: unknown; message?: string }): boolean {
+export function isPreContentTransientNetworkError(params: {
+  error?: unknown;
+  message?: string;
+  elapsedMs: number;
+  maxElapsedMs?: number;
+}): boolean {
+  const maxElapsedMs = params.maxElapsedMs ?? DEFAULT_FAST_UPSTREAM_TIMEOUT_MAX_ELAPSED_MS;
+  const elapsedMs = Number.isFinite(params.elapsedMs) ? Math.max(0, params.elapsedMs) : 0;
+  if (maxElapsedMs > 0 && elapsedMs > maxElapsedMs) {
+    return false;
+  }
   const described = params.error !== undefined ? describeFailoverError(params.error) : undefined;
   const message = (params.message ?? described?.message ?? "").trim();
   if (!message || isProviderStallGuardErrorMessage(message)) {

@@ -99,14 +99,15 @@ export async function resolveSessionAuthProfileOverride(params: {
       ) {
         return current;
       }
+      const isUserPin = sessionAccountSource(sessionEntry) === "user";
       const order = resolveAuthProfileOrder({
         cfg,
         store,
         provider,
-        ...(modelId ? { modelId } : {}),
+        ...(modelId && !isUserPin ? { modelId } : {}),
         poolId: activePoolId,
         routableFor: "chat",
-        ...(sessionAccountSource(sessionEntry) === "user" ? { named: [current] } : {}),
+        ...(isUserPin ? { named: [current] } : {}),
       });
       return order.includes(current) ? current : undefined;
     }
@@ -136,7 +137,7 @@ export async function resolveSessionAuthProfileOverride(params: {
     cfg,
     store,
     provider,
-    ...(modelId ? { modelId } : {}),
+    ...(modelId && !namedByUser ? { modelId } : {}),
     ...(activePoolId ? { poolId: activePoolId } : {}),
     routableFor: "chat",
     ...(namedByUser ? { named: [namedByUser] } : {}),

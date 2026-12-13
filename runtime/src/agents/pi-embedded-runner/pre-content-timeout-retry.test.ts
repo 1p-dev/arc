@@ -955,7 +955,7 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
     }
   });
 
-  it("matches pre-content transient network/stream-drop errors while excluding HTTP statuses, ECONNREFUSED, and stall guards", () => {
+  it("matches pre-content transient network/stream-drop errors while excluding slow drops, HTTP statuses, ECONNREFUSED, and stall guards", () => {
     for (const message of [
       "Connection error.",
       "LLM request failed: network connection error.",
@@ -965,8 +965,11 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
       "Anthropic stream ended before message_stop",
       "Provider anthropic response ended without sending any chunks.",
     ]) {
-      expect(isPreContentTransientNetworkError({ message }), message).toBe(true);
+      expect(isPreContentTransientNetworkError({ message, elapsedMs: 10_000 }), message).toBe(true);
     }
+
+    expect(isPreContentTransientNetworkError({ message: "Connection error.", elapsedMs: 61_000 })).toBe(false);
+    expect(isPreContentTransientNetworkError({ message: "connect ECONNRESET", elapsedMs: 61_000 })).toBe(false);
 
     for (const message of [
       formatProviderFirstContentStallMessage(180_000),
@@ -980,7 +983,57 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
       "503 Service Unavailable",
       "Request was aborted.",
     ]) {
-      expect(isPreContentTransientNetworkError({ message }), message).toBe(false);
+      expect(isPreContentTransientNetworkError({ message, elapsedMs: 10_000 }), message).toBe(false);
+    }
+  });
+
+  it("does not retry Connection error. in the stream wrapper once elapsedMs exceeds maxElapsedMs (61s)", async () => {
+    let clock = 0;
+    const baseFn = vi.fn<StreamFn>(() => {
+      clock += 61_000;
+      return makeErrorStream("Connection error.");
+    });
+    const onRetry = vi.fn();
+    const wrapped = wrapStreamFnPreContentTimeoutRetry(baseFn, {
+      maxRetries: 2,
+      now: () => clock,
+      sleep: vi.fn(async () => {}),
+      onRetry,
+    });
+
+    const stream = await wrapped(model, { messages: [] } as never, {});
+    const result = await stream.result();
+    expect(result.stopReason).toBe("error");
+    expect(baseFn).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it("suppresses both wrapper and Pi auto-retries on prompt() when a cooling probe sets maxRetries=0 and suppresses Pi budget", async () => {
+    for (const errorMessage of ["408 Request timed out.", "Connection error."]) {
+      const baseStreamFn = vi.fn<StreamFn>(() => makeErrorStream(errorMessage));
+      const harness = await createRealPiRetrySession({
+        baseStreamFn,
+        retrySettings: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
+      });
+      try {
+        const probeCoordinator = createAttemptRetryBudgetCoordinator(harness.settingsManager);
+        probeCoordinator.suppressPiRetryForCurrentCall();
+        harness.session.agent.streamFunction = wrapStreamFnPreContentTimeoutRetry(baseStreamFn, {
+          maxRetries: 0,
+          sleep: vi.fn(async () => {}),
+          onRetry: harness.onRetry,
+        });
+
+        await harness.session.prompt("probe turn");
+        expect(baseStreamFn, errorMessage).toHaveBeenCalledTimes(1);
+        expect(harness.onRetry, errorMessage).not.toHaveBeenCalled();
+        expect(harness.retryEvents, errorMessage).toEqual([]);
+
+        probeCoordinator.restore();
+        expect(harness.settingsManager.getRetrySettings().maxRetries).toBe(2);
+      } finally {
+        harness.dispose();
+      }
     }
   });
 

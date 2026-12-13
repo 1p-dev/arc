@@ -1216,6 +1216,72 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     });
   });
 
+  it("does not take a run-level same-account retry when an errored assistant already emitted partial text or a tool call (T-1213)", async () => {
+    const cases: Array<{ label: string; content: AssistantMessage["content"] }> = [
+      { label: "partial-text", content: [{ type: "text", text: "partial answer" }] },
+      { label: "tool-call", content: [{ type: "toolCall", id: "tc-1", name: "read", arguments: {} }] },
+    ];
+
+    for (const testCase of cases) {
+      runEmbeddedAttemptMock.mockReset();
+      const logMessages: string[] = [];
+      unregisterLogTransport?.();
+      unregisterLogTransport = registerLogTransportFn((record) => {
+        logMessages.push(JSON.stringify(record));
+      });
+      await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+        await writeAuthStore(agentDir);
+        runEmbeddedAttemptMock
+          .mockResolvedValueOnce(
+            makeAttempt({
+              assistantTexts: testCase.label === "partial-text" ? ["partial answer"] : [],
+              lastAssistant: buildAssistant({
+                stopReason: "error",
+                errorMessage: "Connection error.",
+                content: testCase.content,
+              }),
+            }),
+          )
+          .mockResolvedValueOnce(
+            makeAttempt({
+              assistantTexts: ["ok-on-p2"],
+              lastAssistant: buildAssistant({
+                stopReason: "stop",
+                content: [{ type: "text", text: "ok-on-p2" }],
+              }),
+            }),
+          );
+
+        const result = await runEmbeddedPiAgentInline({
+          sessionId: "session:test",
+          sessionKey: `agent:test:t1213-no-retry-after-output:${testCase.label}`,
+          sessionFile: path.join(workspaceDir, "session.jsonl"),
+          workspaceDir,
+          agentDir,
+          config: makeConfig({ fallbacks: ["openai/mock-2"] }),
+          prompt: "hello",
+          provider: "openai",
+          model: "mock-1",
+          authProfileId: "openai:p1",
+          authProfileIdSource: "auto",
+          timeoutMs: 5_000,
+          runId: `run:t1213-no-retry-after-output:${testCase.label}`,
+        });
+
+        expect(runEmbeddedAttemptMock, testCase.label).toHaveBeenCalledTimes(2);
+        const profiles = runEmbeddedAttemptMock.mock.calls.map(
+          (call) => (call[0] as { authProfileId?: string }).authProfileId,
+        );
+        expect(profiles, testCase.label).toEqual(["openai:p1", "openai:p2"]);
+        expect(result.payloads?.[0]?.text, testCase.label).toBe("ok-on-p2");
+        expect(
+          logMessages.some((line) => line.includes("transient_same_account_retry")),
+          testCase.label,
+        ).toBe(false);
+      });
+    }
+  });
+
   it("rotates on bare service unavailable without cooling down the profile", async () => {
     const { usageStats } = await runAutoPinnedRotationCase({
       errorMessage: "LLM error: service unavailable",

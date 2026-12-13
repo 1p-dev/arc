@@ -219,4 +219,55 @@ describe("a chat keeps its account for life", () => {
       expect(sessionEntry).toMatchObject({ authProfileOverride: moved, authProfileOverrideSource: "auto" });
     });
   });
+
+  it("keeps a user-named virtual account pin intact when modelId is not in its servedModels (T-1213)", async () => {
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      const authPath = path.join(agentDir, "auth-profiles.json");
+      await fs.writeFile(
+        authPath,
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "anthropic:via:cliproxy:a8": {
+              type: "api_key",
+              provider: "anthropic",
+              key: "vault:cliproxy",
+              via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", remoteAccountId: "a8" },
+              servedModels: ["claude-sonnet-5-5"],
+            },
+            "anthropic:default": {
+              type: "oauth",
+              provider: "anthropic",
+              access: "at-d1",
+              refresh: "rt-d1",
+              expires: Date.now() + 60 * 60 * 1000,
+            },
+          },
+        }),
+      );
+      const sessionEntry: SessionEntry = {
+        sessionId: "s1",
+        updatedAt: Date.now(),
+        authProfileOverride: "anthropic:via:cliproxy:a8",
+        authProfileOverrideSource: "user",
+      };
+
+      const resolved = await resolveSessionAuthProfileOverride({
+        cfg: { auth: { order: { anthropic: ["anthropic:via:cliproxy:a8", "anthropic:default"] } } },
+        provider: "anthropic",
+        modelId: "claude-opus-5-5",
+        agentDir,
+        sessionEntry,
+        sessionStore: { "agent:main:main": sessionEntry },
+        sessionKey: "agent:main:main",
+      });
+      expect(resolved).toBe("anthropic:via:cliproxy:a8");
+      expect(sessionEntry).toMatchObject({
+        authProfileOverride: "anthropic:via:cliproxy:a8",
+        authProfileOverrideSource: "user",
+      });
+    });
+  });
 });
