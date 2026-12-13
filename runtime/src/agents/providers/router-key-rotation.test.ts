@@ -10,6 +10,7 @@ import {
   routerKeyFingerprint,
   RouterKeyRetiredError,
   swapRetiredRouterKey,
+  unretireRouterKey,
 } from "./router-key-rotation.js";
 
 // T-1206: a rotated router key is known by its fingerprint; a run still holding it sends its connection's current key.
@@ -46,10 +47,10 @@ describe("router key rotation map", () => {
     recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
     const state = heldState() as {
       byRetired: Map<string, string>;
-      byConnection: Map<string, { retired: Set<string> }>;
+      byConnection: Map<string, { swapped: Set<string>; blocked: Set<string> }>;
     };
     expect([...state.byRetired.keys()]).toEqual([routerKeyFingerprint(OLD)]);
-    expect([...(state.byConnection.get(CONN)?.retired ?? [])]).toEqual([routerKeyFingerprint(OLD)]);
+    expect([...(state.byConnection.get(CONN)?.swapped ?? [])]).toEqual([routerKeyFingerprint(OLD)]);
     const flattened = JSON.stringify(state, (_k, v: unknown) =>
       v instanceof Map ? [...v.entries()] : v instanceof Set ? [...v] : v,
     );
@@ -137,5 +138,22 @@ describe("router key rotation map", () => {
     expect(swapRetiredRouterKey({ apiKey: OLD })).toEqual({ apiKey: OLD });
     expect(resolveRouterKeyState(NEW, CONN)).toEqual({ status: "retired_no_successor", connectionProfileId: CONN });
     expect(() => swapRetiredRouterKey({ apiKey: NEW })).toThrow(RouterKeyRetiredError);
+  });
+
+  it("preserves blocked prints across same-router reconnects and subsequent rotations on the new router (P3-5 / T-1212)", () => {
+    // Move A(OLD) -> B(NEW): OLD is blocked with no successor.
+    recordRouterKeyRetired({ connectionProfileId: CONN, retiredKey: OLD, currentKey: NEW });
+    expect(resolveRouterKeyState(OLD, CONN)).toEqual({ status: "retired_no_successor", connectionProfileId: CONN });
+
+    // Same-router same-key reconnect on B calls unretireRouterKey(NEW): OLD must remain blocked.
+    unretireRouterKey({ connectionProfileId: CONN, currentKey: NEW });
+    expect(resolveRouterKeyState(OLD, CONN)).toEqual({ status: "retired_no_successor", connectionProfileId: CONN });
+    expect(resolveRouterKeyState(NEW, CONN)).toEqual({ status: "active" });
+
+    // Subsequent same-router rotation B(NEW) -> B(NEWER): NEW swaps to NEWER, while OLD from router A STILL fails closed.
+    recordRouterKeyRotation({ connectionProfileId: CONN, retiredKey: NEW, currentKey: NEWER });
+    expect(resolveRouterKeyState(NEW, CONN)).toEqual({ status: "swapped", currentKey: NEWER });
+    expect(resolveRouterKeyState(OLD, CONN)).toEqual({ status: "retired_no_successor", connectionProfileId: CONN });
+    expect(() => swapRetiredRouterKey({ apiKey: OLD })).toThrow(RouterKeyRetiredError);
   });
 });

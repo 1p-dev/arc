@@ -20,11 +20,11 @@
 
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import {
-  addRotatedRouterClientKey,
+  type addRotatedRouterClientKey,
   addRouterClientKey,
   removeRouterClientKey,
   routerManagementWriteRoot,
-  verifyRouterClientKey,
+  type verifyRouterClientKey,
 } from "../../gateway/router-panel/client-key.js";
 import {
   isCliProxyProviderRecord,
@@ -32,6 +32,7 @@ import {
   readRouterPanelMeta,
 } from "../../gateway/router-panel/config.js";
 import { linkRouterManagementKey } from "../../gateway/router-panel/link.js";
+import { rotateRouterMintedClientKeyInPlace } from "../../gateway/router-panel/rotate-client-key.js";
 import {
   type RouterManagementKeyCheck,
   type RouterVaultReadResult,
@@ -42,7 +43,6 @@ import {
   buildCliProxyReplaceConfirmFacts,
   type RouterReplaceConfirmFacts,
 } from "../../gateway/server-methods/providers-router-replace.js";
-import { bindCredential } from "../../infra/net/bound-credential-guard.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type {
   HostAppRouterConnectCode,
@@ -55,8 +55,8 @@ import { generateVaultSecretValue } from "../../vault/generate.js";
 import {
   discardProviderVaultCredential,
   findRouterMintedClientKeyRef,
-  readRouterMintedClientKey,
-  replaceRouterMintedClientKey,
+  type readRouterMintedClientKey,
+  type replaceRouterMintedClientKey,
   routerMintedClientKeyExists,
   type StoredProviderVaultCredential,
   storeRouterMintedClientKey,
@@ -76,7 +76,7 @@ import { recordConfirmedCall } from "../confirm/record.js";
 import { consumeConfirmToken, issueConfirmToken, type ConfirmBinding, type ConfirmRefusal } from "../confirm/tokens.js";
 import { normalizeCliProxyBaseUrl } from "../providers/cliproxy-wire.js";
 import { refreshProviderDiscoveryNow } from "../providers/discovery-cache.js";
-import { beginRouterKeyRotation, recordRouterKeyRotation } from "../providers/router-key-rotation.js";
+import type { recordRouterKeyRotation } from "../providers/router-key-rotation.js";
 import { deleteProvider, getProvider as getProviderDefault, type ProviderRecord } from "../providers/store.js";
 import {
   type VerifyRouterTurnConnectionParams,
@@ -423,7 +423,7 @@ export async function executeConnectRouter(
     hadExistingProvider: existing !== undefined,
     alreadyThere,
     ...(replaceFacts ? { acknowledgeReplace: replaceFacts.fingerprint } : {}),
-    actor: { requestedBy: ctx.agentId, by: `agent:${ctx.agentId}` },
+    actor: { requestedBy: ctx.agentId, by: `agent:${ctx.agentId}`, requestedFrom: ctx.sessionKey, requestedRunId: ctx.runId },
     recordConfirmed: verdict.recordConfirmed,
     deps,
     getProvider,
@@ -448,7 +448,7 @@ async function mintAndConnectRouter(params: {
   alreadyThere: boolean;
   acknowledgeReplace?: string;
   /** `requestedBy` for `providers.connect`, and `by` for the link and the naming run. */
-  actor: { requestedBy: string; by: string };
+  actor: { requestedBy: string; by: string; requestedFrom?: string; requestedRunId?: string };
   recordConfirmed: () => void;
   deps: ConnectRouterDeps;
   getProvider: (id: string) => ProviderRecord | undefined;
@@ -500,6 +500,8 @@ async function mintAndConnectRouter(params: {
       ...(label !== "default" ? { profileLabel: label } : {}),
       ...(params.acknowledgeReplace ? { acknowledgeReplace: params.acknowledgeReplace } : {}),
       requestedBy: actor.requestedBy,
+      ...(actor.requestedFrom ? { requestedFrom: actor.requestedFrom } : {}),
+      ...(actor.requestedRunId ? { requestedRunId: actor.requestedRunId } : {}),
       // Every use that can bill stays off until the operator confirms the last step of adding it.
       holdBillingUses: true,
     });
@@ -620,169 +622,33 @@ type RotateParams = {
  * each add a key, and the one recorded first would stay live on the router with nothing in Arc that knows it.
  */
 async function rotateExistingRouterClientKey(params: RotateParams): Promise<Result> {
-  const profileId = `${params.provider}:${params.label}`;
-  const release = beginRouterKeyRotation(profileId);
-  if (!release) {
-    return err(
-      "rotation_in_progress",
-      `Nothing was rotated: a rotation is already in progress for ${profileId}. Try again once it has finished.`,
-    );
-  }
-  try {
-    return await rotateHeldRouterClientKey(params);
-  } finally {
-    release();
-  }
-}
-
-async function rotateHeldRouterClientKey(params: RotateParams): Promise<Result> {
   const { provider, label, endpoint, routerRoot, host, projectId, managementItem, verdict, ctx, deps, getProvider } =
     params;
-  const existingMinted = await (deps.readMintedKey ?? readRouterMintedClientKey)({
+  const profileId = `${provider}:${label}`;
+  const rotated = await rotateRouterMintedClientKeyInPlace({
     provider,
     label,
-    expectedEndpoint: endpoint,
-  });
-  if (!existingMinted.ok) {
-    return err(
-      existingMinted.reason === "unavailable" ? "vault_unavailable" : "refused",
-      `Nothing was rotated: ${existingMinted.message}.`,
-    );
-  }
-  const newClientKey = (deps.makeKey ?? (() => generateVaultSecretValue({ length: 48, format: "hex" })))();
-  if (!newClientKey.trim() || newClientKey.trim() === existingMinted.value.trim()) {
-    return err("refused", "Nothing was rotated: the newly generated client key matched the existing key.");
-  }
-  const addRotatedKey = deps.addRotatedKey ?? addRotatedRouterClientKey;
-  const removeRouterKey = deps.removeKey ?? removeRouterClientKey;
-  const replaceStoredKey = deps.replaceStoredKey ?? replaceRouterMintedClientKey;
-  const flushCaches = deps.flushCaches ?? flushCachesThroughGateway;
-  const recordRotation = deps.recordRotation ?? recordRouterKeyRotation;
-  const profileId = `${provider}:${label}`;
-  const oldClientKey = existingMinted.value;
-  const routerReplaceBase = {
-    provider,
+    endpoint,
     routerRoot,
     managementKeyItemId: managementItem.id,
-    ...(deps.readManagementKey ? { readManagementKey: deps.readManagementKey } : {}),
-  };
-  // Seamless rotation (T-1206): the old key stays on the router until every reader in Arc sends the new one.
-  // 1. Add the new key beside the old one, and wait for the router to take it.
-  const added = await addRotatedKey({ ...routerReplaceBase, oldClientKey, newClientKey });
-  if (!added.ok) {
-    return err("router_refused", `Nothing was rotated: ${added.message}.`);
-  }
-  // If the operator had already removed the old (e.g. leaked) key in CLIProxyAPI's panel, it is never put back, and a
-  // failed rotation keeps the new key rather than leaving Arc with none (review-829 P2-2).
-  const oldKeyWasOnRouter = added.oldKeyPresent;
-  const previousKeyState = oldKeyWasOnRouter
-    ? "the previous key was never removed"
-    : "the previous key was already gone from the router, and was not put back";
-  const removeNewKey = async (): Promise<{ ok: boolean; line: string }> => {
-    const removedNew = await removeRouterKey({ ...routerReplaceBase, clientKey: newClientKey });
-    return removedNew.ok
-      ? { ok: true, line: `The new key was taken off the router again; ${previousKeyState}.` }
-      : {
-          ok: false,
-          line: `The new key could not be taken off the router again (${removedNew.message}); ${previousKeyState}`,
-        };
-  };
-  const routerTook = await (deps.verifyKey ?? verifyRouterClientKey)({ routerRoot, clientKey: newClientKey });
-  if (!routerTook.ok) {
-    const removed = await removeNewKey();
-    const removedLine = removed.ok
-      ? removed.line
-      : `${removed.line}: remove the extra client key in CLIProxyAPI's panel.`;
-    return err(
-      "client_key_not_live",
-      `Nothing was rotated: the router did not take the new key (${routerTook.message}). ${removedLine}`,
-    );
-  }
-  // 2. Switch Arc over: the Vault item, then every reader still holding the old key (runs in flight, the frozen
-  // snapshot) through the rotation map the send paths read, then the caches.
-  let updated: StoredProviderVaultCredential;
-  try {
-    updated = await replaceStoredKey({
-      provider,
-      label,
-      value: newClientKey,
-      boundEndpoint: endpoint,
-      projectId,
-    });
-  } catch (error) {
-    const removed = await removeNewKey();
-    const removedLine = removed.ok
-      ? removed.line
-      : `${removed.line}: remove the extra client key in CLIProxyAPI's panel.`;
-    return err(
-      "vault_replace_failed",
-      `Rotation failed while updating the Vault item (${error instanceof Error ? error.message : String(error)}). ${removedLine}`,
-    );
-  }
-  // Bound to the router before any send path can be handed it in place of the old key: the Vault binds it only when
-  // it hands it out, and until then a call carrying the old key to another host would leave with the live new key.
-  bindCredential({
-    value: newClientKey,
-    label: `Vault item ${updated.ref.id}`,
-    source: "vault-binding",
-    scope: `vault:${updated.ref.id}`,
-    origins: () => [endpoint],
+    projectId,
+    deps: {
+      ...(deps.readManagementKey ? { readManagementKey: deps.readManagementKey } : {}),
+      ...(deps.makeKey ? { makeKey: deps.makeKey } : {}),
+      ...(deps.readMintedKey ? { readMintedKey: deps.readMintedKey } : {}),
+      ...(deps.replaceStoredKey ? { replaceStoredKey: deps.replaceStoredKey } : {}),
+      ...(deps.addRotatedKey ? { addRotatedKey: deps.addRotatedKey } : {}),
+      ...(deps.removeKey ? { removeKey: deps.removeKey } : {}),
+      ...(deps.verifyKey ? { verifyKey: deps.verifyKey } : {}),
+      ...(deps.recordRotation ? { recordRotation: deps.recordRotation } : {}),
+      flushCaches: deps.flushCaches ?? flushCachesThroughGateway,
+      ...(deps.verifyLive ? { verifyLive: deps.verifyLive } : {}),
+    },
   });
-  recordRotation({ connectionProfileId: profileId, retiredKey: oldClientKey, currentKey: newClientKey });
-  await flushCaches();
-  // 3. Check the turn path end to end with the new key.
-  const verified = await (deps.verifyLive ?? verifyRouterConnectionThroughTurnPath)({
-    provider,
-    profileId,
-    expectedRouterRoot: routerRoot,
-  });
-  if (!verified.ok) {
-    // The old key was already gone from the router: never put it back; keep the new key in both places.
-    if (!oldKeyWasOnRouter) {
-      return err(
-        "client_key_not_live",
-        `Rotated, live check failed: ${verified.message}. The old key was already gone from the router, so the new key stays in both places instead of restoring the old one.`,
-      );
-    }
-    // Switch back first, while both keys are on the router, then take the new key off.
-    let vaultRestoreProblem: string | undefined;
-    try {
-      await replaceStoredKey({
-        provider,
-        label,
-        value: oldClientKey,
-        boundEndpoint: endpoint,
-        projectId,
-      });
-    } catch (error) {
-      vaultRestoreProblem = error instanceof Error ? error.message : String(error);
-    }
-    if (vaultRestoreProblem) {
-      // The Vault still holds the new key and the router holds both: Arc keeps working on the new key.
-      return err(
-        "client_key_not_live",
-        `Rotated, live check failed: ${verified.message}. The Vault item could not be restored to the previous key (${vaultRestoreProblem}); its item is ${updated.ref.id}, so the new key stays in use and both keys stay on the router: rotate again to finish.`,
-      );
-    }
-    recordRotation({ connectionProfileId: profileId, retiredKey: newClientKey, currentKey: oldClientKey });
-    await flushCaches();
-    const removed = await removeNewKey();
-    const removedLine = removed.ok
-      ? removed.line
-      : `${removed.line}: remove the extra client key in CLIProxyAPI's panel.`;
-    return err(
-      "client_key_not_live",
-      `Rotation failed: ${verified.message}. The Vault item was restored to the previous key. ${removedLine}`,
-    );
+  if (!rotated.ok) {
+    return err(rotated.code, rotated.message);
   }
-  // 4. Only now take the old key off the router. Every reader sends the new key, so nothing is refused.
-  let oldKeyLine = "the previous key was already gone from the router.";
-  if (oldKeyWasOnRouter) {
-    const removedOld = await removeRouterKey({ ...routerReplaceBase, clientKey: oldClientKey });
-    oldKeyLine = removedOld.ok
-      ? "then removed the previous key from the router."
-      : `the previous key is still on the router (${removedOld.message}): remove it in CLIProxyAPI's panel, or rotate again.`;
-  }
+  const { updated, oldKeyLine } = rotated;
   verdict.recordConfirmed();
   const record = getProvider(provider);
   let linkProblem: string | undefined;

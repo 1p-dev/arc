@@ -20,7 +20,14 @@ import { poolsContainingProfiles } from "../../agents/routing/pool-membership.js
 import { ROUTER_MINTED_SOURCE_TYPE } from "../../vault/provenance.js";
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultAuthorizationContext, VaultStoredItem } from "../../vault/types.js";
-import { normalizeRouterUpstreamRootUrl, readRouterPanelMeta } from "../router-panel/config.js";
+import {
+  isCliProxyProviderRecord,
+  isSameCliProxyRouterAddress,
+  normalizeRouterUpstreamRootUrl,
+  readRouterPanelMeta,
+} from "../router-panel/config.js";
+
+export type CliProxyClientKeyKind = "minted" | "pasted" | "inline";
 
 export type RouterReplaceConfirmFacts = {
   provider: string;
@@ -30,6 +37,8 @@ export type RouterReplaceConfirmFacts = {
   keyLabel: string;
   /** Last 4 characters (`…xxxx`) ONLY for legacy inline API keys; never set for Vault keys. */
   keyLastChars?: string;
+  /** Non-secret kind of stored client key (never decrypts Vault material). */
+  clientKeyKind?: CliProxyClientKeyKind;
   isMintedKey: boolean;
   managementKeyLinked: boolean;
   syncedAccountCount: number;
@@ -39,7 +48,7 @@ export type RouterReplaceConfirmFacts = {
 };
 
 export type CliProxyReplaceCheckResult =
-  | { status: "allow" }
+  | { status: "allow"; mode: "connect" | "rotate" | "replace"; facts?: RouterReplaceConfirmFacts }
   | { status: "second_label_refused"; message: string }
   | { status: "confirm_required"; message: string; facts: RouterReplaceConfirmFacts };
 
@@ -122,12 +131,14 @@ export async function buildCliProxyReplaceConfirmFacts(params: {
 
   let keyLabel = customName || label;
   let keyLastChars: string | undefined;
+  let clientKeyKind: CliProxyClientKeyKind | undefined;
   let isMintedKey = false;
   let keyFingerprintPart = "none";
 
   if (cred?.type === "api_key" && cred.keyRef?.source === "vault") {
     const item = await readVaultItemMetadata(cred.keyRef.id);
     isMintedKey = item?.metadata.provenance?.sourceType?.trim() === ROUTER_MINTED_SOURCE_TYPE;
+    clientKeyKind = isMintedKey ? "minted" : "pasted";
     if (isMintedKey) {
       keyLabel = "Arc-managed key";
     } else if (item?.metadata.title?.trim()) {
@@ -140,6 +151,7 @@ export async function buildCliProxyReplaceConfirmFacts(params: {
     keyFingerprintPart = `vault:${cred.keyRef.id}:${item?.currentVersion ?? 0}`;
   } else if (cred?.type === "api_key" && typeof cred.key === "string" && cred.key.trim()) {
     keyLastChars = legacyInlineKeyLastChars(cred.key);
+    clientKeyKind = "inline";
     keyLabel = customName || label;
     keyFingerprintPart = `inline:${createHash("sha256").update(cred.key.trim(), "utf8").digest("hex").slice(0, 16)}`;
   }
@@ -155,10 +167,9 @@ export async function buildCliProxyReplaceConfirmFacts(params: {
   }
 
   const existingBaseUrl = safeRouterDisplayAddress(existing?.baseUrl);
-  const nextRoot = safeRouterDisplayAddress(params.nextBaseUrl);
   const sameRouter =
-    existingBaseUrl !== undefined && nextRoot !== undefined
-      ? existingBaseUrl.toLowerCase() === nextRoot.toLowerCase()
+    params.nextBaseUrl !== undefined
+      ? isSameCliProxyRouterAddress(existing?.baseUrl, params.nextBaseUrl)
       : undefined;
   const managementKeyLinked = Boolean(readRouterPanelMeta(existing?.meta)?.managementKeyVaultItemId);
 
@@ -185,6 +196,7 @@ export async function buildCliProxyReplaceConfirmFacts(params: {
     ...(existingBaseUrl ? { existingBaseUrl } : {}),
     keyLabel,
     ...(keyLastChars ? { keyLastChars } : {}),
+    ...(clientKeyKind ? { clientKeyKind } : {}),
     isMintedKey,
     managementKeyLinked,
     syncedAccountCount,
@@ -192,6 +204,19 @@ export async function buildCliProxyReplaceConfirmFacts(params: {
     ...(sameRouter !== undefined ? { sameRouter } : {}),
     fingerprint,
   };
+}
+
+/**
+ * Read the non-secret client key kind (`minted`, `pasted`, or `inline`) for a CLIProxyAPI provider
+ * row without decrypting any Vault material. Used by `routers.panel.status` so Router Settings
+ * knows whether to offer one-click minted rotation or pasted Change key.
+ */
+export async function readCliProxyClientKeyKind(
+  providerId: string,
+  existing: ProviderRecord | undefined,
+): Promise<CliProxyClientKeyKind | undefined> {
+  const facts = await buildCliProxyReplaceConfirmFacts({ providerId, existing });
+  return facts?.clientKeyKind;
 }
 
 export function formatRouterReplaceConfirmMessage(facts: RouterReplaceConfirmFacts): string {
@@ -218,17 +243,19 @@ export function formatRouterReplaceConfirmMessage(facts: RouterReplaceConfirmFac
   if (facts.managementKeyLinked && facts.sameRouter === false) {
     parts.push("Moving to another router address also unlinks its management key.");
   }
-  if (facts.isMintedKey) {
-    parts.push(
-      "To rotate the client key on the same router without losing places or billing, run providers connect_router with rotate: true instead.",
-    );
-  }
+  parts.push(
+    facts.isMintedKey
+      ? "To rotate the client key on the same router without losing places, order, or billing, keep the same router address, use Rotate client key in Router Settings, or run providers connect_router with rotate: true."
+      : "To rotate the client key on the same router without losing places, order, or billing, save the new key with the same router address or use Change key in Router Settings.",
+  );
   parts.push("Confirm replacing the existing CLIProxyAPI connection to continue.");
   return parts.join(" ");
 }
 
 /**
  * Enforce single-connection rules for `cliproxy` on `providers.connect` before any Vault link or write.
+ * Saving a new key on the SAME normalized router address is an in-place rotation (no replace confirm);
+ * saving on a DIFFERENT address (or when the existing address is missing/invalid) requires `acknowledgeReplace`.
  */
 export async function checkCliProxyReplace(params: {
   providerId: string;
@@ -284,11 +311,21 @@ export async function checkCliProxyReplace(params: {
     nextBaseUrl,
   });
   if (!facts) {
-    return { status: "allow" };
+    return { status: "allow", mode: "connect" };
+  }
+
+  // Same router address + same connection profile = in-place key rotation (T-1212 PR 2): no replace confirm.
+  if (
+    existing &&
+    isCliProxyProviderRecord(existing) &&
+    profileId === facts.existingProfileId &&
+    isSameCliProxyRouterAddress(existing.baseUrl, nextBaseUrl)
+  ) {
+    return { status: "allow", mode: "rotate", facts };
   }
 
   if (acknowledgeReplace && acknowledgeReplace.trim() === facts.fingerprint) {
-    return { status: "allow" };
+    return { status: "allow", mode: "replace", facts };
   }
 
   return {

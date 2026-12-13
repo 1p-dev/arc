@@ -68,9 +68,11 @@ import {
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { providerListsModelsPerKey } from "../../agents/providers/router-discovery.js";
 import {
+  beginRouterKeyRotation,
   forgetRouterKeyRotation,
   recordRouterKeyRetired,
   recordRouterKeyRotation,
+  unretireRouterKey,
 } from "../../agents/providers/router-key-rotation.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
@@ -125,6 +127,8 @@ import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
+import { isHeldRunOwnerTurn } from "../../agents/turn-origin.js";
+import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
 import type { ConfirmedKeyLink, ProviderCredentialDestination } from "../../vault/provider-credential-destination.js";
 import {
@@ -164,6 +168,7 @@ import {
   hasProtectedRouterPanelMetaKey,
   isCliProxyProviderRecord,
   isLinkedRouterProvider,
+  isSameCliProxyRouterAddress,
   mergePreservingRouterPanelMeta,
   normalizeRouterUpstreamRootUrl,
   readRouterPanelMeta,
@@ -172,7 +177,7 @@ import {
 } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
+import { isInternalLoopbackToolCaller, isOperatorCaller } from "./agent-config-writer.js";
 import { disconnectGate } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
@@ -203,12 +208,48 @@ function routerProviderSecurityChange(
   const nextRoot = normalizeRouterUpstreamRootUrl(next.baseUrl);
   const rawBaseChanged = (existing.baseUrl?.trim() || undefined) !== (next.baseUrl?.trim() || undefined);
   const rootOrTypeChanged = nextRoot !== existingRoot || next.type !== existing.type;
+  const sameCliProxyRoot =
+    isCliProxyProviderRecord(existing) &&
+    next.type.trim().toLowerCase() === "cliproxy" &&
+    existingRoot !== undefined &&
+    existingRoot === nextRoot;
   return {
-    endpointOrTypeChanged: rootOrTypeChanged || rawBaseChanged,
+    endpointOrTypeChanged: rootOrTypeChanged || (!sameCliProxyRoot && rawBaseChanged),
     rootOrTypeChanged,
     enabledChanged: next.enabled !== existing.enabled,
     disabled: !next.enabled,
   };
+}
+
+/**
+ * Whether the caller of a same-address CLIProxyAPI rotation carries owner authority (T-1212):
+ * - the operator's own connection (`isOperatorCaller`), OR
+ * - an in-process agent tool call over the loopback gateway whose live run (`requestedRunId`,
+ *   `requestedFrom`) is held in this process with `senderIsOwner: true` (`isHeldRunOwnerTurn`).
+ * Any caller without owner authority fails closed so P2-3 clears `ownerBilling` and `order`.
+ */
+function callerHasOwnerAuthorityForSameRouterRotation(
+  client: Parameters<typeof isOperatorCaller>[0],
+  params: { requestedBy?: string; requestedFrom?: string; requestedRunId?: string },
+): boolean {
+  if (isOperatorCaller(client)) {
+    return true;
+  }
+  if (!isInternalLoopbackToolCaller(client)) {
+    return false;
+  }
+  const sessionKey = params.requestedFrom?.trim();
+  const runId = params.requestedRunId?.trim();
+  if (!sessionKey || !runId) {
+    return false;
+  }
+  if (params.requestedBy?.trim()) {
+    const parsedAgent = parseAgentSessionKey(sessionKey)?.agentId;
+    if (parsedAgent !== params.requestedBy.trim().toLowerCase()) {
+      return false;
+    }
+  }
+  return isHeldRunOwnerTurn(runId, sessionKey);
 }
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
@@ -298,6 +339,7 @@ const PROVIDER_CONNECT_FIELDS = new Set([
   "requestedBy",
   "confirmedLink",
   "requestedFrom",
+  "requestedRunId",
 ]);
 
 function hasRawProviderCredentialField(params: Record<string, unknown>): boolean {
@@ -398,6 +440,7 @@ function parseConnectParams(params: Record<string, unknown>):
       requestedBy?: string;
       confirmedLink?: ConfirmedKeyLink;
       requestedFrom?: string;
+      requestedRunId?: string;
       acknowledgeReplace?: string;
     }
   | { ok: false; message: string } {
@@ -450,6 +493,13 @@ function parseConnectParams(params: Record<string, unknown>):
   ) {
     return { ok: false, message: "requestedFrom must be the session key the confirm was given in" };
   }
+  const requestedRunId = params.requestedRunId;
+  if (
+    requestedRunId !== undefined &&
+    (typeof requestedRunId !== "string" || !requestedRunId.trim() || requestedRunId.length > 200)
+  ) {
+    return { ok: false, message: "requestedRunId must be a non-empty string" };
+  }
   const acknowledgeReplace = params.acknowledgeReplace;
   if (
     acknowledgeReplace !== undefined &&
@@ -467,6 +517,7 @@ function parseConnectParams(params: Record<string, unknown>):
       ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
       ...(confirmedLink.value ? { confirmedLink: confirmedLink.value } : {}),
       ...(typeof requestedFrom === "string" ? { requestedFrom: requestedFrom.trim() } : {}),
+      ...(typeof requestedRunId === "string" ? { requestedRunId: requestedRunId.trim() } : {}),
       ...(typeof acknowledgeReplace === "string" ? { acknowledgeReplace: acknowledgeReplace.trim() } : {}),
     };
   } catch (error) {
@@ -1757,9 +1808,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         : undefined;
       const nextComparableBase = nextBaseUrl?.trim().replace(/\/+$/u, "") || undefined;
       const baseUrlChanging =
-        existingComparableBase !== undefined &&
-        nextComparableBase !== undefined &&
-        existingComparableBase.toLowerCase() !== nextComparableBase.toLowerCase();
+        isCliProxyTarget(providerId, parsed.value.type) && existing?.baseUrl
+          ? !isSameCliProxyRouterAddress(existing.baseUrl, nextBaseUrl)
+          : existingComparableBase !== undefined &&
+            nextComparableBase !== undefined &&
+            existingComparableBase.toLowerCase() !== nextComparableBase.toLowerCase();
       if (baseUrlChanging && !isOperatorCaller(client)) {
         const currentAuthStore = ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), {
           allowKeychainPrompt: false,
@@ -1789,8 +1842,10 @@ export const providersHandlers: GatewayRequestHandlers = {
           return;
         }
       }
-      // An install keeps one CLIProxyAPI connection (T-1212): refuse a second label, and require an explicit
-      // one-time replace confirmation bound to the existing connection before linking any new Vault item.
+      // An install keeps one CLIProxyAPI connection (T-1212): refuse a second label or second
+      // cliproxy provider id; allow same-address saves as an in-place rotation; require an explicit
+      // one-time replace confirmation bound to the existing connection for a different address.
+      let isSameAddressCliProxyRotation = false;
       if (isCliProxyTarget(providerId, parsed.value.type)) {
         const replaceCheck = await checkCliProxyReplace({
           providerId,
@@ -1822,7 +1877,26 @@ export const providersHandlers: GatewayRequestHandlers = {
           );
           return;
         }
+        isSameAddressCliProxyRotation = replaceCheck.mode === "rotate";
       }
+      // Prevent a pasted-key same-address rotation from racing an in-progress Arc-minted rotation (T-1212).
+      let releaseRouterRotation: (() => void) | undefined;
+      if (isSameAddressCliProxyRotation) {
+        releaseRouterRotation = beginRouterKeyRotation(profileId);
+        if (!releaseRouterRotation) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `Nothing was rotated: a rotation is already in progress for ${profileId}. Try again once it has finished.`,
+              { details: { safeToDiscardCredentialRef: true, code: "rotation_in_progress" } },
+            ),
+          );
+          return;
+        }
+      }
+      try {
       // A confirmed link from anyone but the operator: the same session's sandbox and Vault use, checked here too.
       if (credentialInput.confirmedLink && !isOperatorCaller(client)) {
         const callerProblem = await confirmedLinkCallerProblem({
@@ -1884,6 +1958,13 @@ export const providersHandlers: GatewayRequestHandlers = {
           // Best-effort: an unreadable old Vault item never blocks replacing the router connection.
         }
       }
+      // P2-3 (A-1129-01) & T-1212 ruling: keep ownerBilling and order on operator calls, and on
+      // same-address CLIProxyAPI rotation when the caller carries owner authority (operator or an
+      // agent turn holding the server-resolved owner flag). Any non-owner caller, any different-address
+      // move, and every non-CLIProxyAPI provider keep P2-3's billing reset intact.
+      const keepOwnerBillingAndOrder =
+        isOperatorCaller(client) ||
+        (isSameAddressCliProxyRotation && callerHasOwnerAuthorityForSameRouterRotation(client, credentialInput));
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
@@ -1908,15 +1989,12 @@ export const providersHandlers: GatewayRequestHandlers = {
           ? { holdBillingUses: true }
           : // The operator's own connect that does not hold: the uses it switches on are their yes.
             { yes: { via: "add" as const } }),
-        // P2-3 (A-1129-01): when a non-operator replaces a key, clear any
-        // operator-set billing on this profile so the new key never inherits
-        // Flat rate or Free silently.
-        ...(!isOperatorCaller(client) ? { clearOwnerBilling: true } : {}),
+        ...(!keepOwnerBillingAndOrder ? { clearOwnerBilling: true } : {}),
       });
       if (!authStore) {
         throw new Error(`Unable to update auth profile ${providerId}:${label}`);
       }
-      if (!isOperatorCaller(client)) {
+      if (!keepOwnerBillingAndOrder) {
         if (existing && change.endpointOrTypeChanged) {
           await clearProviderOwnerBilling({
             providerId,
@@ -1996,7 +2074,12 @@ export const providersHandlers: GatewayRequestHandlers = {
             currentKey: nextRouterKey,
           });
         } else {
-          forgetRouterKeyRotation(profileId);
+          // P3-5 (T-1212): preserve any retired-no-successor keys from an earlier router move
+          // instead of clearing them with `forgetRouterKeyRotation`.
+          unretireRouterKey({
+            connectionProfileId: profileId,
+            ...(nextRouterKey ? { currentKey: nextRouterKey } : {}),
+          });
         }
       }
       if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
@@ -2037,9 +2120,13 @@ export const providersHandlers: GatewayRequestHandlers = {
           profileId: `${providerId}:${label}`,
           provider: providerId,
           ...(nextBaseUrl ? { baseUrl: nextBaseUrl } : {}),
+          ...(isSameAddressCliProxyRotation ? { rotated: true } : {}),
         },
         undefined,
       );
+      } finally {
+        releaseRouterRotation?.();
+      }
     } catch (err) {
       respond(false, undefined, providerConnectErrorShape(err));
     }

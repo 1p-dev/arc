@@ -501,6 +501,7 @@ const ADVERTISED = [
   "queue.pause",
   "routers.panel.clearManagementKey",
   "routers.panel.nameAccounts",
+  "routers.panel.rotateClientKey",
   "routers.panel.setManagementKey",
   "routers.panel.signin",
   "routers.panel.status",
