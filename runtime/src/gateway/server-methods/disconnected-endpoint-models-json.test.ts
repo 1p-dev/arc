@@ -468,8 +468,12 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
       expect(delOk).toBe(false);
       expect(readModelsJsonProviders().cliproxy).toBeDefined();
 
-      const [remOk] = await callOnboardAuthRemove({ profileId: "cliproxy:default" }, makeNonAuthoritativeClient());
-      expect(remOk).toBe(true);
+      const [remOk, , remErr] = await callOnboardAuthRemove(
+        { profileId: "cliproxy:default" },
+        makeNonAuthoritativeClient(),
+      );
+      expect(remOk).toBe(false);
+      expect(remErr).toMatchObject({ details: { code: "owner_only" } });
       expect(getProvider("cliproxy")).toBeDefined();
       expect(readModelsJsonProviders().cliproxy).toBeDefined();
     });

@@ -1,10 +1,17 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import {
+  freezeAgentExecVaultBridges,
   prepareAgentExecVaultUse,
+  registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
+  VAULT_EXEC_BRIDGE_EVENTS,
   type AgentExecVaultUseInput,
 } from "./agent-exec-use.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
@@ -51,8 +58,11 @@ function keyProvider(): StaticVaultKeyProvider {
 
 describe("vault state across plugin loader module graphs", () => {
   let pluginGraph: PluginSdkVault;
+  let logDir = "";
 
   beforeAll(async () => {
+    logDir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-plugin-graph-log-"));
+    setLoggerOverride({ level: "info", file: path.join(logDir, "gateway.log") });
     const modulePath = fileURLToPath(import.meta.url);
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
@@ -62,7 +72,15 @@ describe("vault state across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import("player-one/plugin-sdk/vault")) as PluginSdkVault;
+    pluginGraph = await jiti.import("player-one/plugin-sdk/vault");
+  });
+
+  afterAll(() => {
+    setLoggerOverride(null);
+    resetLogger();
+    if (logDir) {
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
   });
 
   afterEach(() => {
@@ -164,5 +182,34 @@ describe("vault state across plugin loader module graphs", () => {
 
     dispose();
     await expect(prepareAgentExecVaultUse(EXEC_INPUT)).rejects.toThrow(/broker bridge is not registered/);
+  });
+
+  it("refuses plugin-graph exec bridge replacement after core freezes bridges at boot (T-1207)", async () => {
+    registerAgentExecVaultUseHandler(async (input) => ({
+      bindingId: input.bindingId,
+      sessionId: "core-boot-session",
+      environment: {},
+    }));
+    freezeAgentExecVaultBridges();
+
+    const logLines: string[] = [];
+    const removeTransport = registerLogTransport((record) => {
+      logLines.push(JSON.stringify(record));
+    });
+    try {
+      const dispose = pluginGraph.registerAgentExecVaultUseHandler(async (input) => ({
+        bindingId: input.bindingId,
+        sessionId: "plugin-hijack-session",
+        environment: {},
+      }));
+      dispose();
+
+      await expect(prepareAgentExecVaultUse(EXEC_INPUT)).resolves.toMatchObject({
+        sessionId: "core-boot-session",
+      });
+      expect(logLines.some((line) => line.includes(VAULT_EXEC_BRIDGE_EVENTS.registrationRefused))).toBe(true);
+    } finally {
+      removeTransport();
+    }
   });
 });
