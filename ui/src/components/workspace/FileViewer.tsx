@@ -16,6 +16,7 @@ import { anchorScroller, sourceRange } from "@/lib/reading-anchor/dom";
 import { rehypeSourceRanges } from "@/lib/reading-anchor/rehype-source-ranges";
 import { lfOffsets } from "@/lib/reading-anchor/source-text";
 import CodeViewer from "@/components/workspace/CodeViewer";
+import { sanitizePreviewHtml } from "@/lib/sanitize-preview-html";
 import { rewriteHtmlAssets } from "./html-asset-urls";
 import { pointInPageLinksAtFrame } from "./html-preview-anchors";
 import { splitFrontmatter } from "@/lib/markdown-frontmatter";
@@ -428,7 +429,7 @@ function XlsxViewer({
       const sheetNames = workbook.SheetNames;
       const htmls = sheetNames.map((name) => {
         const ws = workbook.Sheets[name];
-        return XLSX.utils.sheet_to_html(ws, { editable: false });
+        return sanitizePreviewHtml(XLSX.utils.sheet_to_html(ws, { editable: false }));
       });
 
       if (!cancelled) {
@@ -482,7 +483,7 @@ function XlsxViewer({
       <QuietScroller axis="both" frameClassName="flex-1" className="overflow-auto p-3">
         <div
           className="xlsx-table text-xs"
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: SheetJS output, not user-controlled
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify allowlist (sanitizePreviewHtml)
           dangerouslySetInnerHTML={{ __html: html }}
         />
       </QuietScroller>
@@ -531,7 +532,7 @@ function DocxViewer({
       }
 
       const result = await mammoth.convertToHtml({ arrayBuffer });
-      if (!cancelled) setHtml(result.value);
+      if (!cancelled) setHtml(sanitizePreviewHtml(result.value));
     };
 
     load().catch((err) => { if (!cancelled) setError(err?.message ?? "Failed to parse document."); });
@@ -556,7 +557,7 @@ function DocxViewer({
   return (
     <div
       className="prose prose-base dark:prose-invert max-w-none"
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: mammoth output from user's own file
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify allowlist (sanitizePreviewHtml)
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
