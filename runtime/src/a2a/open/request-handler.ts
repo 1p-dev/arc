@@ -617,7 +617,8 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         return;
       }
       const taskKey = a2aTaskKey(call.grantId, exchange.taskStoredId);
-      if (!getA2aTask(taskKey)) {
+      const existing = getA2aTask(taskKey);
+      if (!existing || isTerminalA2aTaskState(existing.state)) {
         return;
       }
       await recordA2aTaskState({

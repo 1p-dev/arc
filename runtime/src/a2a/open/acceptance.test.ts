@@ -795,7 +795,7 @@ describe("new conversations an hour from one address (public endpoint review, N8
   });
 });
 
-describe("IPv6 /64 bucketing and per-publication caps (S1-15)", () => {
+describe("IPv6 /64 bucketing and per-publication caps", () => {
   it("buckets IPv6 sends by /64 so rotating interface ids share one minute allowance", async () => {
     await open();
     const first = await accepted({}, "2001:db8:0:1::1");

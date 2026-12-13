@@ -796,7 +796,7 @@ describe("a declared visitor id is a contact key, never authority", () => {
   });
 });
 
-describe("stream deadline enforcement and late ingress refusal cleanup (S1-15)", () => {
+describe("stream deadline enforcement and late ingress refusal cleanup", () => {
   it("passes caps.streamDeadlineMs to sendMessageStream and resubscribe and frees the stream slot on deadline", async () => {
     await updateA2aOpenPublicationSettings({
       publicationId: harness.publicationId,
