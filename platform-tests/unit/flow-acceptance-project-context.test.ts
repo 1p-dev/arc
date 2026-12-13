@@ -953,6 +953,56 @@ describe("Flowdown acceptance project context", () => {
     }
   });
 
+  it.runIf(process.platform !== "win32")("refuses to read or overwrite a symlinked bindings.json during flow_patch", async () => {
+    const root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-patch-symlink-"));
+    const outside = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-patch-symlink-out-"));
+    const flowDir = nodePath.join(root, "flows", "patch-symlink");
+    const flowPath = nodePath.join(flowDir, "FLOW.md");
+    const bindingsPath = nodePath.join(flowDir, "bindings.json");
+    const outsideBindings = nodePath.join(outside, "secret.json");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    nodeFs.writeFileSync(flowPath, "# Flow: patch-symlink\n\n## Steps\n\n### Start\n\nReturn.\n");
+    nodeFs.writeFileSync(nodePath.join(flowDir, "artifact.mjs"), "process.exit(0);\n");
+    nodeFs.writeFileSync(outsideBindings, "{\n  \"mode\": \"outside\"\n}\n");
+    nodeFs.symlinkSync(outsideBindings, bindingsPath);
+    setDbPathForTests(nodePath.join(root, "test.db"));
+    mocks.getRun.mockReturnValue({
+      id: "validation-run",
+      status: "completed",
+      terminalReason: null,
+    });
+    mocks.listEvents.mockReturnValue([{
+      kind: "result_saved",
+      payload: { result: { ok: true } },
+    }]);
+
+    try {
+      createFlowBuild({
+        workspaceId: "workspace",
+        flowName: "patch-symlink",
+        flowPath,
+        artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: flowDir },
+        compileReport: { smokeRuns: [{ name: "patch", input: {} }] },
+        status: "built",
+      });
+
+      await expect(
+        runFlowPatchConfig({
+          workspaceId: "workspace",
+          flowName: "patch-symlink",
+          set: { mode: "new" },
+        }),
+      ).rejects.toThrow(/workspace_file_symlink_not_allowed|symlink/i);
+
+      expect(nodeFs.readFileSync(outsideBindings, "utf8")).toBe("{\n  \"mode\": \"outside\"\n}\n");
+    } finally {
+      closeDb();
+      setDbPathForTests(null);
+      nodeFs.rmSync(root, { recursive: true, force: true });
+      nodeFs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("refuses to reseal a tampered accepted snapshot through flow_patch", async () => {
     const root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-patch-seal-"));
     const flowDir = nodePath.join(root, "flows", "patch-seal");

@@ -31,7 +31,7 @@
  * modules a second time, and the plugin's boot writes through the seam.
  */
 import { randomUUID } from "crypto";
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import {
   type AcceptanceSmokeCase,
@@ -42,6 +42,7 @@ import { computeFlowSourceHash, createFlowBuild } from "../builds/registry.js";
 import { type FlowShape } from "../lib/types.js";
 import { computeReachableFunctions, extractPrimaryFunctionName } from "./build-security.js";
 import { isPlainObject } from "./build-shared.js";
+import { readContainedFlowFileSync, writeContainedFlowFileAtomicSync } from "./flow-dir-tree.js";
 
 export function resolvePersistedAcceptanceSmokeCases(params: {
   compileReport: unknown;
@@ -132,6 +133,7 @@ export function writeFlowBuildInfo(
   acceptance: AcceptanceSmokeResult | null,
   generatedBy: string,
   smokeCases: AcceptanceSmokeCase[] = [],
+  workspaceRoot?: string,
 ): void {
   if (!flowDir) {
     return;
@@ -171,7 +173,11 @@ export function writeFlowBuildInfo(
     }
   }
   try {
-    writeFileSync(join(flowDir, "build-info.json"), `${JSON.stringify(info, null, 2)}\n`);
+    writeContainedFlowFileAtomicSync(
+      workspaceRoot ?? flowDir,
+      join(flowDir, "build-info.json"),
+      `${JSON.stringify(info, null, 2)}\n`,
+    );
   } catch (e) {
     console.warn(`[flow.build] could not write build-info.json in ${flowDir}: ${(e as Error).message}`);
   }
@@ -179,12 +185,22 @@ export function writeFlowBuildInfo(
 
 export function writeTextFileAtomic(filePath: string, content: string): void {
   const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporaryPath, content, "utf8");
+  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
+  const fd = openSync(temporaryPath, flags);
+  try {
+    const bytes = Buffer.from(content, "utf8");
+    let written = 0;
+    while (written < bytes.length) {
+      written += writeSync(fd, bytes, written, bytes.length - written);
+    }
+  } finally {
+    closeSync(fd);
+  }
   try {
     renameSync(temporaryPath, filePath);
-  } catch {
-    copyFileSync(temporaryPath, filePath);
+  } catch (error) {
     rmSync(temporaryPath, { force: true });
+    throw error;
   }
 }
 
@@ -199,24 +215,31 @@ export function assertFlowSourceHash(flowPath: string, expectedHash: string | nu
 
 /** Append a dated correction to the flow's REVIEW.md (creating it if needed) so
  *  a config patch is recorded the same way a manual review note is. */
-export function appendReviewAmendment(flowDir: string, note: string, keys: string[]): void {
+export function appendReviewAmendment(
+  flowDir: string,
+  note: string,
+  keys: string[],
+  workspaceRoot?: string,
+): void {
   const reviewPath = join(flowDir, "REVIEW.md");
+  const root = workspaceRoot ?? flowDir;
   const date = new Date().toISOString().slice(0, 10);
   const line = `- ${date}: (config patch — ${keys.join(", ")}) ${note}\n`;
   try {
-    if (existsSync(reviewPath)) {
-      const body = readFileSync(reviewPath, "utf8");
+    const body = readContainedFlowFileSync(root, reviewPath);
+    if (body !== null) {
       const header = "## Amendments (authoritative — honour over/with FLOW.md)";
       if (body.includes(header)) {
         // Insert right after the Amendments header so newest config notes sit with the others.
         const updated = body.replace(header, `${header}\n${line.trimEnd()}`);
-        writeFileSync(reviewPath, updated);
+        writeContainedFlowFileAtomicSync(root, reviewPath, updated);
       } else {
-        writeFileSync(reviewPath, `${body.trimEnd()}\n\n${header}\n${line}`);
+        writeContainedFlowFileAtomicSync(root, reviewPath, `${body.trimEnd()}\n\n${header}\n${line}`);
       }
     } else {
       const flowName = flowDir.split(/[\\/]/).filter(Boolean).pop() ?? "flow";
-      writeFileSync(
+      writeContainedFlowFileAtomicSync(
+        root,
         reviewPath,
         `# Review — ${flowName}\n\n## Amendments (authoritative — honour over/with FLOW.md)\n${line}`,
       );
