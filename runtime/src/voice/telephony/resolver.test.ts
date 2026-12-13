@@ -175,18 +175,27 @@ describe("resolveTelephonyTurn: first turn", () => {
     expect(d.stampCallTurn).not.toHaveBeenCalled();
   });
 
-  it("lands the operator's own number in the agent's main chat", async () => {
-    const d = deps();
+  it("holds the operator's own number in a separate holding chat targeting main until PIN confirmation", async () => {
+    const d = deps({ readOwnerPin: vi.fn(async () => "482910") });
     const plan = await resolveTelephonyTurn({
       line,
       body: vapiBody({ call: { id: "vapi-2", type: "inboundPhoneCall", customer: { number: "+44 7400 123456" } } }),
       deps: d,
     });
-    expect(plan.kind === "turn" && plan.sessionKey).toBe("agent:main:main");
-    expect(d.startVoiceSession).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: "agent:main:main" }));
+    expect(plan.kind === "turn" && plan.sessionKey).toBe("agent:main:voice:vapi-2");
+    expect(d.startVoiceSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:voice:vapi-2",
+        metadata: expect.objectContaining({ ownerNumber: true, holdingTargetSessionKey: "agent:main:main" }),
+      }),
+    );
   });
 
   it("refuses a phone call into a chat that already has a live call, rather than merging", async () => {
+    const boundLine: PhoneLineRecord = {
+      ...line,
+      bindings: [{ number: "+447700900555", chat: "main" }],
+    };
     const d = deps({
       hasActiveVoiceCall: vi.fn(() => true),
       getVoiceSession: vi.fn((lookup: { sessionKey?: string; callId?: string }) =>
@@ -194,8 +203,8 @@ describe("resolveTelephonyTurn: first turn", () => {
       ),
     });
     const plan = await resolveTelephonyTurn({
-      line,
-      body: vapiBody({ call: { id: "vapi-3", customer: { number: "+447400123456" } } }),
+      line: boundLine,
+      body: vapiBody({ call: { id: "vapi-3", customer: { number: "+447700900555" } } }),
       deps: d,
     });
     expect(plan).toMatchObject({ kind: "refused", status: 409, code: "telephony_chat_busy" });

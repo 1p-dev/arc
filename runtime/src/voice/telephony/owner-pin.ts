@@ -117,7 +117,7 @@ export function validateOwnerPin(pin: unknown, operatorNumbers: readonly string[
     return { ok: false, reason: "PIN cannot be all the same digit." };
   }
   if (isStraightRun(trimmed)) {
-    return { ok: false, reason: "PIN cannot be a straight run like 123456 or 654321." };
+    return { ok: false, reason: "PIN cannot be a straight ascending or descending run of digits." };
   }
   if (sharesSixDigitsWithNumber(trimmed, operatorNumbers)) {
     return { ok: false, reason: "PIN cannot contain 6 consecutive digits from one of your operator numbers." };

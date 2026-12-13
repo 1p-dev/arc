@@ -114,8 +114,8 @@ describe("the call's chat exists before anything is written to it", () => {
       deps: r.deps,
     });
     expect(first.kind).toBe("turn");
-    expect(order[0]).toBe("chat:agent:main:main");
-    expect(order.indexOf("chat:agent:main:main")).toBeLessThan(order.indexOf("entry:mode-change"));
+    expect(order[0]).toBe("chat:agent:main:voice:call-S");
+    expect(order.indexOf("chat:agent:main:voice:call-S")).toBeLessThan(order.indexOf("entry:mode-change"));
     await resolveTelephonyTurn({ line, body: body("call-S", "https://c.vapi.ai/call-S/control"), deps: r.deps });
     expect(order.filter((step) => step.startsWith("chat:"))).toHaveLength(1);
   });
