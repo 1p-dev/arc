@@ -221,7 +221,8 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
         rpc,
         askAccess,
         readPool: (id) => (id === "client-x" ? CLIENT_X : undefined),
-        readProjectByIdOrName: (ref) => (ref === "proj-local-one" ? { id: "proj-local-one", name: "Example Org" } : null),
+        readProjectByIdOrName: (ref) =>
+          ref === "proj-local-one" ? { id: "proj-local-one", name: "Example Org" } : null,
       },
     );
 
@@ -286,7 +287,8 @@ describe("routing tool pool actions & cross-payer confirm guard", () => {
         },
         rpc,
         readPool: (id) => (id === "client-x" ? CLIENT_X : undefined),
-        readProjectByIdOrName: (ref) => (ref === "proj-local-one" ? { id: "proj-local-one", name: "Example Org" } : null),
+        readProjectByIdOrName: (ref) =>
+          ref === "proj-local-one" ? { id: "proj-local-one", name: "Example Org" } : null,
       },
     );
 
