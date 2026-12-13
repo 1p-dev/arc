@@ -451,7 +451,6 @@ describe("inbound_claim: the operator-reply observer (C1)", () => {
       channel: "whatsapp",
       content: "yes",
       conversationId: "441234@c.us",
-      senderId: "441234@c.us", // pii-ok
       messageId: freshMessageId(),
     })) as { handled: boolean };
 
@@ -1099,7 +1098,7 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
         channel,
         content: params.content,
         conversationId: "c-1",
-        senderId: "c-1",
+        senderId: "op-1",
         messageId: freshMessageId(),
         ...(params.replyTo ? { metadata: { replyToMessageId: params.replyTo } } : {}),
       },
@@ -1131,7 +1130,7 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
         status: "answered",
         answer: "yes, ship it",
         answeredVia: channel,
-        answeredFrom: { conversationId: "c-1", senderId: "c-1", sessionKey: conversationOf(channel) },
+        answeredFrom: { conversationId: "c-1", senderId: "op-1", sessionKey: conversationOf(channel) },
       });
       expect(delivered).toHaveLength(1);
       expect(delivered[0]).toMatchObject({ sessionKey: ASKING_CHAT, input: { type: "operator-request" } });
@@ -1395,7 +1394,7 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
         channel,
         content: value,
         conversationId: "c-1",
-        senderId: "c-1",
+        senderId: "op-1",
         messageId: freshMessageId(),
         metadata: { pressedMessageId },
       },
@@ -1414,7 +1413,7 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
         accountId: "default",
         callbackId: "cbq",
         conversationId: "c-1",
-        senderId: "c-1",
+        senderId: "op-1",
         isGroup: false,
         isForum: false,
         auth: { isAuthorizedSender: true },
@@ -2024,19 +2023,11 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
   // reference), against the id its send reported. Email is excluded under D-1211:
   // inbound mail never carries operator authority and cannot answer operator asks.
   const constructs = [
-    {
-      channel: "telegram",
-      target: { chat_id: "5551212" },
-      conversationId: "5551212",
-      senderId: "5551212",
-      sent: "10976",
-      replyTo: "10976",
-    },
+    { channel: "telegram", target: { chat_id: "5551212" }, conversationId: "5551212", sent: "10976", replyTo: "10976" },
     {
       channel: "slack",
       target: { user_id: "U0OPERATOR" },
       conversationId: "U0OPERATOR",
-      senderId: "U0OPERATOR",
       sent: "1790427078.000100",
       replyTo: "1790427078.000100",
     },
@@ -2044,7 +2035,6 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       channel: "whatsapp",
       target: { jid: "447700900123@s.whatsapp.net" },
       conversationId: "447700900123@s.whatsapp.net",
-      senderId: "447700900123@s.whatsapp.net",
       sent: "3EB0C431D5E5A2B4F1",
       replyTo: "3EB0C431D5E5A2B4F1",
     },
@@ -2052,7 +2042,6 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       channel: "discord",
       target: { user_id: "1100000000000000001" },
       conversationId: "user:1100000000000000001",
-      senderId: "1100000000000000001",
       sent: "1287654321098765432",
       replyTo: "1287654321098765432",
     },
@@ -2100,7 +2089,7 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
           channel: construct.channel,
           content: "yes",
           conversationId: construct.conversationId,
-          senderId: construct.senderId,
+          senderId: "op-1",
           messageId: freshMessageId(),
           metadata: { replyToMessageId: construct.replyTo },
         },

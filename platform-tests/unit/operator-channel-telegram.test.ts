@@ -74,7 +74,7 @@ describe("Telegram operator reply matcher", () => {
       channel: "telegram",
       accountId: "main",
       conversationId: "5551212",
-      senderId: "5551212",
+      senderId: "operator-1",
       replyToMessageId: "out-1",
       content: "yes, use A",
     });
@@ -84,7 +84,7 @@ describe("Telegram operator reply matcher", () => {
       requestId: first.requestId,
       kind: "answer",
       answer: "yes, use A",
-      senderRef: "5551212",
+      senderRef: "operator-1",
     });
   });
 
@@ -98,7 +98,6 @@ describe("Telegram operator reply matcher", () => {
       channel: "telegram",
       accountId: "main",
       conversationId: "5551212",
-      senderId: "5551212",
       content: "yes",
     });
 
@@ -106,7 +105,7 @@ describe("Telegram operator reply matcher", () => {
       matched: true,
       requestId: request.requestId,
       answer: "yes",
-      senderRef: "5551212",
+      senderRef: undefined,
     });
   });
 

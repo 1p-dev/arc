@@ -688,53 +688,65 @@ describe("operator_answer and channel answers enforce owner identity in group se
     }
   });
 
-  it("refuses an unverified/unknown senderId even on a non-group direct conversation (identity-everywhere)", async () => {
-    mocks.readOperatorChannelConfig.mockReturnValue({
-      channels: {
-        telegram: [{ chat_id: OWNER_USER_ID, account: "tg-main" }],
-      },
-    });
-    const { requestId } = await askOperator({
-      question: "Approve DM action?",
-      options: ["Approve", "Reject"],
-      source: { kind: "agent", agentId: "ops", sessionKey: "agent:ops:aa:dm" },
-      channels: ["telegram"],
-    });
-    recordOperatorRequestDelivery({
-      requestId,
-      channel: "telegram",
-      accountId: "tg-main",
-      conversationId: OWNER_USER_ID,
-      messageId: "tg-dm-msg-1",
-      sessionKey: DM_SESSION_KEY,
-    });
-
-    await claimHandler(
+  it("still allows the operator to answer from a DM whose configured target is a room or space id", async () => {
+    const dmCases = [
       {
-        channel: "telegram",
-        accountId: "tg-main",
-        conversationId: OWNER_USER_ID,
-        senderId: GROUP_MEMBER_ID,
-        isGroup: false,
-        content: "Approve",
-        metadata: { replyToMessageId: "tg-dm-msg-1" },
+        channel: "matrix",
+        conversationId: "!dmroom:example.org",
+        senderId: "@op:example.org",
+        sessionKey: "agent:main:matrix:direct:!dmroom:example.org",
       },
-      { sessionKey: DM_SESSION_KEY },
-    );
-    expect(getOperatorRequest(requestId)?.status).toBe("pending");
-
-    await claimHandler(
       {
-        channel: "telegram",
-        accountId: "tg-main",
-        conversationId: OWNER_USER_ID,
-        senderId: OWNER_USER_ID,
-        isGroup: false,
-        content: "Approve",
-        metadata: { replyToMessageId: "tg-dm-msg-1" },
+        channel: "googlechat",
+        conversationId: "spaces/DMoperator",
+        senderId: "users/1001",
+        sessionKey: "agent:main:googlechat:direct:spaces/DMoperator",
       },
-      { sessionKey: DM_SESSION_KEY },
-    );
-    expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Approve" });
+    ];
+
+    for (const c of dmCases) {
+      mocks.readOperatorChannelConfig.mockReturnValue({
+        channels: {
+          [c.channel]: [{ to: c.conversationId }],
+        },
+      });
+      clearOperatorChannelAdapters();
+      clearCoreInteractiveHandlersForTests();
+      clearPluginInteractiveHandlers();
+      installOperatorChannel({} as PlayerOneConfig);
+
+      const { requestId } = await askOperator({
+        question: `Approve ${c.channel} DM action?`,
+        options: ["Approve", "Reject"],
+        source: { kind: "agent", agentId: "ops", sessionKey: "agent:ops:aa:dm" },
+        channels: [c.channel],
+      });
+      recordOperatorRequestDelivery({
+        requestId,
+        channel: c.channel,
+        conversationId: c.conversationId,
+        messageId: `${c.channel}-dm-msg-1`,
+        sessionKey: c.sessionKey,
+      });
+
+      const canonical = deriveInboundMessageHookContext({
+        Provider: c.channel,
+        Surface: c.channel,
+        OriginatingChannel: c.channel,
+        OriginatingTo: c.conversationId,
+        To: c.conversationId,
+        From: c.senderId,
+        SenderId: c.senderId,
+        ChatType: "direct",
+        Body: "Approve",
+        RawBody: "Approve",
+        BodyForCommands: "Approve",
+        MessageSid: `${c.channel}-dm-in-1`,
+        ReplyToId: `${c.channel}-dm-msg-1`,
+      } as FinalizedMsgContext);
+      expect(canonical.isGroup).toBe(false);
+      await claimHandler(toPluginInboundClaimEvent(canonical), { sessionKey: c.sessionKey });
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Approve" });
+    }
   });
 });

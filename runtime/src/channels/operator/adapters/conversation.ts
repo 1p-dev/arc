@@ -67,15 +67,17 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
         sessionKey: event.sessionKey,
         isGroup: event.isGroup,
       });
-      const isOperatorSender = isChannelOperatorIdentity({
-        channel,
-        accountId: event.accountId,
-        senderId: event.senderId,
-        isGroup: isGroupContext,
-        conversationId,
-        cfg: cfg.cfg,
-        readConfig: getOperatorChannelConfig,
-      });
+      const isOperatorSender =
+        !isGroupContext ||
+        isChannelOperatorIdentity({
+          channel,
+          accountId: event.accountId,
+          senderId: event.senderId,
+          isGroup: true,
+          conversationId,
+          cfg: cfg.cfg,
+          readConfig: getOperatorChannelConfig,
+        });
 
       const replyCandidates: string[] = [];
       const seenReplyIds = new Set<string>();

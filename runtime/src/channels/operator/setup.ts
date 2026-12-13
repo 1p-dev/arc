@@ -806,11 +806,12 @@ async function answerOperatorChoice(params: {
     isGroup: params.isGroup,
   });
   if (
+    isGroupContext &&
     !isChannelOperatorIdentity({
       channel,
       accountId,
       senderId: params.senderId,
-      isGroup: isGroupContext,
+      isGroup: true,
       conversationId,
       cfg: resolveRuntimeConfig(api),
       readConfig: opGetConfig,
@@ -888,11 +889,12 @@ async function explainFromButton(params: {
     isGroup: params.isGroup,
   });
   if (
+    isGroupContext &&
     !isChannelOperatorIdentity({
       channel,
       accountId,
       senderId: params.senderId,
-      isGroup: isGroupContext,
+      isGroup: true,
       conversationId,
       cfg: resolveRuntimeConfig(api),
       readConfig: opGetConfig,

@@ -628,7 +628,6 @@ describe("operator-channel: safe reply correlation", () => {
     const result = await createConversationReplyAdapter({ channel: "whatsapp" }).onInbound({
       channel: "whatsapp",
       conversationId: "447700900123@s.whatsapp.net",
-      senderId: "447700900123@s.whatsapp.net",
       content: "yes",
     });
 
@@ -636,7 +635,7 @@ describe("operator-channel: safe reply correlation", () => {
       matched: true,
       requestId: request.requestId,
       answer: "yes",
-      senderRef: "447700900123@s.whatsapp.net",
+      senderRef: undefined,
     });
   });
 });
