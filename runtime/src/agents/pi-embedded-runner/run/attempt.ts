@@ -35,7 +35,6 @@ import {
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
 import { withoutOperatorDeviceEntries } from "../../../infra/sidekick-session-lines.js";
-import { neutraliseLegacyUserPromptResponseMarkers } from "../../tools/user-prompt-verify.js";
 import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
@@ -182,6 +181,7 @@ import { normalizeToolName } from "../../tool-policy.js";
 import { turnCanUnmask } from "../../tool-result-mask/mask.js";
 import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
 import { resolveTurnToolDispatch, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
+import { neutraliseLegacyUserPromptResponseMarkers } from "../../tools/user-prompt-verify.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type UsageLike } from "../../usage.js";

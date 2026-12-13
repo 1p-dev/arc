@@ -12,7 +12,6 @@ import { getTailPreCompactionMetadata } from "../../sessions/session-manager-tai
 import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
 import { toolResultNotesForModel } from "../../sessions/tool-result-note.js";
 import { neutraliseUiResponseMarkersForModel } from "../../ui-cards/model-context.js";
-import { neutraliseLegacyUserPromptResponseMarkers } from "../tools/user-prompt-verify.js";
 import { prepareRemoteLiveVoiceMessagesForModel } from "../../voice/remote-live-voice.js";
 import type { ResolvedProviderAuth } from "../model-auth.js";
 import { resolveImageSanitizationLimits } from "../model-image-limits.js";
@@ -32,6 +31,7 @@ import {
   sanitizeToolUseResultPairing,
 } from "../session-transcript-repair.js";
 import { prepareSystemMessagesForModel } from "../system-message-context.js";
+import { neutraliseLegacyUserPromptResponseMarkers } from "../tools/user-prompt-verify.js";
 import type { TranscriptPolicy } from "../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import { makeZeroUsageSnapshot, normalizeUsage, type AssistantUsageSnapshot, type UsageLike } from "../usage.js";

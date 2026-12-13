@@ -358,7 +358,10 @@ function buildMarkedCompactionSource(params: {
   }
 
   const historyMessages = withoutExcludedCompactionMessages(params.preparation.messagesToSummarize);
-  const expectedMessages = [...historyMessages, ...withoutExcludedCompactionMessages(params.preparation.turnPrefixMessages)];
+  const expectedMessages = [
+    ...historyMessages,
+    ...withoutExcludedCompactionMessages(params.preparation.turnPrefixMessages),
+  ];
   if (sources.length !== expectedMessages.length) {
     return { ok: false, reason: "preparation_entry_count_mismatch" };
   }

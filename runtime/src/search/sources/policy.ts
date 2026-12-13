@@ -113,7 +113,13 @@ export function chatSearchScope(agentId: string, projectId?: string) {
     ? contextSourceResourceScope(projectScope)
     : buildContextSearchResourceScope(undefined, agentId);
   const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
-  return { registeredSources, projectScope, resourceScope, resourceSnapshot, own: ownSearchableSourceIds(resourceSnapshot) };
+  return {
+    registeredSources,
+    projectScope,
+    resourceScope,
+    resourceSnapshot,
+    own: ownSearchableSourceIds(resourceSnapshot),
+  };
 }
 
 /**
