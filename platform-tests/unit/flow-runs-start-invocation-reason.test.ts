@@ -9,6 +9,7 @@ import { startFlowRuntimeLocalBridge } from "../../runtime/src/flowdown/runtime/
 import { getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
 import {
   createFlowRuntimeHandlers,
+  gatewayRuntimeParams,
   registerFlowRuntimeGateway,
 } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 import {
@@ -22,6 +23,7 @@ import {
   getOrchestrationDb,
 } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { createProject, ensureEntityLinked, flowProjectEntityId } from "../../runtime/src/projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../runtime/src/projects/types.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 
 // #582. The runtime documents `PLAYER_ONE_INVOCATION_REASON=direct` for a start of
@@ -447,14 +449,20 @@ describe("a caller's own artifact is for the owner only (T-1208)", () => {
   it("still runs a sealed build for a caller that may not bring an artifact", async () => {
     const dir = writeReasonArtifact();
     const call = makeApi();
+    const sealedProj = createProject({ name: "Sealed Caller Project" });
     const build = createFlowBuild({
       workspaceId: "ws",
       flowName: "entry",
       flowPath: "flows/x/FLOW.md",
+      executionProjectId: sealedProj.id,
       artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir },
       status: "built",
     } as any);
-    for (const client of [clients["a non-owner API key"], clients["a WRITE-scope device that is no owner's app"]]) {
+    const appInSealedProj = {
+      connect: { client: { id: "arc-app" }, scopes: WRITE_ONLY },
+      internal: { app: { ...outsideApp, scopeProjectId: sealedProj.id } },
+    };
+    for (const client of [clients["a non-owner API key"], appInSealedProj]) {
       const res = await call(
         "flow.runs.start",
         { workspaceId: "ws", flowName: "entry", buildId: build.id, input: {} },
@@ -572,9 +580,16 @@ describe("a caller's own artifact is for the owner only (T-1208)", () => {
       expect(out.configPath).toBe(nodePath.join(flowDir, "bindings.json"));
     }
 
-    // Even when flowPath itself points outside the workspace (e.g. an owner-supplied traversal or absolute path),
-    // resolveFlowConfigPath confines bindings.json inside wsDir and returns null.
-    for (const escapingPath of ["../outside-secret/FLOW.md", nodePath.join(outsideDir, "FLOW.md")]) {
+    // Even when flowPath itself points outside the workspace (e.g. an owner-supplied traversal,
+    // absolute path, or a symlink inside the workspace pointing outside), resolveFlowConfigPath
+    // confines bindings.json inside wsDir and returns null.
+    const symlinkFlowDir = nodePath.join(wsDir, "flows", "symlinked");
+    nodeFs.symlinkSync(outsideDir, symlinkFlowDir, "dir");
+    for (const escapingPath of [
+      "../outside-secret/FLOW.md",
+      nodePath.join(outsideDir, "FLOW.md"),
+      "flows/symlinked/FLOW.md",
+    ]) {
       const escapedRes = await call("flow.runs.start", {
         workspaceId: "ws-cfg",
         flowName: "escape",
@@ -699,5 +714,95 @@ describe("a caller's own artifact is for the owner only (T-1208)", () => {
     );
     expect(okLegacyProj.ok).toBe(true);
     await waitFor(() => getRun(okLegacyProj.payload.run.id)?.status === "completed");
+
+    // F8: outside app in projB cannot start a legacy build linked only to projA, even with no projectId.
+    const appInBLegacyA = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "legacy", buildId: legacyBuild.id, input: {} },
+      appInB,
+    );
+    expect(appInBLegacyA.ok).toBe(false);
+    expect(String(appInBLegacyA.payload?.message)).toMatch(/^flow_project_not_allowed:/);
+
+    // F6: on a legacy build linked to [projA, projB], outside app in projA cannot request projB.
+    ensureEntityLinked("flow", flowProjectEntityId("ws", "legacy-ab"), [projA.id, projB.id]);
+    const legacyABBuild = createFlowBuild({
+      workspaceId: "ws",
+      flowName: "legacy-ab",
+      flowPath: "flows/legacy-ab/FLOW.md",
+      artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir },
+      status: "built",
+    } as any);
+    const appInARequestsB = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "legacy-ab", buildId: legacyABBuild.id, projectId: projB.id, input: {} },
+      appInA,
+    );
+    expect(appInARequestsB.ok).toBe(false);
+    expect(String(appInARequestsB.payload?.message)).toMatch(/^flow_project_not_allowed:/);
+
+    const appInARequestsA = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "legacy-ab", buildId: legacyABBuild.id, projectId: projA.id, input: {} },
+      appInA,
+    );
+    expect(appInARequestsA.ok).toBe(true);
+    await waitFor(() => getRun(appInARequestsA.payload.run.id)?.status === "completed");
+    expect(getRun(appInARequestsA.payload.run.id)?.projectId).toBe(projA.id);
+
+    // P2: legacy unlinked build (no executionProjectId, no flow memberships) refuses an outside app
+    // scoped to projA instead of falling back to DEFAULT_PROJECT_ID, while an outside app scoped
+    // to DEFAULT_PROJECT_ID and a non-owner API key keep working.
+    const unlinkedLegacyBuild = createFlowBuild({
+      workspaceId: "ws",
+      flowName: "legacy-unlinked",
+      flowPath: "flows/legacy-unlinked/FLOW.md",
+      artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir },
+      status: "built",
+    } as any);
+    const appInDefault = {
+      connect: { client: { id: "arc-app" }, scopes: WRITE_ONLY },
+      internal: { app: { ...outsideApp, scopeProjectId: DEFAULT_PROJECT_ID } },
+    };
+
+    const appInAUnlinked = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "legacy-unlinked", buildId: unlinkedLegacyBuild.id, input: {} },
+      appInA,
+    );
+    expect(appInAUnlinked.ok).toBe(false);
+    expect(String(appInAUnlinked.payload?.message)).toMatch(/^flow_project_not_allowed:/);
+
+    const appInDefaultUnlinked = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "legacy-unlinked", buildId: unlinkedLegacyBuild.id, input: {} },
+      appInDefault,
+    );
+    expect(appInDefaultUnlinked.ok).toBe(true);
+    await waitFor(() => getRun(appInDefaultUnlinked.payload.run.id)?.status === "completed");
+    expect(getRun(appInDefaultUnlinked.payload.run.id)?.projectId).toBe(DEFAULT_PROJECT_ID);
+
+    // Non-owner API key keeps #1140's Default Project fallback on an unlinked legacy build,
+    // and F12: a forged `__appProjectId` from an API key is stripped by gatewayRuntimeParams.
+    const stripped = gatewayRuntimeParams(
+      { workspaceId: "ws", flowName: "legacy-unlinked", __appProjectId: projA.id },
+      clients["a non-owner API key"] as any,
+    );
+    expect("__appProjectId" in stripped).toBe(false);
+
+    const apiKeyForgedAppProj = await call(
+      "flow.runs.start",
+      {
+        workspaceId: "ws",
+        flowName: "legacy-unlinked",
+        buildId: unlinkedLegacyBuild.id,
+        __appProjectId: projA.id,
+        input: {},
+      },
+      clients["a non-owner API key"],
+    );
+    expect(apiKeyForgedAppProj.ok).toBe(true);
+    await waitFor(() => getRun(apiKeyForgedAppProj.payload.run.id)?.status === "completed");
+    expect(getRun(apiKeyForgedAppProj.payload.run.id)?.projectId).toBe(DEFAULT_PROJECT_ID);
   });
 });

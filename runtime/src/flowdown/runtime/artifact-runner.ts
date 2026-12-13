@@ -2322,6 +2322,12 @@ function resolveFlowConfigPath(workspaceId: string, flowPath: string, smokeMode:
     : "";
 
   const workspaceRoot = nodePath.resolve(workspaceLocalPath);
+  let realWorkspaceRoot: string;
+  try {
+    realWorkspaceRoot = nodeFs.realpathSync(workspaceRoot);
+  } catch {
+    return null;
+  }
   const candidates = smokeMode ? ["bindings.smoke.json", "bindings.json"] : ["bindings.json"];
   for (const filename of candidates) {
     const absolute = nodePath.resolve(workspaceRoot, flowDir, filename);
@@ -2332,7 +2338,11 @@ function resolveFlowConfigPath(workspaceId: string, flowPath: string, smokeMode:
     }
     try {
       if (nodeFs.existsSync(absolute)) {
-        return absolute;
+        const realCandidate = nodeFs.realpathSync(absolute);
+        if (!isWithin(realWorkspaceRoot, realCandidate)) {
+          continue;
+        }
+        return realCandidate;
       }
     } catch {
       // fall through to next candidate

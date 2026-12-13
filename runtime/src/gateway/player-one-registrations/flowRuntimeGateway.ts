@@ -1422,7 +1422,7 @@ function resolveNonOwnerFlowProjectId(params: {
     }
     return requestedProjectId;
   }
-  if (appProjectId && memberships.length > 0) {
+  if (appProjectId) {
     if (!allowedProjects.includes(appProjectId)) {
       throw new Error("flow_project_not_allowed: caller may not start a flow outside its project.");
     }
