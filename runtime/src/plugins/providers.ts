@@ -1683,13 +1683,15 @@ export type RouterPluginScope = {
   pluginIds: string[];
   /** Subset of `pluginIds` whose manifest origin is `"bundled"`. */
   bundledIds: string[];
+  /** Subset of `pluginIds` loaded from the root-owned operator-extensions folder. */
+  operatorIds?: string[];
   /**
-   * True when `provider` is curated or owned by any bundled plugin, so core
-   * forbids non-bundled plugins from hooking it.
+   * True when `provider` is curated or owned by any bundled or operator plugin,
+   * so core forbids ordinary non-bundled tenant plugins from hooking it.
    */
   bundledOnly: boolean;
   /**
-   * Canonical bundled router provider id when an uncurated, unowned named
+   * Canonical trusted router provider id when an uncurated, unowned named
    * instance (`providers.db` row with `id !== type`) delegated through its
    * stored `type`. Undefined for direct provider matches.
    */
@@ -1725,14 +1727,19 @@ function pluginDeclaresRouterCapability(
 
 /**
  * Manifest-scoped lookup for router-provider hooks (`wireBaseUrls`,
- * `enrichDiscoveredModels`, `probeRouterCapabilities`):
- * - Curated providers and providers owned by any bundled plugin can ONLY be
- *   hooked by a bundled plugin declaring the matching `providerRouter` flag;
- *   non-bundled plugins are never allowed to claim them.
- * - Bundled plugins without the matching `providerRouter` flag are skipped
- *   without loading JS.
- * - Non-bundled plugins owning an uncurated, non-bundled provider stay eligible
- *   only when enabled in config.
+ * `enrichDiscoveredModels`, `probeRouterCapabilities`, `describeUpstreams`,
+ * `perKeyModels`):
+ * - Curated providers and providers owned by any bundled or operator plugin can
+ *   ONLY be hooked by a bundled plugin or a discovery-marked operator extension
+ *   (`operatorExtension === true`, set only by root-owned operator discovery)
+ *   that declares the provider in `providers` and the matching `providerRouter`
+ *   flag; ordinary non-bundled tenant plugins are never allowed to claim them.
+ * - Bundled and operator plugins without the matching `providerRouter` flag are
+ *   skipped without loading JS.
+ * - An operator extension with the same plugin id or `providerReplaces`
+ *   supersedes a bundled plugin for that provider.
+ * - Non-bundled tenant plugins owning an uncurated, non-bundled, non-operator
+ *   provider stay eligible only when enabled in config.
  */
 export function resolveRouterPluginScopeForCapability(params: {
   provider: string;
@@ -1752,21 +1759,31 @@ export function resolveRouterPluginScopeForCapability(params: {
   });
   const isCurated =
     curatedProviderFileId(params.provider) !== undefined || curatedProviderFileId(normalizedProvider) !== undefined;
-  const isBundledOwned = registry.plugins.some(
-    (plugin) =>
-      plugin.origin === "bundled" &&
-      plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider),
+  const operatorPluginIds = new Set(
+    registry.plugins.filter((plugin) => plugin.operatorExtension === true).map((plugin) => plugin.id),
   );
-  const bundledOnly = isCurated || isBundledOwned;
+  const operatorReplaced = registry.plugins.some((plugin) => pluginReplacesProvider(plugin, normalizedProvider));
+  const isBundledOwned = registry.plugins.some(
+    (plugin) => plugin.origin === "bundled" && pluginOwnsProvider(plugin, normalizedProvider),
+  );
+  const isOperatorOwned = registry.plugins.some(
+    (plugin) => plugin.operatorExtension === true && pluginOwnsProvider(plugin, normalizedProvider),
+  );
+  const bundledOnly = isCurated || isBundledOwned || isOperatorOwned;
   const effectiveConfig = params.config !== undefined ? params.config : resolveEffectiveManifestConfig();
   const normalizedPluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
 
   const matched = registry.plugins.filter((plugin) => {
-    const ownsProvider = plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedProvider);
-    if (!ownsProvider) {
+    if (!pluginOwnsProvider(plugin, normalizedProvider)) {
       return false;
     }
+    if (plugin.operatorExtension === true) {
+      return pluginDeclaresRouterCapability(plugin, normalizedProvider, params.capability);
+    }
     if (plugin.origin === "bundled") {
+      if (operatorPluginIds.has(plugin.id) || operatorReplaced) {
+        return false;
+      }
       return pluginDeclaresRouterCapability(plugin, normalizedProvider, params.capability);
     }
     if (bundledOnly) {
@@ -1777,9 +1794,11 @@ export function resolveRouterPluginScopeForCapability(params: {
   if (matched.length === 0) {
     // Named multi-instance router rows (e.g. a second router connection in
     // providers.db whose `id` differs from its `type`): fail closed unless
-    // `provider` is neither curated nor owned by any bundled/manifest plugin
-    // AND the stored `type` names a bundled plugin declaring `providerRouter`.
-    if (bundledOnly) {
+    // `provider` is neither curated nor owned by any bundled/operator/manifest
+    // plugin AND the stored `type` names a bundled or operator plugin declaring
+    // `providerRouter` for that type.
+    const isAnyManifestOwned = registry.plugins.some((plugin) => pluginOwnsProvider(plugin, normalizedProvider));
+    if (bundledOnly || isAnyManifestOwned) {
       return undefined;
     }
     const storedType = readStoredProviderTypeFailClosed(params.provider);
@@ -1790,19 +1809,36 @@ export function resolveRouterPluginScopeForCapability(params: {
     if (!normalizedType || normalizedType === normalizedProvider) {
       return undefined;
     }
-    const typeMatched = registry.plugins.filter(
-      (plugin) =>
-        plugin.origin === "bundled" &&
-        plugin.providers.some((providerId) => normalizeProviderId(providerId) === normalizedType) &&
-        pluginDeclaresRouterCapability(plugin, normalizedType, params.capability),
-    );
+    const typeOperatorReplaced = registry.plugins.some((plugin) => pluginReplacesProvider(plugin, normalizedType));
+    const typeMatched = registry.plugins.filter((plugin) => {
+      if (!pluginOwnsProvider(plugin, normalizedType)) {
+        return false;
+      }
+      if (plugin.operatorExtension === true) {
+        return pluginDeclaresRouterCapability(plugin, normalizedType, params.capability);
+      }
+      if (plugin.origin === "bundled") {
+        if (operatorPluginIds.has(plugin.id) || typeOperatorReplaced) {
+          return false;
+        }
+        return pluginDeclaresRouterCapability(plugin, normalizedType, params.capability);
+      }
+      return false;
+    });
     if (typeMatched.length === 0) {
       return undefined;
     }
-    const bundledTypeIds = [...new Set(typeMatched.map((plugin) => plugin.id))].toSorted((a, b) => a.localeCompare(b));
+    const typePluginIds = [...new Set(typeMatched.map((plugin) => plugin.id))].toSorted((a, b) => a.localeCompare(b));
+    const bundledTypeIds = [
+      ...new Set(typeMatched.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
+    ].toSorted((a, b) => a.localeCompare(b));
+    const operatorTypeIds = [
+      ...new Set(typeMatched.filter((plugin) => plugin.operatorExtension === true).map((plugin) => plugin.id)),
+    ].toSorted((a, b) => a.localeCompare(b));
     return {
-      pluginIds: bundledTypeIds,
+      pluginIds: typePluginIds,
       bundledIds: bundledTypeIds,
+      ...(operatorTypeIds.length > 0 ? { operatorIds: operatorTypeIds } : {}),
       bundledOnly: true,
       effectiveProvider: normalizedType,
     };
@@ -1811,7 +1847,15 @@ export function resolveRouterPluginScopeForCapability(params: {
   const bundledIds = [
     ...new Set(matched.filter((plugin) => plugin.origin === "bundled").map((plugin) => plugin.id)),
   ].toSorted((a, b) => a.localeCompare(b));
-  return { pluginIds, bundledIds, bundledOnly };
+  const operatorIds = [
+    ...new Set(matched.filter((plugin) => plugin.operatorExtension === true).map((plugin) => plugin.id)),
+  ].toSorted((a, b) => a.localeCompare(b));
+  return {
+    pluginIds,
+    bundledIds,
+    ...(operatorIds.length > 0 ? { operatorIds } : {}),
+    bundledOnly,
+  };
 }
 
 export function resolveCatalogueHookPluginIds(params: {

@@ -9,10 +9,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { stripFrontmatter } from "../../agents/prompt/file-blocks.js";
+import { normalizeProviderId } from "../../agents/provider-id.js";
+import type { ProviderRouterCapabilities } from "../../agents/providers/router-provider.types.js";
 import type { OperatorToolRole } from "../../agents/tools/policy/operator-tool-roles.js";
 import { isWithin } from "../../canon/paths.js";
 import { PLAYER_ONE_PLUGIN_MANIFEST_FILENAME } from "../../canon/plugin-manifest-filename.js";
 import { satisfiesSemverRange } from "../../infra/semver-range.js";
+import { normalizeProviderRouter } from "../manifest.js";
 import { FORCE_LOAD_ADD_PREFIX, type OperatorForceLoad, parseOperatorExtensionManifest } from "./manifest.js";
 import { operatorSkillLegs } from "./skills.js";
 import { checkOperatorFolder, checkPackageTree } from "./trust.js";
@@ -58,6 +61,15 @@ export type OperatorExtension = {
   skillDataDir: string | null;
   /** The package carries an entry module, which the plugin loader loads as an operator plugin. */
   hasCode: boolean;
+  /** Provider ids declared in `1p.plugin.json` `providers`. */
+  providers?: string[];
+  /** Provider ids declared in `1p.plugin.json` `providerReplaces`. */
+  providerReplaces?: string[];
+  /**
+   * Router capabilities declared in `1p.plugin.json` `providerRouter`,
+   * filtered strictly to providers declared in `providers`.
+   */
+  providerRouter?: Record<string, ProviderRouterCapabilities>;
   /** The roles its manifest grants the code's tools to; undefined means every operator tool role. */
   toolRoles?: OperatorToolRole[];
   /** The package's own config.json for its code, when it ships one. Tenant plugin config never applies. */
@@ -243,6 +255,27 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
   // Lexical is enough: the trust walk refused every symlink in the package.
   const hasDir = (name: string) =>
     tree.files.some((file) => isWithin(path.join(root, name), path.join(root, file), { realpath: false }));
+  const rawRecord = raw as Record<string, unknown>;
+  const providers = Array.isArray(rawRecord.providers)
+    ? rawRecord.providers.map((entry) => (typeof entry === "string" ? entry.trim() : "")).filter(Boolean)
+    : [];
+  const providerReplaces = Array.isArray(rawRecord.providerReplaces)
+    ? rawRecord.providerReplaces.map((entry) => (typeof entry === "string" ? entry.trim() : "")).filter(Boolean)
+    : [];
+  const declaredProviderKeys = new Set(providers.map((providerId) => normalizeProviderId(providerId)).filter(Boolean));
+  const rawProviderRouter = normalizeProviderRouter(rawRecord.providerRouter);
+  let providerRouter: Record<string, ProviderRouterCapabilities> | undefined;
+  if (rawProviderRouter && declaredProviderKeys.size > 0) {
+    const filtered: Record<string, ProviderRouterCapabilities> = {};
+    for (const [providerId, caps] of Object.entries(rawProviderRouter)) {
+      if (declaredProviderKeys.has(normalizeProviderId(providerId))) {
+        filtered[providerId] = caps;
+      }
+    }
+    if (Object.keys(filtered).length > 0) {
+      providerRouter = filtered;
+    }
+  }
   return {
     ok: true,
     pkg: {
@@ -255,6 +288,9 @@ function loadPackage(root: string, opts: LoadOptions): PackageVerdict {
       skillsDir: hasDir(SKILLS_DIR) ? path.join(root, SKILLS_DIR) : null,
       skillDataDir: hasDir(SKILL_DATA_DIR) ? path.join(root, SKILL_DATA_DIR) : null,
       hasCode: tree.files.some((file) => CODE_ENTRY.test(file)),
+      ...(providers.length > 0 ? { providers } : {}),
+      ...(providerReplaces.length > 0 ? { providerReplaces } : {}),
+      ...(providerRouter ? { providerRouter } : {}),
       ...(toolRoles ? { toolRoles } : {}),
       config,
       rangeChecked,

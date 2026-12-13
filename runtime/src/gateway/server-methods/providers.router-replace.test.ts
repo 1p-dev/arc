@@ -246,12 +246,13 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       baseUrl: `${routerA.baseUrl}/v1`,
     });
 
-    // Second connect without acknowledgeReplace stops before linking the new Vault item.
+    // Second connect to a DIFFERENT router address without acknowledgeReplace stops before linking the new Vault item.
     const second = await captureKey("Router key beta", KEY_TWO);
+    const otherRouterUrl = "http://127.0.0.1:19417";
     const [ok2, , err2] = await call(
       "providers.connect",
       {
-        provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+        provider: { id: "cliproxy", type: "cliproxy", baseUrl: otherRouterUrl },
         credentialRef: second.ref,
         projectId: "project-a",
         requestedBy: "main",
@@ -269,6 +270,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       keyLabel: "Router key alpha",
       isMintedKey: false,
       managementKeyLinked: false,
+      sameRouter: false,
     });
     expect(typeof confirm.fingerprint).toBe("string");
     // Secrets never leak into confirm facts or error text.
@@ -283,11 +285,11 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     const storeAfterRefusal = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
     expect((storeAfterRefusal.profiles["cliproxy:default"] as { keyRef?: VaultRef }).keyRef?.id).toBe(first.id);
 
-    // Wrong fingerprint is also refused.
+    // Wrong fingerprint is also refused on a different router address.
     const [badFpOk, , badFpErr] = await call(
       "providers.connect",
       {
-        provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+        provider: { id: "cliproxy", type: "cliproxy", baseUrl: otherRouterUrl },
         credentialRef: second.ref,
         projectId: "project-a",
         requestedBy: "main",
@@ -469,24 +471,20 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       virtualAuth: `Bearer ${KEY_ONE}`,
     });
 
-    // Confirmed replace with KEY_TWO on the same router.
-    const [, getPayload] = await call("providers.get", { id: "cliproxy" }, operatorClient);
-    const fingerprint = (getPayload as { replaceConfirm?: { fingerprint?: string } }).replaceConfirm?.fingerprint;
-    expect(fingerprint).toBeTruthy();
-
+    // Same-router save rotates KEY_TWO in place without needing acknowledgeReplace (T-1212 PR 2).
     const second = await captureKey("Router key beta", KEY_TWO);
-    const [ok2] = await call(
+    const [ok2, payload2] = await call(
       "providers.connect",
       {
         provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
         credentialRef: second.ref,
         projectId: "project-a",
         requestedBy: "main",
-        acknowledgeReplace: fingerprint,
       },
       operatorClient,
     );
     expect(ok2).toBe(true);
+    expect(payload2).toMatchObject({ ok: true, rotated: true, profileId: "cliproxy:default" });
 
     // Immediately after replace (no manual flush or adapter sync): very next wire request carries KEY_TWO.
     const after = await probeDirectAndVirtual();

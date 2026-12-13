@@ -4,12 +4,15 @@ import { shortAddress } from "@/components/provider-detail/account-facts";
  * Facts returned by `providers.get` / `providers.connect` when a CLIProxyAPI connection
  * already exists and replacing it requires a one-time confirmation (T-1212).
  */
+export type RouterClientKeyKind = "minted" | "pasted" | "inline";
+
 export interface RouterReplaceConfirmFacts {
   provider: string;
   existingProfileId: string;
   existingBaseUrl?: string;
   keyLabel: string;
   keyLastChars?: string;
+  clientKeyKind?: RouterClientKeyKind;
   isMintedKey: boolean;
   managementKeyLinked: boolean;
   syncedAccountCount: number;
@@ -45,6 +48,9 @@ export function parseRouterReplaceConfirmFacts(raw: unknown): RouterReplaceConfi
     keyLabel: f.keyLabel,
     ...(typeof f.keyLastChars === "string" && f.keyLastChars.trim()
       ? { keyLastChars: f.keyLastChars.trim() }
+      : {}),
+    ...(f.clientKeyKind === "minted" || f.clientKeyKind === "pasted" || f.clientKeyKind === "inline"
+      ? { clientKeyKind: f.clientKeyKind }
       : {}),
     isMintedKey: f.isMintedKey,
     managementKeyLinked: f.managementKeyLinked,

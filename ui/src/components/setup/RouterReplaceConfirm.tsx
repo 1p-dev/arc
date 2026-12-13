@@ -85,15 +85,24 @@ export function RouterReplaceConfirm({
         </div>
       </Notice>
 
-      {facts.isMintedKey ? (
-        <p className="text-sm leading-relaxed text-muted-foreground" data-router-replace-rotation-hint>
-          For the same router, ask your agent to rotate the key in place with{" "}
-          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
-            providers connect_router (rotate: true)
-          </code>{" "}
-          to keep places and billing intact.
-        </p>
-      ) : null}
+      <p className="text-sm leading-relaxed text-muted-foreground" data-router-replace-rotation-hint>
+        {facts.isMintedKey ? (
+          <>
+            To rotate the client key on the same router without losing places, order, or billing, keep the same router
+            address, use <strong className="font-medium text-foreground">Rotate client key</strong> in Router Settings,
+            or run{" "}
+            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+              providers connect_router (rotate: true)
+            </code>
+            .
+          </>
+        ) : (
+          <>
+            To rotate the client key on the same router without losing places, order, or billing, enter the same router
+            address or use <strong className="font-medium text-foreground">Change key</strong> in Router Settings.
+          </>
+        )}
+      </p>
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
         <Button

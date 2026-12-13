@@ -984,6 +984,22 @@ export function ConnectedProviderDetailModal({
         settingOwnerBilling={settingOwnerBilling}
         settingOwnerBillingModel={settingOwnerBillingModel}
         showRouterPanelControls={!isVia && (row?.routerType === "cliproxy" || isCliProxyRouterProviderId(row?.provider ?? providerId))}
+        onChangeRouterKey={
+          !isVia && isProfile
+            ? () =>
+                setAddOpening({
+                  step: "connect",
+                  providerId: row?.provider ?? providerId,
+                  profileId,
+                  ...(row?.baseUrl ? { address: { current: row.baseUrl } } : {}),
+                  rotateKey: true,
+                })
+            : undefined
+        }
+        onRouterKeyRotated={() => {
+          void loadAccount();
+          notifyAfterChange();
+        }}
         routerType={isVia ? undefined : row?.routerType}
         statusBadge={statusBadge}
         actions={actions}
