@@ -97,12 +97,12 @@ type HTTPPolicy struct {
 	PublicTargets            []HTTPPublicTarget      `json:"publicTargets,omitempty"`
 	TokenFreeLinks           []HTTPTokenFreeLinkRule `json:"tokenFreeLinks,omitempty"`
 	Injection                HTTPInjection           `json:"injection"`
-	EnvAliases               []string           `json:"envAliases"`
-	AllowPrivateNetwork      bool               `json:"allowPrivateNetwork"`
-	AllowSameOriginRedirects bool               `json:"allowSameOriginRedirects"`
-	MaxRequestBytes          int64              `json:"maxRequestBytes"`
-	MaxResponseBytes         int64              `json:"maxResponseBytes"`
-	ResponseMode             string             `json:"responseMode"`
+	EnvAliases               []string                `json:"envAliases"`
+	AllowPrivateNetwork      bool                    `json:"allowPrivateNetwork"`
+	AllowSameOriginRedirects bool                    `json:"allowSameOriginRedirects"`
+	MaxRequestBytes          int64                   `json:"maxRequestBytes"`
+	MaxResponseBytes         int64                   `json:"maxResponseBytes"`
+	ResponseMode             string                  `json:"responseMode"`
 }
 
 // SSHPolicy deliberately describes one SSH authority. It is not a generic
