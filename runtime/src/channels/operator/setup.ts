@@ -28,8 +28,10 @@
  * owns that design and deletes the call.
  */
 
+import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
+import { isChannelOperatorIdentity } from "../../infra/exec-approval-chat-approver.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
 import { registerCoreButtonPressHandler, type CoreButtonPress } from "../../plugins/interactive.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
@@ -296,6 +298,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             conversationId: typeof event.conversationId === "string" ? event.conversationId : "",
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+            isGroup: event?.isGroup === true,
           });
           return { handled: true };
         }
@@ -310,6 +313,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             conversationId: typeof event.conversationId === "string" ? event.conversationId : "",
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+            isGroup: event?.isGroup === true,
           });
           return { handled: true };
         }
@@ -333,6 +337,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             : (opGetAdapter(channel) ??
               createConversationReplyAdapter({
                 channel,
+                cfg: resolveRuntimeConfig(api),
                 log: {
                   info: (message) => api.logger.info(`[operator-channel/${channel}] ${message}`),
                 },
@@ -655,6 +660,14 @@ async function safePressFeedback(
   }
 }
 
+function resolveRuntimeConfig(api: PlayerOnePluginApi): PlayerOneConfig | undefined {
+  try {
+    return api.runtime?.config?.loadConfig?.() ?? api.config;
+  } catch {
+    return api.config;
+  }
+}
+
 /** A pressed choice button: answers exactly the question it names, while it is open. */
 async function pressOperatorChoice(api: PlayerOnePluginApi, press: CoreButtonPress): Promise<void> {
   const choice = parseOperatorChoiceValue(press.data);
@@ -668,6 +681,7 @@ async function pressOperatorChoice(api: PlayerOnePluginApi, press: CoreButtonPre
     conversationId: press.conversationId,
     accountId: press.accountId,
     senderId: press.senderId,
+    isGroup: press.isGroup === true,
   });
   if (outcome.kind === "ignored") {
     return;
@@ -709,6 +723,7 @@ async function pressOperatorExplain(api: PlayerOnePluginApi, press: CoreButtonPr
     conversationId: press.conversationId,
     accountId: press.accountId,
     senderId: press.senderId,
+    isGroup: press.isGroup === true,
   });
   if (outcome.kind !== "closed") {
     return;
@@ -770,11 +785,27 @@ async function answerOperatorChoice(params: {
   conversationId: string;
   accountId: string | undefined;
   senderId: string | undefined;
+  isGroup?: boolean;
 }): Promise<OperatorChoicePress> {
   const { api, channel, choice, conversationId, accountId } = params;
   if (!conversationId || !opIsConfiguredTarget({ channel, accountId, conversationId })) {
     api.logger.warn(
       `[operator-channel] ignored a choice for request=${choice.requestId} from an unconfigured ${channel} conversation`,
+    );
+    return { kind: "ignored" };
+  }
+  if (
+    !isChannelOperatorIdentity({
+      channel,
+      accountId,
+      senderId: params.senderId,
+      isGroup: params.isGroup === true,
+      conversationId,
+      cfg: resolveRuntimeConfig(api),
+    })
+  ) {
+    api.logger.warn(
+      `[operator-channel] ignored a choice for request=${choice.requestId} from a non-operator ${channel} sender`,
     );
     return { kind: "ignored" };
   }
@@ -828,11 +859,27 @@ async function explainFromButton(params: {
   conversationId: string;
   accountId: string | undefined;
   senderId: string | undefined;
+  isGroup?: boolean;
 }): Promise<OperatorExplainPress> {
   const { api, channel, requestId, conversationId, accountId } = params;
   if (!conversationId || !opIsConfiguredTarget({ channel, accountId, conversationId })) {
     api.logger.warn(
       `[operator-channel] ignored an explain press for request=${requestId} from an unconfigured ${channel} conversation`,
+    );
+    return { kind: "ignored" };
+  }
+  if (
+    !isChannelOperatorIdentity({
+      channel,
+      accountId,
+      senderId: params.senderId,
+      isGroup: params.isGroup === true,
+      conversationId,
+      cfg: resolveRuntimeConfig(api),
+    })
+  ) {
+    api.logger.warn(
+      `[operator-channel] ignored an explain press for request=${requestId} from a non-operator ${channel} sender`,
     );
     return { kind: "ignored" };
   }

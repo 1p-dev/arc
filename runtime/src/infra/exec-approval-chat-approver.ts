@@ -94,8 +94,81 @@ export function isExecApprovalChatOperatorSender(params: {
   isGroup: boolean;
   readConfig?: typeof readOperatorChannelConfig;
 }): boolean {
-  if (params.channel.trim().toLowerCase() === "email") {
+  return isChannelOperatorIdentity({
+    cfg: params.cfg,
+    channel: params.channel,
+    accountId: params.accountId,
+    senderId: params.senderId,
+    isGroup: params.isGroup,
+    readConfig: params.readConfig,
+  });
+}
+
+/**
+ * The one owner-identity check shared by `/approve` (#1059), channel approval
+ * buttons, `operator_answer`, and operator-question channel replies/buttons
+ * (T-1207).
+ *
+ * Returns true only when the sender is the operator by identity:
+ * - never inbound email (D-1211), decided from ingress (`provider`/`surface`)
+ *   when present rather than `OriginatingChannel`;
+ * - never an unverified sender (`senderIdentityUnverified === true`);
+ * - never a group's own conversation ID masquerading as `senderId` in a group;
+ * - otherwise `senderIsOwner === true`, or a `senderId` matching the operator's
+ *   contact-card channel address or channel owner identity (`commands.ownerAllowFrom`
+ *   / paired owner).
+ */
+export function isChannelOperatorIdentity(params: {
+  channel: string;
+  provider?: string;
+  surface?: string;
+  accountId?: string;
+  senderId?: string;
+  senderIsOwner?: boolean;
+  senderIdentityUnverified?: boolean;
+  isGroup?: boolean;
+  conversationId?: string;
+  cfg?: PlayerOneConfig;
+  readConfig?: typeof readOperatorChannelConfig;
+}): boolean {
+  const provider = params.provider?.trim().toLowerCase();
+  const surface = params.surface?.trim().toLowerCase();
+  const channel = params.channel.trim().toLowerCase();
+  if (provider === "email" || surface === "email" || (!provider && !surface && channel === "email")) {
     return false;
   }
-  return isOperatorChannelConfigSender(params) || isChannelOwnerByIdentity(params);
+  if (params.senderIdentityUnverified === true) {
+    return false;
+  }
+  if (params.senderIsOwner === true) {
+    return true;
+  }
+  const senderId = params.senderId?.trim();
+  if (!senderId || !channel) {
+    return false;
+  }
+  const groupConversationId = params.isGroup === true ? params.conversationId?.trim() : undefined;
+  if (groupConversationId && senderId === groupConversationId) {
+    return false;
+  }
+  if (
+    isOperatorChannelConfigSender({
+      channel: params.channel,
+      accountId: params.accountId,
+      senderId,
+      readConfig: params.readConfig,
+    })
+  ) {
+    return true;
+  }
+  if (params.cfg) {
+    return isChannelOwnerByIdentity({
+      cfg: params.cfg,
+      channel: params.channel,
+      accountId: params.accountId,
+      senderId,
+      isGroup: params.isGroup === true,
+    });
+  }
+  return false;
 }

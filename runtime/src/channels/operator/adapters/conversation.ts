@@ -1,4 +1,6 @@
+import type { PlayerOneConfig } from "../../../config/types.player-one.js";
 import { getPrimaryContact, MAIN_LIST_ID } from "../../../flowdown/runtime/contacts.js";
+import { isChannelOperatorIdentity } from "../../../infra/exec-approval-chat-approver.js";
 import {
   findOperatorRequestForNativeReply,
   findSolePendingForChannelTarget,
@@ -9,6 +11,7 @@ import type { AdapterInboundMatch, OperatorChannelInboundEvent, OperatorChannelR
 
 export type ConversationReplyAdapterConfig = {
   channel: string;
+  cfg?: PlayerOneConfig;
   enabled?: () => boolean;
   log?: { info: (message: string) => void };
 };
@@ -57,6 +60,14 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
         accountId: event.accountId,
         conversationId,
       });
+      const isOperatorSender = isChannelOperatorIdentity({
+        channel,
+        accountId: event.accountId,
+        senderId: event.senderId,
+        isGroup: event.isGroup === true,
+        conversationId,
+        cfg: cfg.cfg,
+      });
 
       const replyCandidates: string[] = [];
       const seenReplyIds = new Set<string>();
@@ -83,7 +94,7 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
           if (!target) {
             continue;
           }
-          if (!isOperatorTarget && !isNonOperatorInboxRequest(target.request)) {
+          if (!isNonOperatorInboxRequest(target.request) && (!isOperatorTarget || !isOperatorSender)) {
             continue;
           }
           if (target.answers || content.trim()) {
@@ -117,6 +128,9 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
         conversationId,
       });
       if (!request) {
+        return { matched: false };
+      }
+      if (!isNonOperatorInboxRequest(request) && (!isOperatorTarget || !isOperatorSender)) {
         return { matched: false };
       }
 

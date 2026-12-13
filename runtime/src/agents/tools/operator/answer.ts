@@ -15,6 +15,21 @@
 
 import { answerOperatorRequestFromConversation, getOperatorRequest } from "../../../channels/operator/registry.js";
 import { describeOperatorRequestSource } from "../../../channels/operator/request-entries.js";
+import type { PlayerOneConfig } from "../../../config/types.player-one.js";
+import { isChannelOperatorIdentity } from "../../../infra/exec-approval-chat-approver.js";
+import { deriveSessionChatType } from "../../../sessions/session-key-utils.js";
+import { toolRefusalResult } from "../registry/tool-result.js";
+
+const NOT_OPERATOR_REFUSAL = "Only the operator can answer operator questions.";
+
+export type OperatorAnswerCallerContext = {
+  cfg?: PlayerOneConfig;
+  messageChannel?: string;
+  accountId?: string;
+  senderId?: string;
+  senderIsOwner?: boolean;
+  groupId?: string | null;
+};
 
 const OperatorAnswerInput = {
   type: "object",
@@ -32,7 +47,7 @@ const OperatorAnswerInput = {
   },
 } as const;
 
-export function createOperatorAnswerTool(sessionKey?: string) {
+export function createOperatorAnswerTool(sessionKey?: string, caller?: OperatorAnswerCallerContext) {
   return {
     name: "operator_answer",
     label: "Pass on the operator's answer",
@@ -45,7 +60,31 @@ export function createOperatorAnswerTool(sessionKey?: string) {
       if (!requestId || !answer || !sessionKey) {
         return ok({ ok: false, error: "missing_param" });
       }
-      const result = await answerOperatorRequestFromConversation({ requestId, answer, sessionKey });
+      // Only the operator by owner identity may answer an operator question,
+      // whatever session carries it (T-1207, same check as #1059's isApprovalOperator).
+      // Checked before any delivery/request lookup so non-operators in a group
+      // get a plain refusal and cannot probe or settle questions.
+      const chatType = deriveSessionChatType(sessionKey);
+      const isGroup = Boolean(caller?.groupId?.trim()) || chatType === "group" || chatType === "channel";
+      if (
+        !isChannelOperatorIdentity({
+          channel: caller?.messageChannel?.trim() ?? "",
+          accountId: caller?.accountId,
+          senderId: caller?.senderId,
+          senderIsOwner: caller?.senderIsOwner,
+          isGroup,
+          conversationId: caller?.groupId?.trim() || undefined,
+          cfg: caller?.cfg,
+        })
+      ) {
+        return toolRefusalResult("owner_only", NOT_OPERATOR_REFUSAL);
+      }
+      const result = await answerOperatorRequestFromConversation({
+        requestId,
+        answer,
+        sessionKey,
+        operatorVerified: true,
+      });
       if (!result.ok) {
         return ok({ ok: false, error: result.error ?? "not_answered" });
       }
