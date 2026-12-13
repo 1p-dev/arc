@@ -18,7 +18,7 @@ const OPS_LEAD = "agent:ops:lead";
 /** A chat whose label is generated: named for its agent ("ops chat"), never by the label. */
 const OPS_TEAM = "agent:ops:team-chat";
 const BRAND = "brand-4c2f9a1b";
-const OPS = "arc-000000000000";
+const OPS = "ops-abcdef012345";
 const OPS_TEAM_LABEL = "team-chat-ops-manager-89d554ad";
 const MIN = 60_000;
 /** Noon in the viewer's own time: today, yesterday and the days before are the same days in every time zone. */

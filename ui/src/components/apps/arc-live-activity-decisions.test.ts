@@ -12,7 +12,7 @@ import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } f
 const ROOT = "agent:main:lead";
 const WORKER = "agent:designer:worker-1";
 const BRAND = "brand-4c2f9a1b0000";
-const OPS = "arc-000000000000";
+const OPS = "ops-abcdef012345";
 const MIN = 60_000;
 /** Noon in the viewer's own time, so a day is the same day in every time zone. */
 const NOW = new Date(2026, 10, 25, 12, 0).getTime();

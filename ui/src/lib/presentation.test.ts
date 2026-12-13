@@ -59,7 +59,7 @@ describe("parsePresentation", () => {
     const { env } = parsePresentation(
       "/chat/main",
       "?presentation=compact&surface=sidekick-desktop" +
-        "&os=Windows&osVersion=11&device=host.example.com" +
+        "&os=Windows&osVersion=11&device=WORKSTATION-1" +
         "&hardware=Dell%20XPS%2015%209530%2C%20Intel%20Core%20i7-13700H%2C%2032%20GB" +
         "&app=Sidekick%20desktop&appVersion=1.2.0" +
         "&browser=Chrome&browserVersion=140" +
@@ -68,7 +68,7 @@ describe("parsePresentation", () => {
     expect(env).toEqual({
       os: "Windows",
       osVersion: "11",
-      device: "host.example.com",
+      device: "WORKSTATION-1",
       hardware: "Dell XPS 15 9530, Intel Core i7-13700H, 32 GB",
       app: "Sidekick desktop",
       appVersion: "1.2.0",
@@ -141,7 +141,7 @@ describe("parsePresentation, the side panel", () => {
       parsePresentation(
         "/sidekick/mai/8f0c",
         "?presentation=sidebar&surface=sidekick-desktop&os=Windows&osVersion=11" +
-          "&device=host.example.com&app=Sidekick%20desktop&appVersion=1.2.0&token=secret",
+          "&device=WORKSTATION-1&app=Sidekick%20desktop&appVersion=1.2.0&token=secret",
       ),
     ).toEqual({
       compact: false,
@@ -151,7 +151,7 @@ describe("parsePresentation, the side panel", () => {
       env: {
         os: "Windows",
         osVersion: "11",
-        device: "host.example.com",
+        device: "WORKSTATION-1",
         app: "Sidekick desktop",
         appVersion: "1.2.0",
       },
@@ -214,7 +214,7 @@ describe("parsePresentation, the viewer window", () => {
 // which reads the flag off the document request, still sees it.
 describe("withPresentationSearch", () => {
   const sidekickSearch =
-    "?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com";
+    "?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=WORKSTATION-1";
 
   it("carries the hardware too, so a reload keeps the machine on the URL", () => {
     expect(
@@ -224,23 +224,23 @@ describe("withPresentationSearch", () => {
 
   it("carries the flag, the surface and the environment onto the next chat URL", () => {
     expect(withPresentationSearch("/chat", sidekickSearch)).toBe(
-      "/chat?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
+      "/chat?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=WORKSTATION-1",
     );
     expect(
       withPresentationSearch("/chat/agent/main/aa/1f2e", sidekickSearch),
     ).toBe(
-      "/chat/agent/main/aa/1f2e?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
+      "/chat/agent/main/aa/1f2e?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=WORKSTATION-1",
     );
   });
 
   it("keeps a query the target already built, and adds to it", () => {
     // The first-message move carries ?forge=gallery of its own.
     expect(withPresentationSearch("/chat/agent/main/aa/1f2e?forge=gallery", sidekickSearch)).toBe(
-      "/chat/agent/main/aa/1f2e?forge=gallery&presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
+      "/chat/agent/main/aa/1f2e?forge=gallery&presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=WORKSTATION-1",
     );
     // A value the target set itself wins; the old URL never overwrites it.
     expect(withPresentationSearch("/chat?surface=sidekick-browser", sidekickSearch)).toBe(
-      "/chat?surface=sidekick-browser&presentation=compact&os=Windows&osVersion=11&device=host.example.com",
+      "/chat?surface=sidekick-browser&presentation=compact&os=Windows&osVersion=11&device=WORKSTATION-1",
     );
   });
 
