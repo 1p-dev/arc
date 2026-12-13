@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { withContentHeader } from "../agents/content-blocks.js";
 import { SYSTEM_ENTRY_WIRE_STAMP } from "../agents/system-message-context.js";
@@ -112,23 +113,48 @@ export function scheduledTaskPostHeader(record: ScheduledTaskPostRecord): string
   return `[${parts.join(" · ")}]`;
 }
 
-function wrapScheduledTaskBody(content: unknown, record: ScheduledTaskPostRecord): unknown[] {
+function deriveScheduledTaskMarkerId(
+  raw: Record<string, unknown>,
+  record: ScheduledTaskPostRecord,
+  blockIndex: number,
+): string {
+  const idempotencyKey = cleanString(raw.idempotencyKey);
+  const timestamp = typeof raw.timestamp === "number" && Number.isFinite(raw.timestamp) ? raw.timestamp : undefined;
+  const seed = JSON.stringify([
+    "scheduled-task-post-fence-v1",
+    idempotencyKey ?? null,
+    record.jobId ?? null,
+    record.runAtMs ?? null,
+    record.jobName ?? null,
+    record.status ?? null,
+    timestamp ?? null,
+    blockIndex,
+  ]);
+  return createHash("sha256").update(seed).digest("hex").slice(0, 16);
+}
+
+function wrapScheduledTaskBody(
+  content: unknown,
+  raw: Record<string, unknown>,
+  record: ScheduledTaskPostRecord,
+): unknown[] {
   const sender = scheduledTaskSender(record);
-  const fenceText = (text: string) =>
+  const fenceText = (text: string, blockIndex: number) =>
     // Without its warning the wrapper opens on an empty line; the fence starts at its marker.
     wrapExternalContent(text, {
       source: "unknown",
       sender,
       includeWarning: false,
+      markerId: deriveScheduledTaskMarkerId(raw, record, blockIndex),
     }).trimStart();
 
   if (typeof content === "string") {
-    return [{ type: "text", text: fenceText(content) }];
+    return [{ type: "text", text: fenceText(content, 0) }];
   }
   if (!Array.isArray(content)) {
     return [];
   }
-  return content.map((block) => {
+  return content.map((block, index) => {
     if (
       block &&
       typeof block === "object" &&
@@ -137,7 +163,7 @@ function wrapScheduledTaskBody(content: unknown, record: ScheduledTaskPostRecord
     ) {
       return {
         ...(block as Record<string, unknown>),
-        text: fenceText((block as { text: string }).text),
+        text: fenceText((block as { text: string }).text, index),
       };
     }
     return block;
@@ -176,7 +202,10 @@ export function prepareScheduledTaskPostsForModel(messages: AgentMessage[]): Age
       next.role = "user";
     }
     if (raw.role === "assistant" || raw.role === "user") {
-      next.content = withContentHeader(wrapScheduledTaskBody(raw.content, record), scheduledTaskPostHeader(record));
+      next.content = withContentHeader(
+        wrapScheduledTaskBody(raw.content, raw, record),
+        scheduledTaskPostHeader(record),
+      );
     }
     out ??= messages.slice();
     out[index] = next as unknown as AgentMessage;
