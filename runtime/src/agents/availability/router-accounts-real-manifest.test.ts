@@ -331,13 +331,11 @@ describe("T-1206: router accounts remain routable and unpruned when subscription
       providerOrder: ["cliproxy", "anthropic", "google-gemini-cli"],
       default: { models: ["google-gemini-cli/gemini-2.5-pro", "anthropic/claude-opus-5-5"] },
     });
-    writeMigratedProfiles(
-      new Map([
-        ["cliproxy:a1", "anthropic:via:cliproxy:a1"],
-        ["cliproxy:a2", "google-gemini-cli:via:cliproxy:a2"],
-      ]),
-    );
-    writeVirtualAccountMigrationMarker("cliproxy:default", NOW);
+    writeMigratedProfiles({
+      "cliproxy:a1": "anthropic:via:cliproxy:a1",
+      "cliproxy:a2": "google-gemini-cli:via:cliproxy:a2",
+    });
+    writeVirtualAccountMigrationMarker({ version: 1, completedAt: NOW, migratedCount: 2 });
     registerVirtualAccountAdapter(makeCliProxyAdapter());
 
     // Phase 1 (unmounted): physically remove both subscription extension folders from the operator root
@@ -489,14 +487,19 @@ describe("T-1206: router accounts remain routable and unpruned when subscription
 
     // 3. Virtual model registration still registers models for both providers when direct extensions are absent.
     const registeredProviders = new Map<string, string[]>();
+    const registerProvider = vi.fn((provider: unknown, config?: { models?: Array<{ id: string }> }) => {
+      if (typeof provider === "string") {
+        registeredProviders.set(
+          provider,
+          (config?.models ?? []).map((m) => m.id),
+        );
+      }
+    });
     registerVirtualAccountProviders(
       {
-        registerProvider(provider, config) {
-          registeredProviders.set(
-            provider,
-            (config.models ?? []).map((m) => m.id),
-          );
-        },
+        registerProvider: registerProvider as unknown as Parameters<
+          typeof registerVirtualAccountProviders
+        >[0]["registerProvider"],
         getAll: () => [],
       },
       initialStore,
@@ -535,6 +538,7 @@ describe("T-1206: router accounts remain routable and unpruned when subscription
           servedModels: ["claude-opus-5-5", "claude-sonnet-5-5"],
           servedKinds: ["chat"],
           display: { plan: "subscription", status: "active" },
+          observedAt: NOW,
         },
         {
           provider: "google-gemini-cli",
@@ -545,6 +549,7 @@ describe("T-1206: router accounts remain routable and unpruned when subscription
           servedModels: ["gemini-2.5-pro"],
           servedKinds: ["chat"],
           display: { plan: "subscription", status: "active" },
+          observedAt: NOW,
         },
       ],
       now: () => NOW,
