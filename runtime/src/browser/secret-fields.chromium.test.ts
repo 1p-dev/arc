@@ -956,7 +956,13 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           window.__pageMutationCount = 0;
           return res;
         }`,
-      })) as { ownKeys: string[]; ownNames: string[]; ownSymbols: string[]; beforeMutations: number; errors: string[] };
+      })) as {
+        ownKeys: string[];
+        ownNames: string[];
+        ownSymbols: string[];
+        beforeMutations: number;
+        errors: string[];
+      };
       expect(trace.ownKeys).toEqual(cleanKeys);
       expect(trace.ownNames).toEqual(cleanOwnNames);
       expect(trace.ownSymbols).toEqual(cleanOwnSymbols);
@@ -1173,7 +1179,14 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       expect(poisonRawAi.snapshot).toContain(poisonKey);
 
       const poisonProbe: SecretFieldProbe = async (refs, tab, texts) =>
-        (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? poisonPage.targetId, refs, texts })).details;
+        (
+          await inspectSecretFieldsViaPlaywright({
+            cdpUrl,
+            targetId: tab ?? poisonPage.targetId,
+            refs,
+            texts,
+          })
+        ).details;
       const poisonMaskedAi = await maskSecretValues(poisonRawAi.snapshot, poisonProbe, poisonPage.targetId);
       expect(poisonMaskedAi.snapshot).not.toContain(poisonKey);
       expect(poisonMaskedAi.snapshot).not.toContain(poisonKey.slice(0, 8));
