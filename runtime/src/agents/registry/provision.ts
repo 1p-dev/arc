@@ -49,7 +49,7 @@ import {
   type PromptConfig,
   type PromptConfigBootTarget,
 } from "../prompt-config/config.js";
-import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../sandbox/sandboxed-agents.js";
 import { SKILL_CATALOGUE } from "../skills/renamed-skills.js";
 import { sameResolvedConfig, type ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { bootstrapAgentWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
@@ -610,7 +610,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     // the support-group rewrite (incident surfaced on host.example.com 2026-04-18
     // where main was silently stripped to the support tool surface on
     // every boot because of a vestigial `sandbox: {mode: "off"}` entry).
-    const isSandbox = isActiveSandboxMode(agent.sandbox);
+    const isSandbox = isEffectiveSandboxActive(agent, config.agents?.defaults?.sandbox);
     const storedRole: AgentRole = agent.tools?.profile === "messaging" ? "coordinator" : "worker";
     const current: ResolvedToolConfig = agent.tools ?? {};
     // `minimal` is not emitted by any group template. It represents an
@@ -638,7 +638,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
       // by "main" by convention, which is what this would have written -- but
       // it put rows in plugin-state.json for agents the rest of the platform
       // does not consider jailed.
-      if (!agent.id || !isActiveSandboxMode(agent.sandbox)) {
+      if (!agent.id || !isEffectiveSandboxActive(agent, config.agents?.defaults?.sandbox)) {
         continue;
       }
       // Record owner.

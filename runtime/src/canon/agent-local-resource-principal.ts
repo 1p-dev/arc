@@ -123,6 +123,21 @@ export function resolveEffectiveSandboxBlock(agentSandbox: unknown, defaultSandb
 }
 
 /**
+ * Whether an agent entry is sandboxed after applying `agents.defaults.sandbox`
+ * precedence (`agent.sandbox?.mode ?? defaults.sandbox?.mode`).
+ *
+ * Use this instead of `isActiveSandboxMode(entry.sandbox)` in every entry-shaped
+ * reader so an agent block with no `mode` (e.g. `{}` or `{ uploadQuotaMb }`)
+ * still inherits an active default mode such as `agents.defaults.sandbox.mode: "all"`.
+ */
+export function isEffectiveSandboxActive(
+  entry: { sandbox?: unknown } | null | undefined,
+  defaultSandbox: unknown,
+): boolean {
+  return isActiveSandboxMode(resolveEffectiveSandboxBlock(entry?.sandbox, defaultSandbox));
+}
+
+/**
  * The principal one agent entry carries.
  *
  * An absent entry is `local`: see the note above on why that is the honest

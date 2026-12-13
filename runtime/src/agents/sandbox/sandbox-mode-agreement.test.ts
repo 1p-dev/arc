@@ -7,13 +7,17 @@ import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { clearConfigCache } from "../../config/io.js";
 import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
+import { loadAgentRegistry } from "../agent-registry.js";
 import {
   invalidateAgentLocalResourcePrincipalCache,
   isAgentJailed,
   resolveAgentLocalResourcePrincipal,
 } from "../policy/local-resource-principal.js";
+import { requiredRuntimeToolNames } from "../required-runtime-tools.js";
+import { allowlistFromConfig } from "../tools/policy/allowlist.js";
 import { isToolReachableBySandboxAgent } from "./reachability.js";
 import { resolveSandboxRuntimeStatus } from "./runtime-status.js";
+import { isEffectiveSandboxActive } from "./sandboxed-agents.js";
 
 /**
  * T-a0fa6b88e2d2 & S1-14a: every sandbox reader — the principal resolver,
@@ -102,23 +106,36 @@ describe("sandbox mode classifier agrees with runtime across every reader", () =
     }
   });
 
-  it("inherits an active default mode when the agent's own sandbox block only sets uploadQuotaMb", () => {
+  it("inherits an active default mode when the agent's own sandbox block has no mode (every reader agrees, F3)", () => {
     const cfg = {
       agents: {
         defaults: {
           sandbox: { mode: "all" },
         },
-        list: [{ id: "helper", sandbox: { uploadQuotaMb: 128 } }],
+        list: [
+          { id: "helper", sandbox: { uploadQuotaMb: 128 }, tools: { allow: ["read"] } },
+          { id: "empty-block", sandbox: {}, tools: { allow: ["read"] } },
+          { id: "no-block", tools: { allow: ["read"] } },
+        ],
       },
     } as unknown as PlayerOneConfig;
     writeConfig(cfg);
 
-    expect(resolveAgentLocalResourcePrincipal("helper")).toBe("sandboxed");
-    expect(isAgentJailed("helper")).toBe(true);
-    expect(isA2aOpenEligible("helper")).toBe(true);
-    expect(resolveSandboxRuntimeStatus({ cfg, sessionKey: "agent:helper:main" }).sandboxed).toBe(true);
-    expect(isToolReachableBySandboxAgent(cfg, "helper", "exec")).toBe(false);
-    expect(resolveAgentProfileId("helper")).toBe("public");
+    const registry = loadAgentRegistry(cfg);
+    for (const agentId of ["helper", "empty-block", "no-block"]) {
+      const entry = cfg.agents?.list?.find((a) => a.id === agentId);
+      expect(isEffectiveSandboxActive(entry, cfg.agents?.defaults?.sandbox), agentId).toBe(true);
+      expect(registry.get(agentId)?.sandbox, agentId).toBe(true);
+      expect(resolveAgentLocalResourcePrincipal(agentId), agentId).toBe("sandboxed");
+      expect(isAgentJailed(agentId), agentId).toBe(true);
+      expect(isA2aOpenEligible(agentId), agentId).toBe(true);
+      expect(resolveSandboxRuntimeStatus({ cfg, sessionKey: `agent:${agentId}:main` }).sandboxed, agentId).toBe(true);
+      expect(isToolReachableBySandboxAgent(cfg, agentId, "exec"), agentId).toBe(false);
+      expect(resolveAgentProfileId(agentId), agentId).toBe("public");
+      // Sandboxed agents must not receive the ordinary runtime tool floor (`operator_notify` / `tools_load`):
+      expect(requiredRuntimeToolNames(cfg, agentId, false), agentId).toEqual([]);
+      expect([...(allowlistFromConfig(cfg, agentId) ?? [])], agentId).toEqual(["read"]);
+    }
   });
 
   it("agrees that mode='none' and mode='disabled' are not sandboxed everywhere", () => {

@@ -48,7 +48,7 @@ import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "../registry/agent-workspace.js";
 import { getPreloadSkills } from "../registry/profiles.js";
 import { loadSandboxKnowledge } from "../sandbox/knowledge.js";
-import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../sandbox/sandboxed-agents.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../session-directives/flow-editor.js";
 import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
@@ -826,7 +826,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // `{mode: "off"}` is not sandboxed, so it neither pays the per-turn disk
     // round-trip this branch exists to avoid nor gets KNOWLEDGE injected into
     // its prompt as authoritative fact.
-    if (isActiveSandboxMode(agentEntry?.sandbox)) {
+    if (isEffectiveSandboxActive(agentEntry, runtimeConfig?.agents?.defaults?.sandbox)) {
       try {
         const result = await loadSandboxKnowledge(workspaceDir);
         sandboxKnowledge = result?.content ?? null;

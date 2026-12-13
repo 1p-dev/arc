@@ -295,6 +295,10 @@ const FORBIDDEN = [
     name: "the sandbox classifier read directly (`isActiveSandboxMode(`)",
     pattern: /\bisActiveSandboxMode\s*\(/,
   },
+  {
+    name: "the effective sandbox classifier read directly (`isEffectiveSandboxActive(`)",
+    pattern: /\bisEffectiveSandboxActive\s*\(/,
+  },
   // THE EXPORTED FUNCTIONS THAT ASK HALF THE QUESTION. Each is a named public
   // contract somewhere, and each answers one of the two halves the principal
   // resolver answers together, so `if (!listImportedAgentIds().includes(id)) {
@@ -374,6 +378,7 @@ describe("the local resource principal has one owner", () => {
       '  const jailed = entry.sandbox?.mode !== "off";',
       "  const kind = resolveAgentExecutionKind(entry.runtime);",
       "  const jailed = isActiveSandboxMode(entry.sandbox);",
+      "  const jailed = isEffectiveSandboxActive(entry, defaults);",
       "  if (!listImportedAgentIds().includes(agentId)) return WORKSPACE;",
       "  if (listSandboxedAgents().includes(agentId)) return JAIL;",
       '  if (hasAgentExecutionKind(entry, "a2a")) return DENY;',

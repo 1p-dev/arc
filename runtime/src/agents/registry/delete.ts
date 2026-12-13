@@ -25,7 +25,7 @@ import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { removeAgentRecord } from "../agent-record/remove.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
-import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../sandbox/sandboxed-agents.js";
 import { archiveAgentFiles } from "./archive-agent-files.js";
 import { trashAgentData } from "./trash-agent-data.js";
 
@@ -90,12 +90,14 @@ export async function teardownAgentRegistration(params: {
   let registrationRemoved = false;
   let softConfigWarning: string | undefined;
   let committedAgentEntry: Record<string, any> | null = null;
+  let committedDefaultSandbox: unknown;
   let pruneSkipReason: "concurrent_create" | "missing" | null = null;
   try {
     let removedRouteBindings = 0;
     let removedDeliveryPins = 0;
     const pruneOutcome = await mutateConfigFile(
       (fresh) => {
+        committedDefaultSandbox = fresh?.agents?.defaults?.sandbox;
         const list = Array.isArray(fresh?.agents?.list) ? fresh.agents.list : [];
         const entryIndex = list.findIndex((agent: any) => agent?.id === agentId);
         // Create-rollback guard, decided under the lock against the fresh
@@ -298,12 +300,11 @@ export async function teardownAgentRegistration(params: {
   // 4) Deprovision the OS-level sandbox (oc-<id> uid, keys, sshd drop-in) for
   //    sandboxed agents. The CLI call is best-effort by design, so report
   //    "attempted" — `sandbox-agent check <id>` is the ground truth.
-  // The shared classifier rather than a local mode test (#649). The hand-
-  // rolled version disagreed with it in both directions: a legacy no-mode
-  // block (`sandbox: {}`), which every other reader treats as an ACTIVE jail,
-  // was skipped and left its OS user behind, while the "none" and "disabled"
-  // opt-out spellings were deprovisioned for no reason.
-  if (params.deprovisionSandbox !== false && isActiveSandboxMode(agentEntry?.sandbox)) {
+  // The shared effective-mode classifier rather than a local mode test (#649,
+  // T-a0fa6b88e2d2). A mode-less entry block inherits `agents.defaults.sandbox`
+  // (resolving to "off" when defaults also omit a mode), and explicit opt-out
+  // spellings ("off", "none", "disabled") are not deprovisioned for no reason.
+  if (params.deprovisionSandbox !== false && isEffectiveSandboxActive(agentEntry, committedDefaultSandbox)) {
     try {
       const { deprovisionSandboxUser } = await import("./create.js");
       await deprovisionSandboxUser(agentId);

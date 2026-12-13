@@ -30,7 +30,7 @@ import { readConfigSourceForProjection } from "../../../config/io.js";
 import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
-import { isActiveSandboxMode } from "../../sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../../sandbox/sandboxed-agents.js";
 import { currentToolNames } from "../../tool-policy-shared.js";
 import { operatorToolsGrantedTo } from "./operator-tool-grant.js";
 import { holdsTeammateSendInstead, TEAMMATE_TOOL_NAME } from "./teammate-tools.js";
@@ -40,6 +40,9 @@ const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
 type ConfigShape = {
   agents?: {
+    defaults?: {
+      sandbox?: unknown;
+    };
     list?: Array<{
       id?: string;
       sandbox?: unknown;
@@ -81,13 +84,17 @@ export function toolPolicyFromConfig(config: ConfigShape | null, agentId: string
  * change both or neither -- platform-tests/unit/required-runtime-floor.test.ts and
  * tools-visibility-policy-floor.test.ts fail if they diverge.
  */
-function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy): Set<string> {
+function requiredOrdinaryRuntimeTools(
+  entry: AgentEntry,
+  tools: AgentToolPolicy,
+  defaultSandbox: unknown,
+): Set<string> {
   const agentId = entry.id;
   if (
     !agentId ||
     agentId === PASSTHROUGH_AGENT_ID ||
     agentId === ENGRAM_AGENT_ID ||
-    isActiveSandboxMode(entry.sandbox)
+    isEffectiveSandboxActive(entry, defaultSandbox)
   ) {
     return new Set();
   }
@@ -142,7 +149,7 @@ export function allowlistFromConfig(config: ConfigShape | null, agentId: string)
   if (deny.has("*")) {
     return new Set();
   }
-  const required = requiredOrdinaryRuntimeTools(entry, tools);
+  const required = requiredOrdinaryRuntimeTools(entry, tools, config?.agents?.defaults?.sandbox);
   // The operator grant joins before `deny`, so a tenant's per-agent deny still
   // removes an operator tool; unlike the floor it is not protected from it.
   const allow = new Set([...explicitAllow, ...required, ...operatorToolsGrantedTo(entry)]);
