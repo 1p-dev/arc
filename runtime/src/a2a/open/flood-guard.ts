@@ -12,10 +12,9 @@
  *                  plus `turnsPerMinute` across the publication.
  *   conversations  conversations OPENED an hour on one link from one address,
  *                  an IPv6 address counted by its /64, the row's
- *                  `newConversationsPerHourPerAddress`. Each one is a chat in
- *                  the operator's own list, and the send guard alone let one
- *                  address put 3,600 of them there an hour (the public
- *                  endpoint review's N8).
+ *                  `newConversationsPerHourPerAddress`, plus
+ *                  `newConversationsPerMinute` across the publication. Each
+ *                  one is a chat in the operator's own list.
  *   streams        replies held open at once from one address (IPv6 by /64)
  *                  and across the publication (`concurrentStreams`), which
  *                  bounds the transcript polls strangers can keep running.
@@ -26,9 +25,8 @@
  * slot nor clears one.
  *
  * WHAT IT IS NOT. The design's remaining always-on guards (per conversation a
- * minute, concurrent conversations, new conversations a minute per publication,
- * the round-trip ceiling) are NOT enforced here yet; their numbers sit in
- * `A2A_OPEN_DEFAULT_CAPS`.
+ * minute, concurrent conversations, the round-trip ceiling) are NOT enforced
+ * here yet; their numbers sit in `A2A_OPEN_DEFAULT_CAPS`.
  *
  * AND IT IS ONLY AS GOOD AS THE PROXY CONFIGURATION. Behind a reverse proxy
  * that `gateway.trustedProxies` does not list, the socket peer IS the proxy
@@ -48,6 +46,8 @@ const SCOPE = "a2a-open-send";
 const WINDOW_MS = 60_000;
 /** The per-publication send guard counts a minute, as `turnsPerMinute` says. */
 export const A2A_OPEN_PUBLICATION_SEND_WINDOW_MS = WINDOW_MS;
+/** The per-publication new-conversation guard counts a minute, as `newConversationsPerMinute` says. */
+export const A2A_OPEN_PUBLICATION_CONVERSATION_WINDOW_MS = WINDOW_MS;
 /** The conversations half counts an hour, as the row's column says. */
 export const A2A_OPEN_CONVERSATION_WINDOW_MS = 60 * 60_000;
 
@@ -66,8 +66,10 @@ const publicationStreams = new Map<string, number>();
  * first.
  */
 const opened = new Map<string, number[]>();
+const publicationOpened = new Map<string, number[]>();
 const publicationSends = new Map<string, number[]>();
 let sweptAtMs = 0;
+let publicationOpenedSweptAtMs = 0;
 let publicationSendsSweptAtMs = 0;
 
 /**
@@ -143,6 +145,17 @@ function sweepPublicationSends(atMs: number): void {
   }
 }
 
+/** At most once a minute, drop every publication whose new-conversation window has emptied. */
+function sweepPublicationOpened(atMs: number): void {
+  if (atMs - publicationOpenedSweptAtMs < WINDOW_MS) {
+    return;
+  }
+  publicationOpenedSweptAtMs = atMs;
+  for (const key of publicationOpened.keys()) {
+    timesWithinWindow(publicationOpened, key, WINDOW_MS, atMs);
+  }
+}
+
 function sendLimiter(): AuthRateLimiter {
   // Loopback is NOT exempt: on this route loopback is the proxy in front of a
   // stranger, never a local operator.
@@ -171,6 +184,10 @@ export type A2aOpenFloodGuard = {
   mayOpenConversation: (params: { publicationId: string; perHour: number; atMs: number }) => boolean;
   /** One OPENED conversation. Called once, at the acceptance point, for a first message only. */
   recordOpenedConversation: (params: { publicationId: string; atMs: number }) => void;
+  /** May this publication open another conversation this minute? Asks, never spends. */
+  mayOpenPublicationConversation: (params: { publicationId: string; perMinute: number; atMs: number }) => boolean;
+  /** One OPENED conversation for this publication. Called once, at the acceptance point, for a first message only. */
+  recordOpenedPublicationConversation: (params: { publicationId: string; atMs: number }) => void;
 };
 
 export function a2aOpenFloodGuardFor(subject: RateLimitSubject): A2aOpenFloodGuard {
@@ -201,6 +218,17 @@ export function a2aOpenFloodGuardFor(subject: RateLimitSubject): A2aOpenFloodGua
       const times = timesWithinWindow(opened, key, A2A_OPEN_CONVERSATION_WINDOW_MS, atMs);
       if (times.length === 0) {
         opened.set(key, [atMs]);
+      } else {
+        times.push(atMs);
+      }
+    },
+    mayOpenPublicationConversation: ({ publicationId, perMinute, atMs }) =>
+      timesWithinWindow(publicationOpened, publicationId, WINDOW_MS, atMs).length < perMinute,
+    recordOpenedPublicationConversation: ({ publicationId, atMs }) => {
+      sweepPublicationOpened(atMs);
+      const times = timesWithinWindow(publicationOpened, publicationId, WINDOW_MS, atMs);
+      if (times.length === 0) {
+        publicationOpened.set(publicationId, [atMs]);
       } else {
         times.push(atMs);
       }
@@ -250,8 +278,10 @@ export function resetA2aOpenFloodGuardForTests(): void {
   streams.clear();
   publicationStreams.clear();
   opened.clear();
+  publicationOpened.clear();
   publicationSends.clear();
   sweptAtMs = 0;
+  publicationOpenedSweptAtMs = 0;
   publicationSendsSweptAtMs = 0;
 }
 

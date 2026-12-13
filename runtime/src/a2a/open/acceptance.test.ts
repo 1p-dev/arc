@@ -955,4 +955,47 @@ describe("IPv6 /64 bucketing and per-publication caps", () => {
       // Drained.
     }
   });
+
+  it("enforces the per-publication newConversationsPerMinute cap while existing conversations continue", async () => {
+    await open();
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { newConversationsPerMinute: 2 },
+    });
+
+    const first = await accepted({}, "2001:db8:0:1::1");
+    const second = await accepted({}, "2001:db8:0:2::1");
+
+    const before = { contexts: countOf("a2a_contexts"), delivered: delivered.length, turns: turnsOf() };
+    // A third distinct /64 prefix hits the publication's per-minute new-conversation cap.
+    const refused = await refusedPolitely({}, "2001:db8:0:3::1");
+    expect(refused.reason).toBe("too_many_conversations");
+    expect(refused.contextId).toBeUndefined();
+    expect({ contexts: countOf("a2a_contexts"), delivered: delivered.length, turns: turnsOf() }).toEqual(before);
+
+    // Existing conversations continue normally while new ones are capped.
+    await accepted({ contextId: first.contextId }, "2001:db8:0:1::1");
+    await accepted({ contextId: second.contextId }, "2001:db8:0:2::1");
+
+    // Still refused just before the minute rolls over; allowed once the window expires.
+    clock += 60_000 - 1;
+    expect((await refusedPolitely({}, "2001:db8:0:4::1")).reason).toBe("too_many_conversations");
+    clock += 1;
+    await accepted({}, "2001:db8:0:4::1");
+  });
+
+  it("does not spend a per-publication newConversationsPerMinute slot on a refused first message", async () => {
+    await open({ dailyAllowance: 1 });
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { newConversationsPerMinute: 1 },
+    });
+    await accepted({}, "2001:db8:0:10::1");
+    // Roll past the minute so a new conversation would fit, while dailyAllowance still refuses it.
+    clock += 60_000;
+    expect((await refusedPolitely({}, "2001:db8:0:11::1")).reason).toBe("daily_allowance");
+    await updateA2aOpenPublicationSettings({ publicationId: harness.publicationId, patch: { dailyAllowance: null } });
+    // The slot was not spent by the earlier refused first message.
+    await accepted({}, "2001:db8:0:12::1");
+  });
 });

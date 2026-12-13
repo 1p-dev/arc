@@ -93,6 +93,7 @@ export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
     `${caps.newConversationsPerHourPerAddress} new conversations an hour ` +
     `and ${caps.concurrentStreamsPerAddress} replies open at once; ` +
     `across the link, ${caps.turnsPerMinute} messages a minute, ` +
+    `${caps.newConversationsPerMinute} new conversations a minute, ` +
     `${caps.concurrentStreams} replies open at once ` +
     `and streams up to ${streamSeconds} seconds.`
   );

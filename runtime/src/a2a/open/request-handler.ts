@@ -53,10 +53,10 @@
  * default; nothing here invents a number (operator ruling, 2026-09-20). Beside
  * them, the flood guard (`flood-guard.ts`): per-address (IPv6 /64) sends a
  * minute, conversations opened an hour, and concurrent streams, plus
- * per-publication sends a minute (`turnsPerMinute`), concurrent streams
- * (`concurrentStreams`), and the stream deadline (`streamDeadlineMs`). The
- * remaining always-on numbers in `A2A_OPEN_DEFAULT_CAPS` (per conversation a
- * minute, concurrent conversations, new conversations a minute per publication,
+ * per-publication sends a minute (`turnsPerMinute`), new conversations a minute
+ * (`newConversationsPerMinute`), concurrent streams (`concurrentStreams`), and
+ * the stream deadline (`streamDeadlineMs`). The remaining always-on numbers in
+ * `A2A_OPEN_DEFAULT_CAPS` (per conversation a minute, concurrent conversations,
  * the round-trip ceiling) are not enforced here yet.
  *
  * THE PLAINTEXT IDS ARE THREADED, NEVER READ BACK. The row holds a digest, so
@@ -545,16 +545,22 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
 
     // A FIRST MESSAGE OPENS A CONVERSATION, and a chat in the operator's own
     // list with it, so an address may open only so many an hour on one link
-    // (`flood-guard.ts`, the public endpoint review's N8). Whether a message is
-    // a first one was settled above without reading any row, so this is no
-    // oracle either.
+    // (`flood-guard.ts`, the public endpoint review's N8), and the link itself
+    // may open only `newConversationsPerMinute` across all addresses. Whether a
+    // message is a first one was settled above without reading any row, so this
+    // is no oracle either.
     if (
       !exchange.conversation &&
-      !call.flood.mayOpenConversation({
+      (!call.flood.mayOpenConversation({
         publicationId: call.open.publicationId,
         perHour: call.open.caps.newConversationsPerHourPerAddress,
         atMs: now(),
-      })
+      }) ||
+        !call.flood.mayOpenPublicationConversation({
+          publicationId: call.open.publicationId,
+          perMinute: call.open.caps.newConversationsPerMinute,
+          atMs: now(),
+        }))
     ) {
       return { refusal: refusalMessage(call, "too_many_conversations") };
     }
@@ -591,6 +597,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     call.flood.recordAcceptedPublicationSend({ publicationId: call.open.publicationId, atMs: now() });
     if (!exchange.conversation) {
       call.flood.recordOpenedConversation({ publicationId: call.open.publicationId, atMs: now() });
+      call.flood.recordOpenedPublicationConversation({ publicationId: call.open.publicationId, atMs: now() });
     }
     // ----------------------------------------------------------------------
 

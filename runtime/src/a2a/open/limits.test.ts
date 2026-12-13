@@ -85,6 +85,7 @@ describe("what the operator is told is on and off", () => {
       expect(sentence).toContain(`${caps.newConversationsPerHourPerAddress} new conversations an hour`);
       expect(sentence).toContain(`${caps.concurrentStreamsPerAddress} replies open at once`);
       expect(sentence).toContain(`${caps.turnsPerMinute} messages a minute`);
+      expect(sentence).toContain(`${caps.newConversationsPerMinute} new conversations a minute`);
       expect(sentence).toContain(`${caps.concurrentStreams} replies open at once`);
       expect(sentence).toContain(`streams up to ${Math.ceil(caps.streamDeadlineMs / 1000)} seconds`);
       expect(sentence).not.toContain("round trips");
