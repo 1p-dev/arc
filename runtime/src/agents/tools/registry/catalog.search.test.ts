@@ -119,4 +119,20 @@ describe("searchTools", () => {
     expect(names.indexOf("job_aaa_probe")).toBeGreaterThan(names.indexOf("debug_job_trace"));
     expect(names.indexOf("job_aaa_probe")).toBeGreaterThan(names.indexOf("job_list"));
   });
+
+  it("ignores Object.prototype keys in queries (T-1213)", () => {
+    for (const query of [
+      "constructor",
+      "constructors",
+      "toString",
+      "__proto__",
+      "hasOwnProperty",
+      "Permission class constructor ToLowerInvariant PaymentGatewayPermissions",
+      "NetworkCertificateProvider class definition constructors GetCertificateAsync",
+    ]) {
+      expect(() => searchTools(query, 5)).not.toThrow();
+    }
+    const names = searchTools("job constructor constructors toString __proto__ hasOwnProperty", 3).map((t) => t.name);
+    expect(names[0]).toBe("job_create");
+  });
 });
