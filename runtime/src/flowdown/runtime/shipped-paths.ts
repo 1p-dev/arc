@@ -49,9 +49,7 @@ export interface ShippedPathContext {
  * `/app/team-orchestration/`, `$HOME/.1p/extensions/team-orchestration/`) are
  * retired so an unconverged host cannot resurrect a stale copy silently.
  */
-export function flowdownRuntimeJsCandidates(
-  context: ShippedPathContext & { fromCanon?: string },
-): string[] {
+export function flowdownRuntimeJsCandidates(context: ShippedPathContext & { fromCanon?: string }): string[] {
   const { moduleDir, cwd, fromCanon } = context;
   const DIR = ["assets", "flowdown", "runtime", "js"];
   return [
@@ -78,9 +76,7 @@ export function flowdownRuntimeJsCandidates(
  * runtime-asset rungs (`assets/flowdown/runtime/cli/flowdown.mjs`, plus
  * `dist/assets/flowdown/...`). Old plugin-era and repo-root rungs are retired.
  */
-export function flowdownCliCandidates(
-  context: ShippedPathContext & { fromCanon?: string },
-): string[] {
+export function flowdownCliCandidates(context: ShippedPathContext & { fromCanon?: string }): string[] {
   const { moduleDir, cwd, fromCanon } = context;
   const CLI = ["assets", "flowdown", "runtime", "cli", "flowdown.mjs"];
   return [
