@@ -241,6 +241,28 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
     await authenticateContext(context, descriptor);
     const page = await context.newPage();
+    const pageErrors: string[] = [];
+    const connectPayloads: unknown[] = [];
+    page.on("pageerror", (err) => pageErrors.push(String(err)));
+    page.on("websocket", (ws) => {
+      ws.on("framereceived", (frame) => {
+        if (typeof frame.payload !== "string" || !frame.payload.includes("cliproxy:default")) return;
+        try {
+          const parsed = JSON.parse(frame.payload) as { type?: string; ok?: boolean; payload?: Record<string, unknown>; error?: unknown };
+          if (parsed.type === "res" && (parsed.payload?.profileId === "cliproxy:default" || parsed.error)) {
+            connectPayloads.push({
+              ok: parsed.ok,
+              profileId: parsed.payload?.profileId,
+              baseUrl: parsed.payload?.baseUrl,
+              rotated: parsed.payload?.rotated,
+              error: parsed.error,
+            });
+          }
+        } catch {
+          // ignore non-JSON frames
+        }
+      });
+    });
 
     await page.goto("/admin/accounts", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("button", { name: /Add an account/i }).first()).toBeVisible({ timeout: 60_000 });
@@ -501,11 +523,8 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
           .textContent()
           .catch(() => "<no dialog>");
         const curState = await readProfileState(descriptor.controlUrl).catch(() => null);
-        const logRes = await fetch(`${descriptor.controlUrl}/gateway-log`)
-          .then((r) => r.text())
-          .catch(() => "");
         throw new Error(
-          `confirmReplaceTo(${routerUrl}) failed: ${err instanceof Error ? err.message : String(err)} | dialogText=${JSON.stringify(dialogText)} | provider=${JSON.stringify(curState?.provider)} | log=${logRes.slice(-2000)}`,
+          `confirmReplaceTo(${routerUrl}) failed: ${err instanceof Error ? err.message : String(err)} | dialogText=${JSON.stringify(dialogText)} | connectPayloads=${JSON.stringify(connectPayloads)} | pageErrors=${JSON.stringify(pageErrors)} | provider=${JSON.stringify(curState?.provider)}`,
         );
       }
       await closeDialog();
