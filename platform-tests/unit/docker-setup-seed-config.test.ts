@@ -59,14 +59,14 @@ describe("the container seed config", () => {
 
   it("is copied as a directory, so its basename is nobody's contract", () => {
     // Both the production image and the boot-matrix harness take the whole
-    // `ops/deploy` tree. A COPY naming one file under it would make the seed's
+    // `deploy` tree. A COPY naming one file under it would make the seed's
     // basename load-bearing again, which is exactly the assumption the
     // 2026-09-03 rename retired.
     for (const dockerfile of ["Dockerfile", "scripts/boot-matrix/Dockerfile"]) {
       const copies = contextCopies(dockerfile);
-      expect(copies, dockerfile).toContainEqual({ from: "ops/deploy", to: "/app/deploy" });
-      const named = copies.filter((c) => c.from.startsWith("ops/deploy/"));
-      expect(named, `${dockerfile} names a file under ops/deploy: ${JSON.stringify(named)}`).toEqual(
+      expect(copies, dockerfile).toContainEqual({ from: "deploy", to: "/app/deploy" });
+      const named = copies.filter((c) => c.from.startsWith("deploy/"));
+      expect(named, `${dockerfile} names a file under deploy: ${JSON.stringify(named)}`).toEqual(
         [],
       );
     }

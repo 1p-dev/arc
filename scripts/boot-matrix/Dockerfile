@@ -144,8 +144,10 @@ ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 # `player-one/plugin-sdk/...` by self-reference through /app/package.json.)
 COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 
-# Deploy files (the real start script).
-COPY --chown=node:node ops/deploy /app/deploy
+# Deploy files (pre-flight setup + start script; ops/deploy/start.sh moves into
+# deploy/ once flowdown T-293f6d0c476b merges).
+COPY --chown=node:node deploy /app/deploy
+COPY --chown=node:node ops/deploy/start.sh /app/deploy/start.sh
 RUN chmod +x /app/deploy/start.sh
 
 # An empty bundled-plugin root, so the BARE-METAL shape can point

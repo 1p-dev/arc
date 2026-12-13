@@ -507,8 +507,11 @@ RUN chmod 0755 /usr/local/bin/player-one-vault \
     && cd /usr/local/bin \
     && sha256sum --check /usr/local/share/player-one-vault/player-one-vault.sha256
 
-# Copy deploy files (start script + seed config)
-COPY --chown=node:node ops/deploy /app/deploy
+# Copy deploy files (pre-flight setup + seed config + templates).
+# Temporary bridge: ops/deploy/start.sh moves into deploy/ once flowdown
+# (T-293f6d0c476b) lands its start.sh edit; drop the second COPY then.
+COPY --chown=node:node deploy /app/deploy
+COPY --chown=node:node ops/deploy/start.sh /app/deploy/start.sh
 RUN chmod +x /app/deploy/start.sh
 
 ENV PLAYER_ONE_STATE_DIR=/data/state
