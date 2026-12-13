@@ -6,6 +6,11 @@ import {
   collectKnownLongFlags,
   validateSafeBinArgv,
 } from "./exec-safe-bin-policy.js";
+import {
+  getSafeBinSemanticRule,
+  listRiskyConfiguredSafeBins,
+  validateSafeBinSemantics,
+} from "./exec-safe-bin-semantics.js";
 
 function buildDeniedFlagArgvVariants(flag: string): string[][] {
   const value = "blocked";
@@ -151,4 +156,25 @@ describe("exec safe bin policy denied-flag matrix", () => {
       }
     }
   }
+});
+
+describe("exec safe bin semantics ignores Object.prototype keys (T-1213)", () => {
+  const PROTO_BINS = [
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+    "Constructor",
+    "./constructor",
+    "constructor.exe",
+  ];
+
+  it("returns undefined rule and preserves jq rule", () => {
+    for (const bin of PROTO_BINS) {
+      expect(getSafeBinSemanticRule(bin), bin).toBeUndefined();
+      expect(validateSafeBinSemantics({ binName: bin, positional: ["env"] }), bin).toBe(true);
+    }
+    expect(getSafeBinSemanticRule("jq")).toBeDefined();
+    expect(listRiskyConfiguredSafeBins([...PROTO_BINS, "jq"]).map((entry) => entry.bin)).toEqual(["jq"]);
+  });
 });

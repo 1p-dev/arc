@@ -94,12 +94,17 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   panels: "Tabs",
 };
 
+/** Own-property lookup so Object.prototype keys like "constructor" or "toString" never match. */
+function ownValue<T>(table: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 export function friendlyToolName(raw: string): string {
   // The oc_ namespace prefix is plumbing, not meaning: "oc_agent_chat"
   // reads as "Agent Chat", not "Oc Agent Chat". Dictionary entries are
   // keyed on the full raw name, so strip only on the fallback path.
   const display =
-    TOOL_DISPLAY_NAMES[raw] ??
+    ownValue(TOOL_DISPLAY_NAMES, raw) ??
     harnessStepLabel(raw) ??
     raw.replace(/^oc_/, "").replace(/_/g, " ");
   // Title Case every word so dictionary entries and unknown-tool fallbacks
@@ -286,22 +291,28 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
 export const TOOL_LIST_EXPANSIONS: Record<
   string,
   { keys: string[]; label: string; kind: ProgressHintKind; item: (raw: string) => string }
-> = {
-  skills_load: {
-    keys: ["names", "skills", "name", "skill"],
-    label: "Using skill",
-    kind: "skill",
-    item: humaniseName,
+> = Object.assign(
+  Object.create(null) as Record<
+    string,
+    { keys: string[]; label: string; kind: ProgressHintKind; item: (raw: string) => string }
+  >,
+  {
+    skills_load: {
+      keys: ["names", "skills", "name", "skill"],
+      label: "Using skill",
+      kind: "skill" as const,
+      item: humaniseName,
+    },
+    tools_load: {
+      keys: ["tools", "toolsets", "names"],
+      label: "Grabbing tool",
+      kind: "tool" as const,
+      // The display name as written ("Search the web"), never Title Cased;
+      // an unknown tool reads as words with the oc_ plumbing prefix dropped.
+      item: (raw: string) => ownValue(TOOL_DISPLAY_NAMES, raw) ?? humaniseName(raw.replace(/^oc_/, "")),
+    },
   },
-  tools_load: {
-    keys: ["tools", "toolsets", "names"],
-    label: "Grabbing tool",
-    kind: "tool",
-    // The display name as written ("Search the web"), never Title Cased;
-    // an unknown tool reads as words with the oc_ plumbing prefix dropped.
-    item: (raw) => TOOL_DISPLAY_NAMES[raw] ?? humaniseName(raw.replace(/^oc_/, "")),
-  },
-};
+);
 
 /**
  * The kind of thing each tool names beside its verb, which decides both the
@@ -359,7 +370,7 @@ const TOOL_HINT_KINDS: Record<string, ProgressHintKind> = {
 
 /** What kind of thing a tool names on the line, or null when it names nothing. */
 export function toolHintKind(toolName: string): ProgressHintKind | null {
-  return TOOL_HINT_KINDS[toolName] ?? null;
+  return ownValue(TOOL_HINT_KINDS, toolName) ?? null;
 }
 
 function sentenceCase(text: string): string {
@@ -810,7 +821,7 @@ const TOOL_ACTION_LABELS: Record<string, ToolActionLabels> = {
 };
 
 function toolActionLabels(raw: string): ToolActionLabels | undefined {
-  return TOOL_ACTION_LABELS[raw] ?? TOOL_ACTION_LABELS[raw.replace(/^oc_/, "")];
+  return ownValue(TOOL_ACTION_LABELS, raw) ?? ownValue(TOOL_ACTION_LABELS, raw.replace(/^oc_/, ""));
 }
 
 /**
@@ -846,7 +857,7 @@ export function toolProgressLabel(raw: string, args?: Record<string, unknown>): 
   if (harness) return harness;
   const byAction = actionProgressLabel(raw, args);
   if (byAction) return byAction;
-  const known = toolActionLabels(raw)?.default ?? TOOL_PROGRESS_LABELS[raw];
+  const known = toolActionLabels(raw)?.default ?? ownValue(TOOL_PROGRESS_LABELS, raw);
   if (known) return known;
   return sentenceCase(raw.replace(/^(oc_|sandbox_)/, "").replace(/_/g, " "));
 }
