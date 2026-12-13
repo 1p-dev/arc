@@ -74,6 +74,20 @@ describe("the memory-only bridge for Dropbox, OneDrive and Box", () => {
       const token = tokenOf(resolved.fs); // secret-scan-ok: fixture
       expect(token.access_token).toBe(ACCESS);
       expect(typeof token.refresh_token).toBe("string");
+      expect(resolved.childFs).toBe(resolved.sessionFs);
+      expect(resolved.childFs).not.toContain(ACCESS);
+      expect(resolved.childFs).not.toContain(String(token.refresh_token));
+      const backendUpper = resolved.sessionFs.slice(1, resolved.sessionFs.indexOf(":", 1)).toUpperCase();
+      expect(resolved.childEnv?.[`RCLONE_${backendUpper}_CLIENT_ID`]).toBe("player-one-broker");
+      expect(resolved.childEnv?.[`RCLONE_${backendUpper}_TOKEN_URL`]).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//u);
+      expect(JSON.parse(resolved.childEnv?.[`RCLONE_${backendUpper}_TOKEN`] ?? "{}")).toMatchObject({
+        access_token: ACCESS,
+        refresh_token: token.refresh_token,
+        token_type: "Bearer",
+      });
+      for (const [key, value] of Object.entries(options ?? {})) {
+        expect(resolved.childEnv?.[`RCLONE_${backendUpper}_${key.toUpperCase()}`]).toBe(value);
+      }
       expect(resolved.redactions).toEqual(expect.arrayContaining([ACCESS, token.refresh_token]));
       resolved.release();
       resolved.release();
