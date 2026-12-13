@@ -308,10 +308,7 @@ export const accountTestHandlers: GatewayRequestHandlers = {
                   }
                   const hasTrustedProbeOwner =
                     probeScope.bundledIds.length > 0 || (probeScope.operatorIds?.length ?? 0) > 0;
-                  if (
-                    (probeScope.bundledOnly || curatedProviderFileId(id) !== undefined) &&
-                    !hasTrustedProbeOwner
-                  ) {
+                  if ((probeScope.bundledOnly || curatedProviderFileId(id) !== undefined) && !hasTrustedProbeOwner) {
                     return undefined;
                   }
                   const access = accountId

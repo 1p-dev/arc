@@ -196,7 +196,9 @@ module.exports = {
       { plugins: { enabled: false } },
       { plugins: { enabled: true, allow: ["some-other-plugin"] } },
       { plugins: { enabled: true, deny: ["op-curated-router"] } },
-      { plugins: { enabled: false, deny: ["op-curated-router"], entries: { "op-curated-router": { enabled: false } } } },
+      {
+        plugins: { enabled: false, deny: ["op-curated-router"], entries: { "op-curated-router": { enabled: false } } },
+      },
     ];
 
     for (const cfg of configs) {
