@@ -10,14 +10,11 @@ import { describe, expect, it } from "vitest";
 import { parse, parseDocument } from "yaml";
 
 const repoRoot = [process.cwd(), dirname(fileURLToPath(import.meta.url))]
-  .flatMap((location) => [
-    location,
-    resolve(location, ".."),
-    resolve(location, "../.."),
-    resolve(location, "../../.."),
-  ])
+  .flatMap((location) => [location, resolve(location, ".."), resolve(location, "../.."), resolve(location, "../../..")])
   .find((location) => existsSync(resolve(location, ".github/workflows")));
-if (!repoRoot) throw new Error("could not resolve the repository root");
+if (!repoRoot) {
+  throw new Error("could not resolve the repository root");
+}
 
 const PUBLIC_CI_PATH = resolve(repoRoot, ".github/workflows/pr-check-public.yml");
 const ARC_PRIVATE_DIR = resolve(repoRoot, "ops/ci-runner/arc-private-workflows");
@@ -51,8 +48,12 @@ const INJECTION_RE = /\$\{\{\s*(github\.event\.|inputs\.|github\.head_ref)/;
 
 function triggerNames(workflow: Workflow): string[] {
   const on = workflow.on;
-  if (typeof on === "string") return [on];
-  if (Array.isArray(on)) return on.map(String);
+  if (typeof on === "string") {
+    return [on];
+  }
+  if (Array.isArray(on)) {
+    return on.map(String);
+  }
   return on && typeof on === "object" ? Object.keys(on) : [];
 }
 
@@ -64,7 +65,7 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
   it("parses cleanly as YAML with pull_request, push to main, and workflow_dispatch only", () => {
     const doc = parseDocument(text);
     expect(doc.errors).toEqual([]);
-    expect(triggerNames(workflow).sort()).toEqual(["pull_request", "push", "workflow_dispatch"]);
+    expect(triggerNames(workflow).toSorted()).toEqual(["pull_request", "push", "workflow_dispatch"]);
     const on = workflow.on as {
       pull_request?: { branches?: string[]; types?: string[] };
       push?: { branches?: string[] };
@@ -113,9 +114,7 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
   });
 
   it("cancels superseded PR runs without cancelling main push runs for the badge", () => {
-    expect(workflow.concurrency?.group).toBe(
-      "pr-check-public-${{ github.event.pull_request.number || github.ref }}",
-    );
+    expect(workflow.concurrency?.group).toBe("pr-check-public-${{ github.event.pull_request.number || github.ref }}");
     expect(workflow.concurrency?.["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
   });
 
@@ -157,7 +156,7 @@ describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows
     expect(existsSync(join(ARC_PRIVATE_DIR, "README.md"))).toBe(true);
     const actual = readdirSync(ARC_PRIVATE_WORKFLOWS)
       .filter((name) => /\.ya?ml$/.test(name))
-      .sort();
+      .toSorted();
     expect(actual).toEqual(expectedFiles);
   });
 
@@ -185,9 +184,7 @@ describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows
     for (const name of arcCheckoutWorkflows) {
       const wf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, name), "utf8")) as Workflow;
       const checkouts = Object.entries(wf.jobs ?? {}).flatMap(([id, job]) =>
-        (job.steps ?? [])
-          .filter((step) => step.uses?.startsWith("actions/checkout@"))
-          .map((step) => ({ id, step })),
+        (job.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@")).map((step) => ({ id, step })),
       );
       expect(checkouts.length, name).toBeGreaterThan(0);
       for (const { id, step } of checkouts) {
