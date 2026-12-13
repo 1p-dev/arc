@@ -1,9 +1,9 @@
 /**
  * The Scheduled pages' model (components/cron/scheduled-model.ts): the
  * schedule in plain words, the state each job reads as, the strip of recent
- * runs, and how the list groups, filters and sorts. The redesign of
- * 2026-10-13 (engram/inbox/2026-10-13-scheduled-pages-redesign.md) rests on
- * these rules, so a change to any of them shows here first.
+ * runs, and how the list groups, filters and sorts. The Scheduled pages
+ * redesign (2026-10-13) rests on these rules, so a change to any of them shows
+ * here first.
  */
 
 import { describe, expect, it } from "vitest";

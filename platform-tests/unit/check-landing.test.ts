@@ -128,7 +128,7 @@ describe("check-landing", () => {
 
   it("has nothing to check for prose", async () => {
     // AGENTS.md is also the name of a workspace file, which dozens of tests mention.
-    expect(await plan("AGENTS.md", "engram/inbox/note.md")).toContain("Nothing to check.");
+    expect(await plan("AGENTS.md", "docs/notes/example.md")).toContain("Nothing to check.");
   });
 
   it("drops prose from a change that also holds code", async () => {

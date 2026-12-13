@@ -18,8 +18,8 @@
  * lockfiles' packages reach) is the follow-up after the beta (A-1125-56).
  *
  * The audit behind it, one line per thing that can send: Websites workspace
- * `arc/work/telemetry-audit/packages.md`, and
- * `engram/concepts/decisions/third-party-telemetry-opt-out.md`.
+ * `arc/work/telemetry-audit/packages.md` (third-party telemetry opt-out policy:
+ * no third-party analytics or crash-reporting SDKs are shipped).
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
