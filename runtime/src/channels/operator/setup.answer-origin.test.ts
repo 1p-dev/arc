@@ -341,7 +341,7 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
     const otherAsk = await askOperator({
       question: "Confirm appointment?",
       channels: ["email"],
-      tags: ["recipient:other"],
+      recipientContactId: "contact-alice",
       source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
     });
     await inboundClaimHandler!(
