@@ -16,6 +16,7 @@
  * sees one shape whatever fired it.
  */
 import { isSamePath } from "../../canon/paths.js";
+import { getEndpointByName } from "../../infra/webhook-endpoints.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { verifyIssuedFlowActivationReadinessReport } from "../builds/readiness-registry.js";
 import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
@@ -36,7 +37,11 @@ import {
   parseFlowdownIngressContract,
   type FlowdownIngressExpectation,
 } from "./contract.js";
-import { webhookSubscriptionCoveredByIngressExpectation } from "./webhook-scope.js";
+import {
+  genericWebhookSubscriptionCanDispatch,
+  webhookSubscriptionCoveredByIngressExpectation,
+  webhookSubscriptionName,
+} from "./webhook-scope.js";
 
 export function normaliseMessageReceivedEvent(event: unknown, context: unknown): Record<string, unknown> | null {
   const eventObject = isPlainObject(event) ? event : {};
@@ -100,6 +105,21 @@ export function normaliseMessageReceivedEvent(event: unknown, context: unknown):
   };
 }
 
+export function findShadowingGatewayWebhookName(subscription: FlowTriggerSubscription): string | null {
+  const name = webhookSubscriptionName(subscription);
+  if (!name || !genericWebhookSubscriptionCanDispatch(subscription, name)) {
+    return null;
+  }
+  if (name === "wake" || name === "agent") {
+    return name;
+  }
+  try {
+    return getEndpointByName(name) ? name : null;
+  } catch {
+    return null;
+  }
+}
+
 export function assertFlowTriggerActivationReady(params: {
   subscription: FlowTriggerSubscription;
   state: FlowTriggerRuntimeState;
@@ -109,6 +129,12 @@ export function assertFlowTriggerActivationReady(params: {
 }): void {
   if (params.state !== "active") {
     return;
+  }
+  const shadowedWebhookName = findShadowingGatewayWebhookName(params.subscription);
+  if (shadowedWebhookName) {
+    throw new Error(
+      `webhook_name_collision: webhook name '${shadowedWebhookName}' is already owned by the gateway webhook registry; choose a different webhook name so this flow trigger is not shadowed.`,
+    );
   }
   // Activating a trigger whose flow has no accepted build arms a schedule
   // that fires into the void on every slot. Refuse up front, on every path,
