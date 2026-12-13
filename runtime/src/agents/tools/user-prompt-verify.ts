@@ -85,10 +85,11 @@ export function isOperatorAnswerDoor(door: UserPromptAnswerDoor): boolean {
 /**
  * Where in the runtime the entry was seen: the `agent` method's command
  * (`commands/agent.ts`), the reply pipeline `chat.send` and every channel share
- * (`auto-reply/reply/get-reply-run.ts`), or a queued input joining a running
- * turn (`agents/session-input/gateway.ts`).
+ * (`auto-reply/reply/get-reply-run.ts`), a queued input joining a running
+ * turn (`agents/session-input/gateway.ts`), or a direct non-turn append
+ * (`gateway/server-methods/chat-append.ts`).
  */
-export type UserPromptAnswerPath = "agent-command" | "reply-pipeline" | "queue-steer";
+export type UserPromptAnswerPath = "agent-command" | "reply-pipeline" | "queue-steer" | "chat-append";
 
 /** What the runtime knows about how an entry arrived. */
 export type UserPromptAnswerSource = {

@@ -23,6 +23,7 @@ import {
  * override bag and its validation; `chat-append/inline-user-turn.ts` holds the
  * 30 KiB rejection envelope and its reader.
  */
+import { checkChatAppendUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
@@ -45,6 +46,7 @@ import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../..
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
 import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
@@ -392,6 +394,25 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         return;
       }
 
+      const appendProvenance =
+        appSenderFields(client).queuedInput.inputProvenance ??
+        platformCallerSenderFields(client).queuedInput.inputProvenance;
+      const appendSenderIsOperator =
+        !isPlatformCallerClient(client) &&
+        appendProvenance === undefined &&
+        Array.isArray(client?.connect?.scopes) &&
+        client.connect.scopes.includes(ADMIN_SCOPE);
+      const userPromptNote =
+        role === "user"
+          ? checkChatAppendUserPromptAnswer({
+              text: finalMessage,
+              provenance: appendProvenance,
+              senderIsOperator: appendSenderIsOperator,
+              transcriptPath: () => filePath,
+              sessionKey,
+            })
+          : undefined;
+
       const timestamp = Date.now();
       // Append through the runtime's own pi (plugin-sdk seam) rather than a
       // plugin-bundled copy of pi-coding-agent — one canonical SessionManager,
@@ -405,6 +426,24 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
           idempotencyKey,
         }) as TranscriptAppendableMessage,
       );
+
+      if (userPromptNote) {
+        const persistedNote = await appendSystemEntryInSessionLane({
+          sessionKey,
+          type: userPromptNote.type,
+          severity: "warn",
+          text: userPromptNote.text,
+          data: userPromptNote.data,
+          ...(idempotencyKey
+            ? { idempotencyKey: `${idempotencyKey}:${userPromptNote.idempotencyKey ?? userPromptNote.type}` }
+            : {}),
+        });
+        if (!persistedNote.ok) {
+          context.logGateway.warn(
+            `chat.appendMessage: user-prompt-answer-unverified persistence failed: ${persistedNote.error ?? "unknown error"}`,
+          );
+        }
+      }
 
       sessionIndexOnStart({
         sessionKey,
