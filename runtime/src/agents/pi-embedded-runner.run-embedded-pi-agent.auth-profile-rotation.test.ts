@@ -987,10 +987,19 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
         await writeAuthStore(agentDir);
         mockFailedThenSuccessfulAttempt(errorMessage);
 
-        const result = await runAutoPinnedOpenAiTurn({
-          agentDir,
-          workspaceDir,
+        const result = await runEmbeddedPiAgentInline({
+          sessionId: "session:test",
           sessionKey: `agent:test:t1213-same-account:${errorMessage}`,
+          sessionFile: path.join(workspaceDir, "session.jsonl"),
+          workspaceDir,
+          agentDir,
+          config: makeConfig({ fallbacks: ["openai/mock-2"] }),
+          prompt: "hello",
+          provider: "openai",
+          model: "mock-1",
+          authProfileId: "openai:p1",
+          authProfileIdSource: "auto",
+          timeoutMs: 5_000,
           runId: `run:t1213-same-account:${errorMessage}`,
         });
 
@@ -1024,10 +1033,19 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
           }),
         );
 
-      const result = await runAutoPinnedOpenAiTurn({
-        agentDir,
-        workspaceDir,
+      const result = await runEmbeddedPiAgentInline({
+        sessionId: "session:test",
         sessionKey: "agent:test:t1213-prompt-408",
+        sessionFile: path.join(workspaceDir, "session.jsonl"),
+        workspaceDir,
+        agentDir,
+        config: makeConfig({ fallbacks: ["openai/mock-2"] }),
+        prompt: "hello",
+        provider: "openai",
+        model: "mock-1",
+        authProfileId: "openai:p1",
+        authProfileIdSource: "auto",
+        timeoutMs: 5_000,
         runId: "run:t1213-prompt-408",
       });
 
@@ -1065,10 +1083,19 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
           }),
         );
 
-      const result = await runAutoPinnedOpenAiTurn({
-        agentDir,
-        workspaceDir,
+      const result = await runEmbeddedPiAgentInline({
+        sessionId: "session:test",
         sessionKey: "agent:test:t1213-no-double-retry",
+        sessionFile: path.join(workspaceDir, "session.jsonl"),
+        workspaceDir,
+        agentDir,
+        config: makeConfig({ fallbacks: ["openai/mock-2"] }),
+        prompt: "hello",
+        provider: "openai",
+        model: "mock-1",
+        authProfileId: "openai:p1",
+        authProfileIdSource: "auto",
+        timeoutMs: 5_000,
         runId: "run:t1213-no-double-retry",
       });
 
@@ -1119,7 +1146,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
           sessionFile: path.join(workspaceDir, "session.jsonl"),
           workspaceDir,
           agentDir,
-          config: makeConfig(),
+          config: makeConfig({ fallbacks: ["openai/mock-2"] }),
           prompt: "hello",
           provider: "openai",
           model: "mock-1",
@@ -1168,7 +1195,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
           sessionFile: path.join(workspaceDir, "session.jsonl"),
           workspaceDir,
           agentDir,
-          config: makeConfig(),
+          config: makeConfig({ fallbacks: ["openai/mock-2"] }),
           prompt: "hello",
           provider: "openai",
           model: "mock-1",

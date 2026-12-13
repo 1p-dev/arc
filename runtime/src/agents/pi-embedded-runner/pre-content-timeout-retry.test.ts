@@ -1031,7 +1031,7 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
       onRetry,
     });
 
-    const stream = wrapped(TEST_MODEL, { messages: [] } as never, {});
+    const stream = wrapped(model, { messages: [] } as never, {});
     const result = await stream.result();
     expect(result.stopReason).toBe("error");
     expect(baseFn).toHaveBeenCalledTimes(1);
