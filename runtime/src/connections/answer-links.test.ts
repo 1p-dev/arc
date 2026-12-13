@@ -184,7 +184,7 @@ describe("a direct call to a provider's API", () => {
     const box = BOX_DESCRIPTOR.apiTargets!.find((target) => target.capability === "api")!;
     expect(box.tokenFreeLinks?.flatMap((rule) => rule.keys)).toEqual(["expiring_embed_link", "download_url"]);
 
-    const dummyDeps = { store: {} as never, vault: async () => ({}) as never, deliver: async () => undefined };
+    const dummyDeps = { deliver: {} as never };
     const oneDriveUse = createByoOAuthConnectionAdapter(ONEDRIVE_DESCRIPTOR, dummyDeps).use({ capability: "graph" });
     expect(oneDriveUse.policy.protocol === "http" && oneDriveUse.policy.tokenFreeLinks).toEqual([
       { keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl", "thumbnails"] },
