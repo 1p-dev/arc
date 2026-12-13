@@ -1,6 +1,6 @@
 import type { PlayerOneConfig } from "../../../config/types.player-one.js";
 import { getPrimaryContact, MAIN_LIST_ID } from "../../../flowdown/runtime/contacts.js";
-import { isChannelOperatorIdentity, isGroupChannelConversation } from "../../../infra/exec-approval-chat-approver.js";
+import { isChannelOperatorIdentity, isGroupOperatorContext } from "../../../infra/exec-approval-chat-approver.js";
 import {
   findOperatorRequestForNativeReply,
   findSolePendingForChannelTarget,
@@ -61,18 +61,21 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
         accountId: event.accountId,
         conversationId,
       });
-      const isGroupContext = event.isGroup === true || isGroupChannelConversation(channel, conversationId);
-      const isOperatorSender =
-        !isGroupContext ||
-        isChannelOperatorIdentity({
-          channel,
-          accountId: event.accountId,
-          senderId: event.senderId,
-          isGroup: true,
-          conversationId,
-          cfg: cfg.cfg,
-          readConfig: getOperatorChannelConfig,
-        });
+      const isGroupContext = isGroupOperatorContext({
+        channel,
+        conversationId,
+        sessionKey: event.sessionKey,
+        isGroup: event.isGroup,
+      });
+      const isOperatorSender = isChannelOperatorIdentity({
+        channel,
+        accountId: event.accountId,
+        senderId: event.senderId,
+        isGroup: isGroupContext,
+        conversationId,
+        cfg: cfg.cfg,
+        readConfig: getOperatorChannelConfig,
+      });
 
       const replyCandidates: string[] = [];
       const seenReplyIds = new Set<string>();

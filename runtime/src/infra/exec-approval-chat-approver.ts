@@ -19,6 +19,7 @@ import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
 import { readOperatorChannelConfig } from "../channels/operator/store.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
+import { deriveSessionChatType } from "../sessions/session-key-utils.js";
 
 const OPERATOR_ADDRESS_FIELDS = ["chat_id", "user_id", "to", "jid", "phone", "address"] as const;
 
@@ -128,6 +129,28 @@ export function isGroupChannelConversation(channel: string, conversationId: stri
     return id.toLowerCase().endsWith("@g.us");
   }
   return false;
+}
+
+/**
+ * True when an inbound event or session is a group/channel conversation:
+ * from the event's `isGroup` flag, from `deriveSessionChatType(sessionKey)`
+ * (covering Google Chat spaces, Twitch, Zalo, and any channel whose inbound
+ * omits `GroupSubject`/`GroupChannel`), or from known group-id shapes.
+ */
+export function isGroupOperatorContext(params: {
+  channel: string;
+  conversationId?: string;
+  sessionKey?: string;
+  isGroup?: boolean;
+}): boolean {
+  if (params.isGroup === true) {
+    return true;
+  }
+  const chatType = deriveSessionChatType(params.sessionKey);
+  if (chatType === "group" || chatType === "channel") {
+    return true;
+  }
+  return isGroupChannelConversation(params.channel, params.conversationId);
 }
 
 /**

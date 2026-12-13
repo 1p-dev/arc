@@ -31,7 +31,7 @@
 import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
-import { isChannelOperatorIdentity, isGroupChannelConversation } from "../../infra/exec-approval-chat-approver.js";
+import { isChannelOperatorIdentity, isGroupOperatorContext } from "../../infra/exec-approval-chat-approver.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
 import { registerCoreButtonPressHandler, type CoreButtonPress } from "../../plugins/interactive.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
@@ -300,6 +300,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
             isGroup: event?.isGroup === true,
+            sessionKey: replySessionKey,
           });
           return { handled: true };
         }
@@ -315,6 +316,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
             isGroup: event?.isGroup === true,
+            sessionKey: replySessionKey,
           });
           return { handled: true };
         }
@@ -361,6 +363,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             ...(rawReplyToIds && rawReplyToIds.length > 0 ? { replyToMessageIds: rawReplyToIds } : {}),
             ...(event?.requireNativeReplyForAnswer === true ? { requireNativeReply: true } : {}),
             isGroup: !!event?.isGroup,
+            ...(replySessionKey ? { sessionKey: replySessionKey } : {}),
             raw: event,
           });
 
@@ -787,6 +790,7 @@ async function answerOperatorChoice(params: {
   accountId: string | undefined;
   senderId: string | undefined;
   isGroup?: boolean;
+  sessionKey?: string;
 }): Promise<OperatorChoicePress> {
   const { api, channel, choice, conversationId, accountId } = params;
   if (!conversationId || !opIsConfiguredTarget({ channel, accountId, conversationId })) {
@@ -795,14 +799,18 @@ async function answerOperatorChoice(params: {
     );
     return { kind: "ignored" };
   }
-  const isGroupContext = params.isGroup === true || isGroupChannelConversation(channel, conversationId);
+  const isGroupContext = isGroupOperatorContext({
+    channel,
+    conversationId,
+    sessionKey: params.sessionKey,
+    isGroup: params.isGroup,
+  });
   if (
-    isGroupContext &&
     !isChannelOperatorIdentity({
       channel,
       accountId,
       senderId: params.senderId,
-      isGroup: true,
+      isGroup: isGroupContext,
       conversationId,
       cfg: resolveRuntimeConfig(api),
       readConfig: opGetConfig,
@@ -864,6 +872,7 @@ async function explainFromButton(params: {
   accountId: string | undefined;
   senderId: string | undefined;
   isGroup?: boolean;
+  sessionKey?: string;
 }): Promise<OperatorExplainPress> {
   const { api, channel, requestId, conversationId, accountId } = params;
   if (!conversationId || !opIsConfiguredTarget({ channel, accountId, conversationId })) {
@@ -872,14 +881,18 @@ async function explainFromButton(params: {
     );
     return { kind: "ignored" };
   }
-  const isGroupContext = params.isGroup === true || isGroupChannelConversation(channel, conversationId);
+  const isGroupContext = isGroupOperatorContext({
+    channel,
+    conversationId,
+    sessionKey: params.sessionKey,
+    isGroup: params.isGroup,
+  });
   if (
-    isGroupContext &&
     !isChannelOperatorIdentity({
       channel,
       accountId,
       senderId: params.senderId,
-      isGroup: true,
+      isGroup: isGroupContext,
       conversationId,
       cfg: resolveRuntimeConfig(api),
       readConfig: opGetConfig,
