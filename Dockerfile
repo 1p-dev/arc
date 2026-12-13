@@ -434,11 +434,9 @@ ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 # -- the retirement scrub in container-bootstrap.ts, which acts on persisted
 # config and stays.)
 # (The flowdown compiler-library shadow copies and the plugin bundle build
-# retired with THE FLIP, chunk 23: the flipped wiring compiles inside the
-# gateway's own build, which inlines runtime/src/flowdown/lib and the Entry
-# Point rule at build time. What still ships is the flowdown runtime CLI/SDK
-# used by compiled flow artifacts and providers at RUNTIME.)
-COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
+# retired with THE FLIP, chunk 23, and the flowdown runtime CLI/SDK moved into
+# runtime/assets/flowdown/ as bundled content, riding the /app/assets and
+# /app/dist copies above.)
 # (The version-tagged release notes -- formerly ops/updates copied to
 # /app/team-orchestration/version-updates -- ship at /app/assets/version-updates
 # since ruling R4, riding the assets COPY above.)
@@ -592,9 +590,8 @@ ENV PNPM_HOME=${PLAYER_ONE_TOOLS}/pnpm
 ENV YARN_GLOBAL_FOLDER=${PLAYER_ONE_TOOLS}/yarn
 ENV YARN_CACHE_FOLDER=${PLAYER_ONE_TOOLS}/yarn/cache
 ENV PATH="${PLAYER_ONE_TOOLS}/bin:${PLAYER_ONE_TOOLS}/npm/bin:${PLAYER_ONE_TOOLS}/pip/bin:${PLAYER_ONE_TOOLS}/cargo/bin:${PNPM_HOME}/bin:${PNPM_HOME}:${PATH}"
-# The runtime CLI ships at /app/flowdown/runtime since THE FLIP (chunk 23);
-# the /app/team-orchestration copy is gone with the plugin bundle.
-ENV FLOWDOWN_CLI_PATH=/app/flowdown/runtime/cli/flowdown.mjs
+# The Flowdown runtime CLI ships under /app/assets/flowdown as bundled runtime content.
+ENV FLOWDOWN_CLI_PATH=/app/assets/flowdown/runtime/cli/flowdown.mjs
 # Google Workspace CLI (gws) is NOT baked -- the user installs it on demand (e.g.
 # `npm i -g @googleworkspace/cli`, or the static musl binary into $PLAYER_ONE_TOOLS/bin)
 # and it persists because the install prefix above is now on the PVC. These gws

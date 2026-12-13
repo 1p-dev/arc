@@ -12,7 +12,7 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | Bundled extensions | `runtime/extensions/` | None | 82 extension directories, 75 of them with a `package.json`, and none of those manifests carries a `license` field |
 | Shipped skills, skill data and template packs | `runtime/assets/skills/`, `runtime/assets/skill-data/`, `runtime/assets/templates/packs/` | None | No `LICENSE` file and no `license` key in any skill or template front matter. The one exception is the vendored `prose` skill listed below |
 | Web UI | `ui/` | None | `ui/package.json` carries no `license` field and is marked `"private": true` |
-| Flowdown library | `flowdown/` | None | `flowdown/runtime/js/package.json` carries no `license` field and is marked `"private": true` |
+| Flowdown runtime assets | `runtime/assets/flowdown/` | None | `runtime/assets/flowdown/runtime/js/package.json` carries no `license` field and is marked `"private": true` |
 | Document service | `services/player-one-docs/` | None | `services/player-one-docs/package.json` carries no `license` field |
 | Search indexer | `services/search-indexer/` | None | `services/search-indexer/package.json` carries no `license` field |
 | Vault | `services/vault/` | None | Go module, and `services/vault/go.mod` declares no licence |

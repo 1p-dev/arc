@@ -37,53 +37,65 @@ export interface ShippedPathContext {
 }
 
 /**
- * This module sits at runtime/src/flowdown/runtime, so the repository root is
- * four levels up. Named once rather than spelled out in each ladder: when this
- * file moves, this is the single line that has to change.
+ * The Flowdown runtime JS directory (holds `flowdown-runtime.mjs`).
+ *
+ * Flowdown ships as a runtime asset (`<package root>/assets/flowdown/runtime/js`,
+ * also copied into `dist/assets/flowdown/runtime/js` by both build lines). The
+ * canon answer (`resolvePlayerOneFlowdownRuntimeJsDir`) comes first; the remaining
+ * rungs resolve the same asset tree from compiled `dist/` depths, a source
+ * checkout (`src/flowdown/runtime`), the container root `/app`, or `cwd`.
+ *
+ * The old plugin-era and repo-root rungs (`flowdown/runtime/js`,
+ * `/app/team-orchestration/`, `$HOME/.1p/extensions/team-orchestration/`) are
+ * retired so an unconverged host cannot resurrect a stale copy silently.
  */
-const REPO_ROOT_FROM_MODULE = ["..", "..", "..", ".."];
-
-/** The Flowdown runtime JS directory (holds `flowdown-runtime.mjs`). */
-export function flowdownRuntimeJsCandidates(context: ShippedPathContext): string[] {
-  const { moduleDir, home, cwd } = context;
+export function flowdownRuntimeJsCandidates(
+  context: ShippedPathContext & { fromCanon?: string },
+): string[] {
+  const { moduleDir, cwd, fromCanon } = context;
+  const DIR = ["assets", "flowdown", "runtime", "js"];
   return [
+    ...(fromCanon ? [fromCanon] : []),
     ...(moduleDir
       ? [
-          nodePath.resolve(moduleDir, "flowdown", "runtime", "js"),
-          nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "js"),
-          nodePath.resolve(moduleDir, "..", "..", "flowdown", "runtime", "js"),
-          nodePath.resolve(moduleDir, ...REPO_ROOT_FROM_MODULE, "flowdown", "runtime", "js"),
+          nodePath.resolve(moduleDir, "..", ...DIR),
+          nodePath.resolve(moduleDir, "..", "..", ...DIR),
+          nodePath.resolve(moduleDir, "..", "..", "..", ...DIR),
         ]
       : []),
-    nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "js"),
-    nodePath.resolve(home, ".1p", "extensions", "team-orchestration", "flowdown", "runtime", "js"),
-    nodePath.resolve(cwd, "flowdown", "runtime", "js"),
-    nodePath.resolve(cwd, "..", "flowdown", "runtime", "js"),
-    nodePath.resolve(cwd, "..", "..", "flowdown", "runtime", "js"),
+    nodePath.resolve("/app", ...DIR),
+    nodePath.resolve("/app", "dist", ...DIR),
+    nodePath.resolve(cwd, "runtime", ...DIR),
+    nodePath.resolve(cwd, ...DIR),
   ];
 }
 
-/** The Flowdown CLI entry (`flowdown.mjs`). */
-export function flowdownCliCandidates(context: ShippedPathContext): string[] {
-  const { moduleDir, home, cwd } = context;
+/**
+ * The Flowdown CLI entry (`flowdown.mjs`).
+ *
+ * Mirrors `flowdownRuntimeJsCandidates`: the canon path
+ * (`resolvePlayerOneFlowdownCliPath`) comes first, followed by the same
+ * runtime-asset rungs (`assets/flowdown/runtime/cli/flowdown.mjs`, plus
+ * `dist/assets/flowdown/...`). Old plugin-era and repo-root rungs are retired.
+ */
+export function flowdownCliCandidates(
+  context: ShippedPathContext & { fromCanon?: string },
+): string[] {
+  const { moduleDir, cwd, fromCanon } = context;
+  const CLI = ["assets", "flowdown", "runtime", "cli", "flowdown.mjs"];
   return [
+    ...(fromCanon ? [fromCanon] : []),
     ...(moduleDir
       ? [
-          nodePath.resolve(moduleDir, "flowdown", "flowdown.mjs"),
-          nodePath.resolve(moduleDir, "..", "flowdown", "flowdown.mjs"),
-          nodePath.resolve(moduleDir, "..", "..", "flowdown", "flowdown.mjs"),
-          nodePath.resolve(moduleDir, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-          nodePath.resolve(moduleDir, ...REPO_ROOT_FROM_MODULE, "flowdown", "runtime", "cli", "flowdown.mjs"),
+          nodePath.resolve(moduleDir, "..", ...CLI),
+          nodePath.resolve(moduleDir, "..", "..", ...CLI),
+          nodePath.resolve(moduleDir, "..", "..", "..", ...CLI),
         ]
       : []),
-    nodePath.resolve("/app", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(home, ".1p", "extensions", "team-orchestration", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(home, ".1p", "extensions", "team-orchestration", "dist", "flowdown", "flowdown.mjs"),
-    nodePath.resolve(cwd, "dist", "flowdown", "flowdown.mjs"),
-    nodePath.resolve(cwd, "flowdown", "flowdown.mjs"),
-    nodePath.resolve(cwd, "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(cwd, "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
-    nodePath.resolve(cwd, "..", "..", "flowdown", "runtime", "cli", "flowdown.mjs"),
+    nodePath.resolve("/app", ...CLI),
+    nodePath.resolve("/app", "dist", ...CLI),
+    nodePath.resolve(cwd, "runtime", ...CLI),
+    nodePath.resolve(cwd, ...CLI),
   ];
 }
 
@@ -93,7 +105,7 @@ export function flowdownCliCandidates(context: ShippedPathContext): string[] {
  * file, which names the path it wanted.
  */
 export function flowdownCliFallbackPath(cwd: string): string {
-  return nodePath.resolve(cwd, "flowdown", "runtime", "cli", "flowdown.mjs");
+  return nodePath.resolve(cwd, "runtime", "assets", "flowdown", "runtime", "cli", "flowdown.mjs");
 }
 
 /**

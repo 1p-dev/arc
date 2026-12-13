@@ -377,11 +377,11 @@ fi
 # - `flowdown` is available on PATH for non-JavaScript callers
 cat > "$TOOLS_ROOT/bin/flowdown" <<'EOF'
 #!/usr/bin/env sh
-exec node /app/flowdown/runtime/cli/flowdown.mjs "$@"
+exec node /app/assets/flowdown/runtime/cli/flowdown.mjs "$@"
 EOF
 chmod 755 "$TOOLS_ROOT/bin/flowdown"
 chown node:node "$TOOLS_ROOT/bin/flowdown"
-export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/flowdown/runtime/cli/flowdown.mjs}"
+export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/assets/flowdown/runtime/cli/flowdown.mjs}"
 
 # ── IP protection: runtime home must be mode 700 so agents (as their
 #    own uid) cannot read 1p.json, plugin source, session state.

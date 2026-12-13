@@ -42,17 +42,17 @@ COPY ui/ ./
 COPY runtime/src/flowdown/lib /build/runtime/src/flowdown/lib
 
 # And the shared Entry Point rule, which is NOT under flowdown/lib. #584 made
-# `flowdown/runtime/js/entry-point-schema.mjs` the one validator the RPC gate,
-# the artifact runtime and the UI's Run prompt all call, and
+# `runtime/assets/flowdown/runtime/js/entry-point-schema.mjs` the one validator
+# the RPC gate, the artifact runtime and the UI's Run prompt all call, and
 # `ui/src/pages/flows/entry-point-input.ts` reaches it by a relative path out
 # of `ui/`. That path resolves in a checkout -- tsc, vitest, `vite build` and
 # the gate's own ui-build lane were all green -- and not in this image, where
-# only the two directories named here exist. The v0.3.169 tag build failed on
+# only the directories named here exist. The v0.3.169 tag build failed on
 # exactly that with TS2307.
 #
 # The file is self-contained (it imports nothing), so one file is enough; if it
 # ever gains an import, this must become the directory.
-COPY flowdown/runtime/js/entry-point-schema.mjs /build/flowdown/runtime/js/
+COPY runtime/assets/flowdown/runtime/js/entry-point-schema.mjs runtime/assets/flowdown/runtime/js/entry-point-schema.d.mts /build/runtime/assets/flowdown/runtime/js/
 
 # And the A2UI chat catalogue, which the cards host imports as
 # `@canon/a2ui-chat-catalogue.mjs` (ui/vite.config.ts and tsconfig.app.json map

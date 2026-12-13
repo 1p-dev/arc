@@ -10,7 +10,7 @@ Paths are quoted exactly as they appear in the tree. The runtime lives in `runti
 |---|---|---|
 | `runtime/` | The runtime: server, agent runtime, CLI, tools, bundled extensions and all shipped content. Builds the runtime image from the root `Dockerfile`. | `runtime/README.md`, then `runtime/AGENTS.md` |
 | `ui/` | The web front end: React 18 and TypeScript on Vite, Tailwind CSS and shadcn/ui. Builds from `Dockerfile.ui` into an nginx image. | `ui/AGENTS.md` |
-| `flowdown/` | The Flowdown library shared by both images: the linter, the capability check, the visual graph dump, and the JavaScript runtime and entry-point schema under `flowdown/runtime/js/`. | `flowdown/lint.ts` |
+| `runtime/assets/flowdown/` | The shipped Flowdown CLI, JavaScript runtime and entry-point schema (`runtime/assets/flowdown/runtime/js/`), plus standalone linter, capability-check and visual-graph scripts (`runtime/assets/flowdown/lint.ts`). | `runtime/assets/flowdown/lint.ts` |
 | `services/` | Five small deployables, each with its own build and none of them part of the runtime's compile. | the table below |
 | `platform-tests/` | The platform's own test package: the `unit/` battery, the `smoke/` harness that drives a running runtime, the shared fixtures and helpers, and the RPC test framework in `platform-tests/player-one-test/`. | `platform-tests/README.md` |
 | `evals/` | Model-facing evaluation suites and the hand-run scenario drivers behind them. Every one talks to a live runtime with a real model, so none of them belongs in a battery. | `evals/README.md` |
@@ -31,12 +31,12 @@ The runtime image copies in:
 - the compiled runtime from `runtime/` as `/app/dist`, with its `node_modules`, `package.json` and the `1p.mjs` launcher
 - `runtime/assets/` as `/app/assets`
 - `plugin/` as `/app/team-orchestration`
-- `flowdown/runtime/` as `/app/flowdown/runtime`
+- `runtime/assets/flowdown/` inside `/app/assets/flowdown/` (and staged into `/app/dist/assets/flowdown/`)
 - `ops/deploy/` as `/app/deploy`
 - `services/player-one-docs/` as `/opt/player-one-docs`
 - one shell wrapper into `/usr/local/bin/`: `runtime/scripts/sandbox-agent.sh`
 
-The UI image builds `ui/` and serves the result from nginx. Its build stage also reads `runtime/src/flowdown/lib` and `flowdown/runtime/js/entry-point-schema.mjs`, so the front end compiles against the same Flowdown schema as the runtime.
+The UI image builds `ui/` and serves the result from nginx. Its build stage also reads `runtime/src/flowdown/lib` and `runtime/assets/flowdown/runtime/js/entry-point-schema.mjs`, so the front end compiles against the same Flowdown schema as the runtime.
 
 Everything else is developer-only. `platform-tests/`, `evals/`, `dev-skills/`, `ops/docs/`, `.github/` and the rest of `scripts/` are never copied into an image, and the root `.dockerignore` keeps `platform-tests/` and every `*.test.ts` out of the build context entirely. `services/voice-bot/` and `services/search-indexer/` are excluded here because they build from their own subdirectory contexts with their own Dockerfiles.
 

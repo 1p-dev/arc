@@ -46,7 +46,7 @@ const OPERATIVE_FILES = [
   "scripts/lane-worktree.sh",
   "scripts/ci/battery-plan.sh",
   "scripts/test-all.sh",
-  "flowdown/tsconfig.json",
+  "runtime/assets/flowdown/tsconfig.json",
   "platform-tests/package.json",
   "platform-tests/vitest.config.ts",
   "platform-tests/tsconfig.json",
