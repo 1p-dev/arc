@@ -41,6 +41,7 @@ import {
   askOperator,
   clearOperatorChannelAdapters,
   getOperatorRequest,
+  recordOperatorRequestDelivery,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   stopOperatorDeadlineTimer,
@@ -317,11 +318,17 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
       conversationId: "owner@example.com",
     }));
 
-    // Operator-addressed question: email never answers as operator (D-1211).
+    // Operator-addressed question: email never answers as operator (D-1211), even with a matching delivery row.
     const opAsk = await askOperator({
       question: "Confirm via email?",
       channels: ["email"],
       source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    recordOperatorRequestDelivery({
+      requestId: opAsk.requestId,
+      channel: "email",
+      conversationId: "owner@example.com",
+      messageId: "<msg-email-1@example.com>",
     });
     await inboundClaimHandler!(
       {
@@ -343,6 +350,12 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
       channels: ["email"],
       recipientContactId: "contact-alice",
       source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    recordOperatorRequestDelivery({
+      requestId: otherAsk.requestId,
+      channel: "email",
+      conversationId: "owner@example.com",
+      messageId: "<msg-email-2@example.com>",
     });
     await inboundClaimHandler!(
       {
