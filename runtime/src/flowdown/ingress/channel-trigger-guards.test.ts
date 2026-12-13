@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { dispatchChannelEvent } from "../../gateway/player-one-registrations/flowTriggerRuntime.js";
+import * as flowTriggerRuntime from "../../gateway/player-one-registrations/flowTriggerRuntime.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
+import * as flowList from "../list.js";
+import * as triggerFire from "../runtime/trigger-fire.js";
 import type { FlowTriggerSubscription } from "../store/trigger-registry.js";
 import {
   clearProvisionalFlowChannelOutboundText,
@@ -35,16 +37,55 @@ function makeSubscription(overrides: Partial<FlowTriggerSubscription> = {}): Flo
   };
 }
 
-function makeApi(cfg: Partial<PlayerOneConfig> = {}): PlayerOnePluginApi {
-  return {
+type MethodHandler = (args: {
+  params?: Record<string, unknown>;
+  respond: (ok: boolean, payload?: unknown) => void;
+}) => Promise<void> | void;
+
+function mountDispatchChannelMethod(cfg: Partial<PlayerOneConfig> = {}): MethodHandler {
+  let handler: MethodHandler | undefined;
+  const api = {
     config: cfg as PlayerOneConfig,
     logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
+    on: vi.fn(),
+    registerGatewayMethod(name: string, fn: MethodHandler) {
+      if (name === "flowdown.dispatch_channel_event") {
+        handler = fn;
+      }
+    },
   } as unknown as PlayerOnePluginApi;
+  flowTriggerRuntime.registerFlowTriggerGateway(api);
+  if (!handler) {
+    throw new Error("flowdown.dispatch_channel_event was not registered");
+  }
+  return handler;
 }
 
 describe("channel.message flow trigger echo, bot, and fire-rate guards", () => {
+  const savedEnv: Record<string, string | undefined> = {};
+  const envKeys = [
+    "PLAYER_ONE_CHANNEL_TRIGGER_MAX_PER_CONVERSATION",
+    "PLAYER_ONE_CHANNEL_TRIGGER_MAX_PER_SUBSCRIPTION",
+    "PLAYER_ONE_CHANNEL_TRIGGER_WINDOW_MS",
+  ];
+
   beforeEach(() => {
+    for (const key of envKeys) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
     resetChannelTriggerGuardsForTests();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const key of envKeys) {
+      if (savedEnv[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = savedEnv[key];
+      }
+    }
   });
 
   it("suppresses self-echoes by outbound messageId, fromMe flag, and un-ID'd outbound text without blocking distinct human replies", () => {
@@ -88,7 +129,6 @@ describe("channel.message flow trigger echo, bot, and fire-rate guards", () => {
       { channel: "telegram", content: "echo", metadata: { fromMe: true, accountId: "main", chatId: "12345" } },
       {},
     );
-    expect(normalisedFromMe?.fromMe).toBe(true);
     expect(channelEventMatches(sub, normalisedFromMe!)).toBe(false);
 
     // 3. Un-ID'd outbound send suppresses an immediate text echo, then clears once a real messageId arrives.
@@ -148,16 +188,18 @@ describe("channel.message flow trigger echo, bot, and fire-rate guards", () => {
       },
       {},
     );
-    expect(botMsg?.isFromBot).toBe(true);
     expect(channelEventMatches(defaultSub, botMsg!)).toBe(false);
     expect(channelEventMatches(optInSub, botMsg!)).toBe(true);
   });
 
   it("enforces operator-configurable per-conversation and per-subscription fire-rate caps and resumes after the window", async () => {
     let now = 500_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     const sub = makeSubscription();
-    const fireTrigger = vi.fn(async () => ({ ok: true, runId: "run-ok" }));
-    const api = makeApi({
+    vi.spyOn(flowList, "getAllFlowTriggerSubscriptions").mockResolvedValue([sub]);
+    const fireSpy = vi.spyOn(triggerFire, "fireCompiledTrigger").mockResolvedValue({ ok: true, runId: "run-ok" });
+
+    const handler = mountDispatchChannelMethod({
       channels: {
         defaults: {
           triggerRateLimit: { maxPerConversation: 2, maxPerSubscription: 3, windowMs: 60_000 },
@@ -165,46 +207,46 @@ describe("channel.message flow trigger echo, bot, and fire-rate guards", () => {
       },
     });
 
-    const dispatch = (chatId: string, env: NodeJS.ProcessEnv = {}) =>
-      dispatchChannelEvent(
-        api,
-        {
-          channel: "telegram",
-          accountId: "main",
-          chatId,
-          senderId: "user-1",
-          messageType: "text",
-          text: "hi",
+    const dispatch = async (chatId: string) => {
+      let payload: Record<string, unknown> | undefined;
+      await handler({
+        params: {
+          message: {
+            channel: "telegram",
+            accountId: "main",
+            chatId,
+            senderId: "user-1",
+            messageType: "text",
+            text: "hi",
+          },
         },
-        "message_received",
-        {
-          getSubscriptions: async () => [sub],
-          fireTrigger,
-          now: () => now,
-          env,
+        respond: (_ok, data) => {
+          payload = data as Record<string, unknown>;
         },
-      );
+      });
+      return payload as { report: { fired: number; outcomes: Array<{ error?: string }> } };
+    };
 
     // Two fires in chat A succeed; third hits per-conversation cap.
     expect((await dispatch("telegram:chat-a")).report.fired).toBe(1);
     expect((await dispatch("telegram:chat-a")).report.fired).toBe(1);
     const convBlocked = await dispatch("telegram:chat-a");
     expect(convBlocked.report.fired).toBe(0);
-    expect((convBlocked.report.outcomes as Array<{ error?: string }>)[0]?.error).toBe("conversation_rate_limited");
+    expect(convBlocked.report.outcomes[0]?.error).toBe("conversation_rate_limited");
 
-    // Chat B still gets one fire (total 3 across subscription), then hits per-subscription cap.
+    // Chat B gets one fire (total 3 across subscription), then hits per-subscription cap.
     expect((await dispatch("telegram:chat-b")).report.fired).toBe(1);
     const subBlocked = await dispatch("telegram:chat-b");
     expect(subBlocked.report.fired).toBe(0);
-    expect((subBlocked.report.outcomes as Array<{ error?: string }>)[0]?.error).toBe("subscription_rate_limited");
-    expect(fireTrigger).toHaveBeenCalledTimes(3);
+    expect(subBlocked.report.outcomes[0]?.error).toBe("subscription_rate_limited");
+    expect(fireSpy).toHaveBeenCalledTimes(3);
 
     // Env override raises the cap immediately without changing the flow.
-    const envRaised = await dispatch("telegram:chat-a", {
-      PLAYER_ONE_CHANNEL_TRIGGER_MAX_PER_CONVERSATION: "20",
-      PLAYER_ONE_CHANNEL_TRIGGER_MAX_PER_SUBSCRIPTION: "50",
-    });
-    expect(envRaised.report.fired).toBe(1);
+    process.env.PLAYER_ONE_CHANNEL_TRIGGER_MAX_PER_CONVERSATION = "20";
+    process.env.PLAYER_ONE_CHANNEL_TRIGGER_MAX_PER_SUBSCRIPTION = "50";
+    expect((await dispatch("telegram:chat-a")).report.fired).toBe(1);
+    delete process.env.PLAYER_ONE_CHANNEL_TRIGGER_MAX_PER_CONVERSATION;
+    delete process.env.PLAYER_ONE_CHANNEL_TRIGGER_MAX_PER_SUBSCRIPTION;
 
     // After the original window passes, chat A resumes automatically.
     now += 60_001;

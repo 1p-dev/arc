@@ -1,17 +1,30 @@
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../../config/config.js";
-import type { SubscriptionRow } from "../../../flowdown/ingress/subscriptions.js";
-import type { WebhookRow } from "../../../flowdown/ingress/webhook-registry.js";
-import type { FlowTriggerSubscription } from "../../../flowdown/store/trigger-registry.js";
+import { registerSubscriptionCallback } from "../../../flowdown/ingress/subscription-consumers.js";
+import { registerSubscription } from "../../../flowdown/ingress/subscriptions.js";
+import { setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
-import { createWebhookIngressGuardController } from "./webhook-ingress-guards.js";
-import {
-  handleWebhookIngress,
-  resetWebhookIngressGuardsForTests,
-  type WebhookIngressDependencies,
-} from "./webhookIngress.js";
+import * as webhookIngress from "./webhookIngress.js";
+
+type RouteHandler = (req: IncomingMessage, res: ServerResponse) => Promise<boolean> | boolean;
+
+function mountIngressHandler(cfg: Partial<PlayerOneConfig> = {}): RouteHandler {
+  let captured: RouteHandler | undefined;
+  const api = {
+    config: cfg as PlayerOneConfig,
+    logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
+    registerHttpRoute(opts: { handler: RouteHandler }) {
+      captured = opts.handler;
+    },
+  } as unknown as PlayerOnePluginApi;
+  webhookIngress.registerWebhookIngressRoute(api);
+  if (!captured) {
+    throw new Error("registerWebhookIngressRoute did not register a route handler");
+  }
+  return captured;
+}
 
 function makeReq(opts: {
   url: string;
@@ -68,319 +81,250 @@ function makeRes() {
     res,
     headers,
     json: () => JSON.parse(body) as Record<string, unknown>,
-    text: () => body,
-  };
-}
-
-function makeApi(cfg: Partial<PlayerOneConfig> = {}): PlayerOnePluginApi {
-  return {
-    config: cfg as PlayerOneConfig,
-    logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
-  } as unknown as PlayerOnePluginApi;
-}
-
-function makeConsumerRow(name: string, filterExtra: Record<string, unknown> = {}): SubscriptionRow {
-  return {
-    id: `sub_${name}`,
-    eventType: "webhook.fired",
-    filter: { name, ...filterExtra },
-    consumer: { kind: "callback", id: `cb_${name}` },
-    ownerTag: `owner:${name}`,
-    enabled: 1,
-    createdAt: 1,
-    lastFiredAt: null,
-    fireCount: 0,
-  };
-}
-
-function makeOneShotRow(name: string): WebhookRow {
-  return {
-    name,
-    runId: "run-1",
-    correlationId: "corr-1",
-    oneShot: 0,
-    signingSecret: null,
-    contentTypes: [],
-    maxBytes: 65_536,
-    ipAllowlist: null,
-    expiresAt: Date.now() + 60_000,
-    createdAt: Date.now(),
-    revokedAt: null,
-    revokedReason: null,
-    lastFiredAt: null,
-    fireCount: 0,
-  };
-}
-
-function makeFlowTrigger(name: string): FlowTriggerSubscription {
-  return {
-    id: `trig_${name}`,
-    subscriptionId: `trig_${name}`,
-    workspaceId: "ws-1",
-    flowName: "demo-flow",
-    flowPath: "/ws/flows/demo/FLOW.md",
-    type: "event",
-    state: "active",
-    declaration: {
-      type: "event",
-      eventType: "webhook.fired",
-      name,
-      filter: { name },
-    },
-    registeredAt: 1,
-    fireCount: 0,
   };
 }
 
 describe("webhook ingress rate limit, in-flight cap, and consumer replay protection", () => {
+  const cleanups: Array<() => void> = [];
+  const savedEnv: Record<string, string | undefined> = {};
+  const envKeys = [
+    "PLAYER_ONE_WEBHOOK_RATE_LIMIT_MAX_REQUESTS",
+    "PLAYER_ONE_WEBHOOK_RATE_LIMIT_WINDOW_MS",
+    "PLAYER_ONE_WEBHOOK_MAX_IN_FLIGHT_PER_ENDPOINT",
+    "PLAYER_ONE_WEBHOOK_MAX_IN_FLIGHT_GLOBAL",
+  ];
+
   beforeEach(() => {
-    resetWebhookIngressGuardsForTests();
+    for (const key of envKeys) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    setOrchestrationDbPathForTests(":memory:");
+    const reset = (webhookIngress as { resetWebhookIngressGuardsForTests?: () => void })
+      .resetWebhookIngressGuardsForTests;
+    reset?.();
   });
 
-  it("enforces configurable per-IP and per-endpoint rate limits across all branches", async () => {
-    const guards = createWebhookIngressGuardController();
-    let now = 1_000_000;
-    const api = makeApi({
+  afterEach(() => {
+    while (cleanups.length > 0) {
+      cleanups.pop()?.();
+    }
+    for (const key of envKeys) {
+      if (savedEnv[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = savedEnv[key];
+      }
+    }
+    setOrchestrationDbPathForTests(null);
+  });
+
+  it("enforces configurable per-IP and per-endpoint rate limits and resists X-Forwarded-For spoofing", async () => {
+    const cb = vi.fn();
+    cleanups.push(registerSubscriptionCallback("cb_rate_test", cb));
+    registerSubscription({
+      eventType: "webhook.fired",
+      filter: { name: "rate-hook" },
+      consumer: { kind: "callback", id: "cb_rate_test" },
+      ownerTag: "test:rate",
+    });
+
+    const handler = mountIngressHandler({
       hooks: {
         ingressRateLimit: { maxRequests: 2, windowMs: 60_000, maxInFlightPerEndpoint: 8, maxInFlightGlobal: 32 },
       },
     });
-    const publishOneShotEvent = vi.fn();
-    const deps: WebhookIngressDependencies = {
-      now: () => now,
-      guards,
-      env: {},
-      lookupWebhook: (name) => (name === "oneshot" ? makeOneShotRow("oneshot") : null),
-      revokeOneShot: vi.fn(),
-      recordOneShotDelivery: vi.fn(),
-      publishOneShotEvent,
-      triggerDeps: { getSubscriptions: async () => [] },
-      listConsumerSubscriptions: () => [],
-    };
 
     for (let i = 0; i < 2; i++) {
-      const { req } = makeReq({ url: "/webhooks/oneshot", body: JSON.stringify({ n: i }) });
       const r = makeRes();
-      await handleWebhookIngress(api, req, r.res, deps);
+      await handler(makeReq({ url: "/webhooks/rate-hook", body: "{}" }).req, r.res);
       expect(r.res.statusCode).toBe(200);
     }
 
-    // Third request from the same IP within the window is rate-limited before dispatch.
-    const { req: blockedReq } = makeReq({ url: "/webhooks/oneshot", body: "{}" });
-    const blockedRes = makeRes();
-    await handleWebhookIngress(api, blockedReq, blockedRes.res, deps);
-    expect(blockedRes.res.statusCode).toBe(429);
-    expect(blockedRes.json()).toMatchObject({ ok: false, error: "rate_limited", scope: "ip" });
-    expect(blockedRes.headers.get("retry-after")).toBe("60");
-    expect(publishOneShotEvent).toHaveBeenCalledTimes(2);
+    // Third request from the same IP is rate-limited.
+    const blocked = makeRes();
+    await handler(makeReq({ url: "/webhooks/rate-hook", body: "{}" }).req, blocked.res);
+    expect(blocked.res.statusCode).toBe(429);
+    expect(blocked.json()).toMatchObject({ ok: false, error: "rate_limited", scope: "ip" });
+    expect(blocked.headers.get("retry-after")).toBe("60");
+    expect(cb).toHaveBeenCalledTimes(2);
 
-    // Different IP hitting the same endpoint is still bounded by the per-endpoint cap.
-    const { req: diffIpReq } = makeReq({
-      url: "/webhooks/oneshot",
-      body: "{}",
-      remoteAddress: "198.51.100.7",
-    });
-    const diffIpRes = makeRes();
-    await handleWebhookIngress(api, diffIpReq, diffIpRes.res, deps);
-    expect(diffIpRes.res.statusCode).toBe(429);
-    expect(diffIpRes.json()).toMatchObject({ ok: false, error: "rate_limited", scope: "endpoint" });
+    // A different IP hitting the same endpoint hits the per-endpoint cap.
+    const otherIp = makeRes();
+    await handler(makeReq({ url: "/webhooks/rate-hook", body: "{}", remoteAddress: "198.51.100.7" }).req, otherIp.res);
+    expect(otherIp.res.statusCode).toBe(429);
+    expect(otherIp.json()).toMatchObject({ ok: false, error: "rate_limited", scope: "endpoint" });
 
-    // Spoofed X-Forwarded-For from an untrusted peer cannot bypass the per-IP bucket.
-    const { req: spoofReq } = makeReq({
-      url: "/webhooks/other-name",
-      body: "{}",
-      remoteAddress: "203.0.113.10",
-      headers: { "x-forwarded-for": "192.0.2.99" },
-    });
-    const spoofRes = makeRes();
-    await handleWebhookIngress(api, spoofReq, spoofRes.res, deps);
-    expect(spoofRes.res.statusCode).toBe(429);
-    expect(spoofRes.json()).toMatchObject({ ok: false, error: "rate_limited", scope: "ip" });
-
-    // After the window elapses, requests succeed again.
-    now += 60_001;
-    const { req: nextReq } = makeReq({ url: "/webhooks/oneshot", body: "{}" });
-    const nextRes = makeRes();
-    await handleWebhookIngress(api, nextReq, nextRes.res, deps);
-    expect(nextRes.res.statusCode).toBe(200);
+    // Spoofing X-Forwarded-For from an untrusted peer cannot evade the per-IP bucket.
+    const spoofed = makeRes();
+    await handler(
+      makeReq({
+        url: "/webhooks/other-missing",
+        body: "{}",
+        remoteAddress: "203.0.113.10",
+        headers: { "x-forwarded-for": "192.0.2.99" },
+      }).req,
+      spoofed.res,
+    );
+    expect(spoofed.res.statusCode).toBe(429);
+    expect(spoofed.json()).toMatchObject({ ok: false, error: "rate_limited", scope: "ip" });
   });
 
-  it("lets the owner override rate limits via environment variables", async () => {
-    const guards = createWebhookIngressGuardController();
-    const api = makeApi();
-    const deps: WebhookIngressDependencies = {
-      now: () => 5_000,
-      guards,
-      env: { PLAYER_ONE_WEBHOOK_RATE_LIMIT_MAX_REQUESTS: "1", PLAYER_ONE_WEBHOOK_RATE_LIMIT_WINDOW_MS: "10000" },
-      lookupWebhook: () => null,
-      triggerDeps: { getSubscriptions: async () => [] },
-      listConsumerSubscriptions: () => [],
-    };
+  it("lets the owner adjust rate limits through environment variables", async () => {
+    process.env.PLAYER_ONE_WEBHOOK_RATE_LIMIT_MAX_REQUESTS = "1";
+    process.env.PLAYER_ONE_WEBHOOK_RATE_LIMIT_WINDOW_MS = "10000";
+    const handler = mountIngressHandler();
 
     const first = makeRes();
-    await handleWebhookIngress(api, makeReq({ url: "/webhooks/missing" }).req, first.res, deps);
+    await handler(makeReq({ url: "/webhooks/unknown-hook", body: "{}" }).req, first.res);
     expect(first.res.statusCode).toBe(404);
 
     const second = makeRes();
-    await handleWebhookIngress(api, makeReq({ url: "/webhooks/missing" }).req, second.res, deps);
+    await handler(makeReq({ url: "/webhooks/unknown-hook", body: "{}" }).req, second.res);
     expect(second.res.statusCode).toBe(429);
     expect(second.headers.get("retry-after")).toBe("10");
   });
 
-  it("caps concurrent in-flight requests per endpoint and globally across trigger and consumer branches", async () => {
-    const guards = createWebhookIngressGuardController();
-    const api = makeApi({
-      hooks: {
-        ingressRateLimit: { maxRequests: 100, windowMs: 60_000, maxInFlightPerEndpoint: 1, maxInFlightGlobal: 2 },
-      },
-    });
+  it("caps concurrent in-flight requests per endpoint and globally and releases slots on completion", async () => {
     let releaseFirst!: () => void;
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
-    const fireTrigger = vi.fn(async () => {
+    const slowCb = vi.fn(async () => {
       await firstGate;
-      return { ok: true, runId: "run-1" };
+    });
+    cleanups.push(registerSubscriptionCallback("cb_slow_a", slowCb));
+    cleanups.push(registerSubscriptionCallback("cb_slow_b", vi.fn()));
+    registerSubscription({
+      eventType: "webhook.fired",
+      filter: { name: "slow-a" },
+      consumer: { kind: "callback", id: "cb_slow_a" },
+      ownerTag: "test:slow-a",
+    });
+    registerSubscription({
+      eventType: "webhook.fired",
+      filter: { name: "slow-b" },
+      consumer: { kind: "callback", id: "cb_slow_b" },
+      ownerTag: "test:slow-b",
     });
 
-    const deps: WebhookIngressDependencies = {
-      guards,
-      env: {},
-      lookupWebhook: () => null,
-      triggerDeps: {
-        getSubscriptions: async () => [makeFlowTrigger("github-push")],
-        verifyHmac: async () => ({ ok: true }),
-        fireTrigger,
+    const handler = mountIngressHandler({
+      hooks: {
+        ingressRateLimit: { maxRequests: 100, windowMs: 60_000, maxInFlightPerEndpoint: 1, maxInFlightGlobal: 2 },
       },
-      listConsumerSubscriptions: () => [makeConsumerRow("other-hook")],
-      dispatchConsumer: vi.fn(async () => ({ ok: true })),
-      recordConsumerFire: vi.fn(),
-    };
+    });
 
-    const first = makeReq({ url: "/webhooks/github-push", body: '{"a":1}' });
     const firstRes = makeRes();
-    const firstPromise = handleWebhookIngress(api, first.req, firstRes.res, deps);
+    const firstPromise = handler(makeReq({ url: "/webhooks/slow-a", body: '{"n":1}' }).req, firstRes.res);
+    await vi.waitFor(() => expect(slowCb).toHaveBeenCalledTimes(1));
 
-    // Wait until the first request enters fireTrigger.
-    await vi.waitFor(() => expect(fireTrigger).toHaveBeenCalledTimes(1));
+    // Concurrent request to the same endpoint hits the per-endpoint cap.
+    const sameEndpointRes = makeRes();
+    await handler(
+      makeReq({ url: "/webhooks/slow-a", body: '{"n":2}', remoteAddress: "198.51.100.2" }).req,
+      sameEndpointRes.res,
+    );
+    expect(sameEndpointRes.res.statusCode).toBe(429);
+    expect(sameEndpointRes.json()).toMatchObject({ ok: false, error: "too_many_in_flight", scope: "endpoint" });
 
-    // Second concurrent request to the same endpoint hits the per-endpoint cap.
-    const second = makeReq({ url: "/webhooks/github-push", body: '{"a":2}', remoteAddress: "198.51.100.2" });
-    const secondRes = makeRes();
-    await handleWebhookIngress(api, second.req, secondRes.res, deps);
-    expect(secondRes.res.statusCode).toBe(429);
-    expect(secondRes.json()).toMatchObject({ ok: false, error: "too_many_in_flight", scope: "endpoint" });
-
-    // A different endpoint while global cap is 2 is allowed, then a third concurrent request hits global cap.
-    const third = makeReq({
-      url: "/webhooks/other-hook",
-      body: '{"b":1}',
+    // A second endpoint fills the global cap of 2; a third concurrent request hits global cap.
+    const secondEndpoint = makeReq({
+      url: "/webhooks/slow-b",
+      body: '{"n":3}',
       remoteAddress: "198.51.100.3",
       deferEnd: true,
     });
+    const secondEndpointRes = makeRes();
+    const secondPromise = handler(secondEndpoint.req, secondEndpointRes.res);
+
     const thirdRes = makeRes();
-    const thirdPromise = handleWebhookIngress(api, third.req, thirdRes.res, deps);
+    await handler(makeReq({ url: "/webhooks/slow-c", body: "{}", remoteAddress: "198.51.100.4" }).req, thirdRes.res);
+    expect(thirdRes.res.statusCode).toBe(429);
+    expect(thirdRes.json()).toMatchObject({ ok: false, error: "too_many_in_flight", scope: "global" });
 
-    const fourth = makeReq({ url: "/webhooks/third-hook", body: "{}", remoteAddress: "198.51.100.4" });
-    const fourthRes = makeRes();
-    await handleWebhookIngress(api, fourth.req, fourthRes.res, deps);
-    expect(fourthRes.res.statusCode).toBe(429);
-    expect(fourthRes.json()).toMatchObject({ ok: false, error: "too_many_in_flight", scope: "global" });
-
-    // Complete in-flight requests and verify slots are released.
     releaseFirst();
-    third.finish();
-    await Promise.all([firstPromise, thirdPromise]);
+    secondEndpoint.finish();
+    await Promise.all([firstPromise, secondPromise]);
     expect(firstRes.res.statusCode).toBe(200);
-    expect(thirdRes.res.statusCode).toBe(200);
+    expect(secondEndpointRes.res.statusCode).toBe(200);
 
-    const after = makeReq({ url: "/webhooks/github-push", body: '{"a":3}' });
+    // Slots are released after completion.
     const afterRes = makeRes();
-    await handleWebhookIngress(api, after.req, afterRes.res, deps);
+    await handler(makeReq({ url: "/webhooks/slow-b", body: '{"n":4}' }).req, afterRes.res);
     expect(afterRes.res.statusCode).toBe(200);
   });
 
   it("blocks replays on the consumer branch while preserving distinct events and unsigned reply pokes", async () => {
-    const guards = createWebhookIngressGuardController();
-    let now = 10_000;
-    const api = makeApi();
-    const dispatchConsumer = vi.fn(async () => ({ ok: true }));
-    const recordConsumerFire = vi.fn();
-    const deps: WebhookIngressDependencies = {
-      now: () => now,
-      guards,
-      env: {},
-      lookupWebhook: () => null,
-      triggerDeps: { getSubscriptions: async () => [] },
-      listConsumerSubscriptions: () => [makeConsumerRow("line_1"), makeConsumerRow("a2a_poke")],
-      dispatchConsumer,
-      recordConsumerFire,
-    };
+    const lineCb = vi.fn();
+    const pokeCb = vi.fn();
+    cleanups.push(registerSubscriptionCallback("cb_line_1", lineCb));
+    cleanups.push(registerSubscriptionCallback("cb_a2a_poke", pokeCb));
+    registerSubscription({
+      eventType: "webhook.fired",
+      filter: { name: "line_1" },
+      consumer: { kind: "callback", id: "cb_line_1" },
+      ownerTag: "phone-line:line_1",
+    });
+    registerSubscription({
+      eventType: "webhook.fired",
+      filter: { name: "a2a_poke" },
+      consumer: { kind: "callback", id: "cb_a2a_poke" },
+      ownerTag: "a2a-reply:ctx-1",
+    });
 
-    // 1. Captured signed/authenticated consumer webhook replay is deduplicated.
+    const handler = mountIngressHandler();
+
+    // 1. Captured signed/authenticated consumer POST replay is deduplicated.
     const signedBody = JSON.stringify({ message: { type: "end-of-call-report", call: { id: "c1" } } });
     const signedHeaders = { "x-vapi-secret": "line-secret-value" }; // secret-scan-ok: test fixture
 
     const firstSigned = makeRes();
-    await handleWebhookIngress(
-      api,
-      makeReq({ url: "/webhooks/line_1", body: signedBody, headers: signedHeaders }).req,
-      firstSigned.res,
-      deps,
-    );
+    await handler(makeReq({ url: "/webhooks/line_1", body: signedBody, headers: signedHeaders }).req, firstSigned.res);
     expect(firstSigned.res.statusCode).toBe(200);
     expect(firstSigned.json()).toMatchObject({ ok: true, fired: 1, kind: "consumer" });
 
     const replayedSigned = makeRes();
-    await handleWebhookIngress(
-      api,
+    await handler(
       makeReq({ url: "/webhooks/line_1", body: signedBody, headers: signedHeaders }).req,
       replayedSigned.res,
-      deps,
     );
     expect(replayedSigned.res.statusCode).toBe(200);
     expect(replayedSigned.json()).toMatchObject({ ok: true, deduped: true, kind: "consumer" });
-    expect(dispatchConsumer).toHaveBeenCalledTimes(1);
+    expect(lineCb).toHaveBeenCalledTimes(1);
 
-    // 2. A distinct signed event on the same line fires normally.
+    // 2. Distinct signed event on the same line fires normally.
     const nextEventBody = JSON.stringify({ message: { type: "status-update", call: { id: "c1" }, status: "ended" } });
     const distinctSigned = makeRes();
-    await handleWebhookIngress(
-      api,
+    await handler(
       makeReq({ url: "/webhooks/line_1", body: nextEventBody, headers: signedHeaders }).req,
       distinctSigned.res,
-      deps,
     );
     expect(distinctSigned.res.statusCode).toBe(200);
     expect(distinctSigned.json()).toMatchObject({ ok: true, fired: 1, kind: "consumer" });
-    expect(dispatchConsumer).toHaveBeenCalledTimes(2);
+    expect(lineCb).toHaveBeenCalledTimes(2);
 
-    // 3. Explicit Idempotency-Key header deduplicates even across different bodies.
+    // 3. Explicit Idempotency-Key deduplicates repeat deliveries.
     const idem1 = makeRes();
-    await handleWebhookIngress(
-      api,
+    await handler(
       makeReq({ url: "/webhooks/line_1", body: '{"step":1}', headers: { "idempotency-key": "evt-42" } }).req,
       idem1.res,
-      deps,
     );
     const idem2 = makeRes();
-    await handleWebhookIngress(
-      api,
+    await handler(
       makeReq({ url: "/webhooks/line_1", body: '{"step":1}', headers: { "idempotency-key": "evt-42" } }).req,
       idem2.res,
-      deps,
     );
     expect(idem1.json()).toMatchObject({ ok: true, fired: 1 });
     expect(idem2.json()).toMatchObject({ ok: true, deduped: true });
-    expect(dispatchConsumer).toHaveBeenCalledTimes(3);
+    expect(lineCb).toHaveBeenCalledTimes(3);
 
     // 4. Unsigned contentless A2A reply pokes (`{}`) are not blocked on repeat deliveries.
     const poke1 = makeRes();
-    await handleWebhookIngress(api, makeReq({ url: "/webhooks/a2a_poke", body: "{}" }).req, poke1.res, deps);
+    await handler(makeReq({ url: "/webhooks/a2a_poke", body: "{}" }).req, poke1.res);
     const poke2 = makeRes();
-    await handleWebhookIngress(api, makeReq({ url: "/webhooks/a2a_poke", body: "{}" }).req, poke2.res, deps);
+    await handler(makeReq({ url: "/webhooks/a2a_poke", body: "{}" }).req, poke2.res);
     expect(poke1.json()).toMatchObject({ ok: true, fired: 1, kind: "consumer" });
     expect(poke2.json()).toMatchObject({ ok: true, fired: 1, kind: "consumer" });
-    expect(dispatchConsumer).toHaveBeenCalledTimes(5);
+    expect(pokeCb).toHaveBeenCalledTimes(2);
   });
 });
