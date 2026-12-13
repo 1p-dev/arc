@@ -1,3 +1,4 @@
+import { validateToolArguments } from "@earendil-works/pi-ai";
 import { runBeforeToolCallHook } from "../agents/pi-tools.before-tool-call.js";
 import { resolveToolLoopDetectionConfig } from "../agents/pi-tools.js";
 import { type AnyAgentTool, ToolInputError } from "../agents/tools/common.js";
@@ -40,6 +41,13 @@ export type AgentToolDoorCall = {
   ownerAuthorized?: boolean;
   /** Whether the calling agent is sandboxed/jailed (keeps its own jail unchanged). */
   sandboxed?: boolean;
+  /**
+   * Enforce full JSON-schema validation (`type`, `enum`, `maxLength`, bounds, etc.)
+   * on the tool's `parameters` schema (preserving extra-property tolerance when
+   * the schema does not set `additionalProperties: false`, #629). Enabled for
+   * software callers (`POST /tools/invoke` with `platform-caller` auth or `api` origin).
+   */
+  strictSchemaValidation?: boolean;
   /**
    * Answer a deliberate refusal the tool throws (`PlatformRefusalError`) by
    * its own sentence, as a 403, rather than as a fault. The MCP door sets it;
@@ -108,6 +116,22 @@ function missingRequiredToolArgs(toolSchema: unknown, args: Record<string, unkno
   return required.filter((name): name is string => typeof name === "string" && args[name] === undefined);
 }
 
+function validateDoorToolSchema(tool: AnyAgentTool, args: Record<string, unknown>): string | null {
+  const schema = tool.parameters;
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+    return null;
+  }
+  try {
+    validateToolArguments(
+      { name: tool.name, description: tool.description ?? "", parameters: schema as never },
+      { type: "toolCall", id: "", name: tool.name, arguments: args },
+    );
+    return null;
+  } catch (err) {
+    return getErrorMessage(err) || "invalid tool arguments";
+  }
+}
+
 function resolveToolInputErrorStatus(err: unknown): number | null {
   if (err instanceof ToolInputError) {
     const status = (err as { status?: unknown }).status;
@@ -161,6 +185,12 @@ async function invokeInTurn(call: AgentToolDoorCall): Promise<AgentToolDoorOutco
         400,
         `${toolName}: missing required ${missingRequired.length === 1 ? "parameter" : "parameters"}: ${missingRequired.join(", ")}`,
       );
+    }
+    if (call.strictSchemaValidation === true || call.turnOrigin?.origin === "api") {
+      const schemaError = validateDoorToolSchema(tool, toolArgs);
+      if (schemaError) {
+        return toolError(400, schemaError);
+      }
     }
     const hookResult = await runBeforeToolCallHook({
       toolName,

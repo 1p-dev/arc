@@ -74,6 +74,7 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
 });
 
 const { openAgentToolDoor } = await import("./agent-tool-door.js");
+const { invokeAgentDoorTool } = await import("./agent-tool-door-invoke.js");
 
 const HARNESS = built.harness;
 
@@ -213,5 +214,88 @@ describe("the agent tool door, as a harness's session MCP opens it", () => {
     const cfg = { agents: { list: [{ id: "main", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
 
     expect(names(openAgentToolDoor({ cfg, sessionKey: "agent:sbx" }))).toEqual(["refused:sandbox_boundary"]);
+  });
+});
+
+describe("invokeAgentDoorTool full JSON-schema validation for software callers", () => {
+  const execute = vi.fn(async (_id: string, params: Record<string, unknown>) => ({
+    content: [{ type: "text", text: JSON.stringify(params) }],
+  }));
+  const boundedTool = {
+    name: "bounded_probe",
+    label: "bounded_probe",
+    description: "bounded probe",
+    parameters: {
+      type: "object",
+      required: ["message"],
+      properties: {
+        message: { type: "string", minLength: 1, maxLength: 100 },
+        reason: { type: "string", maxLength: 500 },
+        mode: { type: "string", enum: ["fast", "careful"] },
+        limit: { type: "number", minimum: 1, maximum: 50 },
+      },
+    },
+    execute,
+  };
+
+  beforeEach(() => {
+    execute.mockClear();
+  });
+
+  it("rejects oversized strings, wrong types, and invalid enums for software callers before executing the tool", async () => {
+    const baseCall = {
+      cfg: {} as PlayerOneConfig,
+      tool: boundedTool as never,
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      toolCallId: "tc-1",
+      turnOrigin: { origin: "api" as const, passedOn: false },
+      strictSchemaValidation: true,
+    };
+
+    const oversized = await invokeAgentDoorTool({
+      ...baseCall,
+      args: { message: "ok", reason: "x".repeat(50_000) },
+    });
+    expect(oversized).toMatchObject({ ok: false, status: 400, error: { type: "tool_error" } });
+
+    const wrongType = await invokeAgentDoorTool({
+      ...baseCall,
+      args: { message: "ok", limit: "fifty" },
+    });
+    expect(wrongType).toMatchObject({ ok: false, status: 400, error: { type: "tool_error" } });
+
+    const badEnum = await invokeAgentDoorTool({
+      ...baseCall,
+      args: { message: "ok", mode: "reckless" },
+    });
+    expect(badEnum).toMatchObject({ ok: false, status: 400, error: { type: "tool_error" } });
+
+    const missingReq = await invokeAgentDoorTool({
+      ...baseCall,
+      args: { reason: "no message" },
+    });
+    expect(missingReq).toMatchObject({
+      ok: false,
+      status: 400,
+      error: { type: "tool_error", message: "bounded_probe: missing required parameter: message" },
+    });
+
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("accepts valid arguments and preserves extra-property tolerance (#629) for software callers", async () => {
+    const outcome = await invokeAgentDoorTool({
+      cfg: {} as PlayerOneConfig,
+      tool: boundedTool as never,
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      toolCallId: "tc-2",
+      turnOrigin: { origin: "api", passedOn: false },
+      strictSchemaValidation: true,
+      args: { message: "hello", reason: "short", mode: "fast", limit: 10, extraField: "ignored" },
+    });
+    expect(outcome).toMatchObject({ ok: true });
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
