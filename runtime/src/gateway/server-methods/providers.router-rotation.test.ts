@@ -632,6 +632,180 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
     }
   });
 
+  it("fails closed (clears ownerBilling) for non-admin loopback, mismatched session or agent, released/missing run, and platform callers even during a live owner run", async () => {
+    const first = await captureKey("Initial key", KEY_ONE);
+    await call(
+      "providers.connect",
+      {
+        provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+        credentialRef: first.ref,
+        projectId: "project-a",
+        requestedBy: "main",
+      },
+      operatorClient,
+    );
+
+    const seedBilling = async () => {
+      await setAccountOwnerBilling({
+        agentDir,
+        profileId: "cliproxy:default",
+        mode: "flat_rate",
+        setBy: { by: "operator" },
+      });
+      expect(
+        ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }).ownerBilling?.["cliproxy:default"]?.default
+          ?.mode,
+      ).toBe("flat_rate");
+    };
+
+    const nonAdminGatewayClient = {
+      connect: {
+        role: "operator",
+        scopes: ["operator.write", "operator.read"],
+        client: {
+          id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+          mode: "backend",
+          displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME,
+        },
+      },
+    };
+    const platformLoopbackClient = {
+      ...agentLoopbackClient,
+      internal: { platformCaller: true },
+    };
+
+    const releaseLiveOwner = holdRunTurnOrigin(
+      "run-live-owner-guard",
+      { origin: "operator", passedOn: false },
+      "agent:main:main",
+      { unattended: false, outside: false },
+      { senderIsOwner: true },
+    );
+
+    try {
+      // (A) Non-admin gateway-client with write scopes presenting a live owner run -> clears ownerBilling (pins ADMIN_SCOPE guard).
+      await seedBilling();
+      const refA = await captureKey("Key A", KEY_TWO);
+      const [okA] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+          credentialRef: refA.ref,
+          projectId: "project-a",
+          requestedBy: "main",
+          requestedFrom: "agent:main:main",
+          requestedRunId: "run-live-owner-guard",
+        },
+        nonAdminGatewayClient,
+      );
+      expect(okA).toBe(true);
+      expect(
+        ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }).ownerBilling?.["cliproxy:default"],
+      ).toBeUndefined();
+
+      // (B) Live owner runId presented with a different requestedFrom session -> clears ownerBilling (pins held.sessionKey === session).
+      await seedBilling();
+      const refB = await captureKey("Key B", KEY_THREE);
+      const [okB] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+          credentialRef: refB.ref,
+          projectId: "project-a",
+          requestedBy: "other",
+          requestedFrom: "agent:other:main",
+          requestedRunId: "run-live-owner-guard",
+        },
+        agentLoopbackClient,
+      );
+      expect(okB).toBe(true);
+      expect(
+        ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }).ownerBilling?.["cliproxy:default"],
+      ).toBeUndefined();
+
+      // (C) Live owner runId and matching requestedFrom, but requestedBy names a different agent -> clears ownerBilling (pins parseAgentSessionKey match).
+      await seedBilling();
+      const refC = await captureKey("Key C", KEY_ONE);
+      const [okC] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+          credentialRef: refC.ref,
+          projectId: "project-a",
+          requestedBy: "other",
+          requestedFrom: "agent:main:main",
+          requestedRunId: "run-live-owner-guard",
+        },
+        agentLoopbackClient,
+      );
+      expect(okC).toBe(true);
+      expect(
+        ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }).ownerBilling?.["cliproxy:default"],
+      ).toBeUndefined();
+
+      // (D1) Missing requestedRunId -> clears ownerBilling.
+      await seedBilling();
+      const refD1 = await captureKey("Key D1", KEY_TWO);
+      const [okD1] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+          credentialRef: refD1.ref,
+          projectId: "project-a",
+          requestedBy: "main",
+          requestedFrom: "agent:main:main",
+        },
+        agentLoopbackClient,
+      );
+      expect(okD1).toBe(true);
+      expect(
+        ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }).ownerBilling?.["cliproxy:default"],
+      ).toBeUndefined();
+
+      // (E) Platform caller even with admin scopes and live owner run -> clears ownerBilling.
+      await seedBilling();
+      const refE = await captureKey("Key E", KEY_THREE);
+      const [okE] = await call(
+        "providers.connect",
+        {
+          provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+          credentialRef: refE.ref,
+          projectId: "project-a",
+          requestedBy: "main",
+          requestedFrom: "agent:main:main",
+          requestedRunId: "run-live-owner-guard",
+        },
+        platformLoopbackClient,
+      );
+      expect(okE).toBe(true);
+      expect(
+        ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }).ownerBilling?.["cliproxy:default"],
+      ).toBeUndefined();
+    } finally {
+      releaseLiveOwner();
+    }
+
+    // (D2) Released owner runId -> clears ownerBilling.
+    await seedBilling();
+    const refD2 = await captureKey("Key D2", KEY_ONE);
+    const [okD2] = await call(
+      "providers.connect",
+      {
+        provider: { id: "cliproxy", type: "cliproxy", baseUrl: routerA.baseUrl },
+        credentialRef: refD2.ref,
+        projectId: "project-a",
+        requestedBy: "main",
+        requestedFrom: "agent:main:main",
+        requestedRunId: "run-live-owner-guard",
+      },
+      agentLoopbackClient,
+    );
+    expect(okD2).toBe(true);
+    expect(
+      ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }).ownerBilling?.["cliproxy:default"],
+    ).toBeUndefined();
+  });
+
   it("refuses concurrent pasted rotation while a minted rotation holds the lock, and preserves P3-5 retired prints after A -> B + same-key reconnect on B", async () => {
     const KEY_B = "cpa-fake-rot-key-b-4444"; // secret-scan-ok: synthetic test fixture
     const routerB = await startFakeRouter(new Set([KEY_B]));
