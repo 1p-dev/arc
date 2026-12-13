@@ -28,7 +28,7 @@ import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../../flo
  */
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
-import { type FlowGatewayClient, flowRunStarterOrigin, gatewayRuntimeParams } from "./flowRuntimeGateway.js";
+import { type FlowGatewayClient, flowRunStarterOrigin, gatewayRuntimeParams } from "./flow-run-starter.js";
 
 /** A three-line generic guard, kept local rather than exported across the seam. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
