@@ -9,9 +9,41 @@
  * API targets name, and never to a private address. These are the checks
  * Google Workspace's projector makes on its own bindings.
  */
-import type { VaultAuthorizationContext, VaultUseBinding, VaultUseSession } from "../../vault/types.js";
+import type {
+  VaultAuthorizationContext,
+  VaultHttpTokenFreeLinkRule,
+  VaultUseBinding,
+  VaultUseSession,
+} from "../../vault/types.js";
+import type { TokenFreeLinkRule } from "../answer-links.js";
 import { byoTokenEnvAlias } from "./broker.js";
 import type { ByoApiTarget } from "./types.js";
+
+function coversTokenFreeLinks(
+  policyRules: readonly VaultHttpTokenFreeLinkRule[] | undefined,
+  requiredRules: readonly TokenFreeLinkRule[] | undefined,
+): boolean {
+  if (!requiredRules?.length) {
+    return true;
+  }
+  if (!policyRules?.length) {
+    return false;
+  }
+  return requiredRules.every((required) => {
+    const requiredPath = required.onPathsWith?.toLowerCase();
+    return required.keys.every((key) =>
+      policyRules.some((actual) => {
+        if (!actual.keys.includes(key)) {
+          return false;
+        }
+        if (!actual.onPathsWith) {
+          return true;
+        }
+        return requiredPath !== undefined && requiredPath.includes(actual.onPathsWith.toLowerCase());
+      }),
+    );
+  });
+}
 
 export type ByoBindingCheckInput = {
   binding: VaultUseBinding;
@@ -44,6 +76,9 @@ export function byoBindingAllowed(
     return false;
   }
   if (proxy ? !policy.envAliases.includes(byoTokenEnvAlias(consumer)) : policy.envAliases.length > 0) {
+    return false;
+  }
+  if (!coversTokenFreeLinks(policy.tokenFreeLinks, target.tokenFreeLinks)) {
     return false;
   }
   return (

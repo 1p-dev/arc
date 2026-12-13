@@ -2,6 +2,7 @@ package httpbroker
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -333,6 +334,12 @@ func (e *Executor) perform(
 	secretBytes []byte,
 ) (Response, error) {
 	headers := headersFromContract(validated.headers)
+	stripKeys := tokenFreeLinkKeys(binding.Policy.TokenFreeLinks, validated.target.Path)
+	if len(stripKeys) > 0 {
+		// Request uncompressed responses when link stripping applies so upstream
+		// JSON can be inspected without relying on transparent decompression.
+		headers.Set("Accept-Encoding", "identity")
+	}
 	target := validated.target
 	body := request.Body
 	if secretBytes != nil {
@@ -438,7 +445,7 @@ func (e *Executor) perform(
 		return Response{}, safeError("upstream_failed", "the upstream HTTP request failed")
 	}
 	defer result.Body.Close()
-	return readResponse(result, binding.Policy, secretBytes)
+	return readResponseForRequest(result, binding.Policy, secretBytes, stripKeys)
 }
 
 func (e *Executor) transport(binding contract.UseBinding, addresses []netip.Addr, timeout time.Duration) *http.Transport {
@@ -488,6 +495,10 @@ func (e *Executor) pinnedDialContext(policy contract.HTTPPolicy, addresses []net
 }
 
 func readResponse(result *http.Response, policy contract.HTTPPolicy, secret []byte) (Response, error) {
+	return readResponseForRequest(result, policy, secret, nil)
+}
+
+func readResponseForRequest(result *http.Response, policy contract.HTTPPolicy, secret []byte, stripKeys []string) (Response, error) {
 	response := Response{StatusCode: result.StatusCode}
 	if policy.ResponseMode != "none" {
 		headers, err := safeResponseHeaders(result.Header, secret)
@@ -512,13 +523,71 @@ func readResponse(result *http.Response, policy contract.HTTPPolicy, secret []by
 		clear(body)
 		return Response{}, safeError("response_too_large", "the upstream HTTP response exceeds its limit")
 	}
+	applyLinkStrip := len(stripKeys) > 0 && shouldStripTokenFreeLinks(result.Header.Get("Content-Type"))
+	if applyLinkStrip {
+		encoding := strings.ToLower(strings.TrimSpace(result.Header.Get("Content-Encoding")))
+		switch encoding {
+		case "", "identity":
+		case "gzip":
+			decoded, decodeErr := gunzipBounded(body, policy.MaxResponseBytes)
+			clear(body)
+			if decodeErr != nil {
+				return Response{}, decodeErr
+			}
+			body = decoded
+			response.Headers = withoutHeader(response.Headers, "Content-Encoding")
+		default:
+			clear(body)
+			return Response{}, safeError("upstream_failed", "the upstream HTTP response encoding cannot be inspected")
+		}
+	}
 	redacted, err := redactExact(body, secret, policy.MaxResponseBytes)
 	clear(body)
 	if err != nil {
 		return Response{}, err
 	}
+	if applyLinkStrip {
+		stripped, stripErr := withoutTokenFreeLinks(redacted, stripKeys, policy.MaxResponseBytes)
+		if stripErr != nil {
+			clear(redacted)
+			return Response{}, stripErr
+		}
+		if len(redacted) > 0 && (len(stripped) == 0 || &stripped[0] != &redacted[0]) {
+			clear(redacted)
+		}
+		redacted = stripped
+	}
 	response.Body = redacted
 	return response, nil
+}
+
+func gunzipBounded(compressed []byte, maximum int64) ([]byte, error) {
+	reader, err := gzip.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		return nil, safeError("upstream_failed", "the upstream HTTP response could not be decoded")
+	}
+	defer reader.Close()
+	decoded, err := io.ReadAll(io.LimitReader(reader, maximum+1))
+	if err != nil {
+		clear(decoded)
+		return nil, safeError("upstream_failed", "the upstream HTTP response could not be decoded")
+	}
+	if int64(len(decoded)) > maximum {
+		clear(decoded)
+		return nil, safeError("response_too_large", "the upstream HTTP response exceeds its limit")
+	}
+	return decoded, nil
+}
+
+func withoutHeader(headers []contract.Header, target string) []contract.Header {
+	kept := make([]contract.Header, 0, len(headers))
+	for _, header := range headers {
+		if strings.EqualFold(header.Name, target) {
+			continue
+		}
+		kept = append(kept, header)
+	}
+	return kept
 }
 
 func safeResponseHeaders(headers http.Header, secret []byte) ([]contract.Header, error) {
