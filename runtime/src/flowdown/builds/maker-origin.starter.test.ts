@@ -94,17 +94,133 @@ const APP_CLIENT = {
   },
 };
 
+const PROJECT_APP_CLIENT = {
+  internal: {
+    app: {
+      source: "project" as const,
+      name: "project-dashboard",
+      projectId: "proj-1",
+      credential: `appcred_${"1".repeat(32)}`,
+      mintedByOwner: true as const,
+    },
+  },
+};
+
+const OWNER_API_KEY_CLIENT = {
+  internal: {
+    apiKeyCaller: {
+      keyId: "ak_owner",
+      scopes: ["mcp.chat", "mcp.owner"],
+    },
+  },
+};
+
+const NON_OWNER_API_KEY_CLIENT = {
+  internal: {
+    apiKeyCaller: {
+      keyId: "ak_outside",
+      scopes: ["mcp.chat"],
+    },
+  },
+};
+
 const { createFlowRuntimeGrant, validateFlowRuntimeGrant } = await import("../runtime/grants.js");
 
 describe("item 11: who started a run caps its build's maker", () => {
   // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02): its run keeps the build's maker, as the
   // operator's own connection's does. Only an app whose turns are outside (`appTurnIsOutside`, none today) is capped.
-  it("a run this installation's app starts of an operator-built flow keeps the operator's maker", () => {
-    const params = gatewayRuntimeParams({ workspaceId: "ws-starter", flowName: "deploy-notes" }, APP_CLIENT as never);
-    expect(params.__startedByApp).toBeUndefined();
-    expect(flowRunStarterOrigin(params)).toBeNull();
-    const run = runOf(operatorBuild().id, flowRunStarterOrigin(params));
-    expect(readFlowRunMakerOrigin(run.id)).toBe("operator");
+  it("a run this installation's Arc or project app starts of an operator-built flow is not stamped api and stays unrestricted", () => {
+    const build = operatorBuild();
+    for (const [label, client] of [
+      ["arc app", APP_CLIENT],
+      ["project app", PROJECT_APP_CLIENT],
+    ] as const) {
+      const params = gatewayRuntimeParams({ workspaceId: "ws-starter", flowName: "deploy-notes" }, client as never);
+      expect(params.__startedByApp, label).toBeUndefined();
+      expect(params.__starterOrigin, label).toBeUndefined();
+      expect(flowRunStarterOrigin(params), label).toBeNull();
+      const run = runOf(build.id, flowRunStarterOrigin(params), undefined, { agentId: "main" });
+      expect(readFlowRunMakerOrigin(run.id), label).toBe("operator");
+      const grant = createFlowRuntimeGrant(run);
+      expect(grant.enforceAskAgentGrant, label).toBe(false);
+      expect(
+        validateFlowRuntimeGrant({
+          grantId: grant.id,
+          method: "flow.runtime.askAgent",
+          payload: { runId: run.id, agent: "main", prompt: "hi" },
+        }).ok,
+        label,
+      ).toBe(true);
+      expect(
+        validateFlowRuntimeGrant({
+          grantId: grant.id,
+          method: "flow.runtime.callAgent",
+          payload: { runId: run.id, agentId: "main", prompt: "hi" },
+        }).ok,
+        label,
+      ).toBe(true);
+    }
+  });
+
+  it("an API key carrying mcp.owner stays unrestricted while a key without it is stamped api and restricted", () => {
+    const build = operatorBuild();
+
+    const ownerKeyParams = gatewayRuntimeParams(
+      { workspaceId: "ws-starter", flowName: "deploy-notes" },
+      OWNER_API_KEY_CLIENT as never,
+    );
+    expect(ownerKeyParams.__starterOrigin).toBeUndefined();
+    expect(flowRunStarterOrigin(ownerKeyParams)).toBeNull();
+    const ownerKeyRun = runOf(build.id, flowRunStarterOrigin(ownerKeyParams), undefined, { agentId: "main" });
+    expect(readFlowRunMakerOrigin(ownerKeyRun.id)).toBe("operator");
+    const ownerKeyGrant = createFlowRuntimeGrant(ownerKeyRun);
+    expect(ownerKeyGrant.enforceAskAgentGrant).toBe(false);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: ownerKeyGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: ownerKeyRun.id, agent: "main", prompt: "hi" },
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: ownerKeyGrant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: ownerKeyRun.id, agentId: "main", prompt: "hi" },
+      }).ok,
+    ).toBe(true);
+
+    const nonOwnerKeyParams = gatewayRuntimeParams(
+      { workspaceId: "ws-starter", flowName: "deploy-notes" },
+      NON_OWNER_API_KEY_CLIENT as never,
+    );
+    expect(nonOwnerKeyParams.__starterOrigin).toBe("api");
+    expect(flowRunStarterOrigin(nonOwnerKeyParams)).toBe("api");
+    const nonOwnerKeyRun = runOf(build.id, flowRunStarterOrigin(nonOwnerKeyParams), undefined, { agentId: "main" });
+    expect(readFlowRunMakerOrigin(nonOwnerKeyRun.id)).toBe("api");
+    const nonOwnerKeyGrant = createFlowRuntimeGrant(nonOwnerKeyRun, { runtimeAgents: ["reviewer"] });
+    expect(nonOwnerKeyGrant.enforceAskAgentGrant).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: nonOwnerKeyGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: nonOwnerKeyRun.id, agent: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: nonOwnerKeyGrant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: nonOwnerKeyRun.id, agentId: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: nonOwnerKeyGrant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: nonOwnerKeyRun.id, agentId: "reviewer", prompt: "hi" },
+      }).ok,
+    ).toBe(true);
   });
 
   it("a run the runtime marks as an outside app's is api, never the operator's", () => {
@@ -219,9 +335,71 @@ describe("item 11: who started a run caps its build's maker", () => {
         payload: { runId: unknownRun.id, agent: "main", prompt: "hi" },
       }),
     ).toMatchObject({ ok: false, status: 403 });
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: unknownGrant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: unknownRun.id, agentId: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
   });
 
-  it("enforces flow.runtime.askAgent grant when starterOrigin is api or when a child is started by a restricted parent (F2)", () => {
+  it("restricts flow.runtime.callAgent on outside-made runs to declared agents plus passthrough while keeping owner-made runs unchanged", () => {
+    const outsideBuild = buildWithMaker("contact", "outside-call-agent");
+    const outsideRun = runOf(outsideBuild.id, null, undefined, { agentId: "main" });
+    const outsideGrant = createFlowRuntimeGrant(outsideRun, { runtimeAgents: ["reviewer"] });
+    expect(outsideGrant.enforceAskAgentGrant).toBe(true);
+
+    // Undeclared "main" is refused even though run.agentId is "main":
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: outsideGrant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: outsideRun.id, agentId: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({
+      ok: false,
+      status: 403,
+      refusal: { runId: outsideRun.id, method: "flow.runtime.callAgent", agentId: "main" },
+    });
+    // Declared agent, explicit passthrough, and omitted agentId all pass:
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: outsideGrant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: outsideRun.id, agentId: "reviewer", prompt: "hi" },
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: outsideGrant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: outsideRun.id, agentId: "passthrough", prompt: "hi" },
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: outsideGrant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: outsideRun.id, prompt: "hi" },
+      }).ok,
+    ).toBe(true);
+
+    // Owner-made run is unchanged (run.agentId / default "main" remain allowed):
+    const ownerBuild = operatorBuild("owner-call-agent");
+    const ownerRun = runOf(ownerBuild.id, null, undefined, { agentId: "main" });
+    const ownerGrant = createFlowRuntimeGrant(ownerRun);
+    expect(ownerGrant.enforceAskAgentGrant).toBe(false);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: ownerGrant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: ownerRun.id, agentId: "main", prompt: "hi" },
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("enforces flow.runtime.askAgent grant when starterOrigin is api or when a child is started by a restricted parent", () => {
     const ownerChildBuild = operatorBuild("owner-child");
     const outsideParentBuild = buildWithMaker("contact", "outside-parent");
     const unknownParentBuild = buildWithMaker(null, "unknown-parent");

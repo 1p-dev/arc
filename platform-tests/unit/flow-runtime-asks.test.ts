@@ -29,6 +29,7 @@ vi.mock("../../runtime/src/flowdown/builds/registry.js", () => ({
 }));
 
 vi.mock("../../runtime/src/flowdown/builds/maker-origin.js", () => ({
+  isOperatorBuildlessFlowRun: vi.fn(() => false),
   readFlowRunMakerOrigin: mocks.readFlowRunMakerOrigin,
   readFlowRunStarterOrigin: mocks.readFlowRunStarterOrigin,
 }));
@@ -301,7 +302,7 @@ describe("Flowdown ask_flow acceptance isolation", () => {
     );
   });
 
-  it("carries a restricted parent's origin onto the child run via starterOrigin and leaves owner parents uncapped (F2)", async () => {
+  it("carries a restricted parent's origin onto the child run via starterOrigin and leaves owner parents uncapped", async () => {
     mocks.getRun.mockImplementation((runId: string) =>
       runId === "parent-run"
         ? { id: "parent-run", status: "running", workspaceId: "workspace" }
