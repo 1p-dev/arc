@@ -131,7 +131,7 @@ function getPurifier(): PurifierInstance {
   if (cachedPurifier && cachedWindow === window) {
     return cachedPurifier;
   }
-  const purifier = DOMPurify(window);
+  const purifier = DOMPurify();
   purifier.addHook("afterSanitizeAttributes", (node) => {
     if (!(node instanceof Element)) return;
     const tag = node.tagName.toLowerCase();
