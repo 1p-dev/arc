@@ -23,16 +23,15 @@
 # headless shell with OS dependencies on ubuntu-24.04 and runs the full plan.
 name: Public CI
 
+# No paths-ignore here: when `Public CI / check-landing` is a required status
+# check on main, docs-only PRs must still report green (check-landing detects
+# "Nothing to check" and exits in ~15 s without installing dependencies).
 on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - "**/*.md"
   push:
     branches: [main]
-    paths-ignore:
-      - "**/*.md"
   workflow_dispatch:
     inputs:
       base:

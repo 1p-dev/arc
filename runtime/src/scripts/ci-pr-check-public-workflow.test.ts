@@ -72,12 +72,14 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     expect(doc.errors).toEqual([]);
     expect(triggerNames(workflow).toSorted()).toEqual(["pull_request", "push", "workflow_dispatch"]);
     const on = workflow.on as {
-      pull_request?: { branches?: string[]; types?: string[] };
-      push?: { branches?: string[] };
+      pull_request?: { branches?: string[]; types?: string[]; "paths-ignore"?: string[] };
+      push?: { branches?: string[]; "paths-ignore"?: string[] };
     };
     expect(on.pull_request?.branches).toEqual(["main"]);
     expect(on.pull_request?.types).toEqual(["opened", "synchronize", "reopened", "ready_for_review"]);
+    expect(on.pull_request?.["paths-ignore"]).toBeUndefined();
     expect(on.push?.branches).toEqual(["main"]);
+    expect(on.push?.["paths-ignore"]).toBeUndefined();
   });
 
   it("runs every job exclusively on GitHub-hosted ubuntu-24.04, never self-hosted", () => {
@@ -187,7 +189,9 @@ describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows
   });
 
   it("checks out public 1p-dev/arc with persist-credentials:false in all arc-targeting workflows", () => {
-    const arcCheckoutWorkflows = expectedFiles.filter((name) => name !== "ui-assets-backfill.yml");
+    const arcCheckoutWorkflows = expectedFiles.filter(
+      (name) => name !== "ui-assets-backfill.yml" && name !== "release-on-main.yml",
+    );
     for (const name of arcCheckoutWorkflows) {
       const wf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, name), "utf8")) as Workflow;
       const checkouts = Object.entries(wf.jobs ?? {}).flatMap(([id, job]) =>
@@ -202,6 +206,64 @@ describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows
         }
         expect(step.with?.repository, `${name}:${id}`).toBe("${{ vars.ARC_REPO || '1p-dev/arc' }}");
         expect(step.with?.["persist-credentials"], `${name}:${id}`).toBe(false);
+      }
+    }
+  });
+
+  it("verifies refs/tags inline in release-on-main.yml without checking out untrusted code (N3 P2)", () => {
+    const raw = readFileSync(join(ARC_PRIVATE_WORKFLOWS, "release-on-main.yml"), "utf8");
+    const wf = parse(raw) as Workflow;
+    const checkouts = Object.values(wf.jobs ?? {}).flatMap((job) =>
+      (job.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@")),
+    );
+    expect(checkouts).toEqual([]);
+    expect(raw).not.toContain("scripts/ci/release-on-main.sh");
+    expect(raw).toContain("pull/*|refs/pull/*");
+    expect(raw).toContain("refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}");
+    expect(raw).toContain("merge-base --is-ancestor");
+    expect(raw).toContain('echo "sha=${RESOLVED}" >> "$GITHUB_OUTPUT"');
+  });
+
+  it("pins every staged build, checks, battery, vault, and models-publish checkout to a verified ref (N3 P2)", () => {
+    for (const name of ["gateway-build.yml", "ui-build.yml", "voice-bot-build.yml", "search-indexer-build.yml"]) {
+      const wf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, name), "utf8")) as Workflow;
+      const buildCheckouts = (wf.jobs?.["build-and-push"]?.steps ?? []).filter((step) =>
+        step.uses?.startsWith("actions/checkout@"),
+      );
+      expect(buildCheckouts.length, name).toBe(1);
+      expect(buildCheckouts[0]?.with?.ref, name).toBe("${{ needs.release_on_main.outputs.sha }}");
+    }
+
+    const gatewayWf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, "gateway-build.yml"), "utf8")) as Workflow;
+    expect((gatewayWf.jobs?.player_one_vault as { with?: Record<string, unknown> } | undefined)?.with?.ref).toBe(
+      "${{ needs.release_on_main.outputs.sha }}",
+    );
+
+    const vaultWf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, "player-one-vault-build.yml"), "utf8")) as Workflow;
+    const vaultCheckout = (vaultWf.jobs?.build_and_publish?.steps ?? []).find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(vaultCheckout?.with?.ref).toBe("${{ steps.verify_ref.outputs.sha }}");
+
+    const modelsWf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, "models-publish.yml"), "utf8")) as Workflow;
+    const modelsInputs = (modelsWf.on as { workflow_dispatch?: { inputs?: Record<string, unknown> } })
+      ?.workflow_dispatch?.inputs;
+    expect(modelsInputs?.ref).toBeUndefined();
+    const modelsCheckout = (modelsWf.jobs?.publish?.steps ?? []).find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(modelsCheckout?.with?.ref).toBe("main");
+
+    for (const name of ["checks.yml", "battery.yml"]) {
+      const wf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, name), "utf8")) as Workflow;
+      expect(wf.jobs?.verify_ref?.uses, name).toBe("./.github/workflows/release-on-main.yml");
+      for (const [id, job] of Object.entries(wf.jobs ?? {})) {
+        for (const step of job.steps ?? []) {
+          if (step.uses?.startsWith("actions/checkout@")) {
+            const ref = String(step.with?.ref ?? "");
+            expect(ref, `${name}:${id}`).not.toContain("inputs.ref");
+          }
+        }
       }
     }
   });
