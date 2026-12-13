@@ -958,15 +958,28 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   };
 
   // Hand the result over once the connect is in and the caches flushed.
-  const restartingRef = useRef(false);
-  if (phase === "restarting" && !restartingRef.current) {
-    restartingRef.current = true;
-    setTimeout(() => {
-      onSuccess?.(connectedRef.current);
-      recheck();
-      restartingRef.current = false;
+  // Managed in a cleaned-up effect so closing the dialog on rotation (which re-renders during exit
+  // animation) never schedules an orphaned second timer that closes the next dialog opening (T-1212).
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
+  const recheckRef = useRef(recheck);
+  recheckRef.current = recheck;
+  const restartingFiredRef = useRef(false);
+  useEffect(() => {
+    if (phase !== "restarting") {
+      restartingFiredRef.current = false;
+      return;
+    }
+    if (restartingFiredRef.current) return;
+    const timer = window.setTimeout(() => {
+      restartingFiredRef.current = true;
+      onSuccessRef.current?.(connectedRef.current);
+      recheckRef.current();
     }, 1500);
-  }
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [phase]);
 
   const oauthProviderName =
     previewRow?.fromExtension && previewRow.extensionLabel && !(selected && isRowOwnConnectCard(selected, previewRow))

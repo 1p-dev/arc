@@ -242,27 +242,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
     await authenticateContext(context, descriptor);
     const page = await context.newPage();
     const pageErrors: string[] = [];
-    const connectPayloads: unknown[] = [];
     page.on("pageerror", (err) => pageErrors.push(String(err)));
-    page.on("websocket", (ws) => {
-      ws.on("framereceived", (frame) => {
-        if (typeof frame.payload !== "string" || !frame.payload.includes("cliproxy:default")) return;
-        try {
-          const parsed = JSON.parse(frame.payload) as { type?: string; ok?: boolean; payload?: Record<string, unknown>; error?: unknown };
-          if (parsed.type === "res" && (parsed.payload?.profileId === "cliproxy:default" || parsed.error)) {
-            connectPayloads.push({
-              ok: parsed.ok,
-              profileId: parsed.payload?.profileId,
-              baseUrl: parsed.payload?.baseUrl,
-              rotated: parsed.payload?.rotated,
-              error: parsed.error,
-            });
-          }
-        } catch {
-          // ignore non-JSON frames
-        }
-      });
-    });
 
     await page.goto("/admin/accounts", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("button", { name: /Add an account/i }).first()).toBeVisible({ timeout: 60_000 });
@@ -512,21 +492,9 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       const confirmPanel = page.locator("[data-router-replace-confirm]");
       await expect(confirmPanel).toBeVisible({ timeout: 20_000 });
       await page.locator("[data-router-replace-proceed]").click();
-      try {
-        await expect(page.getByText(`CLIProxyAPI (${routerUrl}) is connected`, { exact: false })).toBeVisible({
-          timeout: 15_000,
-        });
-      } catch (err) {
-        const dialogText = await page
-          .getByRole("dialog")
-          .first()
-          .textContent()
-          .catch(() => "<no dialog>");
-        const curState = await readProfileState(descriptor.controlUrl).catch(() => null);
-        throw new Error(
-          `confirmReplaceTo(${routerUrl}) failed: ${err instanceof Error ? err.message : String(err)} | dialogText=${JSON.stringify(dialogText)} | connectPayloads=${JSON.stringify(connectPayloads)} | pageErrors=${JSON.stringify(pageErrors)} | provider=${JSON.stringify(curState?.provider)}`,
-        );
-      }
+      await expect(page.getByText(`CLIProxyAPI (${routerUrl}) is connected`, { exact: false })).toBeVisible({
+        timeout: 30_000,
+      });
       await closeDialog();
     };
 
@@ -555,6 +523,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       expect(reqsReturn.every((r) => r.auth === `Bearer ${descriptor.keyOne}` && r.status === 200)).toBe(true);
     });
 
+    expect(pageErrors).toEqual([]);
     await context.close();
   });
 });
