@@ -1,4 +1,8 @@
 import { releaseConversationLock } from "../../channels/flow-conversation-locks.js";
+import {
+  checkChannelTriggerFireRate,
+  resolveChannelTriggerRateLimits,
+} from "../../flowdown/ingress/channel-trigger-guards.js";
 import { resolveInboundFlowClaim } from "../../flowdown/ingress/inbound-claim.js";
 import {
   assertFlowTriggerActivationReady,
@@ -308,10 +312,18 @@ function registerFlowChannelMessageHook(api: PlayerOnePluginApi): void {
   );
 }
 
-async function dispatchChannelEvent(
+export type DispatchChannelEventDependencies = {
+  getSubscriptions?: typeof getAllFlowTriggerSubscriptions;
+  fireTrigger?: typeof fireCompiledTrigger;
+  now?: () => number;
+  env?: NodeJS.ProcessEnv;
+};
+
+export async function dispatchChannelEvent(
   api: PlayerOnePluginApi,
   message: Record<string, unknown>,
   reason: string,
+  dependencies: DispatchChannelEventDependencies = {},
 ): Promise<{ report: Record<string, unknown> }> {
   // Build the canonical trigger input. buildChannelMessageTriggerInput
   // is the single source of truth — also used by testFire and
@@ -319,10 +331,19 @@ async function dispatchChannelEvent(
   // regardless of which path fired the trigger.
   const triggerInput = buildChannelMessageTriggerInput(message);
   const enrichedMessage = triggerInput.message;
+  const nowMs = (dependencies.now ?? Date.now)();
 
-  const subscriptions = (await getAllFlowTriggerSubscriptions()).filter(
+  const subscriptions = (await (dependencies.getSubscriptions ?? getAllFlowTriggerSubscriptions)()).filter(
     (subscription) => subscription.state === "active" && subscription.type === "event",
   );
+  const channelName = typeof enrichedMessage.channel === "string" ? enrichedMessage.channel : "";
+  const accountId = typeof enrichedMessage.accountId === "string" ? enrichedMessage.accountId : null;
+  const conversationId =
+    typeof enrichedMessage.chatId === "string"
+      ? enrichedMessage.chatId
+      : typeof enrichedMessage.conversationId === "string"
+        ? enrichedMessage.conversationId
+        : null;
   const outcomes = [];
   for (const subscription of subscriptions) {
     const matched = channelEventMatches(subscription, enrichedMessage);
@@ -335,7 +356,33 @@ async function dispatchChannelEvent(
       });
       continue;
     }
-    const outcome = await fireCompiledTrigger(subscription, {
+    const limits = resolveChannelTriggerRateLimits({
+      cfg: api.config,
+      declaration: subscription.declaration,
+      env: dependencies.env,
+    });
+    const rateCheck = checkChannelTriggerFireRate({
+      subscriptionId: subscription.id,
+      channel: channelName,
+      accountId,
+      conversationId,
+      limits,
+      nowMs,
+    });
+    if (!rateCheck.allowed) {
+      api.logger?.warn?.(
+        `[flowdown] channel.message trigger rate-limited reason=${rateCheck.reason} subscription=${subscription.id} flow=${subscription.flowName} channel=${channelName || "?"}`,
+      );
+      outcomes.push({
+        subscriptionId: subscription.id,
+        flowName: subscription.flowName,
+        matched: true,
+        fired: false,
+        error: rateCheck.reason,
+      });
+      continue;
+    }
+    const outcome = await (dependencies.fireTrigger ?? fireCompiledTrigger)(subscription, {
       reason,
       payload: triggerInput,
     });

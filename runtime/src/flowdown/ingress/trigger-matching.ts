@@ -26,6 +26,11 @@ import {
   type FlowTriggerSubscription,
 } from "../store/trigger-registry.js";
 import {
+  isBotChannelMessage,
+  isSelfEchoChannelMessage,
+  subscriptionAllowsBotMessages,
+} from "./channel-trigger-guards.js";
+import {
   digestFlowdownIngressContract,
   isWildcardSenderSet,
   parseFlowdownIngressContract,
@@ -68,6 +73,12 @@ export function normaliseMessageReceivedEvent(event: unknown, context: unknown):
   const accountId = firstString(eventObject.accountId, contextObject.accountId, metadata.accountId);
   const threadId = firstString(eventObject.threadId, metadata.threadId);
   const isGroup = asBoolean(eventObject.isGroup) ?? asBoolean(metadata.isGroup);
+  const isFromBot =
+    asBoolean(eventObject.isFromBot) ??
+    asBoolean(metadata.isFromBot) ??
+    asBoolean(eventObject.senderIsBot) ??
+    asBoolean(metadata.senderIsBot);
+  const fromMe = asBoolean(eventObject.fromMe) ?? asBoolean(metadata.fromMe);
   const timestamp = firstFiniteNumber(eventObject.timestamp, metadata.timestamp);
 
   return {
@@ -82,6 +93,8 @@ export function normaliseMessageReceivedEvent(event: unknown, context: unknown):
     text,
     threadId,
     isGroup,
+    ...(isFromBot !== undefined ? { isFromBot } : {}),
+    ...(fromMe !== undefined ? { fromMe } : {}),
     timestamp,
     raw: eventObject,
   };
@@ -351,6 +364,12 @@ function samePath(left: string, right: string): boolean {
 // Exported for unit tests (platform-tests/unit/flowdown-channel-jid-match.test.ts).
 // It is otherwise an internal of dispatchChannelEvent.
 export function channelEventMatches(subscription: FlowTriggerSubscription, message: Record<string, unknown>): boolean {
+  if (isSelfEchoChannelMessage(message)) {
+    return false;
+  }
+  if (isBotChannelMessage(message) && !subscriptionAllowsBotMessages(subscription.declaration)) {
+    return false;
+  }
   const filter = isPlainObject(subscription.declaration.filter)
     ? subscription.declaration.filter
     : inferChannelFilterFromTriggerText(subscription.declaration);
