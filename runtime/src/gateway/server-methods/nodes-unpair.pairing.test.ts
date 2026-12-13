@@ -113,7 +113,7 @@ describe("a self-unpaired device", () => {
         context: {
           closeDeviceConnections,
           logGateway: { info: vi.fn(), warn: vi.fn() },
-          nodeRegistry: { unregister: vi.fn() },
+          nodeRegistry: { sessionForConnection: vi.fn(() => undefined), unregister: vi.fn() },
           nodeUnsubscribeAll: vi.fn(),
         } as never,
         client: { connId: "conn-1", connect: { device: { id: DEVICE_ID }, role: "node" } } as never,

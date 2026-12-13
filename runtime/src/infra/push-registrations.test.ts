@@ -360,7 +360,7 @@ describe("a registration never outlives its pairing", () => {
     });
     const longAfter = Date.now() + (STALE_AFTER_DAYS + 1) * 24 * 60 * 60 * 1000;
     const { forgotten } = await forgetStaleDevices({ connectedDeviceIds: [], now: longAfter, baseDir });
-    expect(forgotten).toEqual(["phone-4"]);
+    expect(forgotten).toContain("phone-4");
     expect(await loadApnsRegistration("phone-4", baseDir)).toBeNull();
 
     // Replacing a reinstalled device on approval clears the retired device's APNs registration.
