@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DynamicToolDefinition } from "../agents/tools/dynamic/schema.js";
 import { readDefinitionSync } from "../agents/tools/dynamic/storage.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
@@ -10,7 +10,7 @@ import {
   createDynamicToolPrivateNetworkOptInMigration,
   DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID,
 } from "./2026-12-13-dynamic-tool-private-network-opt-in.js";
-import { PLAYER_ONE_MIGRATIONS, runPlayerOneMigrations } from "./index.js";
+import { PLAYER_ONE_MIGRATIONS, preparePlayerOneMigrations, runPlayerOneMigrations } from "./index.js";
 
 function writeTool(stateDir: string, def: DynamicToolDefinition): void {
   const dir = path.join(stateDir, "dynamic-tools", def.name);
@@ -68,11 +68,13 @@ describe("2026-12-13-dynamic-tool-private-network-opt-in", () => {
     fs.rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("is registered in PLAYER_ONE_MIGRATIONS", () => {
-    expect(PLAYER_ONE_MIGRATIONS.map((entry) => entry.id)).toContain(DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID);
+  it("is registered in PLAYER_ONE_MIGRATIONS with an async prepare hook", () => {
+    const registered = PLAYER_ONE_MIGRATIONS.find((entry) => entry.id === DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID);
+    expect(registered).toBeDefined();
+    expect(typeof registered?.prepare).toBe("function");
   });
 
-  it("sets allowPrivateNetwork: true on live private-host HTTP tools and leaves all others untouched", () => {
+  it("sets allowPrivateNetwork: true on live private-host HTTP tools and leaves all others untouched", async () => {
     writeTool(stateDir, makeHttpTool("sandbox_calendar_freebusy", "http://127.0.0.1:8807/freebusy"));
     writeTool(stateDir, makeHttpTool("sandbox_lan_crm", "http://192.168.1.25:8080/api"));
     writeTool(stateDir, makeHttpTool("sandbox_local_host", "http://service.local/status"));
@@ -99,8 +101,20 @@ describe("2026-12-13-dynamic-tool-private-network-opt-in", () => {
       version: 1,
     });
 
-    const mig = createDynamicToolPrivateNetworkOptInMigration();
-    const ctx = { db: {} as never, log: silentLog };
+    const lookup = vi.fn(async (hostname: string) => {
+      if (hostname === "api.example.com") {
+        return [{ address: "93.184.216.34", family: 4 }];
+      }
+      throw new Error(`unexpected lookup for ${hostname}`);
+    });
+
+    const mig = createDynamicToolPrivateNetworkOptInMigration({ lookup });
+    const prepared = await mig.prepare?.({ log: silentLog });
+    const ctx = { db: {} as never, log: silentLog, prepared };
+
+    // Only the non-literal public candidate needed DNS lookup.
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(lookup).toHaveBeenCalledWith("api.example.com", { all: true });
 
     expect(mig.verify(ctx)).toBe(false);
 
@@ -134,25 +148,98 @@ describe("2026-12-13-dynamic-tool-private-network-opt-in", () => {
     ).toBe(beforeSecondRun);
   });
 
-  it("verifies cleanly on an empty install without rewriting anything", () => {
-    const mig = createDynamicToolPrivateNetworkOptInMigration();
-    expect(mig.verify({ db: {} as never, log: silentLog })).toBe(true);
+  it("opts in DNS names resolving to private or CGNAT addresses, leaves public and failed lookups alone", async () => {
+    claimGatewayProcessOwnership();
+    writeTool(stateDir, makeHttpTool("sandbox_dns_private", "https://internal.corp.example/api"));
+    writeTool(stateDir, makeHttpTool("sandbox_dns_tailnet", "https://box.tailnet.ts.net:8443/status"));
+    writeTool(stateDir, makeHttpTool("sandbox_dns_mixed", "https://dual.corp.example/health"));
+    writeTool(stateDir, makeHttpTool("sandbox_dns_public", "https://public.example.com/v1"));
+    writeTool(stateDir, makeHttpTool("sandbox_dns_failed", "https://offline.internal.example/v1"));
+
+    const lookup = vi.fn(async (hostname: string) => {
+      switch (hostname) {
+        case "internal.corp.example":
+          return [{ address: "10.0.0.42", family: 4 }];
+        case "box.tailnet.ts.net":
+          return [{ address: "100.64.0.5", family: 4 }];
+        case "dual.corp.example":
+          return [
+            { address: "93.184.216.34", family: 4 },
+            { address: "192.168.10.5", family: 4 },
+          ];
+        case "public.example.com":
+          return [{ address: "93.184.216.34", family: 4 }];
+        case "offline.internal.example": {
+          const err = new Error("getaddrinfo ENOTFOUND offline.internal.example") as NodeJS.ErrnoException;
+          err.code = "ENOTFOUND";
+          throw err;
+        }
+        default:
+          throw new Error(`unexpected lookup for ${hostname}`);
+      }
+    });
+
+    const mig = createDynamicToolPrivateNetworkOptInMigration({ lookup });
+    const prepared = await preparePlayerOneMigrations({ migrations: [mig], log: silentLog });
+    const summary = runPlayerOneMigrations({ migrations: [mig], log: silentLog, prepared });
+
+    expect(summary.results).toMatchObject([
+      { id: DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID, outcome: "ran", verified: true },
+    ]);
+
+    for (const name of ["sandbox_dns_private", "sandbox_dns_tailnet", "sandbox_dns_mixed"]) {
+      const def = readDefinitionSync(name);
+      expect(def?.impl.kind === "http" && def.impl.allowPrivateNetwork, name).toBe(true);
+    }
+
+    const pub = readDefinitionSync("sandbox_dns_public");
+    expect(pub?.impl.kind === "http" && pub.impl.allowPrivateNetwork).toBeUndefined();
+
+    const failed = readDefinitionSync("sandbox_dns_failed");
+    expect(failed?.impl.kind === "http" && failed.impl.allowPrivateNetwork).toBeUndefined();
   });
 
-  it("runs cleanly through runPlayerOneMigrations and records its marker once", () => {
+  it("verifies cleanly on an empty install without rewriting anything or doing DNS lookups", async () => {
+    const lookup = vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
+    const mig = createDynamicToolPrivateNetworkOptInMigration({ lookup });
+    const prepared = await mig.prepare?.({ log: silentLog });
+    expect(lookup).not.toHaveBeenCalled();
+    expect(mig.verify({ db: {} as never, log: silentLog, prepared })).toBe(true);
+  });
+
+  it("runs cleanly through preparePlayerOneMigrations + runPlayerOneMigrations and records its marker once", async () => {
     claimGatewayProcessOwnership();
     writeTool(stateDir, makeHttpTool("sandbox_calendar_freebusy", "http://127.0.0.1:8807/freebusy"));
+    const lookup = vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]);
+    const mig = createDynamicToolPrivateNetworkOptInMigration({ lookup });
+
+    const firstPrepared = await preparePlayerOneMigrations({ migrations: [mig], log: silentLog });
     const first = runPlayerOneMigrations({
-      migrations: [createDynamicToolPrivateNetworkOptInMigration()],
+      migrations: [mig],
       log: silentLog,
+      prepared: firstPrepared,
     });
     expect(first.results).toMatchObject([
       { id: DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID, outcome: "ran", verified: true },
     ]);
+
+    const secondPrepared = await preparePlayerOneMigrations({ migrations: [mig], log: silentLog });
+    expect(secondPrepared.has(DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID)).toBe(false);
     const second = runPlayerOneMigrations({
-      migrations: [createDynamicToolPrivateNetworkOptInMigration()],
+      migrations: [mig],
       log: silentLog,
+      prepared: secondPrepared,
     });
     expect(second.results).toMatchObject([{ id: DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID, outcome: "already-marked" }]);
+  });
+
+  it("defers without writing when run without prepare", () => {
+    claimGatewayProcessOwnership();
+    writeTool(stateDir, makeHttpTool("sandbox_calendar_freebusy", "http://127.0.0.1:8807/freebusy"));
+    const mig = createDynamicToolPrivateNetworkOptInMigration();
+    const summary = runPlayerOneMigrations({ migrations: [mig], log: silentLog });
+    expect(summary.results).toMatchObject([{ id: DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID, outcome: "failed" }]);
+    const def = readDefinitionSync("sandbox_calendar_freebusy");
+    expect(def?.impl.kind === "http" && def.impl.allowPrivateNetwork).toBeUndefined();
   });
 });
