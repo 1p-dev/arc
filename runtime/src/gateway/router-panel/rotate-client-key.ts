@@ -24,11 +24,7 @@ import {
   replaceRouterMintedClientKey,
   type StoredProviderVaultCredential,
 } from "../../vault/provider-credentials.js";
-import {
-  addRotatedRouterClientKey,
-  removeRouterClientKey,
-  verifyRouterClientKey,
-} from "./client-key.js";
+import { addRotatedRouterClientKey, removeRouterClientKey, verifyRouterClientKey } from "./client-key.js";
 import type { RouterVaultReadResult } from "./vault-key.js";
 
 export type RotateMintedClientKeyDeps = {

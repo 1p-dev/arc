@@ -31,11 +31,7 @@ import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
 } from "../../agents/providers/virtual-account-adapter.js";
-import {
-  createAccountPool,
-  readAccountPool,
-  updateAccountPool,
-} from "../../agents/routing/pools-store.js";
+import { readAccountPool, writeAccountPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
 import { resetBoundCredentialsForTests } from "../../infra/net/bound-credential-guard.js";
@@ -271,7 +267,11 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  async function captureKey(title: string, value: string, provider = "cliproxy"): Promise<{ id: string; ref: VaultRef }> {
+  async function captureKey(
+    title: string,
+    value: string,
+    provider = "cliproxy",
+  ): Promise<{ id: string; ref: VaultRef }> {
     const item = await vaultService.createItem(operatorCtx, {
       metadata: {
         kind: "api-key",
@@ -350,13 +350,19 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
     });
     expect(modelBillingRes.ok).toBe(true);
 
-    const customPool = createAccountPool({
+    const customPool = writeAccountPool({
+      id: "claude-pool",
       name: "Claude Pool",
+      isDefault: false,
       accountOrder: ["anthropic:via:cliproxy:a2", "anthropic:via:cliproxy:a1"],
       strategy: { kind: "inherit" },
     });
-    updateAccountPool("default", {
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
       accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
     });
     const row = getProvider("cliproxy")!;
     upsertProvider(

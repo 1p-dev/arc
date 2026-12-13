@@ -32,10 +32,7 @@ import { ADMIN_SCOPE } from "../method-scopes.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { resolveRouterOrigin, ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
 import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
-import {
-  readCliProxyClientKeyKind,
-  type CliProxyClientKeyKind,
-} from "../server-methods/providers-router-replace.js";
+import { readCliProxyClientKeyKind, type CliProxyClientKeyKind } from "../server-methods/providers-router-replace.js";
 import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/types.js";
 import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
 import { routerManagementWriteRoot } from "./client-key.js";

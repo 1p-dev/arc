@@ -3365,7 +3365,7 @@ export function ProvidersSection({
               ? () => openRotateKey(detailModalProps.p)
               : undefined
           }
-          onRouterKeyRotated={() => void loadData()}
+          onRouterKeyRotated={() => void loadProviders()}
           routerType={detailModalProps.p.via ? undefined : detailModalProps.p.routerType}
           address={
             !detailModalProps.p.via && (detailModalProps.p.needsAddress || detailModalProps.p.baseUrl)

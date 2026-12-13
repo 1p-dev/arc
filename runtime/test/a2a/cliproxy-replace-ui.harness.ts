@@ -16,11 +16,7 @@ import path from "node:path";
 import { resolveTools } from "../../src/agents/tools/policy/agent-groups.js";
 import { resolvePlayerOneCanonicalAuthDir } from "../../src/canon/paths.js";
 import { storeRouterMintedClientKey } from "../../src/vault/provider-credentials.js";
-import {
-  closeVaultRuntimeForTests,
-  getVaultService,
-  setVaultRuntimeOptionsForTests,
-} from "../../src/vault/runtime.js";
+import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../../src/vault/runtime.js";
 import { reserveHarnessProvider, routeDefaultToHarness, waitForResponsiveInstance } from "./harness-provider.js";
 import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance } from "./player-one-instance.js";
 
@@ -330,6 +326,7 @@ async function startControlServer(
         const raw = await fs.readFile(path.join(authDir, "auth-profiles.json"), "utf8");
         const parsed = JSON.parse(raw) as {
           profiles?: Record<string, Record<string, unknown>>;
+          ownerBilling?: Record<string, Record<string, unknown>>;
           order?: Record<string, string[]>;
         };
         const profile = parsed.profiles?.["cliproxy:default"] ?? null;
@@ -340,7 +337,7 @@ async function startControlServer(
         res.end(
           JSON.stringify({
             ok: true,
-            ownerBilling: profile?.ownerBilling ?? null,
+            ownerBilling: parsed.ownerBilling?.["cliproxy:default"] ?? null,
             keyRef: profile?.keyRef ?? null,
             order: parsed.order?.cliproxy ?? null,
             provider,

@@ -423,7 +423,12 @@ export async function executeConnectRouter(
     hadExistingProvider: existing !== undefined,
     alreadyThere,
     ...(replaceFacts ? { acknowledgeReplace: replaceFacts.fingerprint } : {}),
-    actor: { requestedBy: ctx.agentId, by: `agent:${ctx.agentId}`, requestedFrom: ctx.sessionKey, requestedRunId: ctx.runId },
+    actor: {
+      requestedBy: ctx.agentId,
+      by: `agent:${ctx.agentId}`,
+      requestedFrom: ctx.sessionKey,
+      requestedRunId: ctx.runId,
+    },
     recordConfirmed: verdict.recordConfirmed,
     deps,
     getProvider,

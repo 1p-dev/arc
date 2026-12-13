@@ -168,9 +168,7 @@ export async function buildCliProxyReplaceConfirmFacts(params: {
 
   const existingBaseUrl = safeRouterDisplayAddress(existing?.baseUrl);
   const sameRouter =
-    params.nextBaseUrl !== undefined
-      ? isSameCliProxyRouterAddress(existing?.baseUrl, params.nextBaseUrl)
-      : undefined;
+    params.nextBaseUrl !== undefined ? isSameCliProxyRouterAddress(existing?.baseUrl, params.nextBaseUrl) : undefined;
   const managementKeyLinked = Boolean(readRouterPanelMeta(existing?.meta)?.managementKeyVaultItemId);
 
   const fingerprint = createHash("sha256")

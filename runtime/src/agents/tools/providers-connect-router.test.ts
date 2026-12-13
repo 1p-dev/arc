@@ -1009,7 +1009,7 @@ describe("connectRouterAsOperator", () => {
   });
 
   function strip(request: Record<string, unknown>): Record<string, unknown> {
-    const { requestedBy: _by, ...rest } = request;
+    const { requestedBy: _by, requestedFrom: _from, requestedRunId: _runId, ...rest } = request;
     return rest;
   }
 

@@ -10,10 +10,7 @@ import {
   ensureAuthProfileStore,
   updateAuthProfileStoreWithLock,
 } from "../../agents/auth-profiles/store.js";
-import {
-  currentRouterKeyFor,
-  resetRouterKeyRotationsForTests,
-} from "../../agents/providers/router-key-rotation.js";
+import { currentRouterKeyFor, resetRouterKeyRotationsForTests } from "../../agents/providers/router-key-rotation.js";
 import {
   closeProvidersStore,
   getProvider,
@@ -26,7 +23,7 @@ import { storeRouterMintedClientKey } from "../../vault/provider-credentials.js"
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
-import { ADMIN_ONLY_METHODS } from "../method-scopes.js";
+import { isAdminOnlyMethod } from "../method-scopes.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { ErrorCodes } from "../protocol/index.js";
 import type { GatewayClient } from "../server-methods/types.js";
@@ -255,7 +252,7 @@ describe("routers.panel.rotateClientKey RPC (T-1212 PR 2)", () => {
   });
 
   it("registers routers.panel.rotateClientKey in ADMIN_ONLY_METHODS and refuses agent, node, app, and write-only callers", async () => {
-    expect(ADMIN_ONLY_METHODS.has("routers.panel.rotateClientKey")).toBe(true);
+    expect(isAdminOnlyMethod("routers.panel.rotateClientKey")).toBe(true);
     const handlers = createRouterPanelRpcHandlers({
       getProvider: () => ({
         id: "cliproxy",
@@ -290,6 +287,7 @@ describe("routers.panel.rotateClientKey RPC (T-1212 PR 2)", () => {
         exposure: "secure-only",
         title: "Router management key",
         tags: ["router-management-key", "cliproxy"],
+        aliases: [],
         provenance: { sourceType: "provider-ui-capture", provider: "cliproxy" },
       },
       material: Buffer.from(managementKey, "utf8"),

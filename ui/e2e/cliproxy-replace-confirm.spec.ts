@@ -288,7 +288,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       await setOwnerBilling(descriptor.controlUrl);
       const state = await readProfileState(descriptor.controlUrl);
       expect(state.ownerBilling).toMatchObject({
-        mode: "flat_rate",
+        default: { mode: "flat_rate" },
         models: { "claude-sonnet-5-5": { mode: "free" } },
       });
 
@@ -315,7 +315,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
 
       const afterRotate = await readProfileState(descriptor.controlUrl);
       expect(afterRotate.ownerBilling).toMatchObject({
-        mode: "flat_rate",
+        default: { mode: "flat_rate" },
         models: { "claude-sonnet-5-5": { mode: "free" } },
       });
 
@@ -345,7 +345,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
 
       const state = await readProfileState(descriptor.controlUrl);
       expect(state.ownerBilling).toMatchObject({
-        mode: "flat_rate",
+        default: { mode: "flat_rate" },
         models: { "claude-sonnet-5-5": { mode: "free" } },
       });
 
@@ -368,7 +368,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
         managementKeyLinked: true,
       });
       expect(preState.ownerBilling).toMatchObject({
-        mode: "flat_rate",
+        default: { mode: "flat_rate" },
         models: { "claude-sonnet-5-5": { mode: "free" } },
       });
 
@@ -405,7 +405,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
 
       const postState = await readProfileState(descriptor.controlUrl);
       expect(postState.ownerBilling).toMatchObject({
-        mode: "flat_rate",
+        default: { mode: "flat_rate" },
         models: { "claude-sonnet-5-5": { mode: "free" } },
       });
 
