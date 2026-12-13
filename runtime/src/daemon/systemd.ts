@@ -467,6 +467,11 @@ async function writePrivateFileAtomic(targetPath: string, content: string): Prom
   }
 }
 
+function endsWithLineContinuation(line: string): boolean {
+  const trailingBackslashes = /\\+$/.exec(line)?.[0].length ?? 0;
+  return trailingBackslashes % 2 === 1;
+}
+
 /**
  * Strip inline `Environment=` directives (including systemd `\` line continuations
  * and comment lines embedded inside them) from a systemd unit backup so the `.bak`
@@ -485,12 +490,12 @@ function stripSystemdUnitInlineEnvironment(content: string): string {
     const trimmed = line.trimStart();
     if (inContinuedEnvironment) {
       if (!trimmed.startsWith("#") && !trimmed.startsWith(";")) {
-        inContinuedEnvironment = line.endsWith("\\");
+        inContinuedEnvironment = endsWithLineContinuation(line);
       }
       continue;
     }
     if (/^Environment\s*=/.test(trimmed)) {
-      inContinuedEnvironment = line.endsWith("\\");
+      inContinuedEnvironment = endsWithLineContinuation(line);
       continue;
     }
     kept.push(rawLine);
@@ -522,10 +527,13 @@ export async function installSystemdService({
       throw err;
     }
   }
+  const backupPath = `${unitPath}.bak`;
   if (existingUnit !== null) {
-    const backupPath = `${unitPath}.bak`;
     await writePrivateFileAtomic(backupPath, stripSystemdUnitInlineEnvironment(existingUnit));
     backedUp = true;
+  } else {
+    // Drop any stale pre-existing .bak (for example an older 0664 backup left after uninstall).
+    await fs.rm(backupPath, { force: true });
   }
 
   const serviceDescription = resolveGatewayServiceDescription({ env, environment, description });
@@ -589,6 +597,7 @@ export async function uninstallSystemdService({ env, stdout }: GatewayServiceMan
   } catch {
     stdout.write(`Systemd service not found at ${unitPath}\n`);
   }
+  await fs.rm(`${unitPath}.bak`, { force: true }).catch(() => undefined);
 }
 
 export type EnsureSystemdKillModeResult =

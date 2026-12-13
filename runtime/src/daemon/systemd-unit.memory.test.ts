@@ -17,7 +17,7 @@ import {
 import { resolveMemoryCeilingFor } from "../infra/resource-memory-ceiling.js";
 import { DEFAULT_PRESSURE_THRESHOLDS } from "../infra/resource-pressure.js";
 import { GATEWAY_SYSTEMD_MEMORY_HIGH, GATEWAY_SYSTEMD_MEMORY_MAX, buildSystemdUnit } from "./systemd-unit.js";
-import { installSystemdService } from "./systemd.js";
+import { installSystemdService, uninstallSystemdService } from "./systemd.js";
 
 /**
  * #814: a bare-metal gateway unit carries a memory limit, and that limit is
@@ -223,7 +223,49 @@ describe("the gateway unit's memory limit (#814)", () => {
     }
   });
 
-  it("strips CRLF, semicolon-commented continuations, and EOF Environment= lines while keeping comments and EnvironmentFile= in .bak (T-a22ef6a4cb70)", async () => {
+  it("removes a stale permissive .bak on uninstall and on fresh install when no unit exists (T-a22ef6a4cb70)", async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "systemd-unit-stale-bak-"));
+    try {
+      const unitPath = path.join(home, ".config", "systemd", "user", "player-one-gateway.service");
+      const backupPath = `${unitPath}.bak`;
+      fs.mkdirSync(path.dirname(unitPath), { recursive: true });
+      type ExecFileCallback = (error: Error | null, stdout: string, stderr: string) => void;
+      execFileMock.mockImplementation((_cmd: string, _args: string[], _opts: unknown, cb: ExecFileCallback) => {
+        cb(null, "", "");
+      });
+
+      // Case 1: uninstall removes both unit and any pre-existing permissive .bak.
+      fs.writeFileSync(unitPath, "[Service]\nExecStart=/usr/bin/node gateway\n", { mode: 0o644 });
+      fs.writeFileSync(backupPath, "[Service]\nEnvironment=SECRET=placeholder-legacy-bak\n", { mode: 0o664 });
+      fs.chmodSync(backupPath, 0o664);
+
+      await uninstallSystemdService({
+        env: { HOME: home },
+        stdout: { write: () => true } as unknown as NodeJS.WritableStream,
+      });
+      expect(fs.existsSync(unitPath)).toBe(false);
+      expect(fs.existsSync(backupPath)).toBe(false);
+
+      // Case 2: a fresh install when no unit exists still removes any lingering stale .bak.
+      fs.writeFileSync(backupPath, "[Service]\nEnvironment=SECRET=placeholder-stale-bak\n", { mode: 0o664 });
+      fs.chmodSync(backupPath, 0o664);
+
+      await installSystemdService({
+        env: { HOME: home },
+        stdout: { write: () => true } as unknown as NodeJS.WritableStream,
+        programArguments: ["/usr/bin/node", "/opt/player-one/dist/index.js", "gateway"],
+        environment: { PLAYER_ONE_GATEWAY_TOKEN: "placeholder-reinstall-token" },
+      });
+
+      expect(fs.statSync(unitPath).mode & 0o777).toBe(0o600);
+      expect(fs.existsSync(backupPath)).toBe(false);
+    } finally {
+      execFileMock.mockReset();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("strips CRLF, semicolon-commented continuations, and EOF Environment= lines while keeping escaped-backslash next lines, comments, and EnvironmentFile= in .bak (T-a22ef6a4cb70)", async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "systemd-unit-crlf-"));
     try {
       const unitPath = path.join(home, ".config", "systemd", "user", "player-one-gateway.service");
@@ -234,6 +276,8 @@ describe("the gateway unit's memory limit (#814)", () => {
         "Environment=A=placeholder-1\\",
         "; semicolon comment inside continuation",
         "  B=placeholder-2",
+        "Environment=ESCAPED=placeholder\\\\",
+        "ExecStart=/usr/bin/node keep-me",
         "EnvironmentFile=/etc/player-one/env",
         "Environment=EOF_SECRET=placeholder-3",
       ].join("\r\n");
@@ -251,8 +295,12 @@ describe("the gateway unit's memory limit (#814)", () => {
       });
 
       expect(fs.readFileSync(`${unitPath}.bak`, "utf8")).toBe(
-        ["[Service]", "# Environment=COMMENTED_OUT=keep-comment", "EnvironmentFile=/etc/player-one/env"].join("\r\n") +
-          "\r\n",
+        [
+          "[Service]",
+          "# Environment=COMMENTED_OUT=keep-comment",
+          "ExecStart=/usr/bin/node keep-me",
+          "EnvironmentFile=/etc/player-one/env",
+        ].join("\r\n") + "\r\n",
       );
     } finally {
       execFileMock.mockReset();
