@@ -48,7 +48,17 @@ beforeEach(() => {
           providers: [
             { id: "openai", label: "OpenAI", authKinds: ["api_key"] },
             { id: "openrouter", label: "OpenRouter", authKinds: ["api_key"] },
-            { id: "github-copilot", label: "GitHub Copilot", authKinds: ["oauth", "api_key"] },
+            {
+              id: "github-copilot",
+              label: "GitHub Copilot",
+              authKinds: ["api_key"],
+              card: {
+                auth: "api_key",
+                description: "Copilot through your GitHub account",
+                keyPlaceholder: "github_pat_...",
+                keyHelp: { url: "https://github.com/settings/personal-access-tokens/new", linkText: "Make a token" },
+              },
+            },
             { id: "custom", label: "Custom", authKinds: ["api_key"] },
           ],
         },

@@ -364,10 +364,7 @@ describe("rich in-page secret inspection never returns or logs values", () => {
     const firstSecret = "secret-value-0000"; // secret-scan-ok: synthetic test value
     expect(markSecretFieldIfApplicableInPage(makeEvictEl("password", firstSecret), tokens)).toBe(true);
     for (let i = 1; i <= 64; i += 1) {
-      markSecretFieldIfApplicableInPage(
-        makeEvictEl("password", `secret-value-${String(i).padStart(4, "0")}`),
-        tokens,
-      );
+      markSecretFieldIfApplicableInPage(makeEvictEl("password", `secret-value-${String(i).padStart(4, "0")}`), tokens);
     }
     expect(secretFieldProbeInPage(makeEvictEl("text", firstSecret), tokens)).toBe(false);
     expect(secretFieldProbeInPage(makeEvictEl("text", "secret-value-0064"), tokens)).toBe(true);
