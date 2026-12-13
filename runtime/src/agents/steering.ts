@@ -664,9 +664,12 @@ export function steerIntoActiveRun(
     origin: opts?.origin,
     sessionKey: opts?.sessionKey,
     onRejected: opts?.onRejected,
-    // A harness session's report, steered into the owner's running turn, would
-    // be read by a model holding the owner's tools: it takes a turn of its own.
-    ...(source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId) ? { refuseOwnerTurn: true } : {}),
+    // A teammate message (`inter_session`) or a harness session's report,
+    // steered into the owner's running turn, would be read by a model holding
+    // the owner's tools: it takes a turn of its own right after the owner turn.
+    ...(source === "inter_session" || (source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId))
+      ? { refuseOwnerTurn: true }
+      : {}),
     // And a message whose stamp is not positively inside never joins an inside turn: it takes a turn of its own.
     // The run that would take it decides at push, from its own held turn (`steerEmbeddedPiMessages`), on every
     // attempt the armed queue makes too.
