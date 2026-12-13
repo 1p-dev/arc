@@ -9,16 +9,19 @@ import * as XLSX from "xlsx";
 // bundle loads mammoth.browser.js (which takes `{ arrayBuffer }`). Bridge only the input
 // wrapper so the test exercises the real mammoth DOCX parser end to end.
 vi.mock("mammoth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("mammoth")>();
+  const actual = await importOriginal<typeof import("mammoth") & { default?: typeof import("mammoth") }>();
+  const real = actual.default ?? actual;
+  const convertToHtml = (input: { arrayBuffer?: ArrayBuffer; buffer?: Buffer }, options?: unknown) =>
+    real.convertToHtml(
+      input.arrayBuffer && !input.buffer ? ({ buffer: Buffer.from(input.arrayBuffer) } as never) : (input as never),
+      options as never,
+    );
   return {
     ...actual,
+    convertToHtml,
     default: {
-      ...actual.default,
-      convertToHtml: (input: { arrayBuffer?: ArrayBuffer; buffer?: Buffer }, options?: unknown) =>
-        actual.default.convertToHtml(
-          input.arrayBuffer && !input.buffer ? ({ buffer: Buffer.from(input.arrayBuffer) } as never) : (input as never),
-          options as never,
-        ),
+      ...real,
+      convertToHtml,
     },
   };
 });
