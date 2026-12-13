@@ -100,12 +100,14 @@ export type SecretFieldInPageInput = {
  * Installs an idempotent in-page sticky secret-field tracker. Standalone (closes over
  * nothing) so Playwright can register it via `context.addInitScript` / `page.addInitScript`
  * and run it on already-loaded frames. Leaves no enumerable or string-keyed `window` globals
- * (`Object.keys`/`Object.getOwnPropertyNames` unchanged; state lives under a single
- * non-enumerable, non-configurable, frozen `Symbol.for(...)` property), makes zero DOM writes,
- * swallows all errors, observes only `type`/`autocomplete` attribute mutations (never `class`,
- * `style`, `childList`, or `characterData`), and attaches a passive capture-phase `input`
- * listener using `composedPath()[0]` to mark shadow-DOM and SPA-mounted `-webkit-text-security`
- * fields on operator input before any snapshot.
+ * (`Object.keys`/`Object.getOwnPropertyNames` unchanged); the per-page salt and hash sets
+ * stay inside the factory closure, while the frozen state object under `Symbol.for(...)`
+ * remains reachable from page script until the CDP isolated-world follow-up moves the state
+ * off main-world `window`. Makes zero DOM writes, swallows all errors, observes only
+ * `type`/`autocomplete` attribute mutations (never `class`, `style`, `childList`, or
+ * `characterData`), and attaches passive capture-phase listeners using `composedPath()[0]`
+ * to mark shadow-DOM and SPA-mounted `-webkit-text-security` fields on operator input before
+ * any snapshot.
  */
 export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
   try {
@@ -115,22 +117,37 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
       return;
     }
     const stateKey = Symbol.for("__arcSecretFieldsState__");
+    const MAX_HASHED_VALUE_LEN = 512;
     type StickyState = {
       readonly secrets: WeakSet<Element>;
       readonly seenNonEmpty: WeakSet<Element>;
       readonly staticNames: WeakMap<Element, string[]>;
       readonly observedDocs: WeakSet<Document>;
-      readonly recordSecretValue?: (el: Element, rawValue: string) => void;
+      readonly recordSecretValue?: (el: Element, rawValue: string, pin?: boolean) => void;
       readonly matchesSecretValue?: (rawValue: string) => boolean;
+      readonly hasRecordedSecrets?: () => boolean;
       readonly trackSecretElement?: (el: Element) => void;
       readonly snapshotTrackedSecrets?: () => void;
     };
-    const readElementValue = (el: Element): string => {
-      if ("value" in el && typeof (el as { value?: unknown }).value === "string") {
-        return (el as { value: string }).value;
+    const readElementValueBounded = (el: Element): string => {
+      if ("value" in el) {
+        const tl = (el as { textLength?: unknown }).textLength;
+        if (typeof tl === "number" && tl > MAX_HASHED_VALUE_LEN) {
+          return "";
+        }
+        const v = (el as { value?: unknown }).value;
+        if (typeof v === "string") {
+          return v.length <= MAX_HASHED_VALUE_LEN ? v : "";
+        }
       }
       if ((el as { isContentEditable?: boolean }).isContentEditable) {
-        return el.textContent ?? "";
+        const first = el.firstChild;
+        const firstLen = first && first.nodeType === 3 ? (first as unknown as { length?: unknown }).length : undefined;
+        if (typeof firstLen === "number" && firstLen > MAX_HASHED_VALUE_LEN) {
+          return "";
+        }
+        const txt = el.textContent ?? "";
+        return txt.length <= MAX_HASHED_VALUE_LEN ? txt : "";
       }
       return "";
     };
@@ -159,6 +176,7 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
       const MAX_SECRET_VALUE_HASHES = 64;
       const MIN_SECRET_VALUE_LEN = 4;
       const MAX_TRACKED_REFS = 64;
+      const pinnedValueHashes = new Set<string>();
       const valueHashes = new Set<string>();
       const valueRefCounts = new Map<string, number>();
       const lastHashByEl = new WeakMap<Element, string>();
@@ -198,8 +216,8 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
         }
         trackedRefs.push(new WeakRef(el));
       };
-      const recordSecretValue = (el: Element, rawValue: string): void => {
-        if (typeof rawValue !== "string") {
+      const recordSecretValue = (el: Element, rawValue: string, pin?: boolean): void => {
+        if (typeof rawValue !== "string" || rawValue.length > MAX_HASHED_VALUE_LEN) {
           return;
         }
         const trimmed = rawValue.trim();
@@ -207,6 +225,10 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
           return;
         }
         const hash = hashValue(trimmed);
+        if (pin === true) {
+          pinnedValueHashes.add(hash);
+          return;
+        }
         const prev = lastHashByEl.get(el);
         if (prev === hash) {
           if (valueHashes.has(hash)) {
@@ -239,15 +261,21 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
           valueRefCounts.delete(oldest);
         }
       };
+      const hasRecordedSecrets = (): boolean => pinnedValueHashes.size > 0 || valueHashes.size > 0;
       const matchesSecretValue = (rawValue: string): boolean => {
-        if (typeof rawValue !== "string" || valueHashes.size === 0) {
+        if (
+          typeof rawValue !== "string" ||
+          (pinnedValueHashes.size === 0 && valueHashes.size === 0) ||
+          rawValue.length > MAX_HASHED_VALUE_LEN
+        ) {
           return false;
         }
         const trimmed = rawValue.trim();
         if (trimmed.length < MIN_SECRET_VALUE_LEN) {
           return false;
         }
-        return valueHashes.has(hashValue(trimmed));
+        const hash = hashValue(trimmed);
+        return pinnedValueHashes.has(hash) || valueHashes.has(hash);
       };
       const snapshotTrackedSecrets = (): void => {
         for (let i = trackedRefs.length - 1; i >= 0; i -= 1) {
@@ -256,7 +284,7 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
             trackedRefs.splice(i, 1);
             continue;
           }
-          const val = readElementValue(el);
+          const val = readElementValueBounded(el);
           if (val) {
             recordSecretValue(el, val);
           }
@@ -269,6 +297,7 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
         observedDocs: new WeakSet<Document>(),
         recordSecretValue,
         matchesSecretValue,
+        hasRecordedSecrets,
         trackSecretElement,
         snapshotTrackedSecrets,
       });
@@ -368,21 +397,28 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
       if (typeof el.getAttribute !== "function") {
         return;
       }
-      const rawVal = readElementValue(el);
       if (state.secrets.has(el)) {
         state.trackSecretElement?.(el);
-        state.recordSecretValue?.(el, rawVal);
+        state.recordSecretValue?.(el, readElementValueBounded(el));
         recordStaticNamesIfEmpty(el);
         return;
       }
       const tag = el.tagName ? el.tagName.toLowerCase() : "";
       const type = (el.getAttribute("type") ?? "").trim().toLowerCase();
-      if (
+      let isSecret =
         (tag === "input" && type === "password") ||
         hasSecretToken(el.getAttribute("autocomplete")) ||
-        isStyledSecret(el) ||
-        Boolean(state.matchesSecretValue?.(rawVal))
-      ) {
+        isStyledSecret(el);
+      let rawVal = "";
+      if (isSecret) {
+        rawVal = readElementValueBounded(el);
+      } else if (state.hasRecordedSecrets?.()) {
+        rawVal = readElementValueBounded(el);
+        if (rawVal && state.matchesSecretValue?.(rawVal)) {
+          isSecret = true;
+        }
+      }
+      if (isSecret) {
         state.secrets.add(el);
         state.trackSecretElement?.(el);
         state.recordSecretValue?.(el, rawVal);
@@ -463,14 +499,14 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
               if (oldType === "password" || curType === "password") {
                 state.secrets.add(el);
                 state.trackSecretElement?.(el);
-                state.recordSecretValue?.(el, readElementValue(el));
+                state.recordSecretValue?.(el, readElementValueBounded(el));
                 recordStaticNamesIfEmpty(el);
               }
             } else if (record.attributeName === "autocomplete") {
               if (hasSecretToken(record.oldValue) || hasSecretToken(el.getAttribute("autocomplete"))) {
                 state.secrets.add(el);
                 state.trackSecretElement?.(el);
-                state.recordSecretValue?.(el, readElementValue(el));
+                state.recordSecretValue?.(el, readElementValueBounded(el));
                 recordStaticNamesIfEmpty(el);
               }
             }
@@ -491,37 +527,56 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
   }
 }
 
+export type MarkSecretFieldInPageInput = string[] | { tokens: string[]; pin?: boolean };
+
 /**
- * Fill-time mark run inside the page on the target element right before typing/filling.
- * Standalone (closes over nothing). If the element is currently a secret field (`type="password"`,
- * secret `autocomplete`, computed `-webkit-text-security`), records it in the page's sticky
- * `WeakSet` (and captures its empty-state static label when empty) so toggling "show key" later
- * keeps it masked even if no prior snapshot ran. Returns boolean only, never the value.
+ * Fill-time mark run inside the page on the target element right before and after
+ * Arc types/fills into it. Standalone (closes over nothing). When `pin: true` is passed
+ * (post-fill), the element's salted value hash is stored in the non-evictable pinned set
+ * so page-driven churn cannot evict a secret Arc itself filled. Returns boolean only,
+ * never the value.
  */
-export function markSecretFieldIfApplicableInPage(element: Element | null, tokens: string[]): boolean {
+export function markSecretFieldIfApplicableInPage(element: Element | null, input: MarkSecretFieldInPageInput): boolean {
   try {
     if (!element || typeof element.getAttribute !== "function") {
       return false;
     }
+    const tokens = Array.isArray(input) ? input : input.tokens;
+    const pin = !Array.isArray(input) && input.pin === true;
     const view = element.ownerDocument?.defaultView ?? null;
     const host = view ?? globalThis;
     const stateKey = Symbol.for("__arcSecretFieldsState__");
+    const MAX_HASHED_VALUE_LEN = 512;
     type StickyState = {
       readonly secrets: WeakSet<Element>;
       readonly seenNonEmpty: WeakSet<Element>;
       readonly staticNames: WeakMap<Element, string[]>;
       readonly observedDocs: WeakSet<Document>;
-      readonly recordSecretValue?: (el: Element, rawValue: string) => void;
+      readonly recordSecretValue?: (el: Element, rawValue: string, pin?: boolean) => void;
       readonly matchesSecretValue?: (rawValue: string) => boolean;
+      readonly hasRecordedSecrets?: () => boolean;
       readonly trackSecretElement?: (el: Element) => void;
       readonly snapshotTrackedSecrets?: () => void;
     };
-    const readElementValue = (el: Element): string => {
-      if ("value" in el && typeof (el as { value?: unknown }).value === "string") {
-        return (el as { value: string }).value;
+    const readElementValueBounded = (el: Element): string => {
+      if ("value" in el) {
+        const tl = (el as { textLength?: unknown }).textLength;
+        if (typeof tl === "number" && tl > MAX_HASHED_VALUE_LEN) {
+          return "";
+        }
+        const v = (el as { value?: unknown }).value;
+        if (typeof v === "string") {
+          return v.length <= MAX_HASHED_VALUE_LEN ? v : "";
+        }
       }
       if ((el as { isContentEditable?: boolean }).isContentEditable) {
-        return el.textContent ?? "";
+        const first = el.firstChild;
+        const firstLen = first && first.nodeType === 3 ? (first as unknown as { length?: unknown }).length : undefined;
+        if (typeof firstLen === "number" && firstLen > MAX_HASHED_VALUE_LEN) {
+          return "";
+        }
+        const txt = el.textContent ?? "";
+        return txt.length <= MAX_HASHED_VALUE_LEN ? txt : "";
       }
       return "";
     };
@@ -550,6 +605,7 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, token
       const MAX_SECRET_VALUE_HASHES = 64;
       const MIN_SECRET_VALUE_LEN = 4;
       const MAX_TRACKED_REFS = 64;
+      const pinnedValueHashes = new Set<string>();
       const valueHashes = new Set<string>();
       const valueRefCounts = new Map<string, number>();
       const lastHashByEl = new WeakMap<Element, string>();
@@ -589,8 +645,8 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, token
         }
         trackedRefs.push(new WeakRef(el));
       };
-      const recordSecretValue = (el: Element, rawValue: string): void => {
-        if (typeof rawValue !== "string") {
+      const recordSecretValue = (el: Element, rawValue: string, pinHash?: boolean): void => {
+        if (typeof rawValue !== "string" || rawValue.length > MAX_HASHED_VALUE_LEN) {
           return;
         }
         const trimmed = rawValue.trim();
@@ -598,6 +654,10 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, token
           return;
         }
         const hash = hashValue(trimmed);
+        if (pinHash === true) {
+          pinnedValueHashes.add(hash);
+          return;
+        }
         const prev = lastHashByEl.get(el);
         if (prev === hash) {
           if (valueHashes.has(hash)) {
@@ -630,15 +690,21 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, token
           valueRefCounts.delete(oldest);
         }
       };
+      const hasRecordedSecrets = (): boolean => pinnedValueHashes.size > 0 || valueHashes.size > 0;
       const matchesSecretValue = (rawValue: string): boolean => {
-        if (typeof rawValue !== "string" || valueHashes.size === 0) {
+        if (
+          typeof rawValue !== "string" ||
+          (pinnedValueHashes.size === 0 && valueHashes.size === 0) ||
+          rawValue.length > MAX_HASHED_VALUE_LEN
+        ) {
           return false;
         }
         const trimmed = rawValue.trim();
         if (trimmed.length < MIN_SECRET_VALUE_LEN) {
           return false;
         }
-        return valueHashes.has(hashValue(trimmed));
+        const hash = hashValue(trimmed);
+        return pinnedValueHashes.has(hash) || valueHashes.has(hash);
       };
       const snapshotTrackedSecrets = (): void => {
         for (let i = trackedRefs.length - 1; i >= 0; i -= 1) {
@@ -647,7 +713,7 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, token
             trackedRefs.splice(i, 1);
             continue;
           }
-          const val = readElementValue(el);
+          const val = readElementValueBounded(el);
           if (val) {
             recordSecretValue(el, val);
           }
@@ -660,6 +726,7 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, token
         observedDocs: new WeakSet<Document>(),
         recordSecretValue,
         matchesSecretValue,
+        hasRecordedSecrets,
         trackSecretElement,
         snapshotTrackedSecrets,
       });
@@ -699,19 +766,26 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, token
         textSecurity = match[1].trim();
       }
     }
-    const rawVal = readElementValue(element);
-    const isSecret =
+    let isSecret =
       state.secrets.has(element) ||
       (tag === "input" && type === "password") ||
       (autocomplete !== "" && autocomplete.split(/\s+/).some((token) => tokens.includes(token))) ||
-      (textSecurity !== "" && textSecurity !== "none") ||
-      Boolean(state.matchesSecretValue?.(rawVal));
+      (textSecurity !== "" && textSecurity !== "none");
+    let rawVal = "";
+    if (isSecret) {
+      rawVal = readElementValueBounded(element);
+    } else if (state.hasRecordedSecrets?.()) {
+      rawVal = readElementValueBounded(element);
+      if (rawVal && state.matchesSecretValue?.(rawVal)) {
+        isSecret = true;
+      }
+    }
     if (!isSecret) {
       return false;
     }
     state.secrets.add(element);
     state.trackSecretElement?.(element);
-    state.recordSecretValue?.(element, rawVal);
+    state.recordSecretValue?.(element, rawVal, pin);
     if (rawVal.trim() !== "") {
       state.seenNonEmpty.add(element);
     } else if (!state.seenNonEmpty.has(element)) {
@@ -897,22 +971,37 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
   const view = element.ownerDocument?.defaultView ?? null;
   const host = view ?? globalThis;
   const stateKey = Symbol.for("__arcSecretFieldsState__");
+  const MAX_HASHED_VALUE_LEN = 512;
   type StickyState = {
     readonly secrets: WeakSet<Element>;
     readonly seenNonEmpty: WeakSet<Element>;
     readonly staticNames: WeakMap<Element, string[]>;
     readonly observedDocs: WeakSet<Document>;
-    readonly recordSecretValue?: (el: Element, rawValue: string) => void;
+    readonly recordSecretValue?: (el: Element, rawValue: string, pin?: boolean) => void;
     readonly matchesSecretValue?: (rawValue: string) => boolean;
+    readonly hasRecordedSecrets?: () => boolean;
     readonly trackSecretElement?: (el: Element) => void;
     readonly snapshotTrackedSecrets?: () => void;
   };
-  const readElementValue = (el: Element): string => {
-    if ("value" in el && typeof (el as { value?: unknown }).value === "string") {
-      return (el as { value: string }).value;
+  const readElementValueBounded = (el: Element): string => {
+    if ("value" in el) {
+      const tl = (el as { textLength?: unknown }).textLength;
+      if (typeof tl === "number" && tl > MAX_HASHED_VALUE_LEN) {
+        return "";
+      }
+      const v = (el as { value?: unknown }).value;
+      if (typeof v === "string") {
+        return v.length <= MAX_HASHED_VALUE_LEN ? v : "";
+      }
     }
     if ((el as { isContentEditable?: boolean }).isContentEditable) {
-      return el.textContent ?? "";
+      const first = el.firstChild;
+      const firstLen = first && first.nodeType === 3 ? (first as unknown as { length?: unknown }).length : undefined;
+      if (typeof firstLen === "number" && firstLen > MAX_HASHED_VALUE_LEN) {
+        return "";
+      }
+      const txt = el.textContent ?? "";
+      return txt.length <= MAX_HASHED_VALUE_LEN ? txt : "";
     }
     return "";
   };
@@ -941,6 +1030,7 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
     const MAX_SECRET_VALUE_HASHES = 64;
     const MIN_SECRET_VALUE_LEN = 4;
     const MAX_TRACKED_REFS = 64;
+    const pinnedValueHashes = new Set<string>();
     const valueHashes = new Set<string>();
     const valueRefCounts = new Map<string, number>();
     const lastHashByEl = new WeakMap<Element, string>();
@@ -980,8 +1070,8 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
       }
       trackedRefs.push(new WeakRef(el));
     };
-    const recordSecretValue = (el: Element, rawValue: string): void => {
-      if (typeof rawValue !== "string") {
+    const recordSecretValue = (el: Element, rawValue: string, pinHash?: boolean): void => {
+      if (typeof rawValue !== "string" || rawValue.length > MAX_HASHED_VALUE_LEN) {
         return;
       }
       const trimmed = rawValue.trim();
@@ -989,6 +1079,10 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
         return;
       }
       const hash = hashValue(trimmed);
+      if (pinHash === true) {
+        pinnedValueHashes.add(hash);
+        return;
+      }
       const prev = lastHashByEl.get(el);
       if (prev === hash) {
         if (valueHashes.has(hash)) {
@@ -1021,15 +1115,21 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
         valueRefCounts.delete(oldest);
       }
     };
+    const hasRecordedSecrets = (): boolean => pinnedValueHashes.size > 0 || valueHashes.size > 0;
     const matchesSecretValue = (rawValue: string): boolean => {
-      if (typeof rawValue !== "string" || valueHashes.size === 0) {
+      if (
+        typeof rawValue !== "string" ||
+        (pinnedValueHashes.size === 0 && valueHashes.size === 0) ||
+        rawValue.length > MAX_HASHED_VALUE_LEN
+      ) {
         return false;
       }
       const trimmed = rawValue.trim();
       if (trimmed.length < MIN_SECRET_VALUE_LEN) {
         return false;
       }
-      return valueHashes.has(hashValue(trimmed));
+      const hash = hashValue(trimmed);
+      return pinnedValueHashes.has(hash) || valueHashes.has(hash);
     };
     const snapshotTrackedSecrets = (): void => {
       for (let i = trackedRefs.length - 1; i >= 0; i -= 1) {
@@ -1038,7 +1138,7 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
           trackedRefs.splice(i, 1);
           continue;
         }
-        const val = readElementValue(el);
+        const val = readElementValueBounded(el);
         if (val) {
           recordSecretValue(el, val);
         }
@@ -1051,6 +1151,7 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
       observedDocs: new WeakSet<Document>(),
       recordSecretValue,
       matchesSecretValue,
+      hasRecordedSecrets,
       trackSecretElement,
       snapshotTrackedSecrets,
     });
@@ -1090,13 +1191,20 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
       textSecurity = match[1].trim();
     }
   }
-  const rawVal = readElementValue(element);
-  const isSecret =
+  let isSecret =
     state.secrets.has(element) ||
     (tag === "input" && type === "password") ||
     (autocomplete !== "" && autocomplete.split(/\s+/).some((token) => tokens.includes(token))) ||
-    (textSecurity !== "" && textSecurity !== "none") ||
-    Boolean(state.matchesSecretValue?.(rawVal));
+    (textSecurity !== "" && textSecurity !== "none");
+  let rawVal = "";
+  if (isSecret) {
+    rawVal = readElementValueBounded(element);
+  } else if (state.hasRecordedSecrets?.()) {
+    rawVal = readElementValueBounded(element);
+    if (rawVal && state.matchesSecretValue?.(rawVal)) {
+      isSecret = true;
+    }
+  }
   if (isSecret) {
     state.secrets.add(element);
     state.trackSecretElement?.(element);
@@ -1120,13 +1228,15 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
   const view = element.ownerDocument?.defaultView ?? null;
   const host = view ?? globalThis;
   const stateKey = Symbol.for("__arcSecretFieldsState__");
+  const MAX_HASHED_VALUE_LEN = 512;
   type StickyState = {
     readonly secrets: WeakSet<Element>;
     readonly seenNonEmpty: WeakSet<Element>;
     readonly staticNames: WeakMap<Element, string[]>;
     readonly observedDocs: WeakSet<Document>;
-    readonly recordSecretValue?: (el: Element, rawValue: string) => void;
+    readonly recordSecretValue?: (el: Element, rawValue: string, pin?: boolean) => void;
     readonly matchesSecretValue?: (rawValue: string) => boolean;
+    readonly hasRecordedSecrets?: () => boolean;
     readonly trackSecretElement?: (el: Element) => void;
     readonly snapshotTrackedSecrets?: () => void;
   };
@@ -1136,6 +1246,28 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
     }
     if ((el as { isContentEditable?: boolean }).isContentEditable) {
       return el.textContent ?? "";
+    }
+    return "";
+  };
+  const readElementValueBounded = (el: Element): string => {
+    if ("value" in el) {
+      const tl = (el as { textLength?: unknown }).textLength;
+      if (typeof tl === "number" && tl > MAX_HASHED_VALUE_LEN) {
+        return "";
+      }
+      const v = (el as { value?: unknown }).value;
+      if (typeof v === "string") {
+        return v.length <= MAX_HASHED_VALUE_LEN ? v : "";
+      }
+    }
+    if ((el as { isContentEditable?: boolean }).isContentEditable) {
+      const first = el.firstChild;
+      const firstLen = first && first.nodeType === 3 ? (first as unknown as { length?: unknown }).length : undefined;
+      if (typeof firstLen === "number" && firstLen > MAX_HASHED_VALUE_LEN) {
+        return "";
+      }
+      const txt = el.textContent ?? "";
+      return txt.length <= MAX_HASHED_VALUE_LEN ? txt : "";
     }
     return "";
   };
@@ -1164,6 +1296,7 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
     const MAX_SECRET_VALUE_HASHES = 64;
     const MIN_SECRET_VALUE_LEN = 4;
     const MAX_TRACKED_REFS = 64;
+    const pinnedValueHashes = new Set<string>();
     const valueHashes = new Set<string>();
     const valueRefCounts = new Map<string, number>();
     const lastHashByEl = new WeakMap<Element, string>();
@@ -1203,8 +1336,8 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
       }
       trackedRefs.push(new WeakRef(el));
     };
-    const recordSecretValue = (el: Element, rawValue: string): void => {
-      if (typeof rawValue !== "string") {
+    const recordSecretValue = (el: Element, rawValue: string, pinHash?: boolean): void => {
+      if (typeof rawValue !== "string" || rawValue.length > MAX_HASHED_VALUE_LEN) {
         return;
       }
       const trimmed = rawValue.trim();
@@ -1212,6 +1345,10 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
         return;
       }
       const hash = hashValue(trimmed);
+      if (pinHash === true) {
+        pinnedValueHashes.add(hash);
+        return;
+      }
       const prev = lastHashByEl.get(el);
       if (prev === hash) {
         if (valueHashes.has(hash)) {
@@ -1244,15 +1381,21 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
         valueRefCounts.delete(oldest);
       }
     };
+    const hasRecordedSecrets = (): boolean => pinnedValueHashes.size > 0 || valueHashes.size > 0;
     const matchesSecretValue = (rawValue: string): boolean => {
-      if (typeof rawValue !== "string" || valueHashes.size === 0) {
+      if (
+        typeof rawValue !== "string" ||
+        (pinnedValueHashes.size === 0 && valueHashes.size === 0) ||
+        rawValue.length > MAX_HASHED_VALUE_LEN
+      ) {
         return false;
       }
       const trimmed = rawValue.trim();
       if (trimmed.length < MIN_SECRET_VALUE_LEN) {
         return false;
       }
-      return valueHashes.has(hashValue(trimmed));
+      const hash = hashValue(trimmed);
+      return pinnedValueHashes.has(hash) || valueHashes.has(hash);
     };
     const snapshotTrackedSecrets = (): void => {
       for (let i = trackedRefs.length - 1; i >= 0; i -= 1) {
@@ -1261,7 +1404,7 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
           trackedRefs.splice(i, 1);
           continue;
         }
-        const val = readElementValue(el);
+        const val = readElementValueBounded(el);
         if (val) {
           recordSecretValue(el, val);
         }
@@ -1274,6 +1417,7 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
       observedDocs: new WeakSet<Document>(),
       recordSecretValue,
       matchesSecretValue,
+      hasRecordedSecrets,
       trackSecretElement,
       snapshotTrackedSecrets,
     });
@@ -1326,20 +1470,27 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
         if (typeof target.getAttribute !== "function") {
           return;
         }
-        const tVal = readElementValue(target);
         if (state.secrets.has(target)) {
           state.trackSecretElement?.(target);
-          state.recordSecretValue?.(target, tVal);
+          state.recordSecretValue?.(target, readElementValueBounded(target));
           return;
         }
         const tTag = target.tagName ? target.tagName.toLowerCase() : "";
         const tType = (target.getAttribute("type") ?? "").trim().toLowerCase();
-        if (
+        let isObsSecret =
           (tTag === "input" && tType === "password") ||
           obsHasToken(target.getAttribute("autocomplete")) ||
-          obsIsStyled(target) ||
-          Boolean(state.matchesSecretValue?.(tVal))
-        ) {
+          obsIsStyled(target);
+        let tVal = "";
+        if (isObsSecret) {
+          tVal = readElementValueBounded(target);
+        } else if (state.hasRecordedSecrets?.()) {
+          tVal = readElementValueBounded(target);
+          if (tVal && state.matchesSecretValue?.(tVal)) {
+            isObsSecret = true;
+          }
+        }
+        if (isObsSecret) {
           state.secrets.add(target);
           state.trackSecretElement?.(target);
           state.recordSecretValue?.(target, tVal);
@@ -1400,13 +1551,13 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
                 if (oldType === "password" || curType === "password") {
                   state.secrets.add(el);
                   state.trackSecretElement?.(el);
-                  state.recordSecretValue?.(el, readElementValue(el));
+                  state.recordSecretValue?.(el, readElementValueBounded(el));
                 }
               } else if (record.attributeName === "autocomplete") {
                 if (obsHasToken(record.oldValue) || obsHasToken(el.getAttribute("autocomplete"))) {
                   state.secrets.add(el);
                   state.trackSecretElement?.(el);
-                  state.recordSecretValue?.(el, readElementValue(el));
+                  state.recordSecretValue?.(el, readElementValueBounded(el));
                 }
               }
             }
@@ -1450,16 +1601,21 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
       textSecurity = match[1].trim();
     }
   }
-  const rawValue = readElementValue(element);
-  const isSecret =
+  let isSecret =
     state.secrets.has(element) ||
     (tag === "input" && type === "password") ||
     (autocomplete !== "" && autocomplete.split(/\s+/).some((token) => input.tokens.includes(token))) ||
-    (textSecurity !== "" && textSecurity !== "none") ||
-    Boolean(state.matchesSecretValue?.(rawValue));
+    (textSecurity !== "" && textSecurity !== "none");
+  if (!isSecret && state.hasRecordedSecrets?.()) {
+    const bounded = readElementValueBounded(element);
+    if (bounded && state.matchesSecretValue?.(bounded)) {
+      isSecret = true;
+    }
+  }
   if (!isSecret) {
     return { secret: false };
   }
+  const rawValue = readElementValue(element);
   state.secrets.add(element);
   state.trackSecretElement?.(element);
   state.recordSecretValue?.(element, rawValue);

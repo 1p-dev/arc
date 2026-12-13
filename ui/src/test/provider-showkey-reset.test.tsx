@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { renderAddAccount } from "@/test/helpers/add-account";
@@ -173,5 +174,73 @@ describe("ProviderSetupScreen showKey reset", () => {
     const secondInput = (await screen.findByLabelText("API key")) as HTMLInputElement;
     expect(secondInput.type).toBe("password");
     expect(screen.getByRole("button", { name: "Show" })).toBeInTheDocument();
+  });
+
+  it("never commits type=text for even one render frame on provider switch, retry, or token-form reopen", async () => {
+    const observedTypes: string[] = [];
+    const recordCommit = () => {
+      const input = document.querySelector<HTMLInputElement>(
+        'input[aria-label="API key"], input[aria-label="GitHub token"]',
+      );
+      if (input) {
+        observedTypes.push(input.type);
+      }
+    };
+
+    // 1. Provider switch on same mounted screen: Show on OpenAI, then switch to OpenRouter and Custom.
+    const { rerender } = render(
+      <Profiler id="u1-switch" onRender={recordCommit}>
+        <ProviderSetupScreen initialProviderId="openai-api" recheck={() => {}} />
+      </Profiler>,
+    );
+    const firstInput = (await screen.findByLabelText("API key")) as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(firstInput.type).toBe("text");
+
+    observedTypes.length = 0;
+    rerender(
+      <Profiler id="u1-switch" onRender={recordCommit}>
+        <ProviderSetupScreen initialProviderId="openrouter" recheck={() => {}} />
+      </Profiler>,
+    );
+    await waitFor(() => expect((screen.getByLabelText("API key") as HTMLInputElement).type).toBe("password"));
+    expect(observedTypes.length).toBeGreaterThan(0);
+    expect(observedTypes).not.toContain("text");
+
+    // 2. Retry after error phase round-trip: Show, submit failing key, click Try again.
+    mocks.connectShouldFail = true;
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect((screen.getByLabelText("API key") as HTMLInputElement).type).toBe("text");
+    const syntheticKey = ["sk", "test", "u1framecheck01234567"].join("-"); // secret-scan-ok: synthetic test key
+    fireEvent.change(screen.getByLabelText("API key"), { target: { value: syntheticKey } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+    const retryBtn = await screen.findByRole("button", { name: "Try again" });
+
+    observedTypes.length = 0;
+    fireEvent.click(retryBtn);
+    await screen.findByLabelText("API key");
+    expect(observedTypes.length).toBeGreaterThan(0);
+    expect(observedTypes).not.toContain("text");
+
+    // 3. Device token fold collapse + reopen on github-copilot.
+    rerender(
+      <Profiler id="u1-switch" onRender={recordCommit}>
+        <ProviderSetupScreen initialProviderId="github-copilot" recheck={() => {}} />
+      </Profiler>,
+    );
+    const toggle = await screen.findByRole("button", { name: "Use a token instead" });
+    fireEvent.click(toggle);
+    const tokenInput = (await screen.findByLabelText("GitHub token")) as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(tokenInput.type).toBe("text");
+    fireEvent.click(toggle);
+    expect(screen.queryByLabelText("GitHub token")).not.toBeInTheDocument();
+
+    observedTypes.length = 0;
+    fireEvent.click(toggle);
+    await screen.findByLabelText("GitHub token");
+    expect(observedTypes.length).toBeGreaterThan(0);
+    expect(observedTypes).not.toContain("text");
   });
 });
