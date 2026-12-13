@@ -589,7 +589,12 @@ function runAgentAttempt(params: {
       requestTimestampMs: params.requestTimestampMs,
       replyTimestampMs: Date.now(),
       forceReplyTimestamp: params.isOpeningTurn,
-      timeZone: operatorTimeZoneForTurn({ agentId: params.sessionAgentId, sessionKey: params.sessionKey }),
+      timeZone: operatorTimeZoneForTurn({
+        agentId: params.sessionAgentId,
+        sessionKey: params.sessionKey,
+        telephonyTurn: params.opts.telephonyTurn,
+        senderIsOwner: params.opts.senderIsOwner,
+      }),
     });
     const runCliWithSession = (nextCliSessionId: string | undefined) =>
       runCliAgent({
@@ -1016,7 +1021,12 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
   // instance started, which keep UTC (`operatorTimeZoneForTurn`).
   const requestSystemContext = buildAgentRequestTimeContext(
     requestTimestampMs,
-    operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
+    operatorTimeZoneForTurn({
+      agentId: sessionAgentId,
+      sessionKey,
+      telephonyTurn: opts.telephonyTurn,
+      senderIsOwner: opts.senderIsOwner,
+    }),
   );
   const outboundSession = buildOutboundSessionContext({
     cfg,
@@ -1581,7 +1591,12 @@ async function agentCommandInternalAdmitted(
           requestTimestampMs,
           replyTimestampMs: Date.now(),
           forceReplyTimestamp: isNewSession,
-          timeZone: operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
+          timeZone: operatorTimeZoneForTurn({
+            agentId: sessionAgentId,
+            sessionKey,
+            telephonyTurn: opts.telephonyTurn,
+            senderIsOwner: opts.senderIsOwner,
+          }),
         });
         if (systemEntries?.some((entry) => entry.type === "gateway-restart")) {
           try {

@@ -825,4 +825,34 @@ describe("the fixed Fast voice frame", () => {
       );
     }
   });
+
+  it("passes telephonyTurn and senderIsOwner to withholdsOperatorFacts so non-owner phone calls lose card facts", async () => {
+    cardFacts.readOperatorCardFacts.mockReturnValue({ name: "Sam", agentNotes: "Private notes." });
+    timeZone.resolveOperatorTimeZone.mockReturnValue({ timeZone: "Europe/Malta", source: "card" });
+    operator.withholdsOperatorFacts.mockImplementation(
+      (params: { telephonyTurn?: boolean; senderIsOwner?: boolean }) =>
+        params.telephonyTurn === true && params.senderIsOwner !== true,
+    );
+
+    const nonOwner = await buildRealtimeVoiceInstructions({
+      agentId: "ada",
+      sessionKey: "agent:ada:main",
+      telephonyTurn: true,
+      senderIsOwner: false,
+      now: new Date("2026-12-13T12:00:00Z"),
+    });
+    expect(nonOwner).not.toContain("Private notes.");
+    expect(nonOwner).not.toContain("Europe/Malta");
+    expect(nonOwner).toContain("UTC");
+
+    const owner = await buildRealtimeVoiceInstructions({
+      agentId: "ada",
+      sessionKey: "agent:ada:main",
+      telephonyTurn: true,
+      senderIsOwner: true,
+      now: new Date("2026-12-13T12:00:00Z"),
+    });
+    expect(owner).toContain("Private notes.");
+    expect(owner).toContain("Europe/Malta");
+  });
 });

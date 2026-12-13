@@ -456,9 +456,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
       // Fast voice: the agent's own switch, while OpenAI is connected. The
       // whole call then runs on OpenAI Realtime, so both speech directions are
       // OpenAI whatever the agent's usual voice is.
+      const isTelephonyCall = preexistingCall?.transport === "telephony";
       const realtime = await resolveRealtimeVoiceSession({
         agentId: requestAgentId,
         sessionKey: requestedSessionKey,
+        ...(isTelephonyCall
+          ? { telephonyTurn: true, senderIsOwner: preexistingCall.startedByOrigin === "operator" }
+          : {}),
         agentVoice,
         connectedProviders: connected,
         toolsSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS),

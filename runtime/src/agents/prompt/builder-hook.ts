@@ -299,7 +299,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // 2026-09-24). The Sidekick lines follow the same rule, and are not in
     // the prompt at all: they are transcript entries written when they change
     // for a chat (`sidekick-lines.ts`, attached by the hook handler above, #810).
-    const operatorFactsWithheld = withholdsOperatorFacts({ agentId, sessionKey });
+    const operatorFactsWithheld = withholdsOperatorFacts({
+      agentId,
+      sessionKey,
+      telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
+      senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
+    });
 
     // Player One identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
