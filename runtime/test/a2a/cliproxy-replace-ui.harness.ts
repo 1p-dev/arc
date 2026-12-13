@@ -128,8 +128,8 @@ async function startFakeRouterServer(
       undefined; // secret-scan-ok: header parse in fake router
     const auth = token ? `Bearer ${token}` : null;
 
-    // CLIProxyAPI management endpoints (only enabled on routers configured with a synthetic management key).
-    if (pathname.startsWith("/v0/management/")) {
+    // CLIProxyAPI management endpoints (/v0/management/* and /v8/management/*).
+    if (pathname.startsWith("/v0/management/") || pathname.startsWith("/v8/management/")) {
       const matched = Boolean(managementKey && token === managementKey);
       if (!matched) {
         allRequests.push({ method: req.method ?? "GET", rawUrl, status: 401 });
@@ -197,7 +197,10 @@ async function startFakeRouterServer(
           return;
         }
       }
-      if (pathname === "/v0/management/auth-files" && req.method === "GET") {
+      if (
+        (pathname === "/v0/management/auth-files" || pathname === "/v8/management/credentials") &&
+        req.method === "GET"
+      ) {
         res.statusCode = 200;
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify({ files: [] }));
