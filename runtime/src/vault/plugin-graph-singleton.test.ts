@@ -72,7 +72,7 @@ describe("vault state across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import("player-one/plugin-sdk/vault")) as PluginSdkVault;
+    pluginGraph = await jiti.import("player-one/plugin-sdk/vault");
   });
 
   afterAll(() => {
