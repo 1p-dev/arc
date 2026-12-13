@@ -390,9 +390,19 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       await clearRouterRequests(descriptor.fakeRouterUrl);
       await rotateDialog.getByRole("button", { name: "Rotate client key" }).click();
 
-      // Wait until the dialog closes and the status notice confirms rotation.
+      // Wait until the confirm dialog closes and the rotation RPC settles (button re-enabled).
       await expect(rotateDialog).toBeHidden({ timeout: 30_000 });
-      await expect(page.getByText(/Client key rotated/i)).toBeVisible({ timeout: 30_000 });
+      await expect(rotateBtn).toBeEnabled({ timeout: 30_000 });
+      const panelAlert = page.locator('[role="alert"]');
+      if (await panelAlert.isVisible().catch(() => false)) {
+        const alertText = await panelAlert.textContent();
+        const keyState = await readRouterKeys(descriptor.fakeRouterUrl);
+        const reqs = await readRouterRequests(descriptor.fakeRouterUrl);
+        throw new Error(
+          `Rotate client key surfaced alert: ${alertText} | keys=${JSON.stringify(keyState)} | reqs=${JSON.stringify(reqs)}`,
+        );
+      }
+      await expect(page.getByText(/Router client key rotated/i)).toBeVisible({ timeout: 15_000 });
       await capture(page, "05-router-settings-minted-rotated.png");
       await page.keyboard.press("Escape");
 
