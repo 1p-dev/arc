@@ -73,8 +73,9 @@ import { getA2aContext, listA2aContextsForSession } from "../../a2a/store/contex
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS, type TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import { resolveOwnAgentName } from "../agent-name.js";
+import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
 import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
-import type { AgentChatToolContext } from "./target.js";
+import { OUTSIDE_TEAM_CHAT_TARGET_REFUSAL, type AgentChatToolContext } from "./target.js";
 
 /**
  * What the tool should do with this call.
@@ -229,8 +230,16 @@ export async function answerRemoteTeammateAction(params: {
   if (decision.kind === "local") {
     return { kind: "local" };
   }
-  if (params.context.senderOrigin?.origin === "api") {
+  const isOutsideSender = isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin });
+  if (isOutsideSender && params.context.senderOrigin?.origin === "api") {
     return { kind: "refused", error: API_TURN_TEAM_CHAT_TREE_REFUSAL };
+  }
+  // An outside turn may not initiate or continue an outbound remote-teammate
+  // conversation with an agent on a connected instance (T-1209). Replies on a
+  // thread a remote agent opened to this chat ride `hosted-peer-send.ts`
+  // (`role === "server"`), never this outbound `agentId` arm (`role === "client"`).
+  if (params.context.outsideTurn && isOutsideSender) {
+    return { kind: "refused", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL };
   }
   if (decision.kind === "refused") {
     // The connection's real reason, not this module's: a revoked grant and an
