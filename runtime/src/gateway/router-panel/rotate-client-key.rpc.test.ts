@@ -253,14 +253,19 @@ describe("routers.panel.rotateClientKey RPC (T-1212 PR 2)", () => {
 
   it("registers routers.panel.rotateClientKey in ADMIN_ONLY_METHODS and refuses agent, node, app, and write-only callers", async () => {
     expect(isAdminOnlyMethod("routers.panel.rotateClientKey")).toBe(true);
-    const handlers = createRouterPanelRpcHandlers({
-      getProvider: () => ({
+    upsertProvider(
+      {
         id: "cliproxy",
         type: "cliproxy",
         baseUrl: `${routerRoot}/v1`,
+        api: "openai-completions",
         enabled: true,
         discovery: true,
-      }),
+      },
+      "operator",
+    );
+    const handlers = createRouterPanelRpcHandlers({
+      getProvider,
     });
 
     for (const client of [AGENT_CLIENT, NODE_CLIENT, APP_CLIENT, WRITE_ONLY_OPERATOR, null]) {

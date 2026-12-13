@@ -206,14 +206,6 @@ async function startFakeRouterServer(
         res.end(JSON.stringify({ files: [] }));
         return;
       }
-      if (req.url === "/gateway-log" && req.method === "GET") {
-        const logText = await fs.readFile(instance.logPath, "utf8").catch(() => "");
-        const lines = logText.split(/\r?\n/u).slice(-60);
-        res.statusCode = 200;
-        res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ ok: true, lines }));
-        return;
-      }
       res.statusCode = 404;
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ error: "not_found" }));

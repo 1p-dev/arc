@@ -12,7 +12,6 @@ import {
   updateAuthProfileStoreWithLock,
 } from "../../agents/auth-profiles/store.js";
 import type { VirtualAccountCredential } from "../../agents/auth-profiles/types.js";
-import { resolveApiKeyForProvider } from "../../agents/model-auth.js";
 import { resetDiscoveryCacheForTests } from "../../agents/providers/discovery-cache.js";
 import { resolveOutboundTransport } from "../../agents/providers/outbound-transport.js";
 import {
