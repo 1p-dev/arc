@@ -1,7 +1,10 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { registerLogTransport } from "../logging/logger.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import {
   freezeAgentExecVaultBridges,
@@ -55,8 +58,11 @@ function keyProvider(): StaticVaultKeyProvider {
 
 describe("vault state across plugin loader module graphs", () => {
   let pluginGraph: PluginSdkVault;
+  let logDir = "";
 
   beforeAll(async () => {
+    logDir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-plugin-graph-log-"));
+    setLoggerOverride({ level: "info", file: path.join(logDir, "gateway.log") });
     const modulePath = fileURLToPath(import.meta.url);
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
@@ -67,6 +73,14 @@ describe("vault state across plugin loader module graphs", () => {
       tryNative: false,
     });
     pluginGraph = (await jiti.import("player-one/plugin-sdk/vault")) as PluginSdkVault;
+  });
+
+  afterAll(() => {
+    setLoggerOverride(null);
+    resetLogger();
+    if (logDir) {
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
   });
 
   afterEach(() => {

@@ -150,10 +150,24 @@ export const VAULT_EXEC_BRIDGE_EVENTS = {
 
 const bridgeLog = createTaggedLogger(createSubsystemLogger("vault/agent-exec-use"), "vault-exec-bridge");
 
+type AgentExecVaultBridgeRefusalLogger = (
+  fields: { bridge: string; action?: "dispose" | "reset" },
+  message: string,
+) => void;
+
 type AgentExecVaultBridgeState = {
   bridges: AgentExecVaultBridges;
   frozen: boolean;
+  logRefusal?: AgentExecVaultBridgeRefusalLogger;
 };
+
+const defaultLogRefusal: AgentExecVaultBridgeRefusalLogger = (fields, message) => {
+  bridgeLog.warn({ evt: VAULT_EXEC_BRIDGE_EVENTS.registrationRefused, ...fields }, message);
+};
+
+function logBridgeRefusal(fields: { bridge: string; action?: "dispose" | "reset" }, message: string): void {
+  (state.logRefusal ?? defaultLogRefusal)(fields, message);
+}
 
 /**
  * Core registers these bridges at boot (`registerVaultExecUseBridge`) and
@@ -226,19 +240,13 @@ function registerBridge<TKey extends keyof AgentExecVaultBridges>(
   next: NonNullable<AgentExecVaultBridges[TKey]>,
 ): () => void {
   if (state.frozen) {
-    bridgeLog.warn(
-      { evt: VAULT_EXEC_BRIDGE_EVENTS.registrationRefused, bridge: key },
-      "refused exec Vault bridge registration after boot freeze",
-    );
+    logBridgeRefusal({ bridge: key }, "refused exec Vault bridge registration after boot freeze");
     return () => {};
   }
   state.bridges[key] = next;
   return () => {
     if (state.frozen) {
-      bridgeLog.warn(
-        { evt: VAULT_EXEC_BRIDGE_EVENTS.registrationRefused, bridge: key, action: "dispose" },
-        "refused exec Vault bridge dispose after boot freeze",
-      );
+      logBridgeRefusal({ bridge: key, action: "dispose" }, "refused exec Vault bridge dispose after boot freeze");
       return;
     }
     if (state.bridges[key] === next) {
@@ -258,6 +266,7 @@ export function freezeAgentExecVaultBridges(): void {
     return;
   }
   state.bridges = Object.freeze({ ...state.bridges });
+  state.logRefusal = defaultLogRefusal;
   state.frozen = true;
 }
 
@@ -388,12 +397,13 @@ export async function settleAgentExecVaultUse<T>(process: Promise<T>, cleanup: (
 
 export function resetAgentExecVaultUseHandlerForTests(): void {
   if (state.frozen && !process.env.VITEST) {
-    bridgeLog.warn(
-      { evt: VAULT_EXEC_BRIDGE_EVENTS.registrationRefused, bridge: "all", action: "reset" },
+    logBridgeRefusal(
+      { bridge: "all", action: "reset" },
       "refused exec Vault bridge reset outside test runner after boot freeze",
     );
     return;
   }
   state.bridges = {};
+  state.logRefusal = undefined;
   state.frozen = false;
 }

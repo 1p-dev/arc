@@ -1,5 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerLogTransport } from "../logging/logger.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import {
   areAgentExecVaultBridgesFrozen,
   checkAgentExecProcessInspection,
@@ -48,6 +51,21 @@ const IMPORT_INPUT = { ...WORKSPACE, metadata: { name: "generated-api-key" } };
 const RELEASE_INPUT = { ...WORKSPACE, sessionIds: ["session-1"] };
 
 describe("agent exec vault-use bridge", () => {
+  let logDir = "";
+
+  beforeAll(() => {
+    logDir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-exec-bridge-log-"));
+    setLoggerOverride({ level: "info", file: path.join(logDir, "gateway.log") });
+  });
+
+  afterAll(() => {
+    setLoggerOverride(null);
+    resetLogger();
+    if (logDir) {
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
+  });
+
   afterEach(() => resetAgentExecVaultUseHandlerForTests());
 
   it("fails closed until the trusted bridge is registered", async () => {
