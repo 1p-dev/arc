@@ -453,13 +453,13 @@ describe("mergeConsecutiveUserMessages", () => {
 
     const withOwner = mergeConsecutiveUserMessages(asMessages([scheduledPost, ownerTurn]));
     expect(withOwner).toHaveLength(2);
-    expect((withOwner[0] as Record<string, unknown>)[SCHEDULED_TASK_POST_WIRE_STAMP]).toBe(true);
-    expect((withOwner[1] as Record<string, unknown>)[SCHEDULED_TASK_POST_WIRE_STAMP]).toBeUndefined();
+    expect(withOwner[0]).toHaveProperty(SCHEDULED_TASK_POST_WIRE_STAMP, true);
+    expect(withOwner[1]).not.toHaveProperty(SCHEDULED_TASK_POST_WIRE_STAMP);
 
     const withSystem = mergeConsecutiveUserMessages(asMessages([scheduledPost, stampedSystem]));
     expect(withSystem).toHaveLength(2);
-    expect((withSystem[0] as Record<string, unknown>)[SYSTEM_ENTRY_WIRE_STAMP]).toBeUndefined();
-    expect((withSystem[1] as Record<string, unknown>)[SYSTEM_ENTRY_WIRE_STAMP]).toBe(true);
+    expect(withSystem[0]).not.toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP);
+    expect(withSystem[1]).toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP, true);
   });
 });
 

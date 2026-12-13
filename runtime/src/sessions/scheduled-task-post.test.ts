@@ -45,7 +45,7 @@ function expectExternalFence(text: string): { id: string; startIndex: number; en
   const endIndex = endMatches[0]?.index ?? -1;
   expect(startIndex).toBeGreaterThanOrEqual(0);
   expect(endIndex).toBeGreaterThan(startIndex);
-  return { id: startMatches[0]![1]!, startIndex, endIndex };
+  return { id: startMatches[0][1], startIndex, endIndex };
 }
 
 describe("prepareScheduledTaskPostsForModel", () => {
@@ -272,9 +272,9 @@ describe("prepareScheduledTaskPostsForModel", () => {
     const [projectedMulti] = prepareScheduledTaskPostsForModel([multiBlock]);
     const multiBlocks = (projectedMulti as unknown as { content: Array<{ text: string }> }).content;
     expect(multiBlocks).toHaveLength(2);
-    expectExternalFence(multiBlocks[0]!.text);
-    const secondFence = expectExternalFence(multiBlocks[1]!.text);
-    expect(multiBlocks[1]!.text.indexOf("Second part")).toBeLessThan(secondFence.endIndex);
+    expectExternalFence(multiBlocks[0].text);
+    const secondFence = expectExternalFence(multiBlocks[1].text);
+    expect(multiBlocks[1].text.indexOf("Second part")).toBeLessThan(secondFence.endIndex);
   });
 
   it("preserves the scheduled-task fence in live cache-call compaction input", async () => {
@@ -372,8 +372,10 @@ describe("prepareScheduledTaskPostsForModel", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(capturedContext).toBeDefined();
-    const sentMessages = capturedContext!.messages;
+    if (!capturedContext) {
+      throw new Error("expected cache-call compaction to invoke streamFunction");
+    }
+    const sentMessages = capturedContext.messages;
     const postText = extractAllText(sentMessages[0]);
     const ownerText = extractAllText(sentMessages[1]);
     const fence = expectExternalFence(postText);
