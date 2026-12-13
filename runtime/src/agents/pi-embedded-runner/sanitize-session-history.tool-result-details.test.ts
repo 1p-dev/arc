@@ -158,7 +158,7 @@ describe("sanitizeSessionHistory system messages", () => {
       return {} as never;
     }) as never;
     const wrapped = wrapStreamFnSanitizeMalformedToolCalls(baseStream);
-    wrapped({} as never, { messages: [userMessage] } as never);
+    void wrapped({} as never, { messages: [userMessage] } as never);
     expect(capturedMessages).toHaveLength(1);
     expect(hasUserPromptResponseMarker(messageText(capturedMessages[0]))).toBe(false);
     expect(messageText(capturedMessages[0])).toBe(messageText(sanitized[0]));

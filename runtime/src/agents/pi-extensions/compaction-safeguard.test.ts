@@ -1440,7 +1440,7 @@ describe("compaction-safeguard recent-turn preservation", () => {
         {
           nodeId: "node-1",
           computer: "owner-workstation",
-          mode: "full",
+          mode: "full-access",
           surface: "computer",
           line: "[Sidekick on owner-workstation: full access]",
         },
