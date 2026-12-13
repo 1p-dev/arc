@@ -205,7 +205,10 @@ describe("project A's app, through the gate", () => {
     for (const method of ["sessions.list", "search.query", "job.operatorInbox", "job.clear", "health", "cron.list"]) {
       expect(await call(client, method, { sessionKey: A_KEY }), method).toMatchObject({ ok: true, reached: true });
     }
-    expect(await call(client, "someplugin.anything", { sessionKey: A_KEY })).toMatchObject({ ok: true, reached: true });
+    // Unclassified methods default to operator.admin, so a write-scoped app is refused by scope rather than by project fence.
+    const unclassified = await call(client, "someplugin.anything", { sessionKey: A_KEY });
+    expect(unclassified.reached).toBe(false);
+    expect(unclassified.error?.message).toBe("missing scope: operator.admin");
     for (const delivery of [
       { replyTo: "+15550100" },
       { deliver: true, replyChannel: "telegram", replyTo: "+1" },

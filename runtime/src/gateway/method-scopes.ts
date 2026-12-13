@@ -1381,11 +1381,11 @@ export function authorizeOperatorScopesForMethod(
   method: string,
   scopes: readonly string[],
 ): { allowed: true } | { allowed: false; missingScope: OperatorScope } {
-  // Plugin-registered methods are not in METHOD_SCOPE_GROUPS, so they resolve
-  // to undefined.  Default to WRITE_SCOPE rather than ADMIN_SCOPE so that any
-  // authenticated operator connection (device-paired UI, CLI) can call them.
-  // Explicitly classified admin methods are unaffected -- they are in the map.
-  const requiredScope = resolveRequiredOperatorScopeForMethod(method) ?? WRITE_SCOPE;
+  // Unclassified methods (such as extension/plugin-registered RPCs not in
+  // METHOD_SCOPE_GROUPS) fail closed to ADMIN_SCOPE so write-only devices or
+  // clients cannot invoke privileged plugin actions. Methods meant for read or
+  // write tokens must be classified explicitly in METHOD_SCOPE_GROUPS.
+  const requiredScope = resolveRequiredOperatorScopeForMethod(method) ?? ADMIN_SCOPE;
   if (operatorScopesSatisfy(scopes, requiredScope)) {
     return { allowed: true };
   }

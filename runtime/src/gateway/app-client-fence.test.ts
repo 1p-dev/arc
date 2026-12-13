@@ -109,10 +109,12 @@ describe("an Arc app's connection at the method gate", () => {
     }
   });
 
-  it("reaches a method nobody has classified, at the write scope it defaults to, as the person's own page does", async () => {
-    // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI.
+  it("refuses a write-scoped app an unclassified method (defaults to operator.admin)", async () => {
+    // Unclassified plugin methods fail closed to operator.admin; an admin client still reaches them below.
     const { client } = appClient();
-    expect(await call("someplugin.anything", client, {})).toMatchObject({ ok: true, reached: true });
+    const refused = await call("someplugin.anything", client, {});
+    expect(refused).toMatchObject({ ok: false, reached: false });
+    expect(refused.error?.message).toBe("missing scope: operator.admin");
   });
 
   it("answers the operator's requests: this installation's app answers as the operator, from that app", async () => {

@@ -107,7 +107,7 @@ describe("an Arc app's own connection", () => {
         // A system event the gateway stamps with the owner's run authority, and the voice bot's own verb.
         "wake",
         "voice.event",
-        // Nobody classified it; it defaults to the write scope, as for the person's own page.
+        // Unclassified plugin methods default to operator.admin (refused by scope, not by the app fence).
         "voicecall.initiate",
       ]) {
         const answer = await rpcReq(ws, method, {});

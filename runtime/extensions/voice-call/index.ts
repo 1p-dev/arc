@@ -233,47 +233,74 @@ export default definePluginEntry({
       );
     };
 
-    api.registerGatewayMethod("voicecall.initiate", async ({ params, respond }: GatewayRequestHandlerOptions) => {
-      try {
-        const message = typeof params?.message === "string" ? params.message.trim() : "";
-        if (!message) {
-          respond(false, { error: "message required" });
+    const requireAdminScope = (
+      client: GatewayRequestHandlerOptions["client"],
+      respond: GatewayRequestHandlerOptions["respond"],
+    ): boolean => {
+      const scopes = client?.connect?.scopes;
+      if (Array.isArray(scopes) && scopes.includes("operator.admin")) {
+        return true;
+      }
+      respond(false, { error: "missing scope: operator.admin" });
+      return false;
+    };
+
+    api.registerGatewayMethod(
+      "voicecall.initiate",
+      async ({ params, respond, client }: GatewayRequestHandlerOptions) => {
+        if (!requireAdminScope(client, respond)) {
           return;
         }
-        const rt = await ensureRuntime();
-        const to = typeof params?.to === "string" && params.to.trim() ? params.to.trim() : rt.config.toNumber;
-        if (!to) {
-          respond(false, { error: "to required" });
+        try {
+          const message = typeof params?.message === "string" ? params.message.trim() : "";
+          if (!message) {
+            respond(false, { error: "message required" });
+            return;
+          }
+          const rt = await ensureRuntime();
+          const to = typeof params?.to === "string" && params.to.trim() ? params.to.trim() : rt.config.toNumber;
+          if (!to) {
+            respond(false, { error: "to required" });
+            return;
+          }
+          const mode = params?.mode === "notify" || params?.mode === "conversation" ? params.mode : undefined;
+          await initiateCallAndRespond({
+            rt,
+            respond,
+            to,
+            message,
+            mode,
+          });
+        } catch (err) {
+          sendError(respond, err);
+        }
+      },
+    );
+
+    api.registerGatewayMethod(
+      "voicecall.continue",
+      async ({ params, respond, client }: GatewayRequestHandlerOptions) => {
+        if (!requireAdminScope(client, respond)) {
           return;
         }
-        const mode = params?.mode === "notify" || params?.mode === "conversation" ? params.mode : undefined;
-        await initiateCallAndRespond({
-          rt,
-          respond,
-          to,
-          message,
-          mode,
-        });
-      } catch (err) {
-        sendError(respond, err);
-      }
-    });
+        try {
+          await respondToCallMessageAction({
+            requestParams: params,
+            respond,
+            action: (request) => request.rt.manager.continueCall(request.callId, request.message),
+            failure: "continue failed",
+            includeTranscript: true,
+          });
+        } catch (err) {
+          sendError(respond, err);
+        }
+      },
+    );
 
-    api.registerGatewayMethod("voicecall.continue", async ({ params, respond }: GatewayRequestHandlerOptions) => {
-      try {
-        await respondToCallMessageAction({
-          requestParams: params,
-          respond,
-          action: (request) => request.rt.manager.continueCall(request.callId, request.message),
-          failure: "continue failed",
-          includeTranscript: true,
-        });
-      } catch (err) {
-        sendError(respond, err);
+    api.registerGatewayMethod("voicecall.speak", async ({ params, respond, client }: GatewayRequestHandlerOptions) => {
+      if (!requireAdminScope(client, respond)) {
+        return;
       }
-    });
-
-    api.registerGatewayMethod("voicecall.speak", async ({ params, respond }: GatewayRequestHandlerOptions) => {
       try {
         await respondToCallMessageAction({
           requestParams: params,
@@ -286,7 +313,10 @@ export default definePluginEntry({
       }
     });
 
-    api.registerGatewayMethod("voicecall.end", async ({ params, respond }: GatewayRequestHandlerOptions) => {
+    api.registerGatewayMethod("voicecall.end", async ({ params, respond, client }: GatewayRequestHandlerOptions) => {
+      if (!requireAdminScope(client, respond)) {
+        return;
+      }
       try {
         const callId = typeof params?.callId === "string" ? params.callId.trim() : "";
         if (!callId) {
@@ -305,7 +335,10 @@ export default definePluginEntry({
       }
     });
 
-    api.registerGatewayMethod("voicecall.status", async ({ params, respond }: GatewayRequestHandlerOptions) => {
+    api.registerGatewayMethod("voicecall.status", async ({ params, respond, client }: GatewayRequestHandlerOptions) => {
+      if (!requireAdminScope(client, respond)) {
+        return;
+      }
       try {
         const raw =
           typeof params?.callId === "string"
@@ -329,7 +362,10 @@ export default definePluginEntry({
       }
     });
 
-    api.registerGatewayMethod("voicecall.start", async ({ params, respond }: GatewayRequestHandlerOptions) => {
+    api.registerGatewayMethod("voicecall.start", async ({ params, respond, client }: GatewayRequestHandlerOptions) => {
+      if (!requireAdminScope(client, respond)) {
+        return;
+      }
       try {
         const to = typeof params?.to === "string" ? params.to.trim() : "";
         const message = typeof params?.message === "string" ? params.message.trim() : "";

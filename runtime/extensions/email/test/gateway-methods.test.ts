@@ -13,7 +13,11 @@ import { describe, expect, it, vi } from "vitest";
 import { registerEmailGatewayMethods } from "../src/gateway-methods.js";
 
 type Responder = (ok: boolean, payload?: unknown) => void;
-type Handler = (args: { params?: Record<string, unknown>; respond: Responder }) => Promise<void> | void;
+type Handler = (args: {
+  params?: Record<string, unknown>;
+  respond: Responder;
+  client?: { connect?: { scopes?: string[] } } | null;
+}) => Promise<void> | void;
 
 function accountWith(filters: Record<string, unknown>) {
   return {
@@ -43,10 +47,14 @@ function registerWith(config: unknown) {
     logger: { info: vi.fn(), warn: vi.fn() },
   } as unknown as PlayerOnePluginApi;
   registerEmailGatewayMethods(api);
-  return async (params: Record<string, unknown>) => {
+  return async (
+    params: Record<string, unknown>,
+    client: { connect?: { scopes?: string[] } } | null | undefined = { connect: { scopes: ["operator.admin"] } },
+  ) => {
     let result: { ok: boolean; payload?: unknown } | null = null;
     await handlers.get("channels.email.filters.test")?.({
       params,
+      client,
       respond: (ok, payload) => {
         result = { ok, payload };
       },
@@ -110,5 +118,20 @@ describe("channels.email.filters.test", () => {
 
     expect((await call({ accountId: "support", message: {} })).ok).toBe(false);
     expect((await call({ accountId: "nope", message: { from: "a@b.com" } })).ok).toBe(false);
+  });
+
+  it("requires operator.admin scope inside the handler", async () => {
+    const call = registerWith(accountWith({}));
+
+    const writeOnly = await call(
+      { accountId: "support", message: { from: "alice@example.com" } },
+      { connect: { scopes: ["operator.read", "operator.write"] } },
+    );
+    expect(writeOnly.ok).toBe(false);
+    expect(writeOnly.payload).toMatchObject({ error: "missing scope: operator.admin" });
+
+    const missingClient = await call({ accountId: "support", message: { from: "alice@example.com" } }, null);
+    expect(missingClient.ok).toBe(false);
+    expect(missingClient.payload).toMatchObject({ error: "missing scope: operator.admin" });
   });
 });

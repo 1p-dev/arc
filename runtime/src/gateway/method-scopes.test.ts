@@ -394,14 +394,41 @@ describe("operator scope authorization", () => {
     });
   });
 
-  it("defaults unknown (plugin-registered) methods to write, not admin", () => {
-    // Unclassified methods (e.g. plugin-registered) resolve to WRITE_SCOPE so any
-    // authenticated operator connection can call them; explicitly classified admin
-    // methods stay admin. So a read-only scope is short of write, not admin.
+  it("defaults unknown (plugin-registered) methods to admin, failing closed", () => {
+    // Unclassified methods (e.g. third-party or extension plugin RPCs not in
+    // METHOD_SCOPE_GROUPS) fail closed to ADMIN_SCOPE so write-only devices or
+    // clients cannot invoke privileged plugin actions.
     expect(authorizeOperatorScopesForMethod("unknown.method", ["operator.read"])).toEqual({
       allowed: false,
-      missingScope: "operator.write",
+      missingScope: "operator.admin",
     });
+    expect(authorizeOperatorScopesForMethod("unknown.method", ["operator.read", "operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
+    });
+    expect(authorizeOperatorScopesForMethod("unknown.method", ["operator.admin"])).toEqual({
+      allowed: true,
+    });
+    for (const method of [
+      "matrix.verify.recoveryKey",
+      "matrix.verify.bootstrap",
+      "matrix.verify.status",
+      "voicecall.initiate",
+      "voicecall.continue",
+      "voicecall.speak",
+      "voicecall.end",
+      "voicecall.status",
+      "voicecall.start",
+      "channels.email.filters.test",
+    ]) {
+      expect(authorizeOperatorScopesForMethod(method, ["operator.read", "operator.write"]), method).toEqual({
+        allowed: false,
+        missingScope: "operator.admin",
+      });
+      expect(authorizeOperatorScopesForMethod(method, ["operator.admin"]), method).toEqual({
+        allowed: true,
+      });
+    }
   });
 });
 
