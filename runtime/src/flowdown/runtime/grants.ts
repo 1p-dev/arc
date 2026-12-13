@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { readFlowRunMakerOrigin, readFlowRunStarterOrigin } from "../builds/maker-origin.js";
 import type { FlowRun } from "../lib/types.js";
 
 export interface FlowRuntimeGrantLimits {
@@ -16,6 +17,12 @@ export interface FlowRuntimeGrant {
   expiresAt: number;
   allowedMethods: Set<string>;
   agents: Set<string>;
+  /**
+   * Whether `flow.runtime.askAgent` is held to `agents`, `maxAgentCalls`, and
+   * `maxPromptChars` on this grant (true for runs triggered by a non-owner or
+   * external trigger; false for owner-run flows, keeping owner flows unchanged).
+   */
+  enforceAskAgentGrant: boolean;
   limits: Required<FlowRuntimeGrantLimits>;
   usage: {
     agentCalls: number;
@@ -32,6 +39,8 @@ export interface CreateFlowRuntimeGrantOptions {
    * never replacing them.
    */
   runtimeAgents?: readonly string[];
+  /** Explicit override for whether `flow.runtime.askAgent` enforces the grant. */
+  enforceAskAgentGrant?: boolean;
   expiresInMs?: number;
   limits?: FlowRuntimeGrantLimits;
 }
@@ -122,6 +131,40 @@ function grantMap(): Map<string, FlowRuntimeGrant> {
   return resolveGlobalSingleton(RUNTIME_GRANTS_KEY, () => new Map<string, FlowRuntimeGrant>());
 }
 
+/**
+ * Whether a flow run was triggered by a non-owner (external trigger, non-owner
+ * starterOrigin such as an outside app/API key, or a build not authored by the
+ * operator). Owner-run flows (manual operator runs, acceptance smoke, and
+ * operator-authored scheduled/cron runs) return false.
+ */
+export function isNonOwnerTriggeredFlowRun(run: FlowRun): boolean {
+  const starterOrigin = readFlowRunStarterOrigin(run.id);
+  if (starterOrigin !== undefined && starterOrigin !== "operator") {
+    return true;
+  }
+  if (run.buildId) {
+    const makerOrigin = readFlowRunMakerOrigin(run.id);
+    if (makerOrigin !== "operator") {
+      return true;
+    }
+  }
+  const triggerKind = run.triggeredBy?.kind;
+  if (triggerKind === "webhook" || triggerKind === "event" || triggerKind === "poller") {
+    return true;
+  }
+  if (triggerKind === "trigger") {
+    const triggerInput =
+      run.inputs && typeof run.inputs === "object" && !Array.isArray(run.inputs)
+        ? (run.inputs as { trigger?: { type?: unknown } }).trigger
+        : undefined;
+    const triggerType = typeof triggerInput?.type === "string" ? triggerInput.type.trim().toLowerCase() : "";
+    if (triggerType !== "cron" && triggerType !== "schedule") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeGrantOptions = {}): FlowRuntimeGrant {
   cleanupExpiredFlowRuntimeGrants();
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
@@ -134,6 +177,7 @@ export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeG
     expiresAt: Date.now() + (options.expiresInMs ?? limits.maxRuntimeMinutes * 60_000),
     allowedMethods: new Set(options.allowedMethods ?? DEFAULT_ALLOWED_METHODS),
     agents: new Set([...baseAgents, ...(options.runtimeAgents ?? [])]),
+    enforceAskAgentGrant: options.enforceAskAgentGrant ?? isNonOwnerTriggeredFlowRun(run),
     limits,
     usage: {
       agentCalls: 0,
@@ -169,11 +213,20 @@ export function validateFlowRuntimeGrant(params: {
     return { ok: false, status: 403, message: "runtime grant does not match run" };
   }
 
-  if (params.method === "flow.runtime.callAgent") {
+  const enforceAgentGrant =
+    params.method === "flow.runtime.callAgent" ||
+    (params.method === "flow.runtime.askAgent" && grant.enforceAskAgentGrant);
+  if (enforceAgentGrant) {
     const agentId =
-      typeof params.payload.agentId === "string" && params.payload.agentId.trim()
-        ? params.payload.agentId.trim()
-        : null;
+      params.method === "flow.runtime.askAgent"
+        ? typeof params.payload.agent === "string" && params.payload.agent.trim()
+          ? params.payload.agent.trim()
+          : typeof params.payload.agentId === "string" && params.payload.agentId.trim()
+            ? params.payload.agentId.trim()
+            : null
+        : typeof params.payload.agentId === "string" && params.payload.agentId.trim()
+          ? params.payload.agentId.trim()
+          : null;
     if (agentId && !grant.agents.has(agentId)) {
       return {
         ok: false,

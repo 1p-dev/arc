@@ -246,6 +246,88 @@ describe("callAgent is the metered method", () => {
   });
 });
 
+describe("askAgent honours the run's grant on non-owner-triggered runs (S1-19a)", () => {
+  const askAgent = (grantId: string, payload: Record<string, unknown> = {}) =>
+    validateFlowRuntimeGrant({
+      grantId,
+      method: "flow.runtime.askAgent",
+      payload: { runId: "run_1", ...payload },
+    });
+
+  it("refuses undeclared agents, enforces maxAgentCalls, and enforces maxPromptChars on webhook-triggered runs", () => {
+    const grant = createFlowRuntimeGrant(
+      run({
+        agentId: "support",
+        triggeredBy: { kind: "webhook", ref: "wh_1" },
+      }),
+      { limits: { maxAgentCalls: 1, maxPromptChars: 12 }, runtimeAgents: ["reviewer"] },
+    );
+    expect(grant.enforceAskAgentGrant).toBe(true);
+
+    const refusedAgent = askAgent(grant.id, { agent: "main", prompt: "hi" });
+    expect(refusedAgent).toMatchObject({
+      ok: false,
+      status: 403,
+      refusal: { runId: "run_1", method: "flow.runtime.askAgent", agentId: "main" },
+    });
+    expect(grant.usage.agentCalls).toBe(0);
+
+    const oversized = askAgent(grant.id, { agent: "reviewer", prompt: "x".repeat(13) });
+    expect(oversized).toMatchObject({ ok: false, status: 413 });
+    expect(grant.usage.agentCalls).toBe(0);
+
+    const allowed = askAgent(grant.id, { agent: "reviewer", prompt: "x".repeat(12) });
+    expect(allowed.ok).toBe(true);
+    expect(grant.usage.agentCalls).toBe(1);
+
+    const limited = askAgent(grant.id, { agent: "reviewer", prompt: "ok" });
+    expect(limited).toMatchObject({ ok: false, status: 429 });
+    expect(grant.usage.agentCalls).toBe(1);
+  });
+
+  it("enforces the grant on channel/email trigger subscriptions while keeping owner manual and cron runs open", () => {
+    const channelGrant = createFlowRuntimeGrant(
+      run({
+        agentId: "support",
+        triggeredBy: { kind: "trigger", ref: "sub_chan" },
+        inputs: { trigger: { type: "channel.message" } },
+      }),
+    );
+    expect(channelGrant.enforceAskAgentGrant).toBe(true);
+    expect(askAgent(channelGrant.id, { agent: "main", prompt: "hi" })).toMatchObject({ ok: false, status: 403 });
+
+    const emailGrant = createFlowRuntimeGrant(
+      run({
+        agentId: "support",
+        triggeredBy: { kind: "trigger", ref: "sub_mail" },
+        inputs: { trigger: { type: "email.message" } },
+      }),
+    );
+    expect(emailGrant.enforceAskAgentGrant).toBe(true);
+    expect(askAgent(emailGrant.id, { agent: "main", prompt: "hi" })).toMatchObject({ ok: false, status: 403 });
+
+    const ownerManualGrant = createFlowRuntimeGrant(
+      run({
+        agentId: "support",
+        triggeredBy: { kind: "manual", ref: "flow.runs.start" },
+      }),
+      { limits: { maxAgentCalls: 1, maxPromptChars: 5 } },
+    );
+    expect(ownerManualGrant.enforceAskAgentGrant).toBe(false);
+    expect(askAgent(ownerManualGrant.id, { agent: "main", prompt: "longer prompt for owner" }).ok).toBe(true);
+
+    const ownerCronGrant = createFlowRuntimeGrant(
+      run({
+        agentId: "support",
+        triggeredBy: { kind: "trigger", ref: "sub_cron" },
+        inputs: { trigger: { type: "cron" } },
+      }),
+    );
+    expect(ownerCronGrant.enforceAskAgentGrant).toBe(false);
+    expect(askAgent(ownerCronGrant.id, { agent: "main", prompt: "cron run" }).ok).toBe(true);
+  });
+});
+
 describe("provider grants", () => {
   it("advertises exactly the seven provider methods, frozen", () => {
     expect([...FLOW_PROVIDER_ALLOWED_METHODS]).toEqual([

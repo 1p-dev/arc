@@ -80,6 +80,8 @@ const APP_CLIENT = {
   },
 };
 
+const { createFlowRuntimeGrant, validateFlowRuntimeGrant } = await import("../runtime/grants.js");
+
 describe("item 11: who started a run caps its build's maker", () => {
   // An app on this installation is the operator (Frank, 24 Nov 2026, 23:02): its run keeps the build's maker, as the
   // operator's own connection's does. Only an app whose turns are outside (`appTurnIsOutside`, none today) is capped.
@@ -112,6 +114,42 @@ describe("item 11: who started a run caps its build's maker", () => {
     const params = gatewayRuntimeParams({ workspaceId: "ws-starter" }, { connect: {} } as never);
     expect(flowRunStarterOrigin(params)).toBeNull();
     expect(readFlowRunMakerOrigin(runOf(operatorBuild().id, flowRunStarterOrigin(params)).id)).toBe("operator");
+  });
+
+  it("enforces flow.runtime.askAgent grant when starterOrigin is api (or inherited by a child) while keeping operator runs open", () => {
+    const build = operatorBuild();
+    const apiRun = runOf(build.id, "api");
+    const apiGrant = createFlowRuntimeGrant({ ...apiRun, agentId: "support" });
+    expect(apiGrant.enforceAskAgentGrant).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: apiGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: apiRun.id, agent: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    const childRun = runOf(build.id, flowRunStarterOrigin({ parentRunId: apiRun.id }), apiRun.id);
+    const childGrant = createFlowRuntimeGrant({ ...childRun, agentId: "support" });
+    expect(childGrant.enforceAskAgentGrant).toBe(true);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: childGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: childRun.id, agent: "main", prompt: "hi" },
+      }),
+    ).toMatchObject({ ok: false, status: 403 });
+
+    const ownerRun = runOf(build.id, null);
+    const ownerGrant = createFlowRuntimeGrant({ ...ownerRun, agentId: "support" });
+    expect(ownerGrant.enforceAskAgentGrant).toBe(false);
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: ownerGrant.id,
+        method: "flow.runtime.askAgent",
+        payload: { runId: ownerRun.id, agent: "main", prompt: "hi" },
+      }).ok,
+    ).toBe(true);
   });
 
   it("the cap is the more outside of the two, and never widens a build with no maker", () => {
