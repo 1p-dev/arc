@@ -311,11 +311,7 @@ export function recordEndpointFireByName(
   }
 }
 
-export function setEndpointEnabled(
-  id: string,
-  enabled: boolean,
-  opts?: { reason?: WebhookDisabledReason },
-): boolean {
+export function setEndpointEnabled(id: string, enabled: boolean, opts?: { reason?: WebhookDisabledReason }): boolean {
   const disabledReason = enabled ? null : (opts?.reason ?? "operator");
   const res = getDb()
     .prepare(`UPDATE webhook_endpoints SET enabled = ?, disabledReason = ? WHERE id = ?`)

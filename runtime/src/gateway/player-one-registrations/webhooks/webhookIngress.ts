@@ -585,12 +585,8 @@ async function tryFireConsumerSubscriptions(
 
   const headers = collectHeaders(req);
   const bodyParsed = tryParseJson(headers["content-type"], body);
-  const replayEnabled = rows.some(
-    (row) => (row.filter as { replayProtection?: unknown }).replayProtection !== false,
-  );
-  const replayKey = replayEnabled
-    ? resolveConsumerReplayKey({ name, headers, body, bodyParsed })
-    : undefined;
+  const replayEnabled = rows.some((row) => (row.filter as { replayProtection?: unknown }).replayProtection !== false);
+  const replayKey = replayEnabled ? resolveConsumerReplayKey({ name, headers, body, bodyParsed }) : undefined;
   if (replayKey && deps.guards.hasConsumerReplay(replayKey, deps.nowMs)) {
     sendJson(res, 200, { ok: true, name, deduped: true, kind: "consumer" });
     return true;

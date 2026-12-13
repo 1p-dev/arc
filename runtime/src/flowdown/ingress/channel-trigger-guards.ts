@@ -4,10 +4,7 @@
 
 import type { PlayerOneConfig } from "../../config/config.js";
 import { pruneMapToMaxSize } from "../../infra/map-size.js";
-import {
-  createFixedWindowRateLimiter,
-  type FixedWindowRateLimiter,
-} from "../../plugin-sdk/webhook-memory-guards.js";
+import { createFixedWindowRateLimiter, type FixedWindowRateLimiter } from "../../plugin-sdk/webhook-memory-guards.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 export type ChannelTriggerRateLimits = {
