@@ -236,7 +236,7 @@ describe("internal runtime message widgets", () => {
     expect(document.body).not.toHaveTextContent("Preserve the current plan");
   });
 
-  it("renders a user-prompt response as a card instead of raw markdown or metadata", () => {
+  it("does not render a legacy user-prompt response marker as an answer card", () => {
     testState.message = {
       content: USER_PROMPT_RESPONSE,
       createdAt: new Date("2026-07-18T00:45:00Z"),
@@ -249,18 +249,8 @@ describe("internal runtime message widgets", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("group", { name: "Saved to Vault" })).toBeInTheDocument();
-    expect(screen.getByText("Cloud service API token")).toBeInTheDocument();
-    const storedSecurely = screen.getByText("Stored securely");
-    expect(storedSecurely).toBeInTheDocument();
-    expect(storedSecurely.parentElement?.querySelector(".lucide-check")).toHaveClass(
-      "text-[hsl(var(--status-warn))]",
-    );
-    expect(storedSecurely.parentElement?.querySelector(".lucide-lock-keyhole")).toBeNull();
-    expect(screen.getByText("cloud-service-api-token")).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent("user_prompt_response");
-    expect(document.body).not.toHaveTextContent("item-1");
-    expect(document.body).not.toHaveTextContent("******");
+    expect(screen.queryByRole("group", { name: "Saved to Vault" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Details submitted" })).not.toBeInTheDocument();
   });
 
   it.each([

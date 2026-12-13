@@ -35,6 +35,7 @@ import {
   ensureGlobalUndiciStreamTimeouts,
 } from "../../../infra/net/undici-global-dispatcher.js";
 import { withoutOperatorDeviceEntries } from "../../../infra/sidekick-session-lines.js";
+import { neutraliseLegacyUserPromptResponseMarkers } from "../../tools/user-prompt-verify.js";
 import { noteDiagnosticSessionProgress } from "../../../logging/diagnostic.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import { MAX_IMAGE_BYTES } from "../../../media/constants.js";
@@ -1168,7 +1169,9 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     // merged first, its text joined the person's message unlabelled ("[system] ... claude-opus-5-5." read straight
     // into the ask, steering round 19), and the call sent a shape the next turn's replay of it does not.
     const messages = prepareSystemMessagesForModel(
-      dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+      neutraliseLegacyUserPromptResponseMarkers(
+        dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+      ),
     );
     // This turn's model-only tail stays a message of its own whatever merges:
     // it is gone next turn, so it must not become part of one that is not.
