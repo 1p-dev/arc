@@ -4,21 +4,25 @@ import { MIN_MASKABLE_SECRET_LENGTH } from "../../vault/maskable-values.js";
 
 /**
  * The exact secret values the tool-result mask looks for: every vault item's
- * maskable values (`vault/maskable-values.ts`) and the gateway's own credential
- * environment (`infra/exec-output-redaction.ts`), each named by its vault title
- * or variable name, never by its value.
+ * maskable values (`vault/maskable-values.ts`), plaintext credentials and
+ * synced CLI OAuth tokens from `auth-profiles.json` (`auth-profiles.runtime.ts`),
+ * and the gateway's own credential environment (`infra/exec-output-redaction.ts`),
+ * each named by its vault title, profile id, or variable name, never by its value.
  *
  * Built once and kept until the vault's generation moves (an item added,
  * rotated or removed) or `MAX_AGE_MS` passes, so a tool result costs one
- * number comparison, not a vault read. A locked or unreadable vault leaves the
- * environment set in force and is retried after `RETRY_MS`; it never fails a
- * tool call. The mask never opens the vault: until something else has (the
- * gateway does at boot), only the environment is masked.
+ * number comparison, not a vault read. Auth-profile reads are cached separately
+ * against the store generation/file stamp and `AUTH_PROFILES_MAX_AGE_MS`. A
+ * locked or unreadable vault or auth store leaves the remaining sets in force
+ * and is retried after `RETRY_MS`; it never fails a tool call. The mask never
+ * opens the vault: until something else has (the gateway does at boot), only
+ * auth profiles and the environment are masked.
  */
 
 const log = createSubsystemLogger("tool-result-mask");
 
 const MAX_AGE_MS = 10 * 60_000;
+const AUTH_PROFILES_MAX_AGE_MS = 60_000;
 const RETRY_MS = 60_000;
 /** A rebuild slower than this is not waited for: the tool call goes on with what is known. */
 const REBUILD_WAIT_MS = 2_000;
@@ -32,22 +36,65 @@ export type MaskSecretsDeps = {
   now?: () => number;
   /** The vault if this process has it open; undefined when it has not (the mask never opens it). */
   loadVault?: () => Promise<MaskSecretsVault | undefined>;
+  /** Plaintext auth-profile keys and synced CLI OAuth tokens; defaults to the read-only auth store. */
+  authProfiles?: () => Promise<readonly KnownCredential[]> | readonly KnownCredential[];
   env?: () => readonly KnownCredential[];
 };
 
-type Cache = { generation: number; builtAt: number; entries: KnownCredential[] };
+type VaultCache = { generation: number; builtAt: number; entries: KnownCredential[] };
+type AuthProfileCache = { stamp: string; builtAt: number; entries: KnownCredential[] };
 
-let cache: Cache | undefined;
-let building: Promise<KnownCredential[]> | undefined;
+let vaultCache: VaultCache | undefined;
+let vaultBuilding: Promise<KnownCredential[]> | undefined;
 let vaultFailedAt: number | undefined;
+
+let authCache: AuthProfileCache | undefined;
+let authFailedAt: number | undefined;
 
 async function loadVaultService(): Promise<MaskSecretsVault | undefined> {
   const { getOpenVaultServiceForMasking } = await import("../../vault/runtime.js");
   return getOpenVaultServiceForMasking();
 }
 
+function filterByMinLength(list: readonly KnownCredential[]): KnownCredential[] {
+  return list.filter((entry) => entry.value.length >= MIN_MASKABLE_SECRET_LENGTH);
+}
+
 function envSecrets(deps: MaskSecretsDeps): KnownCredential[] {
-  return (deps.env ?? knownCredentials)().filter((secret) => secret.value.length >= MIN_MASKABLE_SECRET_LENGTH);
+  return filterByMinLength((deps.env ?? knownCredentials)());
+}
+
+async function authProfileEntries(deps: MaskSecretsDeps, now: number): Promise<KnownCredential[]> {
+  if (deps.authProfiles) {
+    try {
+      return filterByMinLength(await deps.authProfiles());
+    } catch (error: unknown) {
+      log.warn(`auth-profile store unavailable to the tool-result mask: ${String(error)}`, {
+        evt: "tool-result-mask-auth-profiles-unavailable",
+      });
+      return [];
+    }
+  }
+  if (authFailedAt !== undefined && now - authFailedAt < RETRY_MS) {
+    return authCache?.entries ?? [];
+  }
+  try {
+    const runtime = await import("./auth-profiles.runtime.js");
+    const stamp = runtime.readAuthProfileMaskStamp(now);
+    if (authCache && authCache.stamp === stamp && now - authCache.builtAt < AUTH_PROFILES_MAX_AGE_MS) {
+      return authCache.entries;
+    }
+    const entries = filterByMinLength(runtime.loadAuthProfileMaskEntries());
+    authCache = { stamp, builtAt: now, entries };
+    authFailedAt = undefined;
+    return entries;
+  } catch (error: unknown) {
+    authFailedAt = now;
+    log.warn(`auth-profile store unavailable to the tool-result mask: ${String(error)}`, {
+      evt: "tool-result-mask-auth-profiles-unavailable",
+    });
+    return authCache?.entries ?? [];
+  }
 }
 
 /**
@@ -74,13 +121,12 @@ function merge(lists: readonly (readonly KnownCredential[])[]): KnownCredential[
   return [...byValue.values()].toSorted((a, b) => b.value.length - a.value.length);
 }
 
-async function rebuild(vault: MaskSecretsVault, env: KnownCredential[], now: number): Promise<KnownCredential[]> {
+async function rebuildVault(vault: MaskSecretsVault, now: number): Promise<KnownCredential[]> {
   const generation = vault.generation;
   const items = await vault.listMaskableSecrets();
-  const fromVault = items.flatMap((item) => item.values.map((value) => ({ name: item.name, value })));
-  const entries = merge([fromVault, env]);
-  cache = { generation, builtAt: now, entries };
-  log.debug(`mask set rebuilt: ${entries.length} values from ${items.length} vault items and the environment`, {
+  const entries = filterByMinLength(items.flatMap((item) => item.values.map((value) => ({ name: item.name, value }))));
+  vaultCache = { generation, builtAt: now, entries };
+  log.debug(`mask set rebuilt: ${entries.length} values from ${items.length} vault items`, {
     evt: "tool-result-mask-rebuilt",
     values: entries.length,
     vaultItems: items.length,
@@ -88,42 +134,44 @@ async function rebuild(vault: MaskSecretsVault, env: KnownCredential[], now: num
   return entries;
 }
 
-async function fromVault(deps: MaskSecretsDeps, env: KnownCredential[], now: number): Promise<KnownCredential[]> {
+async function fromVault(deps: MaskSecretsDeps, now: number): Promise<KnownCredential[]> {
   const vault = await (deps.loadVault ?? loadVaultService)();
   if (!vault) {
-    return env;
+    return [];
   }
-  if (cache && cache.generation === vault.generation && now - cache.builtAt < MAX_AGE_MS) {
-    return cache.entries;
+  if (vaultCache && vaultCache.generation === vault.generation && now - vaultCache.builtAt < MAX_AGE_MS) {
+    return vaultCache.entries;
   }
-  building ??= rebuild(vault, env, now).finally(() => {
-    building = undefined;
+  vaultBuilding ??= rebuildVault(vault, now).finally(() => {
+    vaultBuilding = undefined;
   });
-  return await building;
+  return await vaultBuilding;
 }
 
 /**
  * The values to mask now. A tool call never waits on the vault for longer than
- * `REBUILD_WAIT_MS`, the module load included: past that it goes on with the
- * last set built, or the environment, and the build lands for the next call.
+ * `REBUILD_WAIT_MS`, the module load included: past that it goes on with what
+ * is already known (last vault set, auth profiles, and the environment), and
+ * the build lands for the next call.
  */
 export async function maskableSecrets(deps: MaskSecretsDeps = {}): Promise<readonly KnownCredential[]> {
   const now = (deps.now ?? Date.now)();
   const env = envSecrets(deps);
+  const profiles = await authProfileEntries(deps, now);
   if (vaultFailedAt !== undefined && now - vaultFailedAt < RETRY_MS) {
-    return cache?.entries ?? env;
+    return merge([vaultCache?.entries ?? [], profiles, env]);
   }
-  const lookup = fromVault(deps, env, now).then(
+  const lookup = fromVault(deps, now).then(
     (entries) => {
       vaultFailedAt = undefined;
       return entries;
     },
     (error: unknown) => {
       vaultFailedAt = now;
-      log.warn(`vault unavailable to the tool-result mask; masking the environment only: ${String(error)}`, {
+      log.warn(`vault unavailable to the tool-result mask; masking auth profiles and environment only: ${String(error)}`, {
         evt: "tool-result-mask-vault-unavailable",
       });
-      return cache?.entries ?? env;
+      return vaultCache?.entries ?? [];
     },
   );
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -132,14 +180,17 @@ export async function maskableSecrets(deps: MaskSecretsDeps = {}): Promise<reado
     timer.unref?.();
   });
   try {
-    return (await Promise.race([lookup, waited])) ?? cache?.entries ?? env;
+    const vaultEntries = (await Promise.race([lookup, waited])) ?? vaultCache?.entries ?? [];
+    return merge([vaultEntries, profiles, env]);
   } finally {
     clearTimeout(timer);
   }
 }
 
 export function resetMaskableSecretsForTests(): void {
-  cache = undefined;
-  building = undefined;
+  vaultCache = undefined;
+  vaultBuilding = undefined;
   vaultFailedAt = undefined;
+  authCache = undefined;
+  authFailedAt = undefined;
 }
