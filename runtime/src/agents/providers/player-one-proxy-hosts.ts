@@ -70,11 +70,6 @@ function hasAsciiControlChar(value: string): boolean {
   return false;
 }
 
-function formatInvalidEntryForLog(rawEntry: string): string {
-  const bounded = rawEntry.length > 80 ? `${rawEntry.slice(0, 80)}...` : rawEntry;
-  return JSON.stringify(bounded);
-}
-
 /**
  * Validates one comma-separated hostname entry from `PLAYER_ONE_EXTRA_PROXY_HOSTS`.
  * Accepts only strict ASCII DNS hostnames (optional `:443`, at least two labels,
@@ -181,10 +176,8 @@ function resolveApprovedProxyHostState(): ApprovedProxyHostState {
       loggedInvalidEnvValues.clear();
     }
     loggedInvalidEnvValues.add(rawEnv);
-    const invalidSummary = invalidEntries.slice(0, 5).map(formatInvalidEntryForLog).join(", ");
-    const extra = invalidEntries.length > 5 ? ` (+${invalidEntries.length - 5} more)` : "";
     console.warn(
-      `[player-one-proxy-hosts] ignored ${invalidEntries.length} invalid ${PLAYER_ONE_EXTRA_PROXY_HOSTS_ENV} ${invalidEntries.length === 1 ? "entry" : "entries"}: ${invalidSummary}${extra}`,
+      `[player-one-proxy-hosts] ignored ${invalidEntries.length} invalid ${PLAYER_ONE_EXTRA_PROXY_HOSTS_ENV} ${invalidEntries.length === 1 ? "entry" : "entries"} (expected comma-separated HTTPS hostnames)`,
     );
   }
 

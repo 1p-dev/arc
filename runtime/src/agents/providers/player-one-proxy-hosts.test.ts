@@ -263,4 +263,22 @@ describe("player-one-proxy-hosts allowlist", () => {
     expect(String(warnSpy.mock.calls[0]?.[0])).toContain("[player-one-proxy-hosts]");
     expect(String(warnSpy.mock.calls[0]?.[0])).toContain("3 invalid PLAYER_ONE_EXTRA_PROXY_HOSTS entries");
   });
+
+  it("logs only the ignored-entry count and never prints credentials or raw env entries in warnings", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const secret = "s3cr3t-proxy-token-never-logged"; // secret-scan-ok: synthetic test fixture
+    vi.stubEnv(
+      PLAYER_ONE_EXTRA_PROXY_HOSTS_ENV,
+      `https://user:${secret}@${EXTRA_PROXY_HOST}/v1, ${EXTRA_PROXY_HOST}?key=${secret}`, // pii-ok: synthetic hostile URL userinfo test fixture
+    );
+
+    expect(getApprovedPlayerOneProxyHosts()).toEqual(["providers.1p.dev"]);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const logged = warnSpy.mock.calls.flat().map(String).join(" ");
+    expect(logged).toContain("[player-one-proxy-hosts]");
+    expect(logged).toContain("2 invalid PLAYER_ONE_EXTRA_PROXY_HOSTS entries");
+    expect(logged).not.toContain(secret);
+    expect(logged).not.toContain("user:");
+    expect(logged).not.toContain(EXTRA_PROXY_HOST);
+  });
 });
