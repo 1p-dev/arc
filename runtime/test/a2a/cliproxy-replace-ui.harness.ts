@@ -82,6 +82,7 @@ async function startFakeRouterServer(
     expectedLen: number;
     matched: boolean;
   }> = [];
+  const allRequests: Array<{ method: string; rawUrl: string; status: number }> = [];
   const requests: RecordedRequest[] = [];
   const managementKey = options?.managementKey;
 
@@ -106,7 +107,14 @@ async function startFakeRouterServer(
     if (pathname === "/__test__/keys" && req.method === "GET") {
       res.statusCode = 200;
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ keys: [...keys], mgmtWrites: [...mgmtWrites], mgmtRequests: [...mgmtRequests] }));
+      res.end(
+        JSON.stringify({
+          keys: [...keys],
+          mgmtWrites: [...mgmtWrites],
+          mgmtRequests: [...mgmtRequests],
+          allRequests: [...allRequests],
+        }),
+      );
       return;
     }
 
@@ -124,6 +132,7 @@ async function startFakeRouterServer(
     if (pathname.startsWith("/v0/management/")) {
       const matched = Boolean(managementKey && token === managementKey);
       if (!matched) {
+        allRequests.push({ method: req.method ?? "GET", rawUrl, status: 401 });
         mgmtRequests.push({
           method: req.method ?? "GET",
           pathname,
@@ -138,6 +147,7 @@ async function startFakeRouterServer(
         res.end(JSON.stringify({ error: "unauthorized_management" }));
         return;
       }
+      allRequests.push({ method: req.method ?? "GET", rawUrl, status: 200 });
       mgmtRequests.push({
         method: req.method ?? "GET",
         pathname,
@@ -193,6 +203,14 @@ async function startFakeRouterServer(
         res.end(JSON.stringify({ files: [] }));
         return;
       }
+      if (req.url === "/gateway-log" && req.method === "GET") {
+        const logText = await fs.readFile(instance.logPath, "utf8").catch(() => "");
+        const lines = logText.split(/\r?\n/u).slice(-60);
+        res.statusCode = 200;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ ok: true, lines }));
+        return;
+      }
       res.statusCode = 404;
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ error: "not_found" }));
@@ -200,12 +218,14 @@ async function startFakeRouterServer(
     }
 
     if (!token || !keys.includes(token)) {
+      allRequests.push({ method: req.method ?? "GET", rawUrl, status: 401 });
       requests.push({ method: req.method ?? "GET", url: rawUrl, auth, status: 401 });
       res.statusCode = 401;
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ error: "unauthorized" }));
       return;
     }
+    allRequests.push({ method: req.method ?? "GET", rawUrl, status: 200 });
     requests.push({ method: req.method ?? "GET", url: rawUrl, auth, status: 200 });
     res.statusCode = 200;
     res.setHeader("content-type", "application/json");
@@ -379,6 +399,14 @@ async function startControlServer(
         res.statusCode = 200;
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify({ ok: true, ...seeded }));
+        return;
+      }
+      if (req.url === "/gateway-log" && req.method === "GET") {
+        const logText = await fs.readFile(instance.logPath, "utf8").catch(() => "");
+        const lines = logText.split(/\r?\n/u).slice(-60);
+        res.statusCode = 200;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ ok: true, lines }));
         return;
       }
       res.statusCode = 404;

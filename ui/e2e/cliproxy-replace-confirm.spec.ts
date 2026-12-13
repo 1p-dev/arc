@@ -398,8 +398,10 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
         const alertText = await panelAlert.textContent();
         const keyState = await readRouterKeys(descriptor.fakeRouterUrl);
         const reqs = await readRouterRequests(descriptor.fakeRouterUrl);
+        const curState = await readProfileState(descriptor.controlUrl);
+        const logRes = await fetch(`${descriptor.controlUrl}/gateway-log`).then((r) => r.text());
         throw new Error(
-          `Rotate client key surfaced alert: ${alertText} | keys=${JSON.stringify(keyState)} | reqs=${JSON.stringify(reqs)}`,
+          `Rotate client key surfaced alert: ${alertText} | fakeRouterUrl=${descriptor.fakeRouterUrl} | provider=${JSON.stringify(curState.provider)} | keys=${JSON.stringify(keyState)} | reqs=${JSON.stringify(reqs)} | log=${logRes.slice(-2000)}`,
         );
       }
       await expect(page.getByText(/Router client key rotated/i)).toBeVisible({ timeout: 15_000 });
