@@ -77,10 +77,7 @@ function readPrepared(context: PlayerOneMigrationContext): DynamicToolPrivateNet
   return value && typeof value === "object" && value.toolNamesToOptIn instanceof Set ? value : undefined;
 }
 
-function needsPrivateNetworkOptIn(
-  def: DynamicToolDefinition,
-  prepared: DynamicToolPrivateNetworkPrepared,
-): boolean {
+function needsPrivateNetworkOptIn(def: DynamicToolDefinition, prepared: DynamicToolPrivateNetworkPrepared): boolean {
   return extractCandidateHostname(def) !== undefined && prepared.toolNamesToOptIn.has(def.name);
 }
 
