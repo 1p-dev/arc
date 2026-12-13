@@ -78,7 +78,7 @@ export async function clearShareWakeOfGone(params: { shareLocalId: string; sende
  * This instance is no longer in a share it joined (the owner ended it, it
  * expired, the owner removed this instance, or it left): the "You joined" bell
  * comes down with the same cancel the wake bells use. Nothing else took it
- * down, so on host.example.com it stayed pending after the end (the third live
+ * down, so in a live check it stayed pending after the end (the third live
  * journey, O8). A bell already answered or gone is no failure.
  */
 export async function clearShareJoinedBell(share: Pick<ShareRecord, "shareId" | "state">): Promise<void> {

@@ -2,7 +2,7 @@
  * Whether a record holds the words a page searches for (A-1126-23): what Live arc's Tasks search reaches on the rows
  * it draws, for the rows it has not read. That is the title (or, with none, the summary its row is titled by), the
  * owner and the id, compared case-folded, each also with its division ids read as the page shows them ("Arc runtime"
- * for `arc-000000000000`, the name an arc gives a division by its id).
+ * for `arc-runtime-000000000000`, the name an arc gives a division by its id).
  */
 import type { ParsedRecord } from "./parse.js";
 

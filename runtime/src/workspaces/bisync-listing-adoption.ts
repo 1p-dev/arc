@@ -4,7 +4,7 @@
  *
  * rclone files a pair's prior listings under a session name made from both of
  * its paths ({@link bisyncSessionName}). The host step moves the state dir from
- * its old name (`LEGACY_STATE_DIRNAMES`: mai's and host.example.com's) to `~/.1p` and
+ * its old name (`LEGACY_STATE_DIRNAMES`: legacy hosts) to `~/.1p` and
  * rewrites every stored local path, so a mount's local path changes, and with
  * it the session name, while its
  * listings stay filed under the old one. rclone then finds no prior listings,

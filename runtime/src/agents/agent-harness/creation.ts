@@ -457,7 +457,7 @@ export async function planHarnessCreation(
 /**
  * A harness agent given no model and no routing profile of its own, whose harness brings none of its own (OpenCode:
  * no family, no rule), is made with the first model its account list can serve, or refused: a session of it could not
- * go through Arc, and no harness has a login of its own to fall back to (host.example.com, 21 Nov: such an agent was started on
+ * go through Arc, and no harness has a login of its own to fall back to (live check, 21 Nov: such an agent was started on
  * its harness's own login and told to sign it in).
  */
 async function withArcDefaultModel(

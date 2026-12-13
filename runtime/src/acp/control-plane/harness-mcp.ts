@@ -76,7 +76,7 @@ export const HARNESS_REPO_MEMORY_RULE =
  * here, in the instructions every connected session starts with (its
  * hand-over's system prompt, or the first prompt of a session that has none),
  * never only in the MCP server's instructions, which Claude Code reads as
- * background. Live on host.example.com (22 Nov 2026): Codex journaled and searched,
+ * background. In a live check (22 Nov 2026): Codex journaled and searched,
  * Claude Code did neither, and an arc's list is built from the journal.
  */
 export const HARNESS_JOURNAL_SEARCH_BRIEF =
@@ -192,7 +192,7 @@ export const HARNESS_TURN_ENDS_BRIEF =
 /**
  * That its questions go to its manager, never to the operator: a session
  * another session started is one the operator may never open, so a question
- * left in it waits for nobody. Live on host.example.com (22 Nov 2026), Frank: a
+ * left in it waits for nobody. In a live check (22 Nov 2026), Frank: a
  * started harness "should know the operator may not be watching". The line
  * after it says how to send (`MANAGER_RESPOND_BRIEF`, or the reply without
  * the MCP). A chat the operator opened with the agent is not told this.

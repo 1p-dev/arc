@@ -26,7 +26,7 @@ import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js"
  * make the gateway empty the file it points at, a permission file included
  * (#95 review). A hard link to the config is never legitimate (the readers
  * refuse hard-linked files, and a `cp -al` snapshot of the state directory
- * broke host.example.com on 2026-10-14), so emptying one loses nothing that was meant to
+ * broke a live host on 2026-10-14), so emptying one loses nothing that was meant to
  * be kept.
  *
  * Not covered: the backup ring's pruning still unlinks its oldest copy
