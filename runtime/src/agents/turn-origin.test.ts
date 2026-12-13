@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
 import { isInsideOrigin, MESSAGE_ORIGINS, type TurnOrigin, turnIsInside } from "../sessions/message-origin.js";
@@ -55,6 +58,7 @@ vi.mock("../jobs/store/job-origin.js", () => ({
 
 const {
   holdRunTurnOrigin,
+  isHeldRunOwnerTurn,
   noticeTurnForSession,
   readRunTurnOrigin,
   readTurnOrigin,
@@ -496,5 +500,54 @@ describe("the scheduled jobs every reader pairs with the origin", () => {
     rows.sessionJobs.set(HELPER, ["job-row"]);
     expect(noticeTurnForSession(HELPER)).toEqual({ origin: "operator", passedOn: true, scheduledJobs: ["job-row"] });
     expect(noticeTurnForSession(ROOT)).toEqual({ passedOn: true });
+  });
+});
+
+describe("isHeldRunOwnerTurn and run.ts senderIsOwner propagation (T-1212 PR 2)", () => {
+  beforeEach(() => {
+    resetRunTurnOriginsForTest();
+  });
+
+  afterEach(() => {
+    resetRunTurnOriginsForTest();
+  });
+
+  it("holds senderIsOwner per run+session and fails closed for false, omitted, mismatched session, or released runs", () => {
+    const releaseOwner = holdRunTurnOrigin("run-owner", { origin: "operator", passedOn: false }, ROOT, undefined, {
+      senderIsOwner: true,
+    });
+    const releaseNonOwner = holdRunTurnOrigin(
+      "run-non-owner",
+      { origin: "operator", passedOn: false },
+      ROOT,
+      undefined,
+      { senderIsOwner: false },
+    );
+    const releaseDefault = holdRunTurnOrigin("run-default", { origin: "operator", passedOn: false }, ROOT);
+
+    try {
+      expect(isHeldRunOwnerTurn("run-owner", ROOT)).toBe(true);
+      expect(isHeldRunOwnerTurn("run-owner", HELPER)).toBe(false);
+      expect(isHeldRunOwnerTurn("run-non-owner", ROOT)).toBe(false);
+      expect(isHeldRunOwnerTurn("run-default", ROOT)).toBe(false);
+    } finally {
+      releaseOwner();
+      releaseNonOwner();
+      releaseDefault();
+    }
+
+    expect(isHeldRunOwnerTurn("run-owner", ROOT)).toBe(false);
+  });
+
+  it("every holdRunTurnOrigin call in pi-embedded-runner/run.ts passes params.senderIsOwner === true (never hardcoded true)", () => {
+    const runPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "pi-embedded-runner/run.ts");
+    const source = fs.readFileSync(runPath, "utf8");
+    const calls = [...source.matchAll(/\bholdRunTurnOrigin\s*\(([\s\S]*?)\)\s*;/g)];
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const match of calls) {
+      const args = match[1] ?? "";
+      expect(args).toMatch(/\bsenderIsOwner\s*:\s*params\.senderIsOwner\s*===\s*true\b/);
+      expect(args).not.toMatch(/\bsenderIsOwner\s*:\s*true\b/);
+    }
   });
 });

@@ -690,23 +690,38 @@ export function readOperatorChannelConfig(
   return { channels, routing };
 }
 
+export type WriteOperatorChannelConfigOptions = {
+  /**
+   * Who vouches for newly inserted or modified `contact_channels` rows.
+   * Only operator-authenticated UI writes pass `OPERATOR_VERIFIER` ("operator");
+   * agent tools pass `agentVerifier(agentId)` ("agent:<id>") so the row is added
+   * without vouching for it as operator-owned.
+   */
+  verifiedBy?: string;
+};
+
 /**
  * Persist operator channel targets and routing onto the primary operator
  * contact card (`contact_channels` + `operator_channel_routing`).
  *
  * Preserves existing row ids and positions, keeps self-registered order marker
  * rows, and NEVER deletes non-operator-owned contact card rows (rows without
- * `verified = 1, verifiedBy = "operator"`). Never writes, moves, or deletes
- * `operator.json`.
+ * `verified = 1, verifiedBy = "operator"`). When `options.verifiedBy` is not
+ * `"operator"`, untouched operator-owned rows keep their `"operator"` vouch
+ * while newly inserted or modified rows are stamped with `options.verifiedBy`.
+ * Never writes, moves, or deletes `operator.json`.
  */
 export async function writeOperatorChannelConfig(
   document: OperatorChannelConfigDocument,
   paths: OperatorChannelConfigPaths = resolveOperatorChannelConfigPaths(),
+  options?: WriteOperatorChannelConfigOptions,
 ): Promise<void> {
   const { contactId } = ensureOperatorChannelConfigMigrated(paths);
   const card = ensureOperatorCard();
   const db = getDb();
   const now = new Date().toISOString();
+  const verifier = options?.verifiedBy?.trim() || OPERATOR_VERIFIER;
+  const isOperatorWrite = verifier === OPERATOR_VERIFIER;
   let channelsChanged = false;
   let currentModeUpdated = false;
 
@@ -763,11 +778,16 @@ export async function writeOperatorChannelConfig(
           if (existing) {
             keptIds.add(existing.id);
             const existingMeta = safeParseJsonObject(existing.targetMetadata);
-            const unchanged =
-              isOperatorOwnedRow(existing) &&
+            const fieldsUnchanged =
               existing.account === extracted.account &&
               existing.label === extracted.label &&
               shallowEqualRecord(existingMeta, extracted.targetMetadata);
+            // Operator writes promote non-operator rows to "operator"; agent writes
+            // preserve untouched operator-owned rows rather than downgrading them.
+            const verifierSatisfied = isOperatorWrite
+              ? isOperatorOwnedRow(existing)
+              : isOperatorOwnedRow(existing) || (Number(existing.verified) === 1 && existing.verifiedBy === verifier);
+            const unchanged = verifierSatisfied && fieldsUnchanged;
             if (!unchanged) {
               db.prepare(
                 `UPDATE contact_channels
@@ -778,7 +798,7 @@ export async function writeOperatorChannelConfig(
                   extracted.account,
                   extracted.label,
                   serializeMetadata(extracted.targetMetadata),
-                  OPERATOR_VERIFIER,
+                  verifier,
                   now,
                   now,
                   existing.id,
@@ -788,7 +808,7 @@ export async function writeOperatorChannelConfig(
               existing.label = extracted.label;
               existing.targetMetadata = serializeMetadata(extracted.targetMetadata);
               existing.verified = 1;
-              existing.verifiedBy = OPERATOR_VERIFIER;
+              existing.verifiedBy = verifier;
               existing.verifiedAt = now;
               channelsChanged = true;
             }
@@ -808,7 +828,7 @@ export async function writeOperatorChannelConfig(
                 channel,
                 extracted.account,
                 extracted.address,
-                OPERATOR_VERIFIER,
+                verifier,
                 now,
                 position,
                 extracted.label,
@@ -827,7 +847,7 @@ export async function writeOperatorChannelConfig(
               targetMetadata: metaJson,
               position,
               verified: 1,
-              verifiedBy: OPERATOR_VERIFIER,
+              verifiedBy: verifier,
               verifiedAt: now,
             });
             channelsChanged = true;

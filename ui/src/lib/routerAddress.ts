@@ -21,29 +21,68 @@ export function isMaskedAddress(address: string | undefined): boolean {
 }
 
 /**
- * The address as two fields compare it: trimmed and normalized to its router root (matching the server's
- * `normalizeCliProxyRootUrl` wire-suffix stripping), falling back to lowercased trimmed text for incomplete input.
+ * Normalize a CLIProxyAPI router URL down to its canonical router root, mirroring the server's
+ * `normalizeRouterUpstreamRootUrl` (`runtime/src/gateway/router-panel/config.ts`):
+ * - lowercases scheme and host and strips default `:80`/`:443` via `URL.origin`;
+ * - strips trailing slashes and CLIProxyAPI wire suffixes longest-first, case-insensitively;
+ * - preserves reverse-proxy path prefixes and their case, non-default ports, scheme, and
+ *   `localhost` vs `127.0.0.1`;
+ * - fails closed (`undefined`) on missing/invalid URLs, non-http(s), userinfo, query, fragment,
+ *   or masked (`***`) display addresses.
  */
-export function comparableAddress(address: string | undefined): string {
+export function normalizeRouterRootUrl(address: string | undefined): string | undefined {
   const trimmed = (address ?? "").trim();
-  if (!trimmed) {
-    return "";
+  if (!trimmed || isMaskedAddress(trimmed)) {
+    return undefined;
   }
   try {
     const parsed = new URL(trimmed);
-    if ((parsed.protocol === "http:" || parsed.protocol === "https:") && !parsed.search && !parsed.hash) {
-      let pathname = parsed.pathname.replace(/\/+$/, "");
-      const lowerPath = pathname.toLowerCase();
-      for (const suffix of ROUTER_WIRE_SUFFIXES) {
-        if (lowerPath === suffix || lowerPath.endsWith(suffix)) {
-          pathname = pathname.slice(0, pathname.length - suffix.length).replace(/\/+$/, "");
-          break;
-        }
-      }
-      return `${parsed.origin}${pathname}`;
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return undefined;
     }
+    let pathname = parsed.pathname.replace(/\/+$/, "");
+    const lowerPath = pathname.toLowerCase();
+    for (const suffix of ROUTER_WIRE_SUFFIXES) {
+      if (lowerPath === suffix || lowerPath.endsWith(suffix)) {
+        pathname = pathname.slice(0, pathname.length - suffix.length).replace(/\/+$/, "");
+        break;
+      }
+    }
+    return `${parsed.origin}${pathname}`;
   } catch {
-    // Incomplete address while typing: fall back to trimmed string comparison.
+    return undefined;
   }
-  return trimmed.replace(/\/+$/, "").toLowerCase();
+}
+
+/**
+ * True only when both addresses normalize to the exact same CLIProxyAPI router root.
+ * Fails closed (`false`) when either address is missing, malformed, masked, or carries
+ * userinfo, query, or fragment.
+ */
+export function isSameRouterAddress(
+  existingBaseUrl: string | undefined,
+  nextBaseUrl: string | undefined,
+): boolean {
+  const existingRoot = normalizeRouterRootUrl(existingBaseUrl);
+  const nextRoot = normalizeRouterRootUrl(nextBaseUrl);
+  return existingRoot !== undefined && nextRoot !== undefined && existingRoot === nextRoot;
+}
+
+/**
+ * The address as two fields compare it: normalized to its router root when valid,
+ * falling back to lowercased trimmed text for incomplete input while typing.
+ */
+export function comparableAddress(address: string | undefined): string {
+  const root = normalizeRouterRootUrl(address);
+  if (root !== undefined) {
+    return root;
+  }
+  const trimmed = (address ?? "").trim();
+  return trimmed ? trimmed.replace(/\/+$/, "").toLowerCase() : "";
 }
