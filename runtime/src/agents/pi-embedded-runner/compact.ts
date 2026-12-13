@@ -104,6 +104,7 @@ import { resolveOwnerDisplaySetting } from "../owner-display.js";
 import { createHeadlessAgentSession } from "../pi-agent-session.runtime.js";
 import { createBundleLspToolRuntime } from "../pi-bundle-lsp-runtime.js";
 import { createBundleMcpToolRuntime } from "../pi-bundle-mcp-tools.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { ensureSessionHeader, validateAnthropicTurns, validateGeminiTurns } from "../pi-embedded-helpers.js";
 import { resolveCompactionTerminalOutcome, takeCompactionRefusal } from "../pi-extensions/compaction-refusal.js";
 import { setActiveCompactionOperationId } from "../pi-extensions/compaction-safeguard-runtime.js";
@@ -1216,28 +1217,29 @@ export async function compactEmbeddedPiSessionDirect(
       tools: toolsEnabled ? toolsRaw : [],
       provider,
     });
-    const bundleMcpRuntime =
-      toolsEnabled && !isEngramAgentId(headerAgentId)
-        ? await createBundleMcpToolRuntime({
-            workspaceDir: effectiveWorkspace,
-            agentId: headerAgentId,
-            cfg: params.config,
-            senderIsOwner: params.senderIsOwner,
-            reservedToolNames: tools.map((tool) => tool.name),
-          })
-        : undefined;
-    const bundleLspRuntime =
-      toolsEnabled && !isEngramAgentId(headerAgentId)
-        ? await createBundleLspToolRuntime({
-            workspaceDir: effectiveWorkspace,
-            agentId: headerAgentId,
-            cfg: params.config,
-            reservedToolNames: [
-              ...tools.map((tool) => tool.name),
-              ...(bundleMcpRuntime?.tools.map((tool) => tool.name) ?? []),
-            ],
-          })
-        : undefined;
+    // Host-side MCP and LSP bundles never start on a jailed or sandboxed session
+    // (mirrors run/attempt.ts: a sandboxed agent uses owner-authored sandbox_ tools).
+    const allowHostBundles = toolsEnabled && !isEngramAgentId(headerAgentId) && !sandbox?.enabled && !isAgentJailed(headerAgentId);
+    const bundleMcpRuntime = allowHostBundles
+      ? await createBundleMcpToolRuntime({
+          workspaceDir: effectiveWorkspace,
+          agentId: headerAgentId,
+          cfg: params.config,
+          senderIsOwner: params.senderIsOwner,
+          reservedToolNames: tools.map((tool) => tool.name),
+        })
+      : undefined;
+    const bundleLspRuntime = allowHostBundles
+      ? await createBundleLspToolRuntime({
+          workspaceDir: effectiveWorkspace,
+          agentId: headerAgentId,
+          cfg: params.config,
+          reservedToolNames: [
+            ...tools.map((tool) => tool.name),
+            ...(bundleMcpRuntime?.tools.map((tool) => tool.name) ?? []),
+          ],
+        })
+      : undefined;
     const effectiveTools = usesStandaloneCompactor
       ? []
       : clampEngramTools({
