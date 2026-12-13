@@ -28,11 +28,7 @@ import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../../flo
  */
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
-import {
-  type FlowGatewayClient,
-  flowRunStarterOrigin,
-  gatewayRuntimeParams,
-} from "./flowRuntimeGateway.js";
+import { type FlowGatewayClient, flowRunStarterOrigin, gatewayRuntimeParams } from "./flowRuntimeGateway.js";
 
 /** A three-line generic guard, kept local rather than exported across the seam. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -104,8 +100,7 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
       const outcome = await fireCompiledTrigger(subscription, {
         reason: "test_fire",
         payload,
-        agentId:
-          !restrictedStarter && typeof runtimeParams.agentId === "string" ? runtimeParams.agentId : undefined,
+        agentId: !restrictedStarter && typeof runtimeParams.agentId === "string" ? runtimeParams.agentId : undefined,
         starterOrigin,
       });
       return { outcome };

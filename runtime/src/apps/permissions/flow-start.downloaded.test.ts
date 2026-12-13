@@ -10,21 +10,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../apps/permissions/installation.js", () => ({
+vi.mock("./installation.js", () => ({
   appIsThisInstallations: () => false,
 }));
 
-const { flowRunStarterOrigin, gatewayRuntimeParams } = await import(
-  "../../gateway/player-one-registrations/flowRuntimeGateway.js"
-);
-const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import(
-  "../../player-one-db/orchestration-store.js"
-);
+const { flowRunStarterOrigin, gatewayRuntimeParams } =
+  await import("../../gateway/player-one-registrations/flowRuntimeGateway.js");
+const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
+  await import("../../player-one-db/orchestration-store.js");
 const { DEFAULT_PROJECT_ID } = await import("../../projects/types.js");
-const { createFlowRuntimeGrant, validateFlowRuntimeGrant } = await import("../runtime/grants.js");
-const { createRun } = await import("../store/runs.js");
-const { readFlowRunMakerOrigin } = await import("./maker-origin.js");
-const { createFlowBuild } = await import("./registry.js");
+const { createFlowRuntimeGrant, validateFlowRuntimeGrant } = await import("../../flowdown/runtime/grants.js");
+const { createRun } = await import("../../flowdown/store/runs.js");
+const { readFlowRunMakerOrigin } = await import("../../flowdown/builds/maker-origin.js");
+const { createFlowBuild } = await import("../../flowdown/builds/registry.js");
 
 let dir: string;
 

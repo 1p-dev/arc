@@ -119,9 +119,9 @@ export function isOperatorBuildlessFlowRun(runId: string | undefined): boolean {
     return false;
   }
   try {
-    const row = getOrchestrationDb()
-      .prepare("SELECT buildId, starterOrigin FROM flow_runs WHERE id = ?")
-      .get(id) as { buildId?: unknown; starterOrigin?: unknown } | undefined;
+    const row = getOrchestrationDb().prepare("SELECT buildId, starterOrigin FROM flow_runs WHERE id = ?").get(id) as
+      | { buildId?: unknown; starterOrigin?: unknown }
+      | undefined;
     if (!row) {
       return false;
     }

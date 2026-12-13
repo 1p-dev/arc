@@ -462,7 +462,11 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     // An owner's explicit-artifact run has no build row; stamp starterOrigin "operator" so its
     // grant stays unrestricted on start and resume (unless a restricted parent caps it).
     const ownerExplicitArtifact =
-      !build && params.artifact !== undefined && params.artifact !== null && params.__artifactAllowed === true && starterCap === null;
+      !build &&
+      params.artifact !== undefined &&
+      params.artifact !== null &&
+      params.__artifactAllowed === true &&
+      starterCap === null;
     const run = await startArtifactRun({
       workspaceId,
       flowName,
