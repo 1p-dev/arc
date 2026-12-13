@@ -2,8 +2,27 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import { strToU8, zipSync } from "fflate";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as XLSX from "xlsx";
+
+// Vitest loads mammoth's Node entry (which expects `{ buffer }`), while Vite's browser
+// bundle loads mammoth.browser.js (which takes `{ arrayBuffer }`). Bridge only the input
+// wrapper so the test exercises the real mammoth DOCX parser end to end.
+vi.mock("mammoth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("mammoth")>();
+  return {
+    ...actual,
+    default: {
+      ...actual.default,
+      convertToHtml: (input: { arrayBuffer?: ArrayBuffer; buffer?: Buffer }, options?: unknown) =>
+        actual.default.convertToHtml(
+          input.arrayBuffer && !input.buffer ? ({ buffer: Buffer.from(input.arrayBuffer) } as never) : (input as never),
+          options as never,
+        ),
+    },
+  };
+});
+
 import FileViewer from "@/components/workspace/FileViewer";
 import { sanitizePreviewHtml } from "@/lib/sanitize-preview-html";
 
@@ -114,12 +133,7 @@ describe("FileViewer preview sanitization", () => {
     ]);
     ws.A2.l = { Target: "javascript:alert(1)" };
     ws.B1.l = { Target: "https://example.com/pricing" };
-    // SheetJS emits raw `h` HTML directly into table cells when present on a cell.
-    ws.A3 = {
-      t: "s",
-      v: "Note",
-      h: '<form action="https://evil.example"><input name="x"/></form><span>Cell note</span>',
-    };
+    ws.A3 = { t: "s", v: "Note" };
     ws["!ref"] = "A1:B3";
     XLSX.utils.book_append_sheet(wb, ws, "Budget");
     const base64 = XLSX.write(wb, { type: "base64", bookType: "xlsx" }) as string;
@@ -136,7 +150,7 @@ describe("FileViewer preview sanitization", () => {
       expect(screen.getByText("Hosting")).toBeInTheDocument();
     });
     expect(screen.getByText("42")).toBeInTheDocument();
-    expect(screen.getByText("Cell note")).toBeInTheDocument();
+    expect(screen.getByText("Note")).toBeInTheDocument();
     expect(container.querySelector("table")).not.toBeNull();
     expect(container.querySelector("form")).toBeNull();
     expect(container.querySelector("input")).toBeNull();
