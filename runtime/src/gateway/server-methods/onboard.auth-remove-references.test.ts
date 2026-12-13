@@ -79,7 +79,7 @@ function makeOperatorClient(): GatewayClient {
   } as unknown as GatewayClient;
 }
 
-async function removeAccount(params: Record<string, unknown>, client: GatewayClient | null = null) {
+async function removeAccount(params: Record<string, unknown>, client: GatewayClient | null = makeOperatorClient()) {
   const respond = vi.fn();
   const broadcast = vi.fn();
   const warn = vi.fn();
@@ -156,7 +156,7 @@ describe("onboard.auth.remove and the disconnect check", () => {
     expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
   });
 
-  it("gates only the linked router row delete with the operator check, matching main for account removal (P3-1)", async () => {
+  it("refuses a non-owner caller outright on onboard.auth.remove without touching the account or router row (T-1208)", async () => {
     upsertProvider(
       {
         id: "cliproxy",
@@ -170,20 +170,21 @@ describe("onboard.auth.remove and the disconnect check", () => {
     );
     refs.lastAccountProvider.mockReturnValue("cliproxy");
 
-    // Non-operator removes the account (matching main) while the linked router row stays protected.
+    // Non-owner is refused outright (neither account nor linked router row is removed).
     const nonOp = await removeAccount({ profileId: "cliproxy:default", acknowledgeReferences: "fp" }, null);
-    expect(nonOp.call[0]).toBe(true);
-    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
-    expect(nonOp.broadcast).toHaveBeenCalledTimes(1);
+    expect(nonOp.call[0]).toBe(false);
+    expect(nonOp.call[2]).toMatchObject({ details: { code: "owner_only" } });
+    expect(remove.handleOnboardAuthRemove).not.toHaveBeenCalled();
+    expect(nonOp.broadcast).not.toHaveBeenCalled();
     expect(getProvider("cliproxy")).toBeDefined();
 
-    // Authoritative operator removing the router's last account deletes the providers.db row too.
+    // Authoritative operator removing the router's last account removes the account and deletes the providers.db row.
     const op = await removeAccount(
       { profileId: "cliproxy:default", acknowledgeReferences: "fp" },
       makeOperatorClient(),
     );
     expect(op.call[0]).toBe(true);
-    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(2);
+    expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
     expect(op.broadcast).toHaveBeenCalledTimes(1);
     expect(getProvider("cliproxy")).toBeUndefined();
   });

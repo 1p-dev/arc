@@ -1,4 +1,5 @@
 import { appIsTheOperator } from "../../apps/permissions/index.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
 import {
   AGENT_TOOL_CLIENT_DISPLAY_NAME,
   GATEWAY_CLIENT_IDS,
@@ -47,4 +48,37 @@ export function isOperatorCaller(client: GatewayClient | null | undefined): bool
     return false;
   }
   return normalizeGatewayClientId(client.connect.client.id) !== GATEWAY_CLIENT_IDS.GATEWAY_CLIENT;
+}
+
+/**
+ * Is this gateway request from the owner's own connection?
+ *
+ * Enforces the owner flag at the RPC boundary for money/payer mutations
+ * (`pools.*` writes, `onboard.auth.remove`, T-1208):
+ * - refuses agents, loopback `gateway-client` tools, local runtime capabilities,
+ *   software platform callers, outside/downloaded apps, and missing clients
+ *   (`isOperatorCaller`);
+ * - refuses non-owner API keys (`apiKeyCaller` without `mcp.owner`);
+ * - allows this installation's own apps minted by the owner (`appIsTheOperator`);
+ * - requires `role === "operator"` (when set) and `operator.admin` scope on
+ *   every other connection so a write-only device or key cannot change which
+ *   accounts pay or disconnect a provider.
+ */
+export function isOwnerOperatorCaller(client: GatewayClient | null | undefined): boolean {
+  if (!isOperatorCaller(client)) {
+    return false;
+  }
+  const apiKeyCaller = client?.internal?.apiKeyCaller;
+  if (apiKeyCaller && !apiKeyCaller.scopes.includes("mcp.owner")) {
+    return false;
+  }
+  const role = client?.connect?.role;
+  if (role !== undefined && role !== "operator") {
+    return false;
+  }
+  if (appIsTheOperator(client) === true) {
+    return true;
+  }
+  const scopes = client?.connect?.scopes;
+  return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
 }

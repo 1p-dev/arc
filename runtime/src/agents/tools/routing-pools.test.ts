@@ -1,11 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearConfigCache } from "../../config/config.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
-import { type AccountPool, writeAccountPool } from "../routing/pools-store.js";
+import { type AccountPool, readAccountPool, writeAccountPool } from "../routing/pools-store.js";
 import { closeRoutingStore } from "../routing/store.js";
 import { checkOutsideTurnToolCall } from "./policy/outside-turn-gate.js";
 import { createProjectGetTool } from "./project-get.js";
@@ -614,49 +615,101 @@ describe("routing tool set_pool_placement", () => {
     }
   });
 
-  it("writes directly via pools.update on an operator turn (no card), clears on inherit/null, and rejects invalid inputs", async () => {
-    const rpc = vi.fn(async (_method: string, params: Record<string, unknown>) => ({
-      pool: {
-        id: String(params.id),
+  it("writes directly in-process on an operator turn (no card, no pools.update RPC), clears on inherit/null, rejects invalid inputs, and blocks sandboxed turns", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-direct-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    const configPath = join(tempDir, "1p.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ agents: { list: [{ id: "main" }, { id: "jailbot", sandbox: { mode: "all" } }] } }),
+      "utf8",
+    );
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    clearConfigCache();
+    closeRoutingStore();
+    try {
+      writeAccountPool({
+        id: "g1",
         name: "G1",
         isDefault: false,
         accountOrder: ["anthropic:via:cliproxy:a2", "anthropic:default"],
         strategy: { kind: "inherit" },
-        ...(params.placement ? { placement: params.placement } : {}),
-      },
-    }));
-    const askAccess = vi.fn();
-    const deps = {
-      sessionKey: operatorTurn.sessionKey,
-      operatorDeviceTurn: operatorTurn,
-      rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
-      askAccess: askAccess as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
-    };
+      });
+      const rpc = vi.fn(async () => ({ ok: true }));
+      const askAccess = vi.fn();
+      const deps = {
+        sessionKey: operatorTurn.sessionKey,
+        operatorDeviceTurn: operatorTurn,
+        rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+        askAccess: askAccess as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+      };
 
-    const setFill = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "fill" }, deps);
-    expect(setFill).toMatchObject({ status: "ok", poolId: "g1", placement: "fill" });
-    expect(rpc).toHaveBeenCalledWith("pools.update", { id: "g1", placement: "fill" });
-    expect(askAccess).not.toHaveBeenCalled();
+      const setFill = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "fill" }, deps);
+      expect(setFill).toMatchObject({ status: "ok", poolId: "g1", placement: "fill" });
+      expect(readAccountPool("g1")?.placement).toBe("fill");
+      expect(rpc).not.toHaveBeenCalled();
+      expect(askAccess).not.toHaveBeenCalled();
 
-    const clearInherit = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "inherit" }, deps);
-    expect(clearInherit).toMatchObject({ status: "ok", poolId: "g1", placement: null });
-    expect(rpc).toHaveBeenCalledWith("pools.update", { id: "g1", placement: null });
+      // Sandboxed agent turn cannot reach set_pool_placement even with an operator origin.
+      const sandboxedTurn = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: "g1", placement: "spread" },
+        {
+          sessionKey: "agent:jailbot:aa:visitor",
+          agentId: "jailbot",
+          operatorDeviceTurn: {
+            sessionKey: "agent:jailbot:aa:visitor",
+            agentId: "jailbot",
+            origin: { origin: "operator", passedOn: false },
+          },
+          rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+          askAccess: askAccess as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+        },
+      );
+      expect(sandboxedTurn).toMatchObject({ status: "error", error: "operator_only" });
+      expect(readAccountPool("g1")?.placement).toBe("fill");
+      expect(askAccess).not.toHaveBeenCalled();
 
-    const clearNull = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: null }, deps);
-    expect(clearNull).toMatchObject({ status: "ok", poolId: "g1", placement: null });
+      const clearInherit = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: "g1", placement: "inherit" },
+        deps,
+      );
+      expect(clearInherit).toMatchObject({ status: "ok", poolId: "g1", placement: null });
+      expect(readAccountPool("g1")?.placement).toBeUndefined();
 
-    const badPlacement = await runRoutingPoolAction(
-      "set_pool_placement",
-      { poolId: "g1", placement: "invalid" },
-      { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
-    );
-    expect(badPlacement).toMatchObject({ status: "error", error: "invalid_params" });
+      const clearNull = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: null }, deps);
+      expect(clearNull).toMatchObject({ status: "ok", poolId: "g1", placement: null });
 
-    const missingPool = await runRoutingPoolAction(
-      "set_pool_placement",
-      { placement: "fill" },
-      { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
-    );
-    expect(missingPool).toMatchObject({ status: "error", error: "invalid_params" });
+      const badPlacement = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: "g1", placement: "invalid" },
+        { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
+      );
+      expect(badPlacement).toMatchObject({ status: "error", error: "invalid_params" });
+
+      const missingPool = await runRoutingPoolAction(
+        "set_pool_placement",
+        { placement: "fill" },
+        { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
+      );
+      expect(missingPool).toMatchObject({ status: "error", error: "invalid_params" });
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      clearConfigCache();
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });

@@ -4,7 +4,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveHarnessBoundPool } from "../../gateway/harness-pool/pool-binding.js";
+import { ADMIN_SCOPE } from "../../gateway/method-scopes.js";
+import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
 import { poolsHandlers } from "../../gateway/server-methods/pools.js";
+import type { GatewayClient } from "../../gateway/server-methods/types.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { applyProjectGraph, createProject, deleteProject, updateProject } from "../../projects/store.js";
@@ -550,7 +553,13 @@ describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 /
           ok = resOk;
           payload = resPayload as Record<string, unknown> | undefined;
         },
-        client: null,
+        client: {
+          connect: {
+            role: "operator",
+            scopes: [ADMIN_SCOPE],
+            client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+          },
+        } as unknown as GatewayClient,
         req: { type: "req", id: "req-1", method },
         isWebchatConnect: () => false,
         context: {} as never,
@@ -641,7 +650,13 @@ describe("routing.poolFenceSeen flag and routing.db fail-closed policy (T-1207 /
           ok = resOk;
           payload = resPayload as Record<string, unknown> | undefined;
         },
-        client: null,
+        client: {
+          connect: {
+            role: "operator",
+            scopes: [ADMIN_SCOPE],
+            client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+          },
+        } as unknown as GatewayClient,
         req: { type: "req", id: "req-1", method },
         isWebchatConnect: () => false,
         context: {} as never,
