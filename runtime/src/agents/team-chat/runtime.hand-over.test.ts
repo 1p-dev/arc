@@ -15,9 +15,7 @@ import type { DeliverSessionInputParams } from "../session-input/types.js";
 const { __testing, createAgentChatRuntime } = await import("./runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./thread-store.js");
 const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../turn-origin.js");
-const { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } = await import(
-  "../tools/policy/outside-turn-gate.js"
-);
+const { OUTSIDE_TURN_ERROR_CODE, OUTSIDE_TURN_REFUSAL_MESSAGE } = await import("../tools/policy/outside-turn-gate.js");
 
 let tempDir = "";
 

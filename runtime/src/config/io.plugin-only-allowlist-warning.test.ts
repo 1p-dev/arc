@@ -50,6 +50,8 @@ describe("config load warns once on plugin-only tool allowlists (S2-12a)", () =>
     expect(allowlistWarnings[0]).toContain('Config "tools.allow" names no core tools (my_plugin_tool)');
     expect(allowlistWarnings[0]).toContain("enforced strictly");
     expect(allowlistWarnings[0]).toContain("alsoAllow");
-    expect(allowlistWarnings[1]).toContain('Config "agents.plugin-only.tools.allow" names no core tools (group:plugins)');
+    expect(allowlistWarnings[1]).toContain(
+      'Config "agents.plugin-only.tools.allow" names no core tools (group:plugins)',
+    );
   });
 });

@@ -21,18 +21,17 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
+import {
+  createFlowRuntimeGrant,
+  revokeFlowRuntimeGrant,
+  validateFlowRuntimeGrant,
+} from "../../runtime/src/flowdown/runtime/grants.js";
 import {
   createFlowProviderGrant,
   FLOW_PROVIDER_ALLOWED_METHODS,
   revokeFlowProviderGrant,
   validateFlowProviderGrant,
 } from "../../runtime/src/flowdown/runtime/provider-grants.js";
-import {
-  createFlowRuntimeGrant,
-  revokeFlowRuntimeGrant,
-  validateFlowRuntimeGrant,
-} from "../../runtime/src/flowdown/runtime/grants.js";
 
 const START = new Date("2026-08-30T00:00:00.000Z");
 
@@ -72,10 +71,7 @@ describe("createFlowRuntimeGrant", () => {
   });
 
   it("falls back to main when the run has no agent", () => {
-    expect([...createFlowRuntimeGrant(run({ agentId: "" })).agents].sort()).toEqual([
-      "main",
-      "passthrough",
-    ]);
+    expect([...createFlowRuntimeGrant(run({ agentId: "" })).agents].sort()).toEqual(["main", "passthrough"]);
   });
 
   it("adds the agents a build's FLOW.md declares to the run's own agent and passthrough (#919)", () => {
@@ -188,11 +184,13 @@ describe("callAgent is the metered method", () => {
     });
     expect(mismatch).toMatchObject({ ok: false, status: 403 });
     expect(mismatch).not.toHaveProperty("refusal");
-    expect(validateFlowRuntimeGrant({
-      grantId: "nope",
-      method: "flow.runtime.callAgent",
-      payload: { runId: "run_1", agentId: "stranger" },
-    })).not.toHaveProperty("refusal");
+    expect(
+      validateFlowRuntimeGrant({
+        grantId: "nope",
+        method: "flow.runtime.callAgent",
+        payload: { runId: "run_1", agentId: "stranger" },
+      }),
+    ).not.toHaveProperty("refusal");
   });
 
   it("VALIDATION CONSUMES A CALL: it is a meter read, not a pure check", () => {

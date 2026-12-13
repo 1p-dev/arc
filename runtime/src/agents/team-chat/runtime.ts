@@ -478,7 +478,9 @@ export function createAgentChatRuntime(
       ].some((value) => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null));
       if (
         hasRawHandOverArg &&
-        (context.outsideTurn || context.senderOrigin.sessionRefused === true || context.senderOrigin.unreadable === true)
+        (context.outsideTurn ||
+          context.senderOrigin.sessionRefused === true ||
+          context.senderOrigin.unreadable === true)
       ) {
         return jsonResult({
           status: "forbidden",

@@ -30,7 +30,11 @@ function sendError(respond: (ok: boolean, payload?: unknown) => void, err: unkno
 
 export { ensureMatrixCryptoRuntime };
 
-export async function handleVerifyRecoveryKey({ params, respond, client }: GatewayRequestHandlerOptions): Promise<void> {
+export async function handleVerifyRecoveryKey({
+  params,
+  respond,
+  client,
+}: GatewayRequestHandlerOptions): Promise<void> {
   if (!requireAdminScope(client, respond)) {
     return;
   }
