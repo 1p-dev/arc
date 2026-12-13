@@ -251,7 +251,7 @@ describe("Live arc answer -> operator chat -> teammate send -> harness start", (
 
     const mai = answerTurn(answer);
     expect(mai.turn.origin).toBe("api");
-    expect(resolveOperatorDeviceDenial({ sessionKey: MAI, runId: mai.runId, turnAct: true })).toBe("passed-on");
+    expect(resolveOperatorDeviceDenial({ sessionKey: MAI, runId: mai.runId, turnAct: true })).toBe("outside-entry");
     const ops = teammateTurn(mai, MAI, OPS);
     expect(resolveOperatorDeviceDenial({ sessionKey: OPS, runId: ops.runId, turnAct: true })).toBe("passed-on");
     expect(await harnessStart(OPS, ops.runId)).not.toBeNull();

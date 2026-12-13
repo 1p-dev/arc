@@ -49,7 +49,7 @@ const HELPER = "agent:builder:subagent:helper";
 
 type RunHandle = Parameters<typeof setActiveEmbeddedRun>[1];
 
-function runHandle(): RunHandle & { steered: unknown[] } {
+function runHandle(ownerTurn = true): RunHandle & { steered: unknown[] } {
   const steered: unknown[] = [];
   return {
     steered,
@@ -66,7 +66,7 @@ function runHandle(): RunHandle & { steered: unknown[] } {
     isStreaming: () => true,
     isCompacting: () => false,
     abort: () => {},
-    ownerTurn: true,
+    ownerTurn,
   };
 }
 
@@ -112,8 +112,20 @@ describe("a subagent announce into an inside running turn", () => {
     });
   }
 
-  it("control: a helper whose report is the operator's still steers into it", async () => {
-    const handle = runHandle();
+  it("queues a helper's operator-origin report behind a live owner turn (S5-27b)", async () => {
+    const handle = runHandle(true);
+    setActiveEmbeddedRun(SID, Object.assign(handle, { runId: "run-inside" }), REQUESTER, "builder");
+    const release = holdRunTurnOrigin("run-inside", { origin: "operator", passedOn: false }, REQUESTER);
+
+    expect(await announceFrom("operator")).toBe("queued");
+    expect(handle.steered).toEqual([]);
+    expect(state.queued).toHaveLength(1);
+    expect(state.queued[0]).toMatchObject({ sourceSessionKey: HELPER, sourceOrigin: "operator" });
+    release();
+  });
+
+  it("control: a helper whose report is the operator's still steers into a non-owner inside turn", async () => {
+    const handle = runHandle(false);
     setActiveEmbeddedRun(SID, Object.assign(handle, { runId: "run-inside" }), REQUESTER, "builder");
     const release = holdRunTurnOrigin("run-inside", { origin: "operator", passedOn: false }, REQUESTER);
 

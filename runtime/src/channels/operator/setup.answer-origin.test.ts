@@ -45,11 +45,7 @@ import {
   setOperatorOutboundSender,
   stopOperatorDeadlineTimer,
 } from "./registry.js";
-import {
-  installOperatorChatBridge,
-  type OperatorChatBridge,
-  operatorRequestTurnInput,
-} from "./request-entries.js";
+import { installOperatorChatBridge, type OperatorChatBridge, operatorRequestTurnInput } from "./request-entries.js";
 import { setupOperatorChannel, stopOperatorTimeoutSweep } from "./setup.js";
 
 type Delivered = Parameters<OperatorChatBridge["deliverTurn"]>[0];
@@ -60,6 +56,18 @@ const ASKING_CHAT = "agent:main:aa:operator-chat";
 let tmpDir: string;
 let delivered: Delivered[];
 let inboundClaimHandler: InboundClaimHandler | undefined;
+let uninstallBridge: (() => void) | undefined;
+
+function makeTelegramRespond() {
+  return {
+    reply: vi.fn(async () => {}),
+    editMessage: vi.fn(async () => {}),
+    editButtons: vi.fn(async () => {}),
+    clearButtons: vi.fn(async () => {}),
+    deleteMessage: vi.fn(async () => {}),
+    acknowledge: vi.fn(async () => {}),
+  };
+}
 
 function installChannel(config: {
   channels: Record<string, Array<Record<string, string>>>;
@@ -94,21 +102,31 @@ beforeEach(() => {
   clearPluginInteractiveHandlers();
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
-  registerMessagingNotificationChannels();
+  registerMessagingNotificationChannels({
+    getConfig: () => ({}) as never,
+    listPlugins: () => [],
+    send: async (params) => ({
+      ok: true,
+      accountId: params.accountId,
+      conversationId: params.to,
+      messageId: `msg-${params.channel}`,
+    }),
+  });
   mocks.readOperatorChannelConfig.mockReturnValue({});
-  installOperatorChatBridge({
+  uninstallBridge = installOperatorChatBridge({
     appendPassive: async () => {},
     deliverTurn: async (params) => {
       delivered.push(params);
     },
-    getChatTitle: () => "Main",
+    chatTitle: () => "Main",
   });
 });
 
 afterEach(() => {
   stopOperatorTimeoutSweep();
   stopOperatorDeadlineTimer();
-  installOperatorChatBridge(null);
+  uninstallBridge?.();
+  uninstallBridge = undefined;
   setOperatorOutboundSender(null);
   setOperatorConfigReader(null);
   clearCoreInteractiveHandlersForTests();
@@ -134,7 +152,7 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
       sessionKey: "agent:main:telegram:tg-main:direct:1001",
     }));
 
-    const { requestId } = await askOperator({
+    await askOperator({
       question: "Proceed with rollout?",
       options: ["Yes", "No"],
       source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
@@ -179,7 +197,7 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
     await dispatchPluginInteractiveHandler({
       channel: "telegram",
       data: `${OPERATOR_CHOICE_PREFIX}:${requestId}:0`,
-      interactionId: "cb-dm-1",
+      callbackId: "cb-dm-1",
       ctx: {
         accountId: "tg-main",
         callbackId: "cb-dm-1",
@@ -190,14 +208,7 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
         auth: { isAuthorizedSender: true },
         callbackMessage: { messageId: 10, chatId: "1001" },
       },
-      respond: {
-        reply: vi.fn(async () => {}),
-        editMessage: vi.fn(async () => {}),
-        editButtons: vi.fn(async () => {}),
-        clearButtons: vi.fn(async () => {}),
-        deleteMessage: vi.fn(async () => {}),
-        acknowledge: vi.fn(async () => {}),
-      },
+      respond: makeTelegramRespond(),
     });
 
     expect(delivered).toHaveLength(1);
@@ -279,7 +290,7 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
     await dispatchPluginInteractiveHandler({
       channel: "telegram",
       data: `${OPERATOR_CHOICE_PREFIX}:${second.requestId}:0`,
-      interactionId: "cb-grp-1",
+      callbackId: "cb-grp-1",
       ctx: {
         accountId: "tg-main",
         callbackId: "cb-grp-1",
@@ -290,14 +301,7 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
         auth: { isAuthorizedSender: true },
         callbackMessage: { messageId: 11, chatId: "-100999" },
       },
-      respond: {
-        reply: vi.fn(async () => {}),
-        editMessage: vi.fn(async () => {}),
-        editButtons: vi.fn(async () => {}),
-        clearButtons: vi.fn(async () => {}),
-        deleteMessage: vi.fn(async () => {}),
-        acknowledge: vi.fn(async () => {}),
-      },
+      respond: makeTelegramRespond(),
     });
     expect(delivered).toHaveLength(2);
     expect(delivered[1].input.origin).toBe("contact");

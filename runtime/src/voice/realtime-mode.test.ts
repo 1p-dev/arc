@@ -17,7 +17,9 @@ const { agentName, agentScope, instructions, operator, jail, cardFacts, timeZone
   agentName: { resolveAgentName: vi.fn(() => "Ada") },
   agentScope: { resolveAgentWorkspaceDir: vi.fn() },
   instructions: { readPresentInstructionScopes: vi.fn(), rendersInstructionHierarchy: vi.fn(() => true) },
-  operator: { withholdsOperatorFacts: vi.fn(() => false) },
+  operator: {
+    withholdsOperatorFacts: vi.fn((_params?: { telephonyTurn?: boolean; senderIsOwner?: boolean }) => false),
+  },
   jail: { isAgentJailed: vi.fn(() => false) },
   cardFacts: { readOperatorCardFacts: vi.fn() },
   timeZone: {
