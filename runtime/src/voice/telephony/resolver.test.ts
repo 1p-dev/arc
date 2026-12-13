@@ -194,7 +194,7 @@ describe("resolveTelephonyTurn: first turn", () => {
   it("refuses a phone call into a chat that already has a live call, rather than merging", async () => {
     const boundLine: PhoneLineRecord = {
       ...line,
-      bindings: [{ number: "+447700900555", chat: "main" }],
+      bindings: [{ number: "+447400123999", chat: "main" }],
     };
     const d = deps({
       hasActiveVoiceCall: vi.fn(() => true),
@@ -204,7 +204,7 @@ describe("resolveTelephonyTurn: first turn", () => {
     });
     const plan = await resolveTelephonyTurn({
       line: boundLine,
-      body: vapiBody({ call: { id: "vapi-3", customer: { number: "+447700900555" } } }),
+      body: vapiBody({ call: { id: "vapi-3", customer: { number: "+447400123999" } } }),
       deps: d,
     });
     expect(plan).toMatchObject({ kind: "refused", status: 409, code: "telephony_chat_busy" });
