@@ -29,7 +29,13 @@ type MinimalPlaywrightPage = {
   on?: (event: string, listener: (...args: unknown[]) => void) => unknown;
 };
 
+type MinimalElementHandle = {
+  dispatchEvent?: (type: string, eventInit?: Record<string, unknown>) => Promise<void>;
+  dispose?: () => Promise<void>;
+};
+
 type MinimalDispatchLocator = {
+  elementHandle?: (options?: { timeout?: number }) => Promise<MinimalElementHandle | null>;
   dispatchEvent?: (type: string, eventInit?: Record<string, unknown>, options?: { timeout?: number }) => Promise<void>;
 };
 
@@ -513,7 +519,10 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
     return { usedIsolatedWorld: false };
   }
   const locator = opts.locator as MinimalDispatchLocator | null | undefined;
-  if (!locator || typeof locator.dispatchEvent !== "function") {
+  if (
+    !locator ||
+    (typeof locator.elementHandle !== "function" && typeof locator.dispatchEvent !== "function")
+  ) {
     return { usedIsolatedWorld: false };
   }
 
@@ -554,8 +563,33 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
       return { usedIsolatedWorld: true, ok: false };
     }
 
+    // Playwright's `locator.dispatchEvent` times out on `aria-ref=eN` locators,
+    // whereas `locator.elementHandle()` resolves `aria-ref=` cleanly and
+    // `handle.dispatchEvent()` dispatches from Playwright's utility world
+    // (never touching main-world JS or `window`).
+    const dispatchViaLocator = async (): Promise<boolean> => {
+      if (typeof locator.elementHandle === "function") {
+        const handle = await locator.elementHandle({ timeout: opts.timeoutMs });
+        if (!handle || typeof handle.dispatchEvent !== "function") {
+          await handle?.dispose?.().catch(() => {});
+          return false;
+        }
+        try {
+          await handle.dispatchEvent(evName, { bubbles: true, composed: true });
+          return true;
+        } finally {
+          await handle.dispose?.().catch(() => {});
+        }
+      }
+      if (typeof locator.dispatchEvent === "function") {
+        await locator.dispatchEvent(evName, { bubbles: true, composed: true }, { timeout: opts.timeoutMs });
+        return true;
+      }
+      return false;
+    };
+
     const dispatched = await boundedStep(
-      locator.dispatchEvent(evName, { bubbles: true, composed: true }, { timeout: opts.timeoutMs }).then(() => true),
+      dispatchViaLocator(),
       opts.timeoutMs,
       "isolated secret tracker dispatch bridge",
     );

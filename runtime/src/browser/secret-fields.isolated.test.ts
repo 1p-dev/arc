@@ -116,32 +116,35 @@ describe("CDP isolated-world sticky secret tracker", () => {
     expect(page.addInitScript).toHaveBeenCalledTimes(1);
   });
 
-  it("evaluates locators via one-shot composed dispatchEvent in the isolated world and fails closed on timeout", async () => {
+  it("evaluates locators via elementHandle one-shot composed dispatchEvent in the isolated world and fails closed on timeout", async () => {
     const { page, evalResults } = createFakeCdpPage({ preExistingContext: true });
     await ensureIsolatedSecretTrackerOnPage(page);
 
     // Arm returns true, harvest returns { fired: true, value: { secret: true } }.
     evalResults.push(true, { fired: true, value: { secret: true } });
-    const dispatchEvent = vi.fn(async () => {});
+    const handleDispatch = vi.fn(async () => {});
+    const handleDispose = vi.fn(async () => {});
+    const elementHandle = vi.fn(async () => ({ dispatchEvent: handleDispatch, dispose: handleDispose }));
     const okRes = await evaluateLocatorInIsolatedWorld({
       page,
-      locator: { dispatchEvent },
+      locator: { elementHandle },
       fn: () => ({ secret: true }),
       arg: null,
       timeoutMs: 250,
     });
     expect(okRes).toEqual({ usedIsolatedWorld: true, ok: true, value: { secret: true } });
-    expect(dispatchEvent).toHaveBeenCalledWith(
-      expect.stringMatching(/^__arc_sf_[0-9a-f]{32}$/),
-      { bubbles: true, composed: true },
-      { timeout: 250 },
-    );
+    expect(elementHandle).toHaveBeenCalledWith({ timeout: 250 });
+    expect(handleDispatch).toHaveBeenCalledWith(expect.stringMatching(/^__arc_sf_[0-9a-f]{32}$/), {
+      bubbles: true,
+      composed: true,
+    });
+    expect(handleDispose).toHaveBeenCalledTimes(1);
 
-    // Timeout during dispatchEvent fails closed (ok: false, still usedIsolatedWorld: true).
+    // Timeout during elementHandle fails closed (ok: false, still usedIsolatedWorld: true).
     evalResults.push(true);
     const timeoutRes = await evaluateLocatorInIsolatedWorld({
       page,
-      locator: { dispatchEvent: () => new Promise<void>(() => {}) },
+      locator: { elementHandle: () => new Promise<null>(() => {}) },
       fn: () => ({ secret: false }),
       arg: null,
       timeoutMs: 25,

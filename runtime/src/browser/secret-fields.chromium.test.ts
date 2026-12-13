@@ -1126,9 +1126,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       }
     }, 30_000);
 
-    it(
-      "leaves zero tracker symbols on window and resists pre-planted Symbol.for(__arcSecretFieldsState__) poisoning",
-      async () => {
+    it("leaves zero tracker symbols on window and resists pre-planted Symbol.for(__arcSecretFieldsState__) poisoning", async () => {
       // 1. Clean page: after fill, Show, AI snapshot+probe, and ARIA snapshot, page window exposes zero tracker symbols.
       const cleanCard = await createPageViaPlaywright({
         cdpUrl,
