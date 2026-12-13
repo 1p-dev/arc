@@ -59,7 +59,12 @@ function triggerNames(workflow: Workflow): string[] {
 
 describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
   const text = readFileSync(PUBLIC_CI_PATH, "utf8");
+  const operativeText = text
+    .split("\n")
+    .filter((line) => !/^\s*#/.test(line))
+    .join("\n");
   const workflow = parse(text) as Workflow;
+  const serializedWorkflow = JSON.stringify(workflow);
   const jobs = Object.entries(workflow.jobs ?? {});
 
   it("parses cleanly as YAML with pull_request, push to main, and workflow_dispatch only", () => {
@@ -81,7 +86,8 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
       expect(job["runs-on"], id).toBe("ubuntu-24.04");
       expect(job["timeout-minutes"], id).toBeGreaterThan(0);
     }
-    expect(text).not.toMatch(/runs-on:\s*\[?\s*self-hosted|runner-host/);
+    expect(operativeText).not.toMatch(/self-hosted|runner-host/);
+    expect(serializedWorkflow).not.toMatch(/self-hosted|runner-host/);
   });
 
   it("guards automatic triggers to public repos while allowing workflow_dispatch and fork PRs", () => {
@@ -91,12 +97,13 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
       );
     }
     // Public fork PRs must be allowed on GitHub-hosted runners (gated by GitHub's approval setting).
-    expect(text).not.toContain("head.repo.full_name == github.repository");
+    expect(operativeText).not.toContain("head.repo.full_name == github.repository");
   });
 
   it("mirrors PR #1294 hardening: contents:read, persist-credentials:false, zero secrets, no script injection", () => {
     expect(workflow.permissions).toEqual({ contents: "read" });
-    expect(text).not.toMatch(/secrets\.|GITHUB_TOKEN|id-token|:\s*write\b/);
+    expect(operativeText).not.toMatch(/secrets\.|GITHUB_TOKEN|id-token|:\s*write\b/);
+    expect(serializedWorkflow).not.toMatch(/secrets\.|GITHUB_TOKEN|id-token|"write"/);
 
     for (const [id, job] of jobs) {
       const checkouts = (job.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@"));
