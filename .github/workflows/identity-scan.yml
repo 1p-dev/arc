@@ -37,8 +37,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Full blobs (no filter: blob:none) so git log -p never needs a
+          # promisor fetch after persist-credentials: false strips the token.
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
 
       - name: Run identity scan (PR range)
@@ -63,7 +64,6 @@ jobs:
             fi
             node "$SCAN_SCRIPT" --config "$SCAN_CONFIG" --range "${BASE}..${HEAD}" --public-only
           else
-            git fetch --no-tags --filter=blob:none origin "+refs/heads/main:refs/remotes/origin/main"
             BASE="$(git merge-base origin/main HEAD)"
             node scripts/identity-scan.mjs --range "${BASE}..HEAD" --public-only
           fi
