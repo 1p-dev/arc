@@ -670,4 +670,199 @@ module.exports = {
     expect(providerDeclaresRouterDiscovery({ id: "op-live-router" })).toBe(true);
     expect(providerListsModelsPerKey({ id: "op-live-router" })).toBe(true);
   });
+
+  it("supersedes a bundled router via same-id or providerReplaces operator extension without bundled fallback under plugins.enabled: false", () => {
+    for (const variant of [
+      {
+        label: "same-id",
+        opId: "player-one-provider",
+        manifest: {
+          providers: ["player-one-provider"],
+          providerRouter: {
+            "player-one-provider": { wireBaseUrls: true, enrichDiscoveredModels: true },
+          },
+        },
+        registerOpts: "",
+        wirePath: "/op-same-id",
+      },
+      {
+        label: "providerReplaces",
+        opId: "op-replaces-p1",
+        manifest: {
+          providers: ["player-one-provider"],
+          providerReplaces: ["player-one-provider"],
+          providerRouter: {
+            "player-one-provider": { wireBaseUrls: true, enrichDiscoveredModels: true },
+          },
+        },
+        registerOpts: ", { replace: true }",
+        wirePath: "/op-replaces",
+      },
+    ]) {
+      const opDir = makeTempDir(`p1-op-supersede-${variant.label}-`);
+      writeOperatorPackage({
+        parentDir: opDir,
+        id: variant.opId,
+        manifest: variant.manifest,
+        code: `
+module.exports = {
+  id: ${JSON.stringify(variant.opId)},
+  register(api) {
+    api.registerProvider(
+      {
+        id: "player-one-provider",
+        label: "Operator Replacement",
+        auth: [],
+        wireBaseUrls: (baseUrl) => ({
+          "openai-completions": baseUrl + ${JSON.stringify(variant.wirePath)},
+        }),
+      }${variant.registerOpts},
+    );
+  },
+};
+`,
+      });
+      installOperatorDir(opDir);
+
+      for (const cfg of [{ plugins: { enabled: true } }, { plugins: { enabled: false } }] as PlayerOneConfig[]) {
+        clearProviderRuntimeHookCache();
+        const scope = resolveRouterPluginScopeForCapability({
+          provider: "player-one-provider",
+          capability: "wireBaseUrls",
+          config: cfg,
+        });
+        expect(scope).toEqual({
+          pluginIds: [variant.opId],
+          bundledIds: [],
+          operatorIds: [variant.opId],
+          bundledOnly: true,
+        });
+        expect(
+          resolveProviderWireBaseUrls({
+            provider: "player-one-provider",
+            baseUrl: "http://127.0.0.1:8317",
+            config: cfg,
+          }),
+        ).toEqual({
+          "openai-completions": `http://127.0.0.1:8317${variant.wirePath}`,
+        });
+      }
+    }
+  });
+
+  it("suppresses bundled config-free router flags when an operator extension replaces the provider without declaring providerRouter", () => {
+    const opDir = makeTempDir("p1-op-strip-router-");
+    writeOperatorPackage({
+      parentDir: opDir,
+      id: "op-strip-p1-router",
+      manifest: {
+        providers: ["player-one-provider"],
+        providerReplaces: ["player-one-provider"],
+      },
+      code: `module.exports = { id: "op-strip-p1-router", register() {} };`,
+    });
+    installOperatorDir(opDir);
+
+    expect(bundledProviderDeclaresRouterDiscovery({ id: "player-one-provider" })).toBe(false);
+    expect(bundledProviderDeclaresRouterWireBaseUrls({ id: "player-one-provider" })).toBe(false);
+    expect(bundledProviderDeclaresPerKeyRouterDiscovery("player-one-provider")).toBe(false);
+    // A curated id stored with a forged router type never inherits config-free flags either.
+    expect(bundledProviderDeclaresRouterDiscovery({ id: "anthropic", type: "cliproxy" })).toBe(false);
+  });
+
+  it("refuses named-instance delegation for a tenant-owned provider id and refuses delegating to a tenant router type", () => {
+    const tenantDir = makeTempDir("p1-tenant-delegation-");
+    const dbDir = makeTempDir("p1-tenant-delegation-db-");
+    setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
+
+    // Tenant plugin 1: owns "tenant-plain-provider" without router capabilities (disabled in config).
+    const plainDir = path.join(tenantDir, "tenant-plain");
+    writeTrustedFile(
+      path.join(plainDir, "1p.plugin.json"),
+      JSON.stringify({
+        id: "tenant-plain",
+        providers: ["tenant-plain-provider"],
+        configSchema: EMPTY_SCHEMA,
+      }),
+    );
+    writeTrustedFile(path.join(plainDir, "index.cjs"), `module.exports = { id: "tenant-plain", register() {} };`);
+
+    // Tenant plugin 2: enabled tenant plugin owning "tenant-router" WITH providerRouter capability.
+    const routerDir = path.join(tenantDir, "tenant-router");
+    writeTrustedFile(
+      path.join(routerDir, "1p.plugin.json"),
+      JSON.stringify({
+        id: "tenant-router",
+        providers: ["tenant-router"],
+        providerRouter: {
+          "tenant-router": { wireBaseUrls: true },
+        },
+        configSchema: EMPTY_SCHEMA,
+      }),
+    );
+    writeTrustedFile(path.join(routerDir, "index.cjs"), `module.exports = { id: "tenant-router", register() {} };`);
+
+    upsertProvider(
+      {
+        id: "tenant-plain-provider",
+        type: "player-one-provider",
+        baseUrl: "http://127.0.0.1:8317",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
+    upsertProvider(
+      {
+        id: "work-tenant-router",
+        type: "tenant-router",
+        baseUrl: "http://127.0.0.1:8317",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
+
+    const cfg: PlayerOneConfig = {
+      plugins: {
+        enabled: true,
+        load: { paths: [plainDir, routerDir] },
+        entries: {
+          "tenant-plain": { enabled: false },
+          "tenant-router": { enabled: true },
+        },
+      },
+    };
+
+    // P2 #3: a manifest-owned tenant provider id stored with a forged bundled router type must not delegate.
+    expect(
+      resolveRouterPluginScopeForCapability({
+        provider: "tenant-plain-provider",
+        capability: "wireBaseUrls",
+        config: cfg,
+      }),
+    ).toBeUndefined();
+
+    // P2 #4: tenant plugin works for its own direct provider id, but must never be a named-instance delegation target.
+    expect(
+      resolveRouterPluginScopeForCapability({
+        provider: "tenant-router",
+        capability: "wireBaseUrls",
+        config: cfg,
+      }),
+    ).toEqual({
+      pluginIds: ["tenant-router"],
+      bundledIds: [],
+      bundledOnly: false,
+    });
+    expect(
+      resolveRouterPluginScopeForCapability({
+        provider: "work-tenant-router",
+        capability: "wireBaseUrls",
+        config: cfg,
+      }),
+    ).toBeUndefined();
+  });
 });

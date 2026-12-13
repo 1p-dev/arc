@@ -1,3 +1,4 @@
+import { curatedProviderFileId } from "../../catalog/curated-models.js";
 import { BUNDLED_PLUGIN_METADATA } from "../../plugins/bundled-plugin-metadata.js";
 import type { OperatorExtension } from "../../plugins/operator-extensions/load.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
@@ -81,11 +82,13 @@ function trustedRouterFlags(provider: string): ProviderRouterCapabilities | unde
   return undefined;
 }
 
-/** The record's own id, plus its stored type only for an unclaimed named instance. */
+/** The record's own id, plus its stored type only for an uncurated, unclaimed named instance. */
 function candidates(rec: RouterRecord): string[] {
   const id = normalize(rec.id);
   const type = normalize(rec.type);
-  return type && type !== id && !isProviderClaimedByBundledOrOperator(id) ? [id, type] : [id];
+  return type && type !== id && curatedProviderFileId(id) === undefined && !isProviderClaimedByBundledOrOperator(id)
+    ? [id, type]
+    : [id];
 }
 
 function declares(rec: RouterRecord, flag: keyof ProviderRouterCapabilities): boolean {
