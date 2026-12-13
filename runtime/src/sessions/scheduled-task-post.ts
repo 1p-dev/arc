@@ -87,7 +87,9 @@ export function readScheduledTaskPostRecord(value: unknown): ScheduledTaskPostRe
 
 function scheduledTaskSender(record: ScheduledTaskPostRecord): string {
   if (record.jobName) {
-    return record.jobId ? `Scheduled task "${record.jobName}" (job ${record.jobId})` : `Scheduled task "${record.jobName}"`;
+    return record.jobId
+      ? `Scheduled task "${record.jobName}" (job ${record.jobId})`
+      : `Scheduled task "${record.jobName}"`;
   }
   if (record.jobId) {
     return `Scheduled task (job ${record.jobId})`;

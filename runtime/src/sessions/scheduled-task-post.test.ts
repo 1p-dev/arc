@@ -314,7 +314,14 @@ describe("prepareScheduledTaskPostsForModel", () => {
       }) as unknown as AgentMessage;
 
     const sanitized = await sanitizeSessionHistory({
-      messages: [persisted, ownerTurn, reply(50_000), toolResult("call_50000"), reply(70_000), toolResult("call_70000")],
+      messages: [
+        persisted,
+        ownerTurn,
+        reply(50_000),
+        toolResult("call_50000"),
+        reply(70_000),
+        toolResult("call_70000"),
+      ],
       sessionManager: SessionManager.inMemory(),
       sessionId: "sess-cron-cache-compaction",
     });

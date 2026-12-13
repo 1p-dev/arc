@@ -436,7 +436,12 @@ describe("mergeConsecutiveUserMessages", () => {
   it("refuses to merge projected scheduled-task posts with owner turns or stamped system entries", () => {
     const scheduledPost = {
       role: "user",
-      content: [{ type: "text", text: "[Scheduled task output]\n<<<EXTERNAL_UNTRUSTED_CONTENT id=\"0123456789abcdef\">>>\nbody\n<<<END_EXTERNAL_UNTRUSTED_CONTENT id=\"0123456789abcdef\">>>" }],
+      content: [
+        {
+          type: "text",
+          text: '[Scheduled task output]\n<<<EXTERNAL_UNTRUSTED_CONTENT id="0123456789abcdef">>>\nbody\n<<<END_EXTERNAL_UNTRUSTED_CONTENT id="0123456789abcdef">>>',
+        },
+      ],
       [SCHEDULED_TASK_POST_WIRE_STAMP]: true,
     };
     const ownerTurn = { role: "user", content: [{ type: "text", text: "owner ask" }] };
