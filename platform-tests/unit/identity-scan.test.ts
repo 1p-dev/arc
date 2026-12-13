@@ -232,22 +232,35 @@ describe("identity-scan private external rules, masking, and --require-private-r
 });
 
 describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
-  it("refuses allowlist entries that omit a reason", () => {
-    const badCfg = path.join(repo, "bad-config.json");
-    fs.writeFileSync(
-      badCfg,
-      JSON.stringify({
-        version: 1,
-        rules: [],
-        allowlist: {
-          files: [{ glob: "docs/**" }],
+  it("refuses allowlist entries that omit a reason, have too-short reasons, or use unscoped patterns", () => {
+    const cases: Array<{ name: string; cfg: unknown; expected: string }> = [
+      {
+        name: "missing reason",
+        cfg: { version: 1, rules: [], allowlist: { files: [{ glob: "docs/**" }] } },
+        expected: "at least 8 characters",
+      },
+      {
+        name: "too-short reason",
+        cfg: { version: 1, rules: [], allowlist: { files: [{ glob: "docs/**", reason: "x" }] } },
+        expected: "at least 8 characters",
+      },
+      {
+        name: "unscoped allowlist pattern",
+        cfg: {
+          version: 1,
+          rules: [],
+          allowlist: { patterns: [{ pattern: ".*", reason: "attempt global wildcard bypass" }] },
         },
-      }),
-      "utf8",
-    );
-    const res = runScan(repo, ["--all", "--config", badCfg]);
-    expect(res.status).toBe(2);
-    expect(res.out).toContain('non-empty "reason"');
+        expected: 'non-empty "rules" array',
+      },
+    ];
+    for (const tc of cases) {
+      const badCfg = path.join(repo, `bad-${tc.name.replace(/\s+/g, "-")}.json`);
+      fs.writeFileSync(badCfg, JSON.stringify(tc.cfg), "utf8");
+      const res = runScan(repo, ["--all", "--config", badCfg]);
+      expect(res.status, tc.name).toBe(2);
+      expect(res.out, tc.name).toContain(tc.expected);
+    }
   });
 
   it("scopes allowlist.files to named rule IDs and limits identity-scan-ok to its own line", () => {
@@ -432,6 +445,92 @@ describe("pre-commit hook wiring for identity-scan", () => {
       env: gitEnv({ IDENTITY_SCAN_DISABLE: "1", IDENTITY_SCAN_RULES: "" }),
     });
     expect(bypassed.status, `${bypassed.stdout}${bypassed.stderr}`).toBe(0);
+  });
+
+  it("blocks review-1294 bypasses: bare ok pragma, private-rule ok pragma, long lines, renames, merges, empty private rules, case, and shared history blobs", () => {
+    const privDir = fs.mkdtempSync(path.join(os.tmpdir(), "identity-r1294-"));
+    const privFile = path.join(privDir, "priv.json");
+    const privHost = ["zz-private-host", "internal"].join(".");
+    fs.writeFileSync(
+      privFile,
+      JSON.stringify({
+        version: 1,
+        rules: [{ id: "priv-host", literals: [privHost], matchCommitMessages: true }],
+      }),
+      "utf8",
+    );
+
+    try {
+      const base = git(repo, ["rev-parse", "HEAD"]);
+
+      // P2-1: bare identity-scan-ok without reason fails; inline pragma never skips private rules.
+      writeRel(
+        repo,
+        "docs/p1.md",
+        `path = ${"/home/"}jdoe/a // identity-scan-ok\nhost ${privHost} // identity-scan-ok: attempting private bypass\n`,
+      );
+      git(repo, ["add", "docs/p1.md"]);
+      const p1 = runScan(repo, ["--staged", "--rules", privFile, "--json"]);
+      expect(p1.status).toBe(1);
+      const p1Rules = (JSON.parse(p1.stdout) as { findings: Array<{ ruleId: string }> }).findings.map((f) => f.ruleId);
+      expect(p1Rules).toContain("linux-home-path");
+      expect(p1Rules).toContain("priv-host");
+      git(repo, ["reset", "-q", "--hard", base]);
+      fs.rmSync(path.join(repo, "docs"), { recursive: true, force: true });
+
+      // P2-2: literal past 5,000 characters on a single line is still caught in --range and --all.
+      commitFile(repo, "docs/long.md", `${"x".repeat(5050)} ${privHost}\n`, "long line");
+      expect(runScan(repo, ["--range", `${base}..HEAD`, "--rules", privFile]).status).toBe(1);
+      expect(runScan(repo, ["--all", "--rules", privFile]).status).toBe(1);
+      git(repo, ["reset", "-q", "--hard", base]);
+
+      // P2-3: git mv from a privatePath to a public path is scanned in --range and --staged.
+      const beforeMove = commitFile(repo, "scripts/lib/hosts.sh", `host=${privHost}\n`, "private host file");
+      git(repo, ["mv", "scripts/lib/hosts.sh", "scripts/hosts.sh"]);
+      expect(runScan(repo, ["--staged", "--public-only", "--rules", privFile]).status).toBe(1);
+      git(repo, ["commit", "-q", "-m", "move private file to public path"]);
+      expect(runScan(repo, ["--range", `${beforeMove}..HEAD`, "--public-only", "--rules", privFile]).status).toBe(1);
+      git(repo, ["reset", "-q", "--hard", base]);
+
+      // P2-4: content added only in a merge commit is caught in --range.
+      git(repo, ["checkout", "-q", "-b", "side"]);
+      commitFile(repo, "side.txt", "clean side\n", "side branch");
+      git(repo, ["checkout", "-q", "main"]);
+      commitFile(repo, "main2.txt", "clean main\n", "main branch");
+      git(repo, ["merge", "-q", "--no-commit", "side"]);
+      writeRel(repo, "evil.md", `host ${privHost}\n`);
+      git(repo, ["add", "evil.md"]);
+      git(repo, ["commit", "-q", "-m", "merge side"]);
+      expect(runScan(repo, ["--range", `${base}..HEAD`, "--public-only", "--rules", privFile]).status).toBe(1);
+      git(repo, ["reset", "-q", "--hard", base]);
+      git(repo, ["branch", "-D", "side"]);
+
+      // P2-5: empty or non-array private rules fail closed (exit 2) under --require-private-rules.
+      const emptyFile = path.join(privDir, "empty.json");
+      fs.writeFileSync(emptyFile, "{}", "utf8");
+      expect(runScan(repo, ["--all", "--rules", emptyFile, "--require-private-rules"]).status).toBe(2);
+      fs.writeFileSync(emptyFile, '{"rules":{"id":"x"}}', "utf8");
+      expect(runScan(repo, ["--all", "--rules", emptyFile, "--require-private-rules"]).status).toBe(2);
+      fs.writeFileSync(emptyFile, '{"rules":[]}', "utf8");
+      expect(runScan(repo, ["--all", "--rules", emptyFile, "--require-private-rules"]).status).toBe(2);
+
+      // P3-1: private literals default to case-insensitive when caseInsensitive is omitted.
+      writeRel(repo, "docs/upper.md", `host ${privHost.toUpperCase()}\n`);
+      git(repo, ["add", "docs/upper.md"]);
+      expect(runScan(repo, ["--staged", "--rules", privFile]).status).toBe(1);
+      git(repo, ["reset", "-q", "--hard", base]);
+      fs.rmSync(path.join(repo, "docs"), { recursive: true, force: true });
+
+      // P2-7: identical blob committed under both a privatePath and a public path is still caught by --history --public-only.
+      const sharedContent = `host ${privHost}\n`;
+      writeRel(repo, ["engram", "dup.md"].join("/"), sharedContent);
+      writeRel(repo, "pub-dup.md", sharedContent);
+      git(repo, ["add", "-A"]);
+      git(repo, ["commit", "-q", "-m", "duplicate blob in private and public paths"]);
+      expect(runScan(repo, ["--history", "--public-only", "--rules", privFile]).status).toBe(1);
+    } finally {
+      fs.rmSync(privDir, { recursive: true, force: true });
+    }
   });
 
   it("flushes large --json output completely without truncating at pipe buffer size", () => {

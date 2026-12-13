@@ -322,7 +322,10 @@
         "arc-abcdef012345",
         "arc-deadbeef0000",
         "ops-000000000000",
+        "ops-abcdef012345",
         "arc-ui-000000000000",
+        "arc-ui-1a2b3c4d5e6f",
+        "arc-ui-abcdef012345",
         "arc-runtime-000000000000",
         "arc-trust-000000000000",
         "arc-platform-000000000000"

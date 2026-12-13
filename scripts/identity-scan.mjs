@@ -34,9 +34,12 @@ import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const MAX_LINE_LENGTH = 5000;
+const WINDOW_SIZE = 4096;
+const WINDOW_OVERLAP = 256;
 const MAX_BLOB_BYTES = 5 * 1024 * 1024;
 const BINARY_PROBE_BYTES = 8192;
+const MIN_REASON_LENGTH = 8;
+const INLINE_PRAGMA_RE = /identity-scan-ok:\s*\S.{7,}/i;
 
 const DEFAULT_SKIP_GLOBS = [
   "**/package-lock.json",
@@ -223,8 +226,10 @@ function validateReason(entry, context) {
   if (!entry || typeof entry !== "object") {
     throw new Error(`${context}: expected an object with a non-empty "reason"`);
   }
-  if (typeof entry.reason !== "string" || entry.reason.trim().length === 0) {
-    throw new Error(`${context}: every allowlist/skip entry must include a non-empty "reason"`);
+  if (typeof entry.reason !== "string" || entry.reason.trim().length < MIN_REASON_LENGTH) {
+    throw new Error(
+      `${context}: every allowlist/skip entry must include a "reason" of at least ${MIN_REASON_LENGTH} characters`,
+    );
   }
 }
 
@@ -248,7 +253,8 @@ function compileRule(raw, sourceName, isPrivate) {
     }
     const alternation = cleanLiterals.map(escapeRegex).join("|");
     const wrapped = raw.wordBoundary === false ? `(?:${alternation})` : `\\b(?:${alternation})\\b`;
-    const flags = raw.caseInsensitive ? "gi" : "g";
+    const caseInsensitive = raw.caseInsensitive !== undefined ? Boolean(raw.caseInsensitive) : isPrivate;
+    const flags = caseInsensitive ? "gi" : "g";
     re = new RegExp(wrapped, flags);
   } else if (typeof raw.pattern === "string" && raw.pattern.length > 0) {
     const rawFlags = typeof raw.flags === "string" ? raw.flags : "g";
@@ -333,9 +339,14 @@ function compileAllowlist(raw, sourceName) {
       if (typeof entry.pattern !== "string" || !entry.pattern) {
         throw new Error(`${sourceName}: allowlist.patterns[${i}] is missing "pattern"`);
       }
+      if (!Array.isArray(entry.rules) || entry.rules.length === 0) {
+        throw new Error(
+          `${sourceName}: allowlist.patterns[${i}] must specify a non-empty "rules" array to prevent global wildcard bypass`,
+        );
+      }
       compiled.patterns.push({
         re: new RegExp(entry.pattern, typeof entry.flags === "string" ? entry.flags : ""),
-        rules: Array.isArray(entry.rules) && entry.rules.length > 0 ? new Set(entry.rules) : null,
+        rules: new Set(entry.rules),
         reason: entry.reason.trim(),
       });
     }
@@ -479,9 +490,18 @@ function loadScanner(root, opts) {
     );
   }
 
+  let privateRuleCount = 0;
   for (const privPath of privateRuleFiles) {
     const rawPriv = JSON.parse(readFileSync(privPath, "utf8"));
+    if (!rawPriv || typeof rawPriv !== "object" || Array.isArray(rawPriv)) {
+      throw new Error(`${privPath}: private rules file must be a JSON object`);
+    }
+    if (!Array.isArray(rawPriv.rules)) {
+      throw new Error(`${privPath}: private rules file must define a "rules" array`);
+    }
+    const beforeCount = rules.length;
     addRules(rawPriv.rules, privPath, true);
+    privateRuleCount += rules.length - beforeCount;
     if (rawPriv.allowlist) {
       allowlist = mergeAllowlists(allowlist, compileAllowlist(rawPriv.allowlist, privPath));
     }
@@ -492,6 +512,10 @@ function loadScanner(root, opts) {
         privateGlobs.push(entry.glob.trim());
       }
     }
+  }
+
+  if (opts.requirePrivateRules && privateRuleCount === 0) {
+    throw new Error("private rules files compiled zero rules (--require-private-rules); refusing vacuous scan");
   }
 
   const skipRes = skipGlobs.map(globToRe);
@@ -525,12 +549,27 @@ function loadScanner(root, opts) {
   }
 
   function scanLine(rel, lineNo, text, targetKind = "file") {
-    if (!text || text.length > MAX_LINE_LENGTH) return [];
-    if (targetKind === "file" && /identity-scan-ok/i.test(text)) return [];
+    if (!text) return [];
+    const hasInlinePragma = targetKind === "file" && INLINE_PRAGMA_RE.test(text);
     const normRel = rel.replace(/\\/g, "/");
     const findings = [];
 
+    // Scan long lines in overlapping windows so literals hidden past 5,000 chars
+    // cannot bypass the scanner while keeping regex evaluation linear.
+    const windows = [];
+    if (text.length <= WINDOW_SIZE) {
+      windows.push({ offset: 0, slice: text });
+    } else {
+      const step = WINDOW_SIZE - WINDOW_OVERLAP;
+      for (let offset = 0; offset < text.length; offset += step) {
+        windows.push({ offset, slice: text.slice(offset, offset + WINDOW_SIZE) });
+        if (offset + WINDOW_SIZE >= text.length) break;
+      }
+    }
+
     for (const rule of rules) {
+      // Inline pragmas require a reason and never bypass private literal rules.
+      if (hasInlinePragma && !rule.isPrivate) continue;
       if (targetKind === "commit-message" && !rule.matchCommitMessages) continue;
       if (targetKind === "commit-author" && !rule.matchAuthorMeta) continue;
       if (targetKind === "file") {
@@ -538,31 +577,39 @@ function loadScanner(root, opts) {
         if (rule.excludePathRes && rule.excludePathRes.some((re) => re.test(normRel))) continue;
       }
 
-      rule.re.lastIndex = 0;
-      let match;
-      while ((match = rule.re.exec(text)) !== null) {
-        const value = rule.group > 0 ? match[rule.group] : match[0];
-        if (!value) {
-          if (match[0].length === 0) rule.re.lastIndex += 1;
-          continue;
+      const seenOffsets = windows.length > 1 ? new Set() : null;
+      for (const win of windows) {
+        rule.re.lastIndex = 0;
+        let match;
+        while ((match = rule.re.exec(win.slice)) !== null) {
+          const value = rule.group > 0 ? match[rule.group] : match[0];
+          if (!value) {
+            if (match[0].length === 0) rule.re.lastIndex += 1;
+            continue;
+          }
+          if (seenOffsets) {
+            const absPos = win.offset + match.index;
+            if (seenOffsets.has(absPos)) continue;
+            seenOffsets.add(absPos);
+          }
+          const checkVal = rule.excludeValuesCaseInsensitive ? value.toLowerCase() : value;
+          if (rule.excludeValues.has(checkVal)) continue;
+
+          const fp = fingerprint(normRel, rule.id, value);
+          if (isAllowlisted(normRel, rule.id, value, fp)) continue;
+
+          findings.push({
+            rel: normRel,
+            lineNo,
+            ruleId: rule.id,
+            category: rule.category,
+            label: rule.label,
+            value,
+            masked: rule.mask,
+            fp,
+            targetKind,
+          });
         }
-        const checkVal = rule.excludeValuesCaseInsensitive ? value.toLowerCase() : value;
-        if (rule.excludeValues.has(checkVal)) continue;
-
-        const fp = fingerprint(normRel, rule.id, value);
-        if (isAllowlisted(normRel, rule.id, value, fp)) continue;
-
-        findings.push({
-          rel: normRel,
-          lineNo,
-          ruleId: rule.id,
-          category: rule.category,
-          label: rule.label,
-          value,
-          masked: rule.mask,
-          fp,
-          targetKind,
-        });
       }
     }
 
@@ -608,7 +655,7 @@ function scanDiffText(diff, scanner, meta = {}) {
 }
 
 function scanStaged(root, scanner) {
-  const diff = git(["diff", "--cached", "-U0", "--no-color", "--diff-filter=ACMR"], root);
+  const diff = git(["diff", "--cached", "--no-renames", "-U0", "--no-color", "--diff-filter=ACMR"], root);
   const findings = scanDiffText(diff, scanner);
   return { findings, stats: { filesScanned: null, commitsScanned: 0, blobsScanned: 0 } };
 }
@@ -659,11 +706,34 @@ function scanCommitMeta(sha, authorLine, committerLine, body, scanner) {
 
 function scanRange(root, scanner, opts) {
   let diffLog;
+  let mergeDiffLog;
   try {
+    // Scan every non-merge commit individually (catches add-then-remove) with
+    // --no-renames so a file moved from a privatePath to a public path is scanned whole.
     diffLog = git(
       [
         "log",
         "--no-merges",
+        "--no-renames",
+        "-p",
+        "-U0",
+        "--no-color",
+        "--no-ext-diff",
+        "--diff-filter=ACMR",
+        "--format=%x00%H",
+        opts.range,
+        "--",
+      ],
+      root,
+    );
+    // Also scan merge commits against their first parent so lines introduced
+    // during merge conflict resolution cannot bypass the range check.
+    mergeDiffLog = git(
+      [
+        "log",
+        "--merges",
+        "--diff-merges=first-parent",
+        "--no-renames",
         "-p",
         "-U0",
         "--no-color",
@@ -680,17 +750,20 @@ function scanRange(root, scanner, opts) {
   }
 
   const findings = [];
-  const diffChunks = diffLog.split("\0").filter(Boolean);
-  for (const chunk of diffChunks) {
-    const nl = chunk.indexOf("\n");
-    const sha = (nl === -1 ? chunk : chunk.slice(0, nl)).trim();
-    const diff = nl === -1 ? "" : chunk.slice(nl + 1);
-    findings.push(...scanDiffText(diff, scanner, { commit: sha.slice(0, 12) }));
+  const seenCommits = new Set();
+  for (const logText of [diffLog, mergeDiffLog]) {
+    for (const chunk of logText.split("\0").filter(Boolean)) {
+      const nl = chunk.indexOf("\n");
+      const sha = (nl === -1 ? chunk : chunk.slice(0, nl)).trim();
+      seenCommits.add(sha);
+      const diff = nl === -1 ? "" : chunk.slice(nl + 1);
+      findings.push(...scanDiffText(diff, scanner, { commit: sha.slice(0, 12) }));
+    }
   }
 
-  let commitsScanned = diffChunks.length;
+  let commitsScanned = seenCommits.size;
   if (!opts.noMessages) {
-    const msgLog = git(["log", "--no-merges", "--format=%x00%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B", opts.range], root);
+    const msgLog = git(["log", "--format=%x00%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B", opts.range], root);
     const records = msgLog.split("\0").filter(Boolean);
     commitsScanned = Math.max(commitsScanned, records.length);
     for (const rec of records) {
@@ -750,20 +823,44 @@ function runStreamingCommits(root, spec, scanner) {
 function collectHistoryObjects(root, spec, scanner) {
   return new Promise((resolve, reject) => {
     const oidToPath = new Map();
-    const child = spawn("git", ["rev-list", "--objects", spec], {
-      cwd: root,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    // Walk raw diff entries across every commit (including root and merge commits)
+    // with --no-renames and NUL separation so a blob that appears at both a
+    // privatePath and a public path is still recorded under its public path.
+    const child = spawn(
+      "git",
+      ["log", "--root", "-m", "--no-renames", "--diff-filter=AM", "--raw", "--no-abbrev", "-z", "--format=", spec],
+      {
+        cwd: root,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
 
     let carry = "";
+    let pendingOid = null;
     let stderr = "";
-    const handleLine = (line) => {
-      if (!line) return;
-      const spaceIdx = line.indexOf(" ");
-      if (spaceIdx === -1) return; // commit OID (no path)
-      const oid = line.slice(0, spaceIdx);
-      const rel = line.slice(spaceIdx + 1);
-      if (!rel || oidToPath.has(oid)) return;
+
+    const handlePart = (part) => {
+      if (!part) return;
+      if (pendingOid === null) {
+        const trimmed = part.replace(/^\n+/, "");
+        if (!trimmed.startsWith(":")) return;
+        const fields = trimmed.split(" ");
+        if (fields.length < 5) return;
+        const newMode = fields[1];
+        const newOid = fields[3];
+        // Regular files only (skip submodules 160000 and trees 040000).
+        if (!newMode.startsWith("100") || /^0+$/.test(newOid)) {
+          pendingOid = "";
+        } else {
+          pendingOid = newOid;
+        }
+        return;
+      }
+
+      const oid = pendingOid;
+      pendingOid = null;
+      const rel = part;
+      if (!oid || !rel || oidToPath.has(oid)) return;
       if (scanner.shouldSkipFile(rel)) return;
       oidToPath.set(oid, rel);
     };
@@ -771,9 +868,9 @@ function collectHistoryObjects(root, spec, scanner) {
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       const combined = carry + chunk;
-      const lines = combined.split("\n");
-      carry = lines.pop() ?? "";
-      for (const line of lines) handleLine(line);
+      const parts = combined.split("\0");
+      carry = parts.pop() ?? "";
+      for (const part of parts) handlePart(part);
     });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk) => {
@@ -782,10 +879,10 @@ function collectHistoryObjects(root, spec, scanner) {
     child.on("error", reject);
     child.on("close", (code) => {
       if (code !== 0) {
-        reject(new Error(`git rev-list failed for "${spec}": ${stderr.trim().split("\n")[0]}`));
+        reject(new Error(`git log --raw failed for "${spec}": ${stderr.trim().split("\n")[0]}`));
         return;
       }
-      handleLine(carry);
+      handlePart(carry);
       resolve(oidToPath);
     });
   });
