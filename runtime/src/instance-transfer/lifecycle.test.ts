@@ -262,6 +262,110 @@ it("honours operator env overrides for per-peer and global concurrency caps and 
     }
   }
 });
+
+it("delivers three slow sets from one peer past five busy touches under the per-peer concurrency cap", async () => {
+  const { a, b } = await setup();
+  const makeFiles = (prefix: string) =>
+    Object.fromEntries(Array.from({ length: LIMITS.concurrency }, (_, i) => [`${prefix}-${i}.txt`, `${prefix}-${i}`]));
+  const set1 = await offer(a, b, makeFiles("s1"));
+  const set2 = await offer(a, b, makeFiles("s2"));
+  const set3 = await offer(a, b, makeFiles("s3"));
+
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let held = 0;
+  const open = a.ports.openSource.bind(a.ports);
+  a.ports.openSource = async (ref) => {
+    if (ref.startsWith("s1-") || ref.startsWith("s2-")) {
+      held++;
+      await gate;
+    }
+    return open(ref);
+  };
+
+  try {
+    await b.component.accept({ fromPeerId: a.id, offer: set1, purpose: PURPOSE, destination: b.destination });
+    await b.component.accept({ fromPeerId: a.id, offer: set2, purpose: PURPOSE, destination: b.destination });
+    await vi.waitFor(() => expect(held).toBe(LIMITS.peerConcurrency), { timeout: 10_000 });
+
+    await b.component.accept({ fromPeerId: a.id, offer: set3, purpose: PURPOSE, destination: b.destination });
+    await vi.waitFor(
+      () => {
+        const status = b.component.status(set3.setId);
+        expect(status?.state).toBe("offered");
+        expect(status?.files).toHaveLength(LIMITS.concurrency);
+        expect(status?.files.every((file) => file.reason === "busy")).toBe(true);
+      },
+      { timeout: 10_000 },
+    );
+
+    const extraTouches = LIMITS.attempts + 2;
+    for (let i = 0; i < extraTouches; i++) {
+      b.advance();
+      await b.component.touch();
+      expect(b.component.status(set3.setId)?.state).toBe("offered");
+    }
+    const set3FileRequests = a.requests.filter((r) => r.path.includes(`/${set3.setId}/f/`)).length;
+    expect(set3FileRequests).toBeGreaterThanOrEqual((extraTouches + 1) * LIMITS.concurrency);
+  } finally {
+    release();
+  }
+
+  await vi.waitFor(
+    () => {
+      expect(b.component.status(set1.setId)?.state).toBe("arrived");
+      expect(b.component.status(set2.setId)?.state).toBe("arrived");
+    },
+    { timeout: 10_000 },
+  );
+  b.advance();
+  await b.component.touch();
+
+  for (const [prefix, set] of [
+    ["s1", set1],
+    ["s2", set2],
+    ["s3", set3],
+  ] as const) {
+    expect(b.component.status(set.setId)).toMatchObject({
+      state: "arrived",
+      filesDone: LIMITS.concurrency,
+      filesFailed: 0,
+      receipt: "confirmed",
+    });
+    for (let i = 0; i < LIMITS.concurrency; i++) {
+      expect(await fsp.readFile(path.join(b.destination, `${prefix}-${i}.txt`), "utf8")).toBe(`${prefix}-${i}`);
+    }
+  }
+});
+
+it("still expires a set when the sender answers busy past the offer TTL", async () => {
+  const { a, b } = await setup();
+  const value = await offer(a, b, { file: "bytes" });
+  a.onRequest = (req, res) => {
+    if (!req.url?.includes("/f/")) {
+      return false;
+    }
+    res.writeHead(429, { "content-type": "application/json", "retry-after": "1" });
+    res.end('{"error":"busy"}');
+    return true;
+  };
+  await accept(b, a, value);
+  for (let i = 0; i < LIMITS.attempts + 1; i++) {
+    b.advance();
+    await b.component.touch();
+    expect(b.component.status(value.setId)?.state).toBe("offered");
+  }
+  b.advance(LIMITS.ttlMs + 1);
+  await b.component.touch();
+  expect(b.component.status(value.setId)).toMatchObject({
+    state: "failed",
+    reason: "expired",
+    filesFailed: 1,
+  });
+});
+
 it("preserves completed transfers when cancellation is requested later", async () => {
   const { a, b } = await setup();
   const value = await offer(a, b, { file: randomBytes(LIMITS.chunkBytes * 8) });
