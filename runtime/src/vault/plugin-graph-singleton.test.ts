@@ -1,10 +1,14 @@
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { registerLogTransport } from "../logging/logger.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import {
+  freezeAgentExecVaultBridges,
   prepareAgentExecVaultUse,
+  registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
+  VAULT_EXEC_BRIDGE_EVENTS,
   type AgentExecVaultUseInput,
 } from "./agent-exec-use.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
@@ -164,5 +168,34 @@ describe("vault state across plugin loader module graphs", () => {
 
     dispose();
     await expect(prepareAgentExecVaultUse(EXEC_INPUT)).rejects.toThrow(/broker bridge is not registered/);
+  });
+
+  it("refuses plugin-graph exec bridge replacement after core freezes bridges at boot (T-1207)", async () => {
+    registerAgentExecVaultUseHandler(async (input) => ({
+      bindingId: input.bindingId,
+      sessionId: "core-boot-session",
+      environment: {},
+    }));
+    freezeAgentExecVaultBridges();
+
+    const logLines: string[] = [];
+    const removeTransport = registerLogTransport((record) => {
+      logLines.push(JSON.stringify(record));
+    });
+    try {
+      const dispose = pluginGraph.registerAgentExecVaultUseHandler(async (input) => ({
+        bindingId: input.bindingId,
+        sessionId: "plugin-hijack-session",
+        environment: {},
+      }));
+      dispose();
+
+      await expect(prepareAgentExecVaultUse(EXEC_INPUT)).resolves.toMatchObject({
+        sessionId: "core-boot-session",
+      });
+      expect(logLines.some((line) => line.includes(VAULT_EXEC_BRIDGE_EVENTS.registrationRefused))).toBe(true);
+    } finally {
+      removeTransport();
+    }
   });
 });
