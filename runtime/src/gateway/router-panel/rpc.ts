@@ -8,9 +8,13 @@
  * - `routers.panel.nameAccounts`: Arc names the router's unnamed accounts (A-1201-12); the operator's dialog on the
  *   router window is the confirm.
  * - `routers.panel.sync`: Operator-only forced discovery & management sync for one router (T-1203).
+ * - `routers.panel.rotateClientKey`: Operator-only zero-401 in-place rotation for an Arc-minted router client key (T-1212).
  */
 
 import type { RouterNamingResult } from "../../agents/auth-profiles/adapter-naming.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
+import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
+import { normalizeCliProxyBaseUrl } from "../../agents/providers/cliproxy-wire.js";
 import {
   providerDiscoveryAuthFailure,
   syncRouterProviderDiscoveryNow,
@@ -23,12 +27,15 @@ import {
 } from "../../agents/providers/router-sync-failure.js";
 import { getProvider, upsertProvider, type ProviderRecord } from "../../agents/providers/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { routerMintedClientKeyExists } from "../../vault/provider-credentials.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { resolveRouterOrigin, ROUTER_PANEL_PATH_PREFIX } from "../router-origin.js";
 import { isOperatorCaller } from "../server-methods/agent-config-writer.js";
+import { readCliProxyClientKeyKind, type CliProxyClientKeyKind } from "../server-methods/providers-router-replace.js";
 import type { GatewayClient, GatewayRequestHandlers } from "../server-methods/types.js";
 import { readRouterAccounts, type RouterAccountsView } from "./accounts.js";
+import { routerManagementWriteRoot } from "./client-key.js";
 import {
   DEFAULT_PINNED_MANAGEMENT_CENTER_SHA256,
   hasRouterAutoNamingConsent,
@@ -42,6 +49,11 @@ import {
   withRouterPanelMeta,
 } from "./config.js";
 import { linkRouterManagementKey } from "./link.js";
+import {
+  rotateRouterMintedClientKeyInPlace,
+  type RotateMintedClientKeyParams,
+  type RotateMintedClientKeyResult,
+} from "./rotate-client-key.js";
 import { forgetRouterPanelSessions, mintRouterSigninCode } from "./signin.js";
 import {
   type RouterManagementKeyCheck,
@@ -114,6 +126,10 @@ export interface RouterPanelStatusResponse {
    * read the management API with the linked one. Absent when a key is linked and its last read worked (or none ran yet).
    */
   syncFailure?: RouterSyncFailure;
+  /** Non-secret kind of stored client key (`minted` | `pasted` | `inline`), never decrypting Vault material (T-1212). */
+  clientKeyKind?: CliProxyClientKeyKind;
+  /** True when the operator can trigger one-click minted client-key rotation (`routers.panel.rotateClientKey`). */
+  canRotateMintedKey?: boolean;
 }
 
 export interface RouterPanelRpcDeps {
@@ -124,6 +140,13 @@ export interface RouterPanelRpcDeps {
   readAccounts?: (provider: string) => RouterAccountsView | undefined;
   nameAccounts?: (provider: string, params: { by: string }) => Promise<RouterNamingResult>;
   syncRouter?: (provider: string) => Promise<{ read: "ok" | "failed" } | void>;
+  readClientKeyKind?: (
+    providerId: string,
+    record: ProviderRecord | undefined,
+  ) => Promise<CliProxyClientKeyKind | undefined>;
+  mintedKeyExists?: (provider: string, label: string) => Promise<boolean>;
+  rotateMintedClientKey?: (params: RotateMintedClientKeyParams) => Promise<RotateMintedClientKeyResult>;
+  flushCachesAfterRotation?: () => Promise<void>;
   now?: () => number;
 }
 
@@ -147,7 +170,10 @@ function readInstanceIdParam(params: unknown): string | null {
 async function computeRouterPanelStatus(
   instanceId: string,
   deps: Required<
-    Pick<RouterPanelRpcDeps, "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts">
+    Pick<
+      RouterPanelRpcDeps,
+      "resolveRouterOrigin" | "getProvider" | "validateVaultItem" | "readAccounts" | "readClientKeyKind"
+    >
   >,
 ): Promise<RouterPanelStatusResponse> {
   const routerOrigin = deps.resolveRouterOrigin();
@@ -208,6 +234,14 @@ async function computeRouterPanelStatus(
   if (syncFailure) {
     status.syncFailure = syncFailure;
   }
+  try {
+    const keyKind = await deps.readClientKeyKind(instanceId, record);
+    if (keyKind) {
+      status.clientKeyKind = keyKind;
+    }
+  } catch {
+    // Non-fatal in isolated tests without an auth-profile store.
+  }
 
   if (meta?.managementKeyVaultItemId) {
     // Already linked: its provenance was checked when it was (an agent may have linked an owner-held item).
@@ -229,6 +263,15 @@ async function computeRouterPanelStatus(
         reasonDetail: validated.message,
       };
     }
+  }
+  if (
+    status.clientKeyKind === "minted" &&
+    status.managementKeyLinked &&
+    record.enabled &&
+    upstreamRoot &&
+    routerManagementWriteRoot(upstreamRoot)
+  ) {
+    status.canRotateMintedKey = true;
   }
 
   if (!record.enabled) {
@@ -279,6 +322,9 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
     validateVaultItem:
       deps.validateVaultItem ??
       ((itemId: string, check?: RouterManagementKeyCheck) => validateRouterManagementKeyVaultItem(itemId, {}, check)),
+    readClientKeyKind:
+      deps.readClientKeyKind ??
+      ((providerId: string, record: ProviderRecord | undefined) => readCliProxyClientKeyKind(providerId, record)),
     now: deps.now ?? (() => Date.now()),
   };
 
@@ -563,6 +609,123 @@ export function createRouterPanelRpcHandlers(deps: RouterPanelRpcDeps = {}): Gat
       const url = `${status.routerOrigin}${ROUTER_PANEL_PATH_PREFIX}${instanceId}/signin?code=${encodeURIComponent(code)}`;
       log.info(`evt=router_panel_signin_minted instanceId=${instanceId}`);
       respond(true, { url, expiresAt, routerOrigin: status.routerOrigin }, undefined);
+    },
+
+    "routers.panel.rotateClientKey": async ({ params, respond, client }) => {
+      if (!isAuthoritativeRouterOperator(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_MESSAGE));
+        return;
+      }
+      const instanceId = readInstanceIdParam(params);
+      if (!instanceId) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "invalid routers.panel.rotateClientKey params: valid instanceId required",
+          ),
+        );
+        return;
+      }
+      const record = resolvedDeps.getProvider(instanceId);
+      if (!record || !isCliProxyProviderRecord(record)) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `provider "${instanceId}" is not a CLIProxyAPI router`),
+        );
+        return;
+      }
+      if (!record.enabled) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "Enable this provider before rotating its client key."),
+        );
+        return;
+      }
+      const routerRoot = normalizeRouterUpstreamRootUrl(record.baseUrl);
+      const endpoint = normalizeCliProxyBaseUrl(record.baseUrl);
+      if (!routerRoot || !endpoint || !routerManagementWriteRoot(routerRoot)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "This router address must be https:// (or http:// to this computer) to rotate its Arc-managed client key.",
+          ),
+        );
+        return;
+      }
+      const managementKeyItemId = readRouterPanelMeta(record.meta)?.managementKeyVaultItemId;
+      if (!managementKeyItemId) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "Link this router's management key before rotating its Arc-managed client key.",
+          ),
+        );
+        return;
+      }
+      const validated = await resolvedDeps.validateVaultItem(managementKeyItemId, { mode: "linked" });
+      if (!validated.ok) {
+        const code =
+          validated.code === "locked" || validated.code === "unavailable"
+            ? ErrorCodes.UNAVAILABLE
+            : ErrorCodes.INVALID_REQUEST;
+        respond(false, undefined, errorShape(code, validated.message));
+        return;
+      }
+      const hasMintedKey = await (deps.mintedKeyExists ?? routerMintedClientKeyExists)(instanceId, "default");
+      if (!hasMintedKey) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            "This router uses a pasted client key, not an Arc-managed key. Use Change key or save the new key on the same router address to rotate it in place.",
+            { details: { code: "not_minted" } },
+          ),
+        );
+        return;
+      }
+      const flushCaches =
+        deps.flushCachesAfterRotation ??
+        (async () => {
+          clearRuntimeAuthProfileStoreSnapshots();
+          flushModelProviderCaches();
+          emitCatalogChanged("routers.panel.rotateClientKey");
+        });
+      const result = await (deps.rotateMintedClientKey ?? rotateRouterMintedClientKeyInPlace)({
+        provider: instanceId,
+        label: "default",
+        endpoint,
+        routerRoot,
+        managementKeyItemId: validated.item.id,
+        deps: { flushCaches },
+      });
+      if (!result.ok) {
+        const code = result.code === "vault_unavailable" ? ErrorCodes.UNAVAILABLE : ErrorCodes.INVALID_REQUEST;
+        respond(false, undefined, errorShape(code, result.message, { details: { code: result.code } }));
+        return;
+      }
+      const status = await computeRouterPanelStatus(instanceId, resolvedDeps);
+      log.info(`evt=router_panel_client_key_rotated instanceId=${instanceId} profileId=${result.profileId}`);
+      respond(
+        true,
+        {
+          ok: true,
+          rotated: true,
+          instanceId,
+          profileId: result.profileId,
+          oldKeyLine: result.oldKeyLine,
+          status,
+        },
+        undefined,
+      );
     },
   };
 }

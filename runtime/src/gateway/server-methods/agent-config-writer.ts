@@ -82,3 +82,25 @@ export function isOwnerOperatorCaller(client: GatewayClient | null | undefined):
   const scopes = client?.connect?.scopes;
   return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
 }
+
+/**
+ * True only for the runtime's own admin-scoped loopback `gateway-client` connection (used by
+ * in-process agent tools via `withLoopbackGateway`), excluding platform callers, local runtime
+ * capabilities, and non-owner Arc apps. Used alongside `isHeldRunOwnerTurn` so only a genuine
+ * in-process tool call can resolve its live run's server-held owner flag.
+ */
+export function isInternalLoopbackToolCaller(client: GatewayClient | null | undefined): boolean {
+  if (
+    !client?.connect?.client ||
+    client?.internal?.platformCaller ||
+    client?.internal?.localRuntimeCapability ||
+    appIsTheOperator(client) === false
+  ) {
+    return false;
+  }
+  if (normalizeGatewayClientId(client.connect.client.id) !== GATEWAY_CLIENT_IDS.GATEWAY_CLIENT) {
+    return false;
+  }
+  const scopes = client.connect.scopes;
+  return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}

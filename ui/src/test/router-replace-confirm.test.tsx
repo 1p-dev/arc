@@ -68,6 +68,7 @@ const EXISTING_PASTED = {
   existingProfileId: "cliproxy:default",
   existingBaseUrl: "http://127.0.0.1:8317",
   keyLabel: "Router key alpha",
+  clientKeyKind: "pasted",
   isMintedKey: false,
   managementKeyLinked: false,
   syncedAccountCount: 2,
@@ -80,6 +81,7 @@ const EXISTING_MINTED = {
   existingProfileId: "cliproxy:default",
   existingBaseUrl: "https://router.example.test",
   keyLabel: "Arc-managed key",
+  clientKeyKind: "minted",
   isMintedKey: true,
   managementKeyLinked: true,
   syncedAccountCount: 3,
@@ -103,7 +105,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
+describe("CLIProxyAPI same-address rotation & different-address replace confirmation (T-1212)", () => {
   it("formats the connected line with the router address", () => {
     expect(shortRouterAddress("http://127.0.0.1:8317/v1")).toBe("http://127.0.0.1:8317");
     expect(routerConnectedAccountName("CLIProxyAPI", "http://127.0.0.1:8317/v1")).toBe(
@@ -112,7 +114,70 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     expect(routerConnectedAccountName("CLIProxyAPI", undefined)).toBe("CLIProxyAPI");
   });
 
-  it("shows the replace confirm before capturing a key, and Keep existing makes zero writes", async () => {
+  it("rotates in place with no replace confirm when saving a new key for the same router address (incl. /v1 variant)", async () => {
+    const connectCalls: Array<Record<string, unknown>> = [];
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "providers.available") return { ok: true, payload: { providers: [CLIPROXY_ROW] } };
+      if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
+      if (method === "providers.get") return { ok: true, payload: { replaceConfirm: EXISTING_PASTED } };
+      if (method === "providers.connect") {
+        connectCalls.push(params);
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            rotated: true,
+            profileId: "cliproxy:default",
+            provider: "cliproxy",
+            baseUrl: "http://127.0.0.1:8317/v1",
+          },
+        };
+      }
+      if (method === "models.flushCaches") return { ok: true, payload: { ok: true } };
+      return { ok: true, payload: {} };
+    });
+
+    const onClose = vi.fn();
+    renderAddAccount(undefined, { onClose });
+
+    const card = await waitFor(() => cardOf("cliproxy"));
+    fireEvent.click(card);
+
+    // Pre-fills existing address and shows same-address rotation notice (no replace confirm!).
+    const addressInput = (await waitFor(() =>
+      screen.getByPlaceholderText("https://router.example.com"),
+    )) as HTMLInputElement;
+    expect(addressInput.value).toBe("http://127.0.0.1:8317");
+    expect(document.querySelector("[data-router-same-address-rotation]")).not.toBeNull();
+    expect(screen.queryByText(/Replace existing CLIProxyAPI connection\?/i)).toBeNull();
+
+    // Equivalent variant with `/v1/` still stays in same-address rotation mode.
+    fireEvent.change(addressInput, { target: { value: "http://127.0.0.1:8317/v1/" } });
+    expect(document.querySelector("[data-router-same-address-rotation]")).not.toBeNull();
+
+    const keyInput = screen.getByPlaceholderText("CLIProxyAPI client key");
+    fireEvent.change(keyInput, { target: { value: "cpa-fake-rotated-key" } }); // secret-scan-ok: test input
+    const consentBox = screen.getByRole("checkbox") as HTMLInputElement;
+    if (!consentBox.checked) fireEvent.click(consentBox);
+
+    const saveBtn = screen.getByRole("button", { name: "Save provider" });
+    await waitFor(() => expect(saveBtn).not.toBeDisabled());
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(connectCalls).toHaveLength(1);
+    });
+    expect(connectCalls[0]).not.toHaveProperty("acknowledgeReplace");
+    expect(screen.queryByText(/Replace existing CLIProxyAPI connection\?/i)).toBeNull();
+    await waitFor(
+      () => {
+        expect(onClose).toHaveBeenCalled();
+      },
+      { timeout: 4000 },
+    );
+  });
+
+  it("shows the replace confirm BEFORE capturing a key for a different router address, and Keep existing makes zero writes", async () => {
     mocks.request.mockImplementation(async (method: string) => {
       if (method === "providers.available") return { ok: true, payload: { providers: [CLIPROXY_ROW] } };
       if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
@@ -126,6 +191,17 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     const card = await waitFor(() => cardOf("cliproxy"));
     fireEvent.click(card);
 
+    const addressInput = await waitFor(() => screen.getByPlaceholderText("https://router.example.com"));
+    const keyInput = screen.getByPlaceholderText("CLIProxyAPI client key");
+    fireEvent.change(addressInput, { target: { value: "http://127.0.0.1:9417" } });
+    fireEvent.change(keyInput, { target: { value: "cpa-fake-different-router-key" } }); // secret-scan-ok: test input
+    const consentBox = screen.getByRole("checkbox") as HTMLInputElement;
+    if (!consentBox.checked) fireEvent.click(consentBox);
+
+    const saveBtn = screen.getByRole("button", { name: "Save provider" });
+    await waitFor(() => expect(saveBtn).not.toBeDisabled());
+    fireEvent.click(saveBtn);
+
     await waitFor(() => {
       expect(screen.getByText(/Replace existing CLIProxyAPI connection\?/i)).toBeTruthy();
     });
@@ -133,9 +209,8 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     expect(screen.getByText("Router key alpha")).toBeTruthy();
     expect(screen.getByText(/Default Pool, Work/)).toBeTruthy();
     expect(screen.getByText(/loses its places and billing settings/i)).toBeTruthy();
-    expect(screen.queryByText(/rotate: true/)).toBeNull();
-    // Key input is not mounted yet, nothing captured or started.
-    expect(screen.queryByPlaceholderText("CLIProxyAPI client key")).toBeNull();
+    expect(screen.getByText(/Change key/i)).toBeTruthy();
+    // Captured NOTHING into Vault before confirm!
     expect(mocks.vaultCreate).not.toHaveBeenCalled();
     expect(onConnectStart).not.toHaveBeenCalled();
 
@@ -148,11 +223,26 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     expect(mocks.request.mock.calls.some(([m]) => m === "providers.connect")).toBe(false);
   });
 
-  it("shows the Arc-managed key rotation pointer when the existing connection is minted", async () => {
-    mocks.request.mockImplementation(async (method: string) => {
+  it("offers one-click Arc-managed rotation on same address and shows the minted rotation hint on different address", async () => {
+    const rotateCalls: Array<Record<string, unknown>> = [];
+    mocks.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
       if (method === "providers.available") return { ok: true, payload: { providers: [CLIPROXY_ROW] } };
       if (method === "onboard.status") return { ok: true, payload: { providers: [] } };
       if (method === "providers.get") return { ok: true, payload: { replaceConfirm: EXISTING_MINTED } };
+      if (method === "routers.panel.rotateClientKey") {
+        rotateCalls.push(params);
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            rotated: true,
+            instanceId: "cliproxy",
+            profileId: "cliproxy:default",
+            oldKeyLine: "then removed the previous key from the router.",
+            status: { instanceId: "cliproxy", supported: true, enabled: true, hasBaseUrl: true, routerOriginConfigured: false, managementKeyLinked: true, defaultPinnedSha256: [], ready: false },
+          },
+        };
+      }
       return { ok: true, payload: {} };
     });
 
@@ -160,14 +250,28 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     const card = await waitFor(() => cardOf("cliproxy"));
     fireEvent.click(card);
 
+    const rotateBtn = await waitFor(() => screen.getByRole("button", { name: /Rotate Arc-managed key/i }));
+    expect(rotateBtn).toBeTruthy();
+
+    // Switching to a different router hides the inline rotate button and shows the minted hint on confirm.
+    const addressInput = screen.getByPlaceholderText("https://router.example.com");
+    fireEvent.change(addressInput, { target: { value: "https://other.example.test" } });
+    expect(screen.queryByRole("button", { name: /Rotate Arc-managed key/i })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("CLIProxyAPI client key"), { target: { value: "cpa-other-key" } }); // secret-scan-ok
+    const consentBox = screen.getByRole("checkbox") as HTMLInputElement;
+    if (!consentBox.checked) fireEvent.click(consentBox);
+    fireEvent.click(screen.getByRole("button", { name: "Save provider" }));
+
     await waitFor(() => {
       expect(screen.getByText("Arc-managed key")).toBeTruthy();
     });
+    expect(screen.getByText(/Rotate client key/i)).toBeTruthy();
     expect(screen.getByText(/rotate: true/)).toBeTruthy();
     expect(screen.getByText(/loses its places and billing settings/i)).toBeTruthy();
+    expect(rotateCalls).toHaveLength(0);
   });
 
-  it("replaces with acknowledgeReplace on Yes and names the router on the connected line", async () => {
+  it("replaces with acknowledgeReplace on Yes for a different router and names the router on the connected line", async () => {
     const connectCalls: Array<Record<string, unknown>> = [];
     mocks.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
       if (method === "providers.available") return { ok: true, payload: { providers: [CLIPROXY_ROW] } };
@@ -205,11 +309,6 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     const card = await waitFor(() => cardOf("cliproxy"));
     fireEvent.click(card);
 
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Replace connection/i })).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Replace connection/i }));
-
     const addressInput = await waitFor(() => screen.getByPlaceholderText("https://router.example.com"));
     const keyInput = screen.getByPlaceholderText("CLIProxyAPI client key");
     fireEvent.change(addressInput, { target: { value: "http://127.0.0.1:9417" } });
@@ -220,6 +319,12 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
     const saveBtn = screen.getByRole("button", { name: "Save provider" });
     await waitFor(() => expect(saveBtn).not.toBeDisabled());
     fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Replace connection/i })).toBeTruthy();
+    });
+    expect(mocks.vaultCreate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Replace connection/i }));
 
     await waitFor(() => {
       expect(connectCalls).toHaveLength(1);
@@ -264,7 +369,7 @@ describe("CLIProxyAPI replace confirmation and connected line (T-1212)", () => {
 
     const addressInput = await waitFor(() => screen.getByPlaceholderText("https://router.example.com"));
     const keyInput = screen.getByPlaceholderText("CLIProxyAPI client key");
-    fireEvent.change(addressInput, { target: { value: "http://127.0.0.1:8317" } });
+    fireEvent.change(addressInput, { target: { value: "http://127.0.0.1:9417" } });
     fireEvent.change(keyInput, { target: { value: "cpa-fake-raced-key" } }); // secret-scan-ok: test input
     const consentBox = screen.getByRole("checkbox") as HTMLInputElement;
     if (!consentBox.checked) fireEvent.click(consentBox);
