@@ -20,6 +20,7 @@ import {
   attachRetryBudgetRestore,
   createAttemptRetryBudgetCoordinator,
   isFastUpstreamTimeoutError,
+  isPreContentTransientNetworkError,
   wrapStreamFnPreContentTimeoutRetry,
 } from "./pre-content-timeout-retry.js";
 import {
@@ -952,5 +953,88 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
     } finally {
       harness.dispose();
     }
+  });
+
+  it("matches pre-content transient network/stream-drop errors while excluding HTTP statuses, ECONNREFUSED, and stall guards", () => {
+    for (const message of [
+      "Connection error.",
+      "LLM request failed: network connection error.",
+      "connect ECONNRESET",
+      "socket hang up",
+      "fetch failed",
+      "Anthropic stream ended before message_stop",
+      "Provider anthropic response ended without sending any chunks.",
+    ]) {
+      expect(isPreContentTransientNetworkError({ message }), message).toBe(true);
+    }
+
+    for (const message of [
+      formatProviderFirstContentStallMessage(180_000),
+      formatProviderStreamStallMessage(PROVIDER_STREAM_STALL_TIMEOUT_MS),
+      "connect ECONNREFUSED",
+      "429 Too Many Requests",
+      "401 Unauthorized",
+      "402 Payment Required",
+      "500 Internal Server Error",
+      "502 Bad Gateway",
+      "503 Service Unavailable",
+      "Request was aborted.",
+    ]) {
+      expect(isPreContentTransientNetworkError({ message }), message).toBe(false);
+    }
+  });
+
+  it("recovers on the same candidate during continueAgentRun after Connection error., ECONNRESET, and premature stream drop", async () => {
+    for (const errorMessage of ["Connection error.", "connect ECONNRESET", "Anthropic stream ended before message_stop"]) {
+      let callCount = 0;
+      const baseStreamFn = vi.fn<StreamFn>(() => {
+        callCount += 1;
+        if (callCount === 1) {
+          return makeErrorStream(errorMessage);
+        }
+        return makeTextStream(`RECOVERED:${errorMessage}`);
+      });
+
+      const harness = await createRealPiRetrySession({
+        baseStreamFn,
+        retrySettings: { enabled: true, maxRetries: 2, baseDelayMs: 1 },
+      });
+      try {
+        harness.session.agent.state.messages = [
+          {
+            role: "user",
+            content: [{ type: "text", text: "post-restart continuation turn" }],
+            timestamp: 1,
+          },
+        ];
+        await continueAgentRun(harness.session);
+        expect(baseStreamFn).toHaveBeenCalledTimes(2);
+        expect(harness.onRetry).toHaveBeenCalledOnce();
+        expect(harness.session.agent.state.messages.at(-1)).toMatchObject({
+          role: "assistant",
+          stopReason: "stop",
+          content: [{ type: "text", text: `RECOVERED:${errorMessage}` }],
+        });
+      } finally {
+        harness.dispose();
+      }
+    }
+  });
+
+  it("skips retrying when shouldSkipRetry reports inner loopback retries already exhausted", async () => {
+    const baseFn = vi.fn<StreamFn>(() => makeErrorStream("Connection error."));
+    const onRetry = vi.fn();
+    const wrapped = wrapStreamFnPreContentTimeoutRetry(baseFn, {
+      maxRetries: 2,
+      shouldSkipRetry: () => true,
+      sleep: vi.fn(async () => {}),
+      onRetry,
+    });
+
+    const stream = wrapped(TEST_MODEL, { messages: [] } as never, {});
+    const result = await stream.result();
+    expect(result.stopReason).toBe("error");
+    expect(baseFn).toHaveBeenCalledTimes(1);
+    expect(onRetry).not.toHaveBeenCalled();
   });
 });

@@ -927,16 +927,262 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     });
   });
 
-  it("rotates on timeout without cooling down the timed-out profile", async () => {
-    const { usageStats } = await runAutoPinnedRotationCase({
-      errorMessage: "request ended without sending any chunks",
-      sessionKey: "agent:test:timeout-no-cooldown",
-      runId: "run:timeout-no-cooldown",
+  it("rotates on timeout without cooling down the timed-out profile after exhausting its same-account retry", async () => {
+    runEmbeddedAttemptMock.mockReset();
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      runEmbeddedAttemptMock
+        .mockResolvedValueOnce(
+          makeAttempt({
+            assistantTexts: [],
+            lastAssistant: buildAssistant({
+              stopReason: "error",
+              errorMessage: "request ended without sending any chunks",
+            }),
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeAttempt({
+            assistantTexts: [],
+            lastAssistant: buildAssistant({
+              stopReason: "error",
+              errorMessage: "request ended without sending any chunks",
+            }),
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeAttempt({
+            assistantTexts: ["ok"],
+            lastAssistant: buildAssistant({
+              stopReason: "stop",
+              content: [{ type: "text", text: "ok" }],
+            }),
+          }),
+        );
+
+      await runAutoPinnedOpenAiTurn({
+        agentDir,
+        workspaceDir,
+        sessionKey: "agent:test:timeout-no-cooldown",
+        runId: "run:timeout-no-cooldown",
+      });
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(3);
+      const profiles = runEmbeddedAttemptMock.mock.calls.map(
+        (call) => (call[0] as { authProfileId?: string }).authProfileId,
+      );
+      expect(profiles).toEqual(["openai:p1", "openai:p1", "openai:p2"]);
+      const usageStats = await readUsageStats(agentDir);
+      expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
+      expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
+      expect(computeBackoffMock).not.toHaveBeenCalled();
+      expect(sleepWithAbortMock).not.toHaveBeenCalled();
     });
-    expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
-    expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
-    expect(computeBackoffMock).not.toHaveBeenCalled();
-    expect(sleepWithAbortMock).not.toHaveBeenCalled();
+  });
+
+  it("retries 408 and Connection error. on the same healthy account before rotating or falling back (T-1213)", async () => {
+    for (const errorMessage of ["408 Request timed out.", "Connection error."]) {
+      runEmbeddedAttemptMock.mockReset();
+      await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+        await writeAuthStore(agentDir);
+        mockFailedThenSuccessfulAttempt(errorMessage);
+
+        const result = await runAutoPinnedOpenAiTurn({
+          agentDir,
+          workspaceDir,
+          sessionKey: `agent:test:t1213-same-account:${errorMessage}`,
+          runId: `run:t1213-same-account:${errorMessage}`,
+        });
+
+        expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
+        const profiles = runEmbeddedAttemptMock.mock.calls.map(
+          (call) => (call[0] as { authProfileId?: string }).authProfileId,
+        );
+        expect(profiles).toEqual(["openai:p1", "openai:p1"]);
+        expect(result.meta.agentMeta?.provider).toBe("openai");
+        expect(result.meta.agentMeta?.model).toBe("mock-1");
+        expect(result.payloads?.[0]?.text).toBe("ok");
+        await expectProfileP2UsageUnchanged(agentDir);
+      });
+    }
+  });
+
+  it("rotates to sibling pool accounts on prompt-stage 408 after one same-account retry before falling back (T-1213)", async () => {
+    runEmbeddedAttemptMock.mockReset();
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      runEmbeddedAttemptMock
+        .mockResolvedValueOnce(makeAttempt({ promptError: Object.assign(new Error("408 Request timed out."), { status: 408 }) }))
+        .mockResolvedValueOnce(makeAttempt({ promptError: Object.assign(new Error("408 Request timed out."), { status: 408 }) }))
+        .mockResolvedValueOnce(
+          makeAttempt({
+            assistantTexts: ["ok-on-p2"],
+            lastAssistant: buildAssistant({
+              stopReason: "stop",
+              content: [{ type: "text", text: "ok-on-p2" }],
+            }),
+          }),
+        );
+
+      const result = await runAutoPinnedOpenAiTurn({
+        agentDir,
+        workspaceDir,
+        sessionKey: "agent:test:t1213-prompt-408",
+        runId: "run:t1213-prompt-408",
+      });
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(3);
+      const profiles = runEmbeddedAttemptMock.mock.calls.map(
+        (call) => (call[0] as { authProfileId?: string }).authProfileId,
+      );
+      expect(profiles).toEqual(["openai:p1", "openai:p1", "openai:p2"]);
+      expect(result.payloads?.[0]?.text).toBe("ok-on-p2");
+    });
+  });
+
+  it("does not double-retry the same account when preContentRetriesExhausted is already set (T-1213)", async () => {
+    runEmbeddedAttemptMock.mockReset();
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      runEmbeddedAttemptMock
+        .mockResolvedValueOnce(
+          makeAttempt({
+            assistantTexts: [],
+            preContentRetriesExhausted: true,
+            lastAssistant: buildAssistant({
+              stopReason: "error",
+              errorMessage: "Connection error.",
+            }),
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeAttempt({
+            assistantTexts: ["ok-on-p2"],
+            lastAssistant: buildAssistant({
+              stopReason: "stop",
+              content: [{ type: "text", text: "ok-on-p2" }],
+            }),
+          }),
+        );
+
+      const result = await runAutoPinnedOpenAiTurn({
+        agentDir,
+        workspaceDir,
+        sessionKey: "agent:test:t1213-no-double-retry",
+        runId: "run:t1213-no-double-retry",
+      });
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
+      const profiles = runEmbeddedAttemptMock.mock.calls.map(
+        (call) => (call[0] as { authProfileId?: string }).authProfileId,
+      );
+      expect(profiles).toEqual(["openai:p1", "openai:p2"]);
+      expect(result.payloads?.[0]?.text).toBe("ok-on-p2");
+    });
+  });
+
+  it("retries once on the sole non-cooling account before falling back to another model when siblings are cooling (T-1213)", async () => {
+    runEmbeddedAttemptMock.mockReset();
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      const authPath = path.join(agentDir, "auth-profiles.json");
+      await fs.writeFile(
+        authPath,
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "openai:p1": { type: "api_key", provider: "openai", key: "k1" },
+            "openai:p2": { type: "api_key", provider: "openai", key: "k2" },
+          },
+          usageStats: {
+            "openai:p2": { usageCooldownUntil: Date.now() + 60 * 60 * 1000, usageCooldownReason: "5h-limit" },
+          },
+        }),
+      );
+      runEmbeddedAttemptMock
+        .mockResolvedValueOnce(
+          makeAttempt({
+            assistantTexts: [],
+            lastAssistant: buildAssistant({ stopReason: "error", errorMessage: "Connection error." }),
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeAttempt({
+            assistantTexts: [],
+            lastAssistant: buildAssistant({ stopReason: "error", errorMessage: "Connection error." }),
+          }),
+        );
+
+      await expect(
+        runEmbeddedPiAgentInline({
+          sessionId: "session:test",
+          sessionKey: "agent:test:t1213-sole-account-exhausted",
+          sessionFile: path.join(workspaceDir, "session.jsonl"),
+          workspaceDir,
+          agentDir,
+          config: makeConfig(),
+          prompt: "hello",
+          provider: "openai",
+          model: "mock-1",
+          authProfileId: "openai:p1",
+          authProfileIdSource: "auto",
+          timeoutMs: 5_000,
+          runId: "run:t1213-sole-account-exhausted",
+        }),
+      ).rejects.toMatchObject({ reason: "timeout", status: 408 });
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
+      const profiles = runEmbeddedAttemptMock.mock.calls.map(
+        (call) => (call[0] as { authProfileId?: string }).authProfileId,
+      );
+      expect(profiles).toEqual(["openai:p1", "openai:p1"]);
+    });
+  });
+
+  it("does not retry a cooling probed account on 408 (T-1213)", async () => {
+    runEmbeddedAttemptMock.mockReset();
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      const authPath = path.join(agentDir, "auth-profiles.json");
+      await fs.writeFile(
+        authPath,
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "openai:p1": { type: "api_key", provider: "openai", key: "k1" },
+          },
+          usageStats: {
+            "openai:p1": { cooldownUntil: Date.now() + 60_000, failureCounts: { rate_limit: 1 } },
+          },
+        }),
+      );
+      runEmbeddedAttemptMock.mockResolvedValueOnce(
+        makeAttempt({
+          assistantTexts: [],
+          lastAssistant: buildAssistant({ stopReason: "error", errorMessage: "408 Request timed out." }),
+        }),
+      );
+
+      await expect(
+        runEmbeddedPiAgentInline({
+          sessionId: "session:test",
+          sessionKey: "agent:test:t1213-cooling-probe-no-retry",
+          sessionFile: path.join(workspaceDir, "session.jsonl"),
+          workspaceDir,
+          agentDir,
+          config: makeConfig(),
+          prompt: "hello",
+          provider: "openai",
+          model: "mock-1",
+          authProfileId: "openai:p1",
+          authProfileIdSource: "auto",
+          allowTransientCooldownProbe: true,
+          timeoutMs: 5_000,
+          runId: "run:t1213-cooling-probe-no-retry",
+        }),
+      ).rejects.toMatchObject({ reason: "timeout", status: 408 });
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
+      expect(runEmbeddedAttemptMock.mock.calls[0]?.[0]).toMatchObject({ skipPreContentRetry: true });
+    });
   });
 
   it("rotates on bare service unavailable without cooling down the profile", async () => {

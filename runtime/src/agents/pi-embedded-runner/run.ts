@@ -173,6 +173,7 @@ import { resolveGlobalLane, resolveSessionLane, turnClassForRun } from "./lanes.
 import { log } from "./logger.js";
 import { resolveModelAsync } from "./model.js";
 import { isOperatorRun } from "./operator-run.js";
+import { assistantMessageHasOutputOrToolCall } from "./pre-content-timeout-retry-policy.js";
 import { clearRunQueued, noteRunQueued } from "./queued-runs.js";
 import { refreshedSignInAuth } from "./refreshed-sign-in.js";
 import { runEmbeddedAttempt } from "./run/attempt.js";
@@ -1742,6 +1743,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   limitedThisRun: limitedProfiles,
                   unavailableThisRun: unavailableProfiles,
                   provider,
+                  modelId,
                 });
                 if (movedFrom) {
                   const moveCause =
@@ -2124,7 +2126,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     injected: Boolean(assessment.injected),
                     ...(failureTrace ? { failureTrace } : {}),
                   });
-                  if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
+                  if (
+                    (reported.genuineRateLimit ||
+                      (reported.failoverReason === "rate_limit" && reported.cooldownUntil !== undefined)) &&
+                    attemptProfileId &&
+                    !assessment.injected
+                  ) {
                     limitedProfiles.add(attemptProfileId);
                   }
                   if (reported.connectionUnreachable) {
@@ -2372,6 +2379,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }),
                   listedModelCost: effectiveModel.cost,
                   authProfileId: lastProfileId,
+                  skipPreContentRetry: Boolean(
+                    lastProfileId && isProfileUnavailableForModel(authStore, lastProfileId, modelId),
+                  ),
                   credentialType,
                   authProfileIdSource:
                     preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
@@ -3255,19 +3265,23 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     continue;
                   }
                   if (
+                    !aborted &&
+                    !timedOut &&
+                    !attempt.preContentRetriesExhausted &&
                     promptFailureVerdict.transientRetryable &&
                     attemptProfileId &&
-                    !transientRetriedProfiles.has(attemptProfileId)
+                    !transientRetriedProfiles.has(attemptProfileId) &&
+                    !isProfileUnavailableForModel(authStore, attemptProfileId, modelId)
                   ) {
-                    // 1 bounded in-place retry on transient 5xx preserves prompt cache before rotating accounts.
+                    // 1 bounded in-place retry on transient 5xx / 408 / network drop preserves prompt cache before rotating accounts.
+                    log.warn(
+                      `evt=transient_same_account_retry stage=prompt runId=${params.runId} ` +
+                        `provider=${provider}/${modelId} reason=${promptFailoverReason ?? "unknown"}`,
+                    );
                     transientRetriedProfiles.add(attemptProfileId);
                     continue;
                   }
-                  if (
-                    promptFailoverFailure &&
-                    promptFailoverReason !== "timeout" &&
-                    (await advanceAuthProfile(promptFailoverReason))
-                  ) {
+                  if (promptFailoverFailure && (await advanceAuthProfile(promptFailoverReason))) {
                     logPromptFailoverDecision("rotate_profile");
                     if (!promptOutboundError) {
                       await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
@@ -3445,13 +3459,22 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 }
                 if (
                   !aborted &&
+                  !timedOut &&
+                  !attempt.preContentRetriesExhausted &&
                   assistantFailureVerdict &&
                   !assistantFailureVerdict.rescued &&
                   assistantFailureVerdict.transientRetryable &&
                   attemptProfileId &&
-                  !transientRetriedProfiles.has(attemptProfileId)
+                  !transientRetriedProfiles.has(attemptProfileId) &&
+                  !isProfileUnavailableForModel(authStore, attemptProfileId, modelId) &&
+                  !assistantMessageHasOutputOrToolCall(lastAssistant)
                 ) {
-                  // 1 bounded in-place retry on transient 5xx preserves prompt cache before rotating accounts.
+                  // 1 bounded in-place retry on transient 5xx / 408 / network drop preserves prompt cache before rotating accounts.
+                  log.warn(
+                    `evt=transient_same_account_retry stage=assistant runId=${params.runId} ` +
+                      `provider=${activeErrorContext.provider}/${activeErrorContext.model} ` +
+                      `reason=${assistantFailoverReason ?? "unknown"}`,
+                  );
                   transientRetriedProfiles.add(attemptProfileId);
                   continue;
                 }
@@ -3827,6 +3850,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   limitedThisRun: limitedProfiles,
                   unavailableThisRun: unavailableProfiles,
                   provider,
+                  modelId,
                 });
                 await persistSessionLastTurn({
                   run: params,

@@ -13,6 +13,7 @@ import {
   eventEmitsOutputOrToolCall,
   FAST_UPSTREAM_TIMEOUT_BACKOFF_POLICY,
   isFastUpstreamTimeoutError,
+  isPreContentTransientNetworkError,
 } from "./pre-content-timeout-retry-policy.js";
 
 export {
@@ -25,6 +26,7 @@ export {
   FAST_UPSTREAM_TIMEOUT_BACKOFF_POLICY,
   isFastUpstreamTimeoutError,
   isHttp408TimeoutMessage,
+  isPreContentTransientNetworkError,
   type AttemptRetryBudgetCoordinator,
   type RetryBudgetLifecycleSessionLike,
   type RetryBudgetSettingsManagerLike,
@@ -85,6 +87,8 @@ export function wrapStreamFnPreContentTimeoutRetry(
     computeDelayMs?: (attempt: number) => number;
     sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
     onCallStart?: () => void;
+    /** Skip retrying when an inner wrapper (e.g., loopback connect retry) already exhausted retries for this call. */
+    shouldSkipRetry?: () => boolean;
     onRetry?: (event: PreContentTimeoutRetryEvent) => void;
     onRetryExhausted?: (event: PreContentTimeoutRetryExhaustedEvent) => void;
     onTimeoutAfterOutput?: (event: PreContentTimeoutAfterOutputEvent) => void;
@@ -139,15 +143,21 @@ export function wrapStreamFnPreContentTimeoutRetry(
         return "abort";
       }
       const emitted = failure.callEmitted || assistantMessageHasOutputOrToolCall(failure.assistantMessage);
-      const fastTimeout = isFastUpstreamTimeoutError({
-        error: failure.error,
-        message: failure.message,
-        elapsedMs: failure.elapsedMs,
-        maxElapsedMs,
-      });
+      const retryableFailure =
+        !opts.shouldSkipRetry?.() &&
+        (isFastUpstreamTimeoutError({
+          error: failure.error,
+          message: failure.message,
+          elapsedMs: failure.elapsedMs,
+          maxElapsedMs,
+        }) ||
+          isPreContentTransientNetworkError({
+            error: failure.error,
+            message: failure.message,
+          }));
 
       if (emitted) {
-        if (fastTimeout) {
+        if (retryableFailure) {
           notifySafely(() =>
             opts.onTimeoutAfterOutput?.({
               provider: model.provider,
@@ -160,7 +170,7 @@ export function wrapStreamFnPreContentTimeoutRetry(
         return "pass_through";
       }
 
-      if (!fastTimeout) {
+      if (!retryableFailure) {
         return "pass_through";
       }
 
