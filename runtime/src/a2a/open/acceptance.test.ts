@@ -36,7 +36,6 @@ import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import { buildA2aOpenCard } from "./card.js";
 import {
   A2A_OPEN_CONVERSATION_WINDOW_MS,
-  A2A_OPEN_PUBLICATION_SEND_WINDOW_MS,
   a2aOpenConversationBucket,
   a2aOpenConversationKeysForTests,
   a2aOpenFloodGuardFor,
@@ -877,7 +876,7 @@ describe("IPv6 /64 bucketing and per-publication caps (S1-15)", () => {
     expect(delivered).toHaveLength(deliveredBefore);
 
     // Still capped just before the minute elapses; open again once the window rolls.
-    clock += A2A_OPEN_PUBLICATION_SEND_WINDOW_MS - 1;
+    clock += 60_000 - 1;
     expect((await refusedPolitely({}, "203.0.113.6")).reason).toBe("too_many_messages");
     clock += 1;
     await accepted({}, "203.0.113.6");
