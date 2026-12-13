@@ -932,6 +932,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       creator       TEXT,
       auth          TEXT NOT NULL DEFAULT '{"mode":"path"}',
       enabled       INTEGER NOT NULL DEFAULT 1,
+      disabledReason TEXT,
       oneShot       INTEGER NOT NULL DEFAULT 0,
       contentTypes  TEXT NOT NULL DEFAULT '[]',
       maxBytes      INTEGER NOT NULL DEFAULT 1048576,
@@ -977,6 +978,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // (rclone spawned by the gateway). Rows written before the child path exists
   // carry NULL and are reconciled over the rc API exactly as they always were.
   migrateAddColumn(db, "sync_operations", "runner", "TEXT");
+  // Distinguish an explicit operator disable from a temporary hooks-off pause so
+  // boot/reload reconciles never re-enable an operator-disabled config webhook.
+  migrateAddColumn(db, "webhook_endpoints", "disabledReason", "TEXT");
   // "walk" pins this mount to the folder-by-folder listing after a recursive
   // one was stopped at the sync memory ceiling. NULL is the ordinary listing.
   migrateAddColumn(db, "workspace_mount_points", "listing", "TEXT");

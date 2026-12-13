@@ -45,6 +45,8 @@ export type WebhookAuth = {
 export const REVOKE_REASONS = ["one_shot_fired", "expired", "explicit", "run_terminated", "config_removed"] as const;
 export type WebhookRevokeReason = (typeof REVOKE_REASONS)[number];
 
+export type WebhookDisabledReason = "operator" | "hooks_disabled";
+
 export type WebhookEndpoint = {
   id: string;
   name: string;
@@ -55,6 +57,7 @@ export type WebhookEndpoint = {
   creator: string | null;
   auth: WebhookAuth;
   enabled: boolean;
+  disabledReason?: WebhookDisabledReason | null;
   oneShot: boolean;
   contentTypes: string[];
   maxBytes: number;
@@ -308,10 +311,15 @@ export function recordEndpointFireByName(
   }
 }
 
-export function setEndpointEnabled(id: string, enabled: boolean): boolean {
+export function setEndpointEnabled(
+  id: string,
+  enabled: boolean,
+  opts?: { reason?: WebhookDisabledReason },
+): boolean {
+  const disabledReason = enabled ? null : (opts?.reason ?? "operator");
   const res = getDb()
-    .prepare(`UPDATE webhook_endpoints SET enabled = ? WHERE id = ?`)
-    .run(...sqlParams(enabled ? 1 : 0, id));
+    .prepare(`UPDATE webhook_endpoints SET enabled = ?, disabledReason = ? WHERE id = ?`)
+    .run(...sqlParams(enabled ? 1 : 0, disabledReason, id));
   return Number(res.changes ?? 0) > 0;
 }
 
@@ -487,7 +495,7 @@ export function reconcileEndpoints(
 
 // ---------------------------------------------------------------------------
 
-const COLS = `id, name, kind, target, source, owner, creator, auth, enabled, oneShot,
+const COLS = `id, name, kind, target, source, owner, creator, auth, enabled, disabledReason, oneShot,
               contentTypes, maxBytes, ipAllowlist, createdAt, expiresAt, revokedAt,
               revokedReason, lastFiredAt, fireCount, lastError`;
 
@@ -501,6 +509,7 @@ type RawRow = {
   creator: string | null;
   auth: string;
   enabled: number;
+  disabledReason: string | null;
   oneShot: number;
   contentTypes: string;
   maxBytes: number;
@@ -514,6 +523,10 @@ type RawRow = {
   lastError: string | null;
 };
 
+function normalizeDisabledReason(value: string | null): WebhookDisabledReason | null {
+  return value === "operator" || value === "hooks_disabled" ? value : null;
+}
+
 function hydrate(row: RawRow): WebhookEndpoint {
   return {
     id: row.id,
@@ -525,6 +538,7 @@ function hydrate(row: RawRow): WebhookEndpoint {
     creator: row.creator,
     auth: normalizeAuth(safeJsonObject(row.auth) as WebhookAuth),
     enabled: row.enabled === 1,
+    disabledReason: normalizeDisabledReason(row.disabledReason),
     oneShot: row.oneShot === 1,
     contentTypes: safeJsonArray(row.contentTypes),
     maxBytes: row.maxBytes,
