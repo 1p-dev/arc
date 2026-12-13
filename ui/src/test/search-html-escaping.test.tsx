@@ -1,0 +1,147 @@
+/** @vitest-environment jsdom */
+
+import { render } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  hits: [] as Array<Record<string, unknown>>,
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({
+    enabled: false,
+    ready: true,
+    allProjects: true,
+    scopeProjectId: undefined,
+    selectedProjectId: undefined,
+    selectedProject: undefined,
+    setSelectedProjectId: vi.fn(),
+  }),
+}));
+
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+  useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: { prompts: [] } }),
+}));
+
+vi.mock("@/contexts/SessionContext", () => ({
+  useSession: () => ({ continueSession: vi.fn() }),
+  parseAgentIdFromKey: (key: string) => key.split(":")[0] ?? "",
+}));
+
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [{ id: "main", name: "Main", isDefault: true }],
+  useRecentSessions: () => ({ sessions: [], loading: false, refetch: vi.fn() }),
+  useInfiniteSessions: () => ({
+    sessions: [],
+    totalCount: 0,
+    loading: false,
+    loadingMore: false,
+    hasMore: false,
+    loadMore: vi.fn(),
+    refetch: vi.fn(),
+  }),
+}));
+
+vi.mock("@/gateway/jobsApi", () => ({
+  useJobList: () => ({ jobs: [] }),
+  useOperatorInbox: () => ({ messages: [] }),
+  useSearch: () => ({
+    results: { hits: state.hits, query: "refund", processingTimeMs: 1, estimatedTotalHits: state.hits.length },
+    loading: false,
+    error: null,
+  }),
+}));
+
+import { GatewayContext } from "@/gateway/store";
+import SearchPage from "@/pages/Search";
+
+const gateway = {
+  status: "connected",
+  request: vi.fn(async () => ({ ok: true, payload: {} })),
+  onStatus: vi.fn(() => () => undefined),
+  on: vi.fn(() => () => undefined),
+};
+
+function renderSearch(search: string) {
+  return render(
+    <GatewayContext.Provider value={gateway as never}>
+      <MemoryRouter initialEntries={[`/search${search}`]}>
+        <Routes>
+          <Route path="/search" element={<SearchPage />} />
+        </Routes>
+      </MemoryRouter>
+    </GatewayContext.Provider>,
+  );
+}
+
+describe("Search page HTML escaping", () => {
+  beforeEach(() => {
+    state.hits = [];
+  });
+
+  it("escapes HTML markup in public visitor chat titles and snippets while keeping <mark> highlights", () => {
+    const injectedTitle = 'Visitor <b id="pwn-title">bold</b> <form action="https://evil.example"><input name="x"></form> <mark>refund</mark>';
+    const injectedBody = 'Hello <img src="x" onerror="alert(1)" /><form id="pwn-form"><button>Go</button></form> <mark>refund</mark> please';
+
+    state.hits = [
+      {
+        id: "session_message:agent:support:public:1:l:1:c0",
+        type: "session_message",
+        source_id: "agent:support:public:1:l:1",
+        session_key: "agent:support:public:1",
+        session_title: injectedTitle,
+        title: injectedTitle,
+        body: injectedBody,
+        _formatted: {
+          session_title: injectedTitle,
+          title: injectedTitle,
+          body: injectedBody,
+        },
+        entry_id: "e1",
+        turn_no: 1,
+        message_role: "user",
+        speaker: "visitor",
+        public_chat: true,
+      },
+    ];
+
+    const { container: allView } = renderSearch("?q=refund");
+    expect(allView.querySelector("form#pwn-form")).toBeNull();
+    expect(allView.querySelector("form[action='https://evil.example']")).toBeNull();
+    expect(allView.querySelector("img")).toBeNull();
+    expect(allView.querySelector("b#pwn-title")).toBeNull();
+    expect(allView.querySelectorAll("mark").length).toBeGreaterThanOrEqual(2);
+    expect(allView.textContent).toContain('<form id="pwn-form">');
+    expect(allView.textContent).toContain("refund");
+
+    const { container: chatView } = renderSearch("?q=refund&scope=chats");
+    expect(chatView.querySelector("form#pwn-form")).toBeNull();
+    expect(chatView.querySelector("form[action='https://evil.example']")).toBeNull();
+    expect(chatView.querySelector("img")).toBeNull();
+    expect(chatView.querySelector("b#pwn-title")).toBeNull();
+    expect(chatView.querySelectorAll("mark").length).toBeGreaterThanOrEqual(2);
+    expect(chatView.textContent).toContain('<img src="x" onerror="alert(1)" />');
+  });
+
+  it("escapes literal <mark> tags when the hit has no _formatted snippet", () => {
+    state.hits = [
+      {
+        id: "workspace_file:ws-1:notes.md",
+        type: "workspace_file",
+        source_id: "ws-1:notes.md",
+        workspace_id: "ws-1",
+        title: "<mark>unformatted</mark> <script>alert(1)</script>",
+        body: "<mark>body</mark> <iframe src='https://evil.example'></iframe>",
+      },
+    ];
+
+    const { container } = renderSearch("?q=unformatted");
+    expect(container.querySelector("mark")).toBeNull();
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.textContent).toContain("<mark>unformatted</mark>");
+    expect(container.textContent).toContain("<iframe src='https://evil.example'></iframe>");
+  });
+});
