@@ -28,7 +28,7 @@ function makeCtx(
   return { ctx, respond };
 }
 
-describe("matrix.verify.* gateway RPC scope checks (S1-5)", () => {
+describe("matrix.verify.* gateway RPC scope checks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });

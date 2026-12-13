@@ -411,7 +411,7 @@ describe("operator scope authorization", () => {
     });
   });
 
-  it("classifies the extension admin RPCs and phoneLine.* explicitly as admin so in-process loopbacks request admin scope (F4)", () => {
+  it("classifies the extension admin RPCs and phoneLine.* explicitly as admin so in-process loopbacks request admin scope", () => {
     for (const method of [
       "matrix.verify.recoveryKey",
       "matrix.verify.bootstrap",

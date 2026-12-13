@@ -148,7 +148,7 @@ describe("channel_inbound tool", () => {
 
     // Owner's in-process loopback (callGatewayTool) asks for the least-privilege
     // scope of the called method: channels.email.filters.test must resolve to
-    // operator.admin so the loopback is authorized (F4).
+    // operator.admin so the loopback is authorized.
     const method = gatewayMocks.callGatewayTool.mock.calls[0]?.[0] as string;
     const loopbackScopes = resolveLeastPrivilegeOperatorScopesForMethod(method);
     expect(loopbackScopes).toEqual([ADMIN_SCOPE]);

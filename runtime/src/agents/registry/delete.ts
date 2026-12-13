@@ -300,8 +300,8 @@ export async function teardownAgentRegistration(params: {
   // 4) Deprovision the OS-level sandbox (oc-<id> uid, keys, sshd drop-in) for
   //    sandboxed agents. The CLI call is best-effort by design, so report
   //    "attempted" — `sandbox-agent check <id>` is the ground truth.
-  // The shared effective-mode classifier rather than a local mode test (#649,
-  // T-a0fa6b88e2d2). A mode-less entry block inherits `agents.defaults.sandbox`
+  // The shared effective-mode classifier rather than a local mode test (#649).
+  // A mode-less entry block inherits `agents.defaults.sandbox`
   // (resolving to "off" when defaults also omit a mode), and explicit opt-out
   // spellings ("off", "none", "disabled") are not deprovisioned for no reason.
   if (params.deprovisionSandbox !== false && isEffectiveSandboxActive(agentEntry, committedDefaultSandbox)) {

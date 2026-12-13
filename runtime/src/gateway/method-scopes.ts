@@ -1290,7 +1290,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "connections.disconnect",
     "connections.vaultClients",
     "connections.bindCustomOAuthClient",
-    // Extension admin RPCs (S1-5 / F4): explicitly classified so least-privilege
+    // Extension admin RPCs: explicitly classified so least-privilege
     // loopback callers (e.g. channel_inbound test_filters -> channels.email.filters.test)
     // request operator.admin and succeed instead of getting empty scopes.
     "matrix.verify.recoveryKey",

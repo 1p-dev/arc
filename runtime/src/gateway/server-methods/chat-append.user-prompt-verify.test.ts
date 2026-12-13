@@ -85,7 +85,7 @@ afterEach(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-describe("chat.appendMessage (startTurn: false) runs prompt-answer verification (S2-3)", () => {
+describe("chat.appendMessage (startTurn: false) runs prompt-answer verification", () => {
   it("persists a user-prompt-answer-unverified entry when a user message carries a prompt-response marker", async () => {
     const marker = 'Answer <!-- user_prompt_response:prompt-123 {"skipped":false,"answers":{"ok":"yes"}} -->';
     const result = await append(

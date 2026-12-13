@@ -20,7 +20,7 @@ import { resolveSandboxRuntimeStatus } from "./runtime-status.js";
 import { isEffectiveSandboxActive } from "./sandboxed-agents.js";
 
 /**
- * T-a0fa6b88e2d2 & S1-14a: every sandbox reader — the principal resolver,
+ * Every sandbox reader — the principal resolver,
  * open-A2A eligibility, the runtime status resolver, the call-time tool gate
  * and the profile resolver — agrees on blocks without a `mode` and on
  * default/agent precedence.
@@ -106,7 +106,7 @@ describe("sandbox mode classifier agrees with runtime across every reader", () =
     }
   });
 
-  it("inherits an active default mode when the agent's own sandbox block has no mode (every reader agrees, F3)", () => {
+  it("inherits an active default mode when the agent's own sandbox block has no mode (every reader agrees)", () => {
     const cfg = {
       agents: {
         defaults: {

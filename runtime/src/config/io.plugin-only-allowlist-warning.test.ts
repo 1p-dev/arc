@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConfigIO, resetPluginOnlyAllowlistWarningsForTests } from "./io.js";
 
-describe("config load warns once on plugin-only tool allowlists (S2-12a)", () => {
+describe("config load warns once on plugin-only tool allowlists", () => {
   let tempDir = "";
 
   beforeEach(() => {
