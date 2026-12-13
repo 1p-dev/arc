@@ -13,6 +13,7 @@
 import { randomUUID } from "node:crypto";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
+import { buildAgentMainSessionKey } from "../../routing/session-key.js";
 import {
   armVoiceSessionPreparationLease,
   getVoiceSession,
@@ -32,6 +33,8 @@ import {
   type PhoneCallRecord,
 } from "./line-store.js";
 import { installPhoneLineWebhooks, PHONE_CALL_IDLE_LEASE_MS } from "./lines.js";
+import { maybeSendMissingPinUpgradeNotice } from "./owner-pin.js";
+import { matchOperatorNumber } from "./request.js";
 
 const log = createSubsystemLogger("phone-lines");
 
@@ -96,6 +99,17 @@ export function rehydrateTelephonyCalls(deps: Partial<TelephonyBootDeps> = {}): 
     const recent = now - row.lastTurnAt <= PHONE_CALL_IDLE_LEASE_MS;
     const alreadyLive = row.providerCallId ? resolved.getVoiceSession({ callId: row.providerCallId }) : undefined;
     if (recent && row.providerCallId && line && !alreadyLive) {
+      // Rehydration always drops `ownerAuthority` (fails closed after restart, D-1213).
+      // Mark an operator-number call PIN-eligible so the caller can re-confirm.
+      const matchedOperator =
+        row.direction === "inbound"
+          ? matchOperatorNumber(row.from, line.operatorNumbers)
+          : matchOperatorNumber(row.to, line.operatorNumbers);
+      const mainSessionKey = buildAgentMainSessionKey({ agentId });
+      const holdingTargetSessionKey =
+        row.direction === "inbound" && matchedOperator !== undefined && row.sessionKey !== mainSessionKey
+          ? mainSessionKey
+          : undefined;
       const session = resolved.startVoiceSession({
         agentId,
         sessionKey: row.sessionKey,
@@ -107,6 +121,8 @@ export function rehydrateTelephonyCalls(deps: Partial<TelephonyBootDeps> = {}): 
           ...(row.from ? { from: row.from } : {}),
           ...(row.to ? { to: row.to } : {}),
           provider,
+          ...(matchedOperator !== undefined ? { ownerNumber: true } : {}),
+          ...(holdingTargetSessionKey ? { holdingTargetSessionKey } : {}),
         },
       });
       // What is left of the lease, not a fresh one: the call has been idle since its last turn.
@@ -151,4 +167,7 @@ export function installTelephonyAtBoot(api: PlayerOnePluginApi): void {
   installTelephonyExits();
   registerPhoneLineGatewayMethods(api);
   rehydrateTelephonyCalls();
+  void maybeSendMissingPinUpgradeNotice().catch((error: unknown) => {
+    log.warn(`phone PIN upgrade notice check failed: ${error instanceof Error ? error.message : String(error)}`);
+  });
 }

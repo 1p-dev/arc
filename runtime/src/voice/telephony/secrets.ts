@@ -11,8 +11,9 @@
  */
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getVaultService } from "../../vault/runtime.js";
-import type { VaultAuthorizationContext, VaultRef } from "../../vault/types.js";
+import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef } from "../../vault/types.js";
 import { saveAgentImportedVaultCredential } from "../../vault/user-prompt-vault.js";
+import { deletePhoneLinesSetting, getPhoneLinesSetting, setPhoneLinesSetting } from "./line-store.js";
 
 const log = createSubsystemLogger("phone-lines");
 
@@ -190,5 +191,179 @@ export async function deletePhoneLineSecrets(params: {
     log.warn(
       `phone line ${params.lineId}: vault items not removed (${error instanceof Error ? error.message : String(error)}); remove them in the Vault UI`,
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Telephony owner PIN: one operator-owned Vault password item per install,
+// with no agent grants and operator-only sharing (`operator-managed`).
+// Only the telephony bridge's integration principal may read it, and its
+// value is never logged or returned to any agent or client.
+
+export const OWNER_PIN_ITEM_ALIAS = "telephony-owner-pin";
+export const OWNER_PIN_INTEGRATION_PRINCIPAL = "phone-line:owner-pin";
+export const OWNER_PIN_SETTING_KEY = "owner_pin";
+
+type OwnerPinSetting = {
+  itemId: string;
+  updatedAt: number;
+};
+
+/** The telephony bridge's own Vault authority for reading the operator's spoken phone PIN. */
+export function ownerPinIntegrationContext(): VaultAuthorizationContext {
+  return {
+    principalType: "integration",
+    principalId: OWNER_PIN_INTEGRATION_PRINCIPAL,
+    consumer: OWNER_PIN_INTEGRATION_PRINCIPAL,
+    purpose: "verify spoken phone PIN",
+  };
+}
+
+function ownerPinOperatorContext(purpose: string): VaultAuthorizationContext {
+  return {
+    principalType: "operator",
+    principalId: "phone-lines-pin",
+    consumer: "phone-lines-pin",
+    purpose,
+    operator: true,
+  };
+}
+
+function ownerPinItemMetadata(): VaultItemMetadata {
+  return {
+    kind: "password",
+    title: "Telephony owner PIN",
+    description:
+      "Spoken phone PIN required before owner tools run on a telephone call. Operator-only; never shared with agents.",
+    tags: ["phone-line", OWNER_PIN_ITEM_ALIAS],
+    aliases: [OWNER_PIN_ITEM_ALIAS],
+    provenance: { sourceType: OWNER_PIN_ITEM_ALIAS },
+  };
+}
+
+function readOwnerPinSetting(): OwnerPinSetting | undefined {
+  const raw = getPhoneLinesSetting<unknown>(OWNER_PIN_SETTING_KEY);
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const record = raw as { itemId?: unknown; updatedAt?: unknown };
+  if (typeof record.itemId !== "string" || !record.itemId.trim()) {
+    return undefined;
+  }
+  const updatedAt = typeof record.updatedAt === "number" && Number.isFinite(record.updatedAt) ? record.updatedAt : 0;
+  return { itemId: record.itemId.trim(), updatedAt };
+}
+
+/**
+ * Create or rotate the install's spoken phone PIN in the Vault under an
+ * operator context, with no agent grants and operator-only sharing. Rotation
+ * updates the existing Vault item in place so the item id stays stable.
+ */
+export async function setOwnerPin(
+  pin: string,
+  now: number = Date.now(),
+): Promise<{ itemId: string; updatedAt: number }> {
+  const service = await getVaultService();
+  const operatorCtx = ownerPinOperatorContext("set or rotate telephony owner PIN");
+  const metadata = ownerPinItemMetadata();
+  const existing = readOwnerPinSetting();
+  const material = Buffer.from(pin, "utf8");
+  try {
+    let itemId: string | undefined;
+    if (existing?.itemId) {
+      try {
+        const rotated = await service.replaceItem(operatorCtx, existing.itemId, { metadata, material });
+        itemId = rotated.id;
+      } catch {
+        // Item was deleted or replaced externally: mint a fresh one below.
+        itemId = undefined;
+      }
+    }
+    if (!itemId) {
+      const created = await service.createItem(operatorCtx, {
+        metadata,
+        material,
+        accessMode: "operator-managed",
+        initialAccess: "none",
+      });
+      itemId = created.id;
+    }
+    await service.grantItem(operatorCtx, {
+      itemId,
+      principalType: "integration",
+      principalId: OWNER_PIN_INTEGRATION_PRINCIPAL,
+      actions: ["use"],
+    });
+    setPhoneLinesSetting(OWNER_PIN_SETTING_KEY, { itemId, updatedAt: now } satisfies OwnerPinSetting);
+    return { itemId, updatedAt: now };
+  } finally {
+    material.fill(0);
+  }
+}
+
+/** Remove the install's spoken phone PIN from the Vault and settings. */
+export async function clearOwnerPin(): Promise<{ cleared: boolean }> {
+  const existing = readOwnerPinSetting();
+  deletePhoneLinesSetting(OWNER_PIN_SETTING_KEY);
+  if (!existing?.itemId) {
+    return { cleared: false };
+  }
+  try {
+    const service = await getVaultService();
+    await service.deleteItem(ownerPinOperatorContext("remove telephony owner PIN"), existing.itemId, { force: true });
+  } catch (error) {
+    log.warn(
+      `phone PIN: vault item ${existing.itemId} could not be removed (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+  return { cleared: true };
+}
+
+/**
+ * Whether a spoken phone PIN is currently configured, and when it was last set.
+ * Never reads or returns the PIN value.
+ */
+export async function getOwnerPinMetadata(): Promise<{ set: boolean; updatedAt?: number }> {
+  const existing = readOwnerPinSetting();
+  if (!existing?.itemId) {
+    return { set: false };
+  }
+  try {
+    const service = await getVaultService();
+    const item = await service.getManagedItem(
+      ownerPinOperatorContext("check telephony owner PIN status"),
+      existing.itemId,
+    );
+    if (item.status !== "active") {
+      return { set: false };
+    }
+    return { set: true, ...(existing.updatedAt > 0 ? { updatedAt: existing.updatedAt } : {}) };
+  } catch {
+    return { set: false };
+  }
+}
+
+/**
+ * Read the operator's spoken phone PIN for verification inside the telephony
+ * bridge. Returns undefined (never throws) when unset or unreadable; never
+ * logged.
+ */
+export async function readOwnerPin(): Promise<string | undefined> {
+  const existing = readOwnerPinSetting();
+  if (!existing?.itemId) {
+    return undefined;
+  }
+  try {
+    const service = await getVaultService();
+    const material = await service.resolveForIntegration(ownerPinIntegrationContext(), existing.itemId);
+    try {
+      const value = material.toString("utf8").trim();
+      return value || undefined;
+    } finally {
+      material.fill(0);
+    }
+  } catch (error) {
+    log.warn(`phone PIN: vault item could not be read (${error instanceof Error ? error.message : String(error)})`);
+    return undefined;
   }
 }

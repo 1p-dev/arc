@@ -33,6 +33,7 @@ import {
   buildVoiceSessionKey,
   getVoiceSession,
   hasActiveVoiceCall,
+  moveVoiceSessionToChat,
   rebindVoiceSessionCall,
   startVoiceSession,
   touchVoiceSession,
@@ -43,20 +44,37 @@ import { type CallerChatRouteKind, describeCallerChatRoute, resolveInboundCaller
 import { buildCallerTurn } from "./caller-turn.js";
 import { ensureTelephonyChat } from "./chat.js";
 import {
+  buildTelephonyPinConfirmedEntry,
   readTelephonyCallMetadata,
   TELEPHONY_TRANSPORT,
   type TelephonyCallDirection,
   telephonyRemoteParty,
 } from "./entries.js";
-import { bindCallProviderId, insertCall, type PhoneLineRecord, stampCallTurn } from "./line-store.js";
+import {
+  bindCallProviderId,
+  insertCall,
+  type PhoneLineRecord,
+  stampCallTurn,
+  updateCallSessionKey,
+} from "./line-store.js";
 import { PHONE_CALL_IDLE_LEASE_MS } from "./lines.js";
 import {
+  evaluateOwnerPinAttempt,
+  isPinAttemptUtterance,
+  PIN_CONFIRMED_JOINED_MAIN_OUTCOME_LINE,
+  PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE,
+  PIN_CONFIRMED_OUTCOME_LINE,
+  scrubPinFromUtterance,
+} from "./owner-pin.js";
+import {
   CALL_ID_PATHS,
+  callerUtteranceIdempotencyKey,
   detectBargeIn,
   matchOperatorNumber,
   readTelephonyRequest,
   type TelephonyRequest,
 } from "./request.js";
+import { readOwnerPin } from "./secrets.js";
 
 const log = createSubsystemLogger("phone-lines");
 
@@ -80,11 +98,10 @@ export type TelephonyTurn = {
   greeting: boolean;
   bargeIn: boolean;
   /**
-   * The run's authority. A call the line's operator numbers routed into the
-   * agent's main chat, or an outbound call prepared from an owner's chat,
-   * runs as the owner the way the browser call does, so owner-only tools
-   * are dispatchable (operator ruling, 2026-09-04: the 09:56 call on mai had
-   * oc_cron stripped for a non-owner sender); anyone else stays non-owner.
+   * The run's authority. Granted only after the operator's spoken/keypad phone
+   * PIN has been confirmed on this call (D-1213). Unconfirmed calls (including
+   * inbound calls from operator numbers waiting in their holding chat, and
+   * outbound calls) run as non-owner.
    */
   senderIsOwner: boolean;
   /**
@@ -99,8 +116,10 @@ export type TelephonyTurn = {
    * carries the instruction to speak first and no sender, because nobody has.
    */
   message: string;
-  /** The caller's words alone, or undefined on a greeting turn. */
+  /** The caller's words alone (post-PIN replacement/scrubbing), or undefined on a greeting turn. */
   words?: string;
+  /** Utterance idempotency key computed AFTER PIN replacement/scrubbing so no PIN hash is ever kept. */
+  idempotencyKey?: string;
   /** What `chat-sanitize` stamps on the stored user message; the UI's caller identity. */
   senderLabel?: string;
 };
@@ -114,6 +133,7 @@ export type TelephonyResolverDeps = {
   touchVoiceSession: typeof touchVoiceSession;
   rebindVoiceSessionCall: typeof rebindVoiceSessionCall;
   updateVoiceSessionMetadata: typeof updateVoiceSessionMetadata;
+  moveVoiceSessionToChat: typeof moveVoiceSessionToChat;
   hasActiveVoiceCall: typeof hasActiveVoiceCall;
   armVoiceSessionPreparationLease: typeof armVoiceSessionPreparationLease;
   appendSystemEntryInSessionLane: typeof appendSystemEntryInSessionLane;
@@ -122,6 +142,9 @@ export type TelephonyResolverDeps = {
   insertCall: typeof insertCall;
   bindCallProviderId: typeof bindCallProviderId;
   stampCallTurn: typeof stampCallTurn;
+  updateCallSessionKey: typeof updateCallSessionKey;
+  readOwnerPin: typeof readOwnerPin;
+  evaluateOwnerPinAttempt: typeof evaluateOwnerPinAttempt;
   /** The agent's main chat key segment; the config default when absent. */
   mainKey?: string;
 };
@@ -133,6 +156,7 @@ const DEFAULT_DEPS: TelephonyResolverDeps = {
   touchVoiceSession,
   rebindVoiceSessionCall,
   updateVoiceSessionMetadata,
+  moveVoiceSessionToChat,
   hasActiveVoiceCall,
   armVoiceSessionPreparationLease,
   appendSystemEntryInSessionLane,
@@ -140,6 +164,9 @@ const DEFAULT_DEPS: TelephonyResolverDeps = {
   insertCall,
   bindCallProviderId,
   stampCallTurn,
+  updateCallSessionKey,
+  readOwnerPin,
+  evaluateOwnerPinAttempt,
 };
 
 function refuse(status: number, code: string, message: string): TelephonyTurnRefusal {
@@ -167,6 +194,71 @@ async function appendStartedEntry(deps: TelephonyResolverDeps, session: VoiceSes
   } catch (error) {
     log.warn(
       `telephone call ${session.callId}: started entry failed (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+}
+
+/**
+ * Mark the holding chat as exited when a verified call moves to the main chat.
+ * Written directly via `appendSystemEntryInSessionLane` rather than
+ * `recordVoiceCallEnded` so the call-ended listeners do not close the durable
+ * call row in `phone-lines.db` (the call is still live, now in main).
+ */
+async function appendHoldingChatTransferredEntry(
+  deps: TelephonyResolverDeps,
+  session: VoiceSessionRecord,
+): Promise<void> {
+  try {
+    const result = await deps.appendSystemEntryInSessionLane({
+      sessionKey: session.sessionKey,
+      type: "mode-change",
+      severity: "info",
+      text: "Telephone call confirmed with phone PIN and joined the main chat.",
+      rollupKey: "voice:call-state",
+      modelContextLimit: 1,
+      data: {
+        source: "conversation-mode",
+        surface: "voice",
+        instanceId: session.instanceId,
+        mode: "live-voice",
+        enabled: false,
+        event: "call-ended",
+        callId: session.callId,
+        transport: TELEPHONY_TRANSPORT,
+        outcome: "joined-main",
+      },
+      idempotencyKey: `voice-end-holding:${session.instanceId}`,
+    });
+    if (!result.ok) {
+      log.warn(`telephone call ${session.callId}: holding-chat exit entry not written (${result.error ?? "unknown"})`);
+    }
+  } catch (error) {
+    log.warn(
+      `telephone call ${session.callId}: holding-chat exit entry failed (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+}
+
+async function appendPinConfirmedEntry(
+  deps: TelephonyResolverDeps,
+  session: VoiceSessionRecord,
+  lineId: string,
+  joinedFromHolding: boolean,
+): Promise<void> {
+  const entry = buildTelephonyPinConfirmedEntry({
+    callId: session.callId,
+    instanceId: session.instanceId,
+    lineId,
+    joinedFromHolding,
+  });
+  try {
+    const result = await deps.appendSystemEntryInSessionLane({ sessionKey: session.sessionKey, ...entry });
+    if (!result.ok) {
+      log.warn(`telephone call ${session.callId}: PIN confirmed entry not written (${result.error ?? "unknown"})`);
+    }
+  } catch (error) {
+    log.warn(
+      `telephone call ${session.callId}: PIN confirmed entry failed (${error instanceof Error ? error.message : String(error)})`,
     );
   }
 }
@@ -289,13 +381,18 @@ export async function resolveTelephonyTurn(params: {
         direction === "inbound"
           ? resolveInboundCallerChat({ line, callerNumber: numbers.from, callId, mainKey: deps.mainKey })
           : undefined;
-      const sessionKey = chat?.sessionKey ?? buildVoiceSessionKey(line.agentId, callId);
+      const targetSessionKey = chat?.sessionKey ?? buildVoiceSessionKey(line.agentId, callId);
       route = chat?.kind ?? "per-call";
-      // Authority is the operator numbers' alone: a binding to main routes,
-      // it does not authenticate.
+      // Authority requires a spoken/keypad PIN (D-1213). Matching an operator
+      // number marks the call PIN-eligible (`ownerNumber: true`) and holds an
+      // inbound call in a separate per-call holding chat with no view of the
+      // main chat until the PIN is confirmed.
       const matchedOperator =
         direction === "inbound" ? matchOperatorNumber(numbers.from, line.operatorNumbers) : undefined;
       const operator = matchedOperator !== undefined;
+      const holdingSessionKey = buildVoiceSessionKey(line.agentId, callId);
+      const useHoldingChat = operator && targetSessionKey !== holdingSessionKey;
+      const sessionKey = useHoldingChat ? holdingSessionKey : targetSessionKey;
       // One line a live call proves both decisions with (mai, 12:09 on
       // 2026-09-04: nothing in the journal said whether the operator's number
       // had matched).
@@ -303,7 +400,8 @@ export async function resolveTelephonyTurn(params: {
         `telephone call ${callId}: caller ${numbers.from ?? "withheld"}, ` +
           `${chat ? describeCallerChatRoute(chat) : `unprepared outbound call, per-call chat ${sessionKey}`}; ` +
           (operator
-            ? `matched operator number ${matchedOperator}, the operator's authority`
+            ? `matched operator number ${matchedOperator}, awaiting phone PIN` +
+              (useHoldingChat ? ` in holding chat ${sessionKey} (target ${targetSessionKey})` : "")
             : `matched none of ${line.operatorNumbers.length} operator number(s), non-owner`),
       );
       if (deps.hasActiveVoiceCall(sessionKey)) {
@@ -314,7 +412,7 @@ export async function resolveTelephonyTurn(params: {
           `A call is already live on this chat (transport ${live?.transport ?? "unknown"}); one call per chat, so this one is refused rather than merged.`,
         );
       }
-      // A stranger's chat is new here; the operator's main chat is not. Either
+      // A stranger's or holding chat is new here; an existing chat is not. Either
       // way the chat must exist before the started marker is written to it and
       // before a turn is queued for it (voice/telephony/chat.ts).
       try {
@@ -336,8 +434,9 @@ export async function resolveTelephonyTurn(params: {
           direction,
           ...numbers,
           provider: line.provider,
-          // The operator's own number lands in their chat with their authority.
-          ...(operator ? { ownerAuthority: true } : {}),
+          // Caller ID alone never grants ownerAuthority (D-1213); mark PIN-eligible and holding target only.
+          ...(operator ? { ownerNumber: true } : {}),
+          ...(useHoldingChat ? { holdingTargetSessionKey: targetSessionKey } : {}),
           ...(request.controlUrl ? { controlUrl: request.controlUrl } : {}),
           // The started marker's instruction block tells the model not to greet
           // again when the provider already did (Vapi's firstMessage precedes
@@ -380,13 +479,95 @@ export async function resolveTelephonyTurn(params: {
     }
   }
 
-  const meta = readTelephonyCallMetadata(session);
+  let meta = readTelephonyCallMetadata(session);
   const utterance = request.utterance;
   if (utterance) {
+    // Intercept armed PIN attempts and scrub any PIN digit/word runs from EVERY
+    // caller utterance before `buildCallerTurn` and before idempotency hashing,
+    // so the raw PIN never reaches the model, transcript, logs, or hashes.
+    const expectedPin = await deps.readOwnerPin();
+    let effectiveWords: string;
+    if (
+      meta?.ownerNumber === true &&
+      meta.ownerAuthority !== true &&
+      isPinAttemptUtterance(utterance, meta.pinArmed === true)
+    ) {
+      if (meta.pinArmed) {
+        session = deps.updateVoiceSessionMetadata(session.sessionKey, { pinArmed: false }) ?? session;
+      }
+      const pinCheck = await deps.evaluateOwnerPinAttempt({
+        utterance,
+        lineId: line.lineId,
+        callId,
+        callerNumber: telephonyRemoteParty(meta),
+        expectedPin,
+      });
+      if (pinCheck.status === "confirmed") {
+        const targetKey = meta.holdingTargetSessionKey;
+        if (targetKey && targetKey !== session.sessionKey) {
+          if (!deps.hasActiveVoiceCall(targetKey)) {
+            const holdingSession = session;
+            try {
+              await deps.ensureChat({ sessionKey: targetKey, agentId: line.agentId });
+            } catch (error) {
+              log.warn(
+                `telephone call ${callId}: target chat ${targetKey} could not be ensured (${error instanceof Error ? error.message : String(error)})`,
+              );
+            }
+            const moved = deps.moveVoiceSessionToChat({
+              sessionKey: holdingSession.sessionKey,
+              callId,
+              targetSessionKey: targetKey,
+              metadataPatch: {
+                ownerAuthority: true,
+                pinArmed: false,
+                holdingTargetSessionKey: undefined,
+                holdingFromSessionKey: holdingSession.sessionKey,
+              },
+            });
+            if (moved) {
+              await appendHoldingChatTransferredEntry(deps, holdingSession);
+              session = moved;
+              meta = readTelephonyCallMetadata(session);
+              deps.armVoiceSessionPreparationLease(session, PHONE_CALL_IDLE_LEASE_MS);
+              deps.updateCallSessionKey(callId, session.sessionKey);
+              await appendStartedEntry(deps, session);
+              await appendPinConfirmedEntry(deps, session, line.lineId, true);
+              effectiveWords = PIN_CONFIRMED_JOINED_MAIN_OUTCOME_LINE;
+            } else {
+              session =
+                deps.updateVoiceSessionMetadata(session.sessionKey, { ownerAuthority: true, pinArmed: false }) ??
+                session;
+              meta = readTelephonyCallMetadata(session);
+              await appendPinConfirmedEntry(deps, session, line.lineId, false);
+              effectiveWords = PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE;
+            }
+          } else {
+            session =
+              deps.updateVoiceSessionMetadata(session.sessionKey, { ownerAuthority: true, pinArmed: false }) ?? session;
+            meta = readTelephonyCallMetadata(session);
+            await appendPinConfirmedEntry(deps, session, line.lineId, false);
+            effectiveWords = PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE;
+          }
+        } else {
+          session =
+            deps.updateVoiceSessionMetadata(session.sessionKey, { ownerAuthority: true, pinArmed: false }) ?? session;
+          meta = readTelephonyCallMetadata(session);
+          await appendPinConfirmedEntry(deps, session, line.lineId, false);
+          effectiveWords = PIN_CONFIRMED_OUTCOME_LINE;
+        }
+      } else {
+        effectiveWords = pinCheck.replacementText;
+      }
+    } else {
+      effectiveWords = scrubPinFromUtterance(utterance, expectedPin);
+    }
+
     // An ordinary user turn, with the caller's identity in the same untrusted
     // envelope every channel sender's arrives in (operator ruling,
     // 2026-09-03). Nothing typed: the words are the turn.
-    const turn = buildCallerTurn({ words: utterance, from: meta ? telephonyRemoteParty(meta) : undefined });
+    const turn = buildCallerTurn({ words: effectiveWords, from: meta ? telephonyRemoteParty(meta) : undefined });
+    const idempotencyKey = callerUtteranceIdempotencyKey(callId, request.userMessageCount, effectiveWords);
     return {
       kind: "turn",
       line,
@@ -401,6 +582,7 @@ export async function resolveTelephonyTurn(params: {
       ...(route ? { route } : {}),
       message: turn.body,
       words: turn.words,
+      idempotencyKey,
       ...(turn.senderLabel ? { senderLabel: turn.senderLabel } : {}),
     };
   }
@@ -420,7 +602,13 @@ export async function resolveTelephonyTurn(params: {
   };
 }
 
-/** After the run: keep what we said, so the next turn can tell a barge-in from a full hearing. */
-export function recordTelephonyReply(sessionKey: string, text: string): void {
-  updateVoiceSessionMetadata(sessionKey, { [LAST_REPLY_METADATA_KEY]: text });
+/**
+ * After the run: keep what we said (for barge-in detection) and whether the
+ * reply armed PIN entry for the next caller turn via `[pin]`.
+ */
+export function recordTelephonyReply(sessionKey: string, text: string, options?: { pinArmed?: boolean }): void {
+  updateVoiceSessionMetadata(sessionKey, {
+    [LAST_REPLY_METADATA_KEY]: text,
+    ...(options?.pinArmed !== undefined ? { pinArmed: options.pinArmed } : {}),
+  });
 }

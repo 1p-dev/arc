@@ -16,6 +16,7 @@ import {
 } from "../sessions/transcript-records.js";
 import { getSessionTranscriptSeqForEntry, installSessionTranscriptSeqTracker } from "../sessions/transcript-seq.js";
 import { stampExternalUserCustomMessageTurn, stampExternalUserMessageTurn } from "../sessions/turn-stamping.js";
+import { stripTelephonyPinTag } from "../voice/telephony/spoken-stream.js";
 import { HARD_MAX_TOOL_RESULT_CHARS, truncateToolResultMessage } from "./pi-embedded-runner/tool-result-truncation.js";
 import { carryInternalServedModel } from "./providers/served-model-capture.js";
 import { redactSensitiveToolResult } from "./sensitive-tool-result.js";
@@ -36,6 +37,34 @@ type SessionManagerWithRawAppend = SessionManager & {
   [RAW_APPEND_CUSTOM_MESSAGE]?: SessionManager["appendCustomMessageEntry"];
   [RAW_APPEND_COMPACTION]?: SessionManager["appendCompaction"];
 };
+
+function stripPinTagFromAssistantMessage(message: AgentMessage): AgentMessage {
+  const raw = message as { content?: unknown };
+  if (typeof raw.content === "string") {
+    const cleaned = stripTelephonyPinTag(raw.content);
+    return cleaned === raw.content ? message : ({ ...message, content: cleaned } as AgentMessage);
+  }
+  if (!Array.isArray(raw.content)) {
+    return message;
+  }
+  let changed = false;
+  const nextContent = raw.content.map((block) => {
+    if (!block || typeof block !== "object") {
+      return block;
+    }
+    const typed = block as { type?: unknown; text?: unknown };
+    if (typed.type !== "text" || typeof typed.text !== "string") {
+      return block;
+    }
+    const cleaned = stripTelephonyPinTag(typed.text);
+    if (cleaned === typed.text) {
+      return block;
+    }
+    changed = true;
+    return { ...block, text: cleaned };
+  });
+  return changed ? ({ ...message, content: nextContent } as AgentMessage) : message;
+}
 
 /**
  * Truncate oversized text content blocks in a tool result message.
@@ -248,7 +277,7 @@ export function installSessionToolResultGuard(
       // Store oversized tool call arguments by reference. The tool has already
       // run against the full value; without this the payload is written to the
       // JSONL and replayed on every later turn of the session.
-      nextMessage = capToolCallInputSize(redactRunNoticeMessage(sanitized[0]));
+      nextMessage = stripPinTagFromAssistantMessage(capToolCallInputSize(redactRunNoticeMessage(sanitized[0])));
     }
     const nextRole = (nextMessage as { role?: unknown }).role;
 

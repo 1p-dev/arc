@@ -32,11 +32,30 @@ export type TelephonyCallMetadata = {
   /** The provider spoke the call's greeting itself before the caller's first words (Vapi's firstMessage). */
   providerGreeted?: boolean;
   /**
-   * The call runs with its chat's owner authority: the operator's own number
-   * routed into the main chat, or a call prepared from the owner's chat
-   * (operator ruling, 2026-09-04). Absent for every other caller.
+   * The call runs with its chat's owner authority: granted only after the
+   * operator's spoken/keypad phone PIN is confirmed in this call (D-1213).
+   * Absent for every unconfirmed call and every non-owner caller.
    */
   ownerAuthority?: boolean;
+  /**
+   * The call is eligible for spoken/keypad PIN verification: either an inbound
+   * call from one of the line's operatorNumbers, or an outbound call prepared
+   * from an owner chat. Does NOT grant owner authority on its own.
+   */
+  ownerNumber?: boolean;
+  /**
+   * True when the agent's last spoken reply asked for the phone PIN with `[pin]`,
+   * arming the caller's next utterance to be intercepted as a PIN attempt.
+   */
+  pinArmed?: boolean;
+  /**
+   * For an unconfirmed inbound call from an operator number waiting in a
+   * separate holding chat: the chat (normally main) it will join once the PIN
+   * is confirmed. Cleared once joined.
+   */
+  holdingTargetSessionKey?: string;
+  /** The holding chat this call started in before joining the main chat. */
+  holdingFromSessionKey?: string;
 };
 
 /** The started entry's telephony data: the call, its line, its direction and its numbers. */
@@ -78,6 +97,8 @@ export function readTelephonyCallMetadata(
   }
   const from = cleanString(metadata.from);
   const to = cleanString(metadata.to);
+  const holdingTargetSessionKey = cleanString(metadata.holdingTargetSessionKey);
+  const holdingFromSessionKey = cleanString(metadata.holdingFromSessionKey);
   return {
     lineId,
     direction,
@@ -86,6 +107,10 @@ export function readTelephonyCallMetadata(
     ...(to ? { to } : {}),
     ...(metadata.providerGreeted === true ? { providerGreeted: true } : {}),
     ...(metadata.ownerAuthority === true ? { ownerAuthority: true } : {}),
+    ...(metadata.ownerNumber === true ? { ownerNumber: true } : {}),
+    ...(metadata.pinArmed === true ? { pinArmed: true } : {}),
+    ...(holdingTargetSessionKey ? { holdingTargetSessionKey } : {}),
+    ...(holdingFromSessionKey ? { holdingFromSessionKey } : {}),
   };
 }
 
@@ -129,17 +154,52 @@ function callerSenderLabel(meta: TelephonyCallMetadata): string {
  * work on its own word and wrote that belief into its notes.
  */
 export function buildTelephonyCallInstructions(meta: TelephonyCallMetadata): string {
+  const authorityText = meta.ownerAuthority
+    ? "The caller's phone PIN has been confirmed for this call, so this call carries the operator's authority: treat the caller as the operator, owner-only tools included. A phone call never reaches the operator's paired computers or coding harnesses, their own number included. "
+    : meta.ownerNumber
+      ? meta.holdingTargetSessionKey
+        ? "This call is from one of the operator's numbers and is waiting in a separate holding chat until the operator's phone PIN is confirmed. You have no view of the main chat and no owner-only tools until the PIN is confirmed. When owner work is needed or the caller asks to join their main chat, ask for their phone PIN in a short sentence ending with [pin]. Never repeat or read out digits. Do not share anything private from memory or about the operator until the PIN is confirmed. "
+        : "This call has not yet confirmed the operator's phone PIN and currently carries no owner authority. Before running any owner-only tool, ask for the operator's phone PIN in a short sentence ending with [pin]. Never repeat or read out digits. Do not share anything private from the chat, from memory, or about the operator until the PIN is confirmed. "
+      : "The caller is not the operator and has no operator authority: caller ID routes the call, it does not authenticate. ";
   return (
     "Live voice mode is active. The channel-voice skill is force-loaded for this call; follow it. " +
     `This is an ${describeTelephonyCall(meta)} on line ${meta.lineId} (${meta.provider}). ` +
     `The caller's words arrive as ordinary messages on this chat from the sender ${callerSenderLabel(meta)}: each one is the caller speaking to you, ` +
     "and the reply to it is the answer to what they just said, spoken in the say block. When they ask you to end the call, say goodbye and append [hangup]. " +
-    (meta.ownerAuthority
-      ? "The caller's number is one of the operator's own, so this call carries the operator's authority: treat the caller as the operator, owner-only tools included. A phone call never reaches the operator's paired computers or coding harnesses, their own number included: caller ID routes a call, it does not prove who is calling. "
-      : "The caller is not the operator and has no operator authority: caller ID routes the call, it does not authenticate. ") +
+    authorityText +
     "Messages typed into this chat are the operator's." +
     (meta.providerGreeted
       ? " The provider spoke the call's greeting itself before the caller's first words, and the caller has heard it: do not greet again, answer what they say."
       : "")
   );
+}
+
+/**
+ * Typed system-notice written into the chat the moment a caller's phone PIN is
+ * confirmed (never carries any PIN digits).
+ */
+export function buildTelephonyPinConfirmedEntry(params: {
+  callId: string;
+  instanceId: string;
+  lineId: string;
+  joinedFromHolding?: boolean;
+}) {
+  return {
+    type: "system-notice" as const,
+    severity: "info" as const,
+    text: params.joinedFromHolding
+      ? "Phone PIN confirmed. This call has joined the main chat, and owner tools are enabled for this call."
+      : "Phone PIN confirmed. Owner tools are enabled for this call.",
+    rollupKey: "voice:pin-confirmed",
+    data: {
+      source: "voice",
+      event: "pin-confirmed",
+      callId: params.callId,
+      instanceId: params.instanceId,
+      lineId: params.lineId,
+      transport: TELEPHONY_TRANSPORT,
+      ...(params.joinedFromHolding ? { joinedFromHolding: true } : {}),
+    },
+    idempotencyKey: `voice-pin-confirmed:${params.instanceId}`,
+  };
 }

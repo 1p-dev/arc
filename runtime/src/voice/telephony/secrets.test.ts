@@ -4,12 +4,18 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../../vault/runtime.js";
+import { closePhoneLinesStore, setPhoneLinesDbPathForTests } from "./line-store.js";
 import {
+  clearOwnerPin,
+  getOwnerPinMetadata,
   mintPhoneLineSecret,
+  OWNER_PIN_ITEM_ALIAS,
   parseVaultCommandRef,
   phoneLineIntegrationContext,
+  readOwnerPin,
   readPhoneLineSecret,
   resolveVaultRefsInHeaders,
+  setOwnerPin,
   vaultCommandRef,
 } from "./secrets.js";
 
@@ -17,6 +23,7 @@ let root: string;
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "phone-line-secrets-"));
+  setPhoneLinesDbPathForTests(path.join(root, "phone-lines.db"));
   setVaultRuntimeOptionsForTests({
     dbPath: path.join(root, "vault.db"),
     keyProvider: new StaticVaultKeyProvider({
@@ -28,6 +35,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  closePhoneLinesStore();
+  setPhoneLinesDbPathForTests(null);
   closeVaultRuntimeForTests();
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -105,5 +114,57 @@ describe("phone line secrets in the vault", () => {
     expect(parseVaultCommandRef("vault:{}")).toBeUndefined();
     expect(parseVaultCommandRef(42)).toBeUndefined();
     expect(vaultCommandRef({ source: "vault", provider: "player-one", id: "x" })).toBe("vault:{x}");
+  });
+});
+
+describe("telephony owner PIN in the vault", () => {
+  it("stores an operator-managed password item with no agent grants, keeps item id on rotation, and clears cleanly", async () => {
+    expect(await readOwnerPin()).toBeUndefined();
+    expect(await getOwnerPinMetadata()).toEqual({ set: false });
+
+    const created = await setOwnerPin("482910", 1_700_000_000_000);
+    expect(created.updatedAt).toBe(1_700_000_000_000);
+    expect(await readOwnerPin()).toBe("482910");
+    expect(await getOwnerPinMetadata()).toEqual({ set: true, updatedAt: 1_700_000_000_000 });
+
+    const service = await getVaultService();
+    const item = await service.getManagedItem(
+      { principalType: "operator", principalId: "test", consumer: "test", purpose: "test", operator: true },
+      created.itemId,
+    );
+    expect(item.metadata.kind).toBe("password");
+    expect(item.accessMode).toBe("operator-managed");
+    expect(item.creator.principalType).toBe("operator");
+    expect(item.metadata.aliases).toContain(OWNER_PIN_ITEM_ALIAS);
+    expect(JSON.stringify(item)).not.toContain("482910");
+
+    // No agent may discover, read or use the PIN item.
+    await expect(
+      service.getItem(
+        {
+          principalType: "agent",
+          principalId: "main",
+          agentId: "main",
+          projectId: "project-1",
+          consumer: "test",
+          purpose: "test",
+          operator: false,
+          sandboxed: false,
+          passthrough: false,
+        },
+        created.itemId,
+      ),
+    ).rejects.toThrow();
+
+    // Rotation keeps the exact same item id.
+    const rotated = await setOwnerPin("739104", 1_700_000_005_000);
+    expect(rotated.itemId).toBe(created.itemId);
+    expect(await readOwnerPin()).toBe("739104");
+    expect(await getOwnerPinMetadata()).toEqual({ set: true, updatedAt: 1_700_000_005_000 });
+
+    // Clear removes the item and makes readOwnerPin return undefined.
+    expect(await clearOwnerPin()).toEqual({ cleared: true });
+    expect(await readOwnerPin()).toBeUndefined();
+    expect(await getOwnerPinMetadata()).toEqual({ set: false });
   });
 });

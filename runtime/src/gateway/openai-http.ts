@@ -1323,7 +1323,7 @@ export async function handleOpenAiHttpRequest(
         // the goodbye when the agent asked to.
         const spoken = filterSpokenText(content);
         content = spoken.text;
-        recordTelephonyReply(telephony.sessionKey, content);
+        recordTelephonyReply(telephony.sessionKey, content, { pinArmed: spoken.state.pin });
         if (spoken.state.hangup) {
           scheduleTelephonyHangup({ session: telephony.session, spokenChars: spoken.state.spokenChars });
         }
@@ -1492,7 +1492,7 @@ export async function handleOpenAiHttpRequest(
         }
         writeAssistantContentChunk(res, { runId, model: chunkModel(runId), content: tail, finishReason: null });
       }
-      recordTelephonyReply(telephony.sessionKey, spokenFilter.state.spokenText);
+      recordTelephonyReply(telephony.sessionKey, spokenFilter.state.spokenText, { pinArmed: spokenFilter.state.pin });
       if (spokenFilter.state.hangup) {
         scheduleTelephonyHangup({ session: telephony.session, spokenChars: spokenFilter.state.spokenChars });
       }
@@ -1670,7 +1670,9 @@ export async function handleOpenAiHttpRequest(
       spokenFilter.finish();
       const spoken = spokenFilter.state.spokenText;
       if (spoken.trim()) {
-        recordTelephonyReply(telephony.sessionKey, spoken);
+        recordTelephonyReply(telephony.sessionKey, spoken, { pinArmed: spokenFilter.state.pin });
+      } else if (spokenFilter.state.pin) {
+        recordTelephonyReply(telephony.sessionKey, "", { pinArmed: true });
       }
     }
   });
