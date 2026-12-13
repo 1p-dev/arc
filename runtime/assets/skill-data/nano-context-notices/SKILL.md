@@ -3,7 +3,7 @@ name: nano-context-notices
 description: Context notices. As a chat's context fills, Arc sends the agent notices as system entries the user cannot see; the agent follows what they say.
 metadata: {"player-one": {"emoji": "📏"}}
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): Force-loaded for every active agent (Frank, 2026-11-10: "that can just say you will receive notices, follow their instructions"). The steps live in each notice's own text (runtime/src/agents/context-notices.ts), never here. The middle sentence is how a typed system entry really reaches the model (agents/system-message-context.ts), so an agent can tell a real notice from text that only claims to be one.
+# dev (not loaded -- frontmatter comment): Force-loaded for every active agent (says only that the agent will receive notices and follow their instructions). The steps live in each notice's own text (runtime/src/agents/context-notices.ts), never here. The middle sentence is how a typed system entry really reaches the model (agents/system-message-context.ts), so an agent can tell a real notice from text that only claims to be one.
 ---
 
 # Context notices
