@@ -19,6 +19,7 @@ import {
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
+import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { accountListsModel } from "../agents/providers/router-account-lists.js";
 import {
   checkCrossPayerPoolAccess,
@@ -53,7 +54,12 @@ import {
 import type { AvailabilityReasonCode } from "../canon/availability-verdict.js";
 import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
+import {
+  CURRENT_PLAYER_ONE_SESSION_VERSION,
+  findSessionEntriesByLabel,
+  isSessionLabelTaken,
+  type SessionEntry,
+} from "../config/sessions.js";
 import { isTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES } from "../infra/team-chat-display.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
 import {
@@ -78,6 +84,7 @@ import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/sett
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
 import { normalizeScheduledJobs, normalizeScheduledJobsCarrier } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
+import { resolveGatewaySessionStoreTargets } from "./session-utils.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 import { sessionExistsRefusal } from "./session-create-only.js";
 import { applyHarnessChatModelPatch } from "./sessions-patch-harness-model.js";
@@ -505,6 +512,22 @@ export async function applySessionsPatchToStore(params: {
             exceptKey: storeKey,
           });
           return invalid(`label already in use: ${parsed.label}${inTrash ? `. ${inTrash}` : ""}`);
+        }
+        // Prevent cross-store label collisions: a jailed agent cannot claim a label
+        // held in any other agent store, and an unjailed agent cannot collide with
+        // another unjailed store (while ignoring jailed stores so a sandboxed agent
+        // cannot squat on an internal label).
+        const patchingAgentJailed = isAgentJailed(sessionAgentId);
+        const otherStoreTargets = resolveGatewaySessionStoreTargets(cfg).filter(
+          (target) => target.storePath !== params.storePath,
+        );
+        if (otherStoreTargets.length > 0) {
+          const crossStoreHolders = findSessionEntriesByLabel(otherStoreTargets, parsed.label).filter(
+            (holder) => holder.sessionKey !== storeKey && (patchingAgentJailed || !isAgentJailed(holder.agentId)),
+          );
+          if (crossStoreHolders.length > 0) {
+            return invalid(`label already in use: ${parsed.label}`);
+          }
         }
       } else {
         for (const [key, entry] of Object.entries(store)) {

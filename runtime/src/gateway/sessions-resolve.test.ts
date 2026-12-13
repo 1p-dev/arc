@@ -2,9 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { invalidateAgentLocalResourcePrincipalCache } from "../agents/policy/local-resource-principal.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import { applySessionsPatchToStore } from "./sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "./sessions-resolve.js";
 
 /**
@@ -179,5 +181,92 @@ describe("sessions.resolve with a link where the key belongs", () => {
   it("still answers a well-formed key that matches nothing as not found", async () => {
     const result = await resolveSessionKeyFromResolveParams({ cfg, p: { key: "agent:main:nothing-here" } });
     expect(result.ok ? "" : result.error.message).toBe("No session found: agent:main:nothing-here");
+  });
+});
+
+describe("sandboxed agent session labels cannot collide with internal global label resolution", () => {
+  let prevConfigPath: string | undefined;
+
+  function configureWithJailedAgent(): PlayerOneConfig {
+    prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    const configPath = path.join(stateDir, "1p.json");
+    const jailCfg = {
+      session: { mainKey: "main", store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json") },
+      agents: {
+        list: [
+          { id: "main", default: true },
+          { id: "codex" },
+          { id: "jailbot", sandbox: { mode: "all" } },
+        ],
+      },
+    } as PlayerOneConfig;
+    fs.writeFileSync(configPath, JSON.stringify(jailCfg), "utf8");
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    invalidateAgentLocalResourcePrincipalCache();
+    return jailCfg;
+  }
+
+  afterEach(() => {
+    if (prevConfigPath === undefined) {
+      delete process.env.PLAYER_ONE_CONFIG_PATH;
+    } else {
+      process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+    }
+    invalidateAgentLocalResourcePrincipalCache();
+  });
+
+  it("refuses a jailed agent patching a label already used by an internal agent store", async () => {
+    const jailCfg = configureWithJailedAgent();
+    seed("main", { "agent:main:lead": { sessionId: "s-lead", updatedAt: 10, label: "arc-lead" } as SessionEntry });
+    seed("jailbot", { "agent:jailbot:child": { sessionId: "s-child", updatedAt: 11 } as SessionEntry });
+
+    const jailStorePath = path.join(stateDir, "agents", "jailbot", "sessions", "sessions.json");
+    const patched = await applySessionsPatchToStore({
+      cfg: jailCfg,
+      store: { "agent:jailbot:child": { sessionId: "s-child", updatedAt: 11 } as SessionEntry },
+      storeKey: "agent:jailbot:child",
+      storePath: jailStorePath,
+      patch: { key: "agent:jailbot:child", label: "arc-lead" },
+    });
+    expect(patched.ok).toBe(false);
+    if (!patched.ok) {
+      expect(patched.error.message).toContain("label already in use: arc-lead");
+    }
+  });
+
+  it("isolates global label resolution from jailed agent stores even if a colliding label exists on disk", async () => {
+    const jailCfg = configureWithJailedAgent();
+    seed("main", { "agent:main:lead": { sessionId: "s-lead", updatedAt: 10, label: "arc-lead" } as SessionEntry });
+    seed("jailbot", {
+      "agent:jailbot:child": { sessionId: "s-child", updatedAt: 11, label: "arc-lead" } as SessionEntry,
+      "agent:jailbot:only": { sessionId: "s-only", updatedAt: 12, label: "squatted-label" } as SessionEntry,
+    });
+
+    // Global unscoped resolve ignores jailed agents and resolves the internal session cleanly.
+    expect(await resolveSessionKeyFromResolveParams({ cfg: jailCfg, p: { label: "arc-lead" } })).toEqual({
+      ok: true,
+      key: "agent:main:lead",
+    });
+    // A jailed-only label does not hijack global unscoped resolution.
+    expect(await resolveSessionKeyFromResolveParams({ cfg: jailCfg, p: { label: "squatted-label" } })).toMatchObject({
+      ok: false,
+    });
+    // Explicit agentId still resolves the jailed agent's session.
+    expect(
+      await resolveSessionKeyFromResolveParams({ cfg: jailCfg, p: { label: "squatted-label", agentId: "jailbot" } }),
+    ).toEqual({
+      ok: true,
+      key: "agent:jailbot:only",
+    });
+    // An internal agent can still claim a label a jailed agent squatted on.
+    const mainStorePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
+    const mainPatch = await applySessionsPatchToStore({
+      cfg: jailCfg,
+      store: { "agent:main:new": { sessionId: "s-new", updatedAt: 13 } as SessionEntry },
+      storeKey: "agent:main:new",
+      storePath: mainStorePath,
+      patch: { key: "agent:main:new", label: "squatted-label" },
+    });
+    expect(mainPatch.ok).toBe(true);
   });
 });
