@@ -18,8 +18,8 @@ import {
   resolveModelPinRefusal,
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
-import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
+import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { accountListsModel } from "../agents/providers/router-account-lists.js";
 import {
   checkCrossPayerPoolAccess,
@@ -84,9 +84,9 @@ import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/sett
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
 import { normalizeScheduledJobs, normalizeScheduledJobsCarrier } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
-import { resolveGatewaySessionStoreTargets } from "./session-utils.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 import { sessionExistsRefusal } from "./session-create-only.js";
+import { resolveGatewaySessionStoreTargets } from "./session-utils.js";
 import { applyHarnessChatModelPatch } from "./sessions-patch-harness-model.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {

@@ -36,7 +36,6 @@ import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { getRun } from "../../flowdown/store/runs.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { MessageOrigin } from "../../sessions/message-origin.js";
 import {
   buildCurrentModeRouting,
   buildNotificationTags,
@@ -77,6 +76,7 @@ import {
 } from "../../notifications/index.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";

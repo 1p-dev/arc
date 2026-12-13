@@ -31,9 +31,9 @@
  */
 
 import type { SessionSystemInput } from "../../agents/session-input/types.js";
-import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { ARC_APP_SOURCE_CHANNEL } from "../../apps/permissions/index.js";
 import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { SystemSeverity } from "../../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { OperatorAnswerMeta, OperatorAnswerSender, OperatorRequest, OperatorRequestSource } from "./registry.js";
@@ -379,7 +379,13 @@ export function noteOperatorRequestSent(params: {
  */
 function nonOperatorAnswerOrigin(via: string | undefined): MessageOrigin {
   const normalized = via?.trim().toLowerCase();
-  if (!normalized || normalized === "mcp" || normalized === "in-app" || normalized === "arc-app" || normalized === "chat") {
+  if (
+    !normalized ||
+    normalized === "mcp" ||
+    normalized === "in-app" ||
+    normalized === "arc-app" ||
+    normalized === "chat"
+  ) {
     return "api";
   }
   return "contact";

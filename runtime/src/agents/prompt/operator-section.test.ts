@@ -206,10 +206,9 @@ describe("who is told the operator's zone and notes", () => {
     // External channel contact DMs lose card facts, even if senderIsOwner is set.
     for (const contactDm of ["agent:main:telegram:direct:stranger-99", "agent:main:whatsapp:direct:+15550009999"]) {
       expect(withholdsOperatorFacts({ agentId: "main", sessionKey: contactDm }), contactDm).toBe(true);
-      expect(
-        withholdsOperatorFacts({ agentId: "main", sessionKey: contactDm, senderIsOwner: true }),
-        contactDm,
-      ).toBe(true);
+      expect(withholdsOperatorFacts({ agentId: "main", sessionKey: contactDm, senderIsOwner: true }), contactDm).toBe(
+        true,
+      );
       expect(operatorTimeZoneForTurn({ agentId: "main", sessionKey: contactDm }), contactDm).toBeUndefined();
       expect(operatorLanguageForTurn({ agentId: "main", sessionKey: contactDm }), contactDm).toBeUndefined();
     }

@@ -20,10 +20,8 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  closeOrchestrationDb as closeDb,
-  setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createOperatorAnswerTool } from "../../runtime/src/agents/tools/operator/answer.js";
+import { renderOpenOperatorQuestionsSection } from "../../runtime/src/channels/operator/open-questions.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -34,13 +32,15 @@ import {
   timeoutPastDeadline,
   type OperatorChannelTargets,
 } from "../../runtime/src/channels/operator/registry.js";
-import { createOperatorAnswerTool } from "../../runtime/src/agents/tools/operator/answer.js";
-import { renderOpenOperatorQuestionsSection } from "../../runtime/src/channels/operator/open-questions.js";
 import {
   installOperatorChatBridge,
   type OperatorChatBridge,
   operatorRequestTurnInput,
 } from "../../runtime/src/channels/operator/request-entries.js";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 type Delivered = Parameters<OperatorChatBridge["deliverTurn"]>[0];
 type Appended = Parameters<OperatorChatBridge["appendPassive"]>[0];
@@ -199,8 +199,13 @@ describe("an answer goes back to the chat that asked (answered)", () => {
     expect(result.sourceHandled).toBe(true);
     expect(delivered).toHaveLength(1);
     expect(delivered[0].sessionKey).toBe(ASKING_CHAT);
-    expect(delivered[0].input.text).toContain(`The operator answered your question (operator request ${requestId}) in the Arc app.`);
-    expect(delivered[0].input.data).toMatchObject({ event: "answered", uiMessage: "The operator answered in the Arc app" });
+    expect(delivered[0].input.text).toContain(
+      `The operator answered your question (operator request ${requestId}) in the Arc app.`,
+    );
+    expect(delivered[0].input.data).toMatchObject({
+      event: "answered",
+      uiMessage: "The operator answered in the Arc app",
+    });
   });
 
   it("says so when a connected coding tool answered for the operator", async () => {
@@ -293,7 +298,12 @@ describe("the operator's own answer carries the operator's origin into the askin
     install();
     const requestId = await ask();
 
-    const result = await respondToOperatorRequest({ requestId, answer: "yes", via: "arc-app", answeredAsOperator: true });
+    const result = await respondToOperatorRequest({
+      requestId,
+      answer: "yes",
+      via: "arc-app",
+      answeredAsOperator: true,
+    });
 
     expect(result).toMatchObject({ ok: true, sourceHandled: true });
     expect(delivered).toHaveLength(1);
@@ -351,7 +361,12 @@ describe("the operator's own answer carries the operator's origin into the askin
 
   it("an answer an agent passes on with operator_answer carries an explicit outside origin", async () => {
     const conversation = "agent:main:telegram:direct";
-    setOperatorOutboundSender(async () => ({ ok: true, messageId: "m-9", conversationId: "c-1", sessionKey: conversation }));
+    setOperatorOutboundSender(async () => ({
+      ok: true,
+      messageId: "m-9",
+      conversationId: "c-1",
+      sessionKey: conversation,
+    }));
     install();
     const requestId = await ask();
 
@@ -540,7 +555,9 @@ describe("a channel conversation is told what is open, and can pass an answer on
     expect(section).toContain(
       `1. Request ${first.requestId}, from agent main's chat "Release checklist": "Ship the release?". Choices: Ship it / Hold.`,
     );
-    expect(section).toContain(`2. Request ${second.requestId}, from agent planner's chat agent:planner:aa:9: "Which region?".`);
+    expect(section).toContain(
+      `2. Request ${second.requestId}, from agent planner's chat agent:planner:aa:9: "Which region?".`,
+    );
     expect(section).not.toContain("FYI");
     expect(section).not.toContain(answered.requestId);
     expect(section).toContain("ask the operator which one they mean. Never guess");
@@ -578,7 +595,10 @@ describe("a channel conversation is told what is open, and can pass an answer on
       passedTo: `agent main's chat "Release checklist"`,
     });
     expect(delivered).toHaveLength(1);
-    expect(delivered[0]).toMatchObject({ sessionKey: ASKING_CHAT, input: { data: { event: "answered", via: "telegram" } } });
+    expect(delivered[0]).toMatchObject({
+      sessionKey: ASKING_CHAT,
+      input: { data: { event: "answered", via: "telegram" } },
+    });
     expect(renderOpenOperatorQuestionsSection(CONVERSATION)).toBe("");
   });
 

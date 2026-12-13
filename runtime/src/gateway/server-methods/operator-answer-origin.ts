@@ -17,8 +17,9 @@ import type { GatewayRequestHandlerOptions } from "./types.js";
  * turn started keeps that origin before any stamp (`resolveTurnOrigin`), and a shared, hosted, sandboxed or harness
  * session is refused by the session half of the inside rule (`insideTurnDrives`).
  */
-export function operatorAnswerOrigin(
-  client: GatewayRequestHandlerOptions["client"],
-): { answeredAsOperator?: true; answerOrigin?: MessageOrigin } {
+export function operatorAnswerOrigin(client: GatewayRequestHandlerOptions["client"]): {
+  answeredAsOperator?: true;
+  answerOrigin?: MessageOrigin;
+} {
   return isOperatorChatConnection(client) ? { answeredAsOperator: true } : { answerOrigin: "api" };
 }

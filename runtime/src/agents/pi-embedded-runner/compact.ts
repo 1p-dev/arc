@@ -104,7 +104,6 @@ import { resolveOwnerDisplaySetting } from "../owner-display.js";
 import { createHeadlessAgentSession } from "../pi-agent-session.runtime.js";
 import { createBundleLspToolRuntime } from "../pi-bundle-lsp-runtime.js";
 import { createBundleMcpToolRuntime } from "../pi-bundle-mcp-tools.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { ensureSessionHeader, validateAnthropicTurns, validateGeminiTurns } from "../pi-embedded-helpers.js";
 import { resolveCompactionTerminalOutcome, takeCompactionRefusal } from "../pi-extensions/compaction-refusal.js";
 import { setActiveCompactionOperationId } from "../pi-extensions/compaction-safeguard-runtime.js";
@@ -114,6 +113,7 @@ import { isPlayerOneManagedCompactionMode } from "../pi-settings.js";
 import { installToolResultErrorAlignment } from "../pi-tool-result-error.js";
 import { createPlayerOneCodingTools } from "../pi-tools.js";
 import { selectDuePreCompactionPinsForCompletedNotice } from "../pins/pre-compaction-pins-format.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { resolveSandboxContext } from "../sandbox.js";
@@ -1219,7 +1219,8 @@ export async function compactEmbeddedPiSessionDirect(
     });
     // Host-side MCP and LSP bundles never start on a jailed or sandboxed session
     // (mirrors run/attempt.ts: a sandboxed agent uses owner-authored sandbox_ tools).
-    const allowHostBundles = toolsEnabled && !isEngramAgentId(headerAgentId) && !sandbox?.enabled && !isAgentJailed(headerAgentId);
+    const allowHostBundles =
+      toolsEnabled && !isEngramAgentId(headerAgentId) && !sandbox?.enabled && !isAgentJailed(headerAgentId);
     const bundleMcpRuntime = allowHostBundles
       ? await createBundleMcpToolRuntime({
           workspaceDir: effectiveWorkspace,

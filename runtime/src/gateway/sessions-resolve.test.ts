@@ -193,11 +193,7 @@ describe("sandboxed agent session labels cannot collide with internal global lab
     const jailCfg = {
       session: { mainKey: "main", store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json") },
       agents: {
-        list: [
-          { id: "main", default: true },
-          { id: "codex" },
-          { id: "jailbot", sandbox: { mode: "all" } },
-        ],
+        list: [{ id: "main", default: true }, { id: "codex" }, { id: "jailbot", sandbox: { mode: "all" } }],
       },
     } as PlayerOneConfig;
     fs.writeFileSync(configPath, JSON.stringify(jailCfg), "utf8");
