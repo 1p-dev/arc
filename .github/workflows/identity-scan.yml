@@ -5,6 +5,13 @@
 # dependencies) so public fork PRs never touch self-hosted runners and runs
 # stay well under a minute.
 #
+# Dormant on pull_request while the repository is private: GitHub-hosted runs
+# on a private repo consume billed minutes, and our standing rule reserves
+# hosted runners on the private repo for release jobs only. While private,
+# the local pre-commit hook and Track D's mirror audit enforce the rules;
+# pull_request scanning activates automatically once the repo is public, and
+# workflow_dispatch remains runnable by hand at any time.
+#
 # On pull_request, extracts scripts/identity-scan.mjs and .identity-scan.json
 # from the base commit so a PR cannot weaken the scanner or allowlist to hide
 # its own findings (falls back to HEAD only when the base predates the scanner).
@@ -32,6 +39,7 @@ concurrency:
 
 jobs:
   identity-scan:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
