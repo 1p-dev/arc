@@ -188,7 +188,14 @@ describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows
     }
   });
 
-  it("checks out public 1p-dev/arc with persist-credentials:false in all arc-targeting workflows", () => {
+  it("checks out allowed source repos with persist-credentials:false in all arc-targeting workflows", () => {
+    const releaseBuilds = new Set([
+      "gateway-build.yml",
+      "ui-build.yml",
+      "voice-bot-build.yml",
+      "search-indexer-build.yml",
+      "player-one-vault-build.yml",
+    ]);
     const arcCheckoutWorkflows = expectedFiles.filter(
       (name) => name !== "ui-assets-backfill.yml" && name !== "release-on-main.yml",
     );
@@ -204,24 +211,93 @@ describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows
           expect(step.with?.["persist-credentials"], `${name}:${id}`).toBe(false);
           continue;
         }
-        expect(step.with?.repository, `${name}:${id}`).toBe("${{ vars.ARC_REPO || '1p-dev/arc' }}");
+        if (name === "player-one-vault-build.yml") {
+          expect(step.with?.repository, `${name}:${id}`).toBe("${{ steps.verify_ref.outputs.source_repo }}");
+        } else if (releaseBuilds.has(name)) {
+          expect(step.with?.repository, `${name}:${id}`).toBe("${{ needs.release_on_main.outputs.source_repo }}");
+        } else {
+          expect(step.with?.repository, `${name}:${id}`).toBe("${{ vars.ARC_REPO || '1p-dev/arc' }}");
+        }
         expect(step.with?.["persist-credentials"], `${name}:${id}`).toBe(false);
       }
     }
   });
 
-  it("verifies refs/tags inline in release-on-main.yml without checking out untrusted code (N3 P2)", () => {
+  it("verifies refs/tags inline in release-on-main.yml against allowlisted source_repo without untrusted checkout (N3 P2 + Ops fallback)", () => {
     const raw = readFileSync(join(ARC_PRIVATE_WORKFLOWS, "release-on-main.yml"), "utf8");
     const wf = parse(raw) as Workflow;
     const checkouts = Object.values(wf.jobs ?? {}).flatMap((job) =>
       (job.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@")),
     );
     expect(checkouts).toEqual([]);
+    const callInputs = (wf.on as { workflow_call?: { inputs?: Record<string, Record<string, unknown>> } })
+      ?.workflow_call?.inputs;
+    expect(callInputs?.source_repo?.default).toBe("1p-dev/arc");
+    const callOutputs = (wf.on as { workflow_call?: { outputs?: Record<string, unknown> } })?.workflow_call?.outputs;
+    expect(callOutputs?.sha).toBeDefined();
+    expect(callOutputs?.source_repo).toBeDefined();
     expect(raw).not.toContain("scripts/ci/release-on-main.sh");
+    expect(raw).toContain("1p-dev/arc|1p-dev/arc-private-archive");
     expect(raw).toContain("pull/*|refs/pull/*");
     expect(raw).toContain("refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}");
     expect(raw).toContain("merge-base --is-ancestor");
     expect(raw).toContain('echo "sha=${RESOLVED}" >> "$GITHUB_OUTPUT"');
+    expect(raw).toContain('echo "source_repo=${SOURCE_REPO}" >> "$GITHUB_OUTPUT"');
+  });
+
+  it("supports source_repo (1p-dev/arc or 1p-dev/arc-private-archive) and ref fallback on all staged release workflows (Ops cut fallback)", () => {
+    const releaseWorkflows = [
+      "gateway-build.yml",
+      "ui-build.yml",
+      "voice-bot-build.yml",
+      "search-indexer-build.yml",
+      "player-one-vault-build.yml",
+    ];
+    for (const name of releaseWorkflows) {
+      const wf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, name), "utf8")) as Workflow;
+      const on = wf.on as {
+        workflow_dispatch?: { inputs?: Record<string, Record<string, unknown>> };
+        workflow_call?: { inputs?: Record<string, Record<string, unknown>> };
+      };
+      expect(on.workflow_dispatch?.inputs?.source_repo, `${name} dispatch source_repo`).toMatchObject({
+        type: "choice",
+        default: "1p-dev/arc",
+        options: ["1p-dev/arc", "1p-dev/arc-private-archive"],
+      });
+      expect(on.workflow_dispatch?.inputs?.ref, `${name} dispatch ref`).toBeDefined();
+      expect(on.workflow_call?.inputs?.source_repo?.default, `${name} call source_repo`).toBe("1p-dev/arc");
+    }
+
+    for (const name of ["gateway-build.yml", "ui-build.yml", "voice-bot-build.yml", "search-indexer-build.yml"]) {
+      const wf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, name), "utf8")) as Workflow;
+      const gateWith = (wf.jobs?.release_on_main as { with?: Record<string, unknown> } | undefined)?.with;
+      expect(gateWith?.source_repo, name).toBe("${{ inputs.source_repo || '1p-dev/arc' }}");
+      const buildCheckout = (wf.jobs?.["build-and-push"]?.steps ?? []).find((step) =>
+        step.uses?.startsWith("actions/checkout@"),
+      );
+      expect(buildCheckout?.with?.repository, name).toBe("${{ needs.release_on_main.outputs.source_repo }}");
+      expect(buildCheckout?.with?.ref, name).toBe("${{ needs.release_on_main.outputs.sha }}");
+      expect(buildCheckout?.with?.token, name).toBe(
+        "${{ needs.release_on_main.outputs.source_repo == '1p-dev/arc-private-archive' && secrets.ARC_ARCHIVE_READ_TOKEN || github.token }}",
+      );
+    }
+
+    const gatewayWf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, "gateway-build.yml"), "utf8")) as Workflow;
+    const vaultCallWith = (gatewayWf.jobs?.player_one_vault as { with?: Record<string, unknown> } | undefined)?.with;
+    expect(vaultCallWith?.source_repo).toBe("${{ needs.release_on_main.outputs.source_repo }}");
+    expect(vaultCallWith?.ref).toBe("${{ needs.release_on_main.outputs.sha }}");
+
+    const vaultRaw = readFileSync(join(ARC_PRIVATE_WORKFLOWS, "player-one-vault-build.yml"), "utf8");
+    const vaultWf = parse(vaultRaw) as Workflow;
+    expect(vaultRaw).toContain("1p-dev/arc|1p-dev/arc-private-archive");
+    const vaultCheckout = (vaultWf.jobs?.build_and_publish?.steps ?? []).find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(vaultCheckout?.with?.repository).toBe("${{ steps.verify_ref.outputs.source_repo }}");
+    expect(vaultCheckout?.with?.ref).toBe("${{ steps.verify_ref.outputs.sha }}");
+    expect(vaultCheckout?.with?.token).toBe(
+      "${{ steps.verify_ref.outputs.source_repo == '1p-dev/arc-private-archive' && secrets.ARC_ARCHIVE_READ_TOKEN || github.token }}",
+    );
   });
 
   it("pins every staged build, checks, battery, vault, and models-publish checkout to a verified ref (N3 P2)", () => {
@@ -233,17 +309,6 @@ describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows
       expect(buildCheckouts.length, name).toBe(1);
       expect(buildCheckouts[0]?.with?.ref, name).toBe("${{ needs.release_on_main.outputs.sha }}");
     }
-
-    const gatewayWf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, "gateway-build.yml"), "utf8")) as Workflow;
-    expect((gatewayWf.jobs?.player_one_vault as { with?: Record<string, unknown> } | undefined)?.with?.ref).toBe(
-      "${{ needs.release_on_main.outputs.sha }}",
-    );
-
-    const vaultWf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, "player-one-vault-build.yml"), "utf8")) as Workflow;
-    const vaultCheckout = (vaultWf.jobs?.build_and_publish?.steps ?? []).find((step) =>
-      step.uses?.startsWith("actions/checkout@"),
-    );
-    expect(vaultCheckout?.with?.ref).toBe("${{ steps.verify_ref.outputs.sha }}");
 
     const modelsWf = parse(readFileSync(join(ARC_PRIVATE_WORKFLOWS, "models-publish.yml"), "utf8")) as Workflow;
     const modelsInputs = (modelsWf.on as { workflow_dispatch?: { inputs?: Record<string, unknown> } })
