@@ -334,9 +334,9 @@ func (e *Executor) perform(
 	secretBytes []byte,
 ) (Response, error) {
 	headers := headersFromContract(validated.headers)
-	stripKeys := tokenFreeLinkKeys(binding.Policy.TokenFreeLinks, validated.target.Path)
-	if len(stripKeys) > 0 {
-		// Request uncompressed responses when link stripping applies so upstream
+	if len(binding.Policy.TokenFreeLinks) > 0 {
+		// Request uncompressed responses when link-stripping rules exist on the
+		// policy (including after any allowed same-origin redirect) so upstream
 		// JSON can be inspected without relying on transparent decompression.
 		headers.Set("Accept-Encoding", "identity")
 	}
@@ -445,6 +445,11 @@ func (e *Executor) perform(
 		return Response{}, safeError("upstream_failed", "the upstream HTTP request failed")
 	}
 	defer result.Body.Close()
+	finalPath := ""
+	if result.Request != nil && result.Request.URL != nil {
+		finalPath = result.Request.URL.Path
+	}
+	stripKeys := tokenFreeLinkKeys(binding.Policy.TokenFreeLinks, validated.target.Path, finalPath)
 	return readResponseForRequest(result, binding.Policy, secretBytes, stripKeys)
 }
 

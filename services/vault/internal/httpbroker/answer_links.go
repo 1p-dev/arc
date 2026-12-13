@@ -13,16 +13,31 @@ import (
 // download and thumbnail links with the same marker.
 var tokenFreeLinkLeftOutJSON = []byte(`"[left out: a link that opens it with no sign-in]"`)
 
-func tokenFreeLinkKeys(rules []contract.HTTPTokenFreeLinkRule, requestPath string) []string {
+func tokenFreeLinkKeys(rules []contract.HTTPTokenFreeLinkRule, requestPaths ...string) []string {
 	if len(rules) == 0 {
 		return nil
 	}
-	lowerPath := strings.ToLower(requestPath)
+	lowerPaths := make([]string, 0, len(requestPaths))
+	for _, requestPath := range requestPaths {
+		if requestPath != "" {
+			lowerPaths = append(lowerPaths, strings.ToLower(requestPath))
+		}
+	}
 	var keys []string
 	seen := make(map[string]struct{})
 	for _, rule := range rules {
-		if rule.OnPathsWith != "" && !strings.Contains(lowerPath, strings.ToLower(rule.OnPathsWith)) {
-			continue
+		if rule.OnPathsWith != "" {
+			needle := strings.ToLower(rule.OnPathsWith)
+			matched := false
+			for _, lowerPath := range lowerPaths {
+				if strings.Contains(lowerPath, needle) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
 		}
 		for _, key := range rule.Keys {
 			if _, exists := seen[key]; exists {

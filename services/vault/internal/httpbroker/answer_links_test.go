@@ -128,6 +128,8 @@ func TestExecutorStripsTokenFreeLinksOnStructuredAndCompressedResponses(t *testi
 			writer.Header().Set("Content-Type", "application/json")
 			writer.Header().Set("Content-Encoding", "br")
 			_, _ = io.WriteString(writer, "compressed-bytes")
+		case "/v1.0/me/drive/items/1/redirect-to-thumbs":
+			http.Redirect(writer, request, "/v1.0/me/drive/items/1/Thumbnails", http.StatusFound)
 		default:
 			writer.WriteHeader(http.StatusNotFound)
 		}
@@ -196,6 +198,20 @@ func TestExecutorStripsTokenFreeLinksOnStructuredAndCompressedResponses(t *testi
 		URL:    "https://" + net.JoinHostPort(host, serverURL.Port()) + "/v1.0/me/drive/items/1/unsupported",
 	}, secret); errorCode(err) != "upstream_failed" {
 		t.Fatalf("unsupported encoding should fail closed, got: %v", err)
+	}
+
+	// 4. Same-origin redirect onto a path matching OnPathsWith still strips path-scoped keys.
+	redirectBinding := binding
+	redirectBinding.Policy.AllowSameOriginRedirects = true
+	redirectResp, err := executor.Execute(context.Background(), redirectBinding, Request{
+		Method: "GET",
+		URL:    "https://" + net.JoinHostPort(host, serverURL.Port()) + "/v1.0/me/drive/items/1/redirect-to-thumbs",
+	}, secret)
+	if err != nil {
+		t.Fatalf("redirect thumbnails execute: %v", err)
+	}
+	if bytes.Contains(redirectResp.Body, []byte("svc.ms")) || !bytes.Contains(redirectResp.Body, []byte(expectedLeftOut)) {
+		t.Fatalf("redirected thumbnail URL survived broker: %s", redirectResp.Body)
 	}
 }
 
