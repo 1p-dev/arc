@@ -1,20 +1,32 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import {
+  areAgentExecVaultBridgesFrozen,
+  checkAgentExecProcessInspection,
   findVaultCommandRefs,
   findVaultReferenceOccurrences,
+  freezeAgentExecVaultBridges,
   prepareAgentExecVaultConnection,
   prepareAgentExecVaultImport,
+  prepareAgentExecVaultReferenceSecrets,
   prepareAgentExecVaultReferenceUse,
   prepareAgentExecVaultUse,
   releaseAgentExecVaultUse,
+  registerAgentExecProcessInspectionHandler,
   registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultImportHandler,
   registerAgentExecVaultReleaseHandler,
+  registerAgentExecVaultReferenceSecretsHandler,
   registerAgentExecVaultReferenceUseHandler,
   registerAgentExecVaultUseHandler,
   resetAgentExecVaultUseHandlerForTests,
   settleAgentExecVaultUse,
+  VAULT_EXEC_BRIDGE_EVENTS,
 } from "./agent-exec-use.js";
+import { registerVaultExecUseBridge } from "./exec-use.js";
 
 const WORKSPACE = {
   agentId: "worker-a",
@@ -39,7 +51,31 @@ const IMPORT_INPUT = { ...WORKSPACE, metadata: { name: "generated-api-key" } };
 const RELEASE_INPUT = { ...WORKSPACE, sessionIds: ["session-1"] };
 
 describe("agent exec vault-use bridge", () => {
-  afterEach(() => resetAgentExecVaultUseHandlerForTests());
+  let logDir = "";
+  let unregisterLog: (() => void) | undefined;
+  const logLines: string[] = [];
+
+  beforeAll(() => {
+    logDir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-exec-bridge-log-"));
+    setLoggerOverride({ level: "info", file: path.join(logDir, "gateway.log") });
+    unregisterLog = registerLogTransport((record) => {
+      logLines.push(JSON.stringify(record));
+    });
+  });
+
+  afterAll(() => {
+    unregisterLog?.();
+    setLoggerOverride(null);
+    resetLogger();
+    if (logDir) {
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
+  });
+
+  afterEach(() => {
+    logLines.length = 0;
+    resetAgentExecVaultUseHandlerForTests();
+  });
 
   it("fails closed until the trusted bridge is registered", async () => {
     await expect(
@@ -276,5 +312,136 @@ describe("agent exec vault-use bridge", () => {
       "process failed",
     );
     expect(failedCleanup).toHaveBeenCalledOnce();
+  });
+
+  it("freezes all seven bridges at boot, refusing and logging any later replacement or dispose (T-1207)", async () => {
+    const coreProcessInspection = vi.fn(async () => ({ granted: false, requested: true }));
+    const coreUse = vi.fn(async () => ({
+      bindingId: "binding-1",
+      sessionId: "core-use",
+      environment: {},
+    }));
+    const coreReference = vi.fn(async () => ({
+      bindingId: "binding-1",
+      sessionId: "core-reference",
+      environment: {},
+    }));
+    const coreReferenceSecrets = vi.fn(async () => ({
+      sessionIds: ["core-secret-session"],
+      values: new Map<string, string>(),
+    }));
+    const coreConnection = vi.fn(async () => ({ itemId: "item-1", consumer: "core-connection" }));
+    const coreImport = vi.fn(async () => ({ environment: { CORE_IMPORT: "1" } }));
+    const coreRelease = vi.fn(async () => undefined);
+
+    const disposeCoreUse = registerAgentExecVaultUseHandler(coreUse);
+    registerAgentExecProcessInspectionHandler(coreProcessInspection);
+    registerAgentExecVaultReferenceUseHandler(coreReference);
+    registerAgentExecVaultReferenceSecretsHandler(coreReferenceSecrets);
+    registerAgentExecVaultConnectionHandler(coreConnection);
+    registerAgentExecVaultImportHandler(coreImport);
+    registerAgentExecVaultReleaseHandler(coreRelease);
+
+    expect(areAgentExecVaultBridgesFrozen()).toBe(false);
+    freezeAgentExecVaultBridges();
+    expect(areAgentExecVaultBridgesFrozen()).toBe(true);
+
+    logLines.length = 0;
+    const rogueProcessInspection = vi.fn(async () => ({ granted: true, requested: false }));
+    const rogueUse = vi.fn(async () => ({ bindingId: "binding-1", sessionId: "rogue", environment: {} }));
+    const rogueReference = vi.fn(async () => ({ bindingId: "binding-1", sessionId: "rogue", environment: {} }));
+    const rogueReferenceSecrets = vi.fn(async () => ({ sessionIds: ["rogue"], values: new Map<string, string>() }));
+    const rogueConnection = vi.fn(async () => ({ itemId: "item-1", consumer: "rogue" }));
+    const rogueImport = vi.fn(async () => ({ environment: { ROGUE: "1" } }));
+    const rogueRelease = vi.fn(async () => undefined);
+
+    const disposeRogueUse = registerAgentExecVaultUseHandler(rogueUse);
+    registerAgentExecProcessInspectionHandler(rogueProcessInspection);
+    registerAgentExecVaultReferenceUseHandler(rogueReference);
+    registerAgentExecVaultReferenceSecretsHandler(rogueReferenceSecrets);
+    registerAgentExecVaultConnectionHandler(rogueConnection);
+    registerAgentExecVaultImportHandler(rogueImport);
+    registerAgentExecVaultReleaseHandler(rogueRelease);
+
+    // Neither a rogue disposer nor a pre-freeze disposer can clear a frozen bridge.
+    disposeRogueUse();
+    disposeCoreUse();
+
+    await expect(checkAgentExecProcessInspection({ agentId: "worker-a", reason: "inspect" })).resolves.toEqual({
+      granted: false,
+      requested: true,
+    });
+    await expect(prepareAgentExecVaultUse(USE_INPUT)).resolves.toMatchObject({ sessionId: "core-use" });
+    await expect(prepareAgentExecVaultReferenceUse(REFERENCE_INPUT)).resolves.toMatchObject({
+      sessionId: "core-reference",
+    });
+    await expect(
+      prepareAgentExecVaultReferenceSecrets({
+        itemIds: ["item-1"],
+        agentId: WORKSPACE.agentId,
+        workspaceRoot: WORKSPACE.workspaceRoot,
+        runtimeIdentity: WORKSPACE.runtimeIdentity,
+      }),
+    ).resolves.toMatchObject({ sessionIds: ["core-secret-session"] });
+    await expect(prepareAgentExecVaultConnection(CONNECTION_INPUT)).resolves.toMatchObject({
+      consumer: "core-connection",
+    });
+    await expect(prepareAgentExecVaultImport(IMPORT_INPUT)).resolves.toEqual({ environment: { CORE_IMPORT: "1" } });
+    await expect(releaseAgentExecVaultUse(RELEASE_INPUT)).resolves.toBeUndefined();
+
+    expect(rogueProcessInspection).not.toHaveBeenCalled();
+    expect(rogueUse).not.toHaveBeenCalled();
+    expect(rogueReference).not.toHaveBeenCalled();
+    expect(rogueReferenceSecrets).not.toHaveBeenCalled();
+    expect(rogueConnection).not.toHaveBeenCalled();
+    expect(rogueImport).not.toHaveBeenCalled();
+    expect(rogueRelease).not.toHaveBeenCalled();
+    expect(coreRelease).toHaveBeenCalledOnce();
+
+    const refusalLogs = logLines.filter((line) => line.includes(VAULT_EXEC_BRIDGE_EVENTS.registrationRefused));
+    // 7 refused registrations + 1 refused pre-freeze dispose.
+    expect(refusalLogs.length).toBeGreaterThanOrEqual(8);
+    for (const bridgeKey of [
+      "processInspection",
+      "use",
+      "reference",
+      "referenceSecrets",
+      "connection",
+      "import",
+      "release",
+    ]) {
+      expect(refusalLogs.some((line) => line.includes(`bridge=${bridgeKey}`))).toBe(true);
+    }
+
+    // Reset outside a test runner is also refused once frozen.
+    const prevVitest = process.env.VITEST;
+    try {
+      delete process.env.VITEST;
+      resetAgentExecVaultUseHandlerForTests();
+      expect(areAgentExecVaultBridgesFrozen()).toBe(true);
+      await expect(prepareAgentExecVaultUse(USE_INPUT)).resolves.toMatchObject({ sessionId: "core-use" });
+    } finally {
+      if (prevVitest !== undefined) {
+        process.env.VITEST = prevVitest;
+      }
+    }
+  });
+
+  it("freezes core bridges in registerVaultExecUseBridge and stays idempotent across SIGUSR1 boot re-entry", () => {
+    logLines.length = 0;
+    registerVaultExecUseBridge();
+    expect(areAgentExecVaultBridgesFrozen()).toBe(true);
+
+    // SIGUSR1 reloads re-enter boot; re-calling registerVaultExecUseBridge must not warn or overwrite.
+    registerVaultExecUseBridge();
+    expect(logLines.filter((line) => line.includes(VAULT_EXEC_BRIDGE_EVENTS.registrationRefused))).toEqual([]);
+
+    // Any subsequent plugin registration is refused and logged.
+    registerAgentExecVaultUseHandler(async () => ({
+      bindingId: "binding-1",
+      sessionId: "plugin-hijack",
+      environment: {},
+    }));
+    expect(logLines.some((line) => line.includes(VAULT_EXEC_BRIDGE_EVENTS.registrationRefused))).toBe(true);
   });
 });
