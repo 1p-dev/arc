@@ -105,6 +105,7 @@ function writeAskMainArtifact(filePath: string): void {
       "  agent: 'main',",
       "  prompt: 'Summarise status',",
       "  schema: { type: 'object', properties: { summary: { type: 'string' } } },",
+      "  metadata: { __rt: { smokeKey: 'call_agent:conversation=summary:step=ask' } },",
       "});",
       "await call('flow.runtime.saveResult', { result: { ok: true, code: 'done' } });",
       "",
@@ -190,7 +191,13 @@ describe("build acceptance smoke and explicit-artifact start honour makerOrigin"
         executionProjectId: DEFAULT_PROJECT_ID,
         shape: "llm-stepped",
         artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: ownerDir },
-        smokeRuns: [{ name: "owner ask main", input: {}, tape: [] }],
+        smokeRuns: [
+          {
+            name: "owner ask main",
+            input: {},
+            tape: [{ for: "call_agent:conversation=summary:step=ask", payload: { summary: "ok" } }],
+          },
+        ],
       },
       createFlowdownCompilerBuildAdmission({ origin: "operator", passedOn: false }),
     );
@@ -210,7 +217,13 @@ describe("build acceptance smoke and explicit-artifact start honour makerOrigin"
           executionProjectId: DEFAULT_PROJECT_ID,
           shape: "llm-stepped",
           artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: outsideDir },
-          smokeRuns: [{ name: "outside ask main", input: {}, tape: [] }],
+          smokeRuns: [
+            {
+              name: "outside ask main",
+              input: {},
+              tape: [{ for: "call_agent:conversation=summary:step=ask", payload: { summary: "ok" } }],
+            },
+          ],
         },
         createFlowdownCompilerBuildAdmission({ origin: "contact", passedOn: true }),
       ),
@@ -252,6 +265,8 @@ describe("build acceptance smoke and explicit-artifact start honour makerOrigin"
       patchDir,
       { workspaceRoot: workspaceDir },
     );
+    const acceptanceCopy = staged.createAcceptanceCopy();
+    acceptanceCopy.discard();
     const promoted = staged.promote();
     commitAcceptedFlowBuild({
       build: {
@@ -263,7 +278,14 @@ describe("build acceptance smoke and explicit-artifact start honour makerOrigin"
         expectedSourceHash: computeFlowSourceHash(patchFlowPath) ?? undefined,
         artifact: promoted,
         compileReport: {
-          smokeRuns: [{ name: "patch-case", input: {}, tape: [], expectedResult: { code: "done" } }],
+          smokeRuns: [
+            {
+              name: "patch-case",
+              input: {},
+              tape: [{ for: "call_agent:conversation=summary:step=ask", payload: { summary: "ok" } }],
+              expectedResult: { code: "done" },
+            },
+          ],
         },
         entryPointInputSchema: { type: "object" },
         status: "built",
