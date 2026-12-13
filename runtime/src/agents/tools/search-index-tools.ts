@@ -3,13 +3,20 @@
  */
 
 import { getReindexSchedulerStats } from "../../events/init.js";
-import { admitChatHits, agentFacingIndexHit } from "../../search/chat-hit-access.js";
+import { getSessionProjectId } from "../../projects/store.js";
+import { admitChatHits, agentFacingIndexHit, readableSessionKeys } from "../../search/chat-hit-access.js";
+import { buildContextSearchResourceScope, buildProjectContextSearchScope } from "../../search/context-search-scope.js";
+import { filterSearchHitsForProject } from "../../search/project-membership.js";
 import {
   getSearchIndexerStatus,
   querySearchIndex,
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
 } from "../../search/search-indexer.js";
+import {
+  filterUnprojectedWorkspaceHits,
+  resolveUnprojectedAllowedWorkspaceIds,
+} from "../../search/workspace-scope.js";
 import {
   PUBLIC_CHATS_PARAM,
   PUBLIC_CHATS_PARAM_DESCRIPTION,
@@ -35,7 +42,24 @@ function err(code: string, message: string) {
  * opts in, and every chat hit names its speaker, its text fenced when a
  * visitor's, an external sender's or a public chat's.
  */
-export function createSearchQueryTool(agentId: string) {
+export type SearchQueryToolOptions = {
+  sessionKey?: string;
+  senderIsOwner?: boolean;
+  runId?: string;
+};
+
+function readSessionProjectIdSafe(sessionKey: string | undefined): string | undefined {
+  if (!sessionKey) {
+    return undefined;
+  }
+  try {
+    return getSessionProjectId(sessionKey) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function createSearchQueryTool(agentId: string, options: SearchQueryToolOptions = {}) {
   return {
     name: "search_query",
     label: "Search",
@@ -73,6 +97,20 @@ export function createSearchQueryTool(agentId: string) {
       const { q, type, filter, limit, offset } = params as SearchQueryParams;
       const publicChats = params[PUBLIC_CHATS_PARAM] === true;
       try {
+        const chatReader = { requesterAgentId: agentId, publicChats };
+        const projectId = readSessionProjectIdSafe(options.sessionKey);
+        const projectScope = projectId ? buildProjectContextSearchScope(projectId, agentId) : undefined;
+        const allowedWorkspaceIds = projectScope
+          ? undefined
+          : resolveUnprojectedAllowedWorkspaceIds({
+              agentId,
+              resourceScope: buildContextSearchResourceScope(undefined, agentId),
+              callerPolicy: {
+                kind: "agent",
+                ...(options.senderIsOwner !== undefined ? { senderIsOwner: options.senderIsOwner } : {}),
+                ...(options.runId !== undefined ? { runId: options.runId } : {}),
+              },
+            });
         // Bound the queue wait on the shared indexer gate: a saturated
         // backend returns a clean error instead of parking the tool call.
         const result = await querySearchIndex(
@@ -82,10 +120,25 @@ export function createSearchQueryTool(agentId: string) {
             filter,
             limit,
             offset,
+            ...(projectScope
+              ? {
+                  membership: {
+                    sessions: readableSessionKeys(projectScope.sessions, chatReader),
+                    workspaces: [...projectScope.workspaces],
+                    jobs: [...projectScope.jobs],
+                    agents: [...projectScope.agents],
+                  },
+                }
+              : allowedWorkspaceIds !== undefined
+                ? { workspaceIds: [...allowedWorkspaceIds] }
+                : {}),
           },
           { admitWithinMs: 8_000 },
         );
-        const hits = admitChatHits(result.hits, { requesterAgentId: agentId, publicChats }).map(agentFacingIndexHit);
+        const scopedHits = projectScope
+          ? filterSearchHitsForProject(result.hits, projectScope)
+          : filterUnprojectedWorkspaceHits(result.hits, allowedWorkspaceIds);
+        const hits = admitChatHits(scopedHits, chatReader).map(agentFacingIndexHit);
         return ok({
           hits,
           ...(hits.some((hit) => typeof hit.untrusted_text === "string") ? { notice: UNTRUSTED_CHAT_NOTICE } : {}),

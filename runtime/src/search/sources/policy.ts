@@ -7,7 +7,6 @@
  * (`kinds/memory.ts`, `kinds/fold-project.ts`) are handed the result.
  */
 
-import { agentHasLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import {
   getContextSourceResourceSnapshot,
   getSource,
@@ -32,6 +31,7 @@ import {
 } from "../context-search-scope.js";
 import type { FoldRootLocation } from "../context-search-shared.js";
 import { unreachableSourcesNote } from "../context-search-sources.js";
+import { resolveUnprojectedAllowedWorkspaceIds } from "../workspace-scope.js";
 import type { NamedOnlySourceKind } from "./named-only-summary.js";
 import { sourceIdsForCall } from "./named.js";
 import { operatorReach } from "./operator-reach.js";
@@ -48,10 +48,10 @@ export type PolicySources = {
   kind: "allowed";
   projectScope?: ProjectContextSearchScope;
   /**
-   * Authorised workspace ids for an unprojected agent search (`projectScope === undefined`),
-   * derived from `buildContextSearchResourceScope`: global standalone workspaces plus the
-   * caller's own workspace. Undefined when `projectScope` is set (which already scopes
-   * workspaces) or for `callerPolicy.kind === "operator"`.
+   * Authorised workspace ids for an unprojected scoped search (`projectScope === undefined`),
+   * resolved by principal and owner turn flag (`resolveUnprojectedAllowedWorkspaceIds`).
+   * Undefined when `projectScope` is set, for `callerPolicy.kind === "operator"`, or for
+   * an owner-sent turn on a full-local non-public agent.
    */
   allowedWorkspaceIds?: ReadonlySet<string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
@@ -368,15 +368,13 @@ export function resolvePolicySources(
         ? (["memory_spaces"] as const)
         : classifyNamedOnlyKinds(filteredNamedOnlyIds, resourceSnapshot);
 
-  const allowedWorkspaceIds: ReadonlySet<string> | undefined =
-    projectScope || callerPolicy.kind === "operator"
-      ? undefined
-      : !agentHasLocalResourcePrincipal(agentId)
-        ? new Set<string>()
-        : new Set<string>([
-            ...(resourceScope.workspaceConnections?.keys() ?? []),
-            ...(resourceScope.ownedWorkspaceIds ?? []),
-          ]);
+  const allowedWorkspaceIds: ReadonlySet<string> | undefined = projectScope
+    ? undefined
+    : resolveUnprojectedAllowedWorkspaceIds({
+        agentId,
+        resourceScope,
+        callerPolicy,
+      });
 
   const priorityNamedIds = new Set([...(pinned ? (named ?? []) : []), ...matchedRepoSourceIds]);
   const repositoryLabels = repositoryLabelsForSources(foldSources);

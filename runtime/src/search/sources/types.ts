@@ -68,7 +68,7 @@ export type FanOutQuery = {
  * none (the spaces whose descriptions fit the query best first, `space-fit.ts`).
  */
 export type ContextSearchCallerPolicy =
-  | { kind: "agent" }
+  | { kind: "agent"; senderIsOwner?: boolean; runId?: string }
   | { kind: "operator_memory"; sourceId: string }
   | { kind: "operator"; kinds: readonly SearchKind[]; order?: readonly string[]; instanceOnly?: boolean };
 

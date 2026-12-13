@@ -793,6 +793,7 @@ export function installCoreAgentTools(): void {
       // The hydrated search attaches tools through tools_load's gates, so it
       // reads the same owner flag tools_load is registered with below.
       senderIsOwner: ctx.senderIsOwner,
+      runId: ctx.runId,
     }),
   );
 
@@ -802,7 +803,13 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createFilesSearchTool(ctx.agentId, ctx.workspaceDir));
 
   // --- Search index (agent tools, legacy -- use context_search instead) ---
-  api.registerTool((ctx: any) => createSearchQueryTool(ctx.agentId));
+  api.registerTool((ctx: any) =>
+    createSearchQueryTool(ctx.agentId, {
+      sessionKey: ctx.sessionKey,
+      senderIsOwner: ctx.senderIsOwner,
+      runId: ctx.runId,
+    }),
+  );
   api.registerTool((_ctx: any) => createSearchIndexStatusTool());
   api.registerTool((_ctx: any) => createSearchReindexTool());
 

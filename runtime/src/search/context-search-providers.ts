@@ -42,6 +42,7 @@ import { mergeKeywordAndMeaningHits } from "./chat-meaning/merge.js";
 import { chatMeaningQueryVector } from "./chat-meaning/query.js";
 import { indexedWorkspaceHeader } from "./context-search-candidates.js";
 import { allocateGroupedSessionResults } from "./context-search-rank.js";
+import { filterUnprojectedWorkspaceHits } from "./workspace-scope.js";
 import {
   filterProjectSkillShadows,
   projectScopeIncludesFlow,
@@ -148,14 +149,9 @@ export async function searchFts5(
   const projectHits = projectScope ? filterSearchHitsForProject(foundHits, projectScope) : foundHits;
   // Without a project, membership isn't sent; enforce workspace scope on `workspace_file`
   // hits here as the runtime-side guarantee beside the indexer's SQL push-down.
-  const workspaceScopedHits =
-    !projectScope && allowedWorkspaceIds !== undefined
-      ? projectHits.filter(
-          (hit) =>
-            hit.type !== "workspace_file" ||
-            (typeof hit.workspace_id === "string" && allowedWorkspaceIds.has(hit.workspace_id)),
-        )
-      : projectHits;
+  const workspaceScopedHits = projectScope
+    ? projectHits
+    : filterUnprojectedWorkspaceHits(projectHits, allowedWorkspaceIds);
   const unshadowedHits = filterProjectSkillShadows(workspaceScopedHits, projectSkillNames);
   const { hits: loadableHits, facts: skillFacts } = await filterLoadableSkillHits(unshadowedHits, skillCaller);
   // Without a project there is no membership to narrow, so this is the only
