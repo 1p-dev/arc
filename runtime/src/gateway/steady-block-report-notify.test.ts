@@ -328,7 +328,7 @@ describe("steady-block report notify (S4)", () => {
 
   it("defensively strips any directory path segments passed into pointer formatting", () => {
     const pointer = formatSteadyBlockReportPointer({
-      fileName: "/home/customer/.1p/diagnostics/cpu-profiles/steady-blocks-2026-12-01T03-26-34-512Z.txt",
+      fileName: "/home/operator/.1p/diagnostics/cpu-profiles/steady-blocks-2026-12-01T03-26-34-512Z.txt",
       bytes: 4096,
       blocks: 3,
     });

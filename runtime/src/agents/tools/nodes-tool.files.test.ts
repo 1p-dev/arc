@@ -147,7 +147,7 @@ describe("createNodesTool Sidekick file actions", () => {
     answerWith({
       "fs.list": {
         root: "Documents",
-        path: "<home>/Documents",
+        path: "/Users/operator/Documents",
         entries: [
           { name: "march.pdf", kind: "file", size: 48_213 },
           { name: "invoices", kind: "dir" },
@@ -158,20 +158,20 @@ describe("createNodesTool Sidekick file actions", () => {
 
     const result = await tool.execute("call-1", {
       action: "fs_list",
-      path: "<home>/Documents",
+      path: "/Users/operator/Documents",
       depth: 2,
       includeHidden: true,
     });
 
     expect(invokedWith("fs.list")).toMatchObject({
       nodeId: "pc-1",
-      params: { path: "<home>/Documents", depth: 2, includeHidden: true },
+      params: { path: "/Users/operator/Documents", depth: 2, includeHidden: true },
     });
     expect(result?.content).toEqual([
       {
         type: "text",
         text: [
-          "<home>/Documents (in Documents): 2 entries.",
+          "/Users/operator/Documents (in Documents): 2 entries.",
           "",
           "name       kind  size",
           "invoices   dir",
@@ -188,50 +188,50 @@ describe("createNodesTool Sidekick file actions", () => {
     answerWith({
       "fs.list": {
         root: { label: "Documents", access: "rw" },
-        path: "<home>/Documents",
+        path: "/Users/operator/Documents",
         entries: [{ name: "invoices", kind: "dir" }],
       },
     });
     const tool = createNodesTool();
 
-    const result = await tool.execute("call-1", { action: "fs_list", path: "<home>/Documents" });
+    const result = await tool.execute("call-1", { action: "fs_list", path: "/Users/operator/Documents" });
 
     const text = result?.content?.[0];
-    expect(text && "text" in text ? text.text : "").toContain("<home>/Documents (in Documents (rw)): 1 entry.");
+    expect(text && "text" in text ? text.text : "").toContain("/Users/operator/Documents (in Documents (rw)): 1 entry.");
   });
 
   it("stats one path and reads a short file straight into the result", async () => {
     answerWith({
-      "fs.stat": { path: "<home>/Documents/notes.txt", kind: "file", size: 5, readOnly: true },
-      "fs.read": { path: "<home>/Documents/notes.txt", encoding: "utf8", content: "hello", size: 5 },
+      "fs.stat": { path: "/Users/operator/Documents/notes.txt", kind: "file", size: 5, readOnly: true },
+      "fs.read": { path: "/Users/operator/Documents/notes.txt", encoding: "utf8", content: "hello", size: 5 },
     });
     const tool = createNodesTool();
 
-    const stat = await tool.execute("call-1", { action: "fs_stat", path: "<home>/Documents/notes.txt" });
+    const stat = await tool.execute("call-1", { action: "fs_stat", path: "/Users/operator/Documents/notes.txt" });
     expect(stat?.content).toEqual([
-      { type: "text", text: "<home>/Documents/notes.txt: file, 5 bytes, read-only." },
+      { type: "text", text: "/Users/operator/Documents/notes.txt: file, 5 bytes, read-only." },
     ]);
 
     const read = await tool.execute("call-2", {
       action: "fs_read",
-      path: "<home>/Documents/notes.txt",
+      path: "/Users/operator/Documents/notes.txt",
       offset: 0,
       maxBytes: 4096,
     });
     expect(invokedWith("fs.read")).toMatchObject({
-      params: { path: "<home>/Documents/notes.txt", offset: 0, maxBytes: 4096 },
+      params: { path: "/Users/operator/Documents/notes.txt", offset: 0, maxBytes: 4096 },
     });
     expect(read?.content).toEqual([{ type: "text", text: "hello" }]);
     expect(read?.details).toMatchObject({ encoding: "utf8", bytes: 5 });
   });
 
   it("writes a file and says how many bytes landed", async () => {
-    answerWith({ "fs.write": { path: "<home>/Documents/notes.txt", bytesWritten: 11 } });
+    answerWith({ "fs.write": { path: "/Users/operator/Documents/notes.txt", bytesWritten: 11 } });
     const tool = createNodesTool();
 
     const result = await tool.execute("call-1", {
       action: "fs_write",
-      path: "<home>/Documents/notes.txt",
+      path: "/Users/operator/Documents/notes.txt",
       content: "hello world",
       append: true,
       createDirs: true,
@@ -239,21 +239,21 @@ describe("createNodesTool Sidekick file actions", () => {
 
     expect(invokedWith("fs.write")).toMatchObject({
       params: {
-        path: "<home>/Documents/notes.txt",
+        path: "/Users/operator/Documents/notes.txt",
         content: "hello world",
         encoding: "utf8",
         append: true,
         createDirs: true,
       },
     });
-    expect(result?.content).toEqual([{ type: "text", text: "Appended 11 bytes to <home>/Documents/notes.txt." }]);
+    expect(result?.content).toEqual([{ type: "text", text: "Appended 11 bytes to /Users/operator/Documents/notes.txt." }]);
   });
 
   it("puts a long text file on disk and keeps a readable head in the transcript", async () => {
     const content = "x".repeat(FS_READ_INLINE_CHARS + 500);
     answerWith({
       "fs.read": {
-        path: "<home>/Documents/big.csv",
+        path: "/Users/operator/Documents/big.csv",
         encoding: "utf8",
         content,
         size: 4_000_000,
@@ -265,12 +265,12 @@ describe("createNodesTool Sidekick file actions", () => {
     // A page the model chose is read as asked, in one call.
     const result = await tool.execute("call-1", {
       action: "fs_read",
-      path: "<home>/Documents/big.csv",
+      path: "/Users/operator/Documents/big.csv",
       maxBytes: 20_500,
     });
 
     const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
-    expect(texts[0]).toBe("Read 20,500 of 4,000,000 bytes of text from <home>/Documents/big.csv.");
+    expect(texts[0]).toBe("Read 20,500 of 4,000,000 bytes of text from /Users/operator/Documents/big.csv.");
     expect(texts[1]).toHaveLength(FS_READ_INLINE_CHARS);
     expect(texts[2]).toContain("file truncated: showing first 20,000 of 20,500 chars");
     expect(texts[2]).toContain("so read on with offset=20500");
@@ -281,14 +281,14 @@ describe("createNodesTool Sidekick file actions", () => {
   // A-1125-38 (Frank's PC, 25 Nov 2026): a 1.2 MB PDF came back as its first megabyte, said only in passing.
   it("reads a whole file past the computer's 1 MiB a call by itself, and says nothing is cut", async () => {
     const pdf = binary(1_258_291);
-    fileOnComputer("<home>/Documents/report.pdf", pdf);
+    fileOnComputer("/Users/operator/Documents/report.pdf", pdf);
     const tool = createNodesTool();
 
-    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/report.pdf" });
+    const result = await tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/report.pdf" });
 
     expect(readCalls()).toEqual([{}, { offset: 1_048_576, maxBytes: 1_048_576 }]);
     const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
-    expect(texts[0]).toBe("Read 1,258,291 bytes of binary from <home>/Documents/report.pdf.");
+    expect(texts[0]).toBe("Read 1,258,291 bytes of binary from /Users/operator/Documents/report.pdf.");
     expect(texts.some((text) => text.includes("Cut short"))).toBe(false);
     const filePath = savedPath(result);
     expect(readFileSync(filePath).equals(pdf)).toBe(true);
@@ -297,14 +297,14 @@ describe("createNodesTool Sidekick file actions", () => {
 
   it("stops a whole read at 8 MiB and says plainly how much is left and where it starts", async () => {
     const big = binary(9 * 1024 * 1024);
-    fileOnComputer("<home>/Documents/video.mov", big);
+    fileOnComputer("/Users/operator/Documents/video.mov", big);
     const tool = createNodesTool();
 
-    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/video.mov" });
+    const result = await tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/video.mov" });
 
     expect(readCalls()).toHaveLength(8);
     const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
-    expect(texts[0]).toBe("Read 8,388,608 of 9,437,184 bytes of binary from <home>/Documents/video.mov.");
+    expect(texts[0]).toBe("Read 8,388,608 of 9,437,184 bytes of binary from /Users/operator/Documents/video.mov.");
     expect(texts[1]).toBe(
       "Cut short: this read holds 8,388,608 of 9,437,184 bytes, and the other 1,048,576 bytes start at offset=8388608. " +
         "Read on with fs_read offset=8388608 (one call answers at most 8,388,608 bytes, set with maxBytes).",
@@ -315,12 +315,12 @@ describe("createNodesTool Sidekick file actions", () => {
   });
 
   it("reads a page the model chose as asked, and counts the rest from the file's start", async () => {
-    fileOnComputer("<home>/Documents/report.pdf", binary(1_000));
+    fileOnComputer("/Users/operator/Documents/report.pdf", binary(1_000));
     const tool = createNodesTool();
 
     const result = await tool.execute("call-1", {
       action: "fs_read",
-      path: "<home>/Documents/report.pdf",
+      path: "/Users/operator/Documents/report.pdf",
       offset: 100,
       maxBytes: 50,
     });
@@ -336,14 +336,14 @@ describe("createNodesTool Sidekick file actions", () => {
   it("reads a whole text file past 1 MiB by itself, as one text", async () => {
     // A three-byte character sits across the 1 MiB line, so the second page starts inside it.
     const text = `${"a".repeat(1024 * 1024 - 1)}€${"b".repeat(5_000)}`;
-    fileOnComputer("<home>/Documents/notes.md", Buffer.from(text, "utf8"));
+    fileOnComputer("/Users/operator/Documents/notes.md", Buffer.from(text, "utf8"));
     const tool = createNodesTool();
 
-    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/notes.md" });
+    const result = await tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/notes.md" });
 
     const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
     expect(texts[0]).toBe(
-      `Read ${Buffer.byteLength(text).toLocaleString("en-US")} bytes of text from <home>/Documents/notes.md.`,
+      `Read ${Buffer.byteLength(text).toLocaleString("en-US")} bytes of text from /Users/operator/Documents/notes.md.`,
     );
     const filePath = savedPath(result);
     expect(readFileSync(filePath, "utf8")).toBe(text);
@@ -351,13 +351,13 @@ describe("createNodesTool Sidekick file actions", () => {
 
   it("never puts binary content in the transcript", async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d]).toString("base64");
-    answerWith({ "fs.read": { path: "<home>/Documents/logo.png", encoding: "base64", content: png, size: 5 } });
+    answerWith({ "fs.read": { path: "/Users/operator/Documents/logo.png", encoding: "base64", content: png, size: 5 } });
     const tool = createNodesTool();
 
-    const result = await tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/logo.png" });
+    const result = await tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/logo.png" });
 
     const texts = (result?.content ?? []).map((part) => (part as { text?: string }).text ?? "");
-    expect(texts[0]).toBe("Read 5 bytes of binary from <home>/Documents/logo.png.");
+    expect(texts[0]).toBe("Read 5 bytes of binary from /Users/operator/Documents/logo.png.");
     expect(texts).toHaveLength(2);
     expect(texts.some((text) => text.includes(png))).toBe(false);
     const filePath = savedPath(result);
@@ -429,7 +429,7 @@ describe("createNodesTool Sidekick file actions", () => {
     const tool = createNodesTool();
 
     await expect(
-      tool.execute("call-1", { action: "fs_write", path: "<home>/Projects/a.txt", content: "hi" }),
+      tool.execute("call-1", { action: "fs_write", path: "/Users/operator/Projects/a.txt", content: "hi" }),
     ).rejects.toThrow("Projects is read-only; ask the user to change the grant");
   });
 
@@ -437,7 +437,7 @@ describe("createNodesTool Sidekick file actions", () => {
     answerWith({ "fs.read": { ok: false, error: { code: "SIDEKICK_TOOL_NOT_GRANTED", details: { tool: "files" } } } });
     const tool = createNodesTool();
 
-    await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/a.txt" })).rejects.toThrow(
+    await expect(tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/a.txt" })).rejects.toThrow(
       "Sidekick on this computer does not have Files ticked; ask the user to tick Files on the connection page, do not retry",
     );
   });
@@ -449,7 +449,7 @@ describe("createNodesTool Sidekick file actions", () => {
     answerWith({ "fs.read": { ok: false, error: { code: "SIDEKICK_MODE_REFUSED" } } });
     const tool = createNodesTool();
 
-    await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/a.txt" })).rejects.toThrow(
+    await expect(tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/a.txt" })).rejects.toThrow(
       "the user's Sidekick is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",
     );
   });
@@ -463,7 +463,7 @@ describe("createNodesTool Sidekick file actions", () => {
     const tool = createNodesTool();
 
     await expect(
-      tool.execute("call-1", { action: "fs_write", path: "<home>/Documents/a.txt", content: "hi" }),
+      tool.execute("call-1", { action: "fs_write", path: "/Users/operator/Documents/a.txt", content: "hi" }),
     ).rejects.toThrow(
       "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
@@ -473,7 +473,7 @@ describe("createNodesTool Sidekick file actions", () => {
     gatewayMocks.callGatewayTool.mockRejectedValue(new Error("node.invoke failed: SIDEKICK_FS_TOO_LARGE"));
     const tool = createNodesTool();
 
-    await expect(tool.execute("call-1", { action: "fs_read", path: "<home>/Documents/big.csv" })).rejects.toThrow(
+    await expect(tool.execute("call-1", { action: "fs_read", path: "/Users/operator/Documents/big.csv" })).rejects.toThrow(
       "read a smaller range with offset/maxBytes",
     );
   });
@@ -482,7 +482,7 @@ describe("createNodesTool Sidekick file actions", () => {
     nodeUtilsMocks.resolveNode.mockResolvedValueOnce({ nodeId: "pc-1", commands: ["screen.capture", "windows.list"] });
     const tool = createNodesTool();
 
-    const result = await tool.execute("call-1", { action: "fs_list", node: "pc-1", path: "<home>/Documents" });
+    const result = await tool.execute("call-1", { action: "fs_list", node: "pc-1", path: "/Users/operator/Documents" });
 
     expect(result?.content).toEqual([
       {
@@ -510,7 +510,7 @@ describe("createNodesTool Sidekick file actions", () => {
     const tool = createNodesTool();
 
     await expect(
-      tool.execute("call-1", { action: "fs_write", path: "<home>/Documents/a.txt", content: "hi" }),
+      tool.execute("call-1", { action: "fs_write", path: "/Users/operator/Documents/a.txt", content: "hi" }),
     ).rejects.toThrow(/2 computers can run fs\.write \(host.example.com, Ada's Mac\); pass node/);
   });
 });

@@ -30,7 +30,7 @@ function result(overrides: Partial<NodeShellRunResult> = {}): NodeShellRunResult
     totalBytes: { stdout: 6, stderr: 0 },
     computer: { name: "Frank's PC", platform: "windows", osVersion: "11" },
     shell: { name: "pwsh", version: "7.4.2" },
-    session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "<home>" },
+    session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "C:\\Users\\operator" },
     substitutedRefs: [],
     ...overrides,
   };
@@ -325,7 +325,7 @@ describe("describeShellSession", () => {
   });
 
   it("says a restarted session lost its state", () => {
-    const text = describeShellSession({ state: "restarted-idle", idleTimeoutMs: 1_800_000, cwd: "<home>" });
+    const text = describeShellSession({ state: "restarted-idle", idleTimeoutMs: 1_800_000, cwd: "/home/operator" });
     expect(text).toContain("restarted after the idle timeout");
     expect(text).toContain("working directory and shell state were reset");
   });

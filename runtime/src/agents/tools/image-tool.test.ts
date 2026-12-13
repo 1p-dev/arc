@@ -1078,7 +1078,7 @@ describe("image tool implicit imageModel config", () => {
 
       const res = await tool.execute("t1", {
         prompt: "Describe the image.",
-        image: "@/Users/steipete/.1p/media/inbound/photo.png",
+        image: "@/Users/operator/.1p/media/inbound/photo.png",
       });
 
       expect(fetch).toHaveBeenCalledTimes(1);

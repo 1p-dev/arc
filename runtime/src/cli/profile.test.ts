@@ -82,7 +82,7 @@ describe("applyCliProfileEnv", () => {
     applyCliProfileEnv({
       profile: "work",
       env,
-      homedir: () => "/home/fallback",
+      homedir: () => "/home/test",
     });
 
     const resolvedHome = path.resolve("/srv/player-one-home");

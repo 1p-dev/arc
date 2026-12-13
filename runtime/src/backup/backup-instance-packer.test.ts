@@ -423,7 +423,7 @@ describe("the instance packer without secrets", () => {
     expect(carried).not.toContain("cron/jobs.json");
 
     const authProfiles = JSON.parse(
-      entries.get("instance/files/home/agents/default/agent/auth-profiles.json")!.toString("utf8"),
+      entries.get("instance/files/home/agents/default/agent/auth-profiles.json")!.toString("utf8"), // identity-scan-ok: backup archive root path, not a Linux user home
     ) as { profiles: Record<string, Record<string, unknown>> };
     expect(authProfiles.profiles["openai:default"].key).toBe(SECRET_SENTINEL);
     expect(authProfiles.profiles["anthropic:me"].access).toBe(SECRET_SENTINEL);

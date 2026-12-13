@@ -111,7 +111,7 @@ function tokenOf(answer: string | undefined): string {
   return token!;
 }
 
-const LOOK = { action: "fs_read", node: "host.example.com", path: "<home>/notes.txt" };
+const LOOK = { action: "fs_read", node: "host.example.com", path: "/home/operator/notes.txt" };
 
 /** The card's words for a call, with the paired list naming its computer as the call does. */
 function words(tool: string, args: Record<string, unknown>): string {
@@ -170,7 +170,7 @@ describe("a device call from a contact's direct message, passed on (rule 2)", ()
 
     it("refuses a token minted for one call when presented with another, and spends it", async () => {
       const issued = tokenOf(await call("nodes", LOOK));
-      const other = await call("nodes", { ...LOOK, path: "<home>/other.txt", confirm: issued, reason: "r" });
+      const other = await call("nodes", { ...LOOK, path: "/home/operator/other.txt", confirm: issued, reason: "r" });
       expect(other).toContain("issued for a different call");
       expect(await call("nodes", { ...LOOK, confirm: issued, reason: "r" })).toMatch(/^confirm_required: /u);
     });
@@ -364,8 +364,8 @@ describe("the card says what will happen (the review of #511)", () => {
     ],
     [
       "browser",
-      { action: "upload", paths: ["<home>/a.pdf", "<home>/my b.pdf"] },
-      'Upload <home>/a.pdf "<home>/my b.pdf" into the page in your browser on host.example.com',
+      { action: "upload", paths: ["/home/operator/a.pdf", "/home/operator/my b.pdf"] },
+      'Upload /home/operator/a.pdf "/home/operator/my b.pdf" into the page in your browser on host.example.com',
     ],
   ] as const)("%s %j", (tool, args, expected) => {
     expect(words(tool, args)).toBe(expected);
@@ -391,7 +391,7 @@ describe("the card says what will happen (the review of #511)", () => {
 
 describe("a look where credentials live (the Arc lead, 13:11)", () => {
   // The whole list is tested beside it (`security/secret-locations.test.ts`); here, that the card takes such a read.
-  it.each(["~/.ssh/id_ed25519", "<home>\\SSH~1\\id_rsa", "<home>/project/.env"])(
+  it.each(["~/.ssh/id_ed25519", "C:\\Users\\operator\\SSH~1\\id_rsa", "/home/operator/project/.env"])(
     "waits for the card, never the agent's confirm: fs_read %s",
     async (path) => {
       const asked: Ask[] = [];
@@ -405,18 +405,18 @@ describe("a look where credentials live (the Arc lead, 13:11)", () => {
     const asked: Ask[] = [];
     await call(
       "nodes",
-      { action: "fs_list", node: "host.example.com", path: "<home>", includeHidden: true },
+      { action: "fs_list", node: "host.example.com", path: "/home/operator", includeHidden: true },
       { asked },
     );
-    await call("nodes", { action: "fs_list", node: "host.example.com", path: "<home>/.ssh" }, { asked });
+    await call("nodes", { action: "fs_list", node: "host.example.com", path: "/home/operator/.ssh" }, { asked });
     expect(asked).toHaveLength(2);
-    expect(asked[0]?.line).toContain("List <home>, hidden files included, on Frank's PC");
+    expect(asked[0]?.line).toContain("List /home/operator, hidden files included, on Frank's PC");
   });
 
   it("leaves an ordinary read to the agent's confirm", async () => {
     const asked: Ask[] = [];
     expect(
-      await call("nodes", { action: "fs_list", node: "host.example.com", path: "<home>/projects" }, { asked }),
+      await call("nodes", { action: "fs_list", node: "host.example.com", path: "/home/operator/projects" }, { asked }),
     ).toMatch(/^confirm_required: /u);
     expect(await call("nodes", LOOK, { asked })).toMatch(/^confirm_required: /u);
     expect(asked).toEqual([]);

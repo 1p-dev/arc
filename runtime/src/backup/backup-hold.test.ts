@@ -1044,7 +1044,7 @@ describe("hosted sites in the staged registry", () => {
           permanent: true,
           app: {
             argv: ["node", "server.js"],
-            cwd: "/srv/player-one/home/workspaces/w1",
+            cwd: "/srv/player-one/workspaces/w1",
             autostart: true,
             respawn: { maxRetries: 5, windowMs: 1 },
             port: 5173,
