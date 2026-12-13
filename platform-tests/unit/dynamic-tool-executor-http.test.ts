@@ -2,10 +2,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
 import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 /**
  * The dynamic-tool HTTP executor: the code path a jailed agent's tool call
@@ -46,9 +48,8 @@ vi.mock("../../runtime/src/agents/tools/dynamic/secret-store.js", async (importO
     Object.fromEntries(names.filter((n) => n in secrets).map((n) => [n, secrets[n]])),
 }));
 
-const { executeDynamicTool, previewResolvedRequest } = await import(
-  "../../runtime/src/agents/tools/dynamic/executor.js"
-);
+const { executeDynamicTool, previewResolvedRequest } =
+  await import("../../runtime/src/agents/tools/dynamic/executor.js");
 
 const EXPECTED_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
@@ -89,9 +90,9 @@ function stubFetch(response: () => Response | Promise<Response>) {
 }
 
 function auditRows(): Array<Record<string, unknown>> {
-  return getDb()
-    .prepare("SELECT * FROM dynamic_tool_invocations ORDER BY startedAt, id")
-    .all() as Array<Record<string, unknown>>;
+  return getDb().prepare("SELECT * FROM dynamic_tool_invocations ORDER BY startedAt, id").all() as Array<
+    Record<string, unknown>
+  >;
 }
 
 beforeEach(() => {
@@ -293,7 +294,9 @@ describe("template substitution", () => {
   const templateFailures: Array<[string, DynamicToolDefinition, Record<string, unknown>, string]> = [
     [
       "an unknown token namespace",
-      def({ impl: { kind: "http", method: "GET", url: "https://api.acme.test/{{env.HOME}}" } } as Partial<DynamicToolDefinition>),
+      def({
+        impl: { kind: "http", method: "GET", url: "https://api.acme.test/{{env.HOME}}" },
+      } as Partial<DynamicToolDefinition>),
       {},
       "unknown template token",
     ],
@@ -359,7 +362,9 @@ describe("the origin stays author-fixed at run time", () => {
 
   it("refuses a URL that embeds credentials", async () => {
     const result = await run(
-      def({ impl: { kind: "http", method: "GET", url: "https://user:pw@api.acme.test/probe" } } as Partial<DynamicToolDefinition>),
+      def({
+        impl: { kind: "http", method: "GET", url: "https://user:pw@api.acme.test/probe" }, // pii-ok: URL embedded-credentials fixture
+      } as Partial<DynamicToolDefinition>),
     );
     expect(result.error?.code).toBe("origin_not_fixed");
   });
@@ -418,7 +423,9 @@ describe("secrets", () => {
 
   it("previewResolvedRequest reports a template failure instead of throwing", async () => {
     const preview = (await previewResolvedRequest(
-      def({ impl: { kind: "http", method: "GET", url: "https://api.acme.test/{{nonsense}}" } } as Partial<DynamicToolDefinition>),
+      def({
+        impl: { kind: "http", method: "GET", url: "https://api.acme.test/{{nonsense}}" },
+      } as Partial<DynamicToolDefinition>),
       {},
     )) as { error?: string };
     expect(preview.error).toContain("unknown template token");
@@ -510,7 +517,9 @@ describe("response projection", () => {
   });
 
   it("parses a JSON body served with a text content type", async () => {
-    stubFetch(() => new Response(JSON.stringify({ status: "ok" }), { status: 200, headers: { "content-type": "text/plain" } }));
+    stubFetch(
+      () => new Response(JSON.stringify({ status: "ok" }), { status: 200, headers: { "content-type": "text/plain" } }),
+    );
     const result = await run(def({ response: { fields: ["status"] } }));
     expect(result.payload).toEqual({ status: "ok" });
   });
@@ -530,19 +539,31 @@ describe("upstream failures", () => {
   });
 
   it("reports a transport failure as fetch_error", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("ECONNREFUSED"); }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("ECONNREFUSED");
+      }),
+    );
     const result = await run(def());
     expect(result.error?.code).toBe("fetch_error");
     expect(result.meta.outcome).toBe("executor_error");
   });
 
   it("reports an aborted request as a timeout naming the configured budget", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => {
-      const abort = new Error("aborted");
-      abort.name = "AbortError";
-      throw abort;
-    }));
-    const result = await run(def({ impl: { kind: "http", method: "GET", url: "https://api.acme.test/probe", timeout_ms: 250 } } as Partial<DynamicToolDefinition>));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const abort = new Error("aborted");
+        abort.name = "AbortError";
+        throw abort;
+      }),
+    );
+    const result = await run(
+      def({
+        impl: { kind: "http", method: "GET", url: "https://api.acme.test/probe", timeout_ms: 250 },
+      } as Partial<DynamicToolDefinition>),
+    );
     expect(result.error?.code).toBe("timeout");
     expect(result.error?.message).toBe("timeout after 250ms");
     expect(result.meta.outcome).toBe("timeout");
@@ -628,7 +649,10 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
   ])("blocks direct %s destinations before calling upstream", async (_label, url) => {
     const fetchSpy = stubFetch(() => jsonResponse({ blocked: "should-not-run" }));
     const result = await run(
-      def({ impl: { kind: "http", method: "GET", url }, response: { fields: ["blocked"] } } as Partial<DynamicToolDefinition>),
+      def({
+        impl: { kind: "http", method: "GET", url },
+        response: { fields: ["blocked"] },
+      } as Partial<DynamicToolDefinition>),
     );
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe("ssrf_blocked");
@@ -642,7 +666,9 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
     dnsMap["private.acme.test"] = [{ address: "10.0.0.42", family: 4 }];
     const fetchSpy = stubFetch(() => jsonResponse({ ok: true }));
     const result = await run(
-      def({ impl: { kind: "http", method: "GET", url: "https://private.acme.test/probe" } } as Partial<DynamicToolDefinition>),
+      def({
+        impl: { kind: "http", method: "GET", url: "https://private.acme.test/probe" },
+      } as Partial<DynamicToolDefinition>),
     );
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe("ssrf_blocked");
@@ -650,7 +676,9 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
   });
 
   it("re-checks redirect targets and blocks redirects to loopback or private hosts", async () => {
-    const fetchSpy = vi.fn(async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1:8080/secret" } }));
+    const fetchSpy = vi.fn(
+      async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1:8080/secret" } }),
+    );
     vi.stubGlobal("fetch", fetchSpy);
     const result = await run(def({ response: { fields: ["ok"] } }));
     expect(result.ok).toBe(false);
@@ -664,7 +692,9 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
     dnsMap["other.acme.test"] = [{ address: "93.184.216.35", family: 4 }];
     const fetchSpy = vi
       .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "https://other.acme.test/final" } }))
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "https://other.acme.test/final" } }),
+      )
       .mockResolvedValueOnce(jsonResponse({ status: "redirected" }));
     vi.stubGlobal("fetch", fetchSpy);
     const result = await run(
@@ -734,22 +764,29 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
   it.each([
     ["loopback IPv4", "http://127.0.0.1:8807/freebusy", undefined],
     ["localhost hostname", "http://localhost:8807/freebusy", { localhost: [{ address: "127.0.0.1", family: 4 }] }],
-    ["private DNS host", "https://crm.internal.example/api/status", { "crm.internal.example": [{ address: "10.0.0.42", family: 4 }] }],
-  ])("allows authored %s host when owner explicitly opts in with allowPrivateNetwork", async (_label, url, extraDns) => {
-    if (extraDns) {
-      Object.assign(dnsMap, extraDns);
-    }
-    const fetchSpy = stubFetch(() => jsonResponse({ status: "ok" }));
-    const result = await run(
-      def({
-        impl: { kind: "http", method: "GET", url, allowPrivateNetwork: true },
-        response: { fields: ["status"] },
-      } as Partial<DynamicToolDefinition>),
-    );
-    expect(result.ok).toBe(true);
-    expect(result.payload).toEqual({ status: "ok" });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-  });
+    [
+      "private DNS host",
+      "https://crm.internal.example/api/status",
+      { "crm.internal.example": [{ address: "10.0.0.42", family: 4 }] },
+    ],
+  ])(
+    "allows authored %s host when owner explicitly opts in with allowPrivateNetwork",
+    async (_label, url, extraDns) => {
+      if (extraDns) {
+        Object.assign(dnsMap, extraDns);
+      }
+      const fetchSpy = stubFetch(() => jsonResponse({ status: "ok" }));
+      const result = await run(
+        def({
+          impl: { kind: "http", method: "GET", url, allowPrivateNetwork: true },
+          response: { fields: ["status"] },
+        } as Partial<DynamicToolDefinition>),
+      );
+      expect(result.ok).toBe(true);
+      expect(result.payload).toEqual({ status: "ok" });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("refuses opt-in when caller input tries to change the host or port", async () => {
     const fetchSpy = stubFetch(() => jsonResponse({ status: "should-not-run" }));
@@ -809,7 +846,9 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
     // Same-origin redirect on opted-in private host passes.
     const sameOriginFetch = vi
       .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "http://127.0.0.1:8807/v2/freebusy" } }))
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "http://127.0.0.1:8807/v2/freebusy" } }),
+      )
       .mockResolvedValueOnce(jsonResponse({ status: "same-origin-ok" }));
     vi.stubGlobal("fetch", sameOriginFetch);
     const okRes = await run(
@@ -841,7 +880,9 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
     // Redirect from opted-in private host to a different port on the same host is blocked.
     const otherPortFetch = vi
       .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "http://127.0.0.1:18789/admin" } }));
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "http://127.0.0.1:18789/admin" } }),
+      );
     vi.stubGlobal("fetch", otherPortFetch);
     const otherPortRes = await run(
       def({

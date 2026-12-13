@@ -97,7 +97,11 @@ type RecordedRun = {
 function lastRun(command: string): RecordedRun {
   const runs = recorded().filter(
     (entry): entry is RecordedRun =>
-      typeof entry === "object" && entry !== null && "argv" in entry && Array.isArray((entry as RecordedRun).argv) && (entry as RecordedRun).argv[0] === command,
+      typeof entry === "object" &&
+      entry !== null &&
+      "argv" in entry &&
+      Array.isArray((entry as RecordedRun).argv) &&
+      (entry as RecordedRun).argv[0] === command,
   );
   expect(runs.length).toBeGreaterThan(0);
   return runs[runs.length - 1];
@@ -236,9 +240,7 @@ describe.skipIf(process.platform !== "linux")("a Box remote from the user's own 
     const bisyncRun = lastRun("bisync");
     expect(remoteArg(bisyncRun.argv)).toBe(":box:Knowledge");
     const tokenUrl = bisyncRun.env.RCLONE_BOX_TOKEN_URL ?? "";
-    const lease = String(
-      (JSON.parse(bisyncRun.env.RCLONE_BOX_TOKEN ?? "{}") as Record<string, unknown>).refresh_token,
-    );
+    const lease = String((JSON.parse(bisyncRun.env.RCLONE_BOX_TOKEN ?? "{}") as Record<string, unknown>).refresh_token);
     const after = await fetch(tokenUrl, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },

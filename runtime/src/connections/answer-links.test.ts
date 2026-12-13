@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { VaultHttpUsePolicy } from "../vault/types.js";
 import { LEFT_OUT, tokenFreeLinkKeys, withoutTokenFreeLinks } from "./answer-links.js";
+import { createByoOAuthConnectionAdapter } from "./byo-oauth/adapter.js";
 import { BOX_DESCRIPTOR } from "./cloud-drive/box.js";
 import { ONEDRIVE_DESCRIPTOR } from "./cloud-drive/onedrive.js";
-import { createByoOAuthConnectionAdapter } from "./byo-oauth/adapter.js";
 import { providerRequest } from "./provider-request.js";
 
 const DOWNLOAD = "@microsoft.graph.downloadUrl";
@@ -184,7 +184,7 @@ describe("a direct call to a provider's API", () => {
     const box = BOX_DESCRIPTOR.apiTargets!.find((target) => target.capability === "api")!;
     expect(box.tokenFreeLinks?.flatMap((rule) => rule.keys)).toEqual(["expiring_embed_link", "download_url"]);
 
-    const dummyDeps = { store: {} as never, vault: async () => ({}) as never };
+    const dummyDeps = { store: {} as never, vault: async () => ({}) as never, deliver: async () => undefined };
     const oneDriveUse = createByoOAuthConnectionAdapter(ONEDRIVE_DESCRIPTOR, dummyDeps).use({ capability: "graph" });
     expect(oneDriveUse.policy.protocol === "http" && oneDriveUse.policy.tokenFreeLinks).toEqual([
       { keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl", "thumbnails"] },
