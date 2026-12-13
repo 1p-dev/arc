@@ -432,7 +432,7 @@ describe("T-1206: router accounts remain routable and unpruned when subscription
         profileId: "anthropic:via:cliproxy:a1",
         now: NOW,
       }),
-    ).toEqual({ eligible: true });
+    ).toEqual({ eligible: true, reasonCode: "ok" });
     expect(
       resolveAuthProfileEligibility({
         store: initialStore,
@@ -448,7 +448,7 @@ describe("T-1206: router accounts remain routable and unpruned when subscription
         profileId: "google-gemini-cli:via:cliproxy:a2",
         now: NOW,
       }),
-    ).toEqual({ eligible: true });
+    ).toEqual({ eligible: true, reasonCode: "ok" });
 
     expect(
       resolveAuthProfileOrder({
