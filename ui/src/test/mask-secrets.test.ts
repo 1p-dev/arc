@@ -118,11 +118,20 @@ describe("maskSecrets", () => {
       `id=${upperHex32} commit=${upperSha1} hash=${upperSha256} acca=${upperAccaSha256}`,
     );
 
-    // Session keys (`agent:<id>:...`) never mask, standalone or in assignments/JSON.
-    const sessionKey = `agent:main:${join("A1b2C3d4", "E5f6G7h8", "I9j0K1l2", "M3n4O5p6")}`;
-    expect(maskSecrets(`Chat ${sessionKey} finished`)).toBe(`Chat ${sessionKey} finished`);
-    expect(maskSecrets(`sessionKey=${sessionKey}`)).toBe(`sessionKey=${sessionKey}`);
-    expect(maskSecrets(JSON.stringify({ sessionKey }))).toBe(JSON.stringify({ sessionKey }));
+    // Plain session keys (`agent:<id>:...`) stay readable standalone, in prose, and in fields.
+    const plainSessionKeys = [
+      "agent:main:main",
+      "agent:main:dashboard:550e8400-e29b-41d4-a716-446655440000",
+      "agent:main:subagent:a2a-38f276d5-8795-4816-a97e-56f77c3bd1ab",
+      "agent:main:subagent:harness-0123456789abcdef01234567",
+      `agent:main:a2a:${hex32}`,
+    ];
+    for (const sessionKey of plainSessionKeys) {
+      expect(maskSecrets(`Chat ${sessionKey} finished`), sessionKey).toBe(`Chat ${sessionKey} finished`);
+      expect(maskSecrets(`sessionKey=${sessionKey}`), sessionKey).toBe(`sessionKey=${sessionKey}`);
+      expect(maskSecrets(`its key: ${sessionKey}`), sessionKey).toBe(`its key: ${sessionKey}`);
+      expect(maskSecrets(JSON.stringify({ sessionKey })), sessionKey).toBe(JSON.stringify({ sessionKey }));
+    }
 
     // Plain identifiers carrying canon prefixes stay readable.
     const readableIdentifiers = [
@@ -141,6 +150,43 @@ describe("maskSecrets", () => {
     for (const ident of readableIdentifiers) {
       expect(maskSecrets(`See ${ident} for details.`), ident).toBe(`See ${ident} for details.`);
     }
+  });
+
+  it("masks keys glued onto agent session-key prefixes while keeping plain session keys readable", () => {
+    const skKey = join("sk", "-proj-", rep("Ab3d", 6));
+    const ghpKey = join("ghp", "_", rep("c3D4", 9));
+    const mixed32 = join("A1b2C3d4", "E5f6G7h8", "I9j0K1l2", "M3n4O5p6");
+    const lowerMixed32 = join("a1b2c3d4", "e5f6g7h8", "i9j0k1l2", "m3n4o5p6");
+    expect(maskSecrets(`agent:main:${skKey}`)).toBe("agent:main:******");
+    expect(maskSecrets(`agent:x:${ghpKey}`)).toBe("agent:x:******");
+    expect(maskSecrets(`agent:x:${mixed32}`)).toBe("agent:x:******");
+    expect(maskSecrets(`agent:x:${lowerMixed32}`)).toBe("agent:x:******");
+    expect(maskSecrets("agent:main:dashboard:550e8400-e29b-41d4-a716-446655440000")).toBe(
+      "agent:main:dashboard:550e8400-e29b-41d4-a716-446655440000",
+    );
+  });
+
+  it("masks bare Bearer 40-char hex tokens (upper and lower) while keeping hex digests in prose readable", () => {
+    const lowerHex40 = "7816266cf6858868f615e99424fa41586b587344";
+    const upperHex40 = lowerHex40.toUpperCase();
+    expect(maskSecrets(`Bearer ${lowerHex40}`)).toBe("Bearer ******");
+    expect(maskSecrets(`Bearer ${upperHex40}`)).toBe("Bearer ******");
+    expect(maskSecrets(`commit ${lowerHex40} and ${upperHex40}`)).toBe(`commit ${lowerHex40} and ${upperHex40}`);
+  });
+
+  it("compiles the ENV context pattern case-sensitively so ordinary prose stays readable", () => {
+    const readableProse = [
+      "Primary key: id",
+      "The monkey: banana",
+      "Password: required for login",
+      "token: 512 max",
+      "API key: stored in the vault",
+    ];
+    for (const line of readableProse) {
+      expect(maskSecrets(line), line).toBe(line);
+    }
+    const envVal = join("hunter2", "hunter2", "hunter2");
+    expect(maskSecrets(`OPENAI_API_KEY=${envVal}`)).toBe("OPENAI_API_KEY=******");
   });
 
   // Timing-safe linear-time regression tests (no wall-clock bounds):

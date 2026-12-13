@@ -91,7 +91,13 @@ function compileUiBodyCheck(
   };
 }
 
-const CANON_CONTEXT_PATTERNS: readonly RegExp[] = CONTEXT_REDACT_PATTERNS.map((source) => new RegExp(source, "gi"));
+const CANON_CONTEXT_PATTERNS: readonly RegExp[] = CONTEXT_REDACT_PATTERNS.map((source) =>
+  // Compile the ENV assignment pattern case-sensitively in the UI so upper-case env
+  // names (`OPENAI_API_KEY=...`) still mask while ordinary prose ("Primary key: id",
+  // "Password: required for login", "token: 512 max") stays readable. JSON, CLI flag,
+  // and Authorization header patterns stay case-insensitive.
+  new RegExp(source, source.startsWith(String.raw`\b[A-Z0-9_]*`) ? "g" : "gi"),
+);
 
 const CANON_SECRET_SHAPES: readonly CompiledTokenShape[] = TOKEN_SHAPE_SPECS.map((spec) => ({
   regex: new RegExp(spec.source, spec.caseSensitive ? "g" : "gi"),
@@ -107,12 +113,13 @@ const UI_EXTRA_SECRET_PATTERNS: readonly RegExp[] = [
 
 // Narrowed generic catch-all for unknown key shapes: 32+ alphanumeric chars
 // that mix letters and digits, excluding URL path segments (so `/__files__/<id>/`
-// stays intact), session keys (`agent:<id>:...`), and pure lowercase or uppercase
-// hex digests of length 32, 40, or 64.
+// stays intact) and pure lowercase or uppercase hex digests of length 32, 40, or 64.
+// Real session keys (`agent:<id>:<kind>:<uuid|short-hex>`) never carry a 32+ char
+// non-hex mixed segment, so plain session keys stay readable while glued keys
+// (`agent:x:<32 mixed>`) still mask here.
 const GENERIC_KEY_RE = /\b[A-Za-z0-9]{32,}\b/g;
 
 const VAULT_REF_RE = /^vault:\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i;
-const SESSION_KEY_VALUE_RE = /^agent:[A-Za-z0-9_-]+:[A-Za-z0-9:_.-]+$/;
 const ALREADY_MASKED_RE = /^(?:\*{3}|\*{6}|[^…]{6}…[^…]{4})$/;
 
 function isPureHexDigest(token: string): boolean {
@@ -125,23 +132,6 @@ function isPureHexDigest(token: string): boolean {
 function isVaultRefValue(token: string): boolean {
   const cleaned = token.replace(/[.,;:!?)\]}]+$/, "");
   return VAULT_REF_RE.test(cleaned);
-}
-
-function isSessionKeyValue(token: string): boolean {
-  const cleaned = token.replace(/[.,;:!?)\]}]+$/, "");
-  return SESSION_KEY_VALUE_RE.test(cleaned);
-}
-
-function isSessionKeyCharCode(code: number): boolean {
-  return (
-    (code >= 48 && code <= 57) || // 0-9
-    (code >= 65 && code <= 90) || // A-Z
-    (code >= 97 && code <= 122) || // a-z
-    code === 58 || // :
-    code === 95 || // _
-    code === 46 || // .
-    code === 45 // -
-  );
 }
 
 function isUrlTokenDelimiterCode(code: number): boolean {
@@ -161,54 +151,6 @@ function isUrlTokenDelimiterCode(code: number): boolean {
   );
 }
 
-type Span = readonly [start: number, end: number];
-
-/** Single-pass O(N) locator for `agent:<id>:<rest>` session key spans. */
-function findSessionKeySpans(source: string): Span[] | null {
-  if (!source.includes("agent:")) {
-    return null;
-  }
-  const spans: Span[] = [];
-  let pos = 0;
-  while (pos < source.length) {
-    const idx = source.indexOf("agent:", pos);
-    if (idx < 0) {
-      break;
-    }
-    if (idx > 0 && isSessionKeyCharCode(source.charCodeAt(idx - 1))) {
-      pos = idx + 6;
-      continue;
-    }
-    let end = idx + 6;
-    while (end < source.length && isSessionKeyCharCode(source.charCodeAt(end))) {
-      end += 1;
-    }
-    // Strip trailing sentence punctuation that is valid inside session keys (`.` or `:`).
-    let trimmedEnd = end;
-    while (trimmedEnd > idx + 6 && (source.charCodeAt(trimmedEnd - 1) === 46 || source.charCodeAt(trimmedEnd - 1) === 58)) {
-      trimmedEnd -= 1;
-    }
-    if (SESSION_KEY_VALUE_RE.test(source.slice(idx, trimmedEnd))) {
-      spans.push([idx, trimmedEnd]);
-    }
-    pos = end;
-  }
-  return spans.length > 0 ? spans : null;
-}
-
-function makeSpanOverlapChecker(spans: readonly Span[] | null): (start: number, end: number) => boolean {
-  if (!spans) {
-    return () => false;
-  }
-  let cursor = 0;
-  return (start: number, end: number): boolean => {
-    while (cursor < spans.length && spans[cursor][1] <= start) {
-      cursor += 1;
-    }
-    return cursor < spans.length && spans[cursor][0] < end;
-  };
-}
-
 function lastCapturedValue(match: string, args: unknown[]): string {
   // Callback signature is `(match, ...groups, offset, source, namedGroups?)`.
   let end = args.length;
@@ -224,15 +166,6 @@ function lastCapturedValue(match: string, args: unknown[]): string {
     }
   }
   return match;
-}
-
-function matchOffset(args: unknown[]): number {
-  let end = args.length;
-  if (end > 0 && typeof args[end - 1] === "object" && args[end - 1] !== null) {
-    end -= 1;
-  }
-  const offset = args[end - 2];
-  return typeof offset === "number" ? offset : 0;
 }
 
 function replaceLastOccurrence(match: string, target: string, replacement: string): string {
@@ -277,17 +210,9 @@ export function maskSecrets(text: string): string {
   //    stringified JSON, CLI flags, Authorization: Bearer headers, run_notice env vars).
   for (const pattern of CANON_CONTEXT_PATTERNS) {
     pattern.lastIndex = 0;
-    const sessionSpans = findSessionKeySpans(masked);
-    const overlapsSessionKey = makeSpanOverlapChecker(sessionSpans);
     masked = masked.replace(pattern, (match: string, ...args: unknown[]) => {
-      const offset = matchOffset(args);
       const token = lastCapturedValue(match, args);
-      if (
-        ALREADY_MASKED_RE.test(token) ||
-        isVaultRefValue(token) ||
-        isSessionKeyValue(token) ||
-        overlapsSessionKey(offset, offset + match.length)
-      ) {
+      if (ALREADY_MASKED_RE.test(token) || isVaultRefValue(token)) {
         return match;
       }
       return replaceLastOccurrence(match, token, "******");
@@ -296,17 +221,12 @@ export function maskSecrets(text: string): string {
 
   // 2. Structured token shapes from the runtime canon, gated by real length/charset
   //    body checks so plain code identifiers (`fold_memory_tool`, `re_render_tree()`,
-  //    hyphenated package names) stay readable.
+  //    hyphenated package names) stay readable. Pure hex digests are exempted only in
+  //    the generic step below, so bare `Bearer <40 hex>` tokens still mask here.
   for (const { regex, uiBodyCheck } of CANON_SECRET_SHAPES) {
     regex.lastIndex = 0;
-    const sessionSpans = findSessionKeySpans(masked);
-    const overlapsSessionKey = makeSpanOverlapChecker(sessionSpans);
     masked = masked.replace(regex, (match: string, ...args: unknown[]) => {
-      const offset = matchOffset(args);
       const token = lastCapturedValue(match, args);
-      if (overlapsSessionKey(offset, offset + match.length) || isPureHexDigest(token)) {
-        return match;
-      }
       if (uiBodyCheck && !matchesUiBodyCheck(token, uiBodyCheck)) {
         return match;
       }
@@ -317,14 +237,8 @@ export function maskSecrets(text: string): string {
   // 3. UI-only structured shapes (pk-, gho_, glpat-, XXXX-XXXX-XXXX-XXXX).
   for (const pattern of UI_EXTRA_SECRET_PATTERNS) {
     pattern.lastIndex = 0;
-    const sessionSpans = findSessionKeySpans(masked);
-    const overlapsSessionKey = makeSpanOverlapChecker(sessionSpans);
     masked = masked.replace(pattern, (match: string, ...args: unknown[]) => {
-      const offset = matchOffset(args);
       const token = lastCapturedValue(match, args);
-      if (overlapsSessionKey(offset, offset + match.length)) {
-        return match;
-      }
       // Require at least one digit and one letter so plain hyphenated/underscored words stay readable.
       if (!/[A-Za-z]/.test(token) || !/[0-9]/.test(token)) {
         return match;
@@ -333,11 +247,9 @@ export function maskSecrets(text: string): string {
     });
   }
 
-  // 4. Generic 32+ alphanumeric catch-all, tracking URL token boundaries and session
-  //    key spans in a single strictly linear O(N) forward pass (no backward walk-back).
+  // 4. Generic 32+ alphanumeric catch-all, tracking URL token boundaries in a single
+  //    strictly linear O(N) forward pass (no backward walk-back).
   GENERIC_KEY_RE.lastIndex = 0;
-  const sessionSpans = findSessionKeySpans(masked);
-  const overlapsSessionKey = makeSpanOverlapChecker(sessionSpans);
   let scanCursor = 0;
   let tokenStart = 0;
   let tokenHasQueryOrHash = false;
@@ -365,9 +277,6 @@ export function maskSecrets(text: string): string {
       return match;
     }
     const end = offset + match.length;
-    if (overlapsSessionKey(offset, end)) {
-      return match;
-    }
     if (!tokenHasQueryOrHash) {
       const before = offset > 0 ? source.charCodeAt(offset - 1) : 0;
       const after = end < source.length ? source.charCodeAt(end) : 0;
