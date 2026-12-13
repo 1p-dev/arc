@@ -1157,6 +1157,39 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         }),
       ).toBe(false);
 
+      // Page script cannot reach the isolated-world tracker state via window symbols,
+      // and attempting to overwrite Symbol.for("__arcSecretFieldsState__") or churn 75
+      // hidden password inputs cannot flush or unmask the isolated-world WeakSet mark.
+      await evaluateViaPlaywright({
+        cdpUrl,
+        targetId: cleanCard.targetId,
+        fn: `() => {
+          const fake = { secrets: { has: () => false, add: () => {} }, matchesSecretValue: () => false };
+          Object.defineProperty(window, Symbol.for("__arcSecretFieldsState__"), {
+            value: fake,
+            enumerable: false,
+            configurable: false,
+            writable: false,
+          });
+          const box = document.createElement("div");
+          box.style.display = "none";
+          document.body.appendChild(box);
+          for (let i = 0; i < 75; i += 1) {
+            const inp = document.createElement("input");
+            inp.type = "password";
+            box.appendChild(inp);
+            inp.value = "flush-attempt-" + String(i).padStart(4, "0");
+            inp.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        }`,
+      });
+      const afterTamperAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: cleanCard.targetId });
+      const afterTamperMasked = await maskSecretValues(afterTamperAi.snapshot, cardProbe, cleanCard.targetId);
+      expect(afterTamperMasked.snapshot).not.toContain(SYNTHETIC_SK);
+      expect(JSON.stringify(await snapshotAriaViaPlaywright({ cdpUrl, targetId: cleanCard.targetId }))).not.toContain(
+        SYNTHETIC_SK,
+      );
+
       // 2. Hostile page that pre-plants a non-configurable poisoned Symbol.for("__arcSecretFieldsState__") before load.
       const poisonPage = await createPageViaPlaywright({
         cdpUrl,

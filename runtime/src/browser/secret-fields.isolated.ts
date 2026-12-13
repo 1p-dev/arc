@@ -519,10 +519,7 @@ export async function evaluateLocatorInIsolatedWorld<A, R>(opts: {
     return { usedIsolatedWorld: false };
   }
   const locator = opts.locator as MinimalDispatchLocator | null | undefined;
-  if (
-    !locator ||
-    (typeof locator.elementHandle !== "function" && typeof locator.dispatchEvent !== "function")
-  ) {
+  if (!locator || (typeof locator.elementHandle !== "function" && typeof locator.dispatchEvent !== "function")) {
     return { usedIsolatedWorld: false };
   }
 
