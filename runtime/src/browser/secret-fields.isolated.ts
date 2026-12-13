@@ -23,6 +23,7 @@ type MinimalCdpSession = {
 };
 
 type MinimalPlaywrightPage = {
+  frames?: () => unknown[];
   context?: () => {
     newCDPSession?: (page: unknown) => Promise<MinimalCdpSession>;
   };
@@ -106,7 +107,10 @@ function canOpenCdpSession(page: unknown): page is MinimalPlaywrightPage {
     return false;
   }
   const candidate = page as MinimalPlaywrightPage;
-  if (typeof candidate.context !== "function") {
+  // Every real Playwright Page exposes `.frames()`; minimal target-lookup stubs
+  // (e.g. wedged-page CDP probe tests) only mock `context().newCDPSession` and
+  // should not open a second CDP session for isolated-world setup.
+  if (typeof candidate.frames !== "function" || typeof candidate.context !== "function") {
     return false;
   }
   const ctx = candidate.context();
@@ -203,12 +207,19 @@ export async function getOrCreateIsolatedWorldController(
   const opening = (async (): Promise<IsolatedWorldController | null> => {
     try {
       const ctx = page.context!();
+      const sessionPromise = ctx.newCDPSession!(page);
       const session = await boundedStep(
-        ctx.newCDPSession!(page),
+        sessionPromise,
         Math.max(1, timeoutMs),
         "isolated secret tracker newCDPSession",
       );
-      if (!session || typeof session.send !== "function") {
+      if (!session || typeof session.send !== "function" || typeof session.on !== "function") {
+        if (session) {
+          session.detach?.().catch(() => {});
+        } else {
+          // Detach if the CDP session resolves after our deadline.
+          sessionPromise.then((late) => late?.detach?.().catch(() => {})).catch(() => {});
+        }
         controllersByPage.set(pageObj, null);
         return null;
       }
