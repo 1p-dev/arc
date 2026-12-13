@@ -309,9 +309,9 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
 
       // Submit equivalent canonical address with trailing `/v1/` and KEY_TWO.
       await fillAndSubmitRouterForm(`${descriptor.fakeRouterUrl}/v1/`, descriptor.keyTwo);
-      // No replace confirm appears, and dialog closes cleanly (or finishes rotation without `used-for`).
+      // No replace confirm appears, and dialog closes cleanly after rotation completes (skipping `used-for`).
       await expect(page.locator("[data-router-replace-confirm]")).toHaveCount(0);
-      await expect(page.getByPlaceholder("CLIProxyAPI client key")).toBeHidden({ timeout: 30_000 });
+      await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 30_000 });
 
       const afterRotate = await readProfileState(descriptor.controlUrl);
       expect(afterRotate.ownerBilling).toMatchObject({
@@ -341,7 +341,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
 
       await expect(page.locator("[data-router-same-address-rotation]")).toBeVisible({ timeout: 20_000 });
       await fillAndSubmitRouterForm(descriptor.fakeRouterUrl, descriptor.keyThree);
-      await expect(page.getByPlaceholder("CLIProxyAPI client key")).toBeHidden({ timeout: 30_000 });
+      await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 30_000 });
 
       const state = await readProfileState(descriptor.controlUrl);
       expect(state.ownerBilling).toMatchObject({
@@ -354,7 +354,10 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       const reqs = await readRouterRequests(descriptor.fakeRouterUrl);
       const authReqs = reqs.filter((r) => r.auth !== null);
       expect(authReqs.length, `testRes=${JSON.stringify(testRes)} reqs=${JSON.stringify(reqs)}`).toBeGreaterThan(0);
-      expect(authReqs.every((r) => r.auth === `Bearer ${descriptor.keyThree}` && r.status === 200)).toBe(true);
+      expect(
+        authReqs.every((r) => r.auth === `Bearer ${descriptor.keyThree}` && r.status === 200),
+        `reqs=${JSON.stringify(reqs)}`,
+      ).toBe(true);
     });
 
     let freshMintedKey = "";
@@ -485,7 +488,7 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
       // Same-address rotate on router B to KEY_TWO first, then move to router A keeping KEY_TWO.
       await openCliProxyChooser();
       await fillAndSubmitRouterForm(descriptor.fakeRouterBUrl, descriptor.keyTwo);
-      await expect(page.getByPlaceholder("CLIProxyAPI client key")).toBeHidden({ timeout: 30_000 });
+      await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 30_000 });
 
       await confirmReplaceTo(descriptor.fakeRouterUrl, descriptor.keyTwo);
       await clearRouterRequests(descriptor.fakeRouterUrl);

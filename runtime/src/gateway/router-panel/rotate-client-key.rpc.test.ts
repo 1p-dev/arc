@@ -351,7 +351,10 @@ describe("routers.panel.rotateClientKey RPC (T-1212 PR 2)", () => {
           keyRef: minted.ref,
         };
         store.accountPlace = { ...store.accountPlace, "cliproxy:default": "routable" };
-        store.accountKindPlaces = { ...store.accountKindPlaces, "cliproxy:default": { chat: "routable" } };
+        store.accountKindPlaces = {
+          ...store.accountKindPlaces,
+          "cliproxy:default": { places: { judgement: "routable" } },
+        };
         return true;
       },
     });
@@ -405,7 +408,7 @@ describe("routers.panel.rotateClientKey RPC (T-1212 PR 2)", () => {
     expect(currentRouterKeyFor(INITIAL_MINTED, "cliproxy:default")).toBe(ROTATED_MINTED);
     const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
     expect(store.accountPlace?.["cliproxy:default"]).toBe("routable");
-    expect(store.accountKindPlaces?.["cliproxy:default"]).toEqual({ chat: "routable" });
+    expect(store.accountKindPlaces?.["cliproxy:default"]).toEqual({ places: { judgement: "routable" } });
     expect(store.order?.cliproxy).toEqual(["cliproxy:default"]);
     expect(store.ownerBilling?.["cliproxy:default"]?.default?.mode).toBe("flat_rate");
   });

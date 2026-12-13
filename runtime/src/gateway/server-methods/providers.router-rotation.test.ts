@@ -323,8 +323,8 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
         };
         store.accountKindPlaces = {
           ...store.accountKindPlaces,
-          "cliproxy:default": { chat: "not_routable", judgement: "routable" },
-          "anthropic:via:cliproxy:a1": { chat: "routable" },
+          "cliproxy:default": { places: { judgement: "routable", embedding: "not_routable" } },
+          "anthropic:via:cliproxy:a1": { places: { judgement: "routable" } },
         };
         return true;
       },
@@ -427,7 +427,9 @@ describe("providers.connect same-address CLIProxyAPI in-place rotation (T-1212 P
     // Places, order, billing, pools, and management key link are ALL preserved untouched.
     const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
     expect(store.accountPlace?.["cliproxy:default"]).toBe("not_routable");
-    expect(store.accountKindPlaces?.["cliproxy:default"]).toEqual({ chat: "not_routable", judgement: "routable" });
+    expect(store.accountKindPlaces?.["cliproxy:default"]).toEqual({
+      places: { judgement: "routable", embedding: "not_routable" },
+    });
     expect(store.order?.anthropic).toEqual(["anthropic:via:cliproxy:a2", "anthropic:via:cliproxy:a1"]);
     expect(store.ownerBilling?.["cliproxy:default"]?.default?.mode).toBe("flat_rate");
     expect(store.ownerBilling?.["cliproxy:default"]?.models?.["claude-sonnet-5-5"]?.mode).toBe("free");
