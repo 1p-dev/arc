@@ -1,0 +1,377 @@
+{
+  "_note": "Public configuration for scripts/identity-scan.mjs. Contains only structural patterns, public-boundary path exclusions, and reason-bearing allowlist entries — never private hostnames, server IPs, emails, surnames, or customer names. Exact private literals live in an untracked external rules file (--rules / IDENTITY_SCAN_RULES / .local/identity-scan-rules.json).",
+  "version": 1,
+  "skipFiles": [
+    {
+      "glob": "runtime/extensions/diffs/assets/viewer-runtime.js",
+      "reason": "Minified third-party viewer bundle (9 MB single line); skipped to avoid regex backtracking and false positives."
+    },
+    {
+      "glob": "runtime/test/fixtures/test-timings.unit.json",
+      "reason": "Generated test timing telemetry file; contains only test file paths and durations."
+    }
+  ],
+  "privatePaths": [
+    {
+      "glob": "engram/**",
+      "reason": "Deleted from public codebase and history under D-1213; archived in arc-private."
+    },
+    {
+      "glob": "dev-skills/**",
+      "reason": "Internal developer skills moving to arc-private under D-1201."
+    },
+    {
+      "glob": "planning/**",
+      "reason": "Internal planning folder moving to arc-private under D-1201."
+    },
+    {
+      "glob": "ops/ci-runner/**",
+      "reason": "Internal self-hosted runner tooling moving to arc-private under D-1201."
+    },
+    {
+      "glob": "ops/docs/**",
+      "reason": "Internal operations runbooks moving to arc-private under D-1201."
+    },
+    {
+      "glob": ".claude/**",
+      "reason": "Internal Claude agent configuration moving to arc-private under D-1201."
+    },
+    {
+      "glob": ".codex/**",
+      "reason": "Internal Codex agent configuration moving to arc-private under D-1201."
+    },
+    {
+      "glob": ".mcp.json",
+      "reason": "Internal MCP configuration moving to arc-private under D-1201."
+    },
+    {
+      "glob": "CLAUDE.md",
+      "reason": "Internal Claude shim moving to arc-private under D-1201."
+    },
+    {
+      "glob": "GEMINI.md",
+      "reason": "Internal Gemini shim moving to arc-private under D-1201."
+    },
+    {
+      "glob": "1p.code-workspace",
+      "reason": "Internal IDE workspace referencing private sibling repos; moving to arc-private."
+    },
+    {
+      "glob": "player-one.code-workspace",
+      "reason": "Internal IDE workspace referencing private sibling repos; moving to arc-private."
+    },
+    {
+      "glob": "scripts/lib/**",
+      "reason": "Internal remote-hosts library moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/runners/**",
+      "reason": "Internal build/test runner scripts moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/deploy/**",
+      "reason": "Internal bare-metal deploy scripts moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/probes/**",
+      "reason": "Internal live probes moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/voice-smoke/**",
+      "reason": "Internal voice-smoke runner scripts moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/lane-*",
+      "reason": "Internal agent lane tooling moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/lanes-state.sh",
+      "reason": "Internal agent lane state tooling moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/lock.sh",
+      "reason": "Internal shared-machine lock helper moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/lock.test.sh",
+      "reason": "Tests for internal lock helper moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/session-watcher.sh",
+      "reason": "Internal session watcher moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/install-gateway-watchdog.sh",
+      "reason": "Internal bare-metal watchdog installer moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/install-player-one-docs.sh",
+      "reason": "Internal bare-metal docs installer moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/install-player-one-vault.sh",
+      "reason": "Internal bare-metal vault installer moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/setup-shared-tool-caches.sh",
+      "reason": "Internal runner cache setup script moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/ci/ui-assets-to-cdn.sh",
+      "reason": "Internal CDN upload script moving to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/test-anthropic-*.mjs",
+      "reason": "Internal manual Anthropic OAuth probe scripts moving to arc-private."
+    },
+    {
+      "glob": "runtime/extensions/player-one-provider/**",
+      "reason": "Cloud-only hosted provider extension moving to private provider repo under D-1207."
+    },
+    {
+      "glob": "runtime/extensions/player-one-trial/**",
+      "reason": "Cloud-only hosted trial extension moving to private provider repo under D-1207."
+    },
+    {
+      "glob": "runtime/extensions/anthropic-subscription/**",
+      "reason": "Held under open decision N2 (D-1205 per-provider call); counted separately until decided."
+    },
+    {
+      "glob": "runtime/extensions/google-gemini-cli/**",
+      "reason": "Held under open decision N2 (D-1205 per-provider call); counted separately until decided."
+    },
+    {
+      "glob": "runtime/extensions/google-antigravity/**",
+      "reason": "Held under open decision N2 (D-1205 per-provider call); counted separately until decided."
+    }
+  ],
+  "rules": [
+    {
+      "id": "linux-home-path",
+      "category": "machine-paths",
+      "label": "non-placeholder Linux /home/<user> path",
+      "pattern": "/home/([a-z][a-z0-9._-]{1,31})(?=/|$|[^a-zA-Z0-9._-])",
+      "flags": "g",
+      "group": 1,
+      "excludeValues": [
+        "operator",
+        "user",
+        "node",
+        "runner",
+        "ubuntu",
+        "debian",
+        "alice",
+        "bob",
+        "developer",
+        "dev",
+        "sandbox",
+        "vscode",
+        "arc",
+        "test",
+        "testuser",
+        "app",
+        "appuser",
+        "admin",
+        "root",
+        "agent",
+        "worker",
+        "guest",
+        "nobody",
+        "ci",
+        "bot",
+        "example",
+        "me",
+        "you",
+        "your-user",
+        "username",
+        "player-one",
+        "openclaw",
+        "linuxbrew",
+        "coder",
+        "builder",
+        "deploy",
+        "service",
+        "www",
+        "git",
+        "postgres",
+        "redis",
+        "nginx",
+        "sam",
+        "sam2",
+        "other",
+        "op",
+        "nova",
+        "robin",
+        "secret",
+        "gateway",
+        "someone",
+        "peter",
+        "ocr-",
+        "ocr-secure"
+      ],
+      "matchCommitMessages": true,
+      "mask": true
+    },
+    {
+      "id": "macos-home-path",
+      "category": "machine-paths",
+      "label": "non-placeholder macOS /Users/<user> path",
+      "pattern": "/Users/([A-Za-z][A-Za-z0-9._-]{1,31})(?=/|$|[^a-zA-Z0-9._-])",
+      "flags": "g",
+      "group": 1,
+      "excludeValues": [
+        "operator",
+        "user",
+        "test",
+        "testuser",
+        "demo",
+        "me",
+        "alice",
+        "bob",
+        "work",
+        "trusted",
+        "service",
+        "other",
+        "envhome",
+        "config",
+        "developer",
+        "dev",
+        "runner",
+        "sandbox",
+        "example",
+        "admin",
+        "root",
+        "guest",
+        "sam",
+        "peter",
+        "pete",
+        "john",
+        "jane",
+        "shared",
+        "default",
+        "username"
+      ],
+      "matchCommitMessages": true,
+      "mask": true
+    },
+    {
+      "id": "windows-home-path",
+      "category": "machine-paths",
+      "label": "non-placeholder Windows C:\\Users\\<user> path",
+      "pattern": "C:\\\\{1,2}Users\\\\{1,2}([A-Za-z][A-Za-z0-9._-]{1,31})(?=\\\\|$|[^a-zA-Z0-9._-])",
+      "flags": "g",
+      "group": 1,
+      "excludeValues": [
+        "operator",
+        "user",
+        "test",
+        "testuser",
+        "sam",
+        "alice",
+        "bob",
+        "dev",
+        "developer",
+        "me",
+        "ci-user",
+        "node",
+        "name",
+        "other",
+        "john",
+        "peter",
+        "pete",
+        "kai",
+        "public",
+        "default",
+        "administrator",
+        "example",
+        "runner",
+        "sandbox",
+        "username"
+      ],
+      "matchCommitMessages": true,
+      "mask": true
+    },
+    {
+      "id": "operator-git-checkout-path",
+      "category": "machine-paths",
+      "label": "personal ~/git/<repo> checkout path",
+      "pattern": "~/git/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?",
+      "flags": "g",
+      "matchCommitMessages": true,
+      "mask": true
+    },
+    {
+      "id": "stale-engram-path",
+      "category": "stale-engram-refs",
+      "label": "reference to removed repository engram/ directory",
+      "pattern": "\\bengram/(?:concepts|events|inbox|memory\\.md|README\\.md|index\\.md)\\b",
+      "flags": "g",
+      "matchCommitMessages": false,
+      "mask": false
+    },
+    {
+      "id": "arc-division-id",
+      "category": "private-ids",
+      "label": "private Arc division or team identifier",
+      "pattern": "\\b(?:arc|ops|fold|meme|vouch|platform|company|arc-runtime|arc-trust|arc-ui|arc-platform|arc-channels|arc-flows|arc-memory|arc-orchestration)-[0-9a-f]{12}\\b",
+      "flags": "g",
+      "excludeValues": [
+        "arc-000000000000",
+        "arc-111111111111",
+        "arc-0123456789ab",
+        "arc-abcdef012345",
+        "arc-deadbeef0000",
+        "ops-000000000000",
+        "ops-abcdef012345",
+        "arc-ui-000000000000",
+        "arc-ui-1a2b3c4d5e6f",
+        "arc-ui-abcdef012345",
+        "arc-runtime-000000000000",
+        "arc-trust-000000000000",
+        "arc-platform-000000000000"
+      ],
+      "matchCommitMessages": true,
+      "mask": true
+    },
+    {
+      "id": "internal-workspace-id",
+      "category": "private-ids",
+      "label": "internal Websites workspace identifier",
+      "pattern": "\\bwebsites-workspace-[0-9a-f]{8}\\b",
+      "flags": "g",
+      "excludeValues": [
+        "websites-workspace-00000000"
+      ],
+      "matchCommitMessages": true,
+      "mask": true
+    },
+    {
+      "id": "internal-backup-artifact",
+      "category": "deploy-artifacts",
+      "label": "internal PC backup or local deploy log path",
+      "pattern": "\\.local\\.pc-backup-[0-9-]+|\\.deploy-[a-z0-9-]+\\.log(?:\\.[a-z0-9-]+)?",
+      "flags": "g",
+      "matchCommitMessages": true,
+      "mask": true
+    },
+    {
+      "id": "operator-first-name-shipped",
+      "category": "shipped-operator-name",
+      "label": "operator first name in shipped skill (D-1201 / N1)",
+      "pattern": "\\bFrank\\b",
+      "flags": "g",
+      "paths": [
+        "runtime/assets/skills/**",
+        "runtime/assets/skill-data/**"
+      ],
+      "matchCommitMessages": false,
+      "mask": false
+    }
+  ],
+  "allowlist": {
+    "files": [],
+    "strings": [],
+    "patterns": [],
+    "fingerprints": []
+  }
+}

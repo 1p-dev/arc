@@ -7,10 +7,14 @@ import {
   isDefaultSidebarFilter,
   isStatusAxisDisabled,
   isUnreadOnlySidebarFilter,
+  readPersistedSidebarFilter,
+  SIDEBAR_FILTER_STORAGE_KEY,
+  sidebarChatsListFilter,
   sidebarEmptyStateText,
   sidebarFilterRequest,
   sidebarFilterScopeKey,
   sidebarFilterSummary,
+  writePersistedSidebarFilter,
   type SidebarFilter,
 } from "@/lib/sidebarFilter";
 
@@ -20,15 +24,30 @@ const filter = (over: Partial<SidebarFilter> = {}): SidebarFilter => ({
 });
 
 describe("sidebar filter defaults", () => {
-  it("defaults to lead chats with any status", () => {
-    // The whole point of the feature: helper chats are out of the default view.
-    expect(DEFAULT_SIDEBAR_FILTER).toEqual({ chats: "lead", status: "any" });
+  it("defaults to My chats (participated) with any status", () => {
+    expect(DEFAULT_SIDEBAR_FILTER).toEqual({ chats: "participated", status: "any" });
     expect(isDefaultSidebarFilter(DEFAULT_SIDEBAR_FILTER)).toBe(true);
   });
 
   it("knows when the selection is off default, which is what shows Reset and the badge", () => {
+    expect(isDefaultSidebarFilter(filter({ chats: "lead" }))).toBe(false);
     expect(isDefaultSidebarFilter(filter({ chats: "helpers" }))).toBe(false);
     expect(isDefaultSidebarFilter(filter({ status: "unread" }))).toBe(false);
+  });
+
+  it("persists and restores a user's saved filter choice, falling back cleanly on corrupt data", () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+    expect(readPersistedSidebarFilter(storage)).toEqual(DEFAULT_SIDEBAR_FILTER);
+    writePersistedSidebarFilter({ chats: "lead", status: "unread" }, storage);
+    expect(readPersistedSidebarFilter(storage)).toEqual({ chats: "lead", status: "unread" });
+    store.set(SIDEBAR_FILTER_STORAGE_KEY, "{bad-json");
+    expect(readPersistedSidebarFilter(storage)).toEqual(DEFAULT_SIDEBAR_FILTER);
   });
 });
 
@@ -73,6 +92,14 @@ describe("which views drop a chat once it is read", () => {
 });
 
 describe("sidebarFilterRequest", () => {
+  it("compiles participated onto the participated flag with no kind restriction", () => {
+    expect(sidebarFilterRequest(filter({ chats: "participated" }))).toEqual({ participated: true });
+    expect(sidebarChatsListFilter({ chats: "participated", status: "unread" })).toEqual({
+      participated: true,
+      unreadState: "unread",
+    });
+  });
+
   it("compiles each chat option onto the kinds axis", () => {
     expect(sidebarFilterRequest(filter({ chats: "lead" })).kinds).toEqual(["chat"]);
     expect(sidebarFilterRequest(filter({ chats: "helpers" })).kinds).toEqual(["helper"]);
@@ -118,11 +145,12 @@ describe("scope key", () => {
 });
 
 describe("tooltip wording", () => {
-  it("reads as one word on the default, not 'Lead · Any'", () => {
-    expect(sidebarFilterSummary(DEFAULT_SIDEBAR_FILTER)).toBe("Lead");
+  it("reads as 'My chats' on the default, not 'My chats · Any'", () => {
+    expect(sidebarFilterSummary(DEFAULT_SIDEBAR_FILTER)).toBe("My chats");
   });
 
   it("joins both axes when both are chosen", () => {
+    expect(sidebarFilterSummary({ chats: "participated", status: "unread" })).toBe("My chats · Unread");
     expect(sidebarFilterSummary({ chats: "lead", status: "unread" })).toBe("Lead · Unread");
     expect(sidebarFilterSummary({ chats: "helpers", status: "read" })).toBe("Helpers · Read");
   });
@@ -134,7 +162,8 @@ describe("tooltip wording", () => {
 
 describe("empty states", () => {
   it("names the axis that emptied the list, in consumer words", () => {
-    expect(sidebarEmptyStateText(DEFAULT_SIDEBAR_FILTER)).toBe("No chats yet");
+    expect(sidebarEmptyStateText(DEFAULT_SIDEBAR_FILTER)).toBe("No chats you've written in yet");
+    expect(sidebarEmptyStateText(filter({ chats: "lead" }))).toBe("No chats yet");
     expect(sidebarEmptyStateText(filter({ status: "unread" }))).toBe("No unread chats");
     expect(sidebarEmptyStateText(filter({ status: "read" }))).toBe("No read chats");
     expect(sidebarEmptyStateText(filter({ chats: "helpers" }))).toBe("No helper chats");
@@ -145,12 +174,13 @@ describe("empty states", () => {
 });
 
 describe("the cog's Chats options", () => {
-  it("offers the six options in menu order, Lead first and All last", () => {
-    expect(CHATS_FILTER_ORDER).toEqual(["lead", "helpers", "scheduled", "flow", "api", "all"]);
+  it("offers the seven options in menu order, My chats first and All last", () => {
+    expect(CHATS_FILTER_ORDER).toEqual(["participated", "lead", "helpers", "scheduled", "flow", "api", "all"]);
   });
 
   it("labels every option in consumer words", () => {
     expect(CHATS_FILTER_ORDER.map((option) => CHATS_FILTER_LABELS[option])).toEqual([
+      "My chats",
       "Lead",
       "Helpers",
       "Scheduled runs",

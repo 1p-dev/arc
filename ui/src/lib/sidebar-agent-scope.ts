@@ -33,12 +33,12 @@ export function normaliseSidebarAgentSelection(
 export function readSidebarAgentSelection(projectId: string): string | null {
   try {
     const parsed = JSON.parse(localStorage.getItem(SIDEBAR_AGENT_SELECTIONS_KEY) ?? "{}") as Record<string, unknown>;
-    if (!Object.prototype.hasOwnProperty.call(parsed, projectId)) return "main";
+    if (!Object.prototype.hasOwnProperty.call(parsed, projectId)) return null;
     const stored = parsed[projectId];
     if (stored === null) return null;
-    return typeof stored === "string" ? normaliseSidebarAgentSelection(stored) : "main";
+    return typeof stored === "string" ? normaliseSidebarAgentSelection(stored) : null;
   } catch {
-    return "main";
+    return null;
   }
 }
 
