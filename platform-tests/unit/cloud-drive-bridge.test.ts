@@ -25,11 +25,11 @@ import { workspaceRemoteBrowse, workspaceRemoteSize, workspaceSyncMount } from "
  * broker.
  *
  * The fake rclone does what the real one does when its token runs out: it
- * reads `token_url` and the refresh token out of the connection string it was
- * given and posts a refresh. The refresh token is a lease, the gateway answers
- * through the connection service, and the lease is gone once the child exits.
- * Nothing about the account (client secret, refresh token) is in an argv, the
- * database or rclone.conf.
+ * reads `RCLONE_BOX_TOKEN_URL` and the refresh token from `RCLONE_BOX_TOKEN`
+ * in its environment and posts a refresh. The refresh token is a lease, the
+ * gateway answers through the connection service, and the lease is gone once
+ * the child exits. Nothing about the account (client secret, refresh token,
+ * access token or lease) is in an argv, the database or rclone.conf.
  */
 
 const NOW = "2026-10-24T10:00:00.000Z";
@@ -45,14 +45,16 @@ function writeFakeRclone(): string {
     `#!/usr/bin/env node
 const fs = require("node:fs");
 const argv = process.argv.slice(2);
+const rcloneEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => k.startsWith("RCLONE_")),
+);
 const record = (value) => fs.appendFileSync(process.env.ARGV_FILE, JSON.stringify(value) + "\\n");
-record(argv);
-const unquote = (value) => value.replace(/''/g, "'");
-const remote = argv.find((arg) => arg.includes("token_url="));
+record({ argv, env: rcloneEnv });
 async function refresh() {
-  if (!remote || argv[0] !== "bisync") return;
-  const tokenUrl = unquote(/token_url='((?:''|[^'])*)'/.exec(remote)[1]);
-  const token = JSON.parse(unquote(/token='((?:''|[^'])*)'/.exec(remote)[1])); // secret-scan-ok: fixture
+  const tokenUrl = process.env.RCLONE_BOX_TOKEN_URL;
+  const rawToken = process.env.RCLONE_BOX_TOKEN;
+  if (!tokenUrl || !rawToken || argv[0] !== "bisync") return;
+  const token = JSON.parse(rawToken); // secret-scan-ok: fixture
   const reply = await fetch(tokenUrl, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -87,14 +89,26 @@ function recorded(): unknown[] {
     .map((line) => JSON.parse(line) as unknown);
 }
 
-function lastArgv(command: string): string[] {
-  const runs = recorded().filter((entry): entry is string[] => Array.isArray(entry) && entry[0] === command);
+type RecordedRun = {
+  argv: string[];
+  env: Record<string, string | undefined>;
+};
+
+function lastRun(command: string): RecordedRun {
+  const runs = recorded().filter(
+    (entry): entry is RecordedRun =>
+      typeof entry === "object" && entry !== null && "argv" in entry && Array.isArray((entry as RecordedRun).argv) && (entry as RecordedRun).argv[0] === command,
+  );
   expect(runs.length).toBeGreaterThan(0);
   return runs[runs.length - 1];
 }
 
-function connectionArg(argv: string[]): string {
-  const arg = argv.find((value) => value.startsWith(":box,"));
+function lastArgv(command: string): string[] {
+  return lastRun(command).argv;
+}
+
+function remoteArg(argv: string[]): string {
+  const arg = argv.find((value) => value.startsWith(":box:"));
   expect(arg).toBeDefined();
   return arg ?? "";
 }
@@ -147,14 +161,18 @@ describe.skipIf(process.platform !== "linux")("a Box remote from the user's own 
   it("browses and sizes with a memory-only child that holds only an access token and a lease", async () => {
     const browse = await workspaceRemoteBrowse({ remoteId: "remote-box", projectId: "project-a" });
     expect(browse.folders).toEqual([{ name: "Knowledge", path: "Knowledge" }]);
-    const lsjson = lastArgv("lsjson");
+    const lsjsonRun = lastRun("lsjson");
+    const lsjson = lsjsonRun.argv;
     expect(lsjson).toContain("--config=");
     // A brokered remote keeps rclone's own retries: Box throttles with 429s.
     expect(lsjson).not.toContain("--low-level-retries=0");
-    const connection = connectionArg(lsjson);
-    expect(connection).toContain("token_url='http://127.0.0.1:");
-    expect(connection).toContain("box-access-1");
-    expect(connection).toContain("client_secret='player-one-broker'"); // secret-scan-ok: fixture
+    expect(remoteArg(lsjson)).toBe(":box:");
+    expect(lsjson.join(" ")).not.toContain("box-access-1");
+    expect(lsjson.join(" ")).not.toContain("token_url");
+    expect(lsjson.join(" ")).not.toContain("client_secret");
+    expect(lsjsonRun.env.RCLONE_BOX_TOKEN_URL).toMatch(/^http:\/\/127\.0\.0\.1:/u);
+    expect(lsjsonRun.env.RCLONE_BOX_TOKEN).toContain("box-access-1");
+    expect(lsjsonRun.env.RCLONE_BOX_CLIENT_SECRET).toBe("player-one-broker"); // secret-scan-ok: fixture
     expect(accessToken).toHaveBeenCalledWith(
       expect.objectContaining({
         provider: "box",
@@ -174,7 +192,7 @@ describe.skipIf(process.platform !== "linux")("a Box remote from the user's own 
       files: 3,
       sizelessFiles: 0,
     });
-    expect(connectionArg(lastArgv("size")).endsWith(":Knowledge")).toBe(true);
+    expect(remoteArg(lastArgv("size"))).toBe(":box:Knowledge");
     expect(
       fs.existsSync(path.join(root, "rclone", "rclone.conf"))
         ? fs.readFileSync(path.join(root, "rclone", "rclone.conf"), "utf8")
@@ -215,15 +233,11 @@ describe.skipIf(process.platform !== "linux")("a Box remote from the user's own 
     expect(accessToken).toHaveBeenCalledWith(expect.objectContaining({ forceRefresh: true }));
 
     // Once the child has exited, its lease buys nothing.
-    const connection = connectionArg(lastArgv("bisync"));
-    const tokenUrl = /token_url='([^']*)'/u.exec(connection)?.[1] ?? "";
+    const bisyncRun = lastRun("bisync");
+    expect(remoteArg(bisyncRun.argv)).toBe(":box:Knowledge");
+    const tokenUrl = bisyncRun.env.RCLONE_BOX_TOKEN_URL ?? "";
     const lease = String(
-      (
-        JSON.parse((/token='((?:''|[^'])*)'/u.exec(connection)?.[1] ?? "{}").replaceAll("''", "'")) as Record<
-          string,
-          unknown
-        >
-      ).refresh_token,
+      (JSON.parse(bisyncRun.env.RCLONE_BOX_TOKEN ?? "{}") as Record<string, unknown>).refresh_token,
     );
     const after = await fetch(tokenUrl, {
       method: "POST",

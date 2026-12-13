@@ -95,13 +95,14 @@ function seedOAuthRemote(input: {
 }): void {
   getDb()
     .prepare(
-      `INSERT INTO workspace_remotes (id, remoteName, provider, connectionRefId, connectionProjectId, connectionOptionsJson, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO workspace_remotes (id, remoteName, provider, label, connectionRefId, connectionProjectId, connectionOptions, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.id,
       `${input.provider}-global-1`,
       input.provider,
+      `${input.provider} test remote`,
       "vault-conn-1",
       "project-a",
       input.connectionOptions ? JSON.stringify(input.connectionOptions) : null,
