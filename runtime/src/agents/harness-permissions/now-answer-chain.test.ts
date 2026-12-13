@@ -52,7 +52,7 @@ vi.mock("../policy/local-resource-principal.js", async (importOriginal) => ({
 
 const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
   await import("../../player-one-db/orchestration-store.js");
-const { askOperator, clearOperatorChannelAdapters, setOperatorConfigReader } =
+const { askOperator, clearOperatorChannelAdapters, respondToOperatorRequest, setOperatorConfigReader } =
   await import("../../channels/operator/registry.js");
 const { installOperatorChatBridge, operatorRequestTurnInput } =
   await import("../../channels/operator/request-entries.js");
@@ -245,15 +245,53 @@ describe("Live arc answer -> operator chat -> teammate send -> harness start", (
     expect(await harnessStart(OPS, ops.runId)).toBeNull();
   });
 
-  it("control, the bug of 28 Nov: the same answer without the stamp is passed on at every hop", async () => {
+  it("control, the bug of 28 Nov: a non-operator answer carries an outside origin and is refused at every hop", async () => {
     const answer = await answerOnCard(MAI, MCP_HARNESS);
-    expect(answer.input.origin).toBeUndefined();
+    expect(answer.input.origin).toBe("api");
 
     const mai = answerTurn(answer);
+    expect(mai.turn.origin).toBe("api");
     expect(resolveOperatorDeviceDenial({ sessionKey: MAI, runId: mai.runId, turnAct: true })).toBe("passed-on");
     const ops = teammateTurn(mai, MAI, OPS);
     expect(resolveOperatorDeviceDenial({ sessionKey: OPS, runId: ops.runId, turnAct: true })).toBe("passed-on");
     expect(await harnessStart(OPS, ops.runId)).not.toBeNull();
+  });
+
+  it("a non-operator answer never inherits an asking chat's inside lastTurnOrigin (T-4e8a2c6f1b93)", async () => {
+    // Mai's last turn IS positively inside ("operator").
+    store.rows.set(MAI, {
+      sessionId: "s-mai",
+      ownerAuthority: true,
+      lastTurnStart: { sessionId: "s-mai", origin: "operator" },
+    });
+    recordSessionLastTurn({
+      sessionKey: MAI,
+      sessionId: "s-mai",
+      senderIsOwner: true,
+      ownerAuthoritySource: "connection",
+    } as never);
+
+    // Non-operator RPC answer (MCP harness decision_answer) carries "api", never inheriting "operator".
+    const mcpAnswer = await answerOnCard(MAI, MCP_HARNESS);
+    expect(mcpAnswer.input.origin).toBe("api");
+    const mcpTurn = answerTurn(mcpAnswer);
+    expect(mcpTurn.turn.origin).toBe("api");
+    expect(insideTurnDrives({ sessionKey: MAI, turn: mcpTurn.turn })).toBe(false);
+    expect(resolveOperatorDeviceDenial({ sessionKey: MAI, runId: mcpTurn.runId, turnAct: true })).toBeDefined();
+    const opsFromMcp = teammateTurn(mcpTurn, MAI, OPS);
+    expect(await harnessStart(OPS, opsFromMcp.runId)).not.toBeNull();
+
+    // Non-operator channel answer without answeredAsOperator carries "contact", never inheriting "operator".
+    const { requestId } = await askOperator({
+      question: "Proceed with action?",
+      source: { kind: "agent", agentId: "main", sessionKey: MAI },
+    });
+    await respondToOperatorRequest({ requestId, answer: "Yes", via: "telegram" });
+    const channelAnswer = delivered.at(-1)!;
+    expect(channelAnswer.input.origin).toBe("contact");
+    const channelTurn = answerTurn(channelAnswer);
+    expect(channelTurn.turn.origin).toBe("contact");
+    expect(insideTurnDrives({ sessionKey: MAI, turn: channelTurn.turn })).toBe(false);
   });
 });
 

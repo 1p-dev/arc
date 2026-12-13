@@ -36,6 +36,7 @@ import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { getRun } from "../../flowdown/store/runs.js";
 import type { InteractiveReply } from "../../interactive/payload.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import {
   buildCurrentModeRouting,
   buildNotificationTags,
@@ -450,7 +451,11 @@ export type OperatorSourceCallback = (
  * the operator's own connection (`gateway/server-methods/operator-answer-origin.ts`), so the turn it starts carries
  * the operator's origin. Never stored: the delivery the callback makes carries it.
  */
-export type OperatorAnswerMeta = { answeredInline: boolean; answeredAsOperator?: true };
+export type OperatorAnswerMeta = {
+  answeredInline: boolean;
+  answeredAsOperator?: true;
+  answerOrigin?: MessageOrigin;
+};
 
 // ---------------------------------------------------------------------------
 // Injected state, held per PROCESS rather than per module
@@ -2345,6 +2350,11 @@ export type RespondParams = {
    * (`operatorAnswerOrigin`). Every other caller leaves it off, and its answer carries no origin of its own.
    */
   answeredAsOperator?: true;
+  /**
+   * Explicit non-operator origin for answers that did not come over the operator's own connection
+   * (`operatorAnswerOrigin`, T-4e8a2c6f1b93). Never widens to `"operator"` without `answeredAsOperator: true`.
+   */
+  answerOrigin?: MessageOrigin;
 };
 
 export type RespondResult = {
@@ -2464,6 +2474,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
       const result = await cb(updated.source, updated, {
         answeredInline,
         ...(params.answeredAsOperator === true ? { answeredAsOperator: true as const } : {}),
+        ...(params.answerOrigin ? { answerOrigin: params.answerOrigin } : {}),
       });
       sourceHandled = result.handled;
     } catch (err) {
