@@ -54,7 +54,7 @@ const DEFAULT_LIMIT = 8;
  *  "web", "landing-page", "frontend" should also match. Kept small and
  *  domain-specific -- this isn't a thesaurus, just bridging the most
  *  obvious gaps between operator language and pack vocabulary. */
-export const SYNONYMS: Record<string, string[]> = {
+export const SYNONYMS: Record<string, string[]> = Object.assign(Object.create(null) as Record<string, string[]>, {
   // Web / engineering
   website: ["web", "frontend", "landing-page", "landing page", "webdev"],
   web: ["website", "frontend", "webdev"],
@@ -107,7 +107,19 @@ export const SYNONYMS: Record<string, string[]> = {
   hr: ["hiring", "onboarding", "recruitment", "people"],
   hiring: ["recruitment", "talent", "hr"],
   onboarding: ["hiring", "hr", "orientation"],
-};
+});
+
+/** Own-property lookup so Object.prototype keys like "constructor" never resolve to functions. */
+function ownSynonyms(table: Record<string, string[]>, tok: string): string[] | undefined {
+  return Object.hasOwn(table, tok) ? table[tok] : undefined;
+}
+
+function ownSkillMeta(
+  meta: Record<string, { name?: string; description?: string; emoji?: string }> | undefined,
+  slug: string,
+): { name?: string; description?: string; emoji?: string } | undefined {
+  return meta && Object.hasOwn(meta, slug) ? meta[slug] : undefined;
+}
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -215,7 +227,7 @@ export function scoreTemplate(
     let hit = bestFieldHit(t, tok);
     if (hit === 0) {
       // Try synonyms for this token (at a discount -- 1 weight tier lower, min 1)
-      const syns = SYNONYMS[tok];
+      const syns = ownSynonyms(SYNONYMS, tok);
       if (syns) {
         for (const syn of syns) {
           const synHit = bestFieldHit(t, syn);
@@ -335,7 +347,8 @@ function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
       if (contains(slug, tok)) {
         return 2;
       }
-      if (meta?.[slug]?.name && contains(meta[slug].name, tok)) {
+      const entry = ownSkillMeta(meta, slug);
+      if (entry?.name && contains(entry.name, tok)) {
         return 2;
       }
     }
@@ -345,7 +358,8 @@ function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
       if (contains(slug, tok)) {
         return 2;
       }
-      if (meta?.[slug]?.name && contains(meta[slug].name, tok)) {
+      const entry = ownSkillMeta(meta, slug);
+      if (entry?.name && contains(entry.name, tok)) {
         return 2;
       }
     }
@@ -418,8 +432,9 @@ export function scoreAgent(p: AgentProfileLike, tokens: string[], synonyms: Reco
 
   for (const tok of tokens) {
     let hit = agentFieldHit(p, tok);
-    if (hit === 0 && synonyms[tok]) {
-      for (const syn of synonyms[tok]) {
+    const syns = hit === 0 ? ownSynonyms(synonyms, tok) : undefined;
+    if (syns) {
+      for (const syn of syns) {
         const synHit = agentFieldHit(p, syn);
         if (synHit > 0) {
           hit = Math.max(1, synHit - 1);
@@ -532,11 +547,11 @@ export function renderTemplateSection(t: ForgeTemplateLite): string {
   if (force.length > 0 || hinted.length > 0) {
     lines.push("**Skills:**");
     if (force.length > 0) {
-      const entries = force.map((slug) => renderSkillEntry(slug, t.skills?.meta?.[slug]));
+      const entries = force.map((slug) => renderSkillEntry(slug, ownSkillMeta(t.skills?.meta, slug)));
       lines.push(`- Core: ${entries.join("; ")}`);
     }
     if (hinted.length > 0) {
-      const entries = hinted.map((slug) => renderSkillEntry(slug, t.skills?.meta?.[slug]));
+      const entries = hinted.map((slug) => renderSkillEntry(slug, ownSkillMeta(t.skills?.meta, slug)));
       lines.push(`- Available: ${entries.join("; ")}`);
     }
     lines.push("");
