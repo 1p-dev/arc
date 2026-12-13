@@ -21,7 +21,7 @@ For any given tool call:
 6. `agents.list[].tools.alsoAllow` -- additive per agent
 7. `tools.byProvider.<provider>` -- per-channel/provider scope
 
-Two facts the order above does not show. A `profile` grants core tools only; every plugin tool (`oc_*`, `teammate`, `operator_notify`, `tools_load`) reaches an agent through `alsoAllow`, an exclusive `allow`, or the runtime floor. The floor (`tools_load`, `operator_notify`, and `teammate` unless an exclusive `allow` omits it) survives any `deny` except `deny: ["*"]`; sandboxed, passthrough and engram agents have no floor. Which layer decides at turn time: `engram/concepts/tools/tool-policy-layering.md`.
+Two facts the order above does not show. A `profile` grants core tools only; every plugin tool (`oc_*`, `teammate`, `operator_notify`, `tools_load`) reaches an agent through `alsoAllow`, an exclusive `allow`, or the runtime floor. The floor (`tools_load`, `operator_notify`, and `teammate` unless an exclusive `allow` omits it) survives any `deny` except `deny: ["*"]`; sandboxed, passthrough and engram agents have no floor. For how the layers resolve at turn time, see the Tools and tool policy reference (`docs/technical/runtime/tools.md`).
 
 **Where a per-agent entry actually lives, before you go reading files.** `agents.list[]` is the SHAPE, not the address. On an install in files mode the list in the config document is empty and each agent is its own file at `<state dir>/agents/<id>/agent.json`, where the entry sits under a nested `agent` key rather than at the top level. Both traps are real: an audit that reads the config's `agents.list` sees nothing and concludes every agent has no policy, and one that reads the file but forgets the nesting concludes the same. A live audit on 2026-09-10 reported all twenty-two agents as missing every tool, and both halves of that were artefact.
 
@@ -36,7 +36,7 @@ tools.profile               -- named global baseline
 agents.list[].tools.profile -- per-agent override
 ```
 
-Profile names are managed by the platform's tool-group system (`main`, `coordinator`, `worker`, `support`, `passthrough`). See the `agent-tool-groups` engram entry for the taxonomy.
+Profile names are managed by the platform's tool-group system (`main`, `coordinator`, `worker`, `support`, `passthrough`), defined in `docs/technical/runtime/tools.md`.
 
 ## `tools.exec` -- shell execution
 

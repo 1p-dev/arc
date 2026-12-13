@@ -51,6 +51,39 @@ export function isOperatorCaller(client: GatewayClient | null | undefined): bool
 }
 
 /**
+ * Is this gateway request from the owner's own connection?
+ *
+ * Enforces the owner flag at the RPC boundary for money/payer mutations
+ * (`pools.*` writes, `onboard.auth.remove`, T-1208):
+ * - refuses agents, loopback `gateway-client` tools, all API keys (which
+ *   connect as `gateway-client`, plus defence-in-depth `apiKeyCaller` check),
+ *   local runtime capabilities, software platform callers, outside/downloaded
+ *   apps, and missing clients (`isOperatorCaller`);
+ * - allows this installation's own apps minted by the owner (`appIsTheOperator`);
+ * - requires `role === "operator"` (when set) and `operator.admin` scope on
+ *   every other connection so a write-only device cannot change which accounts
+ *   pay or disconnect a provider.
+ */
+export function isOwnerOperatorCaller(client: GatewayClient | null | undefined): boolean {
+  if (!isOperatorCaller(client)) {
+    return false;
+  }
+  const apiKeyCaller = client?.internal?.apiKeyCaller;
+  if (apiKeyCaller && !apiKeyCaller.scopes.includes("mcp.owner")) {
+    return false;
+  }
+  const role = client?.connect?.role;
+  if (role !== undefined && role !== "operator") {
+    return false;
+  }
+  if (appIsTheOperator(client) === true) {
+    return true;
+  }
+  const scopes = client?.connect?.scopes;
+  return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}
+
+/**
  * True only for the runtime's own admin-scoped loopback `gateway-client` connection (used by
  * in-process agent tools via `withLoopbackGateway`), excluding platform callers, local runtime
  * capabilities, and non-owner Arc apps. Used alongside `isHeldRunOwnerTurn` so only a genuine
