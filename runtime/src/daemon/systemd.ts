@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -440,6 +441,63 @@ async function assertSystemdAvailable(env: GatewayServiceEnv = process.env as Ga
   throw new Error(`systemctl --user unavailable: ${detail || "unknown error"}`.trim());
 }
 
+const SYSTEMD_UNIT_FILE_MODE = 0o600;
+
+/**
+ * Write a file atomically with mode 0600 at creation (no world-readable window):
+ * opens a unique sibling dotfile temp path with `wx` (`O_WRONLY | O_CREAT | O_EXCL`)
+ * at mode 0600, writes the payload, and atomically renames it over `targetPath`
+ * (replacing any pre-existing permissive inode rather than truncating it in place).
+ */
+async function writePrivateFileAtomic(targetPath: string, content: string): Promise<void> {
+  const dir = path.dirname(targetPath);
+  const tmpPath = path.join(dir, `.${path.basename(targetPath)}.${process.pid}.${randomUUID()}.tmp`);
+  try {
+    const handle = await fs.open(tmpPath, "wx", SYSTEMD_UNIT_FILE_MODE);
+    try {
+      await handle.writeFile(content, "utf8");
+      await handle.chmod(SYSTEMD_UNIT_FILE_MODE);
+    } finally {
+      await handle.close();
+    }
+    await fs.rename(tmpPath, targetPath);
+  } catch (err) {
+    await fs.rm(tmpPath, { force: true }).catch(() => undefined);
+    throw err;
+  }
+}
+
+/**
+ * Strip inline `Environment=` directives (including systemd `\` line continuations
+ * and comment lines embedded inside them) from a systemd unit backup so the `.bak`
+ * file never retains inline secret values, while preserving `EnvironmentFile=` and
+ * all other user customizations.
+ */
+function stripSystemdUnitInlineEnvironment(content: string): string {
+  const rawLines = content.match(/[^\n]*\n|[^\n]+/g);
+  if (!rawLines) {
+    return content;
+  }
+  const kept: string[] = [];
+  let inContinuedEnvironment = false;
+  for (const rawLine of rawLines) {
+    const line = rawLine.replace(/\r?\n$/, "");
+    const trimmed = line.trimStart();
+    if (inContinuedEnvironment) {
+      if (!trimmed.startsWith("#") && !trimmed.startsWith(";")) {
+        inContinuedEnvironment = line.endsWith("\\");
+      }
+      continue;
+    }
+    if (/^Environment\s*=/.test(trimmed)) {
+      inContinuedEnvironment = line.endsWith("\\");
+      continue;
+    }
+    kept.push(rawLine);
+  }
+  return kept.join("");
+}
+
 export async function installSystemdService({
   env,
   stdout,
@@ -453,15 +511,21 @@ export async function installSystemdService({
   const unitPath = resolveSystemdUnitPath(env);
   await fs.mkdir(path.dirname(unitPath), { recursive: true });
 
-  // Preserve user customizations: back up existing unit file before overwriting.
+  // Preserve user customizations without copying inline secrets: back up existing unit
+  // atomically at 0600 with inline Environment= lines stripped before overwriting.
   let backedUp = false;
+  let existingUnit: string | null = null;
   try {
-    await fs.access(unitPath);
+    existingUnit = await fs.readFile(unitPath, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw err;
+    }
+  }
+  if (existingUnit !== null) {
     const backupPath = `${unitPath}.bak`;
-    await fs.copyFile(unitPath, backupPath);
+    await writePrivateFileAtomic(backupPath, stripSystemdUnitInlineEnvironment(existingUnit));
     backedUp = true;
-  } catch {
-    // File does not exist yet — nothing to back up.
   }
 
   const serviceDescription = resolveGatewayServiceDescription({ env, environment, description });
@@ -471,7 +535,7 @@ export async function installSystemdService({
     workingDirectory,
     environment,
   });
-  await fs.writeFile(unitPath, unit, "utf8");
+  await writePrivateFileAtomic(unitPath, unit);
 
   const serviceName = resolveGatewaySystemdServiceName(env.PLAYER_ONE_PROFILE);
   const unitName = `${serviceName}.service`;
