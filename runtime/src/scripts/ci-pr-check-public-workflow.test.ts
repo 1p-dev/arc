@@ -260,7 +260,7 @@ describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows
       for (const [id, job] of Object.entries(wf.jobs ?? {})) {
         for (const step of job.steps ?? []) {
           if (step.uses?.startsWith("actions/checkout@")) {
-            const ref = String(step.with?.ref ?? "");
+            const ref = typeof step.with?.ref === "string" ? step.with.ref : "";
             expect(ref, `${name}:${id}`).not.toContain("inputs.ref");
           }
         }
