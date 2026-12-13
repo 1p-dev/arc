@@ -543,8 +543,8 @@ for (const theme of ["light", "dark"]) {
       const { gw } = window.__arcLive;
       const read = gw.request;
       const day = (i) => new Date(Date.UTC(2026, 10, 26) - Math.floor(i / 2) * 86400000).toISOString().slice(0, 10);
-      const rec = (i, repo, name, prefix) => ({ id: `D-${(0x20000000 + i).toString(16)}${prefix}`, kind: "decision", title: `${name} decision ${i + 1}`, status: "decided", owner: "Frank", division: name === "Company" ? "arc-000000000000" : "arc-000000000000", date: day(i), summary: "", file: `${i}.md`, url: `https://github.com/${repo}/blob/HEAD/${i}.md`, replaces: [], replacedBy: [], source: { repo, name } });
-      const items = [...Array.from({ length: 60 }, (_, i) => rec(i, "example-org/private-repo", "Arc", "a")), ...Array.from({ length: 12 }, (_, i) => rec(i, "example-org/private-repo", "Company", "c"))];
+      const rec = (i, repo, name, prefix) => ({ id: `D-${(0x20000000 + i).toString(16)}${prefix}`, kind: "decision", title: `${name} decision ${i + 1}`, status: "decided", owner: "Frank", division: name === "Company" ? "org-abcdef012345" : "arc-abcdef012345", date: day(i), summary: "", file: `${i}.md`, url: `https://github.com/${repo}/blob/HEAD/${i}.md`, replaces: [], replacedBy: [], source: { repo, name } });
+      const items = [...Array.from({ length: 60 }, (_, i) => rec(i, "example-org/arc-records", "Arc", "a")), ...Array.from({ length: 12 }, (_, i) => rec(i, "example-org/company-records", "Company", "c"))];
       // The feed pages them: All reads the newest 24 of both, a repo's tab that repo's newest 24 (A-1126-12).
       const reads = [];
       gw.request = (method, params) => {
