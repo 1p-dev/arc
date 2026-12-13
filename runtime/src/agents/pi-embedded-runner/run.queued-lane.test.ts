@@ -225,8 +225,17 @@ describe("runEmbeddedPiAgent queued in a lane", () => {
     resetRunTurnOriginsForTest();
     const sharedSessionKey = "agent:main:shared-origin-test";
     let sessionChain = Promise.resolve();
+    let sessionLaneCalls = 0;
+    let resolveSecondQueued!: () => void;
+    const secondRunEnqueuedOnSessionLane = new Promise<void>((resolve) => {
+      resolveSecondQueued = resolve;
+    });
     mockedEnqueueCommandInLane.mockImplementation((lane: string, task: () => unknown) => {
       if (lane === "session-lane") {
+        sessionLaneCalls += 1;
+        if (sessionLaneCalls === 2) {
+          resolveSecondQueued();
+        }
         const next = sessionChain.then(() => task());
         sessionChain = next.then(
           () => undefined,
@@ -275,7 +284,7 @@ describe("runEmbeddedPiAgent queued in a lane", () => {
       senderIsOwner: true,
       ownerAuthoritySource: "connection",
     });
-    await Promise.resolve();
+    await secondRunEnqueuedOnSessionLane;
 
     // While the outside turn still holds the session lane, the queued operator turn
     // has not held its origin or overwritten latestRunOfSession.

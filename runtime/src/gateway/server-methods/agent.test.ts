@@ -1172,7 +1172,8 @@ describe("gateway agent handler", () => {
       );
     }
 
-    // Even with allowMessageOrigin, remoteAuthor inside teamChat still requires allowRemoteAuthorAttribution.
+    // Even with allowMessageOrigin, remoteAuthor inside teamChat is rejected at the
+    // wire schema boundary (additionalProperties: false) before execution.
     const respondRemote = await invokeAgent(
       {
         message: "Forged remote author in team chat",
@@ -1193,10 +1194,28 @@ describe("gateway agent handler", () => {
       undefined,
       expect.objectContaining({
         code: "INVALID_REQUEST",
-        message: "remote author attribution is not authorized for this caller.",
       }),
     );
     expect(mocks.agentCommand).not.toHaveBeenCalled();
+
+    // An authorized internal runtime caller (allowMessageOrigin: true) with a valid
+    // teamChat payload still succeeds.
+    const respondInternal = await invokeAgent(
+      {
+        message: "Authorized internal team chat",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "team-chat-internal-ok",
+        teamChat: teamChatPayload,
+      },
+      { client: { internal: { allowMessageOrigin: true } } as never },
+    );
+    expect(respondInternal).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ status: "accepted" }),
+      undefined,
+      expect.anything(),
+    );
   });
 
   it("preserves ACP metadata from the current stored session entry", async () => {

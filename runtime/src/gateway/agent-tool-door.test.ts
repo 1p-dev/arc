@@ -222,8 +222,8 @@ describe("invokeAgentDoorTool full JSON-schema validation for software callers",
     content: [{ type: "text", text: JSON.stringify(params) }],
   }));
   const boundedTool = {
-    name: "bounded_probe",
-    label: "bounded_probe",
+    name: "teammate_send",
+    label: "teammate_send",
     description: "bounded probe",
     parameters: {
       type: "object",
@@ -278,7 +278,7 @@ describe("invokeAgentDoorTool full JSON-schema validation for software callers",
     expect(missingReq).toMatchObject({
       ok: false,
       status: 400,
-      error: { type: "tool_error", message: "bounded_probe: missing required parameter: message" },
+      error: { type: "tool_error", message: "teammate_send: missing required parameter: message" },
     });
 
     expect(execute).not.toHaveBeenCalled();

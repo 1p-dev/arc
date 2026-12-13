@@ -571,12 +571,14 @@ describe("a hosted conversation's chat", () => {
       expect(refusal(respond)?.message).toBe(INTER_SESSION_NOT_STATED);
       expect(commandSpy).not.toHaveBeenCalled();
 
-      // And the record alone, declared with no `inter_session`, still meets the door.
+      // And the record alone, declared with no `inter_session`, is refused before
+      // the record is read when the caller cannot vouch for teamChat attribution (S5-18).
       const recordOnly = await invokeAgent(
         { ...teammateTurn, inputProvenance: undefined },
         { connect: { scopes: ["operator.admin"] } },
       );
-      expect(refusal(recordOnly)?.details?.reason).toBe("no_return_channel");
+      expect(refusal(recordOnly)?.message).toBe("teamChat attribution is not authorized for this caller.");
+      expect(commandSpy).not.toHaveBeenCalled();
     });
   });
 
