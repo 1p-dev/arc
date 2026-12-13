@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronLeft, Globe, X } from "lucide-react";
+import { toast } from "sonner";
 import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerStyles";
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -12,7 +13,6 @@ import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderL
 import { PlayerOnePlansCard } from "./PlayerOnePlansCard";
 import { isPlayerOneTrialProvider, PLAYER_ONE_PROVIDER_ID } from "./playerOnePlans";
 import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
-import { RouterReplaceConfirm } from "@/components/setup/RouterReplaceConfirm";
 import type { AddressAlsoMoves } from "@/lib/routerAddress";
 import {
   parseRouterReplaceConfirmFacts,
@@ -49,7 +49,15 @@ import { useConnectableProviders, useConnectedAccounts, useMemoryProviderCatalog
  */
 export type AddAccountOpening =
   | { step: "choose"; group?: ProviderGroupView }
-  | { step: "connect"; providerId: string; profileId?: string; notice?: string; address?: AddressChange }
+  | {
+      step: "connect";
+      providerId: string;
+      profileId?: string;
+      notice?: string;
+      address?: AddressChange;
+      /** Opened from Router Settings -> Change key to rotate a pasted client key in place (T-1212 PR 2). */
+      rotateKey?: boolean;
+    }
   | { step: "used-for"; profileId: string; accountName: string }
   | { step: "memory-used-for"; account: MemoryAccount };
 
@@ -222,6 +230,9 @@ export function AddAccountDialog({
           onBusyChange={setBusy}
           onConnected={(account, reconnectOf) => {
             onConnected?.();
+            if (account?.rotated) {
+              toast.success("CLIProxyAPI client key rotated. Places, order, and billing kept.");
+            }
             // The operator closed the dialog before the answer came: nothing to show, and the account's row offers
             // its last step.
             if (!openRef.current) {
@@ -229,7 +240,7 @@ export function AddAccountDialog({
               return "closed";
             }
             addedRef.current = true;
-            return account?.profileId && account.profileId !== reconnectOf ? "used-for" : "done";
+            return account?.profileId && account.profileId !== reconnectOf && !account.rotated ? "used-for" : "done";
           }}
           onDone={close}
         />
@@ -248,6 +259,7 @@ type Step =
       profileId?: string;
       notice?: string;
       address?: AddressChange;
+      rotateKey?: boolean;
       fromChooser: boolean;
       keyForm?: boolean;
       acknowledgeReplace?: string;
@@ -296,25 +308,21 @@ function AddAccountSteps({
   gatewayRef.current = gateway;
   const memoryOnly = isMemoryOpening(opensOn);
   const [step, setStep] = useState<Step>(() => firstStep(opensOn));
-  // One-time CLIProxyAPI replace check before mounting the key form or capturing a key into the Vault (T-1212).
+  // Inspect an existing CLIProxyAPI connection so the form knows whether a submitted address
+  // is an in-place same-router rotation or a different-router replace (T-1212 PR 2).
   const [routerCheck, setRouterCheck] = useState<{
     key: string;
     loading: boolean;
     facts?: RouterReplaceConfirmFacts;
   } | null>(null);
-  const skipRouterFetchKeyRef = useRef<string | null>(null);
   const isCliProxyConnect = step.step === "connect" && step.providerId.trim().toLowerCase() === "cliproxy";
   const routerCheckKey =
     step.step === "connect" && isCliProxyConnect
-      ? `${step.providerId}:${step.profileId ?? ""}:${step.acknowledgeReplace ?? ""}`
+      ? `${step.providerId}:${step.profileId ?? ""}:${step.rotateKey ? "rotate" : ""}:${step.acknowledgeReplace ?? ""}`
       : null;
   useEffect(() => {
     if (!routerCheckKey || step.step !== "connect" || step.acknowledgeReplace) {
       setRouterCheck(null);
-      return;
-    }
-    if (skipRouterFetchKeyRef.current === routerCheckKey) {
-      skipRouterFetchKeyRef.current = null;
       return;
     }
     let cancelled = false;
@@ -330,14 +338,14 @@ function AddAccountSteps({
         // If the pre-check fails, providers.connect still enforces the gate server-side.
       }
       if (cancelled) return;
-      // An explicit reconnect / Change address from Router Settings (profileId set) already targets that row.
-      if (step.profileId && facts) {
+      // An explicit Change address from Router Settings (profileId set without rotateKey) already targets that row.
+      if (step.profileId && !step.rotateKey && facts) {
         setStep((prev) =>
           prev.step === "connect" && prev.providerId === step.providerId && prev.profileId === step.profileId
             ? { ...prev, acknowledgeReplace: facts.fingerprint }
             : prev,
         );
-        setRouterCheck({ key: routerCheckKey, loading: false });
+        setRouterCheck({ key: routerCheckKey, loading: false, facts });
         return;
       }
       setRouterCheck({ key: routerCheckKey, loading: false, ...(facts ? { facts } : {}) });
@@ -499,17 +507,11 @@ function AddAccountSteps({
   const reconnecting = Boolean(step.profileId);
   const awaitingRouterCheck =
     isCliProxyConnect &&
-    !reconnecting &&
+    (!reconnecting || step.rotateKey === true) &&
     !step.acknowledgeReplace &&
     (routerCheck === null || routerCheck.key !== routerCheckKey || routerCheck.loading);
-  const pendingRouterReplace =
-    isCliProxyConnect &&
-    !reconnecting &&
-    !step.acknowledgeReplace &&
-    routerCheck?.key === routerCheckKey &&
-    !routerCheck.loading
-      ? routerCheck.facts
-      : undefined;
+  const existingRouterFacts =
+    isCliProxyConnect && routerCheck?.key === routerCheckKey && !routerCheck.loading ? routerCheck.facts : undefined;
   return (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -534,7 +536,13 @@ function AddAccountSteps({
           )}
           <CloseButton disabled={busy} />
         </div>
-        <ConnectHeader choice={choice} providerId={step.providerId} reconnecting={reconnecting} address={step.address} />
+        <ConnectHeader
+          choice={choice}
+          providerId={step.providerId}
+          reconnecting={reconnecting}
+          address={step.address}
+          rotateKey={step.rotateKey}
+        />
       </div>
       <div className={cn("min-h-0 flex-1 px-[var(--add-account-gutter)] pb-8 pt-6", FRAME_SCROLLER, STEP_BODY)}>
         {choice?.memory ? (
@@ -567,15 +575,6 @@ function AddAccountSteps({
           <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground" aria-busy="true">
             Checking existing connection…
           </div>
-        ) : pendingRouterReplace ? (
-          <RouterReplaceConfirm
-            facts={pendingRouterReplace}
-            onKeep={step.fromChooser ? toChooser : onDone}
-            onReplace={() => {
-              setRouterCheck(null);
-              setStep({ ...step, acknowledgeReplace: pendingRouterReplace.fingerprint });
-            }}
-          />
         ) : (
         <ProviderSetupScreen
           key={`${step.providerId} ${step.profileId ?? ""}`}
@@ -585,15 +584,10 @@ function AddAccountSteps({
           {...(step.address?.current ? { initialBaseUrl: step.address.current } : {})}
           {...(step.address?.alsoMoves ? { addressAlsoMoves: step.address.alsoMoves } : {})}
           {...(step.acknowledgeReplace ? { acknowledgeReplace: step.acknowledgeReplace } : {})}
-          onReplaceRequired={(facts) => {
-            const nextKey = `${step.providerId}:${step.profileId ?? ""}:`;
-            skipRouterFetchKeyRef.current = nextKey;
-            setRouterCheck({ key: nextKey, loading: false, facts });
-            setStep({ ...step, acknowledgeReplace: undefined });
-          }}
+          {...(existingRouterFacts ? { existingRouter: existingRouterFacts } : {})}
           notice={step.notice}
           onBusyChange={onBusyChange}
-          onBack={toChooser}
+          onBack={step.fromChooser ? toChooser : onDone}
           onSuccess={(account) => {
             const next = onConnected(account, step.profileId);
             if (next === "closed") return;
@@ -622,11 +616,13 @@ function ConnectHeader({
   providerId,
   reconnecting,
   address,
+  rotateKey,
 }: {
   choice?: ProviderChoice;
   providerId: string;
   reconnecting: boolean;
   address?: AddressChange;
+  rotateKey?: boolean;
 }) {
   const name = choice?.name ?? providerDisplayName(providerId);
   const facts: ReactNode[] = [];
@@ -644,13 +640,15 @@ function ConnectHeader({
       />
       <div className="min-w-0 flex-1">
         <DialogTitle className="text-xl font-semibold leading-8 text-foreground [overflow-wrap:anywhere]">
-          {address
-            ? `${address.current ? "Change" : "Set"} ${name}'s address`
-            : reconnecting
-              ? isPlayerOneTrialProvider(providerId)
-                ? "Check your Player One plan"
-                : `Sign in to ${name} again`
-              : `Connect ${name}`}
+          {rotateKey
+            ? `Change ${name}'s key`
+            : address
+              ? `${address.current ? "Change" : "Set"} ${name}'s address`
+              : reconnecting
+                ? isPlayerOneTrialProvider(providerId)
+                  ? "Check your Player One plan"
+                  : `Sign in to ${name} again`
+                : `Connect ${name}`}
         </DialogTitle>
         <DialogDescription asChild>
           <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">

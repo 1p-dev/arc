@@ -1,4 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_SCOPE } from "../../runtime/src/gateway/method-scopes.js";
+import { GATEWAY_CLIENT_IDS } from "../../runtime/src/gateway/protocol/client-info.js";
+
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: [ADMIN_SCOPE],
+    client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+  },
+};
 
 const auth = vi.hoisted(() => ({
   callback: vi.fn(),
@@ -34,7 +44,6 @@ vi.mock("../../runtime/src/agents/auth-profiles/auth-refresh.js", () => ({
   handleOnboardOAuthRefresh: auth.refresh,
 }));
 
-
 describe("the onboard gateway methods that change credentials", () => {
   // The row this replaces used to sit in the plugin `it.each` above. The
   // behaviour did not change in unit 5 -- only which side registers it -- so the
@@ -47,9 +56,7 @@ describe("the onboard gateway methods that change credentials", () => {
     // The plugin-side version of this table is gone: unit 6 moved the last two
     // handlers, so `registerOnboardRpcs` registers nothing and no longer
     // exists. Same three methods, same assertion, now against the runtime map.
-    const { onboardHandlers } = await import(
-      "../../runtime/src/gateway/server-methods/onboard.js"
-    );
+    const { onboardHandlers } = await import("../../runtime/src/gateway/server-methods/onboard.js");
     auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default" });
     auth.remove.mockResolvedValue({ ok: true });
     auth.refresh.mockResolvedValue({
@@ -63,6 +70,7 @@ describe("the onboard gateway methods that change credentials", () => {
     await onboardHandlers[method]!({
       params,
       respond,
+      client: OPERATOR_CLIENT,
       context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
     } as never);
 
@@ -76,9 +84,7 @@ describe("the onboard gateway methods that change credentials", () => {
   it("does NOT broadcast when the handler reports failure", async () => {
     // The guard that keeps a failed removal from telling every UI that auth
     // changed, which would send them all to re-read a store that did not move.
-    const { onboardHandlers } = await import(
-      "../../runtime/src/gateway/server-methods/onboard.js"
-    );
+    const { onboardHandlers } = await import("../../runtime/src/gateway/server-methods/onboard.js");
     auth.remove.mockResolvedValue({ ok: false, error: "auth profile storage is unavailable" });
     const broadcast = vi.fn();
     const respond = vi.fn();
@@ -86,6 +92,7 @@ describe("the onboard gateway methods that change credentials", () => {
     await onboardHandlers["onboard.auth.remove"]!({
       params: { profileId: "anthropic:default" },
       respond,
+      client: OPERATOR_CLIENT,
       context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
     } as never);
 
@@ -100,9 +107,7 @@ describe("the onboard gateway methods that change credentials", () => {
     // The credential is already stored. A broken UI listener must not turn a
     // successful connect into a reported failure the operator then retries --
     // retrying an OAuth connect is not free, it burns the pending session.
-    const { onboardHandlers } = await import(
-      "../../runtime/src/gateway/server-methods/onboard.js"
-    );
+    const { onboardHandlers } = await import("../../runtime/src/gateway/server-methods/onboard.js");
     auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default", outcome: "connected" });
     const respond = vi.fn();
 
@@ -124,9 +129,7 @@ describe("the onboard gateway methods that change credentials", () => {
     // The browser signed in as D1 while the operator was reconnecting D3. D1's
     // credential did change, so every UI must re-read it; D3 did not, so the
     // operator must be told the reconnect failed rather than see a success.
-    const { onboardHandlers } = await import(
-      "../../runtime/src/gateway/server-methods/onboard.js"
-    );
+    const { onboardHandlers } = await import("../../runtime/src/gateway/server-methods/onboard.js");
     auth.callback.mockResolvedValue({
       ok: false,
       code: "other_account",
@@ -151,9 +154,7 @@ describe("the onboard gateway methods that change credentials", () => {
   });
 
   it("does NOT broadcast a callback that failed before writing anything", async () => {
-    const { onboardHandlers } = await import(
-      "../../runtime/src/gateway/server-methods/onboard.js"
-    );
+    const { onboardHandlers } = await import("../../runtime/src/gateway/server-methods/onboard.js");
     auth.callback.mockResolvedValue({
       ok: false,
       code: "session_restarted",
@@ -177,9 +178,7 @@ describe("the onboard gateway methods that change credentials", () => {
   });
 
   it("hands the callback the row the UI started from, for a failure whose session is gone", async () => {
-    const { onboardHandlers } = await import(
-      "../../runtime/src/gateway/server-methods/onboard.js"
-    );
+    const { onboardHandlers } = await import("../../runtime/src/gateway/server-methods/onboard.js");
     auth.callback.mockResolvedValue({ ok: false, code: "session_used", error: "used" });
 
     await onboardHandlers["onboard.oauth.callback"]!({
@@ -194,9 +193,7 @@ describe("the onboard gateway methods that change credentials", () => {
   });
 
   it("answers a callback that threw with what happened and what to do, not the bare throw", async () => {
-    const { onboardHandlers } = await import(
-      "../../runtime/src/gateway/server-methods/onboard.js"
-    );
+    const { onboardHandlers } = await import("../../runtime/src/gateway/server-methods/onboard.js");
     auth.callback.mockRejectedValue(new Error("vault locked"));
     const respond = vi.fn();
 
@@ -208,7 +205,8 @@ describe("the onboard gateway methods that change credentials", () => {
 
     expect(respond).toHaveBeenCalledExactlyOnceWith(false, undefined, {
       code: "onboard_oauth_error",
-      message: "The sign-in could not finish because of an error in Player One (vault locked). Start the sign-in again.",
+      message:
+        "The sign-in could not finish because of an error in Player One (vault locked). Start the sign-in again.",
       details: { reason: "internal_error" },
     });
   });

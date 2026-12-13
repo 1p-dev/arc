@@ -160,6 +160,22 @@ export function normalizeRouterUpstreamRootUrl(baseUrl: string | undefined): str
   return normalizeCliProxyRootUrl(trimmed);
 }
 
+/**
+ * True only when both CLIProxyAPI addresses normalize to the exact same router root
+ * (lowercased scheme + host, default `:80`/`:443` stripped, trailing slash and CLIProxyAPI
+ * wire suffixes stripped, reverse-proxy path prefix and its case preserved, non-default
+ * port preserved, `localhost` vs `127.0.0.1` kept distinct). Fails closed (`false`) when
+ * either address is missing, malformed, or carries userinfo, query, or fragment.
+ */
+export function isSameCliProxyRouterAddress(
+  existingBaseUrl: string | undefined,
+  nextBaseUrl: string | undefined,
+): boolean {
+  const existingRoot = normalizeRouterUpstreamRootUrl(existingBaseUrl);
+  const nextRoot = normalizeRouterUpstreamRootUrl(nextBaseUrl);
+  return existingRoot !== undefined && nextRoot !== undefined && existingRoot === nextRoot;
+}
+
 function readNamingConsent(raw: unknown): RouterPanelNamingConsent | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;

@@ -100,6 +100,10 @@ export interface RouterPanelStatus {
    * automatic-naming consent (option a). Absent or false on consented routers (including mai).
    */
   needsAutoNamingConsent?: boolean;
+  /** Non-secret kind of stored client key (`minted` | `pasted` | `inline`), never decrypting Vault material (T-1212). */
+  clientKeyKind?: "minted" | "pasted" | "inline";
+  /** True when the operator can trigger one-click minted client-key rotation (`routers.panel.rotateClientKey`). */
+  canRotateMintedKey?: boolean;
 }
 
 export interface RouterManagementLinks {
@@ -241,4 +245,21 @@ export async function syncRouterPanel(
     "routers.panel.sync",
     { instanceId },
   );
+}
+
+export interface RotateRouterClientKeyResult {
+  ok: true;
+  rotated: true;
+  instanceId: string;
+  profileId: string;
+  oldKeyLine: string;
+  status: RouterPanelStatus;
+}
+
+/** Rotates an Arc-minted CLIProxyAPI client key in place with zero 401 window (operator-only, T-1212). */
+export async function rotateRouterPanelClientKey(
+  gateway: RouterPanelGateway,
+  instanceId: string,
+): Promise<RotateRouterClientKeyResult> {
+  return requestOrThrow<RotateRouterClientKeyResult>(gateway, "routers.panel.rotateClientKey", { instanceId });
 }

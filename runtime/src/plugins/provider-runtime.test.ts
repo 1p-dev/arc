@@ -1200,6 +1200,51 @@ describe("provider-runtime", () => {
     }
   });
 
+  it("dispatches operator-extension router hooks for curated/bundledOnly providers under default config and plugins.enabled: false", () => {
+    const wireBaseUrls = vi.fn((baseUrl: string) => ({
+      "anthropic-messages": baseUrl,
+      "openai-completions": `${baseUrl}/v1`,
+    }));
+    resolveRouterPluginScopeForCapabilityMock.mockImplementation(({ provider }) =>
+      provider === "player-one-provider"
+        ? {
+            pluginIds: ["player-one-provider"],
+            bundledIds: [],
+            operatorIds: ["player-one-provider"],
+            bundledOnly: true,
+          }
+        : undefined,
+    );
+    resolvePluginProvidersMock.mockImplementation((params) => {
+      if (params.onlyPluginIds?.includes("player-one-provider")) {
+        return [
+          {
+            id: "player-one-provider",
+            pluginId: "player-one-provider",
+            label: "Player One",
+            auth: [],
+            wireBaseUrls,
+          },
+        ] as ProviderPlugin[];
+      }
+      return [];
+    });
+
+    for (const cfg of [{ plugins: { enabled: true } }, { plugins: { enabled: false } }]) {
+      resetProviderRuntimeHookCacheForTest();
+      expect(
+        resolveProviderWireBaseUrls({
+          provider: "player-one-provider",
+          baseUrl: "https://providers.1p.dev",
+          config: cfg,
+        }),
+      ).toEqual({
+        "anthropic-messages": "https://providers.1p.dev",
+        "openai-completions": "https://providers.1p.dev/v1",
+      });
+    }
+  });
+
   it("seeds composite (base + attachment) boot-warmup cache keys so composed lookups never cold-load", () => {
     const webOAuth = { start: vi.fn(), callback: vi.fn() };
     const wrapStreamFn = vi.fn(({ streamFn }) => streamFn);

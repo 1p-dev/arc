@@ -16,7 +16,10 @@ import { closeRoutingStore } from "../../agents/routing/store.js";
 import { setProviderExtensionInstalledResolver } from "../../canon/provider-extension-installed.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, getProject } from "../../projects/store.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
+import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { poolsHandlers } from "./pools.js";
+import type { GatewayClient } from "./types.js";
 
 const mockAuthStore = vi.hoisted(() => ({
   current: {
@@ -53,7 +56,19 @@ vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
   ensureAuthProfileStore: () => mockAuthStore.current,
 }));
 
-async function invoke(method: keyof typeof poolsHandlers, params: Record<string, unknown> = {}) {
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: [ADMIN_SCOPE],
+    client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+  },
+} as unknown as GatewayClient;
+
+async function invoke(
+  method: keyof typeof poolsHandlers,
+  params: Record<string, unknown> = {},
+  client: GatewayClient | null = OPERATOR_CLIENT,
+) {
   let result: { ok: boolean; payload?: Record<string, unknown>; error?: { code?: string; message?: string } } = {
     ok: false,
   };
@@ -66,7 +81,7 @@ async function invoke(method: keyof typeof poolsHandlers, params: Record<string,
         error: error as { code?: string; message?: string } | undefined,
       };
     },
-    client: null,
+    client,
     context: {} as never,
     req: { id: "1", method, params } as never,
     isWebchatConnect: () => false,

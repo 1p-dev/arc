@@ -209,6 +209,8 @@ export function ProviderDetailModal({
   settingOwnerBilling,
   settingOwnerBillingModel,
   showRouterPanelControls,
+  onChangeRouterKey,
+  onRouterKeyRotated,
   routerType,
   address,
   statusBadge,
@@ -281,6 +283,10 @@ export function ProviderDetailModal({
   settingOwnerBillingModel?: string | null;
   /** True on Admin -> Accounts so CLIProxyAPI routers expose their operator-only management panel controls. */
   showRouterPanelControls?: boolean;
+  /** Opens the same-address CLIProxyAPI client-key rotation form (T-1212 PR 2). */
+  onChangeRouterKey?: () => void;
+  /** Called after one-click minted client-key rotation succeeds so parent state refreshes (T-1212 PR 2). */
+  onRouterKeyRotated?: () => void;
   /** The account is a CLIProxyAPI router's under another id (a named instance, `cliproxy-2`), by its stored type. */
   routerType?: "cliproxy";
   /** A router's address (CLIProxyAPI), shown as the Address fact; `onChange` adds its Change (Accounts only). */
@@ -472,7 +478,13 @@ export function ProviderDetailModal({
           {liveFacts.groups.map((group) => (
             <FactSection key={group.title} title={group.title} description={group.description} facts={group.facts} />
           ))}
-          {routerPanelEligible ? <RouterPanelSection instanceId={providerId} /> : null}
+          {routerPanelEligible ? (
+            <RouterPanelSection
+              instanceId={providerId}
+              onChangeClientKey={onChangeRouterKey ?? address?.onChange}
+              onClientKeyRotated={onRouterKeyRotated}
+            />
+          ) : null}
           {noDetails && !routerPanelEligible ? (
             <p className="text-sm text-muted-foreground">No more details available.</p>
           ) : null}

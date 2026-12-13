@@ -1187,6 +1187,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Operator-only forced router account sync from Admin -> Accounts (T-1203): bypasses the 5-minute management read
     // floor while keeping the 401/403 ban hold and single-flight dedupe.
     "routers.panel.sync",
+    // Operator-only in-place rotation of an Arc-minted CLIProxyAPI client key from Router Settings (T-1212).
+    "routers.panel.rotateClientKey",
     // A coding harness's own list of accounts (Admin, Harnesses and the harness_pools tool): which accounts it may
     // use and in what order, account placement like the above. An account that bills goes in only with the
     // operator's yes, checked inside the method.
