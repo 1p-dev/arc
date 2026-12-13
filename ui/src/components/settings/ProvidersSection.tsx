@@ -1900,6 +1900,18 @@ export function ProvidersSection({
     [providers],
   );
 
+  const openRotateKey = useCallback((p: ProviderInfo) => {
+    setDetailProviderId(null);
+    setAddOpening({
+      step: "connect",
+      providerId: p.provider,
+      profileId: p.id,
+      ...(p.baseUrl ? { address: { current: p.baseUrl } } : {}),
+      rotateKey: true,
+    });
+    setAddOpen(true);
+  }, []);
+
   // The page title's own "Add an account" button (Settings.tsx's PageHeader
   // actions) opens this same dialog; hidden while the list is empty, since
   // the empty state carries its own quick-add CTA. Memoized: the registered
@@ -3348,6 +3360,12 @@ export function ProvidersSection({
             (detailModalProps.p.routerType === "cliproxy" ||
               isCliProxyRouterProviderId(detailModalProps.p.canonicalProvider ?? detailModalProps.p.provider))
           }
+          onChangeRouterKey={
+            !detailModalProps.p.via && detailModalProps.p.source === "profile"
+              ? () => openRotateKey(detailModalProps.p)
+              : undefined
+          }
+          onRouterKeyRotated={() => void loadData()}
           routerType={detailModalProps.p.via ? undefined : detailModalProps.p.routerType}
           address={
             !detailModalProps.p.via && (detailModalProps.p.needsAddress || detailModalProps.p.baseUrl)
