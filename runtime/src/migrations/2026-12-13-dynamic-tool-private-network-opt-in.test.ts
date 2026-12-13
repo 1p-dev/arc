@@ -4,11 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DynamicToolDefinition } from "../agents/tools/dynamic/schema.js";
 import { readDefinitionSync } from "../agents/tools/dynamic/storage.js";
-import {
-  claimGatewayProcessOwnership,
-  resetGatewayProcessOwnershipForTests,
-} from "../infra/gateway-process-ownership.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/store.js";
+import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   createDynamicToolPrivateNetworkOptInMigration,
   DYNAMIC_TOOL_PRIVATE_NETWORK_OPT_IN_ID,
@@ -62,7 +59,7 @@ describe("2026-12-13-dynamic-tool-private-network-opt-in", () => {
 
   afterEach(() => {
     closePlayerOneDb();
-    resetGatewayProcessOwnershipForTests();
+    delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("player-one.gatewayProcessOwnership")];
     if (savedStateDir === undefined) {
       delete process.env.PLAYER_ONE_STATE_DIR;
     } else {
