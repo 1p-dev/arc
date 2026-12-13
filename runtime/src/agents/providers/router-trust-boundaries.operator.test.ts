@@ -162,8 +162,8 @@ module.exports = {
           "anthropic-messages": baseUrl,
           "openai-completions": baseUrl + "/v1",
         }),
-        enrichDiscoveredModels: ({ rawModels }) =>
-          rawModels.map((m) => ({
+        enrichDiscoveredModels: ({ models }) =>
+          models.map((m) => ({
             id: m.id,
             name: "Op " + m.id,
             reasoning: false,
@@ -231,7 +231,7 @@ module.exports = {
         context: {
           provider: "anthropic",
           baseUrl: "http://127.0.0.1:8317",
-          rawModels: [{ id: "op-model-1" }],
+          models: [{ id: "op-model-1" }],
         },
       });
       expect(enriched?.map((m) => m.name)).toEqual(["Op op-model-1"]);
@@ -239,7 +239,7 @@ module.exports = {
       const upstreams = describeProviderRouterUpstreams({
         provider: "anthropic",
         config: cfg,
-        context: { provider: "anthropic", baseUrl: "http://127.0.0.1:8317" },
+        context: { provider: "anthropic", baseUrl: "http://127.0.0.1:8317", models: [{ id: "op-model-1" }] },
       });
       expect(upstreams).toEqual([{ kind: "op-upstream", label: "Operator Upstream" }]);
 
@@ -516,18 +516,28 @@ module.exports = {
     });
     installOperatorDir(opDir);
 
-    upsertProvider({
-      id: "work-op-router",
-      type: "op-router-type",
-      baseUrl: "http://127.0.0.1:8317",
-      enabled: true,
-    });
-    upsertProvider({
-      id: "op-plain-provider",
-      type: "op-router-type",
-      baseUrl: "http://127.0.0.1:8317",
-      enabled: true,
-    });
+    upsertProvider(
+      {
+        id: "work-op-router",
+        type: "op-router-type",
+        baseUrl: "http://127.0.0.1:8317",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
+    upsertProvider(
+      {
+        id: "op-plain-provider",
+        type: "op-router-type",
+        baseUrl: "http://127.0.0.1:8317",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
 
     const delegated = resolveRouterPluginScopeForCapability({
       provider: "work-op-router",
@@ -560,7 +570,7 @@ module.exports = {
     expect(bundledProviderDeclaresRouterDiscovery({ id: "op-plain-provider", type: "op-router-type" })).toBe(false);
   });
 
-  it("wires operator-extension providerRouter flags through all config-free/boot-safe caller paths and ignores non-code packages", () => {
+  it("wires operator-extension providerRouter flags through all config-free/boot-safe caller paths and ignores non-code packages", async () => {
     const opDir = makeTempDir("p1-op-boot-safe-");
     const dbDir = makeTempDir("p1-op-boot-db-");
     setProvidersDbPathForTests(path.join(dbDir, "providers.db"));
@@ -611,12 +621,17 @@ module.exports = {
     expect(isProviderClaimedByBundledOrOperator("op-skills-only")).toBe(false);
 
     // 2. overlay.ts: providers.db baseUrl wins over a lagging config block for operator router
-    upsertProvider({
-      id: "op-live-router",
-      type: "op-live-router",
-      baseUrl: "http://127.0.0.1:9911",
-      enabled: true,
-    });
+    upsertProvider(
+      {
+        id: "op-live-router",
+        type: "op-live-router",
+        baseUrl: "http://127.0.0.1:9911",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
     const overlaid = applyProvidersOverlay({
       models: {
         providers: {
@@ -635,9 +650,7 @@ module.exports = {
 
     // 4. router-account-lists.ts (used by model-selection.ts & catalog/model-routing-check.ts)
     expect(bundledProviderHasActivePerKeyModelList("op-live-router")).toBe(false);
-    recordAccountModelList({
-      providerId: "op-live-router",
-      profileId: "op-live-router:default",
+    await recordAccountModelList("op-live-router", "op-live-router:default", {
       models: [
         {
           id: "live-model-1",
