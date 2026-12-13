@@ -244,6 +244,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "knowledge/sandbox-memory-search.ts",
   "media/local-roots.ts",
   "search/context-search-providers.ts",
+  "search/sources/policy.ts",
   "vault/access.ts",
   "vault/user-prompt-vault.ts",
   "workspaces/access.ts",

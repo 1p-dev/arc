@@ -183,7 +183,7 @@ describe("FTS5 workspace scoping when projectScope is undefined", () => {
     const run = await runPlannedSources(plan.planned, plan.angles);
     const hits = run.buckets[0]?.results ?? [];
     expect(hits.filter((r) => r.type === "workspace_file")).toEqual([]);
-    expect(stubs.querySearchIndex).toHaveBeenCalledWith(expect.objectContaining({ workspaceIds: [] }), undefined);
+    expect(stubs.querySearchIndex).toHaveBeenCalledWith(expect.objectContaining({ workspaceIds: [] }), expect.anything());
   });
 
   it("keeps operator searches unrestricted across workspaces when unprojected", async () => {
