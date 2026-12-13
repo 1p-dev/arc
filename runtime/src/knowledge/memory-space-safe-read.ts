@@ -67,8 +67,16 @@ async function openCheckedFileAsync(
   candidatePath: string,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): Promise<OpenedEntry | null> {
-  const physical = await resolveSafeExistingPathAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
+  const physical = await resolveSafeExistingPathAsync(
+    boundaryRoot,
+    candidatePath,
+    "file",
+    unsafeCode,
+    unreadableCode,
+    anchorRoot,
+  );
   if (!physical) {
     return null;
   }
@@ -93,8 +101,16 @@ function openCheckedFileSync(
   candidatePath: string,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): OpenedEntrySync | null {
-  const physical = resolveSafeExistingPath(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
+  const physical = resolveSafeExistingPath(
+    boundaryRoot,
+    candidatePath,
+    "file",
+    unsafeCode,
+    unreadableCode,
+    anchorRoot,
+  );
   if (!physical) {
     return null;
   }
@@ -128,8 +144,16 @@ async function stillNamesAsync(
   read: Stats,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): Promise<boolean> {
-  const physical = await resolveSafeExistingPathAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
+  const physical = await resolveSafeExistingPathAsync(
+    boundaryRoot,
+    candidatePath,
+    "file",
+    unsafeCode,
+    unreadableCode,
+    anchorRoot,
+  );
   if (!physical) {
     return false;
   }
@@ -147,8 +171,16 @@ function stillNamesSync(
   read: Stats,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): boolean {
-  const physical = resolveSafeExistingPath(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
+  const physical = resolveSafeExistingPath(
+    boundaryRoot,
+    candidatePath,
+    "file",
+    unsafeCode,
+    unreadableCode,
+    anchorRoot,
+  );
   if (!physical) {
     return false;
   }
@@ -166,14 +198,15 @@ function readCheckedFileSync(
   unsafeCode: string,
   unreadableCode: string,
   maxBytes: number,
+  anchorRoot?: string | null,
 ): Buffer | null {
   for (let attempt = 1; ; attempt += 1) {
-    const opened = openCheckedFileSync(boundaryRoot, candidatePath, unsafeCode, unreadableCode);
+    const opened = openCheckedFileSync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, anchorRoot);
     if (!opened) {
       return null;
     }
     const bytes = readOpenedSync(opened, unreadableCode, maxBytes);
-    if (stillNamesSync(boundaryRoot, candidatePath, opened.stats, unsafeCode, unreadableCode)) {
+    if (stillNamesSync(boundaryRoot, candidatePath, opened.stats, unsafeCode, unreadableCode, anchorRoot)) {
       return bytes;
     }
     if (attempt === CHECKED_READ_ATTEMPTS) {
@@ -196,18 +229,26 @@ export async function openSafeExistingFileAsync(
   candidatePath: string,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): Promise<OpenedEntry | null> {
   if (descriptorWalkAvailable()) {
-    return openSafeExistingAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
+    return openSafeExistingAsync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode, anchorRoot);
   }
   for (let attempt = 1; ; attempt += 1) {
-    const opened = await openCheckedFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode);
+    const opened = await openCheckedFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, anchorRoot);
     if (!opened) {
       return null;
     }
     let stillNamed: boolean;
     try {
-      stillNamed = await stillNamesAsync(boundaryRoot, candidatePath, opened.stats, unsafeCode, unreadableCode);
+      stillNamed = await stillNamesAsync(
+        boundaryRoot,
+        candidatePath,
+        opened.stats,
+        unsafeCode,
+        unreadableCode,
+        anchorRoot,
+      );
     } catch (error) {
       await opened.handle.close();
       throw error;
@@ -233,8 +274,9 @@ export async function withSafeExistingFileAsync<T>(
   unsafeCode: string,
   unreadableCode: string,
   consume: (opened: OpenedEntry) => Promise<T>,
+  anchorRoot?: string | null,
 ): Promise<T | null> {
-  const opened = await openSafeExistingFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode);
+  const opened = await openSafeExistingFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, anchorRoot);
   if (!opened) {
     return null;
   }
@@ -257,9 +299,15 @@ export async function readSafeExistingFileBytesAsync(
   unsafeCode: string,
   unreadableCode: string,
   maxBytes = MEMORY_SPACE_READ_MAX_BYTES,
+  anchorRoot?: string | null,
 ): Promise<Buffer | null> {
-  return withSafeExistingFileAsync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, (opened) =>
-    readOpenedAsync(opened, unreadableCode, maxBytes),
+  return withSafeExistingFileAsync(
+    boundaryRoot,
+    candidatePath,
+    unsafeCode,
+    unreadableCode,
+    (opened) => readOpenedAsync(opened, unreadableCode, maxBytes),
+    anchorRoot,
   );
 }
 
@@ -270,6 +318,7 @@ export async function readSafeExistingFileAsync(
   unsafeCode: string,
   unreadableCode: string,
   maxBytes = MEMORY_SPACE_READ_MAX_BYTES,
+  anchorRoot?: string | null,
 ): Promise<string | null> {
   if (!descriptorWalkAvailable()) {
     const bytes = await readSafeExistingFileBytesAsync(
@@ -278,10 +327,11 @@ export async function readSafeExistingFileAsync(
       unsafeCode,
       unreadableCode,
       maxBytes,
+      anchorRoot,
     );
     return bytes?.toString("utf8") ?? null;
   }
-  const cacheKey = `${resolve(boundaryRoot)}\0${resolve(candidatePath)}`;
+  const cacheKey = `${resolve(boundaryRoot)}\0${resolve(candidatePath)}\0${anchorRoot ? resolve(anchorRoot) : ""}`;
   try {
     const result = await withSafeExistingFileAsync(
       boundaryRoot,
@@ -306,6 +356,7 @@ export async function readSafeExistingFileAsync(
         }
         return text;
       },
+      anchorRoot,
     );
     if (result === null) {
       deleteCachedSafeFileText(cacheKey);
@@ -324,12 +375,15 @@ export function readSafeExistingFile(
   unsafeCode: string,
   unreadableCode: string,
   maxBytes = MEMORY_SPACE_READ_MAX_BYTES,
+  anchorRoot?: string | null,
 ): string | null {
   if (!descriptorWalkAvailable()) {
     return (
-      readCheckedFileSync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, maxBytes)?.toString("utf8") ?? null
+      readCheckedFileSync(boundaryRoot, candidatePath, unsafeCode, unreadableCode, maxBytes, anchorRoot)?.toString(
+        "utf8",
+      ) ?? null
     );
   }
-  const opened = openSafeExistingSync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode);
+  const opened = openSafeExistingSync(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode, anchorRoot);
   return opened ? readOpenedSync(opened, unreadableCode, maxBytes).toString("utf8") : null;
 }

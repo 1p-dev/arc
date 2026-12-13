@@ -6,8 +6,10 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { canonicalMemorySpaceRoot } from "../memory-spaces/baseline.js";
 import { MEMORY_SPACE_READ_MAX_BYTES } from "./memory-space-bounded-read.js";
 import { __testing, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
+import { hasRootOrAncestorLink } from "./memory-space-safe-path.js";
 import { readSafeExistingFile, readSafeExistingFileAsync } from "./memory-space-safe-read.js";
 
 /**
@@ -124,17 +126,17 @@ function outcomeOf(error: unknown): Outcome {
   return cause ? { error: (error as Error).message, cause } : { error: (error as Error).message };
 }
 
-function readSync(root: string, candidate: string): Outcome {
+function readSync(root: string, candidate: string, anchorRoot?: string): Outcome {
   try {
-    return { text: readSafeExistingFile(root, candidate, UNSAFE, UNREADABLE) };
+    return { text: readSafeExistingFile(root, candidate, UNSAFE, UNREADABLE, undefined, anchorRoot) };
   } catch (error) {
     return outcomeOf(error);
   }
 }
 
-async function readAsync(root: string, candidate: string): Promise<Outcome> {
+async function readAsync(root: string, candidate: string, anchorRoot?: string): Promise<Outcome> {
   try {
-    return { text: await readSafeExistingFileAsync(root, candidate, UNSAFE, UNREADABLE) };
+    return { text: await readSafeExistingFileAsync(root, candidate, UNSAFE, UNREADABLE, undefined, anchorRoot) };
   } catch (error) {
     return outcomeOf(error);
   }
@@ -269,6 +271,46 @@ describe.each(walks)("reading a Memory Space file through $walk", ({ descriptor 
     await expect(readAsync(root, path.join(root, "READ.md"))).resolves.toEqual({ error: UNSAFE });
     expect(readSync(root, path.join(root, "system", "settings.json"))).toEqual({ error: UNSAFE });
     await expect(readAsync(root, path.join(root, "system", "settings.json"))).resolves.toEqual({ error: UNSAFE });
+    expect(() => canonicalMemorySpaceRoot(root)).toThrow("memory_space_root_link");
+  });
+
+  it("refuses an ancestor symlink between workspace root and a deeper Space root while allowing links above the workspace", async () => {
+    useWalk();
+    const externalParent = tempDir("memory-safe-open-ext-parent-");
+    const externalSpace = path.join(externalParent, "team-space");
+    fs.mkdirSync(path.join(externalSpace, "system"), { recursive: true });
+    fs.writeFileSync(path.join(externalSpace, "READ.md"), "outside read\n");
+    fs.writeFileSync(path.join(externalSpace, "system", "settings.json"), "outside\n");
+
+    const workspace = tempDir("memory-safe-open-deeper-ws-");
+    fs.symlinkSync(externalParent, path.join(workspace, "memories"), "junction");
+    const deeperRoot = path.join(workspace, "memories", "team-space");
+
+    expect(readSync(deeperRoot, path.join(deeperRoot, "READ.md"), workspace)).toEqual({ error: UNSAFE });
+    await expect(readAsync(deeperRoot, path.join(deeperRoot, "READ.md"), workspace)).resolves.toEqual({
+      error: UNSAFE,
+    });
+    expect(hasRootOrAncestorLink(deeperRoot, workspace)).toBe(true);
+    expect(() => canonicalMemorySpaceRoot(deeperRoot, workspace)).toThrow("memory_space_root_link");
+
+    // A symlink above the workspace root (e.g. a home alias) is still allowed when segments inside the workspace are real directories.
+    const realWorkspace = tempDir("memory-safe-open-real-ws-");
+    const realSpace = path.join(realWorkspace, "memories", "team-space");
+    fs.mkdirSync(path.join(realSpace, "system"), { recursive: true });
+    fs.writeFileSync(path.join(realSpace, "READ.md"), "inside read\n");
+    const homeAlias = path.join(tempDir("memory-safe-open-home-alias-"), "home");
+    fs.symlinkSync(path.dirname(realWorkspace), homeAlias, "junction");
+    const aliasedWorkspace = path.join(homeAlias, path.basename(realWorkspace));
+    const aliasedSpace = path.join(aliasedWorkspace, "memories", "team-space");
+
+    expect(readSync(aliasedSpace, path.join(aliasedSpace, "READ.md"), aliasedWorkspace)).toEqual({
+      text: "inside read\n",
+    });
+    await expect(readAsync(aliasedSpace, path.join(aliasedSpace, "READ.md"), aliasedWorkspace)).resolves.toEqual({
+      text: "inside read\n",
+    });
+    expect(hasRootOrAncestorLink(aliasedSpace, aliasedWorkspace)).toBe(false);
+    expect(canonicalMemorySpaceRoot(aliasedSpace, aliasedWorkspace)).toBe(fs.realpathSync.native(realSpace));
   });
 
   it.skipIf(!UNPRIVILEGED)(

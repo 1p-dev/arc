@@ -44,6 +44,7 @@ import {
   writeSpaceFile,
 } from "./memory-space-contract-write.js";
 import { countSpaceDirectoryEntriesSync, PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";
+import { hasRootOrAncestorLink } from "./memory-space-safe-path.js";
 import { readSafeExistingFile, readSafeExistingFileAsync } from "./memory-space-safe-read.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 import { MEMORY_SPACE_RECALL_READ_GUIDANCE, newMemorySpaceRecallIndex } from "./memory-system-scaffold.js";
@@ -350,9 +351,16 @@ function isDir(p: string): boolean {
  * system/settings.json held the event loop until something wrote to it, and a
  * 600 MiB sparse README.md held it 1,170 ms (#13).
  */
-function readSpaceFileOrNull(systemRoot: string, path: string): string | null {
+function readSpaceFileOrNull(systemRoot: string, path: string, workspacePath?: string | null): string | null {
   try {
-    return readSafeExistingFile(systemRoot, path, MEMORY_SPACE_FILE_UNSAFE, MEMORY_SPACE_FILE_UNREADABLE);
+    return readSafeExistingFile(
+      systemRoot,
+      path,
+      MEMORY_SPACE_FILE_UNSAFE,
+      MEMORY_SPACE_FILE_UNREADABLE,
+      undefined,
+      workspacePath,
+    );
   } catch {
     return null;
   }
@@ -669,12 +677,8 @@ function physicalMemorySystemRoot(systemRoot: string): string {
  * `memory/`, the other Space excluded its own `memory/` from sleep as a nested
  * Space (#13).
  */
-export function memorySystemRootIsLink(systemRoot: string): boolean {
-  try {
-    return lstatSync(resolve(systemRoot)).isSymbolicLink();
-  } catch {
-    return false;
-  }
+export function memorySystemRootIsLink(systemRoot: string, workspacePath?: string | null): boolean {
+  return hasRootOrAncestorLink(systemRoot, workspacePath);
 }
 
 /**
@@ -703,7 +707,7 @@ export function resolveNestedMemorySystemRoots(row: MemorySystemRow): string[] {
   const nested = new Set<string>();
 
   for (const candidate of listMemorySystems()) {
-    if (candidate.slug === row.slug || memorySystemRootIsLink(candidate.system_root)) {
+    if (candidate.slug === row.slug || memorySystemRootIsLink(candidate.system_root, candidate.workspace_path)) {
       continue;
     }
     const candidateLexical = comparableFsPath(candidate.system_root);
@@ -747,7 +751,7 @@ function assertMemorySystemPhysicalRootUnique(slug: string, systemRoot: string):
       throw new Error(`memory_system_physical_root_conflict:${candidate.slug}`);
     }
     // A row whose root is a link claims nothing physically (`memorySystemRootIsLink`).
-    if (memorySystemRootIsLink(candidate.system_root)) {
+    if (memorySystemRootIsLink(candidate.system_root, candidate.workspace_path)) {
       continue;
     }
     try {
@@ -853,7 +857,7 @@ export function registerMemorySystem(
     throw new Error("system_root is required");
   }
   // Its readers would refuse it (`memorySystemRootIsLink`); say so here rather than as a missing contract.
-  if (memorySystemRootIsLink(system_root)) {
+  if (memorySystemRootIsLink(system_root, workspace_path)) {
     throw new Error(`memory_system_root_is_link: register the directory ${system_root} names, not the link`);
   }
   if (!contractFilesPresent(system_root)) {
@@ -1287,23 +1291,30 @@ export function readSettings(systemRoot: string): MemorySystemSettings {
 /** Strict policy read used by Engram preflight and target binding. Missing
  * settings use documented defaults; an existing unsafe or malformed policy
  * must surface instead of silently widening mutation authority. */
-export function readSettingsForSleep(systemRoot: string): MemorySystemSettings {
+export function readSettingsForSleep(systemRoot: string, workspacePath?: string | null): MemorySystemSettings {
   const raw = readSafeExistingFile(
     systemRoot,
     settingsPath(systemRoot),
     "engram_sleep_settings_unsafe",
     "engram_sleep_settings_unreadable",
+    undefined,
+    workspacePath,
   );
   return raw === null ? DEFAULT_SETTINGS : parseSettingsForSleep(raw);
 }
 
 /** `readSettingsForSleep` through fs/promises, for the Engram scan: the same path checks, parse and refusals. */
-export async function readSettingsForSleepAsync(systemRoot: string): Promise<MemorySystemSettings> {
+export async function readSettingsForSleepAsync(
+  systemRoot: string,
+  workspacePath?: string | null,
+): Promise<MemorySystemSettings> {
   const raw = await readSafeExistingFileAsync(
     systemRoot,
     settingsPath(systemRoot),
     "engram_sleep_settings_unsafe",
     "engram_sleep_settings_unreadable",
+    undefined,
+    workspacePath,
   );
   return raw === null ? DEFAULT_SETTINGS : parseSettingsForSleep(raw);
 }
@@ -1605,8 +1616,12 @@ export function memorySystemInboxPath(row: Pick<MemorySystemRow, "system_root" |
 
 type RequiredSleepContract = "README.md" | "READ.md" | "WRITE.md";
 
-export function readMemorySystemSleepContract(systemRoot: string, fileName: RequiredSleepContract): string {
-  const raw = readSleepContractFile(systemRoot, fileName);
+export function readMemorySystemSleepContract(
+  systemRoot: string,
+  fileName: RequiredSleepContract,
+  workspacePath?: string | null,
+): string {
+  const raw = readSleepContractFile(systemRoot, fileName, workspacePath);
   if (raw === null) {
     throw new Error(`engram_sleep_contract_missing:${fileName}`);
   }
@@ -1617,12 +1632,15 @@ export function readMemorySystemSleepContract(systemRoot: string, fileName: Requ
 export async function readMemorySystemSleepContractAsync(
   systemRoot: string,
   fileName: RequiredSleepContract,
+  workspacePath?: string | null,
 ): Promise<string> {
   const raw = await readSafeExistingFileAsync(
     systemRoot,
     join(systemRoot, fileName),
     `engram_sleep_contract_unsafe:${fileName}`,
     `engram_sleep_contract_unreadable:${fileName}`,
+    undefined,
+    workspacePath,
   );
   if (raw === null) {
     throw new Error(`engram_sleep_contract_missing:${fileName}`);
@@ -1634,31 +1652,42 @@ export async function readMemorySystemSleepContractAsync(
  * A contract file at the Space root, opened without following a link
  * (`memory-space-safe-open.ts`), or null when there is none.
  */
-function readSleepContractFile(systemRoot: string, fileName: string): string | null {
+function readSleepContractFile(systemRoot: string, fileName: string, workspacePath?: string | null): string | null {
   return readSafeExistingFile(
     systemRoot,
     join(systemRoot, fileName),
     `engram_sleep_contract_unsafe:${fileName}`,
     `engram_sleep_contract_unreadable:${fileName}`,
+    undefined,
+    workspacePath,
   );
 }
 
 /** Read the optional canonical agent-search description. The raw document is
  * returned without clipping so every consumer receives the complete source. */
-export function readOptionalMemorySystemSleepSummary(systemRoot: string): string | null {
-  return readSleepContractFile(systemRoot, "SUMMARY.md");
+export function readOptionalMemorySystemSleepSummary(
+  systemRoot: string,
+  workspacePath?: string | null,
+): string | null {
+  return readSleepContractFile(systemRoot, "SUMMARY.md", workspacePath);
 }
 
 /** Read Engram's optional compact recall index with the same containment and
  * symlink checks as the required Memory Space contracts. */
-export function readOptionalMemorySystemSleepRecall(systemRoot: string): string | null {
-  return readSleepContractFile(systemRoot, "RECALL.md");
+export function readOptionalMemorySystemSleepRecall(
+  systemRoot: string,
+  workspacePath?: string | null,
+): string | null {
+  return readSleepContractFile(systemRoot, "RECALL.md", workspacePath);
 }
 
 /** Read Engram's optional per-space working notes with the same containment
  * and symlink checks as the required Memory Space contracts. */
-export function readOptionalMemorySystemSleepNotes(systemRoot: string): string | null {
-  return readSleepContractFile(systemRoot, "NOTES.md");
+export function readOptionalMemorySystemSleepNotes(
+  systemRoot: string,
+  workspacePath?: string | null,
+): string | null {
+  return readSleepContractFile(systemRoot, "NOTES.md", workspacePath);
 }
 
 /** Canonical (new) inbox path. Use for WRITES. */

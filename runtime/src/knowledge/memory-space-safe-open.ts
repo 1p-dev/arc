@@ -57,7 +57,7 @@ import {
   type OpenedEntrySync,
   type Step,
 } from "./memory-space-open-step.js";
-import { planWalk, type SafePathKind } from "./memory-space-safe-path.js";
+import { planWalk, workspaceAncestorWalk, type SafePathKind } from "./memory-space-safe-path.js";
 
 /**
  * Open the subdirectory `name` that a listing of the directory open as
@@ -84,15 +84,55 @@ export async function openListedDirectoryAsync(
 
 /**
  * The boundary root, opened from its parent's descriptor without following it,
- * so a root that is itself a link is refused with `unsafeCode`; the parent is
- * opened through whatever links lead to it. The file-system root has no parent
- * and is opened as it is.
+ * so a root that is itself a link is refused with `unsafeCode`; when
+ * `anchorRoot` (the workspace root) strictly contains `lexicalRoot`, every
+ * segment between `anchorRoot` and `lexicalRoot` is walked with `O_NOFOLLOW`
+ * from `anchorRoot` so an agent-writable ancestor link is refused too, while
+ * links at or above `anchorRoot` (a home alias) are still followed.
  */
 async function openRootAsync(
   lexicalRoot: string,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): Promise<Step<OpenedEntry>> {
+  const ancestors = workspaceAncestorWalk(lexicalRoot, anchorRoot);
+  if (ancestors) {
+    let current = await openDirectoryAsync(
+      ancestors.lexicalAnchor,
+      ROOT_PARENT_OPEN_FLAGS,
+      false,
+      unsafeCode,
+      unreadableCode,
+    );
+    try {
+      for (const segment of ancestors.segments) {
+        if (typeof current === "string") {
+          return current;
+        }
+        const parent = current;
+        current = "missing";
+        try {
+          current = await openDirectoryAsync(
+            descriptorPath(parent.handle.fd, segment),
+            DIRECTORY_OPEN_FLAGS,
+            true,
+            unsafeCode,
+            unreadableCode,
+          );
+        } finally {
+          await parent.handle.close();
+        }
+      }
+      const opened = current;
+      current = "missing";
+      return opened;
+    } finally {
+      if (typeof current !== "string") {
+        await current.handle.close();
+      }
+    }
+  }
   const name = basename(lexicalRoot);
   if (!name) {
     return await openDirectoryAsync(lexicalRoot, ROOT_PARENT_OPEN_FLAGS, false, unsafeCode, unreadableCode);
@@ -120,7 +160,49 @@ async function openRootAsync(
   }
 }
 
-function openRootSync(lexicalRoot: string, unsafeCode: string, unreadableCode: string): Step<OpenedEntrySync> {
+function openRootSync(
+  lexicalRoot: string,
+  unsafeCode: string,
+  unreadableCode: string,
+  anchorRoot?: string | null,
+): Step<OpenedEntrySync> {
+  const ancestors = workspaceAncestorWalk(lexicalRoot, anchorRoot);
+  if (ancestors) {
+    let current = openDirectorySync(
+      ancestors.lexicalAnchor,
+      ROOT_PARENT_OPEN_FLAGS,
+      false,
+      unsafeCode,
+      unreadableCode,
+    );
+    try {
+      for (const segment of ancestors.segments) {
+        if (typeof current === "string") {
+          return current;
+        }
+        const parent = current;
+        current = "missing";
+        try {
+          current = openDirectorySync(
+            descriptorPath(parent.fd, segment),
+            DIRECTORY_OPEN_FLAGS,
+            true,
+            unsafeCode,
+            unreadableCode,
+          );
+        } finally {
+          closeSync(parent.fd);
+        }
+      }
+      const opened = current;
+      current = "missing";
+      return opened;
+    } finally {
+      if (typeof current !== "string") {
+        closeSync(current.fd);
+      }
+    }
+  }
   const name = basename(lexicalRoot);
   if (!name) {
     return openDirectorySync(lexicalRoot, ROOT_PARENT_OPEN_FLAGS, false, unsafeCode, unreadableCode);
@@ -166,9 +248,10 @@ export async function openSafeExistingAsync(
   expectedType: SafePathKind,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): Promise<OpenedEntry | null> {
   const walk = planWalk(boundaryRoot, candidatePath, unsafeCode);
-  let current = await openRootAsync(walk.lexicalRoot, unsafeCode, unreadableCode);
+  let current = await openRootAsync(walk.lexicalRoot, unsafeCode, unreadableCode, anchorRoot);
   try {
     for (const [index, segment] of walk.segments.entries()) {
       if (typeof current === "string") {
@@ -204,9 +287,10 @@ export function openSafeExistingSync(
   expectedType: SafePathKind,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): OpenedEntrySync | null {
   const walk = planWalk(boundaryRoot, candidatePath, unsafeCode);
-  let current = openRootSync(walk.lexicalRoot, unsafeCode, unreadableCode);
+  let current = openRootSync(walk.lexicalRoot, unsafeCode, unreadableCode, anchorRoot);
   try {
     for (const [index, segment] of walk.segments.entries()) {
       if (typeof current === "string") {
