@@ -1,11 +1,11 @@
 import { curatedProviderFileId } from "../../catalog/curated-models.js";
-import { BUNDLED_PLUGIN_METADATA } from "../../plugins/bundled-plugin-metadata.js";
 import {
   type ProviderRouterCapability,
   resolveRouterManagementOwner,
   resolveRouterPluginScopeForCapability,
 } from "../../plugins/providers.js";
 import { hasProviderAccountModelLists } from "./router-account-lists.js";
+import { isProviderClaimedByBundledOrOperator } from "./router-discovery-bundled.js";
 
 /**
  * Router discovery, keyed on what a provider's manifest declares and never on a provider id (T-1207 step 4): providers
@@ -31,9 +31,9 @@ function declares(provider: string | undefined, capability: ProviderRouterCapabi
 }
 
 /**
- * The stored type a record may stand for, as the scope rule allows it: only for an id no catalogue file and no bundled
- * manifest claims (a named instance), so a claimed provider stored with a forged router type never takes that
- * router's hooks.
+ * The stored type a record may stand for, as the scope rule allows it: only for an id no catalogue file, bundled
+ * manifest, or operator extension claims (a named instance), so a claimed provider stored with a forged router type
+ * never takes that router's hooks.
  */
 function namedInstanceType(rec: RouterRecord): string | undefined {
   const id = rec.id.trim().toLowerCase();
@@ -41,10 +41,7 @@ function namedInstanceType(rec: RouterRecord): string | undefined {
   if (!type || type === id || curatedProviderFileId(id) !== undefined) {
     return undefined;
   }
-  const claimed = BUNDLED_PLUGIN_METADATA.some((entry) =>
-    (entry.manifest.providers ?? []).some((providerId) => providerId.trim().toLowerCase() === id),
-  );
-  return claimed ? undefined : type;
+  return isProviderClaimedByBundledOrOperator(id) ? undefined : type;
 }
 
 function declaresForRecord(rec: RouterRecord, capability: ProviderRouterCapability): boolean {
