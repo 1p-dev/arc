@@ -49,7 +49,7 @@ import { wakeWaiters, type WakeWaitersDeps } from "./wait-wakes.js";
 
 const T0 = Date.parse("2026-12-01T03:26:34.512Z");
 const LEAD_KEY = ARC.manager.sessionKey;
-const LEAD_LABEL = "arc-000000000000:lead";
+const LEAD_LABEL = "arc-abcdef012345:lead";
 const SUBSCRIBER_KEY = ARC.worker1.sessionKey;
 
 const FRAME_OR_PATH_PATTERN =
@@ -419,7 +419,7 @@ describe("steady-block report notify (S4)", () => {
     h.journal.db.close();
   });
 
-  it("resolves diagnostics.reportOwner by label through real indexed sessions.db lookup (arc-000000000000:lead) and refuses halted, trashed or ambiguous owners (P3-2)", async () => {
+  it("resolves diagnostics.reportOwner by label through real indexed sessions.db lookup (arc-abcdef012345:lead) and refuses halted, trashed or ambiguous owners (P3-2)", async () => {
     const dbPath = path.join(root, "sessions.db");
     const storeDir = path.join(root, "agents", "arc-manager", "sessions");
     const storePath = path.join(storeDir, "sessions.json");
@@ -615,7 +615,7 @@ describe("steady-block report notify (S4)", () => {
   });
 
   it("stays bounded and indexed at mai scale (5,000 sessions and 5,000 journal entries)", async () => {
-    // 1. 5,000 sessions in real SQLite sessions.db: label lookup resolves `arc-000000000000:lead` without scanning.
+    // 1. 5,000 sessions in real SQLite sessions.db: label lookup resolves `arc-abcdef012345:lead` without scanning.
     const dbPath = path.join(root, "mai-scale-sessions.db");
     const storeDir = path.join(root, "agents", "arc-manager", "sessions");
     const storePath = path.join(storeDir, "sessions.json");

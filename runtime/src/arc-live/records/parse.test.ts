@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { parseRecord, RECORD_SUMMARY_CHARS, recordIdOfFile } from "./parse.js";
 
-const DIVISION = "arc-000000000000";
+const DIVISION = "arc-runtime-000000000000";
 
 // Shaped as the arc-arc record repo's files are (23 Nov 2026).
 const TASK = `# Give the "Response interrupted" notice its time
 
-**Owner:** arc-000000000000 manager
+**Owner:** arc-runtime-000000000000 manager
 **Status:** active (queued behind T-4e8a2c6d9b15)
 **Imported from:** private-repo 1p/tasks/response-interrupted-entry-time.md @ 0025ef99
 
@@ -64,7 +64,7 @@ describe("parseRecord: a task's header lines", () => {
       kind: "task",
       title: 'Give the "Response interrupted" notice its time',
       status: "active",
-      owner: "arc-000000000000 manager",
+      owner: "arc-runtime-000000000000 manager",
       division: DIVISION,
       date: "2026-11-11",
       summary:

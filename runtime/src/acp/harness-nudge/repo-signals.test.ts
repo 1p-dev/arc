@@ -119,7 +119,7 @@ describe("KnownRepoIndex and normalizeKnownRepo", () => {
     });
     expect(normalizeKnownRepo("arc")).toBeNull();
     expect(normalizeKnownRepo("fold:1p")).toBeNull();
-    expect(normalizeKnownRepo("example-org/private-repo")).toBeNull();
+    expect(normalizeKnownRepo("example-org/records-arc")).toBeNull();
     expect(normalizeKnownRepo("example-org/private-repo")).toBeNull();
     expect(normalizeKnownRepo("/home/dev/repos/arc")).toBeNull();
     expect(normalizeKnownRepo("evil/repo; rm -rf")).toBeNull();
@@ -129,7 +129,7 @@ describe("KnownRepoIndex and normalizeKnownRepo", () => {
         rawInput: JSON.stringify({
           ServerName: "player-one",
           ToolName: "context_search",
-          Arguments: { repos: ["1p-dev/arc", "Acme-Org/Acme.Finder", "bare-only", "example-org/private-repo"] },
+          Arguments: { repos: ["1p-dev/arc", "Acme-Org/Acme.Finder", "bare-only", "example-org/records-arc"] },
         }),
       }),
     ).toEqual([
@@ -171,7 +171,7 @@ describe("KnownRepoIndex and normalizeKnownRepo", () => {
 
 describe("extractRepoFromPath", () => {
   it.each([
-    ["~/workspace/.worktrees/T-1212-r2", "arc", "arc"],
+    ["~/workspace/arc/.worktrees/T-1212-r2", "arc", "arc"],
     ["/home/dev/git/1p/arc/.worktrees/T-1212-r2/runtime/src", "arc", "arc"],
     ["/home/dev/repos/Acme.Orders.Coop/.git/worktrees/fix-26", "Acme.Orders.Coop", "acme.orders.coop"],
     ["/home/dev/repos/Acme.Local-worktrees/task-1", "Acme.Local", "g1.local"],
@@ -190,7 +190,7 @@ describe("extractRepoFromPath", () => {
     "/tmp/scratch-dir",
     "/var/tmp/arc2",
     "/home/operator/repos/1p",
-    "~/workspace/extensions/telegram",
+    "~/workspace/arc/extensions/telegram",
     "runtime/src/acp",
     "/home/dev/.player-one/agents/agy-pc/wt-T-1212-r2-unsearched-repo",
     "wt\\Acme.Kit.Libraries-task",
@@ -293,7 +293,7 @@ describe("extractTouchedReposFromCommand", () => {
     expect(extractTouchedReposFromCommand('git -C "C:\\Users\\dev\\repos\\Acme.Orders.Coop" diff')).toEqual([
       { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
     ]);
-    expect(extractTouchedReposFromCommand("git -C ~/workspace/.worktrees/T-1212-r2 diff --stat")).toEqual([
+    expect(extractTouchedReposFromCommand("git -C ~/workspace/arc/.worktrees/T-1212-r2 diff --stat")).toEqual([
       { display: "arc", bare: "arc" },
     ]);
     expect(extractTouchedReposFromCommand("cd ~/repos/Acme.Shops.Coop && git log -p -1")).toEqual([
@@ -312,7 +312,7 @@ describe("extractTouchedReposFromCommand", () => {
     // File-reading shell/PowerShell commands in a clone or worktree count; piped metadata does not.
     expect(
       extractTouchedReposFromCommand(
-        "cat ~/workspace/.worktrees/T-1212/runtime/src/acp/harness-nudge/repo-signals.ts",
+        "cat ~/workspace/arc/.worktrees/T-1212/runtime/src/acp/harness-nudge/repo-signals.ts",
       ),
     ).toEqual([{ display: "arc", bare: "arc" }]);
     expect(
@@ -356,9 +356,9 @@ describe("extractTouchedReposFromCommand", () => {
 
     expect(extractTouchedReposFromCommand("cd /home/operator/repos/arc-arc && timeout 60 git pull")).toEqual([]);
     expect(
-      extractTouchedReposFromCommand('gh api "repos/example-org/private-repo/contents/arc-000000000000/tasks/T-1212.md"'),
+      extractTouchedReposFromCommand('gh api "repos/example-org/records-arc/contents/arc-abcdef012345/tasks/T-1212.md"'),
     ).toEqual([]);
-    expect(extractTouchedReposFromCommand("gh pr diff 10 -R example-org/private-repo")).toEqual([]);
+    expect(extractTouchedReposFromCommand("gh pr diff 10 -R example-org/ops-arc")).toEqual([]);
     expect(extractTouchedReposFromCommand("git -C ~/repos/private-repo log -p -1")).toEqual([]);
     expect(extractTouchedReposFromCommand("cat ~/repos/local-arc/example-division-0a1b2c3d4e5f/tasks/T-1212.md")).toEqual([]);
   });
@@ -366,7 +366,7 @@ describe("extractTouchedReposFromCommand", () => {
   it("skips local clone paths, legacy 1p folder, arbitrary subdirs, heredoc bodies, and text past scan cap", () => {
     expect(extractTouchedReposFromCommand("git clone /home/operator/repos/arc /var/tmp/arc2")).toEqual([]);
     expect(extractTouchedReposFromCommand("git -C /home/operator/repos/1p diff")).toEqual([]);
-    expect(extractTouchedReposFromCommand("cd ~/workspace/extensions/telegram && git diff")).toEqual([]);
+    expect(extractTouchedReposFromCommand("cd ~/workspace/arc/extensions/telegram && git diff")).toEqual([]);
     expect(extractTouchedReposFromCommand("git -C runtime/src/acp diff")).toEqual([]);
     expect(
       extractTouchedReposFromCommand(
@@ -413,7 +413,7 @@ describe("extractTouchedReposFromUpdate", () => {
         kind: "read",
         title: "File ../../../git/1p/arc/.worktrees/T-1212/runtime/src/acp/harness-nudge/repo-signals.ts",
         rawInput: JSON.stringify({
-          Path: "/home/operator/git/1p/arc/.worktrees/T-1212/runtime/src/acp/harness-nudge/repo-signals.ts",
+          Path: "/home/operator/workspace/arc/.worktrees/T-1212/runtime/src/acp/harness-nudge/repo-signals.ts",
         }),
       }),
     ).toEqual([{ display: "arc", bare: "arc" }]);

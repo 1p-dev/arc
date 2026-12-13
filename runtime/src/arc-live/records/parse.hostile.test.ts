@@ -18,7 +18,7 @@ import { DIVISION_NAME } from "./walk.js";
  * reorder text.
  */
 
-const DIVISION = "arc-000000000000";
+const DIVISION = "arc-runtime-000000000000";
 
 function task(text: string, name = "T-aaaaaaaaaaaa-hostile.md"): ParsedRecord | null {
   return parseRecord({ kind: "task", division: DIVISION, file: `${DIVISION}/tasks/${name}`, name, text });
@@ -123,7 +123,7 @@ describe("a date is a day on the calendar", () => {
 describe("what the task template gives", () => {
   const TEMPLATE = `# Read an arc's filed tasks
 
-**Owner:** arc-000000000000 manager
+**Owner:** arc-runtime-000000000000 manager
 **Status:** In progress (since Monday)
 **Raised:** 2026-11-23, by Frank.
 **Part of:** [T-6a4f7e1c4a04](T-6a4f7e1c4a04-organization-view.md)

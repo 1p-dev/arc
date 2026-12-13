@@ -13,8 +13,8 @@ import { taskSectionOf } from "./task-sections.js";
 
 const task = (title: string, day: string, status: string, owner = "Frank") =>
   `# ${title}\n\n**Owner:** ${owner}\n**Status:** ${status}\n**Raised:** ${day}\n`;
-const UI = "arc-000000000000";
-const RUNTIME = "arc-000000000000";
+const UI = "arc-ui-abcdef012345";
+const RUNTIME = "arc-runtime-000000000000";
 
 let workspace = "";
 
@@ -37,7 +37,7 @@ const okOf = (answer: RecordsAnswer) => {
 const ask = (extra: Partial<Parameters<typeof listRecords>[0]> = {}) =>
   listRecords(
     { projectId: PROJECT, kind: "task", limit: 1000, offset: 0, newest: true, ...extra },
-    fakeSources({ workspaces: { [PROJECT]: [workspace] } }),
+    fakeSources({ workspaces: { [PROJECT]: [workspace] }, repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] } }),
   );
 
 describe("where a filed task's status puts it", () => {
@@ -65,6 +65,7 @@ describe("where a filed task's status puts it", () => {
 describe("arc.records.list's tasks by section, id and words, one repo", () => {
   beforeEach(() => {
     makeCheckout(path.join(workspace, "arc-arc"), {
+      url: scpOrigin("example-org/arc-records.git"),
       files: {
         [`${UI}/tasks/T-aaaa00000001-newest-open.md`]: task("Newest open", "2026-11-26", "active"),
         [`${UI}/tasks/T-aaaa00000002-waits.md`]: task("Waits on review", "2026-11-25", "waiting"),
@@ -121,7 +122,7 @@ describe("arc.records.list's tasks by section, id and words, one repo", () => {
 
   it("searches the title, the owner as the page shows it, and the id, case-folded, and counts what it found", async () => {
     expect(okOf(await ask({ text: "older" })).items.map((item) => item.title)).toEqual(["Older open"]);
-    // The owner `arc-000000000000 manager` reads "Arc runtime manager" on the page.
+    // The owner `arc-runtime-000000000000 manager` reads "Arc runtime manager" on the page.
     expect(okOf(await ask({ text: "runtime manager" })).items.map((item) => item.title)).toEqual(["Stuck on the disk"]);
     expect(okOf(await ask({ text: "t-aaaa00000006" })).items.map((item) => item.title)).toEqual(["Closed by the pass"]);
     // The counts are of what the search found, every section's ("Shipped it" holds no "o").
@@ -182,27 +183,28 @@ describe("arc.records.list's task counts over several repos", () => {
       path.join(workspace, "arc", "ARC.md"),
       [
         "<!-- records-repos -->",
-        "- Arc: `example-org/private-repo`",
-        "- Company: `example-org/private-repo` `arc-000000000000`",
+        "- Arc: `example-org/arc-records`",
+        "- Company: `example-org/company-records` `acme-abcdef012345`",
         "",
       ].join("\n"),
     );
     makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), {
+      url: scpOrigin("example-org/arc-records.git"),
       files: {
         [`${UI}/tasks/T-bbbb00000001-a.md`]: task("Arc open", "2026-11-26", "active"),
         [`${UI}/tasks/T-bbbb00000002-b.md`]: task("Arc done", "2026-11-20", "done"),
       },
     });
     makeCheckout(path.join(workspace, "arc", "arc-repos", "1p-arc"), {
-      url: scpOrigin("example-org/private-repo.git"),
-      files: { ["arc-000000000000/tasks/T-cccc00000001-c.md"]: task("Company open", "2026-11-25", "open") },
+      url: scpOrigin("example-org/company-records.git"),
+      files: { ["acme-abcdef012345/tasks/T-cccc00000001-c.md"]: task("Company open", "2026-11-25", "open") },
     });
     const open = okOf(await ask({ sections: ["open"], limit: 1 }));
     expect([open.items.map((item) => item.title), open.total, open.sections, open.divisions]).toEqual([
       ["Arc open"],
       2,
       { open: 2, waiting: 0, blocked: 0, done: 1 },
-      { [UI]: 2, "arc-000000000000": 1 },
+      { [UI]: 2, "acme-abcdef012345": 1 },
     ]);
   });
 });
