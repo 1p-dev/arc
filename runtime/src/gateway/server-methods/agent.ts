@@ -77,6 +77,7 @@ import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js"
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
+import { recordOperatorParticipation, shouldRecordAgentParticipation } from "../../sidebar/operator-participation.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {
@@ -1951,6 +1952,24 @@ export const agentHandlers: GatewayRequestHandlers = {
           sessionKey: resolvedSessionKey,
           agentId: externalAgentId,
         });
+        if (
+          shouldRecordAgentParticipation({
+            inputProvenanceKind: inputProvenance?.kind,
+            ownerAuthoritySource: ownerAuthority.source,
+          })
+        ) {
+          try {
+            await recordOperatorParticipation({
+              sessionKey: resolvedSessionKey,
+              agentId: externalAgentId,
+              client,
+            });
+          } catch (error) {
+            context.logGateway.warn(
+              `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
         // File the session under the Project its binding names. Inbound channel
         // messages carry no Project of their own, so without this they resolve
         // to the default one -- which is not somewhere a customer-facing agent

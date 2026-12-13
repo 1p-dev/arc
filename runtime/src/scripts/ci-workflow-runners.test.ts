@@ -47,6 +47,9 @@ const HOSTED_BY_DESIGN = new Set([
   // Frank's word, 30 Nov 2026). These two are the only jobs given it; see UI_ASSETS_R2_JOBS below.
   "ui-build.yml:ui-assets-cdn",
   "ui-assets-backfill.yml:copy",
+  // Public PR identity-boundary check (T-934961ddbbd1, open-source N3): runs on fork PRs with contents:read
+  // and zero secrets, so it must run on GitHub-hosted ubuntu-24.04 rather than self-hosted runners.
+  "identity-scan.yml:identity-scan",
 ]);
 /** The only jobs that may name the UI CDN's R2 secrets, each also in HOSTED_BY_DESIGN. */
 const UI_ASSETS_R2_JOBS = new Set(["ui-build.yml:ui-assets-cdn", "ui-assets-backfill.yml:copy"]);

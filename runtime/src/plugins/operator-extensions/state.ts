@@ -16,6 +16,7 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { getBundledSkillNames } from "./bundled.js";
 import { resolveOperatorExtensionDirs } from "./env.js";
 import { loadOperatorExtensions, type OperatorExtensionSet } from "./load.js";
+import { clearOperatorPluginRegistrations } from "./registration-state.js";
 
 export const OPERATOR_EXTENSION_EVENTS = {
   loaded: "operator-extension-loaded",
@@ -87,4 +88,5 @@ export function getOperatorExtensions(): OperatorExtensionSet {
 /** Test seam: install a set, or forget it so the next read loads afresh. */
 export function setOperatorExtensionsForTest(set: OperatorExtensionSet | null): void {
   state.set = set;
+  clearOperatorPluginRegistrations();
 }

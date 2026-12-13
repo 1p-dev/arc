@@ -5,19 +5,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * fast-voice call on the same attempt may write, and a retry appends once.
  */
 
-const { sessions, lookup, append, index, scope, zone } = vi.hoisted(() => ({
+const { sessions, lookup, append, index, scope, zone, participation } = vi.hoisted(() => ({
   sessions: { getVoiceSession: vi.fn() },
   lookup: { loadSessionEntry: vi.fn() },
   append: { appendAssistantTranscriptMessage: vi.fn(), appendUserTranscriptMessage: vi.fn() },
   index: { indexTranscriptMessage: vi.fn() },
   scope: { resolveSessionAgentId: vi.fn(() => "ada") },
   zone: { operatorTimeZoneForTurn: vi.fn(() => "Europe/Malta") },
+  participation: { recordOperatorParticipation: vi.fn(async () => null) },
 }));
 
 vi.mock("./sessions.js", () => sessions);
 vi.mock("../gateway/session-utils.lookup.js", () => lookup);
 vi.mock("../gateway/server-methods/chat-transcript-append.js", () => append);
 vi.mock("../sessions/session-index-message.js", () => index);
+vi.mock("../sidebar/operator-participation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../sidebar/operator-participation.js")>()),
+  recordOperatorParticipation: participation.recordOperatorParticipation,
+}));
 vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/agent-scope.js")>()),
   ...scope,
@@ -265,6 +270,46 @@ describe("a fast-voice line spoken while a turn runs in the chat", () => {
       status: "refused",
       reason: "write_failed",
     });
+  });
+
+  it("records operator participation for browser operator user lines, never for telephony or assistant lines", () => {
+    sessions.getVoiceSession.mockReturnValue({
+      ...call,
+      transport: "pipecat",
+      startedByOrigin: "operator",
+      startedByOperatorId: "user-frank",
+    });
+    expect(appendRealtimeVoiceTranscript({ ...line, role: "user", text: "Hello browser", seq: 20 })).toEqual({
+      status: "appended",
+      messageId: "m-user",
+    });
+    expect(participation.recordOperatorParticipation).toHaveBeenCalledTimes(1);
+    expect(participation.recordOperatorParticipation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:ada:voice:call-1",
+        agentId: "ada",
+        operatorId: "user-frank",
+      }),
+    );
+
+    participation.recordOperatorParticipation.mockClear();
+    expect(appendRealtimeVoiceTranscript({ ...line, role: "assistant", text: "Reply", seq: 21 })).toEqual({
+      status: "appended",
+      messageId: "m-assistant",
+    });
+    expect(participation.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    sessions.getVoiceSession.mockReturnValue({
+      ...call,
+      transport: "telephony",
+      startedByOrigin: "operator",
+      startedByOperatorId: "user-frank",
+    });
+    expect(appendRealtimeVoiceTranscript({ ...line, role: "user", text: "Phone caller", seq: 22 })).toEqual({
+      status: "appended",
+      messageId: "m-user",
+    });
+    expect(participation.recordOperatorParticipation).not.toHaveBeenCalled();
   });
 
   it("is refused at once, not queued, when there is no live Fast voice call or the line is malformed", () => {

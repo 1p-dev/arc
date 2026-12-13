@@ -10,6 +10,7 @@ import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentPagePathForSelection, newChatPathForSelection, resolveSidebarAgentScope, sidebarAgentIdForPath, sidebarAgentRouteIntent } from "@/lib/sidebar-agent-scope";
+import { resolveSidebarAllProjects, useSidebarProjectScope } from "@/lib/sidebar-project-scope";
 import { canChatWithAgent, filterSessionBrowsableAgents } from "@/lib/agent-detail-policy";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
@@ -59,11 +60,12 @@ import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/u
  */
 const SIDEBAR_MIN_HELPERS = 10;
 import {
-  DEFAULT_SIDEBAR_FILTER,
+  readPersistedSidebarFilter,
   sidebarEmptyStateText,
   sidebarFilterRequest,
   sidebarFilterScopeKey,
   sidebarFilterSummary,
+  writePersistedSidebarFilter,
   type SidebarFilter,
 } from "@/lib/sidebarFilter";
 import {
@@ -224,9 +226,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     lastProjectId,
     ready: projectScopeReady,
   } = useProject();
-  const sidebarAllProjects = !projectsEnabled || allProjects;
+  const sidebarProjectScope = useSidebarProjectScope();
+  const sidebarAllProjects = resolveSidebarAllProjects({
+    projectsEnabled,
+    contextAllProjects: allProjects,
+    sidebarScopeMode: sidebarProjectScope,
+    isSidekick: Boolean(sidekick),
+  });
   const projectOrganisation = projectScopeReady;
-  const allProjectOrganisation = projectScopeReady && projectsEnabled && allProjects;
+  const allProjectOrganisation = projectScopeReady && projectsEnabled && sidebarAllProjects;
   const concreteProjectOrganisation = projectScopeReady && !allProjectOrganisation;
   const concreteFolders = useChatFolders(
     chatFolderOwner,
@@ -256,9 +264,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     folders.setFoldersHidden(false);
     requestAnimationFrame(() => folderTreeRef.current?.beginNew());
   };
-  // The sidebar's whole filter, not a boolean: helper chats are out of the
-  // default view, which a boolean cannot say.
-  const [chatFilter, setChatFilter] = useState<SidebarFilter>(DEFAULT_SIDEBAR_FILTER);
+  // The sidebar's whole filter, persisted per browser so a user's saved choice
+  // survives reload while new browsers default to "My chats" (T-1212).
+  const [chatFilter, setChatFilterState] = useState<SidebarFilter>(() => readPersistedSidebarFilter());
+  const setChatFilter = useCallback((next: SidebarFilter) => {
+    writePersistedSidebarFilter(next);
+    setChatFilterState(next);
+  }, []);
   // Non-null while the mark-all-read confirmation is open; the number is the
   // count the dry run reported for the current scope.
   const [markAllReadCount, setMarkAllReadCount] = useState<number | null>(null);
@@ -1225,11 +1237,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // return with every other hook: below it they would be skipped on the first
   // render and change the hook order.
   const markAllReadScope = useMemo(() => {
-    const { kinds } = sidebarFilterRequest(chatFilter);
+    const { kinds, participated } = sidebarFilterRequest(chatFilter);
     return {
       projectId: sidebarAllProjects ? undefined : (lastProjectId ?? undefined),
       agentId: projectSelectedAgentId ?? undefined,
       ...(kinds ? { kinds } : {}),
+      ...(participated ? { participated: true } : {}),
     };
   }, [sidebarAllProjects, lastProjectId, projectSelectedAgentId, chatFilter]);
   const markAllReadFilterLabel = sidebarFilterSummary({ ...chatFilter, status: "any" });
