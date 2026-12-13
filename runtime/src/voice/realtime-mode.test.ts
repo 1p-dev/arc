@@ -832,8 +832,8 @@ describe("the fixed Fast voice frame", () => {
     cardFacts.readOperatorCardFacts.mockReturnValue({ name: "Sam", agentNotes: "Private notes." });
     timeZone.resolveOperatorTimeZone.mockReturnValue({ timeZone: "Europe/Malta", source: "card" });
     operator.withholdsOperatorFacts.mockImplementation(
-      (params: { telephonyTurn?: boolean; senderIsOwner?: boolean }) =>
-        params.telephonyTurn === true && params.senderIsOwner !== true,
+      (params?: { telephonyTurn?: boolean; senderIsOwner?: boolean }) =>
+        params?.telephonyTurn === true && params?.senderIsOwner !== true,
     );
 
     const nonOwner = await buildRealtimeVoiceInstructions({

@@ -73,13 +73,10 @@ function installChannel(config: {
   channels: Record<string, Array<Record<string, string>>>;
   routing: Record<string, string[]>;
 }): void {
-  setOperatorConfigReader(() => ({
+  mocks.readOperatorChannelConfig.mockReturnValue({
     channels: config.channels,
     routing: config.routing,
-    modes: {},
-    activeMode: "normal",
-    fallback: { channel: "in-app" },
-  }));
+  });
   setupOperatorChannel({
     id: "operator-channel",
     name: "operator-channel",
@@ -323,6 +320,7 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
     // Operator-addressed question: email never answers as operator (D-1211).
     const opAsk = await askOperator({
       question: "Confirm via email?",
+      channels: ["email"],
       source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
     });
     await inboundClaimHandler!(
@@ -342,6 +340,7 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
     // Non-operator recipient item answered over email: explicit contact origin, never operator.
     const otherAsk = await askOperator({
       question: "Confirm appointment?",
+      channels: ["email"],
       tags: ["recipient:other"],
       source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
     });
