@@ -6,7 +6,7 @@
  * - reads touched repository names from code-reading/changing shell commands (`git show`, `git grep`, `git diff`,
  *   `git log -p`/`-S`/`-G`/`-L`, mutating git ops, `gh pr diff`/`checkout`/`create`/`merge`, `gh repo clone`,
  *   `gh api repos/.../contents/...`, and `cat`/`Get-Content`/`head`/`tail`/`sed`/`awk`/`rg`/`grep` on explicit
- *   worktree/`repos/<repo>` paths) and ACP `read`/`edit`/`search` tool calls on clone/worktree paths,
+ *   worktree/`repos/<repo>`/`git/1p/<repo>` paths) and ACP `read`/`edit`/`search` tool calls on clone/worktree paths,
  * - ignores metadata commands (`git fetch`, `ls-remote`, `ls-tree`, `branch`, `status`, `remote`, plain `git log`,
  *   `gh pr list`/`view`/`checks`/`status`, `gh issue`/`run`/`workflow`, non-content `gh api`),
  * - normalises names through `parseRepoQuery` (`search/sources/repos.ts`) so R2 matches `#1265` and `context_search`,
@@ -64,10 +64,10 @@ export const MAX_COMMAND_SCAN_CHARS = 2_048;
 
 /** Fast pre-check so non-repo shell titles pay one regex test and zero allocations. */
 const HAS_REPO_COMMAND_SIGNAL =
-  /(?:^|[\s;&|(`'"/=])(?:git|gh)(?:\.exe)?(?=\s)|(?:^|[\s;&|(`'"/=\\])(?:repos[\\/]|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|$)|\.?worktrees(?:[\\/]|$))/i;
+  /(?:^|[\s;&|(`'"/=])(?:git|gh)(?:\.exe)?(?=\s)|(?:^|[\s;&|(`'"/=\\])(?:repos[\\/]|git(?:\/|\\{1,2})1p[\\/]|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|$)|\.?worktrees(?:[\\/]|$))/i;
 /** Fast pre-check for stringified rawInput on file read/edit/search updates. */
 const HAS_PATH_REPO_MARKER =
-  /(?:^|[\s"'/=\\])(?:repos[\\/]|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|["'\s]|$)|\.?worktrees(?:[\\/]|["'\s]|$))/i;
+  /(?:^|[\s"'/=\\])(?:repos[\\/]|git(?:\/|\\{1,2})1p[\\/]|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|["'\s]|$)|\.?worktrees(?:[\\/]|["'\s]|$))/i;
 
 /** Strict ASCII characters permitted in a validated repository segment (matches `repository-facts.ts`). */
 const SAFE_REPO_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
@@ -685,11 +685,13 @@ function extractRepoFromSpec(raw: string): TouchedRepo | null {
 }
 
 /**
- * Extracts a repository name from a filesystem path passed to `git -C` or `cd`/`Push-Location ... && git`, using
- * explicit path conventions only (zero filesystem I/O, zero `git` spawns, no arbitrary basename guessing):
+ * Extracts a repository name from a filesystem path passed to `git -C`, `cd`/`Push-Location`, file-reading shell
+ * commands (`cat`/`grep`/`rg`/`sed`/etc.), or ACP `read`/`edit`/`search` tool calls, using explicit path conventions
+ * only (zero filesystem I/O, zero `git` spawns, no arbitrary basename guessing):
  * 1. Worktree layouts: `<repo>/.worktrees/...`, `<repo>/.git/worktrees/...`, `<repo>/worktrees/...`,
  *    `<repo>-worktrees/...`, `<repo>-wt/...`.
- * 2. Known clone root: `.../repos/<repo>(/...)` (excluding `/tmp`, `/var/tmp`, `NON_REPO_BASENAMES`, and `wt-*`).
+ * 2. Known clone roots: `.../repos/<repo>(/...)` and `.../git/1p/<repo>(/...)` (excluding `/tmp`, `/var/tmp`,
+ *    `NON_REPO_BASENAMES`, and `wt-*`).
  */
 export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
   const trimmed = rawPath.trim();
@@ -744,10 +746,15 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
     return null;
   }
 
-  // Pass 2: explicit `.../repos/<repo>` clone directory (still filtered by `NON_REPO_BASENAMES` and `wt-*`).
+  // Pass 2: explicit clone roots (`.../repos/<repo>` and `.../git/1p/<repo>`), left-to-right so an outer clone root
+  // wins over a nested `repos/` subdir inside a repo (still filtered by `NON_REPO_BASENAMES` and `wt-*`).
   for (let i = 0; i < parts.length - 1; i += 1) {
-    if (parts[i].toLowerCase() === "repos") {
+    const seg = parts[i].toLowerCase();
+    if (seg === "repos") {
       return toBareTouched(parts[i + 1]);
+    }
+    if (seg === "git" && i + 2 < parts.length && parts[i + 1].toLowerCase() === "1p") {
+      return toBareTouched(parts[i + 2]);
     }
   }
 
@@ -977,6 +984,9 @@ function isRedirectionOperator(tok: string): boolean {
   return /^(?:\d*>>?|\d*<&|\d*>&|&>>?)$/.test(tok);
 }
 
+/** Leading shell control keywords that can immediately precede a command within a semicolon-split segment. */
+const SHELL_LEAD_KEYWORDS: ReadonlySet<string> = new Set(["if", "elif", "then", "else", "do", "!"]);
+
 function commandIndex(tokens: readonly string[]): number {
   let i = 0;
   while (i < tokens.length) {
@@ -989,7 +999,7 @@ function commandIndex(tokens: readonly string[]): number {
       i += 2;
       continue;
     }
-    if (tok === "(" || tok === "$(") {
+    if (tok === "(" || tok === "$(" || SHELL_LEAD_KEYWORDS.has(tok.toLowerCase())) {
       i += 1;
       continue;
     }

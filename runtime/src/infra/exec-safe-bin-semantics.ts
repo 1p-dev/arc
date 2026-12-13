@@ -30,7 +30,9 @@ export function normalizeSafeBinName(raw: string): string {
 
 export function getSafeBinSemanticRule(binName?: string): SafeBinSemanticRule | undefined {
   const normalized = typeof binName === "string" ? normalizeSafeBinName(binName) : "";
-  return normalized ? SAFE_BIN_SEMANTIC_RULES[normalized] : undefined;
+  return normalized && Object.hasOwn(SAFE_BIN_SEMANTIC_RULES, normalized)
+    ? SAFE_BIN_SEMANTIC_RULES[normalized]
+    : undefined;
 }
 
 export function validateSafeBinSemantics(params: SafeBinSemanticValidationParams): boolean {
