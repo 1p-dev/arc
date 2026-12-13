@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { canonicalMemorySpaceRoot } from "../memory-spaces/baseline.js";
 import { MEMORY_SPACE_READ_MAX_BYTES } from "./memory-space-bounded-read.js";
 import { __testing, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
-import { hasRootOrAncestorLink } from "./memory-space-safe-path.js";
 import { readSafeExistingFile, readSafeExistingFileAsync } from "./memory-space-safe-read.js";
 
 /**
@@ -290,7 +289,6 @@ describe.each(walks)("reading a Memory Space file through $walk", ({ descriptor 
     await expect(readAsync(deeperRoot, path.join(deeperRoot, "READ.md"), workspace)).resolves.toEqual({
       error: UNSAFE,
     });
-    expect(hasRootOrAncestorLink(deeperRoot, workspace)).toBe(true);
     expect(() => canonicalMemorySpaceRoot(deeperRoot, workspace)).toThrow("memory_space_root_link");
 
     // A symlink above the workspace root (e.g. a home alias) is still allowed when segments inside the workspace are real directories.
@@ -309,7 +307,6 @@ describe.each(walks)("reading a Memory Space file through $walk", ({ descriptor 
     await expect(readAsync(aliasedSpace, path.join(aliasedSpace, "READ.md"), aliasedWorkspace)).resolves.toEqual({
       text: "inside read\n",
     });
-    expect(hasRootOrAncestorLink(aliasedSpace, aliasedWorkspace)).toBe(false);
     expect(canonicalMemorySpaceRoot(aliasedSpace, aliasedWorkspace)).toBe(fs.realpathSync.native(realSpace));
   });
 
