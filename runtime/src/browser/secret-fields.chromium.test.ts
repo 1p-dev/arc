@@ -326,6 +326,38 @@ const SHADOW_AND_SPA_HTML = `<!doctype html>
 </body>
 </html>`;
 
+/** Page that pre-plants a poisoned Symbol.for("__arcSecretFieldsState__") before any tracker runs. */
+const PRE_PLANTED_POISON_HTML = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Pre-planted poison fixture</title>
+  <script>
+    Object.defineProperty(window, Symbol.for("__arcSecretFieldsState__"), {
+      value: Object.freeze({
+        secrets: { has: () => false, add: () => {} },
+        seenNonEmpty: { has: () => false, add: () => {} },
+        staticNames: { get: () => undefined, set: () => {} },
+        observedDocs: { has: () => true, add: () => {} },
+      }),
+      enumerable: false,
+      configurable: false,
+      writable: false,
+    });
+  </script>
+</head>
+<body>
+  <input id="pp-note" type="text" aria-label="Note" placeholder="Ordinary note" />
+  <input id="pp-api-key" type="password" aria-label="API key" placeholder="Paste API key" />
+  <button id="pp-show" type="button" aria-label="Show">Show</button>
+  <script>
+    document.getElementById("pp-show").addEventListener("click", () => {
+      document.getElementById("pp-api-key").type = "text";
+    });
+  </script>
+</body>
+</html>`;
+
 /** Limit #1 & #2: heavy page (2000 nodes) with page's own MutationObserver and typing/scrolling workload. */
 const HEAVY_PAGE_HTML = `<!doctype html>
 <html>
@@ -388,6 +420,8 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           res.end(LABEL_PREFIX_HTML);
         } else if (pathname === "/shadow-spa") {
           res.end(SHADOW_AND_SPA_HTML);
+        } else if (pathname === "/pre-planted") {
+          res.end(PRE_PLANTED_POISON_HTML);
         } else if (pathname === "/heavy") {
           res.end(HEAVY_PAGE_HTML);
         } else {
@@ -821,6 +855,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       const rawBrowser = await chromium.connectOverCDP(cdpUrl);
       let cleanKeys: string[] = [];
       let cleanOwnNames: string[] = [];
+      let cleanOwnSymbols: string[] = [];
       let cleanBeforeMutations = 0;
       let baselineMedianMs = 0;
       const runHeavyWorkload = async () => {
@@ -879,6 +914,11 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
             await cleanPage.goto(`${fixtureUrl}heavy`);
             cleanKeys = await cleanPage.evaluate(() => Object.keys(window).sort());
             cleanOwnNames = await cleanPage.evaluate(() => Object.getOwnPropertyNames(window).sort());
+            cleanOwnSymbols = await cleanPage.evaluate(() =>
+              Object.getOwnPropertySymbols(window)
+                .map((sym) => String(sym))
+                .sort(),
+            );
             cleanBeforeMutations = await cleanPage.evaluate(
               () => (window as unknown as { __pageMutationCount: number }).__pageMutationCount,
             );
@@ -901,7 +941,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       });
       const heavyTab = page.targetId;
 
-      // Limit #1: Object.keys(window), Object.getOwnPropertyNames(window), and load mutations match clean baseline.
+      // Limit #1: Object.keys, Object.getOwnPropertyNames, Object.getOwnPropertySymbols, and load mutations match clean baseline.
       const trace = (await evaluateViaPlaywright({
         cdpUrl,
         targetId: heavyTab,
@@ -909,31 +949,39 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           const res = {
             ownKeys: Object.keys(window).sort(),
             ownNames: Object.getOwnPropertyNames(window).sort(),
+            ownSymbols: Object.getOwnPropertySymbols(window).map((sym) => String(sym)).sort(),
             beforeMutations: window.__pageMutationCount,
             errors: window.__pageErrors.slice(),
           };
           window.__pageMutationCount = 0;
           return res;
         }`,
-      })) as { ownKeys: string[]; ownNames: string[]; beforeMutations: number; errors: string[] };
+      })) as { ownKeys: string[]; ownNames: string[]; ownSymbols: string[]; beforeMutations: number; errors: string[] };
       expect(trace.ownKeys).toEqual(cleanKeys);
       expect(trace.ownNames).toEqual(cleanOwnNames);
+      expect(trace.ownSymbols).toEqual(cleanOwnSymbols);
       expect(trace.beforeMutations).toBe(cleanBeforeMutations);
       expect(trace.errors).toEqual([]);
 
-      // Run snapshot + probe and verify the page's own MutationObserver still saw ZERO DOM writes from us.
+      // Run snapshot + probe + aria snapshot and verify zero DOM writes and zero symbols added to page window.
       const snap = await snapshotAiViaPlaywright({ cdpUrl, targetId: heavyTab });
       const probe: SecretFieldProbe = async (refs, tab, texts) =>
         (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? heavyTab, refs, texts })).details;
       await maskSecretValues(snap.snapshot, probe, heavyTab);
+      await snapshotAriaViaPlaywright({ cdpUrl, targetId: heavyTab });
 
       const afterProbe = (await evaluateViaPlaywright({
         cdpUrl,
         targetId: heavyTab,
-        fn: `() => ({ mutations: window.__pageMutationCount, errors: window.__pageErrors.slice() })`,
-      })) as { mutations: number; errors: string[] };
+        fn: `() => ({
+          mutations: window.__pageMutationCount,
+          errors: window.__pageErrors.slice(),
+          ownSymbols: Object.getOwnPropertySymbols(window).map((sym) => String(sym)).sort(),
+        })`,
+      })) as { mutations: number; errors: string[]; ownSymbols: string[] };
       expect(afterProbe.mutations).toBe(0);
       expect(afterProbe.errors).toEqual([]);
+      expect(afterProbe.ownSymbols).toEqual(cleanOwnSymbols);
 
       // Limit #2: heavy page typing + scrolling workload — measure observer callbacks/sec & A/B main-thread delta.
       const bench = (await evaluateViaPlaywright({
@@ -1070,6 +1118,65 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         await tabPage?.close().catch(() => {});
         await rawBrowser.close().catch(() => {});
       }
+    }, 30_000);
+
+    it("leaves zero tracker symbols on window and resists pre-planted Symbol.for(__arcSecretFieldsState__) poisoning", async () => {
+      // 1. Clean page: after fill, Show, AI snapshot+probe, and ARIA snapshot, page window exposes zero tracker symbols.
+      const cleanCard = await createPageViaPlaywright({
+        cdpUrl,
+        url: `${fixtureUrl}provider-card?iso=clean`,
+        ssrfPolicy: { allowPrivateNetwork: true },
+      });
+      await typeViaPlaywright({ cdpUrl, targetId: cleanCard.targetId, selector: "#card-api-key", text: SYNTHETIC_SK });
+      await clickViaPlaywright({ cdpUrl, targetId: cleanCard.targetId, selector: "#reveal-btn" });
+      const cardRawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: cleanCard.targetId });
+      const cardProbe: SecretFieldProbe = async (refs, tab, texts) =>
+        (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? cleanCard.targetId, refs, texts })).details;
+      const cardMaskedAi = await maskSecretValues(cardRawAi.snapshot, cardProbe, cleanCard.targetId);
+      expect(cardMaskedAi.snapshot).not.toContain(SYNTHETIC_SK);
+      const cardAria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: cleanCard.targetId });
+      expect(JSON.stringify(cardAria)).not.toContain(SYNTHETIC_SK);
+
+      const windowSymbols = (await evaluateViaPlaywright({
+        cdpUrl,
+        targetId: cleanCard.targetId,
+        fn: `() => Object.getOwnPropertySymbols(window).map((sym) => String(sym))`,
+      })) as string[];
+      expect(windowSymbols.filter((s) => s.includes("arcSecret") || s.includes("arcIsolated"))).toEqual([]);
+      expect(
+        await evaluateViaPlaywright({
+          cdpUrl,
+          targetId: cleanCard.targetId,
+          fn: `() => Symbol.for("__arcSecretFieldsState__") in window`,
+        }),
+      ).toBe(false);
+
+      // 2. Hostile page that pre-plants a non-configurable poisoned Symbol.for("__arcSecretFieldsState__") before load.
+      const poisonPage = await createPageViaPlaywright({
+        cdpUrl,
+        url: `${fixtureUrl}pre-planted`,
+        ssrfPolicy: { allowPrivateNetwork: true },
+      });
+      const poisonKey = ["sk", "test", "preplant0123456789abcdef98765432"].join("-"); // secret-scan-ok: synthetic test key
+      await typeViaPlaywright({ cdpUrl, targetId: poisonPage.targetId, selector: "#pp-note", text: "ordinary-note-123" });
+      await typeViaPlaywright({ cdpUrl, targetId: poisonPage.targetId, selector: "#pp-api-key", text: poisonKey });
+      await clickViaPlaywright({ cdpUrl, targetId: poisonPage.targetId, selector: "#pp-show" });
+
+      const poisonRawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: poisonPage.targetId });
+      expect(poisonRawAi.snapshot).toContain(poisonKey);
+
+      const poisonProbe: SecretFieldProbe = async (refs, tab, texts) =>
+        (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? poisonPage.targetId, refs, texts })).details;
+      const poisonMaskedAi = await maskSecretValues(poisonRawAi.snapshot, poisonProbe, poisonPage.targetId);
+      expect(poisonMaskedAi.snapshot).not.toContain(poisonKey);
+      expect(poisonMaskedAi.snapshot).not.toContain(poisonKey.slice(0, 8));
+      expect(poisonMaskedAi.snapshot).toContain("ordinary-note-123");
+
+      const poisonAria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: poisonPage.targetId });
+      const poisonAriaJson = JSON.stringify(poisonAria);
+      expect(poisonAriaJson).not.toContain(poisonKey);
+      expect(poisonAriaJson).not.toContain(poisonKey.slice(0, 8));
+      expect(poisonAriaJson).toContain("ordinary-note-123");
     }, 30_000);
 
     it.skipIf(!hasChromiumHeadlessShell())(

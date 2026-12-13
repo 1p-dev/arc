@@ -503,6 +503,10 @@ export function markPageCdpRelayStickyTracker(page: unknown): void {
   }
 }
 
+export function isPageCdpRelayStickyTracker(page: unknown): boolean {
+  return Boolean(page && typeof page === "object" && stickyTrackerCdpRelayPages.has(page));
+}
+
 /**
  * Idempotently installs the sticky secret-field tracker on a Playwright `Page`
  * so both future navigations/iframes (`addInitScript`) and already-loaded frames

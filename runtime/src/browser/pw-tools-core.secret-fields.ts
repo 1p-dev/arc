@@ -1,6 +1,6 @@
 import { ensurePageState, getPageForTargetId, refLocator, restoreRoleRefsForTarget } from "./pw-session.js";
+import { ensureStickySecretFieldTracker, evaluateLocatorInIsolatedWorld } from "./secret-fields.isolated.js";
 import {
-  ensureStickySecretFieldTrackerOnPage,
   inspectSecretFieldInPage,
   SECRET_AUTOCOMPLETE_TOKENS,
   SECRET_FIELDS_MAX_REFS,
@@ -26,7 +26,7 @@ export async function secretFieldsViaPlaywright(opts: {
   const refs = [...new Set(opts.refs)].slice(0, SECRET_FIELDS_MAX_REFS);
   const page = await getPageForTargetId({ cdpUrl: opts.cdpUrl, targetId: opts.targetId });
   ensurePageState(page);
-  await ensureStickySecretFieldTrackerOnPage(page);
+  await ensureStickySecretFieldTracker(page);
   restoreRoleRefsForTarget({ cdpUrl: opts.cdpUrl, targetId: opts.targetId, page });
   const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
   const answers: Record<string, boolean | null> = {};
@@ -34,7 +34,19 @@ export async function secretFieldsViaPlaywright(opts: {
     await Promise.all(
       refs.slice(from, from + PROBE_CONCURRENCY).map(async (ref) => {
         try {
-          answers[ref] = await refLocator(page, ref).evaluate(secretFieldProbeInPage, tokens, {
+          const locator = refLocator(page, ref);
+          const isolated = await evaluateLocatorInIsolatedWorld({
+            page,
+            locator,
+            fn: secretFieldProbeInPage,
+            arg: tokens,
+            timeoutMs: PROBE_TIMEOUT_MS,
+          });
+          if (isolated.usedIsolatedWorld) {
+            answers[ref] = isolated.ok ? isolated.value : null;
+            return;
+          }
+          answers[ref] = await locator.evaluate(secretFieldProbeInPage, tokens, {
             timeout: PROBE_TIMEOUT_MS,
           });
         } catch {
@@ -63,7 +75,7 @@ export async function inspectSecretFieldsViaPlaywright(opts: {
   const refs = [...new Set(opts.refs)].slice(0, SECRET_FIELDS_MAX_REFS);
   const page = await getPageForTargetId({ cdpUrl: opts.cdpUrl, targetId: opts.targetId });
   ensurePageState(page);
-  await ensureStickySecretFieldTrackerOnPage(page);
+  await ensureStickySecretFieldTracker(page);
   restoreRoleRefsForTarget({ cdpUrl: opts.cdpUrl, targetId: opts.targetId, page });
   const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
   const isSecret: Record<string, boolean | null> = {};
@@ -72,17 +84,26 @@ export async function inspectSecretFieldsViaPlaywright(opts: {
     await Promise.all(
       refs.slice(from, from + PROBE_CONCURRENCY).map(async (ref) => {
         const ctx = opts.texts?.[ref];
+        const probeInput = {
+          tokens,
+          ...(ctx?.name ? { name: ctx.name } : {}),
+          ...(ctx?.description ? { description: ctx.description } : {}),
+          ...(ctx?.placeholder ? { placeholder: ctx.placeholder } : {}),
+        };
         try {
-          const verdict = await refLocator(page, ref).evaluate(
-            inspectSecretFieldInPage,
-            {
-              tokens,
-              ...(ctx?.name ? { name: ctx.name } : {}),
-              ...(ctx?.description ? { description: ctx.description } : {}),
-              ...(ctx?.placeholder ? { placeholder: ctx.placeholder } : {}),
-            },
-            { timeout: PROBE_TIMEOUT_MS },
-          );
+          const locator = refLocator(page, ref);
+          const isolated = await evaluateLocatorInIsolatedWorld({
+            page,
+            locator,
+            fn: inspectSecretFieldInPage,
+            arg: probeInput,
+            timeoutMs: PROBE_TIMEOUT_MS,
+          });
+          const verdict = isolated.usedIsolatedWorld
+            ? isolated.ok
+              ? isolated.value
+              : { secret: null }
+            : await locator.evaluate(inspectSecretFieldInPage, probeInput, { timeout: PROBE_TIMEOUT_MS });
           const safeVerdict: SecretFieldVerdict = {
             secret: typeof verdict?.secret === "boolean" ? verdict.secret : null,
             ...(typeof verdict?.maskName === "boolean" ? { maskName: verdict.maskName } : {}),
