@@ -73,6 +73,15 @@ async function startFakeRouterServer(
 }> {
   const keys = [...acceptedKeys];
   const mgmtWrites: string[] = [];
+  const mgmtRequests: Array<{
+    method: string;
+    pathname: string;
+    status: number;
+    hasAuth: boolean;
+    tokenLen: number;
+    expectedLen: number;
+    matched: boolean;
+  }> = [];
   const requests: RecordedRequest[] = [];
   const managementKey = options?.managementKey;
 
@@ -97,7 +106,7 @@ async function startFakeRouterServer(
     if (pathname === "/__test__/keys" && req.method === "GET") {
       res.statusCode = 200;
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ keys: [...keys], mgmtWrites: [...mgmtWrites] }));
+      res.end(JSON.stringify({ keys: [...keys], mgmtWrites: [...mgmtWrites], mgmtRequests: [...mgmtRequests] }));
       return;
     }
 
@@ -113,12 +122,31 @@ async function startFakeRouterServer(
 
     // CLIProxyAPI management endpoints (only enabled on routers configured with a synthetic management key).
     if (pathname.startsWith("/v0/management/")) {
-      if (!managementKey || token !== managementKey) {
+      const matched = Boolean(managementKey && token === managementKey);
+      if (!matched) {
+        mgmtRequests.push({
+          method: req.method ?? "GET",
+          pathname,
+          status: 401,
+          hasAuth: Boolean(authHeader),
+          tokenLen: token?.length ?? 0,
+          expectedLen: managementKey?.length ?? 0,
+          matched: false,
+        });
         res.statusCode = 401;
         res.setHeader("content-type", "application/json");
         res.end(JSON.stringify({ error: "unauthorized_management" }));
         return;
       }
+      mgmtRequests.push({
+        method: req.method ?? "GET",
+        pathname,
+        status: 200,
+        hasAuth: Boolean(authHeader),
+        tokenLen: token?.length ?? 0,
+        expectedLen: managementKey?.length ?? 0,
+        matched: true,
+      });
       if (pathname === "/v0/management/api-keys") {
         if (req.method === "GET") {
           res.statusCode = 200;
