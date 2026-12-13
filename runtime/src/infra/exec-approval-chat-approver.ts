@@ -34,14 +34,14 @@ export function isOperatorChannelConfigSender(params: {
   channel: string;
   accountId?: string;
   senderId: string;
-  readConfig?: typeof readOperatorChannelConfig;
+  readConfig?: () => { channels?: unknown };
 }): boolean {
   // Inbound email never counts as the operator (D-1211): verified email rows on
   // the operator card receive outbound alerts only, never approve actions.
   if (params.channel.trim().toLowerCase() === "email") {
     return false;
   }
-  let document: ReturnType<typeof readOperatorChannelConfig>;
+  let document: { channels?: unknown };
   try {
     document = (params.readConfig ?? readOperatorChannelConfig)();
   } catch {
@@ -92,7 +92,7 @@ export function isExecApprovalChatOperatorSender(params: {
   accountId?: string;
   senderId: string;
   isGroup: boolean;
-  readConfig?: typeof readOperatorChannelConfig;
+  readConfig?: () => { channels?: unknown };
 }): boolean {
   return isChannelOperatorIdentity({
     cfg: params.cfg,
@@ -102,6 +102,32 @@ export function isExecApprovalChatOperatorSender(params: {
     isGroup: params.isGroup,
     readConfig: params.readConfig,
   });
+}
+
+/**
+ * Best-effort group/shared-conversation shape check for channels whose group IDs
+ * have a distinct format, used as defence-in-depth alongside `event.isGroup` so
+ * a group chat cannot bypass sender-identity verification if `isGroup` is omitted.
+ */
+export function isGroupChannelConversation(channel: string, conversationId: string | undefined): boolean {
+  const id = conversationId?.trim();
+  if (!id) {
+    return false;
+  }
+  const ch = channel.trim().toLowerCase();
+  if (ch === "telegram") {
+    return id.startsWith("-");
+  }
+  if (ch === "slack") {
+    return /^[CG][A-Z0-9]+$/i.test(id);
+  }
+  if (ch === "discord") {
+    return id.toLowerCase().startsWith("channel:");
+  }
+  if (ch === "whatsapp") {
+    return id.toLowerCase().endsWith("@g.us");
+  }
+  return false;
 }
 
 /**
@@ -129,7 +155,7 @@ export function isChannelOperatorIdentity(params: {
   isGroup?: boolean;
   conversationId?: string;
   cfg?: PlayerOneConfig;
-  readConfig?: typeof readOperatorChannelConfig;
+  readConfig?: () => { channels?: unknown };
 }): boolean {
   const provider = params.provider?.trim().toLowerCase();
   const surface = params.surface?.trim().toLowerCase();

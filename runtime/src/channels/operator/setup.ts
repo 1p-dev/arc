@@ -31,7 +31,7 @@
 import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
-import { isChannelOperatorIdentity } from "../../infra/exec-approval-chat-approver.js";
+import { isChannelOperatorIdentity, isGroupChannelConversation } from "../../infra/exec-approval-chat-approver.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
 import { registerCoreButtonPressHandler, type CoreButtonPress } from "../../plugins/interactive.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
@@ -54,6 +54,7 @@ import { pretendOriginOf } from "./pretend-origin.js";
 import {
   explainOperatorRequest as opExplainRequest,
   getOperatorChannelAdapter as opGetAdapter,
+  getOperatorChannelConfig as opGetConfig,
   getOperatorRequest as opGetRequest,
   isConfiguredOperatorChannelTarget as opIsConfiguredTarget,
   normaliseChannelTargets as opNormaliseChannelTargets,
@@ -794,14 +795,17 @@ async function answerOperatorChoice(params: {
     );
     return { kind: "ignored" };
   }
+  const isGroupContext = params.isGroup === true || isGroupChannelConversation(channel, conversationId);
   if (
+    isGroupContext &&
     !isChannelOperatorIdentity({
       channel,
       accountId,
       senderId: params.senderId,
-      isGroup: params.isGroup === true,
+      isGroup: true,
       conversationId,
       cfg: resolveRuntimeConfig(api),
+      readConfig: opGetConfig,
     })
   ) {
     api.logger.warn(
@@ -868,14 +872,17 @@ async function explainFromButton(params: {
     );
     return { kind: "ignored" };
   }
+  const isGroupContext = params.isGroup === true || isGroupChannelConversation(channel, conversationId);
   if (
+    isGroupContext &&
     !isChannelOperatorIdentity({
       channel,
       accountId,
       senderId: params.senderId,
-      isGroup: params.isGroup === true,
+      isGroup: true,
       conversationId,
       cfg: resolveRuntimeConfig(api),
+      readConfig: opGetConfig,
     })
   ) {
     api.logger.warn(

@@ -664,6 +664,16 @@ function readConfig(): OperatorConfig {
   return { channels: {}, routing: {} };
 }
 
+/**
+ * Read the active operator channel config through the same registered reader
+ * used by `isConfiguredOperatorChannelTarget` (production reads the operator
+ * contact card via `readOperatorChannelConfig`; tests may inject a reader via
+ * `setOperatorConfigReader`).
+ */
+export function getOperatorChannelConfig(): OperatorConfig {
+  return readConfig();
+}
+
 // ---------------------------------------------------------------------------
 // Request identity helpers
 // ---------------------------------------------------------------------------

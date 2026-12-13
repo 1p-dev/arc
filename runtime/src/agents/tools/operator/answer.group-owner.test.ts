@@ -411,6 +411,20 @@ describe("operator_answer and channel answers enforce owner identity in group se
     );
     expect(getOperatorRequest(requestId)?.status).toBe("pending");
 
+    // 5b. Non-owner in a Telegram group even if isGroup flag is omitted -> still ignored.
+    await claimHandler(
+      {
+        channel: "telegram",
+        accountId: "tg-main",
+        conversationId: GROUP_CHAT_ID,
+        senderId: GROUP_MEMBER_ID,
+        content: "Ship",
+        metadata: { replyToMessageId: "tg-msg-group-1" },
+      },
+      { sessionKey: GROUP_SESSION_KEY },
+    );
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
+
     // 6. Real operator sends native Reply in that same group -> answers the question.
     await claimHandler(
       {
