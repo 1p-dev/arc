@@ -68,9 +68,11 @@ import {
 import { probeProviderConnection } from "../../agents/providers/probe.js";
 import { providerListsModelsPerKey } from "../../agents/providers/router-discovery.js";
 import {
+  beginRouterKeyRotation,
   forgetRouterKeyRotation,
   recordRouterKeyRetired,
   recordRouterKeyRotation,
+  unretireRouterKey,
 } from "../../agents/providers/router-key-rotation.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
@@ -94,6 +96,7 @@ import {
   cleanRoutingAfterProviderRemoved,
   upstreamProvidersOfVirtualProfiles,
 } from "../../agents/routing/removed-account-entries.js";
+import { isHeldRunOwnerTurn } from "../../agents/turn-origin.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { isMachineSignInProvider } from "../../canon/machine-sign-in.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
@@ -125,6 +128,7 @@ import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
+import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
 import type { ConfirmedKeyLink, ProviderCredentialDestination } from "../../vault/provider-credential-destination.js";
 import {
@@ -164,6 +168,7 @@ import {
   hasProtectedRouterPanelMetaKey,
   isCliProxyProviderRecord,
   isLinkedRouterProvider,
+  isSameCliProxyRouterAddress,
   mergePreservingRouterPanelMeta,
   normalizeRouterUpstreamRootUrl,
   readRouterPanelMeta,
@@ -172,7 +177,7 @@ import {
 } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
-import { isOperatorCaller } from "./agent-config-writer.js";
+import { isInternalLoopbackToolCaller, isOperatorCaller } from "./agent-config-writer.js";
 import { disconnectGate } from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
@@ -203,12 +208,48 @@ function routerProviderSecurityChange(
   const nextRoot = normalizeRouterUpstreamRootUrl(next.baseUrl);
   const rawBaseChanged = (existing.baseUrl?.trim() || undefined) !== (next.baseUrl?.trim() || undefined);
   const rootOrTypeChanged = nextRoot !== existingRoot || next.type !== existing.type;
+  const sameCliProxyRoot =
+    isCliProxyProviderRecord(existing) &&
+    next.type.trim().toLowerCase() === "cliproxy" &&
+    existingRoot !== undefined &&
+    existingRoot === nextRoot;
   return {
-    endpointOrTypeChanged: rootOrTypeChanged || rawBaseChanged,
+    endpointOrTypeChanged: rootOrTypeChanged || (!sameCliProxyRoot && rawBaseChanged),
     rootOrTypeChanged,
     enabledChanged: next.enabled !== existing.enabled,
     disabled: !next.enabled,
   };
+}
+
+/**
+ * Whether the caller of a same-address CLIProxyAPI rotation carries owner authority (T-1212):
+ * - the operator's own connection (`isOperatorCaller`), OR
+ * - an in-process agent tool call over the loopback gateway whose live run (`requestedRunId`,
+ *   `requestedFrom`) is held in this process with `senderIsOwner: true` (`isHeldRunOwnerTurn`).
+ * Any caller without owner authority fails closed so P2-3 clears `ownerBilling` and `order`.
+ */
+function callerHasOwnerAuthorityForSameRouterRotation(
+  client: Parameters<typeof isOperatorCaller>[0],
+  params: { requestedBy?: string; requestedFrom?: string; requestedRunId?: string },
+): boolean {
+  if (isOperatorCaller(client)) {
+    return true;
+  }
+  if (!isInternalLoopbackToolCaller(client)) {
+    return false;
+  }
+  const sessionKey = params.requestedFrom?.trim();
+  const runId = params.requestedRunId?.trim();
+  if (!sessionKey || !runId) {
+    return false;
+  }
+  if (params.requestedBy?.trim()) {
+    const parsedAgent = parseAgentSessionKey(sessionKey)?.agentId;
+    if (parsedAgent !== params.requestedBy.trim().toLowerCase()) {
+      return false;
+    }
+  }
+  return isHeldRunOwnerTurn(runId, sessionKey);
 }
 
 export function providerConnectErrorShape(error: unknown): ErrorShape {
@@ -298,6 +339,7 @@ const PROVIDER_CONNECT_FIELDS = new Set([
   "requestedBy",
   "confirmedLink",
   "requestedFrom",
+  "requestedRunId",
 ]);
 
 function hasRawProviderCredentialField(params: Record<string, unknown>): boolean {
@@ -398,6 +440,7 @@ function parseConnectParams(params: Record<string, unknown>):
       requestedBy?: string;
       confirmedLink?: ConfirmedKeyLink;
       requestedFrom?: string;
+      requestedRunId?: string;
       acknowledgeReplace?: string;
     }
   | { ok: false; message: string } {
@@ -450,6 +493,13 @@ function parseConnectParams(params: Record<string, unknown>):
   ) {
     return { ok: false, message: "requestedFrom must be the session key the confirm was given in" };
   }
+  const requestedRunId = params.requestedRunId;
+  if (
+    requestedRunId !== undefined &&
+    (typeof requestedRunId !== "string" || !requestedRunId.trim() || requestedRunId.length > 200)
+  ) {
+    return { ok: false, message: "requestedRunId must be a non-empty string" };
+  }
   const acknowledgeReplace = params.acknowledgeReplace;
   if (
     acknowledgeReplace !== undefined &&
@@ -467,6 +517,7 @@ function parseConnectParams(params: Record<string, unknown>):
       ...(requestedBy.value ? { requestedBy: requestedBy.value } : {}),
       ...(confirmedLink.value ? { confirmedLink: confirmedLink.value } : {}),
       ...(typeof requestedFrom === "string" ? { requestedFrom: requestedFrom.trim() } : {}),
+      ...(typeof requestedRunId === "string" ? { requestedRunId: requestedRunId.trim() } : {}),
       ...(typeof acknowledgeReplace === "string" ? { acknowledgeReplace: acknowledgeReplace.trim() } : {}),
     };
   } catch (error) {
@@ -1757,9 +1808,11 @@ export const providersHandlers: GatewayRequestHandlers = {
         : undefined;
       const nextComparableBase = nextBaseUrl?.trim().replace(/\/+$/u, "") || undefined;
       const baseUrlChanging =
-        existingComparableBase !== undefined &&
-        nextComparableBase !== undefined &&
-        existingComparableBase.toLowerCase() !== nextComparableBase.toLowerCase();
+        isCliProxyTarget(providerId, parsed.value.type) && existing?.baseUrl
+          ? !isSameCliProxyRouterAddress(existing.baseUrl, nextBaseUrl)
+          : existingComparableBase !== undefined &&
+            nextComparableBase !== undefined &&
+            existingComparableBase.toLowerCase() !== nextComparableBase.toLowerCase();
       if (baseUrlChanging && !isOperatorCaller(client)) {
         const currentAuthStore = ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), {
           allowKeychainPrompt: false,
@@ -1789,8 +1842,10 @@ export const providersHandlers: GatewayRequestHandlers = {
           return;
         }
       }
-      // An install keeps one CLIProxyAPI connection (T-1212): refuse a second label, and require an explicit
-      // one-time replace confirmation bound to the existing connection before linking any new Vault item.
+      // An install keeps one CLIProxyAPI connection (T-1212): refuse a second label or second
+      // cliproxy provider id; allow same-address saves as an in-place rotation; require an explicit
+      // one-time replace confirmation bound to the existing connection for a different address.
+      let isSameAddressCliProxyRotation = false;
       if (isCliProxyTarget(providerId, parsed.value.type)) {
         const replaceCheck = await checkCliProxyReplace({
           providerId,
@@ -1822,224 +1877,256 @@ export const providersHandlers: GatewayRequestHandlers = {
           );
           return;
         }
+        isSameAddressCliProxyRotation = replaceCheck.mode === "rotate";
       }
-      // A confirmed link from anyone but the operator: the same session's sandbox and Vault use, checked here too.
-      if (credentialInput.confirmedLink && !isOperatorCaller(client)) {
-        const callerProblem = await confirmedLinkCallerProblem({
-          requestedBy: credentialInput.requestedBy,
-          requestedFrom: credentialInput.requestedFrom,
-          itemId: credentialInput.confirmedLink.itemId,
-        });
-        if (callerProblem) {
-          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, callerProblem));
+      // Prevent a pasted-key same-address rotation from racing an in-progress Arc-minted rotation (T-1212).
+      let releaseRouterRotation: (() => void) | undefined;
+      if (isSameAddressCliProxyRotation) {
+        releaseRouterRotation = beginRouterKeyRotation(profileId);
+        if (!releaseRouterRotation) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              `Nothing was rotated: a rotation is already in progress for ${profileId}. Try again once it has finished.`,
+              { details: { safeToDiscardCredentialRef: true, code: "rotation_in_progress" } },
+            ),
+          );
           return;
         }
       }
-      // 1) Existing encrypted item -> provider binding. The captured item keeps
-      //    its owning project and source provenance. No plaintext is received or
-      //    copied; the provider integration receives use-only access.
-      const vaultInput = {
-        provider: providerId,
-        label,
-        ref: credentialInput.credentialRef,
-        projectId: credentialInput.projectId,
-        destination: providerCredentialDestination(providerId, {
-          baseUrl: incomingBaseUrl ?? existingBaseUrl,
-          type: parsed.value.type,
-          defaultsToOwnEndpoint: true,
-          requestedBy: credentialInput.requestedBy,
-          confirmedLink: credentialInput.confirmedLink,
-        }),
-      };
-      // A provider that proves a key before it is linked (agents/providers/connect-checks.ts) gets the
-      // chance here; any other is linked as it is.
-      const proveKey = providerCredentialCheck(providerId);
-      let provenFacts: Record<string, string> = {};
-      const storedCredential = proveKey
-        ? await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
-            const proven = await proveKey({ apiKey, baseUrl: incomingBaseUrl ?? known?.baseUrl });
-            provenFacts = proven?.metadata ?? {};
-          })
-        : await linkProviderVaultCredential(vaultInput);
-      // Read before the write: an account already routable for chat (a reconnect) does not remove Player One AI.
-      const wasRoutableForChat = isRoutableOwnChatAccountNow(`${providerId}:${label}`);
-      const isCliProxyConnect = isCliProxyTarget(providerId, parsed.value.type);
-      const agentDir = resolvePlayerOneCodingAgentDir();
-      let hadExistingRouterProfile = false;
-      let previousRouterKey: string | undefined;
-      if (isCliProxyConnect) {
-        try {
-          const previousStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
-          if (previousStore.profiles[profileId]) {
-            hadExistingRouterProfile = true;
-            const resolvedPrev = await resolveApiKeyForProfile({
+      try {
+        // A confirmed link from anyone but the operator: the same session's sandbox and Vault use, checked here too.
+        if (credentialInput.confirmedLink && !isOperatorCaller(client)) {
+          const callerProblem = await confirmedLinkCallerProblem({
+            requestedBy: credentialInput.requestedBy,
+            requestedFrom: credentialInput.requestedFrom,
+            itemId: credentialInput.confirmedLink.itemId,
+          });
+          if (callerProblem) {
+            respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, callerProblem));
+            return;
+          }
+        }
+        // 1) Existing encrypted item -> provider binding. The captured item keeps
+        //    its owning project and source provenance. No plaintext is received or
+        //    copied; the provider integration receives use-only access.
+        const vaultInput = {
+          provider: providerId,
+          label,
+          ref: credentialInput.credentialRef,
+          projectId: credentialInput.projectId,
+          destination: providerCredentialDestination(providerId, {
+            baseUrl: incomingBaseUrl ?? existingBaseUrl,
+            type: parsed.value.type,
+            defaultsToOwnEndpoint: true,
+            requestedBy: credentialInput.requestedBy,
+            confirmedLink: credentialInput.confirmedLink,
+          }),
+        };
+        // A provider that proves a key before it is linked (agents/providers/connect-checks.ts) gets the
+        // chance here; any other is linked as it is.
+        const proveKey = providerCredentialCheck(providerId);
+        let provenFacts: Record<string, string> = {};
+        const storedCredential = proveKey
+          ? await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
+              const proven = await proveKey({ apiKey, baseUrl: incomingBaseUrl ?? known?.baseUrl });
+              provenFacts = proven?.metadata ?? {};
+            })
+          : await linkProviderVaultCredential(vaultInput);
+        // Read before the write: an account already routable for chat (a reconnect) does not remove Player One AI.
+        const wasRoutableForChat = isRoutableOwnChatAccountNow(`${providerId}:${label}`);
+        const isCliProxyConnect = isCliProxyTarget(providerId, parsed.value.type);
+        const agentDir = resolvePlayerOneCodingAgentDir();
+        let hadExistingRouterProfile = false;
+        let previousRouterKey: string | undefined;
+        if (isCliProxyConnect) {
+          try {
+            const previousStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+            if (previousStore.profiles[profileId]) {
+              hadExistingRouterProfile = true;
+              const resolvedPrev = await resolveApiKeyForProfile({
+                cfg: loadConfig(),
+                store: previousStore,
+                profileId,
+                agentDir,
+              });
+              previousRouterKey = resolvedPrev?.apiKey?.trim() || undefined;
+            }
+          } catch {
+            // Best-effort: an unreadable old Vault item never blocks replacing the router connection.
+          }
+        }
+        // P2-3 (A-1129-01) & T-1212 ruling: keep ownerBilling and order on operator calls, and on
+        // same-address CLIProxyAPI rotation when the caller carries owner authority (operator or an
+        // agent turn holding the server-resolved owner flag). Any non-owner caller, any different-address
+        // move, and every non-CLIProxyAPI provider keep P2-3's billing reset intact.
+        const keepOwnerBillingAndOrder =
+          isOperatorCaller(client) ||
+          (isSameAddressCliProxyRotation && callerHasOwnerAuthorityForSameRouterRotation(client, credentialInput));
+        // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
+        //    The cutover marker deliberately suppresses ENV/config fallback for
+        //    this account after a successful connect.
+        const authStore = await upsertAuthProfileWithLock({
+          profileId: `${providerId}:${label}`,
+          credential: /* secret-scan-ok */ buildApiKeyCredential(providerId, storedCredential.ref, {
+            // What the provider said about the account as the key was proved (GitHub Copilot: whether usage past the
+            // plan bills), first, so nothing it says can stand in for the Vault fields below.
+            ...provenFacts,
+            vaultCutover: VAULT_CUTOVER_MARKER,
+            vaultCutoverMode: "secure",
+            vaultMigrationSource: storedCredential.sourceId,
+            vaultManaged: "provider-link-v2",
+            // Stated only when the operator answered; unstated, a reconnect
+            // keeps the earlier answer (canon/account-plan.ts).
+            ...(credentialInput.accountPlan !== undefined ? accountPlanMetadata(credentialInput.accountPlan) : {}),
+          }),
+          agentDir,
+          // A new key's uses that can bill start off until the last step of adding confirms them.
+          // An agent's connect is held whatever it asks: no call an agent makes leaves a use that bills automatic.
+          ...(credentialInput.holdBillingUses || !isOperatorCaller(client)
+            ? { holdBillingUses: true }
+            : // The operator's own connect that does not hold: the uses it switches on are their yes.
+              { yes: { via: "add" as const } }),
+          ...(!keepOwnerBillingAndOrder ? { clearOwnerBilling: true } : {}),
+        });
+        if (!authStore) {
+          throw new Error(`Unable to update auth profile ${providerId}:${label}`);
+        }
+        if (!keepOwnerBillingAndOrder) {
+          if (existing && change.endpointOrTypeChanged) {
+            await clearProviderOwnerBilling({
+              providerId,
+              agentDir: resolvePlayerOneCodingAgentDir(),
+            });
+          }
+          clearModelPicksPlanCache();
+          forgetProviderOrders();
+          resetKeptOutProviderCache();
+        }
+        // 3) Connection -> providers store. EVERY connected provider gets a store
+        //    entry so it appears in the Admin → Accounts list (the overlay
+        //    surfaces it as a config models.providers entry the UI lists). A KNOWN
+        //    curated built-in connects discovery:FALSE -- its models come from the
+        //    curated catalogue, not a live /models scan -- while still showing in
+        //    the list; a custom endpoint connects discovery:TRUE so its live
+        //    /models populate. Base URL / api fall back to KNOWN_PROVIDERS so a
+        //    built-in connects from a captured ref alone. Explicit caller value wins.
+        //    The api filled in here is the entry's default, which never replaces a
+        //    catalogue row's own wire at dispatch (agents/providers/row-wire.ts,
+        //    #164); an entry with no api (xAI) stores none (#867).
+        const discovery = parsed.value.discovery ?? (known ? !known.curated : true);
+        const nextApi =
+          parsed.value.api ??
+          known?.api ??
+          (isCliProxyTarget(providerId, parsed.value.type) ? "openai-completions" : undefined);
+        upsertProvider(
+          {
+            id: parsed.value.id,
+            type: parsed.value.type,
+            baseUrl: nextBaseUrl,
+            api: nextApi,
+            // Reconnecting never silently re-enables a switched-off provider.
+            enabled: nextEnabled,
+            discovery,
+            meta: mergePreservingPlanCheckMeta(
+              mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
+                rootOrTypeChanged: change.rootOrTypeChanged,
+              }),
+              existing?.meta,
+            ),
+          },
+          "connect",
+        );
+        if (isCliProxyConnect && hadExistingRouterProfile) {
+          let nextRouterKey: string | undefined;
+          try {
+            // Resolving on the updated store also binds the new key to `nextBaseUrl`.
+            const resolvedNext = await resolveApiKeyForProfile({
               cfg: loadConfig(),
-              store: previousStore,
+              store: authStore,
               profileId,
               agentDir,
             });
-            previousRouterKey = resolvedPrev?.apiKey?.trim() || undefined;
+            nextRouterKey = resolvedNext?.apiKey?.trim() || undefined;
+          } catch {
+            nextRouterKey = undefined;
           }
-        } catch {
-          // Best-effort: an unreadable old Vault item never blocks replacing the router connection.
-        }
-      }
-      // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
-      //    The cutover marker deliberately suppresses ENV/config fallback for
-      //    this account after a successful connect.
-      const authStore = await upsertAuthProfileWithLock({
-        profileId: `${providerId}:${label}`,
-        credential: /* secret-scan-ok */ buildApiKeyCredential(providerId, storedCredential.ref, {
-          // What the provider said about the account as the key was proved (GitHub Copilot: whether usage past the
-          // plan bills), first, so nothing it says can stand in for the Vault fields below.
-          ...provenFacts,
-          vaultCutover: VAULT_CUTOVER_MARKER,
-          vaultCutoverMode: "secure",
-          vaultMigrationSource: storedCredential.sourceId,
-          vaultManaged: "provider-link-v2",
-          // Stated only when the operator answered; unstated, a reconnect
-          // keeps the earlier answer (canon/account-plan.ts).
-          ...(credentialInput.accountPlan !== undefined ? accountPlanMetadata(credentialInput.accountPlan) : {}),
-        }),
-        agentDir,
-        // A new key's uses that can bill start off until the last step of adding confirms them.
-        // An agent's connect is held whatever it asks: no call an agent makes leaves a use that bills automatic.
-        ...(credentialInput.holdBillingUses || !isOperatorCaller(client)
-          ? { holdBillingUses: true }
-          : // The operator's own connect that does not hold: the uses it switches on are their yes.
-            { yes: { via: "add" as const } }),
-        // P2-3 (A-1129-01): when a non-operator replaces a key, clear any
-        // operator-set billing on this profile so the new key never inherits
-        // Flat rate or Free silently.
-        ...(!isOperatorCaller(client) ? { clearOwnerBilling: true } : {}),
-      });
-      if (!authStore) {
-        throw new Error(`Unable to update auth profile ${providerId}:${label}`);
-      }
-      if (!isOperatorCaller(client)) {
-        if (existing && change.endpointOrTypeChanged) {
-          await clearProviderOwnerBilling({
-            providerId,
-            agentDir: resolvePlayerOneCodingAgentDir(),
-          });
-        }
-        clearModelPicksPlanCache();
-        forgetProviderOrders();
-        resetKeptOutProviderCache();
-      }
-      // 3) Connection -> providers store. EVERY connected provider gets a store
-      //    entry so it appears in the Admin → Accounts list (the overlay
-      //    surfaces it as a config models.providers entry the UI lists). A KNOWN
-      //    curated built-in connects discovery:FALSE -- its models come from the
-      //    curated catalogue, not a live /models scan -- while still showing in
-      //    the list; a custom endpoint connects discovery:TRUE so its live
-      //    /models populate. Base URL / api fall back to KNOWN_PROVIDERS so a
-      //    built-in connects from a captured ref alone. Explicit caller value wins.
-      //    The api filled in here is the entry's default, which never replaces a
-      //    catalogue row's own wire at dispatch (agents/providers/row-wire.ts,
-      //    #164); an entry with no api (xAI) stores none (#867).
-      const discovery = parsed.value.discovery ?? (known ? !known.curated : true);
-      const nextApi =
-        parsed.value.api ??
-        known?.api ??
-        (isCliProxyTarget(providerId, parsed.value.type) ? "openai-completions" : undefined);
-      upsertProvider(
-        {
-          id: parsed.value.id,
-          type: parsed.value.type,
-          baseUrl: nextBaseUrl,
-          api: nextApi,
-          // Reconnecting never silently re-enables a switched-off provider.
-          enabled: nextEnabled,
-          discovery,
-          meta: mergePreservingPlanCheckMeta(
-            mergePreservingRouterPanelMeta(parsed.value.meta, existing?.meta, {
-              rootOrTypeChanged: change.rootOrTypeChanged,
-            }),
-            existing?.meta,
-          ),
-        },
-        "connect",
-      );
-      if (isCliProxyConnect && hadExistingRouterProfile) {
-        let nextRouterKey: string | undefined;
-        try {
-          // Resolving on the updated store also binds the new key to `nextBaseUrl`.
-          const resolvedNext = await resolveApiKeyForProfile({
-            cfg: loadConfig(),
-            store: authStore,
-            profileId,
-            agentDir,
-          });
-          nextRouterKey = resolvedNext?.apiKey?.trim() || undefined;
-        } catch {
-          nextRouterKey = undefined;
-        }
-        if (change.endpointOrTypeChanged) {
-          // Different router: un-retire `nextRouterKey` (so keeping the same key on a new hostname or
-          // moving back A -> B -> A works) and retire `previousRouterKey` with no successor only when it
-          // differs from `nextRouterKey` (so in-flight runs fail closed instead of leaking router A's key
-          // to router B).
-          if (previousRouterKey || nextRouterKey) {
-            recordRouterKeyRetired({
+          if (change.endpointOrTypeChanged) {
+            // Different router: un-retire `nextRouterKey` (so keeping the same key on a new hostname or
+            // moving back A -> B -> A works) and retire `previousRouterKey` with no successor only when it
+            // differs from `nextRouterKey` (so in-flight runs fail closed instead of leaking router A's key
+            // to router B).
+            if (previousRouterKey || nextRouterKey) {
+              recordRouterKeyRetired({
+                connectionProfileId: profileId,
+                ...(previousRouterKey ? { retiredKey: previousRouterKey } : {}),
+                ...(nextRouterKey ? { currentKey: nextRouterKey } : {}),
+              });
+            } else {
+              forgetRouterKeyRotation(profileId);
+            }
+          } else if (previousRouterKey && nextRouterKey && previousRouterKey !== nextRouterKey) {
+            recordRouterKeyRotation({
               connectionProfileId: profileId,
-              ...(previousRouterKey ? { retiredKey: previousRouterKey } : {}),
-              ...(nextRouterKey ? { currentKey: nextRouterKey } : {}),
+              retiredKey: previousRouterKey,
+              currentKey: nextRouterKey,
             });
           } else {
-            forgetRouterKeyRotation(profileId);
+            // P3-5 (T-1212): preserve any retired-no-successor keys from an earlier router move
+            // instead of clearing them with `forgetRouterKeyRotation`.
+            unretireRouterKey({
+              connectionProfileId: profileId,
+              ...(nextRouterKey ? { currentKey: nextRouterKey } : {}),
+            });
           }
-        } else if (previousRouterKey && nextRouterKey && previousRouterKey !== nextRouterKey) {
-          recordRouterKeyRotation({
-            connectionProfileId: profileId,
-            retiredKey: previousRouterKey,
-            currentKey: nextRouterKey,
-          });
-        } else {
-          forgetRouterKeyRotation(profileId);
         }
-      }
-      if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
-        forgetRouterPanelSessions(parsed.value.id);
-        if (providerId !== parsed.value.id) {
-          forgetRouterPanelSessions(providerId);
+        if (existing && (change.endpointOrTypeChanged || change.enabledChanged || change.disabled)) {
+          forgetRouterPanelSessions(parsed.value.id);
+          if (providerId !== parsed.value.id) {
+            forgetRouterPanelSessions(providerId);
+          }
         }
+        // As providers.set: the old endpoint's list and rows go, and a router switched off or off discovery keeps none.
+        if (existing && change.endpointOrTypeChanged) {
+          forgetProviderDiscovery(parsed.value.id);
+        }
+        pruneDiscoveredRowsToLiveRouters();
+        // Place the new account in its pool now, before the discovery below reads its key (T-1209, Example Org). The
+        // key lookup reads the Default Pool's list, and the watcher that places a new account runs 250 ms after this
+        // write, so the first discovery found no account, sent no key, took a 401 and backed off for minutes. Same
+        // call the watcher makes (and `pools.setAddTarget`): it only adds accounts that sit in no pool.
+        reconcileAccountPoolMembership();
+        // A per-key router is listed whatever its stored flag: fetch the new account's own list now.
+        if (discovery || providerListsModelsPerKey({ id: parsed.value.id, type: parsed.value.type })) {
+          // A connect writes the credential, which is exactly the event a refused
+          // key was backed off waiting for. Clear the back-off so the new key is
+          // tried at once instead of on the old ladder.
+          clearProviderDiscoveryBackoff(parsed.value.id);
+          void refreshProviderDiscovery().catch(() => {});
+        }
+        invalidateProviderUsageSummaryCache({ profileId: `${providerId}:${label}` });
+        // Refetch model/provider lists on every connected UI (this modal, the agent
+        // `providers` tool, a second tab). Curated built-ins show immediately;
+        // discovery providers reappear when the refresh above lands their live list.
+        emitCatalogChanged("providers.connect");
+        // An own AI routable for chat removes Player One AI, in the background (never fails this connect).
+        afterChatUseMayHaveStarted({ profileId: `${providerId}:${label}`, wasRoutableForChat });
+        respond(
+          true,
+          {
+            ok: true,
+            profileId: `${providerId}:${label}`,
+            provider: providerId,
+            ...(nextBaseUrl ? { baseUrl: nextBaseUrl } : {}),
+            ...(isSameAddressCliProxyRotation ? { rotated: true } : {}),
+          },
+          undefined,
+        );
+      } finally {
+        releaseRouterRotation?.();
       }
-      // As providers.set: the old endpoint's list and rows go, and a router switched off or off discovery keeps none.
-      if (existing && change.endpointOrTypeChanged) {
-        forgetProviderDiscovery(parsed.value.id);
-      }
-      pruneDiscoveredRowsToLiveRouters();
-      // Place the new account in its pool now, before the discovery below reads its key (T-1209, Example Org). The
-      // key lookup reads the Default Pool's list, and the watcher that places a new account runs 250 ms after this
-      // write, so the first discovery found no account, sent no key, took a 401 and backed off for minutes. Same
-      // call the watcher makes (and `pools.setAddTarget`): it only adds accounts that sit in no pool.
-      reconcileAccountPoolMembership();
-      // A per-key router is listed whatever its stored flag: fetch the new account's own list now.
-      if (discovery || providerListsModelsPerKey({ id: parsed.value.id, type: parsed.value.type })) {
-        // A connect writes the credential, which is exactly the event a refused
-        // key was backed off waiting for. Clear the back-off so the new key is
-        // tried at once instead of on the old ladder.
-        clearProviderDiscoveryBackoff(parsed.value.id);
-        void refreshProviderDiscovery().catch(() => {});
-      }
-      invalidateProviderUsageSummaryCache({ profileId: `${providerId}:${label}` });
-      // Refetch model/provider lists on every connected UI (this modal, the agent
-      // `providers` tool, a second tab). Curated built-ins show immediately;
-      // discovery providers reappear when the refresh above lands their live list.
-      emitCatalogChanged("providers.connect");
-      // An own AI routable for chat removes Player One AI, in the background (never fails this connect).
-      afterChatUseMayHaveStarted({ profileId: `${providerId}:${label}`, wasRoutableForChat });
-      respond(
-        true,
-        {
-          ok: true,
-          profileId: `${providerId}:${label}`,
-          provider: providerId,
-          ...(nextBaseUrl ? { baseUrl: nextBaseUrl } : {}),
-        },
-        undefined,
-      );
     } catch (err) {
       respond(false, undefined, providerConnectErrorShape(err));
     }

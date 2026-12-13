@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Info, KeyRound, Trash2 } from "lucide-react";
+import { ExternalLink, Info, KeyRound, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -25,6 +25,7 @@ import {
   isRouterManagementLink,
   nameRouterPanelAccounts,
   ROUTER_INSTANCE_ID_RE,
+  rotateRouterPanelClientKey,
   routerPanelLaunchPath,
   setRouterPanelManagementKey,
   type RouterNamingResult,
@@ -34,12 +35,21 @@ import { captureVaultMaterial } from "@/gateway/vaultApi";
 import { extractHeldRouterAccounts } from "@/lib/routerHeldAccounts";
 import { DETAIL_CARD } from "./DetailSection";
 
-export function RouterPanelSection({ instanceId }: { instanceId: string }) {
+export function RouterPanelSection({
+  instanceId,
+  onChangeClientKey,
+  onClientKeyRotated,
+}: {
+  instanceId: string;
+  onChangeClientKey?: () => void;
+  onClientKeyRotated?: () => void;
+}) {
   const gateway = useGateway();
   const [status, setStatus] = useState<RouterPanelStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<"save" | "clear" | "name" | null>(null);
+  const [busy, setBusy] = useState<"save" | "clear" | "name" | "rotate" | null>(null);
   const [askingAutoName, setAskingAutoName] = useState(false);
+  const [askingRotateKey, setAskingRotateKey] = useState(false);
   const [keyInput, setKeyInput] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -146,6 +156,23 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
     }
   };
 
+  // Zero-401 in-place rotation for an Arc-minted client key (T-1212 PR 2).
+  const handleRotateClientKey = async () => {
+    setAskingRotateKey(false);
+    setBusy("rotate");
+    setError(null);
+    try {
+      const result = await rotateRouterPanelClientKey(gateway, instanceId);
+      setStatus(result.status);
+      onClientKeyRotated?.();
+      toast.success("Router client key rotated. Places, order, and billing kept.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not rotate the client key.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   // One "Open management": the built-in panel (key injected server-side) when it is ready, otherwise the
   // router's own Management Center at its address. Setup of the built-in panel is never explained here.
   const directManagementHref = isRouterManagementLink(status.links?.management, "")
@@ -161,6 +188,13 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
       : undefined;
   const showAutoNamingPrompt = status.needsAutoNamingConsent === true && status.managementKeyLinked && !keyProblem;
   const heldAccounts = extractHeldRouterAccounts(status);
+  const clientKeyLabel =
+    status.clientKeyKind === "minted"
+      ? "Arc-managed client key"
+      : status.clientKeyKind === "pasted"
+        ? "Pasted client key"
+        : "Client key";
+  const showClientKeyRow = Boolean(status.canRotateMintedKey || onChangeClientKey);
 
   return (
     <section className="space-y-2" data-router-panel-section>
@@ -190,6 +224,76 @@ export function RouterPanelSection({ instanceId }: { instanceId: string }) {
             "Remove them in CLIProxyAPI to stop that."
           )}
         </p>
+
+        {showClientKeyRow ? (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-3 py-2 text-xs"
+            data-router-client-key-row
+          >
+            <span className="flex items-center gap-1.5 font-medium text-foreground">
+              <KeyRound className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              {clientKeyLabel}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {status.canRotateMintedKey ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => setAskingRotateKey(true)}
+                    data-router-rotate-client-key
+                    className="h-7 px-2.5 text-xs"
+                  >
+                    <RefreshCw
+                      className={`mr-1 h-3.5 w-3.5${busy === "rotate" ? " animate-spin" : ""}`}
+                      aria-hidden="true"
+                    />
+                    {busy === "rotate" ? "Rotating…" : "Rotate client key"}
+                  </Button>
+                  <AlertDialog
+                    open={askingRotateKey}
+                    onOpenChange={(next) => (next ? undefined : setAskingRotateKey(false))}
+                  >
+                    <AlertDialogContent data-router-rotate-key-dialog>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Rotate client key?</AlertDialogTitle>
+                        <AlertDialogDescription asChild>
+                          <div className="space-y-2 text-left">
+                            <p>
+                              Arc will add a new client key on the router, switch over without interrupting in-flight
+                              turns, and remove the old key.
+                            </p>
+                            <p>Your places, pool order, and billing settings stay unchanged.</p>
+                          </div>
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => void handleRotateClientKey()}>
+                          Rotate client key
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </>
+              ) : onChangeClientKey ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy !== null}
+                  onClick={onChangeClientKey}
+                  data-router-change-client-key
+                  className="h-7 px-2.5 text-xs"
+                >
+                  Change key
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
 
         {status.managementKeyLinked ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/60 px-3 py-2 text-xs">

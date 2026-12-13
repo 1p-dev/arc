@@ -270,6 +270,7 @@ describe("an Arc app's connection at the method gate", () => {
       "routers.panel.signin",
       "routers.panel.nameAccounts",
       "routers.panel.sync",
+      "routers.panel.rotateClientKey",
       "arc.approve",
       "arc.move",
     ]) {
