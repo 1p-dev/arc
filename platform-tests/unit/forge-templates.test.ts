@@ -7,6 +7,7 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  SYNONYMS,
   tokenise,
   scoreTemplate,
   matchesToken,
@@ -298,6 +299,42 @@ describe("scoreTemplate", () => {
       expect(scoreTemplate(websiteConcierge, tokens, true)).toBe(
         scoreTemplate(websiteConcierge, tokens),
       );
+    });
+  });
+
+  describe("Object.prototype keys in queries and skill metadata (T-1213)", () => {
+    it("gives SYNONYMS a null prototype", () => {
+      expect(Object.getPrototypeOf(SYNONYMS)).toBeNull();
+    });
+
+    it("handles prototype property words without throwing", () => {
+      for (const query of [
+        "constructor",
+        "constructors",
+        "toString",
+        "__proto__",
+        "hasOwnProperty",
+        "MoneyValue constructor rounding decimal precision negative value",
+      ]) {
+        expect(() => scoreTemplate(frontendDev, tokenise(query))).not.toThrow();
+      }
+      expect(scoreTemplate(frontendDev, tokenise("frontend constructor"))).toBeGreaterThan(0);
+    });
+
+    it("does not read Object.prototype.constructor as a skill meta entry", () => {
+      const withProtoSlug = makeTemplate({
+        id: "proto-slug-test",
+        name: "Proto",
+        title: "Proto Agent",
+        domain: "general",
+        description: "Plain description.",
+        skills: {
+          forceLoaded: ["constructor"],
+          hinted: [],
+          meta: {},
+        },
+      });
+      expect(scoreTemplate(withProtoSlug, tokenise("object"), true)).toBe(0);
     });
   });
 });
