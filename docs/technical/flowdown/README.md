@@ -43,7 +43,7 @@ On top of that it matches inbound events to waiting runs and resumes them, media
 | Flow source and sidecars | `flows/<name>/` inside a workspace |
 | Accepted build artefacts | `flowdown-builds` under the state directory, resolved by `playerOneStatePath` in `runtime/src/canon/paths.ts` |
 | Runs, events, builds, waits, providers | `flow_runs`, `flow_events`, `flow_builds`, `flow_run_waits`, `pending_asks`, `flow_providers` in the orchestration database |
-| Linter, capability check and artefact runtime library | `flowdown/` at the repository root |
+| Linter, capability check and artefact runtime library | `runtime/assets/flowdown/` |
 | Runtime, builds and ingress | `runtime/src/flowdown/` |
 | Shipped agent backbones | `runtime/assets/flow-backbones/` (`concierge`, `conductor`) |
 | Web UI | `ui/src/pages/FlowRuns.tsx`, `ui/src/pages/flows/`, `ui/src/components/flowdown/` |

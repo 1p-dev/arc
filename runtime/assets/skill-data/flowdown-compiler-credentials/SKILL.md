@@ -133,7 +133,7 @@ session-bound mediator), do this in the artifact:
    reply, both posted verbatim. The auto-prepend pattern removes the
    directive; the sanitiser removes the envelope.
 
-   `sanitiseAgentText` ships in `runtime/assets/flowdown/runtime/js/helpers.mjs`.
+   `sanitiseAgentText` ships in `flowdown/runtime/js/helpers.mjs`.
    Reference implementation:
 
    ```js
