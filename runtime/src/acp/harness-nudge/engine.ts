@@ -71,7 +71,53 @@ export type HarnessNudgesDeps = {
    * searches reaching `1p-dev/arc`, Fold-ref `sources` searches, and adapters that omit `rawInput`).
    */
   readSearchedRepos?: () => readonly string[];
+  /**
+   * Identity-only list of connected repository memory spaces (`owner/repo`) for resolving bare path names
+   * (`arc` -> `1p-dev/arc`) at an R2 seam. Called only off `heard()` (at a seam when a bare repo is pending),
+   * never marks any repo searched, and a failure falls back to bare-name behaviour.
+   */
+  readConnectedRepos?: () => readonly string[] | Promise<readonly string[]>;
 };
+
+/** Short TTL for caching connected repository memory-space names off `heard()`. */
+export const CONNECTED_REPOS_CACHE_TTL_MS = 60_000;
+
+/**
+ * Wraps a connected-repository reader with a short TTL cache and in-flight coalescing.
+ * Failures are never cached so a transient registry error falls back cleanly and retries on a later seam.
+ */
+export function createCachedConnectedReposReader(
+  read: () => readonly string[] | Promise<readonly string[]>,
+  options?: { ttlMs?: number; now?: () => number },
+): () => Promise<readonly string[]> {
+  const ttlMs = options?.ttlMs ?? CONNECTED_REPOS_CACHE_TTL_MS;
+  const now = options?.now ?? Date.now;
+  let cached: { value: readonly string[]; expiresAt: number } | undefined;
+  let inFlight: Promise<readonly string[]> | undefined;
+  return async () => {
+    const currentNow = now();
+    if (cached && currentNow < cached.expiresAt) {
+      return cached.value;
+    }
+    if (inFlight) {
+      return await inFlight;
+    }
+    const pending = Promise.resolve()
+      .then(() => read())
+      .then((value) => {
+        const snapshot = [...value];
+        cached = { value: snapshot, expiresAt: now() + ttlMs };
+        return snapshot;
+      })
+      .finally(() => {
+        if (inFlight === pending) {
+          inFlight = undefined;
+        }
+      });
+    inFlight = pending;
+    return await pending;
+  };
+}
 
 /** How long a seam waits for a call the harness may have started right after it. */
 export const SETTLE_MS = 250;
@@ -224,22 +270,62 @@ export class HarnessNudges {
     }
     let currentView = view;
     let rule = dueNudge(currentView, this.ledger, this.definition);
-    if (
-      rule?.id === "R2" &&
-      (currentView.generation === 0 || currentView.searchedInGeneration) &&
-      this.deps.readSearchedRepos
-    ) {
-      try {
-        const stored = this.deps.readSearchedRepos();
-        if (stored.length > 0) {
-          this.observer.absorbSearchedRepos(stored);
-          currentView = this.observer.view;
-          rule = dueNudge(currentView, this.ledger, this.definition);
+    if (rule?.id === "R2") {
+      let readStoreForSearch = false;
+      if ((currentView.generation === 0 || currentView.searchedInGeneration) && this.deps.readSearchedRepos) {
+        readStoreForSearch = true;
+        try {
+          const stored = this.deps.readSearchedRepos();
+          if (stored.length > 0) {
+            this.observer.absorbSearchedRepos(stored);
+            currentView = this.observer.view;
+            rule = dueNudge(currentView, this.ledger, this.definition);
+          }
+        } catch (error) {
+          log.warn(
+            `evt=harness-nudge-searched-repos-read-failed session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+          );
         }
-      } catch (error) {
-        log.warn(
-          `evt=harness-nudge-searched-repos-read-failed session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
-        );
+      }
+      if (rule?.id === "R2" && this.observer.hasRawBareUnsearchedRepos()) {
+        if (this.deps.readConnectedRepos) {
+          try {
+            const connected = await this.deps.readConnectedRepos();
+            if (connected.length > 0) {
+              this.observer.absorbKnownRepos(connected);
+              currentView = this.observer.view;
+              rule = dueNudge(currentView, this.ledger, this.definition);
+            }
+          } catch (error) {
+            log.warn(
+              `evt=harness-nudge-connected-repos-read-failed session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+            );
+          }
+        }
+        // Identity-only fallback for a bare post-compaction path when connected repos did not resolve it
+        // (e.g. after a restart or a transient registry error): never marks any repo searched.
+        if (
+          rule?.id === "R2" &&
+          !readStoreForSearch &&
+          this.deps.readSearchedRepos &&
+          this.observer.hasUnresolvedBareUnsearchedRepos()
+        ) {
+          try {
+            const stored = this.deps.readSearchedRepos();
+            if (stored.length > 0) {
+              this.observer.absorbKnownRepos(stored);
+              currentView = this.observer.view;
+              rule = dueNudge(currentView, this.ledger, this.definition);
+            }
+          } catch (error) {
+            log.warn(
+              `evt=harness-nudge-searched-repos-read-failed session=${this.sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+            );
+          }
+        }
+      }
+      if (this.deps.callsInFlight() > 0) {
+        return;
       }
     }
     if (rule) {

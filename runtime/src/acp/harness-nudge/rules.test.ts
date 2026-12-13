@@ -160,4 +160,23 @@ describe("R2, working in an unsearched repository", () => {
     const blind = { ...claude, acp: { ...claude.acp, memorySearchCall: undefined } };
     expect(dueNudge(view({ unsearchedRepos: [repoA] }), freshLedger(), blind)).toBeUndefined();
   });
+
+  it("does not let an ambiguous bare nudge suppress a later explicit owner/repo nudge", () => {
+    const bareFold = { display: "fold", bare: "fold" };
+    const fullFold = { display: "1p-dev/fold", full: "1p-dev/fold", bare: "fold" };
+    const firstView = view({ unsearchedRepos: [bareFold], ambiguousBareRepos: ["fold"] });
+    const rule1 = dueNudge(firstView, freshLedger(), claude)!;
+    expect(rule1.id).toBe("R2");
+    expect(rule1.text(firstView, freshLedger())).toBe(formatR2NudgeText("fold"));
+    const afterBare = rule1.sent(firstView, freshLedger());
+
+    // Repeating bare fold does not re-nudge.
+    expect(dueNudge(firstView, afterBare, claude)).toBeUndefined();
+
+    // Explicit 1p-dev/fold still nudges because bare fold was ambiguous.
+    const explicitView = view({ unsearchedRepos: [bareFold, fullFold], ambiguousBareRepos: ["fold"] });
+    const rule2 = dueNudge(explicitView, afterBare, claude)!;
+    expect(rule2.id).toBe("R2");
+    expect(rule2.text(explicitView, afterBare)).toBe(formatR2NudgeText("1p-dev/fold"));
+  });
 });

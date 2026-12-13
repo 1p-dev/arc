@@ -6,6 +6,7 @@ import { resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
 import { startArcHarnessBackend } from "../acp/harness-client/backend.js";
 import { ArcHarnessRuntime } from "../acp/harness-client/runtime.js";
 import { deliverHarnessNudge } from "../acp/harness-nudge/deliver.js";
+import { createCachedConnectedReposReader } from "../acp/harness-nudge/engine.js";
 import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
@@ -120,6 +121,8 @@ import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/di
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
 import { COPY_INTERRUPTED_REPORT_DELAY_MS, installCopyReports } from "../memory-providers/copy-report.js";
 import { reportInterruptedCopies } from "../memory-providers/copy.js";
+import { repositoryName } from "../memory-providers/repository-facts.js";
+import { listConnectedMemorySpaces } from "../memory-space-registry/registry.js";
 import { notifyOperatorOfMemorySpace } from "../memory-spaces/operator-notice.js";
 import { clearXaiSetupDefaultApiFromConfig } from "../migrations/2026-09-25-xai-setup-default-api.js";
 import { rewriteLegacyAgentConfigHomePaths } from "../migrations/2026-10-15-agent-config-home-paths.js";
@@ -2754,6 +2757,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           nudge: (nudge) => deliverHarnessNudge(nudge),
           isInArc: async (sessionKey) =>
             (await import("../acp/control-plane/arc-tree.runtime.js")).isHarnessInArc(sessionKey),
+          readConnectedRepos: createCachedConnectedReposReader(() =>
+            listConnectedMemorySpaces()
+              .filter((space) => space.kind === "repository")
+              .map((space) => repositoryName(space.repository)),
+          ),
         }),
       );
   // Bind and start the already-constructed durable queue only after the runtime
