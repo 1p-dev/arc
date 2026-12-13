@@ -8,10 +8,11 @@ import { peekProcessPlayerOneAuthService } from "./player-one-auth-process.js";
  * long after the ten-minute one from sign-in expired. Every path that takes a
  * device away has to take that key with it, or a removed computer keeps the
  * authority to hand itself a fresh connection: the manual removals on the
- * Devices page, and both approvals that retire a reinstall's old row
- * (`device.pair.approve` and the automatic one in the connect handler). The peek
- * never constructs an auth service: when this process has not started one
- * there is no store to clear either.
+ * Devices page, a device unpairing itself (`node.unpair.self`), and both
+ * approvals that retire a reinstall's old row (`device.pair.approve` and the
+ * automatic one in the connect handler). The peek never constructs an auth
+ * service: when this process has not started one there is no store to clear
+ * either.
  */
 export async function revokeCompanionKeysForRemovedDevice(deviceId: string): Promise<number> {
   return (await peekProcessPlayerOneAuthService()?.revokeCompanionKeysForDevice(deviceId)) ?? 0;
