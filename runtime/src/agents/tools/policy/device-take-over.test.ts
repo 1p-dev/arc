@@ -526,4 +526,13 @@ describe("a device call whose work did not come from a contact's own direct mess
       REFUSED,
     );
   });
+
+  it("deviceCallIsReadOnly returns false without throwing for Object.prototype tool names (T-1213)", () => {
+    for (const tool of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) {
+      expect(() => deviceCallIsReadOnly(tool, "status"), tool).not.toThrow();
+      expect(deviceCallIsReadOnly(tool, "status"), tool).toBe(false);
+    }
+    expect(deviceCallIsReadOnly("browser", "snapshot")).toBe(true);
+    expect(deviceCallIsReadOnly("nodes", "status")).toBe(true);
+  });
 });

@@ -53,9 +53,8 @@ import type { ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { getRuntimeConfigSnapshot, loadConfig, readConfigSourceForProjection } from "../../config/io.js";
 import { isPlainRouterPathSegment, readRouterPanelMeta } from "../../gateway/router-panel/config.js";
 import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
-import { normalizePluginsConfig } from "../../plugins/config-state.js";
-import { loadPluginManifestRegistry, type PluginManifestRecord } from "../../plugins/manifest-registry.js";
-import { isPluginIncludedForManifestRead } from "../../plugins/providers.js";
+import type { PluginManifestRecord } from "../../plugins/manifest-registry.js";
+import { selectActiveProviderManifestRecords } from "../../plugins/providers.js";
 import type { ProviderConnectCardMeta, ProviderHeaderChipMode, ProviderUiMeta } from "../../plugins/types.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { resolveHostCloudCredential } from "../host-cloud-credentials.js";
@@ -963,11 +962,7 @@ function loadActiveProviderManifestEntries(): {
 } {
   try {
     const config = getRuntimeConfigSnapshot() ?? loadConfig();
-    const normalizedPluginsConfig = normalizePluginsConfig(config.plugins);
-    const registry = loadPluginManifestRegistry({ config });
-    const plugins = registry.plugins.filter((plugin) =>
-      isPluginIncludedForManifestRead(plugin, config, normalizedPluginsConfig),
-    ) as ActiveProviderManifestEntry[];
+    const plugins = selectActiveProviderManifestRecords({ config }) as ActiveProviderManifestEntry[];
     return { loaded: true, plugins };
   } catch {
     return { loaded: false, plugins: [] };

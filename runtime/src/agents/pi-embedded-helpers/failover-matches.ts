@@ -237,6 +237,46 @@ export function isTimeoutErrorMessage(raw: string): boolean {
   return matchesErrorPatterns(raw, ERROR_PATTERNS.timeout);
 }
 
+const TRANSIENT_NETWORK_OR_STREAM_DROP_PATTERNS: readonly ErrorPattern[] = [
+  "connection error",
+  "network connection error",
+  "network connection was interrupted",
+  "network error",
+  "network request failed",
+  "fetch failed",
+  "socket hang up",
+  "socket connection was closed",
+  "other side closed",
+  "connection reset",
+  "connection aborted",
+  "connection lost",
+  "reset before headers",
+  /\beconn(?:reset|aborted)\b/i,
+  /\benetreset\b/i,
+  /\bepipe\b/i,
+  /\betimedout\b/i,
+  /\besockettimedout\b/i,
+  /\beai_again\b/i,
+  /stream ended (?:before|without) (?:a terminal|message_stop|finish_reason)/i,
+  /without sending (?:any )?chunks?/i,
+];
+
+const STALL_GUARD_MESSAGE_RE = /provider response stalled (?:before first content|mid-stream)/i;
+
+/**
+ * Transient transport / connection-drop / premature-stream-end failures that
+ * merit a bounded in-place retry on a healthy account before rotating accounts
+ * or changing models. Excludes Arc's long stall guards (180s first-content and
+ * 5-minute mid-stream silence) and `ECONNREFUSED` (handled by loopback retry or
+ * router unreachable holds).
+ */
+export function isTransientNetworkOrStreamDropMessage(raw: string): boolean {
+  if (!raw || STALL_GUARD_MESSAGE_RE.test(raw)) {
+    return false;
+  }
+  return matchesErrorPatterns(raw, TRANSIENT_NETWORK_OR_STREAM_DROP_PATTERNS);
+}
+
 export function isPeriodicUsageLimitErrorMessage(raw: string): boolean {
   return PERIODIC_USAGE_LIMIT_RE.test(raw);
 }

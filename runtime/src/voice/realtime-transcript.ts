@@ -38,6 +38,7 @@ import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { enqueueCommandInLane } from "../process/command-queue.js";
 import { indexTranscriptMessage } from "../sessions/session-index-message.js";
+import { recordOperatorParticipation, shouldRecordFastVoiceParticipation } from "../sidebar/operator-participation.js";
 import { type RemoteLiveVoiceRecord, remoteLiveVoiceOf } from "./remote-live-voice.js";
 import { getVoiceSession, type VoiceSessionRecord } from "./sessions.js";
 
@@ -201,6 +202,24 @@ function writeLine({ call, remote, line, text }: AcceptedLine): RealtimeTranscri
       message: appended.message,
       logger: log,
       source: "fast voice transcript",
+    });
+  }
+  if (
+    shouldRecordFastVoiceParticipation({
+      role: line.role,
+      transport: call.transport,
+      startedByOrigin: call.startedByOrigin,
+    })
+  ) {
+    void recordOperatorParticipation({
+      sessionKey: canonicalKey,
+      agentId,
+      operatorId: call.startedByOperatorId,
+      activityAtMs: timestamp,
+    }).catch((error: unknown) => {
+      log.warn(
+        `fast voice operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
     });
   }
   return { status: "appended", messageId: appended.messageId };

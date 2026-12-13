@@ -70,7 +70,7 @@ export type AgentChatToolContext = {
   outsideTurn: boolean;
 };
 
-const OUTSIDE_TEAM_CHAT_TARGET_REFUSAL =
+export const OUTSIDE_TEAM_CHAT_TARGET_REFUSAL =
   "Outside turns may only message their own session tree or a configured outside relay target. Use operator_notify or operator_ask to reach the operator.";
 
 function resolveConfiguredOutsideRelayTargets(cfg: PlayerOneConfig, requesterAgentId: string): Set<string> {

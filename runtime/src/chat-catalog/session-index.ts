@@ -782,6 +782,7 @@ export function sessionIndexMarkAllRead(opts?: {
   projectId?: string;
   agentId?: string;
   kinds?: readonly ChatKind[];
+  participatedByOperatorId?: string;
   dryRun?: boolean;
 }): {
   count: number;
@@ -798,6 +799,12 @@ export function sessionIndexMarkAllRead(opts?: {
   if (kinds.length > 0) {
     conditions.push(`chatKind IN (${kinds.map(() => "?").join(", ")})`);
     bindings.push(...kinds);
+  }
+  if (opts?.participatedByOperatorId?.trim()) {
+    conditions.push(
+      "EXISTS (SELECT 1 FROM session_operator_last p WHERE p.operator_id = ? AND p.session_key = session_index.sessionKey)",
+    );
+    bindings.push(opts.participatedByOperatorId.trim());
   }
   const where = conditions.join(" AND ");
   const rows = getDb()

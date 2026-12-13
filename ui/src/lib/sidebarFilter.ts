@@ -17,11 +17,12 @@
  * Consumer words throughout. A person never reads "cron", "passthrough" or
  * "subagent" -- they read Scheduled runs, API chats and Helpers.
  */
-export type ChatsFilter = "lead" | "helpers" | "scheduled" | "flow" | "api" | "all";
+export type ChatsFilter = "participated" | "lead" | "helpers" | "scheduled" | "flow" | "api" | "all";
 export type StatusFilter = "any" | "unread" | "read";
 
 /** Menu order, which is not the type's declaration order by accident. */
 export const CHATS_FILTER_ORDER: readonly ChatsFilter[] = [
+  "participated",
   "lead",
   "helpers",
   "scheduled",
@@ -30,8 +31,9 @@ export const CHATS_FILTER_ORDER: readonly ChatsFilter[] = [
   "all",
 ];
 
-/** The kinds each option asks session_index.list for. All asks for none. */
+/** The kinds each option asks session_index.list for. Participated and All ask for none. */
 const CHATS_FILTER_KINDS: Record<ChatsFilter, readonly string[]> = {
+  participated: [],
   lead: ["chat"],
   helpers: ["helper"],
   scheduled: ["scheduled"],
@@ -45,10 +47,47 @@ export type SidebarFilter = {
   status: StatusFilter;
 };
 
-export const DEFAULT_SIDEBAR_FILTER: SidebarFilter = { chats: "lead", status: "any" };
+export const DEFAULT_SIDEBAR_FILTER: SidebarFilter = { chats: "participated", status: "any" };
+
+export const SIDEBAR_FILTER_STORAGE_KEY = "aa:sidebarFilter";
+
+const VALID_CHATS_FILTERS: ReadonlySet<string> = new Set(CHATS_FILTER_ORDER);
+const VALID_STATUS_FILTERS: ReadonlySet<string> = new Set(["any", "unread", "read"]);
+
+export function readPersistedSidebarFilter(
+  storage: Pick<Storage, "getItem"> = localStorage,
+): SidebarFilter {
+  try {
+    const raw = storage.getItem(SIDEBAR_FILTER_STORAGE_KEY);
+    if (!raw) return DEFAULT_SIDEBAR_FILTER;
+    const parsed = JSON.parse(raw) as { chats?: unknown; status?: unknown } | null;
+    if (!parsed || typeof parsed !== "object") return DEFAULT_SIDEBAR_FILTER;
+    const chats = typeof parsed.chats === "string" && VALID_CHATS_FILTERS.has(parsed.chats)
+      ? (parsed.chats as ChatsFilter)
+      : DEFAULT_SIDEBAR_FILTER.chats;
+    const status = typeof parsed.status === "string" && VALID_STATUS_FILTERS.has(parsed.status)
+      ? (parsed.status as StatusFilter)
+      : DEFAULT_SIDEBAR_FILTER.status;
+    return { chats, status };
+  } catch {
+    return DEFAULT_SIDEBAR_FILTER;
+  }
+}
+
+export function writePersistedSidebarFilter(
+  filter: SidebarFilter,
+  storage: Pick<Storage, "setItem"> = localStorage,
+): void {
+  try {
+    storage.setItem(SIDEBAR_FILTER_STORAGE_KEY, JSON.stringify(filter));
+  } catch {
+    // Storage can be unavailable in private/restricted browser contexts.
+  }
+}
 
 /** Wording for the menu. Kept here so the control and the tooltip agree. */
 export const CHATS_FILTER_LABELS: Record<ChatsFilter, string> = {
+  participated: "My chats",
   lead: "Lead",
   helpers: "Helpers",
   scheduled: "Scheduled runs",
@@ -61,10 +100,11 @@ export const CHATS_FILTER_LABELS: Record<ChatsFilter, string> = {
  * Empty-state wording, spelt out rather than derived from the labels.
  *
  * Lowercasing a label reads badly the moment one is an initialism: "API chats"
- * becomes "No api chats". Six short strings are cheaper than a rule with an
+ * becomes "No api chats". Seven short strings are cheaper than a rule with an
  * exception.
  */
 export const CHATS_FILTER_EMPTY_TEXT: Record<ChatsFilter, string> = {
+  participated: "No chats you've written in yet",
   lead: "No chats yet",
   helpers: "No helper chats",
   scheduled: "No scheduled runs",
@@ -146,11 +186,16 @@ export type SidebarFilterRequest = {
   kinds?: string[];
   /** Maps onto session_index.list's existing unread axis. */
   unread?: boolean;
+  /** True when the list shows only chats the operator has written in, ordered by their last message. */
+  participated?: boolean;
 };
 
 export function sidebarFilterRequest(filter: SidebarFilter): SidebarFilterRequest {
   const effective = effectiveSidebarFilter(filter);
   const request: SidebarFilterRequest = {};
+  if (effective.chats === "participated") {
+    request.participated = true;
+  }
   const kinds = CHATS_FILTER_KINDS[effective.chats];
   // All sends no kinds at all rather than every kind: an absent filter and a
   // filter naming all five mean the same rows, and the absent one lets the
@@ -176,9 +221,11 @@ export function sidebarFilterRequest(filter: SidebarFilter): SidebarFilterReques
 export function sidebarChatsListFilter(filter: SidebarFilter): {
   kinds?: string[];
   unreadState?: "unread" | "read";
+  participated?: boolean;
 } {
   const request = sidebarFilterRequest(filter);
   return {
+    ...(request.participated ? { participated: true } : {}),
     ...(request.kinds ? { kinds: request.kinds } : {}),
     ...(request.unread === true ? { unreadState: "unread" as const } : {}),
     ...(request.unread === false ? { unreadState: "read" as const } : {}),
