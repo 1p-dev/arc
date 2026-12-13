@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
 import {
   admitLegacyInboxContent,
   inspectLegacyInboxContent,
@@ -256,4 +258,56 @@ describe("legacy inbox admission", () => {
     expect(admitLegacyInboxContent(row, [row])).toEqual({ admitted: [], recorded: 0, held: [], blocked: [] });
     expect(existsSync(join(row.system_root, LEGACY_INBOX_LEDGER_PATH))).toBe(false);
   });
+
+  it.runIf(descriptorWalkAvailable())(
+    "keeps publishing into the opened inbox descriptor if memory/inbox is swapped for a symlink mid-admission",
+    () => {
+      const row = primaryRow();
+      const outside = mkdtempSync(join(tmpdir(), "legacy-inbox-swap-outside-"));
+      try {
+        write(join(workspace, "engram", "inbox", "a.md"), "first\n");
+        write(join(workspace, "engram", "inbox", "b.md"), "second\n");
+        const activeInbox = join(row.system_root, "memory", "inbox");
+        const movedInbox = join(row.system_root, "memory", "inbox.moved");
+
+        const report = admitLegacyInboxContent(row, [row], {
+          holdBack: (name) => {
+            if (name === "b.md") {
+              renameSync(activeInbox, movedInbox);
+              symlinkSync(outside, activeInbox);
+            }
+            return null;
+          },
+        });
+
+        expect(report.admitted).toHaveLength(2);
+        expect(readdirSync(outside)).toEqual([]);
+        expect(readFileSync(join(movedInbox, "b.md"), "utf8")).toBe("second\n");
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "refuses a symlinked memory/inbox and writes nothing through a destination symlink",
+    () => {
+      const row = primaryRow();
+      const outside = mkdtempSync(join(tmpdir(), "legacy-inbox-dest-link-"));
+      try {
+        const outsideFile = join(outside, "target.md");
+        writeFileSync(outsideFile, "untouched\n");
+        mkdirSync(join(row.system_root, "memory", "inbox"), { recursive: true });
+        symlinkSync(outsideFile, join(row.system_root, "memory", "inbox", "note.md"));
+        write(join(workspace, "engram", "inbox", "note.md"), "incoming\n");
+
+        const report = admitLegacyInboxContent(row, [row]);
+        expect(readFileSync(outsideFile, "utf8")).toBe("untouched\n");
+        expect(report.admitted).toHaveLength(1);
+        expect(report.admitted[0]?.to).toMatch(/note\.legacy-[a-f0-9]{8}\.md$/);
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+    },
+  );
 });

@@ -25,24 +25,30 @@
  * resolved Space never carries a stale finding.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
   constants,
-  copyFileSync,
-  existsSync,
+  futimesSync,
   linkSync,
   lstatSync,
-  mkdirSync,
+  openSync,
   readdirSync,
-  readFileSync,
-  realpathSync,
   renameSync,
-  rmSync,
-  utimesSync,
+  unlinkSync,
+  writeSync,
 } from "node:fs";
-import { basename, dirname, extname, join, relative, resolve } from "node:path";
+import { extname, join, relative, resolve } from "node:path";
 import { isSamePath, isWithin, relativeWithin } from "../canon/paths.js";
+import { MemorySpaceRefusal } from "../memory-space-registry/refusal.js";
+import { readOpenedSync } from "./memory-space-bounded-read.js";
+import { openSpaceFolder, openSpaceRoot, type SpaceFolder } from "./memory-space-contract-folder.js";
 import { writeSpaceFile } from "./memory-space-contract-write.js";
+import { descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
+import { openFileSync } from "./memory-space-open-step.js";
+import { openSafeExistingSync } from "./memory-space-safe-open.js";
+import { resolveSafeExistingPath } from "./memory-space-safe-path.js";
+import { readSafeExistingFile } from "./memory-space-safe-read.js";
 import type { MemorySystemRow } from "./memory-systems.js";
 
 /** The Space's record of which legacy originals were admitted, target-relative. */
@@ -80,6 +86,8 @@ const WORKSPACE_ROUTES: readonly LegacyInboxRoute[] = [
 
 export type LegacyInboxLocation = {
   route: string;
+  /** The boundary root (`system_root` or `workspace_path`) this route lives inside. */
+  base: string;
   directory: string;
   /** Where the operator finds it: relative to the Space's workspace when inside it. */
   display: string;
@@ -193,7 +201,7 @@ export function legacyInboxLocations(
     if (others.some((other) => isWithin(other.system_root, directory))) {
       continue;
     }
-    locations.push({ route: route.id, directory, display: displayPath(row, directory) });
+    locations.push({ route: route.id, base, directory, display: displayPath(row, directory) });
   }
   return locations;
 }
@@ -204,7 +212,18 @@ function ledgerFile(row: LegacyInboxRow): string {
 
 function readLedger(row: LegacyInboxRow): Ledger {
   try {
-    const parsed = JSON.parse(readFileSync(ledgerFile(row), "utf8")) as { entries?: unknown } | null;
+    const raw = readSafeExistingFile(
+      row.system_root,
+      ledgerFile(row),
+      "legacy_inbox_ledger_unsafe",
+      "legacy_inbox_ledger_unreadable",
+      undefined,
+      row.workspace_path,
+    );
+    if (raw === null) {
+      return { version: LEDGER_VERSION, entries: [] };
+    }
+    const parsed = JSON.parse(raw) as { entries?: unknown } | null;
     const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
     return {
       version: LEDGER_VERSION,
@@ -231,6 +250,7 @@ function readLedger(row: LegacyInboxRow): Ledger {
 function writeLedger(row: LegacyInboxRow, ledger: Ledger): void {
   writeSpaceFile({
     root: row.system_root,
+    workspaceRoot: row.workspace_path,
     file: LEGACY_INBOX_LEDGER_PATH,
     text: `${JSON.stringify(ledger, null, 2)}\n`,
   });
@@ -240,29 +260,43 @@ function ledgerKey(route: string, name: string, sha256: string): string {
   return `${route}\n${name}\n${sha256}`;
 }
 
-function sha256Of(file: string): string {
-  return createHash("sha256").update(readFileSync(file)).digest("hex");
+function sha256OfBytes(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** `<root>/memory/inbox` as ordinary directories inside the root, created when missing. */
-function ensureActiveInbox(row: LegacyInboxRow): string {
-  if (!isRealDirectory(row.system_root)) {
-    throw new Error("legacy_inbox_target_root_unavailable");
+const CREATE_NOFOLLOW_FLAGS =
+  constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
+
+function writeAll(fd: number, bytes: Buffer): void {
+  let written = 0;
+  while (written < bytes.length) {
+    written += writeSync(fd, bytes, written, bytes.length - written);
   }
-  let current = row.system_root;
-  for (const segment of ["memory", "inbox"]) {
-    current = join(current, segment);
-    if (!existsSync(current)) {
-      mkdirSync(current);
+}
+
+/**
+ * Open `<root>/memory/inbox` through descriptor-pinned Space folders
+ * (`openSpaceRoot` + `openSpaceFolder`), creating missing segments without
+ * following symlinks. On Linux the returned `SpaceFolder` holds an open
+ * directory descriptor, so a later symlink swap on `memory/inbox` cannot
+ * redirect temporary or published files outside the Space.
+ */
+function openActiveInbox(row: LegacyInboxRow): SpaceFolder {
+  let rootFolder: SpaceFolder | null = null;
+  try {
+    rootFolder = openSpaceRoot(row.system_root, row.workspace_path);
+    return openSpaceFolder(rootFolder, "memory/inbox");
+  } catch (error) {
+    if (error instanceof MemorySpaceRefusal) {
+      throw new Error("legacy_inbox_target_inbox_unsafe", { cause: error });
     }
-    if (!isRealDirectory(current)) {
-      throw new Error("legacy_inbox_target_inbox_unsafe");
+    if ((error as Error | undefined)?.message === "memory_space_folder_missing") {
+      throw new Error("legacy_inbox_target_root_unavailable", { cause: error });
     }
+    throw error;
+  } finally {
+    rootFolder?.close();
   }
-  if (!isWithin(realpathSync.native(row.system_root), realpathSync.native(current), { realpath: false })) {
-    throw new Error("legacy_inbox_target_inbox_unsafe");
-  }
-  return current;
 }
 
 function destinationNames(name: string, sha256: string): string[] {
@@ -271,42 +305,135 @@ function destinationNames(name: string, sha256: string): string[] {
   return [name, `${stem}.legacy-${sha256.slice(0, 8)}${extension}`];
 }
 
-/**
- * Publish a verified copy under `destination`, never over an existing file.
- * The copy is made under a dotfile name first (pending-work scans skip
- * dotfiles), checked against the source hash, then linked into place, so a
- * crash leaves at worst a stray temporary file and never a truncated note.
- */
-function publishVerifiedCopy(source: string, sha256: string, destination: string): "published" | "exists" {
-  const temp = join(dirname(destination), `.${basename(destination)}.admitting`);
-  rmSync(temp, { force: true });
+function entryExistsNoFollow(folder: SpaceFolder, name: string): boolean {
   try {
-    copyFileSync(source, temp, constants.COPYFILE_EXCL);
-    const stat = lstatSync(source);
-    utimesSync(temp, stat.atime, stat.mtime);
-    if (sha256Of(temp) !== sha256) {
-      throw new Error("legacy_inbox_copy_unverified");
-    }
-    try {
-      linkSync(temp, destination);
-      return "published";
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST" || existsSync(destination)) {
-        return "exists";
-      }
-      // A filesystem without hard links: the existence check above is the guard.
-      renameSync(temp, destination);
-      return "published";
-    }
-  } finally {
-    rmSync(temp, { force: true });
+    lstatSync(folder.at(name));
+    return true;
+  } catch {
+    return false;
   }
 }
 
-function sameContent(file: string, sha256: string): boolean {
+/**
+ * Read a legacy inbox source file safely without following symlinks, bounded
+ * to `LEGACY_INBOX_MAX_ADMIT_BYTES`, returning its bytes and timestamps.
+ */
+function readLegacySourceFile(
+  location: LegacyInboxLocation,
+  source: string,
+  workspacePath: string | null | undefined,
+): { bytes: Buffer; atime: Date; mtime: Date } {
+  const anchorRoot = isSamePath(location.base, workspacePath ?? "") ? undefined : workspacePath;
+  let opened;
+  if (descriptorWalkAvailable()) {
+    opened = openSafeExistingSync(
+      location.base,
+      source,
+      "file",
+      "legacy_inbox_source_unsafe",
+      "legacy_inbox_source_unreadable",
+      anchorRoot,
+    );
+  } else {
+    const physical = resolveSafeExistingPath(
+      location.base,
+      source,
+      "file",
+      "legacy_inbox_source_unsafe",
+      "legacy_inbox_source_unreadable",
+      anchorRoot,
+    );
+    if (!physical) {
+      throw new Error("legacy_inbox_source_missing");
+    }
+    const step = openFileSync(physical, "legacy_inbox_source_unsafe", "legacy_inbox_source_unreadable");
+    opened = step === "missing" ? null : step;
+  }
+  if (!opened || !opened.stats.isFile()) {
+    if (opened) {
+      closeSync(opened.fd);
+    }
+    throw new Error("legacy_inbox_source_unsafe");
+  }
+  const atime = opened.stats.atime;
+  const mtime = opened.stats.mtime;
+  const bytes = readOpenedSync(opened, "legacy_inbox_source_unreadable", LEGACY_INBOX_MAX_ADMIT_BYTES);
+  return { bytes, atime, mtime };
+}
+
+/**
+ * Publish a verified copy inside `inboxFolder` under `candidateName`, never
+ * over an existing file and never through a symlink. The copy is written to a
+ * unique dotfile via `O_CREAT | O_EXCL | O_NOFOLLOW` inside the pinned inbox
+ * folder, timestamped through its open descriptor, verified against `sha256`,
+ * and hard-linked into place through the same pinned folder.
+ */
+function publishVerifiedCopy(
+  inboxFolder: SpaceFolder,
+  location: LegacyInboxLocation,
+  source: string,
+  workspacePath: string | null | undefined,
+  sha256: string,
+  candidateName: string,
+): "published" | "exists" {
+  const { bytes, atime, mtime } = readLegacySourceFile(location, source, workspacePath);
+  if (sha256OfBytes(bytes) !== sha256) {
+    throw new Error("legacy_inbox_copy_unverified");
+  }
+  const tempName = `.${candidateName}.${randomUUID()}.admitting`;
+  const tempPath = inboxFolder.at(tempName);
+  const destinationPath = inboxFolder.at(candidateName);
+  let fd: number | null = null;
+  let tempCreated = false;
   try {
-    const stat = lstatSync(file);
-    return stat.isFile() && !stat.isSymbolicLink() && sha256Of(file) === sha256;
+    fd = openSync(tempPath, CREATE_NOFOLLOW_FLAGS);
+    tempCreated = true;
+    writeAll(fd, bytes);
+    futimesSync(fd, atime, mtime);
+    closeSync(fd);
+    fd = null;
+    try {
+      linkSync(tempPath, destinationPath);
+      return "published";
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST" || entryExistsNoFollow(inboxFolder, candidateName)) {
+        return "exists";
+      }
+      // A filesystem without hard links: the non-following existence check above is the guard.
+      renameSync(tempPath, destinationPath);
+      tempCreated = false;
+      return "published";
+    }
+  } finally {
+    if (fd !== null) {
+      closeSync(fd);
+    }
+    if (tempCreated) {
+      try {
+        unlinkSync(tempPath);
+      } catch {
+        // Already linked/renamed or removed.
+      }
+    }
+  }
+}
+
+function sameContent(inboxFolder: SpaceFolder, candidateName: string, sha256: string): boolean {
+  try {
+    const opened = openFileSync(
+      inboxFolder.at(candidateName),
+      "legacy_inbox_target_unsafe",
+      "legacy_inbox_target_unreadable",
+    );
+    if (opened === "missing") {
+      return false;
+    }
+    if (!opened.stats.isFile() || opened.stats.nlink > 1) {
+      closeSync(opened.fd);
+      return false;
+    }
+    const bytes = readOpenedSync(opened, "legacy_inbox_target_unreadable", LEGACY_INBOX_MAX_ADMIT_BYTES);
+    return sha256OfBytes(bytes) === sha256;
   } catch {
     return false;
   }
@@ -317,6 +444,7 @@ type WalkedEntry =
   | {
       kind: "file";
       route: string;
+      location: LegacyInboxLocation;
       name: string;
       shown: string;
       source: string;
@@ -325,7 +453,10 @@ type WalkedEntry =
     };
 
 /** Every non-dot entry of the Space's legacy inbox folders, hashed when admissible. */
-function walkLegacyInboxes(locations: readonly LegacyInboxLocation[]): WalkedEntry[] {
+function walkLegacyInboxes(
+  locations: readonly LegacyInboxLocation[],
+  workspacePath: string | null | undefined,
+): WalkedEntry[] {
   const walked: WalkedEntry[] = [];
   for (const location of locations) {
     let names: string[];
@@ -354,14 +485,16 @@ function walkLegacyInboxes(locations: readonly LegacyInboxLocation[]): WalkedEnt
           walked.push({ kind: "blocked", shown, why: "it is larger than 64 MiB" });
           continue;
         }
+        const { bytes } = readLegacySourceFile(location, source, workspacePath);
         walked.push({
           kind: "file",
           route: location.route,
+          location,
           name,
           shown,
           source,
-          size: stat.size,
-          sha256: sha256Of(source),
+          size: bytes.byteLength,
+          sha256: sha256OfBytes(bytes),
         });
       } catch {
         walked.push({ kind: "blocked", shown, why: "it could not be read" });
@@ -392,7 +525,7 @@ export function inspectLegacyInboxContent(
   const known = new Map(
     readLedger(row).entries.map((entry) => [ledgerKey(entry.route, entry.name, entry.sha256), entry]),
   );
-  for (const entry of walkLegacyInboxes(locations)) {
+  for (const entry of walkLegacyInboxes(locations, row.workspace_path)) {
     if (entry.kind === "blocked") {
       result.blocked.push({ path: entry.shown, why: entry.why });
       continue;
@@ -430,7 +563,8 @@ export function admitLegacyInboxContent(
   const ledger = readLedger(row);
   const known = new Map(ledger.entries.map((entry) => [ledgerKey(entry.route, entry.name, entry.sha256), entry]));
   let ledgerChanged = false;
-  let inbox: string | null = null;
+  let inboxFolder: SpaceFolder | null = null;
+  const inboxDisplayBase = join(row.system_root, "memory", "inbox");
   const record = (
     file: Extract<WalkedEntry, { kind: "file" }>,
     state: LedgerEntry["state"],
@@ -453,7 +587,7 @@ export function admitLegacyInboxContent(
   };
 
   try {
-    for (const file of walkLegacyInboxes(locations)) {
+    for (const file of walkLegacyInboxes(locations, row.workspace_path)) {
       if (file.kind === "blocked") {
         report.blocked.push({ path: file.shown, why: file.why });
         continue;
@@ -472,14 +606,21 @@ export function admitLegacyInboxContent(
         report.held.push({ path: file.shown, why: heldBecause });
         continue;
       }
-      inbox ??= ensureActiveInbox(row);
+      inboxFolder ??= openActiveInbox(row);
       let settled = false;
       for (const candidate of destinationNames(file.name, file.sha256)) {
-        const destination = join(inbox, candidate);
+        const destination = join(inboxDisplayBase, candidate);
         let outcome: "published" | "exists" = "exists";
-        if (!existsSync(destination)) {
+        if (!entryExistsNoFollow(inboxFolder, candidate)) {
           try {
-            outcome = publishVerifiedCopy(file.source, file.sha256, destination);
+            outcome = publishVerifiedCopy(
+              inboxFolder,
+              file.location,
+              file.source,
+              row.workspace_path,
+              file.sha256,
+              candidate,
+            );
           } catch {
             report.blocked.push({ path: file.shown, why: "its copy could not be written and verified" });
             settled = true;
@@ -496,7 +637,7 @@ export function admitLegacyInboxContent(
         // admitted before (by hand, or by a pass that stopped before its
         // ledger write): record it. Anything else is a different note that
         // happens to share the name, so try the next name.
-        if (sameContent(destination, file.sha256)) {
+        if (sameContent(inboxFolder, candidate, file.sha256)) {
           record(file, "admitted", destination);
           report.recorded += 1;
           settled = true;
@@ -508,6 +649,7 @@ export function admitLegacyInboxContent(
       }
     }
   } finally {
+    inboxFolder?.close();
     if (ledgerChanged) {
       writeLedger(row, ledger);
     }
