@@ -66,8 +66,9 @@ export function useSidebarSessions(
   const narrowed = filterKey !== "all:any";
   const unreadOnly = isUnreadOnlySidebarFilter(filter);
   const filterRequest = sidebarChatsListFilter(filter);
-  // Rows the server returned for an explicit kinds ask must not be hidden again here.
-  const rowVisible = sidebarRowVisibility(filterRequest.kinds);
+  const sortByOperator = filterRequest.participated === true;
+  // Rows the server returned for an explicit kinds ask or My chats must not be hidden again here.
+  const rowVisible = sidebarRowVisibility(filterRequest.kinds, filterRequest.participated);
   const scopeKey = !scopeReady
     ? "__pending__"
     : narrowed
@@ -136,6 +137,8 @@ export function useSidebarSessions(
   const awaitingListRef = useRef<Set<string>>(new Set());
   const filterKindsRef = useRef(filterRequest.kinds);
   filterKindsRef.current = filterRequest.kinds;
+  const filterParticipatedRef = useRef(sortByOperator);
+  filterParticipatedRef.current = sortByOperator;
 
   const hasAgents = agents.length > 0;
   const requestPrefetchFolders = useMemo(
@@ -252,10 +255,11 @@ export function useSidebarSessions(
           : []) as SessionIndexListRow[];
         const visible = (rows: SessionIndexListRow[]) =>
           rows.filter((r) => rowVisible(r.sessionKey, r.agentId, r.chatKind));
-        const refreshedHead = visible(recentRows).map(rowToSidebarSession);
+        const mapRow = (r: SessionIndexListRow) => rowToSidebarSession(r, { sortByOperator });
+        const refreshedHead = visible(recentRows).map(mapRow);
         const nextPinned = pinnedRows
           .filter((r) => isSidebarAgentVisible(r.sessionKey, r.agentId))
-          .map(rowToSidebarSession);
+          .map((r) => rowToSidebarSession(r));
         const membershipChanged = membershipChangedBeforeFetch;
         fetchedMembershipRevisionRef.current = folderMembershipRevision;
         const cachedScope = SIDEBAR_SCOPE_CACHE.get(scopeKey);
@@ -294,7 +298,7 @@ export function useSidebarSessions(
                       {
                         sessions: (page.sessions ?? [])
                           .filter((row) => rowVisible(row.sessionKey, row.agentId, row.chatKind))
-                          .map(rowToSidebarSession),
+                          .map(mapRow),
                         nextCursor: page.nextCursor ?? null,
                       },
                     ]]
@@ -400,7 +404,7 @@ export function useSidebarSessions(
       const payload = response.payload as SidebarChatPagePayload;
       const added = (payload.sessions ?? [])
         .filter((row) => rowVisible(row.sessionKey, row.agentId, row.chatKind))
-        .map(rowToSidebarSession);
+        .map((row) => rowToSidebarSession(row, { sortByOperator }));
       const current = sessionsRef.current;
       const known = new Set(current.map((row) => row.key));
       const nextSessions = [...current, ...added.filter((row) => !known.has(row.key))];
@@ -599,7 +603,7 @@ export function useSidebarSessions(
             scheduleStructural();
             return;
           }
-          applyFreshRow(rowToSidebarSession(row));
+          applyFreshRow(rowToSidebarSession(row, { sortByOperator: filterParticipatedRef.current }));
         },
         () => scheduleStructural(),
       );
@@ -640,6 +644,7 @@ export function useSidebarSessions(
     const verdict = sidebarIndexEventVerdict(event, {
       filterAgentId,
       kinds: filterKindsRef.current,
+      participated: filterParticipatedRef.current,
       isLoaded,
       isKnownOutOfScope: (sessionKey) => {
         const at = outOfScopeRef.current.keys.get(sessionKey);
@@ -650,6 +655,13 @@ export function useSidebarSessions(
       },
       patchedLocally,
     });
+    if (
+      event.type === "session_index.updated" &&
+      event.payload?.action === "operator_message" &&
+      event.entityId
+    ) {
+      outOfScopeRef.current.keys.delete(event.entityId);
+    }
     switch (verdict.kind) {
       case "structural":
         scheduleStructural();
