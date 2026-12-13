@@ -578,7 +578,7 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // Without these, an LLM trying to "run my flow" falls back to ad-hoc
   // shell or misuses Player One's `runtime` built-in (which is for
   // process management, not RPC calls).
-  tools.registerTool((ctx) => createFlowRunsStartToolV4(ctx?.sessionKey));
+  tools.registerTool((ctx) => createFlowRunsStartToolV4(ctx?.sessionKey, ctx?.runId));
   tools.registerTool(() => createFlowRunsGetToolV4());
   tools.registerTool(() => createFlowDescribeToolV4());
   // flow_step — the llm-stepped shape: walk a flow step by step inline, the
