@@ -129,7 +129,10 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
   }
 
   return {
-    handleRequest: createRoute(ports, store),
+    handleRequest: createRoute(ports, store, {
+      peerConcurrency: options.peerConcurrency,
+      globalConcurrency: options.globalConcurrency,
+    }),
     offer: (p: Parameters<typeof offerFiles>[2]) => offerFiles(ports, store, p, options.allowLoopbackHttp),
     async accept(p: {
       fromPeerId: string;

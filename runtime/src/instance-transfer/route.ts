@@ -7,7 +7,14 @@ import {
   unsatisfiedContentRange,
 } from "../gateway/player-one-http/byte-range.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { LIMITS, ROUTE_PREFIX, TransferError, type TransferRefusalToken } from "./contract.js";
+import {
+  INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV,
+  INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV,
+  LIMITS,
+  ROUTE_PREFIX,
+  TransferError,
+  type TransferRefusalToken,
+} from "./contract.js";
 import { logRefusal, observe } from "./observation.js";
 import type { InstanceTransferPorts } from "./ports.js";
 import { applyReceipt, parseReceipt } from "./receipt.js";
@@ -43,7 +50,36 @@ export function stopServing(db: DatabaseSync, setId: string, reason: "revoked" |
   }
 }
 
-export function createRoute(ports: InstanceTransferPorts, store: TransferStore) {
+function resolveConcurrencyLimit(option: number | undefined, envName: string, fallback: number): number {
+  if (typeof option === "number" && Number.isSafeInteger(option) && option >= 1) {
+    return option;
+  }
+  const raw = process.env[envName]?.trim();
+  if (raw && /^[1-9][0-9]*$/.test(raw)) {
+    const parsed = Number(raw);
+    if (Number.isSafeInteger(parsed) && parsed >= 1) {
+      return parsed;
+    }
+  }
+  return fallback;
+}
+
+export type TransferRouteLimits = {
+  peerConcurrency?: number;
+  globalConcurrency?: number;
+};
+
+export function createRoute(ports: InstanceTransferPorts, store: TransferStore, limits?: TransferRouteLimits) {
+  const peerConcurrency = resolveConcurrencyLimit(
+    limits?.peerConcurrency,
+    INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV,
+    LIMITS.peerConcurrency,
+  );
+  const globalConcurrency = resolveConcurrencyLimit(
+    limits?.globalConcurrency,
+    INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV,
+    LIMITS.globalConcurrency,
+  );
   const activeBySet = new Map<string, number>();
   const activeByPeer = new Map<string, number>();
   let activeGlobal = 0;
@@ -179,8 +215,8 @@ export function createRoute(ports: InstanceTransferPorts, store: TransferStore) 
       }
       if (
         (activeBySet.get(setId) ?? 0) >= LIMITS.concurrency ||
-        (activeByPeer.get(peerId) ?? 0) >= LIMITS.peerConcurrency ||
-        activeGlobal >= LIMITS.globalConcurrency
+        (activeByPeer.get(peerId) ?? 0) >= peerConcurrency ||
+        activeGlobal >= globalConcurrency
       ) {
         res.setHeader("retry-after", "1");
         refuse("busy", 429, false);

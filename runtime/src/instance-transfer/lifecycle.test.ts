@@ -2,7 +2,11 @@ import { randomBytes } from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { LIMITS } from "./contract.js";
+import {
+  INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV,
+  INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV,
+  LIMITS,
+} from "./contract.js";
 import { Partials } from "./partials.js";
 import { accept, offer, pair, PURPOSE, signed, testPeer } from "./transfer.test-helpers.js";
 const cleanups: Array<() => Promise<void>> = [];
@@ -150,6 +154,113 @@ it("caps serving concurrency globally across multiple peers and releases slots c
   const after = await signed(extraPeer, sender, extraUrl);
   expect(after.status).toBe(200);
   expect(await after.text()).toBe("bytes");
+});
+
+it("honours operator env overrides for per-peer and global concurrency caps and ignores invalid values", async () => {
+  const previousPeer = process.env[INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV];
+  const previousGlobal = process.env[INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV];
+  try {
+    // Raising per-peer concurrency above the default lets one peer hold more concurrent serves across sets.
+    process.env[INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV] = "10";
+    delete process.env[INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV];
+    const raised = await setup();
+    const sets = [
+      await offer(raised.a, raised.b, { f0: "bytes" }),
+      await offer(raised.a, raised.b, { f1: "bytes" }),
+      await offer(raised.a, raised.b, { f2: "bytes" }),
+    ];
+    let releaseRaised: () => void = () => {};
+    const raisedGate = new Promise<void>((resolve) => {
+      releaseRaised = resolve;
+    });
+    let enteredRaised = 0;
+    const openRaised = raised.a.ports.openSource.bind(raised.a.ports);
+    raised.a.ports.openSource = async (ref) => {
+      enteredRaised++;
+      await raisedGate;
+      return openRaised(ref);
+    };
+    const raisedRequests = Array.from({ length: 10 }, (_, index) => {
+      const target = sets[Math.floor(index / LIMITS.concurrency)];
+      return signed(raised.b, raised.a, target.manifestUrl.replace("manifest", "f/0"));
+    });
+    try {
+      await vi.waitFor(() => expect(enteredRaised).toBe(10));
+      const eleventh = await signed(raised.b, raised.a, sets[2].manifestUrl.replace("manifest", "f/0"));
+      expect(eleventh.status).toBe(429);
+      expect(await eleventh.json()).toEqual({ error: "busy" });
+    } finally {
+      releaseRaised();
+      for (const response of await Promise.all(raisedRequests)) {
+        await response.body?.cancel();
+      }
+    }
+
+    // Adjusting global concurrency via env caps total serves across distinct peers.
+    delete process.env[INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV];
+    process.env[INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV] = "2";
+    const hmacBytes = randomBytes(32);
+    const addresses = new Map<string, string>();
+    const sender = await testPeer("sender-env", hmacBytes, addresses);
+    const peerA = await testPeer("peer-env-a", hmacBytes, addresses);
+    const peerB = await testPeer("peer-env-b", hmacBytes, addresses);
+    const peerC = await testPeer("peer-env-c", hmacBytes, addresses);
+    cleanups.push(
+      () => sender.close(),
+      () => peerA.close(),
+      () => peerB.close(),
+      () => peerC.close(),
+    );
+    const offerA = await offer(sender, peerA, { a: "bytes" });
+    const offerB = await offer(sender, peerB, { b: "bytes" });
+    const offerC = await offer(sender, peerC, { c: "bytes" });
+    let releaseGlobal: () => void = () => {};
+    const globalGate = new Promise<void>((resolve) => {
+      releaseGlobal = resolve;
+    });
+    let enteredGlobal = 0;
+    const openGlobal = sender.ports.openSource.bind(sender.ports);
+    sender.ports.openSource = async (ref) => {
+      enteredGlobal++;
+      await globalGate;
+      return openGlobal(ref);
+    };
+    const globalRequests = [
+      signed(peerA, sender, offerA.manifestUrl.replace("manifest", "f/0")),
+      signed(peerB, sender, offerB.manifestUrl.replace("manifest", "f/0")),
+    ];
+    try {
+      await vi.waitFor(() => expect(enteredGlobal).toBe(2));
+      const third = await signed(peerC, sender, offerC.manifestUrl.replace("manifest", "f/0"));
+      expect(third.status).toBe(429);
+      expect(await third.json()).toEqual({ error: "busy" });
+    } finally {
+      releaseGlobal();
+      for (const response of await Promise.all(globalRequests)) {
+        await response.body?.cancel();
+      }
+    }
+
+    // Invalid / non-positive env values fall back safely to defaults (never locking out transfers).
+    process.env[INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV] = "0";
+    process.env[INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV] = "not-a-number";
+    const fallback = await setup();
+    const fallbackOffer = await offer(fallback.a, fallback.b, { ok: "bytes" });
+    const res = await signed(fallback.b, fallback.a, fallbackOffer.manifestUrl.replace("manifest", "f/0"));
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("bytes");
+  } finally {
+    if (previousPeer === undefined) {
+      delete process.env[INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV];
+    } else {
+      process.env[INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV] = previousPeer;
+    }
+    if (previousGlobal === undefined) {
+      delete process.env[INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV];
+    } else {
+      process.env[INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV] = previousGlobal;
+    }
+  }
 });
 it("preserves completed transfers when cancellation is requested later", async () => {
   const { a, b } = await setup();

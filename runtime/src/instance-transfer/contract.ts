@@ -31,6 +31,9 @@ export const LIMITS = {
   stalePartialMs: 7 * 24 * 60 * 60_000,
 } as const;
 
+export const INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV = "PLAYER_ONE_INSTANCE_TRANSFER_PEER_CONCURRENCY";
+export const INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV = "PLAYER_ONE_INSTANCE_TRANSFER_GLOBAL_CONCURRENCY";
+
 export const REFUSALS = [
   "invalid_offer",
   "invalid_manifest",
