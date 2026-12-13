@@ -985,7 +985,11 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
   });
 
   it("recovers on the same candidate during continueAgentRun after Connection error., ECONNRESET, and premature stream drop", async () => {
-    for (const errorMessage of ["Connection error.", "connect ECONNRESET", "Anthropic stream ended before message_stop"]) {
+    for (const errorMessage of [
+      "Connection error.",
+      "connect ECONNRESET",
+      "Anthropic stream ended before message_stop",
+    ]) {
       let callCount = 0;
       const baseStreamFn = vi.fn<StreamFn>(() => {
         callCount += 1;
@@ -1031,7 +1035,7 @@ describe("bounded retries across layers with real Pi AgentSession", () => {
       onRetry,
     });
 
-    const stream = wrapped(model, { messages: [] } as never, {});
+    const stream = await wrapped(model, { messages: [] } as never, {});
     const result = await stream.result();
     expect(result.stopReason).toBe("error");
     expect(baseFn).toHaveBeenCalledTimes(1);

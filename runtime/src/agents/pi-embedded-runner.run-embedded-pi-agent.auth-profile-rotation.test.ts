@@ -1021,8 +1021,12 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeAuthStore(agentDir);
       runEmbeddedAttemptMock
-        .mockResolvedValueOnce(makeAttempt({ promptError: Object.assign(new Error("408 Request timed out."), { status: 408 }) }))
-        .mockResolvedValueOnce(makeAttempt({ promptError: Object.assign(new Error("408 Request timed out."), { status: 408 }) }))
+        .mockResolvedValueOnce(
+          makeAttempt({ promptError: Object.assign(new Error("408 Request timed out."), { status: 408 }) }),
+        )
+        .mockResolvedValueOnce(
+          makeAttempt({ promptError: Object.assign(new Error("408 Request timed out."), { status: 408 }) }),
+        )
         .mockResolvedValueOnce(
           makeAttempt({
             assistantTexts: ["ok-on-p2"],
