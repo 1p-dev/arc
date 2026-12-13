@@ -244,7 +244,13 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
         ),
         input.teamChat,
       ) as unknown as Record<string, unknown>);
-  const outcome = await manager.steerTurn({ cfg: input.cfg, sessionKey, text: harnessText, row });
+  const outcome = await manager.steerTurn({
+    cfg: input.cfg,
+    sessionKey,
+    text: harnessText,
+    row,
+    ...(input.systemEntry ? { doNotCutToolCalls: true } : {}),
+  });
   if (outcome === "injected") {
     // A teammate's message the turn read counts on its chain, as a steer into an embedded run does (`steering.ts`).
     const chain =

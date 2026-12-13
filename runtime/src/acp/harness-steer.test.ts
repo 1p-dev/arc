@@ -204,8 +204,10 @@ describe("steerIntoHarnessTurn", () => {
       sessionKey: string;
       text: string;
       row: Record<string, unknown>;
+      doNotCutToolCalls?: boolean;
     };
     expect(call.sessionKey).toBe(HARNESS);
+    expect(call.doNotCutToolCalls).toBeUndefined();
     expect(call.text).toBe("Current time: test\n\nalso check the tests");
     expect(call.row).toMatchObject({
       role: "user",
@@ -350,7 +352,9 @@ describe("steerIntoHarnessTurn", () => {
     const call = hoisted.steerTurn.mock.calls[0]?.[0] as {
       text: string;
       row: Record<string, unknown>;
+      doNotCutToolCalls?: boolean;
     };
+    expect(call.doNotCutToolCalls).toBe(true);
     expect(call.text).toContain("[System notice from Arc (run-result). Not the operator, and not your manager.]");
     expect(call.text).toContain("it passed (tsgo, on runner-a)");
     expect(call.row).toMatchObject({
