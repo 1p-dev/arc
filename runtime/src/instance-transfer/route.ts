@@ -44,7 +44,9 @@ export function stopServing(db: DatabaseSync, setId: string, reason: "revoked" |
 }
 
 export function createRoute(ports: InstanceTransferPorts, store: TransferStore) {
-  const active = new Map<string, number>();
+  const activeBySet = new Map<string, number>();
+  const activeByPeer = new Map<string, number>();
+  let activeGlobal = 0;
   const buckets = new Map<string, Bucket>();
   const now = ports.now ?? Date.now;
   const serving = servingFor(store.db);
@@ -175,12 +177,18 @@ export function createRoute(ports: InstanceTransferPorts, store: TransferStore) 
         refuse("content_changed", 409);
         return true;
       }
-      if ((active.get(setId) ?? 0) >= LIMITS.concurrency) {
+      if (
+        (activeBySet.get(setId) ?? 0) >= LIMITS.concurrency ||
+        (activeByPeer.get(peerId) ?? 0) >= LIMITS.peerConcurrency ||
+        activeGlobal >= LIMITS.globalConcurrency
+      ) {
         res.setHeader("retry-after", "1");
         refuse("busy", 429, false);
         return true;
       }
-      active.set(setId, (active.get(setId) ?? 0) + 1);
+      activeBySet.set(setId, (activeBySet.get(setId) ?? 0) + 1);
+      activeByPeer.set(peerId, (activeByPeer.get(peerId) ?? 0) + 1);
+      activeGlobal += 1;
       // Registered before the row is read again: a revocation or cancellation committed after
       // that read finds this response here and stops it, one committed before it refuses it.
       const stop = new AbortController();
@@ -263,12 +271,19 @@ export function createRoute(ports: InstanceTransferPorts, store: TransferStore) 
         if (streams.size === 0 && serving.get(setId) === streams) {
           serving.delete(setId);
         }
-        const count = (active.get(setId) ?? 1) - 1;
-        if (count) {
-          active.set(setId, count);
+        const setCount = (activeBySet.get(setId) ?? 1) - 1;
+        if (setCount > 0) {
+          activeBySet.set(setId, setCount);
         } else {
-          active.delete(setId);
+          activeBySet.delete(setId);
         }
+        const peerCount = (activeByPeer.get(peerId) ?? 1) - 1;
+        if (peerCount > 0) {
+          activeByPeer.set(peerId, peerCount);
+        } else {
+          activeByPeer.delete(peerId);
+        }
+        activeGlobal = Math.max(0, activeGlobal - 1);
       }
       return true;
     } catch {

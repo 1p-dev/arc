@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { LIMITS } from "./contract.js";
 import { Partials } from "./partials.js";
-import { accept, offer, pair, PURPOSE, signed } from "./transfer.test-helpers.js";
+import { accept, offer, pair, PURPOSE, signed, testPeer } from "./transfer.test-helpers.js";
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).toReversed()) {
@@ -44,6 +44,112 @@ it("caps serving concurrency per set", async () => {
       await response.body?.cancel();
     }
   }
+});
+
+it("caps serving concurrency per peer across multiple sets without charging the refusal bucket", async () => {
+  const { a, b } = await setup();
+  const setsNeeded = Math.ceil(LIMITS.peerConcurrency / LIMITS.concurrency) + 1;
+  const offers = [];
+  for (let i = 0; i < setsNeeded; i++) {
+    offers.push(await offer(a, b, { [`file-${i}`]: "bytes" }));
+  }
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let entered = 0;
+  const open = a.ports.openSource.bind(a.ports);
+  a.ports.openSource = async (ref) => {
+    entered++;
+    await gate;
+    return open(ref);
+  };
+  const requests = Array.from({ length: LIMITS.peerConcurrency }, (_, index) => {
+    const target = offers[Math.floor(index / LIMITS.concurrency)];
+    return signed(b, a, target.manifestUrl.replace("manifest", "f/0"));
+  });
+  try {
+    await vi.waitFor(() => expect(entered).toBe(LIMITS.peerConcurrency));
+    // A fresh set for the same peer is under its per-set cap (0 < 4) but hits the per-peer cap.
+    const extraSet = offers.at(-1)!;
+    const busy = await signed(b, a, extraSet.manifestUrl.replace("manifest", "f/0"));
+    expect(busy.status).toBe(429);
+    expect(busy.headers.get("retry-after")).toBe("1");
+    expect(await busy.json()).toEqual({ error: "busy" });
+  } finally {
+    release();
+    for (const response of await Promise.all(requests)) {
+      await response.body?.cancel();
+    }
+  }
+  // Once the in-flight serves finish, the per-peer counter is back to zero.
+  const after = await signed(b, a, offers.at(-1)!.manifestUrl.replace("manifest", "f/0"));
+  expect(after.status).toBe(200);
+  expect(await after.text()).toBe("bytes");
+});
+
+it("caps serving concurrency globally across multiple peers and releases slots cleanly", async () => {
+  const hmacBytes = randomBytes(32);
+  const addresses = new Map<string, string>();
+  const sender = await testPeer("sender", hmacBytes, addresses);
+  cleanups.push(() => sender.close());
+  const peersNeeded = Math.ceil(LIMITS.globalConcurrency / LIMITS.peerConcurrency) + 1;
+  const peers = [];
+  for (let i = 0; i < peersNeeded; i++) {
+    const peer = await testPeer(`peer-${i}`, hmacBytes, addresses);
+    cleanups.push(() => peer.close());
+    peers.push(peer);
+  }
+  const setsPerPeer = Math.ceil(LIMITS.peerConcurrency / LIMITS.concurrency);
+  const peerOffers = await Promise.all(
+    peers.map(async (peer, peerIndex) => {
+      const list = [];
+      for (let s = 0; s < setsPerPeer; s++) {
+        list.push(await offer(sender, peer, { [`p${peerIndex}-s${s}`]: "bytes" }));
+      }
+      return list;
+    }),
+  );
+
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let entered = 0;
+  const open = sender.ports.openSource.bind(sender.ports);
+  sender.ports.openSource = async (ref) => {
+    entered++;
+    await gate;
+    return open(ref);
+  };
+
+  const requests = Array.from({ length: LIMITS.globalConcurrency }, (_, index) => {
+    const peerIndex = Math.floor(index / LIMITS.peerConcurrency);
+    const inPeer = index % LIMITS.peerConcurrency;
+    const setIndex = Math.floor(inPeer / LIMITS.concurrency);
+    const target = peerOffers[peerIndex][setIndex];
+    return signed(peers[peerIndex], sender, target.manifestUrl.replace("manifest", "f/0"));
+  });
+
+  const extraPeer = peers.at(-1)!;
+  const extraUrl = peerOffers.at(-1)![0].manifestUrl.replace("manifest", "f/0");
+  try {
+    await vi.waitFor(() => expect(entered).toBe(LIMITS.globalConcurrency), { timeout: 10_000 });
+    // A brand-new peer with zero active serves hits the global concurrency cap.
+    const busy = await signed(extraPeer, sender, extraUrl);
+    expect(busy.status).toBe(429);
+    expect(busy.headers.get("retry-after")).toBe("1");
+    expect(await busy.json()).toEqual({ error: "busy" });
+  } finally {
+    release();
+    for (const response of await Promise.all(requests)) {
+      await response.body?.cancel();
+    }
+  }
+  // Once in-flight serves finish, the previously refused peer succeeds cleanly.
+  const after = await signed(extraPeer, sender, extraUrl);
+  expect(after.status).toBe(200);
+  expect(await after.text()).toBe("bytes");
 });
 it("preserves completed transfers when cancellation is requested later", async () => {
   const { a, b } = await setup();

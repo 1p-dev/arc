@@ -7,6 +7,8 @@ export const LIMITS = {
   fileBytes: 1_000_000_000,
   chunkBytes: 1024 * 1024,
   concurrency: 4,
+  peerConcurrency: 8,
+  globalConcurrency: 32,
   ttlMs: 12 * 60 * 60_000,
   attempts: 5,
   backoffMs: 1_000,
