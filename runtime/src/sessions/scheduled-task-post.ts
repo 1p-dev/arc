@@ -1,4 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { withContentHeader } from "../agents/content-blocks.js";
+import { SYSTEM_ENTRY_WIRE_STAMP } from "../agents/system-message-context.js";
+import { wrapExternalContent } from "../security/external-content.js";
 
 /**
  * The transcript mark on an agent row that a scheduled task posted into the
@@ -13,14 +16,23 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
  * landing after a restart as the reply to the message the restart cut off.
  *
  * On the model wire (`prepareScheduledTaskPostsForModel`), these rows are
- * projected as labelled user-role context (never system-role, never the
- * assistant's own prior reply) because an isolated job may quote external
- * content, while the on-disk assistant row stays untouched for the UI.
+ * projected as fenced, labelled user-role context (never system-role, never the
+ * assistant's own prior reply, and never merged with adjacent user or system
+ * rows) because an isolated job may quote external content, while the on-disk
+ * assistant row stays untouched for the UI.
  *
  * The `playerOne` prefix is the on-disk transcript-metadata vocabulary
  * (`playerOneSystem`, `playerOneAppendedWithoutRun`).
  */
 export const SCHEDULED_TASK_POST_FIELD = "playerOneScheduledTask";
+
+/**
+ * Wire-only stamp set on a scheduled-task post once projected for the model.
+ * Kept as a plain string key (never a Symbol) so it survives `structuredClone`
+ * across context transforms and keeps the projected row out of
+ * `mergeConsecutiveUserMessages`, live and on replay.
+ */
+export const SCHEDULED_TASK_POST_WIRE_STAMP = "playerOneScheduledTaskPost";
 
 export type ScheduledTaskPostRecord = {
   jobId?: string;
@@ -30,16 +42,29 @@ export type ScheduledTaskPostRecord = {
 };
 
 function cleanString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const normalized = value.replace(/[\r\n]+/g, " ").trim();
+  return normalized || undefined;
 }
 
-/** True when `message` is a row a scheduled task posted into its chat. */
+/** True when `message` is a persisted row a scheduled task posted into its chat. */
 export function isScheduledTaskPost(message: unknown): boolean {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return false;
   }
   const mark = (message as Record<string, unknown>)[SCHEDULED_TASK_POST_FIELD];
   return Boolean(mark) && typeof mark === "object" && !Array.isArray(mark);
+}
+
+/** True when `message` is a scheduled-task post, persisted or projected for the model. */
+export function isScheduledTaskPostMessage(message: unknown): boolean {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return false;
+  }
+  const raw = message as Record<string, unknown>;
+  return raw[SCHEDULED_TASK_POST_WIRE_STAMP] === true || isScheduledTaskPost(raw);
 }
 
 /** Read the structured scheduled-task post metadata when present. */
@@ -60,6 +85,16 @@ export function readScheduledTaskPostRecord(value: unknown): ScheduledTaskPostRe
   };
 }
 
+function scheduledTaskSender(record: ScheduledTaskPostRecord): string {
+  if (record.jobName) {
+    return record.jobId ? `Scheduled task "${record.jobName}" (job ${record.jobId})` : `Scheduled task "${record.jobName}"`;
+  }
+  if (record.jobId) {
+    return `Scheduled task (job ${record.jobId})`;
+  }
+  return "Scheduled task";
+}
+
 /** The provenance header the model reads above a scheduled-task post. */
 export function scheduledTaskPostHeader(record: ScheduledTaskPostRecord): string {
   const parts: string[] = ["Scheduled task output"];
@@ -75,35 +110,47 @@ export function scheduledTaskPostHeader(record: ScheduledTaskPostRecord): string
   return `[${parts.join(" · ")}]`;
 }
 
-function withHeader(content: unknown, header: string): unknown[] {
-  const blocks = Array.isArray(content)
-    ? [...content]
-    : typeof content === "string"
-      ? [{ type: "text", text: content }]
-      : [];
-  const textIndex = blocks.findIndex(
-    (block) =>
-      !!block &&
+function wrapScheduledTaskBody(content: unknown, record: ScheduledTaskPostRecord): unknown[] {
+  const sender = scheduledTaskSender(record);
+  const fenceText = (text: string) =>
+    // Without its warning the wrapper opens on an empty line; the fence starts at its marker.
+    wrapExternalContent(text, {
+      source: "unknown",
+      sender,
+      includeWarning: false,
+    }).trimStart();
+
+  if (typeof content === "string") {
+    return [{ type: "text", text: fenceText(content) }];
+  }
+  if (!Array.isArray(content)) {
+    return [];
+  }
+  return content.map((block) => {
+    if (
+      block &&
       typeof block === "object" &&
       (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string",
-  );
-  if (textIndex === -1) {
-    return [{ type: "text", text: header }, ...blocks];
-  }
-  const block = blocks[textIndex] as { text: string };
-  blocks[textIndex] = { ...block, text: `${header}\n${block.text}` };
-  return blocks;
+      typeof (block as { text?: unknown }).text === "string"
+    ) {
+      return {
+        ...(block as Record<string, unknown>),
+        text: fenceText((block as { text: string }).text),
+      };
+    }
+    return block;
+  });
 }
 
 /**
  * The model's copy of scheduled-task posts delivered into a chat (`delivery.mode: "chat"`).
  *
  * Runs on history before turn validation, mirroring `prepareRemoteLiveVoiceMessagesForModel`:
- * converts `playerOneScheduledTask` assistant rows into labelled `role: "user"` context
- * (never stamped as system context, so Anthropic system-role promotion does not elevate
- * external content the job may have quoted). Persisted transcript rows and UI display are
- * untouched. A history with no scheduled-task posts is returned as the same array.
+ * converts `playerOneScheduledTask` assistant rows into fenced, labelled `role: "user"`
+ * context carrying `SCHEDULED_TASK_POST_WIRE_STAMP` (never `SYSTEM_ENTRY_WIRE_STAMP`), so
+ * turn validation keeps them separate from adjacent owner turns and stamped system entries.
+ * Persisted transcript rows and UI display are untouched. A history with no scheduled-task
+ * posts is returned as the same array.
  */
 export function prepareScheduledTaskPostsForModel(messages: AgentMessage[]): AgentMessage[] {
   let out: AgentMessage[] | undefined;
@@ -115,6 +162,8 @@ export function prepareScheduledTaskPostsForModel(messages: AgentMessage[]): Age
     const record = readScheduledTaskPostRecord(raw[SCHEDULED_TASK_POST_FIELD]) ?? {};
     const next: Record<string, unknown> = { ...raw };
     delete next[SCHEDULED_TASK_POST_FIELD];
+    delete next[SYSTEM_ENTRY_WIRE_STAMP];
+    next[SCHEDULED_TASK_POST_WIRE_STAMP] = true;
     if (raw.role === "assistant") {
       delete next.api;
       delete next.provider;
@@ -125,7 +174,7 @@ export function prepareScheduledTaskPostsForModel(messages: AgentMessage[]): Age
       next.role = "user";
     }
     if (raw.role === "assistant" || raw.role === "user") {
-      next.content = withHeader(raw.content, scheduledTaskPostHeader(record));
+      next.content = withContentHeader(wrapScheduledTaskBody(raw.content, record), scheduledTaskPostHeader(record));
     }
     out ??= messages.slice();
     out[index] = next as unknown as AgentMessage;

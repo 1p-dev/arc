@@ -27,6 +27,7 @@
  */
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { withContentHeader } from "../agents/content-blocks.js";
 import { providerDisplayName } from "../agents/providers/provider-issue.js";
 import { loadSkill } from "../sessions/session-skill-state.js";
 
@@ -111,27 +112,6 @@ export function remoteLiveVoiceLineHeader(record: RemoteLiveVoiceRecord): string
   return `[Remote live voice · ${speaker}${record.spokenAt ? ` · ${record.spokenAt}` : ""}]`;
 }
 
-function withHeader(content: unknown, header: string): unknown[] {
-  const blocks = Array.isArray(content)
-    ? [...content]
-    : typeof content === "string"
-      ? [{ type: "text", text: content }]
-      : [];
-  const textIndex = blocks.findIndex(
-    (block) =>
-      !!block &&
-      typeof block === "object" &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string",
-  );
-  if (textIndex === -1) {
-    return [{ type: "text", text: header }, ...blocks];
-  }
-  const block = blocks[textIndex] as { text: string };
-  blocks[textIndex] = { ...block, text: `${header}\n${block.text}` };
-  return blocks;
-}
-
 /**
  * The model's copy of a chat's remote live voice lines.
  *
@@ -162,7 +142,7 @@ export function prepareRemoteLiveVoiceMessagesForModel(messages: AgentMessage[])
         delete next.errorMessage;
         next.role = "user";
       }
-      next.content = withHeader(raw.content, remoteLiveVoiceLineHeader(record));
+      next.content = withContentHeader(raw.content, remoteLiveVoiceLineHeader(record));
     }
     out ??= messages.slice();
     out[index] = next as unknown as AgentMessage;
