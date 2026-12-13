@@ -296,6 +296,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             conversationId: typeof event.conversationId === "string" ? event.conversationId : "",
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+            isGroup: event?.isGroup === true,
           });
           return { handled: true };
         }
@@ -380,13 +381,26 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             }
           } else if (result.matched) {
             const asked = opGetRequest(result.requestId);
+            const inboundConversationId = typeof event.conversationId === "string" ? event.conversationId : "";
+            const inboundAccountId = typeof event.accountId === "string" ? event.accountId : undefined;
+            const verifiedOperatorDm =
+              channelCanAnswerOperator &&
+              !senderUnverified &&
+              event?.isGroup !== true &&
+              Boolean(inboundConversationId) &&
+              opIsConfiguredTarget({
+                channel,
+                accountId: inboundAccountId,
+                conversationId: inboundConversationId,
+              });
             const outcome = await opRespondToRequest({
               requestId: result.requestId,
               // "2", or a choice's exact text, picks that choice.
               answer: resolveOperatorChoiceAnswer(asked?.options, result.answer, asked?.recommendation),
               via: channel,
+              ...(verifiedOperatorDm ? { answeredAsOperator: true as const } : {}),
               from: {
-                conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+                conversationId: inboundConversationId || undefined,
                 senderId: result.senderRef ?? (typeof event.senderId === "string" ? event.senderId : undefined),
                 ...(replySessionKey ? { sessionKey: replySessionKey } : {}),
               },
@@ -668,6 +682,7 @@ async function pressOperatorChoice(api: PlayerOnePluginApi, press: CoreButtonPre
     conversationId: press.conversationId,
     accountId: press.accountId,
     senderId: press.senderId,
+    isGroup: press.isGroup === true,
   });
   if (outcome.kind === "ignored") {
     return;
@@ -770,6 +785,7 @@ async function answerOperatorChoice(params: {
   conversationId: string;
   accountId: string | undefined;
   senderId: string | undefined;
+  isGroup?: boolean;
 }): Promise<OperatorChoicePress> {
   const { api, channel, choice, conversationId, accountId } = params;
   if (!conversationId || !opIsConfiguredTarget({ channel, accountId, conversationId })) {
@@ -790,10 +806,12 @@ async function answerOperatorChoice(params: {
   if (option === undefined) {
     return { kind: "ignored" };
   }
+  const verifiedOperatorDm = channelCanAnswerAsOperator(channel) && params.isGroup === false;
   const outcome = await opRespondToRequest({
     requestId: request.id,
     answer: option,
     via: channel,
+    ...(verifiedOperatorDm ? { answeredAsOperator: true as const } : {}),
     from: {
       conversationId,
       ...(params.senderId ? { senderId: params.senderId } : {}),

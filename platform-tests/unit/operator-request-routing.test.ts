@@ -306,17 +306,15 @@ describe("the operator's own answer carries the operator's origin into the askin
     });
   });
 
-  it("an answer not marked as the operator's carries none: a channel reply, a coding tool, the app without the mark", async () => {
+  it("an answer not marked as the operator's carries an explicit outside origin: a channel reply, a coding tool, the app without the mark", async () => {
     install();
     for (const via of ["telegram", "mcp", "in-app"]) {
       const requestId = await ask();
       await respondToOperatorRequest({ requestId, answer: "yes", via });
     }
     expect(delivered).toHaveLength(3);
-    for (const one of delivered) {
-      expect(one.input.origin).toBeUndefined();
-      expect(operatorRequestTurnInput(one.input).origin).toBeUndefined();
-    }
+    expect(delivered.map((one) => one.input.origin)).toEqual(["contact", "api", "api"]);
+    expect(delivered.map((one) => operatorRequestTurnInput(one.input).origin)).toEqual(["contact", "api", "api"]);
   });
 
   it("a late second answer, marked as the operator's, delivers nothing: the first answer stands", async () => {
@@ -333,7 +331,7 @@ describe("the operator's own answer carries the operator's origin into the askin
 
     expect(second).toMatchObject({ ok: false, error: "already_answered" });
     expect(delivered).toHaveLength(1);
-    expect(delivered[0].input.origin).toBeUndefined();
+    expect(delivered[0].input.origin).toBe("contact");
   });
 
   it("an expired question, answered by the operator after its deadline, delivers no stamped answer", async () => {
@@ -351,7 +349,7 @@ describe("the operator's own answer carries the operator's origin into the askin
     expect(delivered.filter((one) => one.input.origin === "operator")).toEqual([]);
   });
 
-  it("an answer an agent passes on with operator_answer carries none", async () => {
+  it("an answer an agent passes on with operator_answer carries an explicit outside origin", async () => {
     const conversation = "agent:main:telegram:direct";
     setOperatorOutboundSender(async () => ({ ok: true, messageId: "m-9", conversationId: "c-1", sessionKey: conversation }));
     install();
@@ -360,7 +358,7 @@ describe("the operator's own answer carries the operator's origin into the askin
     await createOperatorAnswerTool(conversation).execute("id", { requestId, answer: "yes" });
 
     expect(delivered).toHaveLength(1);
-    expect(delivered[0].input.origin).toBeUndefined();
+    expect(delivered[0].input.origin).toBe("contact");
   });
 });
 
