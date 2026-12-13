@@ -181,4 +181,30 @@ describe("CDP isolated-world sticky secret tracker", () => {
       { backendNodeId: 99, executionContextId: 20 },
     ]);
   });
+
+  it("fails closed and never falls back to main-world DOM.resolveNode when every isolated context fails", async () => {
+    const calls: Array<{ method: string; params?: Record<string, unknown> }> = [];
+    const send = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, params });
+      if (method === "DOM.resolveNode") {
+        throw new Error("Node not in isolated context");
+      }
+      return {};
+    });
+
+    const masked = await maskAriaNodesViaCdp(
+      send,
+      [{ ref: "ax1", role: "textbox", name: "Note", value: "could-be-secret", backendDOMNodeId: 99, depth: 1 }],
+      { executionContextIds: [10, 20] },
+    );
+
+    expect(masked[0]?.value).toBe("[masked]");
+    const resolveCalls = calls.filter((c) => c.method === "DOM.resolveNode");
+    expect(resolveCalls.map((c) => c.params)).toEqual([
+      { backendNodeId: 99, executionContextId: 10 },
+      { backendNodeId: 99, executionContextId: 20 },
+    ]);
+    expect(resolveCalls.every((c) => typeof c.params?.executionContextId === "number")).toBe(true);
+    expect(calls.some((c) => c.method === "Runtime.callFunctionOn")).toBe(false);
+  });
 });
