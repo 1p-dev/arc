@@ -673,6 +673,21 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "CREATE TABLE IF NOT EXISTS arc_divisions, from the one migration owner at boot.",
   },
+  "player-one-db/session-operator-last-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "CREATE TABLE IF NOT EXISTS session_operator_last, indexes and triggers, from the one migration owner at boot (T-1212).",
+  },
+  "sidebar/operator-participation.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "per-operator last-written timestamp upsert (session_operator_last) goes through runPlayerOneDbWrite; one-time __owner__ adoption on first primary-admin connect is short and bounded (T-1212).",
+  },
+  "sidebar/operator-participation-backfill.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "one-shot resumable background backfill commits bounded 50-row batches through runPlayerOneDbWrite off the event loop; initial boot seed is a single fast statement (T-1212).",
+  },
   "sessions/arc-division-names.ts": {
     store: "1p.db",
     route: "sync",

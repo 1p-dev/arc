@@ -459,7 +459,7 @@ describe("the sidebar cog menu", () => {
     fireEvent.click(screen.getByLabelText(/^Filter chats/));
     await screen.findByRole("radio", { name: "Lead" });
 
-    for (const label of ["Lead", "Helpers", "Scheduled runs", "Flow runs", "API chats", "All"]) {
+    for (const label of ["My chats", "Lead", "Helpers", "Scheduled runs", "Flow runs", "API chats", "All"]) {
       expect(screen.getByRole("radio", { name: label })).toBeTruthy();
     }
     // All means no filtering at all, so the Status axis is inert, not hidden.
@@ -588,7 +588,7 @@ describe("the sidebar cog menu", () => {
     fireEvent.click(screen.getByLabelText(/^Filter chats/));
     const chats = await screen.findByRole("radiogroup", { name: "Chats" });
     const radios = Array.from(chats.querySelectorAll<HTMLElement>('[role="radio"]'));
-    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, -1, 0, -1, -1, -1]);
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, -1, -1, 0, -1, -1, -1]);
 
     const scheduled = screen.getByRole("radio", { name: "Scheduled runs" });
     scheduled.focus();
@@ -597,11 +597,11 @@ describe("the sidebar cog menu", () => {
     fireEvent.keyDown(document.activeElement!, { key: "End" });
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: "All" }));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Lead" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "My chats" }));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: "All" }));
     fireEvent.keyDown(document.activeElement!, { key: "Home" });
-    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Lead" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "My chats" }));
     expect(onChange).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("radio", { name: "Unread" }));

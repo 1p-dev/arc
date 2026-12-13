@@ -118,20 +118,28 @@ export type SessionIndexListRow = {
   unreadAgentCount?: number;
   kind: string | null; model: string | null; lastText: string | null;
   lastTextAt: string | null; updatedAt: string; createdAt: string;
+  /** When the requesting operator last wrote in this chat (My chats mode). */
+  lastOperatorAt?: string | null;
   /** The catalogue's classification; `helper` exactly when the row is below a lead. */
   chatKind?: string | null;
   /** Absent on every chat no other instance is in. */
   room?: "shared" | "team" | null;
 };
-export function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
+export function rowToSidebarSession(
+  r: SessionIndexListRow,
+  options?: { sortByOperator?: boolean },
+): SidebarSession {
   const unreadAgentCount = Math.max(0, Number(r.unreadAgentCount ?? 0));
+  const sortSource = options?.sortByOperator && r.lastOperatorAt
+    ? r.lastOperatorAt
+    : (r.lastTextAt ?? r.updatedAt);
   return {
     key: r.sessionKey,
     sessionId: r.sessionId ?? undefined,
     kind: r.kind ?? "direct",
     label: r.title ?? undefined,
     lastMessagePreview: r.lastText ?? undefined,
-    updatedAt: r.lastTextAt ? new Date(r.lastTextAt).getTime() : r.updatedAt ? new Date(r.updatedAt).getTime() : null,
+    updatedAt: sortSource ? new Date(sortSource).getTime() : null,
     model: r.model ?? undefined,
     agentId: r.agentId ?? undefined,
     projectId: r.projectId,
