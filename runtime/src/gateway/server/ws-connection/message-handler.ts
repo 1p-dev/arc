@@ -399,10 +399,9 @@ export function attachGatewayWsMessageHandler(params: {
           } else {
             // Operator-reported symptom: a 30-60 second burst of these
             // failures (every ~1s, ~45 retries) sometimes lands immediately
-            // after a long compaction completes -- diagnosed at engram/inbox/
-            // 2026-06-04-post-compaction-ws-handshake-spam.md. The existing
-            // connection survives; these are ADDITIONAL connections from
-            // the same browser whose first frame isn't a valid req frame
+            // after a long compaction completes (observed 2026-06-04). The
+            // existing connection survives; these are ADDITIONAL connections
+            // from the same browser whose first frame isn't a valid req frame
             // at all (so we don't reach the "invalid connect params" branch
             // above). Root cause not yet pinned -- candidates: a service
             // worker / second tab opening its own WS; a reconnect-after-

@@ -12,7 +12,7 @@
  * On a paired computer (`reach` set) the agent's reach reaches the harness too, as its definition says (decisions 16
  * and 17: on this instance reach does not apply, since its container has no sandbox), and Claude Code reads only the
  * project's settings there: a person's own `~/.claude/settings.json` `env` outranks the session's environment, and
- * sent its requests elsewhere (2026-11-18, `engram/inbox/2026-11-18-harness-on-a-paired-computer.md`).
+ * previously sent its requests elsewhere (`docs/technical/subsystems/coding-harness.md`).
  */
 
 import { harnessFolderReachSettings, harnessReachModeApplies } from "../../agents/harness-permissions/index.js";
