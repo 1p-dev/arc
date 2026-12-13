@@ -727,6 +727,25 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, INTER_SESSION_NOT_STATED));
       return;
     }
+    // AND A TEAM-CHAT RECORD: only the runtime's own dispatch (durable queue or
+    // plugin runtime carrying `allowMessageOrigin`) can vouch for teamChat
+    // attribution, and `remoteAuthor` inside it requires `allowRemoteAuthorAttribution`.
+    if (request.teamChat !== undefined && !resolveAllowMessageOriginFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "teamChat attribution is not authorized for this caller."),
+      );
+      return;
+    }
+    if (request.teamChat?.record?.remoteAuthor !== undefined && !resolveAllowRemoteAuthorFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "remote author attribution is not authorized for this caller."),
+      );
+      return;
+    }
     // AND EVERYTHING ELSE: a caller the runtime does not vouch for states an external user's provenance, with its
     // session, channel and tool, or none (T-inside-rule). Any other kind (the runtime's own entry, a peer's) or field
     // is the runtime's to stamp.
