@@ -296,8 +296,8 @@ export const accountTestHandlers: GatewayRequestHandlers = {
                   if (!baseUrl) {
                     return undefined;
                   }
-                  // Core decides ownership before resolving any account key so a curated
-                  // or bundled provider's apiKey can never reach a non-bundled hook.
+                  // Core decides ownership before resolving any account key so a curated,
+                  // bundled, or operator provider's apiKey can never reach an untrusted hook.
                   const probeScope = resolveRouterPluginScopeForCapability({
                     provider: id,
                     capability: "probeRouterCapabilities",
@@ -306,9 +306,11 @@ export const accountTestHandlers: GatewayRequestHandlers = {
                   if (!probeScope || probeScope.pluginIds.length === 0) {
                     return undefined;
                   }
+                  const hasTrustedProbeOwner =
+                    probeScope.bundledIds.length > 0 || (probeScope.operatorIds?.length ?? 0) > 0;
                   if (
                     (probeScope.bundledOnly || curatedProviderFileId(id) !== undefined) &&
-                    probeScope.bundledIds.length === 0
+                    !hasTrustedProbeOwner
                   ) {
                     return undefined;
                   }

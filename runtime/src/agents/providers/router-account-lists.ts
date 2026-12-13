@@ -3,7 +3,7 @@ import { playerOneStatePath } from "../../canon/paths.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { writeJsonAtomic } from "../../infra/json-files.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { BUNDLED_PLUGIN_METADATA } from "../../plugins/bundled-plugin-metadata.js";
+import { bundledProviderDeclaresPerKeyRouterDiscovery } from "./router-discovery-bundled.js";
 import type { DiscoveredRouterModelRaw } from "./router-provider.types.js";
 
 /**
@@ -232,36 +232,17 @@ export function providerAccountListsModel(
   );
 }
 
-function bundledDeclaresPerKeyRouterDiscovery(providerId: string): boolean {
-  const target = normalizeProviderKey(providerId);
-  if (!target) {
-    return false;
-  }
-  for (const entry of BUNDLED_PLUGIN_METADATA) {
-    for (const [manifestProvider, caps] of Object.entries(entry.manifest.providerRouter ?? {})) {
-      if (
-        normalizeProviderKey(manifestProvider) === target &&
-        caps?.perKeyModels === true &&
-        caps?.enrichDiscoveredModels === true
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 /**
- * Leaf/boot-safe check for whether a bundled per-key router currently has an active live model list replacing its
- * fallback catalogue rows: checks static bundled manifest metadata (no plugin registry or config load) and persisted
- * per-account lists. False before the first fetch.
+ * Leaf/boot-safe check for whether a bundled or operator per-key router currently has an active live model list
+ * replacing its fallback catalogue rows: checks static bundled and operator manifest metadata (no plugin registry or
+ * config load) and persisted per-account lists. False before the first fetch.
  */
 export function bundledProviderHasActivePerKeyModelList(providerId: string, profileIds?: ReadonlySet<string>): boolean {
   const key = normalizeProviderKey(providerId);
   if (!key) {
     return false;
   }
-  return bundledDeclaresPerKeyRouterDiscovery(key) && hasProviderAccountModelLists(key, profileIds);
+  return bundledProviderDeclaresPerKeyRouterDiscovery(key) && hasProviderAccountModelLists(key, profileIds);
 }
 
 /**
