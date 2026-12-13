@@ -6,7 +6,7 @@
  * at any size a picture is stored at.
  */
 
-type Sharp = typeof import("sharp")["default"];
+type Sharp = (typeof import("sharp"))["default"];
 
 /** The square the picture is drawn on, and the box the mark is drawn in at its centre. */
 export const HARNESS_PICTURE_EDGE = 1024;

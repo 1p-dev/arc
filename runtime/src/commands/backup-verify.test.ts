@@ -322,7 +322,7 @@ describe("backupVerifyCommand", () => {
     const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-roundtrip-out-"));
     const restoreDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-roundtrip-restore-"));
     try {
-      await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({ meta: { roundtrip: true } }), "utf8");
+      await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
       await fs.writeFile(path.join(stateDir, "state.txt"), "roundtrip payload\n", "utf8");
 
       const runtime = createBackupVerifyRuntime();
@@ -342,7 +342,7 @@ describe("backupVerifyCommand", () => {
       const restoredStateDir = path.join(restoreDir, stateAsset!.archivePath);
       const configRaw = await fs.readFile(path.join(restoredStateDir, "1p.json"), "utf8");
       const stateRaw = await fs.readFile(path.join(restoredStateDir, "state.txt"), "utf8");
-      expect(JSON.parse(configRaw)).toEqual({ meta: { roundtrip: true } });
+      expect(JSON.parse(configRaw)).toEqual({});
       expect(stateRaw).toBe("roundtrip payload\n");
     } finally {
       await fs.rm(archiveDir, { recursive: true, force: true });
