@@ -116,6 +116,8 @@ export type LiveSessionDeps = {
   nudge?: HarnessNudgeDeliver;
   /** Whether a session belongs to an arc (for the periodic drift reminder); omitted means not in an arc. */
   isInArc?: (sessionKey: string) => boolean | Promise<boolean>;
+  /** Identity-only connected repository names (`owner/repo`) for resolving bare R2 repo paths off `heard()`. */
+  readConnectedRepos?: () => readonly string[] | Promise<readonly string[]>;
   /** Where a turn the harness starts on its own is recorded (`own-turn.ts`); none records nothing. */
   ownTurns?: HarnessOwnTurnRecorder;
   /**
@@ -240,6 +242,7 @@ export class HarnessLiveSession {
           initialDrift: () => this.contextFill.readDriftState(),
           persistDrift: (state, options) => this.contextFill.recordDriftState(state, options),
           readSearchedRepos: () => this.contextFill.readSearchedRepos(),
+          ...(deps.readConnectedRepos ? { readConnectedRepos: deps.readConnectedRepos } : {}),
         })
       : undefined;
     this.ownTurns = new HarnessOwnTurns({

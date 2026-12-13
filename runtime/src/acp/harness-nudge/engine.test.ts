@@ -20,7 +20,7 @@ vi.mock("../../logging/subsystem.js", async (importOriginal) => {
 });
 
 const { HARNESSES } = await import("../../canon/harnesses/index.js");
-const { ACTED_WITHIN_CALLS, HarnessNudges } = await import("./engine.js");
+const { ACTED_WITHIN_CALLS, createCachedConnectedReposReader, HarnessNudges } = await import("./engine.js");
 const { HUNT_AFTER_CALLS } = await import("./observer.js");
 type HarnessNudge = import("./engine.js").HarnessNudge;
 type AcpSteerOutcome = import("../runtime/types.js").AcpSteerOutcome;
@@ -370,6 +370,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
   function r2Engine(options?: {
     harness?: keyof typeof HARNESSES;
     readSearchedRepos?: () => readonly string[];
+    readConnectedRepos?: () => readonly string[] | Promise<readonly string[]>;
     inArc?: boolean;
   }) {
     const sent: HarnessNudge[] = [];
@@ -382,6 +383,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       callsInFlight: () => 0,
       settle: async () => {},
       ...(options?.readSearchedRepos ? { readSearchedRepos: options.readSearchedRepos } : {}),
+      ...(options?.readConnectedRepos ? { readConnectedRepos: options.readConnectedRepos } : {}),
       ...(options?.inArc ? { isInArc: async () => true } : {}),
     });
     return { nudges, sent, harness };
@@ -396,7 +398,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       kind: "other",
       rawInput: { query: "start", repos: ["1p-dev/arc"] },
     });
-    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
+    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
     await nudges.atSeam();
     expect(sent).toEqual([]);
 
@@ -413,8 +415,8 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
         "[System notice from Arc (repo-memory-nudge). Not the operator, and not your manager.] You're working in Acme.Orders.Coop but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme.Orders.Coop\"].",
     });
 
-    // A second git call on the same repo does not nudge again in this generation.
-    nudges.heard(call("git -C ~/repos/Acme.Orders.Coop log -5", "execute"));
+    // A second git code-read call on the same repo does not nudge again in this generation.
+    nudges.heard(call("git -C ~/repos/Acme.Orders.Coop log -p -2", "execute"));
     await nudges.atSeam();
     expect(sent).toHaveLength(1);
 
@@ -428,9 +430,9 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     });
     expect(hoisted.logs.at(-1)).toBe(`evt=harness-nudge-acted rule=R2 session=${KEY} acted=yes calls=1`);
 
-    // Compaction clears searched repos so touching 1p-dev/arc again fires R2.
+    // Compaction clears searched repos so touching 1p-dev/arc code again fires R2.
     nudges.heard({ sessionUpdate: "tool_call", toolCallId: "c1", title: "Compact conversation", kind: "think" });
-    nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    nudges.heard(call("gh pr diff 1265 -R 1p-dev/arc", "execute"));
     await nudges.atSeam();
     expect(sent.map((n) => n.rule)).toEqual(["R2", "R2"]);
     expect(sent[1]?.chatText).toContain("1p-dev/arc");
@@ -446,15 +448,15 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     await nudges.atSeam();
     expect(readSearchedRepos).not.toHaveBeenCalled();
 
-    // Git call on 1p-dev/arc triggers the fallback once in generation 0, absorbs 1p-dev/arc, and suppresses R2.
-    nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    // Code-reading gh call on 1p-dev/arc triggers the fallback once in generation 0, absorbs 1p-dev/arc, and suppresses R2.
+    nudges.heard(call("gh pr diff 1265 -R 1p-dev/arc", "execute"));
     expect(readSearchedRepos).not.toHaveBeenCalled();
     await nudges.atSeam();
     expect(readSearchedRepos).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([]);
 
     // Subsequent calls on 1p-dev/arc are already in the observer's set and don't call the fallback again.
-    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 status", "execute"));
+    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
     await nudges.atSeam();
     expect(readSearchedRepos).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([]);
@@ -468,7 +470,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       kind: "other",
       rawInput: { action: "named_sources" },
     });
-    nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    nudges.heard(call("gh pr diff 1265 -R 1p-dev/arc", "execute"));
     await nudges.atSeam();
     expect(readSearchedRepos).toHaveBeenCalledTimes(1);
     expect(sent.map((n) => n.rule)).toEqual(["R2"]);
@@ -486,7 +488,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
         sources: ["fold-community://host.example.com/00000000-0000-4000-8000-000000000000"],
       },
     });
-    nudges.heard(call("gh pr view 1265 -R 1p-dev/arc", "execute"));
+    nudges.heard(call("gh pr diff 1265 -R 1p-dev/arc", "execute"));
     await nudges.atSeam();
     expect(readSearchedRepos).toHaveBeenCalledTimes(2);
     expect(sent).toHaveLength(1);
@@ -532,7 +534,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       "Acme.Status.Global",
     ];
     for (const repo of repos) {
-      nudges.heard(call(`git -C ~/repos/${repo} status`, "execute"));
+      nudges.heard(call(`git -C ~/repos/${repo} diff`, "execute"));
       await nudges.atSeam();
     }
     expect(sent).toHaveLength(8);
@@ -541,5 +543,213 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       expect(sent[i]?.chatText).toContain(repos[i]);
     }
     expect(sent.some((n) => n.chatText.includes("Acme.Status.Global"))).toBe(false);
+  });
+
+  it("stays silent in gen 0 on real worktree, git -C, gh -R, and PowerShell shapes after searching, and names canonical owner/name after compaction", async () => {
+    const { nudges, sent } = r2Engine({ harness: "antigravity" });
+    nudges.heard({ sessionUpdate: "usage_update", used: 513_827, size: 1_048_576 });
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "agy-s1",
+      title: "MCP Tool context_search",
+      kind: "execute",
+      rawInput: JSON.stringify({
+        ServerName: "player-one",
+        ToolName: "context_search",
+        Arguments: {
+          query: "cliproxy confirm and backend data",
+          repos: ["1p-dev/arc", "Acme-Org/Acme.Shops.Coop", "Acme-Org/Acme.Finder"],
+        },
+      }),
+    });
+
+    // Real shapes from mai logs (agy-pc 914ec972/951eeb92 + agy-local bf684c53): zero nudges in gen 0.
+    nudges.heard(
+      call(
+        'cd /home/operator/git/1p/arc/.worktrees/T-1212-cliproxy-confirm && git grep -n "cliproxy" runtime/src/',
+        "execute",
+      ),
+    );
+    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212-welcome-before-router-save diff", "execute"));
+    nudges.heard(call("gh pr diff 1274 -R 1p-dev/arc", "execute"));
+    nudges.heard(
+      call(
+        'git -C repos\\Acme.Shops.Coop show origin/main:docs/technical.md; git -C repos\\Acme.Finder grep -n "RequestLogging" origin/main -- src/',
+        "execute",
+      ),
+    );
+    await nudges.atSeam();
+    expect(sent).toEqual([]);
+
+    // Internal agy compaction (usage drop 513k -> 26k): R2 re-arms once per repo and names canonical owner/repo.
+    nudges.heard({ sessionUpdate: "usage_update", used: 26_717, size: 1_048_576 });
+    nudges.heard(
+      call(
+        'cd /home/operator/git/1p/arc/.worktrees/T-1212-cliproxy-confirm && git grep -n "cliproxy" runtime/src/',
+        "execute",
+      ),
+    );
+    await nudges.atSeam();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.chatText).toBe(
+      "You're working in 1p-dev/arc but haven't searched its memory in this context. Search it first: context_search with repos: [\"1p-dev/arc\"].",
+    );
+
+    // Real PowerShell shape post-compaction: both bare repos resolve to canonical Acme-Org/<repo>.
+    nudges.heard(
+      call(
+        "$repos = @('local-app','Acme.Shops.Coop','Acme.Finder')\nforeach ($r in $repos) { git -C \"repos\\$r\" rev-parse --short origin/main }\ngit -C repos\\Acme.Shops.Coop show origin/main:docs/technical.md\ngit -C repos\\Acme.Finder grep -n \"LogDebug\" origin/main -- src/",
+        "execute",
+      ),
+    );
+    await nudges.atSeam();
+    await nudges.atSeam();
+    expect(sent.map((n) => n.chatText)).toEqual([
+      "You're working in 1p-dev/arc but haven't searched its memory in this context. Search it first: context_search with repos: [\"1p-dev/arc\"].",
+      "You're working in Acme-Org/Acme.Shops.Coop but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme-Org/Acme.Shops.Coop\"].",
+      "You're working in Acme-Org/Acme.Finder but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme-Org/Acme.Finder\"].",
+    ]);
+  });
+
+  it("resolves bare worktree and PowerShell paths from connected repos off heard(), leaves ambiguous bare unresolved, and falls back on error", async () => {
+    const readConnectedRepos = vi.fn(async () => [
+      "1p-dev/arc",
+      "Acme-Org/Acme.Shops.Coop",
+      "1p-dev/fold",
+      "other-org/fold",
+    ]);
+    const { nudges, sent } = r2Engine({ harness: "antigravity", readConnectedRepos });
+
+    // Never called on heard().
+    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    nudges.heard(call("Push-Location C:\\repos\\Acme.Shops.Coop; git diff", "execute"));
+    nudges.heard(call("git -C ~/repos/fold diff", "execute"));
+    expect(readConnectedRepos).not.toHaveBeenCalled();
+
+    // Seam 1..3: connected repos resolve unambiguous bare names (identity-only, never marks searched) and keep fold bare.
+    await nudges.atSeam();
+    await nudges.atSeam();
+    await nudges.atSeam();
+    expect(sent.map((n) => n.chatText)).toEqual([
+      "You're working in 1p-dev/arc but haven't searched its memory in this context. Search it first: context_search with repos: [\"1p-dev/arc\"].",
+      "You're working in Acme-Org/Acme.Shops.Coop but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme-Org/Acme.Shops.Coop\"].",
+      "You're working in fold but haven't searched its memory in this context. Search it first: context_search with repos: [\"fold\"].",
+    ]);
+
+    // A failure reading connected repos falls back cleanly to bare-name behaviour without crashing.
+    const failing = r2Engine({
+      harness: "antigravity",
+      readConnectedRepos: async () => {
+        throw new Error("registry unavailable");
+      },
+    });
+    failing.nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    await failing.nudges.atSeam();
+    expect(failing.sent).toHaveLength(1);
+    expect(failing.sent[0]?.chatText).toBe(
+      "You're working in arc but haven't searched its memory in this context. Search it first: context_search with repos: [\"arc\"].",
+    );
+  });
+
+  it("does not nudge on metadata commands or local-arc queue reads, and nudges on code reads/file reads in clones", async () => {
+    const readConnectedRepos = vi.fn(async () => [
+      "1p-dev/arc",
+      "Acme-Org/Acme.Orders",
+      "Acme-Org/Acme.Orders.Coop",
+      "Acme-Org/local-platform",
+    ]);
+    const { nudges, sent } = r2Engine({ harness: "antigravity", readConnectedRepos });
+
+    // Real 2c77b29d metadata sweep + local-arc queue show: zero nudges.
+    nudges.heard(
+      call(
+        [
+          "git -C repos\\local-arc fetch origin",
+          "git -C repos\\local-arc show origin/main:example-division-0a1b2c3d4e5f/tasks/T-1212-example-queue.md > scratch\\T-1212.md",
+          "gh pr list --repo Acme-Org/Acme.Orders.Coop --state open --limit 10",
+          "gh pr list --repo Acme-Org/Acme.Orders --state open --limit 10",
+        ].join("\n"),
+        "execute",
+      ),
+    );
+    nudges.heard(call("git -C repos\\local-platform fetch origin --quiet", "execute"));
+    nudges.heard(call("git -C repos\\local-platform ls-tree -r --name-only origin/main", "execute"));
+    nudges.heard(call("git -C repos\\local-platform status", "execute"));
+    nudges.heard(call("git -C repos\\local-platform branch -a", "execute"));
+    nudges.heard(call("git -C repos\\local-platform remote -v", "execute"));
+    nudges.heard(call("git -C repos\\local-platform ls-remote origin", "execute"));
+    await nudges.atSeam();
+    expect(sent).toEqual([]);
+
+    // Real 83730aab code read (git grep in local-platform) MUST nudge with canonical Acme-Org/local-platform.
+    nudges.heard(
+      call(
+        'git -C repos\\local-platform grep -n "status\\|result\\|last" origin/main -- backup/local-backup.sh',
+        "execute",
+      ),
+    );
+    await nudges.atSeam();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.chatText).toBe(
+      "You're working in Acme-Org/local-platform but haven't searched its memory in this context. Search it first: context_search with repos: [\"Acme-Org/local-platform\"].",
+    );
+
+    // Direct file read in a worktree (cat or ACP kind: "read") also nudges with canonical 1p-dev/arc.
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "read-arc-1",
+      title: "File ../../../git/1p/arc/.worktrees/T-1212/runtime/src/acp/harness-nudge/repo-signals.ts",
+      kind: "read",
+      rawInput: JSON.stringify({
+        Path: "/home/operator/git/1p/arc/.worktrees/T-1212/runtime/src/acp/harness-nudge/repo-signals.ts",
+      }),
+    });
+    await nudges.atSeam();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.chatText).toBe(
+      "You're working in 1p-dev/arc but haven't searched its memory in this context. Search it first: context_search with repos: [\"1p-dev/arc\"].",
+    );
+  });
+
+  it("uses stored searchedRepos identity-only after compaction for a bare path without suppressing re-arming", async () => {
+    const readSearchedRepos = vi.fn(() => ["1p-dev/arc"]);
+    const { nudges, sent } = r2Engine({ harness: "antigravity", readSearchedRepos });
+    // Simulate a restarted session that compacts before any search in the new generation.
+    nudges.heard({ sessionUpdate: "usage_update", used: 400_000, size: 1_048_576 });
+    nudges.heard({ sessionUpdate: "usage_update", used: 30_000, size: 1_048_576 });
+    nudges.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    await nudges.atSeam();
+    expect(readSearchedRepos).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.chatText).toBe(
+      "You're working in 1p-dev/arc but haven't searched its memory in this context. Search it first: context_search with repos: [\"1p-dev/arc\"].",
+    );
+  });
+
+  it("caches connected repository names with a short TTL and never caches failures", async () => {
+    let now = 1_000;
+    let shouldFail = false;
+    const rawRead = vi.fn(() => {
+      if (shouldFail) {
+        throw new Error("db locked");
+      }
+      return ["1p-dev/arc"];
+    });
+    const read = createCachedConnectedReposReader(rawRead, { ttlMs: 30_000, now: () => now });
+
+    expect(await read()).toEqual(["1p-dev/arc"]);
+    now += 15_000;
+    expect(await read()).toEqual(["1p-dev/arc"]);
+    expect(rawRead).toHaveBeenCalledTimes(1);
+
+    // After TTL expires, refreshes; a failure is not cached so the next call recovers.
+    now += 20_000;
+    shouldFail = true;
+    await expect(read()).rejects.toThrow("db locked");
+    expect(rawRead).toHaveBeenCalledTimes(2);
+
+    shouldFail = false;
+    expect(await read()).toEqual(["1p-dev/arc"]);
+    expect(rawRead).toHaveBeenCalledTimes(3);
   });
 });
