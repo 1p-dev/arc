@@ -36,6 +36,7 @@ import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import { buildA2aOpenCard } from "./card.js";
 import {
   A2A_OPEN_CONVERSATION_WINDOW_MS,
+  A2A_OPEN_PUBLICATION_SEND_WINDOW_MS,
   a2aOpenConversationBucket,
   a2aOpenConversationKeysForTests,
   a2aOpenFloodGuardFor,
@@ -792,5 +793,167 @@ describe("new conversations an hour from one address (public endpoint review, N8
     clock += A2A_OPEN_CONVERSATION_WINDOW_MS + 60_000;
     await accepted({}, "198.51.100.200");
     expect(a2aOpenConversationKeysForTests()).toBe(1);
+  });
+});
+
+describe("IPv6 /64 bucketing and per-publication caps (S1-15)", () => {
+  it("buckets IPv6 sends by /64 so rotating interface ids share one minute allowance", async () => {
+    await open();
+    const first = await accepted({}, "2001:db8:0:1::1");
+    for (let sent = 2; sent <= A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS; sent += 1) {
+      await accepted({ contextId: first.contextId }, `2001:db8:0:1::${sent.toString(16)}`);
+    }
+    // Same /64 with a fresh interface id (and uppercase/zone form) hits the same cap.
+    expect((await refusedPolitely({ contextId: first.contextId }, "2001:DB8:0:0001:ffff::99")).reason).toBe(
+      "too_many_messages",
+    );
+    expect((await refusedPolitely({ contextId: first.contextId }, "2001:db8:0:1::abcd%eth0")).reason).toBe(
+      "too_many_messages",
+    );
+    // A different /64 is unaffected.
+    await accepted({}, "2001:db8:0:2::1");
+  });
+
+  it("buckets IPv6 concurrent streams by /64 and frees the slot when the stream ends", async () => {
+    await open();
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { concurrentStreamsPerAddress: 1 },
+    });
+    let release: () => void = () => {};
+    settle = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const held = handler().sendMessageStream(request(), contextFrom("2001:db8:0:1::a"));
+    expect((await firstFrame(held)).task).toBeTruthy();
+    const waiting = held.next();
+
+    // Rotating to another interface id inside the same /64 is refused.
+    const samePrefix = await firstFrame(
+      handler().sendMessageStream(request(), contextFrom("2001:db8:0:1:ffff:ffff:ffff:ffff")),
+    );
+    expect((samePrefix.message as { metadata?: Record<string, unknown> }).metadata?.reason).toBe("too_many_streams");
+
+    // Another /64 gets its own stream slot.
+    const otherPrefix = handler().sendMessageStream(request(), contextFrom("2001:db8:0:2::a"));
+    expect((await firstFrame(otherPrefix)).task).toBeTruthy();
+
+    release();
+    await waiting;
+    for await (const _frame of held) {
+      // Drained to release the /64 slot.
+    }
+    for await (const _frame of otherPrefix) {
+      // Drained.
+    }
+
+    const afterRelease = handler().sendMessageStream(request(), contextFrom("2001:db8:0:1::b"));
+    expect((await firstFrame(afterRelease)).task).toBeTruthy();
+    for await (const _frame of afterRelease) {
+      // Drained.
+    }
+  });
+
+  it("enforces the per-publication turnsPerMinute cap across distinct addresses without spending on refusals", async () => {
+    await open();
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { turnsPerMinute: 3 },
+    });
+    const first = await accepted({}, "203.0.113.1");
+    await fireRefusals(first);
+    await accepted({}, "203.0.113.2");
+    await accepted({}, "203.0.113.3");
+
+    const deliveredBefore = delivered.length;
+    // A fourth distinct address hits the publication cap.
+    const refused = await refusedPolitely({}, "203.0.113.4");
+    expect(refused.reason).toBe("too_many_messages");
+    // Checked before id lookup so an unknown id gets the same answer (no oracle).
+    expect((await refusedPolitely({ contextId: mintA2aOpenVisitorId().id }, "203.0.113.5")).reason).toBe(
+      "too_many_messages",
+    );
+    expect(delivered).toHaveLength(deliveredBefore);
+
+    // Still capped just before the minute elapses; open again once the window rolls.
+    clock += A2A_OPEN_PUBLICATION_SEND_WINDOW_MS - 1;
+    expect((await refusedPolitely({}, "203.0.113.6")).reason).toBe("too_many_messages");
+    clock += 1;
+    await accepted({}, "203.0.113.6");
+  });
+
+  it("enforces the per-publication concurrentStreams cap across distinct addresses without leaking address slots", async () => {
+    await open();
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { concurrentStreamsPerAddress: 1, concurrentStreams: 2 },
+    });
+    let releaseFirst: () => void = () => {};
+    let releaseSecond: () => void = () => {};
+    let streamCount = 0;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const customHandler = createA2aOpenRequestHandler({
+      sdk,
+      card: () => buildA2aOpenCard({ endpointUrl: "https://acme.example/__a2a__/open/x" }),
+      admitContext: async ({ call, peerContextId }) =>
+        await openA2aContext({
+          grantId: call.grantId,
+          role: "server",
+          peerContextId,
+          localSessionKey: `agent:${call.localAgentId}:a2a:pubstream-${(sessions += 1)}`,
+          localAgentId: call.localAgentId,
+          returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+        }),
+      receiveMessage: (message, deps) =>
+        receiveA2aPeerMessage(message, { ...deps, deliverSessionInput: deliverDouble }),
+      watchReplies: async function* () {
+        const index = (streamCount += 1);
+        await (index === 1 ? firstGate : index === 2 ? secondGate : Promise.resolve());
+        yield { kind: "settled", reason: "turn_settled" };
+      },
+      markLeaf: () => "entry-0",
+      now: () => clock,
+    });
+
+    const first = customHandler.sendMessageStream(request(), contextFrom("203.0.113.10"));
+    const firstTask = (await firstFrame(first)).task as { id: string };
+    const firstWaiting = first.next();
+
+    const second = customHandler.sendMessageStream(request(), contextFrom("203.0.113.11"));
+    expect((await firstFrame(second)).task).toBeTruthy();
+    const secondWaiting = second.next();
+
+    // Third distinct address hits the publication's concurrentStreams cap of 2.
+    const thirdRefused = await firstFrame(customHandler.sendMessageStream(request(), contextFrom("203.0.113.12")));
+    expect((thirdRefused.message as { metadata?: Record<string, unknown> }).metadata?.reason).toBe("too_many_streams");
+    const resubRefused = await firstFrame(
+      customHandler.resubscribe({ id: firstTask.id } as never, contextFrom("203.0.113.12")),
+    );
+    expect((resubRefused.message as { metadata?: Record<string, unknown> }).metadata?.reason).toBe("too_many_streams");
+
+    // Releasing the first stream frees a publication slot AND proves the refused
+    // third address did not leak its own single per-address stream slot.
+    releaseFirst();
+    await firstWaiting;
+    for await (const _frame of first) {
+      // Drained.
+    }
+    const thirdNow = customHandler.sendMessageStream(request(), contextFrom("203.0.113.12"));
+    expect((await firstFrame(thirdNow)).task).toBeTruthy();
+    for await (const _frame of thirdNow) {
+      // Drained.
+    }
+
+    releaseSecond();
+    await secondWaiting;
+    for await (const _frame of second) {
+      // Drained.
+    }
   });
 });

@@ -79,18 +79,22 @@ export function describeA2aOpenBusinessLimits(caps: A2aOpenBusinessCaps): A2aOpe
 /**
  * The one sentence that says what is always true, whatever the operator chose.
  *
- * It names the ONE guard the runtime enforces, per network address, and nothing
- * the runtime does not. The messages-a-minute number is the runtime's constant
+ * It names only the guards the runtime enforces, per network address and across
+ * the link. The messages-a-minute number is the runtime's constant
  * (`A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS`), copied here because the UI cannot
  * import it; `limits.ui-parity.test.ts` compares the two sentences whole, so
  * the copy cannot drift.
  */
 export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
+  const streamSeconds = Math.ceil(caps.streamDeadlineMs / 1000);
   return (
     `Flood protection is always on and is not affected by any of that: ` +
     `from one network address, 60 messages a minute, ` +
     `${caps.newConversationsPerHourPerAddress} new conversations an hour ` +
-    `and ${caps.concurrentStreamsPerAddress} replies open at once.`
+    `and ${caps.concurrentStreamsPerAddress} replies open at once; ` +
+    `across the link, ${caps.turnsPerMinute} messages a minute, ` +
+    `${caps.concurrentStreams} replies open at once ` +
+    `and streams up to ${streamSeconds} seconds.`
   );
 }
 

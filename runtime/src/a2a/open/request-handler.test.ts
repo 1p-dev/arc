@@ -26,7 +26,11 @@
 import type { SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
+import {
+  SessionInputTargetNotFoundError,
+  type DeliverSessionInputParams,
+  type DeliverSessionInputResult,
+} from "../../agents/session-input/types.js";
 import { CONNECTIONS_LIST_ID, getContact, listContacts, updateContact } from "../../flowdown/runtime/contacts.js";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
@@ -52,7 +56,7 @@ import {
   type A2aOpenAuthorizedCall,
 } from "./request-handler.js";
 import { fieldOf } from "./route.test-helpers.js";
-import { getA2aOpenPublication } from "./store.js";
+import { getA2aOpenPublication, updateA2aOpenPublicationSettings } from "./store.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
 import { A2A_OPEN_VISITOR_METADATA_KEY, a2aOpenDeclaredVisitorKey } from "./visitor-declaration.js";
 import { mintA2aOpenTaskId, mintA2aOpenVisitorId, storedA2aOpenVisitorId } from "./visitor-ids.js";
@@ -789,5 +793,91 @@ describe("a declared visitor id is a contact key, never authority", () => {
       await releaseA2aConversationContacts({ sessionKey: chatOf(named), participants: namedParticipants }),
     ).toEqual([]);
     expect(getContact(namedId)).not.toBeNull();
+  });
+});
+
+describe("stream deadline enforcement and late ingress refusal cleanup (S1-15)", () => {
+  it("passes caps.streamDeadlineMs to sendMessageStream and resubscribe and frees the stream slot on deadline", async () => {
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { concurrentStreamsPerAddress: 1, streamDeadlineMs: 1_000 },
+    });
+    const seenDeadlines: Array<number | undefined> = [];
+    const deadlineHandler = createA2aOpenRequestHandler({
+      sdk,
+      card: () => buildA2aOpenCard({ endpointUrl: "https://acme.example/__a2a__/open/x" }),
+      admitContext: async ({ call, peerContextId }) =>
+        await openA2aContext({
+          grantId: call.grantId,
+          role: "server",
+          peerContextId,
+          localSessionKey: `agent:${call.localAgentId}:a2a:deadline-${(sessions += 1)}`,
+          localAgentId: call.localAgentId,
+          returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+        }),
+      receiveMessage: (message, deps) =>
+        receiveA2aPeerMessage(message, { ...deps, deliverSessionInput: deliverDouble }),
+      watchReplies: async function* (params) {
+        seenDeadlines.push(params.deps?.deadlineMs);
+        yield { kind: "settled", reason: "deadline", detail: "stream deadline reached" };
+      },
+      markLeaf: () => "entry-0",
+    });
+
+    const frames = await drain(deadlineHandler.sendMessageStream(send({}), contextFor(callFor(link.grantId))));
+    const opened = fieldOf<{ id: string }>(frames, 0, "task");
+    expect(seenDeadlines).toEqual([1_000]);
+    // Deadline leaves the task working so a later subscribe can pick up the reply,
+    // and releases the single stream slot so resubscribe is not blocked.
+    expect(db().prepare("SELECT state FROM a2a_tasks").all()).toEqual([{ state: "working" }]);
+
+    const resubFrames = await drain(
+      deadlineHandler.resubscribe({ tenant: "", id: opened.id }, contextFor(callFor(link.grantId))),
+    );
+    expect(fieldOf<{ id: string }>(resubFrames, 0, "task").id).toBe(opened.id);
+    expect(seenDeadlines).toEqual([1_000, 1_000]);
+  });
+
+  it("settles freshly minted tasks on late ingress refusal and failure instead of leaving orphan working rows", async () => {
+    const mkHandler = (deliverFn: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>) =>
+      createA2aOpenRequestHandler({
+        sdk,
+        card: () => buildA2aOpenCard({ endpointUrl: "https://acme.example/__a2a__/open/x" }),
+        admitContext: async ({ call, peerContextId }) =>
+          await openA2aContext({
+            grantId: call.grantId,
+            role: "server",
+            peerContextId,
+            localSessionKey: `agent:${call.localAgentId}:a2a:orphan-${(sessions += 1)}`,
+            localAgentId: call.localAgentId,
+            returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+          }),
+        receiveMessage: (message, deps) => receiveA2aPeerMessage(message, { ...deps, deliverSessionInput: deliverFn }),
+        watchReplies: scriptedReplies,
+        markLeaf: () => "entry-0",
+      });
+
+    // Late refusal after ingress touched a fresh task row (session missing / chat deleted).
+    const refusingHandler = mkHandler(async () => {
+      throw new SessionInputTargetNotFoundError("session_missing", "session gone");
+    });
+    await expect(refusingHandler.sendMessage(send({}), contextFor(callFor(link.grantId)))).rejects.toThrow(
+      A2A_OPEN_UNKNOWN_MESSAGE,
+    );
+
+    // Late failure after ingress touched a fresh task row (queue dropped input).
+    const failingHandler = mkHandler(async () => ({ deliveryId: "drop-1", status: "dropped" }));
+    await expect(failingHandler.sendMessage(send({}), contextFor(callFor(link.grantId)))).rejects.toThrow(
+      A2A_OPEN_UNKNOWN_MESSAGE,
+    );
+
+    // Zero orphan working tasks remain; each freshly minted row was settled terminally.
+    expect(db().prepare("SELECT state FROM a2a_tasks WHERE state = 'working'").all()).toEqual([]);
+    const states = (
+      db().prepare("SELECT state FROM a2a_tasks ORDER BY created_at ASC").all() as Array<{ state: string }>
+    )
+      .map((row) => row.state)
+      .toSorted();
+    expect(states).toEqual(["failed", "rejected"]);
   });
 });

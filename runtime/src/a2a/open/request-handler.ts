@@ -51,12 +51,13 @@
  * counts an OPERATOR may have chosen: turns in one conversation and turns a
  * day across the link (`acceptA2aOpenTurn`). Null means unlimited and is the
  * default; nothing here invents a number (operator ruling, 2026-09-20). Beside
- * them, the flood guard per vouched address (`flood-guard.ts`): sends a
- * minute, conversations opened an hour, replies open at once. The other
- * always-on numbers in `A2A_OPEN_DEFAULT_CAPS` (per conversation and per
- * publication a minute, concurrency, the stream deadline, the round-trip
- * ceiling) are NOT enforced by anything yet, and go at this same point when
- * they are built.
+ * them, the flood guard (`flood-guard.ts`): per-address (IPv6 /64) sends a
+ * minute, conversations opened an hour, and concurrent streams, plus
+ * per-publication sends a minute (`turnsPerMinute`), concurrent streams
+ * (`concurrentStreams`), and the stream deadline (`streamDeadlineMs`). The
+ * remaining always-on numbers in `A2A_OPEN_DEFAULT_CAPS` (per conversation a
+ * minute, concurrent conversations, new conversations a minute per publication,
+ * the round-trip ceiling) are not enforced here yet.
  *
  * THE PLAINTEXT IDS ARE THREADED, NEVER READ BACK. The row holds a digest, so
  * every frame this handler emits carries the id the CALLER presented or the one
@@ -264,6 +265,8 @@ type ResolvedExchange = {
   contextStoredId: string;
   taskId: string;
   taskStoredId: string;
+  /** True when this request minted a fresh task id rather than continuing an existing task. */
+  isNewTask: boolean;
 };
 
 /** A message that was taken, or the plain `Message` a visitor is told no with. */
@@ -368,6 +371,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         contextStoredId: contextId.storedId,
         taskId: task.id,
         taskStoredId: task.storedId,
+        isNewTask: true,
       };
     }
 
@@ -394,6 +398,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
         contextStoredId,
         taskId: task.id,
         taskStoredId: task.storedId,
+        isNewTask: true,
       };
     }
     const named = readA2aOpenTaskId(presentedTaskId);
@@ -417,6 +422,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       contextStoredId,
       taskId: presentedTaskId,
       taskStoredId: named.taskStoredId,
+      isNewTask: false,
     };
   }
 
@@ -504,7 +510,14 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     if (!message) {
       throw new sdk.RequestMalformedError({ message: "a message is required" });
     }
-    if (!call.flood.maySend()) {
+    if (
+      !call.flood.maySend() ||
+      !call.flood.maySendPublication({
+        publicationId: call.open.publicationId,
+        perMinute: call.open.caps.turnsPerMinute,
+        atMs: now(),
+      })
+    ) {
       return { refusal: refusalMessage(call, "too_many_messages") };
     }
     const exchange = resolveExchange(call, message);
@@ -575,6 +588,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       };
     }
     call.flood.recordAcceptedSend();
+    call.flood.recordAcceptedPublicationSend({ publicationId: call.open.publicationId, atMs: now() });
     if (!exchange.conversation) {
       call.flood.recordOpenedConversation({ publicationId: call.open.publicationId, atMs: now() });
     }
@@ -598,37 +612,60 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     // answer is new and this instance's own earlier history is never walked.
     const mark = (deps.markLeaf ?? markA2aConversationLeaf)(conversation.localSessionKey);
 
-    const outcome = await receive(
-      {
+    const settleOrphanedTask = async (state: "rejected" | "failed"): Promise<void> => {
+      if (!exchange.isNewTask) {
+        return;
+      }
+      const taskKey = a2aTaskKey(call.grantId, exchange.taskStoredId);
+      if (!getA2aTask(taskKey)) {
+        return;
+      }
+      await recordA2aTaskState({
+        contextKey: conversation.contextKey,
         grantId: call.grantId,
-        // BUILT BY THE SERVER, FROM THE PUBLICATION. The ingress, given this,
-        // never asks the envelope who said it -- which is the second of the two
-        // defences, the first being that the route already deleted the envelope
-        // from the body.
-        author: call.author,
-        // Agent or person, as the caller says, for the contact it becomes and
-        // nothing else (`caller-declaration.ts`).
-        ...(callerDeclaration ? { callerDeclaration } : {}),
-        // The key the conversation's contact is filed under, when it began
-        // with a declared visitor id. The same: a contact and nothing else.
-        ...(accepted.visitorKey ? { visitorKey: accepted.visitorKey } : {}),
-        event: {
-          kind: "message",
-          peerMessageId: message.messageId,
-          // THE DIGEST, because that is what the row is keyed by.
-          peerContextId: conversation.peerContextId,
-          peerTaskId: exchange.taskStoredId,
-          text,
-          // NO ENVELOPE, EVER, and this is the value that says so rather than a
-          // comment. A visitor sends none -- the route strips the key before
-          // anything parses the body -- and there is nothing here to degrade to
-          // because the author above is not a degrade, it is the truth.
-          envelope: { ok: false, reason: "absent" },
+        peerTaskId: exchange.taskStoredId,
+        state,
+        now,
+      });
+    };
+
+    let outcome: Awaited<ReturnType<typeof receive>>;
+    try {
+      outcome = await receive(
+        {
+          grantId: call.grantId,
+          // BUILT BY THE SERVER, FROM THE PUBLICATION. The ingress, given this,
+          // never asks the envelope who said it -- which is the second of the two
+          // defences, the first being that the route already deleted the envelope
+          // from the body.
+          author: call.author,
+          // Agent or person, as the caller says, for the contact it becomes and
+          // nothing else (`caller-declaration.ts`).
+          ...(callerDeclaration ? { callerDeclaration } : {}),
+          // The key the conversation's contact is filed under, when it began
+          // with a declared visitor id. The same: a contact and nothing else.
+          ...(accepted.visitorKey ? { visitorKey: accepted.visitorKey } : {}),
+          event: {
+            kind: "message",
+            peerMessageId: message.messageId,
+            // THE DIGEST, because that is what the row is keyed by.
+            peerContextId: conversation.peerContextId,
+            peerTaskId: exchange.taskStoredId,
+            text,
+            // NO ENVELOPE, EVER, and this is the value that says so rather than a
+            // comment. A visitor sends none -- the route strips the key before
+            // anything parses the body -- and there is nothing here to degrade to
+            // because the author above is not a degrade, it is the truth.
+            envelope: { ok: false, reason: "absent" },
+          },
+          publishedAgentName: call.publishedAgentName,
         },
-        publishedAgentName: call.publishedAgentName,
-      },
-      { now },
-    );
+        { now },
+      );
+    } catch (error) {
+      await settleOrphanedTask("failed").catch(() => {});
+      throw error;
+    }
     if (outcome.state.status === "duplicate") {
       // A `messageId` THIS CONVERSATION HAS ALREADY USED, which the ingress
       // keys on and delivers once (`conversation/correlation.ts`). It used to
@@ -654,12 +691,11 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       return { refusal: refusalMessage(call, "duplicate_message", exchange.contextId) };
     }
     if (outcome.state.status === "refused" || outcome.state.status === "failed") {
-      // NO TASK ROW AND NO MARK ON A REFUSAL, and the same word as every other
-      // refusal on this surface: an ingress reason is an operator fact, and
-      // telling a stranger which of them fired is telling them their id was
-      // real. It is below the acceptance point, so it has cost what an
-      // accepted message costs: one counted turn, and for a first message the
-      // conversation it opened.
+      // The ingress touches a task row before delivery, so a late refusal or
+      // failure after that touch would leave a newly minted row `working` with
+      // nobody holding its id. Settle that row when it was created, and write
+      // nothing when the refusal happened before the touch.
+      await settleOrphanedTask(outcome.state.status === "failed" ? "failed" : "rejected");
       log.info(
         `evt=a2a_refused stage=open_ingress reason=${outcome.state.reason}` +
           ` link=${a2aOpenVisitorIdHandle(exchange.taskStoredId)}`,
@@ -751,8 +787,13 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     /** Stop watching after this long and leave the task un-terminal. */
     deadlineMs?: number;
   }): AsyncGenerator<StreamResponse, void, undefined> {
-    const watchDeps =
-      params.deadlineMs === undefined ? deps.replyWatchDeps : { ...deps.replyWatchDeps, deadlineMs: params.deadlineMs };
+    const streamDeadlineMs =
+      deps.replyWatchDeps?.deadlineMs === undefined
+        ? params.call.open.caps.streamDeadlineMs
+        : Math.min(deps.replyWatchDeps.deadlineMs, params.call.open.caps.streamDeadlineMs);
+    const effectiveDeadlineMs =
+      params.deadlineMs === undefined ? streamDeadlineMs : Math.min(params.deadlineMs, streamDeadlineMs);
+    const watchDeps: A2aReplyWatchDeps = { ...deps.replyWatchDeps, deadlineMs: effectiveDeadlineMs };
     const frames = streamA2aConversationReplies({
       conversation: conversationForFrames(params.conversation, params.contextId),
       // THE DIGEST. See this file's header for what the plaintext does here.
@@ -881,7 +922,10 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    * the `finally`.
    */
   function holdStream(call: A2aOpenAuthorizedCall): { release: () => void } | { refusal: StreamResponse } {
-    const release = call.flood.holdStream(call.open.caps.concurrentStreamsPerAddress);
+    const release = call.flood.holdStream(call.open.caps.concurrentStreamsPerAddress, {
+      publicationId: call.open.publicationId,
+      limit: call.open.caps.concurrentStreams,
+    });
     return release
       ? { release }
       : {
@@ -941,7 +985,10 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       // message has still been TAKEN: the caller gets the working task, as if
       // it had asked not to wait, rather than a refusal for something it never
       // asked for.
-      const release = delivery.call.flood.holdStream(delivery.call.open.caps.concurrentStreamsPerAddress);
+      const release = delivery.call.flood.holdStream(delivery.call.open.caps.concurrentStreamsPerAddress, {
+        publicationId: delivery.call.open.publicationId,
+        limit: delivery.call.open.caps.concurrentStreams,
+      });
       if (!release) {
         return delivery.task;
       }
