@@ -70,18 +70,22 @@ vi.mock("../../runtime/src/flowdown/store/runs.js", () => ({
 }));
 
 vi.mock("../../runtime/src/flowdown/runtime/run-waits.js", () => ({
-  listOpenWaits: vi.fn(() => mocks.state.waitReady
-    ? [{
-        waitId: "fixture-wait",
-        runId: "parent-run",
-        matcher: { kind: "correlation", id: "fixture-correlation" },
-        status: "open",
-      }]
-    : []),
+  listOpenWaits: vi.fn(() =>
+    mocks.state.waitReady
+      ? [
+          {
+            waitId: "fixture-wait",
+            runId: "parent-run",
+            matcher: { kind: "correlation", id: "fixture-correlation" },
+            status: "open",
+          },
+        ]
+      : [],
+  ),
 }));
 
-import { askFlow } from "../../runtime/src/gateway/player-one-registrations/runtime/asks.js";
 import { buildAcceptanceAgentFixtureEnvironment } from "../../runtime/src/flowdown/builds/acceptance.js";
+import { askFlow } from "../../runtime/src/gateway/player-one-registrations/runtime/asks.js";
 
 const api = {} as never;
 const resultSchema = {
@@ -91,27 +95,29 @@ const resultSchema = {
 };
 
 function setParentAcceptanceRun(tape: unknown[], required = true): void {
-  mocks.getRun.mockImplementation((runId: string) => runId === "parent-run"
-    ? {
-        id: runId,
-        status: mocks.state.parentStatus,
-        workspaceId: "workspace",
-        triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
-        artifactSnapshot: {
-          command: process.execPath,
-          env: {
-            FLOWDOWN_TEST_MODE: "1",
-            FLOWDOWN_ACCEPTANCE_SMOKE: "1",
-            FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
-            ...buildAcceptanceAgentFixtureEnvironment({ tape, required }),
+  mocks.getRun.mockImplementation((runId: string) =>
+    runId === "parent-run"
+      ? {
+          id: runId,
+          status: mocks.state.parentStatus,
+          workspaceId: "workspace",
+          triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+          artifactSnapshot: {
+            command: process.execPath,
+            env: {
+              FLOWDOWN_TEST_MODE: "1",
+              FLOWDOWN_ACCEPTANCE_SMOKE: "1",
+              FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
+              ...buildAcceptanceAgentFixtureEnvironment({ tape, required }),
+            },
           },
+        }
+      : {
+          id: runId,
+          status: "completed",
+          output: { ok: true },
         },
-      }
-    : {
-        id: runId,
-        status: "completed",
-        output: { ok: true },
-      });
+  );
 }
 
 beforeEach(() => {
@@ -142,19 +148,23 @@ describe("Flowdown ask_flow acceptance isolation", () => {
   it("uses an exact case-local fixture and never starts the child artifact", async () => {
     vi.useFakeTimers();
     try {
-      setParentAcceptanceRun([{
-        for: "ask_flow:flowName=quote-child:step=request-quote",
-        payload: { ok: true },
-      }]);
+      setParentAcceptanceRun([
+        {
+          for: "ask_flow:flowName=quote-child:step=request-quote",
+          payload: { ok: true },
+        },
+      ]);
 
-      await expect(askFlow(api, {
-        runId: "parent-run",
-        flowName: "quote-child",
-        input: { requestId: "R-1" },
-        schema: resultSchema,
-        callerStep: "request-quote",
-        idempotencyKey: "fixture-correlation",
-      })).resolves.toEqual({ correlationId: "fixture-correlation" });
+      await expect(
+        askFlow(api, {
+          runId: "parent-run",
+          flowName: "quote-child",
+          input: { requestId: "R-1" },
+          schema: resultSchema,
+          callerStep: "request-quote",
+          idempotencyKey: "fixture-correlation",
+        }),
+      ).resolves.toEqual({ correlationId: "fixture-correlation" });
       await Promise.resolve();
 
       expect(mocks.startArtifactRun).not.toHaveBeenCalled();
@@ -165,11 +175,13 @@ describe("Flowdown ask_flow acceptance isolation", () => {
       await vi.advanceTimersByTimeAsync(30);
 
       expect(mocks.markCompleted).toHaveBeenCalledWith("fixture-correlation", { ok: true });
-      expect(mocks.publishEvent).toHaveBeenCalledWith(expect.objectContaining({
-        type: "ask.completed",
-        correlationId: "fixture-correlation",
-        payload: expect.objectContaining({ ok: true }),
-      }));
+      expect(mocks.publishEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "ask.completed",
+          correlationId: "fixture-correlation",
+          payload: expect.objectContaining({ ok: true }),
+        }),
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -178,20 +190,24 @@ describe("Flowdown ask_flow acceptance isolation", () => {
   it("uses a valid fixture even when no accepted child build exists", async () => {
     vi.useFakeTimers();
     try {
-      setParentAcceptanceRun([{
-        for: "ask_flow:flowName=quote-child:step=request-quote",
-        payload: { ok: true },
-      }]);
+      setParentAcceptanceRun([
+        {
+          for: "ask_flow:flowName=quote-child:step=request-quote",
+          payload: { ok: true },
+        },
+      ]);
       mocks.getLatestSuccessfulFlowBuild.mockReturnValue(null);
 
-      await expect(askFlow(api, {
-        runId: "parent-run",
-        flowName: "quote-child",
-        input: { requestId: "R-no-build" },
-        schema: resultSchema,
-        callerStep: "request-quote",
-        idempotencyKey: "fixture-correlation",
-      })).resolves.toEqual({ correlationId: "fixture-correlation" });
+      await expect(
+        askFlow(api, {
+          runId: "parent-run",
+          flowName: "quote-child",
+          input: { requestId: "R-no-build" },
+          schema: resultSchema,
+          callerStep: "request-quote",
+          idempotencyKey: "fixture-correlation",
+        }),
+      ).resolves.toEqual({ correlationId: "fixture-correlation" });
 
       expect(mocks.getLatestSuccessfulFlowBuild).not.toHaveBeenCalled();
       expect(mocks.startArtifactRun).not.toHaveBeenCalled();
@@ -207,45 +223,51 @@ describe("Flowdown ask_flow acceptance isolation", () => {
   it("fails before child/provider dispatch when a modern case has no sub-flow fixture", async () => {
     setParentAcceptanceRun([], true);
 
-    await expect(askFlow(api, {
-      runId: "parent-run",
-      flowName: "quote-child",
-      input: {},
-      schema: resultSchema,
-      callerStep: "request-quote",
-    })).rejects.toThrow(/no exact case-local fixture/i);
+    await expect(
+      askFlow(api, {
+        runId: "parent-run",
+        flowName: "quote-child",
+        input: {},
+        schema: resultSchema,
+        callerStep: "request-quote",
+      }),
+    ).rejects.toThrow(/no exact case-local fixture/i);
 
     expect(mocks.startArtifactRun).not.toHaveBeenCalled();
     expect(mocks.createAsk).not.toHaveBeenCalled();
   });
 
   it("rejects a sub-flow fixture that fails the full result schema", async () => {
-    setParentAcceptanceRun([{
-      for: "ask_flow:flowName=quote-child:step=request-quote",
-      payload: { ok: true, detail: { kind: "wrong" } },
-    }]);
+    setParentAcceptanceRun([
+      {
+        for: "ask_flow:flowName=quote-child:step=request-quote",
+        payload: { ok: true, detail: { kind: "wrong" } },
+      },
+    ]);
     mocks.validateJsonSchema.mockReturnValueOnce({
       valid: false,
-      errors: ["$.detail.kind must be one of \"quote\""],
+      errors: ['$.detail.kind must be one of "quote"'],
     });
 
-    await expect(askFlow(api, {
-      runId: "parent-run",
-      flowName: "quote-child",
-      input: {},
-      schema: {
-        type: "object",
-        required: ["detail"],
-        properties: {
-          detail: {
-            type: "object",
-            required: ["kind"],
-            properties: { kind: { enum: ["quote"] } },
+    await expect(
+      askFlow(api, {
+        runId: "parent-run",
+        flowName: "quote-child",
+        input: {},
+        schema: {
+          type: "object",
+          required: ["detail"],
+          properties: {
+            detail: {
+              type: "object",
+              required: ["kind"],
+              properties: { kind: { enum: ["quote"] } },
+            },
           },
         },
-      },
-      callerStep: "request-quote",
-    })).rejects.toThrow(/detail\.kind must be one of/i);
+        callerStep: "request-quote",
+      }),
+    ).rejects.toThrow(/detail\.kind must be one of/i);
 
     expect(mocks.startArtifactRun).not.toHaveBeenCalled();
     expect(mocks.createAsk).not.toHaveBeenCalled();
@@ -264,17 +286,19 @@ describe("Flowdown ask_flow acceptance isolation", () => {
     });
     await Promise.resolve();
 
-    expect(mocks.startArtifactRun).toHaveBeenCalledWith(expect.objectContaining({
-      parentRunId: "parent-run",
-      triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
-      artifact: expect.objectContaining({
-        env: expect.objectContaining({
-          CHILD_SETTING: "kept",
-          FLOWDOWN_ACCEPTANCE_SMOKE: "1",
-          FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
+    expect(mocks.startArtifactRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parentRunId: "parent-run",
+        triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
+        artifact: expect.objectContaining({
+          env: expect.objectContaining({
+            CHILD_SETTING: "kept",
+            FLOWDOWN_ACCEPTANCE_SMOKE: "1",
+            FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS: "1",
+          }),
         }),
       }),
-    }));
+    );
   });
 
   it("carries a restricted parent's origin onto the child run via starterOrigin and leaves owner parents uncapped (F2)", async () => {
@@ -386,10 +410,12 @@ describe("ask_flow acceptance fixture delivery lasts as long as the ask", () => 
       expect(mocks.markCompleted).toHaveBeenCalledTimes(1);
       expect(mocks.markCompleted).toHaveBeenCalledWith("fixture-correlation", { ok: true });
       expect(mocks.publishEvent).toHaveBeenCalledTimes(1);
-      expect(mocks.publishEvent).toHaveBeenCalledWith(expect.objectContaining({
-        type: "ask.completed",
-        correlationId: "fixture-correlation",
-      }));
+      expect(mocks.publishEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "ask.completed",
+          correlationId: "fixture-correlation",
+        }),
+      );
       expect(mocks.markFailed).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -446,10 +472,12 @@ describe("ask_flow acceptance fixture delivery lasts as long as the ask", () => 
       expect(mocks.markFailed).toHaveBeenCalledWith("fixture-correlation", "acceptance_fixture_delivery_failed", {
         error: expect.stringMatching(/ended before awaiting sub-flow fixture/),
       });
-      expect(mocks.publishEvent).toHaveBeenCalledWith(expect.objectContaining({
-        type: "ask.failed",
-        correlationId: "fixture-correlation",
-      }));
+      expect(mocks.publishEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "ask.failed",
+          correlationId: "fixture-correlation",
+        }),
+      );
     } finally {
       vi.useRealTimers();
     }
