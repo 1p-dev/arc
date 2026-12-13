@@ -64,34 +64,62 @@ export type AgentLocalResourceEntry = {
 };
 
 /**
+ * Whether a raw `sandbox.mode` value activates sandboxing.
+ *
+ * One reading shared by the principal classifier, the sandbox runtime config,
+ * the call-time tool gate (`agents/sandbox/reachability.ts`) and the backend
+ * policy: a missing, null, empty or non-string mode is NOT active (matching
+ * `resolveSandboxConfigForAgent`'s `mode ?? "off"`), and explicit opt-out
+ * strings (`"off"`, `"none"`, `"disabled"`) are NOT active. Any other
+ * non-empty string fails closed as active.
+ */
+export function isActiveSandboxModeValue(mode: unknown): boolean {
+  if (typeof mode !== "string") {
+    return false;
+  }
+  const trimmed = mode.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return trimmed !== "off" && trimmed !== "none" && trimmed !== "disabled";
+}
+
+/**
  * Inspect an agent entry's `sandbox` block and return true only when it
  * actually isolates the agent.
  *
- * `{mode: "off"}` is a valid not-sandboxed marker, so PRESENCE is not the
- * test: the classification has been restated by hand three times and every
- * restatement read presence instead of value, which disagrees on exactly the
- * agents an operator has deliberately taken out of the jail
- * (`agents/sandbox/sandbox-classifier-one-owner.test.ts` pins that, and its
- * readers keep importing this through `agents/sandbox/sandboxed-agents.ts`).
- *
- * Moved here from that module unchanged, because the principal below is built
- * on it and the canon cannot import the agents layer.
+ * `{mode: "off"}` is a valid not-sandboxed marker, and a block without a `mode`
+ * (such as `{}` or `{uploadQuotaMb: 512}` or `{backend: "ssh"}` omitting
+ * `mode`) resolves to `mode: "off"` in the runtime, so presence alone is never
+ * active. Every classifying reader calls this predicate
+ * (`agents/sandbox/sandbox-classifier-one-owner.test.ts`).
  */
 export function isActiveSandboxMode(sandbox: unknown): boolean {
   if (!sandbox || typeof sandbox !== "object") {
     return false;
   }
-  const mode = (sandbox as { mode?: unknown }).mode;
-  if (mode === undefined || mode === null) {
-    // Legacy configs that set sandbox = {} with no mode. Historically these
-    // were treated as active; keep that behaviour rather than flipping it
-    // silently.
-    return true;
+  return isActiveSandboxModeValue((sandbox as { mode?: unknown }).mode);
+}
+
+/**
+ * Combine an agent's own `sandbox` block with `agents.defaults.sandbox` using
+ * the same precedence as `resolveSandboxConfigForAgent` (`agent.sandbox?.mode
+ * ?? defaults.sandbox?.mode`). An agent block that only overrides settings
+ * like `uploadQuotaMb` still inherits an active default mode, while a default
+ * block with no `mode` never jails agents.
+ */
+export function resolveEffectiveSandboxBlock(agentSandbox: unknown, defaultSandbox: unknown): unknown {
+  const agentMode =
+    agentSandbox && typeof agentSandbox === "object" ? (agentSandbox as { mode?: unknown }).mode : undefined;
+  if (agentMode !== undefined && agentMode !== null) {
+    return agentSandbox;
   }
-  if (typeof mode !== "string") {
-    return false;
+  const defaultMode =
+    defaultSandbox && typeof defaultSandbox === "object" ? (defaultSandbox as { mode?: unknown }).mode : undefined;
+  if (defaultMode !== undefined && defaultMode !== null) {
+    return { mode: defaultMode };
   }
-  return mode !== "off" && mode !== "none" && mode !== "disabled";
+  return agentSandbox ?? defaultSandbox;
 }
 
 /**

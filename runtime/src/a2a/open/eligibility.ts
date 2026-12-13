@@ -25,11 +25,10 @@
  * agent directory change and any config write this process commits, so a fresh
  * answer needs no config read in the common case and cannot be stale after one.
  *
- * AND THE TWO PREDICATES DISAGREE IN THE SAFE DIRECTION. The canon reads
- * `{mode: "off"}`, `{mode: "none"}` and `{mode: "disabled"}` as not sandboxed;
- * the call-time tool gate treats only the literal `"off"` as unjailed. An agent
- * on `"none"` or `"disabled"` is therefore jailed by the tool gate and
- * INELIGIBLE here, which is the direction that cannot hurt anybody.
+ * AND THE TWO PREDICATES AGREE ON EVERY MODE. The canon, the runtime status
+ * and the call-time tool gate share `isActiveSandboxModeValue`: missing mode,
+ * `off`, `none` and `disabled` are all unjailed everywhere, so an agent that
+ * runs unsandboxed on the host can never be admitted as eligible here.
  */
 
 import { resolveAgentLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
@@ -78,5 +77,5 @@ export function isA2aOpenEligible(agentId: string | null | undefined): boolean {
 export function a2aOpenIneligibilityDetail(principal: AgentLocalResourcePrincipal): string {
   return principal === "none"
     ? "this agent runs on another instance, so this instance cannot bound what it does"
-    : "only a sandboxed agent can be opened to anyone: put it in the jail first, and everything it can reach is bounded by the sandbox";
+    : "only a sandboxed agent can be opened to anyone: set a sandbox mode on this agent to publish it";
 }

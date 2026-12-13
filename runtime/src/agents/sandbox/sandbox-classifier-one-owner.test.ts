@@ -119,9 +119,14 @@ describe("what the shared predicate does with values outside the schema", () => 
     expect(isActiveSandboxMode({ mode: "Off" })).toBe(true);
   });
 
-  it("treats a legacy empty block as sandboxed", () => {
-    // Pre-dates `mode`; flipping it would un-jail existing installs silently.
-    expect(isActiveSandboxMode({})).toBe(true);
+  it("treats a sandbox block without a mode as NOT sandboxed, matching the runtime", () => {
+    // The runtime resolves missing `mode` to `"off"`, so a block with no mode
+    // (legacy `{}`, `{ uploadQuotaMb }`, or `{ backend: "ssh" }` omitting mode)
+    // must not classify as sandboxed.
+    expect(isActiveSandboxMode({})).toBe(false);
+    expect(isActiveSandboxMode({ uploadQuotaMb: 512 })).toBe(false);
+    expect(isActiveSandboxMode({ backend: "ssh", ssh: { target: "oc-test@localhost:22" } })).toBe(false);
+    expect(isActiveSandboxMode({ mode: "" })).toBe(false);
   });
 
   it("treats a non-object or non-string mode as NOT sandboxed", () => {
