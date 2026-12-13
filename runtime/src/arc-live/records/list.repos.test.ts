@@ -85,8 +85,8 @@ describe("arc.records.list over every records repo the arc names", () => {
       ["D-004d51d6b7c2", { repo: "example-org/arc-records", name: "Arc" }],
       ["D-aaaaaaaaaaaa", { repo: "example-org/company-records", name: "Company" }],
     ]);
-    expect(answer.items[0]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/1p-arc\/blob\//);
-    expect(answer.items[2]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/arc-arc\/blob\//);
+    expect(answer.items[0]?.url).toMatch(/^https:\/\/github\.com\/example-org\/company-records\/blob\//);
+    expect(answer.items[2]?.url).toMatch(/^https:\/\/github\.com\/example-org\/arc-records\/blob\//);
     expect(answer).toMatchObject({
       total: 4,
       totals: { "example-org/arc-records": 1, "example-org/company-records": 3 },

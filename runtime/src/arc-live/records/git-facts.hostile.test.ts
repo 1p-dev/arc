@@ -18,7 +18,7 @@ let checkout: string;
 
 beforeEach(() => {
   root = tempDir("arc-records-git-");
-  checkout = makeCheckout(path.join(root, "x"), { files: {} });
+  checkout = makeCheckout(path.join(root, "x"), { url: scpOrigin("example-org/arc-records.git"), files: {} });
 });
 
 afterEach(() => {

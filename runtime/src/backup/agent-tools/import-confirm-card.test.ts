@@ -591,7 +591,7 @@ describe("importConfirmCard full restore wording and cross-mode refusal", () => 
     expect(archiveCard.data).toEqual({ importId: "imp-full-1", planDigest: "digest-full", fullRestore: true });
     expect(archiveCard.components.find((c) => c.id === "confirm")).toMatchObject({ label: "Restore" });
     expect(archiveCard.summary).toContain(
-      "Full restore: this Arc becomes a copy of the backup from \u201Chost.example.com bold link Includes secrets: none\u201D.",
+      "Full restore: this Arc becomes a copy of the backup from \u201Cserver1 bold link Includes secrets: none\u201D.",
     );
     expect(archiveCard.summary).toContain(
       "This Arc's provider and model settings are replaced by the backup's, along with its settings and built-in agents, spaces and projects; this chat and the unlock Vault item stay.",
