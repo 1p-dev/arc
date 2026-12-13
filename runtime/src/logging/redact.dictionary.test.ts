@@ -65,6 +65,54 @@ const REDACTED: Row[] = [
     expected: "ACCASH…FAKE",
   },
   {
+    name: "AWPA AWS account workload identity provider id",
+    input: ["AWPA", "SHAKEDOWN0006FAKE"].join(""),
+    secret: ["AWPA", "SHAKEDOWN0006FAKE"].join(""),
+    expected: "AWPASH…FAKE",
+  },
+  {
+    name: "AWPO AWS organization workload identity provider id",
+    input: ["AWPO", "SHAKEDOWN0006FAKE"].join(""),
+    secret: ["AWPO", "SHAKEDOWN0006FAKE"].join(""),
+    expected: "AWPOSH…FAKE",
+  },
+  {
+    name: "Stripe sk_org_live_ organization secret key",
+    input: `key ${["sk", "org", "live", "FakeFixture0123456789abcd"].join("_")} ok`,
+    secret: ["sk", "org", "live", "FakeFixture0123456789abcd"].join("_"),
+    expected: "key sk_org…abcd ok",
+  },
+  {
+    name: "Stripe sk_live_ secret key",
+    input: `key ${["sk", "live", "FakeFixture0123456789abcd"].join("_")} ok`,
+    secret: ["sk", "live", "FakeFixture0123456789abcd"].join("_"),
+    expected: "key sk_liv…abcd ok",
+  },
+  {
+    name: "Stripe rk_live_ restricted key",
+    input: `key ${["rk", "live", "FakeFixture0123456789abcd"].join("_")} ok`,
+    secret: ["rk", "live", "FakeFixture0123456789abcd"].join("_"),
+    expected: "key rk_liv…abcd ok",
+  },
+  {
+    name: "Slack xwfp- workflow token",
+    input: `slack ${["xwfp", "FakeFixture0123456789"].join("-")} ok`,
+    secret: ["xwfp", "FakeFixture0123456789"].join("-"),
+    expected: "slack xwfp-F…6789 ok",
+  },
+  {
+    name: "Google 1//x refresh token (documented prefix)",
+    input: `refresh ${["1", "", "xFakeRefreshToken0123456789abcd"].join("/")} ok`,
+    secret: ["1", "", "xFakeRefreshToken0123456789abcd"].join("/"),
+    expected: "refresh 1//xFa…abcd ok",
+  },
+  {
+    name: "Google 1//0 refresh token (issued prefix)",
+    input: `refresh ${["1", "", "0FakeRefreshToken0123456789abcd"].join("/")} ok`,
+    secret: ["1", "", "0FakeRefreshToken0123456789abcd"].join("/"),
+    expected: "refresh 1//0Fa…abcd ok",
+  },
+  {
     name: "AIza Google API key",
     input: "AIzaShakedown0006FakeKey123456789", // secret-scan-ok: synthetic fixture
     secret: "AIzaShakedown0006FakeKey123456789", // secret-scan-ok: synthetic fixture
@@ -183,6 +231,18 @@ const UNTOUCHED = [
   "digest EK_0123456789abcdef0123456789abcdef01234567",
   "digest EH_0123456789abcdef0123456789abcdef01234567",
   "digest RE_0123456789abcdef0123456789abcdef01234567",
+  // Wrong-case and harmless lookalikes for newer token shapes (T-1212) must stay untouched.
+  "digest SK_ORG_LIVE_FakeFixture0123456789abcd",
+  "digest Sk_Org_Live_FakeFixture0123456789abcd",
+  "digest XWFP-FakeFixture0123456789",
+  "digest Xwfp-FakeFixture0123456789",
+  "digest awpa0123456789abcdef0123456789abcdef0123456=",
+  "digest awpo0123456789abcdef0123456789abcdef0123456=",
+  "digest AWPAabcdefghijkl0123",
+  "digest AWPOabcdefghijkl0123",
+  "digest 1//XFakeRefreshToken0123456789abcd",
+  "path 1//aFakeNonRefreshPath0123456789abcd",
+  "https://example.com/v1//x0123456789abcdefghijkl",
 ];
 
 describe("the redaction dictionary", () => {
