@@ -1,6 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
 import { newChatSessionKey } from "@/lib/harness-agents";
-import { resolveNewChatProjectId } from "@/lib/project-scope";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -460,7 +459,6 @@ export function AgentRuntimeProvider({
     enabled: projectsEnabled,
     allProjects,
     scopeProjectId,
-    lastProjectId,
   } = useProject();
   const chatActiveFiredRef = useRef(false);
   const onChatStartedRef = useRef(onChatStarted);
@@ -494,19 +492,16 @@ export function AgentRuntimeProvider({
   // that chat received. The gateway then offers it to the other instance.
   const uploadAgentId = remoteAgent ? (roster.find((agent) => agent.isDefault)?.id ?? agentName) : agentName;
   const stampNewChatProject = useCallback(() => {
-    const targetProjectId = resolveNewChatProjectId(
-      {
-        enabled: projectsEnabled,
-        allProjects,
-        scopeProjectId,
-        lastProjectId,
-      },
-      DEFAULT_PROJECT_ID,
-    );
-    if (!sessionKey && targetProjectId) {
-      void stampSessionProject(gateway, effectiveKey, targetProjectId).catch(() => {});
+    if (
+      !sessionKey &&
+      projectsEnabled &&
+      !allProjects &&
+      scopeProjectId &&
+      scopeProjectId !== DEFAULT_PROJECT_ID
+    ) {
+      void stampSessionProject(gateway, effectiveKey, scopeProjectId).catch(() => {});
     }
-  }, [allProjects, effectiveKey, gateway, lastProjectId, projectsEnabled, scopeProjectId, sessionKey]);
+  }, [allProjects, effectiveKey, gateway, projectsEnabled, scopeProjectId, sessionKey]);
 
   // Tell the runtime a viewer of this kind has the session open (feeds the
   // agent's standing [Active surfaces: ...] prompt line).

@@ -13,6 +13,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 import { useFeatures, useGateway } from "@/gateway/hooks";
 import { recordProjectUsage } from "@/hooks/useRecentProjects";
+import { isNewChatPath } from "@/lib/chat-routes";
 import {
   projectScopeRouteSeed,
   projectScopeRouteSeedToken,
@@ -37,6 +38,7 @@ type ProjectSelectionState = {
   desiredScope: ResolvedProjectScope;
   lastProjectId: string;
   consumedRouteSeedKey: string | null;
+  consumedBlankChatLocationKey: string | null;
 };
 
 export interface ProjectContextValue {
@@ -72,6 +74,9 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const snapshot = useMonitor(projectsMonitor);
   const routeSeed = projectScopeRouteSeed(location.pathname, location.search);
   const routeSeedKey = projectScopeRouteSeedToken(location.pathname, routeSeed);
+  const blankChatLocationKey = isNewChatPath(location.pathname)
+    ? location.key
+    : null;
   const [selectionState, setSelectionState] = useState<ProjectSelectionState>(() => {
     const persisted = readPersistedProjectScope(DEFAULT_PROJECT_ID);
     const lastProjectId =
@@ -80,9 +85,13 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         : persisted.lastProjectId;
     const seededScope = routeSeed ?? persisted.scope;
     return {
-      desiredScope: seededScope,
+      desiredScope:
+        blankChatLocationKey !== null && seededScope.kind === "allProjects"
+          ? { kind: "project", projectId: lastProjectId }
+          : seededScope,
       lastProjectId,
       consumedRouteSeedKey: routeSeedKey,
+      consumedBlankChatLocationKey: blankChatLocationKey,
     };
   });
 
@@ -104,6 +113,31 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
           ? routeSeed.projectId
           : currentSelectionState.lastProjectId,
       consumedRouteSeedKey: routeSeedKey,
+    };
+  }
+
+  if (
+    blankChatLocationKey === null &&
+    currentSelectionState.consumedBlankChatLocationKey !== null
+  ) {
+    currentSelectionState = {
+      ...currentSelectionState,
+      consumedBlankChatLocationKey: null,
+    };
+  } else if (
+    blankChatLocationKey !== null &&
+    blankChatLocationKey !== currentSelectionState.consumedBlankChatLocationKey
+  ) {
+    currentSelectionState = {
+      ...currentSelectionState,
+      desiredScope:
+        currentSelectionState.desiredScope.kind === "allProjects"
+          ? {
+              kind: "project",
+              projectId: currentSelectionState.lastProjectId,
+            }
+          : currentSelectionState.desiredScope,
+      consumedBlankChatLocationKey: blankChatLocationKey,
     };
   }
 

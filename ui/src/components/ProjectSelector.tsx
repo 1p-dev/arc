@@ -36,6 +36,7 @@ import {
   separatesPinnedGroup,
 } from "@/lib/project-tree";
 import { ALL_PROJECTS_SCOPE_SENTINEL } from "@/lib/project-scope";
+import { writeSidebarProjectScope } from "@/lib/sidebar-project-scope";
 import {
   PROJECT_DASHBOARD_ROUTE,
   PROJECT_ROUTE,
@@ -420,6 +421,7 @@ export function ProjectSelector({
               value={ALL_PROJECTS_SCOPE_SENTINEL}
               onPointerLeave={() => setHighlightedProjectId("")}
               onSelect={() => {
+                writeSidebarProjectScope("all");
                 setAllProjects(true);
                 close();
                 if (
@@ -474,6 +476,7 @@ export function ProjectSelector({
                       aria-current={current ? "true" : undefined}
                       onPointerLeave={() => setHighlightedProjectId("")}
                       onSelect={() => {
+                        writeSidebarProjectScope("project");
                         setSelectedProjectId(project.id);
                         close();
                         if (
@@ -549,6 +552,7 @@ export function ProjectSelector({
                           title="Manage project"
                           onClick={(event) => {
                             event.stopPropagation();
+                            writeSidebarProjectScope("project");
                             setSelectedProjectId(project.id);
                             close();
                             navigate(PROJECT_ROUTE);

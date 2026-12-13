@@ -10,6 +10,7 @@ import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentPagePathForSelection, newChatPathForSelection, resolveSidebarAgentScope, sidebarAgentIdForPath, sidebarAgentRouteIntent } from "@/lib/sidebar-agent-scope";
+import { resolveSidebarAllProjects, useSidebarProjectScope } from "@/lib/sidebar-project-scope";
 import { canChatWithAgent, filterSessionBrowsableAgents } from "@/lib/agent-detail-policy";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
@@ -225,9 +226,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     lastProjectId,
     ready: projectScopeReady,
   } = useProject();
-  const sidebarAllProjects = !projectsEnabled || allProjects;
+  const sidebarProjectScope = useSidebarProjectScope();
+  const sidebarAllProjects = resolveSidebarAllProjects({
+    projectsEnabled,
+    contextAllProjects: allProjects,
+    sidebarScopeMode: sidebarProjectScope,
+    isSidekick: Boolean(sidekick),
+  });
   const projectOrganisation = projectScopeReady;
-  const allProjectOrganisation = projectScopeReady && projectsEnabled && allProjects;
+  const allProjectOrganisation = projectScopeReady && projectsEnabled && sidebarAllProjects;
   const concreteProjectOrganisation = projectScopeReady && !allProjectOrganisation;
   const concreteFolders = useChatFolders(
     chatFolderOwner,

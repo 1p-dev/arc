@@ -9,7 +9,6 @@ import {
   shouldOpenProjectDashboardAfterSwitch,
 } from "@/lib/project-routes";
 import { isNewChatPath } from "@/lib/chat-routes";
-import { resolveNewChatProjectId } from "@/lib/project-scope";
 
 describe("Project Knowledge routes", () => {
   it.each([
@@ -129,6 +128,9 @@ describe("project switch navigation", () => {
 
 describe("All-projects route guard", () => {
   it.each([
+    "/",
+    "/chat",
+    "/chat/main",
     "/project",
     "/project/agents",
     "/PROJECT/knowledge",
@@ -137,9 +139,6 @@ describe("All-projects route guard", () => {
   });
 
   it.each([
-    "/",
-    "/chat",
-    "/chat/main",
     "/dashboard",
     "/agents",
     "/manage/contacts",
@@ -155,46 +154,5 @@ describe("All-projects route guard", () => {
   it("does not redirect restricted routes in a concrete project", () => {
     expect(allProjectsRouteDestination("/chat/agent/main/aa/session-1", false)).toBeNull();
     expect(allProjectsRouteDestination("/project", false)).toBeNull();
-  });
-});
-
-describe("resolveNewChatProjectId", () => {
-  const DEFAULT_ID = "00000000-0000-0000-0000-000000000000";
-
-  it("uses scopeProjectId for a concrete non-default project and lastProjectId under All projects", () => {
-    expect(
-      resolveNewChatProjectId(
-        { enabled: true, allProjects: false, scopeProjectId: "p-alpha", lastProjectId: "p-beta" },
-        DEFAULT_ID,
-      ),
-    ).toBe("p-alpha");
-    expect(
-      resolveNewChatProjectId(
-        { enabled: true, allProjects: true, scopeProjectId: undefined, lastProjectId: "p-beta" },
-        DEFAULT_ID,
-      ),
-    ).toBe("p-beta");
-  });
-
-  it("returns undefined when disabled, default project, or unset", () => {
-    expect(resolveNewChatProjectId(null, DEFAULT_ID)).toBeUndefined();
-    expect(
-      resolveNewChatProjectId(
-        { enabled: false, allProjects: false, scopeProjectId: "p-alpha", lastProjectId: "p-alpha" },
-        DEFAULT_ID,
-      ),
-    ).toBeUndefined();
-    expect(
-      resolveNewChatProjectId(
-        { enabled: true, allProjects: true, scopeProjectId: undefined, lastProjectId: DEFAULT_ID },
-        DEFAULT_ID,
-      ),
-    ).toBeUndefined();
-    expect(
-      resolveNewChatProjectId(
-        { enabled: true, allProjects: false, scopeProjectId: DEFAULT_ID, lastProjectId: "p-alpha" },
-        DEFAULT_ID,
-      ),
-    ).toBeUndefined();
   });
 });

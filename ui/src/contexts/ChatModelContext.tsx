@@ -20,7 +20,6 @@ import { markModelCatalogChanged, subscribeModelCatalogRevision } from "@/gatewa
 import { NO_POOL_CONTEXT, parsePoolContext, type PoolContext } from "@/gateway/poolContext";
 import { readRoutingTest } from "@/gateway/routingTestShared";
 import { useProjectOptional } from "@/contexts/ProjectContext";
-import { resolveNewChatProjectId } from "@/lib/project-scope";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
 /**
@@ -576,13 +575,19 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [poolVerifyAfterSeq, setPoolVerifyAfterSeq] = useState<number | null>(null);
   // The draft's pool went out with the first message (a ref: notifyRunState reads it without re-rendering).
   const poolSentRef = useRef(false);
-  // A chat that has not started is filed under the project resolved by
-  // `resolveNewChatProjectId` (shared with `stampNewChatProject` in
-  // AgentRuntimeProvider and `VoiceOrb`): concrete scope project, or
-  // `lastProjectId` under All projects; undefined when Projects is off or the
-  // target is the Default Project, so the runtime reads the Default Project.
+  // A chat that has not started is filed under the project the composer is scoped to, which the runtime cannot know
+  // yet. The rule is the one that files it (`stampNewChatProject` in AgentRuntimeProvider): a concrete project other
+  // than the Default Project, with Projects on and not in All projects; otherwise it has none, and the runtime reads
+  // the Default Project, as it will for the chat.
   const projectScope = useProjectOptional();
-  const blankChatProjectId = resolveNewChatProjectId(projectScope, DEFAULT_PROJECT_ID);
+  const blankChatProjectId =
+    projectScope &&
+    projectScope.enabled &&
+    !projectScope.allProjects &&
+    projectScope.scopeProjectId &&
+    projectScope.scopeProjectId !== DEFAULT_PROJECT_ID
+      ? projectScope.scopeProjectId
+      : undefined;
   const [defaultAutoPick, setDefaultAutoPick] = useState(false);
   const [defaultNoRoutable, setDefaultNoRoutable] = useState(false);
   const [routedNoRoutable, setRoutedNoRoutable] = useState(false);

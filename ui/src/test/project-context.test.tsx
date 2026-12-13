@@ -133,17 +133,19 @@ describe("ProjectProvider", () => {
     expect(state.stop).not.toHaveBeenCalled();
   });
 
-  it("starts and stops the monitor when project.list is advertised and defaults to All projects", () => {
+  it("starts and stops the monitor when project.list is advertised", () => {
     const { result, unmount } = renderHook(() => useProject(), { wrapper });
     expect(result.current.enabled).toBe(true);
-    expect(result.current.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: DEFAULT_PROJECT_ID,
+    });
     expect(result.current.ready).toBe(true);
-    expect(result.current.allProjects).toBe(true);
-    expect(result.current.scopeProjectId).toBeUndefined();
-    expect(result.current.requireProjectId()).toBeNull();
-    expect(result.current.lastProjectId).toBe(DEFAULT_PROJECT_ID);
+    expect(result.current.allProjects).toBe(false);
+    expect(result.current.scopeProjectId).toBe(DEFAULT_PROJECT_ID);
+    expect(result.current.requireProjectId()).toBe(DEFAULT_PROJECT_ID);
     expect(result.current.projects).toEqual(PROJECTS);
-    expect(result.current.selectedProject).toBeNull();
+    expect(result.current.selectedProject?.name).toBe(DEFAULT_PROJECT_NAME);
     expect(result.current.pinnedProjectIds).toEqual(new Set([SECOND_ID]));
     expect(result.current.canPinProjects).toBe(true);
     expect(state.start).toHaveBeenCalledWith(state.gateway);
@@ -235,7 +237,10 @@ describe("ProjectProvider", () => {
     rerender();
     // Held, not re-resolved: `features` is null here, which is what used to
     // reset the scope to `unresolved` and tear every consumer down.
-    expect(result.current.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: DEFAULT_PROJECT_ID,
+    });
     expect(result.current.ready).toBe(true);
 
     state.autoPublishOnStart = false;
@@ -249,7 +254,10 @@ describe("ProjectProvider", () => {
     });
     rerender();
     expect(result.current.ready).toBe(true);
-    expect(result.current.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: DEFAULT_PROJECT_ID,
+    });
     expect(result.current.projects).toEqual(PROJECTS);
 
     act(() => {
@@ -263,7 +271,7 @@ describe("ProjectProvider", () => {
     expect(result.current.ready).toBe(true);
     expect(result.current.projects).toEqual(PROJECTS);
     expect(result.current.pinnedProjectIds).toEqual(new Set([SECOND_ID]));
-    expect(consumeScope).toHaveBeenCalledWith(undefined, PROJECTS);
+    expect(consumeScope).toHaveBeenCalledWith(DEFAULT_PROJECT_ID, PROJECTS);
   });
 
   // The scope survives a blip, but a selection that no longer exists on the
@@ -362,7 +370,7 @@ describe("ProjectProvider", () => {
     "/chat/agent%2Fwith%2Fslash",
     "/chat/%E0%A4%A",
   ])(
-    "keeps All projects on a blank-chat hard load at %s while retaining lastProjectId",
+    "restores the last concrete project on a blank-chat hard load at %s",
     (pathname) => {
       initialEntry = pathname;
       localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
@@ -380,20 +388,22 @@ describe("ProjectProvider", () => {
         return project;
       }, { wrapper });
 
-      expect(result.current.scope).toEqual({ kind: "allProjects" });
-      expect(result.current.lastProjectId).toBe(SECOND_ID);
+      expect(result.current.scope).toEqual({
+        kind: "project",
+        projectId: SECOND_ID,
+      });
       expect(consumeReadyScope).toHaveBeenCalled();
       for (const [allProjects, projectId] of consumeReadyScope.mock.calls) {
         expect({ allProjects, projectId }).toEqual({
-          allProjects: true,
-          projectId: undefined,
+          allProjects: false,
+          projectId: SECOND_ID,
         });
       }
     },
   );
 
   it.each(["/", "/chat", "/chat/main"])(
-    "keeps All projects on SPA entry to %s while retaining lastProjectId",
+    "restores the last concrete project on SPA entry to %s",
     (pathname) => {
       initialEntry = "/project";
       localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
@@ -414,19 +424,21 @@ describe("ProjectProvider", () => {
 
       act(() => result.current.navigate(pathname));
 
-      expect(result.current.project.scope).toEqual({ kind: "allProjects" });
-      expect(result.current.project.lastProjectId).toBe(SECOND_ID);
+      expect(result.current.project.scope).toEqual({
+        kind: "project",
+        projectId: SECOND_ID,
+      });
       expect(consumeReadyScope).toHaveBeenCalled();
       for (const [allProjects, projectId] of consumeReadyScope.mock.calls) {
         expect({ allProjects, projectId }).toEqual({
-          allProjects: true,
-          projectId: undefined,
+          allProjects: false,
+          projectId: SECOND_ID,
         });
       }
     },
   );
 
-  it("falls back lastProjectId to Default when the stored lastProjectId is stale under All projects", () => {
+  it("falls back to Default when the blank-chat restore target is stale", () => {
     initialEntry = "/chat";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, "deleted-project");
     localStorage.setItem(
@@ -436,7 +448,10 @@ describe("ProjectProvider", () => {
 
     const { result } = renderHook(() => useProject(), { wrapper });
 
-    expect(result.current.scope).toEqual({ kind: "allProjects" });
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: DEFAULT_PROJECT_ID,
+    });
     expect(result.current.lastProjectId).toBe(DEFAULT_PROJECT_ID);
   });
 
@@ -461,7 +476,7 @@ describe("ProjectProvider", () => {
     expect(result.current.lastProjectId).toBe(SECOND_ID);
   });
 
-  it("keeps All projects on /chat?scope=all while retaining lastProjectId", () => {
+  it("lets blank-chat intent win over a legacy scope=all seed", () => {
     initialEntry = "/chat?scope=all";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -471,11 +486,13 @@ describe("ProjectProvider", () => {
 
     const { result } = renderHook(() => useProject(), { wrapper });
 
-    expect(result.current.scope).toEqual({ kind: "allProjects" });
-    expect(result.current.lastProjectId).toBe(SECOND_ID);
+    expect(result.current.scope).toEqual({
+      kind: "project",
+      projectId: SECOND_ID,
+    });
   });
 
-  it("keeps All projects on SPA entry to /chat?scope=all while retaining lastProjectId", () => {
+  it("lets blank-chat intent win over a legacy scope=all seed on SPA entry", () => {
     initialEntry = "/project";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -490,11 +507,13 @@ describe("ProjectProvider", () => {
 
     act(() => result.current.navigate("/chat?scope=all"));
 
-    expect(result.current.project.scope).toEqual({ kind: "allProjects" });
-    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
+    expect(result.current.project.scope).toEqual({
+      kind: "project",
+      projectId: SECOND_ID,
+    });
   });
 
-  it("keeps All projects across blank-chat navigations and preserves lastProjectId", () => {
+  it("keeps a manual All-projects choice until a fresh blank navigation", () => {
     initialEntry = "/chat";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -507,17 +526,23 @@ describe("ProjectProvider", () => {
       navigate: useNavigate(),
     }), { wrapper });
     const consumedLocationKey = result.current.location.key;
+    expect(result.current.project.scopeProjectId).toBe(SECOND_ID);
+
+    act(() => result.current.project.setAllProjects(true));
+
+    expect(result.current.location.key).toBe(consumedLocationKey);
     expect(result.current.project.allProjects).toBe(true);
-    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
 
     act(() => result.current.navigate("/chat"));
 
     expect(result.current.location.key).not.toBe(consumedLocationKey);
-    expect(result.current.project.scope).toEqual({ kind: "allProjects" });
-    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
+    expect(result.current.project.scope).toEqual({
+      kind: "project",
+      projectId: SECOND_ID,
+    });
   });
 
-  it("keeps All projects for a same-path replace with a fresh key", () => {
+  it("restores the last project for a same-path replace with a fresh key", () => {
     initialEntry = "/chat";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -531,14 +556,19 @@ describe("ProjectProvider", () => {
     }), { wrapper });
     const consumedLocationKey = result.current.location.key;
 
+    act(() => result.current.project.setAllProjects(true));
+    expect(result.current.project.allProjects).toBe(true);
+
     act(() => result.current.navigate("/chat", { replace: true }));
 
     expect(result.current.location.key).not.toBe(consumedLocationKey);
-    expect(result.current.project.scope).toEqual({ kind: "allProjects" });
-    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
+    expect(result.current.project.scope).toEqual({
+      kind: "project",
+      projectId: SECOND_ID,
+    });
   });
 
-  it("keeps All projects after navigating away from /chat and back", () => {
+  it("re-arms the same blank location after leaving it", () => {
     initialEntry = "/chat";
     localStorage.setItem(SELECTED_PROJECT_STORAGE_KEY, SECOND_ID);
     localStorage.setItem(
@@ -552,25 +582,26 @@ describe("ProjectProvider", () => {
     }), { wrapper });
     const blankLocationKey = result.current.location.key;
 
+    act(() => result.current.project.setAllProjects(true));
     act(() => result.current.navigate("/project"));
     expect(result.current.project.allProjects).toBe(true);
 
     act(() => result.current.navigate(-1));
 
     expect(result.current.location.key).toBe(blankLocationKey);
-    expect(result.current.project.scope).toEqual({ kind: "allProjects" });
-    expect(result.current.project.lastProjectId).toBe(SECOND_ID);
+    expect(result.current.project.scope).toEqual({
+      kind: "project",
+      projectId: SECOND_ID,
+    });
   });
 
   it("seeds legacy scope=all on a hard load, except for Search's type scope", () => {
-    localStorage.setItem(PROJECT_SCOPE_STORAGE_KEY, DEFAULT_PROJECT_ID);
     initialEntry = "/jobs/view/active?scope=all";
     const allResult = renderHook(() => useProject(), { wrapper });
     expect(allResult.result.current.scope).toEqual({ kind: "allProjects" });
     allResult.unmount();
 
     localStorage.clear();
-    localStorage.setItem(PROJECT_SCOPE_STORAGE_KEY, DEFAULT_PROJECT_ID);
     initialEntry = "/search?scope=all&q=refund";
     const searchResult = renderHook(() => useProject(), { wrapper });
     expect(searchResult.result.current.scope).toEqual({
