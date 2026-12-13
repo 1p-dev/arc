@@ -54,6 +54,7 @@ vi.mock("@/gateway/jobsApi", () => ({
   }),
 }));
 
+import { formatSearchSnippet } from "@/components/search/HighlightedSearchText";
 import { GatewayContext } from "@/gateway/store";
 import SearchPage from "@/pages/Search";
 
@@ -145,5 +146,50 @@ describe("Search page HTML escaping", () => {
     expect(container.querySelector("iframe")).toBeNull();
     expect(container.textContent).toContain("<mark>unformatted</mark>");
     expect(container.textContent).toContain("<iframe src='https://evil.example'></iframe>");
+  });
+
+  it("strips HTML comments and chat-attachments manifests from search snippets without cutting mark tags", () => {
+    const withNoise =
+      'Before <!-- hidden comment --> middle <chat-attachments>{"files":["secret.pdf"]}</chat-attachments> <mark>refund</mark>';
+    expect(formatSearchSnippet(withNoise, 240, true)).toBe("Before middle <mark>refund</mark>");
+
+    const cutOpenAndShort =
+      'partial"}</chat-attachments> real <mark>refund</mark> text <chat-attachments>{"truncated":true';
+    expect(formatSearchSnippet(cutOpenAndShort, 240, true)).toBe("real <mark>refund</mark> text");
+
+    // 240-char slice landing inside `<mark>` stops before the tag rather than emitting `<m`.
+    const cutOpeningMark = `${"a".repeat(238)}<mark>refund</mark> tail`;
+    expect(formatSearchSnippet(cutOpeningMark, 240, true)).toBe("a".repeat(238));
+
+    // 240-char slice landing inside `</mark>` keeps the closing tag intact rather than emitting `<`.
+    const cutClosingMark = `${"a".repeat(230)}<mark>ref</mark> tail`;
+    expect(formatSearchSnippet(cutClosingMark, 240, true)).toBe(`${"a".repeat(230)}<mark>ref</mark>`);
+
+    // Rendered in SearchPage across both All (240) and Chats (280) views.
+    const longBody = `${"x".repeat(278)}<mark>refund</mark> <!-- hidden --> <chat-attachments>{"a":1}</chat-attachments>`;
+    state.hits = [
+      {
+        id: "session_message:agent:main:aa:chat-1:l:1:c0",
+        type: "session_message",
+        source_id: "agent:main:aa:chat-1:l:1",
+        session_key: "agent:main:aa:chat-1",
+        session_title: "Billing",
+        title: "Billing",
+        body: longBody,
+        _formatted: {
+          session_title: "Billing",
+          title: "Billing",
+          body: longBody,
+        },
+        entry_id: "e2",
+        turn_no: 2,
+        message_role: "user",
+      },
+    ];
+
+    const { container } = renderSearch("?q=refund&scope=chats");
+    expect(container.textContent).not.toContain("<m");
+    expect(container.textContent).not.toContain("hidden");
+    expect(container.textContent).not.toContain("chat-attachments");
   });
 });

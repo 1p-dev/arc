@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { useAgentList, useRecentSessions, useInfiniteSessions } from "@/monitors/hooks";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { PublicChatBadge, SearchHitSpeakerChip } from "@/components/search/SearchHitSpeaker";
-import { HighlightedSearchText, stripSearchMarkTags } from "@/components/search/HighlightedSearchText";
+import { formatSearchSnippet, HighlightedSearchText, stripSearchMarkTags } from "@/components/search/HighlightedSearchText";
 import { SEARCH_MATCH_MARK } from "@/components/search/search-mark";
 import { SearchError, SearchNoResults, SearchResultsSkeleton, SearchingStatus } from "@/components/search/SearchStates";
 import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
@@ -194,9 +194,10 @@ function hitBody(hit: SearchHit): SearchDisplayText {
   }
   const formattedBody = hit._formatted?.body;
   const raw = formattedBody ?? hit.body ?? "";
+  const allowMarks = Boolean(formattedBody);
   return {
-    text: withoutProgressNotes(hit, raw).slice(0, 240),
-    formatted: Boolean(formattedBody),
+    text: formatSearchSnippet(withoutProgressNotes(hit, raw), 240, allowMarks),
+    formatted: allowMarks,
   };
 }
 
@@ -972,7 +973,8 @@ function ResolvedSearchPage() {
                         {result.messages.slice(0, 3).map((msg) => {
                           const formattedMsgBody = msg._formatted?.body;
                           const rawBody = formattedMsgBody ?? msg.body ?? "";
-                          const msgBody = withoutProgressNotes(msg, rawBody).slice(0, 280);
+                          const allowMsgMarks = Boolean(formattedMsgBody);
+                          const msgBody = formatSearchSnippet(withoutProgressNotes(msg, rawBody), 280, allowMsgMarks);
                           const msgTs = msg.entry_ts ?? msg.message_created_at ?? msg.updated_at;
                           const turnNo = displayTurnNo(msg);
                           const canNavigate = hitRoute(msg) !== null;
