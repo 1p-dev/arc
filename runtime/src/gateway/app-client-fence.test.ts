@@ -236,13 +236,13 @@ describe("an Arc app's connection at the method gate", () => {
     // method reaches them at the scope it defaults to; a downloaded app is still refused it.
     const { client } = appClient(["operator.admin"]);
     const operator: GatewayClient = { ...client, internal: undefined };
-    for (const method of [
-      "voicecall.initiate",
-      "matrix.verify.recoveryKey",
-      "phoneLine.update",
-      "someplugin.anything",
-    ]) {
+    for (const method of ["someplugin.anything", "thirdparty.action"]) {
       expect(isGatewayMethodClassified(method), method).toBe(false);
+      expect(await call(method, client), method).toMatchObject({ ok: true, reached: true });
+      expect((await call(method, operator)).reached, method).toBe(true);
+    }
+    for (const method of ["voicecall.initiate", "matrix.verify.recoveryKey", "phoneLine.update"]) {
+      expect(isGatewayMethodClassified(method), method).toBe(true);
       expect(await call(method, client), method).toMatchObject({ ok: true, reached: true });
       expect((await call(method, operator)).reached, method).toBe(true);
     }

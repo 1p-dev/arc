@@ -409,6 +409,9 @@ describe("operator scope authorization", () => {
     expect(authorizeOperatorScopesForMethod("unknown.method", ["operator.admin"])).toEqual({
       allowed: true,
     });
+  });
+
+  it("classifies the extension admin RPCs and phoneLine.* explicitly as admin so in-process loopbacks request admin scope (F4)", () => {
     for (const method of [
       "matrix.verify.recoveryKey",
       "matrix.verify.bootstrap",
@@ -420,12 +423,23 @@ describe("operator scope authorization", () => {
       "voicecall.status",
       "voicecall.start",
       "channels.email.filters.test",
+      "phoneLine.end",
+      "phoneLine.list",
+      "phoneLine.calls",
+      "phoneLine.update",
+      "phoneLine.test",
+      "phoneLine.remove",
     ]) {
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(ADMIN_SCOPE);
+      expect(resolveLeastPrivilegeOperatorScopesForMethod(method), method).toEqual([ADMIN_SCOPE]);
       expect(authorizeOperatorScopesForMethod(method, ["operator.read", "operator.write"]), method).toEqual({
         allowed: false,
         missingScope: "operator.admin",
       });
-      expect(authorizeOperatorScopesForMethod(method, ["operator.admin"]), method).toEqual({
+      expect(
+        authorizeOperatorScopesForMethod(method, resolveLeastPrivilegeOperatorScopesForMethod(method)),
+        method,
+      ).toEqual({
         allowed: true,
       });
     }

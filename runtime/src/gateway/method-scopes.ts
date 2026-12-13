@@ -1290,6 +1290,26 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "connections.disconnect",
     "connections.vaultClients",
     "connections.bindCustomOAuthClient",
+    // Extension admin RPCs (S1-5 / F4): explicitly classified so least-privilege
+    // loopback callers (e.g. channel_inbound test_filters -> channels.email.filters.test)
+    // request operator.admin and succeed instead of getting empty scopes.
+    "matrix.verify.recoveryKey",
+    "matrix.verify.bootstrap",
+    "matrix.verify.status",
+    "voicecall.initiate",
+    "voicecall.continue",
+    "voicecall.speak",
+    "voicecall.end",
+    "voicecall.status",
+    "voicecall.start",
+    "channels.email.filters.test",
+    // Owner-only telephony admin methods (handlers also enforce ADMIN_SCOPE).
+    "phoneLine.end",
+    "phoneLine.list",
+    "phoneLine.calls",
+    "phoneLine.update",
+    "phoneLine.test",
+    "phoneLine.remove",
   ],
 };
 

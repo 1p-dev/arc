@@ -107,8 +107,10 @@ describe("an Arc app's own connection", () => {
         // A system event the gateway stamps with the owner's run authority, and the voice bot's own verb.
         "wake",
         "voice.event",
-        // Unclassified plugin methods default to operator.admin (refused by scope, not by the app fence).
+        // Admin-classified extension methods and unclassified plugin methods both require operator.admin
+        // (refused by scope, not by the app fence).
         "voicecall.initiate",
+        "someplugin.anything",
       ]) {
         const answer = await rpcReq(ws, method, {});
         expect(answer.error?.message, method).not.toBe(`method not permitted for an app: ${method}`);
