@@ -483,6 +483,7 @@ export async function runPreparedReply(
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg,
     provider,
+    modelId: model,
     agentDir,
     sessionEntry,
     sessionStore,

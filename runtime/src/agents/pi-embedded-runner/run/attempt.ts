@@ -3656,16 +3656,45 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         params.sessionKey,
       );
       let loopbackRetryBudget: ReturnType<typeof createAttemptRetryBudgetCoordinator> | undefined;
+      let loopbackRetriesExhausted = false;
+      let preContentRetriesExhausted = false;
+      activeSession.agent.streamFunction = wrapStreamFnLoopbackConnectRetry(activeSession.agent.streamFunction, {
+        runAbortSignal: runAbortController.signal,
+        onRetry: ({ provider, model, attempt, maxRetries, delayMs }) => {
+          log.warn(
+            `evt=loopback_connect_retry runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} attempt=${attempt}/${maxRetries} delayMs=${delayMs}`,
+          );
+        },
+        onRetryExhausted: ({ provider, model, retriesUsed, maxRetries }) => {
+          loopbackRetriesExhausted = true;
+          preContentRetriesExhausted = true;
+          loopbackRetryBudget?.suppressPiRetryForCurrentCall();
+          log.warn(
+            `evt=loopback_connect_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} retriesUsed=${retriesUsed}/${maxRetries}`,
+          );
+        },
+      });
       if (!params.compactOnly) {
         const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
         loopbackRetryBudget = retryBudget;
         restoreRetryBudget = () => retryBudget.restore();
         retryBudgetCleanup = attachRetryBudgetRestore(activeSession, retryBudget);
+        if (params.skipPreContentRetry) {
+          // Cooling probe: suppress both wrapper retries and Pi's prompt-path auto-retry for this attempt.
+          retryBudget.suppressPiRetryForCurrentCall();
+        }
         activeSession.agent.streamFunction = wrapStreamFnPreContentTimeoutRetry(activeSession.agent.streamFunction, {
-          maxRetries: retryBudget.maxFastTimeoutRetries,
+          maxRetries: params.skipPreContentRetry ? 0 : retryBudget.maxFastTimeoutRetries,
           runAbortSignal: runAbortController.signal,
+          shouldSkipRetry: () => loopbackRetriesExhausted,
           onCallStart: () => {
-            retryBudget.restore();
+            loopbackRetriesExhausted = false;
+            preContentRetriesExhausted = false;
+            if (!params.skipPreContentRetry) {
+              retryBudget.restore();
+            }
           },
           onRetry: ({ provider, model, attempt, maxRetries, delayMs, elapsedMs }) => {
             log.warn(
@@ -3675,6 +3704,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             );
           },
           onRetryExhausted: ({ provider, model, retriesUsed, maxRetries, elapsedMs }) => {
+            preContentRetriesExhausted = true;
             retryBudget.suppressPiRetryForCurrentCall();
             log.warn(
               `evt=fast_timeout_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
@@ -3691,22 +3721,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           },
         });
       }
-      activeSession.agent.streamFunction = wrapStreamFnLoopbackConnectRetry(activeSession.agent.streamFunction, {
-        runAbortSignal: runAbortController.signal,
-        onRetry: ({ provider, model, attempt, maxRetries, delayMs }) => {
-          log.warn(
-            `evt=loopback_connect_retry runId=${params.runId} sessionId=${params.sessionId} ` +
-              `provider=${provider} model=${model} attempt=${attempt}/${maxRetries} delayMs=${delayMs}`,
-          );
-        },
-        onRetryExhausted: ({ provider, model, retriesUsed, maxRetries }) => {
-          loopbackRetryBudget?.suppressPiRetryForCurrentCall();
-          log.warn(
-            `evt=loopback_connect_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
-              `provider=${provider} model=${model} retriesUsed=${retriesUsed}/${maxRetries}`,
-          );
-        },
-      });
       activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFunction, {
         timeoutMs: resolveProviderFirstContentTimeoutMs(),
         ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
@@ -5322,6 +5336,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         ...(promptDryRun ? { promptDryRun: promptDryRun.result() } : {}),
         ...(virtualAccountFailureTrace ? { virtualAccountFailureTrace } : {}),
         ...(outboundTransportError ? { outboundTransportError } : {}),
+        ...(preContentRetriesExhausted ? { preContentRetriesExhausted: true } : {}),
       };
     } finally {
       // Always tear down the session (and release the lock) before we leave this attempt.
