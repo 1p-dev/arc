@@ -4,16 +4,24 @@ import * as nodePath from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
+import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "../../runtime/src/flowdown/runtime/grants.js";
+import { startFlowRuntimeLocalBridge } from "../../runtime/src/flowdown/runtime/local-bridge.js";
 import { getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
-import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
+import {
+  createFlowRuntimeHandlers,
+  registerFlowRuntimeGateway,
+} from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 import {
   resolveStartInvocation,
   sourceDeclaresEntryPoint,
 } from "../../runtime/src/gateway/player-one-registrations/runtime/flowRunsTool.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import {
   setOrchestrationDbPathForTests as setDbPathForTests,
   closeOrchestrationDb as closeDb,
+  getOrchestrationDb,
 } from "../../runtime/src/player-one-db/orchestration-store.js";
+import { createProject, ensureEntityLinked, flowProjectEntityId } from "../../runtime/src/projects/store.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 
 // #582. The runtime documents `PLAYER_ONE_INVOCATION_REASON=direct` for a start of
@@ -34,12 +42,15 @@ beforeEach(() => {
   previousAppDataRoot = process.env.FLOWDOWN_APP_DATA_ROOT;
   process.env.FLOWDOWN_APP_DATA_ROOT = nodePath.join(tmpDir, "app-data");
   setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setPlayerOneDbPathForTests(nodePath.join(tmpDir, "player-one.db"));
   setFlowArtifactRuntimeDependenciesForTests(localLinuxFlowRuntimeOverrides());
 });
 
 afterEach(() => {
   closeDb();
   setDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   setFlowArtifactRuntimeDependenciesForTests(null);
   if (previousAppDataRoot == null) delete process.env.FLOWDOWN_APP_DATA_ROOT;
   else process.env.FLOWDOWN_APP_DATA_ROOT = previousAppDataRoot;
@@ -473,5 +484,220 @@ describe("a caller's own artifact is for the owner only (T-1208)", () => {
     const res = await call("flow.runs.start", { workspaceId: "ws", flowName: "bad", buildId: build.id, input: {} });
     expect(res.ok).toBe(false);
     expect(String(res.payload?.message)).toMatch(/not an accepted build/);
+  });
+
+  it("drops __artifactAllowed on the local bridge even when a grant allows flow.runs.start (T-1208 P3 gap 1)", async () => {
+    const dir = writeReasonArtifact();
+    const handlers = createFlowRuntimeHandlers({ runtime: {} } as any);
+    const endpoint = await startFlowRuntimeLocalBridge(handlers);
+    const grant = createFlowRuntimeGrant({ id: "run-bridge-p3", flowName: "caller-flow", agentId: "main" } as any, {
+      allowedMethods: ["flow.runs.start"],
+    });
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-flowdown-grant": grant.id,
+        },
+        body: JSON.stringify({
+          method: "flow.runs.start",
+          params: {
+            runId: "run-bridge-p3",
+            workspaceId: "ws",
+            flowName: "adhoc",
+            __artifactAllowed: true,
+            artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir },
+          },
+        }),
+      });
+      const body = (await response.json()) as { ok: boolean; error?: { message?: string } };
+      expect(response.status).toBe(500);
+      expect(body.ok).toBe(false);
+      expect(String(body.error?.message)).toMatch(/^artifact_requires_owner:/);
+    } finally {
+      revokeFlowRuntimeGrant(grant.id);
+    }
+  });
+
+  it("ignores non-owner flowPath and confines bindings.json inside the workspace (T-1208 P3 gap 2a)", async () => {
+    const wsDir = nodePath.join(tmpDir, "workspace");
+    const flowDir = nodePath.join(wsDir, "flows", "entry");
+    const outsideDir = nodePath.join(tmpDir, "outside-secret");
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    nodeFs.mkdirSync(outsideDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(flowDir, "bindings.json"), JSON.stringify({ scope: "flow" }));
+    nodeFs.writeFileSync(nodePath.join(outsideDir, "bindings.json"), JSON.stringify({ scope: "secret" }));
+
+    const artifactDir = nodePath.join(tmpDir, "artifact-cfg");
+    nodeFs.mkdirSync(artifactDir, { recursive: true });
+    nodeFs.writeFileSync(
+      nodePath.join(artifactDir, "artifact.mjs"),
+      "console.log(JSON.stringify({ configPath: process.env.FLOWDOWN_FLOW_CONFIG_PATH ?? null }));\nprocess.exit(0);\n",
+    );
+
+    const now = new Date().toISOString();
+    getOrchestrationDb()
+      .prepare(
+        "INSERT INTO workspaces (id, slug, name, localPath, isDefault, createdAt, updatedAt) VALUES (?, ?, ?, ?, 0, ?, ?)",
+      )
+      .run("ws-cfg", "ws-cfg", "WS Config", wsDir, now, now);
+
+    const call = makeApi();
+    const buildFlowPath = nodePath.join(flowDir, "FLOW.md");
+    const build = createFlowBuild({
+      workspaceId: "ws-cfg",
+      flowName: "entry",
+      flowPath: buildFlowPath,
+      artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: artifactDir },
+      status: "built",
+    } as any);
+
+    for (const hostileFlowPath of ["../outside-secret/FLOW.md", nodePath.join(outsideDir, "FLOW.md")]) {
+      const res = await call(
+        "flow.runs.start",
+        {
+          workspaceId: "ws-cfg",
+          flowName: "entry",
+          buildId: build.id,
+          flowPath: hostileFlowPath,
+          input: {},
+        },
+        clients["a non-owner API key"],
+      );
+      expect(res.ok).toBe(true);
+      await waitFor(() => getRun(res.payload.run.id)?.status === "completed");
+      expect(getRun(res.payload.run.id)?.flowPath).toBe(build.flowPath);
+      const out = JSON.parse(stdoutOf(res.payload.run.id).trim());
+      expect(out.configPath).toBe(nodePath.join(flowDir, "bindings.json"));
+    }
+
+    // Even when flowPath itself points outside the workspace (e.g. an owner-supplied traversal or absolute path),
+    // resolveFlowConfigPath confines bindings.json inside wsDir and returns null.
+    for (const escapingPath of ["../outside-secret/FLOW.md", nodePath.join(outsideDir, "FLOW.md")]) {
+      const escapedRes = await call("flow.runs.start", {
+        workspaceId: "ws-cfg",
+        flowName: "escape",
+        flowPath: escapingPath,
+        artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: artifactDir },
+        input: {},
+      });
+      expect(escapedRes.ok).toBe(true);
+      await waitFor(() => getRun(escapedRes.payload.run.id)?.status === "completed");
+      const escapedOut = JSON.parse(stdoutOf(escapedRes.payload.run.id).trim());
+      expect(escapedOut.configPath).toBeNull();
+    }
+  });
+
+  it("confines non-owner projectId and agentId on a sealed build (T-1208 P3 gap 2b/2c)", async () => {
+    const dir = writeReasonArtifact();
+    const projA = createProject({ name: "Project A" });
+    const projB = createProject({ name: "Project B" });
+    ensureEntityLinked("agent", "agent-b-only", [projB.id]);
+
+    const call = makeApi();
+    const sealedBuild = createFlowBuild({
+      workspaceId: "ws",
+      flowName: "sealed",
+      flowPath: "flows/sealed/FLOW.md",
+      executionProjectId: projA.id,
+      artifact: {
+        command: process.execPath,
+        args: ["artifact.mjs"],
+        cwd: dir,
+        runtimeAgents: ["helper", "agent-b-only"],
+      },
+      status: "built",
+    } as any);
+
+    const appInA = {
+      connect: { client: { id: "arc-app" }, scopes: WRITE_ONLY },
+      internal: { app: { ...outsideApp, scopeProjectId: projA.id } },
+    };
+    const appInB = {
+      connect: { client: { id: "arc-app" }, scopes: WRITE_ONLY },
+      internal: { app: { ...outsideApp, scopeProjectId: projB.id } },
+    };
+
+    // Non-owner cannot override projectId to another project.
+    const wrongProjKey = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "sealed", buildId: sealedBuild.id, projectId: projB.id, input: {} },
+      clients["a non-owner API key"],
+    );
+    expect(wrongProjKey.ok).toBe(false);
+    expect(String(wrongProjKey.payload?.message)).toMatch(/^flow_project_not_allowed:/);
+
+    // Outside app in projB cannot start a build sealed to projA, even without passing projectId.
+    const wrongProjApp = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "sealed", buildId: sealedBuild.id, input: {} },
+      appInB,
+    );
+    expect(wrongProjApp.ok).toBe(false);
+    expect(String(wrongProjApp.payload?.message)).toMatch(/^flow_project_not_allowed:/);
+
+    // Outside app in projA cannot pass projB.
+    const appMismatchProj = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "sealed", buildId: sealedBuild.id, projectId: projB.id, input: {} },
+      appInA,
+    );
+    expect(appMismatchProj.ok).toBe(false);
+    expect(String(appMismatchProj.payload?.message)).toMatch(/^flow_project_not_allowed:/);
+
+    // Non-owner cannot claim an agentId not declared on the sealed build.
+    const undeclaredAgent = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "sealed", buildId: sealedBuild.id, agentId: "ops-secret", input: {} },
+      clients["a non-owner API key"],
+    );
+    expect(undeclaredAgent.ok).toBe(false);
+    expect(String(undeclaredAgent.payload?.message)).toMatch(/^flow_agent_not_allowed:/);
+
+    // Non-owner cannot claim an agentId linked exclusively to another project.
+    const otherProjectAgent = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "sealed", buildId: sealedBuild.id, agentId: "agent-b-only", input: {} },
+      appInA,
+    );
+    expect(otherProjectAgent.ok).toBe(false);
+    expect(String(otherProjectAgent.payload?.message)).toMatch(/^flow_agent_not_allowed:/);
+
+    // Allowed: matching sealed project + declared agent (or omitted).
+    const allowedApp = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "sealed", buildId: sealedBuild.id, agentId: "helper", input: {} },
+      appInA,
+    );
+    expect(allowedApp.ok).toBe(true);
+    await waitFor(() => getRun(allowedApp.payload.run.id)?.status === "completed");
+    expect(getRun(allowedApp.payload.run.id)?.projectId).toBe(projA.id);
+    expect(getRun(allowedApp.payload.run.id)?.agentId).toBe("helper");
+
+    // Legacy build (no executionProjectId) linked to projA refuses projB from non-owner.
+    ensureEntityLinked("flow", flowProjectEntityId("ws", "legacy"), [projA.id]);
+    const legacyBuild = createFlowBuild({
+      workspaceId: "ws",
+      flowName: "legacy",
+      flowPath: "flows/legacy/FLOW.md",
+      artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: dir },
+      status: "built",
+    } as any);
+    const wrongLegacyProj = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "legacy", buildId: legacyBuild.id, projectId: projB.id, input: {} },
+      clients["a non-owner API key"],
+    );
+    expect(wrongLegacyProj.ok).toBe(false);
+    expect(String(wrongLegacyProj.payload?.message)).toMatch(/^flow_project_not_allowed:/);
+
+    const okLegacyProj = await call(
+      "flow.runs.start",
+      { workspaceId: "ws", flowName: "legacy", buildId: legacyBuild.id, projectId: projA.id, input: {} },
+      clients["a non-owner API key"],
+    );
+    expect(okLegacyProj.ok).toBe(true);
+    await waitFor(() => getRun(okLegacyProj.payload.run.id)?.status === "completed");
   });
 });

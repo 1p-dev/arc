@@ -146,8 +146,17 @@ export function startFlowRuntimeLocalBridge(
           });
           return;
         }
+        // Strip gateway-stamped internal keys so a child flow cannot forge
+        // owner authority or caller provenance over the local bridge (T-1208).
+        const {
+          __artifactAllowed: _artifactOnly,
+          __startedByApp: _startedByAppOnly,
+          __starterOrigin: _starterOriginOnly,
+          __appProjectId: _appProjectOnly,
+          ...safeParams
+        } = params;
         const payload = await handler({
-          ...params,
+          ...safeParams,
           capabilityGrant: req.headers["x-flowdown-grant"],
           __grantValidated: true,
         });
