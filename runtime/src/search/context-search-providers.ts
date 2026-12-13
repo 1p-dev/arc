@@ -91,6 +91,9 @@ export async function searchFts5(
   /** The call's natural-language question: with "Search chats by meaning" on,
    *  chats are found by meaning as well as by words (`search/chat-meaning/`). */
   meaningQuery?: string,
+  /** Authorised workspace ids for an unprojected search (`projectScope === undefined`),
+   *  so project-private and other agents' private workspaces stay excluded from FTS5. */
+  allowedWorkspaceIds?: ReadonlySet<string>,
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -130,7 +133,9 @@ export async function searchFts5(
               agents: [...projectScope.agents],
             },
           }
-        : {}),
+        : allowedWorkspaceIds !== undefined
+          ? { workspaceIds: [...allowedWorkspaceIds] }
+          : {}),
       ...(meaning?.ok
         ? { vector: { model: meaning.model, values: meaning.values, limit: Math.min(limit * 2, 50) } }
         : {}),
@@ -141,7 +146,17 @@ export async function searchFts5(
   // Both lists made one, then every filter below runs on the meaning hits exactly as on the keyword hits.
   const { hits: foundHits, byMeaning } = mergeKeywordAndMeaningHits(result.hits, result.vectorHits ?? []);
   const projectHits = projectScope ? filterSearchHitsForProject(foundHits, projectScope) : foundHits;
-  const unshadowedHits = filterProjectSkillShadows(projectHits, projectSkillNames);
+  // Without a project, membership isn't sent; enforce workspace scope on `workspace_file`
+  // hits here as the runtime-side guarantee beside the indexer's SQL push-down.
+  const workspaceScopedHits =
+    !projectScope && allowedWorkspaceIds !== undefined
+      ? projectHits.filter(
+          (hit) =>
+            hit.type !== "workspace_file" ||
+            (typeof hit.workspace_id === "string" && allowedWorkspaceIds.has(hit.workspace_id)),
+        )
+      : projectHits;
+  const unshadowedHits = filterProjectSkillShadows(workspaceScopedHits, projectSkillNames);
   const { hits: loadableHits, facts: skillFacts } = await filterLoadableSkillHits(unshadowedHits, skillCaller);
   // Without a project there is no membership to narrow, so this is the only
   // place a public chat is left out; with one, it is the second.

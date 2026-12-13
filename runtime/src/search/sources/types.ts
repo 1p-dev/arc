@@ -130,6 +130,8 @@ export type SearchCaller = {
   workspaceDir?: string;
   projectId?: string;
   projectScope?: ProjectContextSearchScope;
+  /** Authorised workspace ids for an unprojected agent search (`projectScope === undefined`). */
+  allowedWorkspaceIds?: ReadonlySet<string>;
   profile: FanOutProfile;
   publicChats: boolean;
   /** The admission budget for the gated sources (`searchCallBudgetMs`). */

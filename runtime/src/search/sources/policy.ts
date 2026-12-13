@@ -7,6 +7,7 @@
  * (`kinds/memory.ts`, `kinds/fold-project.ts`) are handed the result.
  */
 
+import { agentHasLocalResourcePrincipal } from "../../agents/policy/local-resource-principal.js";
 import {
   getContextSourceResourceSnapshot,
   getSource,
@@ -46,6 +47,13 @@ export type FanOutRefused = { kind: "refused"; text: string; unsearchedSourceIds
 export type PolicySources = {
   kind: "allowed";
   projectScope?: ProjectContextSearchScope;
+  /**
+   * Authorised workspace ids for an unprojected agent search (`projectScope === undefined`),
+   * derived from `buildContextSearchResourceScope`: global standalone workspaces plus the
+   * caller's own workspace. Undefined when `projectScope` is set (which already scopes
+   * workspaces) or for `callerPolicy.kind === "operator"`.
+   */
+  allowedWorkspaceIds?: ReadonlySet<string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
   /** The Fold sources this call searches, the caller's own first, within the limit. */
   foldSources: ContextSource[];
@@ -105,7 +113,7 @@ export function chatSearchScope(agentId: string, projectId?: string) {
     ? contextSourceResourceScope(projectScope)
     : buildContextSearchResourceScope(undefined, agentId);
   const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
-  return { registeredSources, projectScope, resourceSnapshot, own: ownSearchableSourceIds(resourceSnapshot) };
+  return { registeredSources, projectScope, resourceScope, resourceSnapshot, own: ownSearchableSourceIds(resourceSnapshot) };
 }
 
 /**
@@ -158,7 +166,13 @@ export function resolvePolicySources(
       unsearchedSourceIds: [...repoQueries],
     };
   }
-  const { registeredSources, projectScope, resourceSnapshot, own: ownSourceIds } = chatSearchScope(agentId, projectId);
+  const {
+    registeredSources,
+    projectScope,
+    resourceScope,
+    resourceSnapshot,
+    own: ownSourceIds,
+  } = chatSearchScope(agentId, projectId);
   // A call names a source by its id or by the `fold:<slug>` its rows, its
   // memory card and the Skipped line show; from here on, ids only.
   const named = params.sources ? sourceIdsForCall(params.sources, registeredSources) : undefined;
@@ -348,11 +362,22 @@ export function resolvePolicySources(
         ? (["memory_spaces"] as const)
         : classifyNamedOnlyKinds(filteredNamedOnlyIds, resourceSnapshot);
 
+  const allowedWorkspaceIds: ReadonlySet<string> | undefined =
+    projectScope || callerPolicy.kind === "operator"
+      ? undefined
+      : !agentHasLocalResourcePrincipal(agentId)
+        ? new Set<string>()
+        : new Set<string>([
+            ...(resourceScope.workspaceConnections?.keys() ?? []),
+            ...(resourceScope.ownedWorkspaceIds ?? []),
+          ]);
+
   const priorityNamedIds = new Set([...(pinned ? (named ?? []) : []), ...matchedRepoSourceIds]);
   const repositoryLabels = repositoryLabelsForSources(foldSources);
   return {
     kind: "allowed",
     projectScope,
+    ...(allowedWorkspaceIds !== undefined ? { allowedWorkspaceIds } : {}),
     resourceSnapshot,
     foldSources,
     ownSourceIds: ownFoldIds,
