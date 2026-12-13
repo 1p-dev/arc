@@ -84,11 +84,7 @@ export function toolPolicyFromConfig(config: ConfigShape | null, agentId: string
  * change both or neither -- platform-tests/unit/required-runtime-floor.test.ts and
  * tools-visibility-policy-floor.test.ts fail if they diverge.
  */
-function requiredOrdinaryRuntimeTools(
-  entry: AgentEntry,
-  tools: AgentToolPolicy,
-  defaultSandbox: unknown,
-): Set<string> {
+function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy, defaultSandbox: unknown): Set<string> {
   const agentId = entry.id;
   if (
     !agentId ||

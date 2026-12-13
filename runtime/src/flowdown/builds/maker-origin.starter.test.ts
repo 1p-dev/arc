@@ -21,6 +21,7 @@ import {
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
+import type { FlowRunTrigger } from "../lib/types.js";
 import { createRun } from "../store/runs.js";
 import {
   cappedRunMakerOrigin,
@@ -71,7 +72,7 @@ function runOf(
     flowName: "deploy-notes",
     flowPath: join(dir, "deploy-notes", "FLOW.md"),
     inputs: overrides.inputs ?? {},
-    triggeredBy: overrides.triggeredBy ?? { kind: "manual", ref: "flow.runs.start" },
+    triggeredBy: (overrides.triggeredBy ?? { kind: "manual", ref: "flow.runs.start" }) as FlowRunTrigger,
     agentId: overrides.agentId ?? "main",
     sessionId: `flow-session-${Math.random().toString(36).slice(2)}`,
     workspaceId: "ws-starter",
@@ -166,7 +167,11 @@ describe("item 11: who started a run caps its build's maker", () => {
         method: "flow.runtime.askAgent",
         payload: { runId: outsideRun.id, agent: "main", prompt: "hi" },
       }),
-    ).toMatchObject({ ok: false, status: 403, refusal: { runId: outsideRun.id, method: "flow.runtime.askAgent", agentId: "main" } });
+    ).toMatchObject({
+      ok: false,
+      status: 403,
+      refusal: { runId: outsideRun.id, method: "flow.runtime.askAgent", agentId: "main" },
+    });
     // Declared agent passes and honours prompt size and call limits:
     expect(
       validateFlowRuntimeGrant({

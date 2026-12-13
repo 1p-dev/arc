@@ -170,8 +170,7 @@ export function isRestrictedAskAgentFlowRun(run: FlowRun): boolean {
       return true;
     }
 
-    const parentId =
-      depth === 0 ? (nextParentHint ?? readFlowRunParentId(currentId)) : readFlowRunParentId(currentId);
+    const parentId = depth === 0 ? (nextParentHint ?? readFlowRunParentId(currentId)) : readFlowRunParentId(currentId);
     nextParentHint = undefined;
     if (!parentId) {
       return false;
