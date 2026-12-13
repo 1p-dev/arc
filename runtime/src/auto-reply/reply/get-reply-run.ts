@@ -22,6 +22,10 @@ import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
+import {
+  recordOperatorParticipation,
+  shouldRecordInboundChannelParticipation,
+} from "../../sidebar/operator-participation.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { isNonUserReplyTurn } from "../command-auth.js";
@@ -479,6 +483,7 @@ export async function runPreparedReply(
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg,
     provider,
+    modelId: model,
     agentDir,
     sessionEntry,
     sessionStore,
@@ -618,6 +623,29 @@ export async function runPreparedReply(
       ...(isReasoningTagProvider(provider) ? { enforceFinalTag: true } : {}),
     },
   };
+
+  // Record owner participation for inbound external messaging channels (Telegram,
+  // WhatsApp, etc.). Webchat is recorded with exact per-person identity in
+  // `chat.send`; email (D-1211) and telephony (unauthenticated caller ID) never
+  // count as the operator; inter-session/system/remote_peer turns never count.
+  const inboundOriginFacts = messageOriginFacts(ctx, sessionCtx);
+  const inboundChannel = inboundOriginFacts.messageProvider?.trim().toLowerCase();
+  const inboundProvenanceKind = inboundOriginFacts.inputProvenance?.kind;
+  if (
+    shouldRecordInboundChannelParticipation({
+      sessionKey,
+      senderIsOwner: command.senderIsOwner,
+      ownerAuthoritySource: command.ownerAuthoritySource,
+      channel: inboundChannel,
+      provenanceKind: inboundProvenanceKind,
+    })
+  ) {
+    void recordOperatorParticipation({ sessionKey, agentId }).catch((error: unknown) => {
+      logVerbose(
+        `operator participation index failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  }
 
   const { runReplyAgent } = await loadAgentRunnerRuntime();
   return runReplyAgent({

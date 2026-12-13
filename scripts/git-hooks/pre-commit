@@ -1,12 +1,14 @@
 #!/bin/sh
 # Unified pre-commit gate. Runs, in order:
 #   1. secret / PII scan   (scripts/secret-scan.mjs)        blocks on secrets
-#   2. lint + format hook  (runtime/git-hooks/pre-commit)  when its helpers exist
+#   2. identity scan       (scripts/identity-scan.mjs)      blocks on internal hosts, paths & IDs
+#   3. lint + format hook  (runtime/git-hooks/pre-commit)   when its helpers exist
 #
-# Both run from a single core.hooksPath. Install once per clone:
+# All run from a single core.hooksPath. Install once per clone:
 #   sh scripts/install-git-hooks.sh
 #
-# Emergency bypass (avoid): SECRET_SCAN_DISABLE=1 git commit ...  or  git commit --no-verify
+# Emergency bypass (avoid):
+#   SECRET_SCAN_DISABLE=1 IDENTITY_SCAN_DISABLE=1 git commit ...  or  git commit --no-verify
 
 ROOT="$(git rev-parse --show-toplevel)"
 
@@ -19,7 +21,16 @@ if [ "$SECRET_SCAN_DISABLE" != "1" ]; then
   fi
 fi
 
-# --- 2. lint + format (chained) -------------------------------------------
+# --- 2. identity / public boundary -----------------------------------------
+if [ "$IDENTITY_SCAN_DISABLE" != "1" ] && [ -f "$ROOT/scripts/identity-scan.mjs" ]; then
+  if command -v node >/dev/null 2>&1; then
+    node "$ROOT/scripts/identity-scan.mjs" --staged --public-only || exit $?
+  else
+    echo "identity-scan: node not found on PATH; skipping scan" >&2
+  fi
+fi
+
+# --- 3. lint + format (chained) -------------------------------------------
 # Only delegate once the lint/format hook AND its helper scripts are present,
 # so a half-landed setup never blocks commits. It activates automatically the
 # moment scripts/pre-commit/* is committed.

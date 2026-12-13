@@ -16,6 +16,7 @@ import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { describeFailoverError, providerRefusalCode } from "../failover-error.js";
 import { classifyFailoverReason, type FailoverReason } from "../pi-embedded-helpers.js";
+import { isTransientNetworkOrStreamDropMessage } from "../pi-embedded-helpers/failover-matches.js";
 import { OutboundTransportError } from "../providers/outbound-transport.js";
 import {
   getVirtualAccountAdapter,
@@ -212,8 +213,11 @@ function extractWireError(
   };
 }
 
-function isTransient5xxWithoutLimit(error: unknown, verdict: ProviderAccountFailureVerdict): boolean {
+const HTTP_408_RETRY_MARKER_RE = /\bhttp\s*408\b|\(408\)\s*:|["']?(?:status|statusCode|code)["']?\s*[:=]\s*408\b/i;
+
+function isTransientRetryableWithoutLimit(error: unknown, verdict: ProviderAccountFailureVerdict): boolean {
   if (
+    isAbortLikeError(error) ||
     verdict.genuineRateLimit ||
     verdict.profileFailureReason === "auth" ||
     verdict.profileFailureReason === "auth_permanent" ||
@@ -222,15 +226,30 @@ function isTransient5xxWithoutLimit(error: unknown, verdict: ProviderAccountFail
   ) {
     return false;
   }
-  const status = describeFailoverError(error).status;
-  return (
+  const described = describeFailoverError(error);
+  const status = described.status;
+  if (
     typeof status === "number" &&
     status >= 500 &&
     status < 600 &&
     verdict.failoverReason !== "overloaded" &&
     verdict.failoverReason !== "rate_limit" &&
     verdict.failoverReason !== "model_not_found"
-  );
+  ) {
+    return true;
+  }
+  if (verdict.failoverReason !== "timeout") {
+    return false;
+  }
+  const msg = (described.message || verdict.message || "").trim();
+  // Never retry Arc's long stall guards (180s first-content / 5m mid-stream silence).
+  if (/provider response stalled (?:before first content|mid-stream)/i.test(msg)) {
+    return false;
+  }
+  if (status === 408 || extractLeadingHttpStatus(msg)?.code === 408 || HTTP_408_RETRY_MARKER_RE.test(msg)) {
+    return true;
+  }
+  return isTransientNetworkOrStreamDropMessage(msg);
 }
 
 async function recordProviderAccountFailure(
@@ -518,7 +537,7 @@ async function recordProviderAccountFailure(
       : null;
   const baseVerdict: ProviderAccountFailureVerdict =
     profileFailureReason === rawVerdict.profileFailureReason ? rawVerdict : { ...rawVerdict, profileFailureReason };
-  const verdict: ProviderAccountFailureVerdict = isTransient5xxWithoutLimit(error, baseVerdict)
+  const verdict: ProviderAccountFailureVerdict = isTransientRetryableWithoutLimit(error, baseVerdict)
     ? { ...baseVerdict, transientRetryable: true }
     : baseVerdict;
   if (options?.injected) {

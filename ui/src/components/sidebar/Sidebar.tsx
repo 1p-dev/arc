@@ -22,6 +22,7 @@ import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { useSidebarRailState } from "@/hooks/useSidebarRailState";
 import { useChatTrashCount } from "@/hooks/useChatTrashCount";
 import { resolveSidebarAgentRoster, resolveSidebarAgentScope, sidebarAgentIdForPath } from "@/lib/sidebar-agent-scope";
+import { resolveSidebarAllProjects, useSidebarProjectScope } from "@/lib/sidebar-project-scope";
 import { filterChatCapableAgents } from "@/lib/agent-detail-policy";
 import { GatewayContext } from "@/gateway/store";
 
@@ -121,6 +122,12 @@ export default function Sidebar({
     ready: projectScopeReady,
     scopeProjectId,
   } = useProject();
+  const sidebarProjectScope = useSidebarProjectScope();
+  const sidebarAllProjects = resolveSidebarAllProjects({
+    projectsEnabled,
+    contextAllProjects: allProjects,
+    sidebarScopeMode: sidebarProjectScope,
+  });
   // "New chat" composes for the scoped agent (set via the agent picker in the
   // chat list below); main is the default and stays undecorated. The name is
   // shown as a truncated suffix on the nav label.
@@ -132,7 +139,7 @@ export default function Sidebar({
     projectNavAgents,
     {
       projectsEnabled,
-      allProjects,
+      allProjects: sidebarAllProjects,
       projectScopeReady,
       agentsLoading: navAgentsLoading,
       projectAgentsReady: projectNavAgentsReady,

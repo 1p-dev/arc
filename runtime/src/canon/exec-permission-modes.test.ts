@@ -15,6 +15,7 @@ import {
   changedChannelExecApprovalsPaths,
   describePermissionChange,
   describeProgram,
+  effectiveProgramIndex,
   INTERPRETER_PROGRAMS,
   isDynamicProgramWord,
   isEverydayInvocation,
@@ -25,6 +26,7 @@ import {
   launcherOptionWords,
   mentionsRecursiveForceDelete,
   permissionFileNamedBy,
+  programNameOf,
   recursiveForceDeleteTargets,
   runsCode,
   SHELL_PROGRAMS,
@@ -527,5 +529,79 @@ describe("a channel's exec-approval settings (section 9)", () => {
     const after = telegram({ name: "b", accounts: { main: { execApprovals: { enabled: true, approvers: ["1"] } } } });
     expect(changedChannelExecApprovalsPaths(before, after)).toEqual([]);
     expect(changedChannelExecApprovalsPaths({}, { logging: { level: "debug" } })).toEqual([]);
+  });
+});
+
+describe("Object.prototype names in LAUNCHER_WRAPPERS and PROGRAM_LABELS (T-1213)", () => {
+  const PROTO_PROGRAMS = [
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+    "Constructor",
+    "ToString",
+    "CONSTRUCTOR",
+    "./constructor",
+    "/usr/bin/constructor",
+    "constructor.exe",
+    "./__proto__",
+  ];
+
+  it("treats prototype-named programs as ordinary programs (unflagged and flagged), never launchers or crashes", () => {
+    for (const prog of PROTO_PROGRAMS) {
+      expect(effectiveProgramIndex([prog]), prog).toBe(0);
+      expect(effectiveProgramIndex([prog, "rm", "-rf", "/tmp/x"]), `${prog} rm`).toBe(0);
+      expect(effectiveProgramIndex([prog, "$arg"]), `${prog} $arg`).toBe(0);
+      expect(effectiveProgramIndex([prog, "-v"]), `${prog} -v`).toBe(0);
+      expect(effectiveProgramIndex([prog, "--help"]), `${prog} --help`).toBe(0);
+      expect(effectiveProgramIndex([prog, "-f", "foo"]), `${prog} -f foo`).toBe(0);
+      expect(segmentHasDynamicProgramWord([prog, "$arg"]), `${prog} dynamic`).toBe(false);
+      expect(segmentHasDynamicProgramWord([prog, "bash", "-c", "echo hi"]), `${prog} bash`).toBe(false);
+    }
+  });
+
+  it("describeProgram falls back to the plain program name string for prototype keys", () => {
+    for (const prog of PROTO_PROGRAMS) {
+      const desc = describeProgram(prog);
+      const expectedName = programNameOf(prog);
+      expect(typeof desc.label, prog).toBe("string");
+      expect(desc, prog).toEqual({ name: expectedName, label: expectedName, icon: "SquareTerminal" });
+    }
+  });
+
+  it("preserves effectiveProgramIndex and dynamic-program classification for every real launcher and command", () => {
+    // Every launcher in LAUNCHER_WRAPPERS still steps past itself (and its count positional if any) to the target.
+    const launcherCases: Array<[string[], number]> = [
+      [["env", "FOO=1", "rm", "-rf", "/tmp/x"], 2],
+      [["sudo", "-u", "root", "rm", "-rf", "/tmp/x"], 3],
+      [["doas", "-u", "root", "ls"], 3],
+      [["nice", "-n", "10", "ls"], 3],
+      [["ionice", "-c", "3", "ls"], 3],
+      [["nohup", "rm", "-rf", "/tmp/x"], 1],
+      [["setsid", "ls"], 1],
+      [["command", "ls"], 1],
+      [["builtin", "echo", "hi"], 1],
+      [["exec", "-a", "sh", "ls"], 3],
+      [["stdbuf", "-o", "0", "ls"], 3],
+      [["timeout", "10", "ls"], 2],
+      [["chronic", "ls"], 1],
+      [["unbuffer", "ls"], 1],
+      [["time", "-p", "ls"], 2],
+      [["taskset", "0x1", "ls"], 2],
+      [["flock", "lockfile", "ls"], 2],
+      [["watch", "-n", "1", "ls"], 3],
+      [["xargs", "-n", "1", "rm"], 3],
+    ];
+    expect(launcherCases.map(([args]) => args[0]).toSorted()).toEqual(Object.keys(LAUNCHER_WRAPPERS).toSorted());
+    for (const [args, expectedIndex] of launcherCases) {
+      expect(effectiveProgramIndex(args), args.join(" ")).toBe(expectedIndex);
+    }
+    expect(effectiveProgramIndex(["rm", "-rf", "/tmp/x"])).toBe(0);
+    expect(effectiveProgramIndex(["bash", "-c", "rm -rf /tmp/x"])).toBe(0);
+    expect(segmentHasDynamicProgramWord(["sudo", "$c", "-rf", "zz"])).toBe(true);
+    expect(segmentHasDynamicProgramWord(["env", "A=1", "$c", "-rf", "zz"])).toBe(true);
+    expect(segmentHasDynamicProgramWord(["nohup", "$c", "-rf", "zz"])).toBe(true);
+    expect(segmentHasDynamicProgramWord(["rm", "-rf", "$x"])).toBe(false);
+    expect(segmentHasDynamicProgramWord(["bash", "-c", "echo hi"])).toBe(false);
   });
 });
