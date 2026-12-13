@@ -177,6 +177,8 @@ export function emitSessionIndexReadScope(scope: {
   agentId?: string;
   /** The chat kinds the scope was narrowed to; absent means every kind. */
   kinds?: string[];
+  /** True when the scope was narrowed to chats the operator participated in. */
+  participated?: boolean;
   count: number;
 }): void {
   dispatch({

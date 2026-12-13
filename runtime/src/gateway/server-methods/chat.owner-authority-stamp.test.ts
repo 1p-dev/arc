@@ -33,11 +33,17 @@ const state = vi.hoisted(() => ({
   transcriptPath: "",
   storePath: "",
   agentRunStarted: true,
+  recordOperatorParticipation: vi.fn(async () => null),
 }));
 
 vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../chat-catalog/store.js")>()),
   recordExternalUserActivity: vi.fn(),
+}));
+
+vi.mock("../../sidebar/operator-participation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sidebar/operator-participation.js")>()),
+  recordOperatorParticipation: state.recordOperatorParticipation,
 }));
 
 vi.mock("../session-utils.js", async (importOriginal) => {
@@ -292,5 +298,26 @@ describe("chat.send's page context for a message", () => {
     });
     expect(sentContext()).toBeDefined();
     expect(sentContext()?.RequestSystemPrompt).toBeUndefined();
+  });
+
+  it("wires chat.send operator participation strictly to owner-bearing connections", async () => {
+    state.recordOperatorParticipation.mockClear();
+    await sendChatTurn({
+      sessionKey: "agent:main:aa:op-send-owner",
+      idempotencyKey: "op-send-owner",
+      scopes: [ADMIN_SCOPE],
+    });
+    expect(state.recordOperatorParticipation).toHaveBeenCalledTimes(1);
+    expect(state.recordOperatorParticipation).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: "agent:main:aa:op-send-owner", agentId: "main" }),
+    );
+
+    state.recordOperatorParticipation.mockClear();
+    await sendChatTurn({
+      sessionKey: "agent:main:aa:op-send-writer",
+      idempotencyKey: "op-send-writer",
+      scopes: [WRITE_SCOPE],
+    });
+    expect(state.recordOperatorParticipation).not.toHaveBeenCalled();
   });
 });
