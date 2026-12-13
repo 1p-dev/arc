@@ -340,7 +340,7 @@ function normalizeProviderAgentUse(value: unknown): Record<string, AgentUseProvi
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
-function normalizeProviderRouter(value: unknown): Record<string, ProviderRouterCapabilities> | undefined {
+export function normalizeProviderRouter(value: unknown): Record<string, ProviderRouterCapabilities> | undefined {
   if (!isRecord(value)) {
     return undefined;
   }

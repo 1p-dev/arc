@@ -19,7 +19,13 @@
 
 import { createHash } from "node:crypto";
 
-type ConnectionRotation = { current?: string; retired: Set<string> };
+type ConnectionRotation = {
+  current?: string;
+  /** Fingerprints retired on the CURRENT router -> swap to `current`. */
+  swapped: Set<string>;
+  /** Fingerprints retired when moving away from a PREVIOUS router -> always fail closed (`retired_no_successor`). */
+  blocked: Set<string>;
+};
 
 export type RouterKeyResolution =
   | { status: "active" }
@@ -42,7 +48,7 @@ export class RouterKeyRetiredError extends Error {
 type RotationState = {
   /** Retired fingerprint -> the connection that retired it. */
   byRetired: Map<string, string>;
-  /** Connection profile id (`cliproxy:default`) -> its current key and every fingerprint it retired. */
+  /** Connection profile id (`cliproxy:default`) -> its current key and retired fingerprints. */
   byConnection: Map<string, ConnectionRotation>;
   /** Connections with a rotation under way in this process (`beginRouterKeyRotation`). */
   rotating: Set<string>;
@@ -65,9 +71,15 @@ export function routerKeyFingerprint(value: string): string {
   return createHash("sha256").update(value.trim(), "utf8").digest("hex");
 }
 
+function emptyEntry(): ConnectionRotation {
+  return { current: undefined, swapped: new Set<string>(), blocked: new Set<string>() };
+}
+
 /**
- * Record that `connectionProfileId` now uses `currentKey`, and that `retiredKey` is no longer to be sent. Every key the
- * connection retired before now maps to `currentKey` too. Rolling a rotation back is the same call the other way round.
+ * Record that `connectionProfileId` now uses `currentKey`, and that `retiredKey` is no longer to be sent.
+ * Every key the connection retired on this SAME router now maps to `currentKey` too. Keys previously
+ * blocked by moving away from an earlier router stay blocked (`retired_no_successor`) and are never
+ * rewritten to carry this router's key. Rolling a rotation back is the same call the other way round.
  */
 export function recordRouterKeyRotation(params: {
   connectionProfileId: string;
@@ -81,12 +93,14 @@ export function recordRouterKeyRotation(params: {
     return;
   }
   const { byRetired, byConnection } = state();
-  const entry = byConnection.get(connection) ?? { current: currentKey, retired: new Set<string>() };
+  const entry = byConnection.get(connection) ?? emptyEntry();
   const retiredPrint = routerKeyFingerprint(retiredKey);
   const currentPrint = routerKeyFingerprint(currentKey);
-  entry.retired.add(retiredPrint);
+  entry.blocked.delete(retiredPrint);
+  entry.swapped.add(retiredPrint);
   // A key put back (a rollback) is current again, not retired.
-  entry.retired.delete(currentPrint);
+  entry.swapped.delete(currentPrint);
+  entry.blocked.delete(currentPrint);
   if (byRetired.get(currentPrint) === connection) {
     byRetired.delete(currentPrint);
   }
@@ -98,8 +112,8 @@ export function recordRouterKeyRotation(params: {
 /**
  * Record a router address/endpoint move for `connectionProfileId` (T-1212).
  *
- * - Drops any active same-router swap (`current = undefined`) so no previously retired key is rewritten
- *   to carry the new router's key.
+ * - Moves any previously rotated keys on the old router into `blocked` and drops `current` so no old-router
+ *   key is ever rewritten to carry the new router's key.
  * - Un-retires `currentKey` (if provided) so keeping the same key on a new hostname or moving back to an
  *   earlier router/key (`A(K1) -> B(KB) -> A(K1)`) immediately works without a restart.
  * - Retires `retiredKey` with no successor ONLY when it differs from `currentKey`, so an in-flight call
@@ -117,13 +131,19 @@ export function recordRouterKeyRetired(params: {
     return;
   }
   const { byRetired, byConnection } = state();
-  const existing = byConnection.get(connection);
-  const entry: ConnectionRotation = existing ?? { current: undefined, retired: new Set<string>() };
+  const entry = byConnection.get(connection) ?? emptyEntry();
+  // Every key swapped on the previous router must now fail closed instead of swapping onto the new router.
+  for (const print of entry.swapped) {
+    entry.blocked.add(print);
+    byRetired.set(print, connection);
+  }
+  entry.swapped.clear();
   entry.current = undefined;
 
   const currentPrint = currentKey ? routerKeyFingerprint(currentKey) : undefined;
   if (currentPrint) {
-    entry.retired.delete(currentPrint);
+    entry.swapped.delete(currentPrint);
+    entry.blocked.delete(currentPrint);
     if (byRetired.get(currentPrint) === connection) {
       byRetired.delete(currentPrint);
     }
@@ -131,13 +151,44 @@ export function recordRouterKeyRetired(params: {
 
   const retiredPrint = retiredKey ? routerKeyFingerprint(retiredKey) : undefined;
   if (retiredPrint && retiredPrint !== currentPrint) {
-    entry.retired.add(retiredPrint);
+    entry.blocked.add(retiredPrint);
     byRetired.set(retiredPrint, connection);
   }
 
-  if (entry.retired.size > 0) {
+  if (entry.swapped.size > 0 || entry.blocked.size > 0) {
     byConnection.set(connection, entry);
   } else {
+    byConnection.delete(connection);
+  }
+}
+
+/**
+ * Ensure `currentKey` is active on `connectionProfileId` after a same-router reconnect where the key did
+ * not change, while preserving any `blocked` fingerprints retired by an earlier router move (P3-5 / T-1212).
+ */
+export function unretireRouterKey(params: { connectionProfileId: string; currentKey?: string }): void {
+  const connection = params.connectionProfileId.trim();
+  const currentKey = params.currentKey?.trim() ?? "";
+  if (!connection) {
+    return;
+  }
+  const { byRetired, byConnection } = state();
+  const entry = byConnection.get(connection);
+  if (!entry) {
+    return;
+  }
+  if (currentKey) {
+    const currentPrint = routerKeyFingerprint(currentKey);
+    entry.swapped.delete(currentPrint);
+    entry.blocked.delete(currentPrint);
+    if (byRetired.get(currentPrint) === connection) {
+      byRetired.delete(currentPrint);
+    }
+    if (entry.swapped.size > 0) {
+      entry.current = currentKey;
+    }
+  }
+  if (entry.swapped.size === 0 && entry.blocked.size === 0) {
     byConnection.delete(connection);
   }
 }
@@ -150,7 +201,12 @@ export function forgetRouterKeyRotation(connectionProfileId: string): void {
   if (!entry) {
     return;
   }
-  for (const print of entry.retired) {
+  for (const print of entry.swapped) {
+    if (byRetired.get(print) === connection) {
+      byRetired.delete(print);
+    }
+  }
+  for (const print of entry.blocked) {
     if (byRetired.get(print) === connection) {
       byRetired.delete(print);
     }
@@ -168,13 +224,20 @@ export function resolveRouterKeyState(value: string | undefined, connectionProfi
   if (byRetired.size === 0 || typeof value !== "string" || !value.trim()) {
     return { status: "active" };
   }
-  const connection = byRetired.get(routerKeyFingerprint(value));
+  const print = routerKeyFingerprint(value);
+  const connection = byRetired.get(print);
   if (!connection || (connectionProfileId !== undefined && connectionProfileId.trim() !== connection)) {
     return { status: "active" };
   }
-  const current = byConnection.get(connection)?.current;
-  if (current) {
-    return { status: "swapped", currentKey: current };
+  const entry = byConnection.get(connection);
+  if (!entry) {
+    return { status: "active" };
+  }
+  if (entry.blocked.has(print)) {
+    return { status: "retired_no_successor", connectionProfileId: connection };
+  }
+  if (entry.swapped.has(print) && entry.current) {
+    return { status: "swapped", currentKey: entry.current };
   }
   return { status: "retired_no_successor", connectionProfileId: connection };
 }

@@ -148,4 +148,52 @@ describe("account-test routerProbe for approved Player One proxy hosts", () => {
 
     expect(mocks.probeProviderRouterCapabilities).not.toHaveBeenCalled();
   });
+
+  it("allows an operator-extension owner of a curated provider to run routerProbe while refusing an untrusted scope", async () => {
+    mocks.resolveRouterPluginScopeForCapability.mockReturnValue({
+      pluginIds: ["player-one-provider"],
+      bundledIds: [],
+      operatorIds: ["player-one-provider"],
+      bundledOnly: true,
+    });
+    mocks.resolveAccountConnection.mockResolvedValue({
+      ok: true,
+      apiKey: "sk-synth-op-key", // secret-scan-ok: inert test fixture
+      baseUrl: "https://providers.1p.dev",
+    });
+    mocks.resolveProviderWireBaseUrls.mockReturnValue({
+      "anthropic-messages": "https://providers.1p.dev",
+    });
+    mocks.probeProviderRouterCapabilities.mockResolvedValue({
+      checkedAt: 2,
+      wires: { "anthropic-messages": "verified" },
+      promptCache: "unverified",
+      nativeAnthropicWire: "verified",
+      thinking: "unverified",
+      sessionAffinity: "unverified",
+      notices: [],
+    });
+
+    const opRes = await runAccountTestRpc({
+      provider: "player-one-provider",
+      account: "player-one-provider:default",
+    });
+    expect(opRes.result?.ok).toBe(true);
+    expect(mocks.probeProviderRouterCapabilities).toHaveBeenCalledTimes(1);
+
+    // Without bundledIds or operatorIds, a curated provider must still fail closed before resolving apiKey.
+    mocks.probeProviderRouterCapabilities.mockClear();
+    mocks.resolveAccountConnection.mockClear();
+    mocks.resolveRouterPluginScopeForCapability.mockReturnValue({
+      pluginIds: ["rogue-plugin"],
+      bundledIds: [],
+      bundledOnly: true,
+    });
+
+    await runAccountTestRpc({
+      provider: "player-one-provider",
+      account: "player-one-provider:default",
+    });
+    expect(mocks.probeProviderRouterCapabilities).not.toHaveBeenCalled();
+  });
 });

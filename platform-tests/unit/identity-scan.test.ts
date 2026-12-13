@@ -1,0 +1,547 @@
+/**
+ * Tests for `scripts/identity-scan.mjs`, `.identity-scan.json`, and its
+ * pre-commit hook wiring.
+ *
+ * Every public structural rule gets its own isolated fixture that passes all
+ * other rules (`prove-each-ci-guard-with-its-own-fixture`), and sensitive-like
+ * test inputs are assembled at run time so this file never trips the scanner.
+ */
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const SCRIPT = path.join(ROOT, "scripts", "identity-scan.mjs");
+const PUBLIC_CONFIG = path.join(ROOT, ".identity-scan.json");
+
+let repo: string;
+
+function gitEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_AUTHOR_NAME: "Identity Scan Test",
+    GIT_AUTHOR_EMAIL: "scan@example.com",
+    GIT_COMMITTER_NAME: "Identity Scan Test",
+    GIT_COMMITTER_EMAIL: "scan@example.com",
+    ...extra,
+  };
+}
+
+function git(cwd: string, args: string[], env?: Record<string, string>): string {
+  return execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+    cwd,
+    encoding: "utf8",
+    env: gitEnv(env),
+  }).trim();
+}
+
+function writeRel(cwd: string, rel: string, content: string): void {
+  const full = path.join(cwd, rel);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content, "utf8");
+}
+
+function commitFile(cwd: string, rel: string, content: string, message: string, env?: Record<string, string>): string {
+  writeRel(cwd, rel, content);
+  git(cwd, ["add", rel], env);
+  git(cwd, ["commit", "-q", "-m", message], env);
+  return git(cwd, ["rev-parse", "HEAD"], env);
+}
+
+function runScan(cwd: string, args: string[], env?: Record<string, string>) {
+  const result = spawnSync(process.execPath, [SCRIPT, "--no-default-private-rules", ...args], {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      IDENTITY_SCAN_RULES: "",
+      ...env,
+    },
+  });
+  return {
+    status: result.status,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+    out: `${result.stdout ?? ""}${result.stderr ?? ""}`,
+  };
+}
+
+beforeEach(() => {
+  repo = fs.mkdtempSync(path.join(os.tmpdir(), "identity-scan-test-"));
+  git(repo, ["init", "-q", "-b", "main"]);
+  fs.copyFileSync(PUBLIC_CONFIG, path.join(repo, ".identity-scan.json"));
+  git(repo, ["add", ".identity-scan.json"]);
+  git(repo, ["commit", "-q", "-m", "init public identity-scan config"]);
+});
+
+afterEach(() => {
+  fs.rmSync(repo, { recursive: true, force: true });
+});
+
+describe("identity-scan public structural rules (isolated per-rule fixtures)", () => {
+  const cases: Array<{ ruleId: string; rel: string; line: string }> = [
+    {
+      ruleId: "linux-home-path",
+      rel: "docs/note.md",
+      line: ["path = ", "/home/", "jdoe", "/work\n"].join(""),
+    },
+    {
+      ruleId: "macos-home-path",
+      rel: "docs/note.md",
+      line: ["path = ", "/Users/", "jdoe", "/work\n"].join(""),
+    },
+    {
+      ruleId: "windows-home-path",
+      rel: "docs/note.md",
+      line: ["path = ", "C:\\Users\\", "jdoe", "\\work\n"].join(""),
+    },
+    {
+      ruleId: "operator-git-checkout-path",
+      rel: "docs/note.md",
+      line: ["cd ", "~/git/", "internal-repo\n"].join(""),
+    },
+    {
+      ruleId: "stale-engram-path",
+      rel: "docs/note.md",
+      line: ["see ", "engram/", "concepts/overview.md\n"].join(""),
+    },
+    {
+      ruleId: "arc-division-id",
+      rel: "runtime/src/sample.ts",
+      line: ['const div = "', "arc-", "a1b2c3d4e5f6", '";\n'].join(""),
+    },
+    {
+      ruleId: "internal-workspace-id",
+      rel: "runtime/src/sample.ts",
+      line: ['const ws = "', "websites-workspace-", "12ab34cd", '";\n'].join(""),
+    },
+    {
+      ruleId: "internal-backup-artifact",
+      rel: ".gitignore",
+      line: [".local.pc-backup-", "20260706-222652/", ".deploy-", "host.log.pc\n"].join(""),
+    },
+    {
+      ruleId: "operator-first-name-shipped",
+      rel: "runtime/assets/skills/demo/SKILL.md",
+      line: ["Ask ", "Frank", " before running this.\n"].join(""),
+    },
+  ];
+
+  for (const tc of cases) {
+    it(`flags ${tc.ruleId} on its isolated fixture and no other rule`, () => {
+      writeRel(repo, tc.rel, tc.line);
+      git(repo, ["add", tc.rel]);
+      const res = runScan(repo, ["--staged", "--json"]);
+      expect(res.status, res.out).toBe(1);
+      const parsed = JSON.parse(res.stdout) as {
+        findings: Array<{ ruleId: string; rel: string }>;
+      };
+      const ruleIds = [...new Set(parsed.findings.map((f) => f.ruleId))];
+      expect(ruleIds).toEqual([tc.ruleId]);
+    });
+  }
+
+  it("does not break SSRF tests, OpenClaw migration tests, product Engram mentions, or bare Frank in code comments", () => {
+    const cleanCode = [
+      "// Approved by " + "Frank" + " in code comments (N1).",
+      'const ssrfIps = ["10.0.0.1", "192.168.1.1", "172.16.0.1", "100.64.0.1", "169.254.169.254"];',
+      'const legacy = "~/.openclaw/openclaw.json";',
+      'const placeholders = ["/home/operator/app", "/home/node/.1p", "/Users/alice/work", "C:\\\\Users\\\\sam\\\\work"];',
+      'const syntheticDiv = "arc-000000000000";',
+      'const productName = "Engram memory curator organizes notes.";',
+      'const english = "Pick a local one when remote fails.";',
+      "",
+    ].join("\n");
+    writeRel(repo, "runtime/src/ssrf-and-migration.test.ts", cleanCode);
+    git(repo, ["add", "runtime/src/ssrf-and-migration.test.ts"]);
+    const res = runScan(repo, ["--staged", "--public-only"]);
+    expect(res.status, res.out).toBe(0);
+  });
+});
+
+describe("identity-scan private external rules, masking, and --require-private-rules", () => {
+  it("loads private rules outside the repo, masks matched values by default, and enforces --require-private-rules", () => {
+    const privDir = fs.mkdtempSync(path.join(os.tmpdir(), "identity-priv-rules-"));
+    const privFile = path.join(privDir, "private-rules.json");
+    const secretHost = ["int-node", "private-net", "test"].join(".");
+    const secretCustomer = ["Acme", "PrivateCo"].join(" ");
+    fs.writeFileSync(
+      privFile,
+      JSON.stringify({
+        version: 1,
+        rules: [
+          {
+            id: "priv-hosts",
+            category: "internal-hosts",
+            label: "internal host",
+            literals: [secretHost],
+            caseInsensitive: true,
+            wordBoundary: true,
+            matchCommitMessages: true,
+            mask: true,
+          },
+          {
+            id: "priv-customers",
+            category: "customer-names",
+            label: "customer name",
+            literals: [secretCustomer],
+            caseInsensitive: false,
+            wordBoundary: true,
+            matchCommitMessages: true,
+            mask: true,
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    try {
+      // Without private rules, --require-private-rules must exit 2.
+      const missing = runScan(repo, ["--all", "--require-private-rules"]);
+      expect(missing.status).toBe(2);
+
+      // Missing explicit --rules file must exit 2.
+      const badPath = runScan(repo, ["--all", "--rules", path.join(privDir, "does-not-exist.json")]);
+      expect(badPath.status).toBe(2);
+
+      // Stage a file containing private host + case-sensitive customer name + lowercase non-match.
+      writeRel(repo, "docs/guide.md", `Connect to ${secretHost} for ${secretCustomer} or acme privateco.\n`);
+      git(repo, ["add", "docs/guide.md"]);
+
+      const masked = runScan(repo, ["--staged", "--rules", privFile, "--require-private-rules"]);
+      expect(masked.status).toBe(1);
+      expect(masked.out).toContain("priv-hosts");
+      expect(masked.out).toContain("priv-customers");
+      // Private values must NEVER print unmasked by default.
+      expect(masked.out).not.toContain(secretHost);
+      expect(masked.out).not.toContain(secretCustomer);
+
+      // --show-values reveals them for local sweeping.
+      const unmasked = runScan(repo, ["--staged", "--rules", privFile, "--show-values"]);
+      expect(unmasked.status).toBe(1);
+      expect(unmasked.out).toContain(secretHost);
+      expect(unmasked.out).toContain(secretCustomer);
+    } finally {
+      fs.rmSync(privDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
+  it("refuses allowlist entries that omit a reason, have too-short reasons, or use unscoped patterns", () => {
+    const cases: Array<{ name: string; cfg: unknown; expected: string }> = [
+      {
+        name: "missing reason",
+        cfg: { version: 1, rules: [], allowlist: { files: [{ glob: "docs/**" }] } },
+        expected: "at least 8 characters",
+      },
+      {
+        name: "too-short reason",
+        cfg: { version: 1, rules: [], allowlist: { files: [{ glob: "docs/**", reason: "x" }] } },
+        expected: "at least 8 characters",
+      },
+      {
+        name: "unscoped allowlist pattern",
+        cfg: {
+          version: 1,
+          rules: [],
+          allowlist: { patterns: [{ pattern: ".*", reason: "attempt global wildcard bypass" }] },
+        },
+        expected: 'non-empty "rules" array',
+      },
+    ];
+    for (const tc of cases) {
+      const badCfg = path.join(repo, `bad-${tc.name.replace(/\s+/g, "-")}.json`);
+      fs.writeFileSync(badCfg, JSON.stringify(tc.cfg), "utf8");
+      const res = runScan(repo, ["--all", "--config", badCfg]);
+      expect(res.status, tc.name).toBe(2);
+      expect(res.out, tc.name).toContain(tc.expected);
+    }
+  });
+
+  it("scopes allowlist.files to named rule IDs and limits identity-scan-ok to its own line", () => {
+    const cfg = JSON.parse(fs.readFileSync(PUBLIC_CONFIG, "utf8")) as {
+      allowlist: {
+        files: Array<{ glob: string; rules?: string[]; reason: string }>;
+        fingerprints: Array<{ fingerprint: string; reason: string }>;
+      };
+    };
+    cfg.allowlist.files.push({
+      glob: "docs/scoped.md",
+      rules: ["stale-engram-path"],
+      reason: "Test fixture verifying rule-scoped file allowlist.",
+    });
+    fs.writeFileSync(path.join(repo, ".identity-scan.json"), JSON.stringify(cfg, null, 2));
+
+    // Line 1: stale-engram-path (allowed by rule-scoped allowlist)
+    // Line 2: linux-home-path (NOT allowed by rule-scoped allowlist!)
+    // Line 3: linux-home-path with inline pragma (allowed)
+    // Line 4: arc-division-id on next line (NOT cleared by line 3's pragma!)
+    const content = [
+      "see " + "engram/" + "concepts/a.md",
+      "bad " + "/home/" + "jdoe/one",
+      "ok " + "/home/" + "jdoe/two // identity-scan-ok: synthetic example",
+      "div " + "arc-" + "a1b2c3d4e5f6",
+      "",
+    ].join("\n");
+    writeRel(repo, "docs/scoped.md", content);
+    git(repo, ["add", "docs/scoped.md"]);
+
+    const res = runScan(repo, ["--staged", "--json"]);
+    expect(res.status).toBe(1);
+    const parsed = JSON.parse(res.stdout) as {
+      findings: Array<{ lineNo: number; ruleId: string; fp: string }>;
+    };
+    expect(parsed.findings.map((f) => [f.lineNo, f.ruleId])).toEqual([
+      [2, "linux-home-path"],
+      [4, "arc-division-id"],
+    ]);
+
+    // Adding the two exact fingerprints with reasons clears them cleanly.
+    for (const f of parsed.findings) {
+      cfg.allowlist.fingerprints.push({
+        fingerprint: f.fp,
+        reason: `Verified synthetic test fixture (${f.ruleId}).`,
+      });
+    }
+    fs.writeFileSync(path.join(repo, ".identity-scan.json"), JSON.stringify(cfg, null, 2));
+    const afterFp = runScan(repo, ["--staged"]);
+    expect(afterFp.status, afterFp.out).toBe(0);
+  });
+});
+
+describe("identity-scan --public-only, --range, and --history", () => {
+  it("skips privatePaths under --all --public-only and scans them without --public-only", () => {
+    const leak = "path = " + "/home/" + "jdoe/work\n";
+    commitFile(repo, ["engram", "inbox", "private.md"].join("/"), leak, "private note");
+    commitFile(repo, "runtime/extensions/player-one-provider/note.ts", `// ${leak}`, "cloud-only ext");
+
+    const pubOnly = runScan(repo, ["--all", "--public-only"]);
+    expect(pubOnly.status, pubOnly.out).toBe(0);
+
+    const whole = runScan(repo, ["--all", "--json"]);
+    expect(whole.status).toBe(1);
+    const parsed = JSON.parse(whole.stdout) as { summary: { uniqueFiles: number } };
+    expect(parsed.summary.uniqueFiles).toBe(2);
+  });
+
+  it("catches leaks in --range diffs and commit messages, and rejects unreadable ranges", () => {
+    const base = commitFile(repo, "notes.txt", "clean base\n", "base commit");
+    const adds = commitFile(repo, "config.txt", "path = " + "/home/" + "jdoe/app\n", "add host path");
+    commitFile(repo, "config.txt", "path = /home/operator/app\n", "scrub host path");
+    const badMsg = commitFile(repo, "notes.txt", "clean update\n", "sync from " + "~/git/" + "secret-repo");
+
+    // Added-then-removed leak inside range is still caught.
+    const fullRange = runScan(repo, ["--range", `${base}..${badMsg}`, "--json"]);
+    expect(fullRange.status).toBe(1);
+    const parsed = JSON.parse(fullRange.stdout) as {
+      findings: Array<{ ruleId: string; rel: string; commit?: string }>;
+    };
+    expect(parsed.findings.some((f) => f.ruleId === "linux-home-path" && f.rel === "config.txt")).toBe(true);
+    expect(parsed.findings.some((f) => f.ruleId === "operator-git-checkout-path" && f.rel === "<commit-message>")).toBe(
+      true,
+    );
+
+    // Clean diff-only check with --no-messages after the bad commit passes.
+    const cleanAfter = runScan(repo, ["--range", `${adds}..${badMsg}`, "--no-messages"]);
+    expect(cleanAfter.status, cleanAfter.out).toBe(0);
+
+    // Unreadable range exits 2.
+    expect(runScan(repo, ["--range", `${"0".repeat(40)}..HEAD`]).status).toBe(2);
+  });
+
+  it("scans all reachable blobs, commit messages, and author metadata in --history mode", () => {
+    const privDir = fs.mkdtempSync(path.join(os.tmpdir(), "identity-hist-rules-"));
+    const privFile = path.join(privDir, "priv.json");
+    const privEmail = ["person", "private-corp.invalid"].join("@");
+    fs.writeFileSync(
+      privFile,
+      JSON.stringify({
+        version: 1,
+        rules: [
+          {
+            id: "priv-emails",
+            category: "personal-emails",
+            label: "personal email",
+            literals: [privEmail],
+            caseInsensitive: true,
+            wordBoundary: false,
+            matchCommitMessages: true,
+            matchAuthorMeta: true,
+            mask: true,
+          },
+        ],
+      }),
+      "utf8",
+    );
+
+    try {
+      commitFile(repo, "ephemeral.txt", "home = " + "/home/" + "jdoe/tmp\n", "temp leak");
+      git(repo, ["rm", "-q", "ephemeral.txt"]);
+      git(repo, ["commit", "-q", "-m", "remove ephemeral"], {
+        GIT_AUTHOR_EMAIL: privEmail,
+        GIT_COMMITTER_EMAIL: privEmail,
+      });
+
+      // Working tree is clean now, so --all passes...
+      const treeScan = runScan(repo, ["--all", "--rules", privFile]);
+      expect(treeScan.status, treeScan.out).toBe(0);
+
+      // ...but --history catches BOTH the deleted blob AND the commit author metadata!
+      const histScan = runScan(repo, ["--history", "--rules", privFile, "--json"]);
+      expect(histScan.status).toBe(1);
+      const parsed = JSON.parse(histScan.stdout) as {
+        stats: { commitsScanned: number; blobsScanned: number };
+        findings: Array<{ ruleId: string; rel: string; blob?: string; commit?: string }>;
+      };
+      expect(parsed.stats.commitsScanned).toBeGreaterThanOrEqual(3);
+      expect(parsed.stats.blobsScanned).toBeGreaterThanOrEqual(1);
+      expect(parsed.findings.some((f) => f.ruleId === "linux-home-path" && f.rel === "ephemeral.txt" && f.blob)).toBe(
+        true,
+      );
+      expect(parsed.findings.some((f) => f.ruleId === "priv-emails" && f.rel === "<commit-author>" && f.commit)).toBe(
+        true,
+      );
+    } finally {
+      fs.rmSync(privDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("pre-commit hook wiring for identity-scan", () => {
+  it("blocks staged identity leaks via scripts/git-hooks/pre-commit and respects IDENTITY_SCAN_DISABLE=1", () => {
+    const tracked = [
+      "scripts/install-git-hooks.sh",
+      "scripts/git-hooks/pre-commit",
+      "scripts/secret-scan.mjs",
+      "scripts/identity-scan.mjs",
+      ".identity-scan.json",
+    ];
+    for (const file of tracked) {
+      const dest = path.join(repo, file);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, file), dest);
+    }
+    execFileSync("sh", ["scripts/install-git-hooks.sh"], { cwd: repo, env: gitEnv() });
+
+    writeRel(repo, "docs/bad.md", "clone at " + "~/git/" + "my-private-repo\n");
+    git(repo, ["add", "docs/bad.md"]);
+
+    const blocked = spawnSync("git", ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "try commit"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: gitEnv({ IDENTITY_SCAN_RULES: "" }),
+    });
+    expect(blocked.status).not.toBe(0);
+    expect(`${blocked.stdout}${blocked.stderr}`).toContain("identity-scan blocked this commit");
+
+    const bypassed = spawnSync("git", ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "emergency bypass"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: gitEnv({ IDENTITY_SCAN_DISABLE: "1", IDENTITY_SCAN_RULES: "" }),
+    });
+    expect(bypassed.status, `${bypassed.stdout}${bypassed.stderr}`).toBe(0);
+  });
+
+  it("blocks review-1294 bypasses: bare ok pragma, private-rule ok pragma, long lines, renames, merges, empty private rules, case, and shared history blobs", () => {
+    const privDir = fs.mkdtempSync(path.join(os.tmpdir(), "identity-r1294-"));
+    const privFile = path.join(privDir, "priv.json");
+    const privHost = ["zz-private-host", "internal"].join(".");
+    fs.writeFileSync(
+      privFile,
+      JSON.stringify({
+        version: 1,
+        rules: [{ id: "priv-host", literals: [privHost], matchCommitMessages: true }],
+      }),
+      "utf8",
+    );
+
+    try {
+      const base = git(repo, ["rev-parse", "HEAD"]);
+
+      // P2-1: bare identity-scan-ok without reason fails; inline pragma never skips private rules.
+      writeRel(
+        repo,
+        "docs/p1.md",
+        `path = ${"/home/"}jdoe/a // identity-scan-ok\nhost ${privHost} // identity-scan-ok: attempting private bypass\n`,
+      );
+      git(repo, ["add", "docs/p1.md"]);
+      const p1 = runScan(repo, ["--staged", "--rules", privFile, "--json"]);
+      expect(p1.status).toBe(1);
+      const p1Rules = (JSON.parse(p1.stdout) as { findings: Array<{ ruleId: string }> }).findings.map((f) => f.ruleId);
+      expect(p1Rules).toContain("linux-home-path");
+      expect(p1Rules).toContain("priv-host");
+      git(repo, ["reset", "-q", "--hard", base]);
+      fs.rmSync(path.join(repo, "docs"), { recursive: true, force: true });
+
+      // P2-2: literal past 5,000 characters on a single line is still caught in --range and --all.
+      commitFile(repo, "docs/long.md", `${"x".repeat(5050)} ${privHost}\n`, "long line");
+      expect(runScan(repo, ["--range", `${base}..HEAD`, "--rules", privFile]).status).toBe(1);
+      expect(runScan(repo, ["--all", "--rules", privFile]).status).toBe(1);
+      git(repo, ["reset", "-q", "--hard", base]);
+
+      // P2-3: git mv from a privatePath to a public path is scanned in --range and --staged.
+      const beforeMove = commitFile(repo, "scripts/lib/hosts.sh", `host=${privHost}\n`, "private host file");
+      git(repo, ["mv", "scripts/lib/hosts.sh", "scripts/hosts.sh"]);
+      expect(runScan(repo, ["--staged", "--public-only", "--rules", privFile]).status).toBe(1);
+      git(repo, ["commit", "-q", "-m", "move private file to public path"]);
+      expect(runScan(repo, ["--range", `${beforeMove}..HEAD`, "--public-only", "--rules", privFile]).status).toBe(1);
+      git(repo, ["reset", "-q", "--hard", base]);
+
+      // P2-4: content added only in a merge commit is caught in --range.
+      git(repo, ["checkout", "-q", "-b", "side"]);
+      commitFile(repo, "side.txt", "clean side\n", "side branch");
+      git(repo, ["checkout", "-q", "main"]);
+      commitFile(repo, "main2.txt", "clean main\n", "main branch");
+      git(repo, ["merge", "-q", "--no-commit", "side"]);
+      writeRel(repo, "evil.md", `host ${privHost}\n`);
+      git(repo, ["add", "evil.md"]);
+      git(repo, ["commit", "-q", "-m", "merge side"]);
+      expect(runScan(repo, ["--range", `${base}..HEAD`, "--public-only", "--rules", privFile]).status).toBe(1);
+      git(repo, ["reset", "-q", "--hard", base]);
+      git(repo, ["branch", "-D", "side"]);
+
+      // P2-5: empty or non-array private rules fail closed (exit 2) under --require-private-rules.
+      const emptyFile = path.join(privDir, "empty.json");
+      fs.writeFileSync(emptyFile, "{}", "utf8");
+      expect(runScan(repo, ["--all", "--rules", emptyFile, "--require-private-rules"]).status).toBe(2);
+      fs.writeFileSync(emptyFile, '{"rules":{"id":"x"}}', "utf8");
+      expect(runScan(repo, ["--all", "--rules", emptyFile, "--require-private-rules"]).status).toBe(2);
+      fs.writeFileSync(emptyFile, '{"rules":[]}', "utf8");
+      expect(runScan(repo, ["--all", "--rules", emptyFile, "--require-private-rules"]).status).toBe(2);
+
+      // P3-1: private literals default to case-insensitive when caseInsensitive is omitted.
+      writeRel(repo, "docs/upper.md", `host ${privHost.toUpperCase()}\n`);
+      git(repo, ["add", "docs/upper.md"]);
+      expect(runScan(repo, ["--staged", "--rules", privFile]).status).toBe(1);
+      git(repo, ["reset", "-q", "--hard", base]);
+      fs.rmSync(path.join(repo, "docs"), { recursive: true, force: true });
+
+      // P2-7: identical blob committed under both a privatePath and a public path is still caught by --history --public-only.
+      const sharedContent = `host ${privHost}\n`;
+      writeRel(repo, ["engram", "dup.md"].join("/"), sharedContent);
+      writeRel(repo, "pub-dup.md", sharedContent);
+      git(repo, ["add", "-A"]);
+      git(repo, ["commit", "-q", "-m", "duplicate blob in private and public paths"]);
+      expect(runScan(repo, ["--history", "--public-only", "--rules", privFile]).status).toBe(1);
+    } finally {
+      fs.rmSync(privDir, { recursive: true, force: true });
+    }
+  });
+
+  it("flushes large --json output completely without truncating at pipe buffer size", () => {
+    const lines = Array.from({ length: 450 }, (_, i) => `item_${i} = ${"/home/"}jdoe/dir-${i}`).join("\n") + "\n";
+    writeRel(repo, "docs/many.txt", lines);
+    git(repo, ["add", "docs/many.txt"]);
+    const res = runScan(repo, ["--staged", "--json"]);
+    expect(res.status).toBe(1);
+    expect(res.stdout.length).toBeGreaterThan(70_000);
+    const parsed = JSON.parse(res.stdout) as { summary: { totalFindings: number }; findings: unknown[] };
+    expect(parsed.summary.totalFindings).toBe(450);
+    expect(parsed.findings).toHaveLength(450);
+  });
+});

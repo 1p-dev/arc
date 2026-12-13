@@ -144,8 +144,8 @@ export function describeRouterReplaceSummary(facts: RouterReplaceConfirmFacts): 
       ? " Moving to another router address also unlinks its management key."
       : "";
   const rotationNote = facts.isMintedKey
-    ? " For the same router, run providers action=connect_router with rotate: true to rotate the client key in place while keeping places and billing."
-    : "";
+    ? " To rotate the client key on the same router without losing places, order, or billing, keep the same router address, use Rotate client key in Router Settings, or run providers action=connect_router with rotate: true."
+    : " To rotate the client key on the same router without losing places, order, or billing, save the new key with the same router address or use Change key in Router Settings.";
   return `replace the existing CLIProxyAPI connection ${facts.existingProfileId}${addressPart} (${keyPart})${impact}. Replacing this connection loses its places and billing settings.${unlinkNote}${rotationNote}`;
 }
 

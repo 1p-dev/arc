@@ -635,6 +635,77 @@ describe("RouterPanelSection: one-time automatic naming prompt (option a)", () =
   });
 });
 
+describe("RouterPanelSection: client key rotation controls (T-1212 PR 2)", () => {
+  const baseStatus = {
+    instanceId: "cliproxy",
+    supported: true,
+    enabled: true,
+    hasBaseUrl: true,
+    routerOriginConfigured: false,
+    managementKeyLinked: true,
+    managementKeyItem: { id: "vault-mgmt-1", name: "mgmt", title: "Router management key" },
+    defaultPinnedSha256: [],
+    ready: false,
+  };
+
+  it("shows Rotate client key for an Arc-managed key, confirms in dialog, and calls routers.panel.rotateClientKey", async () => {
+    const initial = { ...baseStatus, clientKeyKind: "minted" as const, canRotateMintedKey: true };
+    h.request
+      .mockResolvedValueOnce({ ok: true, payload: initial })
+      .mockResolvedValueOnce({
+        ok: true,
+        payload: {
+          ok: true,
+          rotated: true,
+          instanceId: "cliproxy",
+          profileId: "cliproxy:default",
+          oldKeyLine: "then removed the previous key from the router.",
+          status: initial,
+        },
+      });
+    const onRotated = vi.fn();
+
+    render(<RouterPanelSection instanceId="cliproxy" onClientKeyRotated={onRotated} />);
+    const rotateTrigger = await screen.findByRole("button", { name: "Rotate client key" });
+    expect(screen.getByText("Arc-managed client key")).toBeInTheDocument();
+
+    fireEvent.click(rotateTrigger);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(/places, pool order, and billing settings stay unchanged/i);
+
+    const confirmBtn = Array.from(dialog.querySelectorAll("button")).find(
+      (b) => b.textContent === "Rotate client key",
+    );
+    expect(confirmBtn).toBeDefined();
+    fireEvent.click(confirmBtn!);
+
+    await waitFor(() =>
+      expect(h.request).toHaveBeenCalledWith("routers.panel.rotateClientKey", { instanceId: "cliproxy" }),
+    );
+    expect(onRotated).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith("Router client key rotated. Places, order, and billing kept.");
+  });
+
+  it("shows Change key for a pasted client key and calls onChangeClientKey", async () => {
+    const pastedStatus = {
+      ...baseStatus,
+      managementKeyLinked: false,
+      clientKeyKind: "pasted" as const,
+      canRotateMintedKey: false,
+    };
+    h.request.mockResolvedValueOnce({ ok: true, payload: pastedStatus });
+    const onChangeKey = vi.fn();
+
+    render(<RouterPanelSection instanceId="cliproxy" onChangeClientKey={onChangeKey} />);
+    const changeBtn = await screen.findByRole("button", { name: "Change key" });
+    expect(screen.getByText("Pasted client key")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rotate client key" })).not.toBeInTheDocument();
+
+    fireEvent.click(changeBtn);
+    expect(onChangeKey).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("ProviderDetailModal: a named router instance (old F8)", () => {
   it("mounts the router's controls for an instance a router by its stored type", async () => {
     h.request.mockResolvedValue({

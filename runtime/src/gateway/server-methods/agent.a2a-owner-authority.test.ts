@@ -29,8 +29,14 @@ import type { GatewayRequestContext } from "./types.js";
 
 const commandSpy = vi.hoisted(() => vi.fn());
 const resetSpy = vi.hoisted(() => vi.fn());
+const participationSpy = vi.hoisted(() => vi.fn(async () => null));
 const sessionEntry = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const principal = vi.hoisted(() => ({ jailed: false }));
+
+vi.mock("../../sidebar/operator-participation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sidebar/operator-participation.js")>()),
+  recordOperatorParticipation: participationSpy,
+}));
 
 // Whether the hosted agent is jailed, with whose grant is behind the chat,
 // decides its crossing: a jailed agent's reply on a public link crosses by
@@ -799,6 +805,48 @@ describe("a remote peer's text is words, never a command (#773)", () => {
       );
 
       expect(dispatchedRun().parseInlineDirectives).toBe(false);
+    });
+
+    it("wires agent operator participation strictly to owner-bearing connections (never write-only or queued owner-turn)", async () => {
+      const adminClient = {
+        connect: { role: "operator", scopes: ["operator.admin", "operator.write"] },
+      };
+      const writeOnlyClient = {
+        connect: { role: "operator", scopes: ["operator.write"] },
+      };
+
+      // Direct owner-bearing connection on a normal chat -> recorded.
+      participationSpy.mockClear();
+      await invokeAgent({ sessionKey: "agent:general:aa:owner-direct", message: "hello" }, adminClient);
+      expect(participationSpy).toHaveBeenCalledTimes(1);
+      expect(participationSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionKey: "agent:general:aa:owner-direct",
+          agentId: "general",
+          client: adminClient,
+        }),
+      );
+
+      // Write-only non-owner connection -> NOT recorded (M8).
+      participationSpy.mockClear();
+      await invokeAgent({ sessionKey: "agent:general:aa:non-owner", message: "hello" }, writeOnlyClient);
+      expect(participationSpy).not.toHaveBeenCalled();
+
+      // Queued hosted-chat owner-turn dispatch -> NOT recorded here (P2-1: chat.appendMessage already recorded the writer).
+      await openHostedConversation();
+      participationSpy.mockClear();
+      await invokeAgent(
+        {
+          sessionKey: HOSTED_SESSION_KEY,
+          message: "privately: status?",
+          inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+        },
+        {
+          connect: { role: "operator", scopes: ["operator.write"] },
+          internal: { ownerTurnAuthority: true },
+        },
+      );
+      expect(participationSpy).not.toHaveBeenCalled();
     });
   });
 });

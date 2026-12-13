@@ -65,6 +65,10 @@ const ALLOWLIST: Record<string, string> = {
     "the Easy-instance conversion's own gate and resume marker (state/.converted-from-easy.json), written by the pre-flight before the gateway and its migrations runner exist. It lives in runtime/src/conversions/ on purpose, so the whole conversion can be deleted before open-sourcing (operator, 2026-10-16); remove this line with it.",
   "runtime/src/sessions/session-lineage-backfill.ts":
     "helper-chat lineage sweep: a resumable cursor plus a done marker for a projection refill that a reindex re-arms. Rebuildable, not a one-time migration.",
+  "runtime/src/sidebar/operator-participation-backfill.ts":
+    "sidebar My chats participation sweep (T-1212): a resumable cursor plus a done marker for a rebuildable projection refill of session_operator_last, same shape as session-lineage-backfill.ts, not a one-time migration.",
+  "runtime/src/sidebar/operator-participation.ts":
+    "live primary-owner identity binding (session_operator_last_primary_owner_id) recorded once when the seed user or sole admin claims __owner__ fallback rows; runtime identity state, not a one-time migration marker.",
   "runtime/src/player-one-db/schema.ts":
     "the migrator that owns player_one_meta: stamps schema_version and hands the engram schedule reset to the store. Schema-version bookkeeping, not a one-time migration marker. It also renames an older build's easy_migration:<id> markers to the runner's prefix once, when the file is first opened (operator ruling 45); it moves markers the runner wrote and never writes a new one.",
   "runtime/src/gateway/chat-history-index.ts":

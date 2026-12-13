@@ -1,3 +1,5 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { createTaggedLogger } from "../logging/tagged-log.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { VaultItemKind, VaultRef } from "./types.js";
 
@@ -142,16 +144,44 @@ type AgentExecVaultBridges = {
   release?: AgentExecVaultReleaseHandler;
 };
 
+export const VAULT_EXEC_BRIDGE_EVENTS = {
+  registrationRefused: "vault-exec-bridge-registration-refused",
+} as const;
+
+const bridgeLog = createTaggedLogger(createSubsystemLogger("vault/agent-exec-use"), "vault-exec-bridge");
+
+type AgentExecVaultBridgeRefusalLogger = (
+  fields: { bridge: string; action?: "dispose" | "reset" },
+  message: string,
+) => void;
+
+type AgentExecVaultBridgeState = {
+  bridges: AgentExecVaultBridges;
+  frozen: boolean;
+  logRefusal?: AgentExecVaultBridgeRefusalLogger;
+};
+
+const defaultLogRefusal: AgentExecVaultBridgeRefusalLogger = (fields, message) => {
+  bridgeLog.warn({ evt: VAULT_EXEC_BRIDGE_EVENTS.registrationRefused, ...fields }, message);
+};
+
+function logBridgeRefusal(fields: { bridge: string; action?: "dispose" | "reset" }, message: string): void {
+  (state.logRefusal ?? defaultLogRefusal)(fields, message);
+}
+
 /**
- * The orchestration plugin registers these bridges through
- * `player-one/plugin-sdk/vault`, and `src/agents/bash-tools.exec.ts` consumes them
- * from core. The plugin loader may compile the SDK into its own module registry,
- * so module-level handlers would leave the consumer looking at an empty copy and
- * reporting "the broker bridge is not registered". Keep them on `globalThis`.
+ * Core registers these bridges at boot (`registerVaultExecUseBridge`) and
+ * `src/agents/bash-tools.exec.ts` consumes them from core. The plugin loader
+ * compiles `player-one/plugin-sdk/vault` into its own jiti module graph, so
+ * both the handlers and the boot freeze flag live on `globalThis` to ensure
+ * core and plugin graphs see one state.
  */
 const AGENT_EXEC_VAULT_BRIDGES_KEY = Symbol.for("player-one.vault.agentExecBridges");
 
-const bridges = resolveGlobalSingleton<AgentExecVaultBridges>(AGENT_EXEC_VAULT_BRIDGES_KEY, () => ({}));
+const state = resolveGlobalSingleton<AgentExecVaultBridgeState>(AGENT_EXEC_VAULT_BRIDGES_KEY, () => ({
+  bridges: {},
+  frozen: false,
+}));
 
 const PLAYER_ONE_VAULT_COMMAND_PATTERN =
   /(?:^|[\s;&|()])['"]?(?:\/usr\/local\/bin\/)?player-one-vault['"]?(?=$|[\s;&|()])/u;
@@ -209,12 +239,40 @@ function registerBridge<TKey extends keyof AgentExecVaultBridges>(
   key: TKey,
   next: NonNullable<AgentExecVaultBridges[TKey]>,
 ): () => void {
-  bridges[key] = next;
+  if (state.frozen) {
+    logBridgeRefusal({ bridge: key }, "refused exec Vault bridge registration after boot freeze");
+    return () => {};
+  }
+  state.bridges[key] = next;
   return () => {
-    if (bridges[key] === next) {
-      bridges[key] = undefined;
+    if (state.frozen) {
+      logBridgeRefusal({ bridge: key, action: "dispose" }, "refused exec Vault bridge dispose after boot freeze");
+      return;
+    }
+    if (state.bridges[key] === next) {
+      state.bridges[key] = undefined;
     }
   };
+}
+
+/**
+ * Fix the registered exec Vault bridges at boot as defence in depth against
+ * accidental or later plugin overrides (in-process code shares the process, so
+ * this is a guard against mistakes rather than an isolation boundary). Any
+ * subsequent registration or dispose attempt is refused and logged.
+ */
+export function freezeAgentExecVaultBridges(): void {
+  if (state.frozen) {
+    return;
+  }
+  state.bridges = Object.freeze({ ...state.bridges });
+  state.logRefusal = defaultLogRefusal;
+  state.frozen = true;
+}
+
+/** Whether core's exec Vault bridge registrations have been frozen at boot. */
+export function areAgentExecVaultBridgesFrozen(): boolean {
+  return state.frozen;
 }
 
 /** Register the bridge that answers whether an agent holds process inspection. */
@@ -234,10 +292,10 @@ export function registerAgentExecProcessInspectionHandler(next: AgentExecCapabil
 export async function checkAgentExecProcessInspection(
   input: AgentExecCapabilityCheckInput,
 ): Promise<AgentExecCapabilityCheck> {
-  if (!bridges.processInspection) {
+  if (!state.bridges.processInspection) {
     return { granted: false, requested: false };
   }
-  return await bridges.processInspection(input);
+  return await state.bridges.processInspection(input);
 }
 
 /** Register the trusted in-process bridge that opens broker sessions for exec. */
@@ -267,19 +325,19 @@ export function registerAgentExecVaultReleaseHandler(next: AgentExecVaultRelease
 
 /** Prepare an approved broker binding without exposing item material to exec. */
 export async function prepareAgentExecVaultUse(input: AgentExecVaultUseInput): Promise<AgentExecVaultUse> {
-  if (!bridges.use) {
+  if (!state.bridges.use) {
     throw new Error("Secure vault use is unavailable because the broker bridge is not registered");
   }
-  return await bridges.use(input);
+  return await state.bridges.use(input);
 }
 
 export async function prepareAgentExecVaultReferenceUse(
   input: AgentExecVaultReferenceUseInput,
 ): Promise<AgentExecVaultUse> {
-  if (!bridges.reference) {
+  if (!state.bridges.reference) {
     throw new Error("Secure vault use is unavailable because the reference bridge is not registered");
   }
-  return await bridges.reference(input);
+  return await state.bridges.reference(input);
 }
 
 /**
@@ -296,36 +354,36 @@ export async function prepareAgentExecVaultReferenceUse(
 export async function prepareAgentExecVaultReferenceSecrets(
   input: AgentExecVaultReferenceSecretsInput,
 ): Promise<AgentExecVaultReferenceSecrets> {
-  if (!bridges.referenceSecrets) {
+  if (!state.bridges.referenceSecrets) {
     throw new Error("Secure vault use is unavailable because the reference bridge is not registered");
   }
-  return await bridges.referenceSecrets(input);
+  return await state.bridges.referenceSecrets(input);
 }
 
 /** Resolve metadata for one accessible connected account without opening its material. */
 export async function prepareAgentExecVaultConnection(
   input: AgentExecVaultConnectionInput,
 ): Promise<AgentExecVaultConnection> {
-  if (!bridges.connection) {
+  if (!state.bridges.connection) {
     throw new Error("Connected exec use is unavailable because the vault bridge is not registered");
   }
-  return await bridges.connection(input);
+  return await state.bridges.connection(input);
 }
 
 /** Prepare a one-use, write-only capture for command-generated secret material. */
 export async function prepareAgentExecVaultImport(input: AgentExecVaultImportInput): Promise<AgentExecVaultImport> {
-  if (!bridges.import) {
+  if (!state.bridges.import) {
     throw new Error("Secure vault import is unavailable because the capture bridge is not registered");
   }
-  return await bridges.import(input);
+  return await state.bridges.import(input);
 }
 
 /** Close broker sessions after their owning process has actually settled. */
 export async function releaseAgentExecVaultUse(input: AgentExecVaultReleaseInput): Promise<void> {
-  if (!bridges.release) {
+  if (!state.bridges.release) {
     throw new Error("Secure vault cleanup is unavailable because the broker bridge is not registered");
   }
-  await bridges.release(input);
+  await state.bridges.release(input);
 }
 
 /** Keep internal Vault authority alive until the owning process settles, then close it once. */
@@ -338,10 +396,14 @@ export async function settleAgentExecVaultUse<T>(process: Promise<T>, cleanup: (
 }
 
 export function resetAgentExecVaultUseHandlerForTests(): void {
-  bridges.use = undefined;
-  bridges.reference = undefined;
-  bridges.referenceSecrets = undefined;
-  bridges.connection = undefined;
-  bridges.import = undefined;
-  bridges.release = undefined;
+  if (state.frozen && !process.env.VITEST) {
+    logBridgeRefusal(
+      { bridge: "all", action: "reset" },
+      "refused exec Vault bridge reset outside test runner after boot freeze",
+    );
+    return;
+  }
+  state.bridges = {};
+  state.logRefusal = undefined;
+  state.frozen = false;
 }

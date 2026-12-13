@@ -703,7 +703,7 @@ describe("the Pinned section and the chat list agree on what a pinned chat is (#
     await waitFor(() => expect(result.current.sessions.map((session) => session.key)).toEqual(["agent:main:aa:recent"]));
 
     const sidebarCall = request.mock.calls.find(([method]) => method === "sidebar.chats.list");
-    expect(sidebarCall?.[1]).toEqual(expect.objectContaining({ kinds: ["chat"] }));
+    expect(sidebarCall?.[1]).toEqual(expect.objectContaining({ participated: true }));
     expect(result.current.pinned.map((session) => session.key)).toEqual([pinnedKey]);
     // Hidden agents stay hidden from Pinned; only the key-shape hiding is gone.
     const pinnedCall = request.mock.calls.find(([method]) => method === "session_index.list");
@@ -917,9 +917,9 @@ describe("a message updates its own row, not the whole list (whole-scan audit ro
     expect(request.mock.calls.length).toBe(beforeAll);
   });
 
-  it("reads the list once for a chat it does not hold, then ignores that chat when the read did not list it", async () => {
+  it("reads the list once for a chat it does not hold in Lead view, then ignores that chat when the read did not list it", async () => {
     mockScope(["agent:main:a"]);
-    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    const { result } = renderHook(() => useScope({ ...projectScope, filter: { chats: "lead", status: "any" } }), { wrapper });
     await waitFor(() => expect(result.current.sessions).toHaveLength(1));
     await settle();
     const before = listCalls();
@@ -936,6 +936,27 @@ describe("a message updates its own row, not the whole list (whole-scan audit ro
     await settle();
     expect(listCalls()).toBe(before + 1);
     expect(getCalls()).toBe(0);
+  }, 10_000);
+
+  it("in My chats, ignores unloaded agent chatter but refreshes on an operator_message event", async () => {
+    mockScope(["agent:main:a"]);
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.sessions).toHaveLength(1));
+    await settle();
+    const before = listCalls();
+
+    act(() => message("agent:main:agent-opened-background"));
+    await settle();
+    expect(listCalls()).toBe(before);
+
+    act(() => {
+      orchestration.handler?.({
+        type: "session_index.updated",
+        entityId: "agent:main:newly-written",
+        payload: { action: "operator_message", agentId: "main", operatorMessage: true },
+      });
+    });
+    await waitFor(() => expect(listCalls()).toBe(before + 1));
   }, 10_000);
 
   it("reads the list once for a burst of structural changes", async () => {

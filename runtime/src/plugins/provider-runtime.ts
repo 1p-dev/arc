@@ -248,8 +248,8 @@ export function resolveProviderRuntimePlugin(params: {
     }).find((plugin) => matchesProviderId(plugin, params.provider));
   }
   // Named multi-instance router connections (`providers.db` row with `id !== type`)
-  // delegate strictly to a bundled router plugin matching the stored `type`, failing
-  // closed when no stored row or bundled router capability exists.
+  // delegate strictly to a bundled or operator router plugin matching the stored
+  // `type`, failing closed when no stored row or trusted router capability exists.
   const delegatedScope =
     typeof resolveRouterPluginScopeForCapability === "function"
       ? resolveRouterPluginScopeForCapability({
@@ -260,15 +260,23 @@ export function resolveProviderRuntimePlugin(params: {
           env: params.env,
         })
       : undefined;
-  if (!delegatedScope?.effectiveProvider || !delegatedScope.bundledOnly || delegatedScope.bundledIds.length === 0) {
+  const trustedDelegatedIds = delegatedScope
+    ? [...new Set([...(delegatedScope.operatorIds ?? []), ...delegatedScope.bundledIds])].toSorted((a, b) =>
+        a.localeCompare(b),
+      )
+    : [];
+  if (!delegatedScope?.effectiveProvider || !delegatedScope.bundledOnly || trustedDelegatedIds.length === 0) {
     return undefined;
   }
   const effectiveProvider = delegatedScope.effectiveProvider;
-  const bundledSet = new Set(delegatedScope.bundledIds);
-  return resolveProviderPluginsForHooks({
+  const trustedSet = new Set(trustedDelegatedIds);
+  const loaded = resolveProviderPluginsForHooks({
     ...params,
-    onlyPluginIds: delegatedScope.bundledIds,
-  }).find((plugin) => bundledSet.has(plugin.pluginId ?? plugin.id) && matchesProviderId(plugin, effectiveProvider));
+    onlyPluginIds: trustedDelegatedIds,
+  });
+  return orderByProviderPrecedence(loaded, delegatedScope.operatorIds, delegatedScope.bundledIds).find(
+    (plugin) => trustedSet.has(plugin.pluginId ?? plugin.id) && matchesProviderId(plugin, effectiveProvider),
+  );
 }
 
 export function runProviderDynamicModel(params: {
@@ -1825,25 +1833,29 @@ function resolveRouterPluginsForScope(params: {
   env?: NodeJS.ProcessEnv;
 }): ProviderPlugin[] {
   const { scope } = params;
-  const scopedPluginIds = scope.bundledOnly ? scope.bundledIds : scope.pluginIds;
+  const operatorIds = scope.operatorIds ?? [];
+  const trustedIds = [...new Set([...operatorIds, ...scope.bundledIds])].toSorted((a, b) => a.localeCompare(b));
+  const scopedPluginIds = scope.bundledOnly ? trustedIds : scope.pluginIds;
   if (scopedPluginIds.length === 0) {
     return [];
   }
   const effectiveConfig = resolveEffectivePluginConfig(params.config);
   const disabledGlobally = effectiveConfig.plugins?.enabled === false;
-  if (disabledGlobally && scope.bundledIds.length === 0) {
+  if (disabledGlobally && scope.bundledIds.length === 0 && operatorIds.length === 0) {
     return [];
   }
-  const loaded = disabledGlobally
-    ? []
-    : resolveProviderPluginsForHooks({
-        config: params.config,
-        workspaceDir: params.workspaceDir,
-        env: params.env,
-        onlyPluginIds: scopedPluginIds,
-      });
+  const regularRequestedIds = disabledGlobally ? operatorIds : scopedPluginIds;
+  const loaded =
+    regularRequestedIds.length > 0
+      ? resolveProviderPluginsForHooks({
+          config: params.config,
+          workspaceDir: params.workspaceDir,
+          env: params.env,
+          onlyPluginIds: regularRequestedIds,
+        })
+      : [];
   if (scope.bundledIds.length === 0) {
-    return loaded;
+    return orderByProviderPrecedence(loaded, operatorIds, scope.bundledIds);
   }
   const loadedIds = new Set(loaded.map((plugin) => plugin.pluginId ?? plugin.id));
   // Bundled router hooks stay active under global `plugins.enabled: false`,
@@ -1853,7 +1865,7 @@ function resolveRouterPluginsForScope(params: {
     (id) => !loadedIds.has(id) && isBundledPluginDisabledGloballyOnly(effectiveConfig, id),
   );
   if (missingBundled.length === 0) {
-    return loaded;
+    return orderByProviderPrecedence(loaded, operatorIds, scope.bundledIds);
   }
   const forced = resolveBundledProviderPluginsForceEnabled({
     bundledPluginIds: missingBundled,
@@ -1861,7 +1873,8 @@ function resolveRouterPluginsForScope(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  return loaded.length === 0 ? forced : [...loaded, ...forced];
+  const combined = loaded.length === 0 ? forced : [...loaded, ...forced];
+  return orderByProviderPrecedence(combined, operatorIds, scope.bundledIds);
 }
 
 function resolveRouterProviderPlugin(params: {
@@ -1881,13 +1894,13 @@ function resolveRouterProviderPlugin(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
-  const bundledSet = new Set(scope.bundledIds);
+  const trustedSet = new Set([...(scope.operatorIds ?? []), ...scope.bundledIds]);
   const targetProvider = scope.effectiveProvider ?? params.provider;
-  return preferBundled(plugins, scope.bundledIds).find((plugin) => {
+  return orderByProviderPrecedence(plugins, scope.operatorIds, scope.bundledIds).find((plugin) => {
     if (!matchesProviderId(plugin, targetProvider)) {
       return false;
     }
-    if (scope.bundledOnly && !bundledSet.has(plugin.pluginId ?? plugin.id)) {
+    if (scope.bundledOnly && !trustedSet.has(plugin.pluginId ?? plugin.id)) {
       return false;
     }
     return true;
