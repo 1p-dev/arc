@@ -361,4 +361,19 @@ describe("where a harness runs on a paired computer, per kind of computer", () =
       }
     }
   });
+
+  it("declares terminalErrorChunks only for Antigravity CLI, matching its 4xx/5xx error line at start of chunk (T-1213)", () => {
+    for (const id of HARNESS_IDS) {
+      if (id === "antigravity") {
+        const patterns = harnessDefinition(id).acp.terminalErrorChunks?.patterns ?? [];
+        expect(patterns.length).toBeGreaterThan(0);
+        expect(patterns.some((p) => p.test("⚠ NOT_FOUND (code 404): Requested entity was not found."))).toBe(true);
+        expect(patterns.some((p) => p.test("⚠ INTERNAL (code 500): Internal error."))).toBe(true);
+        expect(patterns.some((p) => p.test("Saw ⚠ NOT_FOUND (code 404): mid-sentence"))).toBe(false);
+        expect(patterns.some((p) => p.test("⚠ OK (code 200): done"))).toBe(false);
+      } else {
+        expect(harnessDefinition(id).acp.terminalErrorChunks, id).toBeUndefined();
+      }
+    }
+  });
 });
