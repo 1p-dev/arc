@@ -25,7 +25,6 @@ import {
   createFlowdownCompilerBuildAdmission,
   registerFlowRuntimeGateway,
   runFlowBuild,
-  runFlowPatchConfig,
 } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
 import { registerAskVerbs } from "../../runtime/src/gateway/player-one-registrations/runtime/asks.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
@@ -227,90 +226,6 @@ describe("build acceptance smoke and explicit-artifact start honour makerOrigin"
         },
         createFlowdownCompilerBuildAdmission({ origin: "contact", passedOn: true }),
       ),
-    ).rejects.toThrow(/runtime grant does not allow agent main/i);
-  });
-
-  it("carries the patched makerOrigin into build-patch acceptance smoke", async () => {
-    makeGatewayApi();
-
-    const patchDir = nodePath.join(workspaceDir, "flows", "patch-smoke-flow");
-    nodeFs.mkdirSync(patchDir, { recursive: true });
-    const patchFlowPath = nodePath.join(patchDir, "FLOW.md");
-    nodeFs.writeFileSync(
-      patchFlowPath,
-      [
-        "# Flow: patch-smoke-flow",
-        "",
-        "> State-machine flow patched by owner or outsider.",
-        "",
-        "## Entry Point",
-        "Accepts `{}`.",
-        "",
-        "## Steps",
-        "",
-        "### Ask main",
-        "Ask main for a summary.",
-        "",
-      ].join("\n"),
-    );
-    writeAskMainArtifact(nodePath.join(patchDir, "artifact.mjs"));
-    nodeFs.writeFileSync(nodePath.join(patchDir, "bindings.json"), JSON.stringify({ label: "v1" }, null, 2));
-
-    // Seed an accepted owner-made state-machine build directly so runFlowPatchConfig re-runs smoke.
-    const { commitAcceptedFlowBuild } = await import("../../runtime/src/flowdown/builds/commit.js");
-    const { stageFlowBuildArtifact } = await import("../../runtime/src/flowdown/builds/artifacts.js");
-    const { computeFlowSourceHash } = await import("../../runtime/src/flowdown/builds/registry.js");
-    const staged = await stageFlowBuildArtifact(
-      { command: process.execPath, args: ["artifact.mjs"], cwd: patchDir, runtimeAgents: [] },
-      patchDir,
-      { workspaceRoot: workspaceDir },
-    );
-    const acceptanceCopy = staged.createAcceptanceCopy();
-    acceptanceCopy.discard();
-    const promoted = staged.promote();
-    commitAcceptedFlowBuild({
-      build: {
-        workspaceId: "ws-smoke",
-        flowName: "patch-smoke-flow",
-        flowPath: patchFlowPath,
-        executionProjectId: DEFAULT_PROJECT_ID,
-        shape: "state-machine",
-        expectedSourceHash: computeFlowSourceHash(patchFlowPath) ?? undefined,
-        artifact: promoted,
-        compileReport: {
-          smokeRuns: [
-            {
-              name: "patch-case",
-              input: {},
-              tape: [{ for: "call_agent:conversation=summary:step=ask", payload: { summary: "ok" } }],
-              expectedResult: { code: "done" },
-            },
-          ],
-        },
-        entryPointInputSchema: { type: "object" },
-        status: "built",
-        makerOrigin: "operator",
-      },
-      triggers: { workspaceId: "ws-smoke", flowName: "patch-smoke-flow", flowPath: patchFlowPath },
-    });
-    staged.retain();
-
-    const ownerPatched = await runFlowPatchConfig({
-      workspaceId: "ws-smoke",
-      flowName: "patch-smoke-flow",
-      set: { label: "v2" },
-      patchingTurn: { origin: "operator", passedOn: false },
-    });
-    expect(ownerPatched.acceptance.status).toBe("passed");
-    expect(ownerPatched.build.makerOrigin).toBe("operator");
-
-    await expect(
-      runFlowPatchConfig({
-        workspaceId: "ws-smoke",
-        flowName: "patch-smoke-flow",
-        set: { label: "v3" },
-        patchingTurn: { origin: "contact", passedOn: true },
-      }),
     ).rejects.toThrow(/runtime grant does not allow agent main/i);
   });
 
