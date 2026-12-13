@@ -154,11 +154,12 @@ beforeEach(() => {
   setFlowBuildArtifactRootForTests(artifactRoot);
   setPlayerOneDbPathForTests(nodePath.join(tmpDir, "1p.db"));
   setOrchestrationDbPathForTests(nodePath.join(tmpDir, "orchestration.db"));
+  const now = new Date().toISOString();
   getOrchestrationDb()
     .prepare(
-      "INSERT INTO workspaces (id, slug, name, localPath, status, createdAt, updatedAt) VALUES (?, ?, ?, ?, 'active', ?, ?)",
+      "INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?)",
     )
-    .run("ws-smoke", "ws-smoke", "Smoke Workspace", workspaceDir, new Date().toISOString(), new Date().toISOString());
+    .run("ws-smoke", "ws-smoke", "Smoke Workspace", "Smoke test workspace", workspaceDir, now, now);
   setFlowArtifactRuntimeDependenciesForTests(localLinuxFlowRuntimeOverrides());
 });
 
