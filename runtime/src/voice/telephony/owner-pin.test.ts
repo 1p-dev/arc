@@ -189,6 +189,8 @@ describe("PIN validation, normalising, arming, and scrubbing", () => {
     expect(normalizeSpokenPinDigits("oh double five triple zero")).toBe("055000");
     expect(normalizeSpokenPinDigits("User's Keypad Entry: 482910#")).toBe("482910");
     expect(normalizeSpokenPinDigits("code forty eight twenty nine ten")).toBe("482910");
+    expect(normalizeSpokenPinDigits("Oh, my PIN is 482910")).toBe("482910");
+    expect(normalizeSpokenPinDigits("Oh, it's four eight two nine one zero")).toBe("482910");
     expect(timingSafePinEquals("482910", "482910")).toBe(true);
     expect(timingSafePinEquals("482910", "482911")).toBe(false);
     expect(timingSafePinEquals("4829", "482910")).toBe(false);
@@ -201,6 +203,10 @@ describe("PIN validation, normalising, arming, and scrubbing", () => {
     expect(isPinAttemptUtterance("code 482910", false)).toBe(true);
     expect(isPinAttemptUtterance("User's Keypad Entry: 482910", false)).toBe(true);
     expect(isPinAttemptUtterance("482910#", false)).toBe(true);
+    expect(isPinAttemptUtterance("482 910", false)).toBe(true);
+    expect(isPinAttemptUtterance("4", false)).toBe(false);
+    expect(isPinAttemptUtterance("2026", false)).toBe(false);
+    expect(isPinAttemptUtterance("07400123456", false)).toBe(false);
     expect(isPinAttemptUtterance("Remind me tomorrow at nine", false)).toBe(false);
   });
 

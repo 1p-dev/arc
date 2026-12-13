@@ -205,6 +205,9 @@ const UNIT_NONZERO_WORDS: Readonly<Record<string, string>> = {
 const PIN_PREAMBLE_RE =
   /^\s*(?:(?:user'?s?\s+)?keypad\s+entry\s*:?|dtmf\s*:?|(?:my\s+|the\s+)?(?:phone\s+)?(?:pin|code)(?:\s+(?:number|is))*\s*:?|(?:it\s+is|it's)\s+)+/i;
 
+const PIN_MARKER_INLINE_RE =
+  /(?:(?:user'?s?\s+)?keypad\s+entry\s*:?|dtmf\s*:?|(?:my\s+|the\s+)?(?:phone\s+)?(?:pin|code)(?:\s+(?:number|is))*\s*:?|(?:it\s+is|it's)\s+)/gi;
+
 const EXPLICIT_ARM_PREFIX_RE = /^\s*(?:(?:user'?s?\s+)?keypad\s+entry\s*:|dtmf\s*:|(?:my\s+)?(?:pin|code)\b)/i;
 
 const KEYPAD_ONLY_RE = /^[\d\s\-.,#*]+$/;
@@ -213,7 +216,7 @@ const KEYPAD_ONLY_RE = /^[\d\s\-.,#*]+$/;
  * Whether an utterance counts as a PIN try on an unconfirmed owner-number call:
  * - the agent's last reply armed PIN entry with `[pin]`, OR
  * - the caller's words open with "PIN", "my PIN is", "code", or Vapi's keypad prefix, OR
- * - the utterance consists solely of keypad digits and separators/delimiters.
+ * - the utterance consists solely of 6 to 8 keypad digits and separators/delimiters.
  */
 export function isPinAttemptUtterance(utterance: string, sessionPinArmed: boolean): boolean {
   if (sessionPinArmed) {
@@ -226,7 +229,11 @@ export function isPinAttemptUtterance(utterance: string, sessionPinArmed: boolea
   if (EXPLICIT_ARM_PREFIX_RE.test(trimmed)) {
     return true;
   }
-  return /\d/.test(trimmed) && KEYPAD_ONLY_RE.test(trimmed);
+  if (!KEYPAD_ONLY_RE.test(trimmed)) {
+    return false;
+  }
+  const digitCount = trimmed.replace(/\D/g, "").length;
+  return digitCount >= PIN_MIN_DIGITS && digitCount <= PIN_MAX_DIGITS;
 }
 
 type WordToken = { raw: string; lower: string; start: number; end: number };
@@ -303,7 +310,15 @@ function parseSpokenDigitAt(
  * spoken words ("one", "oh", "zero", "double five", "triple zero", "forty two").
  */
 export function normalizeSpokenPinDigits(utterance: string): string {
-  const stripped = utterance.replace(PIN_PREAMBLE_RE, "").trim();
+  // If an explicit preamble ("my PIN is", "it's", "User's Keypad Entry:") follows
+  // conversational filler ("Oh, my PIN is 482910"), slice after the last preamble
+  // so filler words like "oh" are not parsed as digit 0.
+  let lastMarkerEnd = 0;
+  for (const match of utterance.matchAll(PIN_MARKER_INLINE_RE)) {
+    lastMarkerEnd = (match.index ?? 0) + match[0].length;
+  }
+  const stripped =
+    lastMarkerEnd > 0 ? utterance.slice(lastMarkerEnd).trim() : utterance.replace(PIN_PREAMBLE_RE, "").trim();
   const tokens = tokenizeWords(stripped);
   let digits = "";
   let i = 0;
