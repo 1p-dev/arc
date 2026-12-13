@@ -3,7 +3,7 @@ import path from "node:path";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import { runExec } from "../process/exec.js";
 
-type Sharp = typeof import("sharp");
+type Sharp = typeof import("sharp")["default"];
 
 export type ImageMetadata = {
   width: number;
