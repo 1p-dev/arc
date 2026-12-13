@@ -8,7 +8,7 @@ import {
   LIMITS,
 } from "./contract.js";
 import { Partials } from "./partials.js";
-import { accept, offer, pair, PURPOSE, signed, testPeer } from "./transfer.test-helpers.js";
+import { accept, offer, pair, PURPOSE, signed, testPeer, type TestPeer } from "./transfer.test-helpers.js";
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).toReversed()) {
@@ -53,7 +53,7 @@ it("caps serving concurrency per set", async () => {
 it("caps serving concurrency per peer across multiple sets without charging the refusal bucket", async () => {
   const { a, b } = await setup();
   const setsNeeded = Math.ceil(LIMITS.peerConcurrency / LIMITS.concurrency) + 1;
-  const offers = [];
+  const offers: Array<Awaited<ReturnType<typeof offer>>> = [];
   for (let i = 0; i < setsNeeded; i++) {
     offers.push(await offer(a, b, { [`file-${i}`]: "bytes" }));
   }
@@ -98,7 +98,7 @@ it("caps serving concurrency globally across multiple peers and releases slots c
   const sender = await testPeer("sender", hmacBytes, addresses);
   cleanups.push(() => sender.close());
   const peersNeeded = Math.ceil(LIMITS.globalConcurrency / LIMITS.peerConcurrency) + 1;
-  const peers = [];
+  const peers: TestPeer[] = [];
   for (let i = 0; i < peersNeeded; i++) {
     const peer = await testPeer(`peer-${i}`, hmacBytes, addresses);
     cleanups.push(() => peer.close());

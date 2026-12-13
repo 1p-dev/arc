@@ -859,7 +859,7 @@ describe("stream deadline enforcement and late ingress refusal cleanup", () => {
 
     // Late refusal after ingress touched a fresh task row (session missing / chat deleted).
     const refusingHandler = mkHandler(async () => {
-      throw new SessionInputTargetNotFoundError("session_missing", "session gone");
+      throw new SessionInputTargetNotFoundError("session gone", "session_missing");
     });
     await expect(refusingHandler.sendMessage(send({}), contextFor(callFor(link.grantId)))).rejects.toThrow(
       A2A_OPEN_UNKNOWN_MESSAGE,
