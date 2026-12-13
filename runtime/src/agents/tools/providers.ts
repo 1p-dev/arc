@@ -51,6 +51,7 @@ import { withMachineSignInLine } from "./providers-machine-sign-in.js";
 import { executeNameAdapterAccounts as executeNameRouterAccounts } from "./providers-name-adapter-accounts.js";
 import { executeRetarget } from "./providers-retarget.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
+import { connectWithRouterReplaceConfirm, RouterReplaceAnswer } from "./providers-router-replace.js";
 import { withoutAccountEmails } from "./providers-sandbox-emails.js";
 import { executeSetBilling } from "./providers-set-billing.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
@@ -806,24 +807,30 @@ export function createProvidersTool(ctx?: {
               }
               const resolvedBaseUrl = regionBaseUrl ?? userBaseUrl;
               const res = await withLoopbackGateway(async (client) => {
-                const r = await connectWithKeyLinkConfirm({
-                  ...keyLink,
-                  request: (extra) =>
-                    client.request<{ profileId?: string }>("providers.connect", {
-                      ...extra,
-                      provider: {
-                        id: knownId,
-                        type: knownId,
-                        ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
-                        ...(allowsUserBaseUrl ? { api: "openai-completions", discovery: true } : {}),
-                      },
-                      credentialRef: parsedCredentialRef.ref,
-                      ...(label ? { profileLabel: label } : {}),
-                      ...(projectId ? { projectId } : {}),
-                      ...(requestedBy ? { requestedBy } : {}),
-                      // Every use that can bill stays off until the operator confirms the last step of adding it. The
-                      // runtime holds an agent's connect whatever it asks; this says so in the call too.
-                      holdBillingUses: true,
+                const r = await connectWithRouterReplaceConfirm({
+                  toolParams: params,
+                  ctx: keyLinkCtx,
+                  request: (replaceExtra) =>
+                    connectWithKeyLinkConfirm({
+                      ...keyLink,
+                      request: (extra) =>
+                        client.request<{ profileId?: string; baseUrl?: string }>("providers.connect", {
+                          ...extra,
+                          ...replaceExtra,
+                          provider: {
+                            id: knownId,
+                            type: knownId,
+                            ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+                            ...(allowsUserBaseUrl ? { api: "openai-completions", discovery: true } : {}),
+                          },
+                          credentialRef: parsedCredentialRef.ref,
+                          ...(label ? { profileLabel: label } : {}),
+                          ...(projectId ? { projectId } : {}),
+                          ...(requestedBy ? { requestedBy } : {}),
+                          // Every use that can bill stays off until the operator confirms the last step of adding it. The
+                          // runtime holds an agent's connect whatever it asks; this says so in the call too.
+                          holdBillingUses: true,
+                        }),
                     }),
                 });
                 // Flush so the new provider's models surface in the catalogue +
@@ -832,14 +839,19 @@ export function createProvidersTool(ctx?: {
                 // only appears after a manual cache flush.
                 await client.request("models.flushCaches", {}).catch(() => {});
                 const profileId = r?.profileId ?? `${knownId}:${label || "default"}`;
-                return { profileId, usedFor: await readUsedFor(client, profileId) };
+                return { profileId, baseUrl: r?.baseUrl, usedFor: await readUsedFor(client, profileId) };
               });
+              const connectedBaseUrl = res.baseUrl ?? resolvedBaseUrl;
+              const multiAccountNote =
+                knownId === "cliproxy"
+                  ? "This install keeps one CLIProxyAPI connection."
+                  : "Link another Vault key with a different label to add a second account.";
               return ok({
                 provider: knownId,
                 profile: res.profileId,
-                ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+                ...(connectedBaseUrl ? { baseUrl: connectedBaseUrl } : {}),
                 ...(res.usedFor ? { usedFor: res.usedFor.rows, stepOpen: res.usedFor.stepOpen } : {}),
-                note: `${allowsUserBaseUrl ? "Connected (caches flushed). Models are discovered live from the router." : "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue."} ${connectedUsesNote(res.usedFor)} Link another Vault key with a different label to add a second account.`,
+                note: `${allowsUserBaseUrl ? `Connected${connectedBaseUrl ? ` (${connectedBaseUrl})` : ""} (caches flushed). Models are discovered live from the router.` : "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue."} ${connectedUsesNote(res.usedFor)} ${multiAccountNote}`,
               });
             }
 
@@ -872,24 +884,30 @@ export function createProvidersTool(ctx?: {
               );
             }
             const custom = await withLoopbackGateway(async (client) => {
-              const r = await connectWithKeyLinkConfirm({
-                ...keyLink,
-                request: (extra) =>
-                  client.request<{ profileId?: string }>("providers.connect", {
-                    ...extra,
-                    provider: {
-                      id: conn.id,
-                      type: conn.type,
-                      api: conn.api,
-                      baseUrl: conn.baseUrl,
-                      enabled: true,
-                      discovery: true,
-                    },
-                    credentialRef: parsedCredentialRef.ref,
-                    ...(label ? { profileLabel: label } : {}),
-                    ...(projectId ? { projectId } : {}),
-                    ...(requestedBy ? { requestedBy } : {}),
-                    holdBillingUses: true,
+              const r = await connectWithRouterReplaceConfirm({
+                toolParams: params,
+                ctx: keyLinkCtx,
+                request: (replaceExtra) =>
+                  connectWithKeyLinkConfirm({
+                    ...keyLink,
+                    request: (extra) =>
+                      client.request<{ profileId?: string }>("providers.connect", {
+                        ...extra,
+                        ...replaceExtra,
+                        provider: {
+                          id: conn.id,
+                          type: conn.type,
+                          api: conn.api,
+                          baseUrl: conn.baseUrl,
+                          enabled: true,
+                          discovery: true,
+                        },
+                        credentialRef: parsedCredentialRef.ref,
+                        ...(label ? { profileLabel: label } : {}),
+                        ...(projectId ? { projectId } : {}),
+                        ...(requestedBy ? { requestedBy } : {}),
+                        holdBillingUses: true,
+                      }),
                   }),
               });
               // Flush so the live-discovered model list surfaces in the catalogue
@@ -1323,7 +1341,7 @@ export function createProvidersTool(ctx?: {
             return err("invalid_action", `Unknown action: ${action}`);
         }
       } catch (e) {
-        if (e instanceof KeyLinkAnswer) {
+        if (e instanceof KeyLinkAnswer || e instanceof RouterReplaceAnswer) {
           return e.result;
         }
         return err("providers_failed", e instanceof Error ? e.message : String(e));

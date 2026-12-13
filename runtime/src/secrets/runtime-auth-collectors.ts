@@ -1,4 +1,5 @@
 import {
+  apiKeySourceForProfile,
   secretProviderForProfile,
   type AuthProfileCredential,
   type AuthProfileStore,
@@ -54,16 +55,24 @@ function collectApiKeyProfileAssignment(params: {
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
+  const source = apiKeySourceForProfile(params.store, params.profileId, params.profile);
+  if (source.invalidParent) {
+    removeRuntimeAuthProfile(params.store, params.profileId);
+    return;
+  }
   const {
     explicitRef: keyRef,
     inlineRef: inlineKeyRef,
     ref: resolvedKeyRef,
   } = resolveSecretInputRef({
-    value: params.profile.key,
-    refValue: params.profile.keyRef,
+    value: source.value,
+    refValue: source.valueRef,
     defaults: params.defaults,
   });
   if (!resolvedKeyRef) {
+    if (source.fromParent && isNonEmptyString(source.value)) {
+      params.profile.key = source.value;
+    }
     return;
   }
   // A key that only references the environment is no connection (operator,
@@ -73,10 +82,12 @@ function collectApiKeyProfileAssignment(params: {
     removeRuntimeAuthProfile(params.store, params.profileId);
     return;
   }
-  if (!keyRef && inlineKeyRef) {
+  if (source.fromParent && keyRef) {
+    params.profile.keyRef = keyRef;
+  } else if (!keyRef && inlineKeyRef) {
     params.profile.keyRef = inlineKeyRef;
   }
-  if (keyRef && isNonEmptyString(params.profile.key)) {
+  if (keyRef && isNonEmptyString(source.value)) {
     pushWarning(params.context, {
       code: "SECRETS_REF_OVERRIDES_PLAINTEXT",
       path: `${params.agentDir}.auth-profiles.${params.profileId}.key`,

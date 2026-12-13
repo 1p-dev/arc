@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { reconnectProfileLabel } from "@/lib/reconnectProfileLabel";
 import { comparableAddress, isMaskedAddress, type AddressAlsoMoves } from "@/lib/routerAddress";
+import { parseRouterReplaceConfirmFacts, type RouterReplaceConfirmFacts } from "@/lib/routerReplaceConfirm";
 import { AddressMoveConfirm } from "@/components/setup/AddressMoveConfirm";
 import { Check, ChevronDown, ExternalLink, Eye, EyeOff, Loader2, X, Zap } from "lucide-react";
 import { ConnectAside } from "@/components/add-account/ConnectAside";
@@ -90,6 +91,10 @@ interface Props {
    *  dialog can refuse to close on a stray click or Escape and lose the
    *  answer. The wait is bounded by the gateway client's own timeout. */
   onBusyChange?: (busy: boolean) => void;
+  /** Fingerprint acknowledging replacement of an existing CLIProxyAPI connection (T-1212). */
+  acknowledgeReplace?: string;
+  /** Called if `providers.connect` still requires a replace confirmation (for example after a race). */
+  onReplaceRequired?: (facts: RouterReplaceConfirmFacts) => void;
 }
 
 /**
@@ -100,12 +105,21 @@ interface Props {
 export interface ProviderConnected {
   profileId: string;
   signIn: boolean;
+  /** Normalized router base URL returned by `providers.connect`, when present. */
+  baseUrl?: string;
 }
 
 /** The account a connect's answer names, or nothing. */
-function connectedAccount(payload: unknown, signIn: boolean): ProviderConnected | undefined {
-  const profileId = (payload as { profileId?: unknown } | undefined)?.profileId;
-  return typeof profileId === "string" && profileId.length > 0 ? { profileId, signIn } : undefined;
+function connectedAccount(payload: unknown, signIn: boolean, fallbackBaseUrl?: string): ProviderConnected | undefined {
+  const rec = payload as { profileId?: unknown; baseUrl?: unknown } | undefined;
+  const profileId = rec?.profileId;
+  const baseUrl =
+    typeof rec?.baseUrl === "string" && rec.baseUrl.trim()
+      ? rec.baseUrl.trim()
+      : fallbackBaseUrl?.trim() || undefined;
+  return typeof profileId === "string" && profileId.length > 0
+    ? { profileId, signIn, ...(baseUrl ? { baseUrl } : {}) }
+    : undefined;
 }
 
 type Phase =
@@ -183,7 +197,7 @@ type DiscoverResult = {
  * provider's data terms are ticked, and every connect holds the uses that can
  * bill until the last step's Done (`holdBillingUses`).
  */
-export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onBack, initialProfileId, initialBaseUrl, addressAlsoMoves, notice, onBusyChange }: Props) {
+export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onBack, initialProfileId, initialBaseUrl, addressAlsoMoves, notice, onBusyChange, acknowledgeReplace, onReplaceRequired }: Props) {
   const gw = useGateway();
   const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
   const projectGuard = useProjectActionGuard();
@@ -524,6 +538,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         projectId,
         ...(profileLabel ? { profileLabel } : {}),
         ...(selectedAccount?.accountPlan ? { accountPlan: onPlan } : {}),
+        ...(acknowledgeReplace ? { acknowledgeReplace } : {}),
         // Nothing the key can bill for is used until the last step of adding confirms it.
         holdBillingUses: true,
       });
@@ -532,11 +547,20 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         // committed the auth profile. Later structured failures and transport
         // errors are ambiguous, so the runtime marks the safe case explicitly.
         discardCapturedRef = connectRes.error?.details?.safeToDiscardCredentialRef === true;
+        const replaceFacts = parseRouterReplaceConfirmFacts(
+          (connectRes.error?.details as Record<string, unknown> | undefined)?.routerReplaceConfirm,
+        );
+        if (replaceFacts && onReplaceRequired) {
+          if (capturedRef && discardCapturedRef) await vault.delete(capturedRef).catch(() => {});
+          setPhase("enter-key");
+          onReplaceRequired(replaceFacts);
+          return;
+        }
         throw new Error(connectRes.error?.message ?? "Failed to connect provider");
       }
 
       setApiKey("");
-      connectedRef.current = connectedAccount(connectRes.payload, false);
+      connectedRef.current = connectedAccount(connectRes.payload, false, selected.baseUrlField ? connectBaseUrl : undefined);
       await gw.request("models.flushCaches", {}).catch(() => {});
       setPhase("restarting");
     } catch (err) {
@@ -544,7 +568,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, initialProfileId, onPlan, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, selectedName, vault]);
+  }, [acknowledgeReplace, apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, initialProfileId, onPlan, onReplaceRequired, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, selectedName, vault]);
 
   // Save a custom provider connection and link only its captured vault ref.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0 && dataTermsConfirmed;

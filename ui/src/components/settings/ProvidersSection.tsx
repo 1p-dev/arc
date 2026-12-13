@@ -48,6 +48,7 @@ import {
   setupIdForProvider,
 } from "@/components/setup/provider-defs";
 import { providerDisplayName } from "@/lib/provider-display";
+import { routerConnectedAccountName } from "@/lib/routerReplaceConfirm";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { usageBarColor } from "@/components/UsageBar";
 import { BillingChip } from "@/components/routing-list/BillingChip";
@@ -1922,7 +1923,12 @@ export function ProvidersSection({
 
   // The row of an account whose last step was closed early offers it again, in the same dialog.
   const openStep = useCallback((p: ProviderInfo) => {
-    setAddOpening({ step: "used-for", profileId: p.id, accountName: accountName(p) });
+    const baseName = accountName(p);
+    const stepName =
+      !isViaAccount(p) && p.baseUrl && isRouterConnectionRow(p)
+        ? routerConnectedAccountName(baseName, p.baseUrl)
+        : baseName;
+    setAddOpening({ step: "used-for", profileId: p.id, accountName: stepName });
     setAddOpen(true);
   }, []);
 
