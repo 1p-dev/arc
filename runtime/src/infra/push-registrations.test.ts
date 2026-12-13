@@ -10,8 +10,8 @@ import {
   revokeDeviceToken,
   STALE_AFTER_DAYS,
 } from "./device-pairing.js";
-import { checkPushToken } from "./push-apps.js";
 import { loadApnsRegistration, registerApnsRegistration, registerApnsToken } from "./push-apns.js";
+import { checkPushToken } from "./push-apps.js";
 import {
   listPushRegistrations,
   peekPushRegistrationCount,
