@@ -112,7 +112,12 @@ export const TOKEN_SHAPE_SPECS: readonly TokenShapeSpec[] = [
   {
     source: String.raw`\b(xox[baprs]-[A-Za-z0-9-]{10,})\b`,
     caseSensitive: true,
-    uiBodyCheck: { prefixPattern: "xox[baprs]-", minBodyLength: 10, bodyPattern: "^[A-Za-z0-9-]+$", requireDigit: true },
+    uiBodyCheck: {
+      prefixPattern: "xox[baprs]-",
+      minBodyLength: 10,
+      bodyPattern: "^[A-Za-z0-9-]+$",
+      requireDigit: true,
+    },
   },
   {
     source: String.raw`\b(xapp-[A-Za-z0-9-]{10,})\b`,

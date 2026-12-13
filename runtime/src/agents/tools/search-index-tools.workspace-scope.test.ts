@@ -9,7 +9,9 @@ const stubs = vi.hoisted(() => ({
   isAgentJailed: vi.fn(() => false),
   readAgentJailStatus: vi.fn(() => "not_jailed" as "jailed" | "not_jailed" | "unknown"),
   resolveAgentProfileId: vi.fn(() => "worker"),
-  listSharesForAgent: vi.fn(() => [] as Array<{ agentId: string; workspaceId: string; sharedAt: string; sharedBy: string }>),
+  listSharesForAgent: vi.fn(
+    () => [] as Array<{ agentId: string; workspaceId: string; sharedAt: string; sharedBy: string }>,
+  ),
   isOutsideTurnForGate: vi.fn(() => false),
 }));
 

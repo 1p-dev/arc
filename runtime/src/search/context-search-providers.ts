@@ -42,7 +42,6 @@ import { mergeKeywordAndMeaningHits } from "./chat-meaning/merge.js";
 import { chatMeaningQueryVector } from "./chat-meaning/query.js";
 import { indexedWorkspaceHeader } from "./context-search-candidates.js";
 import { allocateGroupedSessionResults } from "./context-search-rank.js";
-import { filterUnprojectedWorkspaceHits } from "./workspace-scope.js";
 import {
   filterProjectSkillShadows,
   projectScopeIncludesFlow,
@@ -70,6 +69,7 @@ import {
 import { filterSearchHitsForProject } from "./project-membership.js";
 import { querySearchIndex, type SearchQueryResult } from "./search-indexer.js";
 import { foldSourceSlug } from "./sources/refs.js";
+import { filterUnprojectedWorkspaceHits } from "./workspace-scope.js";
 
 // ---------------------------------------------------------------------------
 // Provider implementations

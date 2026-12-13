@@ -13,10 +13,7 @@ import {
   triggerSearchIndexerFullReindex,
   type SearchQueryParams,
 } from "../../search/search-indexer.js";
-import {
-  filterUnprojectedWorkspaceHits,
-  resolveUnprojectedAllowedWorkspaceIds,
-} from "../../search/workspace-scope.js";
+import { filterUnprojectedWorkspaceHits, resolveUnprojectedAllowedWorkspaceIds } from "../../search/workspace-scope.js";
 import {
   PUBLIC_CHATS_PARAM,
   PUBLIC_CHATS_PARAM_DESCRIPTION,
