@@ -3150,6 +3150,10 @@ describe("useChatSync", () => {
     });
 
     expect(result.current.queuedCount).toBe(1);
+    expect(gateway.request).toHaveBeenCalledWith(
+      "chat.queue.enqueue",
+      expect.objectContaining({ text: expect.stringContaining("do this after continuation") }),
+    );
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
       expect.objectContaining({ message: expect.stringContaining("do this after continuation") }),
@@ -3174,11 +3178,12 @@ describe("useChatSync", () => {
     });
 
     await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: expect.stringContaining("do this after continuation") }),
-      );
+      expect(result.current.isRunning).toBe(false);
     });
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("do this after continuation") }),
+    );
   });
 
   // Regression (2026-07-10, runId c872180e...): an attempt-level failover error
@@ -3427,6 +3432,10 @@ describe("useChatSync", () => {
     });
 
     expect(result.current.queuedCount).toBe(1);
+    expect(gateway.request).toHaveBeenCalledWith(
+      "chat.queue.enqueue",
+      expect.objectContaining({ text: expect.stringContaining("queued during reload gap") }),
+    );
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
       expect.objectContaining({ message: expect.stringContaining("queued during reload gap") }),
@@ -3447,11 +3456,12 @@ describe("useChatSync", () => {
     });
 
     await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: expect.stringContaining("queued during reload gap") }),
-      );
+      expect(result.current.isRunning).toBe(false);
     });
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("queued during reload gap") }),
+    );
   });
 
   it("adopts queued same-session work from chat history after a reload", async () => {

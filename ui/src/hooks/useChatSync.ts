@@ -7359,11 +7359,18 @@ export function useChatSync(
     await cancelRunCore();
   }, [applyServerQueueSnapshot, cancelRunCore, clearRuntimeState, gateway]);
 
+  const hasAudioPreprocessing = composerQueue.items.some(
+    (item) =>
+      item.kind === "message" &&
+      item.state === "preprocessing" &&
+      item.processingKind === "audio",
+  );
+
   return {
     messages,
     queuedMessages,
     queuedCount,
-    isRunning,
+    isRunning: isRunning || hasAudioPreprocessing,
     isCompacting: liveCompactionState.compacting,
     liveCompaction: liveCompactionState.card,
     replyStuck,

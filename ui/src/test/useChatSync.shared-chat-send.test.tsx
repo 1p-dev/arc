@@ -289,7 +289,7 @@ describe("the owner's message in a shared chat", () => {
     expect(gateway.calls("agent")).toHaveLength(0);
   });
 
-  it("sends a message WITH A FILE through the same server queue door, manifest in the text and references preserved", async () => {
+  it("sends a message WITH A FILE through the same server queue door, manifest in the text and no raw attachment payload", async () => {
     const gateway = new HostedChatGateway();
     const { result } = mount(gateway, HOSTED_KEY, { hostedChat: true });
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
@@ -307,7 +307,7 @@ describe("the owner's message in a shared chat", () => {
     });
 
     expect(gateway.calls("chat.queue.enqueue")).toEqual([
-      { sessionKey: HOSTED_KEY, kind: "message", text, attachments: [{ ...ref }], idempotencyKey: expect.any(String) },
+      { sessionKey: HOSTED_KEY, kind: "message", text, idempotencyKey: expect.any(String) },
     ]);
     expect(gateway.calls("agent")).toHaveLength(0);
     expect(gateway.calls("chat.send")).toHaveLength(0);
