@@ -263,8 +263,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "google-antigravity",
-      "sha256": "fb07775ac613e0755a9446d3b3d3b11116e2b59a510c95f357350ec78d8357ea",
-      "url": "google-antigravity.fb07775ac613e075.json"
+      "sha256": "9f8ac830debe620a59e720f3636f45c975465646194a8c5cdbff4bd9f6ab9a65",
+      "url": "google-antigravity.9f8ac830debe620a.json"
     }
   ],
   "rankingSources": [
@@ -16583,7 +16583,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "account": {
     "termsNote": "Google's Antigravity terms (updated 30 Nov 2026) allow running Antigravity's own agent unmodified, including from another agent over ACP or headless. They forbid using Antigravity's sign-in inside other software, using it as a plain model proxy, and sharing one plan between several people. Breaking them can cost this account its Antigravity access, not the Google account.",
     "billingNote": "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
-    "agentUseDefault": "off",
+    "agentUseDefault": "on",
     "agentUseNote": "Your agents can hand Antigravity work: Arc runs Google's own unmodified Antigravity agent on your computer, which Google's terms (30 Nov 2026) allow. Keep it to your own plan and your own use: don't share one plan between several people.",
     "agentUseNoteLinks": {
       "label": "Google's answers",
