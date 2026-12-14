@@ -11,6 +11,7 @@
  */
 
 import { type AgentHarnessSeat, getAgentHarness, listAgentHarnesses } from "../agents/agent-harness/store.js";
+import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { registerLockNoticeSuppressor, subscribeLockResourceChange } from "../locks/service-state.js";
 import { claimLock, listActiveLocksForResource, releaseLock, type LockBoardEntry } from "../locks/service.js";
 import { sweepDueLocks } from "../locks/sweeper.js";
@@ -18,7 +19,6 @@ import type { LockHolder, LockNotice, LockRow } from "../locks/types.js";
 import { LOCK_LIMITS } from "../locks/validate.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../routing/session-key.js";
-import { readArcTeamEntryFromStore } from "../sessions/arc-team-store.js";
 import { readArcTeamPlace } from "../sessions/arc-team.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { AcpRuntimeError } from "./runtime/errors.js";
@@ -155,7 +155,7 @@ export function buildHarnessSeatHolder(sessionKey: string): LockHolder {
   const agentId = parseAgentSessionKey(sessionKey)?.agentId ?? "unknown";
   let arcTeam: string | undefined;
   try {
-    arcTeam = readArcTeamPlace(sessionKey, readArcTeamEntryFromStore)?.team;
+    arcTeam = readArcTeamPlace(sessionKey, (key) => loadSessionEntry(key).entry)?.team;
   } catch {
     // Best-effort team lookup; a missing store never blocks seat claiming.
   }
