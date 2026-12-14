@@ -25,6 +25,7 @@ import {
   getPhoneLinesSetting,
   insertCall,
   insertPhoneLine,
+  insertPinAttempt,
   listCalls,
   listPinAttemptsForCall,
   type PhoneLineRecord,
@@ -282,6 +283,31 @@ describe("PIN validation, normalising, arming, and scrubbing", () => {
       deps: { countWrongPinAttemptsSince: dbErr },
     });
     expect(hourCountFail).toEqual({ status: "unavailable", replacementText: PIN_UNAVAILABLE_OUTCOME_LINE });
+
+    // Lockout residual: 6 wrong attempt rows exist in the hour even though the
+    // `pin_locked_until` lock row failed to save / is missing. The right PIN must
+    // still be refused as locked before comparing.
+    const t0 = 1_700_050_000_000;
+    for (let i = 0; i < 6; i += 1) {
+      insertPinAttempt({
+        attemptedAt: t0 - (6 - i) * 60_000,
+        lineId: LINE.lineId,
+        callerNumber: OPERATOR_NUMBER,
+        callId: `call-residual-${i}`,
+        outcome: "wrong",
+      });
+    }
+    expect(getPhoneLinesSetting("pin_locked_until")).toBeUndefined();
+    const rightPinWithoutLockRow = await evaluateOwnerPinAttempt({
+      utterance: PIN,
+      lineId: LINE.lineId,
+      callId: "call-residual-next",
+      callerNumber: OPERATOR_NUMBER,
+      expectedPin: PIN,
+      deps: { now: () => t0 },
+    });
+    expect(rightPinWithoutLockRow.status).toBe("locked");
+    expect(rightPinWithoutLockRow.replacementText).toContain("PIN checks are locked until");
   });
 });
 

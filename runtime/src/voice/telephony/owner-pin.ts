@@ -608,10 +608,12 @@ export async function evaluateOwnerPinAttempt(params: {
 
   let existingLock: number | undefined;
   let callWrong: number;
+  let hourWrongBefore: number;
   try {
     existingLock = deps.getLockedUntil(now);
     callWrong = deps.countWrongPinAttemptsForCall(params.callId);
-    if (!Number.isFinite(callWrong) || callWrong < 0) {
+    hourWrongBefore = deps.countWrongPinAttemptsSince(now - PIN_LOCKOUT_WINDOW_MS);
+    if (!Number.isFinite(callWrong) || callWrong < 0 || !Number.isFinite(hourWrongBefore) || hourWrongBefore < 0) {
       throw new Error("invalid wrong-attempt count");
     }
   } catch (error) {
@@ -631,6 +633,23 @@ export async function evaluateOwnerPinAttempt(params: {
     });
     log.info(`telephone call ${params.callId}: PIN check refused (locked until ${formatClockHHMM(existingLock)})`);
     return { status: "locked", lockedUntil: existingLock, replacementText: formatPinLockedLine(existingLock) };
+  }
+
+  // Enforce the hourly lockout from the durable attempt rows even if the
+  // `pin_locked_until` setting row failed to save or is missing (lockout residual).
+  if (hourWrongBefore >= PIN_MAX_WRONG_PER_HOUR) {
+    const lockedUntil = now + PIN_LOCKOUT_WINDOW_MS;
+    recordBestEffortRefusalAttempt(deps, {
+      attemptedAt: now,
+      lineId: params.lineId,
+      ...(params.callerNumber ? { callerNumber: params.callerNumber } : {}),
+      callId: params.callId,
+      outcome: "locked",
+    });
+    log.info(
+      `telephone call ${params.callId}: PIN check refused (${hourWrongBefore} wrong tries in 1h; lock row absent)`,
+    );
+    return { status: "locked", lockedUntil, replacementText: formatPinLockedLine(lockedUntil) };
   }
 
   if (callWrong >= PIN_MAX_WRONG_PER_CALL) {

@@ -20,10 +20,16 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
 
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
+import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
+import { endVoiceSession, startVoiceSession, updateVoiceSessionMetadata } from "../../voice/sessions.js";
+import { getPromptConfigCached, PROMPT_CONFIG_FILENAME } from "../prompt-config/config.js";
+import { installAgentBootstrapHook } from "./bootstrap-hook.js";
+import { buildBootstrapBlock } from "./bootstrap-section.js";
 import {
   buildOperatorPromptBlock,
   buildOperatorTimeZoneLine,
+  isUnconfirmedPinHoldingSession,
   operatorLanguageForTurn,
   operatorTimeZoneForTurn,
   withholdsOperatorFacts,
@@ -181,5 +187,106 @@ describe("who is told the operator's zone and notes", () => {
     expect(operatorLanguageForTurn({ agentId: "main", sessionKey: "agent:main:a2a:abc123" })).toBeUndefined();
     registerOperatorCardFacts(() => ({}));
     expect(operatorLanguageForTurn({ agentId: "main", sessionKey: "agent:main:main" })).toBeUndefined();
+  });
+
+  it("omits the operator section, operator zone, and MEMORY.md from an unconfirmed phone-PIN holding chat until confirmed (T-1213)", async () => {
+    const holdingKey = "agent:main:voice:call-hold-prompt-1";
+    registerOperatorCardFacts(() => ({
+      name: "Frank Example",
+      timezone: "Europe/Malta",
+      language: "en",
+      agentNotes: "Home address: 42 Private St. Passport: X9999.",
+    }));
+    startVoiceSession({
+      agentId: "main",
+      sessionKey: holdingKey,
+      callId: "call-hold-prompt-1",
+      transport: "telephony",
+      startedByOrigin: "phone",
+      metadata: {
+        lineId: "line_prompt_1",
+        direction: "inbound",
+        from: "+447400123456",
+        provider: "vapi",
+        ownerNumber: true,
+        holdingTargetSessionKey: "agent:main:main",
+      },
+    });
+    try {
+      // Unconfirmed holding chat withholds operator facts and omits operator block + MEMORY.md.
+      expect(isUnconfirmedPinHoldingSession(holdingKey)).toBe(true);
+      expect(isUnconfirmedPinHoldingSession("agent:main:main")).toBe(false);
+      expect(withholdsOperatorFacts({ agentId: "main", sessionKey: holdingKey })).toBe(true);
+      expect(operatorTimeZoneForTurn({ agentId: "main", sessionKey: holdingKey })).toBeUndefined();
+
+      const wsDir = path.join(stateDir, "ws-holding-prompt");
+      fs.mkdirSync(wsDir, { recursive: true });
+      fs.writeFileSync(path.join(wsDir, "ROLE.md"), "# Role\nHelpful assistant.\n");
+      fs.writeFileSync(path.join(wsDir, "MEMORY.md"), "# Memory\nFrank's private bank account and notes.\n");
+      fs.writeFileSync(path.join(wsDir, "NOTES.md"), "# Notes\nGeneral public instructions.\n");
+      fs.writeFileSync(
+        path.join(wsDir, PROMPT_CONFIG_FILENAME),
+        JSON.stringify({
+          version: 2,
+          bootstrap: {
+            standard: { "ROLE.md": true, "MEMORY.md": true },
+            custom: [{ path: "NOTES.md", enabled: true }],
+          },
+        }),
+      );
+      const promptConfig = await getPromptConfigCached(wsDir);
+
+      // Custom-mode bootstrap section: holding chat omits MEMORY.md and operator block, keeps ROLE.md + NOTES.md.
+      const holdingBootstrap = await buildBootstrapBlock({
+        promptConfig,
+        workspaceDir: wsDir,
+        rendersHierarchy: true,
+        operatorBlock: "",
+        omitMemoryFile: isUnconfirmedPinHoldingSession(holdingKey),
+      });
+      expect(holdingBootstrap).toContain("Helpful assistant.");
+      expect(holdingBootstrap).toContain("General public instructions.");
+      expect(holdingBootstrap).not.toContain("private bank account");
+      expect(holdingBootstrap).not.toContain("MEMORY.md");
+      expect(holdingBootstrap).not.toContain("42 Private St");
+      expect(holdingBootstrap).not.toContain("Frank Example");
+
+      // Native agent:bootstrap hook also drops MEMORY.md for the unconfirmed holding chat, keeps ROLE.md.
+      const handlers: Array<(event: { context: Record<string, unknown> }) => Promise<void>> = [];
+      installAgentBootstrapHook({
+        registerHook: (_name: string, fn: (event: { context: Record<string, unknown> }) => Promise<void>) =>
+          handlers.push(fn),
+      } as unknown as PlayerOnePluginApi);
+      const bootstrapCtx = {
+        workspaceDir: wsDir,
+        agentId: "main",
+        sessionKey: holdingKey,
+        bootstrapFiles: [
+          { name: "MEMORY.md", path: path.join(wsDir, "MEMORY.md"), content: "private", missing: false },
+          { name: "ROLE.md", path: path.join(wsDir, "ROLE.md"), content: "role", missing: false },
+        ],
+      };
+      await handlers[0]({ context: bootstrapCtx });
+      expect(bootstrapCtx.bootstrapFiles.map((f) => f.name)).not.toContain("MEMORY.md");
+      expect(bootstrapCtx.bootstrapFiles.map((f) => f.name)).toContain("ROLE.md");
+
+      // Once the PIN is confirmed (ownerAuthority: true), holding flag clears and operator + MEMORY.md return.
+      updateVoiceSessionMetadata(holdingKey, { ownerAuthority: true });
+      expect(isUnconfirmedPinHoldingSession(holdingKey)).toBe(false);
+      expect(withholdsOperatorFacts({ agentId: "main", sessionKey: holdingKey })).toBe(false);
+      expect(operatorTimeZoneForTurn({ agentId: "main", sessionKey: holdingKey })).toBe("Europe/Malta");
+
+      const confirmedBootstrap = await buildBootstrapBlock({
+        promptConfig,
+        workspaceDir: wsDir,
+        rendersHierarchy: true,
+        operatorBlock: buildOperatorPromptBlock("notes"),
+        omitMemoryFile: isUnconfirmedPinHoldingSession(holdingKey),
+      });
+      expect(confirmedBootstrap).toContain("private bank account");
+      expect(confirmedBootstrap).toContain("42 Private St");
+    } finally {
+      endVoiceSession({ sessionKey: holdingKey });
+    }
   });
 });

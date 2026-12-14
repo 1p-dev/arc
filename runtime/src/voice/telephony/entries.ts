@@ -73,6 +73,16 @@ export function isUnconfirmedPinTelephonyMetadata(meta: TelephonyCallMetadata | 
   return Boolean(meta && meta.ownerNumber === true && meta.ownerAuthority !== true);
 }
 
+/**
+ * Whether a live voice session is an unconfirmed inbound holding chat waiting
+ * for the operator's phone PIN (`ownerNumber` true, `ownerAuthority` not true,
+ * and `holdingTargetSessionKey` set). Used to omit the operator section and
+ * `MEMORY.md` from the holding chat's prompt until the PIN is confirmed.
+ */
+export function isUnconfirmedPinHoldingMetadata(meta: TelephonyCallMetadata | undefined): boolean {
+  return Boolean(meta && meta.ownerNumber === true && meta.ownerAuthority !== true && meta.holdingTargetSessionKey);
+}
+
 /** The started entry's telephony data: the call, its line, its direction and its numbers. */
 export type TelephonyCallEntryData = TelephonyCallMetadata & { callId: string };
 
