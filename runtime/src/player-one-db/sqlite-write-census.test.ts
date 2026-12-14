@@ -638,6 +638,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "boot-once: rewrites session_index.lastText for the rows whose preview holds a card answer marker, inside the migration runner's own transaction, before any handler or run exists.",
   },
+  "migrations/2026-12-14-clear-non-operator-unread.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "boot-once: clears stale unread/unreadAgentCount on non-operator and worker session_index rows after sidebar_operator_backfill_v1, inside the migration runner's own transaction, before any handler or run exists (T-1214).",
+  },
   "ui-cards/channels/deliveries.ts": {
     store: "1p.db",
     route: "sync",
