@@ -101,3 +101,29 @@ Open an issue on the repository. For security vulnerabilities, see the root [SEC
 ## Trademarks
 
 The Player One name, logo and wordmark are trademarks of Player One, and the Apache License 2.0 does not grant them (section 6). The repository root's `TRADEMARKS.md` says what may be done without asking (truthful compatibility claims, unmodified redistribution, services described as such, writing and community events) and what needs written permission, chiefly shipping a modified build under the Player One name.
+
+## Card recipe sample pictures
+
+The bundled card recipe samples under `runtime/assets/ui-cards/recipes/` link to photographs hosted on Wikimedia Commons. Every Wikimedia Commons file linked by a shipped recipe sample is recorded below with its author, licence and Commons file page, and `runtime/src/ui-cards/recipes/recipes.test.ts` fails if a shipped recipe links a Wikimedia Commons file that has no entry here or carries an attribution licence without visible credit in its sample data. All nineteen photographs currently linked by the shipped samples are dedicated under CC0 1.0 Universal and require no on-card attribution.
+
+| Commons file | Recipes | Author | Licence | Source |
+|---|---|---|---|---|
+| `A View of the Grand Harbour from Valletta (south coast).jpg` | `pick-and-reveal` | JiansheRdN | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:A_View_of_the_Grand_Harbour_from_Valletta_%28south_coast%29.jpg) |
+| `Apple-2535260 1920.jpg` | `flip-cards` | ski4fd | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Apple-2535260_1920.jpg) |
+| `Car Showroom, Grayswood Road, Grayswood (June 2015).jpg` | `linked-rows` | Hassocks5489 | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Car_Showroom,_Grayswood_Road,_Grayswood_%28June_2015%29.jpg) |
+| `Cardamom buns.jpg` | `method-card` | W.carter | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Cardamom_buns.jpg) |
+| `Delta car dealership Turku 2.jpg` | `linked-rows` | Kotivalo | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Delta_car_dealership_Turku_2.jpg) |
+| `Fried calamari with sauces - Massachusetts.jpg` | `sections` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Fried_calamari_with_sauces_-_Massachusetts.jpg) |
+| `Grilled vegetables (20240910).jpg` | `pictures`, `sections` | Fumikas Sagisavas | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Grilled_vegetables_%2820240910%29.jpg) |
+| `Hamburg and sauteed mushrooms on crozets au sarrasin and other little pastas, with olive oil - Massachusetts.jpg` | `pictures`, `sections` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hamburg_and_sauteed_mushrooms_on_crozets_au_sarrasin_and_other_little_pastas,_with_olive_oil_-_Massachusetts.jpg) |
+| `Hedin car dealer Mallekot.jpg` | `linked-rows` | Bert76 | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hedin_car_dealer_Mallekot.jpg) |
+| `Hotel La Rose, Santa Rosa, CA Sept 6 2025.jpg` | `picture-tiles` | E bailey | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hotel_La_Rose,_Santa_Rosa,_CA_Sept_6_2025.jpg) |
+| `Hotel bedroom windows (Unsplash).jpg` | `picture-tiles` | Markus Spiske | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hotel_bedroom_windows_%28Unsplash%29.jpg) |
+| `Kafta shish kebab and grilled vegetables on salad - Cambridge, MA.jpg` | `rows-that-open` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Kafta_shish_kebab_and_grilled_vegetables_on_salad_-_Cambridge,_MA.jpg) |
+| `Lamb loin, roasted root vegetables, pea puree, salsa verde, thyme jus - Dunedin, New Zealand.jpg` | `pictures`, `rows-that-open`, `sections` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Lamb_loin,_roasted_root_vegetables,_pea_puree,_salsa_verde,_thyme_jus_-_Dunedin,_New_Zealand.jpg) |
+| `Lenovo ThinkPad T470.jpg` | `spec-table` | NickW1129 | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Lenovo_ThinkPad_T470.jpg) |
+| `MacBook Air (13-inch, M4, Silver).jpg` | `spec-table` | AzureSaturn | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:MacBook_Air_%2813-inch,_M4,_Silver%29.jpg) |
+| `Microsoft Surface Laptop 7.jpg` | `spec-table` | StrangeApparition2011 | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Microsoft_Surface_Laptop_7.jpg) |
+| `Noodle soup with minced meat, bok choy, and peanuts - Massachusetts.jpg` | `rows-that-open` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Noodle_soup_with_minced_meat,_bok_choy,_and_peanuts_-_Massachusetts.jpg) |
+| `Oroklini, Cyprus, tart with honey.jpg` | `pictures`, `sections` | Gerda Arendt | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Oroklini,_Cyprus,_tart_with_honey.jpg) |
+| `Skoda Kodiaq by Chinese factory in Balashikha car dealer.jpg` | `one-thing` | Svetlov Artem | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Skoda_Kodiaq_by_Chinese_factory_in_Balashikha_car_dealer.jpg) |
