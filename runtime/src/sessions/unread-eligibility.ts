@@ -1,5 +1,5 @@
 import { getSubagentDepth, isA2aSessionKeyShape, isAcpSessionKey, isSubagentSessionKey } from "./session-key-utils.js";
-import { type ChatKind, chatKindSqlCase, deriveChatKind } from "./session-kind.js";
+import { chatKindSqlCase, deriveChatKind } from "./session-kind.js";
 
 /**
  * Unread eligibility for a chat session (T-1214).
@@ -21,7 +21,7 @@ export type UnreadEligibilityInput = {
   sessionKey: string | undefined | null;
   depth?: number | null;
   leadKey?: string | null;
-  chatKind?: ChatKind | string | null;
+  chatKind?: string | null;
 };
 
 /** Whether a session may become unread or count toward unread chat badges. */

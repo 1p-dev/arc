@@ -40,7 +40,11 @@ let directory = "";
 let transcriptPath = "";
 
 async function appendAssistant(sessionKey: string) {
-  const handler = (chatAppendHandlers as Record<string, any>)["chat.appendMessage"];
+  const handler = chatAppendHandlers["chat.appendMessage"] as (opts: {
+    params: Record<string, unknown>;
+    context: { logGateway: typeof logGateway };
+    respond: (ok: boolean, payload?: unknown) => void;
+  }) => Promise<void>;
   mocks.ensureAppendableSession.mockResolvedValue({
     sessionId: "sid-1",
     agentId: "main",

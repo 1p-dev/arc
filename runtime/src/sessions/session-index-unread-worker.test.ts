@@ -43,17 +43,20 @@ describe("T-1214 part 1b: worker and non-chat replies never become unread", () =
       sessionKey: subagentAttached,
       sessionId: "s-sub1",
       agentId: "main",
-      leadKey: operatorChat,
-      depth: 1,
+      lineage: { leadKey: operatorChat, rootKey: operatorChat, depth: 1 },
     });
-    sessionIndexOnStart({ sessionKey: subagentDetached, sessionId: "s-sub2", agentId: "main", depth: 0 });
+    sessionIndexOnStart({
+      sessionKey: subagentDetached,
+      sessionId: "s-sub2",
+      agentId: "main",
+      lineage: { leadKey: null, rootKey: subagentDetached, depth: 0 },
+    });
     sessionIndexOnStart({ sessionKey: a2aChat, sessionId: "s-a2a", agentId: "main" });
     sessionIndexOnStart({
       sessionKey: childWithLead,
       sessionId: "s-child",
       agentId: "main",
-      leadKey: operatorChat,
-      depth: 0,
+      lineage: { leadKey: operatorChat, rootKey: operatorChat, depth: 0 },
     });
     // Explicitly stamp leadKey on a plain chat row to verify lineage guard independent of key shape.
     getPlayerOneDb()
