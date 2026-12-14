@@ -1401,6 +1401,7 @@ export class AcpSessionManager {
     let skipPostTurnCleanup = false;
     let resumedSession = false;
     let releaseTurnHold: (() => void) | undefined;
+    let acquiredSeatGen: number | undefined;
     let seatWaitAbortController: AbortController | undefined;
     let onCallerAbortSeatWait: (() => void) | undefined;
     let seatWaitStatusLine: string | undefined;
@@ -1418,7 +1419,7 @@ export class AcpSessionManager {
       }
       this.seatWaitAbortBySession.set(actorKey, seatWaitAbortController);
       try {
-        await acquireHarnessSeatForProcess({
+        const acquired = await acquireHarnessSeatForProcess({
           sessionKey,
           signal: seatWaitAbortController.signal,
           onWaiting: async (wait) => {
@@ -1444,6 +1445,7 @@ export class AcpSessionManager {
             });
           },
         });
+        acquiredSeatGen = acquired.generation;
       } finally {
         if (input.signal && onCallerAbortSeatWait) {
           input.signal.removeEventListener("abort", onCallerAbortSeatWait);
@@ -1751,6 +1753,18 @@ export class AcpSessionManager {
       // The next turn writes them again, as after a stop.
       if (activeTurnStarted) {
         this.releaseKeyFiles(sessionKey, "turn-failed");
+      } else if (acquiredSeatGen !== undefined) {
+        const processAlive =
+          runtime && handle
+            ? (await runtime.getStatus?.({ handle }).catch(() => undefined))?.details?.status === "alive"
+            : false;
+        if (!processAlive) {
+          await releaseHarnessSeat({
+            sessionKey,
+            why: "turn-init-failed",
+            expectedGeneration: acquiredSeatGen,
+          });
+        }
       }
       this.recordTurnCompletion({
         startedAt: turnStartedAt,

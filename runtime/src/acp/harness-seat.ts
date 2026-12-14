@@ -552,8 +552,10 @@ export async function sweepTrackedHarnessSeats(params: {
   for (const [key, entry] of Array.from(seatRegistry.held.entries())) {
     const state = params.sessionState(entry.sessionKey);
     // A session held in use (mid-turn or reopening after a done/idle reap) is never treated as dead (F1).
+    // A fresh session that never opened past the grace window (for example after an init/pre-open failure) is reaped too.
     const dead = state
-      ? !state.inUse && state.started && !state.alive
+      ? !state.inUse &&
+        ((state.started && !state.alive) || (!state.started && now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS))
       : now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS;
     if (dead) {
       if (

@@ -26,9 +26,11 @@ import type { AcpChannel, AcpLaunch, AcpTransport } from "./harness-client/trans
 import {
   acquireHarnessSeatForProcess,
   claimHarnessSeatForStart,
+  HARNESS_SEAT_RENEW_INTERVAL_MS,
   reconcileStaleHarnessSeatsOnBoot,
   releaseHarnessSeat,
   resetHarnessSeatRegistryForTests,
+  sweepTrackedHarnessSeats,
 } from "./harness-seat.js";
 import { registerAcpRuntimeBackend, unregisterAcpRuntimeBackend } from "./runtime/registry.js";
 import type { AcpRuntimeEvent, AcpRuntimeHandle } from "./runtime/types.js";
@@ -254,7 +256,7 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
 
     // Releasing the first seat immediately promotes the second session in FIFO order without delivering lock prose.
     await releaseHarnessSeat({ sessionKey: SESSION_1, why: "done" });
-    await expect(waiter).resolves.toEqual({ acquired: true, resource: RESOURCE });
+    await expect(waiter).resolves.toMatchObject({ acquired: true, resource: RESOURCE });
     expect(granted).toBe(true);
     expect(deliveredNotices).toEqual([]);
 
@@ -305,12 +307,21 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
         return ch;
       },
     };
+    const releaseReasons: string[] = [];
     runtime = new ArcHarnessRuntime({
       definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
       transport: spyTransport,
       sharedProcessCwd: () => dir,
       ownProcessIdleMs: 0,
       doneProcessIdleMs: 0,
+      // Keep periodic sweep disabled during this test so only `lost` can release the seat.
+      ownProcessIdleSweepMs: 60 * 60_000,
+      seat: {
+        release: async (sessionKey, why, expectedGeneration) => {
+          releaseReasons.push(why);
+          await releaseHarnessSeat({ sessionKey, why, expectedGeneration });
+        },
+      },
     });
 
     const h1 = await runtime.ensureSession({ sessionKey: SESSION_1, agent: "codex", mode: "persistent", cwd: workdir });
@@ -325,7 +336,15 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
     });
 
     await channels[0]?.stop();
-    await expect(waiter).resolves.toEqual({ acquired: true, resource: RESOURCE });
+    await expect(
+      Promise.race([
+        waiter,
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("timed out waiting for process-lost release")), 2_000),
+        ),
+      ]),
+    ).resolves.toMatchObject({ acquired: true, resource: RESOURCE });
+    expect(releaseReasons).toContain("process-lost");
     expect((await lockStatus(RESOURCE)).map((r) => [r.sessionKey, r.state])).toEqual([[SESSION_2, "held"]]);
   });
 
@@ -704,6 +723,7 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
       sharedProcessCwd: () => dir,
       ownProcessIdleMs: 0,
       doneProcessIdleMs: 0,
+      ownProcessIdleSweepMs: 60 * 60_000,
     });
     const handle = await runtime.ensureSession({
       sessionKey: SESSION_1,
@@ -727,6 +747,316 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
 
     // And a subsequent endProcesses of the new live connection DOES release the seat cleanly.
     expect(await runtime.endProcesses({ handle, reason: "stopped" })).toBe(true);
+    expect(await lockStatus(RESOURCE)).toEqual([]);
+  });
+
+  it("releases an own-process seat immediately on runtime.close()", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
+    const logPath = path.join(dir, "acp-close.jsonl");
+    const workdir = path.join(dir, "work-close");
+    fs.mkdirSync(workdir, { recursive: true });
+    seedEndpoint(SESSION_1);
+
+    runtime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+      ownProcessIdleSweepMs: 60 * 60_000,
+    });
+    const handle = await runtime.ensureSession({
+      sessionKey: SESSION_1,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    await runTurn(runtime, handle, "work");
+    expect((await lockStatus(RESOURCE)).map((r) => r.sessionKey)).toEqual([SESSION_1]);
+
+    await runtime.close({ handle, reason: "closed" });
+    expect(await lockStatus(RESOURCE)).toEqual([]);
+  });
+
+  it("sweeps dead started seats, expired unstarted seats, and renews long-running live seats", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 2, onFull: "queue" },
+    });
+    let nowMs = 1_700_000_000_000;
+    await claimHarnessSeatForStart({ sessionKey: SESSION_1, now: () => nowMs });
+    await claimHarnessSeatForStart({ sessionKey: SESSION_2, now: () => nowMs });
+
+    // Before unstarted grace (10 s): unstarted session stays held, and in-use dead/unstarted stays held.
+    nowMs += 10_000;
+    expect(
+      await sweepTrackedHarnessSeats({
+        sessionState: (sk) =>
+          sk === SESSION_1
+            ? { alive: true, started: true, inUse: false }
+            : { alive: false, started: false, inUse: false },
+        now: () => nowMs,
+      }),
+    ).toEqual({ renewed: 0, released: 0 });
+    expect(await lockStatus(RESOURCE)).toHaveLength(2);
+
+    // Past unstarted grace (61 s): unstarted session that is not in use is released; live session stays.
+    nowMs += 55_000;
+    expect(
+      await sweepTrackedHarnessSeats({
+        sessionState: (sk) =>
+          sk === SESSION_1
+            ? { alive: true, started: true, inUse: false }
+            : { alive: false, started: false, inUse: false },
+        now: () => nowMs,
+      }),
+    ).toEqual({ renewed: 0, released: 1 });
+    expect((await lockStatus(RESOURCE)).map((r) => r.sessionKey)).toEqual([SESSION_1]);
+
+    // Past renewal interval: live session is renewed and its lock TTL advances.
+    const beforeRenew = (await lockStatus(RESOURCE))[0]?.expiresAt ?? 0;
+    nowMs += HARNESS_SEAT_RENEW_INTERVAL_MS + 1_000;
+    expect(
+      await sweepTrackedHarnessSeats({
+        sessionState: () => ({ alive: true, started: true, inUse: false }),
+        now: () => nowMs,
+      }),
+    ).toEqual({ renewed: 1, released: 0 });
+    const afterRenew = (await lockStatus(RESOURCE))[0]?.expiresAt ?? 0;
+    expect(afterRenew).toBeGreaterThanOrEqual(beforeRenew);
+
+    // Dead started session (not in use) is released immediately by the sweep.
+    expect(
+      await sweepTrackedHarnessSeats({
+        sessionState: () => ({ alive: false, started: true, inUse: false }),
+        now: () => nowMs,
+      }),
+    ).toEqual({ renewed: 0, released: 1 });
+    expect(await lockStatus(RESOURCE)).toEqual([]);
+  });
+
+  it("refuses markDoneIdle while a session is held in use, mid-turn, or queued, and marks done right after runTurn", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
+    const logPath = path.join(dir, "acp-done-guards.jsonl");
+    const workdir = path.join(dir, "work-done-guards");
+    fs.mkdirSync(workdir, { recursive: true });
+    seedEndpoint(SESSION_1);
+
+    let nowMs = 1_700_000_000_000;
+    const activeRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 20 * 60_000,
+      doneProcessIdleMs: 30_000,
+      ownProcessIdleSweepMs: 60 * 60_000,
+      now: () => nowMs,
+    });
+    runtime = activeRuntime;
+    registerAcpRuntimeBackend({ id: "arc", runtime: activeRuntime });
+    const cfg: PlayerOneConfig = {
+      acp: { enabled: true, backend: "arc", dispatch: { enabled: true } },
+    };
+
+    const persisted = new Map<string, Record<string, unknown>>();
+    const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      readSessionEntry: ({ sessionKey }) => persisted.get(sessionKey) as never,
+      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+        const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
+        const nextAcp = mutate(current?.acp as never, current as never);
+        const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
+        persisted.set(sessionKey, row);
+        return row as never;
+      },
+      listAcpSessions: async () => [],
+      requireRuntimeBackend: () => ({ id: "arc", runtime: activeRuntime }),
+      harnessEndpoint: {
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "gpt-5.4", served: [] }),
+        stopOf: async () => undefined,
+        ensureKey: async () => true,
+        endKey: async () => {},
+      },
+      harnessSessionStart: async ({ cwd }) => ({
+        cwd: cwd ?? workdir,
+        additionalDirectories: [],
+        readOnly: false,
+      }),
+    });
+
+    await manager.initializeSession({
+      cfg,
+      sessionKey: SESSION_1,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+
+    let markedDuringTurn: boolean | undefined;
+    await manager.runTurn({
+      cfg,
+      sessionKey: SESSION_1,
+      text: "hello",
+      mode: "prompt",
+      requestId: "req-guard-1",
+      onEvent: () => {
+        if (markedDuringTurn === undefined) {
+          markedDuringTurn = manager.markSessionDoneIdle(SESSION_1);
+        }
+      },
+    });
+    // Mid-turn mark is refused; immediately after runTurn settles, mark succeeds.
+    expect(markedDuringTurn).toBe(false);
+
+    // Live-session in-use guard refuses markDoneIdle while holdForTurn is active.
+    const handle = await activeRuntime.ensureSession({
+      sessionKey: SESSION_1,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    const releaseHold = activeRuntime.holdForTurn({ handle });
+    expect(activeRuntime.markSessionDoneIdle({ handle })).toBe(false);
+    releaseHold();
+
+    // Now that the turn has settled and hold is released (as lifecycle phase="end" observes), mark succeeds.
+    expect(manager.markSessionDoneIdle(SESSION_1)).toBe(true);
+    nowMs += 31_000;
+    expect(await activeRuntime.sweepIdleOwnProcesses()).toBe(1);
+    expect(await lockStatus(RESOURCE)).toEqual([]);
+  });
+
+  it("releases seats on manager initializeSession rollback, cancelTurnForStop, endSessionWork, and pre-open runTurn failure", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
+    const logPath = path.join(dir, "acp-mgr-releases.jsonl");
+    const workdir = path.join(dir, "work-mgr-releases");
+    fs.mkdirSync(workdir, { recursive: true });
+    seedEndpoint(SESSION_1);
+
+    const activeRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+      ownProcessIdleSweepMs: 60 * 60_000,
+    });
+    runtime = activeRuntime;
+    registerAcpRuntimeBackend({ id: "arc", runtime: activeRuntime });
+    const cfg: PlayerOneConfig = {
+      acp: { enabled: true, backend: "arc", dispatch: { enabled: true } },
+    };
+
+    const persisted = new Map<string, Record<string, unknown>>();
+    let failEnsure = false;
+    let failSessionStart = true;
+    let sawSeatBeforeInitFailure = false;
+    const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      readSessionEntry: ({ sessionKey }) => persisted.get(sessionKey) as never,
+      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+        const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
+        const nextAcp = mutate(current?.acp as never, current as never);
+        const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
+        persisted.set(sessionKey, row);
+        return row as never;
+      },
+      listAcpSessions: async () => [],
+      requireRuntimeBackend: () => {
+        if (failEnsure) {
+          throw new Error("backend down");
+        }
+        return { id: "arc", runtime: activeRuntime };
+      },
+      harnessEndpoint: {
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "gpt-5.4", served: [] }),
+        stopOf: async () => undefined,
+        ensureKey: async () => true,
+        endKey: async () => {},
+      },
+      harnessSessionStart: async ({ cwd }) => {
+        if (failSessionStart) {
+          sawSeatBeforeInitFailure = (await lockStatus(RESOURCE)).some((row) => row.sessionKey === SESSION_1);
+          throw new Error("init start failed");
+        }
+        return {
+          cwd: cwd ?? workdir,
+          additionalDirectories: [],
+          readOnly: false,
+        };
+      },
+    });
+
+    // 1. initializeSession failure AFTER claimHarnessSeatForStart rolls back the seat immediately.
+    await expect(
+      manager.initializeSession({
+        cfg,
+        sessionKey: SESSION_1,
+        agent: "codex",
+        mode: "persistent",
+        cwd: workdir,
+      }),
+    ).rejects.toThrow(/init start failed/i);
+    expect(sawSeatBeforeInitFailure).toBe(true);
+    expect(await lockStatus(RESOURCE)).toEqual([]);
+
+    // 2. Successful init + turn, then cancelTurnForStop between turns releases seat.
+    failSessionStart = false;
+    await manager.initializeSession({
+      cfg,
+      sessionKey: SESSION_1,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    await manager.runTurn({
+      cfg,
+      sessionKey: SESSION_1,
+      text: "turn 1",
+      mode: "prompt",
+      requestId: "req-stop-1",
+    });
+    expect((await lockStatus(RESOURCE)).map((r) => r.sessionKey)).toEqual([SESSION_1]);
+    expect(manager.cancelTurnForStop(SESSION_1)).toBe(false);
+    await vi.waitFor(async () => {
+      expect(await lockStatus(RESOURCE)).toEqual([]);
+    });
+
+    // 3. Turn 2 reopens, then endSessionWork releases seat.
+    await manager.runTurn({
+      cfg,
+      sessionKey: SESSION_1,
+      text: "turn 2",
+      mode: "prompt",
+      requestId: "req-end-work",
+    });
+    expect((await lockStatus(RESOURCE)).map((r) => r.sessionKey)).toEqual([SESSION_1]);
+    manager.endSessionWork(SESSION_1, "trashed");
+    await vi.waitFor(async () => {
+      expect(await lockStatus(RESOURCE)).toEqual([]);
+    });
+
+    // 4. Pre-open runTurn failure (ensureRuntimeHandle fails after seat acquired) releases seat immediately.
+    failEnsure = true;
+    await expect(
+      manager.runTurn({
+        cfg,
+        sessionKey: SESSION_1,
+        text: "will fail pre-open",
+        mode: "prompt",
+        requestId: "req-preopen-fail",
+      }),
+    ).rejects.toThrow(/backend down/i);
     expect(await lockStatus(RESOURCE)).toEqual([]);
   });
 });
