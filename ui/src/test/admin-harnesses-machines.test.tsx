@@ -340,13 +340,16 @@ describe("Admin > Harnesses Machines tab (T-1214 PR 2)", () => {
     expect(linuxRow.textContent).toContain("85% 5h");
     expect(linuxRow.textContent).toContain("100% wk");
     expect(linuxRow.textContent).toContain("0 limit hits today");
+    expect(linuxRow.textContent).toContain("Also runs:");
+    expect(linuxRow.textContent).not.toContain("Endpoint coders:");
     expect(within(linuxRow).getByRole("link", { name: /Antigravity/ })).toHaveAttribute("href", "/admin/harnesses");
     expect(within(linuxRow).getByRole("link", { name: "Coder" })).toHaveAttribute("href", "/admin/harnesses");
 
     const winRow = container.querySelector('[data-machine-row="workstation-win"]') as HTMLElement;
     expect(winRow.textContent).toContain("Limit (optional): None");
     expect(winRow.textContent).toContain("Isolated store");
-    expect(winRow.textContent).toContain("Not reported (needs agy 1.5.30+)");
+    expect(winRow.textContent).toContain("Quota not reported by this computer yet.");
+    expect(winRow.textContent).not.toContain("agy 1.5.30+");
     expect(winRow.textContent).toContain("1 limit hit today");
 
     // Reauth visible on the coders' isolated Windows file store; no desktop app sign-in shown (D-1215).

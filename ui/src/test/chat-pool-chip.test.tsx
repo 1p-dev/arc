@@ -294,7 +294,9 @@ describe("the composer's account pool chip", () => {
     expect(projLink.getAttribute("data-pool-quiet")).toBeNull();
     expect(projLink).toHaveAccessibleName("Account pool: Claude Code, Project");
     fireEvent.focus(projLink);
-    expect((await screen.findByRole("tooltip")).textContent).toContain("set by this chat's project");
+    const projTooltip = await screen.findByRole("tooltip");
+    expect(projTooltip.textContent).toContain("Pays with: Claude Code · from this project");
+    expect(projTooltip.textContent).toContain("set by this chat's project");
     cleanup();
 
     const agentView = render(
@@ -308,7 +310,9 @@ describe("the composer's account pool chip", () => {
     const agentLink = agentView.container.querySelector<HTMLAnchorElement>("[data-composer-pool-trigger]")!;
     expect(agentLink).toHaveAccessibleName("Account pool: G1, Coder");
     fireEvent.focus(agentLink);
-    expect((await screen.findByRole("tooltip")).textContent).toContain("set on this coder");
+    const agentTooltip = await screen.findByRole("tooltip");
+    expect(agentTooltip.textContent).toContain("Pays with: G1 · from this coder");
+    expect(agentTooltip.textContent).toContain("set on this coder");
     cleanup();
 
     const sessionView = render(
@@ -369,7 +373,7 @@ describe("the composer's account pool chip", () => {
     expect(link).toHaveAccessibleName("Account pool: deleted-pool, Unavailable");
     fireEvent.focus(link);
     const tooltip = await screen.findByRole("tooltip");
-    expect(tooltip.textContent).toContain("Account pool: unavailable");
+    expect(tooltip.textContent).toContain("Pays with: unavailable");
     expect(tooltip.textContent).toContain("runs stop rather than falling through");
   });
 

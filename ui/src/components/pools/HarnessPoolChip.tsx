@@ -27,6 +27,20 @@ function harnessSourceTag(source: EffectivePoolSource): string | null {
   }
 }
 
+function harnessSourcePhrase(source: EffectivePoolSource): string {
+  switch (source) {
+    case "session":
+      return "from this chat";
+    case "project":
+      return "from this project";
+    case "agent":
+      return "from this coder";
+    case "harness":
+    case "legacy":
+      return "harness default";
+  }
+}
+
 function unreadableWhere(source: EffectivePoolSource, harnessName: string): string {
   switch (source) {
     case "session":
@@ -103,7 +117,7 @@ export function HarnessPoolChip({
       name = effective.poolId?.trim() || "Unavailable";
       tag = "Unavailable";
       quiet = false;
-      title = "Account pool: unavailable";
+      title = "Pays with: unavailable";
       description = effectiveDescription(effective, name, harnessName);
       to = effective.source === "harness" || effective.source === "legacy" ? harnessPath(harness) : CODERS_TAB_PATH;
     } else {
@@ -116,7 +130,7 @@ export function HarnessPoolChip({
         (poolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : poolId);
       tag = harnessSourceTag(effective.source);
       quiet = effective.source === "harness" || effective.source === "legacy";
-      title = `Account pool: ${name}`;
+      title = `Pays with: ${name} · ${harnessSourcePhrase(effective.source)}`;
       description = effectiveDescription(effective, name, harnessName);
       to = quiet ? harnessPath(harness) : CODERS_TAB_PATH;
     }
@@ -124,7 +138,7 @@ export function HarnessPoolChip({
     poolId = view?.poolId?.trim() || DEFAULT_POOL_ID;
     const pool = pools.find((entry) => entry.id === poolId);
     name = view ? (pool?.name ?? view.poolName ?? (poolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : poolId)) : "Default";
-    title = `Account pool: ${name}`;
+    title = `Pays with: ${name} · harness default`;
     description = `${name} is in force: ${harnessName}'s fallback pool. A chat, project or coder pool overrides it. Change it on Admin › Harnesses.`;
   }
 

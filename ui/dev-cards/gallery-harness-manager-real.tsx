@@ -10,10 +10,13 @@
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ArrowUp, ChevronDown, Layers } from "lucide-react";
 import { ThemeProvider } from "next-themes";
 import "../src/index.css";
+import { ComposerActionTooltip } from "../src/components/chat/ComposerActionTooltip";
+import { HarnessPoolChip } from "../src/components/pools/HarnessPoolChip";
 import { Toaster } from "../src/components/ui/sonner";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { DevModeProvider } from "../src/contexts/DevModeContext";
@@ -36,6 +39,7 @@ const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const route = params.get("route") ?? "/admin/harnesses";
 const mode = params.get("mode") === "fallback" ? "fallback" : "full";
+const viewMode = params.get("view") ?? "admin";
 
 document.documentElement.classList.toggle("dark", theme === "dark");
 try {
@@ -514,7 +518,21 @@ const fakeSource: HarnessManagerDataSource = {
   getMachines: async () => (mode === "full" ? { supported: true, data: MACHINES_LIST_DATA } : { supported: false }),
   getMachine: async () => ({ supported: false }),
   getOverview: async () => (mode === "full" ? { supported: true, data: OVERVIEW_DATA } : { supported: false }),
-  getEffectivePool: async () => ({ supported: false }),
+  getEffectivePool: async ({ sessionKey, harness }) =>
+    viewMode === "pool-chip-after"
+      ? {
+          supported: true,
+          data: {
+            sessionKey,
+            harness,
+            projectId: "proj-beta",
+            source: "project",
+            poolId: "team-b",
+            poolName: "Team B Pool",
+            unreadable: false,
+          },
+        }
+      : { supported: false },
   setMachineSeatLimit: async (name, limit) => ({ name, seatLimit: limit }),
   listSignIns: async () => (mode === "full" ? { supported: true, data: SIGN_INS_DATA } : { supported: false }),
   refreshSignIns: async () => (mode === "full" ? { supported: true, data: SIGN_INS_DATA } : { supported: false }),
@@ -527,13 +545,97 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 
+function PoolChipChatScene({ before }: { before: boolean }) {
+  return (
+    <div className="flex min-h-screen flex-col bg-background text-foreground" data-pool-chip-scene>
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border/70 px-6">
+        <div className="flex items-center gap-2.5 text-sm">
+          <img src="/harness-logos/claude.svg" alt="" aria-hidden="true" className="h-4 w-4 rounded" />
+          <span className="font-semibold text-foreground">Coder</span>
+          <span className="text-muted-foreground">·</span>
+          <span className="text-xs text-muted-foreground">Project Beta</span>
+        </div>
+        <span className="text-xs text-muted-foreground">Claude Code</span>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-between px-6 pb-8 pt-10">
+        <div className="space-y-6">
+          <div className="flex justify-end">
+            <div className="max-w-lg rounded-2xl bg-muted px-4 py-2.5 text-sm text-foreground">
+              Check the latest build output and fix the failing layout test.
+            </div>
+          </div>
+          <div className="max-w-xl space-y-2 text-sm leading-6 text-foreground">
+            <p>
+              I found the mismatch in the responsive header measurement test and updated the query to target the active
+              tab bar. All 18 tests in the suite are now passing.
+            </p>
+          </div>
+        </div>
+
+        <div
+          data-pool-chip-composer
+          className="mt-8 rounded-[24px] border border-border/80 bg-card px-4 pb-3 pt-3.5 shadow-sm"
+        >
+          <div className="pb-5 text-sm text-muted-foreground">Message Coder…</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                className="inline-flex h-7 items-center gap-1.5 rounded-[9px] px-2 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+              >
+                <span>Claude Opus 5.5 · High</span>
+                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+              </button>
+              {before ? (
+                <>
+                  <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
+                  <ComposerActionTooltip
+                    icon={<Layers className="h-4 w-4" />}
+                    title="Account pool: Claude Code Pool"
+                    description="Claude Code chats run on the pool its harness is bound to: Claude Code Pool. Change it on Admin › Harnesses."
+                  >
+                    <Link
+                      to="/admin/harnesses/claude"
+                      data-composer-pool-trigger
+                      data-composer-pool-readonly="claude-code"
+                      data-pool-name="Claude Code Pool"
+                      className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      <span className="sr-only">Account pool: Claude Code Pool</span>
+                      <Layers className="h-4 w-4 shrink-0" aria-hidden />
+                    </Link>
+                  </ComposerActionTooltip>
+                </>
+              ) : (
+                <HarnessPoolChip harness="claude" sessionKey="agent:coder-alpha:acp:beta-1" />
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="Send message"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground"
+            >
+              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 function ReadyShell() {
   useEffect(() => {
     const id = window.setTimeout(() => {
       document.body.dataset.galleryReady = "1";
-    }, 250);
+    }, 300);
     return () => window.clearTimeout(id);
   }, []);
+
+  if (viewMode === "pool-chip-before" || viewMode === "pool-chip-after") {
+    return <PoolChipChatScene before={viewMode === "pool-chip-before"} />;
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">

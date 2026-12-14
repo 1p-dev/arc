@@ -8,18 +8,9 @@ import {
 } from "@/gateway/harnessManager";
 import { formatTimeUntil } from "@/lib/duration";
 
-export type QuotaReasonCode = NonNullable<MachineQuotaSnapshot["reason"]>;
-
-const QUOTA_REASON_LABELS: Record<QuotaReasonCode, string> = {
-  unsupported_version: "needs agy 1.5.30+",
-  not_installed: "agy not installed",
-  offline: "machine offline",
-  command_failed: "could not check",
-  not_read_yet: "not checked yet",
-};
-
-export function quotaReasonLabel(reason: MachineQuotaSnapshot["reason"]): string {
-  return reason ? (QUOTA_REASON_LABELS[reason] ?? reason) : "unavailable";
+export function quotaNotReportedText(reason: MachineQuotaSnapshot["reason"]): string {
+  if (reason === "offline") return "Quota unavailable while offline.";
+  return "Quota not reported by this computer yet.";
 }
 
 export function formatQuotaReset(resetAt: number | undefined, now: number): string | null {

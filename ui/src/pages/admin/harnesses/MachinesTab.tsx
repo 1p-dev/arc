@@ -45,7 +45,7 @@ import {
   machineConnectionKind,
   machineOsLabel,
   machineSupportsHarnesses,
-  quotaReasonLabel,
+  quotaNotReportedText,
   shortQuotaGroupName,
   signInHasWarning,
   signInIsolationLabel,
@@ -474,8 +474,7 @@ export function MachinesTab({
                             </>
                           ) : (
                             <span className="text-muted-foreground">
-                              <span className="font-medium text-foreground">Quota:</span> Not reported (
-                              {quotaReasonLabel(quota?.reason)}) · {limitHitsText}
+                              {quotaNotReportedText(quota?.reason)} · {limitHitsText}
                             </span>
                           )}
                         </div>
@@ -509,10 +508,10 @@ export function MachinesTab({
                 </div>
               ) : null}
 
-              {/* Endpoint coders running on this machine (names linking to Coders) */}
+              {/* Other coders running on this machine (names linking to Coders) */}
               {endpointCoders.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  <span>Endpoint coders:</span>
+                  <span>Also runs:</span>
                   {endpointCoders.map((coder, idx) => (
                     <span key={coder.agentId} className="inline-flex items-center gap-1">
                       {idx > 0 ? <span aria-hidden="true">·</span> : null}
