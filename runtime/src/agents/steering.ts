@@ -248,7 +248,7 @@ type SteerPushParams = {
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   onWithdrawn?: () => void | Promise<void>;
   /** Dropped before entering the model's context (stale while armed or at pi's drain seam). */
-  onDropped?: () => void | Promise<void>;
+  onStaleDropped?: () => void | Promise<void>;
   /** Pre-push staleness check evaluated on armed re-offers before pushing into a run. */
   shouldDropBeforePush?: () => ArmedSteerDropCheck;
   nextRun?: SteerNextRunOptions;
@@ -353,7 +353,6 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
   let lastRefusal: MidTurnSteerRejectReason | undefined;
   let armedOverflow: PendingMidTurnSteerOverflowSummary | undefined;
   const onEvictedCallback = queuePolicy?.onDropped ? () => queuePolicy.onDropped?.("evicted") : undefined;
-  const onDroppedCallback = onEvictedCallback ?? params.onDropped;
   const push = (): boolean => {
     attempts += 1;
     const isFirstAttempt = attempts === 1;
@@ -475,7 +474,8 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
         onDrained: params.onDrained,
         onLost: params.onLost,
         ...(params.onWithdrawn ? { onWithdrawn: params.onWithdrawn } : {}),
-        ...(onDroppedCallback ? { onDropped: onDroppedCallback } : {}),
+        ...(onEvictedCallback ? { onDropped: onEvictedCallback } : {}),
+        ...(params.onStaleDropped ? { onStaleDropped: params.onStaleDropped } : {}),
       });
     }
     // Reached from both routes: this synchronous attempt and the armed
@@ -563,11 +563,19 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
     ...(armedOverflow ? { overflowSummary: armedOverflow } : {}),
     ...(exemptFromCap ? { exemptFromCap: true } : {}),
     ...(requeueOnEvict ? { requeueOnEvict: true } : {}),
-    ...(onDroppedCallback
+    ...(onEvictedCallback
       ? {
           onDropped: () => {
             armedWithdrawHooks.delete(armedId);
-            return onDroppedCallback();
+            return onEvictedCallback();
+          },
+        }
+      : {}),
+    ...(params.onStaleDropped
+      ? {
+          onStaleDropped: () => {
+            armedWithdrawHooks.delete(armedId);
+            return params.onStaleDropped?.();
           },
         }
       : {}),
@@ -809,6 +817,8 @@ export function steerSystemEntryIntoActiveRun(
     onDropped?: () => void | Promise<void>;
     /** Pre-push staleness check evaluated on armed re-offers before pushing into a run. */
     shouldDropBeforePush?: () => ArmedSteerDropCheck;
+    /** Exempt from queue-cap eviction by other incoming steers (e.g. held lock grants). */
+    exemptFromCap?: boolean;
     origin?: EmbeddedRunOrigin;
     /** Canonical session key from an already-authorized session-scoped ingress. */
     sessionKey?: string;
@@ -842,8 +852,9 @@ export function steerSystemEntryIntoActiveRun(
     ...(opts.onQueued ? { onQueued: opts.onQueued } : {}),
     ...(opts.onDrained ? { onDrained: opts.onDrained } : {}),
     ...(opts.onLost ? { onLost: opts.onLost } : {}),
-    ...(opts.onDropped ? { onDropped: opts.onDropped } : {}),
+    ...(opts.onDropped ? { onStaleDropped: opts.onDropped } : {}),
     ...(opts.shouldDropBeforePush ? { shouldDropBeforePush: opts.shouldDropBeforePush } : {}),
+    ...(opts.exemptFromCap ? { queuePolicy: { exemptFromCap: true } } : {}),
     ...(opts.nextRun ? { nextRun: opts.nextRun } : {}),
   });
 }

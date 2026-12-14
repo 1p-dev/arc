@@ -585,6 +585,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     onDrained: callbacks.onDrained,
     onLost: callbacks.onLost,
     ...(grantClaimId && callbacks.onDropped ? { onDropped: () => callbacks.onDropped?.("stale-lock-grant") } : {}),
+    ...(grantClaimId ? { exemptFromCap: true } : {}),
     ...(grantClaimId
       ? {
           shouldDropBeforePush: () => {

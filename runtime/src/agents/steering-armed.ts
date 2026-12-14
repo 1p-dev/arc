@@ -104,6 +104,8 @@ export type ArmedSteer = {
   requeueOnEvict?: boolean;
   /** Evicted before entering a run due to the queue `cap` / `drop` policy. */
   onDropped?: () => void | Promise<void>;
+  /** Dropped before entering a run because `shouldDrop` reported it stale. */
+  onStaleDropped?: () => void | Promise<void>;
   armedAt: number;
 };
 
@@ -314,9 +316,10 @@ export function sweepArmedSteers(now = Date.now()): void {
           diag.debug(
             `armed steer dropped before push: steerId=${entry.steerId} sessionId=${sessionId} ${waitSummary(entry, now)}`,
           );
-          if (entry.onDropped) {
+          const onStale = entry.onStaleDropped ?? entry.onDropped;
+          if (onStale) {
             try {
-              const result = entry.onDropped();
+              const result = onStale();
               if (result && typeof result.catch === "function") {
                 void result.catch((err) => {
                   diag.debug(`armed steer dropped callback failed: steerId=${entry.steerId} ${String(err)}`);

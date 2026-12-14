@@ -81,6 +81,8 @@ export type PendingMidTurnSteer = {
   onWithdrawn?: () => void | Promise<void>;
   /** The steer was evicted before pi read it due to the queue `cap` / `drop` policy. */
   onDropped?: () => void | Promise<void>;
+  /** The steer was dropped before pi read it because it became stale (e.g. a released/expired lock grant). */
+  onStaleDropped?: () => void | Promise<void>;
 };
 
 export type MidTurnSteerEvictionResult =
@@ -248,7 +250,7 @@ export function dropPendingMidTurnSteerByRef(messageRef: unknown): boolean {
     if (entry.ref === messageRef || entry.refs?.includes(messageRef as object)) {
       state.byId.delete(steerId);
       diag.debug(`mid-turn steer dropped at drain seam: steerId=${steerId}`);
-      runCallback("dropped", steerId, entry.onDropped ?? entry.onWithdrawn);
+      runCallback("dropped", steerId, entry.onStaleDropped ?? entry.onDropped ?? entry.onWithdrawn);
       return true;
     }
   }

@@ -40,6 +40,8 @@ import {
 } from "../pi-embedded-runner/runs.js";
 import { __testingArmedSteers, sweepArmedSteers } from "../steering-armed.js";
 import { __testingPendingSteers, notifyMidTurnSteerDrained } from "../steering-pending.js";
+import { steerIntoActiveRun } from "../steering.js";
+import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
 import { createSessionInputQueueStore } from "./store.js";
 
 const mocks = vi.hoisted(() => ({
@@ -98,7 +100,7 @@ function holder(name: string) {
 }
 
 /** Fake pi session with a real `steeringQueue.messages` array and real `unsteerFromSession`. */
-function registerFakeEmbeddedRun(sessionKey: string) {
+function registerFakeEmbeddedRun(sessionKey: string, opts?: { outsideRunId?: string }) {
   const sessionId = `sid:${sessionKey}`;
   const messages: AgentMessage[] = [];
   const stateMessages: AgentMessage[] = [];
@@ -118,6 +120,7 @@ function registerFakeEmbeddedRun(sessionKey: string) {
   } as unknown as Pick<AgentSession, "agent">;
 
   const handle: EmbeddedPiQueueHandle = {
+    ...(opts?.outsideRunId ? { runId: opts.outsideRunId } : {}),
     queueMessage: async () => {},
     steerCustom: (custom) => {
       const msg = {
@@ -141,6 +144,9 @@ function registerFakeEmbeddedRun(sessionKey: string) {
     abort: () => runAbortController.abort(),
   };
 
+  if (opts?.outsideRunId) {
+    holdRunTurnOrigin(opts.outsideRunId, { origin: "contact", passedOn: false }, sessionKey);
+  }
   setActiveEmbeddedRun(sessionId, handle, sessionKey, "main");
   activeRuns.push({ sessionId, handle });
 
@@ -193,6 +199,7 @@ beforeEach(() => {
   releasePendingTurns = [];
   __testingPendingSteers.reset();
   __testingArmedSteers.reset();
+  resetRunTurnOriginsForTest();
   mocks.loadSessionEntry.mockClear();
 });
 
@@ -210,6 +217,7 @@ afterEach(() => {
   setLockServiceDepsForTests(null);
   __testingPendingSteers.reset();
   __testingArmedSteers.reset();
+  resetRunTurnOriginsForTest();
   setPlayerOneDbPathForTests(null);
   fs.rmSync(scratch, { recursive: true, force: true });
 });
@@ -555,5 +563,130 @@ describe("lock grant mid-turn withdrawal and armed promotion guards (T-1210)", (
     } finally {
       removeDrainGuard();
     }
+  });
+
+  it("never evicts or drops a held lock grant when a capped steer arrives behind it (pending and armed)", async () => {
+    const { service, runFromStoredAuthority } = createService();
+    service.start();
+
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: async (params) => await service.cancel(params),
+    });
+
+    // 1. Pending steer on pi's steeringQueue: capped outside channel steer with
+    //    cap=1, dropPolicy="old" must NOT evict the held lock grant.
+    const run = registerFakeEmbeddedRun("agent:main:b", { outsideRunId: "outside-run-b" });
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    await releaseLock("agent:main:a", "test-runner");
+    await vi.waitFor(() => expect(run.messages).toHaveLength(1));
+
+    const cappedDrained = vi.fn();
+    const acceptedPending = steerIntoActiveRun(run.sessionId, "capped channel chatter", {
+      steerId: "capped-pending-1",
+      sessionKey: "agent:main:b",
+      inputProvenance: { kind: "external_user", origin: "contact" },
+      onDrained: cappedDrained,
+      queuePolicy: { cap: 1, dropPolicy: "old", exemptFromCap: false },
+    });
+    expect(acceptedPending).toBe(true);
+    expect(run.messages).toHaveLength(2);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "processing" });
+
+    const drainedPending = run.drainAndNotify();
+    await service.waitForIdle();
+    expect(drainedPending).toHaveLength(2);
+    expect(JSON.stringify(drainedPending[0])).toContain("You now hold");
+    expect(JSON.stringify(drainedPending[1])).toContain("capped channel chatter");
+    expect(cappedDrained).toHaveBeenCalledTimes(1);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "processed" });
+
+    // 2. Armed steer waiting for the next run: capped outside armed steer with
+    //    cap=1, dropPolicy="summarize" must NOT evict the held lock grant either.
+    const releasePending = beginPendingSessionTurn("agent:main:c");
+    releasePendingTurns.push(releasePending);
+    await claimLock(holder("c"), claim(), { queue: true });
+    await releaseLock("agent:main:b", "test-runner");
+    await vi.waitFor(() => expect(__testingArmedSteers.size()).toBe(1));
+
+    const cappedArmedDrained = vi.fn();
+    const acceptedArmed = steerIntoActiveRun("sid:agent:main:c", "capped armed chatter", {
+      steerId: "capped-armed-1",
+      sessionKey: "agent:main:c",
+      inputProvenance: { kind: "external_user", origin: "contact" },
+      onDrained: cappedArmedDrained,
+      nextRun: { sessionKey: "agent:main:c" },
+      queuePolicy: { cap: 1, dropPolicy: "summarize", summaryLine: "capped armed chatter", exemptFromCap: false },
+    });
+    expect(acceptedArmed).toBe(true);
+    expect(__testingArmedSteers.size()).toBe(2);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:c", idempotencyKey: "lock:claim-3:granted" }),
+    ).toMatchObject({ status: "processing" });
+
+    const runC = registerFakeEmbeddedRun("agent:main:c", { outsideRunId: "outside-run-c" });
+    sweepArmedSteers(now);
+    expect(__testingArmedSteers.size()).toBe(0);
+    expect(runC.messages).toHaveLength(2);
+
+    const drainedArmed = runC.drainAndNotify();
+    await service.waitForIdle();
+    expect(drainedArmed).toHaveLength(2);
+    expect(JSON.stringify(drainedArmed[0])).toContain("You now hold");
+    expect(JSON.stringify(drainedArmed[1])).toContain("capped armed chatter");
+    expect(cappedArmedDrained).toHaveBeenCalledTimes(1);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:c", idempotencyKey: "lock:claim-3:granted" }),
+    ).toMatchObject({ status: "processed" });
+    expect(runFromStoredAuthority).not.toHaveBeenCalled();
+  });
+
+  it("disarms an armed lock grant synchronously in cancel() before a same-tick sweep can promote it", async () => {
+    const { service, store, runFromStoredAuthority } = createService();
+    service.start();
+
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: async (params) => await service.cancel(params),
+    });
+
+    const releasePending = beginPendingSessionTurn("agent:main:b");
+    releasePendingTurns.push(releasePending);
+    await claimLock(holder("a"), claim(), { queue: false });
+    await claimLock(holder("b"), claim(), { queue: true });
+    await releaseLock("agent:main:a", "test-runner");
+    await vi.waitFor(() => expect(__testingArmedSteers.size()).toBe(1));
+
+    // Cancel directly while the claim is still held in SQLite so shouldDrop()
+    // cannot mask a missing synchronous disarm: in the same synchronous tick
+    // (before the abort microtask continuation runs), opening a run and running
+    // sweepArmedSteers() must not promote the cancelled grant.
+    const cancelPromise = service.cancel({
+      sessionKey: "agent:main:b",
+      idempotencyKey: "lock:claim-2:granted",
+    });
+    expect(__testingArmedSteers.size()).toBe(0);
+
+    const run = registerFakeEmbeddedRun("agent:main:b");
+    sweepArmedSteers(now);
+    expect(run.messages).toHaveLength(0);
+
+    expect(await cancelPromise).toMatchObject({ cancelled: true });
+    await service.waitForIdle();
+    expect(run.messages).toHaveLength(0);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "dropped" });
+    expect(store.countQueued()).toBe(0);
+    expect(runFromStoredAuthority).not.toHaveBeenCalled();
   });
 });
