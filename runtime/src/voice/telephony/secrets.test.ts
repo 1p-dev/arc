@@ -167,4 +167,27 @@ describe("telephony owner PIN in the vault", () => {
     expect(await readOwnerPin()).toBeUndefined();
     expect(await getOwnerPinMetadata()).toEqual({ set: false });
   });
+
+  it("does not orphan or duplicate the Vault PIN item on transient replace/delete errors (P3-4)", async () => {
+    const created = await setOwnerPin("482910", 1_700_000_000_000);
+    const service = await getVaultService();
+    const createSpy = vi.spyOn(service, "createItem");
+    const replaceSpy = vi.spyOn(service, "replaceItem").mockRejectedValueOnce(new Error("SQLITE_BUSY"));
+
+    await expect(setOwnerPin("739104", 1_700_000_001_000)).rejects.toThrow("SQLITE_BUSY");
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(await readOwnerPin()).toBe("482910");
+    replaceSpy.mockRestore();
+    createSpy.mockRestore();
+
+    const deleteSpy = vi.spyOn(service, "deleteItem").mockRejectedValueOnce(new Error("SQLITE_BUSY"));
+    await expect(clearOwnerPin()).rejects.toThrow("SQLITE_BUSY");
+    // Setting stays intact so the Vault item is not orphaned.
+    expect(await getOwnerPinMetadata()).toEqual({ set: true, updatedAt: 1_700_000_000_000 });
+    expect(await readOwnerPin()).toBe("482910");
+    deleteSpy.mockRestore();
+
+    expect(await clearOwnerPin()).toEqual({ cleared: true });
+    expect(await getOwnerPinMetadata()).toEqual({ set: false });
+  });
 });

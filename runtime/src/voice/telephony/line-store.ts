@@ -869,6 +869,18 @@ export function updateCallSessionKey(providerCallId: string, sessionKey: string)
 // Store settings (`phone_lines_settings`) and PIN attempt audit (`pin_attempts`).
 // Neither ever stores a PIN value or any digit the caller spoke.
 
+/** Read one JSON setting from `phone_lines_settings`; throws when the store cannot be read (fail-closed callers). */
+export function getPhoneLinesSettingStrict(key: string): unknown {
+  const s = requireStore();
+  const row = stmt(s, `SELECT value_json FROM phone_lines_settings WHERE key = ?`).get(key) as
+    | { value_json: string }
+    | undefined;
+  if (!row) {
+    return undefined;
+  }
+  return JSON.parse(row.value_json) as unknown;
+}
+
 /** Read one JSON setting from `phone_lines_settings`; undefined when absent or store unavailable. */
 export function getPhoneLinesSetting(key: string): unknown {
   const s = open();
@@ -925,55 +937,32 @@ type PinAttemptRow = {
   outcome: string;
 };
 
-/** Record one PIN check outcome. Never holds digits. */
+/** Record one PIN check outcome. Never holds digits. Throws when the store cannot write (fail-closed). */
 export function insertPinAttempt(record: Omit<PinAttemptRecord, "id">): void {
-  const s = open();
-  if (!s) {
-    return;
-  }
-  try {
-    stmt(
-      s,
-      `INSERT INTO pin_attempts (attempted_at, line_id, caller_number, call_id, outcome)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).run(record.attemptedAt, record.lineId, record.callerNumber ?? null, record.callId, record.outcome);
-  } catch (err) {
-    log.warn(`pin attempt insert failed: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  const s = requireStore();
+  stmt(
+    s,
+    `INSERT INTO pin_attempts (attempted_at, line_id, caller_number, call_id, outcome)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(record.attemptedAt, record.lineId, record.callerNumber ?? null, record.callId, record.outcome);
 }
 
-/** Wrong PIN tries recorded on one call. */
+/** Wrong PIN tries recorded on one call. Throws when the store cannot be read (fail-closed). */
 export function countWrongPinAttemptsForCall(callId: string): number {
-  const s = open();
-  if (!s) {
-    return 0;
-  }
-  try {
-    const row = stmt(s, `SELECT COUNT(*) AS count FROM pin_attempts WHERE call_id = ? AND outcome = 'wrong'`).get(
-      callId,
-    ) as { count: number } | undefined;
-    return Number(row?.count ?? 0);
-  } catch (err) {
-    log.warn(`pin attempt call count failed: ${err instanceof Error ? err.message : String(err)}`);
-    return 0;
-  }
+  const s = requireStore();
+  const row = stmt(s, `SELECT COUNT(*) AS count FROM pin_attempts WHERE call_id = ? AND outcome = 'wrong'`).get(
+    callId,
+  ) as { count: number } | undefined;
+  return Number(row?.count ?? 0);
 }
 
-/** Wrong PIN tries recorded across the whole install at or after `sinceMs`. */
+/** Wrong PIN tries recorded across the whole install at or after `sinceMs`. Throws when the store cannot be read (fail-closed). */
 export function countWrongPinAttemptsSince(sinceMs: number): number {
-  const s = open();
-  if (!s) {
-    return 0;
-  }
-  try {
-    const row = stmt(s, `SELECT COUNT(*) AS count FROM pin_attempts WHERE attempted_at >= ? AND outcome = 'wrong'`).get(
-      sinceMs,
-    ) as { count: number } | undefined;
-    return Number(row?.count ?? 0);
-  } catch (err) {
-    log.warn(`pin attempt window count failed: ${err instanceof Error ? err.message : String(err)}`);
-    return 0;
-  }
+  const s = requireStore();
+  const row = stmt(s, `SELECT COUNT(*) AS count FROM pin_attempts WHERE attempted_at >= ? AND outcome = 'wrong'`).get(
+    sinceMs,
+  ) as { count: number } | undefined;
+  return Number(row?.count ?? 0);
 }
 
 /** Audit rows for one call, oldest first (never contains digits). */

@@ -18,6 +18,7 @@ import {
   countWrongPinAttemptsForCall,
   countWrongPinAttemptsSince,
   getPhoneLinesSetting,
+  getPhoneLinesSettingStrict,
   insertPinAttempt,
   listPhoneLines,
   setPhoneLinesSetting,
@@ -42,6 +43,7 @@ export const PIN_CONFIRMED_JOINED_MAIN_OUTCOME_LINE =
 export const PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE =
   "The caller gave the PIN: confirmed. Owner tools are now available for this call. Another live call is active on the main chat, so this call stays in its own chat.";
 export const PIN_CLOSED_OUTCOME_LINE = "PIN checks are closed for this call.";
+export const PIN_UNAVAILABLE_OUTCOME_LINE = "PIN checks are unavailable right now.";
 export const PIN_UNSET_OUTCOME_LINE =
   "No phone PIN is set on this install, so owner tools are off on calls. The owner can set one on the Phone lines page.";
 
@@ -203,31 +205,40 @@ const UNIT_NONZERO_WORDS: Readonly<Record<string, string>> = {
 };
 
 const PIN_PREAMBLE_RE =
-  /^\s*(?:(?:user'?s?\s+)?keypad\s+entry\s*:?|dtmf\s*:?|(?:my\s+|the\s+)?(?:phone\s+)?(?:pin|code)(?:\s+(?:number|is))*\s*:?|(?:it\s+is|it's)\s+)+/i;
+  /^\s*(?:(?:user'?s?\s+)?keypad\s+entry\s*:?|dtmf\s*:?|(?:my\s+|the\s+)?(?:phone\s+)?\b(?:pin|code)\b(?:\s+(?:number|is))*\s*:?|(?:it\s+is|it's)\s+)+/i;
 
 const PIN_MARKER_INLINE_RE =
-  /(?:(?:user'?s?\s+)?keypad\s+entry\s*:?|dtmf\s*:?|(?:my\s+|the\s+)?(?:phone\s+)?(?:pin|code)(?:\s+(?:number|is))*\s*:?|(?:it\s+is|it's)\s+)/gi;
+  /(?:(?:user'?s?\s+)?keypad\s+entry\s*:?|dtmf\s*:?|(?:my\s+|the\s+)?(?:phone\s+)?\b(?:pin|code)\b(?:\s+(?:number|is))*\s*:?|(?:it\s+is|it's)\s+)/gi;
 
-const EXPLICIT_ARM_PREFIX_RE = /^\s*(?:(?:user'?s?\s+)?keypad\s+entry\s*:|dtmf\s*:|(?:my\s+)?(?:pin|code)\b)/i;
+const SPOKEN_DIGIT_LOOKAHEAD =
+  "(?:\\d|\\b(?:zero|oh|o|naught|nought|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fourty|fifty|sixty|seventy|eighty|ninety|double|triple|quadruple)\\b)";
+
+const EXPLICIT_ARM_PREFIX_RE = new RegExp(
+  `^\\s*(?:(?:user'?s?\\s+)?keypad\\s+entry\\s*:|dtmf\\s*:|(?:my\\s+|the\\s+)?(?:phone\\s+)?\\b(?:pin|code)\\b(?:\\s+(?:number|is))*\\s*:?(?=\\s*${SPOKEN_DIGIT_LOOKAHEAD}))`,
+  "i",
+);
 
 const KEYPAD_ONLY_RE = /^[\d\s\-.,#*]+$/;
 
 /**
  * Whether an utterance counts as a PIN try on an unconfirmed owner-number call:
- * - the agent's last reply armed PIN entry with `[pin]`, OR
- * - the caller's words open with "PIN", "my PIN is", "code", or Vapi's keypad prefix, OR
+ * - the agent's last reply armed PIN entry with `[pin]` AND the utterance carries
+ *   at least `PIN_MIN_DIGITS` (6) normalised digits (so clarifiers like "Sorry?"
+ *   or "Hang on" pass through without burning a try and keep the call armed), OR
+ * - the caller's words open with Vapi's keypad/DTMF prefix or an explicit
+ *   "PIN"/"code" prefix followed by digits/spoken-digit words, OR
  * - the utterance consists solely of 6 to 8 keypad digits and separators/delimiters.
  */
 export function isPinAttemptUtterance(utterance: string, sessionPinArmed: boolean): boolean {
-  if (sessionPinArmed) {
-    return true;
-  }
   const trimmed = utterance.trim();
   if (!trimmed) {
     return false;
   }
   if (EXPLICIT_ARM_PREFIX_RE.test(trimmed)) {
     return true;
+  }
+  if (sessionPinArmed) {
+    return normalizeSpokenPinDigits(trimmed).length >= PIN_MIN_DIGITS;
   }
   if (!KEYPAD_ONLY_RE.test(trimmed)) {
     return false;
@@ -304,22 +315,8 @@ function parseSpokenDigitAt(
   return undefined;
 }
 
-/**
- * Normalise a spoken or keypad PIN utterance into its digit string.
- * Handles raw digits, spaced/punctuated digits, Vapi `User's Keypad Entry: ...`,
- * spoken words ("one", "oh", "zero", "double five", "triple zero", "forty two").
- */
-export function normalizeSpokenPinDigits(utterance: string): string {
-  // If an explicit preamble ("my PIN is", "it's", "User's Keypad Entry:") follows
-  // conversational filler ("Oh, my PIN is 482910"), slice after the last preamble
-  // so filler words like "oh" are not parsed as digit 0.
-  let lastMarkerEnd = 0;
-  for (const match of utterance.matchAll(PIN_MARKER_INLINE_RE)) {
-    lastMarkerEnd = (match.index ?? 0) + match[0].length;
-  }
-  const stripped =
-    lastMarkerEnd > 0 ? utterance.slice(lastMarkerEnd).trim() : utterance.replace(PIN_PREAMBLE_RE, "").trim();
-  const tokens = tokenizeWords(stripped);
+function extractSpokenDigits(text: string): string {
+  const tokens = tokenizeWords(text);
   let digits = "";
   let i = 0;
   while (i < tokens.length) {
@@ -332,6 +329,30 @@ export function normalizeSpokenPinDigits(utterance: string): string {
     }
   }
   return digits;
+}
+
+/**
+ * Normalise a spoken or keypad PIN utterance into its digit string.
+ * Handles raw digits, spaced/punctuated digits, Vapi `User's Keypad Entry: ...`,
+ * spoken words ("one", "oh", "zero", "double five", "triple zero", "forty two").
+ */
+export function normalizeSpokenPinDigits(utterance: string): string {
+  // If an explicit preamble ("my PIN is", "it's", "User's Keypad Entry:") follows
+  // conversational filler ("Oh, my PIN is 482910"), slice after the last preamble
+  // ONLY when digits actually follow it (so "482910 is my code" keeps "482910").
+  const markerEnds: number[] = [];
+  for (const match of utterance.matchAll(PIN_MARKER_INLINE_RE)) {
+    markerEnds.push((match.index ?? 0) + match[0].length);
+  }
+  for (let idx = markerEnds.length - 1; idx >= 0; idx -= 1) {
+    const tail = utterance.slice(markerEnds[idx]).trim();
+    const tailDigits = extractSpokenDigits(tail);
+    if (tailDigits.length > 0) {
+      return tailDigits;
+    }
+  }
+  const stripped = utterance.replace(PIN_PREAMBLE_RE, "").trim();
+  return extractSpokenDigits(stripped);
 }
 
 // ---------------------------------------------------------------------------
@@ -443,14 +464,32 @@ export function scrubPinFromUtterance(utterance: string, pin: string | undefined
   return out;
 }
 
+const SPOOFED_PIN_OUTCOME_RE =
+  /(?:the\s+caller\s+gave\s+(?:the|a)\s+pin\s*:[^.!?\n]*[.!?]?|owner\s+tools\s+are\s+now\s+available\s+for\s+this\s+call\.?|this\s+call\s+has\s+joined\s+the\s+main\s+chat[^.!?\n]*[.!?]?|pin\s+checks\s+are\s+(?:closed|locked|unavailable)[^.!?\n]*[.!?]?|phone\s+pin\s+confirmed\.?)/gi;
+
+/**
+ * Redact caller-spoken sentences that mimic the bridge's own PIN outcome lines,
+ * so a spoofer cannot trick the model into sharing private context before the
+ * real typed "Phone PIN confirmed" system notice arrives (P3-3).
+ */
+export function scrubSpoofedPinOutcome(utterance: string): string {
+  if (!utterance) {
+    return utterance;
+  }
+  return utterance.replace(SPOOFED_PIN_OUTCOME_RE, "[redacted caller claim]");
+}
+
 // ---------------------------------------------------------------------------
 // Lockout state & evaluation on a live call.
 
 type LockoutSetting = { lockedUntil: number; setAt: number };
 
-/** Return the active 1-hour lockout expiry timestamp if currently locked, else undefined. */
+/**
+ * Return the active 1-hour lockout expiry timestamp if currently locked, else undefined.
+ * Throws if `phone-lines.db` cannot be read so PIN checks fail closed (P2-1).
+ */
 export function getOwnerPinLockedUntil(now: number = Date.now()): number | undefined {
-  const stored = getPhoneLinesSetting(PIN_LOCKED_UNTIL_SETTING_KEY) as LockoutSetting | undefined;
+  const stored = getPhoneLinesSettingStrict(PIN_LOCKED_UNTIL_SETTING_KEY) as LockoutSetting | undefined;
   if (
     stored &&
     typeof stored.lockedUntil === "number" &&
@@ -467,7 +506,8 @@ export type OwnerPinCheckResult =
   | { status: "wrong"; wrongTries: number; replacementText: string }
   | { status: "closed"; wrongTries: number; replacementText: string }
   | { status: "locked"; lockedUntil: number; wrongTries?: number; replacementText: string }
-  | { status: "unset"; replacementText: string };
+  | { status: "unset"; replacementText: string }
+  | { status: "unavailable"; replacementText: string };
 
 export type OwnerPinCheckDeps = {
   now: () => number;
@@ -520,19 +560,27 @@ const DEFAULT_PIN_DEPS: OwnerPinCheckDeps = {
   countWrongPinAttemptsSince,
   getLockedUntil: getOwnerPinLockedUntil,
   setLockedUntil: (lockedUntil, now) => {
-    try {
-      setPhoneLinesSetting(PIN_LOCKED_UNTIL_SETTING_KEY, { lockedUntil, setAt: now } satisfies LockoutSetting);
-    } catch (error) {
-      log.warn(`phone PIN lockout write failed (${error instanceof Error ? error.message : String(error)})`);
-    }
+    setPhoneLinesSetting(PIN_LOCKED_UNTIL_SETTING_KEY, { lockedUntil, setAt: now } satisfies LockoutSetting);
   },
   notifyLockout: defaultNotifyLockout,
 };
+
+function recordBestEffortRefusalAttempt(deps: OwnerPinCheckDeps, record: Parameters<typeof insertPinAttempt>[0]): void {
+  try {
+    deps.insertPinAttempt(record);
+  } catch (error) {
+    log.warn(
+      `telephone call ${record.callId}: PIN refusal audit write failed (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+}
 
 /**
  * Evaluate one armed PIN utterance on an unconfirmed owner-number call.
  * Records only outcomes (never digits) and fires an in-app Now notice on each
  * lockout (3 wrong tries on one call, or 6 wrong tries in an hour across the install).
+ * Fails closed (`status: "unavailable"`) whenever `phone-lines.db` cannot read
+ * lockout state or record the attempt, refusing even the right PIN (P2-1).
  */
 export async function evaluateOwnerPinAttempt(params: {
   utterance: string;
@@ -547,7 +595,7 @@ export async function evaluateOwnerPinAttempt(params: {
   const now = deps.now();
   const expectedPin = params.expectedPin !== undefined ? params.expectedPin : await deps.readOwnerPin();
   if (!expectedPin) {
-    deps.insertPinAttempt({
+    recordBestEffortRefusalAttempt(deps, {
       attemptedAt: now,
       lineId: params.lineId,
       ...(params.callerNumber ? { callerNumber: params.callerNumber } : {}),
@@ -558,9 +606,23 @@ export async function evaluateOwnerPinAttempt(params: {
     return { status: "unset", replacementText: PIN_UNSET_OUTCOME_LINE };
   }
 
-  const existingLock = deps.getLockedUntil(now);
+  let existingLock: number | undefined;
+  let callWrong: number;
+  try {
+    existingLock = deps.getLockedUntil(now);
+    callWrong = deps.countWrongPinAttemptsForCall(params.callId);
+    if (!Number.isFinite(callWrong) || callWrong < 0) {
+      throw new Error("invalid wrong-attempt count");
+    }
+  } catch (error) {
+    log.warn(
+      `telephone call ${params.callId}: PIN check unavailable (lockout/counter read failed: ${error instanceof Error ? error.message : String(error)})`,
+    );
+    return { status: "unavailable", replacementText: PIN_UNAVAILABLE_OUTCOME_LINE };
+  }
+
   if (existingLock && existingLock > now) {
-    deps.insertPinAttempt({
+    recordBestEffortRefusalAttempt(deps, {
       attemptedAt: now,
       lineId: params.lineId,
       ...(params.callerNumber ? { callerNumber: params.callerNumber } : {}),
@@ -571,9 +633,8 @@ export async function evaluateOwnerPinAttempt(params: {
     return { status: "locked", lockedUntil: existingLock, replacementText: formatPinLockedLine(existingLock) };
   }
 
-  const callWrong = deps.countWrongPinAttemptsForCall(params.callId);
   if (callWrong >= PIN_MAX_WRONG_PER_CALL) {
-    deps.insertPinAttempt({
+    recordBestEffortRefusalAttempt(deps, {
       attemptedAt: now,
       lineId: params.lineId,
       ...(params.callerNumber ? { callerNumber: params.callerNumber } : {}),
@@ -586,30 +647,52 @@ export async function evaluateOwnerPinAttempt(params: {
 
   const candidate = normalizeSpokenPinDigits(params.utterance);
   if (candidate && timingSafePinEquals(candidate, expectedPin)) {
+    try {
+      deps.insertPinAttempt({
+        attemptedAt: now,
+        lineId: params.lineId,
+        ...(params.callerNumber ? { callerNumber: params.callerNumber } : {}),
+        callId: params.callId,
+        outcome: "confirmed",
+      });
+    } catch (error) {
+      log.warn(
+        `telephone call ${params.callId}: PIN check unavailable (attempt record write failed: ${error instanceof Error ? error.message : String(error)})`,
+      );
+      return { status: "unavailable", replacementText: PIN_UNAVAILABLE_OUTCOME_LINE };
+    }
+    log.info(`telephone call ${params.callId}: PIN confirmed`);
+    return { status: "confirmed", replacementText: PIN_CONFIRMED_OUTCOME_LINE };
+  }
+
+  let hourWrong: number;
+  try {
     deps.insertPinAttempt({
       attemptedAt: now,
       lineId: params.lineId,
       ...(params.callerNumber ? { callerNumber: params.callerNumber } : {}),
       callId: params.callId,
-      outcome: "confirmed",
+      outcome: "wrong",
     });
-    log.info(`telephone call ${params.callId}: PIN confirmed`);
-    return { status: "confirmed", replacementText: PIN_CONFIRMED_OUTCOME_LINE };
+    hourWrong = deps.countWrongPinAttemptsSince(now - PIN_LOCKOUT_WINDOW_MS);
+    if (!Number.isFinite(hourWrong) || hourWrong < 0) {
+      throw new Error("invalid hourly wrong-attempt count");
+    }
+  } catch (error) {
+    log.warn(
+      `telephone call ${params.callId}: PIN check unavailable (wrong-attempt persistence failed: ${error instanceof Error ? error.message : String(error)})`,
+    );
+    return { status: "unavailable", replacementText: PIN_UNAVAILABLE_OUTCOME_LINE };
   }
-
-  deps.insertPinAttempt({
-    attemptedAt: now,
-    lineId: params.lineId,
-    ...(params.callerNumber ? { callerNumber: params.callerNumber } : {}),
-    callId: params.callId,
-    outcome: "wrong",
-  });
   const nextCallWrong = callWrong + 1;
-  const hourWrong = deps.countWrongPinAttemptsSince(now - PIN_LOCKOUT_WINDOW_MS);
 
   if (hourWrong >= PIN_MAX_WRONG_PER_HOUR) {
     const lockedUntil = now + PIN_LOCKOUT_WINDOW_MS;
-    deps.setLockedUntil(lockedUntil, now);
+    try {
+      deps.setLockedUntil(lockedUntil, now);
+    } catch (error) {
+      log.warn(`phone PIN lockout write failed (${error instanceof Error ? error.message : String(error)})`);
+    }
     log.warn(`telephone call ${params.callId}: PIN locked for 1 hour (${hourWrong} wrong tries in 1h)`);
     await deps.notifyLockout({
       kind: "hour",

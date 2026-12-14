@@ -5,6 +5,7 @@ import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
 import { ROUTING_SURFACE_HEADER, TRANSPORT_HEADER } from "../canon/wire-headers.js";
+import { updateSessionStore } from "../config/sessions/store.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
@@ -25,6 +26,7 @@ import {
   issueLocalRuntimeGatewayCapability,
   LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS,
 } from "./local-runtime-capability.js";
+import { loadSessionEntry } from "./session-utils.js";
 import { buildAssistantDeltaResult } from "./test-helpers.agent-results.js";
 import { agentCommand, getFreePort, installGatewayTestHooks, testState, withGatewayServer } from "./test-helpers.js";
 
@@ -1931,6 +1933,56 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
         expect(busyTurn.opts()?.senderIsOwner).toBe(true);
         endVoiceSession({ callId: busyCallId });
       } finally {
+        endVoiceSession({ sessionKey: "agent:main:main" });
+      }
+
+      // Live-path sticky-stamp test (P3-5): main's session row carries ownerAuthority: true,
+      // yet an unconfirmed outbound call on main passes senderIsOwner: false on /v1/chat/completions,
+      // while main's own stored ownerAuthority stamp remains intact for typed/browser turns.
+      const mainEntry = loadSessionEntry("agent:main:main");
+      await updateSessionStore(mainEntry.storePath, (store) => {
+        store[mainEntry.canonicalKey] = {
+          ...store[mainEntry.canonicalKey],
+          sessionId: store[mainEntry.canonicalKey]?.sessionId ?? "sid-main-sticky",
+          updatedAt: Date.now(),
+          ownerAuthority: true,
+        };
+      });
+      const outToken = `ct_live_${Date.now()}`; // secret-scan-ok -- synthetic test call token
+      const outCallId = `vapi-out-${Date.now()}`;
+      startVoiceSession({
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        callId: outToken,
+        transport: "telephony",
+        startedByOrigin: "phone",
+        metadata: { lineId, direction: "outbound", provider: "vapi", ownerNumber: true },
+      });
+      try {
+        const outRun = scriptRun(() => ({ deltas: ["[[e:say]]Please give your phone PIN first.[[/e:say]] [pin]"] }));
+        const outRes = await postChatCompletions(
+          enabledPort,
+          {
+            ...vapiBody(outCallId, "+447400123456", ["Run my cron jobs"], {
+              call: {
+                id: outCallId,
+                type: "outboundPhoneCall",
+                customer: { number: "+447400123456" },
+                metadata: { callToken: outToken }, // secret-scan-ok -- synthetic test token
+                monitor: { controlUrl },
+              },
+            }),
+            stream: true,
+          },
+          { authorization: `Bearer ${lineKey}` },
+        );
+        expect(outRes.status).toBe(200);
+        await outRes.text();
+        expect(outRun.opts()?.sessionKey).toBe("agent:main:main");
+        expect(outRun.opts()?.senderIsOwner).toBe(false);
+        expect(loadSessionEntry("agent:main:main").entry?.ownerAuthority).toBe(true);
+      } finally {
+        endVoiceSession({ callId: outCallId });
         endVoiceSession({ sessionKey: "agent:main:main" });
       }
     } finally {

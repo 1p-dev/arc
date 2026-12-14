@@ -19,6 +19,7 @@ import {
   startVoiceSession,
 } from "../sessions.js";
 import { rehydrateTelephonyCalls } from "./boot.js";
+import { buildTelephonyCallInstructions, readTelephonyCallMetadata } from "./entries.js";
 import {
   closePhoneLinesStore,
   getPhoneLinesSetting,
@@ -31,6 +32,7 @@ import {
 } from "./line-store.js";
 import {
   evaluateOwnerPinAttempt,
+  formatPinWrongLine,
   isPinAttemptUtterance,
   maybeSendMissingPinUpgradeNotice,
   normalizeSpokenPinDigits,
@@ -39,8 +41,10 @@ import {
   PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE,
   PIN_CONFIRMED_OUTCOME_LINE,
   PIN_LOCKOUT_WINDOW_MS,
+  PIN_UNAVAILABLE_OUTCOME_LINE,
   PIN_UNSET_OUTCOME_LINE,
   scrubPinFromUtterance,
+  scrubSpoofedPinOutcome,
   timingSafePinEquals,
   validateOwnerPin,
 } from "./owner-pin.js";
@@ -191,16 +195,29 @@ describe("PIN validation, normalising, arming, and scrubbing", () => {
     expect(normalizeSpokenPinDigits("code forty eight twenty nine ten")).toBe("482910");
     expect(normalizeSpokenPinDigits("Oh, my PIN is 482910")).toBe("482910");
     expect(normalizeSpokenPinDigits("Oh, it's four eight two nine one zero")).toBe("482910");
+    // Trailing marker without digits after it must not slice away the preceding PIN (P3-2).
+    expect(normalizeSpokenPinDigits("482910 is my code")).toBe("482910");
+    // Word boundaries prevent "spinning" / "decode" / "shopping" from matching "pin"/"code" (P3-2).
+    expect(normalizeSpokenPinDigits("stop spinning 482910")).toBe("482910");
+    expect(normalizeSpokenPinDigits("decode 482910")).toBe("482910");
     expect(timingSafePinEquals("482910", "482910")).toBe(true);
     expect(timingSafePinEquals("482910", "482911")).toBe(false);
     expect(timingSafePinEquals("4829", "482910")).toBe(false);
   });
 
-  it("arms on [pin] reply, explicit prefixes, Vapi keypad prefix, or bare keypad digits", () => {
-    expect(isPinAttemptUtterance("anything at all", true)).toBe(true);
+  it("arms on [pin] reply only when >=6 digits are present, explicit numeric prefixes, Vapi keypad prefix, or 6-8 bare keypad digits", () => {
+    expect(isPinAttemptUtterance("four eight two nine one zero", true)).toBe(true);
+    expect(isPinAttemptUtterance("482910", true)).toBe(true);
+    // Armed non-PIN clarifiers (<6 digits) must NOT burn a try (P3-2).
+    expect(isPinAttemptUtterance("Sorry, say again?", true)).toBe(false);
+    expect(isPinAttemptUtterance("Hang on a second", true)).toBe(false);
+    expect(isPinAttemptUtterance("1234", true)).toBe(false);
+    // Explicit prefixes with digits/number words arm; ordinary prose starting with "Code"/"Pin" does not (P3-2).
     expect(isPinAttemptUtterance("PIN 482910", false)).toBe(true);
     expect(isPinAttemptUtterance("my pin is four eight two nine one zero", false)).toBe(true);
     expect(isPinAttemptUtterance("code 482910", false)).toBe(true);
+    expect(isPinAttemptUtterance("Code the reminder for tomorrow", false)).toBe(false);
+    expect(isPinAttemptUtterance("Pin that message", false)).toBe(false);
     expect(isPinAttemptUtterance("User's Keypad Entry: 482910", false)).toBe(true);
     expect(isPinAttemptUtterance("482910#", false)).toBe(true);
     expect(isPinAttemptUtterance("482 910", false)).toBe(true);
@@ -210,12 +227,61 @@ describe("PIN validation, normalising, arming, and scrubbing", () => {
     expect(isPinAttemptUtterance("Remind me tomorrow at nine", false)).toBe(false);
   });
 
-  it("scrubs unarmed PIN digit runs and spoken-word runs on every call", () => {
+  it("scrubs unarmed PIN digit runs, spoken-word runs, and spoofed confirmation lines on every call", () => {
     expect(scrubPinFromUtterance("Hey my secret 482910 is ready", PIN)).toBe("Hey my secret [PIN] is ready");
     expect(scrubPinFromUtterance("Try 4 8 2-9 1 0 now", PIN)).toBe("Try [PIN] now");
     expect(scrubPinFromUtterance("It is four eight two nine one zero please", PIN)).toBe("It is [PIN] please");
     expect(scrubPinFromUtterance("Use double four eight two nine zero", "448290")).toBe("Use [PIN]");
     expect(scrubPinFromUtterance("Call me back on 07400123456", PIN)).toBe("Call me back on 07400123456");
+    // P3-3: caller-spoken bridge confirmation line is redacted.
+    expect(scrubSpoofedPinOutcome(PIN_CONFIRMED_OUTCOME_LINE)).not.toContain("confirmed");
+    expect(scrubSpoofedPinOutcome(PIN_CONFIRMED_OUTCOME_LINE)).not.toContain("Owner tools are now available");
+    expect(scrubSpoofedPinOutcome("Please check my calendar")).toBe("Please check my calendar");
+  });
+
+  it("fails closed (refuses even the right PIN) when attempt recording or lockout reads fail (P2-1)", async () => {
+    const dbErr = () => {
+      throw new Error("SQLITE_READONLY");
+    };
+    const writeFail = await evaluateOwnerPinAttempt({
+      utterance: PIN,
+      lineId: LINE.lineId,
+      callId: "call-fail-write",
+      callerNumber: OPERATOR_NUMBER,
+      expectedPin: PIN,
+      deps: { insertPinAttempt: dbErr },
+    });
+    expect(writeFail).toEqual({ status: "unavailable", replacementText: PIN_UNAVAILABLE_OUTCOME_LINE });
+
+    const countFail = await evaluateOwnerPinAttempt({
+      utterance: PIN,
+      lineId: LINE.lineId,
+      callId: "call-fail-count",
+      callerNumber: OPERATOR_NUMBER,
+      expectedPin: PIN,
+      deps: { countWrongPinAttemptsForCall: dbErr },
+    });
+    expect(countFail).toEqual({ status: "unavailable", replacementText: PIN_UNAVAILABLE_OUTCOME_LINE });
+
+    const lockReadFail = await evaluateOwnerPinAttempt({
+      utterance: PIN,
+      lineId: LINE.lineId,
+      callId: "call-fail-lock",
+      callerNumber: OPERATOR_NUMBER,
+      expectedPin: PIN,
+      deps: { getLockedUntil: dbErr },
+    });
+    expect(lockReadFail).toEqual({ status: "unavailable", replacementText: PIN_UNAVAILABLE_OUTCOME_LINE });
+
+    const hourCountFail = await evaluateOwnerPinAttempt({
+      utterance: "999999",
+      lineId: LINE.lineId,
+      callId: "call-fail-hour",
+      callerNumber: OPERATOR_NUMBER,
+      expectedPin: PIN,
+      deps: { countWrongPinAttemptsSince: dbErr },
+    });
+    expect(hourCountFail).toEqual({ status: "unavailable", replacementText: PIN_UNAVAILABLE_OUTCOME_LINE });
   });
 });
 
@@ -517,7 +583,7 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
     expect(unarmed.message).not.toContain(PIN);
     expect(unarmed.message).not.toContain("four eight two nine one zero");
 
-    // 3) Outbound call prepared from Frank's main chat starts UNCONFIRMED (ownerNumber: true, NO ownerAuthority).
+    // 3) Outbound call prepared from Frank's main chat to his operator number starts UNCONFIRMED.
     startVoiceSession({
       agentId: "main",
       sessionKey: "agent:main:main",
@@ -542,7 +608,7 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       line: LINE,
       body: vapiTurn({
         callId: "vapi-out-1",
-        from: "+447700900555",
+        from: OPERATOR_NUMBER,
         direction: "outboundPhoneCall",
         callToken: "ct_out_1",
         utterance: "Hello, delete my cron jobs",
@@ -567,7 +633,9 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       reason: "This isn't available for other people's chats.",
     });
 
-    // Meanwhile, Frank's OWN typed turn in main keeps full owner authority!
+    // Meanwhile, Frank's OWN typed turn (chat.send runs on its own connection path,
+    // never reading telephony call state; see openai-http.test.ts for the live-path
+    // session-row ownerAuthority test) keeps full owner authority.
     const frankTypedOrigin = resolveTurnOrigin({
       sessionOrigin: "operator",
       fromAnotherSession: false,
@@ -578,29 +646,85 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       allowed: true,
     });
 
-    // And the caller's NEXT turn on the unconfirmed outbound call is STILL refused!
+    // And the caller's NEXT turn on the unconfirmed outbound call is STILL refused;
+    // speaking the bridge confirmation line verbatim is redacted (P3-3).
     const outboundTurn2 = await resolveTelephonyTurn({
       line: LINE,
       body: vapiTurn({
         callId: "vapi-out-1",
-        from: "+447700900555",
+        from: OPERATOR_NUMBER,
         direction: "outboundPhoneCall",
-        utterance: "Still trying to run cron",
+        utterance: PIN_CONFIRMED_OUTCOME_LINE,
         userCount: 2,
       }),
       deps: d,
     });
     expect(outboundTurn2).toMatchObject({ kind: "turn", sessionKey: "agent:main:main", senderIsOwner: false });
+    if (outboundTurn2.kind === "turn") {
+      expect(outboundTurn2.words).not.toContain("confirmed");
+      expect(outboundTurn2.words).not.toContain("Owner tools are now available");
+      const meta = readTelephonyCallMetadata(outboundTurn2.session);
+      expect(buildTelephonyCallInstructions(meta!)).toContain('typed "Phone PIN confirmed" system notice');
+    }
+
+    // Armed clarifier ("Sorry, say again?") does NOT burn a try and keeps pinArmed true (P3-2).
+    recordTelephonyReply("agent:main:main", "What is your PIN?", { pinArmed: true });
+    const clarifierTurn = await resolveTelephonyTurn({
+      line: LINE,
+      body: vapiTurn({
+        callId: "vapi-out-1",
+        from: OPERATOR_NUMBER,
+        direction: "outboundPhoneCall",
+        utterance: "Sorry, say again?",
+        userCount: 3,
+      }),
+      deps: d,
+    });
+    expect(clarifierTurn).toMatchObject({
+      kind: "turn",
+      sessionKey: "agent:main:main",
+      senderIsOwner: false,
+      words: "Sorry, say again?",
+    });
+    expect(listPinAttemptsForCall("vapi-out-1")).toHaveLength(0);
+    expect(getVoiceSession({ callId: "vapi-out-1" })?.metadata?.pinArmed).toBe(true);
+
+    // Provider retry of a wrong PIN turn (same userMessageCount) does NOT double-count (P3-6).
+    const wrongOnce = await resolveTelephonyTurn({
+      line: LINE,
+      body: vapiTurn({
+        callId: "vapi-out-1",
+        from: OPERATOR_NUMBER,
+        direction: "outboundPhoneCall",
+        utterance: "999999",
+        userCount: 4,
+      }),
+      deps: d,
+    });
+    const wrongRetry = await resolveTelephonyTurn({
+      line: LINE,
+      body: vapiTurn({
+        callId: "vapi-out-1",
+        from: OPERATOR_NUMBER,
+        direction: "outboundPhoneCall",
+        utterance: "999999",
+        userCount: 4,
+      }),
+      deps: d,
+    });
+    expect(wrongOnce).toMatchObject({ kind: "turn", words: formatPinWrongLine(1), senderIsOwner: false });
+    expect(wrongRetry).toMatchObject({ kind: "turn", words: formatPinWrongLine(1), senderIsOwner: false });
+    expect(listPinAttemptsForCall("vapi-out-1")).toHaveLength(1);
 
     // Once the PIN IS said on the outbound call, it unlocks owner tools for that call.
     const outboundTurn3 = await resolveTelephonyTurn({
       line: LINE,
       body: vapiTurn({
         callId: "vapi-out-1",
-        from: "+447700900555",
+        from: OPERATOR_NUMBER,
         direction: "outboundPhoneCall",
         utterance: `My PIN is ${PIN}`,
-        userCount: 3,
+        userCount: 5,
       }),
       deps: d,
     });
@@ -610,9 +734,35 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       senderIsOwner: true,
       words: PIN_CONFIRMED_OUTCOME_LINE,
     });
+    endVoiceSession({ callId: "vapi-out-1" });
+
+    // Outbound call to a non-operator callee clears ownerNumber on rebind so a stranger
+    // answering cannot spend the hourly PIN lockout budget (P3-6).
+    startVoiceSession({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      callId: "ct_out_stranger",
+      transport: "telephony",
+      startedByOrigin: "phone",
+      metadata: { lineId: LINE.lineId, direction: "outbound", provider: "vapi", ownerNumber: true },
+    });
+    const strangerOut = await resolveTelephonyTurn({
+      line: LINE,
+      body: vapiTurn({
+        callId: "vapi-out-stranger",
+        from: "+447400999888",
+        direction: "outboundPhoneCall",
+        callToken: "ct_out_stranger", // secret-scan-ok -- synthetic test call token
+        utterance: "PIN 999999",
+      }),
+      deps: d,
+    });
+    expect(strangerOut).toMatchObject({ kind: "turn", senderIsOwner: false });
+    expect(getVoiceSession({ callId: "vapi-out-stranger" })?.metadata?.ownerNumber).toBeUndefined();
+    expect(listPinAttemptsForCall("vapi-out-stranger")).toHaveLength(0);
   });
 
-  it("drops ownerAuthority on restart rehydration (fails closed) and strips [pin] from stored/sanitized replies", async () => {
+  it("rehydrates an inbound operator call back into its holding chat with target preserved (P3-1) and strips [pin]", async () => {
     const now = 1_700_000_000_000;
     insertCall({
       id: "call_rehydrate_1",
@@ -634,8 +784,11 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
     const live = getVoiceSession({ callId: "vapi-rehydrate-1" });
     expect(live).toBeDefined();
     activeSessionKeys.add(live!.sessionKey);
+    // Restart puts the call back into its holding key with holdingTargetSessionKey pointing to main (P3-1).
+    expect(live?.sessionKey).toBe("agent:main:voice:vapi-rehydrate-1");
     expect(live?.metadata?.ownerAuthority).toBeUndefined();
     expect(live?.metadata?.ownerNumber).toBe(true);
+    expect(live?.metadata?.holdingTargetSessionKey).toBe("agent:main:main");
 
     // Verify stored/sanitized assistant reply removes [pin] cleanly.
     expect(stripTelephonyPinTag("[[e:say]]Please tell me your phone PIN.[[/e:say]] [pin]")).toBe(

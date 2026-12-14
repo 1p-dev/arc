@@ -722,11 +722,19 @@ export function rebindVoiceSessionCall(params: {
     return undefined;
   }
   const callId = cleanString(params.callId) ?? existing.callId;
+  const merged: Record<string, unknown> = { ...existing.metadata };
+  for (const [key, value] of Object.entries(params.metadata ?? {})) {
+    if (value === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
   const updated: VoiceSessionRecord = {
     ...existing,
     callId,
     updatedAt: new Date().toISOString(),
-    metadata: cleanMetadata({ ...existing.metadata, ...params.metadata }) ?? existing.metadata,
+    metadata: cleanMetadata(merged),
   };
   return storeVoiceSession(updated, existing.callId);
 }
@@ -806,6 +814,10 @@ export function moveVoiceSessionToChat(params: {
     updatedAt: new Date().toISOString(),
     metadata: cleanMetadata(merged),
   };
+  beginVoiceRoutingSession({
+    sessionKey: toKey,
+    instanceId: moved.instanceId,
+  });
   return storeVoiceSession(moved);
 }
 

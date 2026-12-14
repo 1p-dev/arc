@@ -7,6 +7,8 @@ import { claimGatewayProcessOwnership } from "../../infra/gateway-process-contex
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import { markPublicAgent, resetPublicChatMarksForTests } from "../../sessions/public-chat-marks.js";
+import { endVoiceSession, startVoiceSession, updateVoiceSessionMetadata } from "../../voice/sessions.js";
+import { UNCONFIRMED_TELEPHONY_TEAM_CHAT_REFUSAL } from "../../voice/telephony/entries.js";
 import { runBeforeToolCallHook } from "../pi-tools.before-tool-call.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-resource-principal.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
@@ -370,6 +372,124 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
       expect(sRes.status, `teammate_send->${target}`).toBe("forbidden");
     }
     expect(deliverMock).not.toHaveBeenCalled();
+  });
+
+  it("fences teammate and teammate_send to own tree for unconfirmed PIN telephony turns, unlocks after PIN, and leaves ordinary outside turns unchanged (P2-2)", async () => {
+    const HOLDING_SESSION = "agent:main:voice:call-hold-p2-2";
+    const HOLDING_CHILD = "agent:main:subagent:holding-child-1";
+    const RELAY_TARGET = "agent:main:subagent:relay-lead";
+    const relayConfig = {
+      ...config,
+      agents: {
+        ...config.agents,
+        defaults: { outsideRelayTargets: [RELAY_TARGET] },
+      },
+    } as PlayerOneConfig;
+
+    startVoiceSession({
+      agentId: "main",
+      sessionKey: HOLDING_SESSION,
+      callId: "call-hold-p2-2",
+      transport: "telephony",
+      startedByOrigin: "phone",
+      metadata: {
+        lineId: "line_p2_2",
+        direction: "inbound",
+        from: "+447400123456",
+        provider: "vapi",
+        ownerNumber: true,
+        holdingTargetSessionKey: OPERATOR_MAIN,
+      },
+    });
+    try {
+      const loadSessionEntry = ((key: string) => ({
+        cfg: relayConfig,
+        storePath: "",
+        store: {},
+        entry: {
+          sessionId: `s-${key}`,
+          updatedAt: 1,
+          ...(key === HOLDING_CHILD ? { spawnedBy: HOLDING_SESSION } : {}),
+          ...(key === OWN_CHILD_SESSION ? { spawnedBy: VISITOR_SESSION } : {}),
+        },
+        canonicalKey: key,
+      })) as never;
+
+      // 1) Unconfirmed holding-chat turn: send to agent:main:main (and even an outsideRelayTarget) is REFUSED with the PIN line.
+      holdRunTurnOrigin("run-hold-unconfirmed", { origin: "phone", passedOn: false }, HOLDING_SESSION);
+      const holdOpts = {
+        agentSessionKey: HOLDING_SESSION,
+        runId: "run-hold-unconfirmed",
+        sandboxed: false,
+        config: relayConfig,
+        callGateway: vi.fn(async () => ({ ok: true })) as never,
+        loadSessionEntry,
+      };
+      const holdTeammate = createTeammateTool(holdOpts);
+      const holdSend = createTeammateSendTool(holdOpts);
+
+      for (const target of [OPERATOR_MAIN, OPERATOR_AA, RELAY_TARGET]) {
+        const tRes = (
+          await holdTeammate.execute("ht-1", { action: "send", sessionKey: target, message: "what did Frank do?" })
+        ).details as Record<string, unknown>;
+        expect(tRes, `teammate->${target}`).toMatchObject({
+          status: "forbidden",
+          error: UNCONFIRMED_TELEPHONY_TEAM_CHAT_REFUSAL,
+        });
+        const sRes = (await holdSend.execute("hs-1", { sessionKey: target, message: "what did Frank do?" }))
+          .details as Record<string, unknown>;
+        expect(sRes, `teammate_send->${target}`).toMatchObject({
+          status: "forbidden",
+          error: UNCONFIRMED_TELEPHONY_TEAM_CHAT_REFUSAL,
+        });
+      }
+      expect(deliverMock).not.toHaveBeenCalled();
+
+      // Send to its OWN child session is ALLOWED while unconfirmed.
+      const childRes = (
+        await holdSend.execute("hs-child", { sessionKey: HOLDING_CHILD, message: "check public opening hours" })
+      ).details as Record<string, unknown>;
+      expect(childRes.status).toBe("accepted");
+      expect(deliverMock).toHaveBeenCalledTimes(1);
+      deliverMock.mockClear();
+
+      // 2) Same call AFTER PIN confirmation: send to agent:main:main is ALLOWED.
+      updateVoiceSessionMetadata(HOLDING_SESSION, { ownerAuthority: true });
+      holdRunTurnOrigin(
+        "run-hold-confirmed",
+        { origin: "phone", senderIsOwner: true, passedOn: false },
+        HOLDING_SESSION,
+      );
+      const confirmedOpts = {
+        ...holdOpts,
+        runId: "run-hold-confirmed",
+        senderIsOwner: true,
+      };
+      const confirmedSend = createTeammateSendTool(confirmedOpts);
+      const afterPin = (
+        await confirmedSend.execute("hs-after-pin", { sessionKey: OPERATOR_MAIN, message: "check Frank's notes" })
+      ).details as Record<string, unknown>;
+      expect(afterPin.status).toBe("accepted");
+      expect(deliverMock).toHaveBeenCalledTimes(1);
+      deliverMock.mockClear();
+
+      // 3) Ordinary contact's outside turn: unchanged (still reaches configured outsideRelayTargets).
+      holdRunTurnOrigin("run-contact-outside", { origin: "direct", passedOn: false }, VISITOR_SESSION);
+      const contactSend = createTeammateSendTool({
+        agentSessionKey: VISITOR_SESSION,
+        runId: "run-contact-outside",
+        sandboxed: false,
+        config: relayConfig,
+        callGateway: vi.fn(async () => ({ ok: true })) as never,
+        loadSessionEntry,
+      });
+      const relayOk = (await contactSend.execute("cs-relay", { sessionKey: RELAY_TARGET, message: "contact inquiry" }))
+        .details as Record<string, unknown>;
+      expect(relayOk.status).toBe("accepted");
+      expect(deliverMock).toHaveBeenCalledTimes(1);
+    } finally {
+      endVoiceSession({ sessionKey: HOLDING_SESSION });
+    }
   });
 
   it("keeps operator_notify and operator_ask working on outside turns of an unjailed once-public agent, while jailed agent still refuses operator_notify", async () => {

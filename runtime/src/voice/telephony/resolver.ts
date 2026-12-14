@@ -65,6 +65,7 @@ import {
   PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE,
   PIN_CONFIRMED_OUTCOME_LINE,
   scrubPinFromUtterance,
+  scrubSpoofedPinOutcome,
 } from "./owner-pin.js";
 import {
   CALL_ID_PATHS,
@@ -347,12 +348,18 @@ export async function resolveTelephonyTurn(params: {
         );
       }
       const numbers = callNumbers(request, "outbound");
+      // Scope outbound PIN eligibility to operator numbers once the dialed callee
+      // is known, so third-party callees (e.g. a restaurant) cannot spend the
+      // install's hourly PIN lockout budget (P3-6).
+      const outboundEligible =
+        preparedMeta.ownerNumber === true && matchOperatorNumber(numbers.to, line.operatorNumbers) !== undefined;
       session = deps.rebindVoiceSessionCall({
         sessionKey: prepared.sessionKey,
         callId,
         metadata: {
           direction: "outbound",
           ...numbers,
+          ownerNumber: outboundEligible ? true : undefined,
           ...(request.controlUrl ? { controlUrl: request.controlUrl } : {}),
           ...(request.providerSpokeFirst ? { providerGreeted: true } : {}),
         },
@@ -492,75 +499,108 @@ export async function resolveTelephonyTurn(params: {
       meta.ownerAuthority !== true &&
       isPinAttemptUtterance(utterance, meta.pinArmed === true)
     ) {
-      if (meta.pinArmed) {
-        session = deps.updateVoiceSessionMetadata(session.sessionKey, { pinArmed: false }) ?? session;
-      }
-      const pinCheck = await deps.evaluateOwnerPinAttempt({
-        utterance,
-        lineId: line.lineId,
-        callId,
-        callerNumber: telephonyRemoteParty(meta),
-        expectedPin,
-      });
-      if (pinCheck.status === "confirmed") {
-        const targetKey = meta.holdingTargetSessionKey;
-        if (targetKey && targetKey !== session.sessionKey) {
-          if (!deps.hasActiveVoiceCall(targetKey)) {
-            const holdingSession = session;
-            try {
-              await deps.ensureChat({ sessionKey: targetKey, agentId: line.agentId });
-            } catch (error) {
-              log.warn(
-                `telephone call ${callId}: target chat ${targetKey} could not be ensured (${error instanceof Error ? error.message : String(error)})`,
-              );
-            }
-            const moved = deps.moveVoiceSessionToChat({
-              sessionKey: holdingSession.sessionKey,
-              callId,
-              targetSessionKey: targetKey,
-              metadataPatch: {
-                ownerAuthority: true,
-                pinArmed: false,
-                holdingTargetSessionKey: undefined,
-                holdingFromSessionKey: holdingSession.sessionKey,
-              },
-            });
-            if (moved) {
-              await appendHoldingChatTransferredEntry(deps, holdingSession);
-              session = moved;
-              meta = readTelephonyCallMetadata(session);
-              deps.armVoiceSessionPreparationLease(session, PHONE_CALL_IDLE_LEASE_MS);
-              deps.updateCallSessionKey(callId, session.sessionKey);
-              await appendStartedEntry(deps, session);
-              await appendPinConfirmedEntry(deps, session, line.lineId, true);
-              effectiveWords = PIN_CONFIRMED_JOINED_MAIN_OUTCOME_LINE;
+      // Provider retries resend the exact same `userMessageCount`. Reuse the
+      // already-recorded fixed outcome line without re-evaluating or double-counting
+      // the attempt (never stores or hashes PIN digits, P3-6).
+      if (
+        meta.lastPinCheckUserMessageCount !== undefined &&
+        meta.lastPinCheckUserMessageCount === request.userMessageCount &&
+        meta.lastPinCheckOutcomeText
+      ) {
+        effectiveWords = meta.lastPinCheckOutcomeText;
+      } else {
+        if (meta.pinArmed) {
+          session = deps.updateVoiceSessionMetadata(session.sessionKey, { pinArmed: false }) ?? session;
+        }
+        const pinCheck = await deps.evaluateOwnerPinAttempt({
+          utterance,
+          lineId: line.lineId,
+          callId,
+          callerNumber: telephonyRemoteParty(meta),
+          expectedPin,
+        });
+        if (pinCheck.status === "confirmed") {
+          const targetKey = meta.holdingTargetSessionKey;
+          if (targetKey && targetKey !== session.sessionKey) {
+            if (!deps.hasActiveVoiceCall(targetKey)) {
+              const holdingSession = session;
+              try {
+                await deps.ensureChat({ sessionKey: targetKey, agentId: line.agentId });
+              } catch (error) {
+                log.warn(
+                  `telephone call ${callId}: target chat ${targetKey} could not be ensured (${error instanceof Error ? error.message : String(error)})`,
+                );
+              }
+              const moved = deps.moveVoiceSessionToChat({
+                sessionKey: holdingSession.sessionKey,
+                callId,
+                targetSessionKey: targetKey,
+                metadataPatch: {
+                  ownerAuthority: true,
+                  pinArmed: false,
+                  holdingTargetSessionKey: undefined,
+                  holdingFromSessionKey: holdingSession.sessionKey,
+                  lastPinCheckUserMessageCount: request.userMessageCount,
+                  lastPinCheckOutcomeText: PIN_CONFIRMED_JOINED_MAIN_OUTCOME_LINE,
+                },
+              });
+              if (moved) {
+                await appendHoldingChatTransferredEntry(deps, holdingSession);
+                session = moved;
+                meta = readTelephonyCallMetadata(session);
+                deps.armVoiceSessionPreparationLease(session, PHONE_CALL_IDLE_LEASE_MS);
+                deps.updateCallSessionKey(callId, session.sessionKey);
+                await appendStartedEntry(deps, session);
+                await appendPinConfirmedEntry(deps, session, line.lineId, true);
+                effectiveWords = PIN_CONFIRMED_JOINED_MAIN_OUTCOME_LINE;
+              } else {
+                session =
+                  deps.updateVoiceSessionMetadata(session.sessionKey, {
+                    ownerAuthority: true,
+                    pinArmed: false,
+                    lastPinCheckUserMessageCount: request.userMessageCount,
+                    lastPinCheckOutcomeText: PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE,
+                  }) ?? session;
+                meta = readTelephonyCallMetadata(session);
+                await appendPinConfirmedEntry(deps, session, line.lineId, false);
+                effectiveWords = PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE;
+              }
             } else {
               session =
-                deps.updateVoiceSessionMetadata(session.sessionKey, { ownerAuthority: true, pinArmed: false }) ??
-                session;
+                deps.updateVoiceSessionMetadata(session.sessionKey, {
+                  ownerAuthority: true,
+                  pinArmed: false,
+                  lastPinCheckUserMessageCount: request.userMessageCount,
+                  lastPinCheckOutcomeText: PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE,
+                }) ?? session;
               meta = readTelephonyCallMetadata(session);
               await appendPinConfirmedEntry(deps, session, line.lineId, false);
               effectiveWords = PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE;
             }
           } else {
             session =
-              deps.updateVoiceSessionMetadata(session.sessionKey, { ownerAuthority: true, pinArmed: false }) ?? session;
+              deps.updateVoiceSessionMetadata(session.sessionKey, {
+                ownerAuthority: true,
+                pinArmed: false,
+                lastPinCheckUserMessageCount: request.userMessageCount,
+                lastPinCheckOutcomeText: PIN_CONFIRMED_OUTCOME_LINE,
+              }) ?? session;
             meta = readTelephonyCallMetadata(session);
             await appendPinConfirmedEntry(deps, session, line.lineId, false);
-            effectiveWords = PIN_CONFIRMED_MAIN_BUSY_OUTCOME_LINE;
+            effectiveWords = PIN_CONFIRMED_OUTCOME_LINE;
           }
         } else {
+          effectiveWords = pinCheck.replacementText;
           session =
-            deps.updateVoiceSessionMetadata(session.sessionKey, { ownerAuthority: true, pinArmed: false }) ?? session;
+            deps.updateVoiceSessionMetadata(session.sessionKey, {
+              lastPinCheckUserMessageCount: request.userMessageCount,
+              lastPinCheckOutcomeText: effectiveWords,
+            }) ?? session;
           meta = readTelephonyCallMetadata(session);
-          await appendPinConfirmedEntry(deps, session, line.lineId, false);
-          effectiveWords = PIN_CONFIRMED_OUTCOME_LINE;
         }
-      } else {
-        effectiveWords = pinCheck.replacementText;
       }
     } else {
-      effectiveWords = scrubPinFromUtterance(utterance, expectedPin);
+      effectiveWords = scrubSpoofedPinOutcome(scrubPinFromUtterance(utterance, expectedPin));
     }
 
     // An ordinary user turn, with the caller's identity in the same untrusted

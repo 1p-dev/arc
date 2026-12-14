@@ -11,6 +11,7 @@
  */
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getVaultService } from "../../vault/runtime.js";
+import { VaultAccessDeniedError } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef } from "../../vault/types.js";
 import { saveAgentImportedVaultCredential } from "../../vault/user-prompt-vault.js";
 import { deletePhoneLinesSetting, getPhoneLinesSetting, setPhoneLinesSetting } from "./line-store.js";
@@ -254,10 +255,16 @@ function readOwnerPinSetting(): OwnerPinSetting | undefined {
   return { itemId: record.itemId.trim(), updatedAt };
 }
 
+function isVaultNotFoundError(error: unknown): boolean {
+  return error instanceof VaultAccessDeniedError && error.reason === "not_visible";
+}
+
 /**
  * Create or rotate the install's spoken phone PIN in the Vault under an
  * operator context, with no agent grants and operator-only sharing. Rotation
  * updates the existing Vault item in place so the item id stays stable.
+ * Only falls back to creating a fresh item if the stored item no longer exists
+ * (`not_visible`), never on transient errors (P3-4).
  */
 export async function setOwnerPin(
   pin: string,
@@ -268,14 +275,18 @@ export async function setOwnerPin(
   const metadata = ownerPinItemMetadata();
   const existing = readOwnerPinSetting();
   const material = Buffer.from(pin, "utf8");
+  let newlyCreatedId: string | undefined;
   try {
     let itemId: string | undefined;
     if (existing?.itemId) {
       try {
         const rotated = await service.replaceItem(operatorCtx, existing.itemId, { metadata, material });
         itemId = rotated.id;
-      } catch {
-        // Item was deleted or replaced externally: mint a fresh one below.
+      } catch (error) {
+        if (!isVaultNotFoundError(error)) {
+          throw error;
+        }
+        // Item was deleted externally: mint a fresh one below.
         itemId = undefined;
       }
     }
@@ -287,35 +298,48 @@ export async function setOwnerPin(
         initialAccess: "none",
       });
       itemId = created.id;
+      newlyCreatedId = created.id;
     }
-    await service.grantItem(operatorCtx, {
-      itemId,
-      principalType: "integration",
-      principalId: OWNER_PIN_INTEGRATION_PRINCIPAL,
-      actions: ["use"],
-    });
-    setPhoneLinesSetting(OWNER_PIN_SETTING_KEY, { itemId, updatedAt: now } satisfies OwnerPinSetting);
+    try {
+      await service.grantItem(operatorCtx, {
+        itemId,
+        principalType: "integration",
+        principalId: OWNER_PIN_INTEGRATION_PRINCIPAL,
+        actions: ["use"],
+      });
+      setPhoneLinesSetting(OWNER_PIN_SETTING_KEY, { itemId, updatedAt: now } satisfies OwnerPinSetting);
+    } catch (error) {
+      if (newlyCreatedId) {
+        await service.deleteItem(operatorCtx, newlyCreatedId, { force: true }).catch(() => {});
+      }
+      throw error;
+    }
     return { itemId, updatedAt: now };
   } finally {
     material.fill(0);
   }
 }
 
-/** Remove the install's spoken phone PIN from the Vault and settings. */
+/**
+ * Remove the install's spoken phone PIN from the Vault and settings.
+ * Deletes the Vault item first and fails loudly on non-not-found errors so
+ * the Vault item is never orphaned behind a cleared setting (P3-4).
+ */
 export async function clearOwnerPin(): Promise<{ cleared: boolean }> {
   const existing = readOwnerPinSetting();
-  deletePhoneLinesSetting(OWNER_PIN_SETTING_KEY);
   if (!existing?.itemId) {
+    deletePhoneLinesSetting(OWNER_PIN_SETTING_KEY);
     return { cleared: false };
   }
+  const service = await getVaultService();
   try {
-    const service = await getVaultService();
     await service.deleteItem(ownerPinOperatorContext("remove telephony owner PIN"), existing.itemId, { force: true });
   } catch (error) {
-    log.warn(
-      `phone PIN: vault item ${existing.itemId} could not be removed (${error instanceof Error ? error.message : String(error)})`,
-    );
+    if (!isVaultNotFoundError(error)) {
+      throw error;
+    }
   }
+  deletePhoneLinesSetting(OWNER_PIN_SETTING_KEY);
   return { cleared: true };
 }
 
