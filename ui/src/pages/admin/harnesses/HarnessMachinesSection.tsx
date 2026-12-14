@@ -161,7 +161,7 @@ export function HarnessMachinesSection({
   const holdPercent = view.quotaHold?.thresholdPercent ?? 10;
   const holdOptions = HOLD_PRESETS.includes(holdPercent as (typeof HOLD_PRESETS)[number])
     ? [...HOLD_PRESETS]
-    : [...HOLD_PRESETS, holdPercent].toSorted((a, b) => a - b);
+    : [...HOLD_PRESETS, holdPercent].sort((a, b) => a - b);
   const [savingMachine, setSavingMachine] = useState(false);
   const [savingHold, setSavingHold] = useState(false);
   const [refreshingQuota, setRefreshingQuota] = useState(false);
