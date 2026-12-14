@@ -94,7 +94,7 @@ async function callHandler(
     } as never,
   });
   expect(respond).toHaveBeenCalledTimes(1);
-  const [ok, payload, error] = respond.mock.calls[0]!;
+  const [ok, payload, error] = respond.mock.calls[0];
   return { ok: ok as boolean, payload: payload as Record<string, unknown> | undefined, error };
 }
 
@@ -197,8 +197,8 @@ describe("chat.queue.* RPCs", () => {
       );
       expect(enq1.ok).toBe(true);
       expect(enq1.payload?.ok).toBe(true);
-      expect((enq1.payload?.item as { idempotencyKey: string }).idempotencyKey).toBe("k-1");
-      expect((enq1.payload?.queue as QueueSnapshot).revision).toBe(1);
+      expect((enq1.payload?.item as { idempotencyKey: string } | undefined)?.idempotencyKey).toBe("k-1");
+      expect((enq1.payload?.queue as QueueSnapshot | undefined)?.revision).toBe(1);
 
       // Duplicate idempotencyKey is refused with structured duplicate_message_id.
       const dup = await callHandler("chat.queue.enqueue", {
@@ -235,7 +235,7 @@ describe("chat.queue.* RPCs", () => {
       );
       expect(edit.ok).toBe(true);
       expect(edit.payload?.ok).toBe(true);
-      expect((edit.payload?.item as { text: string }).text).toBe("Edited from device B");
+      expect((edit.payload?.item as { text: string } | undefined)?.text).toBe("Edited from device B");
 
       const reorder = await callHandler(
         "chat.queue.reorder",
@@ -243,16 +243,19 @@ describe("chat.queue.* RPCs", () => {
         makeClient("device-b", "conn-b"),
       );
       expect(reorder.ok).toBe(true);
-      expect((reorder.payload?.queue as QueueSnapshot).items.map((i) => i.idempotencyKey)).toEqual(["k-2", "k-1"]);
+      expect((reorder.payload?.queue as QueueSnapshot | undefined)?.items.map((i) => i.idempotencyKey)).toEqual([
+        "k-2",
+        "k-1",
+      ]);
 
       const pause = await callHandler("chat.queue.pause", { sessionKey }, makeClient("device-b", "conn-b"));
       expect(pause.ok).toBe(true);
-      expect((pause.payload?.queue as QueueSnapshot).paused).toBe(true);
-      expect((pause.payload?.queue as QueueSnapshot).pauseReason).toBe("user");
+      expect((pause.payload?.queue as QueueSnapshot | undefined)?.paused).toBe(true);
+      expect((pause.payload?.queue as QueueSnapshot | undefined)?.pauseReason).toBe("user");
 
       const resume = await callHandler("chat.queue.resume", { sessionKey }, makeClient("device-b", "conn-b"));
       expect(resume.ok).toBe(true);
-      expect((resume.payload?.queue as QueueSnapshot).paused).toBe(false);
+      expect((resume.payload?.queue as QueueSnapshot | undefined)?.paused).toBe(false);
 
       // Enqueue session-settings with unsetFields and remove it, verifying removedKind + removedPatch.
       await callHandler("chat.queue.enqueue", {
@@ -286,7 +289,7 @@ describe("chat.queue.* RPCs", () => {
       const cleared = await callHandler("chat.queue.clear", { sessionKey }, makeClient("device-b", "conn-b"));
       expect(cleared.ok).toBe(true);
       expect(cleared.payload?.removedCount).toBe(2);
-      expect((cleared.payload?.queue as QueueSnapshot).items).toEqual([]);
+      expect((cleared.payload?.queue as QueueSnapshot | undefined)?.items).toEqual([]);
 
       // Re-enqueueing a previously removed/dropped idempotencyKey is still refused durably.
       const afterClearDup = await callHandler("chat.queue.enqueue", {
@@ -305,7 +308,7 @@ describe("chat.queue.* RPCs", () => {
       // Every broadcast carried strictly increasing revision.
       expect(pushed.length).toBeGreaterThanOrEqual(7);
       for (let i = 1; i < pushed.length; i += 1) {
-        expect(pushed[i]!.revision).toBeGreaterThan(pushed[i - 1]!.revision);
+        expect(pushed[i].revision).toBeGreaterThan(pushed[i - 1].revision);
       }
     } finally {
       unsub();

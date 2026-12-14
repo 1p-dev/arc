@@ -1948,7 +1948,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
               }))
               .toSorted((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.originalIndex - b.originalIndex));
             for (let i = 0; i < sorted.length; i += 1) {
-              updateOrderKey.run(keys[i]!, now, sorted[i]!.row.delivery_id);
+              updateOrderKey.run(keys[i], now, sorted[i].row.delivery_id);
             }
           }
           segment = [];

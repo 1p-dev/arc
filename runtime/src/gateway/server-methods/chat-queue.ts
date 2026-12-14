@@ -52,14 +52,6 @@ import {
   validateChatQueueRemoveParams,
   validateChatQueueReorderParams,
   validateChatQueueResumeParams,
-  type ChatQueueClearParams,
-  type ChatQueueEditParams,
-  type ChatQueueEnqueueParams,
-  type ChatQueueListParams,
-  type ChatQueuePauseParams,
-  type ChatQueueRemoveParams,
-  type ChatQueueReorderParams,
-  type ChatQueueResumeParams,
 } from "../protocol/index.js";
 import { A2A_HOSTED_OWNER_PROVENANCE } from "../session-input-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
@@ -495,7 +487,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { sessionKey } = params as ChatQueueListParams;
+    const { sessionKey } = params;
     const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
     respond(true, readComposerQueueSnapshotForSession(canonicalKey), undefined);
   },
@@ -512,7 +504,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const p = params as ChatQueueEnqueueParams;
+    const p = params;
     const cfg = loadConfig();
     if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: cfg, respond })) {
       return;
@@ -625,7 +617,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const p = params as ChatQueueEditParams;
+    const p = params;
     if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
       return;
     }
@@ -666,7 +658,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const p = params as ChatQueueRemoveParams;
+    const p = params;
     if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
       return;
     }
@@ -712,7 +704,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const p = params as ChatQueueClearParams;
+    const p = params;
     if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
       return;
     }
@@ -742,7 +734,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const p = params as ChatQueuePauseParams;
+    const p = params;
     if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
       return;
     }
@@ -776,7 +768,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const p = params as ChatQueueResumeParams;
+    const p = params;
     if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
       return;
     }
@@ -806,7 +798,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const p = params as ChatQueueReorderParams;
+    const p = params;
     if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
       return;
     }

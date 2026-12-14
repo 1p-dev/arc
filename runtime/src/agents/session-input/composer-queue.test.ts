@@ -148,7 +148,7 @@ describe("server-held composer queue (schema, store, service)", () => {
     expect(finalSnap.revision).toBeGreaterThan(e2.state.revision);
     // Revisions emitted on snapshots must be strictly monotonic.
     for (let i = 1; i < snapshots.length; i += 1) {
-      expect(snapshots[i]!.revision).toBeGreaterThanOrEqual(snapshots[i - 1]!.revision);
+      expect(snapshots[i].revision).toBeGreaterThanOrEqual(snapshots[i - 1].revision);
     }
   });
 

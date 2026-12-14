@@ -192,7 +192,7 @@ describe("chat.abort composer pause, agent idle-race fallback, and chat.queue pu
       const lastBroadcast = broadcasts.at(-1);
       expect(lastBroadcast?.event).toBe("chat.queue");
       expect(lastBroadcast?.connIds).toEqual(["conn-1", "conn-2"]);
-      expect((lastBroadcast?.payload as QueueSnapshot).paused).toBe(true);
+      expect((lastBroadcast?.payload as QueueSnapshot | undefined)?.paused).toBe(true);
 
       // Internal non-composer row can still be claimed while composer queue is paused!
       const store = createSessionInputQueueStore(db);
