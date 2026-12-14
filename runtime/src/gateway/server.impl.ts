@@ -7,7 +7,7 @@ import { startArcHarnessBackend } from "../acp/harness-client/backend.js";
 import { ArcHarnessRuntime } from "../acp/harness-client/runtime.js";
 import { deliverHarnessNudge } from "../acp/harness-nudge/deliver.js";
 import { createCachedConnectedReposReader } from "../acp/harness-nudge/engine.js";
-import { reconcileStaleHarnessSeatsOnBoot } from "../acp/harness-seat.js";
+import { reconcileStaleHarnessSeatsOnBoot, registerHarnessDoneIdleMarker } from "../acp/harness-seat.js";
 import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
@@ -2767,6 +2767,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         }),
       );
   if (!minimalTestGateway) {
+    registerHarnessDoneIdleMarker((sessionKey) => getAcpSessionManager().markSessionDoneIdle(sessionKey));
     await reconcileStaleHarnessSeatsOnBoot();
   }
   // Bind and start the already-constructed durable queue only after the runtime

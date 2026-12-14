@@ -11,8 +11,7 @@
  * `acp.runtime.processIdleMinutes` (20 min) policy.
  */
 
-import { getAcpSessionManager } from "../acp/control-plane/manager.js";
-import { resolveAgentHarnessSeat } from "../acp/harness-seat.js";
+import { markHarnessSessionDoneIdle, resolveAgentHarnessSeat } from "../acp/harness-seat.js";
 import { localLiveness, OPEN_WAIT_MAX_AGE_MS, OPEN_WAIT_SCAN, type WaitLiveness } from "../agents/open-wait-check.js";
 import type { SessionEndRow } from "../agents/session-end-notice.js";
 import type { PendingReason } from "../agents/session-pending-work.js";
@@ -50,7 +49,7 @@ export function gatewayHarnessDoneReapDeps(): HarnessDoneReapDeps {
     liveness: (sessionKey, wait, nowMs) => storeLiveness(sessionKey, wait, nowMs),
     activeRunNotices: (sessionKey, nowMs) => countActiveSessionNoticeEndpoints(sessionKey, nowMs),
     pendingWork: sessionEnd.pendingWork,
-    markDoneIdle: (sessionKey) => getAcpSessionManager().markSessionDoneIdle(sessionKey),
+    markDoneIdle: (sessionKey) => markHarnessSessionDoneIdle(sessionKey),
   };
 }
 

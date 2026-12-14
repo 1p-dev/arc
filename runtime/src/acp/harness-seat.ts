@@ -64,6 +64,7 @@ type HarnessSeatRegistry = {
   sessionGen: Map<string, number>;
   nextGen: number;
   suppressorInstalled: boolean;
+  doneIdleMarker?: (sessionKey: string) => boolean;
 };
 
 const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
@@ -76,6 +77,19 @@ const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
     suppressorInstalled: false,
   }),
 );
+
+/**
+ * Registers the gateway's `markSessionDoneIdle` callback so `gateway/harness-done-reap.ts` can mark seated harness
+ * sessions done-idle without importing `acp/control-plane/manager.ts` into the lifecycle chunk.
+ */
+export function registerHarnessDoneIdleMarker(marker: ((sessionKey: string) => boolean) | undefined): void {
+  seatRegistry.doneIdleMarker = marker;
+}
+
+/** Invokes the registered gateway done-idle marker, returning false when none is registered. */
+export function markHarnessSessionDoneIdle(sessionKey: string): boolean {
+  return seatRegistry.doneIdleMarker?.(sessionKey) ?? false;
+}
 
 function bumpSeatGeneration(key: string): number {
   seatRegistry.nextGen += 1;
@@ -652,4 +666,5 @@ export function resetHarnessSeatRegistryForTests(): void {
   seatRegistry.waiting.clear();
   seatRegistry.sessionGen.clear();
   seatRegistry.nextGen = 0;
+  seatRegistry.doneIdleMarker = undefined;
 }
