@@ -5,10 +5,8 @@ import { DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId, readAccountPool } from
 import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
-import { listDevicePairing } from "../../infra/device-pairing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
-import type { NodeListNode } from "../../shared/node-list-types.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEdit } from "../harness-pool/edits.js";
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
@@ -16,6 +14,7 @@ import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
+import { listMergedNodes } from "./nodes-merged.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -327,48 +326,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
             ),
           seatKeysOf: (sessionKey) => listLiveSeatKeys({ sessionKey }).map((seat) => seat.keyId),
           hasLiveTurn: (sessionKey) => getAcpSessionManager().hasLiveTurn(sessionKey),
-          nodes: async (): Promise<NodeListNode[]> => {
-            try {
-              const pairedList = await listDevicePairing();
-              const connected = context?.nodeRegistry?.listConnected?.() ?? [];
-              const liveById = new Map(connected.map((node) => [node.nodeId, node]));
-              const merged = new Map<string, NodeListNode>();
-              for (const paired of pairedList.paired) {
-                const live = liveById.get(paired.deviceId);
-                merged.set(paired.deviceId, {
-                  nodeId: paired.deviceId,
-                  displayName: live?.displayName ?? paired.displayName,
-                  label: live?.label ?? paired.label,
-                  platform: live?.platform ?? paired.platform,
-                  hardware: live?.hardware ?? paired.hardware,
-                  machineId: live?.machineId ?? paired.machineId,
-                  caps: live?.caps ?? [],
-                  commands: live?.commands ?? [],
-                  paired: true,
-                  connected: Boolean(live),
-                });
-              }
-              for (const live of connected) {
-                if (!merged.has(live.nodeId)) {
-                  merged.set(live.nodeId, {
-                    nodeId: live.nodeId,
-                    displayName: live.displayName,
-                    label: live.label,
-                    platform: live.platform,
-                    hardware: live.hardware,
-                    machineId: live.machineId,
-                    caps: live.caps,
-                    commands: live.commands,
-                    paired: false,
-                    connected: true,
-                  });
-                }
-              }
-              return [...merged.values()];
-            } catch {
-              return [];
-            }
-          },
+          nodes: () => listMergedNodes(context?.nodeRegistry),
         }),
       );
       respond(true, view, undefined);

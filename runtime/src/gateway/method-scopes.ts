@@ -120,6 +120,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "platform.upgrade.status",
     // The installation's locks: who holds what, why, and who waits.
     "locks.status",
+    // The installation's machines list: 1p.db machines joined with live node state and seats.
+    "machines.list",
+    "machines.get",
     "logs.tail",
     "channels.status",
     "channels.ingress.check",
