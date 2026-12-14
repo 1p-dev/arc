@@ -50,13 +50,12 @@
 #                                    CHANGED FILES below. With --list it adds a
 #                                    SCOPE column and runs nothing.
 #
-# LOCKING: on a shared machine, set TEST_ALL_LOCK to a lock helper (or provide
-# a local lock helper) so heavy runs serialise under the canonical `test-runner`
-# resource. Pass --no-lock only when you already hold it. When TEST_ALL_LOCK is
-# explicitly set and missing, this script REFUSES to run (exit 6) rather than
-# proceeding unlocked; when unset and no local lock helper exists, single-user
-# checkouts run unlocked. It is invoked via `bash`, so the exec bit is not
-# load-bearing.
+# LOCKING: on a shared machine, set TEST_ALL_LOCK to a lock helper so heavy
+# runs serialise under the canonical `test-runner` resource. Pass --no-lock
+# only when you already hold it. When TEST_ALL_LOCK is explicitly set and
+# missing, this script REFUSES to run (exit 6) rather than proceeding unlocked;
+# when unset, single-user checkouts run unlocked. It is invoked via `bash`, so
+# the exec bit is not load-bearing.
 #
 # E2E: `**/*.e2e.test.ts` is excluded from every default config and runs only
 # under vitest.e2e.config.ts. It is NOT part of the default run here: those

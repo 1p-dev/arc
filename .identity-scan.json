@@ -34,19 +34,19 @@
     },
     {
       "glob": "ops/deploy/ui-host/**",
-      "reason": "Internal UI host compose files moved to arc-private under D-1201."
+      "reason": "Internal UI host compose files moved to arc-private."
     },
     {
       "glob": "ops/ui-host/**",
-      "reason": "Internal UI host compose files moved to arc-private under D-1201."
+      "reason": "Internal UI host compose files moved to arc-private."
     },
     {
       "glob": "**/.claude/**",
-      "reason": "Internal Claude agent configuration (root and nested) moved to arc-private under D-1201."
+      "reason": "Internal Claude agent configuration (root and nested) moved to arc-private."
     },
     {
       "glob": "**/.codex/**",
-      "reason": "Internal Codex agent configuration (root and nested) moved to arc-private under D-1201."
+      "reason": "Internal Codex agent configuration (root and nested) moved to arc-private."
     },
     {
       "glob": ".mcp.json",
@@ -58,11 +58,11 @@
     },
     {
       "glob": "runtime/CLAUDE.md",
-      "reason": "Internal nested Claude shim moved to arc-private under D-1201."
+      "reason": "Internal nested Claude shim moved to arc-private."
     },
     {
       "glob": "runtime/src/gateway/server-methods/CLAUDE.md",
-      "reason": "Internal nested Claude shim moved to arc-private under D-1201."
+      "reason": "Internal nested Claude shim moved to arc-private."
     },
     {
       "glob": "GEMINI.md",
@@ -90,7 +90,7 @@
     },
     {
       "glob": "scripts/rename-player-one/**",
-      "reason": "Internal historical rename sweep tooling moved to arc-private under D-1201."
+      "reason": "Internal historical rename sweep tooling moved to arc-private."
     },
     {
       "glob": "scripts/probes/**",
@@ -106,11 +106,11 @@
     },
     {
       "glob": "scripts/lane-worktree.sh",
-      "reason": "Internal agent lane worktree helper moved to arc-private under D-1201."
+      "reason": "Internal agent lane worktree helper moved to arc-private."
     },
     {
       "glob": "scripts/lane-worktree.test.sh",
-      "reason": "Tests for internal agent lane worktree helper moved to arc-private under D-1201."
+      "reason": "Tests for internal agent lane worktree helper moved to arc-private."
     },
     {
       "glob": "scripts/lanes-state.sh",
@@ -138,11 +138,11 @@
     },
     {
       "glob": "runtime/extensions/anthropic-subscription/**",
-      "reason": "Private subscription provider extension moving to private provider repo under D-1205 / N2."
+      "reason": "Private subscription provider extension moving to the private provider repo."
     },
     {
       "glob": "runtime/extensions/google-gemini-cli/**",
-      "reason": "Private subscription provider extension moving to private provider repo under D-1205 / N2."
+      "reason": "Private subscription provider extension moving to the private provider repo."
     }
   ],
   "rules": [

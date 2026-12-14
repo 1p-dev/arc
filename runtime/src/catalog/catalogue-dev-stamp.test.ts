@@ -1,7 +1,7 @@
 /**
  * A dev build stamped on main (`<base>-dev.<UTC>.<sha>`) satisfies every
  * catalogue floor, whereas an off-main dev build (`<base>-dev.<UTC>+<sha>`)
- * is compared by its base version number (T-3b8e6c1d4f27).
+ * is compared by its base version number.
  *
  * Host-side stamp computation tests for the bare-metal deploy script live in
  * the private deploy companion repository.
