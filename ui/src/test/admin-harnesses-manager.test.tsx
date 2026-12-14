@@ -284,7 +284,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     );
   });
 
-  it("renders project groups, Isolated store wording, optional seat readouts, and warns ONLY for shared machine-signed-in coders when harnesses.overview.get answers", async () => {
+  it("renders project groups, Isolated store wording, optional seat readouts, and warns for ANY coder shared across multiple projects (D-1214)", async () => {
     const overview: HarnessesOverviewResponse = {
       now: NOW,
       projects: [
@@ -371,10 +371,11 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     );
 
     await screen.findByText("Antigravity Shared");
-    // Only the shared machine-signed-in coder gets the warning, NOT the shared endpoint coder.
-    expect(container.querySelector('[data-tab-warning-count="1"]')).not.toBeNull();
+    // Per D-1214 (1p and Local don't share coders): ANY coder in multiple projects warns (both endpoint and machine-signed-in).
+    expect(container.querySelector('[data-tab-warning-count="2"]')).not.toBeNull();
     expect(container.querySelector('[data-coder-warning="agy-shared"]')).not.toBeNull();
-    expect(container.querySelector('[data-coder-warning="coder-shared-ep"]')).toBeNull();
+    expect(container.querySelector('[data-coder-warning="coder-shared-ep"]')).not.toBeNull();
+    expect(container.querySelector('[data-coder-warning="agy-beta"]')).toBeNull();
 
     // Exact wording: "Isolated store" (never "Isolated file store") and "optional limit" / "no limit".
     expect(container.textContent).toContain("Isolated store");
