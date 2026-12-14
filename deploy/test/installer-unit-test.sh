@@ -716,6 +716,120 @@ set -e
 assert_eq "$rc" "1" "restore.sh refuses validly-checksummed partial backup missing player-one-home"
 assert_contains "$out" 'missing required volume "player-one-home"' "crafted partial backup refusal message"
 
+# ============================================================================
+# 6. Latest-release API lookup, unreachable API error, and piped TTY / no-TTY checks
+# ============================================================================
+
+echo "=== 6. Latest-release API lookup and piped TTY / no-TTY checks ==="
+
+# Start a tiny local HTTP server simulating GitHub Releases API + release archive download.
+MOCK_WWW="${WORK_ROOT}/mock-www"
+mkdir -p "${MOCK_WWW}/repos/1p-dev/arc/releases" "${MOCK_WWW}/1p-dev/arc/archive/refs/tags"
+printf '{"tag_name": "v4.1.0"}\n' > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+cp "$TGZ_410" "${MOCK_WWW}/1p-dev/arc/archive/refs/tags/v4.1.0.tar.gz"
+cp "$TGZ_420" "${MOCK_WWW}/1p-dev/arc/archive/refs/tags/v4.2.0.tar.gz"
+
+MOCK_PORT_FILE="${WORK_ROOT}/mock.port"
+python3 - "$MOCK_WWW" "$MOCK_PORT_FILE" <<'PY' &
+import http.server, os, socketserver, sys
+root, port_file = sys.argv[1], sys.argv[2]
+os.chdir(root)
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+httpd = socketserver.TCPServer(("127.0.0.1", 0), QuietHandler)
+with open(port_file, "w") as fh:
+    fh.write(str(httpd.server_address[1]))
+httpd.serve_forever()
+PY
+MOCK_HTTP_PID=$!
+
+cleanup_with_http() {
+  kill "$MOCK_HTTP_PID" >/dev/null 2>&1 || true
+  rm -rf "$WORK_ROOT"
+}
+trap cleanup_with_http EXIT INT TERM
+
+for _ in $(seq 1 30); do
+  [[ -s "$MOCK_PORT_FILE" ]] && break
+  sleep 0.1
+done
+MOCK_PORT="$(cat "$MOCK_PORT_FILE")"
+MOCK_BASE="http://127.0.0.1:${MOCK_PORT}"
+
+# 6a. Latest-release lookup without --version resolves v4.1.0 and pins ARC_VERSION=4.1.0 (never latest)
+API_INST_DIR="${WORK_ROOT}/inst-api-latest"
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --non-interactive --skip-smoke --no-fold --no-voice \
+    --dir "$API_INST_DIR" \
+    --api-base-url "$MOCK_BASE" \
+    --release-base-url "$MOCK_BASE" \
+    --password-file "$PW_FILE" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+assert_contains "$out" "Arc v4.1.0 is running" "piped install without --version resolves latest release from API"
+assert_contains "$(cat "${API_INST_DIR}/.env")" "ARC_VERSION=4.1.0" "latest-release install pins exact ARC_VERSION=4.1.0 in .env"
+assert_not_contains "$(cat "${API_INST_DIR}/.env")" "ARC_VERSION=latest" ".env never contains ARC_VERSION=latest"
+
+# 6b. Re-running piped installer when latest moves to v4.2.0 never overwrites .env and points to upgrade.sh v4.2.0
+printf '{"tag_name": "v4.2.0"}\n' > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --non-interactive --skip-smoke \
+    --dir "$API_INST_DIR" \
+    --api-base-url "$MOCK_BASE" \
+    --release-base-url "$MOCK_BASE" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+assert_contains "$out" "Your existing .env file will not be overwritten." "re-run with newer latest release keeps .env"
+assert_contains "$out" "./upgrade.sh v4.2.0" "re-run points to upgrade.sh with resolved latest version"
+
+# Reset mock latest back to v4.1.0 for TTY tests
+printf '{"tag_name": "v4.1.0"}\n' > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+
+# 6c. Unreachable releases API prints clear error naming --version
+set +e
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --non-interactive --dir "${WORK_ROOT}/inst-unreachable" \
+    --api-base-url "http://127.0.0.1:1" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "unreachable releases API exits 1"
+assert_contains "$out" "Could not check the latest Arc release from GitHub." "unreachable API error header"
+assert_contains "$out" "--version" "unreachable API error names --version"
+
+# 6d. Piped install with NO TTY (setsid detaches controlling terminal) refuses cleanly and points to --non-interactive
+set +e
+out="$(setsid -w env PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --dir "${WORK_ROOT}/inst-notty" --api-base-url "$MOCK_BASE" --release-base-url "$MOCK_BASE" \
+    --skip-smoke < "${DEPLOY_DIR}/install.sh" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "piped install without controlling TTY exits 2"
+assert_contains "$out" "Cannot prompt because no terminal is attached." "piped no-TTY prints clear error"
+assert_contains "$out" "--non-interactive" "piped no-TTY points to --non-interactive"
+
+# 6e. Piped install WITH a real TTY via `script` reads prompts from /dev/tty while stdin is the script
+PIPED_TTY_DIR="${WORK_ROOT}/inst-piped-tty"
+if command -v script >/dev/null 2>&1; then
+  tty_driver_cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${ARCONLY_BIN}:$PATH' STUB_DOCKER_STATE='${ARCONLY_STATE}' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --api-base-url '${MOCK_BASE}' --release-base-url '${MOCK_BASE}' --skip-smoke"
+  # Feed interactive prompt answers into script's PTY with short pauses so read -rs on /dev/tty receives each line cleanly.
+  out="$({
+    sleep 0.4; printf '%s\n' "$PIPED_TTY_DIR"
+    sleep 0.6; printf 'bob\n'
+    sleep 0.3; printf 'tty-secret-99\n'
+    sleep 0.3; printf 'tty-secret-99\n'
+    sleep 0.3; printf 'http://localhost:8080\n'
+    sleep 0.3; printf 'n\n'
+    sleep 0.3; printf 'n\n'
+  } | script -qec "$tty_driver_cmd" /dev/null 2>&1)"
+  assert_contains "$out" "Arc v4.1.0 is running at: http://localhost:8080" "piped install with real TTY (script) completes interactively"
+  assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "ARC_VERSION=4.1.0" "piped TTY install pins ARC_VERSION=4.1.0"
+  assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_USERNAME=bob" "piped TTY install captures username from /dev/tty"
+  assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_PASSWORD=tty-secret-99" "piped TTY install captures hidden password from /dev/tty"
+else
+  fail "script command not available to test piped TTY install"
+fi
+
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
 if (( FAIL > 0 )); then

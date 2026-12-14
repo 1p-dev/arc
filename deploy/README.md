@@ -12,19 +12,17 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 ## One-line install (recommended)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/1p-dev/arc/v4.1.0/deploy/install.sh | bash
+curl -fsSL https://1p.dev/install | bash
 ```
 
-Replace `v4.1.0` with the release tag you want from the [Releases](https://github.com/1p-dev/arc/releases) page.
+The installer fetches the latest release, checks memory and disk space, offers to set up Docker if it is missing, downloads only `deploy/` for that release into `~/arc`, writes a pinned `.env` with generated secrets (never `latest`), starts the stack, and runs `./smoke-check.sh`. It sends no telemetry.
 
-The installer checks memory and disk space, offers to set up Docker if it is missing, fetches only `deploy/` for that release into `~/arc`, writes a pinned `.env` with generated secrets, starts the stack, and runs `./smoke-check.sh`. It sends no telemetry.
+Re-running the installer will never overwrite an existing `.env`; it offers to run `./upgrade.sh` for the latest release instead.
 
-Re-running the installer will never overwrite an existing `.env`; it offers to run `./upgrade.sh` instead.
-
-For unattended installs, pass flags directly to the script (run `install.sh --help` for the full list):
+To install a specific release or run unattended, pass flags directly to the script (run `install.sh --help` for the full list):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/1p-dev/arc/v4.1.0/deploy/install.sh | bash -s -- \
+curl -fsSL https://1p.dev/install | bash -s -- \
   --non-interactive --install-docker --username admin --password-file /path/to/password \
   --url https://arc.example.com --with-fold --no-voice
 ```

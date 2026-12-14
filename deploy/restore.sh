@@ -158,7 +158,7 @@ prompt_confirm_no_default() {
   local reply=""
   if [[ -t 0 ]]; then
     read -r -p "$prompt" reply
-  elif [[ -r /dev/tty && -w /dev/tty ]]; then
+  elif ( exec </dev/tty >/dev/tty ) 2>/dev/null; then
     printf '%s' "$prompt" > /dev/tty
     read -r reply < /dev/tty
   else

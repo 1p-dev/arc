@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Self-hosted Arc one-line installer (Linux, macOS, WSL2).
 #
-# Interactive install (pinned release tag):
-#   curl -fsSL https://raw.githubusercontent.com/1p-dev/arc/v4.1.0/deploy/install.sh | bash
+# Interactive install (fetches latest release and pins that exact version in .env):
+#   curl -fsSL https://1p.dev/install | bash
 #
 # Unattended install:
-#   install.sh --non-interactive --version v4.1.0 --password-file /path/to/pw \
+#   curl -fsSL https://1p.dev/install | bash -s -- \
+#     --non-interactive --password-file /path/to/pw \
 #     --url https://arc.example.com --with-fold --no-voice --install-docker
 #
 # Sends no telemetry. Never writes ARC_VERSION=latest. Never overwrites .env.
@@ -24,6 +25,10 @@ MSG_LATEST_REFUSED='Error: "latest" is not allowed. Pass a pinned release versio
   install.sh --version v4.1.0'
 
 MSG_INVALID_VERSION_FMT='Error: invalid version "%s". Pass a release version such as v4.1.0 or 4.1.0.'
+
+MSG_RELEASE_LOOKUP_FAILED='Could not check the latest Arc release from GitHub.
+Check your internet connection, or pass a specific version with --version, for example:
+  curl -fsSL https://1p.dev/install | bash -s -- --version v4.1.0'
 
 MSG_PREFLIGHT_RAM_FMT='Memory check failed: found %s GB RAM; Arc requires at least 8 GB.
 To continue anyway, re-run with --force-preflight.'
@@ -124,6 +129,8 @@ Check what happened:
 
 REPO_OWNER="${ARC_REPO_OWNER:-1p-dev}"
 REPO_NAME="${ARC_REPO_NAME:-arc}"
+API_BASE_URL="${ARC_API_BASE_URL:-https://api.github.com}"
+RELEASE_BASE_URL="${ARC_RELEASE_BASE_URL:-https://github.com}"
 DEFAULT_INSTALL_DIR="${HOME}/arc"
 MIN_RAM_MIB=7500
 MIN_DISK_GIB=15
@@ -157,6 +164,8 @@ OPT_FORCE_PREFLIGHT=0
 OPT_DRY_RUN=0
 OPT_OS_OVERRIDE=""
 OPT_TARBALL_URL=""
+OPT_API_BASE_URL=""
+OPT_RELEASE_BASE_URL=""
 
 USE_SUDO_DOCKER=0
 TMP_WORK_DIR=""
@@ -201,7 +210,9 @@ Options:
   --force-preflight         Continue despite low RAM or disk warning
   --dry-run                 Print steps without changing the system
   --os <os>                 Override OS detection for --dry-run (linux|macos|wsl2|windows)
-  --tarball-url <url>       Override release tarball URL (for staging or tests)
+  --api-base-url <url>      Override GitHub API base URL for latest-release lookup (staging/tests)
+  --release-base-url <url>  Override release archive base URL (staging/tests)
+  --tarball-url <url>       Override release tarball URL (staging/tests)
   -h, --help                Show this help
 EOF
 }
@@ -306,7 +317,7 @@ can_prompt() {
   if [[ -t 0 ]]; then
     return 0
   fi
-  if [[ -r /dev/tty && -w /dev/tty ]]; then
+  if ( exec </dev/tty >/dev/tty ) 2>/dev/null; then
     return 0
   fi
   return 1
@@ -757,7 +768,9 @@ ensure_docker() {
 # ============================================================================
 
 resolve_latest_github_release() {
-  local api_url="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest"
+  local api_base="${OPT_API_BASE_URL:-$API_BASE_URL}"
+  api_base="${api_base%/}"
+  local api_url="${api_base}/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest"
   local json tag
   json="$(curl -fsSL --max-time 15 -H 'Accept: application/vnd.github+json' "$api_url" 2>/dev/null || true)"
   tag="$(printf '%s' "$json" | awk -F'"' '/"tag_name"/ && !found { for (i=1; i<NF; i++) if ($i == "tag_name") { print $(i+2); found=1; break } }')"
@@ -776,21 +789,21 @@ resolve_target_version() {
     normalize_version "$ARC_VERSION"
     return 0
   fi
-  if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/versions.env" ]]; then
-    local local_ver
-    local_ver="$(read_env_value "${SCRIPT_DIR}/versions.env" "ARC_VERSION" || true)"
-    if [[ -n "$local_ver" ]]; then
-      normalize_version "$local_ver"
-      return 0
-    fi
-  fi
-  if (( OPT_DRY_RUN == 1 )); then
-    printf '4.1.0'
-    return 0
-  fi
   if [[ -n "$OPT_TARBALL_URL" ]]; then
     # Version will be read from extracted versions.env after download.
     printf ''
+    return 0
+  fi
+  if (( OPT_DRY_RUN == 1 )) && [[ -z "$OPT_API_BASE_URL" && -z "${ARC_API_BASE_URL:-}" ]]; then
+    if [[ -n "$SCRIPT_DIR" && -f "${SCRIPT_DIR}/versions.env" ]]; then
+      local local_ver
+      local_ver="$(read_env_value "${SCRIPT_DIR}/versions.env" "ARC_VERSION" || true)"
+      if [[ -n "$local_ver" ]]; then
+        normalize_version "$local_ver"
+        return 0
+      fi
+    fi
+    printf '4.1.0'
     return 0
   fi
   local resolved
@@ -798,7 +811,7 @@ resolve_target_version() {
     printf '%s' "$resolved"
     return 0
   fi
-  die 'Could not determine release version. Pass --version <ver> (for example --version v4.1.0).' 2
+  die "$MSG_RELEASE_LOOKUP_FAILED" 1
 }
 
 fetch_deploy_files() {
@@ -806,7 +819,9 @@ fetch_deploy_files() {
   local install_dir="$2"
   local tarball_url="$OPT_TARBALL_URL"
   if [[ -z "$tarball_url" ]]; then
-    tarball_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/refs/tags/v${version}.tar.gz"
+    local rel_base="${OPT_RELEASE_BASE_URL:-$RELEASE_BASE_URL}"
+    rel_base="${rel_base%/}"
+    tarball_url="${rel_base}/${REPO_OWNER}/${REPO_NAME}/archive/refs/tags/v${version}.tar.gz"
   fi
 
   if (( OPT_DRY_RUN == 1 )); then
@@ -1075,6 +1090,16 @@ parse_args() {
         OPT_OS_OVERRIDE="$2"
         shift 2
         ;;
+      --api-base-url)
+        [[ $# -ge 2 ]] || die "Missing value for --api-base-url" 2
+        OPT_API_BASE_URL="$2"
+        shift 2
+        ;;
+      --release-base-url)
+        [[ $# -ge 2 ]] || die "Missing value for --release-base-url" 2
+        OPT_RELEASE_BASE_URL="$2"
+        shift 2
+        ;;
       --tarball-url)
         [[ $# -ge 2 ]] || die "Missing value for --tarball-url" 2
         OPT_TARBALL_URL="$2"
@@ -1185,6 +1210,13 @@ main() {
 
   if (( OPT_UPGRADE == 1 )); then
     die "No existing Arc installation found in ${install_dir} (missing .env)." 1
+  fi
+
+  # Fail fast before touching disk or Docker if no terminal is attached and no password was given.
+  if ! can_prompt && [[ -z "$OPT_PASSWORD" && -z "$OPT_PASSWORD_FILE" && -z "${PLAYER_ONE_SEED_PASSWORD:-}" ]]; then
+    if ! (( OPT_DRY_RUN == 1 && OPT_NON_INTERACTIVE == 1 )); then
+      die "$MSG_NO_TTY" 2
+    fi
   fi
 
   # 5. Preflight checks (RAM, disk, tools) before installing Docker or downloading.

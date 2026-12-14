@@ -267,7 +267,7 @@ semver_cmp() {
 
 prompt_backup_yes_default() {
   local prompt="$1"
-  if [[ ! -t 0 ]] && [[ ! -r /dev/tty || ! -w /dev/tty ]]; then
+  if [[ ! -t 0 ]] && ! ( exec </dev/tty >/dev/tty ) 2>/dev/null; then
     # Non-interactive with neither --backup nor --no-backup: safe default is back up.
     return 0
   fi

@@ -19,10 +19,10 @@
 Install Arc (with optional Fold Community memory) on Linux, macOS, or Windows (WSL2) with one command:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/1p-dev/arc/v4.1.0/deploy/install.sh | bash
+curl -fsSL https://1p.dev/install | bash
 ```
 
-Replace `v4.1.0` with the latest tag on the [Releases](https://github.com/1p-dev/arc/releases) page. The installer pins that exact version and never follows `latest`.
+The installer fetches the latest release at install time and pins that exact version in `.env` (it never tracks `latest`).
 
 What it does:
 

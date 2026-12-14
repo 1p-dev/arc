@@ -145,13 +145,18 @@ describe("one-line installer, upgrade, and restore scripts", () => {
 
   it("leads root README with the one-line installer and keeps manual steps in deploy/README.md", () => {
     const rootReadme = read("README.md");
-    expect(rootReadme).toContain("deploy/install.sh");
+    expect(rootReadme).toContain("curl -fsSL https://1p.dev/install | bash");
     expect(rootReadme).toContain("./upgrade.sh");
+    expect(rootReadme).not.toContain("raw.githubusercontent.com/1p-dev/arc");
+    expect(rootReadme).not.toContain("Replace `v4.1.0`");
 
     const deployReadme = read("deploy/README.md");
     expect(deployReadme).toContain("## One-line install (recommended)");
+    expect(deployReadme).toContain("curl -fsSL https://1p.dev/install | bash");
     expect(deployReadme).toContain("## Five-step quick start (manual)");
     expect(deployReadme).toContain("Database changes only go forward; going back needs this backup.");
+    expect(deployReadme).not.toContain("raw.githubusercontent.com/1p-dev/arc");
+    expect(deployReadme).not.toContain("Replace `v4.1.0`");
     // Fold Community is multi-arch, so the old Apple Silicon amd64 workaround is gone.
     expect(deployReadme).not.toContain("DOCKER_DEFAULT_PLATFORM=linux/amd64");
   });

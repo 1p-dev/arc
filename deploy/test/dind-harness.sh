@@ -62,8 +62,8 @@ run_outer_dind() {
     sleep 1
   done
 
-  echo "Installing bash, curl, openssl, tar, python3 inside DinD container..."
-  docker exec "$DIND_CONTAINER" apk add --no-cache bash curl openssl tar coreutils python3 >/dev/null
+  echo "Installing bash, curl, openssl, tar, util-linux, python3 inside DinD container..."
+  docker exec "$DIND_CONTAINER" apk add --no-cache bash curl openssl tar coreutils util-linux python3 >/dev/null
 
   echo "Running installer/upgrade/restore harness inside DinD..."
   docker exec "$DIND_CONTAINER" bash /repo/deploy/test/dind-harness.sh --in-daemon
@@ -273,8 +273,12 @@ run_in_daemon() {
   local work
   work="$(mktemp -d)"
   local install_dir="${work}/arc-install"
+  local mock_http_pid=""
 
   cleanup_inner() {
+    if [[ -n "${mock_http_pid:-}" ]]; then
+      kill "$mock_http_pid" >/dev/null 2>&1 || true
+    fi
     if [[ -f "${install_dir}/docker-compose.yml" ]]; then
       (
         cd "$install_dir" || exit 0
@@ -324,7 +328,65 @@ EOF
   make_dind_tarball "4.1.0" "0.6.3" "${work}/v4.1.0.tar.gz" "${work}/stage-410"
   make_dind_tarball "4.2.0" "0.6.4" "${work}/v4.2.0.tar.gz" "${work}/stage-420"
 
-  echo "=== [DinD 2/5] Fresh install v4.1.0 (with Docker absent simulated -> installed, then live start + smoke-check) ==="
+  # Serve mock GitHub Releases API + release archive URLs locally inside DinD (for --api-base-url / --release-base-url).
+  local mock_www="${work}/mock-www"
+  mkdir -p "${mock_www}/repos/1p-dev/arc/releases" "${mock_www}/1p-dev/arc/archive/refs/tags"
+  printf '{"tag_name": "v4.1.0"}\n' > "${mock_www}/repos/1p-dev/arc/releases/latest"
+  cp "${work}/v4.1.0.tar.gz" "${mock_www}/1p-dev/arc/archive/refs/tags/v4.1.0.tar.gz"
+  cp "${work}/v4.2.0.tar.gz" "${mock_www}/1p-dev/arc/archive/refs/tags/v4.2.0.tar.gz"
+  local mock_port_file="${work}/mock.port"
+  python3 - "$mock_www" "$mock_port_file" <<'PY' &
+import http.server, os, socketserver, sys
+root, port_file = sys.argv[1], sys.argv[2]
+os.chdir(root)
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+httpd = socketserver.TCPServer(("127.0.0.1", 0), QuietHandler)
+with open(port_file, "w") as fh:
+    fh.write(str(httpd.server_address[1]))
+httpd.serve_forever()
+PY
+  mock_http_pid=$!
+  for _ in $(seq 1 30); do
+    [[ -s "$mock_port_file" ]] && break
+    sleep 0.1
+  done
+  local mock_port mock_base
+  mock_port="$(cat "$mock_port_file")"
+  mock_base="http://127.0.0.1:${mock_port}"
+
+  echo "=== [DinD 2/6] Piped install checks: no-TTY refusal and real TTY (script) prompt flow ==="
+  # 2a. Piped with no controlling TTY must exit 2 and point to --non-interactive.
+  set +e
+  local no_tty_out no_tty_rc
+  no_tty_out="$(setsid -w env PATH="${wrap_bin}:$PATH" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- --dir "${work}/arc-notty" --api-base-url "$mock_base" --release-base-url "$mock_base" --skip-smoke < "${DEPLOY_DIR}/install.sh" 2>&1)"
+  no_tty_rc=$?
+  set -e
+  [[ "$no_tty_rc" == "2" ]] || { echo "FATAL: piped no-TTY expected rc 2, got $no_tty_rc ($no_tty_out)" >&2; exit 1; }
+  grep -Fq -- "--non-interactive" <<< "$no_tty_out" || { echo "FATAL: piped no-TTY missing --non-interactive hint" >&2; exit 1; }
+
+  # 2b. Piped WITH a real TTY via `script` reads prompts from /dev/tty and resolves latest v4.1.0 from mock API.
+  local tty_dir="${work}/arc-piped-tty"
+  local tty_cmd="cat '${DEPLOY_DIR}/install.sh' | env PATH='${wrap_bin}:$PATH' ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 bash -s -- --api-base-url '${mock_base}' --release-base-url '${mock_base}' --skip-smoke"
+  {
+    sleep 0.4; printf '%s\n' "$tty_dir"
+    sleep 0.8; printf 'ttyadmin\n'
+    sleep 0.3; printf 'tty-dind-pass\n'
+    sleep 0.3; printf 'tty-dind-pass\n'
+    sleep 0.3; printf 'http://127.0.0.1:18081\n'
+    sleep 0.3; printf 'n\n'
+    sleep 0.3; printf 'n\n'
+  } | script -qec "$tty_cmd" /dev/null
+  grep -Fq "ARC_VERSION=4.1.0" "${tty_dir}/.env" || { echo "FATAL: piped TTY install did not pin ARC_VERSION=4.1.0" >&2; exit 1; }
+  (
+    cd "$tty_dir" || exit 0
+    docker compose down -v >/dev/null 2>&1 || true
+  )
+
+  echo "=== [DinD 3/6] Fresh piped install via latest API (Docker absent simulated -> installed, live start + smoke-check) ==="
   # First simulate Docker absent by hiding docker behind a shim dir that installs wrap_bin/docker on sudo sh get-docker.sh
   local dabs_bin="${work}/dabs-bin"
   mkdir -p "$dabs_bin"
@@ -375,25 +437,28 @@ EOF
   # shellcheck disable=SC2016
   printf 'dind-test-pass$1\n' > "${work}/pw.txt"
   PATH="$filtered_path" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
-    bash "${DEPLOY_DIR}/install.sh" \
+    bash -s -- \
       --non-interactive --install-docker \
       --dir "$install_dir" \
-      --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --api-base-url "$mock_base" \
+      --release-base-url "$mock_base" \
       --username "admin" \
       --password-file "${work}/pw.txt" \
       --url "http://127.0.0.1:18080" \
       --port 18080 \
-      --with-fold --no-voice
+      --with-fold --no-voice < "${DEPLOY_DIR}/install.sh"
 
-  echo "=== [DinD 3/5] Re-run install.sh with Docker present (idempotency check) ==="
+  echo "=== [DinD 4/6] Re-run piped install.sh with Docker present (idempotency check) ==="
   local env_hash_before env_hash_after
   env_hash_before="$(sha256sum "${install_dir}/.env" | awk '{print $1}')"
+  printf '{"tag_name": "v4.2.0"}\n' > "${mock_www}/repos/1p-dev/arc/releases/latest"
   PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
-    bash "${DEPLOY_DIR}/install.sh" \
+    bash -s -- \
       --non-interactive \
       --dir "$install_dir" \
-      --version v4.2.0 \
-      --password "SHOULD-NOT-WRITE"
+      --api-base-url "$mock_base" \
+      --release-base-url "$mock_base" \
+      --password "SHOULD-NOT-WRITE" < "${DEPLOY_DIR}/install.sh"
   env_hash_after="$(sha256sum "${install_dir}/.env" | awk '{print $1}')"
   [[ "$env_hash_before" == "$env_hash_after" ]] || { echo "FATAL: .env changed on re-run" >&2; exit 1; }
 
@@ -402,7 +467,7 @@ EOF
   m_before="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
   [[ "$m_before" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected migrated-to:4.1.0, got $m_before" >&2; exit 1; }
 
-  echo "=== [DinD 4/5] Upgrade v4.1.0 -> v4.2.0 with real backup (stop fold -> qdrant -> rest, exit != 137) ==="
+  echo "=== [DinD 5/6] Upgrade v4.1.0 -> v4.2.0 with real backup (stop fold -> qdrant -> rest, exit != 137) ==="
   PATH="${wrap_bin}:$PATH" ARC_UPGRADE_SKIP_NOTES_API=1 \
     "${install_dir}/upgrade.sh" v4.2.0 --backup --tarball-url "file://${work}/v4.2.0.tar.gz"
 
@@ -414,7 +479,7 @@ EOF
   [[ "$m_after" == "migrated-to:4.2.0" ]] || { echo "FATAL: expected migrated-to:4.2.0, got $m_after" >&2; exit 1; }
   [[ "$fold_after" == "0.6.4" ]] || { echo "FATAL: expected fold 0.6.4, got $fold_after" >&2; exit 1; }
 
-  echo "=== [DinD 5/5] Downgrade refusal + full restore back to v4.1.0 ==="
+  echo "=== [DinD 6/6] Downgrade refusal + full restore back to v4.1.0 ==="
   if PATH="${wrap_bin}:$PATH" "${install_dir}/upgrade.sh" v4.1.0 >/dev/null 2>&1; then
     echo "FATAL: downgrade without --restore should have failed" >&2
     exit 1
