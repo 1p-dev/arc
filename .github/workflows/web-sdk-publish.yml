@@ -4,7 +4,6 @@
 # so there is no npm token anywhere, and every release carries provenance
 # (a signed record of the commit and workflow that built it). The package's
 # trusted publisher on npmjs.com must name this file: web-sdk-publish.yml.
-# How to release: dev-skills/web-sdk/SKILL.md.
 
 name: web-sdk-publish
 
@@ -34,6 +33,9 @@ jobs:
         working-directory: packages/web-sdk
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release_on_main.outputs.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:

@@ -1,11 +1,8 @@
 name: UI (Build)
 
-# Runs on a release tag or by hand, never on a push to main: CI does not test
-# every commit (operator, 2026-10-16). UI changes are verified locally before
-# they land (AGENTS.md "Test runs"), and the image, with the tenant's framing
-# policy (ui/nginx/), is built and smoke-tested on every release tag. To check
-# the image between releases, dispatch this with no `tag` (build and verify
-# without publishing).
+# Public multi-arch UI image build (linux/amd64 + linux/arm64) on
+# GitHub-hosted runners. Each arch builds and runs the live nginx framing and
+# world-readable checks natively before publishing its digest.
 on:
   push:
     tags:
@@ -14,79 +11,52 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Commit, branch or tag to build (default: the ref this was dispatched on)'
+        description: 'Commit, branch or tag to build (default: the tag above if it exists, otherwise the ref this was dispatched on)'
         required: false
+        default: ''
       tag:
         description: 'Image tag to publish (e.g. v1.0.0 or v1.0.0-dev). Leave empty to build and verify without publishing.'
         required: false
-      runner:
-        description: 'Where the image is built: runner-host (our runners, the default) or hosted (GitHub-hosted, only where the box cannot)'
-        type: choice
-        default: 'runner-host'
-        options: ['runner-host', 'hosted']
+        default: ''
 
 concurrency:
   group: ui-build-${{ github.ref }}
-  # Never cancel a release build; superseding a main build is fine.
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   REGISTRY: ghcr.io
-  # Pinned, not github.repository: the platform, Helm and k8s manifests pull this exact path, so a repository rename must not move it.
-  IMAGE_NAME: 1p-dev/1p/ui
 
 jobs:
-  # A tag whose commit is not on main fails here, before anything is built.
+  # Inline release gate (no repo script executed from the checked commit).
+  # Fetches only refs/heads/* and refs/tags/* (never refs/pull/*), disables
+  # partial-clone lazy fetch, verifies the commit is reachable from an in-repo
+  # branch or tag, and requires main ancestry whenever publishing.
   release_on_main:
-    uses: ./.github/workflows/release-on-main.yml
-    # A hosted dispatch checks on hosted too, so it never waits on the box.
-    with:
-      runner: ${{ inputs.runner || 'runner-host' }}
-
-  build-and-push:
-    needs: [release_on_main]
-    # Docker builds on the build box's KVM slot (runner-host); the push uses
-    # only this job's GITHUB_TOKEN, which ends with the job (Frank, 27 Nov 2026:
-    # Linux builds off GitHub-hosted runners).
-    # A dispatch with runner: hosted builds on GitHub's ubuntu-24.04 instead, for
-    # when the box or the NAS minter cannot serve (A-1128-08); tag pushes stay on
-    # the box whatever the input says.
-    # On our build box: if this workflow ever gains a pull_request trigger, this job needs the own-branch guard (if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository).
-    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('["self-hosted", "runner-host"]') }}
+    name: verify release commit is on main
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
-      packages: write
-    # For ui-assets-cdn below: whether this run published, and the image it pushed.
     outputs:
-      publish: ${{ steps.version.outputs.publish }}
-      digest: ${{ steps.push.outputs.digest }}
-
+      sha: ${{ steps.gate.outputs.sha }}
+      publish: ${{ steps.gate.outputs.publish }}
+      version: ${{ steps.gate.outputs.version }}
+      stable: ${{ steps.gate.outputs.stable }}
+      image_name: ${{ steps.gate.outputs.image_name }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          # github.sha, not github.ref: on a push the ref is a branch name, so
-          # a commit landing mid-run would be built and published under the
-          # tag of the commit that triggered this. The dispatch input is how
-          # an arbitrary sha gets built.
-          ref: ${{ github.event.inputs.ref || github.sha }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      # The tag input through the environment, never pasted into the script:
-      # a dispatch's input is text a script would otherwise run.
-      - name: Resolve version tag
-        id: version
+      - name: Resolve commit and enforce main ancestry
+        id: gate
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
           INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_REF: ${{ github.event.inputs.ref }}
         run: |
-          TAG="$INPUT_TAG"
+          set -euo pipefail
+          TAG="${INPUT_TAG:-}"
           if [[ -z "$TAG" && "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="$GITHUB_REF_NAME"
           fi
-          # Publish only for a real release tag. A push to main, or a dispatch
-          # with no tag, builds and verifies and stops there.
           if [[ -n "$TAG" ]]; then
             PUBLISH=true
           else
@@ -98,35 +68,112 @@ jobs:
             *-*) STABLE=false ;;
             *)   STABLE=true ;;
           esac
+          IMAGE_NAME="$(printf '%s/ui' "$REPO" | tr '[:upper:]' '[:lower:]')"
+
+          WORKDIR="$(mktemp -d)"
+          trap 'rm -rf "$WORKDIR"' EXIT
+          git init --bare -q "$WORKDIR"
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.${SERVER_URL}/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            git -C "$WORKDIR" fetch -q --filter=blob:none --no-tags "${SERVER_URL}/${REPO}.git" \
+              '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+
+          TARGET_SHA=""
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            TARGET_REF="$GITHUB_SHA"
+          elif [[ -n "${INPUT_REF:-}" ]]; then
+            TARGET_REF="$INPUT_REF"
+          elif [[ -n "${INPUT_TAG:-}" ]]; then
+            case "$INPUT_TAG" in
+              -*|*..*)
+                echo "::error::refusing invalid tag: '$INPUT_TAG'" >&2
+                exit 1
+                ;;
+            esac
+            if RESOLVED_TAG="$(GIT_NO_LAZY_FETCH=1 git -C "$WORKDIR" rev-parse --verify --quiet "refs/tags/${INPUT_TAG}^{commit}" 2>/dev/null)"; then
+              TARGET_SHA="$RESOLVED_TAG"
+            else
+              echo "Tag '${INPUT_TAG}' does not exist in git; falling back to dispatched commit ${GITHUB_SHA}."
+              TARGET_REF="$GITHUB_SHA"
+            fi
+          else
+            TARGET_REF="$GITHUB_SHA"
+          fi
+
+          if [[ -z "$TARGET_SHA" ]]; then
+            case "$TARGET_REF" in
+              ""|-*|*..*)
+                echo "::error::refusing invalid target ref: '$TARGET_REF'" >&2
+                exit 1
+                ;;
+            esac
+            TARGET_SHA="$(GIT_NO_LAZY_FETCH=1 git -C "$WORKDIR" rev-parse --verify "${TARGET_REF}^{commit}")"
+          fi
+          if ! [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::resolved target is not a commit SHA: '$TARGET_SHA'" >&2
+            exit 1
+          fi
+          if [[ -z "$(GIT_NO_LAZY_FETCH=1 git -C "$WORKDIR" for-each-ref --contains="$TARGET_SHA" refs/heads refs/tags)" ]]; then
+            echo "::error::refusing ${TARGET_SHA}: commit is not reachable from refs/heads/* or refs/tags/*" >&2
+            exit 1
+          fi
+
+          if [[ "$PUBLISH" == "true" ]]; then
+            if ! git -C "$WORKDIR" show-ref --verify --quiet refs/heads/main; then
+              echo "::error::refs/heads/main is missing; refusing to publish" >&2
+              exit 1
+            fi
+            if ! GIT_NO_LAZY_FETCH=1 git -C "$WORKDIR" merge-base --is-ancestor "$TARGET_SHA" refs/heads/main; then
+              echo "::error::refusing to publish ${TARGET_SHA}: commit is not an ancestor of main" >&2
+              exit 1
+            fi
+          fi
+
           {
+            echo "sha=${TARGET_SHA}"
+            echo "publish=${PUBLISH}"
             echo "version=${VERSION:-0.0.0}"
-            echo "stable=$STABLE"
-            echo "publish=$PUBLISH"
+            echo "stable=${STABLE}"
+            echo "image_name=${IMAGE_NAME}"
           } >> "$GITHUB_OUTPUT"
 
-      # Build into the runner's Docker first and prove the image, THEN publish.
-      # The verification below is the only thing that runs a real nginx against
-      # ui/nginx/: the dev sandbox has no Docker, and no unit test can settle
-      # what nginx does with an `include` or an empty header value.
+  build-amd64:
+    name: build and verify UI (linux/amd64)
+    needs: [release_on_main]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release_on_main.outputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Build image for verification
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile.ui
+          platforms: linux/amd64
           load: true
           push: false
           tags: player-one-ui:ci
           build-args: |
-            BUILD_VERSION=${{ steps.version.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            BUILD_VERSION=${{ needs.release_on_main.outputs.version }}
+          cache-from: type=gha,scope=ui-amd64
+          cache-to: type=gha,mode=max,scope=ui-amd64
 
       - name: Verify the framing headers against a running nginx
         run: bash scripts/ci/ui-image-framing-smoke.sh player-one-ui:ci
 
-      # nginx's workers run as user nginx, so a file not readable by others, or
-      # a folder not searchable, is a 403 in the pod. 4.0.41 shipped all of
-      # ui/public at 0600 from a checkout made under umask 077 (28 Nov 2026).
       - name: Verify every served file is world-readable
         run: |
           unreadable="$(docker run --rm --entrypoint sh player-one-ui:ci -c 'find /usr/share/nginx/html ! -perm -0004; find /usr/share/nginx/html -type d ! -perm -0001')"
@@ -138,74 +185,106 @@ jobs:
           echo "every file under /usr/share/nginx/html is world-readable"
 
       - name: Log in to Container Registry
-        if: steps.version.outputs.publish == 'true'
+        if: needs.release_on_main.outputs.publish == 'true'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata
-        id: meta
-        if: steps.version.outputs.publish == 'true'
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=semver,pattern={{version}},value=v${{ steps.version.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ steps.version.outputs.version }}
-            type=semver,pattern={{major}},value=v${{ steps.version.outputs.version }}
-            type=raw,value=latest,enable=${{ steps.version.outputs.stable == 'true' }}
-
-      # Same context, same Dockerfile, same cache as the build above, so this
-      # is a cache hit that pushes the layers the verification just passed.
-      - name: Build and push Docker image
+      - name: Push linux/amd64 image by digest
         id: push
-        if: steps.version.outputs.publish == 'true'
-        uses: docker/build-push-action@v5
+        if: needs.release_on_main.outputs.publish == 'true'
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile.ui
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          platforms: linux/amd64
+          push: false
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }},push-by-digest=true,name-canonical=true,push=true
           build-args: |
-            BUILD_VERSION=${{ steps.version.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            BUILD_VERSION=${{ needs.release_on_main.outputs.version }}
+          cache-from: type=gha,scope=ui-amd64
 
-  # Player One's CDN for the UI's /assets/ (docs/technical/operate/ui-asset-origin.md,
-  # "Player One's CDN"): the files of the image build-and-push just published,
-  # by its digest, into the bucket(s) in UI_ASSETS_BUCKET. It only adds.
-  # Its own job on GitHub's ubuntu-24.04, never on the build box: the R2 write
-  # key is a publishing credential, and the box carries none (Ops' rule; Mai,
-  # under Frank's word, 30 Nov 2026), the same split as the Vault build. Only
-  # this job is given the R2 secrets; runtime/src/scripts/ci-workflow-runners.test.ts
-  # names it and refuses them on any other job.
-  # continue-on-error: a failed copy leaves the release published and green,
-  # since the UI serves its own files until the CDN has them ("The check" in the
-  # doc above), and ui-assets-backfill.yml copies the tag again. Without its
-  # settings the script warns and exits 0.
-  # Off until the repository variable UI_ASSETS_CDN_HOSTED is 'true': Ops sets it
-  # on Frank's yes to the hosted minutes. Unset, no tag or dispatch runs it.
-  ui-assets-cdn:
-    needs: [build-and-push]
-    if: needs.build-and-push.outputs.publish == 'true' && vars.UI_ASSETS_CDN_HOSTED == 'true'
-    runs-on: ubuntu-24.04
-    continue-on-error: true
-    timeout-minutes: 30
+  build-arm64:
+    name: build and verify UI (linux/arm64)
+    needs: [release_on_main]
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
-      packages: read
-
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
-      # The workflow's own commit, not the dispatch's ref input: the job that
-      # holds the key runs only the script this workflow file came with.
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.release_on_main.outputs.sha }}
           persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image for verification
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.ui
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: player-one-ui:ci
+          build-args: |
+            BUILD_VERSION=${{ needs.release_on_main.outputs.version }}
+          cache-from: type=gha,scope=ui-arm64
+          cache-to: type=gha,mode=max,scope=ui-arm64
+
+      - name: Verify the framing headers against a running nginx
+        run: bash scripts/ci/ui-image-framing-smoke.sh player-one-ui:ci
+
+      - name: Verify every served file is world-readable
+        run: |
+          unreadable="$(docker run --rm --entrypoint sh player-one-ui:ci -c 'find /usr/share/nginx/html ! -perm -0004; find /usr/share/nginx/html -type d ! -perm -0001')"
+          if [ -n "$unreadable" ]; then
+            echo "::error::served files nginx cannot read (need o+r, folders o+x):"
+            echo "$unreadable"
+            exit 1
+          fi
+          echo "every file under /usr/share/nginx/html is world-readable"
+
+      - name: Log in to Container Registry
+        if: needs.release_on_main.outputs.publish == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push linux/arm64 image by digest
+        id: push
+        if: needs.release_on_main.outputs.publish == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.ui
+          platforms: linux/arm64
+          push: false
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }},push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            BUILD_VERSION=${{ needs.release_on_main.outputs.version }}
+          cache-from: type=gha,scope=ui-arm64
+
+  merge:
+    name: publish multi-arch UI manifest
+    needs: [release_on_main, build-amd64, build-arm64]
+    if: needs.release_on_main.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
       - name: Log in to Container Registry
         uses: docker/login-action@v3
@@ -214,17 +293,36 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Copy the UI assets to the CDN
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}
+          tags: |
+            type=semver,pattern={{version}},value=v${{ needs.release_on_main.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.release_on_main.outputs.version }}
+            type=semver,pattern={{major}},value=v${{ needs.release_on_main.outputs.version }}
+            type=raw,value=latest,enable=${{ needs.release_on_main.outputs.stable == 'true' }}
+
+      - name: Create multi-arch manifest list
         env:
-          UI_ASSETS_BUCKET: ${{ vars.UI_ASSETS_BUCKET }}
-          UI_ASSETS_R2_ENDPOINT: ${{ vars.UI_ASSETS_R2_ENDPOINT }}
-          UI_ASSETS_R2_ACCESS_KEY_ID: ${{ secrets.UI_ASSETS_R2_ACCESS_KEY_ID }}
-          UI_ASSETS_R2_SECRET_ACCESS_KEY: ${{ secrets.UI_ASSETS_R2_SECRET_ACCESS_KEY }}
-          DIGEST: ${{ needs.build-and-push.outputs.digest }}
+          IMAGE: ${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          AMD64_DIGEST: ${{ needs.build-amd64.outputs.digest }}
+          ARM64_DIGEST: ${{ needs.build-arm64.outputs.digest }}
         run: |
           set -euo pipefail
-          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::build-and-push gave no image digest: '$DIGEST'"
-            exit 1
-          fi
-          bash scripts/ci/ui-assets-to-cdn.sh "${REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+          tag_args=()
+          first_tag=""
+          while IFS= read -r t; do
+            if [ -n "$t" ]; then
+              tag_args+=(-t "$t")
+              if [ -z "$first_tag" ]; then
+                first_tag="$t"
+              fi
+            fi
+          done <<< "$TAGS"
+          docker buildx imagetools create "${tag_args[@]}" \
+            "${IMAGE}@${AMD64_DIGEST}" \
+            "${IMAGE}@${ARM64_DIGEST}"
+          docker buildx imagetools inspect "$first_tag"
