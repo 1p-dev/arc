@@ -105,6 +105,7 @@ RUN npm run build && chmod -R a+rX dist
 # NGINX_TAG / NGX_BROTLI_SHA are global ARGs (see top of file).
 # ============================================
 FROM nginx:${NGINX_TAG} AS nginx-brotli-builder
+ARG TARGETARCH
 ARG NGX_BROTLI_SHA
 RUN set -eux; \
     apk add --no-cache --virtual .brotli-build-deps \
@@ -122,9 +123,14 @@ RUN set -eux; \
     # links cleanly. (ngx_brotli's build path expects these to exist.) \
     cd deps/brotli; \
     mkdir out && cd out; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) BROTLI_ARCH_FLAGS="-m64 -march=x86-64 -mtune=generic" ;; \
+      arm64) BROTLI_ARCH_FLAGS="-march=armv8-a -mtune=generic" ;; \
+      *) BROTLI_ARCH_FLAGS="" ;; \
+    esac; \
     cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-          -DCMAKE_C_FLAGS="-Ofast -m64 -march=x86-64 -mtune=generic -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
-          -DCMAKE_CXX_FLAGS="-Ofast -m64 -march=x86-64 -mtune=generic -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
+          -DCMAKE_C_FLAGS="-Ofast ${BROTLI_ARCH_FLAGS} -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
+          -DCMAKE_CXX_FLAGS="-Ofast ${BROTLI_ARCH_FLAGS} -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
           ..; \
     cmake --build . --config Release --target brotlienc brotlidec brotlicommon -j"$(nproc)"; \
     # Now configure nginx with the SAME args its upstream Dockerfile used \

@@ -40,8 +40,10 @@ describe("image workflows pin their ghcr path", () => {
     });
   }
 
-  it("the Dockerfile pulls the vault-bin image from the path the workflow pushes to", () => {
-    expect(read("Dockerfile")).toContain("FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA}");
+  it("the Dockerfile builds the vault broker in-tree without pulling the private vault-bin image", () => {
+    const dockerfile = read("Dockerfile");
+    expect(dockerfile).toContain("FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS player-one-vault-bin");
+    expect(dockerfile).not.toContain("FROM ghcr.io/1p-dev/1p/vault-bin:");
   });
 });
 
