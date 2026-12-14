@@ -31,6 +31,7 @@ import {
   findClientMessageInTranscriptTail,
   findIdempotentEntryInTranscriptTail,
 } from "../../sessions/transcript-idempotency.js";
+import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
 import { isChatStopCommandText } from "../chat-abort.js";
 import {
@@ -52,6 +53,7 @@ import {
   validateChatQueueRemoveParams,
   validateChatQueueReorderParams,
   validateChatQueueResumeParams,
+  validateSessionsPatchParams,
 } from "../protocol/index.js";
 import { A2A_HOSTED_OWNER_PROVENANCE } from "../session-input-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
@@ -65,6 +67,7 @@ import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 import { resolveTranscriptPath } from "./chat-transcript-append.js";
 import { abortSessionRunsForComposerStop } from "./chat.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
+import { rejectUnregisteredAgentSession, rejectWebchatSessionMutation } from "./session-mutation-guards.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 export const COMPOSER_QUEUE_DUPLICATE_REASON = "duplicate_message_id";
@@ -75,9 +78,13 @@ function duplicateMessageIdError() {
   });
 }
 
-function canClientAuthorizeModelOverride(client: GatewayRequestHandlerOptions["client"]): boolean {
+function hasAdminScope(client: GatewayRequestHandlerOptions["client"]): boolean {
   const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
-  return scopes.includes(ADMIN_SCOPE) || client?.internal?.allowModelOverride === true;
+  return scopes.includes(ADMIN_SCOPE);
+}
+
+function canClientAuthorizeModelOverride(client: GatewayRequestHandlerOptions["client"]): boolean {
+  return hasAdminScope(client) || client?.internal?.allowModelOverride === true;
 }
 
 /**
@@ -492,7 +499,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
     respond(true, readComposerQueueSnapshotForSession(canonicalKey), undefined);
   },
 
-  "chat.queue.enqueue": async ({ params, respond, context, client }) => {
+  "chat.queue.enqueue": async ({ params, respond, context, client, isWebchatConnect }) => {
     if (!validateChatQueueEnqueueParams(params)) {
       respond(
         false,
@@ -509,7 +516,8 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
     if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: cfg, respond })) {
       return;
     }
-    const canonicalKey = loadSessionEntry(p.sessionKey).canonicalKey;
+    const loadedSession = loadSessionEntry(p.sessionKey);
+    const canonicalKey = loadedSession.canonicalKey;
     const appRefusal = appHostedChatRefusal(
       client,
       () => isA2aHostedSessionKeyShape(canonicalKey) || isA2aHostedChat(canonicalKey),
@@ -520,6 +528,65 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
     }
 
     if (p.kind === "session-settings") {
+      if (!hasAdminScope(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${ADMIN_SCOPE}`));
+        return;
+      }
+      if (
+        rejectWebchatSessionMutation({
+          action: "patch",
+          client,
+          isWebchatConnect,
+          respond,
+        })
+      ) {
+        return;
+      }
+      const patch = p.patch ?? {};
+      const unsetFields = p.unsetFields ?? [];
+      if (Object.hasOwn(patch, "scheduledJobMakers") || unsetFields.includes("scheduledJobMakers")) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, SCHEDULED_JOB_MAKERS_NOT_STATED));
+        return;
+      }
+      if (Object.hasOwn(patch, "scheduledJobs") || unsetFields.includes("scheduledJobs")) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "chat.queue.enqueue cannot patch scheduledJobs"),
+        );
+        return;
+      }
+      const validationCandidate: Record<string, unknown> = {
+        key: p.sessionKey,
+        ...patch,
+      };
+      for (const field of unsetFields) {
+        validationCandidate[field] = null;
+      }
+      if (!validateSessionsPatchParams(validationCandidate)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `invalid session-settings patch: ${formatValidationErrors(validateSessionsPatchParams.errors)}`,
+          ),
+        );
+        return;
+      }
+      if (
+        rejectUnregisteredAgentSession({
+          cfg,
+          sessionKey: canonicalKey,
+          action: "patch",
+          respond,
+          entry: loadedSession.entry,
+          allowAcpSessionCreate: client?.internal?.allowAcpSessionCreate === true,
+          rawSessionKey: p.sessionKey,
+        })
+      ) {
+        return;
+      }
       if (
         await isDuplicateComposerIdempotencyKey({
           canonicalKey,
@@ -530,8 +597,6 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
         respond(false, undefined, duplicateMessageIdError());
         return;
       }
-      const patch = p.patch ?? {};
-      const unsetFields = p.unsetFields ?? [];
       const service = resolveComposerQueueService();
       const res = service.upsertComposerSessionSettings({
         sessionKey: canonicalKey,

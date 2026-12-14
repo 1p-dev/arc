@@ -13,7 +13,7 @@ import { updateSessionStoreKeys } from "../../config/sessions.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
-import type { SessionsPatchParams } from "../protocol/index.js";
+import { validateSessionsPatchParams, type SessionsPatchParams } from "../protocol/index.js";
 import {
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
@@ -24,6 +24,35 @@ import { appendAssistantTranscriptMessage, appendUserTranscriptMessage } from ".
 import type { GatewayRequestContext } from "./types.js";
 
 const log = createSubsystemLogger("gateway/chat-queue-executors");
+
+/**
+ * Synchronous busy check used before marking a composer `session-settings`
+ * barrier as `"applying"`, avoiding repeated revision bumps and broadcasts
+ * while an active turn is still running (T-1214).
+ */
+export function isSessionBusyForComposerSettings(
+  sessionKey: string,
+  getGatewayContext: () => GatewayRequestContext | null,
+): boolean {
+  const loaded = loadSessionEntry(sessionKey);
+  const canonicalKey = loaded.canonicalKey;
+  const sessionId = loaded.entry?.sessionId;
+  if (sessionId && isEmbeddedPiRunActive(sessionId)) {
+    return true;
+  }
+  if (loaded.entry?.acp && getAcpSessionManager().hasRunningTurn(canonicalKey)) {
+    return true;
+  }
+  const ctx = getGatewayContext();
+  if (ctx) {
+    for (const active of ctx.chatAbortControllers.values()) {
+      if (active.sessionKey === canonicalKey || loadSessionEntry(active.sessionKey).canonicalKey === canonicalKey) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 /**
  * Turn-boundary executor for queued composer `session-settings` barriers
@@ -38,35 +67,31 @@ export function createComposerSessionSettingsApplier(params: {
     if (signal.aborted) {
       return "busy";
     }
+    if (isSessionBusyForComposerSettings(item.sessionKey, params.getGatewayContext)) {
+      return "busy";
+    }
     const loaded = loadSessionEntry(item.sessionKey);
     const canonicalKey = loaded.canonicalKey;
-    const sessionId = loaded.entry?.sessionId;
-    if (sessionId && isEmbeddedPiRunActive(sessionId)) {
-      return "busy";
-    }
-    if (loaded.entry?.acp && getAcpSessionManager().hasRunningTurn(canonicalKey)) {
-      return "busy";
-    }
     const ctx = params.getGatewayContext();
-    if (ctx) {
-      for (const active of ctx.chatAbortControllers.values()) {
-        if (active.sessionKey === canonicalKey || loadSessionEntry(active.sessionKey).canonicalKey === canonicalKey) {
-          return "busy";
-        }
-      }
-    }
 
     const patchFields = item.patch ?? {};
     if (Object.keys(patchFields).length === 0) {
       return "applied";
     }
+    if (Object.hasOwn(patchFields, "scheduledJobMakers") || Object.hasOwn(patchFields, "scheduledJobs")) {
+      return { failed: "Queued session-settings patch cannot modify scheduled jobs." };
+    }
     try {
       const cfg = loadConfig();
       const target = resolveGatewaySessionStoreTarget({ cfg, key: canonicalKey });
-      const patchParams = {
+      const patchParamsCandidate: Record<string, unknown> = {
         key: canonicalKey,
         ...patchFields,
-      } as SessionsPatchParams;
+      };
+      if (!validateSessionsPatchParams(patchParamsCandidate)) {
+        return { failed: "Queued session-settings patch failed validation." };
+      }
+      const patchParams: SessionsPatchParams = patchParamsCandidate;
       const applied = await updateSessionStoreKeys({
         storePath: target.storePath,
         caller: "gateway:composer-queue",

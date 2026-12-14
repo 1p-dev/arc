@@ -629,6 +629,8 @@ export function createGatewaySessionInputDeliveryService(params: {
   prepareAttachments?: typeof prepareWorkspaceAttachmentInput;
   completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
+  /** Synchronous busy check before marking a composer `session-settings` barrier `"applying"`. */
+  isComposerSessionBusy?: (sessionKey: string) => boolean;
   /** Gateway-owned atomic turn-boundary applier for composer `session-settings` barriers. */
   applyComposerSessionSettings?: (
     item: QueuedSessionInput,
@@ -695,6 +697,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
+    ...(params.isComposerSessionBusy ? { isComposerSessionBusy: params.isComposerSessionBusy } : {}),
     ...(params.applyComposerSessionSettings
       ? { applyComposerSessionSettings: params.applyComposerSessionSettings }
       : {}),

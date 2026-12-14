@@ -10,7 +10,7 @@ import {
   setGatewayComposerQueueService,
   type GatewayComposerQueueService,
 } from "../composer-queue-runtime.js";
-import { READ_SCOPE, resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../method-scopes.js";
+import { ADMIN_SCOPE, READ_SCOPE, resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../method-scopes.js";
 
 const mocks = vi.hoisted(() => ({
   db: null as DatabaseSync | null,
@@ -64,14 +64,14 @@ vi.mock("./reserved-engram-session.js", () => ({
 
 import { chatQueueHandlers, COMPOSER_QUEUE_DUPLICATE_REASON } from "./chat-queue.js";
 
-function makeClient(deviceId: string, connId: string) {
+function makeClient(deviceId: string, connId: string, opts?: { scopes?: string[]; clientId?: string }) {
   return {
     connId,
     connect: {
       role: "operator",
-      scopes: [READ_SCOPE, WRITE_SCOPE],
+      scopes: opts?.scopes ?? [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE],
       device: { id: deviceId },
-      client: { id: "webchat", mode: "webchat" },
+      client: { id: opts?.clientId ?? "player-one-control-ui", mode: "webchat" },
     },
   } as never;
 }
@@ -365,5 +365,115 @@ describe("chat.queue.* RPCs", () => {
     expect(row?.steerModeColumn).toBe("defer");
     expect(row?.payload.steerMode).toBe("defer");
     expect(row?.payload.input.kind === "user" && row.payload.input.isSlashCommand).toBe(true);
+  });
+
+  it("enforces ADMIN_SCOPE, sessions.patch validation, scheduled-job fences, and webchat/agent guards on session-settings enqueue", async () => {
+    // 1. Write-only caller without ADMIN_SCOPE is refused with nothing queued.
+    const writeOnlyClient = makeClient("device-write", "conn-write", {
+      scopes: [READ_SCOPE, WRITE_SCOPE],
+      clientId: "player-one-control-ui",
+    });
+    const writeOnlyRes = await callHandler(
+      "chat.queue.enqueue",
+      {
+        sessionKey,
+        idempotencyKey: "set-write-only",
+        kind: "session-settings",
+        patch: { execSecurity: "full" },
+      },
+      writeOnlyClient,
+    );
+    expect(writeOnlyRes.ok).toBe(false);
+    expect(writeOnlyRes.error).toEqual(
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        message: `missing scope: ${ADMIN_SCOPE}`,
+      }),
+    );
+
+    // 2. Non-Control-UI webchat caller (even with ADMIN_SCOPE) is refused by rejectWebchatSessionMutation.
+    const nonControlUiWebchat = makeClient("device-web", "conn-web", {
+      scopes: [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE],
+      clientId: "webchat",
+    });
+    const webchatRes = await callHandler(
+      "chat.queue.enqueue",
+      {
+        sessionKey,
+        idempotencyKey: "set-webchat",
+        kind: "session-settings",
+        patch: { model: "openai/gpt-5" },
+      },
+      nonControlUiWebchat,
+    );
+    expect(webchatRes.ok).toBe(false);
+    expect(webchatRes.error).toEqual(
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        message: expect.stringContaining("webchat clients cannot patch sessions"),
+      }),
+    );
+
+    // 3. scheduledJobMakers and scheduledJobs are refused in both patch and unsetFields.
+    const makersRes = await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "set-makers",
+      kind: "session-settings",
+      patch: { scheduledJobMakers: ["job-1"] },
+    });
+    expect(makersRes.ok).toBe(false);
+    expect(makersRes.error).toEqual(expect.objectContaining({ code: "INVALID_REQUEST" }));
+
+    const jobsRes = await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "set-jobs",
+      kind: "session-settings",
+      patch: { scheduledJobs: ["job-1"] },
+    });
+    expect(jobsRes.ok).toBe(false);
+    expect(jobsRes.error).toEqual(expect.objectContaining({ code: "INVALID_REQUEST" }));
+
+    const unsetMakersRes = await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "set-unset-makers",
+      kind: "session-settings",
+      patch: {},
+      unsetFields: ["scheduledJobMakers"],
+    });
+    expect(unsetMakersRes.ok).toBe(false);
+    expect(unsetMakersRes.error).toEqual(expect.objectContaining({ code: "INVALID_REQUEST" }));
+
+    // 4. Invalid SessionsPatchParams field is refused by validateSessionsPatchParams.
+    const invalidPatchRes = await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "set-invalid",
+      kind: "session-settings",
+      patch: { unknownBogusField: true },
+    });
+    expect(invalidPatchRes.ok).toBe(false);
+    expect(invalidPatchRes.error).toEqual(
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        message: expect.stringContaining("invalid session-settings patch"),
+      }),
+    );
+
+    // 5. Unregistered agent session is refused by rejectUnregisteredAgentSession.
+    const unregisteredRes = await callHandler("chat.queue.enqueue", {
+      sessionKey: "agent:nonexistent-agent:main",
+      idempotencyKey: "set-unregistered",
+      kind: "session-settings",
+      patch: { model: "openai/gpt-5" },
+    });
+    expect(unregisteredRes.ok).toBe(false);
+    expect(unregisteredRes.error).toEqual(
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        message: expect.stringContaining("unknown agent id"),
+      }),
+    );
+
+    // Nothing was queued across any of the refused calls.
+    expect(service.getComposerQueueSnapshot(sessionKey).items).toEqual([]);
   });
 });

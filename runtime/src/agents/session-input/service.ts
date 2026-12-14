@@ -165,6 +165,12 @@ export type SessionInputDeliveryDeps = {
     | undefined
   >;
   /**
+   * Synchronous busy check consulted before marking a composer `session-settings`
+   * barrier `"applying"`. When true, the barrier defers quietly without bumping
+   * the revision or broadcasting until `notifySessionTurnEnded` pulls it forward.
+   */
+  isComposerSessionBusy?: (sessionKey: string) => boolean;
+  /**
    * Atomic turn-boundary application of a composer `session-settings` barrier
    * (`sessions.patch`). Returning `"busy"` releases the claim without spending
    * an attempt until the active run finishes; `{ failed }` pauses the composer
@@ -1309,6 +1315,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
     try {
       if (item.composerItem && item.itemKind === "session-settings") {
+        if (deps.isComposerSessionBusy?.(item.sessionKey)) {
+          const at = now();
+          deps.store.deferComposerSettingsBarrier({
+            deliveryId: item.deliveryId,
+            owner,
+            availableAt: at + Math.max(pollMs * 5, 5_000),
+            now: at,
+          });
+          return;
+        }
         setLiveComposerState(item, { state: "applying" });
         const appliedPatchJson = JSON.stringify(item.patch ?? {});
         const outcome = await (deps.applyComposerSessionSettings?.(item, controller.signal) ??
@@ -1323,10 +1339,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           deps.store.deferComposerSettingsBarrier({
             deliveryId: item.deliveryId,
             owner,
-            availableAt: at + Math.max(pollMs, 250),
+            availableAt: at + Math.max(pollMs * 5, 5_000),
             now: at,
           });
-          deps.store.bumpComposerRevision(item.sessionKey, at);
           publishComposerSnapshot(item.sessionKey);
           return;
         }

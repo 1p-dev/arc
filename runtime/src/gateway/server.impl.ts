@@ -260,6 +260,7 @@ import { logoutChannelAccount } from "./server-methods/channels.js";
 import {
   createComposerCommandRunner,
   createComposerSessionSettingsApplier,
+  isSessionBusyForComposerSettings,
 } from "./server-methods/chat-queue-executors.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
@@ -1159,6 +1160,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         runFromStoredAuthority: runGatewaySubagentFromSessionInput,
         logger: logSessionInput,
         beforeRunTurn: registerGatewayRestartRecoveryRun,
+        isComposerSessionBusy: (sessionKey) =>
+          isSessionBusyForComposerSettings(sessionKey, () => liveGatewayRequestContext),
         applyComposerSessionSettings: createComposerSessionSettingsApplier({
           getGatewayContext: () => liveGatewayRequestContext,
           loadGatewayModelCatalog,

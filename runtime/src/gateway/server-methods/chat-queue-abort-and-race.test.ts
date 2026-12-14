@@ -273,4 +273,51 @@ describe("chat.abort composer pause, agent idle-race fallback, and chat.queue pu
       unsub();
     }
   });
+
+  it("software-caller chat.abort does not pause the operator's composer queue", async () => {
+    service.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "operator-queued-1",
+        input: { kind: "user", text: "Operator follow-up" },
+        steerMode: "defer",
+      },
+      steerMode: "defer",
+    });
+
+    const respond = vi.fn();
+    await chatHandlers["chat.abort"]({
+      req: { id: "abort-sw-1", type: "req", method: "chat.abort", params: { sessionKey } },
+      params: { sessionKey },
+      client: {
+        connId: "conn-sw",
+        connect: { role: "operator", scopes: [READ_SCOPE, WRITE_SCOPE] },
+        internal: {
+          platformCaller: {
+            kind: "software",
+            actor: "app-bot",
+            tier: "write",
+          },
+        },
+      } as never,
+      isWebchatConnect: () => false,
+      respond,
+      context: {
+        chatAbortControllers: new Map(),
+        chatAbortedRuns: new Map(),
+        chatRunBuffers: new Map(),
+        chatDeltaSentAt: new Map(),
+        chatDeltaLastBroadcastLen: new Map(),
+        broadcast: vi.fn(),
+        nodeSendToSession: vi.fn(),
+        logGateway: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
+      } as never,
+    });
+
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }));
+    const snap = service.getComposerQueueSnapshot(sessionKey);
+    expect(snap.paused).toBe(false);
+    expect(snap.pauseReason).toBeNull();
+    expect(snap.items[0]?.state).toBe("queued");
+  });
 });

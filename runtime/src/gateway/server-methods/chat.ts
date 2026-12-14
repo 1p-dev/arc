@@ -1027,7 +1027,10 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
   };
 }
 
-function pauseComposerQueueOnAbort(canonicalKey: string): void {
+function pauseComposerQueueOnAbort(canonicalKey: string, isSoftware: boolean | undefined): void {
+  if (isSoftware) {
+    return;
+  }
   try {
     getGatewayComposerQueueService()?.pauseComposerQueue({
       sessionKey: canonicalKey,
@@ -1375,7 +1378,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         canonicalKey: abortQueueKey,
         alreadyStopped: res.runIds,
       });
-      pauseComposerQueueOnAbort(abortQueueKey);
+      pauseComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
       respond(true, {
         ok: true,
         aborted: res.aborted || stoppedRunId !== undefined,
@@ -1414,7 +1417,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         canonicalKey: abortQueueKey,
         runId,
       });
-      pauseComposerQueueOnAbort(abortQueueKey);
+      pauseComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
       respond(true, { ok: true, aborted: stoppedRunId !== undefined, runIds: stoppedRunId ? [stoppedRunId] : [] });
       return;
     }
@@ -1473,7 +1476,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     if (!res.aborted) {
       discardPendingChatAbortPersistence(runId);
     }
-    pauseComposerQueueOnAbort(abortQueueKey);
+    pauseComposerQueueOnAbort(abortQueueKey, requester.isSoftware);
     respond(true, {
       ok: true,
       aborted: res.aborted,
@@ -2164,7 +2167,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
         return;
       }
-      pauseComposerQueueOnAbort(sessionKey);
+      pauseComposerQueueOnAbort(sessionKey, stopRequester.isSoftware);
       respond(true, { ok: true, aborted: res.aborted, runIds: res.runIds });
       deferAbortedRunCleanup({
         context,

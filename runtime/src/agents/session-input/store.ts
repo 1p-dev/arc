@@ -333,7 +333,9 @@ export function buildComposerQueueSnapshot(params: {
         ? (row.displayText ?? (row.payload.input.kind === "user" ? row.payload.input.displayText : undefined))
         : undefined;
     const attachments =
-      kind === "message" && row.attachmentsJson && row.attachmentsJson.length > 0 ? row.attachmentsJson : undefined;
+      kind === "message" && row.attachmentsJson && row.attachmentsJson.length > 0
+        ? stripAttachmentContentForSnapshot(row.attachmentsJson)
+        : undefined;
     const patch = kind === "session-settings" ? (row.patch ?? {}) : undefined;
     return {
       deliveryId: row.deliveryId,
@@ -361,6 +363,28 @@ export function buildComposerQueueSnapshot(params: {
     revision: state.revision,
     items,
   };
+}
+
+function stripAttachmentContentForSnapshot(attachments: readonly unknown[]): unknown[] {
+  return attachments.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return entry;
+    }
+    const rest: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(entry as Record<string, unknown>)) {
+      if (key !== "content") {
+        rest[key] = value;
+      }
+    }
+    return rest;
+  });
+}
+
+function normalizeAttachmentsJson(attachments: readonly unknown[] | undefined): string | null {
+  if (!attachments || attachments.length === 0) {
+    return null;
+  }
+  return JSON.stringify(stripAttachmentContentForSnapshot(attachments));
 }
 
 export function readComposerQueueSnapshot(
@@ -452,7 +476,7 @@ export function dropQueuedSessionInputsForSession(
   sessionKey: string,
   options: { queuedBefore: number; now?: number; onDropped?: (row: QueuedRowTaken) => void },
 ): DropQueuedSessionInputsForJobResult {
-  return dropUnleasedRows(
+  const result = dropUnleasedRows(
     db,
     `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json
        FROM session_input_queue
@@ -461,6 +485,13 @@ export function dropQueuedSessionInputsForSession(
     options.now ?? Date.now(),
     options.onDropped,
   );
+  const remainingComposer = db
+    .prepare("SELECT 1 FROM session_input_queue WHERE session_key = ? AND composer_item = 1 LIMIT 1")
+    .get(sessionKey);
+  if (!remainingComposer) {
+    db.prepare("DELETE FROM session_composer_queue_state WHERE session_key = ?").run(sessionKey);
+  }
+  return result;
 }
 
 /**
@@ -1472,8 +1503,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
       };
       const payloadJson = JSON.stringify(payload);
-      const attachmentsJson =
-        params.attachments && params.attachments.length > 0 ? JSON.stringify(params.attachments) : null;
+      const attachmentsJson = normalizeAttachmentsJson(params.attachments);
 
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -2004,7 +2034,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       }
       if (params.attachments !== undefined) {
         setClauses.push("attachments_json = ?");
-        values.push(params.attachments && params.attachments.length > 0 ? JSON.stringify(params.attachments) : null);
+        values.push(normalizeAttachmentsJson(params.attachments ?? undefined));
       }
       if (params.steerMode !== undefined) {
         setClauses.push("steer_mode = ?");

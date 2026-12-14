@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { migratePlayerOneDb, PLAYER_ONE_DB_SCHEMA_VERSION } from "../../player-one-db/schema.js";
 import { createSessionInputDeliveryService } from "./service.js";
-import { createSessionInputQueueStore } from "./store.js";
+import { createSessionInputQueueStore, dropQueuedSessionInputsForSession } from "./store.js";
 import type { QueuedSessionInput, QueueSnapshot } from "./types.js";
 
 function openTestDb(): DatabaseSync {
@@ -652,5 +652,117 @@ describe("server-held composer queue (schema, store, service)", () => {
 
     expect(runAttempts).toHaveLength(1);
     expect(service.getComposerQueueSnapshot(sessionKey).items).toEqual([]);
+  });
+
+  it("defers waiting session-settings barrier quietly while isComposerSessionBusy is true with zero revision bumps or broadcasts", async () => {
+    const db = makeDb();
+    const store = createSessionInputQueueStore(db);
+    const sessionKey = "agent:main:webchat:settings-quiet-busy";
+    let busy = true;
+    const applied: Array<Record<string, unknown>> = [];
+    const broadcasts: QueueSnapshot[] = [];
+
+    const service = createSessionInputDeliveryService({
+      store,
+      logger,
+      pollMs: 5_000,
+      hasPersisted: () => false,
+      isComposerSessionBusy: () => busy,
+      applyComposerSessionSettings: async (item) => {
+        applied.push(item.patch ?? {});
+        return "applied";
+      },
+      runTurn: async (_item, _signal, onDispatchStart) => {
+        onDispatchStart();
+      },
+      appendFailureNotice: async () => {},
+      onComposerQueueSnapshot: (snap) => broadcasts.push(snap),
+    });
+    services.push(service);
+    service.start();
+
+    service.upsertComposerSessionSettings({
+      sessionKey,
+      idempotencyKey: "quiet-set-1",
+      patch: { model: "openai/gpt-5" },
+    });
+    service.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "quiet-msg-1",
+        input: { kind: "user", text: "After quiet barrier" },
+        steerMode: "defer",
+      },
+      steerMode: "defer",
+    });
+
+    const revBeforeDrain = service.getComposerQueueSnapshot(sessionKey).revision;
+    const broadcastsBeforeDrain = broadcasts.length;
+
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(applied).toEqual([]);
+    expect(service.getComposerQueueSnapshot(sessionKey).revision).toBe(revBeforeDrain);
+    expect(broadcasts.length).toBe(broadcastsBeforeDrain);
+    expect(service.getComposerQueueSnapshot(sessionKey).items[0]?.state).toBe("queued");
+
+    // Once the active turn ends, notifySessionTurnEnded pulls the barrier forward and applies it.
+    busy = false;
+    service.notifySessionTurnEnded(sessionKey);
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(applied).toEqual([{ model: "openai/gpt-5" }]);
+    expect(service.getComposerQueueSnapshot(sessionKey).items).toEqual([]);
+  });
+
+  it("strips inline attachment content from QueueSnapshot while preserving payload bytes and cleans composer state on drop", () => {
+    const db = makeDb();
+    const store = createSessionInputQueueStore(db);
+    const sessionKey = "agent:main:webchat:nit-snapshot-and-drop";
+
+    const service = createSessionInputDeliveryService({
+      store,
+      logger,
+      pollMs: 60_000,
+      hasPersisted: () => false,
+      runTurn: async () => {},
+      appendFailureNotice: async () => {},
+      onComposerQueueSnapshot: () => {},
+    });
+    services.push(service);
+
+    service.pauseComposerQueue({ sessionKey, pauseReason: "user" });
+    service.enqueueComposerMessage({
+      delivery: {
+        sessionKey,
+        idempotencyKey: "att-item-1",
+        input: {
+          kind: "user",
+          text: "With image",
+          composerAttachments: [{ mimeType: "image/png", fileName: "shot.png", content: "BASE64_SECRET_BYTES" }],
+        },
+        steerMode: "defer",
+      },
+      attachments: [{ mimeType: "image/png", fileName: "shot.png", content: "BASE64_SECRET_BYTES" }],
+      steerMode: "defer",
+    });
+
+    const snap = service.getComposerQueueSnapshot(sessionKey);
+    expect(snap.items[0]?.attachments).toEqual([{ mimeType: "image/png", fileName: "shot.png" }]);
+    const storedRow = store.findComposerItemByKey(sessionKey, "att-item-1");
+    expect(storedRow?.payload.input.kind === "user" && storedRow.payload.input.composerAttachments).toEqual([
+      { mimeType: "image/png", fileName: "shot.png", content: "BASE64_SECRET_BYTES" },
+    ]);
+
+    service.pauseComposerQueue({ sessionKey, pauseReason: "user" });
+    expect(service.getComposerQueueSnapshot(sessionKey).paused).toBe(true);
+
+    dropQueuedSessionInputsForSession(db, sessionKey, { queuedBefore: Date.now() + 10_000 });
+    const afterDrop = service.getComposerQueueSnapshot(sessionKey);
+    expect(afterDrop.paused).toBe(false);
+    expect(afterDrop.pauseReason).toBeNull();
+    expect(afterDrop.items).toEqual([]);
   });
 });
