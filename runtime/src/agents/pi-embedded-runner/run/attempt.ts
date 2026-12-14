@@ -256,7 +256,6 @@ import {
 } from "./agent-compaction-seam.js";
 import { attachPinnedFiles, persistPostCompactionPinnedFiles } from "./attach-pinned-files.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
-import { installStaleLockGrantDrainGuard } from "./drop-stale-lock-grants.js";
 import {
   dispatchAttemptPluginObservation,
   injectAttemptInboundSystemContext,
@@ -305,6 +304,7 @@ import {
   createCompactionTriggerObservers,
   isEndOfTurnTrigger,
 } from "./compaction-trigger.js";
+import { installStaleLockGrantDrainGuard } from "./drop-stale-lock-grants.js";
 import {
   continueFailedTurn,
   prepareFallbackTransitionContext,

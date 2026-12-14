@@ -103,12 +103,13 @@ function registerFakeEmbeddedRun(sessionKey: string) {
   const messages: AgentMessage[] = [];
   const stateMessages: AgentMessage[] = [];
   const runAbortController = new AbortController();
+  const steeringQueue = {
+    messages,
+    drain: () => messages.splice(0, messages.length),
+  };
   const fakeSession = {
     agent: {
-      steeringQueue: {
-        messages,
-        drain: () => messages.splice(0, messages.length),
-      },
+      steeringQueue,
       state: { messages: stateMessages },
       steer: (msg: AgentMessage) => {
         messages.push(msg);
@@ -144,7 +145,7 @@ function registerFakeEmbeddedRun(sessionKey: string) {
   activeRuns.push({ sessionId, handle });
 
   const drainAndNotify = () => {
-    const drained = fakeSession.agent.steeringQueue.drain();
+    const drained = steeringQueue.drain();
     for (const msg of drained) {
       stateMessages.push(msg);
       notifyMidTurnSteerDrained(msg);
@@ -313,12 +314,12 @@ describe("lock grant mid-turn withdrawal and armed promotion guards (T-1210)", (
       cancelled: false,
       reason: "started",
     });
-    expect(
-      await service.cancel({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-99:expired" }),
-    ).toMatchObject({
-      cancelled: false,
-      reason: "started",
-    });
+    expect(await service.cancel({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-99:expired" })).toMatchObject(
+      {
+        cancelled: false,
+        reason: "started",
+      },
+    );
     expect(run.messages).toHaveLength(2);
 
     // Both still drain normally.

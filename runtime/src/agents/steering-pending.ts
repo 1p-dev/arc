@@ -260,10 +260,7 @@ export function dropPendingMidTurnSteerByRef(messageRef: unknown): boolean {
  * pre-delivery check failed transiently (fail closed without permanently
  * dropping a potentially live delivery).
  */
-export function failPendingMidTurnSteerByRef(
-  messageRef: unknown,
-  reason: MidTurnSteerLostReason = "ended",
-): boolean {
+export function failPendingMidTurnSteerByRef(messageRef: unknown, reason: MidTurnSteerLostReason = "ended"): boolean {
   for (const [steerId, entry] of state.byId) {
     if (entry.ref === messageRef || entry.refs?.includes(messageRef as object)) {
       state.byId.delete(steerId);
