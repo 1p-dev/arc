@@ -17,7 +17,6 @@ import {
   isSelfOriginatingSystemEntry,
   type MessageOrigin,
   moreOutsideOrigin,
-  originStamp,
   resolveTurnOrigin,
   type TurnOrigin,
   type TurnOriginUnverifiedReason,
@@ -894,12 +893,27 @@ export function voiceCallSessionTurn(sessionKey: string, callOrigin: MessageOrig
     return { passedOn: true, unreadable: true };
   }
   if (receiver.kind !== "origin") {
-    return callOrigin === "operator"
-      ? { passedOn: true, ...receiver.jobs }
-      : { ...originStamp(callOrigin), passedOn: true, ...receiver.jobs };
+    return {
+      ...turnProvenanceStamp({
+        origin: callOrigin === "operator" ? undefined : callOrigin,
+        passedOn: true,
+        ...receiver.jobs,
+      }),
+      passedOn: true,
+    };
   }
   const origin = narrowOriginWithReceiver(callOrigin, receiver);
-  return withSessionPassOnMark({ ...originStamp(origin), passedOn: true, ...receiver.jobs }, sessionKey);
+  return withSessionPassOnMark(
+    {
+      ...turnProvenanceStamp({
+        origin,
+        passedOn: true,
+        ...receiver.jobs,
+      }),
+      passedOn: true,
+    },
+    sessionKey,
+  );
 }
 
 /**
