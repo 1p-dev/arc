@@ -10,7 +10,7 @@ import { CODEX_HARNESS, type HarnessDefinition } from "../canon/harnesses/index.
 import type { PlayerOneConfig } from "../config/config.js";
 import { maybeMarkHarnessDoneAtRunEnd } from "../gateway/harness-done-reap.js";
 import { setLockServiceDepsForTests } from "../locks/service-state.js";
-import { claimLock, lockStatus, releaseLock } from "../locks/service.js";
+import { claimLock, listActiveLocksForResource, lockStatus, releaseLock } from "../locks/service.js";
 import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
@@ -26,6 +26,7 @@ import type { AcpChannel, AcpLaunch, AcpTransport } from "./harness-client/trans
 import {
   acquireHarnessSeatForProcess,
   claimHarnessSeatForStart,
+  currentHarnessSeatGeneration,
   HARNESS_SEAT_RENEW_INTERVAL_MS,
   reconcileStaleHarnessSeatsOnBoot,
   releaseHarnessSeat,
@@ -402,6 +403,9 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
       upsertSessionMeta: async ({ sessionKey, mutate }) => {
         const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
+        if (nextAcp === undefined) {
+          return current as never;
+        }
         const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
         persisted.set(sessionKey, row);
         return row as never;
@@ -869,6 +873,9 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
       upsertSessionMeta: async ({ sessionKey, mutate }) => {
         const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
+        if (nextAcp === undefined) {
+          return current as never;
+        }
         const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
         persisted.set(sessionKey, row);
         return row as never;
@@ -959,12 +966,16 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     let failEnsure = false;
     let failSessionStart = true;
     let sawSeatBeforeInitFailure = false;
+    let sawSeatBeforeTurnInitFailure = false;
     const manager = new AcpSessionManager({
       ...DEFAULT_DEPS,
       readSessionEntry: ({ sessionKey }) => persisted.get(sessionKey) as never,
       upsertSessionMeta: async ({ sessionKey, mutate }) => {
         const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
+        if (nextAcp === undefined) {
+          return current as never;
+        }
         const row = { sessionId: `sid-${sessionKey}`, updatedAt: Date.now(), acp: nextAcp };
         persisted.set(sessionKey, row);
         return row as never;
@@ -972,6 +983,9 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
       listAcpSessions: async () => [],
       requireRuntimeBackend: () => {
         if (failEnsure) {
+          sawSeatBeforeTurnInitFailure =
+            currentHarnessSeatGeneration(SESSION_2) !== undefined &&
+            listActiveLocksForResource(RESOURCE).some((row) => row.sessionKey === SESSION_2 && row.state === "held");
           throw new Error("backend down");
         }
         return { id: "arc", runtime: activeRuntime };
@@ -1047,16 +1061,30 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     });
 
     // 4. Pre-open runTurn failure (ensureRuntimeHandle fails after seat acquired) releases seat immediately.
+    persisted.set(SESSION_2, {
+      sessionId: `sid-${SESSION_2}`,
+      updatedAt: Date.now(),
+      acp: {
+        backend: "arc",
+        agent: "codex",
+        runtimeSessionName: SESSION_2,
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: Date.now(),
+        cwd: workdir,
+      },
+    });
     failEnsure = true;
     await expect(
       manager.runTurn({
         cfg,
-        sessionKey: SESSION_1,
+        sessionKey: SESSION_2,
         text: "will fail pre-open",
         mode: "prompt",
         requestId: "req-preopen-fail",
       }),
     ).rejects.toThrow(/backend down/i);
+    expect(sawSeatBeforeTurnInitFailure).toBe(true);
     expect(await lockStatus(RESOURCE)).toEqual([]);
   });
 });
