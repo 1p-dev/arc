@@ -7,16 +7,25 @@ import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
 import { listDevicePairing } from "../../infra/device-pairing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isPairedComputer } from "../../machines/paired.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEdit } from "../harness-pool/edits.js";
+import { readHarnessQuotaHoldPercent } from "../harness-pool/list-store.js";
+import {
+  DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  buildMachineQuotaSnapshot,
+  normalizeQuotaHoldPercent,
+} from "../harness-pool/machine-quota-store.js";
+import { createMachineQuotaRunnerDeps, refreshHarnessMachineQuotas } from "../harness-pool/machine-quota.js";
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
-import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
+import type { GatewayRequestContext, GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 /**
  * The Admin Harnesses page's read of one harness's pool (`harness-pool/view.ts`): its routing rule, its own list of
@@ -149,7 +158,10 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
   // mutations require trusted operator provenance (`isOperatorCaller`); agents request binding
   // changes via a `harness-binding` operator confirmation card (`harness_pools` action="set").
   const hasBindingPatch =
-    params.poolId !== undefined || params.routingProfile !== undefined || params.defaultMachineId !== undefined;
+    params.poolId !== undefined ||
+    params.routingProfile !== undefined ||
+    params.defaultMachineId !== undefined ||
+    params.quotaHoldPercent !== undefined;
   if (hasBindingPatch) {
     if (!isOperatorCaller(client)) {
       respond(
@@ -239,11 +251,43 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
         return;
       }
     }
+    let quotaHoldPercent: number | null | undefined;
+    if ("quotaHoldPercent" in params && params.quotaHoldPercent !== undefined) {
+      if (definition.transportMode !== "machine-signed-in") {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `${definition.displayName} runs in endpoint-routed mode and does not use quotaHoldPercent.`,
+          ),
+        );
+        return;
+      }
+      if (params.quotaHoldPercent === null) {
+        quotaHoldPercent = null;
+      } else {
+        const normalized = normalizeQuotaHoldPercent(params.quotaHoldPercent);
+        if (normalized === undefined) {
+          respond(
+            false,
+            undefined,
+            errorShape(
+              ErrorCodes.INVALID_REQUEST,
+              "harnesses.settings.set: quotaHoldPercent must be an integer between 0 and 50, or null for default",
+            ),
+          );
+          return;
+        }
+        quotaHoldPercent = normalized;
+      }
+    }
     try {
       const updated = writeHarnessBinding(harness, {
         ...(poolId !== undefined ? { poolId } : {}),
         ...(routingProfile !== undefined ? { routingProfile } : {}),
         ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
+        ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
       });
       // Optional reporting/connectors setting alongside binding fields.
       const setting = SETTINGS.find((one) => one === params.setting);
@@ -252,7 +296,7 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
         writeHarnessSetting(harness, setting, value);
       }
       log.info(
-        `evt=harness-binding-set harness=${harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} by=operator`,
+        `evt=harness-binding-set harness=${harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} quotaHoldPercent=${updated.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT} by=operator`,
       );
       respond(
         true,
@@ -263,6 +307,9 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
           ...(updated.poolId ? { poolId: updated.poolId } : {}),
           ...(updated.routingProfile ? { routingProfile: updated.routingProfile } : {}),
           ...(updated.defaultMachineId ? { defaultMachineId: updated.defaultMachineId } : {}),
+          ...(definition.transportMode === "machine-signed-in"
+            ? { quotaHoldPercent: updated.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT }
+            : {}),
         },
         undefined,
       );
@@ -298,11 +345,141 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
   }
 };
 
+async function listMergedNodes(context: GatewayRequestContext | undefined): Promise<NodeListNode[]> {
+  try {
+    const pairedList = await listDevicePairing();
+    const connected = context?.nodeRegistry?.listConnected?.() ?? [];
+    const liveById = new Map(connected.map((node) => [node.nodeId, node]));
+    const merged = new Map<string, NodeListNode>();
+    for (const paired of pairedList.paired) {
+      const live = liveById.get(paired.deviceId);
+      merged.set(paired.deviceId, {
+        nodeId: paired.deviceId,
+        displayName: live?.displayName ?? paired.displayName,
+        label: live?.label ?? paired.label,
+        platform: live?.platform ?? paired.platform,
+        hardware: live?.hardware ?? paired.hardware,
+        machineId: live?.machineId ?? paired.machineId,
+        caps: live?.caps ?? [],
+        commands: live?.commands ?? [],
+        paired: true,
+        connected: Boolean(live),
+      });
+    }
+    for (const live of connected) {
+      if (!merged.has(live.nodeId)) {
+        merged.set(live.nodeId, {
+          nodeId: live.nodeId,
+          displayName: live.displayName,
+          label: live.label,
+          platform: live.platform,
+          hardware: live.hardware,
+          machineId: live.machineId,
+          caps: live.caps,
+          commands: live.commands,
+          paired: false,
+          connected: true,
+        });
+      }
+    }
+    return [...merged.values()];
+  } catch {
+    return [];
+  }
+}
+
+function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
+  return async ({ params, respond, context }) => {
+    const harness = harnessOf(params);
+    const definition = harness ? harnessDefinitionOf(harness) : undefined;
+    if (!harness || !definition) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          !harness
+            ? `harnesses.quota.${mode} needs a harness name, such as antigravity`
+            : `harnesses.quota.${mode}: Arc defines no harness ${harness}`,
+        ),
+      );
+      return;
+    }
+    const rawNodeId = params.nodeId;
+    if (rawNodeId !== undefined && (typeof rawNodeId !== "string" || !rawNodeId.trim() || rawNodeId.trim().length > 200)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `harnesses.quota.${mode}: invalid nodeId`));
+      return;
+    }
+    const nodeIdFilter = typeof rawNodeId === "string" ? rawNodeId.trim() : undefined;
+    try {
+      let refreshOutcome: { refreshedNodeIds: string[]; throttledNodeIds: string[] } | undefined;
+      if (mode === "refresh") {
+        refreshOutcome = await refreshHarnessMachineQuotas({
+          harness,
+          ...(nodeIdFilter ? { nodeId: nodeIdFilter } : {}),
+          force: true,
+          ...(context?.nodeRegistry ? { deps: createMachineQuotaRunnerDeps(context.nodeRegistry) } : {}),
+        });
+      }
+      const now = Date.now();
+      const thresholdPercent = readHarnessQuotaHoldPercent(harness);
+      const nodes = await listMergedNodes(context);
+      const pairedComputers = nodes.filter((node) => isPairedComputer(node));
+      const matchedNodes = nodeIdFilter
+        ? pairedComputers.filter((node) => node.nodeId === nodeIdFilter)
+        : pairedComputers;
+      const machines = matchedNodes
+        .map((node) => ({
+          nodeId: node.nodeId,
+          displayName: resolveShownDeviceName(node)?.trim() || node.nodeId,
+          online: node.connected === true,
+          quota: buildMachineQuotaSnapshot({
+            harness,
+            nodeId: node.nodeId,
+            online: node.connected === true,
+            thresholdPercent,
+            now,
+          }),
+        }))
+        .toSorted((a, b) => Number(b.online) - Number(a.online) || a.displayName.localeCompare(b.displayName));
+      if (nodeIdFilter && machines.length === 0) {
+        machines.push({
+          nodeId: nodeIdFilter,
+          displayName: nodeIdFilter,
+          online: false,
+          quota: buildMachineQuotaSnapshot({
+            harness,
+            nodeId: nodeIdFilter,
+            online: false,
+            thresholdPercent,
+            now,
+          }),
+        });
+      }
+      respond(
+        true,
+        {
+          harness,
+          now,
+          hold: { thresholdPercent },
+          machines,
+          ...(refreshOutcome ? refreshOutcome : {}),
+        },
+        undefined,
+      );
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  };
+}
+
 export const harnessesHandlers: GatewayRequestHandlers = {
   "harnesses.settings.set": setSetting,
   "harnesses.pool.add": editHandler("harnesses.pool.add"),
   "harnesses.pool.remove": editHandler("harnesses.pool.remove"),
   "harnesses.pool.order": editHandler("harnesses.pool.order"),
+  "harnesses.quota.get": buildQuotaHandler("get"),
+  "harnesses.quota.refresh": buildQuotaHandler("refresh"),
   "harnesses.pool.get": async ({ params, respond, context }) => {
     const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
     if (!HARNESS_NAME_PATTERN.test(harness)) {
@@ -327,48 +504,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
             ),
           seatKeysOf: (sessionKey) => listLiveSeatKeys({ sessionKey }).map((seat) => seat.keyId),
           hasLiveTurn: (sessionKey) => getAcpSessionManager().hasLiveTurn(sessionKey),
-          nodes: async (): Promise<NodeListNode[]> => {
-            try {
-              const pairedList = await listDevicePairing();
-              const connected = context?.nodeRegistry?.listConnected?.() ?? [];
-              const liveById = new Map(connected.map((node) => [node.nodeId, node]));
-              const merged = new Map<string, NodeListNode>();
-              for (const paired of pairedList.paired) {
-                const live = liveById.get(paired.deviceId);
-                merged.set(paired.deviceId, {
-                  nodeId: paired.deviceId,
-                  displayName: live?.displayName ?? paired.displayName,
-                  label: live?.label ?? paired.label,
-                  platform: live?.platform ?? paired.platform,
-                  hardware: live?.hardware ?? paired.hardware,
-                  machineId: live?.machineId ?? paired.machineId,
-                  caps: live?.caps ?? [],
-                  commands: live?.commands ?? [],
-                  paired: true,
-                  connected: Boolean(live),
-                });
-              }
-              for (const live of connected) {
-                if (!merged.has(live.nodeId)) {
-                  merged.set(live.nodeId, {
-                    nodeId: live.nodeId,
-                    displayName: live.displayName,
-                    label: live.label,
-                    platform: live.platform,
-                    hardware: live.hardware,
-                    machineId: live.machineId,
-                    caps: live.caps,
-                    commands: live.commands,
-                    paired: false,
-                    connected: true,
-                  });
-                }
-              }
-              return [...merged.values()];
-            } catch {
-              return [];
-            }
-          },
+          nodes: async () => await listMergedNodes(context),
         }),
       );
       respond(true, view, undefined);

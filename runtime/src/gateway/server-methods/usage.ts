@@ -26,6 +26,7 @@ import { buildUsageAggregateTail, mergeUsageDailyLatency, mergeUsageLatency } fr
 import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } from "../../shared/usage-types.js";
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
+import { createMachineQuotaRunnerDeps, refreshAllOwnSignInMachineQuotas } from "../harness-pool/machine-quota.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateSessionsUsageParams } from "../protocol/index.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import {
@@ -531,15 +532,21 @@ export const usageHandlers: GatewayRequestHandlers = {
     // the product sends it: an automatic caller that wants fresher data waits
     // for the floor like everything else. It clears the floors we chose, never
     // a provider's own Retry-After, and at most once every 30s per account.
-    const summary = await loadProviderUsageSummaryCached({
-      force: (params as { force?: boolean } | undefined)?.force === true,
-    });
+    const force = (params as { force?: boolean } | undefined)?.force === true;
+    const summary = await loadProviderUsageSummaryCached({ force });
     try {
       await reconcileProviderUsageCooldowns(summary);
     } catch (error) {
       // Usage reporting must remain available if cooldown persistence fails.
       // A later usage poll will retry the reconciliation.
       context.logGateway.warn(`provider cooldown reconciliation failed: ${String(error)}`);
+    }
+    if (force) {
+      await refreshAllOwnSignInMachineQuotas({
+        force: true,
+        timeoutMs: 8_000,
+        ...(context.nodeRegistry ? { deps: createMachineQuotaRunnerDeps(context.nodeRegistry) } : {}),
+      }).catch(() => undefined);
     }
     // Each own sign-in's tile on a computer, from its harness's sign-in hook, added after the reconciler so it never
     // takes them for an account of Arc's (`agents/harnesses/sign-in.ts`).

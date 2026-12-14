@@ -26,8 +26,13 @@ import { isPairedComputer } from "../../machines/paired.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { parseHarnessPoolRecord } from "./list.js";
+import {
+  DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  type MachineQuotaSnapshot,
+  buildMachineQuotaSnapshot,
+} from "./machine-quota-store.js";
 
-export type MachineSignedInQuotaState = "ready" | "exhausted" | "expired" | "needs-verifying" | "unknown";
+export type MachineSignedInQuotaState = "ready" | "low" | "exhausted" | "expired" | "needs-verifying" | "unknown";
 
 export type HarnessMachineSummary = {
   nodeId: string;
@@ -35,6 +40,8 @@ export type HarnessMachineSummary = {
   online: boolean;
   signedIn: boolean;
   quotaState: MachineSignedInQuotaState;
+  /** Per-group remaining quota and reset times read on the machine (`agy usage --json`, 1.5.30+). */
+  quota?: MachineQuotaSnapshot;
   activeSessions: number;
   staleSessions: number;
 };
@@ -193,6 +200,8 @@ export function buildHarnessMachinesSummary(params: {
   nodes: readonly NodeListNode[];
   sessions: ReadonlyArray<{ sessionKey: string; entry: SessionEntry; acp: SessionAcpMeta }>;
   now: number;
+  /** Hold threshold (%) for evaluating `quota.startHold` and `"low"` badge state. */
+  quotaHoldPercent?: number;
 }): HarnessMachineSummary[] {
   const provider = ownSignInProviderOf(params.harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
   const byNode = new Map<string, { displayName: string; online: boolean }>();
@@ -242,14 +251,43 @@ export function buildHarnessMachinesSummary(params: {
     sessionCounts.set(nodeId, counts);
   }
 
+  const thresholdPercent = params.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
   return [...byNode.entries()]
     .map(([nodeId, info]): HarnessMachineSummary => {
-      const { signedIn, quotaState } = resolveMachineQuotaState({
+      const { signedIn, quotaState: baseQuotaState } = resolveMachineQuotaState({
         store: params.store,
         nodeId,
         provider,
         now: params.now,
       });
+      const quota = buildMachineQuotaSnapshot({
+        harness: params.harness,
+        nodeId,
+        online: info.online,
+        thresholdPercent,
+        now: params.now,
+      });
+      let quotaState: MachineSignedInQuotaState = baseQuotaState;
+      if (
+        baseQuotaState !== "exhausted" &&
+        baseQuotaState !== "expired" &&
+        baseQuotaState !== "needs-verifying" &&
+        quota.status === "ok" &&
+        quota.groups.length > 0 &&
+        !quota.stale
+      ) {
+        const minRemaining = Math.min(...quota.groups.map((g) => g.minRemainingPercent));
+        if (minRemaining <= 0) {
+          quotaState = "exhausted";
+        } else if (
+          quota.groups.some((g) => g.holdingStarts) ||
+          minRemaining <= Math.max(thresholdPercent, 15)
+        ) {
+          quotaState = "low";
+        } else {
+          quotaState = "ready";
+        }
+      }
       const counts = sessionCounts.get(nodeId) ?? { active: 0, stale: 0 };
       return {
         nodeId,
@@ -257,6 +295,7 @@ export function buildHarnessMachinesSummary(params: {
         online: info.online,
         signedIn,
         quotaState,
+        quota,
         activeSessions: counts.active,
         staleSessions: counts.stale,
       };

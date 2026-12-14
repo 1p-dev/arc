@@ -8,12 +8,12 @@ import { ProviderUsagePanel } from "./AccountUsagePanels";
 vi.mock("@/hooks/useStartChat", () => ({ useStartChat: () => async () => undefined }));
 
 /**
- * A Google Antigravity sign-in has no usage reading: Google shares none with apps like Arc (the lead, 27 Nov 2026). Where
- * its bars would be, the status panel and the Accounts row say so in one fixed line, never empty bars or a wait.
+ * A Google Antigravity sign-in with no quota reading (e.g. agy < 1.5.30, computer offline, or read failed):
+ * shows one fixed "not reported" line in place of bars, never empty bars or a wait.
  */
 
 const LINE =
-  "Google doesn't share how much is left with apps like Arc. Arc shows what each turn used, and pauses this sign-in when Google says the limit is reached.";
+  "Quota not reported by this computer yet (requires Antigravity CLI 1.5.30 or newer). Arc still shows what each turn used, and pauses this sign-in when Google says the limit is reached.";
 
 const signIn: ProviderUsageSnapshot = {
   provider: "antigravity",
@@ -31,7 +31,7 @@ describe("a sign-in held on a computer, with no usage reading", () => {
   it("says the line in the status panel, not Waiting for the first usage reading", () => {
     const html = renderToStaticMarkup(<ProviderUsagePanel provider={signIn} />);
     expect(html).toContain("data-machine-usage-unshared");
-    expect(html).toContain("Google doesn&#x27;t share how much is left");
+    expect(html).toContain("Quota not reported by this computer yet");
     expect(html).not.toContain("Waiting for the first usage reading");
   });
 

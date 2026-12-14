@@ -2,7 +2,10 @@ import type { AgentUseProviderFacts } from "../../canon/agent-use.js";
 import type { HarnessCapabilities, HarnessDefinition } from "../../canon/harnesses/index.js";
 import type { MachineSignInProvider, MachineSignInStatus } from "../../canon/machine-sign-in.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
-import type { ProviderMachineSignInLineFacts } from "../../plugins/types.js";
+import type {
+  ProviderHarnessQuotaGroup,
+  ProviderMachineSignInLineFacts,
+} from "../../plugins/types.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import type { HarnessTurnUsage } from "../../sessions/harness-turn-usage.js";
 import type { AgentHarnessRow } from "../agent-harness/store.js";
@@ -193,4 +196,11 @@ export type HarnessSignIn = {
   };
   /** Optional `providers` tool single-line account description for a machine sign-in row. */
   formatAccountLine?: (facts: ProviderMachineSignInLineFacts) => string;
+  /** Parse stdout of the harness's read-only usage command (`canon.usage.args`) into model-group buckets. */
+  parseUsageOutput?: (stdout: string) => ProviderHarnessQuotaGroup[] | undefined;
+  /** Choose which reported quota group governs a start on `model` (undefined when default/unpinned). */
+  quotaGroupForModel?: (
+    model: string | undefined,
+    groups: readonly ProviderHarnessQuotaGroup[],
+  ) => ProviderHarnessQuotaGroup | undefined;
 };

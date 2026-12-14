@@ -170,6 +170,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
     // (resting, can bill) and its sessions' accounts. No credential, no write.
     "harnesses.pool.get",
+    // Cached / on-demand (60s-floor-bounded) read-only quota snapshot from paired computers (`agy usage --json`).
+    "harnesses.quota.get",
+    "harnesses.quota.refresh",
     // Unified account pools list: no credentials, read-only summary with ready/account counts.
     "pools.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ

@@ -47,6 +47,7 @@ import {
   type HarnessPoolRecord,
   usableListedAccounts,
 } from "./list.js";
+import { DEFAULT_MACHINE_QUOTA_HOLD_PERCENT } from "./machine-quota-store.js";
 import { buildHarnessMachinesSummary, type HarnessMachineSummary } from "./machine-sessions.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
@@ -105,6 +106,8 @@ export type HarnessPoolView = {
   machines?: HarnessMachineSummary[];
   /** Mode 2 (`machine-signed-in`): explicit default Sidekick machine `nodeId` for new sessions. */
   defaultMachineId?: string;
+  /** Mode 2 (`machine-signed-in`): operator-configurable low-quota hold threshold (%) for new starts (0 = off). */
+  quotaHold?: { thresholdPercent: number };
   /** The routing scope the harness's rule names: `harness:<name>`. */
   scope: string;
   /**
@@ -303,16 +306,19 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   let modeFields: Partial<HarnessPoolView>;
   if (transportMode === "machine-signed-in") {
     const nodes = deps.nodes ? await Promise.resolve(deps.nodes()).catch((): NodeListNode[] => []) : [];
+    const thresholdPercent = record?.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
     const machines = buildHarnessMachinesSummary({
       harness,
       store,
       nodes,
       sessions: rows,
       now: deps.now,
+      quotaHoldPercent: thresholdPercent,
     });
     modeFields = {
       machines,
       ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
+      quotaHold: { thresholdPercent },
     };
   } else {
     const bound = recordUnreadable

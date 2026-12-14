@@ -17,6 +17,7 @@ import { listAgentHarnesses, type AgentHarnessRow } from "../agent-harness/store
 import { isMachineSignInCredential } from "../auth-profiles/machine-sign-in-credential.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
+import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { HarnessSignInComputer, HarnessSignInRest, OwnSignInUsageEntry } from "./types.js";
 
 /** The account of `provider`'s sign-in on `nodeId` in `store`, with its rest when resting now. */
@@ -50,17 +51,39 @@ export function buildOwnSignInUsageEntry(params: {
   agentIds: string[];
   account?: MachineSignInCredential;
   resting?: HarnessSignInRest;
+  windows?: ProviderUsageSnapshot["windows"];
+  observedAt?: number;
+  lastSuccessAt?: number;
+  stale?: boolean;
+  nextRefreshAt?: number;
 }): OwnSignInUsageEntry {
-  const { provider, harness, displayName, computer, agentIds, account, resting } = params;
+  const {
+    provider,
+    harness,
+    displayName,
+    computer,
+    agentIds,
+    account,
+    resting,
+    windows,
+    observedAt,
+    lastSuccessAt,
+    stale,
+    nextRefreshAt,
+  } = params;
   const plan = account?.metadata?.[MACHINE_SIGN_IN_METADATA.plan];
   const planAt = plan ? parseMachineSignInPlanAt(account?.metadata) : undefined;
   return {
     provider: harness,
     displayName,
-    windows: [],
+    windows: windows ?? [],
     ...(plan ? { plan } : {}),
     ...(planAt !== undefined ? { planObservedAt: planAt } : {}),
     ...(resting ? { resting } : {}),
+    ...(observedAt !== undefined ? { observedAt } : {}),
+    ...(lastSuccessAt !== undefined ? { lastSuccessAt } : {}),
+    ...(stale ? { stale: true } : {}),
+    ...(nextRefreshAt !== undefined ? { nextRefreshAt } : {}),
     profileId: machineSignInProfileId(computer.nodeId, provider),
     signIn: {
       harness,

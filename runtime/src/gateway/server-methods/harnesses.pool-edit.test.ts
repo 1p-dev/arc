@@ -7,6 +7,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { HarnessPoolEditDeps } from "../harness-pool/edits.js";
 import type { HarnessPoolRecord } from "../harness-pool/list.js";
+import {
+  resetMachineQuotaCacheForTests,
+  setCachedMachineQuotaEntry,
+} from "../harness-pool/machine-quota-store.js";
 import type { GatewayClient } from "./types.js";
 
 const NOW = 1_800_000_000_000;
@@ -218,11 +222,12 @@ describe("harnesses.settings.set", () => {
     expect(settings.write).not.toHaveBeenCalled();
   });
 
-  it("refuses non-operator loopback callers from mutating poolId, routingProfile, or defaultMachineId directly (Astra P2)", async () => {
+  it("refuses non-operator loopback callers from mutating poolId, routingProfile, defaultMachineId, or quotaHoldPercent directly (Astra P2)", async () => {
     for (const patch of [
       { harness: "claude", poolId: "studio" },
       { harness: "claude", routingProfile: "coding" },
       { harness: "antigravity", defaultMachineId: "mac-studio" },
+      { harness: "antigravity", quotaHoldPercent: 0 },
     ]) {
       const [ok, payload, error] = await send("harnesses.settings.set", agentTool, patch);
       expect(ok).toBe(false);
@@ -234,5 +239,96 @@ describe("harnesses.settings.set", () => {
       expect(error?.message).toMatch(/confirmation card/i);
     }
     expect(bindings.write).not.toHaveBeenCalled();
+  });
+
+  it("allows operators to set or disable quotaHoldPercent on Mode 2 harnesses and rejects invalid values or Mode 1 harnesses", async () => {
+    const [okOff, offPayload] = await send("harnesses.settings.set", operatorUi, {
+      harness: "antigravity",
+      quotaHoldPercent: 0,
+    });
+    expect(okOff).toBe(true);
+    expect(offPayload).toMatchObject({ ok: true, harness: "antigravity", quotaHoldPercent: 0 });
+    expect(bindings.write).toHaveBeenCalledWith("antigravity", { quotaHoldPercent: 0 });
+
+    const [okReset, resetPayload] = await send("harnesses.settings.set", operatorUi, {
+      harness: "antigravity",
+      quotaHoldPercent: null,
+    });
+    expect(okReset).toBe(true);
+    expect(resetPayload).toMatchObject({ ok: true, harness: "antigravity", quotaHoldPercent: 10 });
+
+    expect((await send("harnesses.settings.set", operatorUi, { harness: "claude", quotaHoldPercent: 5 }))[0]).toBe(false);
+    expect((await send("harnesses.settings.set", operatorUi, { harness: "antigravity", quotaHoldPercent: 99 }))[0]).toBe(
+      false,
+    );
+    expect((await send("harnesses.settings.set", operatorUi, { harness: "antigravity", quotaHoldPercent: -1 }))[0]).toBe(
+      false,
+    );
+  });
+});
+
+describe("harnesses.quota.get and harnesses.quota.refresh (T-1214)", () => {
+  beforeEach(() => {
+    resetMachineQuotaCacheForTests();
+  });
+
+  it("returns cached per-group quota and hold status via harnesses.quota.get", async () => {
+    const now = Date.now();
+    setCachedMachineQuotaEntry("antigravity", "node-pc-1", {
+      status: "ok",
+      observedAt: now - 30_000,
+      readAt: now - 30_000,
+      nextRefreshAt: now + 4 * 60_000,
+      groups: [
+        {
+          id: "gemini",
+          name: "Gemini Models",
+          buckets: [
+            {
+              id: "gemini-5h",
+              name: "Five Hour Limit Remaining",
+              window: "5h",
+              remainingFraction: 0.08,
+              remainingPercent: 8,
+              usedPercent: 92,
+              resetAt: now + 3_600_000,
+            },
+          ],
+        },
+      ],
+    });
+    const [ok, payload] = await send("harnesses.quota.get", operatorUi, {
+      harness: "antigravity",
+      nodeId: "node-pc-1",
+    });
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({
+      harness: "antigravity",
+      hold: { thresholdPercent: 10 },
+      machines: [
+        {
+          nodeId: "node-pc-1",
+          quota: {
+            status: "ok",
+            startHold: { thresholdPercent: 10, heldGroups: ["Gemini Models"] },
+          },
+        },
+      ],
+    });
+  });
+
+  it("returns not_reported when no reading exists and rejects invalid harness names", async () => {
+    const [ok, payload] = await send("harnesses.quota.get", operatorUi, {
+      harness: "antigravity",
+      nodeId: "node-unknown",
+    });
+    expect(ok).toBe(true);
+    expect(payload).toMatchObject({
+      harness: "antigravity",
+      machines: [{ nodeId: "node-unknown", quota: { status: "not_reported" } }],
+    });
+
+    const [bad] = await send("harnesses.quota.refresh", operatorUi, { harness: "not-a-harness" });
+    expect(bad).toBe(false);
   });
 });

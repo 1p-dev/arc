@@ -237,6 +237,14 @@ export const ANTIGRAVITY_HARNESS = {
   reach: {},
   runsOn: ["linux", "macos", "windows"],
   mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, attachesAtOpen: true, quirks: [] },
+  // Read-only quota check (agy 1.5.30+, no model call): runs strictly on the sign-in's own computer over Sidekick,
+  // minutes apart or on demand (never per turn). On Windows, AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 reads the file token
+  // store instead of Credential Manager.
+  usage: {
+    args: ["usage", "--json"],
+    windowsEnv: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+    minVersion: "1.5.30",
+  },
   reporting: {
     maker: "Google",
     // Always off: `--disable-telemetry` is in its launch command, whatever the setting says.

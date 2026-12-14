@@ -86,6 +86,58 @@ export type HarnessPoolListEntry = {
   };
 };
 
+/** One quota bucket reported on a paired machine (e.g. `agy usage --json`, 1.5.30+). */
+export type MachineQuotaBucket = {
+  id: string;
+  name: string;
+  window: string;
+  remainingPercent: number;
+  usedPercent: number;
+  remainingFraction: number;
+  resetAt?: number;
+};
+
+/** One model group of quota buckets reported on a paired machine. */
+export type MachineQuotaGroup = {
+  id: string;
+  name: string;
+  description?: string;
+  buckets: MachineQuotaBucket[];
+  minRemainingPercent: number;
+  holdingStarts: boolean;
+  holdReason?: string;
+};
+
+/** Cached machine quota reading for a paired Sidekick computer. */
+export type MachineQuotaSnapshot = {
+  status: "ok" | "not_reported";
+  reason?: string;
+  observedAt?: number;
+  readAt?: number;
+  stale?: boolean;
+  nextRefreshAt?: number;
+  groups: MachineQuotaGroup[];
+  startHold?: {
+    thresholdPercent: number;
+    heldGroups: string[];
+  };
+};
+
+/** Response payload for `harnesses.quota.get` and `harnesses.quota.refresh`. */
+export type HarnessesQuotaResponse = {
+  harness: string;
+  now: number;
+  hold: { thresholdPercent: number };
+  machines: Array<{
+    nodeId: string;
+    displayName: string;
+    online: boolean;
+    quota: MachineQuotaSnapshot;
+  }>;
+  refreshedNodeIds?: string[];
+  throttledNodeIds?: string[];
+};
+
 /** One paired Sidekick machine for a machine-signed-in harness (e.g. Antigravity). */
 export type HarnessSignedInMachine = {
   nodeId: string;
@@ -93,6 +145,7 @@ export type HarnessSignedInMachine = {
   online: boolean;
   signedIn: boolean;
   quotaState: string;
+  quota?: MachineQuotaSnapshot;
   activeSessions: number;
   staleSessions: number;
   extensionStatus?: "installed" | "extension_not_installed";
@@ -141,6 +194,8 @@ export type HarnessPoolView = {
   machines?: HarnessSignedInMachine[];
   /** Machine-signed-in: default machine nodeId for new sessions. */
   defaultMachineId?: string;
+  /** Machine-signed-in: low-quota hold threshold (%) for new starts (0 = off, default 10). */
+  quotaHold?: { thresholdPercent: number };
   rule: RoutingRule | null;
   onLimit: HarnessOnLimit;
   /** Built-in routing profile id when present. */
@@ -217,6 +272,44 @@ export async function setHarnessDefaultMachine(
   if (!res || !res.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? `${SETTING_METHOD} failed`);
   }
+}
+
+/** Set or disable (`0`) the low-quota hold threshold (%) for new starts on a machine-signed-in harness. */
+export async function setHarnessQuotaHoldPercent(
+  gw: GatewayClient,
+  harness: string,
+  quotaHoldPercent: number | null,
+): Promise<void> {
+  const res = await gw.request(SETTING_METHOD, { harness, quotaHoldPercent });
+  if (!res || !res.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? `${SETTING_METHOD} failed`);
+  }
+}
+
+/** Read cached on-machine quota snapshots for a harness (`harnesses.quota.get`). */
+export async function getHarnessQuota(
+  gw: GatewayClient,
+  harness: string,
+  nodeId?: string,
+): Promise<HarnessesQuotaResponse> {
+  const res = await gw.request("harnesses.quota.get", { harness, ...(nodeId ? { nodeId } : {}) });
+  if (!res || !res.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "harnesses.quota.get failed");
+  }
+  return res.payload as HarnessesQuotaResponse;
+}
+
+/** Trigger an on-demand quota read on online paired machines (60 s floor per machine, `harnesses.quota.refresh`). */
+export async function refreshHarnessQuota(
+  gw: GatewayClient,
+  harness: string,
+  nodeId?: string,
+): Promise<HarnessesQuotaResponse> {
+  const res = await gw.request("harnesses.quota.refresh", { harness, ...(nodeId ? { nodeId } : {}) });
+  if (!res || !res.ok) {
+    throw new Error((res?.error as { message?: string } | undefined)?.message ?? "harnesses.quota.refresh failed");
+  }
+  return res.payload as HarnessesQuotaResponse;
 }
 
 type PoolRead = { view: HarnessPoolView | null; error: string | null; skewMs: number };

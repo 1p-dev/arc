@@ -1,0 +1,392 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { agyQuotaGroupForModel, parseAgyUsageJson } from "../../../extensions/google-antigravity/antigravity-quota.js";
+import type { AcpChannel, AcpLaunch, AcpTransport } from "../../acp/harness-client/transport.js";
+import { resetComputerCliForTests } from "../../acp/harness-client/computer-cli.js";
+import { resetWindowsCliForTests } from "../../acp/harness-client/place/sidekick-windows-place.js";
+import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/antigravity.js";
+import { SIDEKICK_PROCESS_STREAM_VERBS } from "../../infra/sidekick-process-stream.js";
+import {
+  DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  MACHINE_QUOTA_FRESH_MS,
+  MACHINE_QUOTA_HOLD_MAX_AGE_MS,
+  MACHINE_QUOTA_ON_DEMAND_FLOOR_MS,
+  MACHINE_QUOTA_STALE_DISPLAY_MS,
+  buildMachineQuotaSnapshot,
+  evaluateMachineQuotaStartHold,
+  readMachineQuotaReading,
+  resetMachineQuotaCacheForTests,
+  setCachedMachineQuotaEntry,
+} from "./machine-quota-store.js";
+import {
+  type MachineQuotaRunnerDeps,
+  refreshMachineQuota,
+  resetMachineQuotaRunnerForTests,
+} from "./machine-quota.js";
+
+const NOW = Date.parse("2026-12-14T22:00:00Z");
+
+const SAMPLE_USAGE_JSON = JSON.stringify({
+  status: "SUCCESS",
+  command: {
+    name: "usage",
+    data: {
+      groups: [
+        {
+          name: "Gemini Models",
+          buckets: [
+            {
+              id: "gemini-weekly",
+              name: "Weekly Limit Remaining",
+              window: "weekly",
+              remaining_fraction: 0.55,
+              reset_time: "2026-12-20T08:39:45Z",
+            },
+            {
+              id: "gemini-5h",
+              name: "Five Hour Limit Remaining",
+              window: "5h",
+              remaining_fraction: 0.08,
+              reset_time: "2026-12-15T00:45:16Z",
+            },
+          ],
+        },
+        {
+          name: "Claude and GPT models",
+          buckets: [
+            { id: "3p-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 0.9 },
+            { id: "3p-5h", name: "Five Hour Limit Remaining", window: "5h", remaining_fraction: 1 },
+          ],
+        },
+      ],
+    },
+  },
+});
+
+function fakeChannel(stdoutText: string, exitCode = 0, stderrText = ""): AcpChannel {
+  const bytes = new TextEncoder().encode(stdoutText);
+  return {
+    stdin: new WritableStream(),
+    stdout: new ReadableStream({
+      start(controller) {
+        if (bytes.byteLength > 0) {
+          controller.enqueue(bytes);
+        }
+        controller.close();
+      },
+    }),
+    stop: async () => {},
+    exited: Promise.resolve(exitCode),
+    stderrTail: () => stderrText,
+  };
+}
+
+function makeRunnerDeps(params: {
+  nodeId: string;
+  platform: "linux" | "win32";
+  connId?: string;
+  now: () => number;
+  onOpen: (launch: AcpLaunch) => Promise<AcpChannel> | AcpChannel;
+}): MachineQuotaRunnerDeps {
+  const transport: AcpTransport = {
+    open: async (launch) => await params.onOpen(launch),
+  };
+  const node = {
+    nodeId: params.nodeId,
+    connId: params.connId ?? "conn-1",
+    displayName: params.platform === "win32" ? "win-pc" : "wsl-pc",
+    platform: params.platform,
+    caps: ["sidekick.mode.full-access"],
+    commands: [...SIDEKICK_PROCESS_STREAM_VERBS],
+  };
+  return {
+    computer: {
+      transport: () => transport,
+      facts: () => ({
+        connected: true,
+        platform: params.platform,
+        connection: node.connId,
+        displayName: node.displayName,
+        relay: true,
+      }),
+      publicEndpoints: () => undefined,
+    },
+    getNode: (id) => (id === params.nodeId ? node : undefined),
+    listConnectedNodes: () => [node],
+    definitionOf: (h) => (h === "antigravity" ? ANTIGRAVITY_HARNESS : undefined),
+    parseOutput: (_h, stdout) => parseAgyUsageJson(stdout),
+    now: params.now,
+  };
+}
+
+afterEach(() => {
+  resetMachineQuotaCacheForTests();
+  resetMachineQuotaRunnerForTests();
+  resetComputerCliForTests();
+  resetWindowsCliForTests();
+});
+
+describe("machine quota start-hold evaluation (T-1214)", () => {
+  it("holds new Gemini starts at or below 10% remaining on 5h or weekly with plain-word refusal, while allowing healthy Claude/GPT starts", () => {
+    const groups = parseAgyUsageJson(SAMPLE_USAGE_JSON)!;
+    setCachedMachineQuotaEntry("antigravity", "node-wsl", {
+      status: "ok",
+      observedAt: NOW - 60_000,
+      readAt: NOW - 60_000,
+      nextRefreshAt: NOW + 4 * 60_000,
+      groups,
+    });
+
+    const geminiHold = evaluateMachineQuotaStartHold({
+      harness: "antigravity",
+      displayName: "Antigravity CLI",
+      nodeId: "node-wsl",
+      computerName: "studio-wsl",
+      pinnedModel: "antigravity/gemini-4-neon",
+      thresholdPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+      now: NOW,
+      selectGroup: agyQuotaGroupForModel,
+    });
+    expect(geminiHold.held).toBe(true);
+    if (geminiHold.held) {
+      expect(geminiHold.remainingPercent).toBe(8);
+      expect(geminiHold.windowLabel).toBe("5-hour");
+      expect(geminiHold.message).toContain("Gemini 5-hour quota is at 8% on studio-wsl");
+      expect(geminiHold.message).toContain("resets at 2026-12-15T00:45:16.000Z");
+      expect(geminiHold.message).toContain("new coders wait until then");
+      expect(geminiHold.message).toContain("quotaHoldPercent: 0");
+    }
+
+    const claudeHold = evaluateMachineQuotaStartHold({
+      harness: "antigravity",
+      displayName: "Antigravity CLI",
+      nodeId: "node-wsl",
+      computerName: "studio-wsl",
+      pinnedModel: "antigravity/claude-opus-5-5",
+      thresholdPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+      now: NOW,
+      selectGroup: agyQuotaGroupForModel,
+    });
+    expect(claudeHold.held).toBe(false);
+  });
+
+  it("fails open when threshold is 0 (operator override), when reading is stale (>15m), past reset, or not_reported", () => {
+    const groups = parseAgyUsageJson(SAMPLE_USAGE_JSON)!;
+    setCachedMachineQuotaEntry("antigravity", "node-wsl", {
+      status: "ok",
+      observedAt: NOW - 60_000,
+      readAt: NOW - 60_000,
+      nextRefreshAt: NOW + 4 * 60_000,
+      groups,
+    });
+
+    // Operator disabled hold (quotaHoldPercent = 0)
+    expect(
+      evaluateMachineQuotaStartHold({
+        harness: "antigravity",
+        displayName: "Antigravity CLI",
+        nodeId: "node-wsl",
+        computerName: "studio-wsl",
+        thresholdPercent: 0,
+        now: NOW,
+        selectGroup: agyQuotaGroupForModel,
+      }).held,
+    ).toBe(false);
+
+    // Stale (>15 min) fails open
+    expect(
+      evaluateMachineQuotaStartHold({
+        harness: "antigravity",
+        displayName: "Antigravity CLI",
+        nodeId: "node-wsl",
+        computerName: "studio-wsl",
+        thresholdPercent: 10,
+        now: NOW + MACHINE_QUOTA_HOLD_MAX_AGE_MS,
+        selectGroup: agyQuotaGroupForModel,
+      }).held,
+    ).toBe(false);
+
+    // Past reset time fails open
+    const afterReset = Date.parse("2026-12-15T01:00:00Z");
+    setCachedMachineQuotaEntry("antigravity", "node-wsl", {
+      status: "ok",
+      observedAt: afterReset - 60_000,
+      readAt: afterReset - 60_000,
+      nextRefreshAt: afterReset + 4 * 60_000,
+      groups,
+    });
+    expect(
+      evaluateMachineQuotaStartHold({
+        harness: "antigravity",
+        displayName: "Antigravity CLI",
+        nodeId: "node-wsl",
+        computerName: "studio-wsl",
+        thresholdPercent: 10,
+        now: afterReset,
+        selectGroup: agyQuotaGroupForModel,
+      }).held,
+    ).toBe(false);
+
+    // not_reported fails open
+    setCachedMachineQuotaEntry("antigravity", "node-old", {
+      status: "not_reported",
+      reason: "unsupported_version",
+      observedAt: NOW,
+      nextRefreshAt: NOW + 15 * 60_000,
+      groups: [],
+    });
+    expect(
+      evaluateMachineQuotaStartHold({
+        harness: "antigravity",
+        displayName: "Antigravity CLI",
+        nodeId: "node-old",
+        computerName: "old-pc",
+        thresholdPercent: 10,
+        now: NOW,
+        selectGroup: agyQuotaGroupForModel,
+      }).held,
+    ).toBe(false);
+  });
+
+  it("marks readings stale past 5m and drops them from usage display past 30m", () => {
+    const groups = parseAgyUsageJson(SAMPLE_USAGE_JSON)!;
+    setCachedMachineQuotaEntry("antigravity", "node-wsl", {
+      status: "ok",
+      observedAt: NOW,
+      readAt: NOW,
+      nextRefreshAt: NOW + MACHINE_QUOTA_FRESH_MS,
+      groups,
+    });
+
+    expect(readMachineQuotaReading("antigravity", "node-wsl", NOW + 60_000)?.stale).toBe(false);
+    expect(readMachineQuotaReading("antigravity", "node-wsl", NOW + MACHINE_QUOTA_FRESH_MS + 1)?.stale).toBe(true);
+    expect(readMachineQuotaReading("antigravity", "node-wsl", NOW + MACHINE_QUOTA_STALE_DISPLAY_MS + 1)?.status).toBe(
+      "not_reported",
+    );
+  });
+});
+
+describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
+  it("runs agy usage --json on POSIX without Windows env, caches read time, and enforces 60s on-demand floor", async () => {
+    let clock = NOW;
+    const launches: AcpLaunch[] = [];
+    const deps = makeRunnerDeps({
+      nodeId: "node-wsl",
+      platform: "linux",
+      now: () => clock,
+      onOpen: (launch) => {
+        launches.push(launch);
+        if (launch.command === "/bin/sh") {
+          return fakeChannel("/home/test/.local/bin/agy");
+        }
+        return fakeChannel(SAMPLE_USAGE_JSON);
+      },
+    });
+
+    const first = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-wsl", force: true, deps });
+    expect(first.refreshed).toBe(true);
+    expect(first.throttled).toBe(false);
+    expect(first.entry.status).toBe("ok");
+    expect(first.entry.readAt).toBe(NOW);
+
+    const usageCall = launches.find((l) => l.command === "/home/test/.local/bin/agy");
+    expect(usageCall?.args).toEqual(["usage", "--json"]);
+    expect(usageCall?.env).toEqual({});
+
+    // Within 60s floor: throttled, no extra process opened.
+    clock = NOW + 30_000;
+    const second = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-wsl", force: true, deps });
+    expect(second.refreshed).toBe(false);
+    expect(second.throttled).toBe(true);
+    expect(launches.filter((l) => l.command === "/home/test/.local/bin/agy")).toHaveLength(1);
+
+    // Past 60s floor: runs again.
+    clock = NOW + MACHINE_QUOTA_ON_DEMAND_FLOOR_MS + 1;
+    const third = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-wsl", force: true, deps });
+    expect(third.refreshed).toBe(true);
+    expect(launches.filter((l) => l.command === "/home/test/.local/bin/agy")).toHaveLength(2);
+  });
+
+  it("passes AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 on Windows Sidekick places", async () => {
+    const launches: AcpLaunch[] = [];
+    const deps = makeRunnerDeps({
+      nodeId: "node-win",
+      platform: "win32",
+      now: () => NOW,
+      onOpen: (launch) => {
+        launches.push(launch);
+        if (launch.command.endsWith("where.exe")) {
+          return fakeChannel("C:\\Program Files\\nodejs\\node.exe\r\n");
+        }
+        if (launch.command.endsWith("node.exe")) {
+          return fakeChannel("C:\\Users\\test\\AppData\\Local\\agy\\bin\\agy.exe");
+        }
+        return fakeChannel(SAMPLE_USAGE_JSON);
+      },
+    });
+
+    const outcome = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-win", force: true, deps });
+    expect(outcome.entry.status).toBe("ok");
+    const agyCall = launches.find((l) => l.command.endsWith("agy.exe"));
+    expect(agyCall?.args).toEqual(["usage", "--json"]);
+    expect(agyCall?.env).toEqual({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" });
+  });
+
+  it("records not_reported on agy < 1.5.30 (unknown subcommand) and changes nothing else", async () => {
+    const deps = makeRunnerDeps({
+      nodeId: "node-old",
+      platform: "linux",
+      now: () => NOW,
+      onOpen: (launch) => {
+        if (launch.command === "/bin/sh") {
+          return fakeChannel("/home/test/.local/bin/agy");
+        }
+        return fakeChannel("", 2, "error: unknown command 'usage'");
+      },
+    });
+
+    const outcome = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-old", force: true, deps });
+    expect(outcome.entry.status).toBe("not_reported");
+    expect(outcome.entry.reason).toBe("unsupported_version");
+
+    const snap = buildMachineQuotaSnapshot({
+      harness: "antigravity",
+      nodeId: "node-old",
+      online: true,
+      thresholdPercent: 10,
+      now: NOW,
+    });
+    expect(snap.status).toBe("not_reported");
+    expect(snap.reason).toBe("unsupported_version");
+    expect(snap.groups).toEqual([]);
+  });
+
+  it("coalesces concurrent single-flight refreshes for the same machine", async () => {
+    let usageRuns = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const deps = makeRunnerDeps({
+      nodeId: "node-sf",
+      platform: "linux",
+      now: () => NOW,
+      onOpen: async (launch) => {
+        if (launch.command === "/bin/sh") {
+          return fakeChannel("/home/test/.local/bin/agy");
+        }
+        usageRuns += 1;
+        await gate;
+        return fakeChannel(SAMPLE_USAGE_JSON);
+      },
+    });
+
+    const p1 = refreshMachineQuota({ harness: "antigravity", nodeId: "node-sf", force: true, deps });
+    const p2 = refreshMachineQuota({ harness: "antigravity", nodeId: "node-sf", force: true, deps });
+    await vi.waitFor(() => expect(usageRuns).toBe(1));
+    release();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.entry.status).toBe("ok");
+    expect(r2.entry.status).toBe("ok");
+    expect(usageRuns).toBe(1);
+  });
+});
