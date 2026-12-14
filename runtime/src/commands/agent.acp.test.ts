@@ -19,7 +19,6 @@ import { setLockServiceDepsForTests } from "../locks/service-state.js";
 import { claimLock, releaseLock } from "../locks/service.js";
 import { stopLockService } from "../locks/sweeper.js";
 import { readLockClaim } from "../locks/validate.js";
-import { setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -822,7 +821,7 @@ describe("agentCommand ACP runtime routing", () => {
   });
 
   it("skips a lock grant notice whose claim ended while waiting behind a harness turn (T-1210)", async () => {
-    await withAcpSessionEnv(async (home) => {
+    await withAcpSessionEnvInfo(async ({ home }) => {
       setPlayerOneDbPathForTests(path.join(home, "1p.db"));
       setLockServiceDepsForTests({
         now: () => Date.now(),
