@@ -1342,17 +1342,16 @@ export async function markProfileUsageCooldown(params: {
       return existing ?? {};
     }
     const wasActive = typeof current === "number" && Number.isFinite(current) && current > ts;
-    const usageCooldownStartedAt =
-      wasActive &&
-      typeof existing?.usageCooldownStartedAt === "number" &&
-      Number.isFinite(existing.usageCooldownStartedAt)
+    const usageCooldownStartedAt = wasActive
+      ? typeof existing?.usageCooldownStartedAt === "number" && Number.isFinite(existing.usageCooldownStartedAt)
         ? existing.usageCooldownStartedAt
-        : ts;
+        : undefined
+      : ts;
     return {
       ...existing,
       usageCooldownUntil: until,
       usageCooldownReason: reason ?? existing?.usageCooldownReason,
-      usageCooldownStartedAt,
+      ...(usageCooldownStartedAt !== undefined ? { usageCooldownStartedAt } : {}),
       ...(nextLastFailureAt !== undefined ? { lastFailureAt: nextLastFailureAt } : {}),
     };
   };

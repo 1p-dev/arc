@@ -1192,6 +1192,33 @@ describe("markProfileUsageCooldown", () => {
     expect(store.usageStats?.["anthropic:default"]?.lastFailureAt).toBe(day12 + 30_000);
   });
 
+  it("leaves usageCooldownStartedAt unset when extending a legacy active cooldown that has none", async () => {
+    const day1 = Date.parse("2026-12-03T22:57:41Z");
+    const pollAt = Date.parse("2026-12-14T14:00:00Z");
+    const existingUntil = Date.parse("2026-12-14T17:00:00Z");
+    const extendedUntil = Date.parse("2026-12-14T18:00:00Z");
+    const store = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: existingUntil,
+        usageCooldownReason: "5h-limit",
+        lastFailureAt: day1,
+      },
+    });
+    lockAppliesAgainst(store);
+
+    await markProfileUsageCooldown({
+      store,
+      profileId: "anthropic:default",
+      until: extendedUntil,
+      reason: "5h-limit",
+      now: pollAt,
+    });
+
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(extendedUntil);
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownStartedAt).toBeUndefined();
+    expect(store.usageStats?.["anthropic:default"]?.lastFailureAt).toBe(day1);
+  });
+
   it("clears usageCooldownStartedAt across expiry and explicit/reconcile clear helpers", async () => {
     const now = Date.parse("2026-12-14T13:21:26Z");
     const until = now + 60_000;
