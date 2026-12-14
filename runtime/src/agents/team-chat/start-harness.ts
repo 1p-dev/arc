@@ -1,3 +1,4 @@
+import { harnessDefinitionOf, harnessOwnModelOf, harnessOwnModelValue } from "../../canon/harnesses/index.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
@@ -14,10 +15,13 @@ import {
 } from "../../sessions/team-chat.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
-import { harnessChatModels } from "../harness-chat-model/chat-models.js";
+import { harnessChatEffortRefusal } from "../harness-chat-model/chat-efforts.js";
+import { type HarnessChatModels, harnessChatModels } from "../harness-chat-model/chat-models.js";
+import { isHarnessModelRef } from "../harness-chat-model/model-ref.js";
 import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import {
+  type HarnessAgentUseDeps,
   harnessTeammateStartRefusal,
   type ScheduledMakerDeps,
   scheduledHarnessTurnRefusal,
@@ -100,6 +104,8 @@ export type StartHarnessDeps = {
   scheduled?: ScheduledMakerDeps;
   /** What the start's `project` is read against; the project store's when left out. */
   startProject?: StartProjectDeps;
+  /** The account agent-use check for harness starts; the real store read when left out. */
+  agentUse?: HarnessAgentUseDeps;
   /** Optional `pairWith` target resolution and persistence overrides for tests. */
   pairWith?: { resolve?: ResolvePairWithDeps; write?: typeof writePairedWith };
 };
@@ -404,6 +410,60 @@ export async function startHarnessTeammate(
 }
 
 /**
+ * For an own-sign-in harness (Antigravity CLI), `lastOffered` may be stale after a sign-in switch or a transient
+ * partial list. If an explicit known model ref (e.g. `antigravity/claude-opus-5-5`) failed only because the cached
+ * list omitted it — never because of an operator `harness.models` allowlist, bad ref format, effort suffix, or invalid
+ * effort — defer the availability check to the spawn's live session check (`verifyOwnSignInPinnedModel`).
+ */
+function deferredOwnSignInStartChoice(params: {
+  harness: string;
+  models: HarnessChatModels;
+  model: string;
+  effort: string;
+}):
+  | { ok: true; model: string; effort?: string; effortFromAgentDefault?: true }
+  | { ok: false; error: string }
+  | undefined {
+  const definition = harnessDefinitionOf(params.harness);
+  if (!definition?.models.own || params.models.source !== "harness") {
+    return undefined;
+  }
+  const raw = params.model.trim();
+  if (!raw || !isHarnessModelRef(raw)) {
+    return undefined;
+  }
+  const value = harnessOwnModelValue(definition, raw);
+  if (!value) {
+    return undefined;
+  }
+  const known = harnessOwnModelOf(definition, value);
+  if (!known || params.models.models.includes(raw)) {
+    return undefined;
+  }
+  const knownLevels = [...known.levels];
+  if (params.effort) {
+    const effortRefusal = harnessChatEffortRefusal(
+      {
+        ...params.models,
+        models: [...params.models.models, raw],
+        efforts: { ...params.models.efforts, [raw]: knownLevels },
+      },
+      params.effort,
+      raw,
+    );
+    if (effortRefusal) {
+      return { ok: false, error: `${effortRefusal} Nothing was started.` };
+    }
+    return { ok: true, model: raw, effort: params.effort };
+  }
+  const agentEffort = params.models.agentDefaultEffort;
+  if (agentEffort && knownLevels.includes(agentEffort)) {
+    return { ok: true, model: raw, effort: agentEffort, effortFromAgentDefault: true as const };
+  }
+  return { ok: true, model: raw };
+}
+
+/**
  * The model and effort a harness agent's start names, checked as every change of its chats' is
  * (`chooseHarnessChatSettings`), against the list its new chat would offer: the model one of its list and allowed as
  * the pin writer allows an agent's pin (one the one rule lets run by itself, or one the operator said yes to, a card or
@@ -437,6 +497,17 @@ async function chooseStartSettings(
     ...(deps.pinGate ? { gate: deps.pinGate } : {}),
   });
   if (choice.kind !== "chosen") {
+    if (choice.kind === "refused" && params.model) {
+      const deferred = deferredOwnSignInStartChoice({
+        harness: params.subject.harness,
+        models,
+        model: params.model,
+        effort: params.effort,
+      });
+      if (deferred) {
+        return deferred;
+      }
+    }
     const message = choice.kind === "refused" ? choice.message : choice.refusal.message;
     return { ok: false, error: `${message} Nothing was started.` };
   }

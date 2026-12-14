@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import {
+  forgetOwnOfferedModelsForTest,
+  rememberOwnOfferedModels,
+} from "../../agents/harness-chat-model/own-offered-models.js";
 import type { HarnessRoute } from "../../agents/harness-model.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntime, AcpRuntimeStatus } from "../runtime/types.js";
 import type { SessionAcpMeta } from "./manager.types.js";
 
@@ -17,7 +22,8 @@ vi.mock("../../agents/harness-model.js", async (importOriginal) => ({
   resolveHarnessRoute: () => route.next,
 }));
 
-const { applyManagerRuntimeControls, chooseSessionHarnessModel } = await import("./manager.runtime-controls.js");
+const { applyManagerRuntimeControls, chooseSessionHarnessModel, verifyOwnSignInPinnedModel } =
+  await import("./manager.runtime-controls.js");
 
 type StatusReply = AcpRuntimeStatus | Error | "no-status";
 
@@ -324,5 +330,181 @@ describe("the model the agent reports as current (old tracker #852 follow-up)", 
     const result = await run(created);
     expect(result.currentModel).toBeUndefined();
     expect(created.getStatus).toHaveBeenCalledTimes(1);
+  });
+});
+
+// T-1214: own-sign-in harness (Antigravity CLI) explicit model pin checks live models early, re-reads once if a list
+// looks partial, and refuses clearly instead of silently falling back to the harness default. Unpinned starts stay lazy.
+describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
+  const agyHandle = {
+    sessionKey: "agent:agy-local:acp:s-agy",
+    backend: "arc",
+    runtimeSessionName: "runtime-agy",
+  };
+
+  function agyMeta(overrides: Partial<SessionAcpMeta> = {}): SessionAcpMeta {
+    return {
+      backend: "arc",
+      agent: "antigravity",
+      runtimeSessionName: "runtime-agy",
+      mode: "persistent",
+      state: "idle",
+      lastActivityAt: Date.now(),
+      ...overrides,
+    };
+  }
+
+  function agyRuntime(params: {
+    liveLists?: Array<{ availableModels: string[]; currentModel?: string }>;
+    rejectSetModel?: boolean;
+  }) {
+    const created = createRuntime("no-status");
+    let readIndex = 0;
+    const lists = params.liveLists;
+    const readLiveModels = lists ? vi.fn(async () => lists[Math.min(readIndex++, lists.length - 1)]) : undefined;
+    if (params.rejectSetModel) {
+      created.setConfigOption.mockImplementation(async (input: { key: string; value: string }) => {
+        if (input.key === "model") {
+          throw new Error("Unknown model ID");
+        }
+      });
+    }
+    const runtime = {
+      ...created.runtime,
+      ...(readLiveModels ? { readLiveModels } : {}),
+    } as AcpRuntime;
+    return { ...created, runtime, readLiveModels };
+  }
+
+  beforeEach(() => {
+    route.next = undefined;
+    forgetOwnOfferedModelsForTest();
+  });
+
+  it("keeps unpinned own-sign-in starts lazy (does not call readLiveModels)", async () => {
+    const { runtime, readLiveModels, setConfigOption } = agyRuntime({
+      liveLists: [{ availableModels: ["gemini-4-neon"], currentModel: "gemini-4-neon" }],
+    });
+    await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: agyHandle.sessionKey,
+      runtime,
+      handle: agyHandle,
+      meta: agyMeta(),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    expect(readLiveModels).not.toHaveBeenCalled();
+    expect(setConfigOption).toHaveBeenCalledWith(expect.objectContaining({ key: "thought_level", value: "high" }));
+  });
+
+  it("opens early for an explicit pin and sends it when the signed-in account offers it", async () => {
+    const { runtime, readLiveModels, setConfigOption } = agyRuntime({
+      liveLists: [{ availableModels: ["gemini-4-neon", "claude-opus-5-5"], currentModel: "gemini-4-neon" }],
+    });
+    await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: agyHandle.sessionKey,
+      runtime,
+      handle: agyHandle,
+      meta: agyMeta({
+        runtimeOptions: {
+          model: "antigravity/claude-opus-5-5",
+          backendExtras: { thought_level: "high" },
+        },
+      }),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    expect(readLiveModels).toHaveBeenCalledTimes(1);
+    expect(readLiveModels).toHaveBeenCalledWith({ handle: agyHandle });
+    expect(setConfigOption).toHaveBeenCalledWith(expect.objectContaining({ key: "model", value: "claude-opus-5-5" }));
+    expect(setConfigOption).toHaveBeenCalledWith(expect.objectContaining({ key: "thought_level", value: "high" }));
+  });
+
+  it("re-reads once on a transient partial list and proceeds when the second read includes the pin", async () => {
+    const { runtime, readLiveModels, setConfigOption } = agyRuntime({
+      liveLists: [
+        { availableModels: ["gemini-4-neon", "gemini-4-carbon"], currentModel: "gemini-4-neon" },
+        { availableModels: ["gemini-4-neon", "gemini-4-carbon", "claude-opus-5-5"], currentModel: "gemini-4-neon" },
+      ],
+    });
+    await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: agyHandle.sessionKey,
+      runtime,
+      handle: agyHandle,
+      meta: agyMeta({ runtimeOptions: { model: "antigravity/claude-opus-5-5" } }),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    expect(readLiveModels).toHaveBeenCalledTimes(2);
+    expect(readLiveModels).toHaveBeenNthCalledWith(1, { handle: agyHandle });
+    expect(readLiveModels).toHaveBeenNthCalledWith(2, { handle: agyHandle, refresh: true });
+    expect(setConfigOption).toHaveBeenCalledWith(expect.objectContaining({ key: "model", value: "claude-opus-5-5" }));
+  });
+
+  it("refuses clearly naming the pinned model and offered models when still absent after one re-read (never falls back)", async () => {
+    const { runtime, readLiveModels, setConfigOption } = agyRuntime({
+      liveLists: [
+        { availableModels: ["gemini-4-neon", "gemini-4-carbon"], currentModel: "gemini-4-neon" },
+        { availableModels: ["gemini-4-neon", "gemini-4-carbon"], currentModel: "gemini-4-neon" },
+      ],
+    });
+    const promise = applyManagerRuntimeControls({
+      cfg,
+      sessionKey: agyHandle.sessionKey,
+      runtime,
+      handle: agyHandle,
+      meta: agyMeta({ runtimeOptions: { model: "antigravity/claude-opus-5-5" } }),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    await expect(promise).rejects.toThrow(AcpRuntimeError);
+    await expect(promise).rejects.toMatchObject({
+      code: "ACP_BACKEND_UNSUPPORTED_CONTROL",
+      message:
+        "Antigravity CLI's signed-in account does not offer antigravity/claude-opus-5-5 right now. Models offered now: antigravity/gemini-4-neon, antigravity/gemini-4-carbon.",
+    });
+    expect(readLiveModels).toHaveBeenCalledTimes(2);
+    expect(setConfigOption).not.toHaveBeenCalled();
+  });
+
+  it("does not re-read when an unknown effort-suffixed pin is absent from a full list", async () => {
+    rememberOwnOfferedModels("agy-local", { available: ["gemini-4-neon", "claude-opus-5-5"] });
+    const { runtime, readLiveModels } = agyRuntime({
+      liveLists: [{ availableModels: ["gemini-4-neon", "claude-opus-5-5"], currentModel: "gemini-4-neon" }],
+    });
+    await expect(
+      verifyOwnSignInPinnedModel({
+        runtime,
+        handle: agyHandle,
+        meta: agyMeta({ runtimeOptions: { model: "antigravity/claude-opus-5-5-high" } }),
+        sessionKey: agyHandle.sessionKey,
+      }),
+    ).rejects.toMatchObject({
+      code: "ACP_BACKEND_UNSUPPORTED_CONTROL",
+      message:
+        "Antigravity CLI's signed-in account does not offer antigravity/claude-opus-5-5-high right now. Models offered now: antigravity/gemini-4-neon, antigravity/claude-opus-5-5.",
+    });
+    expect(readLiveModels).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses instead of silently falling back when setConfigOption rejects an own-sign-in pinned model", async () => {
+    const { runtime } = agyRuntime({ rejectSetModel: true });
+    await expect(
+      applyManagerRuntimeControls({
+        cfg,
+        sessionKey: agyHandle.sessionKey,
+        runtime,
+        handle: agyHandle,
+        meta: agyMeta({ runtimeOptions: { model: "antigravity/claude-opus-5-5" } }),
+        getCachedRuntimeState: () => null,
+        platform: "linux",
+      }),
+    ).rejects.toMatchObject({
+      code: "ACP_BACKEND_UNSUPPORTED_CONTROL",
+      message: expect.stringContaining("antigravity/claude-opus-5-5"),
+    });
   });
 });

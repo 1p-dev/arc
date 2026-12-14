@@ -762,3 +762,84 @@ describe("teammate start of a harness agent: pairWith (T-7425d2168ca9)", () => {
     expect(spawned).toHaveLength(0);
   });
 });
+
+// T-1214: stale cached own-sign-in model list after an account switch or transient partial list lets a known base
+// model defer to the spawn's live session check, while still refusing effort-suffixed spellings, bad efforts, and
+// models outside an operator's explicit harness.models allowlist.
+describe("teammate start of an Antigravity own-sign-in harness with stale cached models (T-1214)", () => {
+  const AGY_START = {
+    action: "start",
+    agentId: "agy-local",
+    title: "Opus review",
+    message: "Review the PR.",
+  };
+
+  const STALE_GEMINI_ONLY = {
+    agentId: "agy-local",
+    harness: "antigravity",
+    models: ["antigravity/gemini-4-neon", "antigravity/gemini-4-carbon"],
+    source: "harness" as const,
+    efforts: {
+      "antigravity/gemini-4-neon": ["low", "medium", "high", "xhigh"],
+      "antigravity/gemini-4-carbon": ["low", "medium", "high"],
+    },
+    effortLevels: ["low", "medium", "high", "xhigh"],
+  };
+
+  const ALLOW_AGENT_USE = {
+    readFacts: async () => ({
+      kind: "fixed" as const,
+      accountWords: "Google Antigravity account",
+      computer: "runner-host",
+      allowed: true,
+    }),
+  };
+
+  it("defers a known base model absent from the stale cache to spawn, while refusing effort-suffixed names and invalid efforts", async () => {
+    await setAgentHarness({ ...defaultAgentHarnessRow("agy-local", "antigravity"), machine: "runner-host" });
+    const { deps, spawned } = setup({
+      models: vi.fn(async () => STALE_GEMINI_ONLY),
+      agentUse: ALLOW_AGENT_USE,
+    });
+
+    // Known base model + valid effort defers to spawn (where verifyOwnSignInPinnedModel checks live).
+    const ok = await startHarnessTeammate(
+      { ...AGY_START, model: "antigravity/claude-opus-5-5", effort: "high" },
+      TURN,
+      deps,
+    );
+    expect(ok).toMatchObject({ status: "accepted", model: "antigravity/claude-opus-5-5", effort: "high" });
+    expect(spawned).toHaveLength(1);
+
+    // Effort-suffixed model name stays refused immediately (4 Dec rule).
+    const suffixed = await startHarnessTeammate(
+      { ...AGY_START, model: "antigravity/claude-opus-5-5-high" },
+      TURN,
+      deps,
+    );
+    expect(suffixed).toMatchObject({ status: "error", error: expect.stringContaining("is not one of the models") });
+    expect(spawned).toHaveLength(1);
+
+    // Invalid effort for claude-opus-5-5 (xhigh) stays refused immediately.
+    const badEffort = await startHarnessTeammate(
+      { ...AGY_START, model: "antigravity/claude-opus-5-5", effort: "xhigh" },
+      TURN,
+      deps,
+    );
+    expect(badEffort).toMatchObject({ status: "error", error: expect.stringContaining("not one of the levels") });
+    expect(spawned).toHaveLength(1);
+
+    // Operator-narrowed allowlist (source: "agent") is never bypassed.
+    const narrowed = setup({
+      models: vi.fn(async () => ({ ...STALE_GEMINI_ONLY, source: "agent" as const })),
+      agentUse: ALLOW_AGENT_USE,
+    });
+    const blocked = await startHarnessTeammate(
+      { ...AGY_START, model: "antigravity/claude-opus-5-5", effort: "high" },
+      TURN,
+      narrowed.deps,
+    );
+    expect(blocked).toMatchObject({ status: "error", error: expect.stringContaining("is not one of the models") });
+    expect(narrowed.spawned).toHaveLength(0);
+  });
+});

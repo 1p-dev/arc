@@ -794,5 +794,74 @@ describe("spawnAcpDirect", () => {
       expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
       expect(hoisted.initializeSessionMock).not.toHaveBeenCalled();
     });
+
+    // T-1214: an explicit model pin on an own-sign-in harness (Antigravity CLI) checks live models at start,
+    // refusing and cleaning up if unservable; unpinned starts stay lazy.
+    it("refuses an unservable explicit pin on an own-sign-in harness at start and cleans up, while unpinned stays lazy", async () => {
+      replaceSpawnConfig({
+        acp: {
+          enabled: true,
+          backend: "arc",
+          allowedAgents: ["codex", "antigravity"],
+        },
+        session: {
+          mainKey: "main",
+          scope: "per-sender",
+        },
+      });
+      await setAgentHarness(defaultAgentHarnessRow("agy-local", "antigravity"));
+      const readLiveModels = vi.fn(async () => ({
+        availableModels: ["gemini-4-neon", "gemini-4-carbon"],
+        currentModel: "gemini-4-neon",
+      }));
+      const closeRuntime = vi.fn(async () => {});
+      hoisted.initializeSessionMock.mockImplementation(async (input: AcpInitializeSessionInput) => ({
+        runtime: {
+          ensureSession: vi.fn(),
+          runTurn: vi.fn(),
+          cancel: vi.fn(async () => {}),
+          close: closeRuntime,
+          readLiveModels,
+        },
+        handle: {
+          sessionKey: input.sessionKey,
+          backend: "arc",
+          runtimeSessionName: input.sessionKey,
+        },
+        meta: {
+          backend: "arc",
+          agent: input.agent,
+          runtimeSessionName: input.sessionKey,
+          mode: input.mode,
+          state: "idle",
+          lastActivityAt: Date.now(),
+          ...(input.model ? { runtimeOptions: { model: input.model } } : {}),
+        },
+      }));
+
+      // Unpinned start stays lazy (no readLiveModels call).
+      const unpinned = await spawnAcpDirect(
+        { task: "Check repo", agentId: "agy-local" },
+        { agentSessionKey: "agent:main:main" },
+      );
+      expect(unpinned.status).toBe("accepted");
+      expect(readLiveModels).not.toHaveBeenCalled();
+
+      // Explicit pin missing from live account models refuses cleanly at start (after one partial-list re-read)
+      // and cleans up the runtime + session without dispatching an agent turn.
+      hoisted.callGatewayMock.mockClear();
+      const refused = await spawnAcpDirect(
+        { task: "Review PR", agentId: "agy-local", model: "antigravity/claude-opus-5-5", effort: "high" },
+        { agentSessionKey: "agent:main:main" },
+      );
+      expect(refused).toMatchObject({
+        status: "error",
+        error:
+          "Antigravity CLI's signed-in account does not offer antigravity/claude-opus-5-5 right now. Models offered now: antigravity/gemini-4-neon, antigravity/gemini-4-carbon.",
+      });
+      expect(readLiveModels).toHaveBeenCalledTimes(2);
+      expect(closeRuntime).toHaveBeenCalledTimes(1);
+      expect(gatewayRequests().some((request) => request.method === "agent")).toBe(false);
+    });
   });
 });

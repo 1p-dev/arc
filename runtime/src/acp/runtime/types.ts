@@ -236,6 +236,16 @@ export interface AcpRuntime {
 
   getStatus?(input: { handle: AcpRuntimeHandle; signal?: AbortSignal }): Promise<AcpRuntimeStatus>;
 
+  /**
+   * Reads the session's live advertised models, opening a fresh session first if it has not opened yet. When
+   * `refresh` is true and the session has not been prompted yet, reopens a fresh adapter session once so a transient
+   * partial model list from the provider is re-fetched.
+   */
+  readLiveModels?(input: {
+    handle: AcpRuntimeHandle;
+    refresh?: boolean;
+  }): Promise<{ availableModels: string[]; currentModel?: string; modelNames?: Record<string, string> }>;
+
   setMode?(input: { handle: AcpRuntimeHandle; mode: string }): Promise<void>;
 
   /** The operating system of the place the session's adapter runs in, or undefined when it cannot say. */
