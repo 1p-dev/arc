@@ -1,3 +1,5 @@
+import { wordsWithoutRedirects } from "./program-places.js";
+
 /**
  * Split shell text into words the way the agent-confirm gate reads it, quotes
  * and substitutions kept as written (exec-confirm/shell-words.ts resolves them).
@@ -87,13 +89,25 @@ export type ShellPiece = {
   pipedTo: boolean;
 };
 
+const BLOCK_OPENERS = new Set(["{", "for", "while", "until", "if"]);
+const BLOCK_CLOSERS = new Set(["}", "done", "fi"]);
+
 function lex(text: string, splitPieces: boolean): ShellPiece[] {
   const pieces: ShellPiece[] = [];
   let current: string[] = [];
   let word = "";
   let inWord = false;
   const subshellStarts: number[] = [];
+  const blockStarts: number[] = [];
   let lastClosedSubshell: [number, number] | null = null;
+  const markRangePiped = (from: number, to: number) => {
+    for (let at = from; at <= to; at += 1) {
+      const piece = pieces[at];
+      if (piece) {
+        piece.pipedTo = true;
+      }
+    }
+  };
   const endWord = () => {
     if (inWord) {
       current.push(word);
@@ -104,18 +118,35 @@ function lex(text: string, splitPieces: boolean): ShellPiece[] {
   const endPiece = (pipedTo: boolean) => {
     endWord();
     if (current.length > 0) {
+      const pieceIndex = pieces.length;
       pieces.push({ words: current, pipedTo });
-      current = [];
-      lastClosedSubshell = null;
-    } else if (pipedTo) {
-      if (lastClosedSubshell) {
-        const [from, to] = lastClosedSubshell;
-        for (let at = from; at <= to; at += 1) {
-          const piece = pieces[at];
-          if (piece) {
-            piece.pipedTo = true;
+      const kept = wordsWithoutRedirects(current).map((at) => current[at] ?? "");
+      if (lastClosedSubshell && kept.length === 0) {
+        // Trailing redirections on a closed subshell, e.g. `(echo '...') 2>&1 | sh`.
+        if (pipedTo) {
+          markRangePiped(lastClosedSubshell[0], lastClosedSubshell[1]);
+        }
+        lastClosedSubshell = null;
+      } else {
+        lastClosedSubshell = null;
+        for (const token of kept) {
+          if (BLOCK_OPENERS.has(token)) {
+            blockStarts.push(pieceIndex);
+          } else {
+            break;
           }
         }
+        if (kept.length === 1 && BLOCK_CLOSERS.has(kept[0] ?? "")) {
+          const start = blockStarts.pop();
+          if (start !== undefined && pipedTo) {
+            markRangePiped(start, pieceIndex);
+          }
+        }
+      }
+      current = [];
+    } else if (pipedTo) {
+      if (lastClosedSubshell) {
+        markRangePiped(lastClosedSubshell[0], lastClosedSubshell[1]);
         lastClosedSubshell = null;
       } else if (pieces.length > 0) {
         const last = pieces[pieces.length - 1];
@@ -123,12 +154,13 @@ function lex(text: string, splitPieces: boolean): ShellPiece[] {
           last.pipedTo = true;
         }
       }
+    } else {
+      lastClosedSubshell = null;
     }
   };
   const take = (from: number, to: number) => {
     word += text.slice(from, to + 1);
     inWord = true;
-    lastClosedSubshell = null;
   };
   let index = 0;
   while (index < text.length) {

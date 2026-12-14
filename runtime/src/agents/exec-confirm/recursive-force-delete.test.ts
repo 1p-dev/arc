@@ -246,7 +246,21 @@ const MUST_FLAG = [
   "echo \"x $(bash -c 'rm -rf /tmp/victim')\"",
   "echo 'rm -rf /tmp/victim' | sh",
   "(echo 'rm -rf /tmp/victim'; echo ok) | sh",
+  "(echo 'rm -rf /tmp/victim') 2>&1 | sh",
+  "{ echo 'rm -rf /tmp/victim'; } | sh",
+  "for d in a; do echo 'rm -rf /tmp/victim'; done | sh",
   "c=rm; f=-rf; $c $f $(echo /tmp/victim)",
+  // Code printed by `echo`/`printf` inside `$(...)` whose output runs as code for sh/bash/eval/ssh stays held (PR #1369 F1).
+  "bash -c \"$(echo 'r=rm; $r -rf /tmp/victim')\"",
+  "sh -c \"$(printf '%s' 'r=rm; $r -rf /tmp/victim')\"",
+  "eval \"$(echo 'r=rm; $r -rf /tmp/victim')\"",
+  "eval \"$(printf '%s' 'r=rm; $r -rf /tmp/victim')\"",
+  "bash -c \"$(echo 'rm -f $X /tmp/victim')\"",
+  "eval \"$(echo 'rm -f $X /tmp/victim')\"",
+  "ssh host \"$(echo 'r=rm; $r -rf /tmp/victim')\"",
+  "for d in a; do bash -c \"$(echo 'r=rm; $r -rf /tmp/victim')\"; done",
+  'for d in a; do eval "$(echo \'r=rm; $r -rf \'"$d")"; done',
+  "bash -c \"$(echo 'r=rm; $r -rf /tmp/victim')\"; bash -c \"$(echo 'r=rm; $r -rf /tmp/victim')\"",
 ];
 
 /**
@@ -546,6 +560,10 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
     // Piped shell execution with an unpinned rm argument stays caught by the loose scan.
     expect(looselyDeletesRecursively("echo 'rm -f $X /tmp/victim' | sh")).toBe(true);
     expect(looselyDeletesRecursively("(echo 'rm -f $X /tmp/victim'; echo ok) | sh")).toBe(true);
+    expect(looselyDeletesRecursively("(echo 'rm -f $X /tmp/victim') 2>&1 | sh")).toBe(true);
+    expect(looselyDeletesRecursively("{ echo 'rm -f $X /tmp/victim'; } | sh")).toBe(true);
+    expect(looselyDeletesRecursively("for d in a; do echo 'rm -f $X /tmp/victim'; done | sh")).toBe(true);
+    // Direct loose-scan check only: the full gate does not route parsed `docker exec ... sh -c` into the loose scan (pre-existing).
     expect(looselyDeletesRecursively("docker exec -i c sh -c 'rm -f $X /tmp/victim'")).toBe(true);
   });
 

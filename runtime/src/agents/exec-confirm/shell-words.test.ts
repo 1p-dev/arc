@@ -30,6 +30,18 @@ describe("a word as the confirm gate reads it", () => {
       { words: ["echo", "c"], pipedTo: true },
       { words: ["sh"], pipedTo: false },
     ]);
+    expect(lexShellPieces("(echo a) 2>&1 | sh; { echo b; } | sh; for d in x; do echo c; done | sh")).toEqual([
+      { words: ["echo", "a"], pipedTo: true },
+      { words: ["2>&1"], pipedTo: true },
+      { words: ["sh"], pipedTo: false },
+      { words: ["{", "echo", "b"], pipedTo: true },
+      { words: ["}"], pipedTo: true },
+      { words: ["sh"], pipedTo: false },
+      { words: ["for", "d", "in", "x"], pipedTo: true },
+      { words: ["do", "echo", "c"], pipedTo: true },
+      { words: ["done"], pipedTo: true },
+      { words: ["sh"], pipedTo: false },
+    ]);
   });
 
   it.each([

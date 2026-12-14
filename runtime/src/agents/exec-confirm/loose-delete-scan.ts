@@ -349,7 +349,7 @@ function pieceStarts(text: string, pieces: readonly (readonly string[])[]): numb
   });
 }
 
-function scan(text: string, outer: Values, depth: number): boolean {
+function scan(text: string, outer: Values, depth: number, outputRunsAsCode = false): boolean {
   const joined = text.replace(/\\\r?\n/gu, "");
   const shellPieces = lexShellPieces(joined);
   const pieces = shellPieces.map((piece) => piece.words);
@@ -376,12 +376,19 @@ function scan(text: string, outer: Values, depth: number): boolean {
     }
     if (depth < MAX_DEPTH) {
       const places = programPlaces(words);
-      const rescanQuotedArgs = pieceRunsCodeOrShell(words, places) || pipedToCodeRunner(shellPieces, index);
+      const rescanQuotedArgs =
+        outputRunsAsCode || pieceRunsCodeOrShell(words, places) || pipedToCodeRunner(shellPieces, index);
       for (const [wordIndex, word] of words.entries()) {
         const quoted = /^\$?['"]/u.test(word) && /\s/u.test(word);
-        const scanWordAsCode = quoted && (rescanQuotedArgs || places.includes(wordIndex));
-        const code = [...substitutions(word), ...(scanWordAsCode ? [word.replace(/^\$?['"]|['"]$/gu, "")] : [])];
-        if (code.some((inner) => scan(inner, known, depth + 1))) {
+        const atProgramPlace = places.includes(wordIndex);
+        const scanWordAsCode = quoted && (rescanQuotedArgs || atProgramPlace);
+        // When a `$(...)` or backtick feeds a code runner, dynamic program, or program position,
+        // its stdout runs as code (like `echo '...' | sh`), so quoted args inside it are rescanned.
+        const subOutputRunsAsCode = rescanQuotedArgs || atProgramPlace;
+        if (substitutions(word).some((inner) => scan(inner, known, depth + 1, subOutputRunsAsCode))) {
+          return true;
+        }
+        if (scanWordAsCode && scan(word.replace(/^\$?['"]|['"]$/gu, ""), known, depth + 1, false)) {
           return true;
         }
       }
