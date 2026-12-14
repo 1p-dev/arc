@@ -44,7 +44,7 @@ for (const theme of ["light", "dark"] as const) {
     // Queue a new message from the real composer.
     await composer.fill("Include the browser screenshot too.");
     await composer.press("Enter");
-    await expect(page.getByText("Include the browser screenshot too.")).toBeVisible();
+    await expect(page.locator("p", { hasText: "Include the browser screenshot too." })).toBeVisible();
 
     await shoot(page, `server-queue-${theme}-active`);
 
@@ -59,7 +59,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(composer).toHaveValue("Include the browser screenshot too.");
     await composer.fill("Include light and dark screenshots too.");
     await composer.press("Enter");
-    await expect(page.getByText("Include light and dark screenshots too.")).toBeVisible();
+    await expect(page.locator("p", { hasText: "Include light and dark screenshots too." })).toBeVisible();
 
     // Remove the delivering steer row via chat.queue.remove.
     await page.locator('button[title="Remove before the agent reads it"]').first().click();
