@@ -316,7 +316,7 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
     const appended: Array<Record<string, unknown>> = [];
     const d = liveResolverDeps({ pin: PIN, appendedEntries: appended });
 
-    // Turn 1: inbound call from Frank's number starts in holding chat (NO view of main).
+    // Turn 1: inbound call from operator's number starts in holding chat (NO view of main).
     const turn1 = await resolveTelephonyTurn({
       line: LINE,
       body: vapiTurn({ callId: "call-hold-1", from: OPERATOR_NUMBER, utterance: "Remind me tomorrow at nine" }),
@@ -434,7 +434,7 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
   });
 
   it("confirms via Vapi keypad DTMF entry and keeps call in holding chat if main already has a live browser call", async () => {
-    // Frank is already on a browser voice call in main.
+    // Operator is already on a browser voice call in main.
     startVoiceSession({
       agentId: "main",
       sessionKey: "agent:main:main",
@@ -575,7 +575,7 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
     expect(JSON.stringify(rows)).not.toContain("111222");
   });
 
-  it("answers 'not set' when no PIN is configured, scrubs unarmed PINs, and keeps Frank's typed/browser turns owner during an unconfirmed call", async () => {
+  it("answers 'not set' when no PIN is configured, scrubs unarmed PINs, and keeps operator typed/browser turns owner during an unconfirmed call", async () => {
     // 1) No PIN set: returns the unset outcome line and stays non-owner.
     const unsetDeps = liveResolverDeps({ pin: undefined });
     const unsetTurn = await resolveTelephonyTurn({
@@ -609,7 +609,7 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
     expect(unarmed.message).not.toContain(PIN);
     expect(unarmed.message).not.toContain("four eight two nine one zero");
 
-    // 3) Outbound call prepared from Frank's main chat to his operator number starts UNCONFIRMED.
+    // 3) Outbound call prepared from operator's main chat to their operator number starts UNCONFIRMED.
     startVoiceSession({
       agentId: "main",
       sessionKey: "agent:main:main",
@@ -659,16 +659,16 @@ describe("holding chat, PIN confirmation, lockouts, outbound, and owner-flag iso
       reason: "This isn't available for other people's chats.",
     });
 
-    // Meanwhile, Frank's OWN typed turn (chat.send runs on its own connection path,
+    // Meanwhile, the operator's OWN typed turn (chat.send runs on its own connection path,
     // never reading telephony call state; see openai-http.test.ts for the live-path
     // session-row ownerAuthority test) keeps full owner authority.
-    const frankTypedOrigin = resolveTurnOrigin({
+    const operatorTypedOrigin = resolveTurnOrigin({
       sessionOrigin: "operator",
       fromAnotherSession: false,
       systemEntry: false,
       entry: { senderIsOwner: true, ownerAuthoritySource: "connection" },
     });
-    expect(checkOutsideTurnToolCall({ toolName: "cron", turnOrigin: frankTypedOrigin, sandboxed: false })).toEqual({
+    expect(checkOutsideTurnToolCall({ toolName: "cron", turnOrigin: operatorTypedOrigin, sandboxed: false })).toEqual({
       allowed: true,
     });
 

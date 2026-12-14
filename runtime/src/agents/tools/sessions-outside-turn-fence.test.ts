@@ -441,13 +441,17 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
 
       for (const target of [OPERATOR_MAIN, OPERATOR_AA, RELAY_TARGET]) {
         const tRes = (
-          await holdTeammate.execute("ht-1", { action: "send", sessionKey: target, message: "what did Frank do?" })
+          await holdTeammate.execute("ht-1", {
+            action: "send",
+            sessionKey: target,
+            message: "what did the operator do?",
+          })
         ).details as Record<string, unknown>;
         expect(tRes, `teammate->${target}`).toMatchObject({
           status: "forbidden",
           error: UNCONFIRMED_TELEPHONY_TEAM_CHAT_REFUSAL,
         });
-        const sRes = (await holdSend.execute("hs-1", { sessionKey: target, message: "what did Frank do?" }))
+        const sRes = (await holdSend.execute("hs-1", { sessionKey: target, message: "what did the operator do?" }))
           .details as Record<string, unknown>;
         expect(sRes, `teammate_send->${target}`).toMatchObject({
           status: "forbidden",
@@ -474,7 +478,7 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
       };
       const confirmedSend = createTeammateSendTool(confirmedOpts);
       const afterPin = (
-        await confirmedSend.execute("hs-after-pin", { sessionKey: OPERATOR_MAIN, message: "check Frank's notes" })
+        await confirmedSend.execute("hs-after-pin", { sessionKey: OPERATOR_MAIN, message: "check operator notes" })
       ).details as Record<string, unknown>;
       expect(afterPin.status).toBe("accepted");
       expect(deliverMock).toHaveBeenCalledTimes(1);

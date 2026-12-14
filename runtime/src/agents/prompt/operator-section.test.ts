@@ -192,7 +192,7 @@ describe("who is told the operator's zone and notes", () => {
   it("omits the operator section, operator zone, and MEMORY.md from an unconfirmed phone-PIN holding chat until confirmed (T-1213)", async () => {
     const holdingKey = "agent:main:voice:call-hold-prompt-1";
     registerOperatorCardFacts(() => ({
-      name: "Frank Example",
+      name: "Ada Example",
       timezone: "Europe/Malta",
       language: "en",
       agentNotes: "Home address: 42 Private St. Passport: X9999.",
@@ -222,7 +222,7 @@ describe("who is told the operator's zone and notes", () => {
       const wsDir = path.join(stateDir, "ws-holding-prompt");
       fs.mkdirSync(wsDir, { recursive: true });
       fs.writeFileSync(path.join(wsDir, "ROLE.md"), "# Role\nHelpful assistant.\n");
-      fs.writeFileSync(path.join(wsDir, "MEMORY.md"), "# Memory\nFrank's private bank account and notes.\n");
+      fs.writeFileSync(path.join(wsDir, "MEMORY.md"), "# Memory\nOperator's private bank account and notes.\n");
       fs.writeFileSync(path.join(wsDir, "NOTES.md"), "# Notes\nGeneral public instructions.\n");
       fs.writeFileSync(
         path.join(wsDir, PROMPT_CONFIG_FILENAME),
@@ -249,7 +249,7 @@ describe("who is told the operator's zone and notes", () => {
       expect(holdingBootstrap).not.toContain("private bank account");
       expect(holdingBootstrap).not.toContain("MEMORY.md");
       expect(holdingBootstrap).not.toContain("42 Private St");
-      expect(holdingBootstrap).not.toContain("Frank Example");
+      expect(holdingBootstrap).not.toContain("Ada Example");
 
       // Native agent:bootstrap hook also drops MEMORY.md for the unconfirmed holding chat, keeps ROLE.md.
       const handlers: Array<(event: { context: Record<string, unknown> }) => Promise<void>> = [];
