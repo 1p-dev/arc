@@ -60,7 +60,7 @@ export type HarnessSeatLockBackend = {
   claimLock: (
     holder: LockHolder,
     input: LockClaimInput,
-    options?: { queue?: boolean },
+    options: { queue: boolean },
   ) => Promise<
     | { status: "held"; renewed: boolean; board: LockBoardEntry[] }
     | { status: "queued"; position: number; board: LockBoardEntry[] }
