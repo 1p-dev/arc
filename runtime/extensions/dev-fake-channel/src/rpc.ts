@@ -17,8 +17,8 @@ import { getDevFakeOutbox } from "./outbox.js";
  *
  * Registered only when the gate is open, and each asks it again, so a process
  * whose environment changed since boot answers "disabled" rather than serving.
- * Plugin methods resolve to `operator.write` (`gateway/method-scopes.ts`), so a
- * caller needs the operator's write or admin scope.
+ * These dev-only methods are explicitly classified as `operator.admin` in
+ * `gateway/method-scopes.ts`, so a caller needs the operator's admin scope.
  */
 
 export const DEV_FAKE_CHANNEL_METHODS = [

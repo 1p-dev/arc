@@ -114,7 +114,9 @@ describe("an Arc app's connection at the method gate", () => {
     const { client } = appClient();
     const refused = await call("someplugin.anything", client, {});
     expect(refused).toMatchObject({ ok: false, reached: false });
-    expect(refused.error?.message).toBe("missing scope: operator.admin");
+    expect(refused.error?.message).toBe(
+      'plugin method someplugin.anything has no declared scope, so it needs operator.admin; the plugin can declare scope: "operator.write" at registration',
+    );
   });
 
   it("answers the operator's requests: this installation's app answers as the operator, from that app", async () => {

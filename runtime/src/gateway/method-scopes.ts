@@ -11,6 +11,41 @@ export type OperatorScope =
   | typeof APPROVALS_SCOPE
   | typeof PAIRING_SCOPE;
 
+export type PluginGatewayMethodScope = typeof READ_SCOPE | typeof WRITE_SCOPE | typeof ADMIN_SCOPE;
+
+const VALID_PLUGIN_GATEWAY_METHOD_SCOPES = new Set<string>([READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE]);
+
+const PLUGIN_GATEWAY_METHOD_SCOPES_KEY = Symbol.for("player-one.pluginGatewayMethodScopes");
+
+function getPluginGatewayMethodScopesMap(): Map<string, PluginGatewayMethodScope> {
+  const globalState = globalThis as typeof globalThis & {
+    [PLUGIN_GATEWAY_METHOD_SCOPES_KEY]?: Map<string, PluginGatewayMethodScope>;
+  };
+  if (!globalState[PLUGIN_GATEWAY_METHOD_SCOPES_KEY]) {
+    globalState[PLUGIN_GATEWAY_METHOD_SCOPES_KEY] = new Map();
+  }
+  return globalState[PLUGIN_GATEWAY_METHOD_SCOPES_KEY];
+}
+
+export function setPluginGatewayMethodScopes(
+  scopes: Readonly<Record<string, PluginGatewayMethodScope>> | undefined,
+): void {
+  const map = getPluginGatewayMethodScopesMap();
+  map.clear();
+  if (!scopes) {
+    return;
+  }
+  for (const [method, scope] of Object.entries(scopes)) {
+    if (VALID_PLUGIN_GATEWAY_METHOD_SCOPES.has(scope)) {
+      map.set(method, scope);
+    }
+  }
+}
+
+export function getPluginGatewayMethodScopes(): ReadonlyMap<string, PluginGatewayMethodScope> {
+  return getPluginGatewayMethodScopesMap();
+}
+
 export const CLI_DEFAULT_OPERATOR_SCOPES: OperatorScope[] = [
   ADMIN_SCOPE,
   READ_SCOPE,
@@ -1310,6 +1345,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "phoneLine.update",
     "phoneLine.test",
     "phoneLine.remove",
+    // Dev-only fake operator channel methods (gated on dev fake provider outside k8s).
+    "devFakeChannel.inbound",
+    "devFakeChannel.outbox",
+    "devFakeChannel.reset",
   ],
 };
 
@@ -1330,7 +1369,7 @@ export function listClassifiedGatewayMethods(): string[] {
   return [...METHOD_SCOPE_BY_NAME.keys()];
 }
 
-function resolveScopedMethod(method: string): OperatorScope | undefined {
+function resolveStaticScopedMethod(method: string): OperatorScope | undefined {
   const explicitScope = METHOD_SCOPE_BY_NAME.get(method);
   if (explicitScope) {
     return explicitScope;
@@ -1339,6 +1378,12 @@ function resolveScopedMethod(method: string): OperatorScope | undefined {
     return ADMIN_SCOPE;
   }
   return undefined;
+}
+
+function resolveScopedMethod(method: string): OperatorScope | undefined {
+  // Static table and prefix classifications always win so a plugin can never
+  // lower or override a core or pre-classified method's scope.
+  return resolveStaticScopedMethod(method) ?? getPluginGatewayMethodScopesMap().get(method);
 }
 
 export function isApprovalMethod(method: string): boolean {
@@ -1401,15 +1446,22 @@ export function authorizeOperatorScopesForMethod(
   method: string,
   scopes: readonly string[],
 ): { allowed: true } | { allowed: false; missingScope: OperatorScope } {
-  // Unclassified methods (such as extension/plugin-registered RPCs not in
-  // METHOD_SCOPE_GROUPS) fail closed to ADMIN_SCOPE so write-only devices or
-  // clients cannot invoke privileged plugin actions. Methods meant for read or
-  // write tokens must be classified explicitly in METHOD_SCOPE_GROUPS.
+  // Unclassified methods with no plugin-declared scope fail closed to
+  // ADMIN_SCOPE so write-only devices or clients cannot invoke privileged
+  // plugin actions. Plugins that intend write or read callers to invoke a
+  // method can declare `scope` at registration; core/table entries still win.
   const requiredScope = resolveRequiredOperatorScopeForMethod(method) ?? ADMIN_SCOPE;
   if (operatorScopesSatisfy(scopes, requiredScope)) {
     return { allowed: true };
   }
   return { allowed: false, missingScope: requiredScope };
+}
+
+export function formatMissingScopeError(method: string, missingScope: OperatorScope): string {
+  if (resolveRequiredOperatorScopeForMethod(method) === undefined && missingScope === ADMIN_SCOPE) {
+    return `plugin method ${method} has no declared scope, so it needs ${ADMIN_SCOPE}; the plugin can declare scope: "operator.write" at registration`;
+  }
+  return `missing scope: ${missingScope}`;
 }
 
 export function isGatewayMethodClassified(method: string): boolean {

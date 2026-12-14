@@ -128,7 +128,9 @@ describe("a method on no list, through the gate", () => {
     }
     const unclassified = await call("someplugin.anything", { target: A_KEY });
     expect(unclassified.reached).toBe(false);
-    expect(unclassified.error?.message).toBe("missing scope: operator.admin");
+    expect(unclassified.error?.message).toBe(
+      'plugin method someplugin.anything has no declared scope, so it needs operator.admin; the plugin can declare scope: "operator.write" at registration',
+    );
   });
 
   it("is, for a project-scoped method, refused another project's chat, flow or id named anywhere beside its own chat", async () => {

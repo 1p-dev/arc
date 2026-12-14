@@ -211,6 +211,7 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   "cooldowns.",
   "cron.",
   "debug.",
+  "devFakeChannel.",
   "device.",
   "embedding.",
   "endpoints.",

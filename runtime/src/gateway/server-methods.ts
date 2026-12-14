@@ -34,7 +34,7 @@ import { consumeControlPlaneWriteBudget, CONTROL_PLANE_WRITE_RATE_LIMIT } from "
 import { getInlineUserTurnRejection } from "./inline-user-turn-limit.js";
 import { authorizeLocalRuntimeGatewayCapabilityMethod } from "./local-runtime-capability.js";
 import { projectScopeOf } from "./method-project-scope.js";
-import { ADMIN_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
+import { ADMIN_SCOPE, authorizeOperatorScopesForMethod, formatMissingScopeError } from "./method-scopes.js";
 import { platformCallerReadRefusal } from "./platform-caller-session.js";
 import { platformCallerParamsRefusal } from "./platform-caller.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
@@ -209,7 +209,7 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
   }
   const scopeAuth = authorizeOperatorScopesForMethod(method, scopes);
   if (!scopeAuth.allowed) {
-    return errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${scopeAuth.missingScope}`);
+    return errorShape(ErrorCodes.INVALID_REQUEST, formatMissingScopeError(method, scopeAuth.missingScope));
   }
   return null;
 }

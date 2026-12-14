@@ -2577,7 +2577,11 @@ export type PlayerOnePluginApi = {
   registerHttpRoute: (params: PlayerOnePluginHttpRouteParams) => void;
   /** Register a native messaging channel plugin (channel capability). */
   registerChannel: (registration: PlayerOnePluginChannelRegistration | ChannelPlugin) => void;
-  registerGatewayMethod: (method: string, handler: GatewayRequestHandler) => void;
+  registerGatewayMethod: (
+    method: string,
+    handler: GatewayRequestHandler,
+    opts?: PlayerOnePluginGatewayMethodOptions,
+  ) => void;
   registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: PlayerOnePluginService) => void;
   /**
@@ -3420,4 +3424,10 @@ export type PluginHookRegistration<K extends PluginHookName = PluginHookName> = 
   handler: PluginHookHandlerMap[K];
   priority?: number;
   source: string;
+};
+
+export type PluginGatewayMethodScope = "operator.read" | "operator.write" | "operator.admin";
+
+export type PlayerOnePluginGatewayMethodOptions = {
+  scope?: PluginGatewayMethodScope;
 };

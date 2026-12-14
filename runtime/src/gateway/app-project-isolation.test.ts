@@ -208,7 +208,9 @@ describe("project A's app, through the gate", () => {
     // Unclassified methods default to operator.admin, so a write-scoped app is refused by scope rather than by project fence.
     const unclassified = await call(client, "someplugin.anything", { sessionKey: A_KEY });
     expect(unclassified.reached).toBe(false);
-    expect(unclassified.error?.message).toBe("missing scope: operator.admin");
+    expect(unclassified.error?.message).toBe(
+      'plugin method someplugin.anything has no declared scope, so it needs operator.admin; the plugin can declare scope: "operator.write" at registration',
+    );
     for (const delivery of [
       { replyTo: "+15550100" },
       { deliver: true, replyChannel: "telegram", replyTo: "+1" },
