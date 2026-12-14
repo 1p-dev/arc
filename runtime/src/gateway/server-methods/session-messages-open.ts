@@ -1,6 +1,6 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { prioritizeSessionLocator } from "../chat-history-index.js";
-import { emptyComposerQueueSnapshot, readComposerQueueSnapshotForSession } from "../composer-queue-runtime.js";
+import { readComposerQueueSnapshotForSession } from "../composer-queue-runtime.js";
 import {
   ErrorCodes,
   errorShape,
@@ -117,7 +117,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
             subscribed: true,
             key: canonicalKey,
             sessionPending: true,
-            composerQueue: emptyComposerQueueSnapshot(canonicalKey),
+            composerQueue: readComposerQueueSnapshotForSession(canonicalKey),
           },
           undefined,
         );
