@@ -315,4 +315,46 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
     );
     expect(sigResult.text).toContain(`?${["token", "state"].join("=")}&sig=`);
   });
+
+  it("masks review delta cases G1 (weak literal passwords) and G2 (hyphenated query param names)", () => {
+    const join = (...parts: string[]) => parts.join("");
+    const pwTest = join("te", "st");
+    const pwDefault = join("defa", "ult");
+    const pwDummy = join("dum", "my");
+    const pwNone = join("no", "ne");
+    const tok14 = join("ab3d", "ef7g", "hi9j", "12");
+    const key15 = join("cd4e", "fg8h", "jk0m", "345");
+
+    const cases: Array<[string, string, string]> = [
+      ["G1 password=test", `${join("pass", "word")}=${pwTest}`, pwTest],
+      ["G1 DB_PASSWORD=default", `${join("DB_", "PASSWORD")}=${pwDefault}`, pwDefault],
+      ["G1 password: dummy", `${join("pass", "word")}: ${pwDummy}`, pwDummy],
+      ["G1 password=none", `${join("pass", "word")}=${pwNone}`, pwNone],
+      [
+        "G2 hyphenated access-token in query tail",
+        `https://example.test/cb?${["token", "state"].join("=")}&${["access-token", tok14].join("=")}`,
+        tok14,
+      ],
+      [
+        "G2 hyphenated X-Api-Key in query tail",
+        `https://example.test/cb?${["token", "state"].join("=")}&${["X-Api-Key", key15].join("=")}`,
+        key15,
+      ],
+    ];
+
+    for (const [label, message, secret] of cases) {
+      const { text, redacted } = redactTeamChatMessage(message);
+      expect(redacted, label).toBe(true);
+      expect(text, label).not.toContain(secret);
+      const deliveredBody = text.replace("\n\n[Notice: sensitive content redacted before delivery.]", "");
+      expect(deliveredBody, label).toBe(redactSensitiveText(message));
+      expect(redactSensitiveText(deliveredBody), `${label} idempotence`).toBe(deliveredBody);
+    }
+
+    // G2 keeps the plain `token=state` prefix intact while masking hyphenated tail params.
+    const g2Out = redactTeamChatMessage(
+      `https://example.test/cb?${["token", "state"].join("=")}&${["access-token", tok14].join("=")}`,
+    );
+    expect(g2Out.text).toContain(`?${["token", "state"].join("=")}&access-token=***`);
+  });
 });

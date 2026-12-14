@@ -237,17 +237,31 @@ const FILE_EXTENSION_RE =
 const PLAIN_URL_RE = /^https?:\/\/[^@\s/]+(?:\/[^\s]*)?$/iu;
 const PLAIN_WORD_RE = /^[A-Za-z]{1,12}$/u;
 const ENV_KEY_SEP_RE = /^([A-Za-z0-9_]+)(\s*[=:]\s*)/u;
-const QUERY_PARAM_ASSIGN_RE = /^([A-Za-z0-9_]*(?:key|token|secret|password|passwd|credentials?))=(.+)$/iu;
+const QUERY_PARAM_ASSIGN_RE = /^([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|credentials?))=(.+)$/iu;
 const GENERIC_QUERY_PARAM_RE = /^([A-Za-z0-9_.-]+)=(.+)$/u;
 const SIGNATURE_PARAM_NAME_RE = /(?:^|[_-])(?:sig|signature|hmac|auth)$/iu;
 
-const NON_SECRET_LITERAL_WORDS: ReadonlySet<string> = new Set([
+/** Narrow literal words exempted even after a `password|passwd` label (weak dev passwords like `test`/`default`/`dummy` stay masked). */
+const PASSWORD_NON_SECRET_WORDS: ReadonlySet<string> = new Set([
   "true",
   "false",
   "null",
   "nil",
-  "none",
   "undefined",
+  "required",
+  "optional",
+  "missing",
+  "unset",
+  "empty",
+  "unknown",
+  "redacted",
+  "masked",
+  "hidden",
+]);
+
+const NON_SECRET_LITERAL_WORDS: ReadonlySet<string> = new Set([
+  ...PASSWORD_NON_SECRET_WORDS,
+  "none",
   "nan",
   "yes",
   "no",
@@ -255,19 +269,10 @@ const NON_SECRET_LITERAL_WORDS: ReadonlySet<string> = new Set([
   "off",
   "enabled",
   "disabled",
-  "required",
-  "optional",
-  "missing",
-  "empty",
-  "unset",
-  "unknown",
   "default",
   "auto",
   "manual",
   "inherited",
-  "redacted",
-  "masked",
-  "hidden",
   "omit",
   "include",
   "same-origin",
@@ -410,16 +415,17 @@ function isAlreadyMaskedValue(value: string, forceFullMask: boolean): boolean {
 
 /**
  * Non-secret classes exempted even after a `password|passwd` label:
- * addresses, references, placeholders, and explicit non-secret literal words.
+ * addresses, references, placeholders, and the narrow password non-secret words.
  */
-function isAlwaysNonSecretValue(value: string): boolean {
+function isAlwaysNonSecretValue(value: string, isPasswordKey = false): boolean {
   if (!value) {
     return true;
   }
   if (isSessionKeyValue(value) || isVaultRefValue(value) || PLACEHOLDER_VALUE_RE.test(value)) {
     return true;
   }
-  return NON_SECRET_LITERAL_WORDS.has(value.toLowerCase());
+  const lower = value.toLowerCase();
+  return isPasswordKey ? PASSWORD_NON_SECRET_WORDS.has(lower) : NON_SECRET_LITERAL_WORDS.has(lower);
 }
 
 /**
@@ -510,10 +516,10 @@ function maybeMaskEnvToken(
   }
   // Keep `!` in `inner` when masking passwords like `P@ssw0rd!`, while ignoring trailing `!` for plain prose ("key: Vault!").
   const classify = inner.replace(/!+$/u, "");
-  if (isAlwaysNonSecretValue(classify)) {
+  const isPasswordKey = /(?:password|passwd)$/iu.test(keyName);
+  if (isAlwaysNonSecretValue(classify, isPasswordKey)) {
     return rawToken;
   }
-  const isPasswordKey = /(?:password|passwd)$/iu.test(keyName);
   if (!isPasswordKey) {
     if (PLAIN_URL_RE.test(inner)) {
       if (!urlHasSecretLikePathSegment(inner)) {
