@@ -15,7 +15,7 @@ import {
 
 describe("humaniseDivisionId", () => {
   it.each([
-    ["arc-000000000000", "Arc UI"],
+    ["arc-ui-abcdef012345", "Arc UI"],
     ["leaflet-3f9a1c2e77b0", "Leaflet"],
     ["build_qa.9e8d7c6b5a", "Build QA"],
     ["research", "Research"],
@@ -31,7 +31,7 @@ describe("humaniseDivisionId", () => {
   it("prefers a stored display name over the id-derived name", () => {
     const stored = new Map([["example-division-0a1b2c3d4e5f", "Platform"]]);
     expect(divisionDisplayName("example-division-0a1b2c3d4e5f", stored)).toBe("Platform");
-    expect(divisionDisplayName("arc-000000000000", stored)).toBe("Arc UI");
+    expect(divisionDisplayName("arc-ui-abcdef012345", stored)).toBe("Arc UI");
     expect(divisionDisplayName("example-division-0a1b2c3d4e5f", new Map([["example-division-0a1b2c3d4e5f", "   "]]))).toBe("G1 Local");
   });
 });

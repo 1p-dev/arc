@@ -27,12 +27,12 @@ describe("the gateway unit's allocator settings", () => {
   });
 
   it("writes each setting into [Service] exactly once", () => {
-    const unit = renderUnit({ HOME: "/home/player" });
+    const unit = renderUnit({ HOME: "/home/operator" });
     for (const [name, value] of Object.entries(GATEWAY_SYSTEMD_MALLOC_ENV)) {
       expect(unit).toContain(`Environment=${name}=${value}`);
       expect(unit.match(new RegExp(`^Environment=${name}=`, "gm"))).toHaveLength(1);
     }
-    expect(unit).toContain("Environment=HOME=/home/player");
+    expect(unit).toContain("Environment=HOME=/home/operator");
   });
 
   it("keeps an operator's own value instead of the default", () => {

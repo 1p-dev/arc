@@ -7,7 +7,7 @@
  * wake behind that turn; the running turn took the files in and made the
  * copies, and the queued wake then started a turn with nothing left to do,
  * which answered NO_REPLY (the sharing log, 2026-10-27, from the joining chat
- * on host.example.com). So the wake is held while a turn runs and decided when that
+ * in a live check). So the wake is held while a turn runs and decided when that
  * turn ends, and it is skipped whenever every document the share holds on
  * already has a copy here that reads.
  */

@@ -121,7 +121,7 @@ export function checkInotifyQueueLimitWarning(limit: number | null): WatcherInot
 // killed the gateway, and finally ran the heap out of memory, so the tenant
 // restarted every few minutes for two days. These three limits bound the walk
 // whatever a workspace holds. Measured the same day, the largest watched trees
-// were about 40,000 entries (ai.host.example.com) and 14 levels deep.
+// were about 40,000 entries (a large production workspace) and 14 levels deep.
 
 /** Directory levels below a watch root that are walked and watched. */
 export const WATCH_MAX_DEPTH = 24;

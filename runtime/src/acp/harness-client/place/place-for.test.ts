@@ -48,7 +48,7 @@ describe("placeFor", () => {
 
   it("names a Windows computer's place, and the session check gates bridged harnesses on the Windows relay", () => {
     expect(
-      placeFor({ row: row("runner-host"), readMachine, facts: facts("win32", { displayName: "host.example.com" }) }),
+      placeFor({ row: row("runner-host"), readMachine, facts: facts("win32", { displayName: "WORKSTATION1" }) }),
     ).toMatchObject({ ok: true, implementation: "sidekick-windows" });
     expect(
       checkHarnessComputer({
@@ -57,7 +57,7 @@ describe("placeFor", () => {
         facts: {
           connected: true,
           platform: "win32",
-          displayName: "host.example.com",
+          displayName: "WORKSTATION1",
           relay: false,
           sidekickVersion: "1.2.0",
         },
@@ -66,13 +66,13 @@ describe("placeFor", () => {
     ).toEqual({
       ok: false,
       error:
-        "Antigravity CLI needs a Sidekick with the Windows relay, newer than 1.2.0, on host.example.com. Update Sidekick on host.example.com, then send again.",
+        "Antigravity CLI needs a Sidekick with the Windows relay, newer than 1.2.0, on WORKSTATION1. Update Sidekick on WORKSTATION1, then send again.",
     });
     expect(
       checkHarnessComputer({
         definition: harnessDefinition("antigravity"),
         computer: { name: "runner-host", nodeId: "node-build", reach: "computer" },
-        facts: { connected: true, platform: "win32", displayName: "host.example.com", relay: true },
+        facts: { connected: true, platform: "win32", displayName: "WORKSTATION1", relay: true },
         agentId: "robin",
       }),
     ).toEqual({ ok: true, reach: "computer" });

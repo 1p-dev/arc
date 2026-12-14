@@ -13,7 +13,7 @@ import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
  * reply, the `agent` command, `agents.create` and `agents.update`, a scheduled
  * run) asks `ensureAgentWorkspace` for the agent's workspace with its id, which
  * the function requires, and the function decides from the harness row, so
- * this pins all of them at the one place they meet. On host.example.com a first chat
+ * this pins all of them at the one place they meet. On instance.example.com a first chat
  * with `claude` wrote main's onboarding playbook (BOOTSTRAP.md) and a SENTRY.md
  * into its home (Frank, 21 Nov 2026).
  */

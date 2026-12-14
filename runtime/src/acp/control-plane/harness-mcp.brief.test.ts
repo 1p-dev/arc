@@ -117,7 +117,7 @@ describe("a harness session's first prompt", () => {
     }
   });
 
-  // Live on host.example.com, 22 Nov 2026: a harness another session started should know the operator may not be watching.
+  // Live on instance.example.com, 22 Nov 2026: a harness another session started should know the operator may not be watching.
   it("tells a harness another session started that the operator may not be watching, and to ask its manager", () => {
     for (const connected of [true, false]) {
       const prompt = withHarnessFirstPromptBrief("Fix it.", { managerName: "main", connected });

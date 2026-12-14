@@ -872,7 +872,7 @@ export type RcloneRunnerMode = "daemon" | "child";
  *
  * A configured, reachable daemon keeps precedence so this release is safe on
  * the pods that still carry the rclone-rcd sidecar; everywhere else -- a pod
- * whose sidecar has been removed, a dev box, host.example.com -- the gateway runs rclone
+ * whose sidecar has been removed, a dev box or bare-metal host -- the gateway runs rclone
  * itself. "Not reachable" is answered once, at first use rather than at boot,
  * so a tenant with no cloud folders does nothing at all.
  */

@@ -591,7 +591,7 @@ describe("Arc's ACP client as the arc backend", () => {
     expect(logged("session/resume").map((entry) => entry.params.sessionId)).toEqual([handle.backendSessionId]);
   });
 
-  // host.example.com, 21 Nov: a new chat's session opened at the ensure, its endpoint key was made at the first turn, and the
+  // instance.example.com, 21 Nov: a new chat's session opened at the ensure, its endpoint key was made at the first turn, and the
   // reopen for it resumed a session nobody had prompted, on a new adapter: "Resource not found" (Claude Code) and
   // "Internal error" (Codex), and the chat never answered.
   it("opens a new session at its first turn, after the turn made its endpoint key, and opens it once", async () => {

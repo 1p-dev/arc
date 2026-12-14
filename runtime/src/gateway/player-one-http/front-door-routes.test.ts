@@ -4,7 +4,7 @@
  * nothing it does not serve.
  *
  * A front door that serves the UI as its catch-all hands any path it does not
- * route to the UI, which answers with its index page. That is how host.example.com (bare
+ * route to the UI, which answers with its index page. That is how server1 (bare
  * metal) lost `/__a2a__` and `/webhooks`, how Kubernetes tenants lost
  * `/__avatar-pool__`, and how Compose lost `/proxy` and `/hooks`: each copy of
  * the list was written by hand and nobody compared it with the runtime. Here the

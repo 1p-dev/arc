@@ -5,7 +5,7 @@
  *
  * ON THE EXISTING AVATAR ROUTE, as the A2A shared pictures are
  * (`a2a/profile/avatar-route.ts`): every deployment's proxy already sends
- * `/__avatars__` to the gateway (host.example.com's Traefik enumerates prefixes; a new one
+ * `/__avatars__` to the gateway (a reverse proxy such as Traefik enumerates prefixes; a new one
  * would answer the UI's HTML), the prefix reads without sign-in so an `<img>`
  * loads it, and a two-segment path never meets the one-segment agent-id shape.
  *

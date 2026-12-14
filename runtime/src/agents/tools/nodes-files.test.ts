@@ -46,7 +46,7 @@ afterAll(() => {
 
 const LISTING = {
   root: { label: "Documents", access: "rw" },
-  path: "<home>/Documents",
+  path: "/Users/operator/Documents",
   entries: [
     { name: "march.pdf", kind: "file", size: 48_213, modifiedAtMs: 1_757_000_000_000 },
     { name: "invoices", kind: "dir" },
@@ -122,7 +122,7 @@ describe("describeFsListing", () => {
   it("puts folders first, then names in order, with the sizes it was given", () => {
     expect(describeFsListing(parseFsListPayload(LISTING))).toBe(
       [
-        "<home>/Documents (in Documents (rw)): 3 entries.",
+        "/Users/operator/Documents (in Documents (rw)): 3 entries.",
         "",
         "name       kind  size",
         "invoices   dir",
@@ -135,7 +135,7 @@ describe("describeFsListing", () => {
   it("says when the computer stopped early, so a missing file is not read as absent", () => {
     const text = describeFsListing(parseFsListPayload({ ...LISTING, truncated: true }));
     expect(text.split("\n")[0]).toBe(
-      "<home>/Documents (in Documents (rw)): 3 entries, and the computer stopped there; list a subfolder to see the rest.",
+      "/Users/operator/Documents (in Documents (rw)): 3 entries, and the computer stopped there; list a subfolder to see the rest.",
     );
   });
 
@@ -152,14 +152,14 @@ describe("describeFsStat", () => {
     expect(
       describeFsStat(
         parseFsStatPayload({
-          path: "<home>/Documents/march.pdf",
+          path: "/Users/operator/Documents/march.pdf",
           kind: "file",
           size: 48_213,
           modifiedAtMs: 1_757_000_000_000,
           readOnly: false,
         }),
       ),
-    ).toBe("<home>/Documents/march.pdf: file, 48,213 bytes, modified 2025-09-04T15:33:20.000Z, writable.");
+    ).toBe("/Users/operator/Documents/march.pdf: file, 48,213 bytes, modified 2025-09-04T15:33:20.000Z, writable.");
   });
 
   it("states an absence rather than substituting a default", () => {
@@ -170,9 +170,9 @@ describe("describeFsStat", () => {
 
 describe("describeFsWrite", () => {
   it("says whether it replaced the file or added to it", () => {
-    const written = parseFsWritePayload({ path: "<home>/Documents/notes.txt", bytesWritten: 1204 });
-    expect(describeFsWrite(written)).toBe("Wrote 1,204 bytes to <home>/Documents/notes.txt.");
-    expect(describeFsWrite(written, true)).toBe("Appended 1,204 bytes to <home>/Documents/notes.txt.");
+    const written = parseFsWritePayload({ path: "/Users/operator/Documents/notes.txt", bytesWritten: 1204 });
+    expect(describeFsWrite(written)).toBe("Wrote 1,204 bytes to /Users/operator/Documents/notes.txt.");
+    expect(describeFsWrite(written, true)).toBe("Appended 1,204 bytes to /Users/operator/Documents/notes.txt.");
     expect(() => parseFsWritePayload({ path: "/tmp/x" })).toThrow("invalid fs.write payload");
   });
 });
@@ -246,7 +246,7 @@ describe("the file a read lands in", () => {
   it("keeps the source extension, and refuses to build a name out of anything else", () => {
     expect(
       path.basename(
-        fsReadTempPath({ sourcePath: "<home>\\march.PDF", encoding: "base64", tmpDir: TMP, id: "a" }),
+        fsReadTempPath({ sourcePath: "C:\\Users\\operator\\march.PDF", encoding: "base64", tmpDir: TMP, id: "a" }),
       ),
     ).toMatch(/-fs-read-a\.pdf$/);
     expect(path.basename(fsReadTempPath({ sourcePath: "/etc/hosts", encoding: "utf8", tmpDir: TMP, id: "b" }))).toMatch(
@@ -293,9 +293,9 @@ describe("the file a read lands in", () => {
 
 describe("the params that go out", () => {
   it("needs a path the computer can resolve, since it has no working directory", () => {
-    expect(fsPath("<home>/Documents", "fs_list")).toBe("<home>/Documents");
+    expect(fsPath("/Users/operator/Documents", "fs_list")).toBe("/Users/operator/Documents");
     expect(fsPath("~/Documents", "fs_list")).toBe("~/Documents");
-    expect(fsPath("<home>", "fs_list")).toBe("<home>");
+    expect(fsPath("C:\\Users\\operator", "fs_list")).toBe("C:\\Users\\operator");
     expect(() => fsPath("Documents/march.pdf", "fs_read")).toThrow(
       /relative and the computer has no working directory/,
     );

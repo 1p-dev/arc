@@ -177,7 +177,7 @@ describe("applyManagerRuntimeControls codex effort from the harness rule's entry
   });
 });
 
-// Live check of lane W on host.example.com, 23 Nov 2026: Codex on a routing profile whose first model is GPT-6 Luna ran its
+// Live check of lane W on instance.example.com, 23 Nov 2026: Codex on a routing profile whose first model is GPT-6 Luna ran its
 // turns on GPT-6.2 Sol, its rule's model, which the manager set over the model its settings named. A session through
 // Arc's endpoint runs the model its start chose (its settings name it); it is asked for no other, and the level the
 // operator wrote on that model's entry in its rule still applies.

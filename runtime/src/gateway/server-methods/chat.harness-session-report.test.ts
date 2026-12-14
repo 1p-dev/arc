@@ -309,7 +309,7 @@ describe("manager_respond, as a harness session's credential", () => {
 });
 
 /**
- * Live on host.example.com, 22 Nov 2026: main started `claude` from the operator's turn, the harness reported with
+ * Live on instance.example.com, 22 Nov 2026: main started `claude` from the operator's turn, the harness reported with
  * `manager_respond`, and main's `teammate` send back to it, in the turn that report started, was refused as a turn from
  * outside. The report was stamped `remote`, another instance's. It is one session's message to another, so it carries
  * the harness turn's origin, and the starter's turn is judged as the turn that gave the harness its work.

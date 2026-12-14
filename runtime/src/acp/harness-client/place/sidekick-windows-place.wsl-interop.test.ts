@@ -157,13 +157,13 @@ describe.runIf(hasWslWindowsInterop())("SidekickWindowsPlace on real Windows via
       appDataWsl,
     });
     const place = new SidekickWindowsPlace(
-      { name: "host.example.com", nodeId: "node-interop-1" },
+      { name: "WORKSTATION1", nodeId: "node-interop-1" },
       {
         transport: () => transport,
         facts: () => ({
           connected: true,
           platform: "win32",
-          displayName: "host.example.com",
+          displayName: "WORKSTATION1",
           relay: true,
           connection: "c1",
         }),
@@ -253,7 +253,7 @@ describe.runIf(hasWslWindowsInterop())("SidekickWindowsPlace on real Windows via
       extraBinWsl,
     });
     const place = new SidekickWindowsPlace(
-      { name: "host.example.com", nodeId: "node-interop-cli" },
+      { name: "WORKSTATION1", nodeId: "node-interop-cli" },
       {
         transport: () => transport,
         facts: () => ({ connected: true, platform: "win32", relay: true, connection: "c2" }),

@@ -11,7 +11,7 @@ import { findContaining, isSamePath, isWithin, relativeWithin } from "./paths.js
  * still compares equal while the hot path makes no syscall.
  */
 
-const HOME = "/home/probe";
+const HOME = "/home/test";
 
 const under = (...rest: string[]) => path.join(HOME, PLAYER_ONE_STATE_DIRNAME, ...rest);
 

@@ -154,7 +154,7 @@ describe("a teammate's session", () => {
   });
 });
 
-// Live on host.example.com, 22 Nov 2026: a Claude Code session main started wrote no journal entry of its own, so arc-live's
+// Live on instance.example.com, 22 Nov 2026: a Claude Code session main started wrote no journal entry of its own, so arc-live's
 // picker never listed its tree. A harness another session started has its runs on the journal's record, as a
 // teammate's are, though its end is still told its own way (`isTeammateSession` stays false for it).
 describe("whose runs the runtime journals", () => {

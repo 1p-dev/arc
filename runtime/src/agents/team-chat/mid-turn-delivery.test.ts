@@ -183,7 +183,7 @@ describe("mid-turn teammate delivery to a busy agent", () => {
     expect(countMarkers(textOf([guidance]))).toBe(0);
   });
 
-  // host.example.com, 21 Nov: main was busy when a Claude Code chat's answers reached it, and every send of that one turn
+  // instance.example.com, 21 Nov: main was busy when a Claude Code chat's answers reached it, and every send of that one turn
   // carried the chain of the message that started it, so the pair answered each other at `hopsRemaining: 98` without
   // end. The turn's sends count from the furthest message it read.
   it("moves the busy turn's chain to the steered message's once the turn reads it, until the run ends", () => {
