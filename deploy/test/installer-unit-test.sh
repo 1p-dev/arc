@@ -64,7 +64,7 @@ assert_eq() {
 make_release_tarball() {
   local ver="$1"
   local out_tgz="$2"
-  local fold_img="${3:-ghcr.io/1p-dev/fold-community:0.6.3}"
+  local fold_ver="${3:-0.6.3}"
   local stage="${WORK_ROOT}/pkg-${ver}-$$"
   mkdir -p "${stage}/arc-${ver}/deploy"
   cp "${DEPLOY_DIR}/docker-compose.yml" "${stage}/arc-${ver}/deploy/"
@@ -74,7 +74,7 @@ make_release_tarball() {
   cp "${DEPLOY_DIR}/smoke-check.sh" "${stage}/arc-${ver}/deploy/"
   cat > "${stage}/arc-${ver}/deploy/versions.env" <<EOF
 ARC_VERSION=${ver}
-FOLD_IMAGE=${fold_img}
+FOLD_VERSION=${fold_ver}
 QDRANT_IMAGE=qdrant/qdrant:v1.13.6
 TRAEFIK_IMAGE=traefik:v3.3.7
 BACKUP_HELPER_IMAGE=alpine:3.21
@@ -293,8 +293,8 @@ echo "=== 2. install.sh tarball + .env + idempotency + Docker-absent flow ==="
 
 TGZ_410="${WORK_ROOT}/v4.1.0.tar.gz"
 TGZ_420="${WORK_ROOT}/v4.2.0.tar.gz"
-make_release_tarball "4.1.0" "$TGZ_410" "ghcr.io/1p-dev/fold-community:0.6.3"
-make_release_tarball "4.2.0" "$TGZ_420" "ghcr.io/1p-dev/fold-community:0.6.4"
+make_release_tarball "4.1.0" "$TGZ_410" "0.6.3"
+make_release_tarball "4.2.0" "$TGZ_420" "0.6.4"
 
 # Test Docker-absent -> consent -> sudo installs stub docker -> install succeeds
 DABS_BIN="${WORK_ROOT}/dabs-bin"
@@ -363,7 +363,8 @@ assert_eq "$(stat -c '%a' "${INSTALL_DIR}/.env")" "600" ".env created with mode 
 env_text="$(cat "${INSTALL_DIR}/.env")"
 assert_contains "$env_text" "ARC_VERSION=4.1.0" ".env pins ARC_VERSION=4.1.0"
 assert_contains "$env_text" "COMPOSE_PROFILES=fold" ".env writes COMPOSE_PROFILES=fold"
-assert_contains "$env_text" "FOLD_IMAGE=ghcr.io/1p-dev/fold-community:0.6.3" ".env pins Fold Community from versions.env"
+assert_contains "$env_text" "FOLD_VERSION=0.6.3" ".env pins FOLD_VERSION from versions.env"
+assert_not_contains "$env_text" "FOLD_IMAGE=" ".env leaves FOLD_IMAGE unset by default"
 assert_contains "$env_text" "PLAYER_ONE_SEED_USERNAME=alice" ".env writes username"
 assert_contains "$env_text" "PLAYER_ONE_PUBLIC_URL=https://arc.example.com" ".env strips trailing slash from URL"
 assert_contains "$env_text" "PLAYER_ONE_SEED_PASSWORD='s3cr\$t pass! #1'" ".env safely single-quotes password containing dollar sign and spaces"
@@ -464,7 +465,8 @@ assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "upgrade.sh comp
 assert_contains "$out" "WARNING: This backup contains secrets (.env and your vault keyring)." "backup prints secrets warning"
 assert_contains "$out" "https://github.com/1p-dev/fold-community/blob/v0.6.4/docs/releases/v0.6.4.md" "upgrade prints Fold Community release notes link"
 assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" ".env updated to ARC_VERSION=4.2.0"
-assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=ghcr.io/1p-dev/fold-community:0.6.4" ".env updated Fold Community image from versions.env"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_VERSION=0.6.4" ".env updated FOLD_VERSION from versions.env"
+assert_not_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=" "upgrade leaves FOLD_IMAGE unset by default"
 
 # Verify stop order in docker.log: stop fold < stop qdrant < stop rest
 stop_lines="$(grep 'compose.*stop' "${UPG_STATE}/docker.log")"
@@ -596,7 +598,7 @@ mkdir -p "${FAIL_STAGE}/arc-4.2.0/deploy"
 cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${FAIL_STAGE}/arc-4.2.0/deploy/"
 printf '#!/usr/bin/env bash\nexit 1\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
 chmod +x "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
-printf 'ARC_VERSION=4.2.0\nFOLD_IMAGE=ghcr.io/1p-dev/fold-community:0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.3.7\nBACKUP_HELPER_IMAGE=alpine:3.21\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/versions.env"
+printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.3.7\nBACKUP_HELPER_IMAGE=alpine:3.21\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/versions.env"
 tar -czf "$TGZ_420_FAIL" -C "$FAIL_STAGE" "arc-4.2.0"
 
 set +e
@@ -656,14 +658,25 @@ out="$(ARC_INSTALL_ARCH_OVERRIDE=amd64 ARC_INSTALL_ASSUME_BREW=1 ARC_INSTALL_MEM
 assert_not_contains "$out" "Homebrew/install/HEAD/install.sh" "macOS dry-run skips Homebrew install when brew exists"
 assert_contains "$out" "colima start --cpu 4 --memory 8 --arch x86_64" "macOS Intel dry-run uses --arch x86_64"
 
-# 5e. Custom non-1p-dev FOLD_IMAGE is preserved across upgrade.sh
+# 5e. Explicit FOLD_IMAGE override is preserved across upgrade.sh while FOLD_VERSION still pins cleanly
 cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
 chmod 600 "${INSTALL_DIR}/.env"
-sed -i 's|^FOLD_IMAGE=.*|FOLD_IMAGE=registry.example.com/custom/fold:9.9.9|' "${INSTALL_DIR}/.env"
+printf 'FOLD_IMAGE=registry.example.com/custom/fold:9.9.9\n' >> "${INSTALL_DIR}/.env"
 out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
   "${INSTALL_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
-assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=registry.example.com/custom/fold:9.9.9" "upgrade.sh preserves custom third-party FOLD_IMAGE"
-assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" "upgrade.sh still updates ARC_VERSION with custom FOLD_IMAGE"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=registry.example.com/custom/fold:9.9.9" "upgrade.sh preserves explicit FOLD_IMAGE override"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_VERSION=0.6.4" "upgrade.sh updates FOLD_VERSION from versions.env"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" "upgrade.sh still updates ARC_VERSION with FOLD_IMAGE override"
+
+# 5e2. upgrade.sh refuses FOLD_VERSION=latest in versions.env
+TGZ_BAD_FOLD="${WORK_ROOT}/v4.3.0-badfold.tar.gz"
+make_release_tarball "4.3.0" "$TGZ_BAD_FOLD" "latest"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.3.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_BAD_FOLD}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "upgrade.sh refuses FOLD_VERSION=latest in versions.env"
 
 # 5f. Arc-only install (--no-fold) -> upgrade with backup -> restore works without fold-data/qdrant-data
 ARCONLY_STATE="${WORK_ROOT}/arconly-state"

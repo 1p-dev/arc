@@ -136,7 +136,7 @@ MIN_RAM_MIB=7500
 MIN_DISK_GIB=15
 
 # Default companion pins if versions.env is absent during dry-run.
-DEFAULT_FOLD_IMAGE="ghcr.io/1p-dev/fold-community:0.6.3"
+DEFAULT_FOLD_VERSION="0.6.3"
 DEFAULT_QDRANT_IMAGE="qdrant/qdrant:v1.13.6"
 DEFAULT_TRAEFIK_IMAGE="traefik:v3.3.7"
 
@@ -907,14 +907,16 @@ write_env_file() {
   local with_fold="$7"
   local with_voice="$8"
 
-  local fold_image="$DEFAULT_FOLD_IMAGE"
+  local fold_version="$DEFAULT_FOLD_VERSION"
   local qdrant_image="$DEFAULT_QDRANT_IMAGE"
   local traefik_image="$DEFAULT_TRAEFIK_IMAGE"
 
   if [[ -f "${install_dir}/versions.env" ]]; then
     local v
-    v="$(read_env_value "${install_dir}/versions.env" "FOLD_IMAGE" || true)"
-    [[ -n "$v" ]] && fold_image="$v"
+    v="$(read_env_value "${install_dir}/versions.env" "FOLD_VERSION" || true)"
+    if [[ -n "$v" ]]; then
+      fold_version="$(normalize_version "$v")"
+    fi
     v="$(read_env_value "${install_dir}/versions.env" "QDRANT_IMAGE" || true)"
     [[ -n "$v" ]] && qdrant_image="$v"
     v="$(read_env_value "${install_dir}/versions.env" "TRAEFIK_IMAGE" || true)"
@@ -938,7 +940,7 @@ write_env_file() {
     printf '[dry-run] write %q (mode 600): ARC_VERSION=%s TRAEFIK_IMAGE=%s COMPOSE_PROFILES=%q PLAYER_ONE_SEED_USERNAME=%q PLAYER_ONE_PUBLIC_URL=%q HTTP_PORT=%s' \
       "${install_dir}/.env" "$version" "$traefik_image" "$compose_profiles" "$username" "$public_url" "$http_port"
     if [[ "$with_fold" == "1" ]]; then
-      printf ' FOLD_IMAGE=%s QDRANT_IMAGE=%s' "$fold_image" "$qdrant_image"
+      printf ' FOLD_VERSION=%s QDRANT_IMAGE=%s' "$fold_version" "$qdrant_image"
     fi
     printf '\n'
     return 0
@@ -972,7 +974,7 @@ write_env_file() {
         printf '\n# Fold Community semantic memory\n'
         printf 'FOLD_URL=http://fold:3030\n'
         printf 'FOLD_TOKEN=%s\n' "$(format_env_value "$fold_token")"
-        printf 'FOLD_IMAGE=%s\n' "$(format_env_value "$fold_image")"
+        printf 'FOLD_VERSION=%s\n' "$(format_env_value "$fold_version")"
         printf 'QDRANT_IMAGE=%s\n' "$(format_env_value "$qdrant_image")"
       fi
       if [[ "$with_voice" == "1" ]]; then

@@ -619,8 +619,9 @@ take_backup() {
       chmod 600 "${created_backup_dir}/versions.env"
     fi
 
-    local cur_fold cur_qdrant cur_traefik cur_profiles
-    cur_fold="$(read_env_value "$env_file" "FOLD_IMAGE" || true)"
+    local cur_fold_ver cur_fold_img cur_qdrant cur_traefik cur_profiles
+    cur_fold_ver="$(read_env_value "$env_file" "FOLD_VERSION" || true)"
+    cur_fold_img="$(read_env_value "$env_file" "FOLD_IMAGE" || true)"
     cur_qdrant="$(read_env_value "$env_file" "QDRANT_IMAGE" || true)"
     cur_traefik="$(read_env_value "$env_file" "TRAEFIK_IMAGE" || true)"
     cur_profiles="$(read_env_value "$env_file" "COMPOSE_PROFILES" || true)"
@@ -633,7 +634,8 @@ take_backup() {
       printf 'ARC_VERSION=%s\n' "$current_ver"
       printf 'COMPOSE_PROJECT_NAME=%s\n' "$project_name"
       printf 'COMPOSE_PROFILES=%s\n' "$cur_profiles"
-      printf 'FOLD_IMAGE=%s\n' "$cur_fold"
+      printf 'FOLD_VERSION=%s\n' "$cur_fold_ver"
+      printf 'FOLD_IMAGE=%s\n' "$cur_fold_img"
       printf 'QDRANT_IMAGE=%s\n' "$cur_qdrant"
       printf 'TRAEFIK_IMAGE=%s\n' "$cur_traefik"
       printf 'VOLUMES_INCLUDED=%s\n' "$vols_csv"
@@ -783,11 +785,17 @@ main() {
     exec "${install_dir}/restore.sh" "${restore_args[@]}"
   fi
 
-  local profiles fold_url current_fold_image public_url
+  local profiles fold_url current_fold_ver current_fold_image public_url
   profiles="$(read_env_value "$env_file" "COMPOSE_PROFILES" || true)"
   fold_url="$(read_env_value "$env_file" "FOLD_URL" || true)"
+  current_fold_ver="$(read_env_value "$env_file" "FOLD_VERSION" || true)"
   current_fold_image="$(read_env_value "$env_file" "FOLD_IMAGE" || true)"
   public_url="$(read_env_value "$env_file" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
+
+  if [[ -z "$current_fold_ver" && -n "$current_fold_image" ]]; then
+    current_fold_ver="$(extract_image_tag "$current_fold_image")"
+  fi
+  current_fold_ver="${current_fold_ver#v}"
 
   local fold_enabled="0"
   if has_fold_profile "$profiles" "$fold_url"; then
@@ -796,7 +804,7 @@ main() {
 
   # 2. Stage target release deploy files (live stack untouched).
   local stage_dir="${TMP_WORK_DIR}/stage-deploy"
-  local target_fold_image="" target_qdrant_image="" target_traefik_image="" helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
+  local target_fold_ver="" target_qdrant_image="" target_traefik_image="" helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
 
   if (( OPT_DRY_RUN == 1 )) && [[ -z "$OPT_TARBALL_URL" ]]; then
     mkdir -p "$stage_dir"
@@ -809,7 +817,11 @@ main() {
   fi
 
   if [[ -f "${stage_dir}/versions.env" ]]; then
-    target_fold_image="$(read_env_value "${stage_dir}/versions.env" "FOLD_IMAGE" || true)"
+    local raw_fold_ver
+    raw_fold_ver="$(read_env_value "${stage_dir}/versions.env" "FOLD_VERSION" || true)"
+    if [[ -n "$raw_fold_ver" ]]; then
+      target_fold_ver="$(normalize_version "$raw_fold_ver")"
+    fi
     target_qdrant_image="$(read_env_value "${stage_dir}/versions.env" "QDRANT_IMAGE" || true)"
     target_traefik_image="$(read_env_value "${stage_dir}/versions.env" "TRAEFIK_IMAGE" || true)"
     local hi
@@ -820,9 +832,11 @@ main() {
   # 3. Display version transition and release notes.
   # shellcheck disable=SC2059
   printf "$MSG_HEADER_ARC_FMT\n" "$current_ver" "$target_ver"
-  if [[ "$fold_enabled" == "1" && -n "$target_fold_image" ]]; then
+  if [[ "$fold_enabled" == "1" && -n "$target_fold_ver" ]]; then
+    local from_fold_display="default"
+    [[ -n "$current_fold_ver" ]] && from_fold_display="v${current_fold_ver}"
     # shellcheck disable=SC2059
-    printf "$MSG_HEADER_FOLD_FMT\n" "${current_fold_image:-default}" "$target_fold_image"
+    printf "$MSG_HEADER_FOLD_FMT\n" "$from_fold_display" "v${target_fold_ver}"
   fi
   printf '\n'
   # shellcheck disable=SC2059
@@ -834,14 +848,9 @@ main() {
     # shellcheck disable=SC2059
     printf "$MSG_RELEASE_NOTES_FALLBACK_FMT\n" "$REPO_OWNER" "$REPO_NAME" "$target_ver"
   fi
-  if [[ "$fold_enabled" == "1" && -n "$target_fold_image" ]]; then
-    local target_fold_ver
-    target_fold_ver="$(extract_image_tag "$target_fold_image")"
-    target_fold_ver="${target_fold_ver#v}"
-    if [[ -n "$target_fold_ver" ]]; then
-      # shellcheck disable=SC2059
-      printf "$MSG_FOLD_RELEASE_NOTES_FMT\n" "$target_fold_ver" "$target_fold_ver"
-    fi
+  if [[ "$fold_enabled" == "1" && -n "$target_fold_ver" ]]; then
+    # shellcheck disable=SC2059
+    printf "$MSG_FOLD_RELEASE_NOTES_FMT\n" "$target_fold_ver" "$target_fold_ver"
   fi
   printf '\n'
 
@@ -882,9 +891,9 @@ main() {
   set_env_value "$staged_env" "ARC_VERSION" "$target_ver"
   [[ -n "$target_traefik_image" ]] && set_env_value "$staged_env" "TRAEFIK_IMAGE" "$target_traefik_image"
   if [[ "$fold_enabled" == "1" ]]; then
-    # Update FOLD_IMAGE only when unset or pointing at the standard 1p-dev Fold images.
-    if [[ -n "$target_fold_image" ]] && { [[ -z "$current_fold_image" ]] || [[ "$current_fold_image" == ghcr.io/example/fold* ]]; }; then
-      set_env_value "$staged_env" "FOLD_IMAGE" "$target_fold_image"
+    # Pin FOLD_VERSION from versions.env; leave any explicit FOLD_IMAGE override untouched.
+    if [[ -n "$target_fold_ver" ]]; then
+      set_env_value "$staged_env" "FOLD_VERSION" "$target_fold_ver"
     fi
     [[ -n "$target_qdrant_image" ]] && set_env_value "$staged_env" "QDRANT_IMAGE" "$target_qdrant_image"
   fi

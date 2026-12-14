@@ -215,7 +215,7 @@ services:
 
   fold:
     profiles: ["fold"]
-    image: ${FOLD_IMAGE}
+    image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}
     restart: unless-stopped
     environment:
       STANDIN_PORT: "3030"
@@ -261,7 +261,7 @@ make_dind_tarball() {
   make_dind_compose "${stage}/arc-${ver}/deploy/docker-compose.yml"
   cat > "${stage}/arc-${ver}/deploy/versions.env" <<EOF
 ARC_VERSION=${ver}
-FOLD_IMAGE=ghcr.io/1p-dev/fold-community:${fold_ver}
+FOLD_VERSION=${fold_ver}
 QDRANT_IMAGE=qdrant/qdrant:v1.13.6
 TRAEFIK_IMAGE=traefik:v3.3.7
 BACKUP_HELPER_IMAGE=${BASE_ALPINE}
