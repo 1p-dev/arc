@@ -455,11 +455,7 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
 
       // 2) Same call AFTER PIN confirmation: send to agent:main:main is ALLOWED.
       updateVoiceSessionMetadata(HOLDING_SESSION, { ownerAuthority: true });
-      holdRunTurnOrigin(
-        "run-hold-confirmed",
-        { origin: "phone", senderIsOwner: true, passedOn: false },
-        HOLDING_SESSION,
-      );
+      holdRunTurnOrigin("run-hold-confirmed", { origin: "operator", passedOn: false }, HOLDING_SESSION);
       const confirmedOpts = {
         ...holdOpts,
         runId: "run-hold-confirmed",

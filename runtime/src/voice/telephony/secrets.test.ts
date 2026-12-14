@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../../vault/runtime.js";
 import { closePhoneLinesStore, setPhoneLinesDbPathForTests } from "./line-store.js";
@@ -169,7 +169,7 @@ describe("telephony owner PIN in the vault", () => {
   });
 
   it("does not orphan or duplicate the Vault PIN item on transient replace/delete errors (P3-4)", async () => {
-    const created = await setOwnerPin("482910", 1_700_000_000_000);
+    await setOwnerPin("482910", 1_700_000_000_000);
     const service = await getVaultService();
     const createSpy = vi.spyOn(service, "createItem");
     const replaceSpy = vi.spyOn(service, "replaceItem").mockRejectedValueOnce(new Error("SQLITE_BUSY"));

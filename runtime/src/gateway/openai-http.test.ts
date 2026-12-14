@@ -1940,7 +1940,7 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
       // yet an unconfirmed outbound call on main passes senderIsOwner: false on /v1/chat/completions,
       // while main's own stored ownerAuthority stamp remains intact for typed/browser turns.
       const mainEntry = loadSessionEntry("agent:main:main");
-      await updateSessionStore(mainEntry.storePath, (store) => {
+      await updateSessionStore(mainEntry.storePath, "openai-http.test", (store) => {
         store[mainEntry.canonicalKey] = {
           ...store[mainEntry.canonicalKey],
           sessionId: store[mainEntry.canonicalKey]?.sessionId ?? "sid-main-sticky",
