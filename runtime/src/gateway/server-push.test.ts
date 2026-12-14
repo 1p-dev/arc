@@ -1,8 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PRODUCT_NAME } from "../canon/product-name.js";
+import { sessionIndexMarkAllRead } from "../chat-catalog/session-index.js";
+import { importChats } from "../chat-catalog/store.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import type { IncomingCalls } from "../push/incoming-call.js";
 import { buildApnsPushMessage, buildFcmPushMessage, pushCollapseId } from "../push/notification.js";
 import { createPushOutbox, PUSH_OUTBOX_MAX_QUEUED, PUSH_OUTBOX_WIDTH } from "../push/outbox.js";
+import { PRIMARY_OWNER_META_KEY, recordOperatorParticipation } from "../sidebar/operator-participation.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import {
   buildPhoneOperatorPushRequest,
@@ -14,6 +18,7 @@ import {
   RUN_PUSH_OUTBOX_GATE,
   RUN_PUSH_OUTBOX_MAX_QUEUED,
   RUN_PUSH_OUTBOX_WIDTH,
+  unreadChatCount,
 } from "./server-push.js";
 import { readReplyChatFacts } from "./server-reply-alerts.js";
 
@@ -403,5 +408,173 @@ describe("the phone channel's ring over the gateway's ringer", () => {
       declined: vi.fn(),
     };
     expect(await ringForPhoneChannel(invalid, ringInput)).toEqual({ rung: 0, phones: 0 });
+  });
+});
+
+describe("unreadChatCount for the phone push badge (T-1214)", () => {
+  afterEach(() => {
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
+  });
+
+  it("counts only unread non-archived operator chats in session_operator_last and excludes workers", async () => {
+    setPlayerOneDbPathForTests(":memory:");
+    const db = getPlayerOneDb();
+    const ownerId = "owner-user-1";
+    db.prepare("INSERT OR REPLACE INTO player_one_meta (key, value) VALUES (?, ?)").run(
+      PRIMARY_OWNER_META_KEY,
+      ownerId,
+    );
+
+    const ts = "2026-12-14T16:00:00.000Z";
+    importChats([
+      {
+        sessionKey: "agent:main:aa:mine-1",
+        sessionId: "s1",
+        agentId: "main",
+        unreadAgentCount: 2,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        sessionKey: "agent:main:aa:mine-2",
+        sessionId: "s2",
+        agentId: "main",
+        unreadAgentCount: 1,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        sessionKey: "agent:main:aa:mine-read",
+        sessionId: "s3",
+        agentId: "main",
+        unreadAgentCount: 0,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        sessionKey: "agent:main:aa:mine-archived",
+        sessionId: "s4",
+        agentId: "main",
+        unreadAgentCount: 3,
+        isArchived: true,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        sessionKey: "agent:main:aa:not-mine",
+        sessionId: "s5",
+        agentId: "main",
+        unreadAgentCount: 4,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        sessionKey: "agent:main:aa:other-user",
+        sessionId: "s6",
+        agentId: "main",
+        unreadAgentCount: 2,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        sessionKey: "agent:arc-coder:acp:worker-1",
+        sessionId: "s7",
+        agentId: "arc-coder",
+        unreadAgentCount: 5,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        sessionKey: "agent:main:subagent:helper-1",
+        sessionId: "s8",
+        agentId: "main",
+        unreadAgentCount: 6,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        sessionKey: "agent:main:cron:nightly:run:1",
+        sessionId: "s9",
+        agentId: "main",
+        unreadAgentCount: 1,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        sessionKey: "agent:passthrough:ext:api-1",
+        sessionId: "s10",
+        agentId: "passthrough",
+        unreadAgentCount: 1,
+        messageCount: 2,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+    ]);
+    // Mark worker rows as chatKind='chat' (like persistent ACP / detached subagent) AND record operator participation
+    // on one ACP row to prove worker sessions are excluded even if present in session_operator_last.
+    db.prepare("UPDATE session_index SET chatKind = 'chat' WHERE sessionKey IN (?, ?)").run(
+      "agent:arc-coder:acp:worker-1",
+      "agent:main:subagent:helper-1",
+    );
+
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:aa:mine-1",
+      agentId: "main",
+      operatorId: ownerId,
+      emitEvent: false,
+      db,
+    });
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:aa:mine-2",
+      agentId: "main",
+      operatorId: ownerId,
+      emitEvent: false,
+      db,
+    });
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:aa:mine-read",
+      agentId: "main",
+      operatorId: ownerId,
+      emitEvent: false,
+      db,
+    });
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:aa:mine-archived",
+      agentId: "main",
+      operatorId: ownerId,
+      emitEvent: false,
+      db,
+    });
+    await recordOperatorParticipation({
+      sessionKey: "agent:arc-coder:acp:worker-1",
+      agentId: "arc-coder",
+      operatorId: ownerId,
+      emitEvent: false,
+      db,
+    });
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:aa:other-user",
+      agentId: "main",
+      operatorId: "other-user-2",
+      emitEvent: false,
+      db,
+    });
+
+    expect(unreadChatCount()).toBe(2);
+    // Sidebar's My chats unread count agrees on operator chats (excluding the synthetic ACP row once cleared).
+    db.prepare("UPDATE session_index SET unread = 0, unreadAgentCount = 0 WHERE sessionKey = ?").run(
+      "agent:arc-coder:acp:worker-1",
+    );
+    expect(sessionIndexMarkAllRead({ participatedByOperatorId: ownerId, dryRun: true }).count).toBe(2);
   });
 });
