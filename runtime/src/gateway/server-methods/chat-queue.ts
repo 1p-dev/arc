@@ -18,7 +18,6 @@ import type {
 } from "../../agents/session-input/types.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
-import { isAbortTrigger } from "../../auto-reply/reply/abort.js";
 import { loadConfig } from "../../config/config.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import {
@@ -33,6 +32,7 @@ import {
   findIdempotentEntryInTranscriptTail,
 } from "../../sessions/transcript-idempotency.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
+import { isChatStopCommandText } from "../chat-abort.js";
 import {
   getGatewayComposerQueueService,
   readComposerQueueSnapshotForSession,
@@ -550,7 +550,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
 
     const text = p.text ?? "";
     const attachments = p.attachments;
-    if ((!attachments || attachments.length === 0) && isAbortTrigger(text)) {
+    if ((!attachments || attachments.length === 0) && isChatStopCommandText(text)) {
       const stopResult = abortSessionRunsForComposerStop({
         context,
         client,

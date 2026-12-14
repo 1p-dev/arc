@@ -1246,6 +1246,37 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return Number(result.changes ?? 0) === 1;
     },
 
+    deferComposerSettingsBarrier(params: {
+      deliveryId: string;
+      owner: string;
+      availableAt: number;
+      now: number;
+    }): boolean {
+      const result = db
+        .prepare(
+          `UPDATE session_input_queue
+              SET lease_owner = NULL, lease_expires_at = NULL, available_at = ?, updated_at = ?
+            WHERE delivery_id = ? AND lease_owner = ?`,
+        )
+        .run(params.availableAt, params.now, params.deliveryId, params.owner);
+      return Number(result.changes ?? 0) === 1;
+    },
+
+    pullForwardComposerSettings(sessionKey: string, now: number): number {
+      const result = db
+        .prepare(
+          `UPDATE session_input_queue
+              SET available_at = ?, updated_at = ?
+            WHERE session_key = ?
+              AND composer_item = 1
+              AND item_kind = 'session-settings'
+              AND lease_owner IS NULL
+              AND available_at > ?`,
+        )
+        .run(now, now, sessionKey, now);
+      return Number(result.changes ?? 0);
+    },
+
     extendLease(params: { deliveryId: string; owner: string; now: number; leaseMs: number }): boolean {
       const result = db
         .prepare(

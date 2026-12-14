@@ -1322,8 +1322,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
         if (outcome === "busy") {
           liveComposerStates.delete(item.deliveryId);
-          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-          deps.store.bumpComposerRevision(item.sessionKey, now());
+          const at = now();
+          deps.store.deferComposerSettingsBarrier({
+            deliveryId: item.deliveryId,
+            owner,
+            availableAt: at + Math.max(pollMs, 250),
+            now: at,
+          });
+          deps.store.bumpComposerRevision(item.sessionKey, at);
           publishComposerSnapshot(item.sessionKey);
           return;
         }
@@ -2365,7 +2371,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       await withoutCallerScopes(() => drainNow());
     },
 
-    notifySessionTurnEnded(_sessionKey: string): void {
+    notifySessionTurnEnded(sessionKey: string): void {
+      deps.store.pullForwardComposerSettings(sessionKey, now());
       kick();
     },
 

@@ -126,7 +126,7 @@ describe("server-held composer queue (schema, store, service)", () => {
     const service = createSessionInputDeliveryService({
       store,
       logger,
-      pollMs: 50,
+      pollMs: 5_000,
       hasPersisted: () => false,
       trySteer: () => false,
       runTurn: async (item, _signal, onDispatchStart) => {
@@ -159,7 +159,7 @@ describe("server-held composer queue (schema, store, service)", () => {
     const service = createSessionInputDeliveryService({
       store,
       logger,
-      pollMs: 50,
+      pollMs: 5_000,
       hasPersisted: () => false,
       trySteer: () => false,
       runTurn: async (item, _signal, onDispatchStart) => {
@@ -223,7 +223,7 @@ describe("server-held composer queue (schema, store, service)", () => {
     const service = createSessionInputDeliveryService({
       store,
       logger,
-      pollMs: 50,
+      pollMs: 5_000,
       hasPersisted: () => false,
       trySteer: (item) => {
         events.push(`steer:${item.idempotencyKey}`);
@@ -396,7 +396,7 @@ describe("server-held composer queue (schema, store, service)", () => {
     const service = createSessionInputDeliveryService({
       store,
       logger,
-      pollMs: 50,
+      pollMs: 5_000,
       hasPersisted: () => false,
       preprocessComposerAudio: async (_item, signal) => {
         resolvePrepStarted();
