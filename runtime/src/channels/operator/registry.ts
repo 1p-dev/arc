@@ -76,6 +76,7 @@ import {
 } from "../../notifications/index.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import { deriveSessionChatType } from "../../sessions/session-key-utils.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
@@ -661,6 +662,16 @@ function readConfig(): OperatorConfig {
     return reader();
   }
   return { channels: {}, routing: {} };
+}
+
+/**
+ * Read the active operator channel config through the same registered reader
+ * used by `isConfiguredOperatorChannelTarget` (production reads the operator
+ * contact card via `readOperatorChannelConfig`; tests may inject a reader via
+ * `setOperatorConfigReader`).
+ */
+export function getOperatorChannelConfig(): OperatorConfig {
+  return readConfig();
 }
 
 // ---------------------------------------------------------------------------
@@ -3215,8 +3226,19 @@ export async function answerOperatorRequestFromConversation(params: {
   requestId: string;
   answer: string;
   sessionKey: string;
+  /**
+   * Set only by callers (`operator_answer` tool) that have already verified
+   * the current sender satisfies `isChannelOperatorIdentity`. Required whenever
+   * the session is a group/channel conversation so direct callers cannot bypass
+   * owner verification in a shared session (T-1207).
+   */
+  operatorVerified?: boolean;
 }): Promise<RespondResult> {
   const sessionKey = params.sessionKey.trim();
+  const chatType = sessionKey ? deriveSessionChatType(sessionKey) : "unknown";
+  if ((chatType === "group" || chatType === "channel") && params.operatorVerified !== true) {
+    return { ok: false, sourceHandled: false, error: "owner_only" };
+  }
   const delivery = sessionKey
     ? listOperatorRequestDeliveries(params.requestId).find(
         (row) => row.sessionKey === sessionKey && (!row.expiresAt || row.expiresAt > new Date().toISOString()),

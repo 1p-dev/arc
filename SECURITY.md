@@ -12,9 +12,10 @@ A useful report includes:
 
 - A short description and your own severity estimate.
 - The affected component, as a file path and line range.
-- The commit or release, the deployment shape (Docker Compose, Kubernetes, bare metal), and the operating system.
+- The commit or release, the deployment shape (Docker Compose, Kubernetes, bare metal), and the operating system. For reports targeting a released version, include evidence from the shipped tag or published image, not only `main`.
 - A reproduction against `main` or the latest release.
-- Which boundary in section 2 is crossed.
+- Which boundary in section 2 is crossed, and why it is not covered by section 3.2.
+- For exposed-secret reports, proof that the credential belongs to Player One or grants access to Player One-operated infrastructure rather than being a third-party or user-controlled secret.
 
 Read sections 2 and 3 first. A report showing the limits of a heuristic this policy does not treat as a boundary is closed as out of scope, and is still welcome as an ordinary issue or pull request (section 3.2). Unvetted scanner output without a reproduction is deprioritised.
 
@@ -59,6 +60,8 @@ So the question to settle before an agent reads untrusted content is which kind 
 
 **Tool policy.** Hard exclusions no policy can grant, an allowlist reader that fails closed on an unreadable configuration, owner-only names stripped for non-owner senders, and a second fail-closed reachability check at the invoke endpoint for jailed agents.
 
+**Temp folder boundary.** Local media handoff and sandbox-adjacent temp files use a dedicated Player One temp root (`/tmp/player-one`, falling back to `os.tmpdir()/player-one` or `player-one-<uid>` on multi-user hosts; `runtime/src/infra/tmp-player-one-dir.ts`). Sandbox media validation accepts absolute temp paths only under that managed root, not arbitrary host temp directories.
+
 **The login handoff.** When a person signs in to a site for an agent, keystrokes travel over VNC into a remote Chromium on loopback, the agent's action set is cut to inspection for the duration, and the only public route is the installation's own HTTPS origin with a per-handoff password in the URL fragment. The password never enters the transcript.
 
 ### 2.4 Heuristics, and what they are not
@@ -84,7 +87,7 @@ Every way a caller outside the installation can dispatch work, resolve an approv
 - The web UI over WebSocket, behind device pairing and the installation credential.
 - Messaging channels (Telegram, WhatsApp, Slack, Discord, email and others), behind the channel gates.
 - Inbound webhooks, configured on Admin > Webhooks.
-- The OpenAI-compatible LLM endpoint under `/proxy/openai/v1`, behind scoped API keys.
+- The OpenAI-compatible LLM endpoint under `/proxy/openai/v1`, behind scoped API keys. The runtime's direct HTTP compatibility endpoints (`POST /v1/chat/completions`, `POST /v1/responses`) authenticate with the shared runtime bearer secret and are trusted-operator surfaces, not per-user or per-scope boundaries.
 - Hosted pages under `/__files__/<id>`: the 128-bit identifier in the address is the only guard on a GET, and a leaked link opens the page until the mount ends. Posting back needs a second secret and a same-origin request.
 - The browser login route under `/v1/browser-login`, capability URLs valid for one handoff.
 - The internal API between services, authenticated with `PLAYER_ONE_INTERNAL_SECRET`, and the service secrets beside it (`PLAYER_ONE_GATEWAY_TOKEN`, `SEARCH_INDEXER_API_KEY`, `FOLD_TOKEN`).
@@ -108,13 +111,14 @@ Uniform rules: every surface that crosses the network needs its credential; a co
 Out of scope means not a vulnerability under this policy. Most of these are still worth an ordinary issue or pull request; they just do not go through the private channel and get no advisory.
 
 - Prompt injection on its own. Making a model emit unusual output, by any means, is not a report until it crosses a boundary in section 2.3.
-- Bypasses of the heuristics in section 2.4.
-- What a chosen posture permits: a trusted agent's shell reaching host state when no exec sandbox is configured; a tool doing what its policy allows; an operator-enabled option that weakens a default.
-- Anything that requires write access to the state directory, the configuration, the key ring or a workspace, which is already inside the trust envelope.
+- Bypasses of the heuristics in section 2.4, or heuristic/parity differences in command-risk detection across exec surfaces (`gateway`, `node`, `sandbox`) without a boundary bypass.
+- What a chosen posture permits: a trusted agent's shell reaching host state when no exec sandbox is configured (`agents.defaults.sandbox.mode` defaults to `off`), a tool doing what its policy allows, explicit trusted-operator control surfaces (such as browser evaluate, canvas eval, or `node.invoke`) or authorized local actions without a boundary bypass, and operator-enabled `dangerous*`/`dangerously*` options that weaken defaults.
+- Anything that requires write access to the state directory, the configuration, the key ring or a workspace, which is already inside the trust envelope, including claims that rely on pre-existing local symlink/hardlink priming, post-approval executable swaps on a trusted host, or operator-configured regex patterns (ReDoS) without a separate untrusted boundary bypass.
 - One operator reading another's data on a shared installation.
 - One trusted agent reaching another trusted agent's files or processes on the host. Player One is a single-user platform and trusted agents share the runtime's own user by design (section 2.3); an agent that must be confined belongs in the sandbox.
 - Third-party skills, plugins, extensions and MCP servers behaving badly once installed.
-- Public exposure of the runtime, the services or their ports without HTTPS, authentication and a firewall in front.
+- Public exposure of the runtime, the services or their ports without HTTPS, authentication and a firewall in front, or missing HSTS on loopback/local deployments.
+- Exposed third-party or user-controlled credentials that are not Player One-owned and do not grant access to Player One-operated infrastructure.
 - Third-party credentials the operator connected being misused by a service the operator connected them to.
 - A hosted page's link being shared onward by someone who held it.
 
@@ -133,6 +137,10 @@ Matching isolation to the trust of the content an agent will read is the one dec
 - Do not sign the managed browser in to personal accounts on an installation other people use. A browser profile is a durable identity.
 - Review a skill, plugin or MCP server before installing it, by reading it. Prefer strong model tiers for tool-enabled agents that read untrusted input, because weaker tiers are easier to steer.
 - Revoke devices you no longer recognise on Admin > Devices, rotate API keys you no longer need on Admin > API keys, and read the vault's Activity tab occasionally.
+- Run `1p security audit --deep` (and `--fix`) to check an installation's configuration and host hardening.
+- Keep `tools.exec.applyPatch.workspaceOnly: true` (and `tools.fs.workspaceOnly: true` where strict workspace confinement is wanted), keep `agents.list[].subagents.allowAgents` narrow, and pass `sandbox: "require"` on `sessions_spawn` when delegated runs must stay sandboxed.
+- Keep `hooks.gmail.allowUnsafeExternalContent` and `hooks.mappings[].allowUnsafeExternalContent` disabled outside tightly scoped debugging.
+- Keep Node.js current (minimum `22.19.0`, matching `runtime/package.json` `engines.node`) and keep the container running as its non-root `node` user.
 - Keep the installation current. Fixes are released through the images and tags described in the technical documentation, and an installation that stops updating stops receiving them.
 
 None of these steps is done for you, and none is verified by Player One at runtime. They are the operator's responsibility.

@@ -326,6 +326,107 @@ const SHADOW_AND_SPA_HTML = `<!doctype html>
 </body>
 </html>`;
 
+/** R1-R3 node-replacement fixture: cloneNode-and-swap, React-style element recreation, and pre-probe Show swap. */
+const NODE_REPLACEMENT_HTML = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Node replacement secret fields</title></head>
+<body>
+  <div>
+    <input id="nr-plain" type="text" aria-label="Workspace name" placeholder="Workspace" />
+  </div>
+  <div id="nr-r1-wrap">
+    <input id="nr-r1-pw" type="password" aria-label="Clone key" placeholder="Paste clone key" />
+    <button id="nr-r1-show" type="button">Show clone</button>
+  </div>
+  <div id="nr-r2-wrap">
+    <input id="nr-r2-pw" type="password" aria-label="Recreated key" placeholder="Paste recreated key" />
+    <button id="nr-r2-recreate" type="button">Recreate key</button>
+  </div>
+  <div id="nr-r3-wrap">
+    <input id="nr-r3-pw" type="password" aria-label="Swapped key" placeholder="Paste swapped key" />
+    <button id="nr-r3-swap" type="button">Swap key</button>
+  </div>
+  <div id="nr-b5-wrap">
+    <input id="nr-b5-ac" type="text" autocomplete="current-password" aria-label="Autocomplete key" />
+    <button id="nr-b5-ac-swap" type="button">Swap autocomplete key</button>
+    <input id="nr-b5-pw" type="password" aria-label="Setter password key" />
+    <button id="nr-b5-pw-swap" type="button">Swap setter password</button>
+  </div>
+  <div id="nr-b6-wrap">
+    <input id="nr-b6-pw" type="password" aria-label="Focus-only key" />
+  </div>
+  <div id="nr-big-wrap">
+    <textarea id="nr-big-textarea" aria-label="Large editor"></textarea>
+  </div>
+  <script>
+    // R1: toggle Show, then cloneNode(true) and replace the original input.
+    document.getElementById("nr-r1-show").addEventListener("click", () => {
+      const orig = document.getElementById("nr-r1-pw");
+      orig.type = "text";
+      const clone = orig.cloneNode(true);
+      clone.id = "nr-r1-clone";
+      orig.replaceWith(clone);
+    });
+    // R2: unmount password input and mount a fresh <input type="text"> with the value (React key change).
+    document.getElementById("nr-r2-recreate").addEventListener("click", () => {
+      const orig = document.getElementById("nr-r2-pw");
+      const val = orig.value;
+      const fresh = document.createElement("input");
+      fresh.id = "nr-r2-fresh";
+      fresh.type = "text";
+      fresh.setAttribute("aria-label", "Recreated key");
+      fresh.setAttribute("placeholder", "Paste recreated key");
+      fresh.value = val;
+      orig.replaceWith(fresh);
+    });
+    // R3: swap password input directly for a fresh <input type="text"> on Show before any probe.
+    document.getElementById("nr-r3-swap").addEventListener("click", () => {
+      const orig = document.getElementById("nr-r3-pw");
+      const val = orig.value;
+      const fresh = document.createElement("input");
+      fresh.id = "nr-r3-fresh";
+      fresh.type = "text";
+      fresh.setAttribute("aria-label", "Swapped key");
+      fresh.setAttribute("placeholder", "Paste swapped key");
+      fresh.value = val;
+      orig.replaceWith(fresh);
+    });
+    // B5: swap tracked autocomplete="current-password" text input and password input on click.
+    document.getElementById("nr-b5-ac-swap").addEventListener("click", () => {
+      const orig = document.getElementById("nr-b5-ac");
+      const val = orig.value;
+      const fresh = document.createElement("input");
+      fresh.id = "nr-b5-ac-fresh";
+      fresh.type = "text";
+      fresh.setAttribute("aria-label", "Autocomplete key");
+      fresh.value = val;
+      orig.replaceWith(fresh);
+    });
+    document.getElementById("nr-b5-pw-swap").addEventListener("click", () => {
+      const orig = document.getElementById("nr-b5-pw");
+      const val = orig.value;
+      const fresh = document.createElement("input");
+      fresh.id = "nr-b5-pw-fresh";
+      fresh.type = "text";
+      fresh.setAttribute("aria-label", "Setter password key");
+      fresh.value = val;
+      orig.replaceWith(fresh);
+    });
+    // B6: programmatic swap with no click event.
+    window.__swapB6 = () => {
+      const orig = document.getElementById("nr-b6-pw");
+      const val = orig.value;
+      const fresh = document.createElement("input");
+      fresh.id = "nr-b6-fresh";
+      fresh.type = "text";
+      fresh.setAttribute("aria-label", "Focus-only key");
+      fresh.value = val;
+      orig.replaceWith(fresh);
+    };
+  </script>
+</body>
+</html>`;
+
 /** Limit #1 & #2: heavy page (2000 nodes) with page's own MutationObserver and typing/scrolling workload. */
 const HEAVY_PAGE_HTML = `<!doctype html>
 <html>
@@ -388,6 +489,8 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
           res.end(LABEL_PREFIX_HTML);
         } else if (pathname === "/shadow-spa") {
           res.end(SHADOW_AND_SPA_HTML);
+        } else if (pathname === "/node-replacement") {
+          res.end(NODE_REPLACEMENT_HTML);
         } else if (pathname === "/heavy") {
           res.end(HEAVY_PAGE_HTML);
         } else {
@@ -1070,6 +1173,183 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
         await tabPage?.close().catch(() => {});
         await rawBrowser.close().catch(() => {});
       }
+    }, 30_000);
+
+    it("mitigates DOM node replacement (R1 cloneNode-and-swap, R2 React-style recreate, R3 pre-probe swap) while keeping ordinary text unmasked", async () => {
+      const rawBrowser = await chromium.connectOverCDP(cdpUrl);
+      const markerUrl = `${fixtureUrl}node-replacement?case=r123`;
+      let tabPage: Awaited<ReturnType<ReturnType<typeof rawBrowser.contexts>[number]["newPage"]>> | undefined;
+      try {
+        const ctx = rawBrowser.contexts()[0] ?? (await rawBrowser.newContext());
+        tabPage = await ctx.newPage();
+        await tabPage.goto(markerUrl);
+
+        const r1Key = ["sk", "test", "r1clone99887766554433221100aabb"].join("-"); // secret-scan-ok: synthetic test key
+        const r2Key = ["AIza", "SyR2Recreate0123456789abcdefghijk"].join(""); // secret-scan-ok: synthetic test key
+        const r3Key = "99887766554433221100ffeeddccbbaa99887766"; // secret-scan-ok: synthetic test key
+        const ordinaryValue = "ordinary-workspace-label";
+
+        // Fill ordinary field + R3 (pre-probe operator swap) BEFORE any agent call touches this tab.
+        await tabPage.fill("#nr-plain", ordinaryValue);
+        await tabPage.fill("#nr-r3-pw", r3Key);
+        await tabPage.click("#nr-r3-swap");
+        expect(await tabPage.getAttribute("#nr-r3-fresh", "type")).toBe("text");
+
+        const pages = await listPagesViaPlaywright({ cdpUrl });
+        const nrTab = pages.find((p) => p.url === markerUrl);
+        expect(nrTab?.targetId).toBeDefined();
+        const nrTargetId = nrTab!.targetId;
+
+        // R1: agent types into password input, then Show clones and replaces the DOM node.
+        await typeViaPlaywright({ cdpUrl, targetId: nrTargetId, selector: "#nr-r1-pw", text: r1Key });
+        await clickViaPlaywright({ cdpUrl, targetId: nrTargetId, selector: "#nr-r1-show" });
+        expect(await tabPage.getAttribute("#nr-r1-clone", "type")).toBe("text");
+
+        // R2: agent types into password input, then page recreates a fresh <input type="text"> with the value.
+        await typeViaPlaywright({ cdpUrl, targetId: nrTargetId, selector: "#nr-r2-pw", text: r2Key });
+        await clickViaPlaywright({ cdpUrl, targetId: nrTargetId, selector: "#nr-r2-recreate" });
+        expect(await tabPage.getAttribute("#nr-r2-fresh", "type")).toBe("text");
+
+        // Confirm raw AI snapshot really exposes all three replaced plaintext inputs.
+        const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId: nrTargetId });
+        for (const secret of [r1Key, r2Key, r3Key]) {
+          expect(rawAi.snapshot).toContain(secret);
+        }
+
+        const probe: SecretFieldProbe = async (refs, tab, texts) =>
+          (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? nrTargetId, refs, texts })).details;
+        const maskedAi = await maskSecretValues(rawAi.snapshot, probe, nrTargetId);
+        const aria = await snapshotAriaViaPlaywright({ cdpUrl, targetId: nrTargetId });
+        const ariaJson = JSON.stringify(aria);
+
+        for (const secret of [r1Key, r2Key, r3Key]) {
+          expect(maskedAi.snapshot).not.toContain(secret);
+          expect(maskedAi.snapshot).not.toContain(secret.slice(0, 8));
+          expect(maskedAi.snapshot).not.toContain(secret.slice(-8));
+          expect(ariaJson).not.toContain(secret);
+          expect(ariaJson).not.toContain(secret.slice(0, 8));
+          expect(ariaJson).not.toContain(secret.slice(-8));
+        }
+
+        // Ordinary text in a non-secret field that never matched a secret stays unmasked.
+        expect(maskedAi.snapshot).toContain(ordinaryValue);
+        expect(ariaJson).toContain(ordinaryValue);
+      } finally {
+        await tabPage?.close().catch(() => {});
+        await rawBrowser.close().catch(() => {});
+      }
+    }, 30_000);
+
+    it("snapshots property-setter secrets on click (B5) and focusin/focusout (B6), pins Arc-typed secrets past 70+ page inputs, and caps 1 MB textarea hashing", async () => {
+      const page = await createPageViaPlaywright({
+        cdpUrl,
+        url: `${fixtureUrl}node-replacement?case=b56-pin`,
+        ssrfPolicy: { allowPrivateNetwork: true },
+      });
+      const targetId = page.targetId;
+
+      const b5AcKey = ["sk", "test", "b5acsetter0123456789abcdef1122"].join("-"); // secret-scan-ok: synthetic test key
+      const b5PwKey = ["sk", "test", "b5pwsetter0123456789abcdef3344"].join("-"); // secret-scan-ok: synthetic test key
+      const b6FocusKey = ["sk", "test", "b6focusonly0123456789abcdef556"].join("-"); // secret-scan-ok: synthetic test key
+      const pinnedKey = ["sk", "test", "pinnedarc0123456789abcdef77889"].join("-"); // secret-scan-ok: synthetic test key
+
+      // 1. B5: page writes values with property setters and NO input/change/focus events,
+      // then clicks swap buttons (including autocomplete="current-password" type="text",
+      // which only snapshotTrackedSecrets() captures on click).
+      await evaluateViaPlaywright({
+        cdpUrl,
+        targetId,
+        fn: `() => {
+          document.getElementById("nr-b5-ac").value = ${JSON.stringify(b5AcKey)};
+          document.getElementById("nr-b5-pw").value = ${JSON.stringify(b5PwKey)};
+        }`,
+      });
+      await clickViaPlaywright({ cdpUrl, targetId, selector: "#nr-b5-ac-swap" });
+      await clickViaPlaywright({ cdpUrl, targetId, selector: "#nr-b5-pw-swap" });
+
+      // 2. B6: page writes value with property setter and NO input/change/click,
+      // focuses and blurs the password input (focusin/focusout), then swaps programmatically.
+      const focusFired = (await evaluateViaPlaywright({
+        cdpUrl,
+        targetId,
+        fn: `() => {
+          const el = document.getElementById("nr-b6-pw");
+          let seen = false;
+          el.addEventListener("focusin", () => { seen = true; }, { once: true });
+          el.value = ${JSON.stringify(b6FocusKey)};
+          el.focus();
+          el.blur();
+          window.__swapB6();
+          return seen;
+        }`,
+      })) as boolean;
+      expect(focusFired).toBe(true);
+
+      const probe: SecretFieldProbe = async (refs, tab, texts) =>
+        (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? targetId, refs, texts })).details;
+
+      // Verify B5 and B6 replaced plaintext inputs are masked in both AI and ARIA snapshots
+      // BEFORE running the 75-input evictable LRU flush below.
+      const b56RawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId });
+      for (const secret of [b5AcKey, b5PwKey, b6FocusKey]) {
+        expect(b56RawAi.snapshot).toContain(secret);
+      }
+      const b56MaskedAi = await maskSecretValues(b56RawAi.snapshot, probe, targetId);
+      const b56AriaJson = JSON.stringify(await snapshotAriaViaPlaywright({ cdpUrl, targetId }));
+      for (const secret of [b5AcKey, b5PwKey, b6FocusKey]) {
+        expect(b56MaskedAi.snapshot).not.toContain(secret);
+        expect(b56MaskedAi.snapshot).not.toContain(secret.slice(0, 8));
+        expect(b56AriaJson).not.toContain(secret);
+        expect(b56AriaJson).not.toContain(secret.slice(0, 8));
+      }
+
+      // 3. Pinned Arc-typed secret survives 75+ live page-churn password inputs without eviction.
+      await typeViaPlaywright({ cdpUrl, targetId, selector: "#nr-r1-pw", text: pinnedKey });
+      await evaluateViaPlaywright({
+        cdpUrl,
+        targetId,
+        fn: `() => {
+          const box = document.createElement("div");
+          box.style.display = "none";
+          document.body.appendChild(box);
+          for (let i = 0; i < 75; i += 1) {
+            const inp = document.createElement("input");
+            inp.type = "password";
+            box.appendChild(inp);
+            inp.value = "page-churn-secret-" + String(i).padStart(4, "0");
+            inp.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        }`,
+      });
+      await clickViaPlaywright({ cdpUrl, targetId, selector: "#nr-r1-show" });
+
+      // 4. Performance guard: 1 MB textarea input events stay fast after secrets are recorded.
+      const bigMs = (await evaluateViaPlaywright({
+        cdpUrl,
+        targetId,
+        fn: `() => {
+          const ta = document.getElementById("nr-big-textarea");
+          ta.value = "a".repeat(1_000_000);
+          const start = performance.now();
+          for (let i = 0; i < 20; i += 1) {
+            ta.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          const avg = (performance.now() - start) / 20;
+          ta.value = "";
+          return avg;
+        }`,
+      })) as number;
+      expect(bigMs).toBeLessThan(2);
+
+      // Verify the pinned Arc-typed secret is still masked after clone-and-swap post-churn.
+      const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId });
+      expect(rawAi.snapshot).toContain(pinnedKey);
+      const maskedAi = await maskSecretValues(rawAi.snapshot, probe, targetId);
+      const ariaJson = JSON.stringify(await snapshotAriaViaPlaywright({ cdpUrl, targetId }));
+      expect(maskedAi.snapshot).not.toContain(pinnedKey);
+      expect(maskedAi.snapshot).not.toContain(pinnedKey.slice(0, 8));
+      expect(ariaJson).not.toContain(pinnedKey);
+      expect(ariaJson).not.toContain(pinnedKey.slice(0, 8));
     }, 30_000);
 
     it.skipIf(!hasChromiumHeadlessShell())(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveSystemEntryToolDisable } from "../../engram/runtime-policy.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES } from "../../sessions/system-entry.js";
-import { SENDER_NOTICE_ENTRY_TYPE, senderNoticeFor } from "./sender-notice.js";
+import { SENDER_NOTICE_ENTRY_TYPE, runNoticeFailureLeadNotice, senderNoticeFor } from "./sender-notice.js";
 import type { QueuedSessionInput } from "./types.js";
 
 const LEAD = "agent:arc-manager:subagent:lead";
@@ -86,5 +86,100 @@ describe("the word a teammate's sender gets when its message was dropped (T-1206
     expect(resolveSystemEntryToolDisable({ ...policy, agentId: "arc-coder" })).toBeUndefined();
     // Engram's memory runs stay tool-free, as for every other type.
     expect(resolveSystemEntryToolDisable({ ...policy, agentId: "engram" })).toBe(true);
+  });
+});
+
+describe("the word a session's lead gets when a run notice is dropped (T-1201)", () => {
+  function droppedRunNotice(
+    overrides: { lastError?: string; data?: Record<string, unknown>; sessionKey?: string } = {},
+  ): QueuedSessionInput {
+    return {
+      deliveryId: "d-run-1",
+      sessionKey: overrides.sessionKey ?? WORKER,
+      idempotencyKey: "run-result:whk_abc",
+      inputKind: "system",
+      attempts: 10,
+      availableAt: 0,
+      createdAt: 0,
+      updatedAt: 0,
+      lastError: overrides.lastError ?? "ACP session respawn failed: computer offline",
+      payload: {
+        version: 1,
+        steerMode: "interrupt",
+        input: {
+          kind: "system",
+          type: "run-result",
+          text: "A run you started on another machine has reported back: it passed.",
+          data: overrides.data ?? {
+            source: "run-notice",
+            endpointId: "whk_abc",
+            status: "pass",
+            check: "tsgo",
+            runner: "runner-a",
+            sha: "d170422dd8",
+            rc: 0,
+            log: "/logs/runner-a.log",
+          },
+        },
+      },
+    } as QueuedSessionInput;
+  }
+
+  it("goes to the session's lead as an interrupt notice with run facts, log path, and last error, once per drop", () => {
+    const notice = runNoticeFailureLeadNotice({
+      item: droppedRunNotice(),
+      attempts: 10,
+      leadSessionKey: LEAD,
+      sessionLabel: "worker-1",
+    });
+    expect(notice).toMatchObject({
+      sessionKey: LEAD,
+      idempotencyKey: "d-run-1:run-notice-lead-failed",
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: SENDER_NOTICE_ENTRY_TYPE,
+        severity: "warn",
+        data: {
+          source: "run-notice",
+          deliveryId: "d-run-1",
+          targetSessionKey: WORKER,
+          endpointId: "whk_abc",
+          status: "pass",
+          attempts: 10,
+        },
+      },
+    });
+    expect(notice?.input.text).toContain(`A run notice for worker-1 (session ${WORKER}) could not be delivered`);
+    expect(notice?.input.text).toContain("status pass, tsgo, on runner-a, at d170422dd8, exit code 0, notice whk_abc");
+    expect(notice?.input.text).toContain("its turn failed 10 times and the notice was dropped");
+    expect(notice?.input.text).toContain("(last error: ACP session respawn failed: computer offline)");
+    expect(notice?.input.text).toContain("Run log: /logs/runner-a.log.");
+    // Neither a run-result nor a team-chat user message, so its own drop can never recurse.
+    expect(notice?.input).toMatchObject({ kind: "system", type: SENDER_NOTICE_ENTRY_TYPE });
+    expect(notice?.input).not.toHaveProperty("teamChat");
+  });
+
+  it("returns null when there is no lead, when the lead is the session itself, or for non-run-result input", () => {
+    expect(
+      runNoticeFailureLeadNotice({
+        item: droppedRunNotice(),
+        attempts: 3,
+        leadSessionKey: undefined,
+      }),
+    ).toBeNull();
+    expect(runNoticeFailureLeadNotice({ item: droppedRunNotice(), attempts: 3, leadSessionKey: WORKER })).toBeNull();
+    expect(
+      runNoticeFailureLeadNotice({
+        item: droppedTeammateMessage(),
+        attempts: 3,
+        leadSessionKey: LEAD,
+      }),
+    ).toBeNull();
+    const timer = {
+      ...droppedRunNotice(),
+      payload: { version: 1, input: { kind: "system", type: "timer-callback", text: "tick" } },
+    } as QueuedSessionInput;
+    expect(runNoticeFailureLeadNotice({ item: timer, attempts: 3, leadSessionKey: LEAD })).toBeNull();
   });
 });
