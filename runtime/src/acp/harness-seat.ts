@@ -101,10 +101,6 @@ const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
  */
 export function registerHarnessSeatLockBackend(backend: HarnessSeatLockBackend): void {
   seatRegistry.locks = backend;
-  if (!seatRegistry.suppressorInstalled) {
-    seatRegistry.suppressorInstalled = true;
-    backend.registerLockNoticeSuppressor((row, notice) => isManagedHarnessSeatNotice(row, notice));
-  }
 }
 
 function getLockBackend(): HarnessSeatLockBackend | undefined {
