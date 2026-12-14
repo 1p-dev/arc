@@ -521,12 +521,16 @@ describe("rich in-page secret inspection never returns or logs values", () => {
         ).toBe(true);
       }
       // Re-pinning entry 0 at exact cap must not evict entry 0 or entry 1.
+      // Check via read-only matchesSecretValue so we do not copy entry 0 into valueHashes.
       expect(
         markSecretFieldIfApplicableInPage(makeEl("password", "pinned-fifo-0000"), { tokens, pin: true }),
         factoryName,
       ).toBe(true);
-      expect(secretFieldProbeInPage(makeEl("text", "pinned-fifo-0000"), tokens), factoryName).toBe(true);
-      expect(secretFieldProbeInPage(makeEl("text", "pinned-fifo-0001"), tokens), factoryName).toBe(true);
+      const stateObj = (win as Record<symbol, { matchesSecretValue?: (v: string) => boolean }>)[
+        Symbol.for("__arcSecretFieldsState__")
+      ];
+      expect(stateObj?.matchesSecretValue?.("pinned-fifo-0000"), factoryName).toBe(true);
+      expect(stateObj?.matchesSecretValue?.("pinned-fifo-0001"), factoryName).toBe(true);
 
       // Adding 5 more distinct pinned secrets ages out 0..4 FIFO and retains 5..(cap + 4).
       for (let i = cap; i < cap + 5; i += 1) {
