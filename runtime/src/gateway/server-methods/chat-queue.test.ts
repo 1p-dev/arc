@@ -4,7 +4,7 @@ import { onComposerQueueChanged } from "../../agents/session-input/composer-queu
 import { createSessionInputDeliveryService } from "../../agents/session-input/service.js";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
 import type { QueueSnapshot } from "../../agents/session-input/types.js";
-import { ensurePlayerOneDbSchema } from "../../player-one-db/schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   clearGatewayComposerQueueService,
   setGatewayComposerQueueService,
@@ -29,9 +29,13 @@ vi.mock("../../player-one-db/database.js", () => ({
   },
 }));
 
-vi.mock("../../config/config.js", () => ({
-  loadConfig: () => ({}),
-}));
+vi.mock("../../config/config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config/config.js")>();
+  return {
+    ...actual,
+    loadConfig: () => ({}),
+  };
+});
 
 vi.mock("../session-utils.js", () => ({
   loadSessionEntry: (key: string) => mocks.loadSessionEntry(key),
@@ -54,7 +58,7 @@ vi.mock("./chat.js", () => ({
   abortSessionRunsForComposerStop: (...args: unknown[]) => mocks.abortStop(...args),
 }));
 
-vi.mock("./engram-session-guard.js", () => ({
+vi.mock("./reserved-engram-session.js", () => ({
   rejectReservedEngramSessionMutation: () => false,
 }));
 
@@ -101,7 +105,7 @@ describe("chat.queue.* RPCs", () => {
 
   beforeEach(() => {
     db = new DatabaseSync(":memory:");
-    ensurePlayerOneDbSchema(db);
+    migratePlayerOneDb(db);
     mocks.db = db;
     mocks.loadSessionEntry.mockReset().mockImplementation((key: string) => ({
       cfg: {},

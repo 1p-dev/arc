@@ -4,7 +4,7 @@ import { wireComposerQueueEvents } from "../../agents/session-input/composer-que
 import { createSessionInputDeliveryService } from "../../agents/session-input/service.js";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
 import type { QueueSnapshot } from "../../agents/session-input/types.js";
-import { ensurePlayerOneDbSchema } from "../../player-one-db/schema.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   clearGatewayComposerQueueService,
   setGatewayComposerQueueService,
@@ -28,9 +28,13 @@ vi.mock("../../player-one-db/database.js", () => ({
   },
 }));
 
-vi.mock("../../config/config.js", () => ({
-  loadConfig: () => ({}),
-}));
+vi.mock("../../config/config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config/config.js")>();
+  return {
+    ...actual,
+    loadConfig: () => ({}),
+  };
+});
 
 vi.mock("../session-utils.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../session-utils.js")>();
@@ -64,7 +68,7 @@ vi.mock("../../a2a/conversation/cancel.js", () => ({
   cancelA2aDirectChatTurns: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock("./engram-session-guard.js", () => ({
+vi.mock("./reserved-engram-session.js", () => ({
   rejectReservedEngramSessionMutation: () => false,
 }));
 
@@ -78,7 +82,7 @@ describe("chat.abort composer pause, agent idle-race fallback, and chat.queue pu
 
   beforeEach(() => {
     db = new DatabaseSync(":memory:");
-    ensurePlayerOneDbSchema(db);
+    migratePlayerOneDb(db);
     mocks.db = db;
     mocks.isEmbeddedPiRunActive.mockReset().mockReturnValue(false);
     mocks.loadSessionEntry.mockReset().mockImplementation((key: string) => ({

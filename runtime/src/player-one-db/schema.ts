@@ -402,7 +402,7 @@ function ensureComposerQueueSchema(db: DatabaseSync): void {
   }
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_session_input_queue_composer
-      ON session_input_queue(session_key, composer_item, order_key, rowid);
+      ON session_input_queue(session_key, composer_item, order_key, delivery_id);
   `);
 }
 

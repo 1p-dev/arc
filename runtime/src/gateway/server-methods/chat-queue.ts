@@ -71,7 +71,7 @@ import {
 import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 import { resolveTranscriptPath } from "./chat-transcript-append.js";
 import { abortSessionRunsForComposerStop } from "./chat.js";
-import { rejectReservedEngramSessionMutation } from "./engram-session-guard.js";
+import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 export const COMPOSER_QUEUE_DUPLICATE_REASON = "duplicate_message_id";

@@ -1,13 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ensurePlayerOneDbSchema, PLAYER_ONE_DB_SCHEMA_VERSION } from "../../player-one-db/schema.js";
+import { migratePlayerOneDb, PLAYER_ONE_DB_SCHEMA_VERSION } from "../../player-one-db/schema.js";
 import { createSessionInputDeliveryService } from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 import type { QueuedSessionInput, QueueSnapshot } from "./types.js";
 
 function openTestDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
-  ensurePlayerOneDbSchema(db);
+  migratePlayerOneDb(db);
   return db;
 }
 
@@ -57,8 +57,8 @@ describe("server-held composer queue (schema, store, service)", () => {
         UNIQUE (session_key, idempotency_key)
       );
     `);
-    ensurePlayerOneDbSchema(db);
-    ensurePlayerOneDbSchema(db);
+    migratePlayerOneDb(db);
+    migratePlayerOneDb(db);
 
     const cols = (db.prepare("PRAGMA table_info(session_input_queue)").all() as Array<{ name: string }>).map(
       (c) => c.name,
