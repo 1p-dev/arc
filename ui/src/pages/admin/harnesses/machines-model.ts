@@ -77,10 +77,16 @@ export function machineConnectionKind(
   return "offline";
 }
 
-export function signInIsolationLabel(signIn: Pick<MachineSignInRecord, "isolated" | "storeKind" | "agentIds">): string {
+export function isDesktopSignInStore(signIn: Pick<MachineSignInRecord, "storeId" | "storeKind">): boolean {
+  return signIn.storeId === "desktop" || signIn.storeKind === "desktop" || signIn.storeKind === "desktop-shared";
+}
+
+export function signInIsolationLabel(
+  signIn: Pick<MachineSignInRecord, "isolated" | "storeId" | "storeKind" | "agentIds" | "label">,
+): string {
   if (signIn.isolated) return "Isolated store";
-  if (signIn.storeKind === "desktop-shared" && signIn.agentIds.length === 0) {
-    return "Desktop app (not used by coders)";
+  if (isDesktopSignInStore(signIn) && signIn.agentIds.length === 0) {
+    return signIn.label?.trim() || "Desktop app (not used by coders)";
   }
   return "Shared with desktop app";
 }

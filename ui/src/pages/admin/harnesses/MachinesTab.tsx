@@ -43,6 +43,7 @@ import {
 import {
   extractGroupBuckets,
   formatQuotaReset,
+  isDesktopSignInStore,
   machineConnectionKind,
   machineOsLabel,
   machineSupportsHarnesses,
@@ -372,13 +373,14 @@ export function MachinesTab({
                     const quota = data.quotaSupported ? lookupSignInQuota(data.quotaByKey, signIn) : null;
                     const isoLabel = signInIsolationLabel(signIn);
                     const warning = signInHasWarning(signIn, quota);
-                    const isReadOnlyDesktop = signIn.storeKind === "desktop-shared" && signIn.agentIds.length === 0;
-                    const showReauth = signIn.reauthAllowed !== false;
+                    const isDesktop = isDesktopSignInStore(signIn);
+                    const isReadOnlyDesktop = isDesktop && signIn.agentIds.length === 0;
+                    const showReauth = signIn.reauthAllowed !== false && !isDesktop;
                     const isReauthing = signIn.reauthInProgress === true || reauthingId === signIn.id;
                     const displayLabel =
                       signIn.email ??
                       (isReadOnlyDesktop
-                        ? "Desktop app (not used by coders)"
+                        ? (signIn.label?.trim() || "Desktop app (not used by coders)")
                         : signIn.probeStatus === "offline"
                           ? "Offline"
                           : signIn.signedIn

@@ -22,6 +22,8 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected" }),
 }));
 vi.mock("@/gateway/harnessPool", () => ({
+  HARNESS_POOL_METHOD: "harnesses.pool.get",
+  HARNESS_POOL_POLL_MS: 15_000,
   useHarnessPool: () => ({ view: state.harnessView }),
 }));
 vi.mock("@/contexts/ChatModelContext", () => ({ useChatModelOptional: () => state.chat }));
@@ -37,6 +39,7 @@ vi.mock("@/components/chat-settings/useChatSettingsRoute", () => ({
 
 import { ChatPoolChip } from "@/components/pools/ChatPoolChip";
 import { HarnessPoolChip } from "@/components/pools/HarnessPoolChip";
+import { clearEffectiveHarnessPoolCache } from "@/gateway/harnessManager";
 
 // The pools of mai, by name. The project, Example Org, allows only the Default Pool.
 const POOLS = [
@@ -90,6 +93,7 @@ function renderChip(sessionKey: string | null = "agent:main:aa:1") {
 }
 
 beforeEach(() => {
+  clearEffectiveHarnessPoolCache();
   state.selectPool.mockClear();
   state.request.mockReset();
   state.settingsAreas = [{ id: "chat", sections: [{ id: "account-pool" }] }];
@@ -211,6 +215,183 @@ describe("the composer's account pool chip", () => {
     expect(link.querySelector("[data-composer-pool-label]")).toBeNull();
     expect(link.getAttribute("data-pool-name")).toBe("G1");
     expect(link).toHaveAccessibleName("Account pool: G1");
+  });
+
+  it("shows HarnessPoolChip effective pool from harnesses.pool.effective across project, coder, session, and harness fallback", async () => {
+    state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+      }
+      if (method === "harnesses.pool.effective") {
+        if (params?.sessionKey === "agent:coder:acp:proj") {
+          return {
+            ok: true,
+            payload: {
+              sessionKey: "agent:coder:acp:proj",
+              harness: "claude",
+              projectId: "proj-alpha",
+              source: "project",
+              poolId: "claude-code",
+              poolName: "Claude Code",
+              unreadable: false,
+            },
+          };
+        }
+        if (params?.sessionKey === "agent:coder:acp:agent") {
+          return {
+            ok: true,
+            payload: {
+              sessionKey: "agent:coder:acp:agent",
+              harness: "claude",
+              projectId: null,
+              source: "agent",
+              poolId: "g1",
+              poolName: "G1",
+              unreadable: false,
+            },
+          };
+        }
+        if (params?.sessionKey === "agent:coder:acp:session") {
+          return {
+            ok: true,
+            payload: {
+              sessionKey: "agent:coder:acp:session",
+              harness: "claude",
+              projectId: null,
+              source: "session",
+              poolId: "g1",
+              poolName: "G1",
+              unreadable: false,
+            },
+          };
+        }
+        return {
+          ok: true,
+          payload: {
+            sessionKey: String(params?.sessionKey ?? ""),
+            harness: "claude",
+            projectId: null,
+            source: "harness",
+            poolId: "default",
+            poolName: "Default Pool",
+            unreadable: false,
+          },
+        };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const projectView = render(
+      <MemoryRouter>
+        <HarnessPoolChip harness="claude" sessionKey="agent:coder:acp:proj" />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(projectView.container.querySelector('[data-pool-source="project"]')).toBeTruthy(),
+    );
+    const projLink = projectView.container.querySelector<HTMLAnchorElement>("[data-composer-pool-trigger]")!;
+    expect(projLink.getAttribute("data-pool-name")).toBe("Claude Code");
+    expect(projLink.getAttribute("data-pool-quiet")).toBeNull();
+    expect(projLink).toHaveAccessibleName("Account pool: Claude Code, Project");
+    fireEvent.focus(projLink);
+    expect((await screen.findByRole("tooltip")).textContent).toContain("set by this chat's project");
+    cleanup();
+
+    const agentView = render(
+      <MemoryRouter>
+        <HarnessPoolChip harness="claude" sessionKey="agent:coder:acp:agent" />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(agentView.container.querySelector('[data-pool-source="agent"]')).toBeTruthy(),
+    );
+    const agentLink = agentView.container.querySelector<HTMLAnchorElement>("[data-composer-pool-trigger]")!;
+    expect(agentLink).toHaveAccessibleName("Account pool: G1, Coder");
+    fireEvent.focus(agentLink);
+    expect((await screen.findByRole("tooltip")).textContent).toContain("set on this coder");
+    cleanup();
+
+    const sessionView = render(
+      <MemoryRouter>
+        <HarnessPoolChip harness="claude" sessionKey="agent:coder:acp:session" />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(sessionView.container.querySelector('[data-pool-source="session"]')).toBeTruthy(),
+    );
+    const sessionLink = sessionView.container.querySelector<HTMLAnchorElement>("[data-composer-pool-trigger]")!;
+    expect(sessionLink).toHaveAccessibleName("Account pool: G1, Chat");
+    cleanup();
+
+    const harnessView = render(
+      <MemoryRouter>
+        <HarnessPoolChip harness="claude" sessionKey="agent:coder:acp:fallback" />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(harnessView.container.querySelector('[data-pool-source="harness"]')).toBeTruthy(),
+    );
+    const fallbackLink = harnessView.container.querySelector<HTMLAnchorElement>("[data-composer-pool-trigger]")!;
+    expect(fallbackLink.getAttribute("data-pool-quiet")).toBe("true");
+    expect(fallbackLink).toHaveAccessibleName("Account pool: Default Pool");
+  });
+
+  it("keeps HarnessPoolChip visible with fail-closed warning when harnesses.pool.effective is unreadable even with one pool", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return { ok: true, payload: { defaultPoolId: "default", pools: [POOLS[0]], agentPools: {} } };
+      }
+      if (method === "harnesses.pool.effective") {
+        return {
+          ok: true,
+          payload: {
+            sessionKey: "agent:coder:acp:broken",
+            harness: "claude",
+            projectId: "proj-alpha",
+            source: "project",
+            poolId: "deleted-pool",
+            poolName: null,
+            unreadable: true,
+          },
+        };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    const view = render(
+      <MemoryRouter>
+        <HarnessPoolChip harness="claude" sessionKey="agent:coder:acp:broken" />
+      </MemoryRouter>,
+    );
+    const link = await trigger(view.container);
+    expect(link.getAttribute("data-composer-pool-readonly")).toBe("deleted-pool");
+    expect(link.getAttribute("data-pool-source")).toBe("project");
+    expect(link).toHaveAccessibleName("Account pool: deleted-pool, Unavailable");
+    fireEvent.focus(link);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("Account pool: unavailable");
+    expect(tooltip.textContent).toContain("runs stop rather than falling through");
+  });
+
+  it("falls back cleanly to the harness binding when harnesses.pool.effective is unsupported", async () => {
+    state.request.mockImplementation(async (method: string) =>
+      method === "pools.list"
+        ? { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } }
+        : { ok: false, error: { message: `unknown method: ${method}` } },
+    );
+
+    const view = render(
+      <MemoryRouter>
+        <HarnessPoolChip harness="claude" sessionKey="agent:coder:acp:old-gw" />
+      </MemoryRouter>,
+    );
+    const link = await trigger(view.container);
+    expect(link.getAttribute("data-pool-name")).toBe("G1");
+    expect(link.getAttribute("data-pool-source")).toBeNull();
+    fireEvent.focus(link);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip.textContent).toContain("fallback pool");
+    expect(tooltip.textContent).toContain("A chat, project or coder pool overrides it");
   });
 
   it("opens the chooser with the pool in force marked, and Chat settings and Accounts & Pools beneath", async () => {
