@@ -17,6 +17,7 @@ import { readHarnessQuotaHoldPercent } from "../harness-pool/list-store.js";
 import {
   DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
   buildMachineQuotaSnapshot,
+  normalizeMachineQuotaStoreId,
   normalizeQuotaHoldPercent,
 } from "../harness-pool/machine-quota-store.js";
 import { createMachineQuotaRunnerDeps, refreshHarnessMachineQuotas } from "../harness-pool/machine-quota.js";
@@ -411,12 +412,22 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
       return;
     }
     const nodeIdFilter = typeof rawNodeId === "string" ? rawNodeId.trim() : undefined;
+    const rawStoreId = params.storeId;
+    if (
+      rawStoreId !== undefined &&
+      (typeof rawStoreId !== "string" || !rawStoreId.trim() || rawStoreId.trim().length > 64)
+    ) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `harnesses.quota.${mode}: invalid storeId`));
+      return;
+    }
+    const storeIdFilter = typeof rawStoreId === "string" ? rawStoreId.trim().toLowerCase() : undefined;
     try {
       let refreshOutcome: { refreshedNodeIds: string[]; throttledNodeIds: string[] } | undefined;
       if (mode === "refresh") {
         refreshOutcome = await refreshHarnessMachineQuotas({
           harness,
           ...(nodeIdFilter ? { nodeId: nodeIdFilter } : {}),
+          ...(storeIdFilter ? { storeId: storeIdFilter } : {}),
           force: true,
           ...(context?.nodeRegistry ? { deps: createMachineQuotaRunnerDeps(context.nodeRegistry) } : {}),
         });
@@ -429,27 +440,35 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
         ? pairedComputers.filter((node) => node.nodeId === nodeIdFilter)
         : pairedComputers;
       const machines = matchedNodes
-        .map((node) => ({
-          nodeId: node.nodeId,
-          displayName: resolveShownDeviceName(node)?.trim() || node.nodeId,
-          online: node.connected === true,
-          quota: buildMachineQuotaSnapshot({
-            harness,
+        .map((node) => {
+          const storeId = normalizeMachineQuotaStoreId(storeIdFilter, node.platform);
+          return {
             nodeId: node.nodeId,
+            storeId,
+            displayName: resolveShownDeviceName(node)?.trim() || node.nodeId,
             online: node.connected === true,
-            thresholdPercent,
-            now,
-          }),
-        }))
+            quota: buildMachineQuotaSnapshot({
+              harness,
+              nodeId: node.nodeId,
+              storeId,
+              online: node.connected === true,
+              thresholdPercent,
+              now,
+            }),
+          };
+        })
         .toSorted((a, b) => Number(b.online) - Number(a.online) || a.displayName.localeCompare(b.displayName));
       if (nodeIdFilter && machines.length === 0) {
+        const storeId = normalizeMachineQuotaStoreId(storeIdFilter);
         machines.push({
           nodeId: nodeIdFilter,
+          storeId,
           displayName: nodeIdFilter,
           online: false,
           quota: buildMachineQuotaSnapshot({
             harness,
             nodeId: nodeIdFilter,
+            storeId,
             online: false,
             thresholdPercent,
             now,

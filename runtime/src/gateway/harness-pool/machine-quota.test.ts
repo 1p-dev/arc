@@ -329,6 +329,19 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
     const agyCall = launches.find((l) => l.command.endsWith("agy.exe"));
     expect(agyCall?.args).toEqual(["usage", "--json"]);
     expect(agyCall?.env).toEqual({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" });
+
+    // Optional storeId: "desktop" on Windows omits AGY_CLI_FORCE_FILE_TOKEN_STORAGE and caches independently.
+    const desktopOutcome = await refreshMachineQuota({
+      harness: "antigravity",
+      nodeId: "node-win",
+      storeId: "desktop",
+      force: true,
+      deps,
+    });
+    expect(desktopOutcome.entry.status).toBe("ok");
+    const agyCalls = launches.filter((l) => l.command.endsWith("agy.exe"));
+    expect(agyCalls).toHaveLength(2);
+    expect(agyCalls[1]?.env).toEqual({});
   });
 
   it("records not_reported on agy < 1.5.30 (unknown subcommand) and changes nothing else", async () => {

@@ -89,10 +89,22 @@ export type MachineQuotaStartHoldResult =
       message: string;
     };
 
+/** Default store id for a paired computer OS (`"file"` on Windows, `"default"` on POSIX/WSL). */
+export function defaultMachineQuotaStoreId(os?: string): string {
+  const norm = os?.trim().toLowerCase() ?? "";
+  return norm === "windows" || norm === "win32" ? "file" : "default";
+}
+
+export function normalizeMachineQuotaStoreId(storeId: string | undefined, os?: string): string {
+  const trimmed = storeId?.trim().toLowerCase();
+  return trimmed || defaultMachineQuotaStoreId(os);
+}
+
 const cache = new Map<string, MachineQuotaCacheEntry>();
 
-function cacheKey(harness: string, nodeId: string): string {
-  return `${harness.trim().toLowerCase()}:${nodeId.trim()}`;
+function cacheKey(harness: string, nodeId: string, storeId?: string): string {
+  const store = storeId?.trim().toLowerCase() || "default";
+  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${store}`;
 }
 
 export function normalizeQuotaHoldPercent(value: unknown): number | undefined {
@@ -105,18 +117,30 @@ export function normalizeQuotaHoldPercent(value: unknown): number | undefined {
   return value;
 }
 
-export function getCachedMachineQuotaEntry(harness: string, nodeId: string): MachineQuotaCacheEntry | undefined {
-  return cache.get(cacheKey(harness, nodeId));
+export function getCachedMachineQuotaEntry(
+  harness: string,
+  nodeId: string,
+  storeId?: string,
+): MachineQuotaCacheEntry | undefined {
+  if (storeId !== undefined) {
+    return cache.get(cacheKey(harness, nodeId, storeId));
+  }
+  return cache.get(cacheKey(harness, nodeId, "default")) ?? cache.get(cacheKey(harness, nodeId, "file"));
 }
 
-export function setCachedMachineQuotaEntry(harness: string, nodeId: string, entry: MachineQuotaCacheEntry): void {
-  cache.set(cacheKey(harness, nodeId), entry);
+export function setCachedMachineQuotaEntry(
+  harness: string,
+  nodeId: string,
+  entry: MachineQuotaCacheEntry,
+  storeId?: string,
+): void {
+  cache.set(cacheKey(harness, nodeId, storeId), entry);
 }
 
 export function clearCachedMachineQuotaForNode(nodeId: string): void {
-  const suffix = `:${nodeId.trim()}`;
+  const needle = `:${nodeId.trim()}:`;
   for (const key of [...cache.keys()]) {
-    if (key.endsWith(suffix)) {
+    if (key.includes(needle)) {
       cache.delete(key);
     }
   }
@@ -179,8 +203,9 @@ export function readMachineQuotaReading(
   harness: string,
   nodeId: string,
   now: number,
+  storeId?: string,
 ): ProviderHarnessQuotaReading | undefined {
-  const entry = getCachedMachineQuotaEntry(harness, nodeId);
+  const entry = getCachedMachineQuotaEntry(harness, nodeId, storeId);
   if (!entry) {
     return undefined;
   }
@@ -213,12 +238,13 @@ export function readMachineQuotaReading(
 export function buildMachineQuotaSnapshot(params: {
   harness: string;
   nodeId: string;
+  storeId?: string;
   online: boolean;
   thresholdPercent: number;
   now: number;
 }): MachineQuotaSnapshot {
-  const { harness, nodeId, online, thresholdPercent, now } = params;
-  const entry = getCachedMachineQuotaEntry(harness, nodeId);
+  const { harness, nodeId, storeId, online, thresholdPercent, now } = params;
+  const entry = getCachedMachineQuotaEntry(harness, nodeId, storeId);
   if (!entry) {
     return {
       status: "not_reported",
@@ -294,6 +320,7 @@ export function evaluateMachineQuotaStartHold(params: {
   harness: string;
   displayName: string;
   nodeId: string;
+  storeId?: string;
   computerName: string;
   pinnedModel?: string;
   thresholdPercent: number;
@@ -303,11 +330,11 @@ export function evaluateMachineQuotaStartHold(params: {
     groups: readonly ProviderHarnessQuotaGroup[],
   ) => ProviderHarnessQuotaGroup | undefined;
 }): MachineQuotaStartHoldResult {
-  const { harness, displayName, nodeId, computerName, pinnedModel, thresholdPercent, now, selectGroup } = params;
+  const { harness, displayName, nodeId, storeId, computerName, pinnedModel, thresholdPercent, now, selectGroup } = params;
   if (thresholdPercent <= 0) {
     return { held: false };
   }
-  const entry = getCachedMachineQuotaEntry(harness, nodeId);
+  const entry = getCachedMachineQuotaEntry(harness, nodeId, storeId);
   if (!entry || entry.status !== "ok" || entry.readAt === undefined || entry.groups.length === 0) {
     return { held: false };
   }

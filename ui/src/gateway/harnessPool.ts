@@ -130,6 +130,7 @@ export type HarnessesQuotaResponse = {
   hold: { thresholdPercent: number };
   machines: Array<{
     nodeId: string;
+    storeId: string;
     displayName: string;
     online: boolean;
     quota: MachineQuotaSnapshot;
@@ -291,8 +292,13 @@ export async function getHarnessQuota(
   gw: GatewayClient,
   harness: string,
   nodeId?: string,
+  storeId?: string,
 ): Promise<HarnessesQuotaResponse> {
-  const res = await gw.request("harnesses.quota.get", { harness, ...(nodeId ? { nodeId } : {}) });
+  const res = await gw.request("harnesses.quota.get", {
+    harness,
+    ...(nodeId ? { nodeId } : {}),
+    ...(storeId ? { storeId } : {}),
+  });
   if (!res || !res.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "harnesses.quota.get failed");
   }
@@ -304,8 +310,13 @@ export async function refreshHarnessQuota(
   gw: GatewayClient,
   harness: string,
   nodeId?: string,
+  storeId?: string,
 ): Promise<HarnessesQuotaResponse> {
-  const res = await gw.request("harnesses.quota.refresh", { harness, ...(nodeId ? { nodeId } : {}) });
+  const res = await gw.request("harnesses.quota.refresh", {
+    harness,
+    ...(nodeId ? { nodeId } : {}),
+    ...(storeId ? { storeId } : {}),
+  });
   if (!res || !res.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "harnesses.quota.refresh failed");
   }
