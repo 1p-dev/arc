@@ -167,7 +167,7 @@ describe("HarnessAgentPoolRow (editable per-agent pool + last-turn account)", ()
 
     const lastAccount = await screen.findByText(/Last turn: G1 Claude A2 \(anthropic:via:cliproxy:a2\)/);
     expect(lastAccount).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Claude Code's pool/i }).getAttribute("href")).toBe("/admin/harnesses");
+    expect(screen.getByRole("link", { name: /Claude Code's pool/i }).getAttribute("href")).toBe("/admin/harnesses/claude");
     expect(calls("sessions.list")).toEqual([["sessions.list", { agentId: "claude-g1", limit: 1 }]]);
   });
 
