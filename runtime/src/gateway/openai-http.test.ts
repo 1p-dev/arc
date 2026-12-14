@@ -1964,13 +1964,8 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
           enabledPort,
           {
             ...vapiBody(outCallId, "+447400123456", ["Run my cron jobs"], {
-              call: {
-                id: outCallId,
-                type: "outboundPhoneCall",
-                customer: { number: "+447400123456" },
-                metadata: { callToken: outToken }, // secret-scan-ok -- synthetic test token
-                monitor: { controlUrl },
-              },
+              type: "outboundPhoneCall",
+              metadata: { callToken: outToken }, // secret-scan-ok -- synthetic test token
             }),
             stream: true,
           },

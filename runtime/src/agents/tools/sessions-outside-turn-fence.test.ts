@@ -401,6 +401,17 @@ describe("T-1209: outside turns on unjailed once-public agent cannot read or pos
         holdingTargetSessionKey: OPERATOR_MAIN,
       },
     });
+    resolutionTesting.setDepsForTest({
+      callGateway: (async (request: { method: string; params?: Record<string, unknown> }) => {
+        if (request.method === "sessions.list" && request.params?.spawnedBy === HOLDING_SESSION) {
+          return { sessions: [{ key: HOLDING_CHILD }] };
+        }
+        if (request.method === "sessions.list" && request.params?.spawnedBy === VISITOR_SESSION) {
+          return { sessions: [{ key: OWN_CHILD_SESSION }] };
+        }
+        return { sessions: [] };
+      }) as never,
+    });
     try {
       const loadSessionEntry = ((key: string) => ({
         cfg: relayConfig,
