@@ -149,13 +149,13 @@ const SIGN_INS_DATA: HarnessesSignInsListResponse = {
       harness: "antigravity",
       machine: "workstation-linux",
       nodeId: "node-linux",
-      storeKind: "default-posix",
+      storeKind: "default",
       isolated: true,
+      label: "Isolated store",
       signedIn: true,
       email: "team-a@example.com",
       plan: "Google AI Ultra",
       probeStatus: "ok",
-      reauthAllowed: true,
       agentIds: ["agy-alpha"],
       limitHitsToday: 0,
     },
@@ -165,30 +165,15 @@ const SIGN_INS_DATA: HarnessesSignInsListResponse = {
       harness: "antigravity",
       machine: "workstation-win",
       nodeId: "node-win",
-      storeKind: "isolated-file",
+      storeKind: "file",
       isolated: true,
+      label: "Isolated store",
       signedIn: true,
       email: "team-b@example.com",
       plan: "Google AI Ultra",
       probeStatus: "ok",
-      reauthAllowed: true,
       agentIds: ["agy-beta"],
       limitHitsToday: 1,
-    },
-    {
-      id: "workstation-win:desktop",
-      storeId: "desktop",
-      harness: "antigravity",
-      machine: "workstation-win",
-      nodeId: "node-win",
-      storeKind: "desktop-shared",
-      isolated: false,
-      signedIn: true,
-      email: null,
-      probeStatus: "ok",
-      reauthAllowed: false,
-      agentIds: [],
-      limitHitsToday: 0,
     },
   ],
 };
@@ -334,7 +319,7 @@ describe("Admin > Harnesses Machines tab (T-1214 PR 2)", () => {
     expect(container.querySelector("[data-machines-fallback-notice]")?.textContent).toContain("not available yet");
   });
 
-  it("renders all machines, Limit (optional) None vs set, SSH pill, multiple sign-ins with Isolated store wording, quota, hidden reauth on desktop store, and coder links", async () => {
+  it("renders all machines, Limit (optional) None vs set, SSH pill, isolated coder sign-ins with quota, Sign in again, and coder links", async () => {
     const source = makeSource();
     const { container } = render(
       <MemoryRouter initialEntries={["/admin/harnesses?tab=machines"]}>
@@ -364,12 +349,10 @@ describe("Admin > Harnesses Machines tab (T-1214 PR 2)", () => {
     expect(winRow.textContent).toContain("Not reported (needs agy 1.5.30+)");
     expect(winRow.textContent).toContain("1 limit hit today");
 
-    // Reauth visible on isolated file store, HIDDEN on read-only desktop store (reauthAllowed: false).
+    // Reauth visible on the coders' isolated Windows file store; no desktop app sign-in shown (D-1215).
     expect(container.querySelector('[data-signin-reauth="workstation-win:file"]')).not.toBeNull();
-    expect(container.querySelector('[data-signin-reauth="workstation-win:desktop"]')).toBeNull();
-    expect(container.querySelector('[data-machine-signin="workstation-win:desktop"]')?.textContent).toContain(
-      "Desktop app (not used by coders)",
-    );
+    expect(winRow.textContent).not.toContain("Desktop app");
+    expect(winRow.textContent).not.toContain("Shared with desktop app");
 
     const sshRow = container.querySelector('[data-machine-row="remote-box"]') as HTMLElement;
     expect(within(sshRow).getByText("SSH")).toBeInTheDocument();

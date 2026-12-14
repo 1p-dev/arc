@@ -77,25 +77,14 @@ export function machineConnectionKind(
   return "offline";
 }
 
-export function isDesktopSignInStore(signIn: Pick<MachineSignInRecord, "storeId" | "storeKind">): boolean {
-  return signIn.storeId === "desktop" || signIn.storeKind === "desktop" || signIn.storeKind === "desktop-shared";
-}
-
-export function signInIsolationLabel(
-  signIn: Pick<MachineSignInRecord, "isolated" | "storeId" | "storeKind" | "agentIds" | "label">,
-): string {
-  if (signIn.isolated) return "Isolated store";
-  if (isDesktopSignInStore(signIn) && signIn.agentIds.length === 0) {
-    return signIn.label?.trim() || "Desktop app (not used by coders)";
-  }
-  return "Shared with desktop app";
+export function signInIsolationLabel(signIn: Pick<MachineSignInRecord, "label">): string {
+  return signIn.label?.trim() || "Isolated store";
 }
 
 export function signInHasWarning(
-  signIn: MachineSignInRecord,
+  _signIn: MachineSignInRecord,
   quota: MachineQuotaSnapshot | null,
 ): boolean {
-  if (!signIn.isolated && signIn.agentIds.length > 0) return true;
   if (quota?.status === "ok" && quota.groups.some((g) => g.holdingStarts || g.minRemainingPercent <= 0)) {
     return true;
   }

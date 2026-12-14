@@ -247,7 +247,6 @@ function makeWireFixtures() {
         nodeId: "node-linux",
         storeKind: "default",
         isolated: true,
-        reauthAllowed: true,
         label: "Isolated store",
         signedIn: true,
         email: "coder-a@example.com",
@@ -265,7 +264,6 @@ function makeWireFixtures() {
         nodeId: "node-win",
         storeKind: "file",
         isolated: true,
-        reauthAllowed: true,
         label: "Isolated store",
         signedIn: true,
         email: "coder-b@example.com",
@@ -274,23 +272,6 @@ function makeWireFixtures() {
         probeStatus: "ok",
         agentIds: [],
         limitHitsToday: 1,
-      },
-      {
-        id: "workstation-win:desktop",
-        storeId: "desktop",
-        harness: "antigravity",
-        machine: "workstation-win",
-        nodeId: "node-win",
-        storeKind: "desktop",
-        isolated: false,
-        reauthAllowed: false,
-        label: "Desktop app (not used by coders)",
-        signedIn: true,
-        email: null,
-        checkedAt: NOW - 5_000,
-        probeStatus: "ok",
-        agentIds: [],
-        limitHitsToday: 0,
       },
     ],
   };
@@ -452,7 +433,7 @@ describe("Admin > Harnesses real gateway wire contract (PRs #1377, #1381, #1383,
     expect(calls.some((c) => c.method === "harnesses.overview.get")).toBe(true);
   });
 
-  it("renders Machines tab from real #1377/#1381/#1386 wire payloads, handles desktop storeKind, seat limit edit, reauth, and force refresh", async () => {
+  it("renders Machines tab from real #1377/#1381/#1386 wire payloads (D-1215 isolated stores only), seat limit edit, reauth, and force refresh", async () => {
     const { calls } = makeWireFixtures();
     renderAdminHarnesses("/admin/harnesses?tab=machines");
 
@@ -465,13 +446,14 @@ describe("Admin > Harnesses real gateway wire contract (PRs #1377, #1381, #1383,
     expect(screen.getByText("85% 5h")).toBeTruthy();
     expect(screen.getByText(/needs agy 1\.5\.30\+/)).toBeTruthy();
 
-    // #1386 Windows desktop store (`storeKind: "desktop"`, `reauthAllowed: false`) renders read-only with NO Sign in again button.
-    const desktopRow = document.querySelector('[data-machine-signin="workstation-win:desktop"]')!;
-    expect(desktopRow).toBeTruthy();
-    expect(desktopRow.textContent).toContain("Desktop app (not used by coders)");
-    expect(desktopRow.querySelector('[data-signin-reauth="workstation-win:desktop"]')).toBeNull();
+    // #1386 D-1215: Windows shows only the coders' own isolated file store (never any desktop app sign-in).
+    const winFileRow = document.querySelector('[data-machine-signin="workstation-win:file"]')!;
+    expect(winFileRow).toBeTruthy();
+    expect(winFileRow.textContent).toContain("Isolated store");
+    expect(document.body.textContent).not.toContain("Desktop app");
+    expect(document.body.textContent).not.toContain("Shared with desktop app");
 
-    // #1386 isolated stores render "Isolated store" and wire Sign in again -> harnesses.signIns.reauth.
+    // #1386 isolated stores wire Sign in again -> harnesses.signIns.reauth.
     const wslReauthBtn = document.querySelector<HTMLButtonElement>('[data-signin-reauth="workstation-linux:default"]')!;
     expect(wslReauthBtn).toBeTruthy();
     fireEvent.click(wslReauthBtn);

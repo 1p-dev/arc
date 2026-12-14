@@ -480,7 +480,7 @@ export function CodersTab({
                 const signInProvenance = coder.machineSignIn
                   ? warning
                     ? `${machineLabel} sign-in · pays for all projects`
-                    : `${machineLabel} · ${coder.machineSignIn.isolated ? "Isolated store" : "Shared with desktop app"}`
+                    : `${machineLabel} · Isolated store`
                   : `${machineLabel} sign-in`;
 
                 const machineBusy = busyMachineAgent === coder.agentId;

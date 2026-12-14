@@ -145,13 +145,13 @@ export type CoderRunningSessionRef = {
   lastActivityAt: number;
 };
 
-export type SignInStoreId = "default" | "file" | "desktop";
+export type SignInStoreId = "default" | "file";
 
 export type CoderMachineSignInSummary = {
   storeId: SignInStoreId | string;
   email: string | null;
   plan?: string;
-  /** `true` renders as "Isolated store"; `false` renders as "Shared with desktop app". */
+  /** Coders always run on an isolated store ("Isolated store"); Arc never reads a desktop app sign-in (D-1215). */
   isolated: boolean;
 };
 
@@ -193,13 +193,7 @@ export type HarnessesOverviewResponse = {
 
 // ── Item 4: harnesses.signIns.list / harnesses.signIns.reauth ───────────────
 
-export type MachineSignInStoreKind =
-  | "default"
-  | "file"
-  | "desktop"
-  | "isolated-file"
-  | "desktop-shared"
-  | "default-posix";
+export type MachineSignInStoreKind = "default" | "file" | "isolated-file" | "default-posix";
 
 export type MachineSignInRecord = {
   id: string;
@@ -216,7 +210,6 @@ export type MachineSignInRecord = {
   checkedAt?: number;
   probeStatus: "ok" | "offline" | "not_installed" | "error" | "not_checked";
   probeError?: string;
-  reauthAllowed?: boolean;
   reauthInProgress?: boolean;
   agentIds: string[];
   limitHitsToday: number;
