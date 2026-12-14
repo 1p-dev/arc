@@ -213,6 +213,8 @@ import {
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSystemEventOriginClass } from "../infra/system-event-origin.js";
+import { lockGrantClaimIdFromEntry } from "../locks/notice.js";
+import { isLockClaimHeld } from "../locks/store.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
@@ -1431,6 +1433,20 @@ async function agentCommandInternalAdmitted(
       };
       const skipTurn = () => {
         const resumeOf = systemEntries?.map((entry) => harnessResumeOf(entry.data)).find(Boolean);
+        let staleLockGrant = false;
+        if (systemEntries) {
+          const nowMs = Date.now();
+          for (const entry of systemEntries) {
+            const claimId = lockGrantClaimIdFromEntry(entry);
+            if (!claimId) {
+              continue;
+            }
+            if (!isLockClaimHeld(claimId, nowMs)) {
+              staleLockGrant = true;
+              break;
+            }
+          }
+        }
         const reason = inTrash()
           ? "trashed"
           : !systemEntries
@@ -1439,7 +1455,9 @@ async function agentCommandInternalAdmitted(
               ? "halted"
               : resumeOf && !resumeStillDue(resumeOf)
                 ? "overtaken"
-                : undefined;
+                : staleLockGrant
+                  ? "stale-lock-grant"
+                  : undefined;
         turnSkipped = reason !== undefined;
         if (reason) {
           const evt = systemEntries ? "harness-notice-skipped" : "harness-turn-skipped";

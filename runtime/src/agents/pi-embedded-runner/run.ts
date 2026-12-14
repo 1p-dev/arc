@@ -23,6 +23,8 @@ import {
 import { computeBackoff, sleepWithAbort, type BackoffPolicy } from "../../infra/backoff.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { lockGrantClaimIdFromEntry } from "../../locks/notice.js";
+import { isLockClaimHeld } from "../../locks/store.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import {
   formatProviderAuthProfileApiKeyWithPlugin,
@@ -616,6 +618,46 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               throw new CommandLaneWithdrawnError(globalLane);
             }
             const started = Date.now();
+            // A `lock` `granted` turn may have waited on the session or global
+            // lane while the claim was released, broken, or expired. Re-check
+            // currentness after acquiring the lane before touching the session,
+            // transcript, or model (T-1210). If the DB read throws, let it fail
+            // closed so session-input retries rather than delivering unverified.
+            const lockGrantEntries =
+              params.inputSystemEntries ?? (params.inputSystemEntry ? [params.inputSystemEntry] : undefined);
+            if (lockGrantEntries) {
+              for (const entry of lockGrantEntries) {
+                const claimId = lockGrantClaimIdFromEntry(entry);
+                if (claimId && !isLockClaimHeld(claimId, started)) {
+                  log.info(
+                    `evt=embedded-lock-grant-skipped reason=stale-lock-grant claim=${claimId} ` +
+                      `run=${params.runId} session=${redactRunIdentifier(params.sessionId)}`,
+                  );
+                  const endedAt = Date.now();
+                  emitAgentEvent({
+                    runId: params.runId,
+                    sessionKey: params.sessionKey,
+                    stream: "lifecycle",
+                    data: { phase: "end", startedAt: started, endedAt, aborted: false },
+                  });
+                  trackedOnAgentEvent({
+                    stream: "lifecycle",
+                    data: { phase: "end", startedAt: started, endedAt, aborted: false },
+                  });
+                  return {
+                    payloads: [],
+                    meta: {
+                      durationMs: endedAt - started,
+                      agentMeta: {
+                        sessionId: params.sessionId,
+                        provider: params.provider ?? "skipped",
+                        model: params.model ?? "skipped",
+                      },
+                    },
+                  };
+                }
+              }
+            }
             markLaneAcquired(params.sessionKey);
             params.onRunStarted?.();
             const workspaceResolution = resolveRunWorkspaceDir({

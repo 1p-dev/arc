@@ -236,6 +236,47 @@ export function withdrawPendingMidTurnSteer(
 }
 
 /**
+ * Settle a pending mid-turn steer that was dropped at pi's steering-queue
+ * drain seam before entering the run's context (for example, a `lock` `granted`
+ * notice whose claim ended or expired while waiting on pi's queue). Removes it
+ * from the pending registry and invokes `onDropped` (falling back to
+ * `onWithdrawn`) so its caller settles cleanly instead of hanging until run
+ * teardown.
+ */
+export function dropPendingMidTurnSteerByRef(messageRef: unknown): boolean {
+  for (const [steerId, entry] of state.byId) {
+    if (entry.ref === messageRef || entry.refs?.includes(messageRef as object)) {
+      state.byId.delete(steerId);
+      diag.debug(`mid-turn steer dropped at drain seam: steerId=${steerId}`);
+      runCallback("dropped", steerId, entry.onDropped ?? entry.onWithdrawn);
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Settle a pending mid-turn steer as lost at pi's drain seam when its
+ * pre-delivery check failed transiently (fail closed without permanently
+ * dropping a potentially live delivery).
+ */
+export function failPendingMidTurnSteerByRef(
+  messageRef: unknown,
+  reason: MidTurnSteerLostReason = "ended",
+): boolean {
+  for (const [steerId, entry] of state.byId) {
+    if (entry.ref === messageRef || entry.refs?.includes(messageRef as object)) {
+      state.byId.delete(steerId);
+      diag.debug(`mid-turn steer requeued at drain seam: steerId=${steerId} reason=${reason}`);
+      const onLost = entry.onLost;
+      runCallback("lost", steerId, onLost ? () => onLost(reason) : undefined);
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Run-teardown sweep: settle every pending steer for the session. `wasDrained`
  * (typically `activeSession.messages.includes(ref)`) distinguishes a steer
  * whose drain event raced the unsubscribe from one that truly never drained.

@@ -256,6 +256,7 @@ import {
 } from "./agent-compaction-seam.js";
 import { attachPinnedFiles, persistPostCompactionPinnedFiles } from "./attach-pinned-files.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
+import { installStaleLockGrantDrainGuard } from "./drop-stale-lock-grants.js";
 import {
   dispatchAttemptPluginObservation,
   injectAttemptInboundSystemContext,
@@ -2547,6 +2548,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
     let sessionManager: ReturnType<typeof guardSessionManager> | undefined;
     let session: Awaited<ReturnType<typeof createHeadlessAgentSession>>["session"] | undefined;
+    let removeStaleLockGrantGuard: (() => void) | undefined;
     let removeReplyTimeContext: (() => void) | undefined;
     let removePinnedFiles: (() => void) | undefined;
     let removeTrailingModelContext: (() => void) | undefined;
@@ -3070,6 +3072,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         sessionKey: params.sessionKey,
         entry: sessionStoreEntry,
       });
+      // Innermost steering-queue drain guard: drops stale `lock` `granted`
+      // notices before reply-time, pinned-files, or trailing context see them.
+      removeStaleLockGrantGuard = installStaleLockGrantDrainGuard(activeSession.agent);
       removeReplyTimeContext = installAttemptReplyTimeContext({
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
@@ -5335,9 +5340,10 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // *before* tool execution completes in the retried agent loop. Without this wait,
       // flushPendingToolResults() fires while tools are still executing, inserting
       // synthetic "missing tool result" errors and causing silent agent failures.
-      removeReplyTimeContext?.();
       removeTrailingModelContext?.();
       removePinnedFiles?.();
+      removeReplyTimeContext?.();
+      removeStaleLockGrantGuard?.();
       removeToolResultContextGuard?.();
       removeTeamChatRunInputRecord?.();
       // G1 patch (auto-yield-after-tools-load): drop the per-session yield
