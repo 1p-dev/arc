@@ -73,7 +73,8 @@ export function expandToolGroups(list?: string[]) {
   const expanded: string[] = [];
   for (const value of normalized) {
     // An older config or tool override names the core group by its old name (`LEGACY_TOOL_GROUPS`, ruling 45).
-    const group = TOOL_GROUPS[normalizeLegacyToolGroup(value)];
+    const groupKey = normalizeLegacyToolGroup(value);
+    const group = Object.hasOwn(TOOL_GROUPS, groupKey) ? TOOL_GROUPS[groupKey] : undefined;
     if (group) {
       expanded.push(...group);
       continue;

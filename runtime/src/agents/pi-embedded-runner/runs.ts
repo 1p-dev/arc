@@ -358,6 +358,9 @@ function refusalForEmbeddedSteer(
   if (opts?.insideMessage && insideMessageRefusedBy(handle)) {
     return { reason: "origin_mismatch", detail: " (inside input, outside turn)" };
   }
+  if (opts?.refuseOwnerTurn && handle.ownerTurn) {
+    return { reason: "origin_mismatch", detail: " (owner turn)" };
+  }
   if (!handle.isStreaming()) {
     return { reason: "not_streaming" };
   }
@@ -375,9 +378,6 @@ function refusalForEmbeddedSteer(
   }
   if (handle.closedToSteering) {
     return { reason: "origin_mismatch", detail: ` (${handle.closedToSteering.replaceAll("-", " ")})` };
-  }
-  if (opts?.refuseOwnerTurn && handle.ownerTurn) {
-    return { reason: "origin_mismatch", detail: " (owner turn)" };
   }
   const activeSessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;
   // The origin gate is an authority check between two identified sources, and a

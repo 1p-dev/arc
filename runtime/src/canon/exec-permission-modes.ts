@@ -664,7 +664,7 @@ export function effectiveProgramIndex(argv: readonly string[]): number {
     if (isLookupInvocation(name, argv[i + 1] ?? "")) {
       return -1;
     }
-    const wrapper = LAUNCHER_WRAPPERS[name];
+    const wrapper = Object.hasOwn(LAUNCHER_WRAPPERS, name) ? LAUNCHER_WRAPPERS[name] : undefined;
     if (wrapper) {
       i += 1;
       while (i < argv.length) {
@@ -819,7 +819,8 @@ export const DEFAULT_PROGRAM_ICON = "SquareTerminal";
 export function describeProgram(program: string): ProgramDescription {
   const name = programNameOf(program);
   const icon = PROGRAM_ICON_GROUPS.find((group) => group.names.includes(name))?.icon ?? DEFAULT_PROGRAM_ICON;
-  return { name, label: PROGRAM_LABELS[name] ?? name, icon };
+  const label = Object.hasOwn(PROGRAM_LABELS, name) ? PROGRAM_LABELS[name] : name;
+  return { name, label, icon };
 }
 
 /**

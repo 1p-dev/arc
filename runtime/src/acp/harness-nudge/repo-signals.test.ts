@@ -180,7 +180,13 @@ describe("extractRepoFromPath", () => {
     ["~/repos/Acme.Shops.Coop/src/api", "Acme.Shops.Coop", "acme.shops.coop"],
     ["repos\\Acme.Orders.Coop", "Acme.Orders.Coop", "acme.orders.coop"],
     ["C:\\Users\\dev\\repos\\Acme.Kit.Libraries", "Acme.Kit.Libraries", "acme.kit.libraries"],
-  ])("parses explicit worktree or repos path %s as %s", (dir, display, bare) => {
+    ["~/workspace/scripts/nas-cargo", "fold-enterprise", "fold-enterprise"],
+    ["/home/operator/git/1p/fold-enterprise/scripts/nas-cargo", "fold-enterprise", "fold-enterprise"],
+    ["../../../git/1p/fold-enterprise/scripts/nas-cargo", "fold-enterprise", "fold-enterprise"],
+    ["~/workspace/extensions/telegram", "arc", "arc"],
+    ["~/workspace/src/repos/user.rs", "fold-enterprise", "fold-enterprise"],
+    ["C:\\Users\\dev\\git\\1p\\fold-enterprise\\src\\main.rs", "fold-enterprise", "fold-enterprise"],
+  ])("parses explicit worktree or clone-root path %s as %s", (dir, display, bare) => {
     expect(extractRepoFromPath(dir)).toEqual({ display, bare });
   });
 
@@ -188,15 +194,19 @@ describe("extractRepoFromPath", () => {
     ".",
     "..",
     "/tmp/scratch-dir",
+    "/tmp/git/1p/fold-enterprise/scripts/nas-cargo",
     "/var/tmp/arc2",
+    "/var/tmp/git/1p/fold-enterprise/scripts/nas-cargo",
     "/home/operator/repos/1p",
-    "~/workspace/extensions/telegram",
+    "~/workspace/runtime/src",
+    "~/workspace/src",
+    "~/projects/arc/extensions/telegram",
     "runtime/src/acp",
     "/home/dev/.player-one/agents/agy-pc/wt-T-1212-r2-unsearched-repo",
     "wt\\Acme.Kit.Libraries-task",
     "$REPO_DIR",
     "/home/dev/work/runtime",
-  ])("skips ambiguous, non-repo, or arbitrary subdir path %s", (dir) => {
+  ])("skips ambiguous, non-repo, scratch, or arbitrary subdir path %s", (dir) => {
     expect(extractRepoFromPath(dir)).toBeNull();
   });
 });
@@ -328,6 +338,55 @@ describe("extractTouchedReposFromCommand", () => {
       { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
     ]);
     expect(extractTouchedReposFromCommand("cd ~/repos/Acme.Orders.Coop && git status | head -n 20")).toEqual([]);
+    expect(extractTouchedReposFromCommand("cd ~/workspace/extensions/telegram && git diff")).toEqual([
+      { display: "arc", bare: "arc" },
+    ]);
+
+    // Real bdeada9b L134 command (13 Dec 2026 11:51:51Z): grep under ~/workspace counts while
+    // metadata-only `[ -f ... ]` checks do not.
+    const realBdeada9bCommand = [
+      "WT=~/workspace/.worktrees/T-5e1c0a7b3d92",
+      'cd "$WT"',
+      'echo "=== scripts/runners/ internal & external path refs ==="',
+      "grep -rnE '(scripts/|ops/|lock\\.sh|hosts\\.conf|notify-result|remote-run|repo-name|battery|ARC_REPO|\\.local)' scripts/runners/ --exclude-dir=test",
+      'echo "=== scripts/deploy/ internal & external path refs ==="',
+      "grep -rnE '(scripts/|ops/|lock\\.sh|remote-hosts|deploy-profiles|\\.local|a2a-dev|build-on-host|front-door|backup-state|prune-config)' scripts/deploy/ --exclude-dir=test | head -n 80",
+      'echo "=== fold-enterprise/scripts/nas-cargo refs (if present) ==="',
+      "if [ -f ~/workspace/scripts/nas-cargo ]; then",
+      "  grep -nE '(repos/1p|scripts/|lock\\.sh|hosts\\.conf|arc-build)' ~/workspace/scripts/nas-cargo || true",
+      "else",
+      '  echo "(not found at ~/workspace/scripts/nas-cargo)"',
+      "fi",
+    ].join("\n");
+    expect(extractTouchedReposFromCommand(realBdeada9bCommand)).toEqual([
+      { display: "fold-enterprise", bare: "fold-enterprise" },
+    ]);
+
+    // Standalone PC clone-root reads (without any `.worktrees/` or `repos/` elsewhere in the command) and single-line `if ...; then grep`.
+    expect(extractTouchedReposFromCommand("grep -nE 'lock\\.sh' ~/workspace/scripts/nas-cargo")).toEqual([
+      { display: "fold-enterprise", bare: "fold-enterprise" },
+    ]);
+    expect(extractTouchedReposFromCommand("cat /home/operator/git/1p/fold-enterprise/scripts/nas-cargo")).toEqual([
+      { display: "fold-enterprise", bare: "fold-enterprise" },
+    ]);
+    expect(
+      extractTouchedReposFromCommand(
+        "if [ -f ~/workspace/scripts/nas-cargo ]; then grep -nE 'scripts/' ~/workspace/scripts/nas-cargo; fi",
+      ),
+    ).toEqual([{ display: "fold-enterprise", bare: "fold-enterprise" }]);
+
+    // Metadata-only checks under ~/workspace/<repo> must NOT count as code reads.
+    for (const metadataCmd of [
+      "[ -f ~/workspace/scripts/nas-cargo ]",
+      "if [ -f ~/workspace/scripts/nas-cargo ]; then echo present; fi",
+      "test -f ~/workspace/scripts/nas-cargo",
+      "ls -la ~/workspace/scripts",
+      "git -C ~/workspace status",
+      "cat ~/workspace/arc-000000000000/tasks/T-1213-r2-misses-pc-clone-root-paths.md",
+      "cat /tmp/git/1p/fold-enterprise/scripts/nas-cargo",
+    ]) {
+      expect(extractTouchedReposFromCommand(metadataCmd)).toEqual([]);
+    }
   });
 
   it("parses PowerShell variable assignments and Push-Location / Set-Location", () => {
@@ -366,7 +425,7 @@ describe("extractTouchedReposFromCommand", () => {
   it("skips local clone paths, legacy 1p folder, arbitrary subdirs, heredoc bodies, and text past scan cap", () => {
     expect(extractTouchedReposFromCommand("git clone /home/operator/repos/arc /var/tmp/arc2")).toEqual([]);
     expect(extractTouchedReposFromCommand("git -C /home/operator/repos/1p diff")).toEqual([]);
-    expect(extractTouchedReposFromCommand("cd ~/workspace/extensions/telegram && git diff")).toEqual([]);
+    expect(extractTouchedReposFromCommand("cd ~/projects/arc/extensions/telegram && git diff")).toEqual([]);
     expect(extractTouchedReposFromCommand("git -C runtime/src/acp diff")).toEqual([]);
     expect(
       extractTouchedReposFromCommand(
@@ -436,6 +495,29 @@ describe("extractTouchedReposFromUpdate", () => {
         rawInput: { file_path: "/home/operator/repos/Acme.Shops.Coop/docs/technical.md" },
       }),
     ).toEqual([{ display: "Acme.Shops.Coop", bare: "acme.shops.coop" }]);
+
+    // Standalone PC clone-root file read via stringified rawInput (POSIX and Windows JSON-escaped backslashes).
+    expect(
+      extractTouchedReposFromUpdate({
+        sessionUpdate: "tool_call",
+        kind: "read",
+        title: "Read",
+        rawInput: JSON.stringify({
+          Path: "/home/operator/git/1p/fold-enterprise/scripts/nas-cargo",
+        }),
+      }),
+    ).toEqual([{ display: "fold-enterprise", bare: "fold-enterprise" }]);
+
+    expect(
+      extractTouchedReposFromUpdate({
+        sessionUpdate: "tool_call",
+        kind: "read",
+        title: "Read",
+        rawInput: JSON.stringify({
+          Path: "C:\\Users\\dev\\git\\1p\\fold-enterprise\\scripts\\nas-cargo",
+        }),
+      }),
+    ).toEqual([{ display: "fold-enterprise", bare: "fold-enterprise" }]);
 
     // Excluded record repo, MCP schemas, and shell command titles on read kind return empty.
     expect(

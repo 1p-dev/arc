@@ -490,7 +490,16 @@ export function installCoreAgentTools(): void {
 
   // --- Operator channel: ask / notify / open-chat / configure ---
   api.registerTool((ctx: any) => createOperatorAskTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createOperatorAnswerTool(ctx.sessionKey));
+  api.registerTool((ctx: any) =>
+    createOperatorAnswerTool(ctx.sessionKey, {
+      cfg: ctx.config,
+      messageChannel: ctx.messageChannel,
+      accountId: ctx.agentAccountId,
+      senderId: ctx.requesterSenderId,
+      senderIsOwner: ctx.senderIsOwner,
+      groupId: ctx.groupId,
+    }),
+  );
   api.registerTool((ctx: any) => createQuestionsTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));

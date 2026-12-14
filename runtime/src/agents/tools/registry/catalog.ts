@@ -337,34 +337,34 @@ function searchStem(word: string): string {
  * the intent verb separates the job tools where every one of them carries
  * "job" and the descriptions all mention starting something.
  */
-const SEARCH_SYNONYMS: Record<string, readonly string[]> = {
-  start: ["creat"],
-  make: ["creat"],
-  new: ["creat"],
-  begin: ["creat"],
-  launch: ["creat"],
-  spawn: ["creat"],
-  add: ["creat"],
-  stop: ["cancel"],
-  halt: ["cancel"],
-  abort: ["cancel"],
-  kill: ["cancel"],
-  end: ["cancel"],
-  remov: ["delet"],
-  drop: ["delet"],
-  purg: ["delet"],
-  destroy: ["delet"],
-  trash: ["delet"],
-  show: ["list"],
-  view: ["list"],
-  see: ["list"],
-  edit: ["updat"],
-  chang: ["updat"],
-  modif: ["updat"],
-  renam: ["updat"],
-  check: ["statu"],
-  progress: ["statu"],
-};
+const SEARCH_SYNONYMS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["start", ["creat"]],
+  ["make", ["creat"]],
+  ["new", ["creat"]],
+  ["begin", ["creat"]],
+  ["launch", ["creat"]],
+  ["spawn", ["creat"]],
+  ["add", ["creat"]],
+  ["stop", ["cancel"]],
+  ["halt", ["cancel"]],
+  ["abort", ["cancel"]],
+  ["kill", ["cancel"]],
+  ["end", ["cancel"]],
+  ["remov", ["delet"]],
+  ["drop", ["delet"]],
+  ["purg", ["delet"]],
+  ["destroy", ["delet"]],
+  ["trash", ["delet"]],
+  ["show", ["list"]],
+  ["view", ["list"]],
+  ["see", ["list"]],
+  ["edit", ["updat"]],
+  ["chang", ["updat"]],
+  ["modif", ["updat"]],
+  ["renam", ["updat"]],
+  ["check", ["statu"]],
+  ["progress", ["statu"]],
+]);
 
 /** The searchable words of a phrase: split on anything that is not a letter or
  *  digit, drop stopwords and one- or two-letter fragments, stem the rest. */
@@ -470,7 +470,7 @@ export function searchTools(query: string, limit = 10, extra: readonly ToolEntry
       } else if (descriptionStems.some((s) => stemsMatch(s, term))) {
         score += 1;
       }
-      const synonyms = SEARCH_SYNONYMS[term];
+      const synonyms = SEARCH_SYNONYMS.get(term);
       if (synonyms) {
         if (nameStems.some((s) => synonyms.some((syn) => stemsMatch(s, syn)))) {
           score += 2;
