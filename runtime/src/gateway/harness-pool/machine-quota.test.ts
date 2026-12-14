@@ -572,7 +572,7 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
     expect(usageRuns).toBe(2);
 
     // Low badge stays "low" at 10m (stale for display, but still <= 15m hold window) and falls back past 15m.
-    const lowGroups = parseAgyUsageJson(LOW_QUOTA_JSON)!;
+    const lowGroups = parseAgyUsageJson(SAMPLE_USAGE_JSON)!;
     setCachedMachineQuotaEntry("antigravity", "node-cadence", {
       status: "ok",
       observedAt: NOW,
@@ -588,6 +588,7 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
           provider: "google-antigravity" as const,
           nodeId: "node-cadence",
           status: "signed-in" as const,
+          statusAt: NOW,
         },
       },
     };
