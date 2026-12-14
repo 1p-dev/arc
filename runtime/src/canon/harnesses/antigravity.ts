@@ -220,6 +220,8 @@ export const ANTIGRAVITY_HARNESS = {
           env: {},
         },
       ],
+      // D-1215: Windows probes only the isolated file store (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`).
+      // Never probe or touch the shared desktop app store (even `agy login --status` may refresh/write it).
       windows: [
         {
           storeId: "file",
@@ -228,14 +230,6 @@ export const ANTIGRAVITY_HARNESS = {
           reauthAllowed: true,
           label: "Isolated store",
           env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
-        },
-        {
-          storeId: "desktop",
-          storeKind: "desktop-shared",
-          isolated: false,
-          reauthAllowed: false,
-          label: "Desktop app (not used by coders)",
-          env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "" },
         },
       ],
     },

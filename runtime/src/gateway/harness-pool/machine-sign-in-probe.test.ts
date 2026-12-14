@@ -180,7 +180,7 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
     expect(err.probeError).not.toContain("sensitive-raw-stderr-value");
   });
 
-  it("probes POSIX default store and Windows isolated file + desktop stores with correct env and 60s refresh floor", async () => {
+  it("probes POSIX default store and Windows isolated file store only (never the desktop store) with 60s refresh floor", async () => {
     const calls: Array<{ nodeId: string; argv: readonly string[]; env?: Readonly<Record<string, string>> }> = [];
     const placeFor = (computer: { name: string; nodeId: string }) => ({
       facts: {
@@ -202,10 +202,10 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
         if (computer.nodeId === "node-wsl") {
           return { code: 0, answer: "Signed in as wsl-coder@example.test\nPlan: Google AI Ultra\n" }; // pii-ok
         }
-        if (opts.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === "1") {
-          return { code: 0, answer: "Signed in as win-coder@example.test\nPlan: Google AI Ultra\n" }; // pii-ok
+        if (opts.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== "1") {
+          throw new Error("desktop app store must never be probed on Windows (D-1215)");
         }
-        return { code: 0, answer: "Signed in as desktop-user@example.test\nPlan: Google AI Pro\n" }; // pii-ok
+        return { code: 0, answer: "Signed in as win-coder@example.test\nPlan: Google AI Ultra\n" }; // pii-ok
       },
     });
 
@@ -275,7 +275,10 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
       },
     );
 
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(2);
+    const winCalls = calls.filter((call) => call.nodeId === "node-win");
+    expect(winCalls).toHaveLength(1);
+    expect(winCalls.every((call) => call.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === "1")).toBe(true);
     expect(refreshed.signIns).toEqual([
       expect.objectContaining({
         id: "dev-wsl:default",
@@ -303,21 +306,8 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
         agentIds: ["agy-win"],
         limitHitsToday: 0,
       }),
-      expect.objectContaining({
-        id: "dev-win:desktop",
-        storeId: "desktop",
-        storeKind: "desktop-shared",
-        isolated: false,
-        reauthAllowed: false,
-        label: "Desktop app (not used by coders)",
-        signedIn: true,
-        email: "desktop-user@example.test", // pii-ok
-        plan: "Google AI Pro",
-        probeStatus: "ok",
-        agentIds: [],
-        limitHitsToday: 0,
-      }),
     ]);
+    expect(refreshed.signIns.some((entry) => entry.storeId === "desktop")).toBe(false);
 
     // Inside 60s refresh floor: refresh returns cached without invoking Sidekick again.
     await refreshHarnessMachineSignIns(
@@ -331,7 +321,7 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
         placeFor,
       },
     );
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(2);
 
     // Cached list read never invokes Sidekick while fresh.
     const listed = await listHarnessMachineSignIns(
@@ -345,8 +335,9 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
         placeFor,
       },
     );
-    expect(listed.signIns).toHaveLength(3);
-    expect(calls).toHaveLength(3);
+    expect(listed.signIns).toHaveLength(2);
+    expect(listed.signIns.some((entry) => entry.storeId === "desktop")).toBe(false);
+    expect(calls).toHaveLength(2);
   });
 
   it("refuses interactive reauth on storeId 'desktop' (any case) without ever touching Sidekick", async () => {
