@@ -68,7 +68,7 @@ for (const theme of ["light", "dark"] as const) {
 
     // Stop pauses the server queue and shows Paused + Resume.
     await page.getByRole("button", { name: "Stop reply" }).click();
-    await expect(page.getByText("Paused", { exact: true })).toBeVisible();
+    await expect(page.locator("span", { hasText: /^Paused$/ })).toBeVisible();
     await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
 
     await shoot(page, `server-queue-${theme}-paused`);
@@ -81,7 +81,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.evaluate(() => {
       (window as unknown as { __serverQueue: { reconnect(): void } }).__serverQueue.reconnect();
     });
-    await expect(page.getByText("Paused", { exact: true })).toBeVisible();
+    await expect(page.locator("span", { hasText: /^Paused$/ })).toBeVisible();
 
     const methods = await page.evaluate(() =>
       (window as unknown as { __serverQueue: { log: Array<{ method: string }> } }).__serverQueue.log.map(
