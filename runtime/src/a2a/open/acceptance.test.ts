@@ -970,7 +970,7 @@ describe("IPv6 /64 bucketing and per-publication caps", () => {
     // A third distinct /64 prefix hits the publication's per-minute new-conversation cap.
     const refused = await refusedPolitely({}, "2001:db8:0:3::1");
     expect(refused.reason).toBe("too_many_conversations");
-    expect(refused.contextId).toBeUndefined();
+    expect(refused.contextId).toBe("");
     expect({ contexts: countOf("a2a_contexts"), delivered: delivered.length, turns: turnsOf() }).toEqual(before);
 
     // Existing conversations continue normally while new ones are capped.

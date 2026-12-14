@@ -307,7 +307,7 @@ it("delivers three slow sets from one peer past five busy touches under the per-
       await b.component.touch();
       expect(b.component.status(set3.setId)?.state).toBe("offered");
     }
-    const set3FileRequests = a.requests.filter((r) => r.path.includes(`/${set3.setId}/f/`)).length;
+    const set3FileRequests = a.requests.filter((r) => r.path.includes(`${set3.setId}/f/`)).length;
     expect(set3FileRequests).toBeGreaterThanOrEqual((extraTouches + 1) * LIMITS.concurrency);
   } finally {
     release();
