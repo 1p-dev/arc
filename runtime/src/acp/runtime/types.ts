@@ -303,9 +303,11 @@ export interface AcpRuntime {
 
   /**
    * Adds `text` to the session's running turn without cutting it, where the agent offers that. Never starts a turn:
-   * with none running the answer is `no-turn` and the caller prompts as usual.
+   * with none running the answer is `no-turn` and the caller prompts as usual. When `doNotCutToolCalls` is true, a
+   * harness whose steer interrupts running tool calls (`acp.steerCutsToolCalls`) returns `unsupported` while any call
+   * is in flight rather than cutting it (T-1201 review P2-1).
    */
-  steer?(input: { handle: AcpRuntimeHandle; text: string }): Promise<AcpSteerOutcome>;
+  steer?(input: { handle: AcpRuntimeHandle; text: string; doNotCutToolCalls?: boolean }): Promise<AcpSteerOutcome>;
 
   /** Whether `steer` can reach the session's agent now: an open session whose agent offers steering. */
   offersSteering?(input: { handle: AcpRuntimeHandle }): boolean;

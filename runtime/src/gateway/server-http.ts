@@ -29,6 +29,7 @@ import {
   revokeEndpoint,
 } from "../infra/webhook-endpoints.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
+import { sessionNoticeTarget } from "../run-notice/mint.js";
 import { resolveHookExternalContentSource as resolveHookExternalContentSourceFromSession } from "../security/external-content.js";
 import { safeEqualSecret } from "../security/secret-equal.js";
 import {
@@ -434,7 +435,15 @@ function decodeHookSubPath(raw: string): string {
 
 type GatewayRegistryLookup =
   | { kind: "active"; endpoint: WebhookEndpoint }
-  | { kind: "inactive"; status: number; error: string; reason: string; endpointKind?: WebhookEndpointKind };
+  | {
+      kind: "inactive";
+      status: number;
+      error: string;
+      reason: string;
+      endpointKind?: WebhookEndpointKind;
+      endpointId?: string;
+      sessionKey?: string;
+    };
 
 /**
  * Resolve a name against the runtime registry, distinguishing "no such endpoint"
@@ -472,6 +481,8 @@ function lookupGatewayRegistryEndpoint(name: string, nowMs: number = Date.now())
           error: "endpoint_gone",
           reason: "the target session was halted or ended; this notice URL is no longer active",
           endpointKind: "session_notice",
+          endpointId: revoked.id,
+          sessionKey: sessionNoticeTarget(revoked),
         };
       }
       return null;
@@ -484,6 +495,8 @@ function lookupGatewayRegistryEndpoint(name: string, nowMs: number = Date.now())
         kind: "inactive",
         ...ENDPOINT_DISABLED_RESPONSE,
         endpointKind: row.kind,
+        endpointId: row.id,
+        sessionKey: sessionNoticeTarget(row),
       };
     }
     if (typeof row.expiresAt === "number" && row.expiresAt <= nowMs) {
@@ -493,6 +506,8 @@ function lookupGatewayRegistryEndpoint(name: string, nowMs: number = Date.now())
         error: "endpoint_expired",
         reason: "this webhook has expired; create a new one to accept requests",
         endpointKind: row.kind,
+        endpointId: row.id,
+        sessionKey: sessionNoticeTarget(row),
       };
     }
     return null;
@@ -693,6 +708,20 @@ export function createHooksRequestHandler(
     if (result.fire) {
       recordEndpointFireByName(endpoint.name, result.fire);
     }
+    if (endpoint.kind === "session_notice" && result.status >= 400) {
+      const bodyError =
+        result.body &&
+        typeof result.body === "object" &&
+        "error" in result.body &&
+        typeof result.body.error === "string"
+          ? result.body.error
+          : undefined;
+      const rawError = result.fire?.error ?? bodyError ?? "unknown";
+      logHooks.warn(
+        `evt=run-notice-post-failed endpointId=${endpoint.id} sessionKey=${sessionNoticeTarget(endpoint) ?? "unknown"} ` +
+          `status=${result.status} error=${JSON.stringify(rawError)}`,
+      );
+    }
     sendJson(res, result.status, result.body);
     return true;
   };
@@ -721,6 +750,10 @@ export function createHooksRequestHandler(
       return true;
     }
     if (lookup.kind === "inactive") {
+      logHooks.warn(
+        `evt=run-notice-post-failed endpointId=${lookup.endpointId ?? "unknown"} sessionKey=${lookup.sessionKey ?? "unknown"} ` +
+          `status=${lookup.status} error=${JSON.stringify(lookup.error)}`,
+      );
       sendJson(res, lookup.status, {
         ok: false,
         error: lookup.error,
@@ -809,6 +842,12 @@ export function createHooksRequestHandler(
       // Exists, but not callable: say which, instead of leaving the caller to read
       // the plugin's unknown_or_expired and conclude the endpoint never existed.
       if (lookup?.kind === "inactive") {
+        if (lookup.endpointKind === "session_notice") {
+          logHooks.warn(
+            `evt=run-notice-post-failed endpointId=${lookup.endpointId ?? "unknown"} sessionKey=${lookup.sessionKey ?? "unknown"} ` +
+              `status=${lookup.status} error=${JSON.stringify(lookup.error)}`,
+          );
+        }
         sendJson(res, lookup.status, {
           ok: false,
           error: lookup.error,

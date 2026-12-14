@@ -30,8 +30,8 @@ describe("a run's result as the notice its session gets", () => {
       input: { kind: "system", type: "run-result" },
     });
     expect(SYSTEM_ENTRY_TYPE_VALUES).toContain(RUN_RESULT_SYSTEM_ENTRY_TYPE);
-    // Delivered the way a lock's grant is: it waits behind a running turn and wakes an idle one.
-    expect(delivery).not.toHaveProperty("steerMode");
+    // Interrupt-steered: joins an open running turn (T-1201) and wakes an idle or reaped session.
+    expect(delivery).toHaveProperty("steerMode", "interrupt");
   });
 
   it("says what happened in the runtime's words, with the facts and the log", () => {
@@ -51,7 +51,11 @@ describe("a run's result as the notice its session gets", () => {
     ["error", "it could not run its command"],
     ["stopped", "it was stopped before it finished"],
   ] as const)("says a %s plainly", (status, words) => {
-    const notice = runResultDelivery({ endpointId: "whk_1", sessionKey: "agent:main:main", result: { status } });
+    const notice = runResultDelivery({
+      endpointId: "whk_1",
+      sessionKey: "agent:main:main",
+      result: { status },
+    });
     expect(notice.input.kind === "system" ? notice.input.text : "").toContain(`${words} (the command)`);
   });
 });
@@ -72,13 +76,18 @@ describe("a URL that expired with no result, as the notice its session gets", ()
       input: {
         kind: "system",
         type: RUN_RESULT_SYSTEM_ENTRY_TYPE,
-        data: { source: "run-notice", endpointId: "whk_abc", status: "expired", expiresAt: EXPIRES_AT },
+        data: {
+          source: "run-notice",
+          endpointId: "whk_abc",
+          status: "expired",
+          expiresAt: EXPIRES_AT,
+        },
       },
     });
     expect(delivery.idempotencyKey).not.toBe(
       runResultDelivery({ endpointId: "whk_abc", sessionKey: "s", result: { status: "pass" } }).idempotencyKey,
     );
-    expect(delivery).not.toHaveProperty("steerMode");
+    expect(delivery).toHaveProperty("steerMode", "interrupt");
   });
 
   it("says the run never reported back before the expiry, to check the run itself and mint a new URL", () => {

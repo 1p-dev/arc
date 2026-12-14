@@ -202,6 +202,38 @@ const REDACTED: Row[] = [
     secret: "LegacySynth0123456789z", // secret-scan-ok: synthetic fixture
     expected: 'LOCK_NOTIFY_URL="***" bash lock.sh',
   },
+  ...(
+    [
+      ["glpat", "GitLab personal/project/group access token"],
+      ["glptt", "GitLab pipeline trigger token"],
+      ["gldt", "GitLab deploy token"],
+      ["glrt", "GitLab runner auth token"],
+      ["glrtr", "GitLab registration-derived runner token"],
+      ["gljsrt", "GitLab job-scoped runner token"],
+      ["glsoat", "GitLab SCIM OAuth token"],
+      ["glcbt", "GitLab CI job token"],
+      ["gloas", "GitLab OAuth application secret"],
+      ["glft", "GitLab feed token"],
+      ["glimt", "GitLab incoming mail token"],
+      ["glwt", "GitLab workspace token"],
+      ["glffct", "GitLab Feature Flags Client token"],
+      ["glagent", "GitLab Kubernetes agent token"],
+    ] as const
+  ).map(([prefix, label]) => {
+    const token = [prefix, "FakeFixture0123456789abcd"].join("-");
+    return {
+      name: `${prefix}- ${label}`,
+      input: `gitlab ${token} ok`,
+      secret: token,
+      expected: `gitlab ${token.slice(0, 6)}…abcd ok`,
+    };
+  }),
+  {
+    name: "GitLab routable token with version/crc suffix (keeps trailing period)",
+    input: `token ${["glpat", "FakeRoutable01234567.01.9a8b7c6d5"].join("-")}. next`,
+    secret: ["glpat", "FakeRoutable01234567.01.9a8b7c6d5"].join("-"),
+    expected: "token glpat-…c6d5. next",
+  },
 ];
 
 /** Ordinary text that must survive byte-identical: the dictionary is not a net. */
@@ -243,6 +275,24 @@ const UNTOUCHED = [
   "digest 1//XFakeRefreshToken0123456789abcd",
   "path 1//aFakeNonRefreshPath0123456789abcd",
   "https://example.com/v1//x0123456789abcdefghijkl",
+  // Wrong-case, too-short, and non-boundary GitLab lookalikes (T-1213) must stay untouched.
+  "digest GLPAT-FakeFixture0123456789abcd",
+  "digest GLPTT-FakeFixture0123456789abcd",
+  "digest GLDT-FakeFixture0123456789abcd",
+  "digest GLRT-FakeFixture0123456789abcd",
+  "digest GLRTR-FakeFixture0123456789abcd",
+  "digest GLJSRT-FakeFixture0123456789abcd",
+  "digest GLSOAT-FakeFixture0123456789abcd",
+  "digest GLCBT-FakeFixture0123456789abcd",
+  "digest GLOAS-FakeFixture0123456789abcd",
+  "digest GLFT-FakeFixture0123456789abcd",
+  "digest GLIMT-FakeFixture0123456789abcd",
+  "digest GLWT-FakeFixture0123456789abcd",
+  "digest GLFFCT-FakeFixture0123456789abcd",
+  "digest GLAGENT-FakeFixture0123456789abcd",
+  "digest Gldt-FakeFixture0123456789abcd",
+  "short glpat-Fake123456789012345",
+  "embedded myglrt-FakeFixture0123456789abcd",
 ];
 
 describe("the redaction dictionary", () => {

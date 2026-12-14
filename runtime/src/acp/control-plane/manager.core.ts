@@ -1860,6 +1860,7 @@ export class AcpSessionManager {
     sessionKey: string;
     text: string;
     row: Record<string, unknown>;
+    doNotCutToolCalls?: boolean;
   }): Promise<AcpSteerOutcome> {
     const sessionKey = canonicalizeAcpSessionKey({ cfg: params.cfg, sessionKey: params.sessionKey });
     const activeTurn = sessionKey ? this.activeTurnBySession.get(normalizeActorKey(sessionKey)) : undefined;
@@ -1869,7 +1870,11 @@ export class AcpSessionManager {
     if (!activeTurn.runtime.steer) {
       return "unsupported";
     }
-    const outcome = await activeTurn.runtime.steer({ handle: activeTurn.handle, text: params.text });
+    const outcome = await activeTurn.runtime.steer({
+      handle: activeTurn.handle,
+      text: params.text,
+      ...(params.doNotCutToolCalls ? { doNotCutToolCalls: true } : {}),
+    });
     log.info(`evt=acp-steer session=${sessionKey} outcome=${outcome}`);
     if (outcome === "injected") {
       try {
