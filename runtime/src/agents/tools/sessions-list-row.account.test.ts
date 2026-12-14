@@ -44,3 +44,29 @@ describe("sessions_list full row: the session's provider account", () => {
     expect(full(undefined).providerAccount).toBeUndefined();
   });
 });
+
+describe("sessions_list full row: differing requestedModel (T-6c1d8e2f9a47)", () => {
+  function fullWithEntry(entry: Record<string, unknown>) {
+    return buildFullSessionRow({
+      entry: { key: "agent:agy:acp:one", kind: "other", sessionId: "s1", ...entry } as never,
+      key: "agent:agy:acp:one",
+      displayKey: "agent:agy:acp:one",
+      kind: "other",
+      main: { alias: "main", mainKey: "main", mainSessionKey: "agent:main:main" },
+      publicChat: false,
+      includeDerivedTitles: false,
+      visitorText: (value) => (typeof value === "string" ? value : undefined),
+    });
+  }
+
+  it("carries requestedModel alongside the actual ran model when they differ", () => {
+    const row = fullWithEntry({ model: "gemini-4-neon", requestedModel: "antigravity/claude-opus-5-5" });
+    expect(row.model).toBe("gemini-4-neon");
+    expect(row.requestedModel).toBe("antigravity/claude-opus-5-5");
+  });
+
+  it("omits requestedModel when absent or blank", () => {
+    expect(fullWithEntry({ model: "gemini-4-neon" }).requestedModel).toBeUndefined();
+    expect(fullWithEntry({ model: "gemini-4-neon", requestedModel: "   " }).requestedModel).toBeUndefined();
+  });
+});

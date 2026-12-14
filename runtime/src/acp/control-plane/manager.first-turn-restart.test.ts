@@ -60,8 +60,8 @@ let AcpSessionManager: typeof import("./manager.js").AcpSessionManager;
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:codex:acp:first-turn";
 
-/** How a scripted turn goes: the session opens on `opensAs` (when given), then the turn ends or is cut. */
-type TurnPlan = { opensAs?: string; cut?: boolean };
+/** How a scripted turn goes: the session opens on `opensAs` (when given), optionally reporting `currentModel`, then ends or is cut. */
+type TurnPlan = { opensAs?: string; currentModel?: string; cut?: boolean };
 
 /**
  * A runtime that, like Arc's harness client, opens its session inside the turn: its handle carries no id until then,
@@ -86,7 +86,10 @@ function createRuntime() {
     return (async function* () {
       if (plan.opensAs) {
         openedAs = plan.opensAs;
-        await input.onSessionOpened?.({ sessionId: plan.opensAs });
+        await input.onSessionOpened?.({
+          sessionId: plan.opensAs,
+          ...(plan.currentModel ? { currentModel: plan.currentModel } : {}),
+        });
       }
       opened.shift()?.();
       if (plan.cut) {
@@ -226,5 +229,18 @@ describe("a harness session's id is stored as its session opens", () => {
     expect(storedId()).toBeUndefined();
     await turn(new AcpSessionManager(), "resume your interrupted task");
     expect(runtime.ensureSession.mock.calls.at(-1)?.[0].resumeSessionId).toBeUndefined();
+  });
+
+  it("stores the opened session's currentModel before the first prompt runs (T-6c1d8e2f9a47)", async () => {
+    const runtime = useRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
+    runtime.plans.push({ opensAs: "conv-agy-1", currentModel: "gemini-4-neon", cut: true });
+    const opened = runtime.nextOpened();
+    void turn(manager, "the brief");
+    await opened;
+
+    expect(storedId()).toBe("conv-agy-1");
+    expect(hoisted.store.get(KEY)?.acp?.currentModel).toBe("gemini-4-neon");
   });
 });

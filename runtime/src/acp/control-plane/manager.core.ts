@@ -1457,12 +1457,12 @@ export class AcpSessionManager {
           ...(meta.mode === "oneshot"
             ? {}
             : {
-                onSessionOpened: async ({ sessionId }: { sessionId: string }) => {
+                onSessionOpened: async ({ sessionId, currentModel }: { sessionId: string; currentModel?: string }) => {
                   try {
                     await this.writeSessionMeta({
                       cfg: input.cfg,
                       sessionKey,
-                      mutate: (current) => metaWithOpenedSession({ current, sessionId, now: Date.now() }),
+                      mutate: (current) => metaWithOpenedSession({ current, sessionId, currentModel, now: Date.now() }),
                       failOnError: true,
                     });
                   } catch (error) {
