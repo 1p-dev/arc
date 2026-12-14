@@ -236,7 +236,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
         return {
           ok: true,
           payload: {
-            ...MACHINE_VIEW,
+            ...ANTIGRAVITY_VIEW,
             now,
             quotaHold: { thresholdPercent: 10 },
             machines: [
