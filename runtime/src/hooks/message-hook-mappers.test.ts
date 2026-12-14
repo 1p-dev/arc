@@ -60,6 +60,38 @@ describe("message hook mappers", () => {
     expect(canonical.guildId).toBe("guild-1");
   });
 
+  it("marks group/channel ChatType as isGroup even when GroupSubject and GroupChannel are unset", () => {
+    for (const [channel, chatType] of [
+      ["googlechat", "channel"],
+      ["twitch", "group"],
+      ["zalo", "group"],
+      ["telegram", "group"],
+    ] as const) {
+      const canonical = deriveInboundMessageHookContext(
+        makeInboundCtx({
+          Provider: channel,
+          Surface: channel,
+          OriginatingChannel: channel,
+          ChatType: chatType,
+          GroupSubject: undefined,
+          GroupChannel: undefined,
+        }),
+      );
+      expect(canonical.isGroup).toBe(true);
+      expect(toPluginInboundClaimEvent(canonical).isGroup).toBe(true);
+    }
+
+    const direct = deriveInboundMessageHookContext(
+      makeInboundCtx({
+        ChatType: "direct",
+        GroupSubject: undefined,
+        GroupChannel: undefined,
+      }),
+    );
+    expect(direct.isGroup).toBe(false);
+    expect(toPluginInboundClaimEvent(direct).isGroup).toBe(false);
+  });
+
   // Email's `To`/`OriginatingTo` is the mailbox the mail was delivered to --
   // ours -- so the shared `OriginatingTo ?? To` precedence reported the same
   // address as the conversation for every correspondent. The documented payload
