@@ -34,6 +34,7 @@ import {
   listContactCardChannelRows,
   listContacts,
   MAIN_LIST_ID,
+  peekPrimaryOperatorTeamChatDisplay,
   readOperatorCardNotes,
   updateContact,
 } from "./contacts.js";
@@ -233,8 +234,7 @@ export function readOperatorTeamChatDisplay(): TeamChatDisplayMode {
  * creating a card, returning the default (`show`) when no card exists yet.
  */
 export function peekOperatorTeamChatDisplay(): TeamChatDisplayMode {
-  const card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
-  return card?.teamChatDisplay ?? DEFAULT_TEAM_CHAT_DISPLAY;
+  return peekPrimaryOperatorTeamChatDisplay() ?? DEFAULT_TEAM_CHAT_DISPLAY;
 }
 
 /**

@@ -1,4 +1,6 @@
 import {
+  A2A_REPLY_SKIP_TOKEN,
+  ANNOUNCE_SKIP_TOKEN,
   LEGACY_SENTRY_TOKEN,
   SENTRY_ACK_TOKEN,
   SENTRY_TOKEN,
@@ -46,13 +48,13 @@ import { isUnreadEligibleSession } from "./unread-eligibility.js";
  *   `playerOneDisplay.hidden`, `toolResult`/tool plumbing, remote peer
  *   notices, A2A announce-step nudges, synthetic `[[oc:*]]` / `[[e:*]]`
  *   payloads);
+ * - interactive card turns (`ui_show` tool call): count for unread even when
+ *   the message carries no visible prose (empty text or `[*]` notes only),
+ *   without overwriting `lastText` with notes or blank text;
  * - team-chat records under the chat's effective `team_chat_display` mode:
- *   `hide` never counts and never overwrites preview text; `compact` and
- *   `show` count only when the operator would actually see the row.
+ *   `hide` suppresses them from unread and previews; `compact` counts like
+ *   `show` (only `hide` suppresses).
  */
-
-export const A2A_REPLY_SKIP_TOKEN = "REPLY_SKIP"; // secret-scan-ok (protocol control token, not a secret)
-export const SUBAGENT_ANNOUNCE_SKIP_TOKEN = "ANNOUNCE_SKIP"; // secret-scan-ok (protocol control token, not a secret)
 
 /** Exact silent/skip protocol tokens the runtime and webchat suppress. */
 export const SILENT_CONTROL_TOKENS = [
@@ -61,10 +63,16 @@ export const SILENT_CONTROL_TOKENS = [
   LEGACY_SENTRY_TOKEN,
   SENTRY_ACK_TOKEN,
   A2A_REPLY_SKIP_TOKEN,
-  SUBAGENT_ANNOUNCE_SKIP_TOKEN,
+  ANNOUNCE_SKIP_TOKEN,
 ] as const;
 
 const SILENT_CONTROL_TOKEN_SET: ReadonlySet<string> = new Set(SILENT_CONTROL_TOKENS);
+
+/** Content block types that represent an assistant tool call in transcripts. */
+const TOOL_CALL_BLOCK_TYPES: ReadonlySet<string> = new Set(["toolcall", "tool_call", "tool_use"]);
+
+/** Tool name that renders an interactive card directly for the operator. */
+const UI_SHOW_TOOL_NAME = "ui_show";
 
 /** Literal A2A ping-pong nudge injected as a user row with inter_session provenance. */
 const A2A_ANNOUNCE_STEP_TEXT = "Agent-to-agent announce step.";
@@ -390,10 +398,28 @@ function hiddenDecision(
   };
 }
 
+/** True when `content` holds a `ui_show` tool call (a card shown to the operator). */
+export function hasUiShowToolCall(content: unknown): boolean {
+  if (!Array.isArray(content)) {
+    return false;
+  }
+  for (const block of content) {
+    const record = asRecord(block);
+    if (!record || typeof record.type !== "string" || !TOOL_CALL_BLOCK_TYPES.has(record.type.toLowerCase())) {
+      continue;
+    }
+    const name = typeof record.name === "string" ? record.name.trim().replace(/^oc_/, "") : "";
+    if (name === UI_SHOW_TOOL_NAME) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Decide whether a transcript or appended message produces text the person
- * would actually see in the chat, what preview text it yields, and whether it
- * should update unread state.
+ * Decide whether a transcript or appended message produces text or a card the
+ * person would actually see in the chat, what preview text it yields, and
+ * whether it should update unread state.
  */
 export function evaluateVisibleIndexMessage(params: VisibleIndexMessageInput): VisibleIndexMessageDecision {
   const record = asRecord(params.message);
@@ -403,9 +429,6 @@ export function evaluateVisibleIndexMessage(params: VisibleIndexMessageInput): V
     typeof params.textOverride === "string" ? params.textOverride : extractTranscriptMessageText(record?.content);
   const rawText = previewTextWithoutForgedMarkers(params.message, rawCandidate);
 
-  if (!rawText.trim()) {
-    return hiddenDecision(role, rawText, "empty");
-  }
   if (normalizedRole === "system") {
     return hiddenDecision(role, rawText, "system_role");
   }
@@ -428,13 +451,17 @@ export function evaluateVisibleIndexMessage(params: VisibleIndexMessageInput): V
   if (normalizedRole === "user" && provenance?.kind === "inter_session" && rawText.trim() === A2A_ANNOUNCE_STEP_TEXT) {
     return hiddenDecision(role, rawText, "a2a_announce_nudge");
   }
-  if (isSyntheticRuntimePreviewText(rawText)) {
+
+  const hasVisibleCard = normalizedRole === "assistant" && hasUiShowToolCall(record?.content);
+  if (!rawText.trim() && !hasVisibleCard) {
+    return hiddenDecision(role, rawText, "empty");
+  }
+  if (rawText.trim() && isSyntheticRuntimePreviewText(rawText) && !hasVisibleCard) {
     return hiddenDecision(role, rawText, "synthetic_marker");
   }
 
   // Team-chat records follow the chat's effective `team_chat_display` setting:
-  // `hide` never counts and never updates preview text; `compact` and `show`
-  // count only when the remaining text is actually visible to the operator.
+  // only `hide` suppresses unread and previews; `compact` counts like `show`.
   if (isTeamChatDisplayMessage(params.message, rawText)) {
     const mode = params.resolveTeamChatDisplay ? params.resolveTeamChatDisplay() : DEFAULT_TEAM_CHAT_DISPLAY;
     if (mode === "hide") {
@@ -442,8 +469,8 @@ export function evaluateVisibleIndexMessage(params: VisibleIndexMessageInput): V
     }
   }
 
-  const visibleText = extractVisibleTextForRole(rawText, role);
-  if (!visibleText) {
+  const visibleText = rawText.trim() ? extractVisibleTextForRole(rawText, role) : "";
+  if (!visibleText && !hasVisibleCard) {
     const isSilent = normalizedRole === "assistant" && isSilentAfterMarkers(rawText);
     return hiddenDecision(role, rawText, isSilent ? "silent_token" : "empty");
   }

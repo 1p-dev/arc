@@ -650,9 +650,15 @@ export function sessionIndexOnMessage(params: {
    *  the current state; true increments the unattended-item count; false
    *  keeps a thread with an active webchat viewer read and resets the count. */
   unread?: boolean;
+  /** True when an assistant turn has a visible surface without prose (for
+   *  example a `ui_show` card with empty or notes-only text): updates unread
+   *  and messageCount without overwriting `firstText` / `lastText`. */
+  unreadWithoutPreview?: boolean;
 }): SessionIndexMessageResult {
   const { sessionKey, text } = params;
-  if (!sessionKey || !text.trim()) {
+  const allowUnreadWithoutPreview =
+    !params.internal && params.unreadWithoutPreview === true && params.unread !== undefined;
+  if (!sessionKey || (!text.trim() && !allowUnreadWithoutPreview)) {
     return NO_MESSAGE_RESULT;
   }
 
@@ -674,8 +680,42 @@ export function sessionIndexOnMessage(params: {
   // text that collapses to empty after stripping hidden markers are not
   // visible conversation: bump the counters but leave firstText/lastText/title
   // and unread state untouched, however many messages later real text arrives.
+  // An explicit `unreadWithoutPreview` assistant item (such as a `ui_show`
+  // card with no prose) still updates unread state without touching previews.
   const visibleText = params.internal ? "" : extractVisibleTextForRole(text, params.role);
   if (params.internal || !visibleText) {
+    if (allowUnreadWithoutPreview) {
+      const existing = db
+        .prepare("SELECT leadKey, rootKey, depth, chatKind FROM session_index WHERE sessionKey = ?")
+        .get(...sqlParams(sessionKey)) as
+        | { leadKey: unknown; rootKey: unknown; depth: number | null; chatKind: string | null }
+        | undefined;
+      const existingLeadKey = existing?.leadKey != null ? textFromUnknown(existing.leadKey) : null;
+      const unreadEligible = isUnreadEligibleSession({
+        sessionKey,
+        depth: existing?.depth ?? 0,
+        leadKey: existingLeadKey,
+        chatKind: existing?.chatKind ?? null,
+      });
+      const effectiveUnread = params.unread === true && !unreadEligible ? undefined : params.unread;
+      const unread = effectiveUnread === undefined ? null : effectiveUnread ? 1 : 0;
+      db.prepare(
+        `UPDATE session_index SET
+           messageCount = messageCount + 1,
+           unread       = COALESCE(?, unread),
+           unreadAgentCount = CASE ?
+             WHEN 1 THEN unreadAgentCount + 1
+             WHEN 0 THEN 0
+             ELSE unreadAgentCount END,
+           updatedAt    = ?
+         WHERE sessionKey = ?`,
+      ).run(...sqlParams(unread, unread, ts, sessionKey));
+      return {
+        titleCandidate: null,
+        leadKey: existingLeadKey,
+        rootKey: existing?.rootKey != null ? textFromUnknown(existing.rootKey) : null,
+      };
+    }
     db.prepare(`UPDATE session_index SET messageCount = messageCount + 1, updatedAt = ? WHERE sessionKey = ?`).run(
       ...sqlParams(ts, sessionKey),
     );

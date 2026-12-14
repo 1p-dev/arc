@@ -333,4 +333,85 @@ describe("T-1214 visible-text unread and preview rules in session-index-message"
       detachSurface(chat, "webchat", "tab-1");
     }
   });
+
+  it("marks unread for ui_show card turns with empty or notes-only text without overwriting lastText", () => {
+    const chat = "agent:main:aa:ui-show-card-1";
+    sessionIndexOnStart({ sessionKey: chat, sessionId: "s-card-1", agentId: "main" });
+
+    // Seed with a user message so lastText is known and unread starts at 0.
+    indexTranscriptMessage({
+      sessionKey: chat,
+      agentId: "main",
+      message: { role: "user", content: "Please show me the options." },
+      logger: silentLogger,
+      source: "test",
+    });
+    expect(sessionIndexGet(chat)).toMatchObject({
+      unread: false,
+      unreadAgentCount: 0,
+      lastText: "Please show me the options.",
+    });
+
+    // 1. Plain empty-text + ui_show toolCall (red at base e6fcdddd48: base returned early with unread=false).
+    indexTranscriptMessage({
+      sessionKey: chat,
+      agentId: "main",
+      message: {
+        role: "assistant",
+        content: [{ type: "toolCall", name: "ui_show", arguments: { title: "Pick an option" } }],
+      },
+      logger: silentLogger,
+      source: "test",
+    });
+    expect(sessionIndexGet(chat)).toMatchObject({
+      unread: true,
+      unreadAgentCount: 1,
+      lastText: "Please show me the options.",
+    });
+
+    // 2. Notes-only text + ui_show toolCall followed by NO_REPLY (red at base on lastText and at 41ad5540f4 on unread).
+    indexTranscriptMessage({
+      sessionKey: chat,
+      agentId: "main",
+      message: {
+        role: "assistant",
+        content: [
+          { type: "text", text: "[*] Building confirmation card" },
+          { type: "toolCall", name: "ui_show", arguments: { title: "Confirm deploy" } },
+        ],
+      },
+      logger: silentLogger,
+      source: "test",
+    });
+    indexTranscriptMessage({
+      sessionKey: chat,
+      agentId: "main",
+      message: { role: "assistant", content: [{ type: "text", text: "NO_REPLY" }] },
+      logger: silentLogger,
+      source: "test",
+    });
+    expect(sessionIndexGet(chat)).toMatchObject({
+      unread: true,
+      unreadAgentCount: 2,
+      lastText: "Please show me the options.",
+    });
+
+    // 3. Worker session with ui_show stays read.
+    const workerChat = "agent:arc-coder:acp:worker-card-1";
+    sessionIndexOnStart({ sessionKey: workerChat, sessionId: "s-worker-card", agentId: "arc-coder" });
+    indexTranscriptMessage({
+      sessionKey: workerChat,
+      agentId: "arc-coder",
+      message: {
+        role: "assistant",
+        content: [{ type: "toolCall", name: "ui_show", arguments: { title: "Worker card" } }],
+      },
+      logger: silentLogger,
+      source: "test",
+    });
+    expect(sessionIndexGet(workerChat)).toMatchObject({
+      unread: false,
+      unreadAgentCount: 0,
+    });
+  });
 });

@@ -61,7 +61,8 @@ export function indexTranscriptMessage(params: {
     agentId,
     message: params.message,
   });
-  if (!visibility.rawText.trim()) {
+  const unreadWithoutPreview = !visibility.hidden && !visibility.visibleText && visibility.unread !== undefined;
+  if (!visibility.rawText.trim() && !unreadWithoutPreview) {
     return;
   }
   try {
@@ -72,6 +73,7 @@ export function indexTranscriptMessage(params: {
       agentId,
       internal: visibility.hidden,
       unread: visibility.unread,
+      ...(unreadWithoutPreview ? { unreadWithoutPreview: true } : {}),
     });
     // Lineage on the event, as on session_start: it is what lets the team
     // view ignore every unrelated chat's messages and still catch a helper

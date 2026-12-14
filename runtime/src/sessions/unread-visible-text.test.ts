@@ -4,6 +4,7 @@ import {
   effectiveTeamChatDisplayMode,
   evaluateVisibleIndexMessage,
   extractVisibleTextForRole,
+  hasUiShowToolCall,
   isSilentControlToken,
   isTeamChatDisplayMessage,
   stripInvisibleAssistantMarkers,
@@ -362,5 +363,70 @@ describe("unread-visible-text pure rules (T-1214)", () => {
         operatorDisplay: "hide",
       }),
     ).toBe("show");
+  });
+
+  it("treats ui_show card turns as visible for unread even with empty or notes-only text", () => {
+    const emptyTextCard = {
+      role: "assistant",
+      content: [{ type: "toolCall", name: "ui_show", arguments: { title: "Approve deploy" } }],
+    };
+    const notesOnlyCard = {
+      role: "assistant",
+      content: [
+        { type: "text", text: "[*] Preparing confirmation card" },
+        { type: "toolCall", name: "ui_show", arguments: { title: "Approve deploy" } },
+      ],
+    };
+    const prefixedCard = {
+      role: "assistant",
+      content: [{ type: "tool_use", name: "oc_ui_show", input: { title: "Choose option" } }],
+    };
+
+    expect(hasUiShowToolCall(emptyTextCard.content)).toBe(true);
+    expect(hasUiShowToolCall(notesOnlyCard.content)).toBe(true);
+    expect(hasUiShowToolCall(prefixedCard.content)).toBe(true);
+    expect(hasUiShowToolCall([{ type: "toolCall", name: "exec", arguments: {} }])).toBe(false);
+
+    for (const [label, message] of [
+      ["empty text + ui_show", emptyTextCard],
+      ["notes-only text + ui_show", notesOnlyCard],
+      ["oc_ui_show tool_use", prefixedCard],
+    ] as const) {
+      expect(
+        evaluateVisibleIndexMessage({
+          sessionKey: OP_CHAT,
+          message,
+          hasReadingSurface: () => false,
+        }),
+        `${label} unwatched`,
+      ).toMatchObject({ hidden: false, visibleText: "", unread: true });
+
+      expect(
+        evaluateVisibleIndexMessage({
+          sessionKey: OP_CHAT,
+          message,
+          hasReadingSurface: () => true,
+        }),
+        `${label} watched`,
+      ).toMatchObject({ hidden: false, visibleText: "", unread: false });
+    }
+
+    // Hidden internal assistant turns stay hidden even if they carry ui_show.
+    expect(
+      evaluateVisibleIndexMessage({
+        sessionKey: OP_CHAT,
+        message: { ...emptyTextCard, playerOneDisplay: { hidden: true, reason: "internal-system-entry-turn" } },
+        hasReadingSurface: () => false,
+      }),
+    ).toMatchObject({ hidden: true, visibleText: "", unread: undefined, hiddenReason: "assistant_hidden" });
+
+    // Worker sessions still never become unread on ui_show.
+    expect(
+      evaluateVisibleIndexMessage({
+        sessionKey: "agent:arc-coder:acp:worker-1",
+        message: emptyTextCard,
+        hasReadingSurface: () => false,
+      }),
+    ).toMatchObject({ hidden: false, visibleText: "", unread: undefined });
   });
 });
