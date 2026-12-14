@@ -23,7 +23,7 @@ DEPLOY_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/.." && pwd)"
 DIND_IMAGE="${DIND_IMAGE:-docker:27-dind}"
 DIND_CONTAINER="arc-installer-dind-$$"
 DIND_VOLUME="arc-installer-dind-var-$$"
-BASE_ALPINE="${BASE_ALPINE:-alpine:3.21}"
+BASE_ALPINE="${BASE_ALPINE:-alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab}"
 
 run_outer_dind() {
   local repo_root
@@ -193,6 +193,7 @@ services:
     environment:
       STANDIN_PORT: "18789"
       STANDIN_ROLE: "gateway"
+      PLAYER_ONE_SEED_PASSWORD: "${PLAYER_ONE_SEED_PASSWORD:?missing password}" # secret-scan-ok: env interpolation only
     volumes:
       - player-one-home:/home/node/.1p
       - player-one-state:/data/state
@@ -442,7 +443,7 @@ EOF
   filtered_path="${dabs_bin}"
 
   # shellcheck disable=SC2016
-  printf 'dind-test-pass$1\n' > "${work}/pw.txt"
+  printf "p'w\$x #1\n" > "${work}/pw.txt"
   PATH="$filtered_path" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
     bash -s -- \
       --non-interactive --install-docker \
@@ -454,6 +455,11 @@ EOF
       --url "http://127.0.0.1:18080" \
       --port 18080 \
       --with-fold --no-voice < "${DEPLOY_DIR}/install.sh"
+
+  # Verify Compose parsed .env double-quoted password containing single quote, '$', and space literally.
+  local parsed_pw
+  parsed_pw="$(docker exec arc-gateway-1 printenv PLAYER_ONE_SEED_PASSWORD)"
+  [[ "$parsed_pw" == "p'w\$x #1" ]] || { echo "FATAL: Compose misparsed password (got: $parsed_pw)" >&2; exit 1; }
 
   echo "=== [DinD 4/6] Re-run piped install.sh with Docker present (idempotency check) ==="
   local env_hash_before env_hash_after

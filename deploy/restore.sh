@@ -28,6 +28,19 @@ MSG_MISSING_FOLD_PAIR_REFUSED_FMT='Refusing to restore %s: missing paired Fold v
 Both fold-data and qdrant-data must be restored together from the same backup.
 Your running Arc installation was not changed.'
 
+MSG_UNKNOWN_VOLUME_REFUSED_FMT='Refusing to restore %s: manifest lists unsupported volume "%s".
+Only the known Arc and Fold volumes may be restored. Your running Arc installation was not changed.'
+
+MSG_ARCHIVE_TEST_FAILED_FMT='Refusing to restore %s: archive "%s" failed integrity test.
+Your running Arc installation and volumes were not changed.'
+
+MSG_RESTORE_MID_FAILURE_FMT='Restore failed partway through. Some volumes or config files may be partially restored and the stack may be stopped.
+Your backup folder was not modified: %s
+
+Re-running restore is safe once you have fixed the underlying error (for example free disk space):
+  cd %s
+  ./restore.sh %s'
+
 MSG_CONFIRM_PROMPT_FMT='Ready to restore Arc backup:
   Folder:  %s
   Taken:   %s
@@ -64,13 +77,27 @@ Inspect the logs:
 # ============================================================================
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-DEFAULT_BACKUP_HELPER_IMAGE="alpine:3.21"
+DEFAULT_BACKUP_HELPER_IMAGE="alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab"
 
 OPT_BACKUP_DIR=""
 OPT_DIR="$SCRIPT_DIR"
 OPT_YES=0
 OPT_SKIP_SMOKE=0
 OPT_DRY_RUN=0
+
+RESTORE_IN_PROGRESS=0
+RESTORE_TRAP_BACKUP_DIR=""
+RESTORE_TRAP_INSTALL_DIR=""
+
+on_exit() {
+  local rc=$?
+  if (( rc != 0 && RESTORE_IN_PROGRESS == 1 )); then
+    # shellcheck disable=SC2059
+    printf '\n'"$MSG_RESTORE_MID_FAILURE_FMT"'\n' \
+      "$RESTORE_TRAP_BACKUP_DIR" "$RESTORE_TRAP_INSTALL_DIR" "$RESTORE_TRAP_BACKUP_DIR" >&2
+  fi
+}
+trap on_exit EXIT
 
 # ============================================================================
 # HELPERS
@@ -112,9 +139,12 @@ read_env_value() {
       if [[ "$key" == "$target_key" ]]; then
         if [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
           val="${val:1:${#val}-2}"
-          val="${val//\'\\\'\'/\'}"
+          val="${val//\\\'/\'}"
         elif [[ "$val" == \"*\" && ${#val} -ge 2 ]]; then
           val="${val:1:${#val}-2}"
+          val="${val//\\\"/\"}"
+          val="${val//\\\$/\$}"
+          val="${val//\\\\/\\}"
         fi
         printf '%s' "$val"
         return 0
@@ -174,6 +204,29 @@ prompt_confirm_no_default() {
 # VALIDATION
 # ============================================================================
 
+is_allowed_volume() {
+  case "$1" in
+    player-one-home|player-one-state|player-one-tools|search-indexer-data|fold-data|qdrant-data)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+resolve_live_project_name() {
+  local install_dir="$1"
+  local pname=""
+  if [[ -f "${install_dir}/.env" ]]; then
+    pname="$(read_env_value "${install_dir}/.env" "COMPOSE_PROJECT_NAME" || true)"
+  fi
+  if [[ -z "$pname" && -f "${install_dir}/docker-compose.yml" ]]; then
+    pname="$(awk '/^[[:space:]]*name:[[:space:]]*/ { sub(/^[[:space:]]*name:[[:space:]]*/, ""); sub(/[[:space:]]*(#.*)?$/, ""); print; exit }' "${install_dir}/docker-compose.yml")"
+  fi
+  printf '%s' "${pname:-arc}"
+}
+
 validate_backup() {
   local backup_dir="$1"
   # shellcheck disable=SC2059
@@ -195,6 +248,18 @@ validate_backup() {
   local volumes_csv backup_profiles
   volumes_csv="$(read_env_value "${backup_dir}/manifest.env" "VOLUMES_INCLUDED" || true)"
   backup_profiles="$(read_env_value "${backup_dir}/manifest.env" "COMPOSE_PROFILES" || true)"
+
+  # Enforce strict allowlist of known Arc/Fold volume names before any docker call.
+  local listed_vols=()
+  IFS=',' read -r -a listed_vols <<< "$volumes_csv"
+  local vname
+  for vname in "${listed_vols[@]}"; do
+    [[ -z "$vname" ]] && continue
+    if ! is_allowed_volume "$vname"; then
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_UNKNOWN_VOLUME_REFUSED_FMT" "$backup_dir" "$vname")" 1
+    fi
+  done
 
   # Enforce required Arc pair: player-one-home (keyring) + player-one-state (vault.db + SQLite DBs).
   local req_vol
@@ -305,19 +370,18 @@ main() {
   # 1. Fail-closed validation (completeness, required pairs, SHA-256 checksums).
   validate_backup "$backup_dir"
 
-  # 2. Load backup metadata.
+  # 2. Load backup metadata (project name and helper image come ONLY from the live install, never the backup).
   local backup_ver backup_ts project_name volumes_csv public_url helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
   backup_ver="$(read_env_value "${backup_dir}/manifest.env" "ARC_VERSION" || true)"
   backup_ver="${backup_ver#v}"
   backup_ts="$(read_env_value "${backup_dir}/manifest.env" "BACKUP_CREATED_AT" || echo "unknown")"
-  project_name="$(read_env_value "${backup_dir}/manifest.env" "COMPOSE_PROJECT_NAME" || echo "arc")"
-  [[ -n "$project_name" ]] || project_name="arc"
+  project_name="$(resolve_live_project_name "$install_dir")"
   volumes_csv="$(read_env_value "${backup_dir}/manifest.env" "VOLUMES_INCLUDED" || true)"
   public_url="$(read_env_value "${backup_dir}/.env" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
 
-  if [[ -f "${backup_dir}/versions.env" ]]; then
+  if [[ -f "${install_dir}/versions.env" ]]; then
     local hi
-    hi="$(read_env_value "${backup_dir}/versions.env" "BACKUP_HELPER_IMAGE" || true)"
+    hi="$(read_env_value "${install_dir}/versions.env" "BACKUP_HELPER_IMAGE" || true)"
     [[ -n "$hi" ]] && helper_image="$hi"
   fi
 
@@ -350,6 +414,26 @@ main() {
   fi
 
   docker image inspect "$helper_image" >/dev/null 2>&1 || docker pull -q "$helper_image" >/dev/null
+
+  # 4b. Pre-verify every tar.gz archive can be read cleanly BEFORE stopping the stack or wiping any volume.
+  local vol_list=()
+  IFS=',' read -r -a vol_list <<< "$volumes_csv"
+  local vol_short
+  for vol_short in "${vol_list[@]}"; do
+    [[ -z "$vol_short" ]] && continue
+    local archive_name="${vol_short}.tar.gz"
+    if ! docker run --rm \
+      -v "${backup_dir}:/src:ro" \
+      "$helper_image" \
+      tar tzf "/src/${archive_name}" >/dev/null; then
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_ARCHIVE_TEST_FAILED_FMT" "$backup_dir" "$archive_name")" 1
+    fi
+  done
+
+  RESTORE_TRAP_BACKUP_DIR="$backup_dir"
+  RESTORE_TRAP_INSTALL_DIR="$install_dir"
+  RESTORE_IN_PROGRESS=1
 
   # 5. Stop running stack cleanly (fold -> qdrant -> rest).
   if [[ -f "${install_dir}/docker-compose.yml" ]]; then
@@ -388,12 +472,9 @@ main() {
     cp "${backup_dir}/versions.env" "${install_dir}/versions.env"
   fi
 
-  # 8. Clear and extract every backed-up volume (skip fastembed-cache if ever present).
-  local vol_list=()
-  IFS=',' read -r -a vol_list <<< "$volumes_csv"
-  local vol_short
+  # 8. Clear and extract every backed-up volume.
   for vol_short in "${vol_list[@]}"; do
-    [[ -z "$vol_short" || "$vol_short" == "fastembed-cache" ]] && continue
+    [[ -z "$vol_short" ]] && continue
     local vol_full="${project_name}_${vol_short}"
     local archive_name="${vol_short}.tar.gz"
     docker volume create "$vol_full" >/dev/null
@@ -411,6 +492,8 @@ main() {
     cd "$install_dir"
     docker compose up -d
   )
+
+  RESTORE_IN_PROGRESS=0
 
   if (( OPT_SKIP_SMOKE == 0 )); then
     printf '%s\n' "$MSG_SMOKE"

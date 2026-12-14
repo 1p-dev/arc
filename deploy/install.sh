@@ -45,16 +45,19 @@ Install WSL2 and run this same command inside Ubuntu on WSL2:
   1. Open PowerShell as Administrator and run: wsl --install
   2. Restart if prompted, open Ubuntu, and run the installer command again.'
 
-MSG_DOCKER_PROMPT_LINUX='Docker is not installed.
-Install Docker Engine using Docker'\''s official script (https://get.docker.com)? [Y/n] '
+MSG_DOCKER_PROMPT_LINUX_FMT='Docker is not installed.
+Install Docker Engine using Docker'\''s official script (https://get.docker.com) and add %s to the docker group (docker group members can gain root access on this machine)? [Y/n] '
 
 MSG_DOCKER_INSTALLED_LINUX='Docker installed. You have been added to the docker group.
 This installer will use sudo for Docker during this run. Log out and back in afterwards to run docker without sudo.'
 
-MSG_DOCKER_PROMPT_WSL2='Docker is not installed inside this WSL2 distribution.
+MSG_DOCKER_INSTALLED_LINUX_NO_GROUP='Docker installed. Could not add your user to the docker group automatically.
+This installer will use sudo for Docker during this run.'
+
+MSG_DOCKER_PROMPT_WSL2_FMT='Docker is not installed inside this WSL2 distribution.
 You can either install Docker Engine directly here using Docker'\''s official Linux script (https://get.docker.com), or cancel and enable Docker Desktop'\''s WSL 2 integration on Windows.
 
-Install Docker Engine inside WSL2 now? [Y/n] '
+Install Docker Engine inside WSL2 and add %s to the docker group (docker group members can gain root access on this machine)? [Y/n] '
 
 MSG_DOCKER_PROMPT_MACOS_NO_BREW='Docker is not installed.
 On macOS, this installer sets up Homebrew (with telemetry disabled), Colima (4 CPUs, 8 GB RAM, started at login), and the Docker and Compose CLIs.
@@ -193,7 +196,7 @@ Options:
   --version <ver>           Pin Arc version (e.g. v4.1.0 or 4.1.0; never "latest")
   --dir <path>              Install directory (default: ~/arc)
   --username <name>         Initial operator username (default: admin)
-  --password <pw>           Initial operator password (or set PLAYER_ONE_SEED_PASSWORD)
+  --password <pw>           Initial operator password (visible in ps/history; prefer --password-file or PLAYER_ONE_SEED_PASSWORD)
   --password-file <path>    Read initial operator password from file
   --url <url>               Public browser URL (default: http://localhost:8080)
   --port <port>             Host HTTP port for Traefik (default: 8080)
@@ -241,9 +244,12 @@ read_env_value() {
       if [[ "$key" == "$target_key" ]]; then
         if [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
           val="${val:1:${#val}-2}"
-          val="${val//\'\\\'\'/\'}"
+          val="${val//\\\'/\'}"
         elif [[ "$val" == \"*\" && ${#val} -ge 2 ]]; then
           val="${val:1:${#val}-2}"
+          val="${val//\\\"/\"}"
+          val="${val//\\\$/\$}"
+          val="${val//\\\\/\\}"
         fi
         printf '%s' "$val"
         return 0
@@ -253,15 +259,19 @@ read_env_value() {
   return 1
 }
 
-# Format a value safely for Docker Compose .env files.
-# Single-quoting prevents Compose from interpolating literal '$' in passwords.
+# Format a value safely for compose-go's .env parser.
+# Double-quoting with \, ", and $ escaped handles single quotes, spaces, '#',
+# and literal '$' without Compose interpolation or parser errors.
 format_env_value() {
   local val="$1"
   if [[ "$val" =~ ^[A-Za-z0-9_./:@+-]*$ ]]; then
     printf '%s' "$val"
   else
-    local escaped="${val//\'/\'\\\'\'}"
-    printf "'%s'" "$escaped"
+    local escaped="$val"
+    escaped="${escaped//\\/\\\\}"
+    escaped="${escaped//\"/\\\"}"
+    escaped="${escaped//\$/\\\$}"
+    printf '"%s"' "$escaped"
   fi
 }
 
@@ -273,7 +283,7 @@ normalize_version() {
   if [[ "$raw" == "latest" || "$trimmed" == "latest" ]]; then
     die "$MSG_LATEST_REFUSED" 2
   fi
-  if [[ ! "$trimmed" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+  if [[ ! "$trimmed" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
     # shellcheck disable=SC2059
     die "$(printf "$MSG_INVALID_VERSION_FMT" "$raw")" 2
   fi
@@ -597,11 +607,27 @@ install_compose_plugin_linux() {
   fi
 }
 
+# Enforce TLS 1.2+ on HTTPS URLs while still allowing http:// or file:// overrides in tests.
+curl_fetch() {
+  local url="$1"
+  shift
+  if [[ "$url" == https://* ]]; then
+    curl --proto '=https' --tlsv1.2 -fsSL "$@" "$url"
+  else
+    curl -fsSL "$@" "$url"
+  fi
+}
+
 setup_docker_linux_or_wsl2() {
   local os="$1"
-  local prompt="$MSG_DOCKER_PROMPT_LINUX"
+  local current_user="${USER:-$(id -un)}"
+  local prompt
   if [[ "$os" == "wsl2" ]]; then
-    prompt="$MSG_DOCKER_PROMPT_WSL2"
+    # shellcheck disable=SC2059
+    prompt="$(printf "$MSG_DOCKER_PROMPT_WSL2_FMT" "$current_user")"
+  else
+    # shellcheck disable=SC2059
+    prompt="$(printf "$MSG_DOCKER_PROMPT_LINUX_FMT" "$current_user")"
   fi
 
   if (( OPT_INSTALL_DOCKER == 0 )); then
@@ -611,19 +637,19 @@ setup_docker_linux_or_wsl2() {
   fi
 
   if (( OPT_DRY_RUN == 1 )); then
-    printf '[dry-run] curl -fsSL https://get.docker.com | sudo sh\n'
+    printf '[dry-run] curl --proto '\''=https'\'' --tlsv1.2 -fsSL https://get.docker.com | sudo sh\n'
     if [[ "$os" == "wsl2" ]]; then
       printf '[dry-run] sudo systemctl enable --now docker || sudo service docker start\n'
     else
       printf '[dry-run] sudo systemctl enable --now docker\n'
     fi
-    printf '[dry-run] sudo usermod -aG docker %q\n' "${USER:-$(id -un)}"
+    printf '[dry-run] sudo usermod -aG docker %q\n' "$current_user"
     return 0
   fi
 
   local get_docker_script
   get_docker_script="${TMP_WORK_DIR}/get-docker.sh"
-  curl -fsSL https://get.docker.com -o "$get_docker_script"
+  curl_fetch "https://get.docker.com" -o "$get_docker_script"
   sudo sh "$get_docker_script"
 
   if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
@@ -632,11 +658,13 @@ setup_docker_linux_or_wsl2() {
     sudo service docker start || true
   fi
 
-  local current_user="${USER:-$(id -un)}"
   if [[ -n "$current_user" && "$current_user" != "root" ]]; then
-    sudo usermod -aG docker "$current_user" || true
     USE_SUDO_DOCKER=1
-    printf '%s\n' "$MSG_DOCKER_INSTALLED_LINUX"
+    if sudo usermod -aG docker "$current_user"; then
+      printf '%s\n' "$MSG_DOCKER_INSTALLED_LINUX"
+    else
+      printf '%s\n' "$MSG_DOCKER_INSTALLED_LINUX_NO_GROUP"
+    fi
   fi
 }
 
@@ -773,7 +801,7 @@ resolve_latest_github_release() {
   api_base="${api_base%/}"
   local api_url="${api_base}/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest"
   local json tag
-  json="$(curl -fsSL --max-time 15 -H 'Accept: application/vnd.github+json' "$api_url" 2>/dev/null || true)"
+  json="$(curl_fetch "$api_url" --max-time 15 -H 'Accept: application/vnd.github+json' 2>/dev/null || true)"
   tag="$(printf '%s' "$json" | awk -F'"' '/"tag_name"/ && !found { for (i=1; i<NF; i++) if ($i == "tag_name") { print $(i+2); found=1; break } }')"
   if [[ -z "$tag" ]]; then
     return 1
@@ -807,10 +835,14 @@ resolve_target_version() {
     printf '4.1.0'
     return 0
   fi
-  local resolved
-  if resolved="$(resolve_latest_github_release)"; then
+  local resolved rc=0
+  resolved="$(resolve_latest_github_release)" || rc=$?
+  if (( rc == 0 )); then
     printf '%s' "$resolved"
     return 0
+  fi
+  if (( rc == 2 )); then
+    exit 2
   fi
   die "$MSG_RELEASE_LOOKUP_FAILED" 1
 }
@@ -834,7 +866,7 @@ fetch_deploy_files() {
   local extract_dir="${TMP_WORK_DIR}/extract"
   mkdir -p "$extract_dir" "$install_dir"
 
-  curl -fsSL "$tarball_url" -o "$archive_file"
+  curl_fetch "$tarball_url" -o "$archive_file"
 
   local deploy_prefix
   deploy_prefix="$(tar -tzf "$archive_file" | awk -F/ '
@@ -1188,6 +1220,7 @@ main() {
       (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
       (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")
       [[ -n "$OPT_TARBALL_URL" ]] && upgrade_args+=("--tarball-url" "$OPT_TARBALL_URL")
+      cleanup
       exec "${install_dir}/upgrade.sh" "${upgrade_args[@]}"
     fi
 

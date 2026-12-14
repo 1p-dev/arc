@@ -77,7 +77,7 @@ ARC_VERSION=${ver}
 FOLD_VERSION=${fold_ver}
 QDRANT_IMAGE=qdrant/qdrant:v1.13.6
 TRAEFIK_IMAGE=traefik:v3.3.7
-BACKUP_HELPER_IMAGE=alpine:3.21
+BACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 EOF
   tar -czf "$out_tgz" -C "$stage" "arc-${ver}"
   rm -rf "$stage"
@@ -166,15 +166,27 @@ case "${1:-}" in
     shift || true
     cmd="${1:-}"
     if [[ "$cmd" == "du" ]]; then
-      echo "64 /src"
+      echo "${STUB_DU_KB:-64} /src"
       exit 0
     elif [[ "$cmd" == "tar" && "${2:-}" == "czf" ]]; then
       archive_path="$3"
-      archive_name="$(basename "$archive_path")"
-      tar -czf "${dst_dir}/${archive_name}" -C "${STATE}/volumes/${src_vol}" .
+      if [[ "$archive_path" == "-" ]]; then
+        tar -czf - -C "${STATE}/volumes/${src_vol}" .
+      else
+        archive_name="$(basename "$archive_path")"
+        tar -czf "${dst_dir}/${archive_name}" -C "${STATE}/volumes/${src_vol}" .
+      fi
       exit 0
+    elif [[ "$cmd" == "tar" && "${2:-}" == "tzf" ]]; then
+      archive_name="$(basename "$3")"
+      tar -tzf "${src_dir}/${archive_name}" >/dev/null
+      exit $?
     elif [[ "$cmd" == "sh" && "${2:-}" == "-c" ]]; then
       archive_name="${5:-}"
+      if [[ -n "${STUB_FAIL_EXTRACT_ARCHIVE:-}" && "$archive_name" == "$STUB_FAIL_EXTRACT_ARCHIVE" ]]; then
+        echo "tar: short read" >&2
+        exit 2
+      fi
       rm -rf "${STATE}/volumes/${dst_vol:?}"/*
       tar -xzf "${src_dir}/${archive_name}" -C "${STATE}/volumes/${dst_vol}"
       exit 0
@@ -342,7 +354,7 @@ cp "${WORK_ROOT}/tmpl-bin/docker" "${WORK_ROOT}/docker-stub-template"
 INSTALL_DIR="${WORK_ROOT}/inst-1"
 PW_FILE="${WORK_ROOT}/pw.txt"
 # shellcheck disable=SC2016
-printf 's3cr$t pass! #1\n' > "$PW_FILE"
+printf "p'w\$x #1\n" > "$PW_FILE"
 
 # Construct PATH without real docker so docker appears absent initially
 CLEAN_PATH="${DABS_BIN}:/usr/bin:/bin"
@@ -367,7 +379,8 @@ assert_contains "$env_text" "FOLD_VERSION=0.6.3" ".env pins FOLD_VERSION from ve
 assert_not_contains "$env_text" "FOLD_IMAGE=" ".env leaves FOLD_IMAGE unset by default"
 assert_contains "$env_text" "PLAYER_ONE_SEED_USERNAME=alice" ".env writes username"
 assert_contains "$env_text" "PLAYER_ONE_PUBLIC_URL=https://arc.example.com" ".env strips trailing slash from URL"
-assert_contains "$env_text" "PLAYER_ONE_SEED_PASSWORD='s3cr\$t pass! #1'" ".env safely single-quotes password containing dollar sign and spaces"
+# shellcheck disable=SC2016
+assert_contains "$env_text" 'PLAYER_ONE_SEED_PASSWORD="p'\''w\$x #1"' ".env safely double-quotes password containing single quote, dollar sign, and spaces"
 
 # Verify idempotency: re-running install.sh never overwrites .env
 orig_env_hash="$(sha256sum "${INSTALL_DIR}/.env" | awk '{print $1}')"
@@ -598,7 +611,7 @@ mkdir -p "${FAIL_STAGE}/arc-4.2.0/deploy"
 cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${FAIL_STAGE}/arc-4.2.0/deploy/"
 printf '#!/usr/bin/env bash\nexit 1\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
 chmod +x "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
-printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.3.7\nBACKUP_HELPER_IMAGE=alpine:3.21\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/versions.env"
+printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.3.7\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/versions.env"
 tar -czf "$TGZ_420_FAIL" -C "$FAIL_STAGE" "arc-4.2.0"
 
 set +e
@@ -841,6 +854,167 @@ if command -v script >/dev/null 2>&1; then
   assert_contains "$(cat "${PIPED_TTY_DIR}/.env")" "PLAYER_ONE_SEED_PASSWORD=tty-secret-99" "piped TTY install captures hidden password from /dev/tty"
 else
   fail "script command not available to test piped TTY install"
+fi
+
+# ============================================================================
+# 7. Security review regressions (P1-P4, P6-P9)
+# ============================================================================
+
+echo "=== 7. Security review regressions (P1-P4, P6-P9) ==="
+
+# 7a. P1: Disk-space guard (10 TB reported by du) aborts BEFORE stopping any container
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  STUB_DU_KB=10737418240 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/bkp-diskfull" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "P1: disk-space guard returns non-zero when volumes exceed free space"
+assert_contains "$out" "Insufficient free disk space" "P1: disk-space guard prints clear error"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "stop" "P1: disk-space guard aborts before any compose stop"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.1.0" "P1: disk-space guard leaves ARC_VERSION untouched"
+
+# 7b. P2: Streamed tar backup archives are user-owned 0600 (no /dst container bind mount)
+assert_eq "$(stat -c '%a' "${BACKUP_DIR}/player-one-home.tar.gz")" "600" "P2: player-one-home.tar.gz has mode 600"
+assert_eq "$(stat -c '%u' "${BACKUP_DIR}/player-one-home.tar.gz")" "$(id -u)" "P2: player-one-home.tar.gz is owned by host user"
+
+# 7c. P3a: Pre-check catches corrupt tar.gz BEFORE stopping or wiping live stack
+BAD_TAR="${WORK_ROOT}/bad-tar-archive"
+cp -a "$BACKUP_DIR" "$BAD_TAR"
+printf 'not-a-valid-gzip-archive\n' > "${BAD_TAR}/fold-data.tar.gz"
+(cd "$BAD_TAR" && sha256sum player-one-home.tar.gz player-one-state.tar.gz fold-data.tar.gz qdrant-data.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_TAR" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "P3: restore pre-check refuses corrupt tar archive"
+assert_contains "$out" 'archive "fold-data.tar.gz" failed integrity test' "P3: corrupt archive message printed"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "stop" "P3: corrupt archive fails before stopping live stack"
+
+# 7d. P3b: Mid-restore extraction failure prints clear recovery guidance via EXIT trap
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" STUB_FAIL_EXTRACT_ARCHIVE="fold-data.tar.gz" \
+  "${INSTALL_DIR}/restore.sh" "$BACKUP_DIR" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "P3: mid-restore extraction failure exits non-zero"
+assert_contains "$out" "Restore failed partway through." "P3: EXIT trap prints partial-state warning"
+assert_contains "$out" "./restore.sh ${BACKUP_DIR}" "P3: EXIT trap prints safe re-run command"
+
+# 7e. P4a: Crafted manifest with unknown volume name is refused BEFORE any docker call
+BAD_VOL="${WORK_ROOT}/bad-manifest-vol"
+cp -a "$BACKUP_DIR" "$BAD_VOL"
+cp "${BAD_VOL}/player-one-state.tar.gz" "${BAD_VOL}/db.tar.gz"
+sed -i 's/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=victim/' "${BAD_VOL}/manifest.env"
+sed -i 's/^VOLUMES_INCLUDED=.*/VOLUMES_INCLUDED=player-one-home,player-one-state,fold-data,qdrant-data,db/' "${BAD_VOL}/manifest.env"
+(cd "$BAD_VOL" && sha256sum player-one-home.tar.gz player-one-state.tar.gz fold-data.tar.gz qdrant-data.tar.gz db.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_VOL" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "P4: restore refuses manifest with unsupported volume name"
+assert_contains "$out" 'unsupported volume "db"' "P4: unsupported volume message"
+assert_eq "$(cat "${UPG_STATE}/docker.log")" "" "P4: unsupported volume refused before any docker call"
+
+# 7f. P4b: Crafted manifest COMPOSE_PROJECT_NAME=victim and evil BACKUP_HELPER_IMAGE in backup are ignored
+CRAFTED_VICTIM="${WORK_ROOT}/crafted-victim-proj"
+cp -a "$BACKUP_DIR" "$CRAFTED_VICTIM"
+sed -i 's/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=victim/' "${CRAFTED_VICTIM}/manifest.env"
+sed -i 's|^BACKUP_HELPER_IMAGE=.*|BACKUP_HELPER_IMAGE=evil.example.com/pwn:latest|' "${CRAFTED_VICTIM}/versions.env"
+(cd "$CRAFTED_VICTIM" && sha256sum player-one-home.tar.gz player-one-state.tar.gz fold-data.tar.gz qdrant-data.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+: > "${UPG_STATE}/docker.log"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$CRAFTED_VICTIM" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete." "P4: restore ignores backup project name and helper image"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "victim_" "P4: restore never targets backup manifest COMPOSE_PROJECT_NAME"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "evil.example.com/pwn" "P4: restore never runs backup BACKUP_HELPER_IMAGE"
+
+# 7g. P6: docker-compose.override.yml modifying fold service refuses backup BEFORE stopping containers
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+cat > "${INSTALL_DIR}/docker-compose.override.yml" <<'OVR'
+services:
+  fold:
+    volumes:
+      - /mnt/custom:/data/attachments
+OVR
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+rm -f "${INSTALL_DIR}/docker-compose.override.yml"
+assert_eq "$rc" "1" "P6: docker-compose.override.yml touching fold refuses backup"
+assert_contains "$out" "docker-compose.override.yml modifies the fold or qdrant service" "P6: override refusal message"
+assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "stop" "P6: override refusal happens before stopping containers"
+
+# 7h. P8: Failed usermod does NOT claim user was added to docker group
+DABS_NOGRP_BIN="${WORK_ROOT}/dabs-nogrp-bin"
+DABS_NOGRP_STATE="${WORK_ROOT}/dabs-nogrp-state"
+mkdir -p "$DABS_NOGRP_BIN" "$DABS_NOGRP_STATE"
+cp "${DABS_BIN}/curl" "${DABS_NOGRP_BIN}/curl"
+make_docker_stub "${WORK_ROOT}/tmpl-nogrp" "$DABS_NOGRP_STATE"
+cat > "${DABS_NOGRP_BIN}/sudo" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "sh" && "\$2" == *get-docker.sh ]]; then
+  cp "${WORK_ROOT}/tmpl-nogrp/docker" "${DABS_NOGRP_BIN}/docker"
+  chmod +x "${DABS_NOGRP_BIN}/docker"
+  exit 0
+fi
+if [[ "\$1" == "usermod" ]]; then
+  exit 1
+fi
+if [[ "\$1" == "docker" ]]; then
+  shift
+  exec "${DABS_NOGRP_BIN}/docker" "\$@"
+fi
+exit 0
+EOF
+chmod +x "${DABS_NOGRP_BIN}/sudo"
+out="$(PATH="${DABS_NOGRP_BIN}:/usr/bin:/bin" STUB_DOCKER_STATE="$DABS_NOGRP_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --install-docker --skip-smoke --no-fold --no-voice \
+    --dir "${WORK_ROOT}/inst-nogrp" --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" 2>&1)"
+assert_not_contains "$out" "You have been added to the docker group" "P8: failed usermod does not claim user was added"
+assert_contains "$out" "Could not add your user to the docker group automatically" "P8: failed usermod prints honest fallback"
+
+# 7i. P9a: Hostile version strings refused (via --version AND via mocked API tag_name), including 4.1.0.1
+for bad_ver in 'v1.2.3/../x' '1.2.3;id' '1.2.3 x' '4.1.0.1'; do
+  set +e
+  out="$("${DEPLOY_DIR}/install.sh" --version "$bad_ver" --dry-run 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "P9: install.sh --version refuses hostile version (${bad_ver})"
+
+  printf '{"tag_name": "%s"}\n' "$bad_ver" > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+  set +e
+  out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" --non-interactive --dir "${WORK_ROOT}/inst-badapi" \
+      --api-base-url "$MOCK_BASE" --release-base-url "$MOCK_BASE" --password-file "$PW_FILE" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "2" "P9: install.sh refuses hostile API tag_name (${bad_ver})"
+done
+printf '{"tag_name": "v4.1.0"}\n' > "${MOCK_WWW}/repos/1p-dev/arc/releases/latest"
+
+# 7j. P9b: upgrade.sh with no TTY and neither --backup nor --no-backup defaults to taking a backup
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+NOTTY_BKP_PARENT="${WORK_ROOT}/bkp-notty-default"
+out="$(setsid -w env PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --backup-dir "$NOTTY_BKP_PARENT" --skip-smoke --tarball-url "file://${TGZ_420}" </dev/null 2>&1)"
+assert_contains "$out" "Backup complete:" "P9: non-TTY upgrade without flag defaults to taking backup"
+assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "P9: non-TTY default-backup upgrade succeeds"
+if [[ -n "$(find "$NOTTY_BKP_PARENT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)" ]]; then
+  pass "P9: non-TTY default backup folder created"
+else
+  fail "P9: non-TTY default backup folder missing"
 fi
 
 echo

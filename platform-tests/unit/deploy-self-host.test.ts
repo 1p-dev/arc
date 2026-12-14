@@ -142,7 +142,7 @@ describe("one-line installer, upgrade, and restore scripts", () => {
     expect(versions).not.toMatch(/^FOLD_IMAGE=/mu);
     expect(versions).toMatch(/^QDRANT_IMAGE=qdrant\/qdrant:v\d+\.\d+\.\d+/mu);
     expect(versions).toMatch(/^TRAEFIK_IMAGE=traefik:v\d+\.\d+\.\d+/mu);
-    expect(versions).toMatch(/^BACKUP_HELPER_IMAGE=alpine:\d+\.\d+/mu);
+    expect(versions).toMatch(/^BACKUP_HELPER_IMAGE=alpine:\d+\.\d+@sha256:[0-9a-f]{64}$/mu);
   });
 
   it("leads root README with the one-line installer and keeps manual steps in deploy/README.md", () => {
