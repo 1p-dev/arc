@@ -48,10 +48,38 @@ type MachineFreshnessState = {
   renewedAt?: number;
 };
 
+type MachineLimitHitState = {
+  /** UTC day (`YYYY-MM-DD`) for `count`. */
+  day: string;
+  count: number;
+  lastHitAt: number;
+};
+
 const machineFreshness = new Map<string, MachineFreshnessState>();
+const machineLimitHits = new Map<string, MachineLimitHitState>();
 
 function machineKey(provider: string, nodeId: string): string {
   return `${provider.trim().toLowerCase()}:${nodeId.trim()}`;
+}
+
+function limitHitKey(provider: string, nodeId: string, storeId?: string): string {
+  const base = machineKey(provider, nodeId);
+  const store = storeId?.trim().toLowerCase();
+  return store ? `${base}:${store}` : base;
+}
+
+function utcDayOf(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function bumpLimitHit(key: string, now: number): void {
+  const day = utcDayOf(now);
+  const current = machineLimitHits.get(key);
+  if (current && current.day === day) {
+    machineLimitHits.set(key, { day, count: current.count + 1, lastHitAt: now });
+  } else {
+    machineLimitHits.set(key, { day, count: 1, lastHitAt: now });
+  }
 }
 
 /**
@@ -61,6 +89,7 @@ function machineKey(provider: string, nodeId: string): string {
 export function recordMachineQuotaExhausted(params: {
   provider?: string;
   nodeId: string;
+  storeId?: string;
   until: number;
   now?: number;
 }): { shouldNotifyAssigner: boolean } {
@@ -75,7 +104,36 @@ export function recordMachineQuotaExhausted(params: {
     reportedOutageUntil: params.until,
     lastOutageAt: now,
   });
+  bumpLimitHit(limitHitKey(provider, params.nodeId), now);
+  if (params.storeId?.trim()) {
+    bumpLimitHit(limitHitKey(provider, params.nodeId, params.storeId), now);
+  }
   return { shouldNotifyAssigner: !alreadyReported };
+}
+
+/**
+ * Read today's (UTC) reactive limit-hit count and last hit timestamp for a machine sign-in store.
+ * Falls back to the node-wide counter when no store-specific hit has been recorded (except for
+ * shared desktop stores, which coders do not run on).
+ */
+export function getMachineLimitHits(
+  provider: string,
+  nodeId: string,
+  storeId?: string,
+  now: number = Date.now(),
+): { limitHitsToday: number; lastLimitHitAt?: number } {
+  const day = utcDayOf(now);
+  const normalizedStore = storeId?.trim().toLowerCase();
+  const storeEntry = normalizedStore ? machineLimitHits.get(limitHitKey(provider, nodeId, normalizedStore)) : undefined;
+  const fallbackEntry = normalizedStore === "desktop" ? undefined : machineLimitHits.get(limitHitKey(provider, nodeId));
+  const entry = storeEntry ?? fallbackEntry;
+  if (!entry) {
+    return { limitHitsToday: 0 };
+  }
+  return {
+    limitHitsToday: entry.day === day ? entry.count : 0,
+    lastLimitHitAt: entry.lastHitAt,
+  };
 }
 
 /**
@@ -117,6 +175,7 @@ export function isSessionStaleOnMachine(params: {
 /** Reset in-memory machine freshness tracking (unit tests only). */
 export function resetMachineFreshnessForTests(): void {
   machineFreshness.clear();
+  machineLimitHits.clear();
 }
 
 /** Read the explicit default Sidekick machine `nodeId` configured for a Mode 2 harness, if any. */

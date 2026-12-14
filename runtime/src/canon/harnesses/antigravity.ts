@@ -206,6 +206,40 @@ export const ANTIGRAVITY_HARNESS = {
   home: ".gemini/antigravity-cli",
   // Its account is the sign-in on the agent's computer, `google-antigravity:<nodeId>`, which holds no secret.
   login: { kind: "own-sign-in-on-machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER },
+  signInProbe: {
+    statusArgs: ["login", "--status"],
+    reauthArgs: ["login"],
+    stores: {
+      posix: [
+        {
+          storeId: "default",
+          storeKind: "default-posix",
+          isolated: true,
+          reauthAllowed: true,
+          label: "Isolated store",
+          env: {},
+        },
+      ],
+      windows: [
+        {
+          storeId: "file",
+          storeKind: "isolated-file",
+          isolated: true,
+          reauthAllowed: true,
+          label: "Isolated store",
+          env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+        },
+        {
+          storeId: "desktop",
+          storeKind: "desktop-shared",
+          isolated: false,
+          reauthAllowed: false,
+          label: "Desktop app (not used by coders)",
+          env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "" },
+        },
+      ],
+    },
+  },
   // No provider: its models are the ones its own sign-in serves, listed by its session.
   routingProfile: "antigravity",
   models: {

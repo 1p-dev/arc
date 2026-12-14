@@ -1,0 +1,440 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AcpChannel, AcpLaunch } from "../../acp/harness-client/transport.js";
+import type { AgentHarnessRow } from "../../agents/agent-harness/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { GOOGLE_ANTIGRAVITY_PROVIDER, MACHINE_SIGN_IN_METADATA } from "../../canon/machine-sign-in.js";
+import type { MachineRecord } from "../../machines/types.js";
+import type { NodeListNode } from "../../shared/node-list-types.js";
+import { projectScopeOf } from "../method-project-scope.js";
+import { authorizeOperatorScopesForMethod, isAdminOnlyMethod, isReadMethod } from "../method-scopes.js";
+import { harnessesHandlers } from "../server-methods/harnesses.js";
+import type { GatewayClient } from "../server-methods/types.js";
+import { getMachineLimitHits, recordMachineQuotaExhausted, resetMachineFreshnessForTests } from "./machine-sessions.js";
+import {
+  clearSignInProbeCache,
+  listHarnessMachineSignIns,
+  parseAgyLoginStatus,
+  refreshHarnessMachineSignIns,
+} from "./machine-sign-in-probe.js";
+import {
+  clearActiveReauthsForTests,
+  isHarnessMachineReauthInProgress,
+  startHarnessMachineSignInReauth,
+} from "./machine-sign-in-reauth.js";
+
+const NOW = Date.UTC(2026, 11, 14, 15, 0, 0);
+
+const AGENT_CLIENT: GatewayClient = {
+  connect: {
+    client: {
+      id: "gateway-client",
+      displayName: "agent-tool",
+      mode: "backend",
+      version: "1.0.0",
+      platform: "node",
+    },
+  } as GatewayClient["connect"],
+  connId: "conn-agent",
+  clientIp: "127.0.0.1",
+};
+
+const MACHINES: MachineRecord[] = [
+  { name: "dev-wsl", kind: "sidekick", nodeId: "node-wsl", setup: [], notes: "" },
+  { name: "dev-win", kind: "sidekick", nodeId: "node-win", setup: [], notes: "" },
+  {
+    name: "build-ssh",
+    kind: "ssh",
+    address: { host: "b.example.test", port: 22, user: "u", keyRef: "vault:k" },
+    setup: [],
+    notes: "",
+  },
+];
+
+const HARNESSES: AgentHarnessRow[] = [
+  {
+    agentId: "agy-wsl",
+    harness: "antigravity",
+    machine: "dev-wsl",
+    reach: "computer",
+    readOnly: false,
+    model: null,
+    models: [],
+    effort: null,
+    mcpServers: [],
+    routingProfile: null,
+    modelSetBy: null,
+  },
+  {
+    agentId: "agy-win",
+    harness: "antigravity",
+    machine: "dev-win",
+    reach: "computer",
+    readOnly: false,
+    model: null,
+    models: [],
+    effort: null,
+    mcpServers: [],
+    routingProfile: null,
+    modelSetBy: null,
+  },
+];
+
+const NODES: NodeListNode[] = [
+  {
+    nodeId: "node-wsl",
+    displayName: "Workstation WSL",
+    platform: "linux",
+    caps: ["sidekick:full-access"],
+    commands: ["shell.run"],
+    paired: true,
+    connected: true,
+  },
+  {
+    nodeId: "node-win",
+    displayName: "Workstation Win",
+    platform: "windows",
+    caps: ["sidekick:full-access"],
+    commands: ["shell.run"],
+    paired: true,
+    connected: true,
+  },
+];
+
+beforeEach(() => {
+  clearSignInProbeCache();
+  resetMachineFreshnessForTests();
+});
+
+afterEach(async () => {
+  await clearActiveReauthsForTests();
+  clearSignInProbeCache();
+  resetMachineFreshnessForTests();
+});
+
+describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", () => {
+  it("classifies list/refresh as READ and reauth as ADMIN, all instance-wide", () => {
+    for (const method of ["harnesses.signIns.list", "harnesses.signIns.refresh"]) {
+      expect(method in harnessesHandlers, method).toBe(true);
+      expect(isReadMethod(method), method).toBe(true);
+      expect(isAdminOnlyMethod(method), method).toBe(false);
+      expect(authorizeOperatorScopesForMethod(method, ["operator.read"]), method).toEqual({ allowed: true });
+      expect(projectScopeOf(method), method).toEqual({ scope: "instance" });
+    }
+    expect("harnesses.signIns.reauth" in harnessesHandlers).toBe(true);
+    expect(isAdminOnlyMethod("harnesses.signIns.reauth")).toBe(true);
+    expect(isReadMethod("harnesses.signIns.reauth")).toBe(false);
+    expect(authorizeOperatorScopesForMethod("harnesses.signIns.reauth", ["operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
+    });
+    expect(projectScopeOf("harnesses.signIns.reauth")).toEqual({ scope: "instance" });
+  });
+
+  it("parses plain-text, JSON, signed-out, and error agy login --status outputs without leaking stderr", () => {
+    expect(
+      parseAgyLoginStatus({
+        code: 0,
+        answer: "Signed in as coder-a@example.test\nPlan: Google AI Ultra\n", // pii-ok
+      }),
+    ).toEqual({
+      signedIn: true,
+      email: "coder-a@example.test", // pii-ok
+      plan: "Google AI Ultra",
+      probeStatus: "ok",
+    });
+
+    expect(
+      parseAgyLoginStatus({
+        code: 0,
+        answer: JSON.stringify({ signedIn: true, email: "coder-b@example.test", plan: "Google AI Pro" }), // pii-ok
+      }),
+    ).toEqual({
+      signedIn: true,
+      email: "coder-b@example.test", // pii-ok
+      plan: "Google AI Pro",
+      probeStatus: "ok",
+    });
+
+    expect(parseAgyLoginStatus({ code: 1, answer: "Not signed in" })).toEqual({
+      signedIn: false,
+      email: null,
+      probeStatus: "ok",
+    });
+
+    const err = parseAgyLoginStatus({ code: 2, answer: "", stderr: "sensitive-raw-stderr-value" });
+    expect(err.probeStatus).toBe("error");
+    expect(err.probeError).not.toContain("sensitive-raw-stderr-value");
+  });
+
+  it("probes POSIX default store and Windows isolated file + desktop stores with correct env and 60s refresh floor", async () => {
+    const calls: Array<{ nodeId: string; argv: readonly string[]; env?: Readonly<Record<string, string>> }> = [];
+    const placeFor = (computer: { name: string; nodeId: string }) => ({
+      facts: {
+        os: computer.nodeId === "node-win" ? ("windows" as const) : ("linux" as const),
+        wsl: false,
+        shell: "sh",
+        connected: true,
+        relay: "unix" as const,
+      },
+      findCli: async () => (computer.nodeId === "node-win" ? "C:\\agy\\agy.exe" : "/home/user/.local/bin/agy"),
+      run: async (
+        command: { argv: readonly [string, ...string[]] } | { script: string; args: readonly string[] },
+        opts: { env?: Readonly<Record<string, string>> },
+      ) => {
+        if (!("argv" in command)) {
+          throw new Error("unexpected script call");
+        }
+        calls.push({ nodeId: computer.nodeId, argv: command.argv, env: opts.env });
+        if (computer.nodeId === "node-wsl") {
+          return { code: 0, answer: "Signed in as wsl-coder@example.test\nPlan: Google AI Ultra\n" }; // pii-ok
+        }
+        if (opts.env?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === "1") {
+          return { code: 0, answer: "Signed in as win-coder@example.test\nPlan: Google AI Ultra\n" }; // pii-ok
+        }
+        return { code: 0, answer: "Signed in as desktop-user@example.test\nPlan: Google AI Pro\n" }; // pii-ok
+      },
+    });
+
+    // Record 2 limit hits today on node-wsl (UTC day of NOW) and 1 yesterday on node-win.
+    recordMachineQuotaExhausted({
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: "node-wsl",
+      until: NOW + 60_000,
+      now: NOW - 10_000,
+    });
+    recordMachineQuotaExhausted({
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: "node-wsl",
+      until: NOW + 120_000,
+      now: NOW - 5_000,
+    });
+    recordMachineQuotaExhausted({
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: "node-win",
+      storeId: "file",
+      until: NOW - 86_400_000,
+      now: NOW - 86_400_000,
+    });
+    expect(getMachineLimitHits(GOOGLE_ANTIGRAVITY_PROVIDER, "node-wsl", "default", NOW)).toEqual({
+      limitHitsToday: 2,
+      lastLimitHitAt: NOW - 5_000,
+    });
+    // Yesterday's hit rolls over to 0 today while preserving lastLimitHitAt.
+    expect(getMachineLimitHits(GOOGLE_ANTIGRAVITY_PROVIDER, "node-win", "file", NOW)).toEqual({
+      limitHitsToday: 0,
+      lastLimitHitAt: NOW - 86_400_000,
+    });
+
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "google-antigravity:node-wsl": {
+          type: "machine",
+          provider: "google-antigravity",
+          nodeId: "node-wsl",
+          status: "signed-in",
+          statusAt: NOW,
+          metadata: { [MACHINE_SIGN_IN_METADATA.plan]: "Google AI Ultra" },
+        },
+      },
+    };
+
+    const refreshed = await refreshHarnessMachineSignIns(
+      { harness: "antigravity" },
+      {
+        now: () => NOW,
+        listMachines: () => MACHINES,
+        listHarnesses: () => HARNESSES,
+        listNodes: () => NODES,
+        store: () => store,
+        placeFor,
+      },
+    );
+
+    expect(calls).toHaveLength(3);
+    expect(refreshed.signIns).toEqual([
+      expect.objectContaining({
+        id: "dev-wsl:default",
+        storeId: "default",
+        storeKind: "default-posix",
+        isolated: true,
+        reauthAllowed: true,
+        signedIn: true,
+        email: "wsl-coder@example.test", // pii-ok
+        plan: "Google AI Ultra",
+        probeStatus: "ok",
+        agentIds: ["agy-wsl"],
+        limitHitsToday: 2,
+      }),
+      expect.objectContaining({
+        id: "dev-win:file",
+        storeId: "file",
+        storeKind: "isolated-file",
+        isolated: true,
+        reauthAllowed: true,
+        signedIn: true,
+        email: "win-coder@example.test", // pii-ok
+        plan: "Google AI Ultra",
+        probeStatus: "ok",
+        agentIds: ["agy-win"],
+        limitHitsToday: 0,
+      }),
+      expect.objectContaining({
+        id: "dev-win:desktop",
+        storeId: "desktop",
+        storeKind: "desktop-shared",
+        isolated: false,
+        reauthAllowed: false,
+        label: "Desktop app (not used by coders)",
+        signedIn: true,
+        email: "desktop-user@example.test", // pii-ok
+        plan: "Google AI Pro",
+        probeStatus: "ok",
+        agentIds: [],
+        limitHitsToday: 0,
+      }),
+    ]);
+
+    // Inside 60s refresh floor: refresh returns cached without invoking Sidekick again.
+    await refreshHarnessMachineSignIns(
+      { harness: "antigravity" },
+      {
+        now: () => NOW + 10_000,
+        listMachines: () => MACHINES,
+        listHarnesses: () => HARNESSES,
+        listNodes: () => NODES,
+        store: () => store,
+        placeFor,
+      },
+    );
+    expect(calls).toHaveLength(3);
+
+    // Cached list read never invokes Sidekick while fresh.
+    const listed = await listHarnessMachineSignIns(
+      { harness: "antigravity" },
+      {
+        now: () => NOW + 20_000,
+        listMachines: () => MACHINES,
+        listHarnesses: () => HARNESSES,
+        listNodes: () => NODES,
+        store: () => store,
+        placeFor,
+      },
+    );
+    expect(listed.signIns).toHaveLength(3);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("refuses interactive reauth on storeId 'desktop' without ever touching Sidekick", async () => {
+    const findCli = vi.fn();
+    const open = vi.fn();
+    const result = await startHarnessMachineSignInReauth(
+      { harness: "antigravity", machine: "dev-win", storeId: "desktop" },
+      {
+        readMachine: (name) => MACHINES.find((m) => m.name === name),
+        placeFor: () => ({
+          facts: { os: "windows", wsl: false, shell: "cmd", connected: true, relay: "pipe" },
+          findCli,
+          run: vi.fn(),
+          transport: { open },
+        }),
+      },
+    );
+
+    expect(result).toMatchObject({ ok: false, code: "desktop_store_forbidden" });
+    expect(findCli).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("refuses non-operator callers on harnesses.signIns.reauth RPC", async () => {
+    let response: { ok: boolean; payload?: unknown } | undefined;
+    await harnessesHandlers["harnesses.signIns.reauth"]({
+      params: { harness: "antigravity", machine: "dev-win", storeId: "file" },
+      respond: (ok: boolean, payload?: unknown) => {
+        response = { ok, payload };
+      },
+      client: AGENT_CLIENT,
+      context: {},
+    } as unknown as Parameters<(typeof harnessesHandlers)["harnesses.signIns.reauth"]>[0]);
+
+    expect(response?.ok).toBe(false);
+    expect(response?.payload).toMatchObject({ code: "needs_operator_confirmation" });
+  });
+
+  it("starts interactive agy login on Windows 'file' store, deduplicates in-flight calls, and refreshes on exit 0", async () => {
+    let resolveExit!: (code: number | null) => void;
+    const launches: AcpLaunch[] = [];
+    const onCompleted = vi.fn();
+
+    const makeChannel = (): AcpChannel => ({
+      stdin: new WritableStream(),
+      stdout: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("https://sensitive-auth-url-must-never-be-returned"));
+          controller.close();
+        },
+      }),
+      exited: new Promise<number | null>((resolve) => {
+        resolveExit = resolve;
+      }),
+      stop: async () => {},
+    });
+
+    const deps = {
+      now: () => NOW,
+      readMachine: (name: string) => MACHINES.find((m) => m.name === name),
+      placeFor: () => ({
+        facts: { os: "windows" as const, wsl: false, shell: "cmd", connected: true, relay: "pipe" as const },
+        findCli: async () => "C:\\agy\\agy.exe",
+        run: vi.fn(),
+        transport: {
+          open: async (launch: AcpLaunch) => {
+            launches.push(launch);
+            return makeChannel();
+          },
+        },
+      }),
+      onCompleted,
+    };
+
+    const started = await startHarnessMachineSignInReauth(
+      { harness: "antigravity", machine: "dev-win", storeId: "file" },
+      deps,
+    );
+    expect(started).toMatchObject({
+      ok: true,
+      status: "started",
+      machine: "dev-win",
+      nodeId: "node-win",
+      storeId: "file",
+    });
+    expect(JSON.stringify(started)).not.toContain("sensitive-auth-url");
+    expect(launches).toEqual([
+      {
+        command: "C:\\agy\\agy.exe",
+        args: ["login"],
+        env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+      },
+    ]);
+    expect(isHarnessMachineReauthInProgress("antigravity", "node-win", "file")).toBe(true);
+
+    // Concurrent reauth returns already_running without spawning a second process.
+    const dup = await startHarnessMachineSignInReauth(
+      { harness: "antigravity", machine: "dev-win", storeId: "file" },
+      deps,
+    );
+    expect(dup).toMatchObject({ ok: true, status: "already_running" });
+    expect(launches).toHaveLength(1);
+
+    // Process finishes with exit 0 -> clears in-flight state and calls onCompleted.
+    resolveExit(0);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(isHarnessMachineReauthInProgress("antigravity", "node-win", "file")).toBe(false);
+    expect(onCompleted).toHaveBeenCalledWith({
+      harness: "antigravity",
+      machine: "dev-win",
+      nodeId: "node-win",
+      storeId: "file",
+    });
+  });
+});

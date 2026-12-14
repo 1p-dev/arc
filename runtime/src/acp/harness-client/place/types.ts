@@ -70,6 +70,8 @@ export type PlaceRunOptions = {
   input?: Uint8Array;
   /** Where it runs; the place's own default when left out (`/` on a POSIX computer). */
   cwd?: string;
+  /** Extra non-secret environment variables layered over the place's own environment. */
+  env?: Readonly<Record<string, string>>;
   maxAnswerBytes: number;
   timeoutMs?: number;
 };
