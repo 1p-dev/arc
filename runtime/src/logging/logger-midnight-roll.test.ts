@@ -8,23 +8,30 @@ import {
   restoreConsoleSnapshot,
 } from "./test-helpers/console-snapshot.js";
 
-const { mockLogDir } = vi.hoisted(() => ({
-  mockLogDir: fs.mkdtempSync(path.join(os.tmpdir(), "player-one-midnight-roll-")),
-}));
-
 vi.mock("../infra/tmp-player-one-dir.js", async (importOriginal) => {
+  const nodeFs = await import("node:fs");
+  const nodeOs = await import("node:os");
+  const nodePath = await import("node:path");
+  const dir = nodeFs.default.mkdtempSync(nodePath.default.join(nodeOs.default.tmpdir(), "player-one-midnight-roll-"));
   const actual = await importOriginal<typeof import("../infra/tmp-player-one-dir.js")>();
   return {
     ...actual,
-    POSIX_PLAYER_ONE_TMP_DIR: mockLogDir,
-    resolvePreferredPlayerOneTmpDir: () => mockLogDir,
+    POSIX_PLAYER_ONE_TMP_DIR: dir,
+    resolvePreferredPlayerOneTmpDir: () => dir,
   };
 });
 
 const { logsHandlers } = await import("../gateway/server-methods/logs.js");
 const { logError, logWarn } = await import("../logger.js");
-const { enableConsoleCapture, getChildLogger, getLogger, getResolvedLoggerSettings, resetLogger, setLoggerOverride } =
-  await import("../logging.js");
+const {
+  DEFAULT_LOG_DIR: mockLogDir,
+  enableConsoleCapture,
+  getChildLogger,
+  getLogger,
+  getResolvedLoggerSettings,
+  resetLogger,
+  setLoggerOverride,
+} = await import("../logging.js");
 const { readRecentLogLines } = await import("./recent-log-lines.js");
 const { loggingState } = await import("./state.js");
 const { createServiceLogger, createSubsystemLogger } = await import("./subsystem.js");
