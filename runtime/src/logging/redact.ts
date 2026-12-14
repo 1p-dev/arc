@@ -98,6 +98,14 @@ const TOKEN_SHAPE_SPECS: readonly TokenShapeSpec[] = [
   { source: String.raw`\b(re_[A-Za-z0-9_-]{16,})\b`, caseSensitive: true },
   // A JWT: `eyJ` is the exact-case base64url of `{"`, so the header gives the shape away.
   { source: String.raw`\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
+  // GitLab default token prefixes (PAT/project/group, pipeline trigger, deploy, runner,
+  // job-scoped runner, SCIM, CI job, OAuth app secret, feed, incoming mail, workspace,
+  // feature flags client, Kubernetes agent), including routable `.version.crc` suffixes.
+  // Admin-set custom PAT prefixes cannot be matched by shape.
+  {
+    source: String.raw`\b((?:glpat|glptt|gldt|glrt|glrtr|gljsrt|glsoat|glcbt|gloas|glft|glimt|glwt|glffct|glagent)-[A-Za-z0-9_.-]{19,}[A-Za-z0-9_-])\b`,
+    caseSensitive: true,
+  },
   // Telegram Bot API URLs embed the token as `/bot<token>/...` (no word-boundary before digits).
   { source: String.raw`\bbot(\d{6,}:[A-Za-z0-9_-]{20,})\b` },
   { source: String.raw`\b(\d{6,}:[A-Za-z0-9_-]{20,})\b` },

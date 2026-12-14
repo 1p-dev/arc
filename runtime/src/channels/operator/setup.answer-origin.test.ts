@@ -257,7 +257,12 @@ describe("operator channel reply and button press origin stamping", () => {
 
   it("stamps outside contact origin (never operator) for a group reply or group button press", async () => {
     installChannel({
-      channels: { telegram: [{ chat_id: "-100999", account: "tg-main" }] },
+      channels: {
+        telegram: [
+          { chat_id: "-100999", account: "tg-main" },
+          { user_id: "2002", account: "tg-main" },
+        ],
+      },
       routing: { normal: ["telegram"] },
     });
     setOperatorOutboundSender(async () => ({
@@ -382,8 +387,8 @@ describe("operator channel reply and button press origin stamping", () => {
   it("refuses operator origin for group or channel session keys even when isGroup is omitted", async () => {
     installChannel({
       channels: {
-        googlechat: [{ address: "spaces/AAA" }],
-        twitch: [{ address: "chan-main" }],
+        googlechat: [{ address: "spaces/AAA" }, { user_id: "users/123" }],
+        twitch: [{ address: "chan-main" }, { user_id: "u-99" }],
       },
       routing: { normal: ["googlechat", "twitch"] },
     });

@@ -38,7 +38,10 @@ vi.mock("../../acp/harness-steer.js", async () => ({
 vi.mock("../../gateway/session-utils.js", () => ({
   loadSessionEntry: (sessionKey: string) => ({
     cfg: { agents: { list: [{ id: "main", default: true }, { id: "claude" }] } },
-    entry: { sessionId: `session-${sessionKey}`, acp: { agent: "claude" } },
+    entry: {
+      sessionId: `session-${sessionKey}`,
+      ...(sessionKey === HARNESS ? { acp: { agent: "claude" }, spawnedBy: LEAD, label: "worker-1" } : {}),
+    },
     canonicalKey: sessionKey,
     storePath: "missing-sessions.db",
   }),
@@ -168,10 +171,15 @@ describe("a queued message for a working harness", () => {
         text: "Carry on with the page.",
         clientMessageId: "message-1",
         inputProvenance: expect.objectContaining({ sourceSessionKey: LEAD }),
-        teamChat: expect.objectContaining({ record: expect.objectContaining({ threadId: "thread-1" }) }),
+        teamChat: expect.objectContaining({
+          record: expect.objectContaining({ threadId: "thread-1" }),
+        }),
       }),
     );
-    expect(hoisted.liftSessionHalt).toHaveBeenCalledWith({ sessionKey: HARNESS, from: { sessionKey: LEAD } });
+    expect(hoisted.liftSessionHalt).toHaveBeenCalledWith({
+      sessionKey: HARNESS,
+      from: { sessionKey: LEAD },
+    });
   });
 
   it.each(["no-turn", "unsupported", "failed", "origin-differs"])(
@@ -224,13 +232,70 @@ describe("a queued message for a working harness", () => {
     expect(debug).toHaveBeenCalledTimes(1);
   });
 
-  it("is not steered when it is a typed system input", () => {
+  it("is not steered when it is a passive typed system input (such as api-error)", () => {
     const cb = callbacks();
     const notice = queued({ kind: "system", type: "api-error", text: "the provider failed" });
 
     expect(gatewayTrySteer()(notice, cb)).toBe(false);
     expect(hoisted.steerIntoHarnessTurn).not.toHaveBeenCalled();
     expect(cb.onArmed).not.toHaveBeenCalled();
+  });
+
+  it("steers a run-result system notice into a running harness turn without lifting a halt (T-1201)", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("injected");
+    const cb = callbacks();
+    const notice = queued(
+      {
+        kind: "system",
+        type: "run-result",
+        origin: "operator",
+        text: "A run you started on another machine has reported back: it passed (tsgo, on runner-a).",
+        data: { source: "run-notice", endpointId: "whk_1", status: "pass" },
+      },
+      { steerMode: "interrupt" },
+    );
+
+    expect(gatewayTrySteer()(notice, cb)).toBe(true);
+    expect(cb.order).toEqual(["armed"]);
+
+    await settle();
+    expect(cb.order).toEqual(["armed", "drained"]);
+    expect(hoisted.steerIntoHarnessTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: HARNESS,
+        text: "A run you started on another machine has reported back: it passed (tsgo, on runner-a).",
+        clientMessageId: "message-1",
+        inputProvenance: expect.objectContaining({
+          kind: "internal_system",
+          sourceTool: "run-result",
+          origin: "operator",
+        }),
+        systemEntry: expect.objectContaining({
+          type: "run-result",
+          data: { source: "run-notice", endpointId: "whk_1", status: "pass" },
+        }),
+      }),
+    );
+    expect(hoisted.liftSessionHalt).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a queued turn when steering a run-result finds no running turn (T-1201)", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("no-turn");
+    const cb = callbacks();
+    const notice = queued(
+      {
+        kind: "system",
+        type: "run-result",
+        origin: "operator",
+        text: "Run passed.",
+        data: { source: "run-notice", endpointId: "whk_2", status: "pass" },
+      },
+      { steerMode: "interrupt" },
+    );
+
+    expect(gatewayTrySteer()(notice, cb)).toBe(true);
+    await settle();
+    expect(cb.order).toEqual(["armed", "expired"]);
   });
 
   it("is not steered when it carries attachments", () => {
@@ -275,5 +340,75 @@ describe("a harness steer armed for the next turn", () => {
       hoisted.store?.enqueue({ sessionKey: HARNESS, idempotencyKey: key, input: fromLead.payload.input }, { now: 0 });
     }
     expect(turnComing?.(HARNESS)).toBe(true);
+  });
+});
+
+describe("dead-lettered run notice failure reporting (T-1201)", () => {
+  it("logs evt=run-notice-delivery-failed and notifies the session's lead when a run-result dead-letters", async () => {
+    hoisted.steerIntoHarnessTurn.mockResolvedValue("no-turn");
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    databases.push(db);
+    migratePlayerOneDb(db);
+    const store = createSessionInputQueueStore(db);
+    const warn = vi.fn();
+    const nowMs = Date.now();
+    const service = createGatewaySessionInputDeliveryService({
+      store,
+      logger: { warn },
+      subagent: { waitForRun: vi.fn(() => Promise.resolve({ status: "ok" as const })) },
+      runFromStoredAuthority: vi.fn((params: { sessionKey: string }) => {
+        if (params.sessionKey === HARNESS) {
+          return Promise.reject(new Error("ACP session respawn failed: computer offline"));
+        }
+        return Promise.resolve({ runId: "lead-run-1" });
+      }),
+      now: () => nowMs,
+      processStartedAt: nowMs,
+      maxAttempts: 1,
+      retryDelayMs: () => 0,
+      pollIntervalMs: 10,
+    });
+    service.start();
+    try {
+      const delivered = await service.deliver({
+        sessionKey: HARNESS,
+        idempotencyKey: "run-result:whk_fail",
+        steerMode: "interrupt",
+        input: {
+          kind: "system",
+          type: "run-result",
+          origin: "operator",
+          text: "A run you started on another machine has reported back: it failed (tsgo, on runner-b).",
+          data: {
+            source: "run-notice",
+            endpointId: "whk_fail",
+            status: "fail",
+            check: "tsgo",
+            runner: "runner-b",
+            rc: 1,
+            log: "/logs/runner-b.log",
+          },
+        },
+      });
+      const readOutcome = (sessionKey: string, idempotencyKey: string) =>
+        (
+          db
+            .prepare("SELECT outcome FROM session_input_receipts WHERE session_key = ? AND idempotency_key = ?")
+            .get(sessionKey, idempotencyKey) as { outcome?: string } | undefined
+        )?.outcome;
+      await vi.waitFor(() => {
+        expect(readOutcome(HARNESS, "run-result:whk_fail")).toBe("dropped");
+      });
+      await vi.waitFor(() => {
+        expect(readOutcome(LEAD, `${delivered.deliveryId}:run-notice-lead-failed`)).toBe("processed");
+      });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `evt=run-notice-delivery-failed deliveryId=${delivered.deliveryId} sessionKey=${HARNESS} endpointId=whk_fail attempts=1 lead=${LEAD}`,
+        ),
+      );
+    } finally {
+      service.stop();
+    }
   });
 });

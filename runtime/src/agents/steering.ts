@@ -664,10 +664,13 @@ export function steerIntoActiveRun(
     origin: opts?.origin,
     sessionKey: opts?.sessionKey,
     onRejected: opts?.onRejected,
-    // A teammate message (`inter_session`) or a harness session's report,
+    // A teammate message (`inter_session`), a harness session's report, or an
+    // outside user message (for example, another member in a group chat),
     // steered into the owner's running turn, would be read by a model holding
     // the owner's tools: it takes a turn of its own right after the owner turn.
-    ...(source === "inter_session" || (source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId))
+    ...(source === "inter_session" ||
+    (source === "remote_peer" && isHarnessSessionPeerId(remoteAuthor?.peerId)) ||
+    (source === "user" && steerInputIsOutside(source, opts?.inputProvenance))
       ? { refuseOwnerTurn: true }
       : {}),
     // And a message whose stamp is not positively inside never joins an inside turn: it takes a turn of its own.

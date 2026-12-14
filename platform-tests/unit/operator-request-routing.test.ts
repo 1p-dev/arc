@@ -370,7 +370,7 @@ describe("the operator's own answer carries the operator's origin into the askin
     install();
     const requestId = await ask();
 
-    await createOperatorAnswerTool(conversation).execute("id", { requestId, answer: "yes" });
+    await createOperatorAnswerTool(conversation, { senderIsOwner: true }).execute("id", { requestId, answer: "yes" });
 
     expect(delivered).toHaveLength(1);
     expect(delivered[0].input.origin).toBe("contact");
@@ -585,7 +585,8 @@ describe("a channel conversation is told what is open, and can pass an answer on
     });
 
     const result = JSON.parse(
-      (await createOperatorAnswerTool(CONVERSATION).execute("id", { requestId, answer: "2" })).content[0].text,
+      (await createOperatorAnswerTool(CONVERSATION, { senderIsOwner: true }).execute("id", { requestId, answer: "2" }))
+        .content[0].text,
     );
 
     expect(result).toEqual({
@@ -609,8 +610,12 @@ describe("a channel conversation is told what is open, and can pass an answer on
     });
 
     const result = JSON.parse(
-      (await createOperatorAnswerTool("agent:main:aa:not-the-channel").execute("id", { requestId, answer: "yes" }))
-        .content[0].text,
+      (
+        await createOperatorAnswerTool("agent:main:aa:not-the-channel", { senderIsOwner: true }).execute("id", {
+          requestId,
+          answer: "yes",
+        })
+      ).content[0].text,
     );
 
     expect(result).toEqual({ ok: false, error: "not_delivered_here" });

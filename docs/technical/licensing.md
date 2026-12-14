@@ -87,7 +87,7 @@ The audit predates the current tree, so read the files first where the two diffe
 
 ## Raising a licensing question
 
-Open an issue on the repository. No file in the tree names another route for licensing questions: `runtime/SECURITY.md` and `runtime/CONTRIBUTING.md` are upstream files carried through the fork and they route to the upstream project and its own channels, not to this repository.
+Open an issue on the repository. For security vulnerabilities, see the root [SECURITY.md](../../SECURITY.md).
 
 ## Related
 
