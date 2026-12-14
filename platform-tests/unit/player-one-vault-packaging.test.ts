@@ -30,7 +30,7 @@ describe("player-one-vault packaging contract", () => {
     // Pin the toolchain against the module's own requirement rather than a
     // literal, so a deliberate Go bump updates one file instead of two.
     const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultWorkflow)?.[1];
-    const dockerfileGo = /^ARG GO_IMAGE="golang:([\d.]+)-bookworm"$/mu.exec(dockerfile)?.[1];
+    const dockerfileGo = /^ARG GO_IMAGE="golang:([\d.]+)-bookworm@sha256:[a-f0-9]{64}"$/mu.exec(dockerfile)?.[1];
     const moduleGo = /^go (\S+)$/mu.exec(read("services/vault/go.mod"))?.[1];
     expect(moduleGo).toBeDefined();
     expect(workflowGo).toBe(moduleGo);
@@ -61,7 +61,9 @@ describe("player-one-vault packaging contract", () => {
     expect(dockerfile).toContain("go vet ./...");
     expect(dockerfile).toContain('CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH:-amd64}"');
     expect(dockerfile).toContain("go build -mod=readonly -trimpath -buildvcs=false");
-    expect(dockerfile).toContain("readelf -l /player-one-vault | grep -q 'INTERP'");
+    expect(dockerfile).toContain("readelf -l /player-one-vault > /tmp/player-one-vault.ph");
+    expect(dockerfile).toContain("! grep -q 'INTERP' /tmp/player-one-vault.ph");
+    expect(dockerfile).not.toMatch(/readelf -l \/player-one-vault\s*\|/u);
     expect(dockerfile).toContain("sha256sum player-one-vault > /player-one-vault.sha256");
     expect(dockerfile).not.toContain("FROM ghcr.io/1p-dev/1p/vault-bin:");
     expect(finalStage).toContain(

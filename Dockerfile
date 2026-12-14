@@ -22,8 +22,10 @@
 ARG PLAYER_ONE_VAULT_SHA=latest
 
 # Go toolchain image for building the static player-one-vault credential broker
-# from services/vault/. Keep the version aligned with services/vault/go.mod.
-ARG GO_IMAGE="golang:1.26.12-bookworm"
+# from services/vault/, pinned to a multi-arch manifest list SHA256 digest.
+# Keep the version aligned with services/vault/go.mod.
+# To update: docker buildx imagetools inspect golang:<ver>-bookworm and replace.
+ARG GO_IMAGE="golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
 
 # Git commit + release version for build-info stamping. CI passes the real
 # values; local builds can pass --build-arg BUILD_COMMIT=$(git rev-parse
@@ -55,10 +57,10 @@ RUN go vet ./... \
          -ldflags='-s -w -buildid=' \
          -o /player-one-vault ./cmd/player-one-vault \
     && chmod 0755 /player-one-vault \
-    && if readelf -l /player-one-vault | grep -q 'INTERP'; then \
-         echo 'player-one-vault must be statically linked' >&2; \
-         exit 1; \
-       fi \
+    && { readelf -l /player-one-vault > /tmp/player-one-vault.ph \
+         && ! grep -q 'INTERP' /tmp/player-one-vault.ph \
+         || { echo 'player-one-vault must be statically linked' >&2; exit 1; }; } \
+    && rm -f /tmp/player-one-vault.ph \
     && (cd / && sha256sum player-one-vault > /player-one-vault.sha256)
 
 # ============================================
