@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { useAgentList, useRecentSessions, useInfiniteSessions } from "@/monitors/hooks";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { PublicChatBadge, SearchHitSpeakerChip } from "@/components/search/SearchHitSpeaker";
+import { formatSearchSnippet, HighlightedSearchText, stripSearchMarkTags } from "@/components/search/HighlightedSearchText";
 import { SEARCH_MATCH_MARK } from "@/components/search/search-mark";
 import { SearchError, SearchNoResults, SearchResultsSkeleton, SearchingStatus } from "@/components/search/SearchStates";
 import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
@@ -93,28 +94,32 @@ function hashStr(s: string): number {
   return Math.abs(h);
 }
 
-function stripHtml(html: string): string {
-  return html.replace(/<[^>]*>/g, "");
-}
+type SearchDisplayText = { text: string; formatted: boolean };
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function cleanSessionTitle(hit: SearchHit): string {
-  const st = hit._formatted?.session_title ?? hit.session_title;
-  if (st?.trim()) {
-    const plainTitle = stripHtml(st);
+function cleanSessionTitle(hit: SearchHit): SearchDisplayText {
+  const formattedSessionTitle = hit._formatted?.session_title;
+  const rawSessionTitle = formattedSessionTitle ?? hit.session_title;
+  if (rawSessionTitle?.trim()) {
+    const plainTitle = formattedSessionTitle ? stripSearchMarkTags(rawSessionTitle) : rawSessionTitle;
     const displayTitle = chatTitleOrDefault(plainTitle);
-    if (displayTitle !== NEW_CHAT_TITLE || plainTitle.trim() === NEW_CHAT_TITLE) return st;
+    if (displayTitle !== NEW_CHAT_TITLE || plainTitle.trim() === NEW_CHAT_TITLE) {
+      return { text: rawSessionTitle, formatted: Boolean(formattedSessionTitle) };
+    }
   }
-  const title = hit._formatted?.title ?? hit.title;
-  if (title?.trim()) {
-    const plainTitle = stripHtml(title);
+  const formattedTitle = hit._formatted?.title;
+  const rawTitle = formattedTitle ?? hit.title;
+  if (rawTitle?.trim()) {
+    const plainTitle = formattedTitle ? stripSearchMarkTags(rawTitle) : rawTitle;
     const displayTitle = chatTitleOrDefault(plainTitle);
-    if (displayTitle !== NEW_CHAT_TITLE || plainTitle.trim() === NEW_CHAT_TITLE) return title;
+    if (displayTitle !== NEW_CHAT_TITLE || plainTitle.trim() === NEW_CHAT_TITLE) {
+      return { text: rawTitle, formatted: Boolean(formattedTitle) };
+    }
   }
-  return NEW_CHAT_TITLE;
+  return { text: NEW_CHAT_TITLE, formatted: false };
 }
 
 function hitAgentName(hit: SearchHit): string | undefined {
@@ -160,11 +165,14 @@ function hitRoute(hit: SearchHit): string | null {
   }
 }
 
-function hitTitle(hit: SearchHit): string {
+function hitTitle(hit: SearchHit): SearchDisplayText {
   if (hit.type === "session" || hit.type === "session_message" || hit.type === "compaction_report") {
     return cleanSessionTitle(hit);
   }
-  return hit._formatted?.title ?? hit.title;
+  if (hit._formatted?.title) {
+    return { text: hit._formatted.title, formatted: true };
+  }
+  return { text: hit.title, formatted: false };
 }
 
 /**
@@ -178,14 +186,19 @@ function withoutProgressNotes(hit: SearchHit, text: string): string {
   return text.includes(PROGRESS_NOTE_MARKER) ? splitProgressNotes(text).text : text;
 }
 
-function hitBody(hit: SearchHit): string {
+function hitBody(hit: SearchHit): SearchDisplayText {
   // Don't leak a hidden bootstrap turn's prose as a body snippet.
   const rawUnformatted = hit.body ?? "";
-  if (isHiddenKickoffMessage(rawUnformatted) || isForgeBootstrapMessage(rawUnformatted)) return "";
-  const raw = hit._formatted?.body
-    ? stripHtml(hit._formatted.body)
-    : (hit.body ?? "");
-  return withoutProgressNotes(hit, raw).slice(0, 240);
+  if (isHiddenKickoffMessage(rawUnformatted) || isForgeBootstrapMessage(rawUnformatted)) {
+    return { text: "", formatted: false };
+  }
+  const formattedBody = hit._formatted?.body;
+  const raw = formattedBody ?? hit.body ?? "";
+  const allowMarks = Boolean(formattedBody);
+  return {
+    text: formatSearchSnippet(withoutProgressNotes(hit, raw), 240, allowMarks),
+    formatted: allowMarks,
+  };
 }
 
 /** Build a date-range MeiliSearch filter using numeric epoch timestamps. */
@@ -294,10 +307,9 @@ function SearchHitRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit
           results -- readers scan for the title, not who/when. */}
       <div className="flex items-start gap-1.5">
         <Icon className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <div
-          className={cn("min-w-0 flex-1 text-sm font-medium text-card-foreground line-clamp-1", SEARCH_MATCH_MARK)}
-          dangerouslySetInnerHTML={{ __html: title }}
-        />
+        <div className={cn("min-w-0 flex-1 text-sm font-medium text-card-foreground line-clamp-1", SEARCH_MATCH_MARK)}>
+          <HighlightedSearchText text={title.text} allowMarks={title.formatted} />
+        </div>
         <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground group-hover:bg-background">
           {resultLabel(hit)}
         </span>
@@ -316,11 +328,10 @@ function SearchHitRow({ hit, onOpen }: { hit: SearchHit; onOpen: (hit: SearchHit
           )}
         </div>
       )}
-      {body && (
-        <div
-          className={cn("mt-1 pl-5 text-xs text-muted-foreground line-clamp-2", SEARCH_MATCH_MARK)}
-          dangerouslySetInnerHTML={{ __html: body }}
-        />
+      {body.text && (
+        <div className={cn("mt-1 pl-5 text-xs text-muted-foreground line-clamp-2", SEARCH_MATCH_MARK)}>
+          <HighlightedSearchText text={body.text} allowMarks={body.formatted} />
+        </div>
       )}
     </button>
   );
@@ -353,11 +364,10 @@ function SearchHitMoreRow({
       data-search-hit-revealed={revealed ? "" : undefined}
       className={RESULT_ROW_CLASS}
     >
-      {body ? (
-        <div
-          className={cn("text-xs text-foreground line-clamp-2", SEARCH_MATCH_MARK)}
-          dangerouslySetInnerHTML={{ __html: body }}
-        />
+      {body.text ? (
+        <div className={cn("text-xs text-foreground line-clamp-2", SEARCH_MATCH_MARK)}>
+          <HighlightedSearchText text={body.text} allowMarks={body.formatted} />
+        </div>
       ) : (
         <div className="text-xs text-muted-foreground">{HIT_TYPE_META[hit.type]?.label ?? "Result"}</div>
       )}
@@ -917,12 +927,12 @@ function ResolvedSearchPage() {
 
                 const mainRoute = hitRoute(firstHit);
                 const indexTitle = sessionMetadata.get(result.sessionKey)?.title;
-                const title = indexTitle?.trim()
-                  ? chatTitleOrDefault(indexTitle)
+                const title: SearchDisplayText = indexTitle?.trim()
+                  ? { text: chatTitleOrDefault(indexTitle), formatted: false }
                   : (sessionHit ? hitTitle(sessionHit) : cleanSessionTitle(firstHit));
                 const agentName = hitAgentName(firstHit);
                 const ts = firstHit.entry_ts ?? firstHit.updated_at ?? firstHit.created_at ?? firstHit.message_created_at;
-                const sessionBody = sessionHit ? hitBody(sessionHit) : "";
+                const sessionBody: SearchDisplayText = sessionHit ? hitBody(sessionHit) : { text: "", formatted: false };
 
                 return (
                   <div key={result.sessionKey} className="py-4">
@@ -937,10 +947,9 @@ function ResolvedSearchPage() {
                           thing being looked for down a line. */}
                       <div className="flex items-start gap-1.5">
                         <MessageSquare className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <div
-                          className={cn("min-w-0 flex-1 text-base font-medium text-foreground hover:underline line-clamp-1", SEARCH_MATCH_MARK)}
-                          dangerouslySetInnerHTML={{ __html: title }}
-                        />
+                        <div className={cn("min-w-0 flex-1 text-base font-medium text-foreground hover:underline line-clamp-1", SEARCH_MATCH_MARK)}>
+                          <HighlightedSearchText text={title.text} allowMarks={title.formatted} />
+                        </div>
                       </div>
                       {(agentName || ts || firstHit.public_chat) && (
                         <div className="mt-0.5 flex items-center gap-1.5 pl-5 text-xs text-muted-foreground">
@@ -951,11 +960,10 @@ function ResolvedSearchPage() {
                         </div>
                       )}
                       {/* Body snippet */}
-                      {sessionBody && (
-                        <div
-                          className={cn("mt-1 pl-5 text-sm text-muted-foreground line-clamp-2", SEARCH_MATCH_MARK)}
-                          dangerouslySetInnerHTML={{ __html: sessionBody }}
-                        />
+                      {sessionBody.text && (
+                        <div className={cn("mt-1 pl-5 text-sm text-muted-foreground line-clamp-2", SEARCH_MATCH_MARK)}>
+                          <HighlightedSearchText text={sessionBody.text} allowMarks={sessionBody.formatted} />
+                        </div>
                       )}
                     </button>
 
@@ -963,8 +971,10 @@ function ResolvedSearchPage() {
                     {result.messages.length > 0 && (
                       <div className="mt-2 ml-5 space-y-1.5 border-l-2 border-border/60 pl-3.5">
                         {result.messages.slice(0, 3).map((msg) => {
-                          const rawBody = msg._formatted?.body ?? msg.body ?? "";
-                          const msgBody = withoutProgressNotes(msg, rawBody).slice(0, 280);
+                          const formattedMsgBody = msg._formatted?.body;
+                          const rawBody = formattedMsgBody ?? msg.body ?? "";
+                          const allowMsgMarks = Boolean(formattedMsgBody);
+                          const msgBody = formatSearchSnippet(withoutProgressNotes(msg, rawBody), 280, allowMsgMarks);
                           const msgTs = msg.entry_ts ?? msg.message_created_at ?? msg.updated_at;
                           const turnNo = displayTurnNo(msg);
                           const canNavigate = hitRoute(msg) !== null;
@@ -993,10 +1003,9 @@ function ResolvedSearchPage() {
                                   )}
                                 </div>
                                 {msgBody && (
-                                  <div
-                                    className={cn("text-[13px] text-muted-foreground line-clamp-2 mt-0.5", SEARCH_MATCH_MARK)}
-                                    dangerouslySetInnerHTML={{ __html: msgBody }}
-                                  />
+                                  <div className={cn("text-[13px] text-muted-foreground line-clamp-2 mt-0.5", SEARCH_MATCH_MARK)}>
+                                    <HighlightedSearchText text={msgBody} allowMarks={Boolean(formattedMsgBody)} />
+                                  </div>
                                 )}
                               </div>
                             </button>

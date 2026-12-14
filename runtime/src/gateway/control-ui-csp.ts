@@ -161,6 +161,7 @@ export function buildControlUiCspHeader(opts?: {
     "default-src 'self'",
     "base-uri 'none'",
     "object-src 'none'",
+    "form-action 'self'",
     // Default is 'none': nothing may frame the Control UI. Only the Sidekick
     // presentation routes are framed at all, by the Sidekick extensions and any
     // origin an operator adds, which is where the caller passes
