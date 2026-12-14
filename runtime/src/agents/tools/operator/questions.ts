@@ -14,13 +14,25 @@
 
 import {
   askOwnQuestion,
+  informOwnEntry,
   QUESTION_URGENCIES,
   replaceOwnQuestion,
   type QuestionUrgencyInput,
 } from "../../../channels/operator/ask-own-question.js";
-import { MAX_RECOMMENDATION_LENGTH } from "../../../channels/operator/choices.js";
+import { MAX_RECOMMENDATION_LENGTH, type OperatorOptionInput } from "../../../channels/operator/choices.js";
+import {
+  extractInboxBodyWorkspaceHrefs,
+  INBOX_ENTRY_BODY_KINDS,
+  INBOX_ENTRY_PRIORITIES,
+  MAX_INBOX_ENTRY_BODY_BYTES,
+  MAX_INBOX_ENTRY_TAGLINE_LENGTH,
+  validateInboxBody,
+  type InboxEntryBody,
+  type InboxEntryPriority,
+} from "../../../channels/operator/entry-fields.js";
 import {
   answerOwnQuestionHere,
+  closeOwnEntry,
   listOwnQuestions,
   MAX_OPEN_QUESTIONS_PER_CHAT,
   moveOwnReminder,
@@ -33,6 +45,7 @@ import {
 import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS } from "../../../channels/operator/question.js";
 import type { OperatorRequest } from "../../../channels/operator/registry.js";
 import {
+  extractFreeFormNotificationTags,
   normalizeNotificationLevel,
   URGENT_REASON_REQUIRED_MESSAGE,
   URGENT_REASON_TOO_LONG_MESSAGE,
@@ -43,7 +56,7 @@ import {
   type WorkspaceLinkAccessChecker,
 } from "../../../workspaces/card-workspace-links.js";
 
-const ACTIONS = ["ask", "list", "update", "replace", "withdraw", "answered_here", "remind"] as const;
+const ACTIONS = ["ask", "inform", "list", "update", "replace", "close", "withdraw", "answered_here", "remind"] as const;
 type Action = (typeof ACTIONS)[number];
 
 const MINUTE_MS = 60_000;
@@ -61,35 +74,68 @@ const QuestionsInput = {
     action: {
       type: "string",
       enum: [...ACTIONS],
-      description: "What to do: ask, list, update, replace, withdraw, answered_here or remind.",
+      description: "What to do: ask, inform, list, update, replace, close, withdraw, answered_here or remind.",
     },
     requestId: {
       type: "string",
-      description: "The question to act on, from ask or list. Needed for every action except ask and list.",
+      description:
+        "The entry to act on, from ask, inform or list. Needed for every action except ask, inform and list.",
     },
     question: {
       type: "string",
-      description: "The question, in one line, for ask and replace. For update, the new wording.",
+      description: "The title or question, in one line, for ask, inform and replace. For update, the new wording.",
+    },
+    tagline: {
+      type: "string",
+      description: `Optional one-line summary shown in the inbox list and used as notification text (falls back to question). Max ${MAX_INBOX_ENTRY_TAGLINE_LENGTH} characters.`,
     },
     context: {
       type: "string",
       description:
         "What the operator needs to answer, in one to three short lines: what it is about, and what happens if nobody answers. Your recommendation goes in recommendation, not here. A link goes on its own line; no internal ids. It shows under the question on their Now page. The communication skill has an example.",
     },
+    body: {
+      description: `Optional structured body: one block or a list of blocks (max ${MAX_INBOX_ENTRY_BODY_BYTES} bytes JSON). Kinds: ${INBOX_ENTRY_BODY_KINDS.join(", ")}. cards takes { kind: "cards", recipe, data }; url takes { kind: "url", href }; html and mockup take { kind: "html"|"mockup", workspacePath } (never inline HTML).`,
+    },
     options: {
       type: "array",
-      items: { type: "string" },
       description:
-        "Two to ten short choices. The operator gets buttons where the channel has them and a numbered list elsewhere.",
+        "Two to ten short choices: plain strings or { label, effect? } objects (effect is an optional one-line summary of what picking that option will do).",
+    },
+    optionEffects: {
+      type: "object",
+      additionalProperties: { type: "string" },
+      description: "Optional map of option label to a one-line effect describing what that choice will do.",
     },
     recommendation: {
       type: "string",
       description: RECOMMENDATION_DESCRIPTION,
     },
+    priority: {
+      type: "string",
+      enum: [...INBOX_ENTRY_PRIORITIES],
+      description: `Optional entry priority: ${INBOX_ENTRY_PRIORITIES.join(", ")}.`,
+    },
     urgency: {
       type: "string",
       enum: [...QUESTION_URGENCIES],
-      description: "How important this is: normal (default), urgent (requires a one-line reason), or low.",
+      description:
+        "How important this is for notification routing: normal (default), urgent (requires a one-line reason), or low.",
+    },
+    replyTo: {
+      type: "string",
+      description:
+        "Optional session key where outcomes (answered, dismissed, closed, expired, withdrawn) are delivered. Defaults to this chat.",
+    },
+    people: {
+      type: "array",
+      items: { type: "string" },
+      description: "Optional contact ids of people involved in this entry.",
+    },
+    tags: {
+      type: "array",
+      items: { type: "string" },
+      description: "Optional free-form lowercase slug tags (colons/fixed namespaces are reserved for the system).",
     },
     expiresInMinutes: {
       type: "number",
@@ -99,6 +145,10 @@ const QuestionsInput = {
       type: "number",
       description: `For remind: the new wait before the next step in a one-after-another mode. Default ${QUIET_ASK_DEFAULT_REMIND_MS / MINUTE_MS}, at least ${QUIET_ASK_MIN_REMIND_MS / MINUTE_MS}, never past half the time left.`,
     },
+    outcome: {
+      type: "string",
+      description: "For close: a short outcome line explaining how this entry was resolved.",
+    },
     answer: {
       type: "string",
       description:
@@ -107,7 +157,7 @@ const QuestionsInput = {
     reason: {
       type: "string",
       description:
-        "For ask and replace when urgency is urgent: required one-line reason explaining why this needs the operator now (shown to them, max 200 characters). For withdraw: answered_in_chat (they answered it here and you need no record of it) or out_of_date (default out_of_date).",
+        "For ask, inform and replace when urgency is urgent: required one-line reason explaining why this needs the operator now (shown to them, max 200 characters). For withdraw: answered_in_chat (they answered it here and you need no record of it) or out_of_date (default out_of_date).",
     },
   },
 } as const;
@@ -116,20 +166,30 @@ type Input = {
   action?: unknown;
   requestId?: unknown;
   question?: unknown;
+  tagline?: unknown;
   context?: unknown;
+  body?: unknown;
   options?: unknown;
+  optionEffects?: unknown;
   recommendation?: unknown;
+  priority?: unknown;
   urgency?: unknown;
+  replyTo?: unknown;
+  people?: unknown;
+  tags?: unknown;
   expiresInMinutes?: unknown;
   remindAfterMinutes?: unknown;
+  outcome?: unknown;
   answer?: unknown;
   reason?: unknown;
 };
 
 /** What to do next, in plain words, for each way an action can fail. */
 const MESSAGES: Record<string, string> = {
-  not_found: "This chat has no open question with that requestId. Use list to see this chat's own questions.",
+  not_found: "This chat has no open entry with that requestId. Use list to see this chat's own questions.",
   already_answered: "That question was already answered; the answer is in this result. Nothing was changed.",
+  already_dismissed: "That entry was already dismissed by the operator.",
+  already_closed: "That entry was already closed.",
   already_cancelled: "That question was already taken off.",
   already_timed_out: "That question has expired.",
   already_sent_to_channels:
@@ -138,15 +198,31 @@ const MESSAGES: Record<string, string> = {
     "That question has no reminder waiting: its mode is not waiting for another step, or all steps have already been sent.",
   missing_question: "Give the question's text.",
   missing_answer: "Give what the operator said as the answer.",
+  missing_outcome: "Give an outcome line for close.",
   answer_too_long: "That answer is too long. Give a short version of what the operator said.",
+  outcome_too_long: "That outcome line is too long. Give a shorter summary.",
   recommendation_too_long: RECOMMENDATION_TOO_LONG,
   urgent_reason_required: URGENT_REASON_REQUIRED_MESSAGE,
   urgent_reason_too_long: URGENT_REASON_TOO_LONG_MESSAGE,
   bad_urgency: "urgency is urgent, normal or low (legacy aliases critical, quiet and fyi are also accepted).",
   bad_expiry: "expiresInMinutes must be more than 0 and at most 43200 (30 days).",
-  no_chat: "questions works only from a chat, so the answer has somewhere to go.",
-  too_many_open_questions: `This chat already has ${MAX_OPEN_QUESTIONS_PER_CHAT} open questions. Withdraw or answer some before asking more.`,
+  no_chat: "questions works only from a chat, so outcomes have somewhere to go.",
+  too_many_open_questions: `This chat already has ${MAX_OPEN_QUESTIONS_PER_CHAT} open questions. Withdraw, close or answer some before asking more.`,
   workspace_access_denied: "You can only link files in workspaces this agent can reach.",
+  invalid_tags: "tags must be lowercase slugs without colons; fixed namespaces are system-only.",
+  invalid_tagline: "tagline must be a single-line string.",
+  tagline_too_long: `tagline must be at most ${MAX_INBOX_ENTRY_TAGLINE_LENGTH} characters.`,
+  invalid_priority: `priority must be one of: ${INBOX_ENTRY_PRIORITIES.join(", ")}.`,
+  invalid_reply_to: "replyTo must be a valid session key without whitespace.",
+  invalid_people: "people must be an array of non-empty contact id strings.",
+  too_many_people: "people contains too many contact ids.",
+  invalid_body: `body must be a valid ${INBOX_ENTRY_BODY_KINDS.join("/")} block or non-empty list of blocks.`,
+  body_too_large: `body exceeds the ${MAX_INBOX_ENTRY_BODY_BYTES} byte (64 KB) JSON limit.`,
+  invalid_body_url: "url body blocks require an http:// or https:// href.",
+  inline_html_not_allowed: "html and mockup body blocks must reference a workspacePath, never inline HTML.",
+  invalid_workspace_path: "workspacePath must name a workspace and relative file path without traversal.",
+  invalid_option_effect: "option effect must be a one-line string.",
+  option_effect_too_long: "option effect is too long.",
 };
 
 export function createQuestionsTool(
@@ -159,7 +235,7 @@ export function createQuestionsTool(
     name: "questions",
     label: "Questions",
     description:
-      "Ask the operator questions and manage the ones you have open, from this chat. ask puts a question in the inbox at urgency normal (default), urgent (requires a one-line reason, shown to the operator), or low. It returns at once, and the answer arrives in this chat. list shows your open questions. update changes a question's wording or choices before it reaches a channel. replace asks a new question in place of an old one. withdraw takes a question off because it was answered or is out of date. answered_here records an answer the operator gave you in this chat, so its card comes off. remind moves when a waiting reminder is pushed. You can only act on questions this chat asked.",
+      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body (cards, html/mockup workspacePath, url, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, option effects and free tags; outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry before it reaches a channel. replace asks a new entry in place of an old one. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (alias path). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
     parameters: QuestionsInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as Input;
@@ -208,13 +284,43 @@ async function run(
           })
         : failure(asked);
     }
+    case "inform": {
+      const informed = await informOwnEntry({
+        agentId,
+        sessionKey,
+        caller,
+        checkWorkspaceLink,
+        question: text(input.question),
+        ...(typeof input.context === "string" ? { context: input.context } : {}),
+        ...(typeof input.urgency === "string" ? { urgency: input.urgency as QuestionUrgencyInput } : {}),
+        ...(typeof input.reason === "string" ? { reason: input.reason } : {}),
+        ...entryInputFields(input),
+      });
+      return informed.ok
+        ? ok({
+            requestId: informed.requestId,
+            urgency: informed.urgency,
+            kind: informed.kind,
+            ...(informed.reason ? { reason: informed.reason } : {}),
+            reachedChannels: informed.notifiedChannels.filter((channel) => channel !== "in-app"),
+            ...(informed.failedChannels.length > 0 ? { failedChannels: informed.failedChannels } : {}),
+          })
+        : failure(informed);
+    }
     case "list":
       return ok({ questions: listOwnQuestions(sessionKey).map(summary) });
     case "update": {
+      const bodyCheck =
+        input.body !== undefined ? validateInboxBody(input.body) : { ok: true as const, value: undefined };
+      if (!bodyCheck.ok) {
+        return fail(bodyCheck.error, bodyCheck.message);
+      }
       const wsCheck = await checkOperatorTextWorkspaceLinksAccess(
         [
           input.question !== undefined ? text(input.question) : undefined,
           input.context !== undefined ? text(input.context) : undefined,
+          input.tagline !== undefined ? text(input.tagline) : undefined,
+          ...extractInboxBodyWorkspaceHrefs(bodyCheck.value),
         ],
         caller,
         checkWorkspaceLink,
@@ -227,8 +333,10 @@ async function run(
         sessionKey,
         ...(input.question !== undefined ? { question: text(input.question) } : {}),
         ...(input.context !== undefined ? { context: text(input.context) } : {}),
-        ...(Array.isArray(input.options) ? { options: input.options as string[] } : {}),
+        ...(Array.isArray(input.options) ? { options: input.options as OperatorOptionInput[] } : {}),
         ...(typeof input.recommendation === "string" ? { recommendation: input.recommendation } : {}),
+        ...entryInputFields(input),
+        ...(input.optionEffects !== undefined ? { optionEffects: input.optionEffects as Record<string, string> } : {}),
       });
       return result.ok ? ok({ requestId }) : failure(result);
     }
@@ -252,6 +360,14 @@ async function run(
           })
         : failure(replaced);
     }
+    case "close": {
+      const result = await closeOwnEntry({
+        requestId,
+        sessionKey,
+        outcome: text(input.outcome),
+      });
+      return result.ok ? ok({ requestId, status: "closed", outcome: result.outcome }) : failure(result);
+    }
     case "withdraw": {
       if (input.reason !== undefined && !WITHDRAW_REASONS.includes(input.reason as (typeof WITHDRAW_REASONS)[number])) {
         return fail(
@@ -274,14 +390,27 @@ async function run(
   }
 }
 
+function entryInputFields(input: Input) {
+  return {
+    ...(input.tagline !== undefined ? { tagline: input.tagline as string } : {}),
+    ...(input.body !== undefined ? { body: input.body as InboxEntryBody } : {}),
+    ...(input.priority !== undefined ? { priority: input.priority as InboxEntryPriority } : {}),
+    ...(input.replyTo !== undefined ? { replyTo: input.replyTo as string } : {}),
+    ...(input.people !== undefined ? { people: input.people as string[] } : {}),
+    ...(input.tags !== undefined ? { tags: input.tags as string[] } : {}),
+  };
+}
+
 function askFields(input: Input) {
   return {
     question: text(input.question),
     ...(typeof input.context === "string" ? { context: input.context } : {}),
-    ...(Array.isArray(input.options) ? { options: input.options as string[] } : {}),
+    ...(Array.isArray(input.options) ? { options: input.options as OperatorOptionInput[] } : {}),
+    ...(input.optionEffects !== undefined ? { optionEffects: input.optionEffects as Record<string, string> } : {}),
     ...(typeof input.recommendation === "string" ? { recommendation: input.recommendation } : {}),
     ...(typeof input.urgency === "string" ? { urgency: input.urgency as QuestionUrgencyInput } : {}),
     ...(typeof input.reason === "string" ? { reason: input.reason } : {}),
+    ...entryInputFields(input),
     ...optional("expiresInMs", minutes(input.expiresInMinutes)),
     ...optional("remindAfterMs", minutes(input.remindAfterMinutes)),
   };
@@ -294,11 +423,18 @@ function optional<K extends string>(key: K, value: number | undefined): { [P in 
 /** One open question, as `list` shows it. */
 function summary(request: OperatorRequest) {
   const waitingForReminder = Boolean(request.remindAt) && !request.escalatedAt;
+  const freeTags = extractFreeFormNotificationTags(request.tags);
   return {
     requestId: request.id,
     question: request.question,
+    ...(request.tagline ? { tagline: request.tagline } : {}),
+    ...(request.priority ? { priority: request.priority } : {}),
     urgency: normalizeNotificationLevel(request.urgency),
     ...(request.reason ? { reason: request.reason } : {}),
+    ...(request.replyTo ? { replyTo: request.replyTo } : {}),
+    ...(request.people && request.people.length > 0 ? { people: request.people } : {}),
+    ...(request.optionEffects ? { optionEffects: request.optionEffects } : {}),
+    ...(freeTags.length > 0 ? { tags: freeTags } : {}),
     sentToChannels: questionReachedAChannel(request),
     ...(waitingForReminder ? { remindAt: request.remindAt } : {}),
     ...(request.deadline ? { expiresAt: request.deadline } : {}),
@@ -319,6 +455,7 @@ function failure(result: OwnQuestionFailure) {
   return fail(result.error, result.message, {
     ...(result.answer !== undefined ? { answer: result.answer } : {}),
     ...(result.answeredVia ? { answeredVia: result.answeredVia } : {}),
+    ...(result.outcome !== undefined ? { outcome: result.outcome } : {}),
   });
 }
 

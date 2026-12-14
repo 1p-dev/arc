@@ -12,6 +12,7 @@ import {
   askOperator,
   cancelOperatorRequest,
   claimOperatorRequestAction,
+  dismissOperatorRequest,
   explainOperatorRequest,
   finaliseOperatorRequestAction,
   getOperatorRequest,
@@ -85,7 +86,7 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
-import { operatorAnswerOrigin } from "./operator-answer-origin.js";
+import { isOperatorDismissCaller, operatorAnswerOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
@@ -291,6 +292,39 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
+  "operator.dismissRequest": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may dismiss an inbox entry.",
+      });
+    }
+    const params = readParams(raw);
+    const requestId = typeof params?.requestId === "string" ? params.requestId.trim() : "";
+    if (!requestId) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    const reason = typeof params?.reason === "string" ? params.reason.trim().slice(0, 500) : undefined;
+    const sanitizedVia = typeof params?.via === "string" && params.via.trim() ? params.via.trim() : "in-app";
+    const sanitizedFrom =
+      params?.from && typeof params.from === "object" && !Array.isArray(params.from)
+        ? (params.from as OperatorAnswerSender)
+        : undefined;
+    try {
+      const result = await dismissOperatorRequest({
+        requestId,
+        ...resolveAnswerer(client, { via: sanitizedVia, from: sanitizedFrom }),
+        ...(reason ? { reason } : {}),
+      });
+      respond(result.ok, result.ok && result.request ? { ok: true, request: forTheInbox(result.request) } : result);
+    } catch (e: unknown) {
+      respond(false, {
+        error: "dismiss_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  },
+
   "operator.cancelRequest": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     // An app's cancel is the operator's from that app, its reason the gateway's own, never what the app sent.
@@ -301,6 +335,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         reason: cancelledInApp
           ? `cancelled by the operator from the ${cancelledInApp.from.displayName} app`
           : (params?.reason ?? "cancelled_by_operator"),
+        ...resolveAnswerer(client, params),
       });
       respond(result.ok, result);
     } catch (e: any) {

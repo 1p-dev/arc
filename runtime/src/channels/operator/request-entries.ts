@@ -46,7 +46,16 @@ const MAX_EXCERPT = 280;
 const MAX_QUESTION = 2000;
 const MAX_ANSWER = 4000;
 
-export type OperatorRequestEntryEvent = "sent" | "answered" | "reply" | "routed" | "expired" | "explain";
+export type OperatorRequestEntryEvent =
+  | "sent"
+  | "answered"
+  | "dismissed"
+  | "closed"
+  | "withdrawn"
+  | "reply"
+  | "routed"
+  | "expired"
+  | "explain";
 
 export type OperatorRequestEntryData = {
   source: "operator-request";
@@ -208,6 +217,15 @@ export function operatorRequestSourceChat(source: OperatorRequestSource): string
   return source.kind === "agent" && source.sessionKey?.trim() ? source.sessionKey.trim() : undefined;
 }
 
+/**
+ * The session key an entry's outcomes and follow-up turns route to: explicit
+ * `replyTo` when set, otherwise the creating agent chat (`source.sessionKey`).
+ */
+export function operatorRequestReplyTarget(request: Pick<OperatorRequest, "source" | "replyTo">): string | undefined {
+  const explicit = request.replyTo?.trim();
+  return explicit || operatorRequestSourceChat(request.source);
+}
+
 /** Who a request is from, as the entries name it. */
 function describeSource(source: OperatorRequestSource, bridge: OperatorChatBridge): string {
   switch (source.kind) {
@@ -275,6 +293,9 @@ function viaLabel(via: string | undefined, from?: OperatorAnswerSender): string 
   }
   if (via === MCP_CHANNEL_ID) {
     return "over MCP";
+  }
+  if (via === "chat") {
+    return "in chat";
   }
   return `on ${via}`;
 }
@@ -380,7 +401,7 @@ export async function returnOperatorAnswerToChat(
   request: OperatorRequest,
   meta?: Partial<OperatorAnswerMeta>,
 ): Promise<{ handled: boolean; error?: string }> {
-  const chat = operatorRequestSourceChat(source);
+  const chat = operatorRequestReplyTarget({ source, replyTo: request.replyTo });
   if (!chat) {
     return { handled: false };
   }
@@ -443,7 +464,7 @@ export async function requestOperatorExplanation(params: {
   from?: OperatorAnswerSender;
 }): Promise<boolean> {
   const { request } = params;
-  const chat = operatorRequestSourceChat(request.source);
+  const chat = operatorRequestReplyTarget(request);
   const bridge = bridgeSlot.current;
   if (!chat || !bridge) {
     return false;
@@ -500,7 +521,7 @@ export function markOperatorReplyRouted(params: {
 }): void {
   const bridge = bridgeSlot.current;
   const replySessionKey = params.replySessionKey?.trim();
-  const chat = operatorRequestSourceChat(params.request.source);
+  const chat = operatorRequestReplyTarget(params.request);
   if (!bridge || !replySessionKey || !chat || sameChat(replySessionKey, chat)) {
     return;
   }
@@ -552,7 +573,7 @@ export async function relayOperatorReplyToChat(params: {
   replyMessageId?: string;
 }): Promise<boolean> {
   const { request } = params;
-  const chat = operatorRequestSourceChat(request.source);
+  const chat = operatorRequestReplyTarget(request);
   const bridge = bridgeSlot.current;
   const text = params.text.trim();
   if (!chat || !bridge || !text || sameChat(params.replySessionKey, chat)) {
@@ -600,13 +621,13 @@ export async function tellChatOperatorRequestExpired(params: {
   answeredInline?: boolean;
 }): Promise<boolean> {
   const { request } = params;
-  const chat = operatorRequestSourceChat(request.source);
+  const chat = operatorRequestReplyTarget(request);
   const bridge = bridgeSlot.current;
   if (!chat || !bridge || params.answeredInline) {
     return false;
   }
   const text = [
-    `Nobody answered your question (operator request ${request.id}) before it expired: "${bounded(request.question, MAX_EXCERPT)}".`,
+    `Nobody answered your inbox entry (operator request ${request.id}) in the inbox before it expired: "${bounded(request.question, MAX_EXCERPT)}".`,
     "It no longer takes answers. Carry on without the answer if you can; if you still need it, ask again, and tell the operator what is waiting on it.",
   ].join("\n");
   return await guarded(bridge, `expiry notice for ${request.id}`, () =>
@@ -624,9 +645,162 @@ export async function tellChatOperatorRequestExpired(params: {
         data: entryData({
           event: "expired",
           request,
-          kind: "ask",
+          kind: request.expectReply === false ? "notice" : "ask",
           bridge,
-          uiMessage: "Your question to the operator expired unanswered",
+          via: "in-app",
+          uiMessage: "Your inbox entry expired unanswered in the inbox",
+        }),
+      },
+    }),
+  );
+}
+
+/**
+ * Tell the reply target that the operator dismissed this inbox entry.
+ * Delivered as an `operator-request` turn stating plainly it was dismissed and
+ * where it happened.
+ */
+export async function tellChatOperatorRequestDismissed(params: {
+  request: OperatorRequest;
+  via: string;
+  from?: OperatorAnswerSender;
+  reason?: string;
+}): Promise<boolean> {
+  const { request } = params;
+  const chat = operatorRequestReplyTarget(request);
+  const bridge = bridgeSlot.current;
+  if (!chat || !bridge) {
+    return false;
+  }
+  const where = viaLabel(params.via, params.from);
+  const trimmedReason = params.reason?.trim();
+  const lines = [
+    `The operator dismissed your inbox entry (operator request ${request.id}) ${where}.`,
+    `Entry: ${bounded(request.question, MAX_QUESTION)}`,
+    ...(trimmedReason ? [`Reason: ${bounded(trimmedReason, MAX_EXCERPT)}`] : []),
+    `This entry was dismissed and is now closed; do not re-ask request ${request.id}.`,
+  ];
+  return await guarded(bridge, `dismissal notice for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:dismissed:${chat}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text: lines.join("\n"),
+        severity: "info",
+        rollupKey: rollupKey(request.id),
+        modelContextLimit: 1,
+        data: entryData({
+          event: "dismissed",
+          request,
+          kind: request.expectReply === false ? "notice" : "ask",
+          bridge,
+          via: params.via,
+          uiMessage: `The operator dismissed this entry ${where}`,
+        }),
+      },
+    }),
+  );
+}
+
+/**
+ * Tell the reply target that this inbox entry was closed by an agent with an
+ * outcome line. Skipped when the chat closing the entry is the reply target
+ * itself (no self-echo), matching `answered_here`.
+ */
+export async function tellChatOperatorRequestClosed(params: {
+  request: OperatorRequest;
+  outcome: string;
+  via?: string;
+  from?: OperatorAnswerSender;
+  closedBySessionKey?: string;
+}): Promise<boolean> {
+  const { request } = params;
+  const chat = operatorRequestReplyTarget(request);
+  const bridge = bridgeSlot.current;
+  if (!chat || !bridge || sameChat(params.closedBySessionKey, chat)) {
+    return false;
+  }
+  const where = viaLabel(params.via ?? "chat", params.from);
+  const text = [
+    `Inbox entry ${request.id} was closed ${where}.`,
+    `Entry: ${bounded(request.question, MAX_QUESTION)}`,
+    `Outcome: ${bounded(params.outcome, MAX_ANSWER)}`,
+    `This entry is now closed; no operator answer is pending for request ${request.id}.`,
+  ].join("\n");
+  return await guarded(bridge, `closed notice for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:closed:${chat}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text,
+        severity: "info",
+        rollupKey: rollupKey(request.id),
+        modelContextLimit: 1,
+        data: entryData({
+          event: "closed",
+          request,
+          kind: request.expectReply === false ? "notice" : "ask",
+          bridge,
+          via: params.via ?? "chat",
+          uiMessage: `Inbox entry closed ${where}`,
+        }),
+      },
+    }),
+  );
+}
+
+/**
+ * Tell the reply target that this inbox entry was withdrawn/cancelled. Skipped
+ * when the chat withdrawing the entry is the reply target itself (no self-echo);
+ * always delivered when `replyTo` is a different session or when cancelled from
+ * outside.
+ */
+export async function tellChatOperatorRequestWithdrawn(params: {
+  request: OperatorRequest;
+  reason?: string;
+  via?: string;
+  from?: OperatorAnswerSender;
+  withdrawnBySessionKey?: string;
+}): Promise<boolean> {
+  const { request } = params;
+  const chat = operatorRequestReplyTarget(request);
+  const bridge = bridgeSlot.current;
+  if (!chat || !bridge || sameChat(params.withdrawnBySessionKey, chat)) {
+    return false;
+  }
+  const where = params.via ? viaLabel(params.via, params.from) : "in the Arc app";
+  const trimmedReason = params.reason?.trim();
+  const lines = [
+    `Inbox entry ${request.id} was withdrawn ${where}.`,
+    `Entry: ${bounded(request.question, MAX_QUESTION)}`,
+    ...(trimmedReason ? [`Reason: ${bounded(trimmedReason, MAX_EXCERPT)}`] : []),
+    `This entry is no longer waiting for an answer.`,
+  ];
+  return await guarded(bridge, `withdrawn notice for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:withdrawn:${chat}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text: lines.join("\n"),
+        severity: "info",
+        rollupKey: rollupKey(request.id),
+        modelContextLimit: 1,
+        data: entryData({
+          event: "withdrawn",
+          request,
+          kind: request.expectReply === false ? "notice" : "ask",
+          bridge,
+          via: params.via ?? "in-app",
+          uiMessage: `Inbox entry withdrawn ${where}`,
         }),
       },
     }),
@@ -709,7 +883,7 @@ function settledMark(
   }
   // Where an answer went, when it went to a chat: the channel's own
   // acknowledgement, in symbols and the chat's title rather than in words.
-  const chat = operatorRequestSourceChat(request.source);
+  const chat = operatorRequestReplyTarget(request);
   const title = chat ? bridge?.chatTitle(chat)?.trim() : undefined;
   const destination = title ? `\n↪ “${bounded(title, 80)}”` : "";
   return `${operatorRequestClosedMark(request)}${destination}`;

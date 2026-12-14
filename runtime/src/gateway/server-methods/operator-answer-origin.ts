@@ -1,4 +1,6 @@
+import { appIsTheOperator } from "../../apps/permissions/index.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlerOptions } from "./types.js";
 
 /**
@@ -19,4 +21,36 @@ import type { GatewayRequestHandlerOptions } from "./types.js";
  */
 export function operatorAnswerOrigin(client: GatewayRequestHandlerOptions["client"]): { answeredAsOperator?: true } {
   return isOperatorChatConnection(client) ? { answeredAsOperator: true } : {};
+}
+
+/**
+ * Pure. Whether this connection may dismiss an inbox entry (`operator.dismissRequest`).
+ *
+ * Permits:
+ * - the operator's own connections (Web UI, mobile, operator CLI — `isOperatorCaller` with `role === "operator"`),
+ * - this installation's own apps minted by an owner's device (`appIsTheOperator(client) === true` with `role === "operator"`).
+ *
+ * Refuses:
+ * - agents and loopback `gateway-client` tools,
+ * - MCP API keys (`internal.apiKeyCaller`),
+ * - local runtime capabilities (`internal.localRuntimeCapability`),
+ * - software platform callers (`internal.platformCaller`),
+ * - downloaded or non-owner apps (`appIsTheOperator(client) === false`),
+ * - missing clients or non-operator roles.
+ */
+export function isOperatorDismissCaller(client: GatewayRequestHandlerOptions["client"]): boolean {
+  if (
+    !client?.connect?.client ||
+    client.connect.role !== "operator" ||
+    client.internal?.apiKeyCaller ||
+    client.internal?.localRuntimeCapability ||
+    client.internal?.platformCaller
+  ) {
+    return false;
+  }
+  const appAsOperator = appIsTheOperator(client);
+  if (appAsOperator !== undefined) {
+    return appAsOperator;
+  }
+  return isOperatorCaller(client);
 }
