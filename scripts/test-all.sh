@@ -50,11 +50,12 @@
 #                                    CHANGED FILES below. With --list it adds a
 #                                    SCOPE column and runs nothing.
 #
-# LOCKING: shares one machine with other agents, so it serialises through
-# scripts/lock.sh under the canonical `test-runner` resource. Pass
-# --no-lock only when you already hold it. If the lock helper is missing this
-# script REFUSES to run (exit 6) rather than proceeding unlocked; override the
-# path with TEST_ALL_LOCK. It is invoked via `bash`, so the exec bit is not
+# LOCKING: on a shared machine, set TEST_ALL_LOCK to a lock helper (or provide
+# a local lock helper) so heavy runs serialise under the canonical `test-runner`
+# resource. Pass --no-lock only when you already hold it. When TEST_ALL_LOCK is
+# explicitly set and missing, this script REFUSES to run (exit 6) rather than
+# proceeding unlocked; when unset and no local lock helper exists, single-user
+# checkouts run unlocked. It is invoked via `bash`, so the exec bit is not
 # load-bearing.
 #
 # E2E: `**/*.e2e.test.ts` is excluded from every default config and runs only
@@ -67,7 +68,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOCK="${TEST_ALL_LOCK:-$ROOT/scripts/lock.sh}"
+LOCK="${TEST_ALL_LOCK:-}"
 DIRTY_NOTE=""
 STOP_FILE="${TEST_ALL_STOP:-$ROOT/.local/tmp/test-all.stop}"
 drifted=0
@@ -1305,21 +1306,11 @@ PY
   return 0
 }
 
-if [ "$USE_LOCK" = "1" ]; then
-  # FAIL CLOSED. This gate used to read `[ -x "$LOCK" ]`, so a lock helper that
-  # was missing or merely not marked executable made the whole condition false
-  # and dropped through to an UNLOCKED full run, silently. Both halves of that
-  # happen here: core.fileMode=false on this box, so the working-tree exec bit
-  # is not reliable, and .local/ is gitignored, so a fresh checkout (or a /tmp
-  # wipe after a restart) can have no lock.sh at all.
-  #
-  # Proven, not argued: with $LOCK pointed at a non-executable file, the old
-  # gate exited 4 having run lanes with the helper invoked ZERO times.
+if [ "$USE_LOCK" = "1" ] && [ -n "$LOCK" ]; then
   if [ ! -f "$LOCK" ]; then
     echo "test-all: REFUSING to run: no lock helper at $LOCK" >&2
-    echo "  This box is shared with other agents and heavy suites collide." >&2
-    echo "  Restore scripts/lock.sh, or point TEST_ALL_LOCK at it." >&2
-    echo "  --no-lock is ONLY correct when you already hold the test-runner lock." >&2
+    echo "  TEST_ALL_LOCK is set, so this run fails closed instead of proceeding unlocked." >&2
+    echo "  Point TEST_ALL_LOCK at a valid lock helper, or pass --no-lock if you already hold the lock." >&2
     exit 6
   fi
   export TEST_ALL_OUT="$OUT"

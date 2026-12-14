@@ -33,12 +33,20 @@
       "reason": "Internal operations runbooks moving to arc-private under D-1201."
     },
     {
-      "glob": ".claude/**",
-      "reason": "Internal Claude agent configuration moving to arc-private under D-1201."
+      "glob": "ops/deploy/ui-host/**",
+      "reason": "Internal UI host compose files moved to arc-private under D-1201."
     },
     {
-      "glob": ".codex/**",
-      "reason": "Internal Codex agent configuration moving to arc-private under D-1201."
+      "glob": "ops/ui-host/**",
+      "reason": "Internal UI host compose files moved to arc-private under D-1201."
+    },
+    {
+      "glob": "**/.claude/**",
+      "reason": "Internal Claude agent configuration (root and nested) moved to arc-private under D-1201."
+    },
+    {
+      "glob": "**/.codex/**",
+      "reason": "Internal Codex agent configuration (root and nested) moved to arc-private under D-1201."
     },
     {
       "glob": ".mcp.json",
@@ -47,6 +55,14 @@
     {
       "glob": "CLAUDE.md",
       "reason": "Internal Claude shim moving to arc-private under D-1201."
+    },
+    {
+      "glob": "runtime/CLAUDE.md",
+      "reason": "Internal nested Claude shim moved to arc-private under D-1201."
+    },
+    {
+      "glob": "runtime/src/gateway/server-methods/CLAUDE.md",
+      "reason": "Internal nested Claude shim moved to arc-private under D-1201."
     },
     {
       "glob": "GEMINI.md",
@@ -73,16 +89,28 @@
       "reason": "Internal bare-metal deploy scripts moving to arc-private under D-1201."
     },
     {
+      "glob": "scripts/rename-player-one/**",
+      "reason": "Internal historical rename sweep tooling moved to arc-private under D-1201."
+    },
+    {
       "glob": "scripts/probes/**",
       "reason": "Internal live probes moving to arc-private under D-1201."
     },
     {
-      "glob": "scripts/voice-smoke/**",
-      "reason": "Internal voice-smoke runner scripts moving to arc-private under D-1201."
+      "glob": "scripts/repo-engram/**",
+      "reason": "Internal operations repository-memory cron tooling moving to arc-private at the cut."
     },
     {
-      "glob": "scripts/lane-*",
-      "reason": "Internal agent lane tooling moving to arc-private under D-1201."
+      "glob": "platform-tests/unit/repo-engram-runner.test.ts",
+      "reason": "Unit test for internal repository-memory cron tooling moving to arc-private at the cut."
+    },
+    {
+      "glob": "scripts/lane-worktree.sh",
+      "reason": "Internal agent lane worktree helper moved to arc-private under D-1201."
+    },
+    {
+      "glob": "scripts/lane-worktree.test.sh",
+      "reason": "Tests for internal agent lane worktree helper moved to arc-private under D-1201."
     },
     {
       "glob": "scripts/lanes-state.sh",
@@ -95,30 +123,6 @@
     {
       "glob": "scripts/lock.test.sh",
       "reason": "Tests for internal lock helper moving to arc-private under D-1201."
-    },
-    {
-      "glob": "scripts/session-watcher.sh",
-      "reason": "Internal session watcher moving to arc-private under D-1201."
-    },
-    {
-      "glob": "scripts/install-gateway-watchdog.sh",
-      "reason": "Internal bare-metal watchdog installer moving to arc-private under D-1201."
-    },
-    {
-      "glob": "scripts/install-player-one-docs.sh",
-      "reason": "Internal bare-metal docs installer moving to arc-private under D-1201."
-    },
-    {
-      "glob": "scripts/install-player-one-vault.sh",
-      "reason": "Internal bare-metal vault installer moving to arc-private under D-1201."
-    },
-    {
-      "glob": "scripts/setup-shared-tool-caches.sh",
-      "reason": "Internal runner cache setup script moving to arc-private under D-1201."
-    },
-    {
-      "glob": "scripts/ci/ui-assets-to-cdn.sh",
-      "reason": "Internal CDN upload script moving to arc-private under D-1201."
     },
     {
       "glob": "scripts/test-anthropic-*.mjs",
@@ -134,15 +138,11 @@
     },
     {
       "glob": "runtime/extensions/anthropic-subscription/**",
-      "reason": "Held under open decision N2 (D-1205 per-provider call); counted separately until decided."
+      "reason": "Private subscription provider extension moving to private provider repo under D-1205 / N2."
     },
     {
       "glob": "runtime/extensions/google-gemini-cli/**",
-      "reason": "Held under open decision N2 (D-1205 per-provider call); counted separately until decided."
-    },
-    {
-      "glob": "runtime/extensions/google-antigravity/**",
-      "reason": "Held under open decision N2 (D-1205 per-provider call); counted separately until decided."
+      "reason": "Private subscription provider extension moving to private provider repo under D-1205 / N2."
     }
   ],
   "rules": [
