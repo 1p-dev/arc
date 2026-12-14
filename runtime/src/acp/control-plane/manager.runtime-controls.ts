@@ -234,6 +234,15 @@ function formatOwnSignInPinnedModelRefusal(params: {
 }
 
 /**
+ * Whether `meta` holds an explicit session-level model pin on an own-sign-in harness (Antigravity CLI), as opposed to
+ * an agent row default (`harness.model`), a pre-existing unpinned chat, or an operator `harness:<agent>` route rule.
+ */
+function isExplicitOwnSignInPin(meta: SessionAcpMeta): boolean {
+  const definition = harnessDefinitionOf(meta.agent);
+  return Boolean(definition?.models.own && meta.modelPinned === true && resolveRuntimeOptionsFromMeta(meta).model);
+}
+
+/**
  * Verifies an explicit pinned model on an own-sign-in harness (Antigravity CLI) against the signed-in account's live
  * model list. Opens a lazy session early only when a model is explicitly pinned; if the live list omits the pin and
  * looks partial, re-reads once on a fresh unprompted session before refusing clearly instead of silently falling back
@@ -246,11 +255,8 @@ export async function verifyOwnSignInPinnedModel(params: {
   sessionKey?: string;
 }): Promise<{ advertised?: string[]; agentDefault?: string } | undefined> {
   const definition = harnessDefinitionOf(params.meta.agent);
-  if (!definition?.models.own) {
-    return undefined;
-  }
   const explicit = resolveRuntimeOptionsFromMeta(params.meta).model;
-  if (!explicit) {
+  if (!definition?.models.own || params.meta.modelPinned !== true || !explicit) {
     return undefined;
   }
   const requested = harnessModelIdFor(params.meta.agent, explicit);
@@ -318,7 +324,10 @@ export async function chooseSessionHarnessModel(params: {
   if (!params.runtime.getStatus) {
     return undefined;
   }
-  const { request } = resolveHarnessModelRequest({ ...params, sessionKey: params.handle.sessionKey });
+  const { request } = resolveHarnessModelRequest({
+    ...params,
+    sessionKey: params.handle.sessionKey,
+  });
   if (!request) {
     return undefined;
   }
@@ -460,7 +469,7 @@ export async function applyManagerRuntimeControls(params: {
   let reportedBefore: string | undefined;
   let currentModel: string | undefined;
   let modelApplied = false;
-  const ownSignInPin = Boolean(definition?.models.own && modelRequest?.source === "pin" && options.model);
+  const ownSignInPin = isExplicitOwnSignInPin(params.meta) && Boolean(options.model);
   let liveOwnAdvertised: string[] | undefined;
   if (modelRequest && options.model) {
     if (ownSignInPin) {
@@ -475,7 +484,12 @@ export async function applyManagerRuntimeControls(params: {
     } else {
       const { advertised, agentDefault } = await readAdvertisedModels(params);
       reportedBefore = agentDefault;
-      const choice = await chooseAdvertisedHarnessModel({ ...params, request: modelRequest, advertised, agentDefault });
+      const choice = await chooseAdvertisedHarnessModel({
+        ...params,
+        request: modelRequest,
+        advertised,
+        agentDefault,
+      });
       // No model means none is sent, and the agent keeps its own default.
       options = { ...options, model: choice.model };
       if (!choice.model) {

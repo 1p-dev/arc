@@ -65,7 +65,11 @@ function meta(agent: string, overrides: Partial<SessionAcpMeta> = {}): SessionAc
 }
 
 const cfg = {} as PlayerOneConfig;
-const handle = { sessionKey: "agent:codex:acp:s1", backend: "acpx", runtimeSessionName: "runtime-1" };
+const handle = {
+  sessionKey: "agent:codex:acp:s1",
+  backend: "acpx",
+  runtimeSessionName: "runtime-1",
+};
 
 async function apply(agent: string, status: StatusReply, overrides: Partial<SessionAcpMeta> = {}) {
   const created = createRuntime(status);
@@ -101,7 +105,10 @@ describe("applyManagerRuntimeControls picks the model from what the agent advert
 
   it("sends the newest catalogue row the agent offers when it lacks the default, and returns the notice", async () => {
     route.next = { model: top().ref, source: "catalogue" };
-    const { sentModel, result } = await apply("codex", { availableModels: [mid().id], currentModel: mid().id });
+    const { sentModel, result } = await apply("codex", {
+      availableModels: [mid().id],
+      currentModel: mid().id,
+    });
     expect(sentModel).toBe(mid().id);
     expect(result.modelNotice).toBe(`The codex agent doesn't offer ${top().id}; used ${mid().id}.`);
   });
@@ -234,7 +241,10 @@ describe("the notice is worded by how the backend launches the agent (old tracke
   it("names Arc's bundled adapter when the backend runs one", async () => {
     const top = fixtureModel("l17-top");
     route.next = { model: top.ref, source: "catalogue" };
-    const describeAgent = vi.fn(async () => ({ kind: "bundled" as const, package: "@player-one-fixture/l17-adapter" }));
+    const describeAgent = vi.fn(async () => ({
+      kind: "bundled" as const,
+      package: "@player-one-fixture/l17-adapter",
+    }));
     const result = await applyWith(describeAgent, ["some-cli-only-model"]);
     expect(describeAgent).toHaveBeenCalledWith({ agent: "codex", cwd: "/workspace/l17" });
     expect(result.modelNotice).toBe(
@@ -398,6 +408,45 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
     expect(setConfigOption).toHaveBeenCalledWith(expect.objectContaining({ key: "thought_level", value: "high" }));
   });
 
+  it("keeps unpinned row-default and operator-rule starts on soft fallback rather than refusing (F1)", async () => {
+    // 1. Agent row default seeded into runtimeOptions.model without modelPinned stays lazy and falls back softly.
+    const rowDefault = createRuntime({
+      availableModels: ["gemini-4-neon"],
+      currentModel: "gemini-4-neon",
+    });
+    const rowReadLive = vi.fn(async () => ({
+      availableModels: ["gemini-4-neon"],
+      currentModel: "gemini-4-neon",
+    }));
+    const rowRes = await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: agyHandle.sessionKey,
+      runtime: { ...rowDefault.runtime, readLiveModels: rowReadLive } as AcpRuntime,
+      handle: agyHandle,
+      meta: agyMeta({ runtimeOptions: { model: "antigravity/claude-opus-5-5" } }),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    expect(rowReadLive).not.toHaveBeenCalled();
+    expect(rowRes.modelNotice).toContain("doesn't offer claude-opus-5-5");
+    expect(rowRes.currentModel).toBe("gemini-4-neon");
+
+    // 2. Operator rule route (routed.source === "rule", no meta.modelPinned) stays consistent on setConfigOption rejection.
+    route.next = { model: "antigravity/claude-opus-5-5", source: "rule" };
+    const ruled = agyRuntime({ rejectSetModel: true });
+    const ruleRes = await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: agyHandle.sessionKey,
+      runtime: ruled.runtime,
+      handle: agyHandle,
+      meta: agyMeta(),
+      getCachedRuntimeState: () => null,
+      platform: "linux",
+    });
+    expect(ruled.readLiveModels).toBeUndefined();
+    expect(ruleRes.modelNotice).toBeUndefined();
+  });
+
   it("opens early for an explicit pin and sends it when the signed-in account offers it", async () => {
     const { runtime, readLiveModels, setConfigOption } = agyRuntime({
       liveLists: [{ availableModels: ["gemini-4-neon", "claude-opus-5-5"], currentModel: "gemini-4-neon" }],
@@ -408,6 +457,7 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
       runtime,
       handle: agyHandle,
       meta: agyMeta({
+        modelPinned: true,
         runtimeOptions: {
           model: "antigravity/claude-opus-5-5",
           backendExtras: { thought_level: "high" },
@@ -426,7 +476,10 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
     const { runtime, readLiveModels, setConfigOption } = agyRuntime({
       liveLists: [
         { availableModels: ["gemini-4-neon", "gemini-4-carbon"], currentModel: "gemini-4-neon" },
-        { availableModels: ["gemini-4-neon", "gemini-4-carbon", "claude-opus-5-5"], currentModel: "gemini-4-neon" },
+        {
+          availableModels: ["gemini-4-neon", "gemini-4-carbon", "claude-opus-5-5"],
+          currentModel: "gemini-4-neon",
+        },
       ],
     });
     await applyManagerRuntimeControls({
@@ -434,7 +487,10 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
       sessionKey: agyHandle.sessionKey,
       runtime,
       handle: agyHandle,
-      meta: agyMeta({ runtimeOptions: { model: "antigravity/claude-opus-5-5" } }),
+      meta: agyMeta({
+        modelPinned: true,
+        runtimeOptions: { model: "antigravity/claude-opus-5-5" },
+      }),
       getCachedRuntimeState: () => null,
       platform: "linux",
     });
@@ -456,7 +512,10 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
       sessionKey: agyHandle.sessionKey,
       runtime,
       handle: agyHandle,
-      meta: agyMeta({ runtimeOptions: { model: "antigravity/claude-opus-5-5" } }),
+      meta: agyMeta({
+        modelPinned: true,
+        runtimeOptions: { model: "antigravity/claude-opus-5-5" },
+      }),
       getCachedRuntimeState: () => null,
       platform: "linux",
     });
@@ -479,7 +538,10 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
       verifyOwnSignInPinnedModel({
         runtime,
         handle: agyHandle,
-        meta: agyMeta({ runtimeOptions: { model: "antigravity/claude-opus-5-5-high" } }),
+        meta: agyMeta({
+          modelPinned: true,
+          runtimeOptions: { model: "antigravity/claude-opus-5-5-high" },
+        }),
         sessionKey: agyHandle.sessionKey,
       }),
     ).rejects.toMatchObject({
@@ -498,7 +560,10 @@ describe("own-sign-in harness explicit model pin verification (T-1214)", () => {
         sessionKey: agyHandle.sessionKey,
         runtime,
         handle: agyHandle,
-        meta: agyMeta({ runtimeOptions: { model: "antigravity/claude-opus-5-5" } }),
+        meta: agyMeta({
+          modelPinned: true,
+          runtimeOptions: { model: "antigravity/claude-opus-5-5" },
+        }),
         getCachedRuntimeState: () => null,
         platform: "linux",
       }),

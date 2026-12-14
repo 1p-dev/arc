@@ -95,7 +95,11 @@ export type StartHarnessDeps = {
     write: typeof writeArcTeam;
   };
   /** The `keys` check and the record of them on the new session; the real ones when left out. */
-  harnessKeys?: { resolve: HarnessStartKeys; write: typeof writeHarnessKeys; record?: HarnessKeyStartRecord };
+  harnessKeys?: {
+    resolve: HarnessStartKeys;
+    write: typeof writeHarnessKeys;
+    record?: HarnessKeyStartRecord;
+  };
   /** The models and efforts the agent's new chat may use; `harnessChatModels` when left out. */
   models?: typeof harnessChatModels;
   /** The operator's rules on models kept out of automatic use; the routing store's when left out. */
@@ -142,6 +146,8 @@ type HarnessStartSubject = {
   defaultEffort: string | null;
   /** Its agent's default model was the operator's own choice, which stands as his yes for starts on it. */
   defaultModelByOperator: boolean;
+  /** The operator's explicit `harness.models` allowlist on the agent row (empty when unnarrowed). */
+  allowedModels: readonly string[];
 };
 
 function readSubject(
@@ -168,6 +174,7 @@ function readSubject(
       machine: machine?.name ?? null,
       defaultEffort: row.effort,
       defaultModelByOperator: row.model !== null && row.modelSetBy === "operator",
+      allowedModels: row.models,
     },
   };
 }
@@ -412,12 +419,14 @@ export async function startHarnessTeammate(
 /**
  * For an own-sign-in harness (Antigravity CLI), `lastOffered` may be stale after a sign-in switch or a transient
  * partial list. If an explicit known model ref (e.g. `antigravity/claude-opus-5-5`) failed only because the cached
- * list omitted it — never because of an operator `harness.models` allowlist, bad ref format, effort suffix, or invalid
- * effort — defer the availability check to the spawn's live session check (`verifyOwnSignInPinnedModel`).
+ * list omitted it — never because of an operator `harness.models` allowlist that excludes it, bad ref format, effort
+ * suffix, or invalid effort — defer the availability check to the spawn's live session check
+ * (`verifyOwnSignInPinnedModel`).
  */
 function deferredOwnSignInStartChoice(params: {
   harness: string;
   models: HarnessChatModels;
+  allowedModels: readonly string[];
   model: string;
   effort: string;
 }):
@@ -425,11 +434,14 @@ function deferredOwnSignInStartChoice(params: {
   | { ok: false; error: string }
   | undefined {
   const definition = harnessDefinitionOf(params.harness);
-  if (!definition?.models.own || params.models.source !== "harness") {
+  if (!definition?.models.own || (params.models.source !== "harness" && params.models.source !== "agent")) {
     return undefined;
   }
   const raw = params.model.trim();
   if (!raw || !isHarnessModelRef(raw)) {
+    return undefined;
+  }
+  if (params.models.source === "agent" && !params.allowedModels.includes(raw)) {
     return undefined;
   }
   const value = harnessOwnModelValue(definition, raw);
@@ -501,6 +513,7 @@ async function chooseStartSettings(
       const deferred = deferredOwnSignInStartChoice({
         harness: params.subject.harness,
         models,
+        allowedModels: params.subject.allowedModels,
         model: params.model,
         effort: params.effort,
       });

@@ -296,6 +296,7 @@ describe("harness chat start model pin", () => {
 
     const row = readRow(sessionKey);
     expect(row?.acp?.runtimeOptions?.model).toBe("gemini-4-neon");
+    expect(row?.acp?.modelPinned).toBeUndefined();
     expect(row?.providerOverride).toBeUndefined();
     expect(row?.modelOverride).toBeUndefined();
   });
@@ -315,6 +316,7 @@ describe("harness chat start model pin", () => {
 
     const row = readRow(sessionKey);
     expect(row?.acp?.runtimeOptions?.model).toBe("anthropic/claude-opus-5-5");
+    expect(row?.acp?.modelPinned).toBe(true);
     expect(row?.acp?.runtimeOptions?.backendExtras?.thought_level).toBe("high");
     expect(row?.acp?.effortFromAgentDefault).toBe(true);
     expect(row?.providerOverride).toBe("anthropic");
