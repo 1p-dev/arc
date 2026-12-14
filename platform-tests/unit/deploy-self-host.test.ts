@@ -156,7 +156,9 @@ describe("one-line installer, upgrade, and restore scripts", () => {
     expect(deployReadme).toContain("## One-line install (recommended)");
     expect(deployReadme).toContain("curl -fsSL https://1p.dev/install | bash");
     expect(deployReadme).toContain("## Five-step quick start (manual)");
-    expect(deployReadme).toContain("Database changes only go forward; going back needs this backup.");
+    expect(deployReadme).toContain(
+      "Database changes only go forward; going back needs this backup.",
+    );
     expect(deployReadme).not.toContain("raw.githubusercontent.com/1p-dev/arc");
     expect(deployReadme).not.toContain("Replace `v4.1.0`");
     // Fold Community is multi-arch, so the old Apple Silicon amd64 workaround is gone.
