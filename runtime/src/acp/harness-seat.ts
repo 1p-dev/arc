@@ -507,7 +507,7 @@ export async function sweepTrackedHarnessSeats(params: {
   const now = (params.now ?? Date.now)();
   let renewed = 0;
   let released = 0;
-  for (const [key, entry] of [...seatRegistry.held.entries()]) {
+  for (const [key, entry] of Array.from(seatRegistry.held.entries())) {
     const state = params.sessionState(entry.sessionKey);
     const dead = state ? state.started && !state.alive : now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS;
     if (dead) {

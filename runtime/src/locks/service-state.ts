@@ -66,7 +66,7 @@ export function notifyLockResourceChanged(resources: readonly string[]): void {
   }
   const unique = new Set(resources);
   for (const resource of unique) {
-    for (const listener of [...lockServiceState.changeListeners]) {
+    for (const listener of Array.from(lockServiceState.changeListeners)) {
       try {
         listener(resource);
       } catch {
