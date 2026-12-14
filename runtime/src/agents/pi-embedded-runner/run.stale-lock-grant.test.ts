@@ -2,11 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { setLockServiceDepsForTests } from "../../locks/service-state.js";
-import { claimLock, releaseLock } from "../../locks/service.js";
-import { stopLockService } from "../../locks/sweeper.js";
 import { readLockClaim } from "../../locks/validate.js";
-import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { makeAttemptResult } from "./run.overflow-compaction.fixture.js";
 import {
   loadRunOverflowCompactionHarness,
@@ -17,6 +13,11 @@ import {
 } from "./run.overflow-compaction.harness.js";
 
 let runEmbeddedPiAgent: typeof import("./run.js").runEmbeddedPiAgent;
+let claimLock: typeof import("../../locks/service.js").claimLock;
+let releaseLock: typeof import("../../locks/service.js").releaseLock;
+let setLockServiceDepsForTests: typeof import("../../locks/service-state.js").setLockServiceDepsForTests;
+let stopLockService: typeof import("../../locks/sweeper.js").stopLockService;
+let setPlayerOneDbPathForTests: typeof import("../../player-one-db/database.js").setPlayerOneDbPathForTests;
 
 let scratch = "";
 
@@ -30,7 +31,13 @@ function lockClaim(over: Record<string, unknown> = {}) {
 
 describe("runEmbeddedPiAgent stale lock grant lane-wait guard (T-1210)", () => {
   beforeAll(async () => {
+    // Load after `loadRunOverflowCompactionHarness` (which calls `vi.resetModules`)
+    // so `run.ts` and the test share the same `locks/store.ts` and `database.ts` instance.
     ({ runEmbeddedPiAgent } = await loadRunOverflowCompactionHarness());
+    ({ claimLock, releaseLock } = await import("../../locks/service.js"));
+    ({ setLockServiceDepsForTests } = await import("../../locks/service-state.js"));
+    ({ stopLockService } = await import("../../locks/sweeper.js"));
+    ({ setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js"));
   });
 
   beforeEach(() => {
