@@ -10,7 +10,7 @@ vi.mock("../../workspaces/access.js", () => ({
   requireWorkspaceFileAccess: (...args: unknown[]) => requireWorkspaceFileAccess(...args),
 }));
 
-const { admitReadonlyFiles } = await import("./files.js");
+const { admitReadonlyFiles, admitReadonlyFilesWithAliases } = await import("./files.js");
 
 let root = "";
 const caller = { agentId: "general", sessionKey: "agent:general:dashboard:chat" };
@@ -58,5 +58,25 @@ describe("admitReadonlyFiles canonicalises workspace ids", () => {
     expect(fromId).toEqual({ workspaceId: "ws-canonical-id", path: "report.md" });
     expect(fromSlug).toEqual(fromId);
     expect(readonlyRefId("copy-1", fromSlug)).toBe(readonlyRefId("copy-1", fromId));
+  });
+
+  it("reports as-given to canonical aliases for slug picks even when the canonical id is admitted first", async () => {
+    const result = await admitReadonlyFilesWithAliases(
+      [
+        { workspaceId: "ws-canonical-id", path: "report.md" },
+        { workspaceId: "my-workspace-slug", path: "report.md" },
+      ],
+      caller,
+    );
+
+    expect(result).toEqual({
+      admitted: [{ workspaceId: "ws-canonical-id", path: "report.md" }],
+      aliases: [
+        {
+          from: { workspaceId: "my-workspace-slug", path: "report.md" },
+          to: { workspaceId: "ws-canonical-id", path: "report.md" },
+        },
+      ],
+    });
   });
 });
