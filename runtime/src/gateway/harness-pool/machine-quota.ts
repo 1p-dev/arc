@@ -29,6 +29,7 @@ import { sidekickNodeServesProcessStreams } from "../../infra/sidekick-process-s
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listMachines } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
+import type { ProviderHarnessQuotaGroup } from "../../plugins/types.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { harnessComputerDeps } from "../harness-computer-deps.js";
 import type { NodeRegistry, NodeSession } from "../node-registry.js";
@@ -59,7 +60,7 @@ export type MachineQuotaRunnerDeps = {
   machines?: () => MachineRecord[];
   store?: () => AuthProfileStore;
   definitionOf?: (harness: string) => HarnessDefinition | undefined;
-  parseOutput?: (harness: string, stdout: string) => ReturnType<NonNullable<ReturnType<typeof harnessSignIn>>["parseUsageOutput"]>;
+  parseOutput?: (harness: string, stdout: string) => ProviderHarnessQuotaGroup[] | undefined;
   now?: () => number;
   timeoutMs?: number;
 };
