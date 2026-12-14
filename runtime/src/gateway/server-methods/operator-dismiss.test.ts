@@ -162,6 +162,21 @@ async function callDismiss(
   return out;
 }
 
+async function callCancel(
+  params: Record<string, unknown>,
+  client: GatewayClient | null | undefined,
+): Promise<{ ok: boolean; payload: Record<string, unknown> }> {
+  let out = { ok: false, payload: {} as Record<string, unknown> };
+  await operatorHandlers["operator.cancelRequest"]({
+    params,
+    client,
+    respond: (ok: boolean, payload: unknown) => {
+      out = { ok, payload: (payload ?? {}) as Record<string, unknown> };
+    },
+  } as never);
+  return out;
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse("2026-12-15T00:10:00.000Z"));
@@ -219,6 +234,87 @@ describe("isOperatorDismissCaller & operator.dismissRequest caller authorization
     expect(deliveredTurns).toHaveLength(1);
     expect(deliveredTurns[0].sessionKey).toBe(REPLY_TARGET_CHAT);
     expect(deliveredTurns[0].input.data).toMatchObject({ event: "dismissed", requestId: asked.requestId });
+    // Cross-session replyTo dismissal NEVER stamps "operator", even from Web UI / Arc app
+    expect(deliveredTurns[0].input.origin).toBe("api");
+  });
+
+  it("stamps origin 'operator' only for operator chat connections dismissing the asking chat itself, and 'api' for CLI", async () => {
+    // Web UI dismissing asking chat itself -> origin: "operator"
+    const qUi = await askOperator({
+      question: "Dismiss from Web UI?",
+      source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
+    });
+    expect((await callDismiss({ requestId: qUi.requestId }, WEB_UI_CLIENT)).ok).toBe(true);
+    expect(deliveredTurns.at(-1)?.input.origin).toBe("operator");
+
+    // Arc's own owner-minted app dismissing asking chat itself -> origin: "operator"
+    const qApp = await askOperator({
+      question: "Dismiss from Live arc?",
+      source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
+    });
+    expect((await callDismiss({ requestId: qApp.requestId }, ARC_OWN_APP_CLIENT)).ok).toBe(true);
+    expect(deliveredTurns.at(-1)?.input.origin).toBe("operator");
+
+    // Operator CLI is admitted by isOperatorDismissCaller, NOT isOperatorChatConnection -> origin: "api"
+    const qCli = await askOperator({
+      question: "Dismiss from CLI?",
+      source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
+    });
+    expect((await callDismiss({ requestId: qCli.requestId }, CLI_CLIENT)).ok).toBe(true);
+    expect(deliveredTurns.at(-1)?.input.origin).toBe("api");
+  });
+
+  it("caps via to 64 chars and strips non-string/extra fields from dismissedFrom", async () => {
+    const asked = await askOperator({
+      question: "Sanitize dismiss metadata?",
+      source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
+    });
+    const longVia = "x".repeat(120);
+    const res = await callDismiss(
+      {
+        requestId: asked.requestId,
+        via: longVia,
+        from: {
+          senderId: "  user-1  ",
+          displayName: 42,
+          conversationId: "conv-9",
+          injectedField: "must-drop",
+        },
+      },
+      WEB_UI_CLIENT,
+    );
+    expect(res.ok).toBe(true);
+    const stored = getOperatorRequest(asked.requestId)!;
+    expect(stored.dismissedVia).toBe("x".repeat(64));
+    expect(stored.dismissedFrom).toEqual({ senderId: "user-1", conversationId: "conv-9" });
+  });
+
+  it("operator.cancelRequest ignores spoofed params via/from and uses connection identity or in-app", async () => {
+    const qUi = await askOperator({
+      question: "Cancel from UI with spoofed params?",
+      source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
+    });
+    const resUi = await callCancel(
+      { requestId: qUi.requestId, via: "telegram", from: { displayName: "Spoofed" } },
+      WEB_UI_CLIENT,
+    );
+    expect(resUi.ok).toBe(true);
+    expect(deliveredTurns.at(-1)?.input.data).toMatchObject({ event: "withdrawn", via: "in-app" });
+    expect(deliveredTurns.at(-1)?.input.text).not.toContain("telegram");
+    expect(deliveredTurns.at(-1)?.input.origin).toBe("api");
+
+    const qApp = await askOperator({
+      question: "Cancel from Live arc with spoofed params?",
+      source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
+    });
+    const resApp = await callCancel(
+      { requestId: qApp.requestId, via: "telegram", from: { displayName: "Spoofed" } },
+      ARC_OWN_APP_CLIENT,
+    );
+    expect(resApp.ok).toBe(true);
+    expect(deliveredTurns.at(-1)?.input.data).toMatchObject({ event: "withdrawn", via: "arc-app" });
+    expect(deliveredTurns.at(-1)?.input.text).toContain("from the Live arc app");
+    expect(deliveredTurns.at(-1)?.input.origin).toBe("api");
   });
 
   it("records Arc's own app dismissal from the server-side mark and ignores spoofed via/from params", async () => {

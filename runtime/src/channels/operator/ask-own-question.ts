@@ -31,6 +31,7 @@ import {
   type OwnQuestionResult,
 } from "./own-questions.js";
 import { askOperator, getOperatorRequest, notifyOperator } from "./registry.js";
+import { isAllowedInboxReplyTo } from "./request-entries.js";
 
 /**
  * Asking a question as a chat, and replacing one with a new one (the `ask` and
@@ -71,6 +72,8 @@ export type AskOwnQuestionParams = {
   caller?: WorkspaceCallerContext;
   /** Test seam for workspace link access checks. */
   checkWorkspaceLink?: WorkspaceLinkAccessChecker;
+  /** Test seam for `replyTo` session-tree authority checks. */
+  canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
 } & InboxEntryFields;
 
 export type AskedQuestion = {
@@ -144,6 +147,16 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     return { ok: false, error: entryCheck.error, message: entryCheck.message };
   }
   const entryFields = entryCheck.value;
+  if (
+    entryFields.replyTo !== undefined &&
+    !isAllowedInboxReplyTo(sessionKey, entryFields.replyTo, params.canReplyToSession)
+  ) {
+    return {
+      ok: false,
+      error: "invalid_reply_to",
+      message: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+    };
+  }
   const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
   const workspaceCheck = await checkOperatorTextWorkspaceLinksAccess(
     [
@@ -198,6 +211,8 @@ export type InformOwnEntryParams = {
   tags?: readonly string[];
   caller?: WorkspaceCallerContext;
   checkWorkspaceLink?: WorkspaceLinkAccessChecker;
+  /** Test seam for `replyTo` session-tree authority checks. */
+  canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
 };
 
 export type InformedEntry = {
@@ -253,6 +268,16 @@ export async function informOwnEntry(params: InformOwnEntryParams): Promise<OwnQ
     return { ok: false, error: entryCheck.error, message: entryCheck.message };
   }
   const entryFields = entryCheck.value;
+  if (
+    entryFields.replyTo !== undefined &&
+    !isAllowedInboxReplyTo(sessionKey, entryFields.replyTo, params.canReplyToSession)
+  ) {
+    return {
+      ok: false,
+      error: "invalid_reply_to",
+      message: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+    };
+  }
   const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
   const workspaceCheck = await checkOperatorTextWorkspaceLinksAccess(
     [

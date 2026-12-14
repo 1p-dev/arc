@@ -182,6 +182,7 @@ import {
 } from "../secrets/runtime.js";
 import { recordInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
+import { isSessionAncestor } from "../sessions/session-subtree.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { registerTeamProjectEntityPresenceCheck } from "../teams/project-links.js";
 import { configureCardChannelHost } from "../ui-cards/channels/channels.js";
@@ -2504,6 +2505,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       const { entry } = loadSessionEntry(sessionKey);
       return entry?.title?.trim() || entry?.displayName?.trim() || undefined;
     },
+    canReplyToSession: (askingSessionKey, replyToSessionKey) =>
+      isSessionAncestor({ ancestorKey: replyToSessionKey, sessionKey: askingSessionKey }) ||
+      isSessionAncestor({ ancestorKey: askingSessionKey, sessionKey: replyToSessionKey }),
     // What the channel plugin declares: markdown where its outbound sends
     // markdown, the reply mark where a native reply reaches the message.
     channelFormatting: (channel) => {

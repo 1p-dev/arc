@@ -2737,6 +2737,12 @@ export type DismissParams = {
   via: string;
   from?: OperatorAnswerSender;
   reason?: string;
+  /**
+   * True only when the dismissal came over the operator's own chat connection
+   * (`isOperatorChatConnection`), so the turn it starts in the asking chat
+   * carries `"operator"`. Never true for CLI or other non-chat-UI callers.
+   */
+  dismissedAsOperator?: true;
 };
 
 export type DismissResult = {
@@ -2825,6 +2831,7 @@ export async function dismissOperatorRequest(params: DismissParams): Promise<Dis
     via: params.via,
     from: params.from,
     reason,
+    ...(params.dismissedAsOperator === true ? { dismissedAsOperator: true as const } : {}),
   });
   return { ok: true, request: updated };
 }

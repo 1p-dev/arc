@@ -24,6 +24,16 @@ export function operatorAnswerOrigin(client: GatewayRequestHandlerOptions["clien
 }
 
 /**
+ * Pure. Whether a dismissal came directly over the operator's own chat UI or
+ * owner-minted Arc app (`isOperatorChatConnection`), so the `dismissed` turn in
+ * the asking chat carries `"operator"`. Stricter than `isOperatorDismissCaller`:
+ * the CLI may dismiss an entry, but its dismissal turn carries `"api"`.
+ */
+export function operatorDismissOrigin(client: GatewayRequestHandlerOptions["client"]): { dismissedAsOperator?: true } {
+  return isOperatorChatConnection(client) ? { dismissedAsOperator: true } : {};
+}
+
+/**
  * Pure. Whether this connection may dismiss an inbox entry (`operator.dismissRequest`).
  *
  * Permits:

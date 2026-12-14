@@ -19,7 +19,7 @@ import {
   updateOperatorQuestionText,
   type OperatorRequest,
 } from "./registry.js";
-import { operatorRequestSourceChat } from "./request-entries.js";
+import { isAllowedInboxReplyTo, operatorRequestSourceChat } from "./request-entries.js";
 
 /**
  * A chat manages the questions it asked the operator: list them, change one,
@@ -256,6 +256,8 @@ export function updateOwnQuestion(params: {
   people?: string[];
   optionEffects?: Record<string, string>;
   tags?: readonly string[];
+  /** Test seam for `replyTo` session-tree authority checks. */
+  canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
 }): OwnQuestionResult {
   const request = getOwnQuestion(params.requestId, params.sessionKey);
   if (!request) {
@@ -309,6 +311,20 @@ export function updateOwnQuestion(params: {
     validatedTags = parsedTags.tags;
   }
   const fields = entryCheck.value;
+  if (fields.replyTo !== undefined) {
+    const creatingChat = operatorRequestSourceChat(request.source) ?? params.sessionKey.trim();
+    const callerChat = params.sessionKey.trim();
+    const allowedForCreator = isAllowedInboxReplyTo(creatingChat, fields.replyTo, params.canReplyToSession);
+    const allowedForCaller =
+      creatingChat === callerChat || isAllowedInboxReplyTo(callerChat, fields.replyTo, params.canReplyToSession);
+    if (!allowedForCreator || !allowedForCaller) {
+      return {
+        ok: false,
+        error: "invalid_reply_to",
+        message: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+      };
+    }
+  }
   const result = updateOperatorQuestionText({
     requestId: request.id,
     ...(question ? { question } : {}),

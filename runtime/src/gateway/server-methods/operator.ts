@@ -86,11 +86,40 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
-import { isOperatorDismissCaller, operatorAnswerOrigin } from "./operator-answer-origin.js";
+import { isOperatorDismissCaller, operatorAnswerOrigin, operatorDismissOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 const EXPLAIN_REQUEST_PARAMS: ReadonlySet<string> = new Set(["requestId"]);
+const MAX_DISMISS_VIA_CHARS = 64;
+const MAX_DISMISS_FROM_FIELD_CHARS = 200;
+
+function sanitizeDismissFrom(raw: unknown): OperatorAnswerSender | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const senderId =
+    typeof obj.senderId === "string" && obj.senderId.trim()
+      ? obj.senderId.trim().slice(0, MAX_DISMISS_FROM_FIELD_CHARS)
+      : undefined;
+  const displayName =
+    typeof obj.displayName === "string" && obj.displayName.trim()
+      ? obj.displayName.trim().slice(0, MAX_DISMISS_FROM_FIELD_CHARS)
+      : undefined;
+  const conversationId =
+    typeof obj.conversationId === "string" && obj.conversationId.trim()
+      ? obj.conversationId.trim().slice(0, MAX_DISMISS_FROM_FIELD_CHARS)
+      : undefined;
+  if (!senderId && !displayName && !conversationId) {
+    return undefined;
+  }
+  return {
+    ...(senderId ? { senderId } : {}),
+    ...(displayName ? { displayName } : {}),
+    ...(conversationId ? { conversationId } : {}),
+  };
+}
 
 /** Absent is `undefined`; present but not a cursor is `null`, a refusal. */
 function readRequestCursor(value: unknown): OperatorRequestCursor | undefined | null {
@@ -305,15 +334,16 @@ export const operatorHandlers: GatewayRequestHandlers = {
       return respond(false, { error: "missing_param", message: "requestId is required" });
     }
     const reason = typeof params?.reason === "string" ? params.reason.trim().slice(0, 500) : undefined;
-    const sanitizedVia = typeof params?.via === "string" && params.via.trim() ? params.via.trim() : "in-app";
-    const sanitizedFrom =
-      params?.from && typeof params.from === "object" && !Array.isArray(params.from)
-        ? (params.from as OperatorAnswerSender)
-        : undefined;
+    const sanitizedVia =
+      typeof params?.via === "string" && params.via.trim()
+        ? params.via.trim().slice(0, MAX_DISMISS_VIA_CHARS)
+        : "in-app";
+    const sanitizedFrom = sanitizeDismissFrom(params?.from);
     try {
       const result = await dismissOperatorRequest({
         requestId,
         ...resolveAnswerer(client, { via: sanitizedVia, from: sanitizedFrom }),
+        ...operatorDismissOrigin(client),
         ...(reason ? { reason } : {}),
       });
       respond(result.ok, result.ok && result.request ? { ok: true, request: forTheInbox(result.request) } : result);
@@ -335,7 +365,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         reason: cancelledInApp
           ? `cancelled by the operator from the ${cancelledInApp.from.displayName} app`
           : (params?.reason ?? "cancelled_by_operator"),
-        ...resolveAnswerer(client, params),
+        ...resolveAnswerer(client, {}),
       });
       respond(result.ok, result);
     } catch (e: any) {

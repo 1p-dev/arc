@@ -1,7 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { systemInputProvenance } from "../../agents/session-input/system-input-provenance.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
+import type { AppConnectionMark } from "../../apps/app-credential.js";
+import { appProjectScope, type AppProjectLookup } from "../../apps/permissions/index.js";
 import { buildNeedItems } from "../../arc-live/needs.js";
+import { appProjectLookup } from "../../gateway/app-project-lookup.js";
 import { operatorHandlers } from "../../gateway/server-methods/operator.js";
 import {
   clearNotificationChannelsForTests,
@@ -10,6 +14,8 @@ import {
 } from "../../notifications/index.js";
 import { ensureOrchestrationSchema } from "../../player-one-db/orchestration-schema.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import { resolveTurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
+import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { INBOX_ENTRY_FIELD_SPECS, MAX_INBOX_ENTRY_BODY_BYTES, validateInboxBody } from "./entry-fields.js";
 import { classifyInboxItem, queryInboxView } from "./inbox-query.js";
 import { isOperatorQuestion } from "./question.js";
@@ -28,12 +34,32 @@ import {
   timeoutPastDeadline,
   type OperatorRequest,
 } from "./registry.js";
-import { installOperatorChatBridge, type OperatorChatBridge } from "./request-entries.js";
+import { installOperatorChatBridge, operatorRequestTurnInput, type OperatorChatBridge } from "./request-entries.js";
 
-const CREATOR_CHAT = "agent:main:aa:creator";
-const REPLY_TARGET_CHAT = "agent:main:aa:reply-target";
+const REPLY_TARGET_CHAT = "agent:main:subagent:lead-reply-target";
+const CREATOR_CHAT = "agent:main:subagent:worker-creator";
+const CHILD_CHAT = "agent:main:acp:worker-child";
+const SIBLING_CHAT = "agent:main:subagent:worker-sibling";
 const STRANGER_CHAT = "agent:main:aa:stranger";
+const OPERATOR_MAIN_CHAT = "agent:main:main";
+const OTHER_AGENT_CHAT = "agent:other:main";
 const PRETEND_CHAT = "agent:main:aa:pretend-harness";
+
+const SESSION_TREE: Record<string, { spawnedBy?: string }> = {
+  [REPLY_TARGET_CHAT]: {},
+  [CREATOR_CHAT]: { spawnedBy: REPLY_TARGET_CHAT },
+  [CHILD_CHAT]: { spawnedBy: CREATOR_CHAT },
+  [SIBLING_CHAT]: { spawnedBy: REPLY_TARGET_CHAT },
+  [STRANGER_CHAT]: {},
+  [OPERATOR_MAIN_CHAT]: {},
+  [OTHER_AGENT_CHAT]: {},
+  [PRETEND_CHAT]: {},
+};
+
+const readTestLineage = (sessionKey: string) => SESSION_TREE[sessionKey];
+const testCanReplyToSession = (askingSessionKey: string, replyToSessionKey: string) =>
+  isSessionAncestor({ ancestorKey: replyToSessionKey, sessionKey: askingSessionKey, read: readTestLineage }) ||
+  isSessionAncestor({ ancestorKey: askingSessionKey, sessionKey: replyToSessionKey, read: readTestLineage });
 
 type DeliveredTurn = Parameters<OperatorChatBridge["deliverTurn"]>[0];
 
@@ -99,6 +125,7 @@ beforeEach(() => {
       deliveredTurns.push(turn);
     },
     chatTitle: (key) => (key === REPLY_TARGET_CHAT ? "Reply Target" : "Creator Chat"),
+    canReplyToSession: testCanReplyToSession,
   });
 });
 
@@ -550,5 +577,144 @@ describe("unified inbox step 1: every outcome delivered to replyTo with where it
     expect(deliveredTurns).toHaveLength(1);
     expect(deliveredTurns[0].sessionKey).toBe(CREATOR_CHAT);
     expect(deliveredTurns[0].input.data).toMatchObject({ event: "withdrawn", via: "in-app" });
+    expect(deliveredTurns[0].input.origin).toBe("api");
+  });
+});
+
+describe("unified inbox step 1: replyTo tree authority, cross-session origin, and pretend fence", () => {
+  it("refuses out-of-tree replyTo targets (agent:main:main, other agent, sibling, unknown) on ask, inform, update, and replace", async () => {
+    const forbidden = [OPERATOR_MAIN_CHAT, OTHER_AGENT_CHAT, SIBLING_CHAT, STRANGER_CHAT, "agent:main:aa:nonexistent"];
+    for (const target of forbidden) {
+      const asked = await callQuestions({ action: "ask", question: "Out of tree?", replyTo: target });
+      expect(asked.ok, `ask ${target}`).toBe(false);
+      expect(asked.error).toBe("invalid_reply_to");
+
+      const informed = await callQuestions({ action: "inform", question: "Out of tree info", replyTo: target });
+      expect(informed.ok, `inform ${target}`).toBe(false);
+      expect(informed.error).toBe("invalid_reply_to");
+    }
+
+    // Valid ask, then attempt update and replace to out-of-tree target
+    const valid = await callQuestions({ action: "ask", question: "In tree?", replyTo: CHILD_CHAT });
+    expect(valid.ok).toBe(true);
+    const id = String(valid.requestId);
+
+    const badUpdate = await callQuestions({ action: "update", requestId: id, replyTo: OPERATOR_MAIN_CHAT });
+    expect(badUpdate.ok).toBe(false);
+    expect(badUpdate.error).toBe("invalid_reply_to");
+    expect(getOperatorRequest(id)?.replyTo).toBe(CHILD_CHAT);
+
+    const badReplace = await callQuestions({
+      action: "replace",
+      requestId: id,
+      question: "Replaced?",
+      replyTo: OTHER_AGENT_CHAT,
+    });
+    expect(badReplace.ok).toBe(false);
+    expect(badReplace.error).toBe("invalid_reply_to");
+
+    // In-tree lead chain, child, and self are all allowed
+    expect((await callQuestions({ action: "ask", question: "To lead?", replyTo: REPLY_TARGET_CHAT })).ok).toBe(true);
+    expect((await callQuestions({ action: "ask", question: "To child?", replyTo: CHILD_CHAT })).ok).toBe(true);
+    expect((await callQuestions({ action: "ask", question: "To self?", replyTo: CREATOR_CHAT })).ok).toBe(true);
+  });
+
+  it("fails closed on cross-session replyTo when no session-tree checker is installed", async () => {
+    uninstallBridge?.();
+    uninstallBridge = installOperatorChatBridge({
+      appendPassive: async () => {},
+      deliverTurn: async (turn) => {
+        deliveredTurns.push(turn);
+      },
+      chatTitle: () => "No Checker",
+    });
+    const refused = await callQuestions({ action: "ask", question: "No checker?", replyTo: REPLY_TARGET_CHAT });
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toBe("invalid_reply_to");
+    // Self replyTo still works without a tree lookup
+    expect((await callQuestions({ action: "ask", question: "Self ok?", replyTo: CREATOR_CHAT })).ok).toBe(true);
+  });
+
+  it("never stamps operator origin on cross-session replyTo answers, and gives closed/withdrawn explicit non-operator origin", async () => {
+    // 1. Operator answer to an in-tree replyTo !== creator MUST NOT carry origin "operator"
+    const qAns = await callQuestions({ action: "ask", question: "Cross-session answer?", replyTo: REPLY_TARGET_CHAT });
+    expect(qAns.ok).toBe(true);
+    await respondToOperatorRequest({
+      requestId: String(qAns.requestId),
+      answer: "Approved",
+      via: "in-app",
+      answeredAsOperator: true,
+    });
+    const ansTurn = deliveredTurns.at(-1)!;
+    expect(ansTurn.sessionKey).toBe(REPLY_TARGET_CHAT);
+    expect(ansTurn.input.origin).toBe("api");
+
+    // Prove end-to-end through operatorRequestTurnInput -> systemInputProvenance -> resolveTurnOrigin
+    // that it never inherits a target chat's previous operator turn.
+    const queuedInput = operatorRequestTurnInput(ansTurn.input);
+    const { inputProvenance } = systemInputProvenance(queuedInput);
+    expect(inputProvenance?.origin).toBe("api");
+    const resolved = resolveTurnOrigin({
+      messageOrigin: inputProvenance?.origin,
+      fromAnotherSession: false,
+      systemEntry: true,
+      lastTurnOrigin: "operator",
+      lastTurnRecorded: true,
+      entry: { provenanceKind: inputProvenance?.kind },
+    });
+    expect(resolved.origin).toBe("api");
+    expect(turnIsInside(resolved)).toBe(false);
+
+    // 2. Agent close and withdraw carry explicit non-operator origin ("api"), never undefined
+    const qClose = await callQuestions({ action: "ask", question: "Close origin?", replyTo: REPLY_TARGET_CHAT });
+    await callQuestions({ action: "close", requestId: String(qClose.requestId), outcome: "Done" });
+    expect(deliveredTurns.at(-1)?.input.data).toMatchObject({ event: "closed" });
+    expect(deliveredTurns.at(-1)?.input.origin).toBe("api");
+
+    const qWithdraw = await callQuestions({ action: "ask", question: "Withdraw origin?", replyTo: REPLY_TARGET_CHAT });
+    await callQuestions({ action: "withdraw", requestId: String(qWithdraw.requestId), reason: "out_of_date" });
+    expect(deliveredTurns.at(-1)?.input.data).toMatchObject({ event: "withdrawn" });
+    expect(deliveredTurns.at(-1)?.input.origin).toBe("api");
+  });
+
+  it("places both asking chat and replyTo through appProjectLookup.sessionOfRequest so pretend apps cannot reach outside", async () => {
+    const PRETEND_PROJECT = "pppppppp-0000-4000-8000-00000000000a";
+    const REAL_PROJECT = "rrrrrrrr-0000-4000-8000-00000000000b";
+    const asked = await askOperator({
+      question: "Pretend row with real replyTo",
+      source: { kind: "agent", agentId: "main", sessionKey: PRETEND_CHAT },
+      replyTo: REPLY_TARGET_CHAT,
+    });
+    const placed = appProjectLookup.sessionOfRequest?.(asked.requestId);
+    expect(placed).toEqual([PRETEND_CHAT, REPLY_TARGET_CHAT]);
+
+    const pretendLookup: AppProjectLookup = {
+      projectOfSession: (key) => (key === PRETEND_CHAT ? PRETEND_PROJECT : REAL_PROJECT),
+      canonicalSessionKey: (key) => key.trim().toLowerCase(),
+      jobInProject: () => false,
+      isProject: (id) => id === PRETEND_PROJECT || id === REAL_PROJECT,
+      isPretendProject: (id) => id === PRETEND_PROJECT,
+      sessionOfRequest: appProjectLookup.sessionOfRequest,
+    };
+    const pretendAppClient = {
+      internal: {
+        app: {
+          source: "arc",
+          name: "arc-live",
+          scopeProjectId: PRETEND_PROJECT,
+          credential: `appcred_${"c".repeat(32)}`, // secret-scan-ok -- test mark
+        } as AppConnectionMark,
+      },
+    };
+    for (const method of ["operator.respondToRequest", "operator.dismissRequest"] as const) {
+      const decision = appProjectScope(
+        method,
+        { requestId: asked.requestId, answer: "yes" },
+        pretendAppClient,
+        pretendLookup,
+        { project: PRETEND_PROJECT },
+      );
+      expect(decision.ok, method).toBe(false);
+    }
   });
 });

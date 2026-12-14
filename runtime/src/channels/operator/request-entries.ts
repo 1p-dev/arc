@@ -33,6 +33,7 @@
 import type { SessionSystemInput } from "../../agents/session-input/types.js";
 import { ARC_APP_SOURCE_CHANNEL } from "../../apps/permissions/index.js";
 import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { SystemSeverity } from "../../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { OperatorAnswerMeta, OperatorAnswerSender, OperatorRequest, OperatorRequestSource } from "./registry.js";
@@ -97,15 +98,25 @@ export type OperatorChatBridge = {
       modelContextLimit: number;
       data: Record<string, unknown>;
       /**
-       * The operator's origin, for an answer that came over the operator's own connection (`answeredAsOperator`):
-       * the turn it starts is the operator's (`sessions/message-origin.ts`). Absent otherwise: the entry continues
-       * the chat's last turn, as every runtime entry with no origin does.
+       * The turn's explicit origin (`sessions/message-origin.ts`): `"operator"`
+       * when answered or dismissed directly over the operator's own connection
+       * for the asking chat itself, or an explicit outside origin (such as
+       * `"api"`) for cross-session `replyTo` turns, CLI dismissals, and
+       * agent-initiated `closed`/`withdrawn` notices so they never inherit the
+       * target chat's last turn.
        */
-      origin?: "operator";
+      origin?: MessageOrigin;
     };
   }) => Promise<unknown>;
   /** The chat's title, when it has one. Synchronous, so a caller can enqueue without yielding. */
   chatTitle: (sessionKey: string) => string | undefined;
+  /**
+   * Whether `askingSessionKey` may set `replyTo` to `replyToSessionKey`: true
+   * only when `replyToSessionKey` sits on `askingSessionKey`'s lead chain or is
+   * one of its own descendants (`isSessionAncestor` over the stored session
+   * rows). Absent or throwing fails closed.
+   */
+  canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
   /**
    * Replace the text of a message already delivered on a channel, dropping any
    * buttons it carried. Resolves false where the channel cannot edit, which is
@@ -146,7 +157,7 @@ export function operatorRequestTurnInput(
     rollupKey: input.rollupKey,
     modelContextLimit: input.modelContextLimit,
     data: input.data,
-    ...(input.origin === "operator" ? { origin: "operator" as const } : {}),
+    ...(input.origin ? { origin: input.origin } : {}),
   };
 }
 
@@ -224,6 +235,39 @@ export function operatorRequestSourceChat(source: OperatorRequestSource): string
 export function operatorRequestReplyTarget(request: Pick<OperatorRequest, "source" | "replyTo">): string | undefined {
   const explicit = request.replyTo?.trim();
   return explicit || operatorRequestSourceChat(request.source);
+}
+
+/**
+ * Whether `creatingChat` may route an inbox entry's outcomes (`replyTo`) to
+ * `replyTo`:
+ * - the creating chat itself is always allowed;
+ * - any other session is allowed only when the gateway bridge's tree checker
+ *   (`canReplyToSession`, backed by `isSessionAncestor` over the stored session
+ *   rows) proves `replyTo` sits on `creatingChat`'s lead chain or is one of its
+ *   own descendants. Fails closed when no checker is installed or it throws.
+ */
+export function isAllowedInboxReplyTo(
+  creatingChat: string,
+  replyTo: string,
+  checker?: (askingSessionKey: string, replyToSessionKey: string) => boolean,
+): boolean {
+  const creator = creatingChat.trim();
+  const target = replyTo.trim();
+  if (!creator || !target) {
+    return false;
+  }
+  if (sameChat(creator, target)) {
+    return true;
+  }
+  const check = checker ?? bridgeSlot.current?.canReplyToSession;
+  if (!check) {
+    return false;
+  }
+  try {
+    return check(creator, target) === true;
+  } catch {
+    return false;
+  }
 }
 
 /** Who a request is from, as the entries name it. */
@@ -420,8 +464,17 @@ export async function returnOperatorAnswerToChat(
     "Carry on with the work that was waiting for this answer, then tell the operator the outcome. This answer settles request " +
       `${request.id}; do not ask it again.`,
   ].join("\n");
-  const delivered = await guarded(bridge, `answer delivery for ${request.id}`, () =>
-    bridge.deliverTurn({
+  const delivered = await guarded(bridge, `answer delivery for ${request.id}`, () => {
+    const sameAsAsker = sameChat(chat, operatorRequestSourceChat(source));
+    // Never stamp `"operator"` onto a different session than the one that asked;
+    // cross-session `replyTo` deliveries carry an explicit outside origin (`"api"`)
+    // so they never elevate or inherit the target chat's last turn.
+    const origin: MessageOrigin | undefined = sameAsAsker
+      ? meta?.answeredAsOperator === true
+        ? "operator"
+        : undefined
+      : "api";
+    return bridge.deliverTurn({
       sessionKey: chat,
       idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:answered:${chat}`,
       steerMode: "interrupt",
@@ -432,7 +485,7 @@ export async function returnOperatorAnswerToChat(
         severity: "info",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
-        ...(meta?.answeredAsOperator === true ? { origin: "operator" as const } : {}),
+        ...(origin ? { origin } : {}),
         data: entryData({
           event: "answered",
           request,
@@ -442,8 +495,8 @@ export async function returnOperatorAnswerToChat(
           uiMessage: `${who.ui} answered ${viaLabel(request.answeredVia, request.answeredFrom)}`,
         }),
       },
-    }),
-  );
+    });
+  });
   return delivered ? { handled: true } : { handled: false, error: "answer_delivery_failed" };
 }
 
@@ -476,6 +529,7 @@ export async function requestOperatorExplanation(params: {
     `Question: ${bounded(request.question, MAX_QUESTION)}`,
     '"Explain more" is not an answer. Explain the question in plain words in this chat, and leave the question open; update or replace it if that makes it clearer.',
   ].join("\n");
+  const crossSession = !sameChat(chat, operatorRequestSourceChat(request.source));
   return await guarded(bridge, `explain request for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -490,6 +544,7 @@ export async function requestOperatorExplanation(params: {
         // answer that settles the question later does not hide it.
         rollupKey: `${rollupKey(request.id)}:explain`,
         modelContextLimit: 1,
+        ...(crossSession ? { origin: "api" as const } : {}),
         data: entryData({
           event: "explain",
           request,
@@ -585,6 +640,7 @@ export async function relayOperatorReplyToChat(params: {
     "Take it as the operator talking to you here, and carry on in this chat.",
   ].join("\n");
   const replyKey = params.replyMessageId?.trim() || `${Date.now()}`;
+  const crossSession = !sameChat(chat, operatorRequestSourceChat(request.source));
   return await guarded(bridge, `reply relay for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -597,6 +653,7 @@ export async function relayOperatorReplyToChat(params: {
         severity: "info",
         rollupKey: `${rollupKey(request.id)}:reply:${replyKey}`,
         modelContextLimit: 1,
+        ...(crossSession ? { origin: "api" as const } : {}),
         data: entryData({
           event: "reply",
           request,
@@ -630,6 +687,7 @@ export async function tellChatOperatorRequestExpired(params: {
     `Nobody answered your inbox entry (operator request ${request.id}) in the inbox before it expired: "${bounded(request.question, MAX_EXCERPT)}".`,
     "It no longer takes answers. Carry on without the answer if you can; if you still need it, ask again, and tell the operator what is waiting on it.",
   ].join("\n");
+  const crossSession = !sameChat(chat, operatorRequestSourceChat(request.source));
   return await guarded(bridge, `expiry notice for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -642,6 +700,7 @@ export async function tellChatOperatorRequestExpired(params: {
         severity: "warn",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
+        ...(crossSession ? { origin: "api" as const } : {}),
         data: entryData({
           event: "expired",
           request,
@@ -658,13 +717,17 @@ export async function tellChatOperatorRequestExpired(params: {
 /**
  * Tell the reply target that the operator dismissed this inbox entry.
  * Delivered as an `operator-request` turn stating plainly it was dismissed and
- * where it happened.
+ * where it happened. Carries `"operator"` only when dismissed over the
+ * operator's own chat connection (`isOperatorChatConnection`) AND delivered to
+ * the asking chat itself; otherwise carries explicit `"api"` so it never
+ * inherits the target chat's last turn or elevates across sessions.
  */
 export async function tellChatOperatorRequestDismissed(params: {
   request: OperatorRequest;
   via: string;
   from?: OperatorAnswerSender;
   reason?: string;
+  dismissedAsOperator?: true;
 }): Promise<boolean> {
   const { request } = params;
   const chat = operatorRequestReplyTarget(request);
@@ -680,6 +743,8 @@ export async function tellChatOperatorRequestDismissed(params: {
     ...(trimmedReason ? [`Reason: ${bounded(trimmedReason, MAX_EXCERPT)}`] : []),
     `This entry was dismissed and is now closed; do not re-ask request ${request.id}.`,
   ];
+  const sameAsAsker = sameChat(chat, operatorRequestSourceChat(request.source));
+  const origin: MessageOrigin = params.dismissedAsOperator === true && sameAsAsker ? "operator" : "api";
   return await guarded(bridge, `dismissal notice for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -692,6 +757,7 @@ export async function tellChatOperatorRequestDismissed(params: {
         severity: "info",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
+        origin,
         data: entryData({
           event: "dismissed",
           request,
@@ -708,7 +774,8 @@ export async function tellChatOperatorRequestDismissed(params: {
 /**
  * Tell the reply target that this inbox entry was closed by an agent with an
  * outcome line. Skipped when the chat closing the entry is the reply target
- * itself (no self-echo), matching `answered_here`.
+ * itself (no self-echo), matching `answered_here`. Always carries an explicit
+ * outside origin (`"api"`) so it never inherits the target chat's last turn.
  */
 export async function tellChatOperatorRequestClosed(params: {
   request: OperatorRequest;
@@ -742,6 +809,7 @@ export async function tellChatOperatorRequestClosed(params: {
         severity: "info",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
+        origin: "api",
         data: entryData({
           event: "closed",
           request,
@@ -759,7 +827,8 @@ export async function tellChatOperatorRequestClosed(params: {
  * Tell the reply target that this inbox entry was withdrawn/cancelled. Skipped
  * when the chat withdrawing the entry is the reply target itself (no self-echo);
  * always delivered when `replyTo` is a different session or when cancelled from
- * outside.
+ * outside. Always carries an explicit outside origin (`"api"`) so it never
+ * inherits the target chat's last turn.
  */
 export async function tellChatOperatorRequestWithdrawn(params: {
   request: OperatorRequest;
@@ -794,6 +863,7 @@ export async function tellChatOperatorRequestWithdrawn(params: {
         severity: "info",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
+        origin: "api",
         data: entryData({
           event: "withdrawn",
           request,

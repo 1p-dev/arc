@@ -213,7 +213,7 @@ const MESSAGES: Record<string, string> = {
   invalid_tagline: "tagline must be a single-line string.",
   tagline_too_long: `tagline must be at most ${MAX_INBOX_ENTRY_TAGLINE_LENGTH} characters.`,
   invalid_priority: `priority must be one of: ${INBOX_ENTRY_PRIORITIES.join(", ")}.`,
-  invalid_reply_to: "replyTo must be a valid session key without whitespace.",
+  invalid_reply_to: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
   invalid_people: "people must be an array of non-empty contact id strings.",
   too_many_people: "people contains too many contact ids.",
   invalid_body: `body must be a valid ${INBOX_ENTRY_BODY_KINDS.join("/")} block or non-empty list of blocks.`,
