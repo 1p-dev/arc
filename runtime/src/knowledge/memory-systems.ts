@@ -1718,8 +1718,13 @@ export function isPendingInboxChild(entry: { name: string; isDirectory(): boolea
  * readers' path rules, since it runs on the event loop for every Space the
  * Memories page lists.
  */
-export function countInboxFiles(memory: string | Pick<MemorySystemRow, "system_root" | "is_legacy_engram">): number {
+export function countInboxFiles(
+  memory:
+    | string
+    | (Pick<MemorySystemRow, "system_root" | "is_legacy_engram"> & Partial<Pick<MemorySystemRow, "workspace_path">>),
+): number {
   const systemRoot = typeof memory === "string" ? memory : memory.system_root;
+  const workspacePath = typeof memory === "string" ? undefined : memory.workspace_path;
   const p = typeof memory === "string" ? inboxPath(memory) : memorySystemInboxPath(memory);
   try {
     return (
@@ -1730,6 +1735,7 @@ export function countInboxFiles(memory: string | Pick<MemorySystemRow, "system_r
         PENDING_ENTRIES_MAX,
         "memory_space_inbox_unsafe",
         "memory_space_inbox_unreadable",
+        workspacePath,
       ) ?? 0
     );
   } catch {
