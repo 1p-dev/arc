@@ -109,6 +109,8 @@ type RunSessionInputTurnFromStoredAuthority = (
   ownerTurnAuthorized?: true,
   /** When the row was queued (`AcpRunTurnInput.queuedAt`): its harness turn never cuts a newer one. */
   queuedAt?: number,
+  /** Queued UI card press payload (`uiResponse`), gateway-internal (not a plugin SDK field). */
+  uiResponse?: unknown,
 ) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
@@ -1079,6 +1081,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           item.payload.modelOverrideAuthorized,
           item.payload.ownerTurnAuthorized,
           item.createdAt,
+          input.kind === "user" ? input.uiResponse : undefined,
         );
         const started = await abortable(startedPromise, signal);
         if (prepared) {
