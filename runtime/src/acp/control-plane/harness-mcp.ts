@@ -20,6 +20,7 @@
  * gets a new one.
  */
 
+import type { HarnessKeyFileDelivery } from "../../canon/harnesses/index.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
@@ -231,23 +232,36 @@ export function arcCodingBrief(skill: string): string {
 
 /**
  * The keys a harness was started with, said once on its first prompt: each is
- * a file, named by the environment variable that holds its path, never by its
- * value, which the prompt does not have. The files last for the session, across
- * its turns (Frank, 2026-11-17), and go when it is closed or a key is
- * withdrawn; whatever lets the session's runtime go between turns (a stop, a
- * halt, idle eviction, a reset, a gateway restart) removes them until the next
- * turn writes them again at new paths, so the harness reads the variable each
- * time. Nothing here says a
- * process outlives its turn: a harness outside an arc is told just before this
- * that its process and what it left running end with each turn
- * (`HARNESS_TURN_ENDS_BRIEF`), and the two said opposite things until the live
- * check on mai (2026-11-17). The harness is told to hand the path to the tool
- * that needs the key and to put what is inside nowhere, to anyone, its manager
- * included: a manager that asked to be sent the value would be the one route
- * nothing watches (`manager_respond`).
+ * a file, named by the environment variable that holds its path (or, for an
+ * own-process harness on a paired computer whose Sidekick stream starts before
+ * key files are written, by the prompt header line
+ * `"Arc: your key files on this computer: ..."`), never by its value, which the
+ * prompt does not have. The files last for the session, across its turns
+ * (Frank, 2026-11-17), and go when it is closed or a key is withdrawn; whatever
+ * lets the session's runtime go between turns (a stop, a halt, a reclaim, idle
+ * eviction, a reset, a gateway restart) removes them until the next turn writes
+ * them again at new paths, so the harness reads the variable or latest prompt
+ * header line each time. Nothing here says a process outlives its turn: a
+ * harness outside an arc is told just before this that its process and what it
+ * left running end with each turn (`HARNESS_TURN_ENDS_BRIEF`), and the two said
+ * opposite things until the live check on mai (2026-11-17). The harness is told
+ * to hand the path to the tool that needs the key and to put what is inside
+ * nowhere, to anyone, its manager included: a manager that asked to be sent the
+ * value would be the one route nothing watches (`manager_respond`).
  */
-export function harnessKeysBrief(keys: readonly HarnessKeyRef[]): string {
+export function harnessKeysBrief(keys: readonly HarnessKeyRef[], delivery: HarnessKeyFileDelivery = "env"): string {
   const one = keys.length === 1;
+  if (delivery === "prompt") {
+    const named = keys.map((key) => `${key.label} (listed as ${key.env})`).join(", ");
+    return (
+      `You were started with ${one ? "a key" : "keys"} you need, kept as ${one ? "a file" : "files"} on this computer: ${named}. ` +
+      `No environment variable is set for ${one ? "it" : "them"} in your shell: read ${one ? "the file's path" : "each file's path"} from the latest "Arc: your key files on this computer" line in your prompt. ` +
+      `${one ? "The file stays" : "The files stay"} for your whole session, across your turns, and ${one ? "goes" : "a file goes"} when your session is closed or ${one ? "the" : "its"} key is withdrawn. ` +
+      `A stop, a halt, a turn that fails, a reclaim, a long idle or a restart removes ${one ? "it" : "them"} until your next turn, which has ${one ? 'it again at a new path in a new "Arc: your key files on this computer" line, so always use the path from the latest line' : 'them again at new paths in a new "Arc: your key files on this computer" line, so always use the paths from the latest line'}; ` +
+      "a turn that has no file for a key says so in its prompt. " +
+      "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included."
+    );
+  }
   const named = keys.map((key) => `${key.env} (${key.label})`).join(", ");
   return (
     `You were started with ${one ? "a key" : "keys"} you need, kept as ${one ? "a file" : "files"}. ` +
@@ -287,6 +301,8 @@ export function withHarnessFirstPromptBrief(
     managerName: string | undefined;
     connected: boolean;
     keys?: readonly HarnessKeyRef[];
+    /** How key file paths reach this harness: env vars (default) or prompt header lines on paired own-process harnesses. */
+    keyFileDelivery?: HarnessKeyFileDelivery;
     /** The `arc-worker` skill with its notes, for a harness in an arc (`loadArcWorkerSkill`). */
     arcSkill?: string;
     /** The worker section of `arc-coding` with any attached notes, for a harness in an arc (`loadArcCodingWorkerSkill`). */
@@ -296,7 +312,8 @@ export function withHarnessFirstPromptBrief(
   },
 ): string {
   const handOver = params.handOver?.trim() || undefined;
-  const keys = params.keys && params.keys.length > 0 ? harnessKeysBrief(params.keys) : undefined;
+  const keys =
+    params.keys && params.keys.length > 0 ? harnessKeysBrief(params.keys, params.keyFileDelivery) : undefined;
   // Only a connected session has the tools, an arc harness's included.
   const memory = params.connected
     ? `${HARNESS_REPO_MEMORY_RULE} ${HARNESS_JOURNAL_SEARCH_BRIEF} ${HARNESS_WORKSPACE_FILES_BRIEF} ${HARNESS_SAVE_MEMORY_BRIEF}`

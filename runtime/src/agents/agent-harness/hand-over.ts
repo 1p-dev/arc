@@ -21,7 +21,7 @@
  */
 
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
-import { harnessDefinition } from "../../canon/harnesses/index.js";
+import { harnessDefinition, harnessKeyFileDelivery, type HarnessKeyFileDelivery } from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -73,6 +73,8 @@ export type HarnessHandOverDeps = {
     starterSessionKey?: string;
     /** Whether the session has Arc's MCP, which its lines about reporting follow. */
     connected: boolean;
+    /** How key file paths reach this session (env vars vs prompt header on paired own-process harnesses). */
+    keyFileDelivery?: HarnessKeyFileDelivery;
   }) => Promise<string | undefined>;
   hostRules: (prompt: string) => string;
   /**
@@ -107,6 +109,7 @@ export async function buildHarnessHandOver(
 ): Promise<HarnessHandOver> {
   const target = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
   const connected = deps.hasArcMcp({ sessionKey: input.sessionKey });
+  const keyFileDelivery = harnessKeyFileDelivery({ harness: target.harness, onComputer: target.machine !== null });
   const [agentPart, sessionDetails] = await Promise.all([
     buildHarnessAgentBrief(target, input.sessionKey, deps, connected),
     deps.sessionPart === harnessSessionBrief
@@ -114,9 +117,15 @@ export async function buildHarnessHandOver(
           sessionKey: input.sessionKey,
           starterSessionKey: input.starterSessionKey,
           connected,
+          keyFileDelivery,
         })
       : deps
-          .sessionPart({ sessionKey: input.sessionKey, starterSessionKey: input.starterSessionKey, connected })
+          .sessionPart({
+            sessionKey: input.sessionKey,
+            starterSessionKey: input.starterSessionKey,
+            connected,
+            keyFileDelivery,
+          })
           .then((brief) => ({ brief, inArc: false, arcSkill: false })),
   ]);
   const sessionPart = sessionDetails.brief;

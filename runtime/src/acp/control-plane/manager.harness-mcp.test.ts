@@ -9,6 +9,7 @@ import {
   resetHarnessSessionCredentialsForTests,
   resolveHarnessSessionToken,
 } from "../../mcp-server/harness-session/credential.js";
+import { registerHarnessKeyFileSink, resetHarnessKeyFileSinksForTests } from "../../vault/harness-key-files-remote.js";
 import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 
 /**
@@ -353,6 +354,38 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
       "The files stay for your whole session, across your turns, and a file goes when your session is closed or its key is withdrawn. " +
         "A stop, a halt, a turn that fails, a long idle or a restart removes them until your next turn, which has them again at new paths, so read each path from its variable each time; ",
     );
+  });
+
+  it("uses prompt-header key wording in the first-prompt fallback when an own-process session has a remote key sink", async () => {
+    const codexKey = "agent:codex:acp:55555555-5555-4555-8555-555555555556";
+    hoisted.store.set(codexKey, {
+      spawnedBy: STARTER,
+      harnessKeys: [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }],
+    });
+    const unregister = registerHarnessKeyFileSink({
+      sessionKey: codexKey,
+      recipient: "codex",
+      sink: { putKey: async () => "/tmp/k", removeKey: async () => true },
+    });
+    try {
+      const { sent } = createRuntime();
+      const manager = new AcpSessionManager();
+      await manager.initializeSession({ cfg, sessionKey: codexKey, agent: "codex", mode: "persistent" });
+      await manager.runTurn({
+        cfg,
+        sessionKey: codexKey,
+        text: "fix the test",
+        mode: "prompt",
+        requestId: "req-remote",
+      });
+
+      expect(sent[0]).toContain("No environment variable is set for it in your shell");
+      expect(sent[0]).toContain('latest "Arc: your key files on this computer" line');
+      expect(sent[0]).not.toContain("The environment variable below holds the path of each file");
+    } finally {
+      unregister();
+      resetHarnessKeyFileSinksForTests();
+    }
   });
 
   it("asks for the session's key files before every turn, and adds what the gateway says about a withdrawn key to that turn only", async () => {
