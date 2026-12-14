@@ -18,9 +18,10 @@ import { HarnessBadge } from "./row-parts";
  * helper it landed between two unrelated pins, where it read as the previous
  * pin's child (operator, 2026-10-13). Below the row, labelled, the parent can
  * only belong to the row it is under. Only the immediate parent is named;
- * its own row leads further up. The helpers show those active in the last 24
- * hours and then a "More helpers" row for the rest, which the gateway counts
- * in SQL rather than returning.
+ * its own row leads further up. The helpers show the four most recent chats by
+ * default (active or older) and then a "More helpers (N)" row for the rest,
+ * counting active helpers beyond four as well as older ones; clicking it
+ * reveals the whole list in place.
  *
  * Anchored on the ROOT's row while a helper is selected (`rootTeam` given):
  * the root's helper list stays open under the root, as it was when the root
@@ -41,6 +42,26 @@ import { HarnessBadge } from "./row-parts";
  * Same rows, same words and same data as the chat-input strip and the tree
  * modal, because all three read one hook.
  */
+
+/**
+ * Helpers shown under a chat in the sidebar before "More helpers (N)" folds
+ * the rest away. Shared by the sidebar's team query and this renderer's own
+ * cap so the two cannot disagree.
+ */
+export const SIDEBAR_DEFAULT_HELPER_LIMIT = 4;
+
+function capHelpers(
+  rows: SessionTeamRow[],
+  revealed: boolean,
+): { visible: SessionTeamRow[]; overflow: number } {
+  if (revealed || rows.length <= SIDEBAR_DEFAULT_HELPER_LIMIT) {
+    return { visible: rows, overflow: 0 };
+  }
+  return {
+    visible: rows.slice(0, SIDEBAR_DEFAULT_HELPER_LIMIT),
+    overflow: rows.length - SIDEBAR_DEFAULT_HELPER_LIMIT,
+  };
+}
 
 /** Session key (colon-delimited) to chat route path (slash-delimited). */
 function keyToPath(key: string): string {
@@ -208,27 +229,30 @@ function selectionLevel(
   team: SessionTeam,
   leadTeam: SessionTeam | null,
   wanted: string,
+  helpersRevealed = false,
 ): SessionTeamRow[] {
   const current = team.current;
   const lead = team.leads[team.leads.length - 1];
   if (!current || !lead || team.leads.length < 2 || !leadTeam) return [];
   if (leadTeam.current?.key.toLowerCase() !== lead.key.toLowerCase()) return [];
-  const helpers = leadTeam.helpers.active;
-  // A selection that has gone quiet is not in its lead's active window; it
-  // still belongs on its own level, at the end of it.
+  const { visible: helpers } = capHelpers(leadTeam.helpers.active, helpersRevealed);
+  // A selection outside the visible top helpers still belongs on its own
+  // level, at the end of it.
   return helpers.some((row) => row.key.toLowerCase() === wanted) ? helpers : [...helpers, current];
 }
 
 /**
- * The rows under the root while a helper is selected: the root's active
- * helpers with the path to the selection expanded, in list order. Exported
- * for the test; the row keys and which one is current are what matter.
+ * The rows under the root while a helper is selected: the root's visible
+ * helpers (at most SIDEBAR_DEFAULT_HELPER_LIMIT until revealed) with the path
+ * to the selection expanded, in list order. Exported for the test; the row
+ * keys and which one is current are what matter.
  */
 export function rootAnchoredRows(
   team: SessionTeam,
   rootTeam: SessionTeam | null,
   currentKey: string,
   leadTeam?: SessionTeam | null,
+  helpersRevealed = false,
 ): { rows: Array<{ row: SessionTeamRow; current: boolean }>; moreCount: number } {
   const wanted = currentKey.toLowerCase();
   const isCurrent = (row: SessionTeamRow) => row.key.toLowerCase() === wanted;
@@ -237,11 +261,14 @@ export function rootAnchoredRows(
   const path: SessionTeamRow[] = [...team.leads.slice(1), ...(team.current ? [team.current] : [])];
   const pathTop = path[0];
   const below = path.slice(1);
-  const own = team.helpers.active;
-  const siblings = rootTeam?.helpers.active ?? [];
-  const level = selectionLevel(team, leadTeam ?? null, wanted);
+  const { visible: own } = capHelpers(team.helpers.active, helpersRevealed);
+  const { visible: siblings, overflow: hiddenSiblings } = capHelpers(
+    rootTeam?.helpers.active ?? [],
+    helpersRevealed,
+  );
+  const level = selectionLevel(team, leadTeam ?? null, wanted, helpersRevealed);
   const rows: Array<{ row: SessionTeamRow; current: boolean }> = [];
-  let moreCount = rootTeam?.helpers.moreCount ?? 0;
+  let moreCount = (rootTeam?.helpers.moreCount ?? 0) + hiddenSiblings;
   let placed = false;
   const expand = () => {
     if (level.length === 0) {
@@ -261,15 +288,14 @@ export function rootAnchoredRows(
   };
   for (const row of siblings) {
     rows.push({ row, current: isCurrent(row) });
-    if (pathTop && row.key === pathTop.key) {
+    if (pathTop && row.key.toLowerCase() === pathTop.key.toLowerCase()) {
       placed = true;
       expand();
     }
   }
   if (pathTop && !placed) {
-    // The path's first step is not in the root's active list: it went quiet
-    // more than a day ago and is one of the "more". Show it anyway, after
-    // the active ones, and take it out of the count.
+    // The path's first step is outside the visible top helpers and is one of
+    // the "more". Show it anyway, after them, and take it out of the count.
     rows.push({ row: pathTop, current: isCurrent(pathTop) });
     expand();
     moreCount = Math.max(0, moreCount - 1);
@@ -283,6 +309,7 @@ export function SidebarTeamRows({
   leadTeam,
   currentKey,
   helpersFolded = false,
+  helpersRevealed = false,
   agents,
   onShowAllHelpers,
   onOpen,
@@ -300,6 +327,8 @@ export function SidebarTeamRows({
   /** The open chat's helper list is folded away (lead-helper-collapse). The
    *  "Opened by" line is not a helper and stays. */
   helpersFolded?: boolean;
+  /** The lead's whole helper list has been revealed via "More helpers". */
+  helpersRevealed?: boolean;
   /** The agent list, for the rows' real avatars. */
   agents?: readonly AgentEntry[];
   onShowAllHelpers?: () => void;
@@ -313,7 +342,13 @@ export function SidebarTeamRows({
   if (anchoredOnRoot) {
     // The root has nothing above it, and everything below it is one list.
     if (helpersFolded) return null;
-    const { rows, moreCount } = rootAnchoredRows(team, rootTeam ?? null, currentKey, leadTeam ?? null);
+    const { rows, moreCount } = rootAnchoredRows(
+      team,
+      rootTeam ?? null,
+      currentKey,
+      leadTeam ?? null,
+      helpersRevealed,
+    );
     if (rows.length === 0 && moreCount === 0) return null;
     return (
       <div className="flex flex-col" data-testid="sidebar-team-helpers">
@@ -328,7 +363,9 @@ export function SidebarTeamRows({
   // Anchored on the open chat's own row: the chat that opened it, then its
   // helpers, both at the helpers' level under the row.
   const parent = team.leads[team.leads.length - 1];
-  const showHelpers = !helpersFolded && (team.helpers.active.length > 0 || team.helpers.moreCount > 0);
+  const { visible: helpers, overflow: hiddenHelpers } = capHelpers(team.helpers.active, helpersRevealed);
+  const moreCount = team.helpers.moreCount + hiddenHelpers;
+  const showHelpers = !helpersFolded && (helpers.length > 0 || moreCount > 0);
   if (!parent && !showHelpers) return null;
   const underRow = (team.current?.depth ?? team.leads.length) + 1;
   return (
@@ -338,10 +375,10 @@ export function SidebarTeamRows({
       ) : null}
       {showHelpers ? (
         <div className="flex flex-col" data-testid="sidebar-team-helpers">
-          {team.helpers.active.map((row) => (
+          {helpers.map((row) => (
             <TeamRow key={row.key} row={row} direction="helper" agents={agents} onOpen={onOpen} onNavigate={onNavigate} />
           ))}
-          <MoreHelpers count={team.helpers.moreCount} onClick={onShowAllHelpers} />
+          <MoreHelpers count={moreCount} onClick={onShowAllHelpers} />
         </div>
       ) : null}
     </>
