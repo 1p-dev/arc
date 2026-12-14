@@ -314,8 +314,9 @@ function entryExistsNoFollow(folder: SpaceFolder, name: string): boolean {
 }
 
 /**
- * Read a legacy inbox source file safely without following symlinks, bounded
- * to `LEGACY_INBOX_MAX_ADMIT_BYTES`, returning its bytes and timestamps.
+ * Read a legacy inbox source file safely without following symlinks or hard
+ * links, bounded to `LEGACY_INBOX_MAX_ADMIT_BYTES`, returning its bytes and
+ * timestamps.
  */
 function readLegacySourceFile(
   location: LegacyInboxLocation,
@@ -348,7 +349,7 @@ function readLegacySourceFile(
     const step = openFileSync(physical, "legacy_inbox_source_unsafe", "legacy_inbox_source_unreadable");
     opened = step === "missing" ? null : step;
   }
-  if (!opened || !opened.stats.isFile()) {
+  if (!opened || !opened.stats.isFile() || opened.stats.nlink > 1) {
     if (opened) {
       closeSync(opened.fd);
     }

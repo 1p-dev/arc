@@ -1,5 +1,6 @@
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -310,4 +311,19 @@ describe("legacy inbox admission", () => {
       }
     },
   );
+
+  it.runIf(process.platform !== "win32")("refuses a hard-linked legacy source file and leaves it blocked", () => {
+    const row = primaryRow();
+    const target = join(workspace, "shared-target.md");
+    writeFileSync(target, "linked content\n");
+    mkdirSync(join(workspace, "engram", "inbox"), { recursive: true });
+    linkSync(target, join(workspace, "engram", "inbox", "hardlinked.md"));
+
+    const report = admitLegacyInboxContent(row, [row]);
+
+    expect(report.admitted).toEqual([]);
+    const blockedPath = "engram/inbox/hardlinked.md"; // identity-scan-ok: legacy Memory Space inbox fixture path
+    expect(report.blocked).toEqual([expect.objectContaining({ path: blockedPath })]);
+    expect(inboxNames(row)).toEqual([]);
+  });
 });
