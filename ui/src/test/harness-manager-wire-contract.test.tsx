@@ -33,6 +33,14 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected" }),
 }));
 
+vi.mock("@/gateway/useVisiblePolling", () => ({ useVisiblePolling: vi.fn() }));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useAssistDefinition: vi.fn(),
+  useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: null }),
+}));
+vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
+vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
+
 vi.mock("sonner", () => ({
   toast: {
     success: vi.fn(),
