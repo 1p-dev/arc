@@ -20,6 +20,7 @@ import type {
   EngramFailureClassification,
   EngramFailurePermanence,
   EngramFailureScope,
+  EngramHeldBackNote,
   EngramLeaseRecovery,
   EngramMemoryDeletion,
   EngramLegacyMemorySpace,
@@ -95,6 +96,7 @@ type MemorySettingsRow = {
   baseline_status: EngramBaselineMaintenanceStatus | null;
   baseline_code: string | null;
   baseline_reason: string | null;
+  held_back_notes_json: string | null;
   migrated_at: string;
   updated_at: string;
 };
@@ -461,6 +463,59 @@ function coordinatorSettingsFromRow(row: CoordinatorSettingsRow): EngramCoordina
   };
 }
 
+function parseHeldBackNotes(value: string | null | undefined): EngramHeldBackNote[] {
+  if (!value) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const notes: EngramHeldBackNote[] = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        continue;
+      }
+      const record = entry as Record<string, unknown>;
+      if (
+        typeof record.name === "string" &&
+        record.name.trim() &&
+        typeof record.path === "string" &&
+        record.path.trim() &&
+        typeof record.reason === "string" &&
+        record.reason.trim() &&
+        typeof record.heldAt === "string" &&
+        record.heldAt.trim()
+      ) {
+        notes.push({
+          name: record.name.trim(),
+          path: record.path.trim(),
+          reason: record.reason.trim(),
+          heldAt: record.heldAt.trim(),
+        });
+      }
+    }
+    return notes;
+  } catch {
+    return [];
+  }
+}
+
+function mergeHeldBackNotes(
+  existing: readonly EngramHeldBackNote[],
+  incoming: readonly EngramHeldBackNote[],
+): EngramHeldBackNote[] {
+  const byPath = new Map<string, EngramHeldBackNote>();
+  for (const note of existing) {
+    byPath.set(note.path, note);
+  }
+  for (const note of incoming) {
+    byPath.set(note.path, note);
+  }
+  return [...byPath.values()];
+}
+
 function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
   return {
     slug: row.slug,
@@ -495,6 +550,7 @@ function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
     baselineStatus: row.baseline_status,
     baselineCode: row.baseline_code,
     baselineReason: row.baseline_reason,
+    heldBackNotes: parseHeldBackNotes(row.held_back_notes_json),
     migratedAt: row.migrated_at,
     updatedAt: row.updated_at,
   };
@@ -2315,6 +2371,7 @@ export function finishEngramRun(
     summary?: Record<string, unknown>;
     error?: string;
     failure?: EngramFailureClassification;
+    heldBackNotes?: readonly EngramHeldBackNote[];
     disableSpace?: boolean;
     now?: number;
   },
@@ -2427,6 +2484,15 @@ export function finishEngramRun(
     }
     const faulted = params.disableSpace === true || params.status === "faulted";
     const recordsFault = faulted || params.status === "failed" || params.status === "timed_out";
+    const incomingHeldBack = params.heldBackNotes ?? [];
+    let nextHeldBackJson: string | null | undefined;
+    if (incomingHeldBack.length > 0) {
+      const existingRow = db
+        .prepare("SELECT held_back_notes_json FROM engram_memory_settings WHERE slug = ?")
+        .get(run.slug) as { held_back_notes_json: string | null } | undefined;
+      const merged = mergeHeldBackNotes(parseHeldBackNotes(existingRow?.held_back_notes_json), incomingHeldBack);
+      nextHeldBackJson = merged.length > 0 ? JSON.stringify(merged) : null;
+    }
     const memoryUpdated = db
       .prepare(
         `UPDATE engram_memory_settings
@@ -2451,6 +2517,9 @@ export function finishEngramRun(
               END,
               initial_cleanup_pending = CASE
                 WHEN ? = 1 THEN 0 ELSE initial_cleanup_pending
+              END,
+              held_back_notes_json = CASE
+                WHEN ? = 1 THEN ? ELSE held_back_notes_json
               END,
               updated_at = ?
         WHERE slug = ?`,
@@ -2488,6 +2557,8 @@ export function finishEngramRun(
         cleanupSucceeded ? 1 : 0,
         finishedIso,
         initialCleanupSucceeded ? 1 : 0,
+        nextHeldBackJson !== undefined ? 1 : 0,
+        nextHeldBackJson ?? null,
         finishedIso,
         run.slug,
       );
@@ -2996,6 +3067,38 @@ export function clearEngramMemorySpaceCooldown(
       )
       .run(updatedAt, normalized);
     if (Number(cleared.changes) !== 1) {
+      throw new Error("engram_memory_space_not_found");
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    rollback(db, error);
+  }
+  const memory = getEngramMemorySettings(normalized, db);
+  if (!memory) {
+    throw new Error("engram_memory_space_not_found");
+  }
+  return memory;
+}
+
+export function setEngramMemoryHeldBackNotes(
+  slug: string,
+  notes: readonly EngramHeldBackNote[],
+  now = Date.now(),
+  db: DatabaseSync = getPlayerOneDb(),
+): EngramMemorySettings {
+  const normalized = requireNonEmpty(slug, "slug");
+  const updatedAt = new Date(requireTimestamp(now, "now")).toISOString();
+  const payload = notes.length > 0 ? JSON.stringify(notes) : null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const updated = db
+      .prepare(
+        `UPDATE engram_memory_settings
+            SET held_back_notes_json = ?, updated_at = ?
+          WHERE slug = ?`,
+      )
+      .run(payload, updatedAt, normalized);
+    if (Number(updated.changes) !== 1) {
       throw new Error("engram_memory_space_not_found");
     }
     db.exec("COMMIT");

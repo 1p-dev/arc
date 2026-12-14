@@ -1447,6 +1447,7 @@ function ensureEngramBaselineMaintenanceColumns(db: DatabaseSync): void {
   );
   ensureColumn("baseline_code", "TEXT");
   ensureColumn("baseline_reason", "TEXT");
+  ensureColumn("held_back_notes_json", "TEXT");
 }
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
@@ -1868,6 +1869,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
       ),
       baseline_code TEXT,
       baseline_reason TEXT,
+      held_back_notes_json TEXT,
       migrated_at       TEXT NOT NULL,
       updated_at        TEXT NOT NULL
     );

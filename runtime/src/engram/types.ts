@@ -45,6 +45,17 @@ export type EngramCoordinatorSettings = {
   updatedAt: string;
 };
 
+export type EngramHeldBackNote = {
+  /** Path-free filename of the note that was held back. */
+  name: string;
+  /** Target-relative path where the original note is kept unindexed (under held-back/). */
+  path: string;
+  /** Plain-language reason the note was held back. */
+  reason: string;
+  /** ISO 8601 timestamp when the note was set aside. */
+  heldAt: string;
+};
+
 export type EngramMemorySettings = {
   slug: string;
   title: string | null;
@@ -96,6 +107,8 @@ export type EngramMemorySettings = {
   baselineStatus: EngramBaselineMaintenanceStatus | null;
   baselineCode: string | null;
   baselineReason: string | null;
+  /** Notes set aside out of the inbox because they are unsafe to index; sleep continues for the rest. */
+  heldBackNotes: EngramHeldBackNote[];
   migratedAt: string;
   updatedAt: string;
 };
@@ -215,6 +228,8 @@ export type EngramSleepCompletionInput = {
   summary?: Record<string, unknown>;
   /** Optional result of maintenance injected into this same admitted-work run. */
   cleanupCompleted?: boolean;
+  /** Untrusted tool input listing admitted inbox notes set aside under held-back/ as unsafe to index. */
+  heldBack?: unknown;
   /** Untrusted tool input. The coordinator validates it before choosing a failure scope. */
   failure?: unknown;
   /** Legacy/unclassified failure input. It always takes the cautious global path. */
@@ -228,6 +243,7 @@ export type EngramSleepCompletionResult = {
   pendingAfter: number | null;
   message: string;
   cleanupCompleted?: boolean;
+  heldBackNotes?: EngramHeldBackNote[];
   failure?: EngramFailureClassification;
 };
 
@@ -291,6 +307,8 @@ export type EngramSleepTriggerResult = {
   status: EngramQueueItem["status"];
   queuedAt: number;
   sessionKey: string | null;
+  /** True when the manual trigger re-enabled a Space that a permanent fault had switched off. */
+  reenabled?: boolean;
 };
 
 export type EngramMemoryQueueState = Pick<
@@ -405,6 +423,32 @@ export type EngramRuntimeAdapter = {
     options?: { signal?: AbortSignal; admittedPendingKeys?: readonly string[] },
   ) => EngramPendingWork | Promise<EngramPendingWork>;
   launch: (request: EngramLaunchRequest) => Promise<{ agentRunId: string }>;
+  /**
+   * One-shot follow-up turn when a sleep run finishes cleanly without calling
+   * `memory_system_sleep_complete`, nudging it to confirm completion before
+   * parking the Space (T-1213).
+   */
+  nudgeCompletion?: (params: {
+    slug: string;
+    sessionKey: string;
+    idempotencyKey: string;
+    /** Opaque single-use coordinator authority for the follow-up turn. */
+    admission: object;
+  }) => Promise<{ agentRunId: string }>;
+  /**
+   * Move one admitted inbox item out of the Fold-indexed inbox into the
+   * unindexed `held-back/` folder when a run refuses it for safety (T-1213).
+   */
+  setAsideInboxItem?: (params: {
+    slug: string;
+    targetBinding: EngramTargetBinding;
+    inboxFileName: string;
+  }) => Promise<{ name: string; path: string }>;
+  /**
+   * Return which recorded `held-back/<name>` paths still exist on disk so
+   * cleared or moved notes drop off the dashboard card automatically.
+   */
+  existingHeldBackPaths?: (slug: string, paths: readonly string[]) => Promise<string[]>;
   injectHealthCheck: (params: {
     sessionKey: string;
     idempotencyKey: string;
@@ -574,6 +618,7 @@ export type EngramMemorySpaceSnapshot = Pick<
   | "successfulRunsSinceCleanup"
   | "lastCleanupAttemptAt"
   | "lastCleanupCompletedAt"
+  | "heldBackNotes"
 > & {
   queueStatus: EngramQueueItem["status"] | null;
 };

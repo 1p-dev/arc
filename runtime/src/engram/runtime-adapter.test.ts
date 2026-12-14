@@ -886,4 +886,37 @@ describe("gateway Engram runtime adapter", () => {
     expect(transport.waitForRun).toHaveBeenCalledOnce();
     expect(transport.waitForRun).toHaveBeenCalledWith({ runId: "agent-run-7", timeoutMs: 30_000 });
   });
+
+  it("nudges completion with an admitted engram-completion-nudge system notice on the engram lane", async () => {
+    const snapshot = memorySnapshot();
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const admission = {};
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+    });
+
+    await expect(
+      adapter.nudgeCompletion!({
+        slug: "div-ops",
+        sessionKey: "agent:engram:sleep:div-ops:run-1",
+        idempotencyKey: "engram-completion-nudge:run-1",
+        admission,
+      }),
+    ).resolves.toEqual({ agentRunId: "agent-run-1" });
+    expect(transport.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lane: "engram",
+        sessionKey: "agent:engram:sleep:div-ops:run-1",
+        idempotencyKey: "engram-completion-nudge:run-1",
+        engramAdmission: admission,
+        inputSystemEntry: expect.objectContaining({
+          type: "system-notice",
+          data: { kind: "engram-completion-nudge" },
+          text: expect.stringContaining("memory_system_sleep_complete"),
+        }),
+      }),
+    );
+  });
 });
