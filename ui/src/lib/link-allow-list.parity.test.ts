@@ -23,6 +23,10 @@ const CASES: unknown[] = [
   "https://",
   "https:",
   "https:example.com",
+  "https:../../settings",
+  "https:/settings",
+  "https:\\\\example.com",
+  "HTTPS:example.com",
   "http://example.com",
   "ftp://example.com",
   "javascript:alert(1)",
@@ -100,5 +104,12 @@ describe("the link allow-list answers as the canon's", () => {
     const answers = CASES.map((value) => isAllowedLinkHref(value));
     expect(answers.filter(Boolean).length).toBeGreaterThan(5);
     expect(answers.filter((answer) => !answer).length).toBeGreaterThan(20);
+  });
+
+  it("refuses https schemes without double forward slashes", () => {
+    for (const href of ["https:example.com", "https:../../settings", "https:/settings", "https:\\\\example.com", "HTTPS:example.com"]) {
+      expect(isAllowedLinkHref(href), href).toBe(false);
+      expect(canon(href), href).toBe(false);
+    }
   });
 });

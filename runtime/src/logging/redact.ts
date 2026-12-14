@@ -1,5 +1,6 @@
+import { CONTEXT_REDACT_PATTERNS, TOKEN_SHAPE_SPECS } from "../canon/token-shapes.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { NOTIFY_URL_ENV_PATTERN, RUN_NOTICE_ENDPOINT_PREFIX, RUN_NOTICE_URL_PATTERN } from "../run-notice/redact.js";
+import { RUN_NOTICE_ENDPOINT_PREFIX } from "../run-notice/redact.js";
 import { compileConfigRegex } from "../security/config-regex.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
@@ -14,95 +15,8 @@ const DEFAULT_REDACT_MIN_LENGTH = 18;
 const DEFAULT_REDACT_KEEP_START = 6;
 const DEFAULT_REDACT_KEEP_END = 4;
 
-/** Patterns that find a credential by the words around it: an assignment, a JSON field, a flag, a header. */
-const CONTEXT_REDACT_PATTERNS: string[] = [
-  // ENV-style assignments.
-  String.raw`\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)\b\s*[=:]\s*(["']?)([^\s"'\\]+)\1`,
-  // Runner-notice callback URL assignments (narrow: only the two runner env vars).
-  NOTIFY_URL_ENV_PATTERN,
-  // JSON fields.
-  String.raw`"(?:apiKey|token|secret|password|passwd|accessToken|refreshToken)"\s*:\s*"([^"]+)"`,
-  // CLI flags.
-  String.raw`--(?:api[-_]?key|token|secret|password|passwd)\s+(["']?)([^\s"']+)\1`,
-  // Authorization headers.
-  String.raw`Authorization\s*[:=]\s*Bearer\s+([A-Za-z0-9._\-+=]+)`,
-];
-
-type TokenShapeSpec = {
-  source: string;
-  /**
-   * True when the credential's prefix or body has a fixed letter case (e.g. AWS IAM `AKIA`/`ACCA`,
-   * Amazon Bedrock `ABSK`, Google `AIza`, and lowercase provider prefixes like `sk-`/`ek_`/`re_`).
-   * Compiling these without `/i` prevents case-insensitive false positives on pure lowercase hex
-   * digests (`acca...` SHA-256) and base64/base64url digests without weakening real detection.
-   */
-  caseSensitive?: boolean;
-};
-
-/**
- * Patterns that find a credential by its own shape, whatever surrounds it: a
- * bearer token, a PEM block, a known key prefix, a JWT, a Telegram bot token.
- * The logs mask these; the backup export's token scan (`backup/token-scan.ts`)
- * refuses an unencrypted archive that still holds one. One dictionary for both,
- * so what the logs would mask is exactly what a secrets-off backup may not carry.
- */
-const TOKEN_SHAPE_SPECS: readonly TokenShapeSpec[] = [
-  { source: String.raw`\bBearer\s+([A-Za-z0-9._\-+=]{18,})\b` },
-  // PEM blocks. ANY label, not only PRIVATE KEY: the 0.3.198 shakedown planted
-  // `-----BEGIN FAKE TEST KEY-----` and it crossed both surfaces intact, and a
-  // real key does not have to announce itself as one in its header. A block
-  // never runs past the next one's BEGIN, so text full of BEGINs that never
-  // end is read in one pass, not once per BEGIN (security review of lane J, L1).
-  { source: String.raw`-----BEGIN [A-Z0-9 ]+-----(?:(?!-----BEGIN )[\s\S])+?-----END [A-Z0-9 ]+-----` },
-  // Common token prefixes.
-  { source: String.raw`\b(sk-[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
-  // Stripe live secret, organization secret (`sk_org_live_`), and restricted keys.
-  { source: String.raw`\b((?:sk(?:_org)?|rk)_live_[A-Za-z0-9]{16,})\b`, caseSensitive: true },
-  { source: String.raw`\b(ghp_[A-Za-z0-9]{20,})\b`, caseSensitive: true },
-  { source: String.raw`\b(github_pat_[A-Za-z0-9_]{20,})\b`, caseSensitive: true },
-  { source: String.raw`\b(xox[baprs]-[A-Za-z0-9-]{10,})\b`, caseSensitive: true },
-  { source: String.raw`\b(xapp-[A-Za-z0-9-]{10,})\b`, caseSensitive: true },
-  { source: String.raw`\b(xwfp-[A-Za-z0-9-]{10,})\b`, caseSensitive: true },
-  { source: String.raw`\b(gsk_[A-Za-z0-9_-]{10,})\b`, caseSensitive: true },
-  { source: String.raw`\b(AIza[0-9A-Za-z\-_]{20,})\b`, caseSensitive: true },
-  // Google OAuth 2.0 refresh tokens: issued `1//0…` tokens and Google's documented `1//x…` shape.
-  { source: String.raw`\b(1//[0x][A-Za-z0-9_-]{20,})`, caseSensitive: true },
-  { source: String.raw`\b(pplx-[A-Za-z0-9_-]{10,})\b`, caseSensitive: true },
-  { source: String.raw`\b(npm_[A-Za-z0-9]{10,})\b`, caseSensitive: true },
-  // AWS access key ids and IAM unique identifiers (including AWPA/AWPO workload
-  // identity providers): a four-letter uppercase resource prefix and an uppercase
-  // alphanumeric body. Case-sensitive so lowercase hex digests starting with
-  // `acca` (SHA-256, git commits, export ids) and mixed-case base64 digests
-  // never collide. The 0.3.198 shakedown's AKIA control crossed both surfaces intact.
-  {
-    source: String.raw`\b((?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|APKA|AROA|ASCA|AWPA|AWPO)[A-Z0-9]{12,})\b`,
-    caseSensitive: true,
-  },
-  // Amazon Bedrock API keys: uppercase `ABSK` and a base64 body, as third-party
-  // write-ups describe long-term keys (AWS's own pages do not state the shape; a
-  // live key confirms it). Case-sensitive so lowercase/mixed-case base64 digests
-  // starting with `absk` do not collide.
-  { source: String.raw`\b(ABSK[A-Za-z0-9+/]{32,}={0,2})`, caseSensitive: true },
-  // Player One's own prefixes. `ek_` is the telephony line key whose leak opened #682.
-  { source: String.raw`\b(ek_[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
-  // `eh_` is a harness session's Player One MCP credential, which its shell can read from its file.
-  { source: String.raw`\b(eh_[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
-  { source: String.raw`\b(uat_[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
-  // `crk_` is the companion renewal key: a standing authority to mint gateway
-  // bootstrap tokens, and the one credential a signed-in Sidekick keeps.
-  { source: String.raw`\b(crk_[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
-  { source: String.raw`\b(fold_[A-Za-z0-9_-]{8,})\b` },
-  // One-use `run_notice` callback URLs (narrow: only `/webhooks/rn_...`, never generic `/webhooks/`).
-  { source: RUN_NOTICE_URL_PATTERN },
-  // Resend, whose keys the exec approval cards asked for by name.
-  { source: String.raw`\b(re_[A-Za-z0-9_-]{16,})\b`, caseSensitive: true },
-  // A JWT: `eyJ` is the exact-case base64url of `{"`, so the header gives the shape away.
-  { source: String.raw`\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})\b`, caseSensitive: true },
-  // Telegram Bot API URLs embed the token as `/bot<token>/...` (no word-boundary before digits).
-  { source: String.raw`\bbot(\d{6,}:[A-Za-z0-9_-]{20,})\b` },
-  { source: String.raw`\b(\d{6,}:[A-Za-z0-9_-]{20,})\b` },
-];
-
+// Shared context-based and token-shape dictionaries live in `canon/token-shapes.ts`
+// so logs, secrets-off backup scans (`backup/token-scan.ts`), and UI masking stay aligned.
 export const TOKEN_SHAPE_PATTERNS: readonly string[] = TOKEN_SHAPE_SPECS.map((entry) => entry.source);
 
 /** Token-shape sources whose prefix/body letter case is significant (compiled with `g`, not `gi`). */

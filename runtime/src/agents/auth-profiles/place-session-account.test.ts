@@ -298,6 +298,39 @@ describe("placedAccountMovedAtLimit", () => {
       }),
     ).toBeUndefined();
   });
+
+  it("recognizes a per-model cooldown on the failing model so virtual/router limit moves persist immediately (T-1213)", () => {
+    const modelCooled = store({
+      usageStats: {
+        "anthropic:d2": {
+          modelCooldowns: {
+            "claude-opus-5-5": { until: NOW + HOUR, reason: "account_model_cooldown" },
+          },
+        },
+      },
+    });
+    expect(
+      placedAccountMovedAtLimit({
+        store: modelCooled,
+        startedOn: "anthropic:d2",
+        startedOnSource: "auto",
+        servedOn: "anthropic:d4",
+        modelId: "claude-opus-5-5",
+        now: NOW,
+      }),
+    ).toBe("anthropic:d2");
+    // Unrelated model on the same account is still healthy and does not move.
+    expect(
+      placedAccountMovedAtLimit({
+        store: modelCooled,
+        startedOn: "anthropic:d2",
+        startedOnSource: "auto",
+        servedOn: "anthropic:d4",
+        modelId: "claude-sonnet-5-5",
+        now: NOW,
+      }),
+    ).toBeUndefined();
+  });
 });
 
 it("writes no account stored under another spelling of the provider, which the agent path would clear every turn", () => {

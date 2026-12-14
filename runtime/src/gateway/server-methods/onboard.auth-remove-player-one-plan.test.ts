@@ -2,6 +2,9 @@
 // references check comes first so its answer is carried; a confirmed removal is recorded so no check adds it back.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_SCOPE } from "../method-scopes.js";
+import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import type { GatewayClient } from "./types.js";
 
 const remove = vi.hoisted(() => ({
   handleOnboardAuthRemove: vi.fn(async () => ({ ok: true as const })),
@@ -34,13 +37,21 @@ const PLAN = "player-one-provider:plan-trial";
 const CONFIRM_TEXT =
   "Player One AI is your only AI; removing it leaves no AI until you connect one, or choose Use this plan on the Player One Provider card.";
 
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: [ADMIN_SCOPE],
+    client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+  },
+} as unknown as GatewayClient;
+
 async function removeAccount(params: Record<string, unknown>) {
   const respond = vi.fn();
   await onboardHandlers["onboard.auth.remove"]({
     params,
     respond: respond as never,
     context: { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never,
-    client: null,
+    client: OPERATOR_CLIENT,
     req: { type: "req", id: "1", method: "onboard.auth.remove" },
     isWebchatConnect: () => false,
   });

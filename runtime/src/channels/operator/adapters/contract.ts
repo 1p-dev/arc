@@ -45,6 +45,8 @@ export interface OperatorChannelInboundEvent {
   requireNativeReply?: boolean;
   /** True if the inbound is in a group / multi-person context. */
   isGroup?: boolean;
+  /** Canonical session key for the inbound conversation, when known. */
+  sessionKey?: string;
   /** Any platform-specific fields the adapter may need. */
   raw?: Record<string, unknown>;
 }

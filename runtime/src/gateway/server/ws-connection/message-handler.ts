@@ -49,7 +49,7 @@ import {
 } from "../../canvas-capability.js";
 import { signInPlatformTokenUser } from "../../connection-user.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
-import { revokeCompanionKeysForRemovedDevice } from "../../device-companion-keys.js";
+import { revokeAuthSessionForRemovedDevice, revokeCompanionKeysForRemovedDevice } from "../../device-companion-keys.js";
 import { normalizeDeviceHardware, normalizeDeviceMachineId } from "../../device-metadata-normalization.js";
 import {
   authenticateLocalRuntimeGatewayCapability,
@@ -1170,6 +1170,7 @@ export function attachGatewayWsMessageHandler(params: {
                 // connection, and no socket.
                 for (const replacedDeviceId of approved.replaced) {
                   const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(replacedDeviceId);
+                  await revokeAuthSessionForRemovedDevice(replacedDeviceId);
                   logGateway.info(
                     `device pairing replaced device=${replacedDeviceId} by=${approved.device.deviceId} ` +
                       `revoked=no companionKeys=${companionKeysRemoved}`,

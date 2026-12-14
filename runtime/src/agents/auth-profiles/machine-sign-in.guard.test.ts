@@ -123,6 +123,10 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     machine: "reads a key or a token to bind it to its router; a machine sign-in holds neither and is never bound",
   },
   "src/agents/providers/provider-access.ts": { branches: 1, machine: "not an API key: refused" },
+  "src/agents/tool-result-mask/auth-profiles.runtime.ts": {
+    branches: 3,
+    machine: "holds no secret; skipped by tool-result mask",
+  },
   "src/agents/tools/nodes-steps.text.ts": { branches: 1, machine: "a step target, not a credential" },
   "src/agents/tools/whoami-tool.ts": { branches: 1, machine: "never matches a model's provider" },
   "src/auto-reply/reply/directive-handling.auth.ts": { branches: 6, machine: "its own label, before the OAuth one" },

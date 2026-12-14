@@ -721,6 +721,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "Each chat's catalogue row travels with the chat.",
   ),
   table("1p.db", "session_projects", { owner: "packer", packer: "chat" }, "Each chat's projects travel with the chat."),
+  table(
+    "1p.db",
+    "session_operator_last",
+    { owner: "instance" },
+    "Per-operator last-written timestamp per chat, driving the sidebar's My chats view.",
+  ),
   table("1p.db", "ui_preferences", { owner: "instance" }, "The operator's UI preferences."),
   table(
     "1p.db",
