@@ -104,7 +104,7 @@ function classifyCommandFailure(code: number | null, stdout: string, stderr?: st
 
 function classifySpawnOrFindFailure(error: unknown): MachineQuotaNotReportedReason {
   const msg = error instanceof Error ? error.message : String(error);
-  if (/not installed|enoent|no such file|not found/iu.test(msg)) {
+  if (/not installed|enoent|no such file|not found|could not find/iu.test(msg)) {
     return "not_installed";
   }
   return "command_failed";
