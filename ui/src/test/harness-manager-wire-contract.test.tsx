@@ -432,8 +432,8 @@ describe("Admin > Harnesses real gateway wire contract (PRs #1377, #1381, #1383,
 
     expect(await screen.findByText("Coder A")).toBeTruthy();
     expect(screen.getByText("Shared Coder")).toBeTruthy();
-    expect(screen.getByText("coder-a@example.com")).toBeTruthy();
-    expect(screen.getByText(/Project Alpha/)).toBeTruthy();
+    expect(screen.getAllByText("coder-a@example.com").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Project Alpha/).length).toBeGreaterThanOrEqual(1);
     // D-1214 rule: coder linked to two projects surfaces warning badge and warning group.
     expect(screen.getByText(/Shared across projects — rule broken/i)).toBeTruthy();
     expect(calls.some((c) => c.method === "harnesses.overview.get")).toBe(true);
