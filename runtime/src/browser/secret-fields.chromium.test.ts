@@ -24,12 +24,23 @@ import { buildLocateCandidates } from "./locate/candidates.js";
 import { actedLine, stoppedLine } from "./locate/decide.js";
 import { closePlaywrightBrowserConnection, createPageViaPlaywright, listPagesViaPlaywright } from "./pw-session.js";
 import { coverViaPlaywright } from "./pw-tools-core.cover.js";
-import { clickViaPlaywright, evaluateViaPlaywright, typeViaPlaywright } from "./pw-tools-core.interactions.js";
+import {
+  clickViaPlaywright,
+  evaluateViaPlaywright,
+  fillFormViaPlaywright,
+  typeViaPlaywright,
+} from "./pw-tools-core.interactions.js";
 import { inspectSecretFieldsViaPlaywright } from "./pw-tools-core.secret-fields.js";
 import { snapshotAiViaPlaywright, snapshotAriaViaPlaywright } from "./pw-tools-core.snapshot.js";
 import { cdpRelayProfileName } from "./relay-profiles.js";
 import { createBrowserRouteDispatcher } from "./routes/dispatcher.js";
-import { maskSecretValues, type SecretFieldProbe, type SecretFieldVerdict } from "./secret-fields.js";
+import {
+  findSnapshotFieldBlocks,
+  maskSecretValues,
+  SECRET_FIELDS_MAX_PINNED_VALUE_HASHES,
+  type SecretFieldProbe,
+  type SecretFieldVerdict,
+} from "./secret-fields.js";
 import { createBrowserRouteContext, type BrowserServerState } from "./server-context.js";
 
 /**
@@ -1509,6 +1520,107 @@ describe.skipIf(!BROWSER_EXECUTABLE)(
       expect(poisonAriaJson).not.toContain(poisonKey.slice(0, 8));
       expect(poisonAriaJson).toContain("ordinary-note-123");
     }, 30_000);
+
+    it("enforces the FIFO cap on pinnedValueHashes in the isolated world while page churn never evicts Arc-filled secrets", async () => {
+      const cap = SECRET_FIELDS_MAX_PINNED_VALUE_HASHES;
+      const page = await createPageViaPlaywright({
+        cdpUrl,
+        url: `${fixtureUrl}node-replacement?case=pinned-fifo-cap`,
+        ssrfPolicy: { allowPrivateNetwork: true },
+      });
+      const targetId = page.targetId;
+
+      const initialAi = await snapshotAiViaPlaywright({ cdpUrl, targetId });
+      const pwBlock = findSnapshotFieldBlocks(initialAi.snapshot).find((b) => b.name === "Clone key");
+      expect(pwBlock?.ref).toBeDefined();
+      const pwRef = pwBlock!.ref;
+
+      const totalPinned = cap + 3;
+      const pinValue = (i: number) => `arc-pin-cap-${String(i).padStart(4, "0")}-sentinel`;
+      await fillFormViaPlaywright({
+        cdpUrl,
+        targetId,
+        fields: Array.from({ length: totalPinned }, (_, i) => ({
+          ref: pwRef,
+          type: "textbox",
+          value: pinValue(i),
+        })),
+        timeoutMs: 30_000,
+      });
+
+      const evictedPinned = pinValue(0);
+      const oldestKeptPinned = pinValue(3);
+      const newestKeptPinned = pinValue(totalPinned - 1);
+      const evictedChurn = "page-churn-cap-0000-sentinel";
+
+      // Churn 100 hidden page-originated password inputs (past the 64-entry page cap), then mount
+      // brand-new plain text inputs (never marked as password) carrying the evicted vs retained values.
+      await evaluateViaPlaywright({
+        cdpUrl,
+        targetId,
+        fn: `() => {
+          const orig = document.getElementById("nr-r1-pw");
+          if (orig) {
+            orig.value = "";
+            orig.remove();
+          }
+          const hidden = document.createElement("div");
+          hidden.style.display = "none";
+          document.body.appendChild(hidden);
+          for (let i = 0; i < 100; i += 1) {
+            const inp = document.createElement("input");
+            inp.type = "password";
+            hidden.appendChild(inp);
+            inp.value = "page-churn-cap-" + String(i).padStart(4, "0") + "-sentinel";
+            inp.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          const mountPlain = (id, label, val) => {
+            const inp = document.createElement("input");
+            inp.id = id;
+            inp.type = "text";
+            inp.setAttribute("aria-label", label);
+            inp.value = val;
+            document.body.appendChild(inp);
+          };
+          mountPlain("cap-evicted-oldest", "Evicted oldest pin", ${JSON.stringify(evictedPinned)});
+          mountPlain("cap-kept-oldest", "Kept oldest pin", ${JSON.stringify(oldestKeptPinned)});
+          mountPlain("cap-kept-newest", "Kept newest pin", ${JSON.stringify(newestKeptPinned)});
+          mountPlain("cap-churn-evicted", "Evicted churn value", ${JSON.stringify(evictedChurn)});
+        }`,
+      });
+
+      const rawAi = await snapshotAiViaPlaywright({ cdpUrl, targetId });
+      for (const value of [evictedPinned, oldestKeptPinned, newestKeptPinned, evictedChurn]) {
+        expect(rawAi.snapshot).toContain(value);
+      }
+
+      const probe: SecretFieldProbe = async (refs, tab, texts) =>
+        (await inspectSecretFieldsViaPlaywright({ cdpUrl, targetId: tab ?? targetId, refs, texts })).details;
+      const maskedAi = await maskSecretValues(rawAi.snapshot, probe, targetId);
+      const ariaJson = JSON.stringify(await snapshotAriaViaPlaywright({ cdpUrl, targetId }));
+
+      // Surviving Arc-filled pinned secrets remain masked even after 100 page-churn inputs.
+      for (const secret of [oldestKeptPinned, newestKeptPinned]) {
+        expect(maskedAi.snapshot).not.toContain(secret);
+        expect(maskedAi.snapshot).not.toContain(secret.slice(0, 16));
+        expect(ariaJson).not.toContain(secret);
+        expect(ariaJson).not.toContain(secret.slice(0, 16));
+      }
+
+      // Oldest pinned entry aged out FIFO past cap, and oldest page-churn entry aged out past 64.
+      expect(maskedAi.snapshot).toContain(evictedPinned);
+      expect(ariaJson).toContain(evictedPinned);
+      expect(maskedAi.snapshot).toContain(evictedChurn);
+      expect(ariaJson).toContain(evictedChurn);
+
+      // Isolated world still leaves zero tracker symbols on main-world window.
+      const windowSymbols = (await evaluateViaPlaywright({
+        cdpUrl,
+        targetId,
+        fn: `() => Object.getOwnPropertySymbols(window).map((sym) => String(sym))`,
+      })) as string[];
+      expect(windowSymbols.filter((s) => s.includes("arcSecret") || s.includes("arcIsolated"))).toEqual([]);
+    }, 60_000);
 
     it.skipIf(!hasChromiumHeadlessShell())(
       "masks a pre-loaded Sidekick CDP relay password shown after a non-probing first connect (RL3)",
