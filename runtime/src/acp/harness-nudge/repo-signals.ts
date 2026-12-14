@@ -528,10 +528,19 @@ function searchPayloadContainers(update: Fields): Fields[] {
  * Whether a `context_search` call actually performed a search (rather than listing `named_sources` or `read`ing a
  * single hit), used to decide whether post-compaction R2 may consult `#1265`'s `SessionEntry.searchedRepos`.
  */
+const NON_SEARCH_ACTIONS: ReadonlySet<string> = new Set([
+  "named_sources",
+  "read",
+  "sources",
+  "set_defaults",
+  "add_defaults",
+  "remove_defaults",
+]);
+
 export function isActualMemorySearchAction(update: Fields): boolean {
   for (const container of searchPayloadContainers(update)) {
     const action = container.action;
-    if (action === "named_sources" || action === "read") {
+    if (typeof action === "string" && NON_SEARCH_ACTIONS.has(action)) {
       return false;
     }
   }
@@ -776,15 +785,22 @@ function toBareTouched(segment: string): TouchedRepo | null {
   return makeTouchedRepo(cleaned, { bare: lower });
 }
 
+type ShellSegment = {
+  tokens: string[];
+  /** True when this segment reads piped stdout from the preceding segment (`|`), not `||`/`&&`/`;`/`\n`. */
+  piped: boolean;
+};
+
 /**
  * Splits a shell/PowerShell command line into segments on unquoted `;`, `&&`, `||`, `|`, `\n` and tokenizes each
  * segment. Preserves Windows path backslashes (`repos\Acme.Orders.Coop`) and skips unquoted heredoc body lines (`<<EOF`).
  */
-function splitShellSegments(command: string): string[][] {
-  const segments: string[][] = [];
+function splitShellSegments(command: string): ShellSegment[] {
+  const segments: ShellSegment[] = [];
   let tokens: string[] = [];
   let current = "";
   let inToken = false;
+  let segmentPiped = false;
   let quote: "'" | '"' | null = null;
   const pendingHeredocs: string[] = [];
 
@@ -795,12 +811,13 @@ function splitShellSegments(command: string): string[][] {
       inToken = false;
     }
   };
-  const pushSegment = () => {
+  const pushSegment = (nextPiped = false) => {
     pushToken();
     if (tokens.length > 0) {
-      segments.push(tokens);
+      segments.push({ tokens, piped: segmentPiped });
       tokens = [];
     }
+    segmentPiped = nextPiped;
   };
 
   for (let i = 0; i < command.length; i += 1) {
@@ -904,8 +921,9 @@ function splitShellSegments(command: string): string[][] {
       continue;
     }
     if (ch === "|") {
-      pushSegment();
-      if (command[i + 1] === "|") {
+      const isOr = command[i + 1] === "|";
+      pushSegment(!isOr);
+      if (isOr) {
         i += 1;
       }
       continue;
@@ -1033,9 +1051,14 @@ function commandIndex(tokens: readonly string[]): number {
  * (`pr list`/`view`/`checks`/`status`, `issue`, `run`, non-content `api`) commands are ignored.
  * Returns a shared empty array with zero allocations when the command has no repo command or path marker.
  */
-export function extractTouchedReposFromCommand(command: string): readonly TouchedRepo[] {
+export function extractTouchedReposFromCommand(
+  command: string,
+  options?: { initialCwd?: string },
+): readonly TouchedRepo[] {
   const slice = command.length > MAX_COMMAND_SCAN_CHARS ? command.slice(0, MAX_COMMAND_SCAN_CHARS) : command;
-  if (!slice || !HAS_REPO_COMMAND_SIGNAL.test(slice)) {
+  const initialCwd = options?.initialCwd?.trim() || undefined;
+  const hasCwdSignal = initialCwd !== undefined && HAS_PATH_REPO_MARKER.test(initialCwd);
+  if (!slice || (!HAS_REPO_COMMAND_SIGNAL.test(slice) && !hasCwdSignal)) {
     return EMPTY_TOUCHED;
   }
   const segments = splitShellSegments(slice);
@@ -1052,9 +1075,9 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
     }
   };
 
-  let currentCdDir: string | undefined;
+  let currentCdDir: string | undefined = hasCwdSignal ? initialCwd : undefined;
 
-  for (const tokens of segments) {
+  for (const { tokens, piped } of segments) {
     const start = commandIndex(tokens);
     if (start >= tokens.length) {
       continue;
@@ -1217,6 +1240,7 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
       let sawPathArg = false;
       let matchedExplicitPath = false;
       let sawRelativePath = false;
+      let sawRecursiveFlag = false;
       for (let i = start + 1; i < tokens.length; i += 1) {
         const arg = tokens[i];
         if (!afterDoubleDash && isRedirectionOperator(arg)) {
@@ -1229,6 +1253,12 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
         }
         if (!afterDoubleDash && arg.startsWith("-")) {
           const lowerFlag = arg.toLowerCase();
+          if (
+            (cmd === "grep" || cmd === "egrep" || cmd === "fgrep") &&
+            (lowerFlag === "--recursive" || lowerFlag === "--dereference-recursive" || /^-[A-Za-z]*[rR]/.test(arg))
+          ) {
+            sawRecursiveFlag = true;
+          }
           if (FILE_READ_PATH_VALUE_FLAGS.has(lowerFlag) && i + 1 < tokens.length) {
             const pathVal = tokens[i + 1];
             sawPathArg = true;
@@ -1285,13 +1315,41 @@ export function extractTouchedReposFromCommand(command: string): readonly Touche
           sawRelativePath = true;
         }
       }
-      if (sawPathArg && !matchedExplicitPath && sawRelativePath && currentCdDir) {
+      const searchesImplicitCwd = !piped && !sawPathArg && hasPattern && (cmd === "rg" || sawRecursiveFlag);
+      if (((sawPathArg && !matchedExplicitPath && sawRelativePath) || searchesImplicitCwd) && currentCdDir) {
         record(extractRepoFromPath(currentCdDir));
       }
     }
   }
 
   return found.length > 0 ? found : EMPTY_TOUCHED;
+}
+
+function workdirFromRawInput(raw: unknown): string | undefined {
+  if (isFields(raw)) {
+    if (typeof raw.workdir === "string" && raw.workdir.trim()) {
+      return raw.workdir;
+    }
+    if (typeof raw.cwd === "string" && raw.cwd.trim()) {
+      return raw.cwd;
+    }
+    return undefined;
+  }
+  if (typeof raw === "string") {
+    const head = raw.length > MAX_COMMAND_SCAN_CHARS + 256 ? raw.slice(0, MAX_COMMAND_SCAN_CHARS + 256) : raw;
+    if (HAS_PATH_REPO_MARKER.test(head)) {
+      const parsed = parseRawInputObject(raw);
+      if (parsed) {
+        if (typeof parsed.workdir === "string" && parsed.workdir.trim()) {
+          return parsed.workdir;
+        }
+        if (typeof parsed.cwd === "string" && parsed.cwd.trim()) {
+          return parsed.cwd;
+        }
+      }
+    }
+  }
+  return undefined;
 }
 
 function commandFromRawInput(raw: unknown): string | undefined {
@@ -1435,9 +1493,12 @@ export function extractTouchedReposFromUpdate(update: Fields): readonly TouchedR
     return extractTouchedReposFromFileUpdate(update, true);
   }
   const title = typeof update.title === "string" ? update.title : undefined;
-  const fromTitle = title && kind === "execute" ? extractTouchedReposFromCommand(title) : EMPTY_TOUCHED;
+  const rawWorkdir = workdirFromRawInput(update.rawInput);
+  const cmdOpts = rawWorkdir ? { initialCwd: rawWorkdir } : undefined;
+  const fromTitle = title && kind === "execute" ? extractTouchedReposFromCommand(title, cmdOpts) : EMPTY_TOUCHED;
   const rawCommand = commandFromRawInput(update.rawInput);
-  const fromCommand = rawCommand && rawCommand !== title ? extractTouchedReposFromCommand(rawCommand) : EMPTY_TOUCHED;
+  const fromCommand =
+    rawCommand && rawCommand !== title ? extractTouchedReposFromCommand(rawCommand, cmdOpts) : EMPTY_TOUCHED;
   const fromExecute = mergeTouchedRepos(fromTitle, fromCommand);
   if (kind === "execute") {
     return fromExecute;

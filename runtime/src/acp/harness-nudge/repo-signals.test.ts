@@ -544,4 +544,44 @@ describe("extractTouchedReposFromUpdate", () => {
       }),
     ).toEqual([]);
   });
+
+  it("handles exec workdir/initialCwd and unpiped rg / recursive grep while preserving code-reads-only", () => {
+    expect(extractTouchedReposFromCommand("cat src/Program.cs", { initialCwd: "~/repos/Widget" })).toEqual([
+      { display: "Widget", bare: "widget" },
+    ]);
+    expect(extractTouchedReposFromCommand("rg -n Refund", { initialCwd: "~/repos/Widget" })).toEqual([
+      { display: "Widget", bare: "widget" },
+    ]);
+    expect(extractTouchedReposFromCommand("cd ~/repos/Widget && rg -n Refund")).toEqual([
+      { display: "Widget", bare: "widget" },
+    ]);
+    expect(extractTouchedReposFromCommand("cd ~/repos/Widget && grep -rn Refund")).toEqual([
+      { display: "Widget", bare: "widget" },
+    ]);
+    const pcCloneCwd = "~/workspace"; // identity-scan-ok: synthetic clone-root parser fixture
+    expect(extractTouchedReposFromCommand("git diff", { initialCwd: pcCloneCwd })).toEqual([
+      { display: "arc", bare: "arc" },
+    ]);
+    // Metadata-only commands in workdir and piped rg/grep stay empty.
+    expect(extractTouchedReposFromCommand("git fetch", { initialCwd: "~/repos/Widget" })).toEqual([]);
+    expect(extractTouchedReposFromCommand("git status", { initialCwd: "~/repos/Widget" })).toEqual([]);
+    expect(extractTouchedReposFromCommand("cd ~/repos/Widget && git status | rg modified")).toEqual([]);
+    expect(extractTouchedReposFromCommand("cd ~/repos/Widget && git status | grep -r modified")).toEqual([]);
+    expect(
+      extractTouchedReposFromUpdate({
+        sessionUpdate: "tool_call",
+        kind: "execute",
+        title: "rg -n Refund src/",
+        rawInput: { command: "rg -n Refund src/", workdir: "~/repos/Widget" },
+      }),
+    ).toEqual([{ display: "Widget", bare: "widget" }]);
+  });
+
+  it("excludes non-search context_search actions in isActualMemorySearchAction", () => {
+    for (const action of ["named_sources", "read", "sources", "set_defaults", "add_defaults", "remove_defaults"]) {
+      expect(isActualMemorySearchAction({ rawInput: { action } })).toBe(false);
+    }
+    expect(isActualMemorySearchAction({ rawInput: { query: "how auth works", repos: ["1p-dev/arc"] } })).toBe(true);
+    expect(isActualMemorySearchAction({ rawInput: { action: "search", query: "how auth works" } })).toBe(true);
+  });
 });
