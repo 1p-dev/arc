@@ -55,7 +55,18 @@ type MachineFreshnessState = {
   renewedAt?: number;
 };
 
+type MachineQuotaExhaustedListener = (event: { provider: string; nodeId: string; until: number }) => void;
+
 const machineFreshness = new Map<string, MachineFreshnessState>();
+const quotaExhaustedListeners = new Set<MachineQuotaExhaustedListener>();
+
+/** Subscribe to new machine quota exhaustion events (fires at most once per outage window). */
+export function registerMachineQuotaExhaustedListener(listener: MachineQuotaExhaustedListener): () => void {
+  quotaExhaustedListeners.add(listener);
+  return () => {
+    quotaExhaustedListeners.delete(listener);
+  };
+}
 
 function machineKey(provider: string, nodeId: string): string {
   return `${provider.trim().toLowerCase()}:${nodeId.trim()}`;
@@ -82,6 +93,15 @@ export function recordMachineQuotaExhausted(params: {
     reportedOutageUntil: params.until,
     lastOutageAt: now,
   });
+  if (!alreadyReported) {
+    for (const listener of quotaExhaustedListeners) {
+      try {
+        listener({ provider, nodeId: params.nodeId, until: params.until });
+      } catch {
+        // Never disrupt turn failure handling if a quota refresh listener throws.
+      }
+    }
+  }
   return { shouldNotifyAssigner: !alreadyReported };
 }
 

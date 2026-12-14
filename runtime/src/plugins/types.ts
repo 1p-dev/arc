@@ -1169,9 +1169,15 @@ export type ProviderOwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider"
     nodeId: string;
     computerName: string;
     agentIds: string[];
+    /** Project ids the sign-in's agents belong to (populated server-side on `usage.status`). */
+    projectIds?: string[];
     status?: MachineSignInStatus;
     email?: string;
     emailTold?: true;
+    /** Status of the on-machine quota read (`"ok"` or `"not_reported"`; absent before first attempt). */
+    quotaStatus?: "ok" | "not_reported";
+    /** Reason when `quotaStatus === "not_reported"` (e.g. `"unsupported_version"` for agy < 1.5.30). */
+    quotaReason?: string;
   };
   resting?: ProviderHarnessSignInRest;
 };
@@ -1250,6 +1256,8 @@ export type ProviderHarnessSignInRuntimeContext = {
     lastSuccessAt?: number;
     stale?: boolean;
     nextRefreshAt?: number;
+    quotaStatus?: "ok" | "not_reported";
+    quotaReason?: string;
   }) => ProviderOwnSignInUsageEntry;
   readMachineQuota?: (nodeId: string, now: number) => ProviderHarnessQuotaReading | undefined;
   turnUsageFromPromptResult: (usage: unknown) => HarnessTurnUsage | undefined;

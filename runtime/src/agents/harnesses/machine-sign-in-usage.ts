@@ -56,6 +56,8 @@ export function buildOwnSignInUsageEntry(params: {
   lastSuccessAt?: number;
   stale?: boolean;
   nextRefreshAt?: number;
+  quotaStatus?: "ok" | "not_reported";
+  quotaReason?: string;
 }): OwnSignInUsageEntry {
   const {
     provider,
@@ -70,6 +72,8 @@ export function buildOwnSignInUsageEntry(params: {
     lastSuccessAt,
     stale,
     nextRefreshAt,
+    quotaStatus,
+    quotaReason,
   } = params;
   const plan = account?.metadata?.[MACHINE_SIGN_IN_METADATA.plan];
   const planAt = plan ? parseMachineSignInPlanAt(account?.metadata) : undefined;
@@ -95,6 +99,8 @@ export function buildOwnSignInUsageEntry(params: {
       ...(account?.email && account.metadata?.[MACHINE_SIGN_IN_METADATA.emailTold] === "1"
         ? { emailTold: true as const }
         : {}),
+      ...(quotaStatus ? { quotaStatus } : {}),
+      ...(quotaReason ? { quotaReason } : {}),
     },
   };
 }

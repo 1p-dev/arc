@@ -421,6 +421,17 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
       return;
     }
     const storeIdFilter = typeof rawStoreId === "string" ? rawStoreId.trim().toLowerCase() : undefined;
+    if (storeIdFilter === "desktop") {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `harnesses.quota.${mode}: desktop store is forbidden (desktop_store_forbidden)`,
+        ),
+      );
+      return;
+    }
     try {
       let refreshOutcome: { refreshedNodeIds: string[]; throttledNodeIds: string[] } | undefined;
       if (mode === "refresh") {

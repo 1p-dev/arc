@@ -34,8 +34,15 @@ vi.mock("node:crypto", async (importOriginal) => {
 });
 
 const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
-const { DEFAULT_PROJECT_ID, bulkMembership, createProject, listProjectsForEntity, setSystemAgentIds } =
-  await import("./store.js");
+const {
+  DEFAULT_PROJECT_ID,
+  bulkMembership,
+  createProject,
+  linkEntity,
+  listProjectIdsForEntities,
+  listProjectsForEntity,
+  setSystemAgentIds,
+} = await import("./store.js");
 
 // "One" is created first and sorts first by name; its id sorts LAST. A reader
 // that falls back to the id gets the pair the wrong way round, every time.
@@ -102,5 +109,19 @@ describe("1p.db Projects store: membership order", () => {
       one.id,
       two.id,
     ]);
+  });
+
+  it("listProjectIdsForEntities returns only links for the requested entities", () => {
+    uuids.queue.push(ONE_ID, TWO_ID);
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    linkEntity("agent", "agy-pc", one.id);
+    linkEntity("agent", "agy-local", two.id);
+
+    const links = listProjectIdsForEntities("agent", ["agy-pc", "agy-unlinked"]);
+    expect(links.get("agy-pc")).toEqual([one.id]);
+    expect(links.has("agy-local")).toBe(false);
+    expect(links.has("agy-unlinked")).toBe(false);
+    expect(listProjectIdsForEntities("agent", []).size).toBe(0);
   });
 });

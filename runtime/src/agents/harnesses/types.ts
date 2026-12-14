@@ -108,9 +108,15 @@ export type OwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "prof
     nodeId: string;
     computerName: string;
     agentIds: string[];
+    /** Project ids the sign-in's agents belong to (derived server-side on `usage.status`). */
+    projectIds?: string[];
     status?: MachineSignInStatus;
     email?: string;
     emailTold?: true;
+    /** Status of the on-machine quota read (`"ok"` or `"not_reported"`; absent before first attempt). */
+    quotaStatus?: "ok" | "not_reported";
+    /** Reason when `quotaStatus === "not_reported"` (e.g. `"unsupported_version"` for agy < 1.5.30). */
+    quotaReason?: string;
   };
   /** The sign-in is at its limit until `until`. */
   resting?: HarnessSignInRest;

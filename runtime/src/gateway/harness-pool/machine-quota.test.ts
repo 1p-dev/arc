@@ -19,9 +19,15 @@ import {
 } from "./machine-quota-store.js";
 import {
   type MachineQuotaRunnerDeps,
+  notifyMachineQuotaLimitError,
   refreshMachineQuota,
   resetMachineQuotaRunnerForTests,
 } from "./machine-quota.js";
+import {
+  recordMachineQuotaExhausted,
+  registerMachineQuotaExhaustedListener,
+  resetMachineFreshnessForTests,
+} from "./machine-sessions.js";
 
 const NOW = Date.parse("2026-12-14T22:00:00Z");
 
@@ -330,7 +336,7 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
     expect(agyCall?.args).toEqual(["usage", "--json"]);
     expect(agyCall?.env).toEqual({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" });
 
-    // Optional storeId: "desktop" on Windows omits AGY_CLI_FORCE_FILE_TOKEN_STORAGE and caches independently.
+    // Safety boundary (D-1215): storeId: "desktop" is forbidden and never spawns agy.exe.
     const desktopOutcome = await refreshMachineQuota({
       harness: "antigravity",
       nodeId: "node-win",
@@ -338,10 +344,67 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
       force: true,
       deps,
     });
-    expect(desktopOutcome.entry.status).toBe("ok");
+    expect(desktopOutcome.refreshed).toBe(false);
+    expect(desktopOutcome.entry.status).toBe("not_reported");
     const agyCalls = launches.filter((l) => l.command.endsWith("agy.exe"));
-    expect(agyCalls).toHaveLength(2);
-    expect(agyCalls[1]?.env).toEqual({});
+    expect(agyCalls).toHaveLength(1);
+  });
+
+  it("refreshes quota once on a limit error per outage window and respects the 60s floor", async () => {
+    resetMachineFreshnessForTests();
+    let clock = NOW;
+    const launches: AcpLaunch[] = [];
+    const deps = makeRunnerDeps({
+      nodeId: "node-limit",
+      platform: "linux",
+      now: () => clock,
+      onOpen: (launch) => {
+        launches.push(launch);
+        if (launch.command === "/bin/sh") {
+          return fakeChannel("/home/test/.local/bin/agy");
+        }
+        return fakeChannel(SAMPLE_USAGE_JSON);
+      },
+    });
+    const unsubscribe = registerMachineQuotaExhaustedListener(({ provider, nodeId }) => {
+      notifyMachineQuotaLimitError({ provider, nodeId, deps });
+    });
+    try {
+      const first = recordMachineQuotaExhausted({
+        provider: "google-antigravity",
+        nodeId: "node-limit",
+        until: NOW + 3_600_000,
+        now: clock,
+      });
+      expect(first.shouldNotifyAssigner).toBe(true);
+      await vi.waitFor(() =>
+        expect(launches.filter((l) => l.command === "/home/test/.local/bin/agy")).toHaveLength(1),
+      );
+
+      // Duplicate limit error in the same outage window does not re-trigger.
+      const dup = recordMachineQuotaExhausted({
+        provider: "google-antigravity",
+        nodeId: "node-limit",
+        until: NOW + 3_600_000,
+        now: clock + 5_000,
+      });
+      expect(dup.shouldNotifyAssigner).toBe(false);
+
+      // Even a distinct outage window within 60s is bounded by the on-demand floor.
+      clock = NOW + 30_000;
+      const soon = recordMachineQuotaExhausted({
+        provider: "google-antigravity",
+        nodeId: "node-limit",
+        until: NOW + 7_200_000,
+        now: clock,
+      });
+      expect(soon.shouldNotifyAssigner).toBe(true);
+      await Promise.resolve();
+      expect(launches.filter((l) => l.command === "/home/test/.local/bin/agy")).toHaveLength(1);
+    } finally {
+      unsubscribe();
+      resetMachineFreshnessForTests();
+    }
   });
 
   it("records not_reported on agy < 1.5.30 (unknown subcommand) and changes nothing else", async () => {

@@ -1653,6 +1653,44 @@ export function bulkMembership(entityTypeValue: ProjectEntityType): Record<strin
   return result;
 }
 
+/**
+ * Bounded lookup of linked project ids for a specific set of entities (uses `idx_project_links_entity`,
+ * never scans all `project_links`). Returns deduplicated sorted project ids per requested entity id.
+ */
+export function listProjectIdsForEntities(
+  entityTypeValue: ProjectEntityType,
+  entityIds: readonly string[],
+): Map<string, string[]> {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const ids = [...new Set(entityIds.map((value) => value.trim()).filter(Boolean))];
+  const result = new Map<string, string[]>();
+  if (ids.length === 0) {
+    return result;
+  }
+  const db = getPlayerOneDb();
+  for (let offset = 0; offset < ids.length; offset += 500) {
+    const batch = ids.slice(offset, offset + 500);
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT entity_id, project_id
+           FROM project_links
+          WHERE entity_type = ? AND entity_id IN (${placeholders})
+          ORDER BY entity_id, project_id`,
+      )
+      .all(entityType, ...batch) as Array<{ entity_id: string; project_id: string }>;
+    for (const row of rows) {
+      const list = result.get(row.entity_id);
+      if (list) {
+        list.push(row.project_id);
+      } else {
+        result.set(row.entity_id, [row.project_id]);
+      }
+    }
+  }
+  return result;
+}
+
 export function listLinkedProjectEntityIds(entityTypeValue: ProjectEntityType): string[] {
   const entityType = assertProjectEntityType(entityTypeValue);
   const rows = getPlayerOneDb()

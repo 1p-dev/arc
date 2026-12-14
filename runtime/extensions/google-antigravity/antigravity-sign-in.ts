@@ -128,6 +128,8 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
           ...(quota?.readAt !== undefined ? { lastSuccessAt: quota.readAt } : {}),
           ...(quota?.stale ? { stale: true } : {}),
           ...(quota?.nextRefreshAt !== undefined ? { nextRefreshAt: quota.nextRefreshAt } : {}),
+          ...(quota?.status ? { quotaStatus: quota.status } : {}),
+          ...(quota?.reason ? { quotaReason: quota.reason } : {}),
         });
       });
     },

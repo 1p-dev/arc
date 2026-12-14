@@ -9,10 +9,15 @@ const mocks = vi.hoisted(() => ({
   loadProviderUsageSummaryCached: vi.fn(),
   reconcileProviderUsageCooldowns: vi.fn(),
   antigravityUsageEntries: vi.fn(),
+  listProjectIdsForEntities: vi.fn(),
 }));
 
 vi.mock("../../agents/harnesses/sign-in.js", () => ({
   harnessSignIns: () => [["antigravity", { usageEntries: mocks.antigravityUsageEntries }]],
+}));
+
+vi.mock("../../projects/store.js", () => ({
+  listProjectIdsForEntities: mocks.listProjectIdsForEntities,
 }));
 
 vi.mock("../../infra/provider-usage.js", () => ({
@@ -52,6 +57,7 @@ beforeEach(() => {
   mocks.loadProviderUsageSummaryCached.mockResolvedValue(SUMMARY);
   mocks.reconcileProviderUsageCooldowns.mockResolvedValue([]);
   mocks.antigravityUsageEntries.mockReturnValue([]);
+  mocks.listProjectIdsForEntities.mockReturnValue(new Map());
 });
 
 describe("usage.status first-boot behavior", () => {
@@ -101,11 +107,85 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
 
   it("adds each sign-in's entry after the accounts, leaves every other entry as it was, and hides it from the reconciler", async () => {
     mocks.antigravityUsageEntries.mockReturnValue([SIGN_IN]);
+    mocks.listProjectIdsForEntities.mockReturnValue(new Map([["agy-pc", ["project-1p"]]]));
 
     const { respond } = await invokeUsageStatus();
 
     expect(mocks.reconcileProviderUsageCooldowns).toHaveBeenCalledWith(SUMMARY);
-    expect(respond).toHaveBeenCalledWith(true, { ...SUMMARY, providers: [...SUMMARY.providers, SIGN_IN] }, undefined);
+    expect(mocks.listProjectIdsForEntities).toHaveBeenCalledTimes(1);
+    expect(mocks.listProjectIdsForEntities).toHaveBeenCalledWith("agent", ["agy-pc"]);
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      {
+        ...SUMMARY,
+        providers: [
+          ...SUMMARY.providers,
+          { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: ["project-1p"] } },
+        ],
+      },
+      undefined,
+    );
+  });
+
+  it("derives signIn.projectIds across multiple machines in one bounded query and preserves quotaStatus/quotaReason", async () => {
+    const pc = {
+      ...SIGN_IN,
+      signIn: { ...SIGN_IN.signIn, quotaStatus: "ok" as const },
+    };
+    const win = {
+      provider: "antigravity",
+      displayName: "Google · win",
+      windows: [],
+      signIn: {
+        harness: "antigravity",
+        nodeId: "node-win",
+        computerName: "win",
+        agentIds: ["agy-local"],
+        quotaStatus: "not_reported" as const,
+        quotaReason: "unsupported_version",
+      },
+    };
+    mocks.antigravityUsageEntries.mockReturnValue([pc, win]);
+    mocks.listProjectIdsForEntities.mockReturnValue(
+      new Map([
+        ["agy-pc", ["project-1p"]],
+        ["agy-local", ["project-local"]],
+      ]),
+    );
+
+    const { respond } = await invokeUsageStatus();
+    expect(mocks.listProjectIdsForEntities).toHaveBeenCalledTimes(1);
+    expect(mocks.listProjectIdsForEntities).toHaveBeenCalledWith("agent", ["agy-pc", "agy-local"]);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    const entries = payload.providers.filter((p) => p.provider === "antigravity") as Array<{
+      signIn?: { nodeId: string; projectIds?: string[]; quotaStatus?: string; quotaReason?: string };
+    }>;
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.signIn).toMatchObject({ nodeId: "node-pc", projectIds: ["project-1p"], quotaStatus: "ok" });
+    expect(entries[1]?.signIn).toMatchObject({
+      nodeId: "node-win",
+      projectIds: ["project-local"],
+      quotaStatus: "not_reported",
+      quotaReason: "unsupported_version",
+    });
+  });
+
+  it("still answers with empty projectIds when project_links lookup fails", async () => {
+    mocks.antigravityUsageEntries.mockReturnValue([SIGN_IN]);
+    mocks.listProjectIdsForEntities.mockImplementation(() => {
+      throw new Error("db unavailable");
+    });
+
+    const { respond, warn } = await invokeUsageStatus();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("own sign-in project links unavailable"));
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      {
+        ...SUMMARY,
+        providers: [...SUMMARY.providers, { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: [] } }],
+      },
+      undefined,
+    );
   });
 
   it("still answers the accounts when the sign-ins cannot be read", async () => {
@@ -211,6 +291,7 @@ describe("usage.status: a sign-in's told email", () => {
       nodeId: "node-pc",
       computerName: "pc",
       agentIds: ["agy-pc"],
+      projectIds: [],
     });
     expect(entry?.profileId).toBe("google-antigravity:node-pc");
     expect(JSON.stringify(payload)).not.toContain("@example.test");

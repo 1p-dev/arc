@@ -330,5 +330,14 @@ describe("harnesses.quota.get and harnesses.quota.refresh (T-1214)", () => {
 
     const [bad] = await send("harnesses.quota.refresh", operatorUi, { harness: "not-a-harness" });
     expect(bad).toBe(false);
+
+    for (const method of ["harnesses.quota.get", "harnesses.quota.refresh"] as const) {
+      const [desktopOk, , desktopErr] = await send(method, operatorUi, {
+        harness: "antigravity",
+        storeId: "desktop",
+      });
+      expect(desktopOk).toBe(false);
+      expect(desktopErr?.message).toContain("desktop_store_forbidden");
+    }
   });
 });

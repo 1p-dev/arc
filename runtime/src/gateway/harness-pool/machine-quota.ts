@@ -18,7 +18,7 @@ import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { machineSignInAccountOf } from "../../agents/harnesses/machine-sign-in-account.js";
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
-import { HARNESS_IDS, harnessDefinitionOf, type HarnessDefinition } from "../../canon/harnesses/index.js";
+import { HARNESS_IDS, harnessDefinitionOf, ownSignInProviderOf, type HarnessDefinition } from "../../canon/harnesses/index.js";
 import {
   isMachineSignInProvider,
   MACHINE_SIGN_IN_METADATA,
@@ -46,6 +46,7 @@ import {
   normalizeMachineQuotaStoreId,
   setCachedMachineQuotaEntry,
 } from "./machine-quota-store.js";
+import { registerMachineQuotaExhaustedListener } from "./machine-sessions.js";
 
 const log = createSubsystemLogger("gateway/machine-quota");
 
@@ -68,6 +69,7 @@ export type MachineQuotaRunnerDeps = {
 type GatewayMonitorState = {
   deps: MachineQuotaRunnerDeps;
   timer: ReturnType<typeof setInterval>;
+  unsubscribeLimitListener: () => void;
 };
 
 let monitorState: GatewayMonitorState | undefined;
@@ -221,6 +223,21 @@ export async function refreshMachineQuota(params: {
   const harness = params.harness.trim().toLowerCase();
   const nodeId = params.nodeId.trim();
 
+  // Safety boundary (D-1215): never read the operator's shared desktop sign-in store.
+  if (params.storeId?.trim().toLowerCase() === "desktop") {
+    return {
+      refreshed: false,
+      throttled: false,
+      entry: {
+        status: "not_reported",
+        reason: "command_failed",
+        observedAt: now,
+        nextRefreshAt: now + MACHINE_QUOTA_ERROR_BACKOFF_MS,
+        groups: [],
+      },
+    };
+  }
+
   if (!deps) {
     const storeId = normalizeMachineQuotaStoreId(params.storeId);
     const entry = recordFailureEntry({ harness, nodeId, storeId, reason: "offline", now });
@@ -278,8 +295,8 @@ export async function refreshMachineQuota(params: {
       return recordFailureEntry({ harness, nodeId, storeId, reason, now: startedNow, connectionId });
     }
 
-    const env =
-      place.facts.os === "windows" && storeId !== "desktop" ? definition.usage!.windowsEnv : undefined;
+    // On Windows always pass the dedicated file-store env (never touch the shared desktop app store, D-1215).
+    const env = place.facts.os === "windows" ? definition.usage!.windowsEnv : undefined;
     try {
       const result = await place.run(
         { argv: [cliPath, ...definition.usage!.args] },
@@ -462,6 +479,40 @@ export function notifyMachineQuotaNodeConnected(nodeId: string): void {
   }
 }
 
+/**
+ * Called at most once per outage window when a machine-held sign-in hits a limit error (D-1215).
+ * Triggers one non-blocking quota refresh on that computer, still bounded by the 60s on-demand floor
+ * and single-flight dedup (never per turn).
+ */
+export function notifyMachineQuotaLimitError(params: {
+  provider: string;
+  nodeId: string;
+  deps?: MachineQuotaRunnerDeps;
+}): void {
+  const deps = params.deps ?? monitorState?.deps;
+  if (!deps) {
+    return;
+  }
+  const targetProvider = params.provider.trim().toLowerCase();
+  const nodeId = params.nodeId.trim();
+  if (!targetProvider || !nodeId) {
+    return;
+  }
+  const definitionOf = deps.definitionOf ?? harnessDefinitionOf;
+  for (const harness of HARNESS_IDS) {
+    const provider = ownSignInProviderOf(harness)?.trim().toLowerCase();
+    if (provider !== targetProvider || !definitionOf(harness)?.usage) {
+      continue;
+    }
+    void refreshMachineQuota({
+      harness,
+      nodeId,
+      force: true,
+      deps,
+    }).catch(() => undefined);
+  }
+}
+
 export function createMachineQuotaRunnerDeps(
   nodeRegistry: Pick<NodeRegistry, "invoke" | "get" | "listConnected"> & Partial<Pick<NodeRegistry, "waitForNode">>,
 ): MachineQuotaRunnerDeps {
@@ -487,7 +538,10 @@ export function startMachineQuotaMonitor(params: {
     void refreshAllOwnSignInMachineQuotas({ force: false, deps }).catch(() => undefined);
   }, pollMs);
   timer.unref?.();
-  monitorState = { deps, timer };
+  const unsubscribeLimitListener = registerMachineQuotaExhaustedListener(({ provider, nodeId }) => {
+    notifyMachineQuotaLimitError({ provider, nodeId, deps });
+  });
+  monitorState = { deps, timer, unsubscribeLimitListener };
   // Kick off one non-blocking sweep for already-connected nodes at startup.
   void refreshAllOwnSignInMachineQuotas({ force: false, deps }).catch(() => undefined);
   return () => stopMachineQuotaMonitor();
@@ -496,6 +550,7 @@ export function startMachineQuotaMonitor(params: {
 export function stopMachineQuotaMonitor(): void {
   if (monitorState) {
     clearInterval(monitorState.timer);
+    monitorState.unsubscribeLimitListener();
     monitorState = undefined;
   }
 }
