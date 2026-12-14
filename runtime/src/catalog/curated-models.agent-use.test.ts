@@ -26,7 +26,7 @@ describe("the catalogue's agent-use defaults (A-1127-11)", () => {
     expect(curatedProviderAccount("google-antigravity")).toMatchObject({
       termsNote:
         "Google's Antigravity terms (updated 30 Nov 2026) allow running Antigravity's own agent unmodified, including from another agent over ACP or headless. They forbid using Antigravity's sign-in inside other software, using it as a plain model proxy, and sharing one plan between several people. Breaking them can cost this account its Antigravity access, not the Google account.",
-      agentUseDefault: "off",
+      agentUseDefault: "on",
       agentUseNote:
         "Your agents can hand Antigravity work: Arc runs Google's own unmodified Antigravity agent on your computer, which Google's terms (30 Nov 2026) allow. Keep it to your own plan and your own use: don't share one plan between several people.",
       agentUseNoteLinks: {

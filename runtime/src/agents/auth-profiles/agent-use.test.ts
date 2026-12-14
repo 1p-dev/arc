@@ -43,8 +43,8 @@ describe("an account's agent-use switch, as the store holds it", () => {
     });
     expect(accountAgentUse(held, "anthropic:max")).toEqual({ allowed: true, default: "on" });
     expect(accountAgentUse(held, "google-antigravity:node-1")).toEqual({
-      allowed: false,
-      default: "off",
+      allowed: true,
+      default: "on",
       note: ANTIGRAVITY_NOTE,
       noteLinks: {
         label: "Google's answers",
@@ -80,6 +80,28 @@ describe("an account's agent-use switch, as the store holds it", () => {
       by: "operator",
       at: "2026-11-27T10:00:00.000Z",
     });
+  });
+
+  it("Antigravity defaults on and an explicit customer off setting stays off (T-1214)", () => {
+    const held = store();
+    expect(accountAgentUse(held, "google-antigravity:node-1")).toMatchObject({
+      allowed: true,
+      default: "on",
+    });
+    expect(agentsMayUseAccount(held, "google-antigravity:node-1")).toBe(true);
+
+    const customerOff: AuthProfileStore = {
+      ...held,
+      agentUse: {
+        "google-antigravity:node-1": { allowed: false, by: "operator", at: "2026-12-14T22:15:00.000Z" },
+      },
+    };
+    expect(accountAgentUse(customerOff, "google-antigravity:node-1")).toMatchObject({
+      allowed: false,
+      default: "on",
+      setting: { allowed: false, by: "operator", at: "2026-12-14T22:15:00.000Z" },
+    });
+    expect(agentsMayUseAccount(customerOff, "google-antigravity:node-1")).toBe(false);
   });
 
   it("a malformed stored setting is dropped at load, so the default applies", () => {
@@ -176,22 +198,22 @@ describe("setting an account's switch", () => {
       },
     };
 
-    // Mode 2 machine-held sign-in keeps its catalogue off-by-default switch.
-    expect(accountAgentUse(held, "google-antigravity:node-1")?.allowed).toBe(false);
-    expect(accountAgentUse(held, "google-antigravity:node-1")?.default).toBe("off");
+    // Mode 2 machine-held sign-in follows its catalogue on-by-default switch (T-1214).
+    expect(accountAgentUse(held, "google-antigravity:node-1")?.allowed).toBe(true);
+    expect(accountAgentUse(held, "google-antigravity:node-1")?.default).toBe("on");
 
-    // Routed :via: google-antigravity subscription reads the vendor's off and its note: Google's terms bind the
-    // subscription however it is driven (Use in Arc, T-1206; was "on" by a machine-only bypass since bb7a75a8c0).
+    // Routed :via: google-antigravity subscription reads its upstream's default and note: Google's terms bind the
+    // subscription however it is driven (Use in Arc, T-1206; default flipped on in T-1214).
     expect(accountAgentUse(held, "google-antigravity:via:cliproxy:a8")).toEqual({
-      allowed: false,
-      default: "off",
+      allowed: true,
+      default: "on",
       note: ANTIGRAVITY_NOTE,
       noteLinks: {
         label: "Google's answers",
         urls: ["https://discuss.ai.google.dev/t/197826", "https://discuss.ai.google.dev/t/200697"],
       },
     });
-    expect(agentsMayUseAccount(held, "google-antigravity:via:cliproxy:a8")).toBe(false);
+    expect(agentsMayUseAccount(held, "google-antigravity:via:cliproxy:a8")).toBe(true);
 
     // An operator's on keeps the copy on.
     const operatorOn: AuthProfileStore = {

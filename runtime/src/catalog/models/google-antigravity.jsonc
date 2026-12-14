@@ -3,7 +3,7 @@
 // catalogue models: its models are the ones its own sign-in serves, listed by its session. So `models` is empty, the
 // provider stays uncurated, and it sits last in the index, where it changes no chain. The file exists for the
 // account block, so its agent-use default and note change with a publish rather than a release (Frank, 27 Nov 2026:
-// "terms change all the time"). Revision 226; terms notes updated in 235.
+// "terms change all the time"). Revision 226; terms notes and agent-use default updated in 235.
 {
   "provider": "google-antigravity",
   // Official Antigravity pages (verified 2026-12-05) and Google's AI status page (shared with google.jsonc).
@@ -21,9 +21,10 @@
     "billingNote": "Uses your Google plan's limits (or the free allowance), shared with Antigravity on your other devices.",
     // Whether its harness agents may use an account nobody switched (canon agent-use.ts; A-1127-11). The note was
     // Frank's wording of 27 Nov 2026, 14:38; reworded 14 Dec 2026 for Google's 30 Nov terms rewrite (§6: unmodified
-    // harness over ACP, as a subagent or headless, is allowed). The default stays Frank's call. The links are Google's
-    // answers on the forum, read 27 Nov 2026.
-    "agentUseDefault": "off",
+    // harness over ACP, as a subagent or headless, is allowed). The links are Google's answers on the forum, read 27
+    // Nov 2026. The default is on from 14 Dec 2026 (Frank, 22:15: "Correct the note and default it on"); a value a
+    // customer set themselves is never overridden.
+    "agentUseDefault": "on",
     "agentUseNote": "Your agents can hand Antigravity work: Arc runs Google's own unmodified Antigravity agent on your computer, which Google's terms (30 Nov 2026) allow. Keep it to your own plan and your own use: don't share one plan between several people.",
     "agentUseNoteLinks": {
       "label": "Google's answers",
