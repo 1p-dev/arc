@@ -173,6 +173,12 @@ const REDACTED: Row[] = [
     expected: "fold_s…key1",
   },
   {
+    name: "fold_ api key with prefix_secret underscore format",
+    input: ["fold", "aB3dE5fG", "hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC"].join("_"),
+    secret: ["fold", "aB3dE5fG", "hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC"].join("_"),
+    expected: "fold_a…A7bC",
+  },
+  {
     name: "re_ Resend key (named by the 2026-09-08 approval-card ruling)",
     input: "send --key re_shakedown0006resendkey",
     secret: "re_shakedown0006resendkey",

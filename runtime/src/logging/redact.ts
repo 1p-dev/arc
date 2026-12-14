@@ -77,10 +77,11 @@ const ENV_ASSIGNMENT_PATTERN = CONTEXT_REDACT_PATTERNS[0];
  * real credentials masked while leaving plain identifiers intact.
  */
 const IDENTIFIER_COLLIDING_PREFIX_CHECKS: ReadonlyMap<string, CompiledTokenBodyCheck> = new Map([
-  ["fold_", { prefixRe: /^fold_/i, bodyRe: /^[A-Za-z0-9-]+$/, requireLettersAndDigits: true, rejectEnvVarName: true }],
+  // Real Fold API tokens are `fold_<nanoid(8)>_<nanoid(32)>` (underscores and hyphens allowed in body).
+  ["fold_", { prefixRe: /^fold_/i, requireLettersAndDigits: true, rejectEnvVarName: true }],
   ["re_", { prefixRe: /^re_/, bodyRe: /^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)?$/, requireLettersAndDigits: true }],
-  ["gsk_", { prefixRe: /^gsk_/, bodyRe: /^[A-Za-z0-9]+$/, requireLettersAndDigits: true }],
-  ["pplx-", { prefixRe: /^pplx-/, bodyRe: /^[A-Za-z0-9]+$/, requireLettersAndDigits: true }],
+  ["gsk_", { prefixRe: /^gsk_/, requireLettersAndDigits: true, rejectEnvVarName: true }],
+  ["pplx-", { prefixRe: /^pplx-/, requireLettersAndDigits: true }],
   ["npm_", { prefixRe: /^npm_/, bodyRe: /^[A-Za-z0-9]+$/, requireLettersAndDigits: true }],
   ["xox[baprs]-", { prefixRe: /^xox[baprs]-/, bodyRe: /^[A-Za-z0-9-]+$/, requireDigit: true }],
   ["xapp-", { prefixRe: /^xapp-/, bodyRe: /^[A-Za-z0-9-]+$/, requireDigit: true }],
@@ -226,14 +227,19 @@ function isSessionKeyValue(token: string): boolean {
 
 const VAULT_REF_RE = /^vault:(?:\{[^{}\r\n]{1,200}\}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/iu;
 const PLACEHOLDER_VALUE_RE = /^(?:\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^<>\s]+>|\{\{[^{}\s]+\}\}|\.{2,}|…|-+)$/u;
-const NUMERIC_OR_DURATION_RE = /^[+-]?\d+(?:[.,_]\d+)*(?:%|ms|s|m|h|d|w|kb|mb|gb|k|b)?$/iu;
-const VERSION_RE = /^v?\d+\.\d+(?:\.\d+)*(?:-[A-Za-z0-9.]+)?$/iu;
+const SMALL_NUMBER_RE = /^[+-]?\d{1,5}(?:\.\d{1,4})?$/u;
+const DURATION_OR_SIZE_RE = /^\d{1,5}(?:\.\d{1,3})?(?:%|ms|s|m|h|d|w|kb|mb|gb|kib|mib|gib)$/iu;
+const VERSION_RE =
+  /^v?\d{1,4}\.\d{1,4}(?:\.\d{1,4})?(?:-(?:alpha|beta|rc|dev|canary|nightly|pre|next|snapshot)(?:\.\d{1,4})?)?$/iu;
 const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/u;
 const FILE_EXTENSION_RE =
   /\.(?:ts|tsx|js|jsx|mjs|cjs|json|jsonc|md|mdx|yml|yaml|toml|ini|conf|cfg|env|sh|bash|zsh|py|rb|rs|go|java|kt|c|h|cpp|hpp|cs|php|swift|sql|db|sqlite|css|scss|less|html|htm|xml|svg|png|jpg|jpeg|gif|webp|pdf|txt|log|csv|lock|pem|key|crt|cer|pub|p12)(?::\d+(?::\d+)?)?$/iu;
 const PLAIN_URL_RE = /^https?:\/\/[^@\s/]+(?:\/[^\s]*)?$/iu;
+const PLAIN_WORD_RE = /^[A-Za-z]{1,12}$/u;
 const ENV_KEY_SEP_RE = /^([A-Za-z0-9_]+)(\s*[=:]\s*)/u;
 const QUERY_PARAM_ASSIGN_RE = /^([A-Za-z0-9_]*(?:key|token|secret|password|passwd|credentials?))=(.+)$/iu;
+const GENERIC_QUERY_PARAM_RE = /^([A-Za-z0-9_.-]+)=(.+)$/u;
+const SIGNATURE_PARAM_NAME_RE = /(?:^|[_-])(?:sig|signature|hmac|auth)$/iu;
 
 const NON_SECRET_LITERAL_WORDS: ReadonlySet<string> = new Set([
   "true",
@@ -289,22 +295,80 @@ function isVaultRefValue(token: string): boolean {
   return VAULT_REF_RE.test(token);
 }
 
-function isFilePathOrFilename(token: string): boolean {
-  if (/^(?:\.\.?\/|~\/|[A-Za-z]:\\)/u.test(token)) {
+/**
+ * Does a single path segment read like a human path/filename rather than a random token?
+ * Rejects base64 symbols (`+`, `=`), long mixed letter+digit runs (`<20 alnum>.key`,
+ * `~/<30 alnum>`), and long unbroken random-looking alpha runs.
+ */
+function isWordLikePathSegment(segment: string): boolean {
+  if (!segment || segment === "." || segment === ".." || segment === "~") {
     return true;
   }
-  if (FILE_EXTENSION_RE.test(token)) {
-    return true;
-  }
-  if (!token.includes("/") || token.includes("://") || token.endsWith("=")) {
+  const stem = segment.replace(FILE_EXTENSION_RE, "");
+  const check = stem || segment;
+  if (!/^[A-Za-z0-9@._-]+$/u.test(check)) {
     return false;
   }
-  const segments = token.split("/").filter(Boolean);
+  const hasLetter = /[A-Za-z]/u.test(check);
+  const hasDigit = /[0-9]/u.test(check);
+  if (check.length >= 12 && hasLetter && hasDigit) {
+    return false;
+  }
+  if (check.length >= 16 && /[A-Z]/u.test(check) && /[a-z]/u.test(check) && !/[-_.]/u.test(check)) {
+    return false;
+  }
+  if (check.length >= 20 && !/[-_.]/u.test(check)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Exempts only values with a recognised file extension or an explicit path root
+ * (`/`, `./`, `../`, `~/`, or Windows drive) whose segments all read as words.
+ * Never exempts bare-slash strings (e.g. AWS base64 secret keys containing `/`).
+ */
+function isFilePathOrFilename(token: string): boolean {
+  if (token.includes("://")) {
+    return false;
+  }
+  const hasRoot = /^(?:\/|\.\.?\/|~\/|[A-Za-z]:\\)/u.test(token);
+  const hasExtension = FILE_EXTENSION_RE.test(token);
+  if (!hasRoot && !hasExtension) {
+    return false;
+  }
+  const body = token.replace(/^[A-Za-z]:\\/u, "");
+  const segments = body.split(/[/\\]/u).filter(Boolean);
   if (segments.length === 0) {
     return false;
   }
-  // Base64 tokens can contain `/`; keep path exemption to segments without long mixed-entropy runs.
-  return !segments.some((seg) => seg.length >= 16 && /[A-Za-z]/u.test(seg) && /[0-9]/u.test(seg));
+  return segments.every(isWordLikePathSegment);
+}
+
+/** True when a URL path segment looks like an embedded webhook/bearer credential. */
+function urlHasSecretLikePathSegment(url: string): boolean {
+  const withoutScheme = url.replace(/^https?:\/\//iu, "");
+  const pathStart = withoutScheme.indexOf("/");
+  if (pathStart < 0) {
+    return false;
+  }
+  const pathAndMore = withoutScheme.slice(pathStart + 1);
+  const pathOnly = pathAndMore.split(/[?#]/u, 1)[0] ?? "";
+  for (const segment of pathOnly.split("/")) {
+    if (!segment) {
+      continue;
+    }
+    const hasDigit = /[0-9]/u.test(segment);
+    const hasUpper = /[A-Z]/u.test(segment);
+    const hasLower = /[a-z]/u.test(segment);
+    if (segment.length >= 16 && (hasDigit || (hasUpper && hasLower))) {
+      return true;
+    }
+    if (segment.length >= 24 && !/[-_.]/u.test(segment)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function splitUnquotedWrappers(rawToken: string): { lead: string; inner: string; trail: string } {
@@ -344,58 +408,62 @@ function isAlreadyMaskedValue(value: string, forceFullMask: boolean): boolean {
   return isMaskedToken(value) || value === "[masked]" || value === "******" || value === "__REDACTED__";
 }
 
-function isUnconditionalNonSecretValue(value: string): boolean {
+/**
+ * Non-secret classes exempted even after a `password|passwd` label:
+ * addresses, references, placeholders, and explicit non-secret literal words.
+ */
+function isAlwaysNonSecretValue(value: string): boolean {
   if (!value) {
     return true;
   }
   if (isSessionKeyValue(value) || isVaultRefValue(value) || PLACEHOLDER_VALUE_RE.test(value)) {
     return true;
   }
-  if (NON_SECRET_LITERAL_WORDS.has(value.toLowerCase())) {
+  return NON_SECRET_LITERAL_WORDS.has(value.toLowerCase());
+}
+
+/**
+ * Additional non-secret classes exempted after non-password key-like names
+ * (`key`, `token`, `secret`, `credentials?`): small numbers (<= 5 digits),
+ * durations, short-suffix semver, ISO timestamps, word-like file paths, and
+ * a single plain word (letters only, <= 12 chars) outside strict ALL-CAPS `ENV=`.
+ * Anything else stays masked by default.
+ */
+function isNonSecretKeyValue(keyName: string, rawSep: string, value: string, isQueryParam: boolean): boolean {
+  if (SMALL_NUMBER_RE.test(value) || DURATION_OR_SIZE_RE.test(value)) {
     return true;
   }
-  if (NUMERIC_OR_DURATION_RE.test(value) || VERSION_RE.test(value) || ISO_TIMESTAMP_RE.test(value)) {
+  if (VERSION_RE.test(value) || ISO_TIMESTAMP_RE.test(value)) {
     return true;
   }
   if (isFilePathOrFilename(value)) {
     return true;
   }
+  const isStrictUpperEnv = !isQueryParam && rawSep === "=" && /^[A-Z][A-Z0-9_]*$/u.test(keyName);
+  if (!isStrictUpperEnv && PLAIN_WORD_RE.test(value)) {
+    return true;
+  }
   return false;
 }
 
-function shouldMaskEnvValue(keyName: string, rawSep: string, value: string, isQueryParam: boolean): boolean {
-  const hasLower = /[a-z]/u.test(value);
-  const hasUpper = /[A-Z]/u.test(value);
-  const hasLetter = hasLower || hasUpper;
+/** True when a non-key-named sibling query param value (e.g. `sig=<hex64>`) is secret-shaped. */
+function isSecretShapedTailParamValue(name: string, value: string): boolean {
+  if (!value || isAlwaysNonSecretValue(value) || isFilePathOrFilename(value)) {
+    return false;
+  }
+  const hasLetter = /[A-Za-z]/u.test(value);
   const hasDigit = /[0-9]/u.test(value);
-  const hasSecretSymbol = /[^A-Za-z0-9._-]/u.test(value);
-
-  // 1. Secret-shaped values (high-entropy / mixed token shapes) mask after any key-like name.
+  const hasUpper = /[A-Z]/u.test(value);
+  const hasLower = /[a-z]/u.test(value);
   if (value.length >= 16 && hasLetter && hasDigit) {
     return true;
   }
-  if (value.length >= 8 && hasLetter && hasSecretSymbol) {
+  if (value.length >= 24 && /^[A-Za-z0-9+/=_-]+$/u.test(value) && ((hasUpper && hasLower) || /[+/=]/u.test(value))) {
     return true;
   }
-  if (value.length >= 8 && hasLower && hasUpper && hasDigit && (value.match(/[0-9]+/gu)?.length ?? 0) >= 2) {
+  if (SIGNATURE_PARAM_NAME_RE.test(name) && !PLAIN_WORD_RE.test(value) && !SMALL_NUMBER_RE.test(value)) {
     return true;
   }
-
-  // 2. Password `=` assignments (short mixed values or long passphrases).
-  if (/(?:password|passwd)$/iu.test(keyName) && rawSep.includes("=")) {
-    if (value.length >= 6 && hasLetter && (hasDigit || hasSecretSymbol)) {
-      return true;
-    }
-    if (value.length >= 16) {
-      return true;
-    }
-  }
-
-  // 3. Strict ALL-CAPS POSIX ENV assignments (`TOKEN=shortvalue`, `API_KEY=...`), excluding URL query params.
-  if (!isQueryParam && rawSep === "=" && /^[A-Z][A-Z0-9_]*$/u.test(keyName) && value.length >= 6) {
-    return true;
-  }
-
   return false;
 }
 
@@ -404,12 +472,26 @@ function redactQueryStringTail(queryAndHash: string, fullMask: boolean): string 
   const queryPart = hashIdx >= 0 ? queryAndHash.slice(0, hashIdx) : queryAndHash;
   const hashPart = hashIdx >= 0 ? queryAndHash.slice(hashIdx) : "";
   const pieces = queryPart.split("&").map((piece) => {
-    const param = QUERY_PARAM_ASSIGN_RE.exec(piece);
-    if (!param) {
+    const keyParam = QUERY_PARAM_ASSIGN_RE.exec(piece);
+    if (keyParam) {
+      const [, subKey, subVal] = keyParam;
+      return `${subKey}=${maybeMaskEnvToken(subKey, "=", "", subVal, true, fullMask)}`;
+    }
+    const genericParam = GENERIC_QUERY_PARAM_RE.exec(piece);
+    if (!genericParam) {
       return piece;
     }
-    const [, subKey, subVal] = param;
-    return `${subKey}=${maybeMaskEnvToken(subKey, "=", "", subVal, true, fullMask)}`;
+    const [, subKey, subVal] = genericParam;
+    const { lead, inner, trail } = splitUnquotedWrappers(subVal);
+    if (isAlreadyMaskedValue(inner, fullMask)) {
+      return piece;
+    }
+    const classify = inner.replace(/!+$/u, "");
+    if (!isSecretShapedTailParamValue(subKey, classify)) {
+      return piece;
+    }
+    const masked = fullMask ? FULL_MASK : maskToken(inner);
+    return `${subKey}=${lead}${masked}${trail}`;
   });
   return `${pieces.join("&")}${hashPart}`;
 }
@@ -428,20 +510,24 @@ function maybeMaskEnvToken(
   }
   // Keep `!` in `inner` when masking passwords like `P@ssw0rd!`, while ignoring trailing `!` for plain prose ("key: Vault!").
   const classify = inner.replace(/!+$/u, "");
-  if (isUnconditionalNonSecretValue(classify)) {
+  if (isAlwaysNonSecretValue(classify)) {
     return rawToken;
   }
-  if (PLAIN_URL_RE.test(inner)) {
-    const qIdx = inner.indexOf("?");
-    if (qIdx < 0) {
+  const isPasswordKey = /(?:password|passwd)$/iu.test(keyName);
+  if (!isPasswordKey) {
+    if (PLAIN_URL_RE.test(inner)) {
+      if (!urlHasSecretLikePathSegment(inner)) {
+        const qIdx = inner.indexOf("?");
+        if (qIdx < 0) {
+          return rawToken;
+        }
+        const base = inner.slice(0, qIdx + 1);
+        const rest = redactQueryStringTail(inner.slice(qIdx + 1), fullMask);
+        return `${lead}${base}${rest}${trail}`;
+      }
+    } else if (isNonSecretKeyValue(keyName, rawSep, classify, isQueryParam)) {
       return rawToken;
     }
-    const base = inner.slice(0, qIdx + 1);
-    const rest = redactQueryStringTail(inner.slice(qIdx + 1), fullMask);
-    return `${lead}${base}${rest}${trail}`;
-  }
-  if (!shouldMaskEnvValue(keyName, rawSep, classify, isQueryParam)) {
-    return rawToken;
   }
   const masked = fullMask ? FULL_MASK : maskToken(inner);
   return `${lead}${masked}${trail}`;

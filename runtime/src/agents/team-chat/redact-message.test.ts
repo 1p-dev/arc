@@ -218,4 +218,101 @@ describe("T-9d2f6b3e1a54: plain words and identifiers stay intact while real sec
     const urlResult = redactTeamChatMessage(`https://example.test/cb?${["token", highEntropy].join("=")}&state=ok`);
     expect(urlResult.text).toContain("&state=ok");
   });
+
+  it("masks trust-review regression cases F1-F5 and real underscore-delimited fold_ tokens", () => {
+    // All secret fixtures built dynamically at test time (no literals).
+    const join = (...parts: string[]) => parts.join("");
+    const hunter = join("hunt", "er2");
+    const letmein = join("let", "me", "in");
+    const pin8 = join("1234", "5678");
+    const pin6 = join("654", "321");
+    const digits32 = join("91827364", "55647382", "19283746", "55647382");
+    const alnum12 = join("ab3d", "ef7g", "hi9j");
+    const hex15 = join("9f31c", "4a7b2", "e84d5");
+    const hex14 = join("8a42b", "9c3d1", "e5f6");
+    const letters32 = join("AbCdEfGh", "IjKlMnOp", "QrStUvWx", "YzAbCdEf");
+    const lower40 = join("abcdefgh", "ijklmnop", "qrstuvwx", "yzabcdef", "ghijklmn");
+    const passphrase = ["cobalt", "harbor", "velvet", "lantern"].join("-");
+    const shortPassphrase = ["cobalt", "harbor"].join("-");
+    const versionSecret = join("1.2.3-", "Ab3dEf7g", "Hi9jKl1m", "No3pQr5s");
+    const awsPathy = [join("AbCdEfGh", "IjKlM"), join("A1B2", "C3D"), join("MnOpQrSt", "UvWxYzAb", "Cd")].join("/");
+    const awsB64 = [join("wJalrX", "UtnFEMI"), join("K7MDENG", "bPxRfiCY"), join("zEXAMPLE", "KEY1234+a")].join("/");
+    const fakeDotKey = `${join("Ab3dEf7g", "Hi9jKl1m", "No3p")}.key`;
+    const tildeToken = `~/${join("Ab3dEf7g", "Hi9jKl1m", "No3pQr5s", "Tu7vWx")}`;
+    const dotSlashToken = `./${join("Ab3dEf7g", "Hi9jKl1m", "No3pQr5s", "Tu7vWx")}`;
+    const slackTail = join("x9Y8z7W6", "v5U4t3S2", "r1Q0p9O8");
+    const slackUrl = `https://hooks.slack.com/services/${join("T0A1", "B2C3D")}/${join("B0E5", "F6G7H")}/${slackTail}`;
+    const discordTail = join("Ab3dEf7gHi9jKl1mNo3pQr5sTu7vWx9y", "Za1bCd3eFg5hIj7kLm9nOp1qRs3tUv5wXy7z");
+    const discordUrl = `https://discord.com/api/webhooks/${join("123456789", "012345678")}/${discordTail}`;
+    const sigHex64 = join("c2fd0f8a9b1e3d4c", "5a6b7c8d9e0f1a2b", "3c4d5e6f7a8b9c0d", "1e2f3a4b5c6d431a");
+    const accessTok = join("cfyOEh1a", "2b3c4d5e", "6f7g8h9i", "0jKlzcvQ");
+    const refreshTok = join("zhwroyab", "cdefghij", "klmnopqr", "stuvbnxx");
+    const foldRealWithUnderscore = [
+      "fold",
+      join("aB3d", "E5fG"),
+      join("hI9jK1lM", "3nO5pQ7r", "S9tU1vW3", "xY5zA7bC"),
+    ].join("_");
+
+    const cases: Array<[string, string, string[]]> = [
+      // F1: passwords with either separator, quoted/unquoted, letter-only, or numeric.
+      ["F1 yaml password colon", `password: ${hunter}`, [hunter]],
+      ["F1 yaml password quoted", `password: "${hunter}"`, [hunter]],
+      ["F1 quoted short password", `password='${join("p@", "ss")}'`, [join("p@", "ss")]],
+      ["F1 letter-only password=", `password=${letmein}`, [letmein]],
+      ["F1 numeric db_password=", `db_password=${pin8}`, [pin8]],
+      ["F1 ALL-CAPS numeric PASSWORD=", `PASSWORD=${pin8}`, [pin8]],
+      // F2: short, digit-free, passphrase, numeric (>5 digits), and long-suffix version keys.
+      ["F2 12-char lower+digit api_key:", `api_key: ${alnum12}`, [alnum12]],
+      ["F2 15-char hex api_key=", `api_key=${hex15}`, [hex15]],
+      ["F2 12-char lower+digit x_api_key=", `x_api_key=${alnum12}`, [alnum12]],
+      ["F2 14-char hex X_API_KEY:", `X_API_KEY: ${hex14}`, [hex14]],
+      ["F2 32 letters no digit api_key:", `api_key: ${letters32}`, [letters32]],
+      ["F2 40 lowercase secret:", `secret: ${lower40}`, [lower40]],
+      ["F2 hyphenated passphrase secret:", `secret: ${passphrase}`, [passphrase]],
+      ["F2 hyphenated passphrase CLIENT_SECRET:", `CLIENT_SECRET: ${shortPassphrase}`, [shortPassphrase]],
+      ["F2 6-digit PIN pin_secret:", `pin_secret: ${pin6}`, [pin6]],
+      ["F2 32-digit numeric secret:", `secret: ${digits32}`, [digits32]],
+      ["F2 version-ish long suffix key:", `key: ${versionSecret}`, [versionSecret]],
+      // F3: webhook URLs whose path is the credential.
+      ["F3 SLACK_WEBHOOK_SECRET=", `SLACK_WEBHOOK_SECRET=${slackUrl}`, [slackTail]],
+      ["F3 slack_token: hooks URL", `slack_token: ${slackUrl}`, [slackTail]],
+      ["F3 webhook_secret: Discord URL", `webhook_secret: ${discordUrl}`, [discordTail]],
+      // F4: slash-bearing base64 / path-baited secrets.
+      ["F4 aws_secret_access_key pathy b64", `aws_secret_access_key = ${awsPathy}`, [awsPathy]],
+      ["F4 AWS_SECRET_ACCESS_KEY= 40-char b64", `AWS_SECRET_ACCESS_KEY=${awsB64}`, [awsB64]],
+      ["F4 random alnum ending in .key", `secret: ${fakeDotKey}`, [fakeDotKey]],
+      ["F4 tilde-prefixed random alnum", `secret: ${tildeToken}`, [tildeToken]],
+      ["F4 dot-slash-prefixed random alnum", `secret: ${dotSlashToken}`, [dotSlashToken]],
+      // F5: URL query tail params (signature + secondary token).
+      [
+        "F5 URL token query param with hex64 sig",
+        `https://example.test/cb?${["token", "state"].join("=")}&${["sig", sigHex64].join("=")}`,
+        [sigHex64],
+      ],
+      [
+        "F5 URL access and refresh query params",
+        `https://example.test/?${["access_token", accessTok].join("=")}&${["refresh_token", refreshTok].join("=")}`,
+        [accessTok, refreshTok],
+      ],
+      // F6: real Fold token (`fold_<nanoid(8)>_<nanoid(32)>`) with underscore in body.
+      ["F6 real fold_ token with underscore", `Fold token ${foldRealWithUnderscore} active`, [foldRealWithUnderscore]],
+    ];
+
+    for (const [label, message, secrets] of cases) {
+      const { text, redacted } = redactTeamChatMessage(message);
+      expect(redacted, label).toBe(true);
+      for (const secret of secrets) {
+        expect(text, label).not.toContain(secret);
+      }
+      const deliveredBody = text.replace("\n\n[Notice: sensitive content redacted before delivery.]", "");
+      expect(deliveredBody, label).toBe(redactSensitiveText(message));
+      expect(redactSensitiveText(deliveredBody), `${label} idempotence`).toBe(deliveredBody);
+    }
+
+    // F5(a) keeps the plain `token=state` param readable while masking `sig`.
+    const sigResult = redactTeamChatMessage(
+      `https://example.test/cb?${["token", "state"].join("=")}&${["sig", sigHex64].join("=")}`,
+    );
+    expect(sigResult.text).toContain(`?${["token", "state"].join("=")}&sig=`);
+  });
 });
