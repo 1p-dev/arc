@@ -664,6 +664,17 @@ export const validateChatDeliveryStatusResult = compileLazily<ChatDeliveryStatus
 export const validateChatHistoryParams = compileLazily(ChatHistoryParamsSchema);
 export const validateChatHistoryPageParams = compileLazily(ChatHistoryPageParamsSchema);
 export const validateChatSendParams = compileLazily(ChatSendParamsSchema);
+export type {
+  ChatQueueClearParams,
+  ChatQueueEditParams,
+  ChatQueueEnqueueParams,
+  ChatQueueListParams,
+  ChatQueuePauseParams,
+  ChatQueueRemoveParams,
+  ChatQueueReorderParams,
+  ChatQueueResumeParams,
+};
+
 export const validateChatAbortParams = compileLazily<ChatAbortParams>(ChatAbortParamsSchema);
 export const validateChatQueueListParams = compileLazily<ChatQueueListParams>(ChatQueueListParamsSchema);
 export const validateChatQueueEnqueueParams = compileLazily<ChatQueueEnqueueParams>(ChatQueueEnqueueParamsSchema);

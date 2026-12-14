@@ -1,7 +1,4 @@
-import {
-  hasComposerQueueItemsOrPaused,
-  readComposerQueueSnapshot,
-} from "../agents/session-input/store.js";
+import { hasComposerQueueItemsOrPaused, readComposerQueueSnapshot } from "../agents/session-input/store.js";
 import type {
   ComposerQueueItemKind,
   ComposerQueuePauseReason,
@@ -67,11 +64,10 @@ export type GatewayComposerQueueService = {
       }
   >;
   clearComposerQueue(params: { sessionKey: string }): { removedCount: number; queue: QueueSnapshot };
-  pauseComposerQueue(params: {
-    sessionKey: string;
-    pauseReason?: ComposerQueuePauseReason;
-    revertUnread?: boolean;
-  }): { ok: true; queue: QueueSnapshot };
+  pauseComposerQueue(params: { sessionKey: string; pauseReason?: ComposerQueuePauseReason; revertUnread?: boolean }): {
+    ok: true;
+    queue: QueueSnapshot;
+  };
   resumeComposerQueue(params: { sessionKey: string }): { ok: true; queue: QueueSnapshot };
   reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[] }): {
     ok: true;

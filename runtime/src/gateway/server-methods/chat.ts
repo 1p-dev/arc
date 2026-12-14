@@ -108,6 +108,7 @@ import { type ChatImageContent, parseMessageWithAttachments } from "../chat-atta
 import { readHistoryPageAsync } from "../chat-history-index.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
 import { stripEnvelopeFromMessage } from "../chat-sanitize.js";
+import { getGatewayComposerQueueService, readComposerQueueSnapshotForSession } from "../composer-queue-runtime.js";
 import {
   appendInlineUserTurnRejectionSystemEntry,
   buildInlineUserTurnRejectionDetails,
@@ -143,10 +144,6 @@ import {
   validateChatSendParams,
 } from "../protocol/index.js";
 import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.js";
-import {
-  getGatewayComposerQueueService,
-  readComposerQueueSnapshotForSession,
-} from "../composer-queue-runtime.js";
 import { resolveSessionActivity } from "../session-activity.js";
 import { liftSessionHalt } from "../session-lifecycle-state.js";
 import {

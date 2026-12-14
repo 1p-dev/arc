@@ -9,11 +9,6 @@ import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../../agents/model-fallback-failure.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
-import {
-  getGatewayComposerQueueService,
-  hasPendingComposerQueueOrPaused,
-} from "../composer-queue-runtime.js";
-import { enqueueComposerQueueMessage } from "./chat-queue.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import {
   connectionCarriesOwnerAuthority,
@@ -98,6 +93,7 @@ import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { classifyToolsLoadContinuation } from "../auto-continuation.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
+import { getGatewayComposerQueueService, hasPendingComposerQueueOrPaused } from "../composer-queue-runtime.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import {
@@ -151,6 +147,7 @@ import {
   waitForTerminalGatewayDedupe,
 } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
+import { enqueueComposerQueueMessage } from "./chat-queue.js";
 import { chatHandlers } from "./chat.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";

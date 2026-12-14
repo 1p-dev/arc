@@ -1,5 +1,6 @@
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
+import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import type { QueuedSessionInput } from "../../agents/session-input/types.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
@@ -7,20 +8,19 @@ import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.js";
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
-import { createChannelReplyPipeline } from "../../channels/plugins/reply-pipeline.js";
 import { loadConfig } from "../../config/config.js";
-import { updateSessionStore } from "../../config/sessions.js";
+import { updateSessionStoreKeys } from "../../config/sessions.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
-import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import type { SessionsPatchParams } from "../protocol/index.js";
-import { loadSessionEntry } from "../session-utils.js";
-import { applySessionsPatchToStore } from "../sessions-patch.js";
 import {
-  appendAssistantTranscriptMessage,
-  appendUserTranscriptMessage,
-} from "./chat-transcript-append.js";
-import { resolveSessionStoreTargets } from "./sessions-resolve.js";
+  loadSessionEntry,
+  migrateAndPruneGatewaySessionStoreKey,
+  resolveGatewaySessionStoreTarget,
+} from "../session-utils.js";
+import { applySessionsPatchToStore } from "../sessions-patch.js";
+import { appendAssistantTranscriptMessage, appendUserTranscriptMessage } from "./chat-transcript-append.js";
 import type { GatewayRequestContext } from "./types.js";
 
 const log = createSubsystemLogger("gateway/chat-queue-executors");
@@ -62,21 +62,30 @@ export function createComposerSessionSettingsApplier(params: {
     }
     try {
       const cfg = loadConfig();
-      const target = resolveSessionStoreTargets(cfg, canonicalKey);
+      const target = resolveGatewaySessionStoreTarget({ cfg, key: canonicalKey });
       const patchParams = {
         key: canonicalKey,
         ...patchFields,
       } as SessionsPatchParams;
-      const applied = await updateSessionStore(target.storePath, async (store) => {
-        const primaryKey = target.storeKeys[0] ?? canonicalKey;
-        return await applySessionsPatchToStore({
-          cfg,
-          store,
-          storePath: target.storePath,
-          storeKey: primaryKey,
-          patch: patchParams,
-          loadGatewayModelCatalog: params.loadGatewayModelCatalog,
-        });
+      const applied = await updateSessionStoreKeys({
+        storePath: target.storePath,
+        caller: "gateway:composer-queue",
+        sessionKeys: target.storeKeys,
+        mutate: async (store) => {
+          const { primaryKey } = migrateAndPruneGatewaySessionStoreKey({
+            cfg,
+            key: canonicalKey,
+            store,
+          });
+          return await applySessionsPatchToStore({
+            cfg,
+            store,
+            storePath: target.storePath,
+            storeKey: primaryKey,
+            patch: patchParams,
+            loadGatewayModelCatalog: params.loadGatewayModelCatalog,
+          });
+        },
       });
       if (!applied.ok) {
         return { failed: applied.error.message || "Could not apply queued model settings." };
@@ -134,6 +143,7 @@ export function createComposerCommandRunner(): (
     if (sessionId && resolveTextCommand(rawMessage, cfg)) {
       appendUserTranscriptMessage({
         message: rawMessage,
+        savedImages: [],
         sessionKey: canonicalKey,
         sessionId,
         storePath: loaded.storePath,

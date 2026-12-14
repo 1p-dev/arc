@@ -22,8 +22,7 @@ vi.mock("../composer-queue-runtime.js", () => ({
     revision: 0,
     items: [],
   }),
-  readComposerQueueSnapshotForSession: (sessionKey: string) =>
-    mocks.readComposerQueueSnapshotForSession(sessionKey),
+  readComposerQueueSnapshotForSession: (sessionKey: string) => mocks.readComposerQueueSnapshotForSession(sessionKey),
 }));
 
 vi.mock("../chat-history-index.js", () => ({

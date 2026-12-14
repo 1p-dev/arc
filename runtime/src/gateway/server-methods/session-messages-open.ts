@@ -1,15 +1,12 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { prioritizeSessionLocator } from "../chat-history-index.js";
+import { emptyComposerQueueSnapshot, readComposerQueueSnapshotForSession } from "../composer-queue-runtime.js";
 import {
   ErrorCodes,
   errorShape,
   formatValidationErrors,
   validateSessionsMessagesOpenParams,
 } from "../protocol/index.js";
-import {
-  emptyComposerQueueSnapshot,
-  readComposerQueueSnapshotForSession,
-} from "../composer-queue-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPageAsync, type ChatHistoryPageReadResult } from "./chat-history-page.js";
 import { isSessionWorkInFlight, resolveChatActivitySnapshot } from "./chat.js";

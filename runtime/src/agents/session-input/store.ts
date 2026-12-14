@@ -327,16 +327,13 @@ export function buildComposerQueueSnapshot(params: {
     const editable =
       kind === "message" && (itemState === "queued" || itemState === "paused" || itemState === "next_turn");
     const cancellable = kind === "session-settings" ? itemState !== "applying" : !agentRead;
-    const text =
-      kind === "message" && row.payload.input.kind === "user" ? row.payload.input.text : undefined;
+    const text = kind === "message" && row.payload.input.kind === "user" ? row.payload.input.text : undefined;
     const displayText =
       kind === "message"
         ? (row.displayText ?? (row.payload.input.kind === "user" ? row.payload.input.displayText : undefined))
         : undefined;
     const attachments =
-      kind === "message" && row.attachmentsJson && row.attachmentsJson.length > 0
-        ? row.attachmentsJson
-        : undefined;
+      kind === "message" && row.attachmentsJson && row.attachmentsJson.length > 0 ? row.attachmentsJson : undefined;
     const patch = kind === "session-settings" ? (row.patch ?? {}) : undefined;
     return {
       deliveryId: row.deliveryId,
@@ -1391,10 +1388,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return listComposerQueueItems(db, sessionKey);
     },
 
-    readComposerSnapshot(
-      sessionKey: string,
-      liveStates?: ReadonlyMap<string, ComposerQueueLiveState>,
-    ): QueueSnapshot {
+    readComposerSnapshot(sessionKey: string, liveStates?: ReadonlyMap<string, ComposerQueueLiveState>): QueueSnapshot {
       return readComposerQueueSnapshot(db, sessionKey, liveStates);
     },
 
@@ -1614,7 +1608,12 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             `UPDATE session_input_queue
                 SET patch_json = ?, unset_fields_json = ?, updated_at = ?
               WHERE delivery_id = ?`,
-          ).run(JSON.stringify(mergedPatch), nextUnset.length > 0 ? JSON.stringify(nextUnset) : null, now, tail.delivery_id);
+          ).run(
+            JSON.stringify(mergedPatch),
+            nextUnset.length > 0 ? JSON.stringify(nextUnset) : null,
+            now,
+            tail.delivery_id,
+          );
           bumpRevisionStmt.run(params.sessionKey, now);
           const updatedRow = db
             .prepare("SELECT rowid, * FROM session_input_queue WHERE delivery_id = ?")
@@ -1742,11 +1741,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       }
     },
 
-    removeComposerItem(params: {
-      sessionKey: string;
-      idempotencyKey: string;
-      now?: number;
-    }):
+    removeComposerItem(params: { sessionKey: string; idempotencyKey: string; now?: number }):
       | {
           cancelled: true;
           deliveryId: string;
@@ -1782,7 +1777,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         }
         const removedKind: ComposerQueueItemKind =
           queued.item_kind === "session-settings" ? "session-settings" : "message";
-        const removedPatch = removedKind === "session-settings" ? parseOptionalJsonRecord(queued.patch_json) : undefined;
+        const removedPatch =
+          removedKind === "session-settings" ? parseOptionalJsonRecord(queued.patch_json) : undefined;
         upsertReceipt.run(queued.session_key, queued.idempotency_key, queued.delivery_id, "dropped", now);
         db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ?").run(queued.delivery_id);
         bumpRevisionStmt.run(params.sessionKey, now);
@@ -1800,11 +1796,11 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       }
     },
 
-    clearComposerQueue(params: {
-      sessionKey: string;
-      excludeDeliveryIds?: ReadonlySet<string>;
-      now?: number;
-    }): { removedCount: number; removedDeliveryIds: string[]; state: ComposerQueueStateRow } {
+    clearComposerQueue(params: { sessionKey: string; excludeDeliveryIds?: ReadonlySet<string>; now?: number }): {
+      removedCount: number;
+      removedDeliveryIds: string[];
+      state: ComposerQueueStateRow;
+    } {
       const now = params.now ?? Date.now();
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -1943,9 +1939,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         let segment: Array<(typeof rows)[number]> = [];
         const flushSegment = () => {
           if (segment.length > 1) {
-            const keys = segment
-              .map((row) => row.order_key ?? row.rowid)
-              .toSorted((a, b) => a - b);
+            const keys = segment.map((row) => row.order_key ?? row.rowid).toSorted((a, b) => a - b);
             const sorted = segment
               .map((row, originalIndex) => ({
                 row,
@@ -2016,18 +2010,14 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         setClauses.push("steer_mode = ?");
         values.push(params.steerMode);
       }
-      const whereClause = params.owner
-        ? "WHERE delivery_id = ? AND lease_owner = ?"
-        : "WHERE delivery_id = ?";
+      const whereClause = params.owner ? "WHERE delivery_id = ? AND lease_owner = ?" : "WHERE delivery_id = ?";
       values.push(params.deliveryId);
       if (params.owner) {
         values.push(params.owner);
       }
       db.exec("BEGIN IMMEDIATE");
       try {
-        const res = db
-          .prepare(`UPDATE session_input_queue SET ${setClauses.join(", ")} ${whereClause}`)
-          .run(...values);
+        const res = db.prepare(`UPDATE session_input_queue SET ${setClauses.join(", ")} ${whereClause}`).run(...values);
         const changed = Number(res.changes ?? 0) === 1;
         if (changed && params.bumpRevision !== false) {
           bumpRevisionStmt.run(params.sessionKey, now);

@@ -248,10 +248,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-function assertInput(
-  input: unknown,
-  options: { allowEmptyUserText?: boolean } = {},
-): asserts input is SessionInput {
+function assertInput(input: unknown, options: { allowEmptyUserText?: boolean } = {}): asserts input is SessionInput {
   if (!isPlainObject(input)) {
     throw new Error("session input must be an object");
   }
@@ -1650,15 +1647,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     if (!started || stopped || isGatewayDraining()) {
       return;
     }
-    let item = deps.store.claimForInterrupt({
+    const claimed = deps.store.claimForInterrupt({
       deliveryId,
       owner,
       now: now(),
       leaseMs,
     });
-    if (!item) {
+    if (!claimed) {
       return;
     }
+    let item: QueuedSessionInput = claimed;
     trace("claim", item, "interrupt", `attempts=${item.attempts}`);
     if (item.composerItem) {
       if (deps.store.getComposerQueueState(item.sessionKey).paused) {
@@ -2415,7 +2413,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           : deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
       if (result.status === "queued") {
         queueEnqueued(SESSION_INPUT_QUEUE_SERIES);
-        if (effectiveSteerMode === "interrupt" && !deps.store.hasEarlierComposerSteerBlocker(sessionKey, result.deliveryId)) {
+        if (
+          effectiveSteerMode === "interrupt" &&
+          !deps.store.hasEarlierComposerSteerBlocker(sessionKey, result.deliveryId)
+        ) {
           kickInterrupt(result.deliveryId, sessionKey);
         }
         kick();
@@ -2463,9 +2464,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       if (mutated) {
         kick();
       }
-      const item = result.deliveryId
-        ? queue.items.find((entry) => entry.deliveryId === result.deliveryId)
-        : undefined;
+      const item = result.deliveryId ? queue.items.find((entry) => entry.deliveryId === result.deliveryId) : undefined;
       return {
         status: result.status,
         ...(result.deliveryId ? { deliveryId: result.deliveryId } : {}),

@@ -65,6 +65,7 @@ import { A2A_HOSTED_OWNER_PROVENANCE } from "../session-input-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
 import {
   extractInlineUserTextForLimit,
+  formatInlineUserTurnRejection,
   getInlineUserTurnRejection,
   respondInlineUserTurnRejection,
 } from "./chat-append/inline-user-turn.js";
@@ -107,7 +108,10 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
     getComposerQueueSnapshot: (sessionKey) => store.readComposerSnapshot(sessionKey),
     enqueueComposerMessage: (params) => {
       const res = store.enqueueComposerMessage(params);
-      const queue = res.status === "queued" ? publish(params.delivery.sessionKey) : store.readComposerSnapshot(params.delivery.sessionKey);
+      const queue =
+        res.status === "queued"
+          ? publish(params.delivery.sessionKey)
+          : store.readComposerSnapshot(params.delivery.sessionKey);
       const item = queue.items.find((entry) => entry.deliveryId === res.deliveryId);
       return { status: res.status, deliveryId: res.deliveryId, ...(item ? { item } : {}), queue };
     },
@@ -116,7 +120,12 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
       const mutated = res.status === "queued" || res.status === "merged" || res.status === "removed";
       const queue = mutated ? publish(params.sessionKey) : store.readComposerSnapshot(params.sessionKey);
       const item = res.deliveryId ? queue.items.find((entry) => entry.deliveryId === res.deliveryId) : undefined;
-      return { status: res.status, ...(res.deliveryId ? { deliveryId: res.deliveryId } : {}), ...(item ? { item } : {}), queue };
+      return {
+        status: res.status,
+        ...(res.deliveryId ? { deliveryId: res.deliveryId } : {}),
+        ...(item ? { item } : {}),
+        queue,
+      };
     },
     editComposerItem: (params) => {
       const res = store.editComposerItem(params);
@@ -253,8 +262,7 @@ function extractWorkspaceAttachmentRefsFromAttachments(
       typeof rec.fileName === "string" && rec.fileName.trim()
         ? rec.fileName.trim()
         : path.split("/").pop() || "attachment";
-    const size =
-      typeof rec.size === "number" && Number.isSafeInteger(rec.size) && rec.size > 0 ? rec.size : 1;
+    const size = typeof rec.size === "number" && Number.isSafeInteger(rec.size) && rec.size > 0 ? rec.size : 1;
     refs.push({
       workspaceId,
       path,
@@ -295,15 +303,14 @@ function hasInlineAttachmentBytes(attachments: readonly unknown[] | undefined): 
   if (!attachments || attachments.length === 0) {
     return false;
   }
-  return attachments.some(
-    (entry) =>
-      Boolean(
-        entry &&
-          typeof entry === "object" &&
-          !Array.isArray(entry) &&
-          typeof (entry as { content?: unknown }).content === "string" &&
-          (entry as { content: string }).content.length > 0,
-      ),
+  return attachments.some((entry) =>
+    Boolean(
+      entry &&
+      typeof entry === "object" &&
+      !Array.isArray(entry) &&
+      typeof (entry as { content?: unknown }).content === "string" &&
+      (entry as { content: string }).content.length > 0,
+    ),
   );
 }
 
@@ -378,7 +385,7 @@ export async function enqueueComposerQueueMessage(params: {
   if (inlineRejection) {
     return {
       ok: false,
-      error: errorShape(ErrorCodes.INVALID_REQUEST, inlineRejection.message),
+      error: errorShape(ErrorCodes.INVALID_REQUEST, formatInlineUserTurnRejection(inlineRejection)),
       inlineRejection,
     };
   }
@@ -601,10 +608,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       respond(
         false,
         undefined,
-        errorShape(
-          ErrorCodes.INVALID_REQUEST,
-          error instanceof Error ? error.message : "Could not enqueue message",
-        ),
+        errorShape(ErrorCodes.INVALID_REQUEST, error instanceof Error ? error.message : "Could not enqueue message"),
       );
     }
   },

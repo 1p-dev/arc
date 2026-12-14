@@ -256,7 +256,12 @@ describe("chat.abort composer pause, agent idle-race fallback, and chat.queue pu
           status: "queued",
           queue: expect.objectContaining({
             sessionKey,
-            items: [expect.objectContaining({ idempotencyKey: "race-msg-1", text: "Sent while another device started a turn" })],
+            items: [
+              expect.objectContaining({
+                idempotencyKey: "race-msg-1",
+                text: "Sent while another device started a turn",
+              }),
+            ],
           }),
         }),
         undefined,

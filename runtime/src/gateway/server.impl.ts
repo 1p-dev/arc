@@ -203,6 +203,7 @@ import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import { abortChatRunById, abortChatRunsForSessionKey } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveCliGatewayCredentialPath, syncCliGatewayCredential } from "./cli-credential-file.js";
+import { clearGatewayComposerQueueService, setGatewayComposerQueueService } from "./composer-queue-runtime.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
 import { attachUiAssetOrigin } from "./control-ui-asset-origin-check.js";
 import type { ControlUiRootState } from "./control-ui.js";
@@ -256,19 +257,15 @@ import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers, handleGatewayRequest } from "./server-methods.js";
 import { logoutChannelAccount } from "./server-methods/channels.js";
+import {
+  createComposerCommandRunner,
+  createComposerSessionSettingsApplier,
+} from "./server-methods/chat-queue-executors.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createPermissionRequestHandlers } from "./server-methods/permission-requests.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
-import {
-  clearGatewayComposerQueueService,
-  setGatewayComposerQueueService,
-} from "./composer-queue-runtime.js";
-import {
-  createComposerCommandRunner,
-  createComposerSessionSettingsApplier,
-} from "./server-methods/chat-queue-executors.js";
 import { loadGatewayModelCatalog } from "./server-model-catalog.js";
 import { createNodeSubscriptionManager } from "./server-node-subscriptions.js";
 import {
@@ -2157,9 +2154,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   const lifecycleUnsub = minimalTestGateway
     ? null
     : onSessionLifecycleEvent((event) => {
-        if (event.phase === "end" || event.phase === "error") {
-          sessionInputService?.notifySessionTurnEnded(event.sessionKey);
-        }
+        sessionInputService?.notifySessionTurnEnded(event.sessionKey);
         const connIds = isInternalPassthroughSessionKey(event.sessionKey)
           ? new Set<string>()
           : sessionEventSubscribers.getAll();

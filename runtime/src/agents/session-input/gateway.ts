@@ -693,7 +693,9 @@ export function createGatewaySessionInputDeliveryService(params: {
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
-    ...(params.applyComposerSessionSettings ? { applyComposerSessionSettings: params.applyComposerSessionSettings } : {}),
+    ...(params.applyComposerSessionSettings
+      ? { applyComposerSessionSettings: params.applyComposerSessionSettings }
+      : {}),
     ...(params.onComposerQueueSnapshot ? { onComposerQueueSnapshot: params.onComposerQueueSnapshot } : {}),
     preprocessComposerAudio: async (item, signal) => {
       if (item.payload.input.kind !== "user") {
@@ -770,9 +772,8 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
       if (
         item.payload.input.kind === "user" &&
-        item.payload.input.composerAttachments?.some(
-          (att) =>
-            Boolean(att && typeof att === "object" && typeof (att as { content?: unknown }).content === "string"),
+        item.payload.input.composerAttachments?.some((att) =>
+          Boolean(att && typeof att === "object" && typeof (att as { content?: unknown }).content === "string"),
         )
       ) {
         return false;
@@ -946,12 +947,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       const input = queued.input;
       const delivery = item.payload.delivery;
       engramAdmissions.delete(item.deliveryId);
-      if (
-        item.composerItem &&
-        input.kind === "user" &&
-        input.isSlashCommand === true &&
-        params.runComposerCommand
-      ) {
+      if (item.composerItem && input.kind === "user" && input.isSlashCommand === true && params.runComposerCommand) {
         await params.runComposerCommand(item, signal, onDispatchStart);
         return;
       }
@@ -1301,12 +1297,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: canonicalKey,
       });
     },
-    editComposerItem(editParams: {
-      sessionKey: string;
-      idempotencyKey: string;
-      text: string;
-      displayText?: string;
-    }) {
+    editComposerItem(editParams: { sessionKey: string; idempotencyKey: string; text: string; displayText?: string }) {
       const canonicalKey = loadSessionEntry(editParams.sessionKey).canonicalKey;
       return service.editComposerItem({
         ...editParams,
@@ -1320,11 +1311,7 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: canonicalKey,
         idempotencyKey: removeParams.idempotencyKey,
       });
-      if (
-        result.cancelled &&
-        existing?.payload.input.kind === "user" &&
-        existing.payload.input.attachments?.length
-      ) {
+      if (result.cancelled && existing?.payload.input.kind === "user" && existing.payload.input.attachments?.length) {
         await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
           deliveryId: result.deliveryId,
         }).catch((error) => {

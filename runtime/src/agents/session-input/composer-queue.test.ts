@@ -78,7 +78,9 @@ describe("server-held composer queue (schema, store, service)", () => {
       ]),
     );
     const tables = (
-      db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='session_composer_queue_state'").all() as Array<{
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='session_composer_queue_state'")
+        .all() as Array<{
         name: string;
       }>
     ).map((r) => r.name);
