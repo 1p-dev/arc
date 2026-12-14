@@ -392,13 +392,18 @@ describe("operator channel reply and button press origin stamping", () => {
       },
       routing: { normal: ["googlechat", "twitch"] },
     });
+    const sentMessageIds = new Map<string, string>();
     let seq = 0;
-    setOperatorOutboundSender(async ({ channel, target }) => ({
-      ok: true,
-      messageId: `m-grp-${++seq}`,
-      conversationId: target.address ?? "",
-      accountId: channel,
-    }));
+    setOperatorOutboundSender(async ({ channel, target }) => {
+      const conversationId = target.address ?? target.user_id ?? "";
+      const messageId = `m-grp-${++seq}`;
+      sentMessageIds.set(`${channel}:${conversationId}`, messageId);
+      return {
+        ok: true,
+        messageId,
+        conversationId,
+      };
+    });
 
     // Text reply arriving from a group session key with no isGroup flag must not stamp operator origin.
     const textAsk = await askOperator({
@@ -412,7 +417,7 @@ describe("operator channel reply and button press origin stamping", () => {
         conversationId: "spaces/AAA",
         senderId: "users/123",
         content: "Yes",
-        metadata: { replyToMessageId: "m-grp-1" },
+        metadata: { replyToMessageId: sentMessageIds.get("googlechat:spaces/AAA") },
       },
       { channelId: "googlechat", sessionKey: "agent:main:googlechat:group:spaces/AAA" },
     );
@@ -452,7 +457,7 @@ describe("operator channel reply and button press origin stamping", () => {
         conversationId: "chan-main",
         senderId: "u-99",
         content: "Yes",
-        metadata: { replyToMessageId: "m-grp-3" },
+        metadata: { replyToMessageId: sentMessageIds.get("twitch:chan-main") },
       },
       { channelId: "twitch", sessionKey: "agent:main:twitch:channel:chan-main" },
     );
