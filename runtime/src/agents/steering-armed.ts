@@ -67,6 +67,8 @@ const SWEEP_BACKOFF: BackoffPolicy = {
   jitter: 0,
 };
 
+export type ArmedSteerDropCheck = "keep" | "drop" | "defer";
+
 export type ArmedSteer = {
   steerId: string;
   sessionId: string;
@@ -75,6 +77,13 @@ export type ArmedSteer = {
    * pi's steering queue; the caller registers its own drain tracking there.
    */
   push: () => boolean;
+  /**
+   * Optional pre-push staleness check run before each armed re-offer (for
+   * example, a `lock` `granted` notice whose claim ended or expired while
+   * armed). `"drop"` removes the steer and invokes `onDropped`; `"defer"`
+   * expires it fail-closed so the caller retries without pushing now.
+   */
+  shouldDrop?: () => ArmedSteerDropCheck;
   /** Whether a run on this session is still running or queued. */
   laneBusy: () => boolean;
   /**
@@ -292,6 +301,38 @@ export function sweepArmedSteers(now = Date.now()): void {
   for (const [sessionId, entries] of [...state.bySession]) {
     // oxlint-disable-next-line unicorn/no-useless-spread -- see above.
     for (const entry of [...entries]) {
+      if (entry.shouldDrop) {
+        let dropDecision: ArmedSteerDropCheck = "keep";
+        try {
+          dropDecision = entry.shouldDrop();
+        } catch (err) {
+          diag.debug(`armed steer drop check failed: steerId=${entry.steerId} sessionId=${sessionId} ${String(err)}`);
+          dropDecision = "defer";
+        }
+        if (dropDecision === "drop") {
+          removeEntry(entry);
+          diag.debug(
+            `armed steer dropped before push: steerId=${entry.steerId} sessionId=${sessionId} ${waitSummary(entry, now)}`,
+          );
+          if (entry.onDropped) {
+            try {
+              const result = entry.onDropped();
+              if (result && typeof result.catch === "function") {
+                void result.catch((err) => {
+                  diag.debug(`armed steer dropped callback failed: steerId=${entry.steerId} ${String(err)}`);
+                });
+              }
+            } catch (err) {
+              diag.debug(`armed steer dropped callback failed: steerId=${entry.steerId} ${String(err)}`);
+            }
+          }
+          continue;
+        }
+        if (dropDecision === "defer") {
+          expire(entry, "drop_check_failed", now);
+          continue;
+        }
+      }
       state.offers.set(entry, (state.offers.get(entry) ?? 0) + 1);
       let pushed = false;
       try {
