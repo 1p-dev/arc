@@ -667,6 +667,7 @@ describe("server-held composer queue (schema, store, service)", () => {
       logger,
       pollMs: 5_000,
       hasPersisted: () => false,
+      trySteer: () => false,
       isComposerSessionBusy: () => busy,
       applyComposerSessionSettings: async (item) => {
         applied.push(item.patch ?? {});
@@ -727,6 +728,7 @@ describe("server-held composer queue (schema, store, service)", () => {
       logger,
       pollMs: 60_000,
       hasPersisted: () => false,
+      trySteer: () => false,
       runTurn: async () => {},
       appendFailureNotice: async () => {},
       onComposerQueueSnapshot: () => {},
