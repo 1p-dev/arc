@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { lexShellWords } from "./shell-lex.js";
+import { lexShellPieces, lexShellWords } from "./shell-lex.js";
 import { resolveShellWord } from "./shell-words.js";
 
 const ENV: Record<string, string> = { HOME: "/home/nova", BUILD: "out/build", SPACED: "a b", STAR: "*.log", EMPTY: "" };
@@ -22,6 +22,13 @@ describe("a word as the confirm gate reads it", () => {
       ["ls"],
       ["wc"],
       ["rm", "-rf", "z"],
+    ]);
+    expect(lexShellPieces("echo a || sh; (echo b; echo c) | sh")).toEqual([
+      { words: ["echo", "a"], pipedTo: false },
+      { words: ["sh"], pipedTo: false },
+      { words: ["echo", "b"], pipedTo: true },
+      { words: ["echo", "c"], pipedTo: true },
+      { words: ["sh"], pipedTo: false },
     ]);
   });
 

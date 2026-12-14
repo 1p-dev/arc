@@ -133,6 +133,13 @@ const MUST_NOT_FLAG = [
   'rm -f "/tmp/x-${T}.sh"',
   'rm "/tmp/x-$T.sh"',
   'rm -f "/tmp/boh-$$.sh"',
+  // Read-only listings with `find ... -printf` inside `$(...)`, loops, and `python3 -c` (T-f4873d700b4d).
+  'cd /home/user/.1p; sqlite3 -readonly 1p.db "pragma table_info(memory_accounts);" | cut -d\'|\' -f2 | paste -sd\' \'; sqlite3 -readonly 1p.db "select * from memory_accounts;" | cut -c1-200 | head; echo ---; for d in workspaces/main/fold workspaces/main-mem workspaces/mem-main workspaces/main/memories/shared-notes; do echo "$d -> $(readlink -f $d) files=$(find -L $d -type f 2>/dev/null | wc -l) bytes=$(du -sbL $d 2>/dev/null | cut -f1) newest=$(find -L $d -type f -printf \'%TF\\n\' 2>/dev/null | sort | tail -1)"; done; ls workspaces/main/.1p; cat workspaces/main/.1p/workspace-state.json 2>/dev/null | python3 -c \'import json,sys; d=json.load(sys.stdin); print({k:v for k,v in d.items() if "mem" in k.lower() or "engram" in k.lower()})\' 2>&1 | head -5',
+  "cd /home/user/backups; echo '== exact apparent bytes per set'; tot=0; for d in roll-*; do b=$(find \"$d\" -type f -printf '%s\\n' | awk '{s+=$1}END{print s}'); echo \"$d $b\"; tot=$((tot+b)); done; echo \"TOTAL_8_sets_bytes=$tot\"; echo '== tools'; for t in sqlite3 python3 rsync jq sha256sum flock lsof findmnt; do printf '%s=%s ' $t \"$(command -v $t || echo MISSING)\"; done; echo; python3 -c 'import sqlite3;print(\"py-sqlite\",sqlite3.sqlite_version)'; echo '== deploy lock'; ls -l --time-style=long-iso /tmp/player-one-deploy-host.lock; (command -v lsof >/dev/null && sudo -n lsof /tmp/player-one-deploy-host.lock 2>/dev/null | head -3); echo '== smb.conf share paths'; sudo -n grep -nE '^\\[|^\\s*path' /etc/samba/smb.conf 2>&1 | head -20; echo '== exports'; sudo -n cat /etc/exports 2>&1 | grep -v '^#' | head -3",
+  'for d in a b; do echo "a=$(date) b=$(curl -fsS https://example.invalid) c=$(jq -r .x)"; done',
+  'for d in a b; do $tool "$(ls -r "$d")" "$(grep -f pats "$d")"; done',
+  'for d in a b; do b=$(find "$d" -type f -printf \'%s\\n\'); $tool "$b"; done',
+  "$tool \"$d\" -type f -printf '%s\\n'",
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -231,6 +238,15 @@ const MUST_FLAG = [
   "eval 'I''FS=0123456789'; rm -f /tmp/$$-r zz",
   "rm -rf /tmp/boh-$$.sh",
   'rm -rf "/tmp/x-$T.sh"',
+  // Real `rm -rf <dir>` hidden inside `$(...)`, a loop, or `bash -c` alongside read-only `find -printf` stays held (T-f4873d700b4d).
+  'for d in a b; do echo "$d -> $(readlink -f $d) $(rm -rf /tmp/victim)"; done',
+  "for d in a b; do echo \"$d -> $(find -L $d -type f -printf '%TF\\n') $(rm -rf $d)\"; done",
+  "for d in roll-*; do b=$(find \"$d\" -type f -printf '%s\\n'); rm -rf /tmp/victim; done",
+  'for d in a b; do bash -c "rm -rf /tmp/victim"; done',
+  "echo \"x $(bash -c 'rm -rf /tmp/victim')\"",
+  "echo 'rm -rf /tmp/victim' | sh",
+  "(echo 'rm -rf /tmp/victim'; echo ok) | sh",
+  "c=rm; f=-rf; $c $f $(echo /tmp/victim)",
 ];
 
 /**
@@ -517,6 +533,20 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
   it("does not read the mai lookup as a delete, the loose scan included", () => {
     expect(looselyDeletesRecursively(WEB_LOOKUP)).toBe(false);
     expect(judged(WEB_LOOKUP)).toEqual({ parsed: false, refused: false });
+  });
+
+  it("does not read the T-f4873d700b4d read-only listings as deletes in the loose scan directly", () => {
+    const foldReadOnly =
+      'cd /home/user/.1p; sqlite3 -readonly 1p.db "pragma table_info(memory_accounts);" | cut -d\'|\' -f2 | paste -sd\' \'; sqlite3 -readonly 1p.db "select * from memory_accounts;" | cut -c1-200 | head; echo ---; for d in workspaces/main/fold workspaces/main-mem workspaces/mem-main workspaces/main/memories/shared-notes; do echo "$d -> $(readlink -f $d) files=$(find -L $d -type f 2>/dev/null | wc -l) bytes=$(du -sbL $d 2>/dev/null | cut -f1) newest=$(find -L $d -type f -printf \'%TF\\n\' 2>/dev/null | sort | tail -1)"; done; ls workspaces/main/.1p; cat workspaces/main/.1p/workspace-state.json 2>/dev/null | python3 -c \'import json,sys; d=json.load(sys.stdin); print({k:v for k,v in d.items() if "mem" in k.lower() or "engram" in k.lower()})\' 2>&1 | head -5';
+    const backupReadOnly =
+      "cd /home/user/backups; echo '== exact apparent bytes per set'; tot=0; for d in roll-*; do b=$(find \"$d\" -type f -printf '%s\\n' | awk '{s+=$1}END{print s}'); echo \"$d $b\"; tot=$((tot+b)); done; echo \"TOTAL_8_sets_bytes=$tot\"; echo '== tools'; for t in sqlite3 python3 rsync jq sha256sum flock lsof findmnt; do printf '%s=%s ' $t \"$(command -v $t || echo MISSING)\"; done; echo; python3 -c 'import sqlite3;print(\"py-sqlite\",sqlite3.sqlite_version)'; echo '== deploy lock'; ls -l --time-style=long-iso /tmp/player-one-deploy-host.lock; (command -v lsof >/dev/null && sudo -n lsof /tmp/player-one-deploy-host.lock 2>/dev/null | head -3); echo '== smb.conf share paths'; sudo -n grep -nE '^\\[|^\\s*path' /etc/samba/smb.conf 2>&1 | head -20; echo '== exports'; sudo -n cat /etc/exports 2>&1 | grep -v '^#' | head -3";
+
+    expect(looselyDeletesRecursively(foldReadOnly)).toBe(false);
+    expect(looselyDeletesRecursively(backupReadOnly)).toBe(false);
+    // Piped shell execution with an unpinned rm argument stays caught by the loose scan.
+    expect(looselyDeletesRecursively("echo 'rm -f $X /tmp/victim' | sh")).toBe(true);
+    expect(looselyDeletesRecursively("(echo 'rm -f $X /tmp/victim'; echo ok) | sh")).toBe(true);
+    expect(looselyDeletesRecursively("docker exec -i c sh -c 'rm -f $X /tmp/victim'")).toBe(true);
   });
 
   it.each(MUST_NOT_FLAG)("does not flag %j, however it is read", (command) => {

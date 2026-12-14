@@ -272,6 +272,8 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
   let wordQuotes: QuotedSpan[] = [];
   let pending: Array<{ heredoc: Omit<Heredoc, "body" | "closed">; owner: Piece }> = [];
   let expectDelimiter: { strip: boolean } | null = null;
+  const subshellStarts: number[] = [];
+  let lastClosedSubshell: [number, number] | null = null;
 
   const endWord = () => {
     if (wordStart >= 0) {
@@ -302,6 +304,23 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
       piece.pipedTo = pipe;
       pieces.push(piece);
       piece = { words: [], heredocs: [], pipedTo: false, substitutions: [] };
+      lastClosedSubshell = null;
+    } else if (pipe) {
+      if (lastClosedSubshell) {
+        const [from, to] = lastClosedSubshell;
+        for (let at = from; at <= to; at += 1) {
+          const item = pieces[at];
+          if (item) {
+            item.pipedTo = true;
+          }
+        }
+        lastClosedSubshell = null;
+      } else if (pieces.length > 0) {
+        const last = pieces[pieces.length - 1];
+        if (last) {
+          last.pipedTo = true;
+        }
+      }
     }
   };
 
@@ -310,6 +329,7 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
       wordStart = from;
     }
     word += text.slice(from, to + 1);
+    lastClosedSubshell = null;
   };
 
   let index = rangeStart;
@@ -531,6 +551,21 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
     }
 
     if (";&|()".includes(ch)) {
+      if (ch === "(") {
+        endPiece(false);
+        subshellStarts.push(pieces.length);
+        index += 1;
+        continue;
+      }
+      if (ch === ")") {
+        endPiece(false);
+        const start = subshellStarts.pop();
+        if (start !== undefined && pieces.length > start) {
+          lastClosedSubshell = [start, pieces.length - 1];
+        }
+        index += 1;
+        continue;
+      }
       endPiece(ch === "|" && next !== "|");
       index += ch === next && (ch === "|" || ch === "&" || ch === ";") ? 2 : 1;
       continue;

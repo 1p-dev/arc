@@ -65,6 +65,7 @@ describe("the data in a line, for the recursive-delete scans", () => {
       "cat <<'EOF' | sh\nrm -rf build\nEOF",
       "cat <<'EOF' | bash\nrm -rf build\nEOF",
       "echo 'rm -rf build' | sh",
+      "(echo 'rm -rf build'; echo ok) | sh",
       "sh -c 'rm -rf build'",
       'bash -lc "rm -rf build"',
       "eval 'rm -rf build'",
