@@ -24,10 +24,11 @@ describe("the catalogue's agent-use defaults (A-1127-11)", () => {
 
   it("carries Google Antigravity's default, note and links, in a file that offers nothing and comes last", () => {
     expect(curatedProviderAccount("google-antigravity")).toMatchObject({
-      termsNote: expect.stringContaining("Google's Antigravity terms"),
+      termsNote:
+        "Google's Antigravity terms (updated 30 Nov 2026) allow running Antigravity's own agent unmodified, including from another agent over ACP or headless. They forbid using Antigravity's sign-in inside other software, using it as a plain model proxy, and sharing one plan between several people. Breaking them can cost this account its Antigravity access, not the Google account.",
       agentUseDefault: "off",
       agentUseNote:
-        "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.",
+        "Your agents can hand Antigravity work: Arc runs Google's own unmodified Antigravity agent on your computer, which Google's terms (30 Nov 2026) allow. Keep it to your own plan and your own use: don't share one plan between several people.",
       agentUseNoteLinks: {
         label: "Google's answers",
         urls: ["https://discuss.ai.google.dev/t/197826", "https://discuss.ai.google.dev/t/200697"],

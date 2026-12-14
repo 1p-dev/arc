@@ -8,9 +8,9 @@ import type { AuthProfileStore } from "./types.js";
 // Each sign-in account's "Let my agents use it" switch (A-1127-11): missing means the provider's own default (its
 // catalogue file, else its harness's sign-in hook, else on), and a setting records who set it and when.
 
-// Frank's wording, 27 Nov 2026, 14:38.
+// Reworded 14 Dec 2026 for Google's 30 Nov terms rewrite (T-1214).
 const ANTIGRAVITY_NOTE =
-  "Google's terms say this subscription is for you driving Antigravity yourself. If your agents hand it work, Google may suspend Antigravity access on this account (not your account). Other widely used coding tools allow it, and Google's exact terms aren't fully clear, so it's your own risk.";
+  "Your agents can hand Antigravity work: Arc runs Google's own unmodified Antigravity agent on your computer, which Google's terms (30 Nov 2026) allow. Keep it to your own plan and your own use: don't share one plan between several people.";
 
 const AT = Date.parse("2026-11-27T10:00:00.000Z");
 
