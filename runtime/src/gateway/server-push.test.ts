@@ -460,7 +460,6 @@ describe("unreadChatCount for the phone push badge (T-1214)", () => {
         sessionId: "s4",
         agentId: "main",
         unreadAgentCount: 3,
-        isArchived: true,
         messageCount: 2,
         createdAt: ts,
         updatedAt: ts,
@@ -520,8 +519,10 @@ describe("unreadChatCount for the phone push badge (T-1214)", () => {
         updatedAt: ts,
       },
     ]);
-    // Mark worker rows as chatKind='chat' (like persistent ACP / detached subagent) AND record operator participation
+    // Mark archived row in SQL (importChats does not carry isArchived) and mark worker rows as
+    // chatKind='chat' (like persistent ACP / detached subagent) AND record operator participation
     // on one ACP row to prove worker sessions are excluded even if present in session_operator_last.
+    db.prepare("UPDATE session_index SET isArchived = 1 WHERE sessionKey = ?").run("agent:main:aa:mine-archived");
     db.prepare("UPDATE session_index SET chatKind = 'chat' WHERE sessionKey IN (?, ?)").run(
       "agent:arc-coder:acp:worker-1",
       "agent:main:subagent:helper-1",

@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { OPERATOR_BACKFILL_DONE_META_KEY } from "../sidebar/operator-participation-backfill.js";
 import {
   CLEAR_NON_OPERATOR_UNREAD_ID,
@@ -10,6 +11,7 @@ import {
 import { PLAYER_ONE_MIGRATIONS, playerOneMigrationMarkerKey, runPlayerOneMigrations } from "./index.js";
 
 const log = { info: () => {}, warn: () => {} };
+let releaseOwnership: (() => void) | undefined;
 
 type SeedRow = {
   sessionKey: string;
@@ -21,9 +23,7 @@ type SeedRow = {
   inOperatorLast?: boolean;
 };
 
-function createSeededDb(rows: readonly SeedRow[], withBackfillDone: boolean): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
-  migratePlayerOneDb(db);
+function seedDb(db: DatabaseSync, rows: readonly SeedRow[], withBackfillDone: boolean): void {
   const insertSession = db.prepare(
     `INSERT INTO session_index
        (sessionKey, sessionId, agentId, unread, unreadAgentCount, isArchived, depth, leadKey, chatKind, createdAt, updatedAt)
@@ -54,7 +54,6 @@ function createSeededDb(rows: readonly SeedRow[], withBackfillDone: boolean): Da
       "2026-12-13T17:34:29.074Z",
     );
   }
-  return db;
 }
 
 function unreadCounts(db: DatabaseSync): Record<string, number> {
@@ -68,6 +67,18 @@ function unreadCounts(db: DatabaseSync): Record<string, number> {
   );
 }
 
+beforeEach(() => {
+  setPlayerOneDbPathForTests(":memory:");
+  releaseOwnership = claimGatewayProcessOwnership().release;
+});
+
+afterEach(() => {
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  releaseOwnership?.();
+  releaseOwnership = undefined;
+});
+
 describe(CLEAR_NON_OPERATOR_UNREAD_ID, () => {
   it("is registered with the required id and kind", () => {
     expect(migration.id).toBe(CLEAR_NON_OPERATOR_UNREAD_ID);
@@ -76,16 +87,19 @@ describe(CLEAR_NON_OPERATOR_UNREAD_ID, () => {
   });
 
   it("defers without writing a marker or clearing rows until sidebar_operator_backfill_v1 is stamped", () => {
-    const db = createSeededDb(
+    const db = getPlayerOneDb();
+    seedDb(
+      db,
       [
         { sessionKey: "agent:main:aa:not-backfilled-yet", unreadAgentCount: 3, inOperatorLast: false },
         { sessionKey: "agent:arc-coder:acp:worker-1", unreadAgentCount: 9, inOperatorLast: false },
       ],
       false,
     );
-    const results = runPlayerOneMigrations({ db, migrations: [createClearNonOperatorUnreadMigration()], log });
-    expect(results).toHaveLength(1);
-    expect(results[0]?.outcome).toBe("deferred");
+    const summary = runPlayerOneMigrations({ migrations: [createClearNonOperatorUnreadMigration()], log });
+    expect(summary.skippedReason).toBeNull();
+    expect(summary.results).toHaveLength(1);
+    expect(summary.results[0]?.outcome).toBe("deferred");
     expect(unreadCounts(db)).toEqual({
       "agent:arc-coder:acp:worker-1": 9,
       "agent:main:aa:not-backfilled-yet": 3,
@@ -94,11 +108,12 @@ describe(CLEAR_NON_OPERATOR_UNREAD_ID, () => {
       .prepare("SELECT value FROM player_one_meta WHERE key = ?")
       .get(playerOneMigrationMarkerKey(CLEAR_NON_OPERATOR_UNREAD_ID));
     expect(marker).toBeUndefined();
-    db.close();
   });
 
   it("clears non-operator and worker unread rows while preserving operator chats, and is idempotent", () => {
-    const db = createSeededDb(
+    const db = getPlayerOneDb();
+    seedDb(
+      db,
       [
         { sessionKey: "agent:main:aa:op-active", unreadAgentCount: 3, inOperatorLast: true },
         { sessionKey: "agent:main:aa:op-archived", unreadAgentCount: 2, isArchived: 1, inOperatorLast: true },
@@ -122,8 +137,9 @@ describe(CLEAR_NON_OPERATOR_UNREAD_ID, () => {
     const step = createClearNonOperatorUnreadMigration();
     expect(step.verify({ db, log })).toBe(false);
 
-    const first = runPlayerOneMigrations({ db, migrations: [step], log });
-    expect(first[0]).toMatchObject({ outcome: "ran", verified: true });
+    const first = runPlayerOneMigrations({ migrations: [step], log });
+    expect(first.skippedReason).toBeNull();
+    expect(first.results[0]).toMatchObject({ outcome: "ran", verified: true });
 
     expect(unreadCounts(db)).toEqual({
       "agent:arc-coder:acp:worker-1": 0,
@@ -143,16 +159,16 @@ describe(CLEAR_NON_OPERATOR_UNREAD_ID, () => {
     const snapshot = unreadCounts(db);
     step.run({ db, log });
     expect(unreadCounts(db)).toEqual(snapshot);
-    const second = runPlayerOneMigrations({ db, migrations: [step], log });
-    expect(second[0]?.outcome).toBe("already-marked");
-    db.close();
+    const second = runPlayerOneMigrations({ migrations: [step], log });
+    expect(second.results[0]?.outcome).toBe("already-marked");
   });
 
   it("adopts immediately on a fresh DB with no unread rows even without the backfill marker, and handles a bare DB", () => {
-    const fresh = createSeededDb([], false);
-    const results = runPlayerOneMigrations({ db: fresh, migrations: [createClearNonOperatorUnreadMigration()], log });
-    expect(results[0]).toMatchObject({ outcome: "adopted", verified: true });
-    fresh.close();
+    const db = getPlayerOneDb();
+    seedDb(db, [], false);
+    const summary = runPlayerOneMigrations({ migrations: [createClearNonOperatorUnreadMigration()], log });
+    expect(summary.skippedReason).toBeNull();
+    expect(summary.results[0]).toMatchObject({ outcome: "adopted", verified: true });
 
     const bare = new DatabaseSync(":memory:");
     const step = createClearNonOperatorUnreadMigration();

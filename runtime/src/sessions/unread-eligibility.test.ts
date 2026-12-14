@@ -36,7 +36,7 @@ const CASES: readonly Case[] = [
   },
   {
     label: "operator passthrough chat",
-    row: { sessionKey: "agent:passthrough:operator:c4", depth: 0, leadKey: null, chatKind: "chat" },
+    row: { sessionKey: "agent:passthrough:aa:c4", depth: 0, leadKey: null, chatKind: "chat" },
     expected: true,
   },
   {
