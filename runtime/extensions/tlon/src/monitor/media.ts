@@ -53,10 +53,7 @@ export function extractImageBlocks(content: unknown): ExtractedImage[] {
  * downstream attachment import and sandbox media staging isolate it per agent
  * and per chat (never into a shared workspace folder).
  */
-export async function downloadMedia(
-  url: string,
-  options?: DownloadMediaOptions,
-): Promise<DownloadedMedia | null> {
+export async function downloadMedia(url: string, options?: DownloadMediaOptions): Promise<DownloadedMedia | null> {
   try {
     // Validate URL is http/https before fetching
     const parsedUrl = new URL(url);
@@ -72,13 +69,7 @@ export async function downloadMedia(
       maxBytes,
       ssrfPolicy: getDefaultSsrFPolicy(),
     });
-    const saved = await saveMedia(
-      fetched.buffer,
-      fetched.contentType,
-      "inbound",
-      maxBytes,
-      fetched.fileName,
-    );
+    const saved = await saveMedia(fetched.buffer, fetched.contentType, "inbound", maxBytes, fetched.fileName);
 
     return {
       localPath: saved.path,

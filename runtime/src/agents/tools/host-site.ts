@@ -1842,10 +1842,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               );
             }
             if (namesSecretBearingFile(dirPath) || (await secretBearingInWorkspace(ws.localPath, mountRoot))) {
-              return fail(
-                "protected_path",
-                "Secret-bearing directories (.git, .ssh, .env*, .npmrc) are never hosted.",
-              );
+              return fail("protected_path", "Secret-bearing directories (.git, .ssh, .env*, .npmrc) are never hosted.");
             }
             const protectedReason = await protectedFromServing(mountRoot);
             if (protectedReason) {

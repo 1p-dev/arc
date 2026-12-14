@@ -436,26 +436,23 @@ describe("secret-bearing files in a site folder", () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({ error: "protected_path" });
   });
 
-  it.runIf(process.platform !== "win32")(
-    "refuses to mount a workspace symlink that points to .git",
-    async () => {
-      await fs.mkdir(path.join(workspaceDir, ".git"), { recursive: true });
-      await fs.symlink(".git", path.join(workspaceDir, "linked-git"));
-      requireWorkspaceBasePathAccess.mockResolvedValue({
-        workspace: { id: "ws-1", localPath: workspaceDir },
-        basePath: "linked-git",
-      });
-      initHostSite(stateDir);
+  it.runIf(process.platform !== "win32")("refuses to mount a workspace symlink that points to .git", async () => {
+    await fs.mkdir(path.join(workspaceDir, ".git"), { recursive: true });
+    await fs.symlink(".git", path.join(workspaceDir, "linked-git"));
+    requireWorkspaceBasePathAccess.mockResolvedValue({
+      workspace: { id: "ws-1", localPath: workspaceDir },
+      basePath: "linked-git",
+    });
+    initHostSite(stateDir);
 
-      const result = await createHostSiteTool({ agentId: "writer", sessionKey: "agent:writer:main" }).execute("call", {
-        action: "mount",
-        workspaceId: "ws-1",
-        dirPath: "linked-git",
-      });
+    const result = await createHostSiteTool({ agentId: "writer", sessionKey: "agent:writer:main" }).execute("call", {
+      action: "mount",
+      workspaceId: "ws-1",
+      dirPath: "linked-git",
+    });
 
-      expect(JSON.parse(result.content[0].text)).toMatchObject({ error: "protected_path" });
-    },
-  );
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ error: "protected_path" });
+  });
 });
 
 describe("making a mount", () => {

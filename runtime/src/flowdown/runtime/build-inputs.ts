@@ -215,12 +215,7 @@ export function assertFlowSourceHash(flowPath: string, expectedHash: string | nu
 
 /** Append a dated correction to the flow's REVIEW.md (creating it if needed) so
  *  a config patch is recorded the same way a manual review note is. */
-export function appendReviewAmendment(
-  flowDir: string,
-  note: string,
-  keys: string[],
-  workspaceRoot?: string,
-): void {
+export function appendReviewAmendment(flowDir: string, note: string, keys: string[], workspaceRoot?: string): void {
   const reviewPath = join(flowDir, "REVIEW.md");
   const root = workspaceRoot ?? flowDir;
   const date = new Date().toISOString().slice(0, 10);

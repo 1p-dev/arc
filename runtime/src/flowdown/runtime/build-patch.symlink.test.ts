@@ -56,7 +56,7 @@ describe("flowdown build-patch safe workspace file operations", () => {
     snapshotFlowMdIfChanged(flowDir);
     const firstBackups = readdirSync(join(flowDir, "backups"));
     expect(firstBackups).toHaveLength(1);
-    expect(readFileSync(join(flowDir, "backups", firstBackups[0]!), "utf8")).toBe("# Flow: demo\n");
+    expect(readFileSync(join(flowDir, "backups", firstBackups[0]), "utf8")).toBe("# Flow: demo\n");
 
     snapshotFlowMdIfChanged(flowDir);
     expect(readdirSync(join(flowDir, "backups"))).toEqual(firstBackups);

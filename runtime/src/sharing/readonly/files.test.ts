@@ -57,6 +57,6 @@ describe("admitReadonlyFiles canonicalises workspace ids", () => {
 
     expect(fromId).toEqual({ workspaceId: "ws-canonical-id", path: "report.md" });
     expect(fromSlug).toEqual(fromId);
-    expect(readonlyRefId("copy-1", fromSlug!)).toBe(readonlyRefId("copy-1", fromId!));
+    expect(readonlyRefId("copy-1", fromSlug)).toBe(readonlyRefId("copy-1", fromId));
   });
 });

@@ -18,7 +18,7 @@
  * in. This keeps the module testable and SQLite-only.
  */
 
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "fs";
 import { randomUUID } from "node:crypto";
 import { join, dirname, resolve } from "path";
 import { legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
@@ -1665,28 +1665,19 @@ function readSleepContractFile(systemRoot: string, fileName: string, workspacePa
 
 /** Read the optional canonical agent-search description. The raw document is
  * returned without clipping so every consumer receives the complete source. */
-export function readOptionalMemorySystemSleepSummary(
-  systemRoot: string,
-  workspacePath?: string | null,
-): string | null {
+export function readOptionalMemorySystemSleepSummary(systemRoot: string, workspacePath?: string | null): string | null {
   return readSleepContractFile(systemRoot, "SUMMARY.md", workspacePath);
 }
 
 /** Read Engram's optional compact recall index with the same containment and
  * symlink checks as the required Memory Space contracts. */
-export function readOptionalMemorySystemSleepRecall(
-  systemRoot: string,
-  workspacePath?: string | null,
-): string | null {
+export function readOptionalMemorySystemSleepRecall(systemRoot: string, workspacePath?: string | null): string | null {
   return readSleepContractFile(systemRoot, "RECALL.md", workspacePath);
 }
 
 /** Read Engram's optional per-space working notes with the same containment
  * and symlink checks as the required Memory Space contracts. */
-export function readOptionalMemorySystemSleepNotes(
-  systemRoot: string,
-  workspacePath?: string | null,
-): string | null {
+export function readOptionalMemorySystemSleepNotes(systemRoot: string, workspacePath?: string | null): string | null {
   return readSleepContractFile(systemRoot, "NOTES.md", workspacePath);
 }
 

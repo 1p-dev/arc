@@ -168,13 +168,7 @@ function openRootSync(
 ): Step<OpenedEntrySync> {
   const ancestors = workspaceAncestorWalk(lexicalRoot, anchorRoot);
   if (ancestors) {
-    let current = openDirectorySync(
-      ancestors.lexicalAnchor,
-      ROOT_PARENT_OPEN_FLAGS,
-      false,
-      unsafeCode,
-      unreadableCode,
-    );
+    let current = openDirectorySync(ancestors.lexicalAnchor, ROOT_PARENT_OPEN_FLAGS, false, unsafeCode, unreadableCode);
     try {
       for (const segment of ancestors.segments) {
         if (typeof current === "string") {

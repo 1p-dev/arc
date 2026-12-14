@@ -103,14 +103,7 @@ function openCheckedFileSync(
   unreadableCode: string,
   anchorRoot?: string | null,
 ): OpenedEntrySync | null {
-  const physical = resolveSafeExistingPath(
-    boundaryRoot,
-    candidatePath,
-    "file",
-    unsafeCode,
-    unreadableCode,
-    anchorRoot,
-  );
+  const physical = resolveSafeExistingPath(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode, anchorRoot);
   if (!physical) {
     return null;
   }
@@ -173,14 +166,7 @@ function stillNamesSync(
   unreadableCode: string,
   anchorRoot?: string | null,
 ): boolean {
-  const physical = resolveSafeExistingPath(
-    boundaryRoot,
-    candidatePath,
-    "file",
-    unsafeCode,
-    unreadableCode,
-    anchorRoot,
-  );
+  const physical = resolveSafeExistingPath(boundaryRoot, candidatePath, "file", unsafeCode, unreadableCode, anchorRoot);
   if (!physical) {
     return false;
   }
