@@ -174,19 +174,59 @@ describe("maskSecrets", () => {
     expect(maskSecrets(`commit ${lowerHex40} and ${upperHex40}`)).toBe(`commit ${lowerHex40} and ${upperHex40}`);
   });
 
-  it("compiles the ENV context pattern case-sensitively so ordinary prose stays readable", () => {
+  it("masks short values after lower and mixed-case env names while keeping ordinary prose readable", () => {
+    const shortVal = join("s3c", "ret", "42");
+    const quotedVal = join("tok", "en", "99");
+
+    // Task examples: .env, YAML, and shell export lines with lower or mixed-case names.
+    const maskedCases: Array<{ input: string; expected: string }> = [
+      { input: join("api_", "key=", shortVal), expected: "api_key=******" },
+      { input: join("pass", "word=", shortVal), expected: "password=******" },
+      { input: join("openai_api_", "key: ", shortVal), expected: "openai_api_key: ******" },
+      { input: join('export api_', 'key="', quotedVal, '"'), expected: 'export api_key="******"' },
+      { input: join("export api_", "key='", quotedVal, "'"), expected: "export api_key='******'" },
+      { input: join('export pass', 'word="', quotedVal, '"'), expected: 'export password="******"' },
+      { input: join("Pass", "word=", shortVal), expected: "Password=******" },
+      { input: join("OpenAI_Api_", "Key: ", shortVal), expected: "OpenAI_Api_Key: ******" },
+      { input: join("api_", "key = ", shortVal), expected: "api_key = ******" },
+      { input: join("Key: api_", "key=", shortVal), expected: "Key: api_key=******" },
+      { input: join("Password: pass", "word=", shortVal), expected: "Password: password=******" },
+      { input: join("OPENAI_API_", "KEY=", shortVal), expected: "OPENAI_API_KEY=******" },
+      { input: join("TOK", "EN: ", shortVal), expected: "TOKEN: ******" },
+    ];
+    for (const { input, expected } of maskedCases) {
+      const output = maskSecrets(input);
+      expect(output, input).toBe(expected);
+      expect(maskSecrets(output), `${input} idempotence`).toBe(output);
+    }
+
+    // Vault refs and session keys stay readable under lower-case env names too.
+    const vaultRef = "vault:12345678-1234-1234-1234-123456789abc";
+    expect(maskSecrets(`api_key=${vaultRef}`)).toBe(`api_key=${vaultRef}`);
+    expect(maskSecrets(`openai_api_key: ${vaultRef}`)).toBe(`openai_api_key: ${vaultRef}`);
+    expect(maskSecrets("session_key: agent:main:main")).toBe("session_key: agent:main:main");
+
+    // Glued secrets on a session-key assignment still mask via structured/generic passes.
+    const skKey = join("sk", "-proj-", rep("Ab3d", 6));
+    expect(maskSecrets(`sessionKey=agent:main:${skKey}`)).toBe("sessionKey=agent:main:******");
+
+    // Ordinary prose (no underscore and no tight `=`) stays unmasked.
     const readableProse = [
       "Primary key: id",
       "The monkey: banana",
       "Password: required for login",
       "token: 512 max",
       "API key: stored in the vault",
+      "Secret: keep this out of chat",
+      "Credentials: none configured",
+      "password = required",
+      "key = value",
+      "token = 512",
+      "foo_bar key: baz",
     ];
     for (const line of readableProse) {
       expect(maskSecrets(line), line).toBe(line);
     }
-    const envVal = join("hunter2", "hunter2", "hunter2");
-    expect(maskSecrets(`OPENAI_API_KEY=${envVal}`)).toBe("OPENAI_API_KEY=******");
   });
 
   // Timing-safe linear-time regression tests (no wall-clock bounds):
