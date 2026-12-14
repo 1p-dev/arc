@@ -4,6 +4,7 @@ import {
   __testing as authProfileUsageTesting,
   clearAuthProfileCooldown,
   clearExpiredCooldowns,
+  clearProfileUsageAndRateLimitCooldowns,
   clearProfileUsageCooldown,
   formatUsageCooldownMessage,
   isProfileInCooldown,
@@ -1129,6 +1130,125 @@ describe("markProfileUsageCooldown", () => {
     const store = makeStore(undefined);
     await markProfileUsageCooldown({ store, profileId: "nope:default", until: Date.now() + 1000 });
     expect(store.usageStats).toBeUndefined();
+  });
+
+  it("records usageCooldownStartedAt on a new limit, keeps it on active extension, and resets it days later after expiry", async () => {
+    const day1 = Date.parse("2026-12-03T22:57:41Z");
+    const day1Reset = day1 + 5 * 60 * 60_000;
+    const day12 = Date.parse("2026-12-14T13:21:26Z");
+    const day12Reset = Date.parse("2026-12-14T17:00:50Z");
+    const store = makeStore({
+      "anthropic:default": {
+        lastFailureAt: day1,
+      },
+    });
+    lockAppliesAgainst(store);
+
+    // Day 1 meter-driven cooldown records usageCooldownStartedAt without perturbing lastFailureAt.
+    await markProfileUsageCooldown({
+      store,
+      profileId: "anthropic:default",
+      until: day1Reset,
+      reason: "5h-limit",
+      now: day1 + 5_000,
+    });
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownStartedAt).toBe(day1 + 5_000);
+    expect(store.usageStats?.["anthropic:default"]?.lastFailureAt).toBe(day1);
+
+    // Extending an already-active cooldown keeps the current pause's start timestamp.
+    await markProfileUsageCooldown({
+      store,
+      profileId: "anthropic:default",
+      until: day1Reset + 60_000,
+      reason: "5h-limit",
+      now: day1 + 10 * 60_000,
+    });
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownStartedAt).toBe(day1 + 5_000);
+
+    // Eleven days later (previous window long expired): a new limit resets usageCooldownStartedAt.
+    await markProfileUsageCooldown({
+      store,
+      profileId: "anthropic:default",
+      until: day12Reset,
+      reason: "5h-limit",
+      now: day12,
+    });
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(day12Reset);
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownStartedAt).toBe(day12);
+    // Meter-only write still left lastFailureAt untouched.
+    expect(store.usageStats?.["anthropic:default"]?.lastFailureAt).toBe(day1);
+
+    // Failure-triggered write advances lastFailureAt monotonically even if the window is not extended.
+    await markProfileUsageCooldown({
+      store,
+      profileId: "anthropic:default",
+      until: day12Reset - 10_000,
+      reason: "rate-limit-burst",
+      now: day12 + 30_000,
+      recordFailureAt: true,
+    });
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBe(day12Reset);
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownStartedAt).toBe(day12);
+    expect(store.usageStats?.["anthropic:default"]?.lastFailureAt).toBe(day12 + 30_000);
+  });
+
+  it("clears usageCooldownStartedAt across expiry and explicit/reconcile clear helpers", async () => {
+    const now = Date.parse("2026-12-14T13:21:26Z");
+    const until = now + 60_000;
+
+    // 1. clearExpiredCooldowns
+    const s1 = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: until,
+        usageCooldownReason: "5h-limit",
+        usageCooldownStartedAt: now,
+      },
+    });
+    expect(clearExpiredCooldowns(s1, until + 1)).toBe(true);
+    expect(s1.usageStats?.["anthropic:default"]?.usageCooldownStartedAt).toBeUndefined();
+
+    // 2. clearProfileUsageCooldown
+    const s2 = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: until,
+        usageCooldownReason: "5h-limit",
+        usageCooldownStartedAt: now,
+      },
+    });
+    lockAppliesAgainst(s2);
+    await clearProfileUsageCooldown({ store: s2, profileId: "anthropic:default" });
+    expect(s2.usageStats?.["anthropic:default"]?.usageCooldownStartedAt).toBeUndefined();
+
+    // 3. clearProfileUsageAndRateLimitCooldowns
+    const s3 = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: until,
+        usageCooldownReason: "5h-limit",
+        usageCooldownStartedAt: now,
+        lastFailureAt: now,
+      },
+    });
+    lockAppliesAgainst(s3);
+    const cleared = await clearProfileUsageAndRateLimitCooldowns({
+      store: s3,
+      profileId: "anthropic:default",
+      now: now + 5_000,
+      observedAt: now + 5_000,
+    });
+    expect(cleared).toBe(true);
+    expect(s3.usageStats?.["anthropic:default"]?.usageCooldownStartedAt).toBeUndefined();
+
+    // 4. clearAuthProfileCooldown
+    const s4 = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: until,
+        usageCooldownReason: "5h-limit",
+        usageCooldownStartedAt: now,
+      },
+    });
+    lockAppliesAgainst(s4);
+    await clearAuthProfileCooldown({ store: s4, profileId: "anthropic:default" });
+    expect(s4.usageStats?.["anthropic:default"]?.usageCooldownStartedAt).toBeUndefined();
   });
 });
 
