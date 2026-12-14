@@ -514,22 +514,22 @@ export async function applySessionsPatchToStore(params: {
           });
           return invalid(`label already in use: ${parsed.label}${inTrash ? `. ${inTrash}` : ""}`);
         }
-        // Prevent cross-store label collisions: a jailed agent cannot claim a label
-        // held in any other agent store, and an unjailed agent cannot collide with
-        // another unjailed store (while ignoring jailed stores so a sandboxed agent
-        // cannot squat on an internal label).
-        const patchingAgentJailed = isAgentJailed(sessionAgentId);
-        const storeConfig = cfg.session?.store;
-        const otherStoreTargets =
-          storeConfig && !isStorePathTemplate(storeConfig)
-            ? []
-            : resolveAllAgentSessionStoreTargetsSync(cfg).filter((target) => target.storePath !== params.storePath);
-        if (otherStoreTargets.length > 0) {
-          const crossStoreHolders = findSessionEntriesByLabel(otherStoreTargets, parsed.label).filter(
-            (holder) => holder.sessionKey !== storeKey && (patchingAgentJailed || !isAgentJailed(holder.agentId)),
-          );
-          if (crossStoreHolders.length > 0) {
-            return invalid(`label already in use: ${parsed.label}`);
+        // Prevent cross-store label collisions from jailed agents: a jailed agent
+        // cannot claim a label already held in any other agent store. Unjailed
+        // agents keep per-store label uniqueness.
+        if (isAgentJailed(sessionAgentId)) {
+          const storeConfig = cfg.session?.store;
+          const otherStoreTargets =
+            storeConfig && !isStorePathTemplate(storeConfig)
+              ? []
+              : resolveAllAgentSessionStoreTargetsSync(cfg).filter((target) => target.storePath !== params.storePath);
+          if (otherStoreTargets.length > 0) {
+            const crossStoreHolders = findSessionEntriesByLabel(otherStoreTargets, parsed.label).filter(
+              (holder) => holder.sessionKey !== storeKey,
+            );
+            if (crossStoreHolders.length > 0) {
+              return invalid(`label already in use: ${parsed.label}`);
+            }
           }
         }
       } else {

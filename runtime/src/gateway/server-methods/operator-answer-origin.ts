@@ -11,7 +11,7 @@ import type { GatewayRequestHandlerOptions } from "./types.js";
  * (Live arc). Never a coding harness on its API key (`decision_answer`), any other app, a local runtime capability, or
  * a connection that only holds the shared gateway token's scopes (the CLI, a backend, a plugin process); never anything
  * the request's params say (`via`, `from`, which stay display-only). Every non-operator RPC caller carries an explicit
- * `"api"` origin so its answer never inherits the asking chat's last turn origin (T-4e8a2c6f1b93).
+ * `"api"` origin so its answer never inherits the asking chat's last turn origin.
  *
  * The stamp only names where the answer came from. The asking chat's own refusals stand: a session or job an outside
  * turn started keeps that origin before any stamp (`resolveTurnOrigin`), and a shared, hosted, sandboxed or harness

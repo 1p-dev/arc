@@ -116,19 +116,28 @@ function missingRequiredToolArgs(toolSchema: unknown, args: Record<string, unkno
   return required.filter((name): name is string => typeof name === "string" && args[name] === undefined);
 }
 
-function validateDoorToolSchema(tool: AnyAgentTool, args: Record<string, unknown>): string | null {
+function validateDoorToolSchema(
+  tool: AnyAgentTool,
+  args: Record<string, unknown>,
+): { ok: true; args: Record<string, unknown> } | { ok: false; message: string } {
   const schema = tool.parameters;
   if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
-    return null;
+    return { ok: true, args };
   }
   try {
-    validateToolArguments(
+    const validated = validateToolArguments(
       { name: tool.name, description: tool.description ?? "", parameters: schema as never },
       { type: "toolCall", id: "", name: tool.name, arguments: args },
     );
-    return null;
+    return {
+      ok: true,
+      args:
+        validated && typeof validated === "object" && !Array.isArray(validated)
+          ? (validated as Record<string, unknown>)
+          : args,
+    };
   } catch (err) {
-    return getErrorMessage(err) || "invalid tool arguments";
+    return { ok: false, message: getErrorMessage(err) || "invalid tool arguments" };
   }
 }
 
@@ -186,15 +195,17 @@ async function invokeInTurn(call: AgentToolDoorCall): Promise<AgentToolDoorOutco
         `${toolName}: missing required ${missingRequired.length === 1 ? "parameter" : "parameters"}: ${missingRequired.join(", ")}`,
       );
     }
+    let validatedArgs = toolArgs;
     if (call.strictSchemaValidation === true || call.turnOrigin?.origin === "api") {
-      const schemaError = validateDoorToolSchema(tool, toolArgs);
-      if (schemaError) {
-        return toolError(400, schemaError);
+      const schemaCheck = validateDoorToolSchema(tool, toolArgs);
+      if (!schemaCheck.ok) {
+        return toolError(400, schemaCheck.message);
       }
+      validatedArgs = schemaCheck.args;
     }
     const hookResult = await runBeforeToolCallHook({
       toolName,
-      params: toolArgs,
+      params: validatedArgs,
       toolCallId,
       ctx: {
         agentId,

@@ -265,4 +265,55 @@ describe("sandboxed agent session labels cannot collide with internal global lab
     });
     expect(mainPatch.ok).toBe(true);
   });
+
+  it("allows two unjailed agents to share a label across stores", async () => {
+    const jailCfg = configureWithJailedAgent();
+    seed("main", {
+      "agent:main:work": { sessionId: "s-main-work", updatedAt: 10, label: "shared-work" } as SessionEntry,
+    });
+    seed("codex", { "agent:codex:work": { sessionId: "s-codex-work", updatedAt: 11 } as SessionEntry });
+
+    const codexStorePath = path.join(stateDir, "agents", "codex", "sessions", "sessions.json");
+    const codexPatch = await applySessionsPatchToStore({
+      cfg: jailCfg,
+      store: { "agent:codex:work": { sessionId: "s-codex-work", updatedAt: 11 } as SessionEntry },
+      storeKey: "agent:codex:work",
+      storePath: codexStorePath,
+      patch: { key: "agent:codex:work", label: "shared-work" },
+    });
+    expect(codexPatch.ok).toBe(true);
+    if (codexPatch.ok) {
+      expect(codexPatch.entry.label).toBe("shared-work");
+    }
+  });
+
+  it("resolves a jailed helper by label when spawnedBy scopes the lookup", async () => {
+    const jailCfg = configureWithJailedAgent();
+    const requesterKey = "agent:jailbot:main";
+    const helperKey = "agent:jailbot:subagent:helper-1";
+    seed("jailbot", {
+      [requesterKey]: { sessionId: "s-jail-main", updatedAt: 10 } as SessionEntry,
+      [helperKey]: {
+        sessionId: "s-jail-helper",
+        updatedAt: 11,
+        label: "helper-one",
+        spawnedBy: requesterKey,
+      } as SessionEntry,
+    });
+
+    // Global unscoped lookup still excludes the jailed helper.
+    expect(await resolveSessionKeyFromResolveParams({ cfg: jailCfg, p: { label: "helper-one" } })).toMatchObject({
+      ok: false,
+    });
+    // Scoped by spawnedBy (as teammate_send does for sandboxed agents), the jailed helper resolves.
+    expect(
+      await resolveSessionKeyFromResolveParams({
+        cfg: jailCfg,
+        p: { label: "helper-one", spawnedBy: requesterKey },
+      }),
+    ).toEqual({
+      ok: true,
+      key: helperKey,
+    });
+  });
 });

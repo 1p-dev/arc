@@ -214,13 +214,16 @@ export async function resolveSessionKeyFromResolveParams(params: {
   }
 
   // Indexed on `$.label` (#727): this arm used to materialise the combined store
-  // to find at most two rows. When resolving globally without an explicit agentId,
-  // exclude sandboxed/jailed agents so their labels cannot collide with or hijack
-  // internal session label resolution.
+  // to find at most two rows. When resolving globally without an explicit agentId
+  // or spawnedBy scope, exclude sandboxed/jailed agents so their labels cannot
+  // collide with or hijack internal session label resolution.
   const targets = resolveGatewaySessionStoreTargets(cfg);
   const storePath = resolveReportedStorePath(cfg, targets);
   const rawLabelMatches = findSessionEntriesByLabel(targets, parsedLabel.label);
-  const labelMatches = p.agentId ? rawLabelMatches : rawLabelMatches.filter((match) => !isAgentJailed(match.agentId));
+  const hasScopedFilter = Boolean(p.agentId?.trim() || p.spawnedBy?.trim());
+  const labelMatches = hasScopedFilter
+    ? rawLabelMatches
+    : rawLabelMatches.filter((match) => !isAgentJailed(match.agentId));
   const store = buildCandidateStore(labelMatches);
   const list = listSessionsFromStore({
     cfg,

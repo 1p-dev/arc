@@ -498,7 +498,7 @@ describe("a harness session's report and the owner's turn", () => {
     expect(steerFrom(harnessSession).steered).toBe(true);
   });
 
-  it("leaves a key's harness joining the owner's turn while queuing a teammate's reply behind it (S5-27b)", () => {
+  it("leaves a key's harness joining the owner's turn while queuing a teammate's reply behind it", () => {
     setActiveEmbeddedRun("owner-run", heldRunHandle("operator", { ownerTurn: true }), "agent:main:main");
 
     // A key with the owner switch acts for the operator (`mcp.owner`), so it

@@ -33,6 +33,7 @@ import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
 import { registerCoreButtonPressHandler, type CoreButtonPress } from "../../plugins/interactive.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
+import { deriveSessionChatType } from "../../sessions/session-key-utils.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { claimCardChoiceInbound, registerCardChoiceHandlers } from "../../ui-cards/channels/press-entry.js";
 import { isConversationLocked } from "../flow-conversation-locks.js";
@@ -71,6 +72,14 @@ import {
 } from "./registry.js";
 import { markOperatorReplyRouted, operatorRequestClosedMark, relayOperatorReplyToChat } from "./request-entries.js";
 import { listUnverifiedOperatorChannelRows, readOperatorChannelConfig } from "./store.js";
+
+function isGroupOrChannelSessionKey(sessionKey: string | undefined): boolean {
+  if (!sessionKey) {
+    return false;
+  }
+  const chatType = deriveSessionChatType(sessionKey);
+  return chatType === "group" || chatType === "channel";
+}
 
 export function setupOperatorChannel(api: PlayerOnePluginApi): void {
   // -- sync config reader -------------------------------------------------
@@ -233,6 +242,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
         const replySessionKey =
           typeof ctx?.sessionKey === "string" && ctx.sessionKey.trim() ? ctx.sessionKey.trim() : undefined;
         const replyMessageId = typeof event.messageId === "string" ? event.messageId : undefined;
+        const isGroupInbound = event?.isGroup === true || isGroupOrChannelSessionKey(replySessionKey);
 
         // Prefer the channel's plain sender-written body when `content`
         // carries synthetic envelope headers (for example, an email whose
@@ -296,7 +306,8 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             conversationId: typeof event.conversationId === "string" ? event.conversationId : "",
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
-            isGroup: event?.isGroup === true,
+            isGroup: isGroupInbound,
+            sessionKey: replySessionKey,
           });
           return { handled: true };
         }
@@ -386,7 +397,7 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             const verifiedOperatorDm =
               channelCanAnswerOperator &&
               !senderUnverified &&
-              event?.isGroup !== true &&
+              !isGroupInbound &&
               Boolean(inboundConversationId) &&
               opIsConfiguredTarget({
                 channel,
@@ -786,6 +797,7 @@ async function answerOperatorChoice(params: {
   accountId: string | undefined;
   senderId: string | undefined;
   isGroup?: boolean;
+  sessionKey?: string;
 }): Promise<OperatorChoicePress> {
   const { api, channel, choice, conversationId, accountId } = params;
   if (!conversationId || !opIsConfiguredTarget({ channel, accountId, conversationId })) {
@@ -806,7 +818,8 @@ async function answerOperatorChoice(params: {
   if (option === undefined) {
     return { kind: "ignored" };
   }
-  const verifiedOperatorDm = channelCanAnswerAsOperator(channel) && params.isGroup === false;
+  const verifiedOperatorDm =
+    channelCanAnswerAsOperator(channel) && params.isGroup === false && !isGroupOrChannelSessionKey(params.sessionKey);
   const outcome = await opRespondToRequest({
     requestId: request.id,
     answer: option,

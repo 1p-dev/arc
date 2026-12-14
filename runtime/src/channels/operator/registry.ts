@@ -2352,7 +2352,7 @@ export type RespondParams = {
   answeredAsOperator?: true;
   /**
    * Explicit non-operator origin for answers that did not come over the operator's own connection
-   * (`operatorAnswerOrigin`, T-4e8a2c6f1b93). Never widens to `"operator"` without `answeredAsOperator: true`.
+   * (`operatorAnswerOrigin`). Never widens to `"operator"` without `answeredAsOperator: true`.
    */
   answerOrigin?: MessageOrigin;
 };

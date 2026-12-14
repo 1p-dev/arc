@@ -298,4 +298,46 @@ describe("invokeAgentDoorTool full JSON-schema validation for software callers",
     expect(outcome).toMatchObject({ ok: true });
     expect(execute).toHaveBeenCalledTimes(1);
   });
+
+  it("passes validated, coerced arguments to execute (numeric string and null where a string is wanted)", async () => {
+    const baseCall = {
+      cfg: {} as PlayerOneConfig,
+      tool: boundedTool as never,
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      turnOrigin: { origin: "api" as const, passedOn: false },
+      strictSchemaValidation: true,
+    };
+
+    const coercedNumber = await invokeAgentDoorTool({
+      ...baseCall,
+      toolCallId: "tc-coerce-num",
+      args: { message: "hello", limit: "25" },
+    });
+    expect(coercedNumber).toMatchObject({ ok: true });
+    expect(execute).toHaveBeenLastCalledWith("tc-coerce-num", expect.objectContaining({ message: "hello", limit: 25 }));
+    expect(typeof execute.mock.calls.at(-1)?.[1]?.limit).toBe("number");
+
+    const coercedNullString = await invokeAgentDoorTool({
+      ...baseCall,
+      toolCallId: "tc-coerce-null",
+      args: { message: "hello", reason: null },
+    });
+    expect(coercedNullString).toMatchObject({ ok: true });
+    expect(execute).toHaveBeenLastCalledWith(
+      "tc-coerce-null",
+      expect.objectContaining({ message: "hello", reason: "" }),
+    );
+    expect(typeof execute.mock.calls.at(-1)?.[1]?.reason).toBe("string");
+
+    // Required minLength: 1 string receiving null coerces to "" and is rejected before execute.
+    execute.mockClear();
+    const rejectedNullRequired = await invokeAgentDoorTool({
+      ...baseCall,
+      toolCallId: "tc-reject-null",
+      args: { message: null },
+    });
+    expect(rejectedNullRequired).toMatchObject({ ok: false, status: 400, error: { type: "tool_error" } });
+    expect(execute).not.toHaveBeenCalled();
+  });
 });

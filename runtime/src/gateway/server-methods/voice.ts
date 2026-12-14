@@ -462,7 +462,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         agentId: requestAgentId,
         sessionKey: requestedSessionKey,
         ...(isTelephonyCall
-          ? { telephonyTurn: true, senderIsOwner: preexistingCall.startedByOrigin === "operator" }
+          ? { telephonyTurn: true, senderIsOwner: preexistingCall.metadata?.ownerAuthority === true }
           : {}),
         agentVoice,
         connectedProviders: connected,

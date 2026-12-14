@@ -1,6 +1,6 @@
 /**
  * Tests for operator-answer origin stamping on inbound channel replies and
- * choice button presses (`setupOperatorChannel`, S5-76 / T-4e8a2c6f1b93).
+ * choice button presses (`setupOperatorChannel`).
  */
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
@@ -37,6 +37,7 @@ import {
   dispatchPluginInteractiveHandler,
 } from "../../plugins/interactive.js";
 import { OPERATOR_CHOICE_PREFIX } from "./choices.js";
+import { channelCanAnswerAsOperator } from "./inbound-authority.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -136,7 +137,7 @@ afterEach(() => {
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-describe("operator channel reply and button press origin stamping (S5-76)", () => {
+describe("operator channel reply and button press origin stamping", () => {
   it("stamps operator origin on a verified Telegram DM reply so the asking chat keeps inside follow-up", async () => {
     installChannel({
       channels: { telegram: [{ chat_id: "1001", account: "tg-main" }] },
@@ -367,6 +368,154 @@ describe("operator channel reply and button press origin stamping (S5-76)", () =
         metadata: { replyToMessageId: "<msg-email-2@example.com>" },
       },
       { channelId: "email" },
+    );
+    expect(getOperatorRequest(otherAsk.requestId)?.status).toBe("answered");
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].input.origin).toBe("contact");
+  });
+
+  it("refuses operator origin for group or channel session keys even when isGroup is omitted", async () => {
+    installChannel({
+      channels: {
+        googlechat: [{ address: "spaces/AAA" }],
+        twitch: [{ address: "chan-main" }],
+      },
+      routing: { normal: ["googlechat", "twitch"] },
+    });
+    let seq = 0;
+    setOperatorOutboundSender(async ({ channel, target }) => ({
+      ok: true,
+      messageId: `m-grp-${++seq}`,
+      conversationId: target.address ?? "",
+      accountId: channel,
+    }));
+
+    // Text reply arriving from a group session key with no isGroup flag must not stamp operator origin.
+    const textAsk = await askOperator({
+      question: "Approve from group?",
+      channels: ["googlechat"],
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    await inboundClaimHandler!(
+      {
+        channel: "googlechat",
+        conversationId: "spaces/AAA",
+        senderId: "users/123",
+        content: "Yes",
+        metadata: { replyToMessageId: "m-grp-1" },
+      },
+      { channelId: "googlechat", sessionKey: "agent:main:googlechat:group:spaces/AAA" },
+    );
+    expect(getOperatorRequest(textAsk.requestId)?.status).toBe("answered");
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].input.origin).toBe("contact");
+
+    // Inbound choice text arriving from a group session key with no isGroup flag must not stamp operator origin.
+    const choiceAsk = await askOperator({
+      question: "Pick option from group?",
+      options: ["Approve", "Reject"],
+      channels: ["googlechat"],
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    await inboundClaimHandler!(
+      {
+        channel: "googlechat",
+        conversationId: "spaces/AAA",
+        senderId: "users/123",
+        content: `${OPERATOR_CHOICE_PREFIX}:${choiceAsk.requestId}:0`,
+      },
+      { channelId: "googlechat", sessionKey: "agent:main:googlechat:group:spaces/AAA" },
+    );
+    expect(getOperatorRequest(choiceAsk.requestId)?.status).toBe("answered");
+    expect(delivered).toHaveLength(2);
+    expect(delivered[1].input.origin).toBe("contact");
+
+    // Channel session key with no isGroup flag must also stamp contact origin.
+    const channelAsk = await askOperator({
+      question: "Approve from channel?",
+      channels: ["twitch"],
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    await inboundClaimHandler!(
+      {
+        channel: "twitch",
+        conversationId: "chan-main",
+        senderId: "u-99",
+        content: "Yes",
+        metadata: { replyToMessageId: "m-grp-3" },
+      },
+      { channelId: "twitch", sessionKey: "agent:main:twitch:channel:chan-main" },
+    );
+    expect(getOperatorRequest(channelAsk.requestId)?.status).toBe("answered");
+    expect(delivered).toHaveLength(3);
+    expect(delivered[2].input.origin).toBe("contact");
+  });
+
+  it("never stamps operator origin for unauthenticated-sender channels such as IRC", async () => {
+    expect(channelCanAnswerAsOperator("irc")).toBe(false);
+    expect(channelCanAnswerAsOperator("internet-relay-chat")).toBe(false);
+    expect(channelCanAnswerAsOperator("telegram")).toBe(true);
+
+    installChannel({
+      channels: { irc: [{ address: "owner-nick" }] },
+      routing: { normal: ["irc"] },
+    });
+    let ircSeq = 0;
+    setOperatorOutboundSender(async () => ({
+      ok: true,
+      messageId: `irc-msg-${++ircSeq}`,
+      conversationId: "owner-nick",
+    }));
+
+    // Operator-addressed question on IRC cannot be answered as operator.
+    const opAsk = await askOperator({
+      question: "Confirm over IRC?",
+      channels: ["irc"],
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    recordOperatorRequestDelivery({
+      requestId: opAsk.requestId,
+      channel: "irc",
+      conversationId: "owner-nick",
+      messageId: "irc-msg-1",
+    });
+    await inboundClaimHandler!(
+      {
+        channel: "irc",
+        conversationId: "owner-nick",
+        senderId: "owner-nick!user@host",
+        content: "Yes",
+        isGroup: false,
+        metadata: { replyToMessageId: "irc-msg-1" },
+      },
+      { channelId: "irc", sessionKey: "agent:main:irc:direct:owner-nick" },
+    );
+    expect(getOperatorRequest(opAsk.requestId)?.status).toBe("pending");
+    expect(delivered).toHaveLength(0);
+
+    // Non-operator recipient item answered over IRC stamps outside contact origin, never operator.
+    const otherAsk = await askOperator({
+      question: "Confirm schedule?",
+      channels: ["irc"],
+      recipientContactId: "contact-bob",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    recordOperatorRequestDelivery({
+      requestId: otherAsk.requestId,
+      channel: "irc",
+      conversationId: "owner-nick",
+      messageId: "irc-msg-2",
+    });
+    await inboundClaimHandler!(
+      {
+        channel: "irc",
+        conversationId: "owner-nick",
+        senderId: "owner-nick!user@host",
+        content: "Confirmed",
+        isGroup: false,
+        metadata: { replyToMessageId: "irc-msg-2" },
+      },
+      { channelId: "irc", sessionKey: "agent:main:irc:direct:owner-nick" },
     );
     expect(getOperatorRequest(otherAsk.requestId)?.status).toBe("answered");
     expect(delivered).toHaveLength(1);

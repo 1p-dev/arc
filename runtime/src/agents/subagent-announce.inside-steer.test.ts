@@ -112,7 +112,7 @@ describe("a subagent announce into an inside running turn", () => {
     });
   }
 
-  it("queues a helper's operator-origin report behind a live owner turn (S5-27b)", async () => {
+  it("queues a helper's operator-origin report behind a live owner turn", async () => {
     const handle = runHandle(true);
     setActiveEmbeddedRun(SID, Object.assign(handle, { runId: "run-inside" }), REQUESTER, "builder");
     const release = holdRunTurnOrigin("run-inside", { origin: "operator", passedOn: false }, REQUESTER);

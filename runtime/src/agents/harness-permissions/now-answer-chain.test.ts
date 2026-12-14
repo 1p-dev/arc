@@ -257,7 +257,7 @@ describe("Live arc answer -> operator chat -> teammate send -> harness start", (
     expect(await harnessStart(OPS, ops.runId)).not.toBeNull();
   });
 
-  it("a non-operator answer never inherits an asking chat's inside lastTurnOrigin (T-4e8a2c6f1b93)", async () => {
+  it("a non-operator answer never inherits an asking chat's inside lastTurnOrigin", async () => {
     // Mai's last turn IS positively inside ("operator").
     store.rows.set(MAI, {
       sessionId: "s-mai",

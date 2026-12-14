@@ -92,7 +92,7 @@ export type OperatorChatBridge = {
        * The answer's explicit origin (`sessions/message-origin.ts`): `"operator"` when
        * answered over the operator's own connection (`answeredAsOperator`), or the
        * non-operator answerer's own outside origin (`"api"`, `"contact"`, etc.) so a
-       * non-operator answer never inherits the asking chat's last turn (T-4e8a2c6f1b93).
+       * non-operator answer never inherits the asking chat's last turn.
        */
       origin?: MessageOrigin;
     };
