@@ -146,7 +146,9 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
   });
 });
 
-describe("staged arc-private workflows under ops/ci-runner/arc-private-workflows/", () => {
+describe.skipIf(!existsSync(ARC_PRIVATE_WORKFLOWS))(
+  "staged arc-private workflows under ops/ci-runner/arc-private-workflows/",
+  () => {
   const expectedFiles = [
     "battery.yml",
     "checks.yml",

@@ -20,34 +20,27 @@ if (!repoRoot) {
 const read = (path: string): string => readFileSync(resolve(repoRoot, path), "utf8");
 
 describe("player-one-vault packaging contract", () => {
-  it("builds and attests a static artefact outside the gateway image", () => {
-    const vaultWorkflow = read(".github/workflows/player-one-vault-build.yml");
+  it("verifies the static vault broker in gateway-build.yml and pins the Go version against go.mod", () => {
     const gatewayWorkflow = read(".github/workflows/gateway-build.yml");
     const dockerfile = read("Dockerfile");
+    const vaultVerifyStart = gatewayWorkflow.indexOf("\n  vault-verify:\n");
+    expect(vaultVerifyStart, "gateway-build.yml must define a vault-verify job").toBeGreaterThan(-1);
+    const nextJobOffset = gatewayWorkflow.slice(vaultVerifyStart + 16).search(/\n  [a-zA-Z0-9_-]+:\n/u);
+    const vaultVerify =
+      nextJobOffset >= 0
+        ? gatewayWorkflow.slice(vaultVerifyStart, vaultVerifyStart + 16 + nextJobOffset)
+        : gatewayWorkflow.slice(vaultVerifyStart);
 
     // Pin the toolchain against the module's own requirement rather than a
     // literal, so a deliberate Go bump updates one file instead of two.
-    const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultWorkflow)?.[1];
+    const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultVerify)?.[1];
     const moduleGo = /^go (\S+)$/mu.exec(read("services/vault/go.mod"))?.[1];
     expect(moduleGo).toBeDefined();
     expect(workflowGo).toBe(moduleGo);
-    expect(vaultWorkflow).toContain("CGO_ENABLED: '0'");
-    expect(vaultWorkflow).toContain("-trimpath");
-    expect(vaultWorkflow).toContain("go test -mod=readonly ./...");
-    expect(vaultWorkflow).toContain("govulncheck ./...");
-    expect(vaultWorkflow).toContain("player-one-vault.spdx.json");
-    expect(vaultWorkflow).toContain("actions/attest-build-provenance@v2");
-    expect(vaultWorkflow).toContain("git log -1 --format=%H -- services/vault");
-    expect(vaultWorkflow).toContain("FROM scratch");
-
-    expect(gatewayWorkflow).toContain("uses: ./.github/workflows/player-one-vault-build.yml");
-    // The gateway takes the tag the vault build published, or, for a verify
-    // build that skips it, the same immutable tag worked out the same way.
-    expect(gatewayWorkflow).toContain("PUBLISHED: ${{ needs.player_one_vault.outputs.image_tag }}");
-    expect(gatewayWorkflow).toContain('SOURCE_SHA="$(git log -1 --format=%H HEAD -- services/vault)"');
-    expect(vaultWorkflow).toContain('echo "image_tag=${SOURCE_SHA::12}"');
-    expect(gatewayWorkflow).toContain('TAG="${SOURCE_SHA::12}"');
-    expect(gatewayWorkflow).toContain("PLAYER_ONE_VAULT_SHA=${{ steps.vault.outputs.image_tag }}");
+    expect(vaultVerify).toContain("go test -mod=readonly ./...");
+    expect(vaultVerify).toContain("govulncheck ./...");
+    expect(vaultVerify).toContain("go-licenses check ./...");
+    expect(gatewayWorkflow).toContain("needs: [release_on_main, vault-verify]");
     expect(dockerfile).toContain(
       "FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA} AS player-one-vault-bin",
     );

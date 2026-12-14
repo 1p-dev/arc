@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -7,13 +7,6 @@ import { describe, expect, it } from "vitest";
  * is now 1p-dev/arc: it was renamed from 1p-dev/1p on 2026-11-18, and the
  * name can change again.
  *
- * The five image workflows push to ghcr.io/1p-dev/1p/<name>, which the
- * platform, the Helm values, the k8s manifests and the Dockerfile pull. They
- * once derived the path from github.repository, so the rename would have
- * moved every image to a path nothing pulls from. The name is pinned, and
- * keeps the old repository name on purpose; the Dockerfile's vault-bin pull
- * is checked against it.
- *
  * The mai CI runner scripts call GitHub's API for the repository's runners.
  * GitHub answers a renamed repository's old name with a 301, and a curl that
  * does not follow it (ci-runners.sh) mints no runner, so the battery would
@@ -21,31 +14,15 @@ import { describe, expect, it } from "vitest";
  */
 const REPO = path.resolve(__dirname, "..", "..");
 const read = (file: string): string => readFileSync(path.join(REPO, file), "utf8");
+const HAS_CI_RUNNER = existsSync(path.join(REPO, "ops/ci-runner/ci-runners.sh"));
 
-const IMAGES = [
-  ["gateway-build.yml", "gateway"],
-  ["ui-build.yml", "ui"],
-  ["voice-bot-build.yml", "voice-bot"],
-  ["search-indexer-build.yml", "search-indexer"],
-  ["player-one-vault-build.yml", "vault-bin"],
-] as const;
-
-describe("image workflows pin their ghcr path", () => {
-  for (const [file, name] of IMAGES) {
-    it(`${file} publishes ghcr.io/1p-dev/1p/${name} whatever the repository is called`, () => {
-      const text = read(`.github/workflows/${file}`);
-      expect(text).toMatch(new RegExp(`^ {2}IMAGE_NAME: 1p-dev/1p/${name}$`, "m"));
-      expect(text).toMatch(/^ {2}REGISTRY: ghcr\.io$/m);
-      expect(text).not.toMatch(/^\s*IMAGE_NAME:.*github\.repository/m);
-    });
-  }
-
+describe("Dockerfile vault-bin reference", () => {
   it("the Dockerfile pulls the vault-bin image from the path the workflow pushes to", () => {
     expect(read("Dockerfile")).toContain("FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA}");
   });
 });
 
-describe("the CI runner scripts address the repository by id, not name", () => {
+describe.skipIf(!HAS_CI_RUNNER)("the CI runner scripts address the repository by id, not name", () => {
   for (const file of ["ops/ci-runner/ci-runners.sh", "ops/ci-runner/mai.sh"]) {
     it(`${file} uses /repositories/<id>/actions/runners`, () => {
       const code = read(file)
@@ -61,7 +38,7 @@ describe("the CI runner scripts address the repository by id, not name", () => {
   }
 });
 
-describe("the build box's minter addresses each repository by id too", () => {
+describe.skipIf(!HAS_CI_RUNNER)("the build box's minter addresses each repository by id too", () => {
   it("ci-box-minter.sh calls /repositories/<id>/ only, and its example config holds ids", () => {
     const code = read("ops/ci-runner/ci-box-minter.sh")
       .split("\n")

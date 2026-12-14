@@ -34,7 +34,7 @@ const SOURCES = [
   "services/search-indexer/package.json",
   "scripts/lane-worktree.sh",
   "scripts/test-all.sh",
-  ".github/workflows/checks.yml",
+  ".github/workflows/pr-check-public.yml",
 ];
 
 /** The preview binary, by either of the two names that reach it. */
