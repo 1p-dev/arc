@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
-import { resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
+import { resolveDoneProcessIdleMs, resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
 import { startArcHarnessBackend } from "../acp/harness-client/backend.js";
+import { reconcileStaleHarnessSeatsOnBoot } from "../acp/harness-seat.js";
 import { ArcHarnessRuntime } from "../acp/harness-client/runtime.js";
 import { deliverHarnessNudge } from "../acp/harness-nudge/deliver.js";
 import { createCachedConnectedReposReader } from "../acp/harness-nudge/engine.js";
@@ -2749,6 +2750,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         new ArcHarnessRuntime({
           computer: harnessComputerDeps(nodeRegistry),
           ownProcessIdleMs: resolveOwnProcessIdleMs(cfgAtStart),
+          doneProcessIdleMs: resolveDoneProcessIdleMs(cfgAtStart),
           // A turn a harness starts on its own is written in its chat (`harness-own-turn.ts`).
           ownTurns: (params) => recordHarnessOwnTurn(params),
           // Its own subagents are helper sessions of its chat (`harness-subagent-session.ts`).
@@ -2764,6 +2766,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           ),
         }),
       );
+  if (!minimalTestGateway) {
+    await reconcileStaleHarnessSeatsOnBoot();
+  }
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.

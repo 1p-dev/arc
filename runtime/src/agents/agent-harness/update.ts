@@ -62,6 +62,7 @@ const PATCH_FIELDS = [
   "effort",
   "mcpServers",
   "routingProfile",
+  "seat",
 ] as const;
 
 const refuse = (error: string, message: string): HarnessCreationRefusal => ({ ok: false, error, message });

@@ -7,6 +7,7 @@
 import crypto from "node:crypto";
 import { cancelSystemSessionInput, deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import type { LockNotice, LockRow } from "./types.js";
 
 export type LockServiceDeps = {
   now: () => number;
@@ -14,6 +15,9 @@ export type LockServiceDeps = {
   cancel?: typeof cancelSystemSessionInput;
   newId: () => string;
 };
+
+export type LockResourceChangeListener = (resource: string) => void;
+export type LockNoticeSuppressor = (row: LockRow, notice: LockNotice) => boolean;
 
 export type ServiceState = {
   deps: LockServiceDeps;
@@ -26,6 +30,10 @@ export type ServiceState = {
   retryAt?: number;
   /** After a tick that failed, the timer waits at least until this time. */
   backoffUntil?: number;
+  /** In-process listeners woken when a resource's active lock rows change. */
+  changeListeners: Set<LockResourceChangeListener>;
+  /** Predicates for runtime-managed locks whose user-facing system notice is handled in-process. */
+  noticeSuppressors: Set<LockNoticeSuppressor>;
 };
 
 const defaultDeps: LockServiceDeps = {
@@ -39,7 +47,56 @@ export const lockServiceState = resolveGlobalSingleton<ServiceState>(Symbol.for(
   deps: defaultDeps,
   started: false,
   delivering: Promise.resolve(),
+  changeListeners: new Set(),
+  noticeSuppressors: new Set(),
 }));
+
+/** Subscribe to in-process changes on lock resources (claim, release, break, timeout settlement). */
+export function subscribeLockResourceChange(listener: LockResourceChangeListener): () => void {
+  lockServiceState.changeListeners.add(listener);
+  return () => {
+    lockServiceState.changeListeners.delete(listener);
+  };
+}
+
+/** Notify in-process listeners that one or more lock resources changed. Never throws. */
+export function notifyLockResourceChanged(resources: readonly string[]): void {
+  if (resources.length === 0 || lockServiceState.changeListeners.size === 0) {
+    return;
+  }
+  const unique = new Set(resources);
+  for (const resource of unique) {
+    for (const listener of [...lockServiceState.changeListeners]) {
+      try {
+        listener(resource);
+      } catch {
+        // A failing listener never blocks lock settlement or other waiters.
+      }
+    }
+  }
+}
+
+/** Register a predicate that suppresses user-facing system notices for runtime-managed claims. */
+export function registerLockNoticeSuppressor(suppress: LockNoticeSuppressor): () => void {
+  lockServiceState.noticeSuppressors.add(suppress);
+  return () => {
+    lockServiceState.noticeSuppressors.delete(suppress);
+  };
+}
+
+/** Whether an in-process manager already handles this lock notice without a chat system turn. */
+export function isLockNoticeSuppressed(row: LockRow, notice: LockNotice): boolean {
+  for (const suppress of lockServiceState.noticeSuppressors) {
+    try {
+      if (suppress(row, notice)) {
+        return true;
+      }
+    } catch {
+      // Fail open so normal lock wakes are never silently lost.
+    }
+  }
+  return false;
+}
 
 /** Test seam: the clock, the delivery and the ids. Null restores the defaults. */
 export function setLockServiceDepsForTests(deps: Partial<LockServiceDeps> | null): void {

@@ -38,6 +38,22 @@ const STORED_ACCOUNTS: ReadonlySet<string> = new Set(["arc", "own"]);
 export const HARNESS_REACHES = ["folder", "computer"] as const;
 export type AgentHarnessReach = (typeof HARNESS_REACHES)[number];
 
+/** What happens when all seats on the configured machine seat resource are held. */
+export const HARNESS_SEAT_ON_FULL = ["queue", "refuse"] as const;
+export type HarnessSeatOnFull = (typeof HARNESS_SEAT_ON_FULL)[number];
+
+/** Shared machine-seat lock configuration held by each live process of this harness agent. */
+export type AgentHarnessSeat = {
+  /** Shared lock resource name, normalised as `readLockResource` does (e.g. `machine:my-pc-agy`). */
+  resource: string;
+  /** Maximum concurrent seats on `resource` (1..1000). */
+  seats: number;
+  /** Queue in FIFO order (default) or refuse starts immediately when full. */
+  onFull: HarnessSeatOnFull;
+  /** Optional queue wait cap in minutes (when `onFull === "queue"`). */
+  waitMinutes?: number;
+};
+
 export type AgentHarnessRow = {
   agentId: string;
   harness: HarnessId;
@@ -64,6 +80,8 @@ export type AgentHarnessRow = {
    * default, or a row written before it was recorded, which counts as no operator's choice.
    */
   modelSetBy: HarnessModelSetter | null;
+  /** Shared machine-seat lock held by each live session process of this agent, or null when unset. */
+  seat: AgentHarnessSeat | null;
 };
 
 export const HARNESS_MODEL_SETTERS = ["operator", "agent"] as const;
@@ -88,10 +106,11 @@ type Row = {
   effort: string | null;
   model_set_by: string | null;
   routing_profile: string | null;
+  seat_json: string | null;
 };
 
 const COLUMNS =
-  "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort, model_set_by, routing_profile";
+  "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort, model_set_by, routing_profile, seat_json";
 
 function isAccount(value: string): boolean {
   return STORED_ACCOUNTS.has(value);
@@ -108,6 +127,45 @@ function names(json: string): string[] {
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string" && !!item) : [];
   } catch {
     return [];
+  }
+}
+
+/** A stored machine-seat block; anything malformed reads as none so a bad row never blocks boot or reads. */
+function seatOf(json: string | null): AgentHarnessSeat | null {
+  if (!json) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(json) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    const resource = typeof parsed.resource === "string" ? parsed.resource.trim().toLowerCase() : "";
+    const seats = parsed.seats;
+    const onFull = parsed.onFull;
+    const waitMinutes = parsed.waitMinutes;
+    if (
+      !resource ||
+      typeof seats !== "number" ||
+      !Number.isInteger(seats) ||
+      seats < 1 ||
+      seats > 1_000 ||
+      (onFull !== "queue" && onFull !== "refuse")
+    ) {
+      return null;
+    }
+    const validWait =
+      typeof waitMinutes === "number" && Number.isFinite(waitMinutes) && waitMinutes > 0 && waitMinutes <= 24 * 60
+        ? waitMinutes
+        : undefined;
+    return {
+      resource,
+      seats,
+      onFull,
+      ...(validWait !== undefined ? { waitMinutes: validWait } : {}),
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -128,6 +186,7 @@ function rowOf(row: Row | undefined): AgentHarnessRow | undefined {
     modelSetBy: row.model ? modelSetter(row.model_set_by) : null,
     // A name that is no profile id reads as none: the harness's built-in profile.
     routingProfile: isRoutingProfileId(row.routing_profile) ? row.routing_profile : null,
+    seat: seatOf(row.seat_json),
   };
 }
 
@@ -190,7 +249,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
   await runPlayerOneDbWrite(() => {
     db.prepare(
       `INSERT INTO ${AGENT_HARNESS_TABLE} (${COLUMNS}, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(agent_id) DO UPDATE SET
          harness = excluded.harness,
          machine = excluded.machine,
@@ -203,6 +262,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
          effort = excluded.effort,
          model_set_by = excluded.model_set_by,
          routing_profile = excluded.routing_profile,
+         seat_json = excluded.seat_json,
          updated_at = excluded.updated_at`,
     ).run(
       key,
@@ -217,6 +277,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
       row.effort,
       row.model ? row.modelSetBy : null,
       row.routingProfile,
+      row.seat ? JSON.stringify(row.seat) : null,
       now,
       now,
     );
@@ -285,5 +346,6 @@ export function defaultAgentHarnessRow(agentId: string, harness: HarnessId): Age
     effort: null,
     modelSetBy: null,
     routingProfile: null,
+    seat: null,
   };
 }

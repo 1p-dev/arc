@@ -41,6 +41,7 @@ describe("the agent_harness schema", () => {
         "effort",
         "model_set_by",
         "routing_profile",
+        "seat_json",
       ]);
     } finally {
       db.close();

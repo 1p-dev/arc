@@ -362,6 +362,36 @@ export function revokeSessionNoticeEndpoints(
   return revoked;
 }
 
+/**
+ * Count active (unrevoked, unfired, unexpired) `session_notice` endpoints targeting `sessionKey`.
+ * Used to tell whether a session whose turn just ended is still waiting on an outstanding `run_notice`.
+ */
+export function countActiveSessionNoticeEndpoints(sessionKey: string, nowMs: number = Date.now()): number {
+  const wanted = sessionKey.trim().toLowerCase();
+  if (!wanted) {
+    return 0;
+  }
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT target FROM webhook_endpoints
+       WHERE kind = 'session_notice'
+         AND revokedAt IS NULL
+         AND fireCount = 0
+         AND (expiresAt IS NULL OR expiresAt > ?)`,
+    )
+    .all(...sqlParams(nowMs)) as Array<{ target: string }>;
+  let active = 0;
+  for (const row of rows) {
+    const parsed = safeJsonObject(row.target);
+    const targetKey = typeof parsed.sessionKey === "string" ? parsed.sessionKey.trim().toLowerCase() : "";
+    if (targetKey === wanted) {
+      active += 1;
+    }
+  }
+  return active;
+}
+
 export type ListEndpointsOptions = {
   includeRevoked?: boolean;
   kinds?: WebhookEndpointKind[];

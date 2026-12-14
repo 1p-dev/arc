@@ -29,6 +29,7 @@
 import { harnessDefinition, type HarnessId, harnessIdOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
+import { isLockRefusal, LOCK_LIMITS, readLockResource } from "../../locks/validate.js";
 import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
 import { harnessDefaultEffortRefusal } from "../harness-chat-model/chat-efforts.js";
@@ -49,7 +50,12 @@ import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessDefaultModelPinRefusal, harnessModelSetBy, spendHarnessDefaultModelPin } from "./default-model-gate.js";
 import { type ProfileChoiceDeps, routingProfileChoice } from "./profile-gate.js";
 import { type HarnessChangeScope, scopeAsked, scopeOf, settingsOf } from "./scope.js";
-import type { AgentHarnessRow } from "./store.js";
+import {
+  type AgentHarnessRow,
+  type AgentHarnessSeat,
+  HARNESS_SEAT_ON_FULL,
+  type HarnessSeatOnFull,
+} from "./store.js";
 
 /** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
 export type { HarnessCreator };
@@ -118,6 +124,7 @@ const KNOWN_FIELDS = new Set([
   "effort",
   "mcpServers",
   "routingProfile",
+  "seat",
 ]);
 
 /** The block's fields that say what the agent may change: `mayChange`, or the two columns it is stored as. */
@@ -203,6 +210,10 @@ export function parseHarnessBlock(
   if (isRefusal(routingProfile)) {
     return routingProfile;
   }
+  const seat = readSeatField(block.seat);
+  if (isRefusal(seat)) {
+    return seat;
+  }
   const mcpServers = readNames(
     block.mcpServers,
     MAX_SERVERS,
@@ -233,6 +244,7 @@ export function parseHarnessBlock(
       // Who set the default, from who makes the change, never from the block (the ruling of 22 Nov 2026).
       modelSetBy: harnessModelSetBy(ctx.creator, model, ctx.current),
       routingProfile,
+      seat,
     },
   };
 }
@@ -296,6 +308,69 @@ function readRoutingProfileField(
     );
   }
   return raw;
+}
+
+const SEAT_FIELDS = new Set(["resource", "seats", "onFull", "waitMinutes"]);
+
+/**
+ * Shared machine-seat lock held by each live session process of this agent: null clears it, or an object naming
+ * `resource` (validated as a lock resource), `seats` (1..1000), optional `onFull` ("queue" default, or "refuse") and
+ * optional `waitMinutes`.
+ */
+function readSeatField(raw: unknown): AgentHarnessSeat | null | HarnessCreationRefusal {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return refuse(
+      "invalid_harness",
+      "harness.seat is { resource, seats, onFull?, waitMinutes? } or null to clear the machine seat.",
+    );
+  }
+  const fields = raw as Record<string, unknown>;
+  const unknown = Object.keys(fields).find((key) => !SEAT_FIELDS.has(key));
+  if (unknown !== undefined) {
+    return refuse(
+      "invalid_harness",
+      `harness.seat takes ${[...SEAT_FIELDS].join(", ")}, not '${unknown.slice(0, 40)}'.`,
+    );
+  }
+  const resource = readLockResource(fields.resource);
+  if (isLockRefusal(resource)) {
+    return refuse("invalid_harness", `harness.seat.${resource.error}.`);
+  }
+  const seats = fields.seats;
+  if (typeof seats !== "number" || !Number.isInteger(seats) || seats < 1 || seats > LOCK_LIMITS.maxSeats) {
+    return refuse(
+      "invalid_harness",
+      `harness.seat.seats must be a whole number from 1 to ${LOCK_LIMITS.maxSeats}.`,
+    );
+  }
+  const onFullRaw = fields.onFull === undefined || fields.onFull === null ? "queue" : fields.onFull;
+  if (typeof onFullRaw !== "string" || !(HARNESS_SEAT_ON_FULL as readonly string[]).includes(onFullRaw)) {
+    return refuse("invalid_harness", `harness.seat.onFull must be ${HARNESS_SEAT_ON_FULL.join(" or ")}.`);
+  }
+  let waitMinutes: number | undefined;
+  if (fields.waitMinutes !== undefined && fields.waitMinutes !== null) {
+    if (
+      typeof fields.waitMinutes !== "number" ||
+      !Number.isFinite(fields.waitMinutes) ||
+      fields.waitMinutes <= 0 ||
+      fields.waitMinutes > LOCK_LIMITS.maxWaitMinutes
+    ) {
+      return refuse(
+        "invalid_harness",
+        `harness.seat.waitMinutes must be a number of minutes above 0 and at most ${LOCK_LIMITS.maxWaitMinutes}.`,
+      );
+    }
+    waitMinutes = fields.waitMinutes;
+  }
+  return {
+    resource,
+    seats,
+    onFull: onFullRaw as HarnessSeatOnFull,
+    ...(waitMinutes !== undefined ? { waitMinutes } : {}),
+  };
 }
 
 /** The longest machine name the block may give; the machines list's names are shorter. */

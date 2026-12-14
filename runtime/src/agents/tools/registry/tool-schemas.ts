@@ -859,6 +859,16 @@ const NEW_AGENT_HARNESS_PARAM = {
     models: { type: "array", items: { type: "string" } },
     effort: { type: "string" },
     mcpServers: { type: "array", items: { type: "string" } },
+    seat: {
+      type: ["object", "null"],
+      properties: {
+        resource: { type: "string" },
+        seats: { type: "integer", minimum: 1, maximum: 1000 },
+        onFull: { type: "string", enum: ["queue", "refuse"] },
+        waitMinutes: { type: "number" },
+      },
+      required: ["resource", "seats"],
+    },
   },
   required: ["name"],
 } as const;

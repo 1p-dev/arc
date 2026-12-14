@@ -77,6 +77,13 @@ export type GatewayAgentHarness = {
   routingProfile: string | null;
   /** Its harness's built-in routing profile, which `routingProfile: null` reads as. */
   builtInRoutingProfile: string;
+  /** Shared machine-seat lock held by each live session process, or null when unset. */
+  seat?: {
+    resource: string;
+    seats: number;
+    onFull: "queue" | "refuse";
+    waitMinutes?: number;
+  } | null;
   /**
    * True for a harness on the person's own sign-in on its computer (Antigravity CLI): Arc routes none of its models, so
    * it has no routing profile to show or choose (`readRoutingProfiles` lists none for it). Absent for every other.

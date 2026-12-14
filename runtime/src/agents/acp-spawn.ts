@@ -23,6 +23,7 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { chooseSessionHarnessModel } from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
+import type { HarnessSeatWaitInfo } from "../acp/harness-seat.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -122,6 +123,7 @@ export type SpawnAcpResult = {
   childSessionKey?: string;
   runId?: string;
   note?: string;
+  waiting?: HarnessSeatWaitInfo;
   error?: string;
 };
 
@@ -437,6 +439,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
+  let seatWait: HarnessSeatWaitInfo | undefined;
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
@@ -515,6 +518,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
+    seatWait = initializedSession.initialized.seatWait;
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);
   } catch (err) {
     await cleanupFailedAcpSpawn({
@@ -600,10 +604,12 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     parentRelay.dispose();
     startParentRelay(childRunId);
   }
+  const baseNote = seatWait ? `${seatWait.message}. ${ACP_SPAWN_SESSION_ACCEPTED_NOTE}` : ACP_SPAWN_SESSION_ACCEPTED_NOTE;
   return {
     status: "accepted",
     childSessionKey: sessionKey,
     runId: childRunId,
-    note: withModelNotice(ACP_SPAWN_SESSION_ACCEPTED_NOTE, modelNotice),
+    note: withModelNotice(baseNote, modelNotice),
+    ...(seatWait ? { waiting: seatWait } : {}),
   };
 }

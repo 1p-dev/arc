@@ -134,6 +134,10 @@ export type LiveSessionDeps = {
   reporting?: (harness: HarnessDefinition["id"]) => { reporting: boolean; connectors: boolean };
   /** Clock for idle tracking and process-ended notices; `Date.now` when absent. */
   now?: () => number;
+  /** Acquires or renews the session's configured machine seat right before spawning a process. */
+  acquireSeat?: (sessionKey: string) => Promise<void>;
+  /** Releases the session's configured machine seat when its process ends, closes, or exits. */
+  releaseSeat?: (sessionKey: string, why: string) => Promise<void>;
 };
 
 /** A turn's sink: what the session hears while a turn runs, and its mid-turn prompt steer when declared (`turn.ts`). */
@@ -205,8 +209,10 @@ export class HarnessLiveSession {
   private uses = 0;
   /** When it was last let go by a use, or made: how long it has been idle, for a reclaim or idle release. */
   private lastUsedAt: number;
+  /** When its last turn ended with no open wait, for fast done-session reaping (`acp.runtime.doneProcessIdleSeconds`). */
+  private doneIdleSince: number | undefined;
   /** Why and when Arc last ended its idle process between turns, until its next turn is told (`takeProcessEndedNotice`). */
-  private processEndedNotice: { at: number; reason: "reclaimed" | "idle" } | undefined;
+  private processEndedNotice: { at: number; reason: "reclaimed" | "idle" | "done" } | undefined;
 
   private constructor(
     readonly plan: HarnessSessionPlan,
@@ -359,6 +365,7 @@ export class HarnessLiveSession {
    */
   beginUse(): () => void {
     this.uses += 1;
+    this.doneIdleSince = undefined;
     let ended = false;
     return () => {
       if (ended) {
@@ -368,6 +375,36 @@ export class HarnessLiveSession {
       this.uses = Math.max(0, this.uses - 1);
       this.lastUsedAt = this.now();
     };
+  }
+
+  /** Marks an idle own-process session done (turn ended with no wait set) for fast process reaping. */
+  markDoneIdle(): boolean {
+    if (!this.opened || !harnessNeedsOwnProcess(this.plan.definition) || this.idleSince() === undefined) {
+      return false;
+    }
+    if (this.doneIdleSince === undefined) {
+      this.doneIdleSince = this.now();
+    }
+    return true;
+  }
+
+  /** Epoch ms since the session entered done-idle, or undefined when busy or not marked done. */
+  doneIdleAt(): number | undefined {
+    if (this.idleSince() === undefined) {
+      return undefined;
+    }
+    return this.doneIdleSince;
+  }
+
+  /** Ends a done own-process session's adapter process while keeping the session resumable. */
+  async releaseDone(): Promise<boolean> {
+    if (!this.opened || !harnessNeedsOwnProcess(this.plan.definition) || this.doneIdleAt() === undefined) {
+      return false;
+    }
+    this.doneIdleSince = undefined;
+    this.processEndedNotice = { at: this.now(), reason: "done" };
+    await this.endProcesses("done");
+    return true;
   }
 
   /**
@@ -447,6 +484,12 @@ export class HarnessLiveSession {
       );
     }
     const place = this.plan.computer ? ` on ${this.plan.computer.name}` : "";
+    if (ended.reason === "done") {
+      return (
+        `Arc: at ${at} Arc ended your process${place} after your last turn finished, and has resumed your ` +
+        "conversation in a new one. Any command you left running there has ended; start it again if you still need it."
+      );
+    }
     return (
       `Arc: at ${at} Arc ended your idle process${place}, and has resumed your conversation in a new one. ` +
       "Any command you left running there has ended; start it again if you still need it."
@@ -501,6 +544,7 @@ export class HarnessLiveSession {
   /** Points what the session hears during a turn at `sink`; undefined between turns. Arc's turn ends one of its own. */
   setSink(sink: TurnSink | undefined): void {
     if (sink) {
+      this.doneIdleSince = undefined;
       this.ownTurns.end("prompt");
       this.nudges?.jobStarted();
     }
@@ -559,10 +603,12 @@ export class HarnessLiveSession {
    * process, or its ACP session and its tagged processes on a shared one. Never throws.
    */
   async endProcesses(why: string): Promise<void> {
+    this.doneIdleSince = undefined;
     this.ownTurns.end("closed");
     this.subagents.closed();
     const opened = this.opened;
     if (!opened) {
+      await this.deps.releaseSeat?.(this.plan.sessionKey, why).catch(() => {});
       return;
     }
     const ownProcess = harnessNeedsOwnProcess(this.plan.definition);
@@ -584,8 +630,10 @@ export class HarnessLiveSession {
       log.warn(
         `evt=harness-session-end-failed session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why} error=${JSON.stringify(String(error))}`,
       );
+      await this.deps.releaseSeat?.(this.plan.sessionKey, why).catch(() => {});
       return;
     }
+    await this.deps.releaseSeat?.(this.plan.sessionKey, why).catch(() => {});
     log.info(
       `evt=harness-session-processes-ended session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why} tagged=${ended}`,
     );
@@ -593,6 +641,7 @@ export class HarnessLiveSession {
 
   /** Closes the session for good: its ACP session, and its own adapter process when it has one. */
   async close(): Promise<void> {
+    this.doneIdleSince = undefined;
     this.ownTurns.end("closed");
     this.subagents.closed();
     this.releaseOnClose();
@@ -608,11 +657,13 @@ export class HarnessLiveSession {
     }
     const opened = this.opened;
     if (!opened) {
+      await this.deps.releaseSeat?.(this.plan.sessionKey, "closed").catch(() => {});
       return;
     }
     if (harnessNeedsOwnProcess(this.plan.definition)) {
       this.detach(opened, { streamEnded: true });
       await opened.connection.stop();
+      await this.deps.releaseSeat?.(this.plan.sessionKey, "closed").catch(() => {});
       return;
     }
     if (opened.connection.alive && opened.connection.hasSessionCapability("close")) {
@@ -622,6 +673,7 @@ export class HarnessLiveSession {
       .stopTagged({ name: HARNESS_SESSION_TAG_ENV, value: harnessSessionTag(this.plan.sessionKey) })
       .catch(() => 0);
     this.detach(opened);
+    await this.deps.releaseSeat?.(this.plan.sessionKey, "closed").catch(() => {});
   }
 
   private requireConnection(): HarnessConnection {
@@ -830,12 +882,23 @@ export class HarnessLiveSession {
   }
 
   private async openOnConnectionNow(params: { resume: boolean }): Promise<void> {
+    this.doneIdleSince = undefined;
     const first = await this.prepare();
     const { definition } = this.plan;
     // A session that is not routed is given no login: no harness has one of its own (Frank, 22 Nov 2026). The
     // manager refuses such a start; one whose key ended after its start opens with none, and its turn is refused.
     await first.install?.();
-    const { prepared, connection } = await this.connectPrepared(first);
+    await this.deps.acquireSeat?.(this.plan.sessionKey);
+    let prepared: PreparedHarnessOpen;
+    let connection: HarnessConnection;
+    try {
+      ({ prepared, connection } = await this.connectPrepared(first));
+    } catch (error) {
+      if (!this.opened) {
+        await this.deps.releaseSeat?.(this.plan.sessionKey, "connect-failed").catch(() => {});
+      }
+      throw error;
+    }
     this.joinConnection(connection);
     const sessionParams = prepared.deliverFor(
       {
@@ -866,6 +929,9 @@ export class HarnessLiveSession {
       this.deps.release(connection, prepared.poolKey);
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
+      }
+      if (!this.opened) {
+        await this.deps.releaseSeat?.(this.plan.sessionKey, "open-failed").catch(() => {});
       }
       // The adapter's answer may quote what it was sent, the session's credential in a header among it.
       const scrub = (text: string) => withoutHarnessSessionSecrets(this.plan.sessionKey, text);
@@ -940,6 +1006,7 @@ export class HarnessLiveSession {
         } else if (!this.opening) {
           this.ownTurns.heard(update);
           if (this.ownTurns.running) {
+            this.doneIdleSince = undefined;
             this.lastUsedAt = this.now();
           }
         }
@@ -959,11 +1026,13 @@ export class HarnessLiveSession {
       },
       lost: (reason) => {
         this.lostReason = reason;
+        this.doneIdleSince = undefined;
         this.leaveConnection(connection, {
           streamEnded: harnessNeedsOwnProcess(this.plan.definition) || !connection.alive,
         });
         this.ownTurns.end("closed");
         this.subagents.closed();
+        void this.deps.releaseSeat?.(this.plan.sessionKey, "process-lost").catch(() => {});
         this.sink?.lost(reason);
       },
     };
