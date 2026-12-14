@@ -60,8 +60,8 @@ describe("unread-visible-text pure rules (T-1214)", () => {
       ["progress-note lines only (tool turn)", "[*] Checking the build log\n[*] Reading session-index.ts"],
       ["progress-note + NO_REPLY", "[*] Checked status\nNO_REPLY"],
       ["HTML comment only", "<!-- internal runtime hint -->"],
-      ["standalone oc marker line", "[[oc:tools-loaded]] {\"tools\":[\"read\"]}"],
-      ["synthetic event marker", "[[e:page-event]] {\"kind\":\"click\"}"],
+      ["standalone oc marker line", '[[oc:tools-loaded]] {"tools":["read"]}'],
+      ["synthetic event marker", '[[e:page-event]] {"kind":"click"}'],
       ["wrapped silent token", "[Team Chat Message]: NO_REPLY"],
     ];
     for (const [label, text] of invisibleCases) {
@@ -157,7 +157,10 @@ describe("unread-visible-text pure rules (T-1214)", () => {
         {
           role: "user",
           content: "Peer joined",
-          provenance: { kind: "remote_peer", remoteAuthor: { kind: "notice" } },
+          provenance: {
+            kind: "remote_peer",
+            remoteAuthor: { kind: "notice", displayName: "Peer", peerId: "peer-1" },
+          },
         },
         "remote_notice",
       ],
@@ -192,6 +195,7 @@ describe("unread-visible-text pure rules (T-1214)", () => {
       content: "Helper finished the check.",
       teamChat: {
         direction: "incoming",
+        deliveryMode: "wake",
         threadId: "t-1",
         fromAgentId: "helper",
         toAgentId: "main",
@@ -206,7 +210,10 @@ describe("unread-visible-text pure rules (T-1214)", () => {
     const remoteAgentMsg = {
       role: "user",
       content: "Harness report ready.",
-      provenance: { kind: "remote_peer", remoteAuthor: { kind: "agent", displayName: "Coder" } },
+      provenance: {
+        kind: "remote_peer",
+        remoteAuthor: { kind: "agent", displayName: "Coder", peerId: "mcp:ak_1" },
+      },
     };
 
     expect(isTeamChatDisplayMessage(assistantTeamChat)).toBe(true);
@@ -222,7 +229,12 @@ describe("unread-visible-text pure rules (T-1214)", () => {
         resolveTeamChatDisplay: () => "hide",
         hasReadingSurface: () => false,
       }),
-    ).toMatchObject({ hidden: true, visibleText: "", unread: undefined, hiddenReason: "team_chat_hidden" });
+    ).toMatchObject({
+      hidden: true,
+      visibleText: "",
+      unread: undefined,
+      hiddenReason: "team_chat_hidden",
+    });
     expect(
       evaluateVisibleIndexMessage({
         sessionKey: OP_CHAT,
@@ -230,7 +242,12 @@ describe("unread-visible-text pure rules (T-1214)", () => {
         resolveTeamChatDisplay: () => "hide",
         hasReadingSurface: () => false,
       }),
-    ).toMatchObject({ hidden: true, visibleText: "", unread: undefined, hiddenReason: "team_chat_hidden" });
+    ).toMatchObject({
+      hidden: true,
+      visibleText: "",
+      unread: undefined,
+      hiddenReason: "team_chat_hidden",
+    });
     expect(
       evaluateVisibleIndexMessage({
         sessionKey: OP_CHAT,
@@ -238,7 +255,12 @@ describe("unread-visible-text pure rules (T-1214)", () => {
         resolveTeamChatDisplay: () => "hide",
         hasReadingSurface: () => false,
       }),
-    ).toMatchObject({ hidden: true, visibleText: "", unread: undefined, hiddenReason: "team_chat_hidden" });
+    ).toMatchObject({
+      hidden: true,
+      visibleText: "",
+      unread: undefined,
+      hiddenReason: "team_chat_hidden",
+    });
 
     // compact and show: count only when the operator sees visible text and isn't watching.
     for (const mode of ["compact", "show"] as const) {
@@ -270,7 +292,12 @@ describe("unread-visible-text pure rules (T-1214)", () => {
           hasReadingSurface: () => false,
         }),
         `${mode} silent token`,
-      ).toMatchObject({ hidden: true, visibleText: "", unread: undefined, hiddenReason: "silent_token" });
+      ).toMatchObject({
+        hidden: true,
+        visibleText: "",
+        unread: undefined,
+        hiddenReason: "silent_token",
+      });
 
       // User-role team-chat record never sets unread, even in show/compact.
       expect(
@@ -281,18 +308,30 @@ describe("unread-visible-text pure rules (T-1214)", () => {
           hasReadingSurface: () => false,
         }),
         `${mode} user team-chat`,
-      ).toMatchObject({ hidden: false, visibleText: "Helper finished the check.", unread: undefined });
+      ).toMatchObject({
+        hidden: false,
+        visibleText: "Helper finished the check.",
+        unread: undefined,
+      });
     }
   });
 
   it("resolves effective team_chat_display with per-chat override and chat exemptions", () => {
     expect(effectiveTeamChatDisplayMode({ sessionKey: OP_CHAT, operatorDisplay: "hide" })).toBe("hide");
-    expect(effectiveTeamChatDisplayMode({ sessionKey: OP_CHAT, chatDisplay: "show", operatorDisplay: "hide" })).toBe(
-      "show",
-    );
-    expect(effectiveTeamChatDisplayMode({ sessionKey: OP_CHAT, chatDisplay: "hide", operatorDisplay: "show" })).toBe(
-      "hide",
-    );
+    expect(
+      effectiveTeamChatDisplayMode({
+        sessionKey: OP_CHAT,
+        chatDisplay: "show",
+        operatorDisplay: "hide",
+      }),
+    ).toBe("show");
+    expect(
+      effectiveTeamChatDisplayMode({
+        sessionKey: OP_CHAT,
+        chatDisplay: "hide",
+        operatorDisplay: "show",
+      }),
+    ).toBe("hide");
     // Exempt chats always show regardless of operator or chat setting.
     expect(
       effectiveTeamChatDisplayMode({

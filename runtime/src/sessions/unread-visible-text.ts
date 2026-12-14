@@ -7,7 +7,11 @@ import {
   stripSilentToken,
 } from "../auto-reply/tokens.js";
 import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
-import { DEFAULT_TEAM_CHAT_DISPLAY, isTeamChatDisplayMode, type TeamChatDisplayMode } from "../infra/team-chat-display.js";
+import {
+  DEFAULT_TEAM_CHAT_DISPLAY,
+  isTeamChatDisplayMode,
+  type TeamChatDisplayMode,
+} from "../infra/team-chat-display.js";
 import { findCodeRegions, isInsideCode } from "../shared/text/code-regions.js";
 import { stripProgressNoteLines } from "../shared/text/progress-notes.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
@@ -66,13 +70,7 @@ const SILENT_CONTROL_TOKEN_SET: ReadonlySet<string> = new Set(SILENT_CONTROL_TOK
 const A2A_ANNOUNCE_STEP_TEXT = "Agent-to-agent announce step.";
 
 /** Roles that carry tool plumbing rather than human-visible messages. */
-const TOOL_ROLES: ReadonlySet<string> = new Set([
-  "tool",
-  "toolresult",
-  "tool_result",
-  "toolcall",
-  "tool_call",
-]);
+const TOOL_ROLES: ReadonlySet<string> = new Set(["tool", "toolresult", "tool_result", "toolcall", "tool_call"]);
 
 /**
  * Runtime-injected synthetic markers (`[[oc:<kind>]]`, `[[e:<kind>]]`) except
@@ -296,10 +294,7 @@ export function isTeamChatDisplayMessage(message: unknown, rawText?: string): bo
  * - chats opened by another installation (`agent:<id>:a2a:<ctx>`);
  * - a coding harness's own chat (`mcp:` channel key or `startedBy` MCP harness).
  */
-export function isTeamChatDisplayExemptSession(params: {
-  sessionKey: string;
-  startedBy?: string;
-}): boolean {
+export function isTeamChatDisplayExemptSession(params: { sessionKey: string; startedBy?: string }): boolean {
   const key = params.sessionKey.trim();
   if (!key) {
     return false;
@@ -430,11 +425,7 @@ export function evaluateVisibleIndexMessage(params: VisibleIndexMessageInput): V
   if (provenance?.kind === "remote_peer" && provenance.remoteAuthor?.kind === "notice") {
     return hiddenDecision(role, rawText, "remote_notice");
   }
-  if (
-    normalizedRole === "user" &&
-    provenance?.kind === "inter_session" &&
-    rawText.trim() === A2A_ANNOUNCE_STEP_TEXT
-  ) {
+  if (normalizedRole === "user" && provenance?.kind === "inter_session" && rawText.trim() === A2A_ANNOUNCE_STEP_TEXT) {
     return hiddenDecision(role, rawText, "a2a_announce_nudge");
   }
   if (isSyntheticRuntimePreviewText(rawText)) {
@@ -482,5 +473,7 @@ function isSilentAfterMarkers(rawText: string): boolean {
       ),
     ),
   ).trim();
-  return stripped.length > 0 && (isSilentControlToken(stripped) || stripSilentToken(stripped, SILENT_REPLY_TOKEN) === "");
+  return (
+    stripped.length > 0 && (isSilentControlToken(stripped) || stripSilentToken(stripped, SILENT_REPLY_TOKEN) === "")
+  );
 }

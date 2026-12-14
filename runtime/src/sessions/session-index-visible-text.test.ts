@@ -19,6 +19,7 @@ const silentLogger = { warn: () => {} };
 
 const TEAM_CHAT_RECORD = {
   direction: "incoming" as const,
+  deliveryMode: "wake" as const,
   threadId: "thread-1",
   fromAgentId: "helper",
   toAgentId: "main",
@@ -63,7 +64,13 @@ describe("T-1214 visible-text unread and preview rules in session-index-message"
       // Silent tokens
       { role: "assistant", content: [{ type: "text", text: "NO_REPLY" }] },
       { role: "assistant", content: "  NO_REPLY\n" },
-      { role: "assistant", content: [{ type: "thinking", thinking: "nothing to add" }, { type: "text", text: "NO_REPLY" }] },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "nothing to add" },
+          { type: "text", text: "NO_REPLY" },
+        ],
+      },
       { role: "assistant", content: [{ type: "text", text: "SENTRY_OK" }] },
       { role: "assistant", content: [{ type: "text", text: "HEARTBEAT_OK" }] },
       { role: "assistant", content: [{ type: "text", text: "SENTRY_ACK" }] },
@@ -124,8 +131,18 @@ describe("T-1214 visible-text unread and preview rules in session-index-message"
     // Direct sessionIndexOnMessage calls follow the same rule.
     sessionIndexOnMessage({ sessionKey: chat, role: "assistant", text: "NO_REPLY", unread: true });
     sessionIndexOnMessage({ sessionKey: chat, role: "assistant", text: "SENTRY_OK", unread: true });
-    sessionIndexOnMessage({ sessionKey: chat, role: "assistant", text: "[*] Checking status", unread: true });
-    sessionIndexOnMessage({ sessionKey: chat, role: "assistant", text: "<think>Only thinking</think>", unread: true });
+    sessionIndexOnMessage({
+      sessionKey: chat,
+      role: "assistant",
+      text: "[*] Checking status",
+      unread: true,
+    });
+    sessionIndexOnMessage({
+      sessionKey: chat,
+      role: "assistant",
+      text: "<think>Only thinking</think>",
+      unread: true,
+    });
     expect(sessionIndexGet(chat)).toMatchObject({
       unread: true,
       unreadAgentCount: 1,
@@ -194,14 +211,22 @@ describe("T-1214 visible-text unread and preview rules in session-index-message"
       logger: silentLogger,
       source: "test",
     });
-    expect(sessionIndexGet(chat)).toMatchObject({ unread: true, unreadAgentCount: 1, lastText: "Seed reply" });
+    expect(sessionIndexGet(chat)).toMatchObject({
+      unread: true,
+      unreadAgentCount: 1,
+      lastText: "Seed reply",
+    });
 
     // 1. Operator setting = hide: neither assistant nor user team-chat records count or overwrite preview.
     setOperatorTeamChatDisplay("hide");
     indexTranscriptMessage({
       sessionKey: chat,
       agentId: "main",
-      message: { role: "assistant", content: "Hidden assistant team update", teamChat: TEAM_CHAT_RECORD },
+      message: {
+        role: "assistant",
+        content: "Hidden assistant team update",
+        teamChat: TEAM_CHAT_RECORD,
+      },
       logger: silentLogger,
       source: "test",
     });
@@ -227,12 +252,20 @@ describe("T-1214 visible-text unread and preview rules in session-index-message"
       logger: silentLogger,
       source: "test",
     });
-    expect(sessionIndexGet(chat)).toMatchObject({ unread: true, unreadAgentCount: 1, lastText: "Seed reply" });
+    expect(sessionIndexGet(chat)).toMatchObject({
+      unread: true,
+      unreadAgentCount: 1,
+      lastText: "Seed reply",
+    });
 
     indexTranscriptMessage({
       sessionKey: chat,
       agentId: "main",
-      message: { role: "assistant", content: "Visible compact team update", teamChat: TEAM_CHAT_RECORD },
+      message: {
+        role: "assistant",
+        content: "Visible compact team update",
+        teamChat: TEAM_CHAT_RECORD,
+      },
       logger: silentLogger,
       source: "test",
     });
@@ -248,7 +281,11 @@ describe("T-1214 visible-text unread and preview rules in session-index-message"
     indexTranscriptMessage({
       sessionKey: chat,
       agentId: "main",
-      message: { role: "assistant", content: "Per-chat hidden team update", teamChat: TEAM_CHAT_RECORD },
+      message: {
+        role: "assistant",
+        content: "Per-chat hidden team update",
+        teamChat: TEAM_CHAT_RECORD,
+      },
       logger: silentLogger,
       source: "test",
     });
@@ -263,7 +300,11 @@ describe("T-1214 visible-text unread and preview rules in session-index-message"
     indexTranscriptMessage({
       sessionKey: chat,
       agentId: "main",
-      message: { role: "assistant", content: "Visible show team update", teamChat: TEAM_CHAT_RECORD },
+      message: {
+        role: "assistant",
+        content: "Visible show team update",
+        teamChat: TEAM_CHAT_RECORD,
+      },
       logger: silentLogger,
       source: "test",
     });

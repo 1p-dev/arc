@@ -48,7 +48,12 @@ const OP_CHAT = "agent:main:aa:append-visible-text-1";
 let directory = "";
 let transcriptPath = "";
 
-async function appendMessage(params: { sessionKey?: string; role: "assistant" | "user"; message: string; displayText?: string }) {
+async function appendMessage(params: {
+  sessionKey?: string;
+  role: "assistant" | "user";
+  message: string;
+  displayText?: string;
+}) {
   const handler = chatAppendHandlers["chat.appendMessage"] as unknown as (opts: {
     params: Record<string, unknown>;
     context: { logGateway: typeof logGateway };

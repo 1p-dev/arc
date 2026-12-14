@@ -1,5 +1,9 @@
 import { peekOperatorTeamChatDisplay } from "../flowdown/runtime/operator-card.js";
-import { DEFAULT_TEAM_CHAT_DISPLAY, isTeamChatDisplayMode, type TeamChatDisplayMode } from "../infra/team-chat-display.js";
+import {
+  DEFAULT_TEAM_CHAT_DISPLAY,
+  isTeamChatDisplayMode,
+  type TeamChatDisplayMode,
+} from "../infra/team-chat-display.js";
 import { loadSessionMetaPoint } from "./session-files.js";
 import {
   effectiveTeamChatDisplayMode,
