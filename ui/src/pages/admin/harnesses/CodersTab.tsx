@@ -569,7 +569,7 @@ export function CodersTab({
                             </span>
                           </>
                         ) : (
-                          <NotAvailableYet title="Sign-in probe for paired machines has not landed yet" />
+                          <NotAvailableYet />
                         )}
                       </div>
                       <span className="tabular-nums text-muted-foreground">
@@ -691,10 +691,7 @@ export function CodersTab({
                               {coder.machineSignIn.email}
                             </span>
                           ) : (
-                            <NotAvailableYet
-                              className="block"
-                              title="Sign-in probe for paired machines has not landed yet"
-                            />
+                            <NotAvailableYet className="block" />
                           )}
                           <p
                             className={cn(
@@ -718,7 +715,7 @@ export function CodersTab({
                           ) : null}
                         </>
                       ) : (
-                        <NotAvailableYet title="Machine seat readout has not landed yet" />
+                        <NotAvailableYet />
                       )}
                     </div>
 

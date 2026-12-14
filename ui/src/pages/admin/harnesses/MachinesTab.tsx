@@ -192,10 +192,7 @@ export function MachinesTab({
         data-assist-surface="Admin › Harnesses › Machines"
       >
         <Notice role="status" tone="neutral" data-machines-fallback-notice>
-          <NoticeText>
-            Full machine list, optional seat limits, multi-store Antigravity sign-ins, and per-sign-in quota are not
-            available yet.
-          </NoticeText>
+          <NoticeText>Machine details, optional limits, and sign-ins are not available yet.</NoticeText>
         </Notice>
         {agyView ? (
           <HarnessMachinesSection
@@ -404,7 +401,7 @@ export function MachinesTab({
                               <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
                               {isoLabel}
                             </span>
-                            <span className="text-muted-foreground">No coders assigned · quota not probed</span>
+                            <span className="text-muted-foreground">No coders assigned · quota not checked</span>
                           </div>
                         </div>
                       );
@@ -470,8 +467,7 @@ export function MachinesTab({
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                           {!data.quotaSupported ? (
                             <span className="text-muted-foreground">
-                              <span className="font-medium text-foreground">Quota:</span>{" "}
-                              <NotAvailableYet title="Antigravity quota read has not landed yet" />
+                              <span className="font-medium text-foreground">Quota:</span> <NotAvailableYet />
                               {" · "}
                               {limitHitsText}
                             </span>
@@ -553,8 +549,7 @@ export function MachinesTab({
                 </div>
               ) : machine.kind === "sidekick" && !data.signInsSupported ? (
                 <div className="rounded-xl bg-background px-3.5 py-2 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">Antigravity sign-ins:</span>{" "}
-                  <NotAvailableYet title="Sidekick sign-in probe has not landed yet" />
+                  <span className="font-medium text-foreground">Antigravity sign-ins:</span> <NotAvailableYet />
                 </div>
               ) : null}
 

@@ -14,7 +14,7 @@ const QUOTA_REASON_LABELS: Record<QuotaReasonCode, string> = {
   unsupported_version: "needs agy 1.5.30+",
   not_installed: "agy not installed",
   offline: "machine offline",
-  command_failed: "probe failed",
+  command_failed: "could not check",
   not_read_yet: "not checked yet",
 };
 
