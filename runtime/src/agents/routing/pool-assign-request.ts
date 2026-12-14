@@ -15,9 +15,12 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
 import { getProject } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { PlacementStrategy } from "../auth-profiles/placer.js";
 import { emitRouteEvent } from "./events.js";
+import { isRoutingStorePoolsLost } from "./pool-fence-seen.js";
 import { finishOperatorPoolsWrite } from "./pool-operator-write.js";
 import {
+  type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   readAccountPool,
@@ -86,6 +89,53 @@ function assertLivePoolMatches(
   }
 }
 
+/**
+ * Persist a pool placement change in-process, used both by approved
+ * `pool-assign` confirm cards and by the `routing` tool's direct-operator-turn
+ * `set_pool_placement` path (T-1208). Preserves the lost-`routing.db` invariant
+ * by finishing through `finishOperatorPoolsWrite()` and never seeding legacy
+ * accounts into Default while `isRoutingStorePoolsLost()` is active.
+ */
+export function applyPoolPlacementChange(
+  params: { poolId: string; placement: PlacementStrategy | null },
+  deps: Pick<ApplyPoolAssignDeps, "readPool" | "writePool"> = {},
+): { ok: true; pool: AccountPool } | { ok: false; message: string } {
+  const readPool = deps.readPool ?? readAccountPool;
+  const existing =
+    readPool(params.poolId) ??
+    (params.poolId === DEFAULT_ACCOUNT_POOL_ID
+      ? isRoutingStorePoolsLost()
+        ? {
+            id: DEFAULT_ACCOUNT_POOL_ID,
+            name: DEFAULT_ACCOUNT_POOL_NAME,
+            isDefault: true,
+            accountOrder: [],
+            strategy: { kind: "inherit" as const },
+          }
+        : (seedDefaultAccountPoolFromLegacy().pool ?? {
+            id: DEFAULT_ACCOUNT_POOL_ID,
+            name: DEFAULT_ACCOUNT_POOL_NAME,
+            isDefault: true,
+            accountOrder: [],
+            strategy: { kind: "inherit" as const },
+          })
+      : undefined);
+  if (!existing) {
+    return { ok: false, message: `Account pool "${params.poolId}" does not exist.` };
+  }
+  const writePool = deps.writePool ?? writeAccountPool;
+  const nextPool: AccountPool = {
+    ...existing,
+    ...(params.placement ? { placement: params.placement } : { placement: undefined }),
+  };
+  const saved = writePool(nextPool) ?? nextPool;
+  if (!deps.writePool) {
+    finishOperatorPoolsWrite();
+  }
+  emitRouteEvent({ type: "route.table_updated" });
+  return { ok: true, pool: saved };
+}
+
 export async function applyPoolAssignRequest(
   change: PoolAssignRequestChange,
   deps: ApplyPoolAssignDeps = {},
@@ -94,32 +144,16 @@ export async function applyPoolAssignRequest(
   assertLivePoolMatches(change.poolId, change.poolName, readPool);
 
   if (change.targetKind === "placement") {
-    const existing =
-      readPool(change.poolId) ??
-      (change.poolId === DEFAULT_ACCOUNT_POOL_ID
-        ? (seedDefaultAccountPoolFromLegacy().pool ?? {
-            id: DEFAULT_ACCOUNT_POOL_ID,
-            name: DEFAULT_ACCOUNT_POOL_NAME,
-            isDefault: true,
-            accountOrder: [],
-            strategy: { kind: "inherit" as const },
-          })
-        : undefined);
-    if (!existing) {
+    const applied = applyPoolPlacementChange(
+      { poolId: change.poolId, placement: change.placement ?? null },
+      { readPool: deps.readPool, writePool: deps.writePool },
+    );
+    if (!applied.ok) {
       throw new PermissionRequestStaleError(
         `Nothing was changed: account pool ${change.poolName} (${change.poolId}) no longer exists.`,
         "pool-missing",
       );
     }
-    const writePool = deps.writePool ?? writeAccountPool;
-    writePool({
-      ...existing,
-      placement: change.placement ?? undefined,
-    });
-    if (!deps.writePool) {
-      finishOperatorPoolsWrite();
-    }
-    emitRouteEvent({ type: "route.table_updated" });
     log.info(
       `evt=pool-assign-approved targetKind=placement pool=${change.poolId} placement=${change.placement ?? "inherit"}`,
     );

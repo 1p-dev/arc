@@ -6,7 +6,7 @@ metadata:
     emoji: "\U0001F4CC"
     always: false
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): Force-loaded for every active agent (Frank, 2026-11-10: "a basic nano-skill ... REALLY simple"). Two sentences; the pins tool's own description carries the detail.
+# dev (not loaded -- frontmatter comment): Force-loaded for every active agent (keep it minimal). Two sentences; the pins tool's own description carries the detail.
 ---
 
 # Pins

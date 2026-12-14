@@ -70,9 +70,28 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { listProjects, updateProject } from "../../projects/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 const log = createSubsystemLogger("gateway/pools");
+
+const OWNER_ONLY_POOL_WRITE =
+  "Account pool changes are owner-only; non-owner callers cannot change which accounts pay.";
+
+function requireOwnerForPoolWrite(
+  client: Parameters<GatewayRequestHandler>[0]["client"],
+  respond: Parameters<GatewayRequestHandler>[0]["respond"],
+): boolean {
+  if (isOwnerOperatorCaller(client)) {
+    return true;
+  }
+  respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, OWNER_ONLY_POOL_WRITE, { details: { code: "owner_only" } }),
+  );
+  return false;
+}
 
 export type PoolListRow = AccountPool & {
   readyCount?: number;
@@ -274,7 +293,10 @@ const listPools: GatewayRequestHandler = ({ respond }) => {
   }
 };
 
-const createPool: GatewayRequestHandler = ({ params, respond }) => {
+const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
+  if (!requireOwnerForPoolWrite(client, respond)) {
+    return;
+  }
   try {
     const store = safeReadAuthStore();
     ensureDefaultPoolSeeded(store);
@@ -347,7 +369,10 @@ const createPool: GatewayRequestHandler = ({ params, respond }) => {
   }
 };
 
-const updatePool: GatewayRequestHandler = ({ params, respond }) => {
+const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
+  if (!requireOwnerForPoolWrite(client, respond)) {
+    return;
+  }
   let id: string;
   try {
     id = normalizeAccountPoolId(params.id);
@@ -452,7 +477,10 @@ const updatePool: GatewayRequestHandler = ({ params, respond }) => {
   }
 };
 
-const deletePool: GatewayRequestHandler = ({ params, respond }) => {
+const deletePool: GatewayRequestHandler = ({ params, respond, client }) => {
+  if (!requireOwnerForPoolWrite(client, respond)) {
+    return;
+  }
   let id: string;
   try {
     id = normalizeAccountPoolId(params.id);
@@ -512,7 +540,10 @@ const deletePool: GatewayRequestHandler = ({ params, respond }) => {
   }
 };
 
-const assignProjectPool: GatewayRequestHandler = ({ params, respond }) => {
+const assignProjectPool: GatewayRequestHandler = ({ params, respond, client }) => {
+  if (!requireOwnerForPoolWrite(client, respond)) {
+    return;
+  }
   const result = assignProjectAccountPools({
     projectId: params.projectId,
     ...("allowedPools" in params ? { allowedPools: params.allowedPools } : {}),
@@ -536,7 +567,10 @@ const assignProjectPool: GatewayRequestHandler = ({ params, respond }) => {
   respond(true, { ok: true }, undefined);
 };
 
-const assignAgentPool: GatewayRequestHandler = ({ params, respond }) => {
+const assignAgentPool: GatewayRequestHandler = ({ params, respond, client }) => {
+  if (!requireOwnerForPoolWrite(client, respond)) {
+    return;
+  }
   const agentId = typeof params.agentId === "string" ? params.agentId.trim() : "";
   if (!agentId) {
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "pools.assignAgent requires agentId."));
@@ -577,7 +611,10 @@ const assignAgentPool: GatewayRequestHandler = ({ params, respond }) => {
   }
 };
 
-const removeAccountFromPool: GatewayRequestHandler = ({ params, respond }) => {
+const removeAccountFromPool: GatewayRequestHandler = ({ params, respond, client }) => {
+  if (!requireOwnerForPoolWrite(client, respond)) {
+    return;
+  }
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
   let poolIds: string[];
   try {
@@ -642,7 +679,10 @@ function resolveAddTargetProviderId(rawProviderId: string): string | undefined {
 }
 
 /** The pool the next new account joins: set when a connect starts in the Add dialog (see `pool-membership.ts`). */
-const setAddTarget: GatewayRequestHandler = ({ params, respond }) => {
+const setAddTarget: GatewayRequestHandler = ({ params, respond, client }) => {
+  if (!requireOwnerForPoolWrite(client, respond)) {
+    return;
+  }
   try {
     if (params.poolId === null) {
       writeAccountAddTarget(null);

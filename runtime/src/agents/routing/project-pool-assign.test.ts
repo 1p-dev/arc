@@ -2,7 +2,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_SCOPE } from "../../gateway/method-scopes.js";
+import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
 import { poolsHandlers } from "../../gateway/server-methods/pools.js";
+import type { GatewayClient } from "../../gateway/server-methods/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject } from "../../projects/store.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
@@ -25,6 +28,14 @@ import { closeRoutingStore, setRoutingDbPathForTests } from "./store.js";
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: [ADMIN_SCOPE],
+    client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+  },
+} as unknown as GatewayClient;
+
 async function invokePools(method: keyof typeof poolsHandlers, params: Record<string, unknown>) {
   let result: { ok: boolean; payload?: unknown; error?: unknown } = { ok: false };
   await poolsHandlers[method]?.({
@@ -32,7 +43,7 @@ async function invokePools(method: keyof typeof poolsHandlers, params: Record<st
     respond: (ok, payload, error) => {
       result = { ok, payload, error };
     },
-    client: null,
+    client: OPERATOR_CLIENT,
     context: {} as never,
     req: { id: "1", method, params } as never,
     isWebchatConnect: () => false,

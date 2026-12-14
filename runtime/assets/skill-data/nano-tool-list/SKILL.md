@@ -6,7 +6,7 @@ metadata:
     emoji: "\U0001F9F0"
     always: false
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): Force-loaded for every active agent since the lean tool kernel (Frank, 2026-11-07). Keep it a short list of the basics that left the kernel; anything else is found by context_search.
+# dev (not loaded -- frontmatter comment): Force-loaded for every active agent since the lean tool kernel. Keep it a short list of the basics that left the kernel; anything else is found by context_search.
 ---
 
 # Tools to load

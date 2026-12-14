@@ -69,7 +69,9 @@ import { readA2aContextReplyPokeUrl } from "../../a2a/store/contexts.js";
 import { listA2aTasksForContext } from "../../a2a/store/tasks.js";
 import { watchForA2aLateReply } from "../../a2a/transport/late-reply-watch.js";
 import type { TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
-import type { AgentChatToolContext } from "./target.js";
+import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
+import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
+import { OUTSIDE_TEAM_CHAT_TARGET_REFUSAL, type AgentChatToolContext } from "./target.js";
 
 export type HostedPeerSendAnswer =
   | { kind: "local" }
@@ -115,7 +117,8 @@ function text(value: unknown): string {
 export function answerHostedPeerSend(params: {
   action: string;
   args: Record<string, unknown>;
-  context: Pick<AgentChatToolContext, "requesterSessionKey">;
+  context: Pick<AgentChatToolContext, "requesterSessionKey"> &
+    Partial<Pick<AgentChatToolContext, "senderOrigin" | "outsideTurn">>;
   deps?: HostedPeerSendDeps;
 }): HostedPeerSendAnswer {
   if (params.action !== "send") {
@@ -158,6 +161,18 @@ export function answerHostedPeerSend(params: {
   }
   if (choice.kind === "refused") {
     return choice;
+  }
+  // In a hosted chat, an operator turn or a reply on the remote peer's own
+  // turn (`origin === "remote"`) may cross back on the thread the remote agent
+  // opened here; other outside turns (api, hook, cron, contact) are refused (T-1209).
+  if (params.context.outsideTurn || params.context.senderOrigin?.origin === "api") {
+    const isOutsideSender = isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin });
+    if (isOutsideSender && params.context.senderOrigin?.origin === "api") {
+      return { kind: "refused", error: API_TURN_TEAM_CHAT_TREE_REFUSAL };
+    }
+    if (params.context.outsideTurn && isOutsideSender && params.context.senderOrigin?.origin !== "remote") {
+      return { kind: "refused", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL };
+    }
   }
   // TWO ADDRESSES IN ONE CALL IS REFUSED, as the remote arm refuses it: words
   // meant for a local session must not leave the instance on a guess.

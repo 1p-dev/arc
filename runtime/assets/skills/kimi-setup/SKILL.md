@@ -16,7 +16,7 @@ disable-model-invocation: true
 What is particular to Kimi Code:
 
 - **Its plan is a Kimi Code membership key**, which the person makes in the Kimi Code console and connects on Accounts (the Kimi Code provider), or gives you through a secret field for `providers` to connect (`provider-setup`). It joins Kimi Code's list by itself, and every session then runs through Arc. A Moonshot Open Platform key bills per use: it serves Kimi Code once the operator approves it for Kimi Code on a card, and only for a Moonshot model chosen for it.
-- **It runs only through Arc's endpoint,** on the accounts in its list: its own `/login` is not used, so never ask the person to sign it in (Frank, 22 Nov 2026: no harness keeps its own keys). A one-line `teammate` start is the test that it works.
+- **It runs only through Arc's endpoint,** on the accounts in its list: its own `/login` is not used, so never ask the person to sign it in (no harness keeps its own keys). A one-line `teammate` start is the test that it works.
 - Through Arc, Arc gives it a home of its own per provider (`KIMI_CODE_HOME`, inside the state folder, so its sessions persist) listing only the models the endpoint serves from that provider, the session's model as the default, so its subagents run on it too.
 - **It has the Player One MCP** through Arc's bridge, which gives Kimi its tools as the session opens (Kimi takes no tools that arrive later, so a tool it loads it calls with `tools_call`), so it reports with `manager_respond`, journals, searches with `context_search` and messages other agents with `teammate`, as its agent's tool policy allows (`acp-router`).
 - Headless, outside a harness agent: `kimi -p`. A shell install, where the CLI is wanted without setup (`toolbox`):

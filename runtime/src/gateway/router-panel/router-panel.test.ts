@@ -235,7 +235,7 @@ describe("router-panel signin store", () => {
 });
 
 describe("routers.panel.* RPCs & scopes", () => {
-  it("registers all six methods under ADMIN_SCOPE", () => {
+  it("registers all seven methods under ADMIN_SCOPE", () => {
     for (const method of [
       "routers.panel.status",
       "routers.panel.setManagementKey",
@@ -243,6 +243,7 @@ describe("routers.panel.* RPCs & scopes", () => {
       "routers.panel.signin",
       "routers.panel.nameAccounts",
       "routers.panel.sync",
+      "routers.panel.rotateClientKey",
     ]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe("operator.admin");
       expect(isAdminOnlyMethod(method), method).toBe(true);

@@ -24,7 +24,7 @@ import type { DevicePushStatus } from "../../push/service.js";
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
-import { revokeCompanionKeysForRemovedDevice } from "../device-companion-keys.js";
+import { revokeAuthSessionForRemovedDevice, revokeCompanionKeysForRemovedDevice } from "../device-companion-keys.js";
 import {
   ErrorCodes,
   errorShape,
@@ -226,6 +226,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
     // to hand itself a fresh connection under the old identity.
     for (const replacedDeviceId of approved.replaced) {
       const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(replacedDeviceId);
+      await revokeAuthSessionForRemovedDevice(replacedDeviceId);
       context.logGateway.info(
         `device pairing replaced device=${replacedDeviceId} by=${approved.device.deviceId} ` +
           `revoked=yes companionKeys=${companionKeysRemoved}`,
@@ -310,6 +311,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
       return;
     }
     const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(removed.deviceId);
+    await revokeAuthSessionForRemovedDevice(removed.deviceId);
     context.logGateway.info(
       `device pairing removed device=${removed.deviceId} revoked=${revokes ? "yes" : "no"} ` +
         `companionKeys=${companionKeysRemoved}`,
@@ -358,6 +360,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
       return;
     }
     const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(removed.deviceId);
+    await revokeAuthSessionForRemovedDevice(removed.deviceId);
     context.logGateway.info(
       `device pairing forgotten device=${removed.deviceId} revoked=no companionKeys=${companionKeysRemoved}`,
     );
@@ -393,6 +396,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
     });
     for (const deviceId of forgotten) {
       const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(deviceId);
+      await revokeAuthSessionForRemovedDevice(deviceId);
       context.logGateway.info(
         `device pairing forgotten device=${deviceId} reason=stale revoked=no companionKeys=${companionKeysRemoved}`,
       );
@@ -551,6 +555,7 @@ export const deviceHandlers: GatewayRequestHandlers = {
       return;
     }
     const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(deviceId);
+    await revokeAuthSessionForRemovedDevice(deviceId);
     context.logGateway.info(
       `device token revoked device=${deviceId} role=${entry.role} companionKeys=${companionKeysRemoved}`,
     );

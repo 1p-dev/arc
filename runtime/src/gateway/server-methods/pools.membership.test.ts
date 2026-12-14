@@ -6,7 +6,10 @@ import { readAccountAddTarget, writeAccountAddTarget } from "../../agents/routin
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore } from "../../agents/routing/store.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
+import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { poolsHandlers } from "./pools.js";
+import type { GatewayClient } from "./types.js";
 
 /**
  * D-1207 (Frank, 7 Dec 2026): no pool method leaves an account in no pool. Removing one from its last pool is a
@@ -36,6 +39,14 @@ type Result = {
   };
 };
 
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: [ADMIN_SCOPE],
+    client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+  },
+} as unknown as GatewayClient;
+
 async function invoke(method: keyof typeof poolsHandlers, params: Record<string, unknown> = {}): Promise<Result> {
   let result: Result = { ok: false };
   await poolsHandlers[method]?.({
@@ -43,7 +54,7 @@ async function invoke(method: keyof typeof poolsHandlers, params: Record<string,
     respond: (ok, payload, error) => {
       result = { ok, payload: payload as Record<string, unknown> | undefined, error: error as Result["error"] };
     },
-    client: null,
+    client: OPERATOR_CLIENT,
     context: {} as never,
     req: { id: "1", method, params } as never,
     isWebchatConnect: () => false,

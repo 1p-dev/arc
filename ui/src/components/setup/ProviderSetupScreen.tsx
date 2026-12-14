@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { reconnectProfileLabel } from "@/lib/reconnectProfileLabel";
-import { comparableAddress, isMaskedAddress, type AddressAlsoMoves } from "@/lib/routerAddress";
-import { parseRouterReplaceConfirmFacts, type RouterReplaceConfirmFacts } from "@/lib/routerReplaceConfirm";
+import { comparableAddress, isMaskedAddress, isSameRouterAddress, type AddressAlsoMoves } from "@/lib/routerAddress";
+import { parseRouterReplaceConfirmFacts, shortRouterAddress, type RouterReplaceConfirmFacts } from "@/lib/routerReplaceConfirm";
 import { AddressMoveConfirm } from "@/components/setup/AddressMoveConfirm";
+import { RouterReplaceConfirm } from "@/components/setup/RouterReplaceConfirm";
+import { rotateRouterPanelClientKey } from "@/gateway/routerPanelApi";
 import { Check, ChevronDown, ExternalLink, Eye, EyeOff, Loader2, X, Zap } from "lucide-react";
 import { ConnectAside } from "@/components/add-account/ConnectAside";
 import { CUSTOM_CHOICE_ID } from "@/components/add-account/catalogue";
@@ -93,6 +95,8 @@ interface Props {
   onBusyChange?: (busy: boolean) => void;
   /** Fingerprint acknowledging replacement of an existing CLIProxyAPI connection (T-1212). */
   acknowledgeReplace?: string;
+  /** Existing CLIProxyAPI connection facts when one is already connected (T-1212 PR 2). */
+  existingRouter?: RouterReplaceConfirmFacts;
   /** Called if `providers.connect` still requires a replace confirmation (for example after a race). */
   onReplaceRequired?: (facts: RouterReplaceConfirmFacts) => void;
 }
@@ -107,24 +111,27 @@ export interface ProviderConnected {
   signIn: boolean;
   /** Normalized router base URL returned by `providers.connect`, when present. */
   baseUrl?: string;
+  /** True when the save rotated an existing CLIProxyAPI client key in place on the same router address (T-1212). */
+  rotated?: boolean;
 }
 
 /** The account a connect's answer names, or nothing. */
 function connectedAccount(payload: unknown, signIn: boolean, fallbackBaseUrl?: string): ProviderConnected | undefined {
-  const rec = payload as { profileId?: unknown; baseUrl?: unknown } | undefined;
+  const rec = payload as { profileId?: unknown; baseUrl?: unknown; rotated?: unknown } | undefined;
   const profileId = rec?.profileId;
   const baseUrl =
     typeof rec?.baseUrl === "string" && rec.baseUrl.trim()
       ? rec.baseUrl.trim()
       : fallbackBaseUrl?.trim() || undefined;
   return typeof profileId === "string" && profileId.length > 0
-    ? { profileId, signIn, ...(baseUrl ? { baseUrl } : {}) }
+    ? { profileId, signIn, ...(baseUrl ? { baseUrl } : {}), ...(rec?.rotated === true ? { rotated: true } : {}) }
     : undefined;
 }
 
 type Phase =
   | "pending"
   | "enter-key"
+  | "confirm-replace"
   | "enter-token"
   | "oauth-flow"
   | "device-flow"
@@ -197,7 +204,7 @@ type DiscoverResult = {
  * provider's data terms are ticked, and every connect holds the uses that can
  * bill until the last step's Done (`holdBillingUses`).
  */
-export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onBack, initialProfileId, initialBaseUrl, addressAlsoMoves, notice, onBusyChange, acknowledgeReplace, onReplaceRequired }: Props) {
+export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onBack, initialProfileId, initialBaseUrl, addressAlsoMoves, notice, onBusyChange, acknowledgeReplace, existingRouter, onReplaceRequired }: Props) {
   const gw = useGateway();
   const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
   const projectGuard = useProjectActionGuard();
@@ -302,8 +309,9 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const onPlan = onPlanAnswer ?? selectedAccount?.planUnlessDeclined === true;
   const planSwitchId = useId();
   const [tokenValue, setTokenValue] = useState("");
-  const [showKey, setShowKey] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingReplaceFacts, setPendingReplaceFacts] = useState<RouterReplaceConfirmFacts | null>(null);
+  const [rotatingMinted, setRotatingMinted] = useState(false);
   const [oauthAuthUrl, setOauthAuthUrl] = useState<string | null>(null);
   const [oauthSessionId, setOauthSessionId] = useState<string | null>(null);
   const [oauthFlowType, setOauthFlowType] = useState<"redirect" | "code">("redirect");
@@ -311,6 +319,14 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const [deviceSignIn, setDeviceSignIn] = useState<DeviceSignIn | null>(null);
   // A sign-in card's token form, folded under "Use a token instead" until asked for.
   const [tokenFormOpen, setTokenFormOpen] = useState(false);
+  // Scope key reveal to the active provider, phase and token-fallback fold so switching cards,
+  // retrying after an error, or reopening the token form never mounts a fresh input as type="text".
+  const showKeyScope = `${initialProviderId}:${selected?.id ?? ""}:${phase}:${tokenFormOpen ? "1" : "0"}`;
+  const [shownKeyScope, setShownKeyScope] = useState<string | null>(null);
+  const showKey = shownKeyScope === showKeyScope;
+  useEffect(() => {
+    setShownKeyScope(null);
+  }, [showKeyScope]);
   const tokenFormId = useId();
   const [callbackUrl, setCallbackUrl] = useState("");
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);
@@ -400,9 +416,21 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
 
   const needsUserBaseUrl = Boolean(selected?.baseUrlField);
   const validUserBaseUrl = !needsUserBaseUrl || isValidRouterAddress(endpointBaseUrl);
+  const isCliProxyCard = Boolean(
+    selected && (selected.connect?.providerId ?? selected.id).trim().toLowerCase() === "cliproxy",
+  );
   // A new address sends the router's other accounts' keys to the new address and unlinks its management key: asked once, before Save.
   const [movesConfirmed, setMovesConfirmed] = useState(false);
-  const addressMasked = isMaskedAddress(initialBaseUrl);
+  const addressMasked = isMaskedAddress(initialBaseUrl) || isMaskedAddress(existingRouter?.existingBaseUrl);
+  const isSameExistingRouter = Boolean(
+    isCliProxyCard &&
+    existingRouter &&
+    !addressMasked &&
+    isSameRouterAddress(existingRouter.existingBaseUrl, endpointBaseUrl),
+  );
+  const canRotateMintedInline = Boolean(
+    isSameExistingRouter && existingRouter?.isMintedKey && existingRouter.managementKeyLinked,
+  );
   const addressMoves =
     needsUserBaseUrl &&
     addressAlsoMoves &&
@@ -415,7 +443,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     validUserBaseUrl &&
     apiKey.trim().length > 0 &&
     dataTermsSatisfied &&
-    (!addressMoves || movesConfirmed);
+    (!addressMoves || movesConfirmed) &&
+    !rotatingMinted;
   const canSaveToken = tokenValue.trim().length > 0 && dataTermsSatisfied; // secret-scan-ok: boolean form readiness flag
 
   const captureProviderCredential = useCallback(async (input: {
@@ -460,8 +489,8 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     void createVaultApi(gw, { projectId: capturedProjectId }).delete(staleRef).catch(() => {});
   }, [cpCredentialProjectId, cpCredentialRef, gw]);
 
-  // The card is opened once, on mount.
-  const autoSelectedRef = useRef(false);
+  // The card is opened once per initialProviderId.
+  const autoSelectedRef = useRef<string | null>(null);
   // The account the last connect or sign-in wrote, handed to onSuccess.
   const connectedRef = useRef<ProviderConnected | undefined>(undefined);
 
@@ -469,10 +498,19 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     setSelected(provider);
     setApiKey("");
     setEndpointBaseUrl(
-      (provider.baseUrlField && !isMaskedAddress(initialBaseUrl) ? initialBaseUrl : undefined) ?? provider.defaultBaseUrl ?? "",
+      (provider.baseUrlField && !isMaskedAddress(initialBaseUrl) ? initialBaseUrl : undefined) ??
+        (provider.baseUrlField &&
+        existingRouter?.existingBaseUrl &&
+        !isMaskedAddress(existingRouter.existingBaseUrl)
+          ? existingRouter.existingBaseUrl
+          : undefined) ??
+        provider.defaultBaseUrl ??
+        "",
     );
+    setPendingReplaceFacts(null);
     setOnPlan(undefined);
     setTokenValue("");
+    setShownKeyScope(null);
     setCallbackUrl("");
     setErrorMsg(null);
     setOauthAuthUrl(null);
@@ -504,8 +542,18 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   };
 
   // Capture API keys over the isolated HTTP backchannel, then link only the ref.
-  const handleSaveKey = useCallback(async () => {
+  const handleSaveKey = useCallback(async (confirmedFingerprint?: string) => {
     if (projectGuard.disabled || !projectId || !vault || !canSaveKey || !selected?.connect) return;
+    const effectiveAcknowledge = confirmedFingerprint ?? acknowledgeReplace;
+    // Different router address (or masked/missing stored address) when a CLIProxyAPI connection
+    // already exists: show the one-time replace confirm BEFORE capturing any key into the Vault
+    // so choosing Keep makes zero writes (T-1212 PR 2).
+    if (isCliProxyCard && existingRouter && !isSameExistingRouter && !effectiveAcknowledge) {
+      setPendingReplaceFacts(existingRouter);
+      setPhase("confirm-replace");
+      return;
+    }
+    setPendingReplaceFacts(null);
     setPhase("saving");
     connectedRef.current = undefined;
     setErrorMsg(null);
@@ -538,7 +586,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         projectId,
         ...(profileLabel ? { profileLabel } : {}),
         ...(selectedAccount?.accountPlan ? { accountPlan: onPlan } : {}),
-        ...(acknowledgeReplace ? { acknowledgeReplace } : {}),
+        ...(effectiveAcknowledge ? { acknowledgeReplace: effectiveAcknowledge } : {}),
         // Nothing the key can bill for is used until the last step of adding confirms it.
         holdBillingUses: true,
       });
@@ -550,10 +598,15 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
         const replaceFacts = parseRouterReplaceConfirmFacts(
           (connectRes.error?.details as Record<string, unknown> | undefined)?.routerReplaceConfirm,
         );
-        if (replaceFacts && onReplaceRequired) {
+        if (replaceFacts) {
           if (capturedRef && discardCapturedRef) await vault.delete(capturedRef).catch(() => {});
-          setPhase("enter-key");
-          onReplaceRequired(replaceFacts);
+          if (onReplaceRequired) {
+            setPhase("enter-key");
+            onReplaceRequired(replaceFacts);
+          } else {
+            setPendingReplaceFacts(replaceFacts);
+            setPhase("confirm-replace");
+          }
           return;
         }
         throw new Error(connectRes.error?.message ?? "Failed to connect provider");
@@ -568,7 +621,30 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [acknowledgeReplace, apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, gw, initialProfileId, onPlan, onReplaceRequired, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, selectedName, vault]);
+  }, [acknowledgeReplace, apiKey, canSaveKey, captureProviderCredential, endpointBaseUrl, existingRouter, gw, initialProfileId, isCliProxyCard, isSameExistingRouter, onPlan, onReplaceRequired, projectGuard.disabled, projectId, selected, selectedAccount?.accountPlan, selectedEndpoints, selectedName, vault]);
+
+  const handleRotateMintedKey = useCallback(async () => {
+    if (!existingRouter || rotatingMinted) return;
+    setRotatingMinted(true);
+    setPhase("saving");
+    connectedRef.current = undefined;
+    setErrorMsg(null);
+    try {
+      const res = await rotateRouterPanelClientKey(gw, existingRouter.provider);
+      connectedRef.current = {
+        profileId: res.profileId,
+        signIn: false,
+        ...(existingRouter.existingBaseUrl ? { baseUrl: existingRouter.existingBaseUrl } : {}),
+        rotated: true,
+      };
+      setPhase("restarting");
+    } catch (err) {
+      setPhase("error");
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRotatingMinted(false);
+    }
+  }, [existingRouter, gw, rotatingMinted]);
 
   // Save a custom provider connection and link only its captured vault ref.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0 && dataTermsConfirmed;
@@ -813,12 +889,15 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     setPhase("restarting");
   }, []);
 
-  // Open the card on mount. A generic card's id resolves once the connectable
-  // list has loaded; a card this build does not have goes back to the chooser.
+  // Open the card on mount or when initialProviderId changes. A generic card's id
+  // resolves once the connectable list has loaded; a card this build does not have
+  // goes back to the chooser.
   useEffect(() => {
-    if (autoSelectedRef.current) return;
+    if (autoSelectedRef.current === initialProviderId) return;
     if (initialProviderId === CUSTOM_CHOICE_ID) {
-      autoSelectedRef.current = true;
+      autoSelectedRef.current = initialProviderId;
+      setSelected(null);
+      setShownKeyScope(null);
       setPhase("custom-provider");
       return;
     }
@@ -826,10 +905,10 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
       allProviderDefs.find((p) => p.id === initialProviderId) ??
       (connectableLoaded ? fallbackProviderDefById(initialProviderId) : undefined);
     if (match) {
-      autoSelectedRef.current = true;
+      autoSelectedRef.current = initialProviderId;
       handleSelect(match);
     } else if (connectableLoaded) {
-      autoSelectedRef.current = true;
+      autoSelectedRef.current = initialProviderId;
       onBack?.();
     }
   }, [initialProviderId, allProviderDefs, connectableLoaded, connectable.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -876,6 +955,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   }, [callbackUrl, failSignIn, gw, initialProfileId, oauthSessionId]);
 
   const handleRetry = () => {
+    setShownKeyScope(null);
     if (selected?.auth === "paste-token") {
       setPhase("enter-token");
     } else if (selected?.auth === "browser-oauth") {
@@ -890,15 +970,28 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   };
 
   // Hand the result over once the connect is in and the caches flushed.
-  const restartingRef = useRef(false);
-  if (phase === "restarting" && !restartingRef.current) {
-    restartingRef.current = true;
-    setTimeout(() => {
-      onSuccess?.(connectedRef.current);
-      recheck();
-      restartingRef.current = false;
+  // Managed in a cleaned-up effect so closing the dialog on rotation (which re-renders during exit
+  // animation) never schedules an orphaned second timer that closes the next dialog opening (T-1212).
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
+  const recheckRef = useRef(recheck);
+  recheckRef.current = recheck;
+  const restartingFiredRef = useRef(false);
+  useEffect(() => {
+    if (phase !== "restarting") {
+      restartingFiredRef.current = false;
+      return;
+    }
+    if (restartingFiredRef.current) return;
+    const timer = window.setTimeout(() => {
+      restartingFiredRef.current = true;
+      onSuccessRef.current?.(connectedRef.current);
+      recheckRef.current();
     }, 1500);
-  }
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [phase]);
 
   const oauthProviderName =
     previewRow?.fromExtension && previewRow.extensionLabel && !(selected && isRowOwnConnectCard(selected, previewRow))
@@ -938,7 +1031,7 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const revealButton = (
     <button
       type="button"
-      onClick={() => setShowKey((v) => !v)}
+      onClick={() => setShownKeyScope((prev) => (prev === showKeyScope ? null : showKeyScope))}
       className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       aria-label={showKey ? "Hide" : "Show"}
       tabIndex={-1}
@@ -1194,6 +1287,24 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
     );
   } else if (phase === "assistant-setup" && selected) {
     form = <AssistantSetupForm />;
+  } else if (phase === "confirm-replace" && pendingReplaceFacts) {
+    form = (
+      <RouterReplaceConfirm
+        facts={pendingReplaceFacts}
+        onKeep={() => {
+          setPendingReplaceFacts(null);
+          setApiKey("");
+          if (onBack) {
+            onBack();
+          } else {
+            setPhase("enter-key");
+          }
+        }}
+        onReplace={() => {
+          void handleSaveKey(pendingReplaceFacts.fingerprint);
+        }}
+      />
+    );
   } else if (phase === "enter-key" && selected) {
     // The key's field, its help and its questions: the whole form for a key card, and the fallback under a sign-in.
     const deviceProviderLabel =
@@ -1246,6 +1357,44 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
             </div>
           </fieldset>
         )}
+
+        {isCliProxyCard && existingRouter && isSameExistingRouter ? (
+          <Notice tone="info" accent data-router-same-address-rotation>
+            <div className="space-y-2">
+              <NoticeText>
+                Connected to{" "}
+                <span className="font-mono text-xs text-foreground">
+                  {shortRouterAddress(existingRouter.existingBaseUrl) ?? existingRouter.existingBaseUrl}
+                </span>
+                . Saving a new key for this address rotates the client key in place and keeps your places, order, and
+                billing.
+              </NoticeText>
+              {canRotateMintedInline ? (
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={rotatingMinted}
+                    onClick={() => void handleRotateMintedKey()}
+                    data-router-rotate-minted-key
+                    className="h-8 text-xs [@media(pointer:coarse)]:min-h-10"
+                  >
+                    {rotatingMinted ? "Rotating…" : "Rotate Arc-managed key"}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </Notice>
+        ) : isCliProxyCard && existingRouter && !acknowledgeReplace ? (
+          <Notice tone="warning" accent data-router-different-address-note>
+            <NoticeText>
+              {existingRouter.existingBaseUrl
+                ? `Saving a different router address replaces the existing CLIProxyAPI connection at ${shortRouterAddress(existingRouter.existingBaseUrl) ?? existingRouter.existingBaseUrl}.`
+                : "Saving here replaces the existing CLIProxyAPI connection."}
+            </NoticeText>
+          </Notice>
+        ) : null}
 
         {selected.baseUrlField && (
           <Field
@@ -1555,13 +1704,16 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   }
 
   if (phase === "restarting") {
+    const isRotated = connectedRef.current?.rotated === true;
     return (
       <div className="flex min-h-40 flex-col items-center justify-center gap-3" role="status">
         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[hsl(var(--status-done)/0.12)] [corner-shape:round]">
           <Check className="h-5 w-5 text-[hsl(var(--status-done))]" aria-hidden="true" />
         </div>
-        <p className="text-sm font-medium text-foreground">Connected</p>
-        <p className="text-sm text-muted-foreground">Applying your changes&hellip;</p>
+        <p className="text-sm font-medium text-foreground">{isRotated ? "Key rotated" : "Connected"}</p>
+        <p className="text-sm text-muted-foreground">
+          {isRotated ? "Keeping places, order, and billing…" : "Applying your changes…"}
+        </p>
       </div>
     );
   }

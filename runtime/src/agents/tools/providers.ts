@@ -814,23 +814,28 @@ export function createProvidersTool(ctx?: {
                     connectWithKeyLinkConfirm({
                       ...keyLink,
                       request: (extra) =>
-                        client.request<{ profileId?: string; baseUrl?: string }>("providers.connect", {
-                          ...extra,
-                          ...replaceExtra,
-                          provider: {
-                            id: knownId,
-                            type: knownId,
-                            ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
-                            ...(allowsUserBaseUrl ? { api: "openai-completions", discovery: true } : {}),
+                        client.request<{ profileId?: string; baseUrl?: string; rotated?: boolean }>(
+                          "providers.connect",
+                          {
+                            ...(keyLinkCtx.sessionKey ? { requestedFrom: keyLinkCtx.sessionKey } : {}),
+                            ...(keyLinkCtx.runId ? { requestedRunId: keyLinkCtx.runId } : {}),
+                            ...extra,
+                            ...replaceExtra,
+                            provider: {
+                              id: knownId,
+                              type: knownId,
+                              ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+                              ...(allowsUserBaseUrl ? { api: "openai-completions", discovery: true } : {}),
+                            },
+                            credentialRef: parsedCredentialRef.ref,
+                            ...(label ? { profileLabel: label } : {}),
+                            ...(projectId ? { projectId } : {}),
+                            ...(requestedBy ? { requestedBy } : {}),
+                            // Every use that can bill stays off until the operator confirms the last step of adding it. The
+                            // runtime holds an agent's connect whatever it asks; this says so in the call too.
+                            holdBillingUses: true,
                           },
-                          credentialRef: parsedCredentialRef.ref,
-                          ...(label ? { profileLabel: label } : {}),
-                          ...(projectId ? { projectId } : {}),
-                          ...(requestedBy ? { requestedBy } : {}),
-                          // Every use that can bill stays off until the operator confirms the last step of adding it. The
-                          // runtime holds an agent's connect whatever it asks; this says so in the call too.
-                          holdBillingUses: true,
-                        }),
+                        ),
                     }),
                 });
                 // Flush so the new provider's models surface in the catalogue +
@@ -839,19 +844,31 @@ export function createProvidersTool(ctx?: {
                 // only appears after a manual cache flush.
                 await client.request("models.flushCaches", {}).catch(() => {});
                 const profileId = r?.profileId ?? `${knownId}:${label || "default"}`;
-                return { profileId, baseUrl: r?.baseUrl, usedFor: await readUsedFor(client, profileId) };
+                return {
+                  profileId,
+                  baseUrl: r?.baseUrl,
+                  rotated: r?.rotated === true,
+                  usedFor: await readUsedFor(client, profileId),
+                };
               });
               const connectedBaseUrl = res.baseUrl ?? resolvedBaseUrl;
               const multiAccountNote =
                 knownId === "cliproxy"
                   ? "This install keeps one CLIProxyAPI connection."
                   : "Link another Vault key with a different label to add a second account.";
+              const statusPrefix =
+                res.rotated === true
+                  ? `Rotated client key in place${connectedBaseUrl ? ` (${connectedBaseUrl})` : ""} (caches flushed, keeping places, order, and billing intact).`
+                  : allowsUserBaseUrl
+                    ? `Connected${connectedBaseUrl ? ` (${connectedBaseUrl})` : ""} (caches flushed). Models are discovered live from the router.`
+                    : "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue.";
               return ok({
                 provider: knownId,
                 profile: res.profileId,
+                ...(res.rotated ? { rotated: true } : {}),
                 ...(connectedBaseUrl ? { baseUrl: connectedBaseUrl } : {}),
                 ...(res.usedFor ? { usedFor: res.usedFor.rows, stepOpen: res.usedFor.stepOpen } : {}),
-                note: `${allowsUserBaseUrl ? `Connected${connectedBaseUrl ? ` (${connectedBaseUrl})` : ""} (caches flushed). Models are discovered live from the router.` : "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue."} ${connectedUsesNote(res.usedFor)} ${multiAccountNote}`,
+                note: `${statusPrefix} ${connectedUsesNote(res.usedFor)} ${multiAccountNote}`,
               });
             }
 
@@ -892,6 +909,8 @@ export function createProvidersTool(ctx?: {
                     ...keyLink,
                     request: (extra) =>
                       client.request<{ profileId?: string }>("providers.connect", {
+                        ...(keyLinkCtx.sessionKey ? { requestedFrom: keyLinkCtx.sessionKey } : {}),
+                        ...(keyLinkCtx.runId ? { requestedRunId: keyLinkCtx.runId } : {}),
                         ...extra,
                         ...replaceExtra,
                         provider: {

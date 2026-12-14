@@ -96,7 +96,8 @@ export function deriveInboundMessageHookContext(
     channelId === "email"
       ? (ctx.From ?? ctx.OriginatingTo ?? ctx.To ?? undefined)
       : (ctx.OriginatingTo ?? ctx.To ?? ctx.From ?? undefined);
-  const isGroup = Boolean(ctx.GroupSubject || ctx.GroupChannel);
+  const chatType = ctx.ChatType?.trim().toLowerCase();
+  const isGroup = Boolean(ctx.GroupSubject || ctx.GroupChannel || chatType === "group" || chatType === "channel");
   return {
     from: ctx.From ?? "",
     to: ctx.To,

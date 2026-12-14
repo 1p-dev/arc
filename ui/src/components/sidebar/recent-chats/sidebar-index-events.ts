@@ -36,6 +36,7 @@ export type SidebarIndexEventVerdict =
  *  chats are listed. */
 const ROW_ACTIONS: ReadonlySet<string> = new Set([
   "message",
+  "operator_message",
   "append_message",
   "message_delete",
   "message_redact",
@@ -48,6 +49,8 @@ export interface SidebarIndexEventContext {
   filterAgentId: string | null | undefined;
   /** The kinds the view asks for; none for every kind. */
   kinds: readonly string[] | undefined;
+  /** True when the view is "My chats" (participated by the current operator). */
+  participated?: boolean;
   /** Whether the view holds this chat (Recent, Pinned or a folder page). */
   isLoaded: (sessionKey: string) => boolean;
   /** Whether a list read since the last structural change showed this chat is
@@ -88,6 +91,17 @@ export function sidebarIndexEventVerdict(
 
   const agentId = agentOf(event, sessionKey);
   if (ctx.filterAgentId && agentId && agentId !== ctx.filterAgentId) return { kind: "ignore" };
+  if (action === "operator_message") {
+    if (!ctx.participated) return { kind: "ignore" };
+    if (!isSidebarAgentVisible(sessionKey, agentId)) return { kind: "ignore" };
+    return ctx.isLoaded(sessionKey) ? { kind: "patch-row", sessionKey } : { kind: "maybe-new", sessionKey };
+  }
+  if (ctx.participated) {
+    if (!isSidebarAgentVisible(sessionKey, agentId)) return { kind: "ignore" };
+    // In My chats, an agent reply in an already-loaded chat patches unread/preview in place;
+    // background activity in chats the operator hasn't written in never triggers a list refetch.
+    return ctx.isLoaded(sessionKey) ? { kind: "patch-row", sessionKey } : { kind: "ignore" };
+  }
   const kinds = ctx.kinds ?? [];
   const visible =
     kinds.length > 0

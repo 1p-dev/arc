@@ -574,10 +574,16 @@ export function resolveCommandAuthorization(params: {
     // Fall back to existing behavior
     isAuthorizedSender = commandAuthorized && isOwnerForCommands;
   }
-  // An Arc app or any non-external_user turn (inter_session, internal_system,
-  // remote_peer, cron/exec/heartbeat) is never a command's sender, a wildcard
-  // `commands.allowFrom` included (T-1205).
-  if (isNonUserReplyTurn(ctx)) {
+  // An Arc app, a card press (`UiResponse`), or any non-external_user turn
+  // (inter_session, internal_system, remote_peer, cron/exec/heartbeat) is never
+  // a command's sender, a wildcard `commands.allowFrom` included (T-1205).
+  // On the internal webchat channel, an explicit `commandAuthorized: false`
+  // from ingress is likewise binding (there is no channel allowFrom to override).
+  if (
+    isNonUserReplyTurn(ctx) ||
+    ctx.UiResponse !== undefined ||
+    (!commandAuthorized && isInternalMessageChannel(ctx.Provider))
+  ) {
     isAuthorizedSender = false;
   }
 

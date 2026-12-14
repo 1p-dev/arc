@@ -276,5 +276,6 @@ export const PROGRAM_ICON_NAMES: readonly string[] = [
 export function describeProgram(program: string): ProgramDescription {
   const name = programNameOf(program);
   const icon = PROGRAM_ICON_GROUPS.find((group) => group.names.includes(name))?.icon ?? DEFAULT_PROGRAM_ICON;
-  return { name, label: PROGRAM_LABELS[name] ?? name, icon };
+  const label = Object.hasOwn(PROGRAM_LABELS, name) ? PROGRAM_LABELS[name] : name;
+  return { name, label, icon };
 }

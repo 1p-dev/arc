@@ -28,6 +28,7 @@ const viewport = vi.hoisted(() => ({ phone: false }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.phone }));
 
 import { accessibleText } from "./accessible-name";
+import { readSidebarProjectScope, writeSidebarProjectScope } from "@/lib/sidebar-project-scope";
 import { ProjectSelector } from "@/components/ProjectSelector";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
@@ -216,9 +217,11 @@ describe("ProjectSelector", () => {
     expect(globe).toHaveAttribute("aria-hidden", "true");
     expect(globe).toHaveClass("text-destructive");
     expect(globe).not.toHaveClass("text-brand-icon");
+    writeSidebarProjectScope("project");
     fireEvent.click(allProjectsOption);
 
     expect(state.value.setAllProjects).toHaveBeenCalledWith(true);
+    expect(readSidebarProjectScope()).toBe("all");
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/chat/agent/main/session-1",
     );
@@ -291,9 +294,11 @@ describe("ProjectSelector", () => {
     expect(
       await screen.findByRole("option", { name: "All projects" }),
     ).toBeInTheDocument();
+    writeSidebarProjectScope("all");
     fireEvent.click(screen.getByRole("option", { name: "Client Launch" }));
 
     expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(project.id);
+    expect(readSidebarProjectScope()).toBe("project");
   });
 
   it("on a phone, dismisses the picker as an outside press, with no scrim (private-repo/1p/plans/ui-shell/, B20)", async () => {

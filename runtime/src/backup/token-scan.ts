@@ -50,10 +50,9 @@
 //
 // The scan's view also adds shapes the logs' dictionary does not hold
 // (`SCAN_ONLY_TOKEN_SPECS`): GitHub OAuth, user and app tokens, Google OAuth
-// access and refresh tokens, Stripe live keys, Hugging Face and GitLab tokens,
-// age identities, and Slack and Discord webhook URLs, whose path is the
-// credential. A bare run of hex (a git commit) is never a shape: every shape
-// needs its prefix.
+// access tokens, Hugging Face tokens, age identities, and Slack and Discord
+// webhook URLs, whose path is the credential. A bare run of hex (a git commit)
+// is never a shape: every shape needs its prefix.
 //
 // What the scan does not do: it reads every text entry whatever its format, so
 // YAML, INI and TOML files are scanned for these shapes, but only JSON is
@@ -196,14 +195,11 @@ const PRIVATE_KEY_PEM_BLOCK = String.raw`-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9
 const SCAN_ONLY_TOKEN_SPECS: readonly { source: string; caseSensitive?: boolean }[] = [
   // GitHub OAuth, user-to-server, server-to-server and refresh tokens.
   { source: String.raw`\b(gh[ousr]_[A-Za-z0-9]{20,})\b`, caseSensitive: true },
-  // Google OAuth access tokens and refresh tokens.
+  // Google OAuth access tokens (refresh tokens `1//0…` / `1//x…` live in `TOKEN_SHAPE_SPECS`).
   { source: String.raw`\b(ya29\.[A-Za-z0-9_-]{20,})`, caseSensitive: true },
-  { source: String.raw`\b(1//0[A-Za-z0-9_-]{20,})` },
-  // Stripe live secret and restricted keys.
-  { source: String.raw`\b((?:sk|rk)_live_[A-Za-z0-9]{16,})\b`, caseSensitive: true },
-  // Hugging Face access tokens and GitLab personal access tokens.
+  // Hugging Face access tokens (GitLab default prefixes live in `TOKEN_SHAPE_SPECS`;
+  // admin-configured custom GitLab PAT prefixes cannot be matched reliably by shape).
   { source: String.raw`\b(hf_[A-Za-z0-9]{30,})\b`, caseSensitive: true },
-  { source: String.raw`\b(glpat-[A-Za-z0-9_-]{20,})\b`, caseSensitive: true },
   // An age identity (a private key).
   { source: String.raw`\b(AGE-SECRET-KEY-1[0-9A-Z]{50,})\b`, caseSensitive: true },
   // Webhook URLs whose path is the credential.

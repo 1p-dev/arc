@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Saving to a repository space
 
-A repository space is a git repository's own memory, its engram folder, which a Fold Community project indexes on each push and `context_search` then finds. Nothing on the instance writes it and no sleep tidies it later: each writer files its own note where the next reader will look, so the space stays in order one note at a time. `save_memory` names it as `the <owner>/<repo> repository's engram`, with the repository and the branch Fold indexes.
+A repository space is a git repository's own memory, its engram folder, which a Fold Community project indexes on each push and `context_search` then finds. Each writer files its own note where the next reader will look, so the space stays in order one note at a time; a scheduled pass now and then files what is left in the repository's `engram/inbox/`. `save_memory` names it as `the <owner>/<repo> repository's engram`, with the repository and the branch Fold indexes.
 
 ## Where save_memory offers it
 

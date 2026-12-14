@@ -65,11 +65,13 @@ import { resolveUsageProviderLabel } from "../../infra/provider-usage.shared.js"
 import { resolveProviderDeviceSignInWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveProviderUsageMetadataFromManifests } from "../../plugins/providers.js";
 import { afterChatUseMayHaveStarted } from "../player-one-plans-own-account.js";
+import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { buildVirtualAccountUpstreams } from "../router-panel/accounts.js";
 import { isCliProxyProviderRecord, isLinkedRouterProvider } from "../router-panel/config.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
 import { withAccountUses } from "./onboard-account-use.js";
 import { withAgentUse } from "./onboard-agent-use.js";
@@ -363,6 +365,18 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * references to a credential still on disk (#351).
    */
   "onboard.auth.remove": async ({ params, respond, context, client }) => {
+    if (!isOwnerOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Disconnecting an account or provider is owner-only; non-owner callers cannot remove credentials or provider config.",
+          { details: { code: "owner_only" } },
+        ),
+      );
+      return;
+    }
     try {
       const input = params as
         | {
