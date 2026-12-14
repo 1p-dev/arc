@@ -196,6 +196,7 @@ async function check(thread, mode, view, open) {
       bareRows: document.querySelectorAll("[data-reply-steps-only]").length,
       operatorFooters: document.querySelectorAll("[data-operator-footer]").length,
       lines: document.querySelectorAll("[data-team-chat-run]:not([data-team-chat-chip])").length,
+      noticeStrips: [...document.querySelectorAll("[data-notice]")].filter(visible).map(textOf),
       chips,
       names: [...new Set(names)],
       agentNameShown: [...document.querySelectorAll("button[title$=\"'s page\"]")].some((el) => visible(el) && (el.textContent ?? "").trim() === "Mai"),
@@ -215,15 +216,17 @@ async function check(thread, mode, view, open) {
   for (const said of words) expect(`the words "${said}" are on screen`, facts.text.includes(said));
   expect("no console error, page error or failed request", errors.length === 0);
   expect("the page does not scroll sideways", facts.scrollWidth <= contextOf(view, thread, mode).viewport.width);
-  if (thread === "silent-stack" && !open) {
-    expect("agent timer notice 'Coder check' draws no card in the thread", !facts.text.includes("Coder check: repo search and seats"));
+  if (thread === "silent-stack") {
+    expect("agent timer notice 'Coder check' draws no notice card in the thread", !facts.noticeStrips.some((s) => s.includes("Coder check")));
+    expect("person-set timer notice still draws a notice card", facts.noticeStrips.some((s) => s.includes("Reminder: check the release notes at 17:00")));
   }
   if (!folding) {
     for (const card of CARDS[thread]) expect(`the card "${card}" is on screen`, facts.text.includes(card));
     expect("no chip and no line in show", facts.chips.length + facts.lines === 0);
     if (thread === "silent-stack") {
-      // In show mode, s6 and s7 have no team card between them and collapse into one bare row (7 bare rows instead of 8).
-      expect("show mode collapses adjacent silent turns with no visible card between them", facts.bareRows === 7);
+      // In show mode, s6, s7, and s8 have no visible team card between them and collapse into one bare row across the
+      // agent timer and session-end entries (6 bare rows instead of 8).
+      expect("show mode collapses adjacent silent turns with no visible card between them", facts.bareRows === 6);
     }
   } else {
     const want = LAYOUT[thread];
