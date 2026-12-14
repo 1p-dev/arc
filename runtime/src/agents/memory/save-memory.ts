@@ -63,7 +63,7 @@ import { getSessionProjectId } from "../../projects/store.js";
 import { WorkspaceCallerContext } from "../../workspaces/access.js";
 import { agentProfileForceLoadsSkill } from "../agent-profiles/resolve.js";
 import { isImportedAgentId } from "../policy/imported-agents.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { readAgentJailStatus, type AgentJailStatus } from "../policy/local-resource-principal.js";
 import {
   appendSkillNote,
   readSkillNoteSources,
@@ -216,7 +216,8 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
             `Agent "${agentId}" runs on another instance and cannot write local Memory Spaces or skill notes through workspace_write_file.`,
           );
         }
-        const isSandboxedCaller = context.sandboxed === true || Boolean(agentId && isAgentJailed(agentId));
+        const jailStatus: AgentJailStatus =
+          context.sandboxed === true ? "jailed" : agentId ? readAgentJailStatus(agentId) : "not_jailed";
         const targetSlugInput = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
         const lessonRaw = typeof params.lesson === "string" ? params.lesson.trim() : "";
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
@@ -237,11 +238,17 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
             workspaceDir,
             agentId,
             sessionKey,
-            sandboxed: isSandboxedCaller,
+            jailStatus,
           });
         }
 
-        if (isSandboxedCaller) {
+        if (jailStatus === "unknown") {
+          return err(
+            "sandbox_forbidden",
+            "Arc couldn't confirm this agent's access right now (agent registry unreadable); try again shortly.",
+          );
+        }
+        if (jailStatus === "jailed") {
           return err(
             "sandbox_forbidden",
             "Sandboxed agents cannot write to Memory Spaces because workspace_write_file is not available inside a sandbox. Use suggestion_record to pass a learning to your owner, or sandbox_memory_search to read.",
@@ -641,7 +648,7 @@ type SkillNoteInput = {
   workspaceDir?: string;
   agentId?: string;
   sessionKey?: string;
-  sandboxed?: boolean;
+  jailStatus?: AgentJailStatus;
 };
 
 /** `{ skill, lesson }` or `{ skill, notes }`: the skill-notes route. */
@@ -658,14 +665,21 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
     workspaceDir,
     agentId,
     sessionKey,
-    sandboxed,
+    jailStatus,
   } = input;
   // Jailed agents must NOT write skill NOTES.md. The shared home is
   // instance-wide, so an append there would inject agent-controlled
   // text into skills other agents load; and per operator decision
   // (2026-07-02) the workspace scope stays closed for them too.
   // Sandboxed agents record via suggestion_record (to their owner) instead.
-  if (sandboxed || (agentId && isAgentJailed(agentId))) {
+  const effectiveJailStatus = jailStatus ?? (agentId ? readAgentJailStatus(agentId) : "not_jailed");
+  if (effectiveJailStatus === "unknown") {
+    return err(
+      "sandbox_forbidden",
+      "Arc couldn't confirm this agent's access right now (agent registry unreadable); try again shortly.",
+    );
+  }
+  if (effectiveJailStatus === "jailed") {
     return err(
       "sandbox_forbidden",
       "Sandboxed agents cannot write skill notes. Use suggestion_record to pass a learning to your owner.",

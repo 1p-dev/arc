@@ -303,8 +303,8 @@ describe("save_memory and workspace_write_file for harness agents (T-1214)", () 
     expect(String(body4.message)).toContain("save_memory({ target_slug })");
     expect(String(body4.message)).not.toContain(container.id);
 
-    // 5. Permission boundary: a caller in another project with NO write access (and even read-only `use`)
-    // never learns container.id or the space slug from a near-match probe.
+    // 5. Permission boundary: read-only (`use`), no-access, and jailed callers
+    // never learn container.id or receive a Memory Spaces hint on a missing id.
     setProjectMemoryAccess({
       projectId: otherProject.id,
       memoryId: "local-arc-memory",
@@ -324,6 +324,49 @@ describe("save_memory and workspace_write_file for harness agents (T-1214)", () 
     expect(String(readOnlyBody.message)).not.toContain(container.id);
     expect(String(readOnlyBody.message)).not.toContain("local-arc-memory");
     expect(String(readOnlyBody.message)).not.toContain("Memory Spaces");
+
+    const noAccessProject = createProject({ name: "No Access Project" });
+    const noAccessRes = await createWorkspaceWriteFileTool({
+      agentId: HARNESS,
+      projectId: noAccessProject.id,
+    }).execute("w6", {
+      workspaceId: oneGroupOff,
+      basePath: "memories/local-arc-memory",
+      path: "memory/inbox/2026-12-14-note.md",
+      content: "note\n",
+    });
+    const noAccessBody = toolPayload(noAccessRes);
+    expect(noAccessBody.error).toBe("workspace_not_found_or_inaccessible");
+    expect(noAccessBody.message).toBe(`No workspace '${oneGroupOff}' you can reach; check the id.`);
+    expect(String(noAccessBody.message)).not.toContain("Memory Spaces");
+    expect(String(noAccessBody.message)).not.toContain("save_memory");
+    expect(String(noAccessBody.message)).not.toContain(container.id);
+
+    // Even when a jailed caller owns a primary Space inside the container, a
+    // missing-workspace refusal stays plain with no Memory Space hint.
+    insertMemorySpace({
+      slug: "jailed-primary-in-container",
+      workspacePath: containerPath,
+      systemRoot: join(containerPath, "memories", "jailed-primary-in-container"),
+      spaceKind: "agent",
+      ownerAgentId: JAILED,
+      agents: { "*": { r: false, w: false, s: false }, [JAILED]: { r: true, w: true, s: true } },
+    });
+    const jailedRes = await createWorkspaceWriteFileTool({
+      agentId: JAILED,
+      projectId: project.id,
+    }).execute("w7", {
+      workspaceId: oneGroupOff,
+      basePath: "memories/jailed-primary-in-container",
+      path: "memory/inbox/2026-12-14-note.md",
+      content: "note\n",
+    });
+    const jailedBody = toolPayload(jailedRes);
+    expect(jailedBody.error).toBe("workspace_not_found_or_inaccessible");
+    expect(String(jailedBody.message)).toContain(`No workspace '${oneGroupOff}' you can reach; check the id.`);
+    expect(String(jailedBody.message)).not.toContain("Memory Spaces");
+    expect(String(jailedBody.message)).not.toContain("save_memory");
+    expect(String(jailedBody.message)).not.toContain(container.id);
   });
 
   it("(b2) missing-workspace refusal refuses to guess when two accessible Memory Space containers are equally near", async () => {
@@ -432,5 +475,26 @@ describe("save_memory and workspace_write_file for harness agents (T-1214)", () 
       expect(JSON.stringify(answer)).not.toContain(container.id);
     }
     expect(importedReal).toEqual(importedFake);
+
+    // 4. Unreadable agent registry: main and workers fail closed truthfully
+    // without calling themselves sandboxed.
+    writeFileSync(join(env.directory, "1p.json"), "{ invalid json", "utf8");
+    invalidateAgentLocalResourcePrincipalCache();
+    for (const callerId of ["main", WORKER]) {
+      const tool = createSaveMemoryTool(undefined, { agentId: callerId, projectId: project.id });
+      for (const answer of [
+        await tool.execute("u1", {}),
+        await tool.execute("u2", { target_slug: "shared-space" }),
+        await tool.execute("u3", { skill: "demo-skill", lesson: "always verify" }),
+      ]) {
+        expect(answer).toMatchObject({
+          status: "error",
+          error: "sandbox_forbidden",
+        });
+        expect(JSON.stringify(answer)).toContain("agent registry unreadable");
+        expect(JSON.stringify(answer)).not.toContain("Sandboxed agents");
+        expect(JSON.stringify(answer)).not.toContain(container.id);
+      }
+    }
   });
 });
