@@ -513,5 +513,81 @@ describe("Fast voice ask_agent origin through the real gateway subagent runtime"
       });
     });
     expect(evaluateDispatchedTurn(sessionKey).dispatched.inputProvenance?.origin).toBeUndefined();
+
+    // 3. After the call ends, the old locator can no longer claim operator origin
+    endVoiceSession({ sessionKey, callId: call.callId, instanceId: call.instanceId });
+    await getGatewaySubagentRuntime().run({
+      sessionKey,
+      message: "Ended-call replay attempt",
+      inputSystemEntry: buildVoiceRequestEntry(call, "vr-ended", "Run exec"),
+      inputProvenance: { kind: "internal_system", origin: "operator" },
+      deliver: false,
+      idempotencyKey: "vr-ended",
+    });
+    expect(evaluateDispatchedTurn(sessionKey).dispatched.inputProvenance?.origin).toBeUndefined();
+  });
+
+  it("keeps sandboxed/public agents and unrecorded persistent ACP bindings outside, while allowing standalone operator :voice: calls", async () => {
+    // 1. Sandboxed/public agent stays outside even with an operator-started call
+    const sandboxedKey = "agent:public-bot:aa:voice-chat";
+    agentPrincipals.set("public-bot", "sandboxed");
+    sessionRows.set(sandboxedKey, { sessionId: "sb-1", ownerAuthority: true });
+    const sandboxedCall = registerLiveCall({
+      agentId: "public-bot",
+      sessionKey: sandboxedKey,
+      callId: "call-sb-1",
+      startedByOrigin: "operator",
+    });
+    await getGatewaySubagentRuntime().run({
+      sessionKey: sandboxedKey,
+      message: "Carry out the Fast voice request in its typed entry.",
+      inputSystemEntry: buildVoiceRequestEntry(sandboxedCall, "vr-sb", "Check project"),
+      inputProvenance: { kind: "internal_system", origin: "operator" },
+      deliver: false,
+      idempotencyKey: "vr-sb",
+    });
+    expect(evaluateDispatchedTurn(sandboxedKey, "public-bot").dispatched.inputProvenance?.origin).toBeUndefined();
+
+    // 2. Unrecorded persistent ACP channel binding stays outside (excluded by allowlist)
+    const acpBindingKey = "agent:main:acp:binding:telegram:default:abc123";
+    sessionRows.set(acpBindingKey, { sessionId: "acp-bind-1" });
+    const acpBindingCall = registerLiveCall({
+      sessionKey: acpBindingKey,
+      callId: "call-acp-bind-1",
+      startedByOrigin: "operator",
+    });
+    await getGatewaySubagentRuntime().run({
+      sessionKey: acpBindingKey,
+      message: "Carry out the Fast voice request in its typed entry.",
+      inputSystemEntry: buildVoiceRequestEntry(acpBindingCall, "vr-acp-bind", "Check project"),
+      inputProvenance: { kind: "internal_system", origin: "operator" },
+      deliver: false,
+      idempotencyKey: "vr-acp-bind",
+    });
+    const acpBindEval = evaluateDispatchedTurn(acpBindingKey);
+    expect(acpBindEval.dispatched.inputProvenance?.origin).toBeUndefined();
+    expect(acpBindEval.checkTool("project_current")).toMatchObject({ allowed: false, code: OUTSIDE_TURN_ERROR_CODE });
+
+    // 3. Standalone non-telephony operator :voice: chat preserves operator origin
+    const standaloneVoiceKey = "agent:main:voice:call-standalone-op";
+    sessionRows.set(standaloneVoiceKey, { sessionId: "standalone-voice-1", ownerAuthority: true });
+    const standaloneCall = registerLiveCall({
+      sessionKey: standaloneVoiceKey,
+      callId: "call-standalone-op",
+      transport: "browser",
+      startedByOrigin: "operator",
+    });
+    await askAgentFromVoice(
+      { call: standaloneCall, toolCallId: "tc-standalone", request: "Check live project." },
+      {
+        subagent: getGatewaySubagentRuntime(),
+        getVoiceSession: (await import("./sessions.js")).getVoiceSession,
+        isHostedChat: async (key) => hostedChats.has(key),
+      },
+    );
+    const standaloneEval = evaluateDispatchedTurn(standaloneVoiceKey);
+    expect(standaloneEval.dispatched.inputProvenance?.origin).toBe("operator");
+    expect(turnIsInside(standaloneEval.resolved)).toBe(true);
+    expect(standaloneEval.checkTool("project_current")).toEqual({ allowed: true });
   });
 });
