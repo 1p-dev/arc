@@ -11,6 +11,7 @@
  * idempotency key is the dropped delivery's, so a retried drop says it once.
  */
 
+import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
 import type { DeliverSessionInputParams, QueuedSessionInput } from "./types.js";
 
 export const SENDER_NOTICE_ENTRY_TYPE = "team-chat-undelivered" as const;
@@ -46,6 +47,77 @@ export function senderNoticeFor(item: QueuedSessionInput, attempts: number): Del
         toSessionKey: item.sessionKey,
         toAgentId: record.toAgentId,
         ...(record.replyId ? { replyId: record.replyId } : {}),
+        attempts,
+      },
+    },
+  };
+}
+
+function readShortString(value: unknown, maxChars: number): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const cleaned = value.replaceAll(/\s+/g, " ").trim();
+  return cleaned ? cleaned.slice(0, maxChars) : undefined;
+}
+
+/**
+ * The word a session's lead gets when a `run-result` notice for that session could not be delivered after all attempts
+ * (T-1201). Carries `SENDER_NOTICE_ENTRY_TYPE` (not `run-result`, no `teamChat`), so its own failure can never loop.
+ */
+export function runNoticeFailureLeadNotice(params: {
+  item: QueuedSessionInput;
+  attempts: number;
+  leadSessionKey?: string;
+  sessionLabel?: string;
+}): DeliverSessionInputParams | null {
+  const { item, attempts } = params;
+  const input = item.payload.input;
+  if (input.kind !== "system" || input.type !== RUN_RESULT_SYSTEM_ENTRY_TYPE) {
+    return null;
+  }
+  const lead = params.leadSessionKey?.trim();
+  if (!lead || lead.toLowerCase() === item.sessionKey.trim().toLowerCase()) {
+    return null;
+  }
+  const data = input.data ?? {};
+  const endpointId = readShortString(data.endpointId, 80);
+  const status = readShortString(data.status, 32);
+  const check = readShortString(data.check, 80);
+  const runner = readShortString(data.runner, 40);
+  const sha = readShortString(data.sha, 40);
+  const logPath = readShortString(data.log, 300);
+  const rc = typeof data.rc === "number" && Number.isFinite(data.rc) ? data.rc : undefined;
+  const facts = [
+    status ? `status ${status}` : undefined,
+    check,
+    runner ? `on ${runner}` : undefined,
+    sha ? `at ${sha}` : undefined,
+    rc !== undefined ? `exit code ${rc}` : undefined,
+    endpointId ? `notice ${endpointId}` : undefined,
+  ].filter((part): part is string => Boolean(part));
+  const who = params.sessionLabel?.trim() || item.sessionKey;
+  const why = (item.lastError ?? "").replaceAll(/\s+/g, " ").trim().slice(0, MAX_ERROR_CHARS);
+  return {
+    sessionKey: lead,
+    idempotencyKey: `${item.deliveryId}:run-notice-lead-failed`,
+    steerMode: "interrupt",
+    input: {
+      kind: "system",
+      type: SENDER_NOTICE_ENTRY_TYPE,
+      severity: "warn",
+      text:
+        `A run notice for ${who} (session ${item.sessionKey}) could not be delivered` +
+        `${facts.length ? ` (${facts.join(", ")})` : ""}: its turn failed ${attempts} ` +
+        `time${attempts === 1 ? "" : "s"} and the notice was dropped` +
+        `${why ? ` (last error: ${why})` : ""}.` +
+        `${logPath ? ` Run log: ${logPath}.` : ""} Check the run log and wake or replace the session.`,
+      data: {
+        source: "run-notice",
+        deliveryId: item.deliveryId,
+        targetSessionKey: item.sessionKey,
+        ...(endpointId ? { endpointId } : {}),
+        ...(status ? { status } : {}),
         attempts,
       },
     },

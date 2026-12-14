@@ -25,6 +25,7 @@ const hoisted = vi.hoisted(() => {
     readTurnOrigin: vi.fn(),
     readHarnessTurnOrigin: vi.fn(),
     harnessTurnOutsideRefusal: vi.fn(),
+    scheduledHarnessTurnRefusal: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)),
     harnessAgentUseRefusal: vi.fn(async (): Promise<string | undefined> => undefined),
     advanceTeamChatTurnChain: vi.fn(),
     readAcpSessionEntry: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("../agents/turn-origin.js", () => ({
 vi.mock("../agents/harness-permissions/index.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/harness-permissions/index.js")>()),
   harnessTurnOutsideRefusal: hoisted.harnessTurnOutsideRefusal,
+  scheduledHarnessTurnRefusal: hoisted.scheduledHarnessTurnRefusal,
   harnessAgentUseRefusal: hoisted.harnessAgentUseRefusal,
 }));
 vi.mock("../sessions/team-chat-turn-chain.js", () => ({
@@ -73,7 +75,11 @@ const SENDER = "agent:main:subagent:helper";
 const OPERATOR: TurnOrigin = { origin: "operator", passedOn: false };
 
 function readyHarness(): void {
-  hoisted.resolveSession.mockReturnValue({ kind: "ready", sessionKey: HARNESS, meta: { agent: "claude" } });
+  hoisted.resolveSession.mockReturnValue({
+    kind: "ready",
+    sessionKey: HARNESS,
+    meta: { agent: "claude" },
+  });
   hoisted.hasRunningTurn.mockReturnValue(true);
   hoisted.runningTurnOffersSteering.mockReturnValue(true);
   hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: OPERATOR });
@@ -86,6 +92,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.hasLiveTurn.mockReturnValue(false);
   hoisted.readAcpSessionEntry.mockReturnValue(undefined);
+  hoisted.scheduledHarnessTurnRefusal.mockResolvedValue(undefined);
   hoisted.harnessAgentUseRefusal.mockResolvedValue(undefined);
   readyHarness();
 });
@@ -93,14 +100,26 @@ beforeEach(() => {
 // A-1127-11: a controller agent's steer into a person's own running turn is no person's own chat, so it joins nothing
 // while the harness agent's account has its "Let my agents use it" switch off.
 describe("a steer while the harness agent's account is off", () => {
-  const CONTROLLER: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, origin: "operator" };
+  const CONTROLLER: InputProvenance = {
+    kind: "inter_session",
+    sourceSessionKey: SENDER,
+    origin: "operator",
+  };
 
   it("is agent-use-off, asked on the steer's own turn, and nothing is sent", async () => {
     hoisted.readTurnOrigin.mockReturnValue({ origin: "operator", passedOn: true });
-    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: { origin: "operator", passedOn: true } });
+    hoisted.readHarnessTurnOrigin.mockReturnValue({
+      runId: "run-1",
+      origin: { origin: "operator", passedOn: true },
+    });
     hoisted.harnessAgentUseRefusal.mockResolvedValue("gem runs on an account whose switch is off.");
     await expect(
-      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "change course", inputProvenance: CONTROLLER }),
+      steerIntoHarnessTurn({
+        cfg,
+        sessionKey: HARNESS,
+        text: "change course",
+        inputProvenance: CONTROLLER,
+      }),
     ).resolves.toBe("agent-use-off");
     expect(hoisted.harnessAgentUseRefusal).toHaveBeenCalledWith({
       sessionKey: HARNESS,
@@ -141,7 +160,10 @@ describe("steerIntoHarnessTurn", () => {
   });
 
   it("a message from other scheduled jobs than the running turn's is origin-differs", async () => {
-    hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: { ...OPERATOR, scheduledJobs: ["a"] } });
+    hoisted.readHarnessTurnOrigin.mockReturnValue({
+      runId: "run-1",
+      origin: { ...OPERATOR, scheduledJobs: ["a"] },
+    });
     hoisted.readTurnOrigin.mockReturnValue({ ...OPERATOR, scheduledJobs: ["b"] });
     await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi" })).resolves.toBe("origin-differs");
     expect(hoisted.steerTurn).not.toHaveBeenCalled();
@@ -182,8 +204,10 @@ describe("steerIntoHarnessTurn", () => {
       sessionKey: string;
       text: string;
       row: Record<string, unknown>;
+      doNotCutToolCalls?: boolean;
     };
     expect(call.sessionKey).toBe(HARNESS);
+    expect(call.doNotCutToolCalls).toBeUndefined();
     expect(call.text).toBe("Current time: test\n\nalso check the tests");
     expect(call.row).toMatchObject({
       role: "user",
@@ -211,7 +235,12 @@ describe("steerIntoHarnessTurn", () => {
     };
 
     await expect(
-      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "and the tests", inputProvenance: provenance }),
+      steerIntoHarnessTurn({
+        cfg,
+        sessionKey: HARNESS,
+        text: "and the tests",
+        inputProvenance: provenance,
+      }),
     ).resolves.toBe("injected");
 
     const call = hoisted.steerTurn.mock.calls[0]?.[0] as { text: string };
@@ -220,7 +249,11 @@ describe("steerIntoHarnessTurn", () => {
   });
 
   it("a teammate's message is handed over with its team-chat guidance, its row stamped and its chain advanced", async () => {
-    const provenance: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, sourceTool: "teammate" };
+    const provenance: InputProvenance = {
+      kind: "inter_session",
+      sourceSessionKey: SENDER,
+      sourceTool: "teammate",
+    };
     const chain = { id: "chain-1", hop: 2 };
     const teamChat: TeamChatRunContext = {
       record: {
@@ -246,7 +279,10 @@ describe("steerIntoHarnessTurn", () => {
     });
 
     expect(result).toBe("injected");
-    const call = hoisted.steerTurn.mock.calls[0]?.[0] as { text: string; row: Record<string, unknown> };
+    const call = hoisted.steerTurn.mock.calls[0]?.[0] as {
+      text: string;
+      row: Record<string, unknown>;
+    };
     expect(call.text).toContain("the build is green");
     expect(call.text).toContain(`fromSessionKey=${SENDER}`);
     expect(call.text).toContain("[How to answer this message]");
@@ -262,16 +298,99 @@ describe("steerIntoHarnessTurn", () => {
 
   it("a steer the harness did not take advances no chain", async () => {
     hoisted.steerTurn.mockResolvedValue("failed");
-    const provenance: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, chain: { id: "c", hop: 1 } };
+    const provenance: InputProvenance = {
+      kind: "inter_session",
+      sourceSessionKey: SENDER,
+      chain: { id: "c", hop: 1 },
+    };
     await expect(
       steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "hi", inputProvenance: provenance }),
     ).resolves.toBe("failed");
     expect(hoisted.advanceTeamChatTurnChain).not.toHaveBeenCalled();
   });
+
+  it("steers a run-result system notice under Arc's notice tag with a typed system transcript row (T-1201)", async () => {
+    const provenance: InputProvenance = {
+      kind: "internal_system",
+      sourceTool: "run-result",
+      origin: "operator",
+    };
+    const systemEntry = {
+      type: "run-result" as const,
+      idempotencyKey: "run-result:whk_1",
+      text: "A run you started on another machine has reported back: it passed (tsgo, on runner-a).",
+      data: { source: "run-notice", endpointId: "whk_1", status: "pass" },
+    };
+
+    const result = await steerIntoHarnessTurn({
+      cfg,
+      sessionKey: HARNESS,
+      text: systemEntry.text,
+      clientMessageId: "run-result:whk_1",
+      inputProvenance: provenance,
+      systemEntry,
+    });
+
+    expect(result).toBe("injected");
+    expect(hoisted.readTurnOrigin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: HARNESS,
+        inputProvenance: provenance,
+        inputSystemEntries: [systemEntry],
+        trigger: "user",
+      }),
+    );
+    expect(hoisted.scheduledHarnessTurnRefusal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: HARNESS,
+        origin: OPERATOR,
+        inputProvenance: provenance,
+        systemEntries: [systemEntry],
+        cfg,
+      }),
+    );
+    const call = hoisted.steerTurn.mock.calls[0]?.[0] as {
+      text: string;
+      row: Record<string, unknown>;
+      doNotCutToolCalls?: boolean;
+    };
+    expect(call.doNotCutToolCalls).toBe(true);
+    expect(call.text).toContain("[System notice from Arc (run-result). Not the operator, and not your manager.]");
+    expect(call.text).toContain("it passed (tsgo, on runner-a)");
+    expect(call.row).toMatchObject({
+      role: "user",
+      idempotencyKey: "run-result:whk_1",
+      playerOneSystem: {
+        type: "run-result",
+        data: { source: "run-notice", endpointId: "whk_1", status: "pass" },
+      },
+    });
+  });
+
+  it("refuses to steer a passive system notice (such as api-error) as unsupported (T-1201)", async () => {
+    const systemEntry = { type: "api-error" as const, idempotencyKey: "api-error:1", text: "the provider failed" };
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: systemEntry.text, systemEntry })).resolves.toBe(
+      "unsupported",
+    );
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a system notice when scheduledHarnessTurnRefusal rejects it (T-1201)", async () => {
+    hoisted.scheduledHarnessTurnRefusal.mockResolvedValue("scheduled turn refused");
+    const systemEntry = { type: "run-result" as const, idempotencyKey: "run-result:2", text: "Run passed." };
+    await expect(steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: systemEntry.text, systemEntry })).resolves.toBe(
+      "origin-differs",
+    );
+    expect(hoisted.steerTurn).not.toHaveBeenCalled();
+  });
 });
 
 describe("a steered message keeps its own origin and authority, never the running turn's", () => {
-  const fromAgent: InputProvenance = { kind: "inter_session", sourceSessionKey: SENDER, sourceTool: "teammate" };
+  const fromAgent: InputProvenance = {
+    kind: "inter_session",
+    sourceSessionKey: SENDER,
+    sourceTool: "teammate",
+  };
   const fromOperator: InputProvenance = { kind: "external_user", sourceChannel: "webchat" };
   const AGENT_TURN: TurnOrigin = { origin: "api", passedOn: true };
 
@@ -366,7 +485,13 @@ describe("a steered message keeps its own origin and authority, never the runnin
     };
 
     await expect(
-      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "do it", inputProvenance: fromAgent, teamChat }),
+      steerIntoHarnessTurn({
+        cfg,
+        sessionKey: HARNESS,
+        text: "do it",
+        inputProvenance: fromAgent,
+        teamChat,
+      }),
     ).resolves.toBe("injected");
     const [steered] = hoisted.steerTurn.mock.calls.at(0) ?? [];
     const row = (steered as { row: Record<string, unknown> }).row;
@@ -380,7 +505,12 @@ describe("a steered message keeps its own origin and authority, never the runnin
     hoisted.readHarnessTurnOrigin.mockReturnValue({ runId: "run-1", origin: OPERATOR });
 
     await expect(
-      steerIntoHarnessTurn({ cfg, sessionKey: HARNESS, text: "and the docs", inputProvenance: fromOperator }),
+      steerIntoHarnessTurn({
+        cfg,
+        sessionKey: HARNESS,
+        text: "and the docs",
+        inputProvenance: fromOperator,
+      }),
     ).resolves.toBe("injected");
     const [steered] = hoisted.steerTurn.mock.calls.at(0) ?? [];
     const row = (steered as { row: Record<string, unknown> }).row;
