@@ -95,7 +95,7 @@ function makeRunnerDeps(params: {
     connId: params.connId ?? "conn-1",
     displayName: params.platform === "win32" ? "win-pc" : "wsl-pc",
     platform: params.platform,
-    caps: ["sidekick.mode.full-access"],
+    caps: ["sidekick.mode:full-access"],
     commands: [...SIDEKICK_PROCESS_STREAM_VERBS],
   };
   return {

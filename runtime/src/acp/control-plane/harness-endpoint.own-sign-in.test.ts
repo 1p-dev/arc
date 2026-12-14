@@ -243,6 +243,7 @@ describe("the refusal sentence", () => {
   });
 
   it("holds a new start with the quotaHold message even before an account row exists, and prefers reactive restingUntil", () => {
+    const now = Date.parse("2026-12-14T22:00:00Z");
     const holdMsg = "Antigravity CLI was not started: Gemini 5-hour quota is at 8% on studio-pc; new coders wait until then.";
     expect(
       ownSignInAccountRefusal({
@@ -254,7 +255,7 @@ describe("the refusal sentence", () => {
           computerName: "studio-pc",
           quotaHold: { message: holdMsg },
         },
-        now: NOW,
+        now,
       }),
     ).toBe(holdMsg);
 
@@ -266,15 +267,16 @@ describe("the refusal sentence", () => {
           accountWords: "Google Antigravity account",
           setupSkill: "antigravity-setup",
           computerName: "studio-pc",
-          account: { status: "signed-in", parked: false, removed: false, restingUntil: NOW + 60_000 },
+          account: { status: "signed-in", parked: false, removed: false, restingUntil: now + 60_000 },
           quotaHold: { message: holdMsg },
         },
-        now: NOW,
+        now,
       }),
     ).toMatch(/at its limit until/u);
   });
 
   it("passes pinnedModel into ownSignInAccount on new starts and never holds non-starting turns", async () => {
+    const now = Date.parse("2026-12-14T22:00:00Z");
     const holdMsg = "Antigravity CLI was not started: Gemini 5-hour quota is at 7% on studio-pc; new coders wait until then.";
     const ownSignInAccount = vi.fn(async () => ({
       profileId: "google-antigravity:node-1",
@@ -284,14 +286,14 @@ describe("the refusal sentence", () => {
       account: { status: "signed-in" as const, parked: false, removed: false },
       quotaHold: { message: holdMsg },
     }));
-    const d = { ...deps(), ownSignInAccount, now: () => NOW } satisfies HarnessEndpointDeps;
+    const d = { ...deps(), ownSignInAccount, now: () => now } satisfies HarnessEndpointDeps;
     await expect(
       route(d, { agent: "antigravity", machine: MACHINE, pinnedModel: "antigravity/gemini-4-neon" }),
     ).rejects.toThrow(holdMsg);
     expect(ownSignInAccount).toHaveBeenCalledWith({
       harness: "antigravity",
       machine: MACHINE,
-      now: NOW,
+      now,
       pinnedModel: "antigravity/gemini-4-neon",
     });
 
