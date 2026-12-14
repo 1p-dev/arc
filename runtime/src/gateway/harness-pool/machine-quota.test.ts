@@ -10,6 +10,7 @@ import {
   MACHINE_QUOTA_FRESH_MS,
   MACHINE_QUOTA_HOLD_MAX_AGE_MS,
   MACHINE_QUOTA_ON_DEMAND_FLOOR_MS,
+  MACHINE_QUOTA_POLL_INTERVAL_MS,
   MACHINE_QUOTA_STALE_DISPLAY_MS,
   buildMachineQuotaSnapshot,
   evaluateMachineQuotaStartHold,
@@ -20,10 +21,12 @@ import {
 import {
   type MachineQuotaRunnerDeps,
   notifyMachineQuotaLimitError,
+  refreshHarnessMachineQuotas,
   refreshMachineQuota,
   resetMachineQuotaRunnerForTests,
 } from "./machine-quota.js";
 import {
+  buildHarnessMachinesSummary,
   recordMachineQuotaExhausted,
   registerMachineQuotaExhaustedListener,
   resetMachineFreshnessForTests,
@@ -159,7 +162,7 @@ describe("machine quota start-hold evaluation (T-1214)", () => {
       expect(geminiHold.message).toContain("Gemini 5-hour quota is at 8% on studio-wsl");
       expect(geminiHold.message).toContain("resets at 2026-12-15T00:45:16.000Z");
       expect(geminiHold.message).toContain("new coders wait until then");
-      expect(geminiHold.message).toContain("quotaHoldPercent: 0");
+      expect(geminiHold.message).toContain("Admin > Harnesses (quotaHoldPercent)");
     }
 
     const claudeHold = evaluateMachineQuotaStartHold({
@@ -464,5 +467,166 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
     expect(r1.entry.status).toBe("ok");
     expect(r2.entry.status).toBe("ok");
     expect(usageRuns).toBe(1);
+  });
+
+  it("enforces the 60s floor and single-flight per (harness, nodeId) even across different storeIds (P1)", async () => {
+    let clock = NOW;
+    let usageRuns = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const deps = makeRunnerDeps({
+      nodeId: "node-p1",
+      platform: "linux",
+      now: () => clock,
+      onOpen: async (launch) => {
+        if (launch.command === "/bin/sh") {
+          return fakeChannel("/home/test/.local/bin/agy");
+        }
+        usageRuns += 1;
+        await gate;
+        return fakeChannel(SAMPLE_USAGE_JSON);
+      },
+    });
+
+    // Parallel calls with different storeIds share one in-flight run.
+    const pA = refreshMachineQuota({ harness: "antigravity", nodeId: "node-p1", storeId: "a", force: true, deps });
+    const pB = refreshMachineQuota({ harness: "antigravity", nodeId: "node-p1", storeId: "b", force: true, deps });
+    await vi.waitFor(() => expect(usageRuns).toBe(1));
+    release();
+    await Promise.all([pA, pB]);
+    expect(usageRuns).toBe(1);
+
+    // Sequential call with a third storeId within 60s is throttled by the per-(harness, nodeId) floor.
+    clock = NOW + 20_000;
+    const third = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-p1", storeId: "c", force: true, deps });
+    expect(third.refreshed).toBe(false);
+    expect(third.throttled).toBe(true);
+    expect(usageRuns).toBe(1);
+
+    // Flapping Sidekick reconnect within 60s is also capped by the 60s floor.
+    clock = NOW + 40_000;
+    const flap = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-p1", onConnect: true, deps });
+    expect(flap.refreshed).toBe(false);
+    expect(flap.throttled).toBe(true);
+    expect(usageRuns).toBe(1);
+  });
+
+  it("refuses to probe an explicit nodeId that is not an eligible target for the harness (P2a)", async () => {
+    const launches: AcpLaunch[] = [];
+    const deps = makeRunnerDeps({
+      nodeId: "node-unrelated",
+      platform: "linux",
+      now: () => NOW,
+      onOpen: (launch) => {
+        launches.push(launch);
+        return fakeChannel(SAMPLE_USAGE_JSON);
+      },
+    });
+    deps.agents = () => [];
+    deps.machines = () => [];
+    deps.store = () => ({ version: 1, profiles: {} });
+
+    const result = await refreshHarnessMachineQuotas({
+      harness: "antigravity",
+      nodeId: "node-unrelated",
+      force: true,
+      deps,
+    });
+    expect(result).toEqual({ refreshedNodeIds: [], throttledNodeIds: [] });
+    expect(launches).toHaveLength(0);
+  });
+
+  it("polls every 5 minutes without skipping ticks and keeps low badge while young enough to hold (P2b)", async () => {
+    let clock = NOW;
+    let usageRuns = 0;
+    const deps = makeRunnerDeps({
+      nodeId: "node-cadence",
+      platform: "linux",
+      now: () => clock,
+      onOpen: (launch) => {
+        if (launch.command === "/bin/sh") {
+          return fakeChannel("/home/test/.local/bin/agy");
+        }
+        usageRuns += 1;
+        // Simulate a 3-second command execution.
+        clock += 3_000;
+        return fakeChannel(SAMPLE_USAGE_JSON);
+      },
+    });
+
+    const first = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-cadence", force: false, deps });
+    expect(first.refreshed).toBe(true);
+    expect(usageRuns).toBe(1);
+
+    // Reading is still fresh at 5m + 5s (grace covers command time + timer jitter).
+    expect(readMachineQuotaReading("antigravity", "node-cadence", NOW + MACHINE_QUOTA_POLL_INTERVAL_MS + 5_000)?.stale).toBe(
+      false,
+    );
+
+    // Next 5-minute tick runs cleanly (not skipped to 10 minutes).
+    clock = NOW + MACHINE_QUOTA_POLL_INTERVAL_MS;
+    const second = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-cadence", force: false, deps });
+    expect(second.refreshed).toBe(true);
+    expect(usageRuns).toBe(2);
+
+    // Low badge stays "low" at 10m (stale for display, but still <= 15m hold window) and falls back past 15m.
+    const lowGroups = parseAgyUsageJson(LOW_QUOTA_JSON)!;
+    setCachedMachineQuotaEntry("antigravity", "node-cadence", {
+      status: "ok",
+      observedAt: NOW,
+      readAt: NOW,
+      nextRefreshAt: NOW + MACHINE_QUOTA_POLL_INTERVAL_MS - 30_000,
+      groups: lowGroups,
+    });
+    const baseStore = {
+      version: 1,
+      profiles: {
+        "google-antigravity:node-cadence": {
+          type: "machine" as const,
+          provider: "google-antigravity" as const,
+          nodeId: "node-cadence",
+          status: "signed-in" as const,
+        },
+      },
+    };
+    const nodes = [{ nodeId: "node-cadence", displayName: "cadence-box", connected: true, caps: ["sidekick.mode:full-access"] }];
+    const at10m = buildHarnessMachinesSummary({
+      harness: "antigravity",
+      store: baseStore,
+      nodes,
+      sessions: [],
+      now: NOW + 10 * 60_000,
+    });
+    expect(at10m[0]?.quota?.stale).toBe(true);
+    expect(at10m[0]?.quotaState).toBe("low");
+
+    const at16m = buildHarnessMachinesSummary({
+      harness: "antigravity",
+      store: baseStore,
+      nodes,
+      sessions: [],
+      now: NOW + MACHINE_QUOTA_HOLD_MAX_AGE_MS + 60_000,
+    });
+    expect(at16m[0]?.quotaState).toBe("ready");
+  });
+
+  it("records not_installed without falling back to bare PATH binary when findCli returns nothing", async () => {
+    const launches: AcpLaunch[] = [];
+    const deps = makeRunnerDeps({
+      nodeId: "node-missing",
+      platform: "linux",
+      now: () => NOW,
+      onOpen: (launch) => {
+        launches.push(launch);
+        // findCli returns empty stdout (binary not found).
+        return fakeChannel("");
+      },
+    });
+    const outcome = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-missing", force: true, deps });
+    expect(outcome.entry.status).toBe("not_reported");
+    expect(outcome.entry.reason).toBe("not_installed");
+    expect(launches.filter((l) => l.command === "agy")).toHaveLength(0);
   });
 });

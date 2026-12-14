@@ -28,6 +28,7 @@ import type { NodeListNode } from "../../shared/node-list-types.js";
 import { parseHarnessPoolRecord } from "./list.js";
 import {
   DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  MACHINE_QUOTA_HOLD_MAX_AGE_MS,
   type MachineQuotaSnapshot,
   buildMachineQuotaSnapshot,
 } from "./machine-quota-store.js";
@@ -288,13 +289,15 @@ export function buildHarnessMachinesSummary(params: {
         now: params.now,
       });
       let quotaState: MachineSignedInQuotaState = baseQuotaState;
+      const readingYoungEnoughForState =
+        quota.readAt !== undefined && params.now - quota.readAt <= MACHINE_QUOTA_HOLD_MAX_AGE_MS;
       if (
         baseQuotaState !== "exhausted" &&
         baseQuotaState !== "expired" &&
         baseQuotaState !== "needs-verifying" &&
         quota.status === "ok" &&
         quota.groups.length > 0 &&
-        !quota.stale
+        readingYoungEnoughForState
       ) {
         const minRemaining = Math.min(...quota.groups.map((g) => g.minRemainingPercent));
         if (minRemaining <= 0) {

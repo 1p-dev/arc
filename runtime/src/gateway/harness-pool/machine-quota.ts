@@ -35,15 +35,14 @@ import { harnessComputerDeps } from "../harness-computer-deps.js";
 import type { NodeRegistry, NodeSession } from "../node-registry.js";
 import {
   MACHINE_QUOTA_ERROR_BACKOFF_MS,
-  MACHINE_QUOTA_FRESH_MS,
   MACHINE_QUOTA_ON_DEMAND_FLOOR_MS,
   MACHINE_QUOTA_POLL_INTERVAL_MS,
+  MACHINE_QUOTA_POLL_LEAD_MS,
   MACHINE_QUOTA_STALE_DISPLAY_MS,
   MACHINE_QUOTA_UNSUPPORTED_BACKOFF_MS,
   type MachineQuotaCacheEntry,
   type MachineQuotaNotReportedReason,
   getCachedMachineQuotaEntry,
-  normalizeMachineQuotaStoreId,
   setCachedMachineQuotaEntry,
 } from "./machine-quota-store.js";
 import { registerMachineQuotaExhaustedListener } from "./machine-sessions.js";
@@ -75,8 +74,8 @@ type GatewayMonitorState = {
 let monitorState: GatewayMonitorState | undefined;
 const inFlight = new Map<string, Promise<MachineQuotaCacheEntry>>();
 
-function flightKey(harness: string, nodeId: string, storeId: string): string {
-  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${storeId.trim().toLowerCase()}`;
+function flightKey(harness: string, nodeId: string): string {
+  return `${harness.trim().toLowerCase()}:${nodeId.trim()}`;
 }
 
 function isNodeEligibleForStream(
@@ -114,13 +113,12 @@ function classifySpawnOrFindFailure(error: unknown): MachineQuotaNotReportedReas
 function recordFailureEntry(params: {
   harness: string;
   nodeId: string;
-  storeId?: string;
   reason: MachineQuotaNotReportedReason;
   now: number;
   connectionId?: string;
 }): MachineQuotaCacheEntry {
-  const { harness, nodeId, storeId, reason, now, connectionId } = params;
-  const prev = getCachedMachineQuotaEntry(harness, nodeId, storeId);
+  const { harness, nodeId, reason, now, connectionId } = params;
+  const prev = getCachedMachineQuotaEntry(harness, nodeId);
   const backoff =
     reason === "not_installed" || reason === "unsupported_version"
       ? MACHINE_QUOTA_UNSUPPORTED_BACKOFF_MS
@@ -148,7 +146,7 @@ function recordFailureEntry(params: {
         ...(connectionId ? { connectionId } : {}),
         groups: [],
       };
-  setCachedMachineQuotaEntry(harness, nodeId, entry, storeId);
+  setCachedMachineQuotaEntry(harness, nodeId, entry);
   return entry;
 }
 
@@ -239,17 +237,15 @@ export async function refreshMachineQuota(params: {
   }
 
   if (!deps) {
-    const storeId = normalizeMachineQuotaStoreId(params.storeId);
-    const entry = recordFailureEntry({ harness, nodeId, storeId, reason: "offline", now });
+    const entry = recordFailureEntry({ harness, nodeId, reason: "offline", now });
     return { refreshed: false, throttled: false, entry };
   }
 
   const definition = (deps.definitionOf ?? harnessDefinitionOf)(harness);
   const node = deps.getNode(nodeId);
-  const storeId = normalizeMachineQuotaStoreId(params.storeId, node?.platform);
 
   if (!definition?.usage) {
-    const entry = recordFailureEntry({ harness, nodeId, storeId, reason: "unsupported_version", now });
+    const entry = recordFailureEntry({ harness, nodeId, reason: "unsupported_version", now });
     return { refreshed: false, throttled: false, entry };
   }
 
@@ -258,25 +254,27 @@ export async function refreshMachineQuota(params: {
     params.computerName?.trim() || (node ? resolveShownDeviceName(node)?.trim() : undefined) || nodeId;
 
   if (!node || !isNodeEligibleForStream(node)) {
-    const entry = recordFailureEntry({ harness, nodeId, storeId, reason: "offline", now });
+    const entry = recordFailureEntry({ harness, nodeId, reason: "offline", now });
     return { refreshed: false, throttled: false, entry };
   }
 
-  const cached = getCachedMachineQuotaEntry(harness, nodeId, storeId);
+  const cached = getCachedMachineQuotaEntry(harness, nodeId);
   const connectionChanged = Boolean(connectionId && cached?.connectionId && cached.connectionId !== connectionId);
 
-  if (cached && !connectionChanged) {
-    if (params.force) {
-      const floorUntil = cached.observedAt + MACHINE_QUOTA_ON_DEMAND_FLOOR_MS;
+  if (cached) {
+    // Always enforce the 60-second floor per `(harness, nodeId)` — including on forced refresh and reconnect
+    // storms — so no caller or flapping Sidekick link can spam `agy usage --json`.
+    const floorUntil = cached.observedAt + MACHINE_QUOTA_ON_DEMAND_FLOOR_MS;
+    if (params.force || params.onConnect) {
       if (now < floorUntil) {
         return { refreshed: false, throttled: true, entry: cached };
       }
-    } else if (!params.onConnect && now < cached.nextRefreshAt) {
+    } else if (!connectionChanged && now < cached.nextRefreshAt) {
       return { refreshed: false, throttled: false, entry: cached };
     }
   }
 
-  const key = flightKey(harness, nodeId, storeId);
+  const key = flightKey(harness, nodeId);
   const existingFlight = inFlight.get(key);
   if (existingFlight) {
     const entry = await existingFlight;
@@ -288,11 +286,15 @@ export async function refreshMachineQuota(params: {
     const place = sidekickPlace({ name: computerName, nodeId }, deps.computer);
     let cliPath: string | undefined;
     try {
-      cliPath = (await place.findCli(definition)) ?? definition.install.binary;
+      cliPath = await place.findCli(definition);
     } catch (error) {
       const reason = classifySpawnOrFindFailure(error);
-      log.debug(`evt=machine-quota-find-failed harness=${harness} node=${nodeId} store=${storeId} reason=${reason}`);
-      return recordFailureEntry({ harness, nodeId, storeId, reason, now: startedNow, connectionId });
+      log.debug(`evt=machine-quota-find-failed harness=${harness} node=${nodeId} reason=${reason}`);
+      return recordFailureEntry({ harness, nodeId, reason, now: startedNow, connectionId });
+    }
+    if (!cliPath) {
+      log.debug(`evt=machine-quota-not-installed harness=${harness} node=${nodeId}`);
+      return recordFailureEntry({ harness, nodeId, reason: "not_installed", now: startedNow, connectionId });
     }
 
     // On Windows always pass the dedicated file-store env (never touch the shared desktop app store, D-1215).
@@ -310,19 +312,18 @@ export async function refreshMachineQuota(params: {
       if (result.code !== 0) {
         const reason = classifyCommandFailure(result.code, result.answer, result.stderr);
         log.debug(
-          `evt=machine-quota-cmd-failed harness=${harness} node=${nodeId} store=${storeId} exit=${result.code ?? "null"} reason=${reason}`,
+          `evt=machine-quota-cmd-failed harness=${harness} node=${nodeId} exit=${result.code ?? "null"} reason=${reason}`,
         );
-        return recordFailureEntry({ harness, nodeId, storeId, reason, now: finishedNow, connectionId });
+        return recordFailureEntry({ harness, nodeId, reason, now: finishedNow, connectionId });
       }
       const parseOutput =
         deps.parseOutput ?? ((h, stdout) => harnessSignIn(h)?.parseUsageOutput?.(stdout));
       const groups = parseOutput(harness, result.answer);
       if (!groups || groups.length === 0) {
-        log.debug(`evt=machine-quota-parse-empty harness=${harness} node=${nodeId} store=${storeId}`);
+        log.debug(`evt=machine-quota-parse-empty harness=${harness} node=${nodeId}`);
         return recordFailureEntry({
           harness,
           nodeId,
-          storeId,
           reason: "unsupported_version",
           now: finishedNow,
           connectionId,
@@ -332,20 +333,18 @@ export async function refreshMachineQuota(params: {
         status: "ok",
         observedAt: finishedNow,
         readAt: finishedNow,
-        nextRefreshAt: finishedNow + MACHINE_QUOTA_FRESH_MS,
+        nextRefreshAt: startedNow + MACHINE_QUOTA_POLL_INTERVAL_MS - MACHINE_QUOTA_POLL_LEAD_MS,
         ...(connectionId ? { connectionId } : {}),
         groups,
       };
-      setCachedMachineQuotaEntry(harness, nodeId, entry, storeId);
-      log.info(
-        `evt=machine-quota-read harness=${harness} node=${nodeId} store=${storeId} groups=${groups.length}`,
-      );
+      setCachedMachineQuotaEntry(harness, nodeId, entry);
+      log.info(`evt=machine-quota-read harness=${harness} node=${nodeId} groups=${groups.length}`);
       return entry;
     } catch (error) {
       const finishedNow = (deps.now ?? Date.now)();
       const reason = classifySpawnOrFindFailure(error);
-      log.debug(`evt=machine-quota-run-error harness=${harness} node=${nodeId} store=${storeId} reason=${reason}`);
-      return recordFailureEntry({ harness, nodeId, storeId, reason, now: finishedNow, connectionId });
+      log.debug(`evt=machine-quota-run-error harness=${harness} node=${nodeId} reason=${reason}`);
+      return recordFailureEntry({ harness, nodeId, reason, now: finishedNow, connectionId });
     }
   })();
 
@@ -373,9 +372,9 @@ export async function refreshHarnessMachineQuotas(params: {
     return { refreshedNodeIds: [], throttledNodeIds: [] };
   }
   const harness = params.harness.trim().toLowerCase();
-  const targets = params.nodeId?.trim()
-    ? [{ nodeId: params.nodeId.trim(), computerName: undefined }]
-    : listEligibleQuotaTargets(harness, deps);
+  const eligible = listEligibleQuotaTargets(harness, deps);
+  const requestedNodeId = params.nodeId?.trim();
+  const targets = requestedNodeId ? eligible.filter((t) => t.nodeId === requestedNodeId) : eligible;
 
   const refreshedNodeIds: string[] = [];
   const throttledNodeIds: string[] = [];

@@ -17,7 +17,7 @@ import { readHarnessQuotaHoldPercent } from "../harness-pool/list-store.js";
 import {
   DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
   buildMachineQuotaSnapshot,
-  normalizeMachineQuotaStoreId,
+  defaultMachineQuotaStoreId,
   normalizeQuotaHoldPercent,
 } from "../harness-pool/machine-quota-store.js";
 import { createMachineQuotaRunnerDeps, refreshHarnessMachineQuotas } from "../harness-pool/machine-quota.js";
@@ -413,10 +413,7 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
     }
     const nodeIdFilter = typeof rawNodeId === "string" ? rawNodeId.trim() : undefined;
     const rawStoreId = params.storeId;
-    if (
-      rawStoreId !== undefined &&
-      (typeof rawStoreId !== "string" || !rawStoreId.trim() || rawStoreId.trim().length > 64)
-    ) {
+    if (rawStoreId !== undefined && typeof rawStoreId !== "string") {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `harnesses.quota.${mode}: invalid storeId`));
       return;
     }
@@ -432,13 +429,20 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
       );
       return;
     }
+    if (storeIdFilter !== undefined && storeIdFilter !== "default" && storeIdFilter !== "file") {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, `harnesses.quota.${mode}: invalid storeId (expected 'default' or 'file')`),
+      );
+      return;
+    }
     try {
       let refreshOutcome: { refreshedNodeIds: string[]; throttledNodeIds: string[] } | undefined;
       if (mode === "refresh") {
         refreshOutcome = await refreshHarnessMachineQuotas({
           harness,
           ...(nodeIdFilter ? { nodeId: nodeIdFilter } : {}),
-          ...(storeIdFilter ? { storeId: storeIdFilter } : {}),
           force: true,
           ...(context?.nodeRegistry ? { deps: createMachineQuotaRunnerDeps(context.nodeRegistry) } : {}),
         });
@@ -452,7 +456,7 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
         : pairedComputers;
       const machines = matchedNodes
         .map((node) => {
-          const storeId = normalizeMachineQuotaStoreId(storeIdFilter, node.platform);
+          const storeId = defaultMachineQuotaStoreId(node.platform);
           return {
             nodeId: node.nodeId,
             storeId,
@@ -461,7 +465,6 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
             quota: buildMachineQuotaSnapshot({
               harness,
               nodeId: node.nodeId,
-              storeId,
               online: node.connected === true,
               thresholdPercent,
               now,
@@ -470,7 +473,7 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
         })
         .toSorted((a, b) => Number(b.online) - Number(a.online) || a.displayName.localeCompare(b.displayName));
       if (nodeIdFilter && machines.length === 0) {
-        const storeId = normalizeMachineQuotaStoreId(storeIdFilter);
+        const storeId = defaultMachineQuotaStoreId();
         machines.push({
           nodeId: nodeIdFilter,
           storeId,
@@ -479,7 +482,6 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
           quota: buildMachineQuotaSnapshot({
             harness,
             nodeId: nodeIdFilter,
-            storeId,
             online: false,
             thresholdPercent,
             now,

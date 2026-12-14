@@ -338,6 +338,13 @@ describe("harnesses.quota.get and harnesses.quota.refresh (T-1214)", () => {
       });
       expect(desktopOk).toBe(false);
       expect(desktopErr?.message).toContain("desktop_store_forbidden");
+
+      const [arbitraryOk, , arbitraryErr] = await send(method, operatorUi, {
+        harness: "antigravity",
+        storeId: "a",
+      });
+      expect(arbitraryOk).toBe(false);
+      expect(arbitraryErr?.message).toContain("invalid storeId");
     }
   });
 });

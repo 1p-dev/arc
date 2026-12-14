@@ -1655,7 +1655,8 @@ export function bulkMembership(entityTypeValue: ProjectEntityType): Record<strin
 
 /**
  * Bounded lookup of linked project ids for a specific set of entities (uses `idx_project_links_entity`,
- * never scans all `project_links`). Returns deduplicated sorted project ids per requested entity id.
+ * never scans all `project_links`). For `"agent"` entities, mirrors `listProjectsForEntity` for derived
+ * system/passthrough agents and assigns `[DEFAULT_PROJECT_ID]` to agents with no explicit `project_links` row.
  */
 export function listProjectIdsForEntities(
   entityTypeValue: ProjectEntityType,
@@ -1668,8 +1669,17 @@ export function listProjectIdsForEntities(
     return result;
   }
   const db = getPlayerOneDb();
-  for (let offset = 0; offset < ids.length; offset += 500) {
-    const batch = ids.slice(offset, offset + 500);
+  const queryIds: string[] = [];
+  for (const id of ids) {
+    const derived = entityType === "agent" ? derivedAgentProjectIds(db, id) : null;
+    if (derived) {
+      result.set(id, [...derived]);
+    } else {
+      queryIds.push(id);
+    }
+  }
+  for (let offset = 0; offset < queryIds.length; offset += 500) {
+    const batch = queryIds.slice(offset, offset + 500);
     const placeholders = batch.map(() => "?").join(",");
     const rows = db
       .prepare(
@@ -1685,6 +1695,13 @@ export function listProjectIdsForEntities(
         list.push(row.project_id);
       } else {
         result.set(row.entity_id, [row.project_id]);
+      }
+    }
+  }
+  if (entityType === "agent") {
+    for (const id of queryIds) {
+      if (!result.has(id)) {
+        result.set(id, [DEFAULT_PROJECT_ID]);
       }
     }
   }

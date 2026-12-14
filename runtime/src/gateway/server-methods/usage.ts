@@ -22,7 +22,7 @@ import {
   type DiscoveredSession,
 } from "../../infra/session-cost-usage.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
-import { listProjectIdsForEntities } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID, listProjectIdsForEntities } from "../../projects/store.js";
 import { buildUsageAggregateTail, mergeUsageDailyLatency, mergeUsageLatency } from "../../shared/usage-aggregates.js";
 import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } from "../../shared/usage-types.js";
 import { listApiKeys } from "../api-keys-store.js";
@@ -72,7 +72,12 @@ function attachOwnSignInProjectIds(
   }
   return entries.map((entry) => {
     const projectIds = [
-      ...new Set(entry.signIn.agentIds.flatMap((agentId) => linksByAgent.get(agentId) ?? [])),
+      ...new Set(
+        entry.signIn.agentIds.flatMap((agentId) => {
+          const linked = linksByAgent.get(agentId);
+          return linked && linked.length > 0 ? linked : [DEFAULT_PROJECT_ID];
+        }),
+      ),
     ].toSorted();
     return {
       ...entry,

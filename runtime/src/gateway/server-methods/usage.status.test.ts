@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageSummary } from "../../infra/provider-usage.types.js";
 import { ADMIN_SCOPE, READ_SCOPE } from "../method-scopes.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/store.js";
 import type { GatewayClient } from "./types.js";
 import { usageHandlers } from "./usage.js";
 
@@ -174,8 +175,23 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
     });
   });
 
-  it("still answers with empty projectIds when project_links lookup fails", async () => {
+  it("defaults unlinked agents to DEFAULT_PROJECT_ID and stays resilient when project_links lookup fails", async () => {
     mocks.antigravityUsageEntries.mockReturnValue([SIGN_IN]);
+    mocks.listProjectIdsForEntities.mockReturnValue(new Map());
+
+    const { respond: unlinkedRespond } = await invokeUsageStatus();
+    expect(unlinkedRespond).toHaveBeenCalledWith(
+      true,
+      {
+        ...SUMMARY,
+        providers: [
+          ...SUMMARY.providers,
+          { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: [DEFAULT_PROJECT_ID] } },
+        ],
+      },
+      undefined,
+    );
+
     mocks.listProjectIdsForEntities.mockImplementation(() => {
       throw new Error("db unavailable");
     });
@@ -186,7 +202,10 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
       true,
       {
         ...SUMMARY,
-        providers: [...SUMMARY.providers, { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: [] } }],
+        providers: [
+          ...SUMMARY.providers,
+          { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: [DEFAULT_PROJECT_ID] } },
+        ],
       },
       undefined,
     );
@@ -295,7 +314,7 @@ describe("usage.status: a sign-in's told email", () => {
       nodeId: "node-pc",
       computerName: "pc",
       agentIds: ["agy-pc"],
-      projectIds: [],
+      projectIds: [DEFAULT_PROJECT_ID],
     });
     expect(entry?.profileId).toBe("google-antigravity:node-pc");
     expect(JSON.stringify(payload)).not.toContain("@example.test");

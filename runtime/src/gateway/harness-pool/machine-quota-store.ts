@@ -19,8 +19,10 @@ export const DEFAULT_MACHINE_QUOTA_HOLD_PERCENT = 10;
 export const MAX_MACHINE_QUOTA_HOLD_PERCENT = 50;
 /** Background poll cadence for eligible online paired computers (never per turn). */
 export const MACHINE_QUOTA_POLL_INTERVAL_MS = 5 * 60_000;
-/** How long a successful reading is considered fresh for display. */
-export const MACHINE_QUOTA_FRESH_MS = 5 * 60_000;
+/** Lead subtracted from poll interval for `nextRefreshAt` so each 5-min timer tick runs instead of skipping. */
+export const MACHINE_QUOTA_POLL_LEAD_MS = 30_000;
+/** How long a successful reading is considered fresh for display (poll interval + 1 min grace). */
+export const MACHINE_QUOTA_FRESH_MS = 6 * 60_000;
 /** Maximum age of a reading allowed to hold new starts (stale readings fail open). */
 export const MACHINE_QUOTA_HOLD_MAX_AGE_MS = 15 * 60_000;
 /** Maximum age of a last-good reading kept for display after a transient failure or disconnect. */
@@ -102,9 +104,12 @@ export function normalizeMachineQuotaStoreId(storeId: string | undefined, os?: s
 
 const cache = new Map<string, MachineQuotaCacheEntry>();
 
-function cacheKey(harness: string, nodeId: string, storeId?: string): string {
-  const store = storeId?.trim().toLowerCase() || "default";
-  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${store}`;
+/**
+ * Each machine has at most one readable CLI store (`"file"` on Windows, `"default"` on POSIX/WSL;
+ * `"desktop"` is forbidden), so cache, floor, and single-flight keys are strictly per `(harness, nodeId)`.
+ */
+function cacheKey(harness: string, nodeId: string): string {
+  return `${harness.trim().toLowerCase()}:${nodeId.trim()}`;
 }
 
 export function normalizeQuotaHoldPercent(value: unknown): number | undefined {
@@ -120,27 +125,22 @@ export function normalizeQuotaHoldPercent(value: unknown): number | undefined {
 export function getCachedMachineQuotaEntry(
   harness: string,
   nodeId: string,
-  storeId?: string,
 ): MachineQuotaCacheEntry | undefined {
-  if (storeId !== undefined) {
-    return cache.get(cacheKey(harness, nodeId, storeId));
-  }
-  return cache.get(cacheKey(harness, nodeId, "default")) ?? cache.get(cacheKey(harness, nodeId, "file"));
+  return cache.get(cacheKey(harness, nodeId));
 }
 
 export function setCachedMachineQuotaEntry(
   harness: string,
   nodeId: string,
   entry: MachineQuotaCacheEntry,
-  storeId?: string,
 ): void {
-  cache.set(cacheKey(harness, nodeId, storeId), entry);
+  cache.set(cacheKey(harness, nodeId), entry);
 }
 
 export function clearCachedMachineQuotaForNode(nodeId: string): void {
-  const needle = `:${nodeId.trim()}:`;
+  const suffix = `:${nodeId.trim()}`;
   for (const key of cache.keys()) {
-    if (key.includes(needle)) {
+    if (key.endsWith(suffix)) {
       cache.delete(key);
     }
   }
@@ -203,9 +203,8 @@ export function readMachineQuotaReading(
   harness: string,
   nodeId: string,
   now: number,
-  storeId?: string,
 ): ProviderHarnessQuotaReading | undefined {
-  const entry = getCachedMachineQuotaEntry(harness, nodeId, storeId);
+  const entry = getCachedMachineQuotaEntry(harness, nodeId);
   if (!entry) {
     return undefined;
   }
@@ -238,13 +237,12 @@ export function readMachineQuotaReading(
 export function buildMachineQuotaSnapshot(params: {
   harness: string;
   nodeId: string;
-  storeId?: string;
   online: boolean;
   thresholdPercent: number;
   now: number;
 }): MachineQuotaSnapshot {
-  const { harness, nodeId, storeId, online, thresholdPercent, now } = params;
-  const entry = getCachedMachineQuotaEntry(harness, nodeId, storeId);
+  const { harness, nodeId, online, thresholdPercent, now } = params;
+  const entry = getCachedMachineQuotaEntry(harness, nodeId);
   if (!entry) {
     return {
       status: "not_reported",
@@ -320,7 +318,6 @@ export function evaluateMachineQuotaStartHold(params: {
   harness: string;
   displayName: string;
   nodeId: string;
-  storeId?: string;
   computerName: string;
   pinnedModel?: string;
   thresholdPercent: number;
@@ -330,11 +327,11 @@ export function evaluateMachineQuotaStartHold(params: {
     groups: readonly ProviderHarnessQuotaGroup[],
   ) => ProviderHarnessQuotaGroup | undefined;
 }): MachineQuotaStartHoldResult {
-  const { harness, displayName, nodeId, storeId, computerName, pinnedModel, thresholdPercent, now, selectGroup } = params;
+  const { harness, displayName, nodeId, computerName, pinnedModel, thresholdPercent, now, selectGroup } = params;
   if (thresholdPercent <= 0) {
     return { held: false };
   }
-  const entry = getCachedMachineQuotaEntry(harness, nodeId, storeId);
+  const entry = getCachedMachineQuotaEntry(harness, nodeId);
   if (!entry || entry.status !== "ok" || entry.readAt === undefined || entry.groups.length === 0) {
     return { held: false };
   }
@@ -357,7 +354,7 @@ export function evaluateMachineQuotaStartHold(params: {
   const message =
     `${displayName} was not started: ${shortGroup} ${windowLabel} quota is at ${lowest.remainingPercent}% on ${computerName}${resetPart}; ` +
     `new coders wait until then (hold threshold ${thresholdPercent}%, read ${ageText}). ` +
-    `The operator can lower or turn off this hold on Admin > Harnesses (harnesses.settings.set quotaHoldPercent: 0).`;
+    `The operator can lower or turn off this hold in Admin > Harnesses (quotaHoldPercent).`;
   return {
     held: true,
     groupName: group.name,
