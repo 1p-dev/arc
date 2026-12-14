@@ -9,8 +9,8 @@ import { planHarnessUpdate } from "../agents/agent-harness/update.js";
 import { CODEX_HARNESS, type HarnessDefinition } from "../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { maybeMarkHarnessDoneAtRunEnd } from "../gateway/harness-done-reap.js";
-import { claimLock, lockStatus, releaseLock } from "../locks/service.js";
 import { setLockServiceDepsForTests } from "../locks/service-state.js";
+import { claimLock, lockStatus, releaseLock } from "../locks/service.js";
 import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
@@ -21,8 +21,8 @@ import { AcpSessionManager } from "./control-plane/manager.core.js";
 import { DEFAULT_DEPS } from "./control-plane/manager.types.js";
 import { resolveDoneProcessIdleMs } from "./control-plane/manager.utils.js";
 import { ArcHarnessRuntime } from "./harness-client/runtime.js";
-import type { AcpChannel, AcpLaunch, AcpTransport } from "./harness-client/transport.js";
 import { LocalProcessTransport } from "./harness-client/transport-local.js";
+import type { AcpChannel, AcpLaunch, AcpTransport } from "./harness-client/transport.js";
 import {
   acquireHarnessSeatForProcess,
   claimHarnessSeatForStart,
@@ -447,10 +447,7 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
       },
     };
 
-    const doneRes = await maybeMarkHarnessDoneAtRunEnd(
-      { sessionKey: SESSION_1, row: { sessionId: "s1" } },
-      baseDeps,
-    );
+    const doneRes = await maybeMarkHarnessDoneAtRunEnd({ sessionKey: SESSION_1, row: { sessionId: "s1" } }, baseDeps);
     expect(doneRes).toEqual({ marked: true });
     expect(marked).toEqual([SESSION_1]);
 

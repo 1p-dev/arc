@@ -13,11 +13,7 @@ import { SessionInputTargetNotFoundError } from "../agents/session-input/types.j
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { settleResource } from "./decide.js";
 import { lockNoticeDelivery, lockNoticeIdempotencyKey } from "./notice.js";
-import {
-  isLockNoticeSuppressed,
-  lockServiceState as state,
-  notifyLockResourceChanged,
-} from "./service-state.js";
+import { isLockNoticeSuppressed, lockServiceState as state, notifyLockResourceChanged } from "./service-state.js";
 import {
   changeResource,
   clearLockNotice,

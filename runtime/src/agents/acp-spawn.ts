@@ -604,7 +604,9 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     parentRelay.dispose();
     startParentRelay(childRunId);
   }
-  const baseNote = seatWait ? `${seatWait.message}. ${ACP_SPAWN_SESSION_ACCEPTED_NOTE}` : ACP_SPAWN_SESSION_ACCEPTED_NOTE;
+  const baseNote = seatWait
+    ? `${seatWait.message}. ${ACP_SPAWN_SESSION_ACCEPTED_NOTE}`
+    : ACP_SPAWN_SESSION_ACCEPTED_NOTE;
   return {
     status: "accepted",
     childSessionKey: sessionKey,

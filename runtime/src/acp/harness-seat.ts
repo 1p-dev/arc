@@ -11,13 +11,8 @@
  */
 
 import { type AgentHarnessSeat, getAgentHarness, listAgentHarnesses } from "../agents/agent-harness/store.js";
-import {
-  claimLock,
-  listActiveLocksForResource,
-  releaseLock,
-  type LockBoardEntry,
-} from "../locks/service.js";
 import { registerLockNoticeSuppressor, subscribeLockResourceChange } from "../locks/service-state.js";
+import { claimLock, listActiveLocksForResource, releaseLock, type LockBoardEntry } from "../locks/service.js";
 import { sweepDueLocks } from "../locks/sweeper.js";
 import type { LockHolder, LockNotice, LockRow } from "../locks/types.js";
 import { LOCK_LIMITS } from "../locks/validate.js";

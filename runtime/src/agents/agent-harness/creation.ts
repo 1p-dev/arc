@@ -50,12 +50,7 @@ import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessDefaultModelPinRefusal, harnessModelSetBy, spendHarnessDefaultModelPin } from "./default-model-gate.js";
 import { type ProfileChoiceDeps, routingProfileChoice } from "./profile-gate.js";
 import { type HarnessChangeScope, scopeAsked, scopeOf, settingsOf } from "./scope.js";
-import {
-  type AgentHarnessRow,
-  type AgentHarnessSeat,
-  HARNESS_SEAT_ON_FULL,
-  type HarnessSeatOnFull,
-} from "./store.js";
+import { type AgentHarnessRow, type AgentHarnessSeat, HARNESS_SEAT_ON_FULL, type HarnessSeatOnFull } from "./store.js";
 
 /** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
 export type { HarnessCreator };
@@ -341,10 +336,7 @@ function readSeatField(raw: unknown): AgentHarnessSeat | null | HarnessCreationR
   }
   const seats = fields.seats;
   if (typeof seats !== "number" || !Number.isInteger(seats) || seats < 1 || seats > LOCK_LIMITS.maxSeats) {
-    return refuse(
-      "invalid_harness",
-      `harness.seat.seats must be a whole number from 1 to ${LOCK_LIMITS.maxSeats}.`,
-    );
+    return refuse("invalid_harness", `harness.seat.seats must be a whole number from 1 to ${LOCK_LIMITS.maxSeats}.`);
   }
   const onFullRaw = fields.onFull === undefined || fields.onFull === null ? "queue" : fields.onFull;
   if (typeof onFullRaw !== "string" || !(HARNESS_SEAT_ON_FULL as readonly string[]).includes(onFullRaw)) {

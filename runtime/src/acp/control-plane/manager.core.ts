@@ -2212,8 +2212,7 @@ export class AcpSessionManager {
         if (!current) {
           return undefined;
         }
-        const clearLine =
-          params.previousStatusLine !== undefined && current.statusLine === params.previousStatusLine;
+        const clearLine = params.previousStatusLine !== undefined && current.statusLine === params.previousStatusLine;
         const nextStatus = params.nextStatus ?? (current.status === "waiting" ? undefined : current.status);
         if (!clearLine && nextStatus === current.status) {
           return undefined;

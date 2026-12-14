@@ -231,7 +231,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
         ? Math.round(rawDoneProcessIdleMs)
         : 0;
     const positiveTimeouts = [this.ownProcessIdleMs, this.doneProcessIdleMs].filter((ms) => ms > 0);
-    const shortestTimeout = positiveTimeouts.length > 0 ? Math.min(...positiveTimeouts) : DEFAULT_OWN_PROCESS_IDLE_SWEEP_MS;
+    const shortestTimeout =
+      positiveTimeouts.length > 0 ? Math.min(...positiveTimeouts) : DEFAULT_OWN_PROCESS_IDLE_SWEEP_MS;
     this.ownProcessIdleSweepMs =
       deps.ownProcessIdleSweepMs !== undefined &&
       Number.isFinite(deps.ownProcessIdleSweepMs) &&
@@ -989,13 +990,10 @@ export class ArcHarnessRuntime implements AcpRuntime {
         }
       }
       await this.seatHooks
-        .sweep(
-          (sessionKey) => {
-            const session = this.sessions.get(sessionKey);
-            return session ? { alive: session.alive, started: session.started } : undefined;
-          },
-          this.now,
-        )
+        .sweep((sessionKey) => {
+          const session = this.sessions.get(sessionKey);
+          return session ? { alive: session.alive, started: session.started } : undefined;
+        }, this.now)
         .catch(() => {});
       return released;
     } finally {
