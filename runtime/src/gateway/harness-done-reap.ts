@@ -9,7 +9,6 @@
  * — is left on the normal `acp.runtime.processIdleMinutes` (20 min) policy.
  */
 
-import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { localLiveness, OPEN_WAIT_MAX_AGE_MS, OPEN_WAIT_SCAN, type WaitLiveness } from "../agents/open-wait-check.js";
 import type { SessionEndRow } from "../agents/session-end-notice.js";
 import type { PendingReason } from "../agents/session-pending-work.js";
@@ -28,7 +27,7 @@ export type HarnessDoneReapDeps = {
   liveness: (sessionKey: string, wait: OpenWait, nowMs: number) => WaitLiveness;
   activeRunNotices: (sessionKey: string, nowMs: number) => number;
   pendingWork: (sessionKey: string, row: SessionEndRow) => Promise<readonly PendingReason[]>;
-  markDoneIdle: (sessionKey: string) => boolean;
+  markDoneIdle: (sessionKey: string) => boolean | Promise<boolean>;
 };
 
 export function gatewayHarnessDoneReapDeps(): HarnessDoneReapDeps {
@@ -45,7 +44,10 @@ export function gatewayHarnessDoneReapDeps(): HarnessDoneReapDeps {
     liveness: (sessionKey, wait, nowMs) => storeLiveness(sessionKey, wait, nowMs),
     activeRunNotices: (sessionKey, nowMs) => countActiveSessionNoticeEndpoints(sessionKey, nowMs),
     pendingWork: sessionEnd.pendingWork,
-    markDoneIdle: (sessionKey) => getAcpSessionManager().markSessionDoneIdle(sessionKey),
+    markDoneIdle: async (sessionKey) => {
+      const { getAcpSessionManager } = await import("../acp/control-plane/manager.js");
+      return getAcpSessionManager().markSessionDoneIdle(sessionKey);
+    },
   };
 }
 
@@ -74,7 +76,7 @@ export async function maybeMarkHarnessDoneAtRunEnd(
     if (pending.length > 0) {
       return { marked: false, keptReason: `pending:${pending[0]}` };
     }
-    const marked = deps.markDoneIdle(sessionKey);
+    const marked = await deps.markDoneIdle(sessionKey);
     if (marked) {
       log.info(`evt=harness-done-idle-marked session=${sessionKey}`);
     }
