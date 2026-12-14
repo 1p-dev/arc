@@ -49,7 +49,7 @@ import { useDeadlineTick } from "./harnesses/use-deadline-tick";
 /**
  * Admin > AI Providers > Harnesses (`/admin/harnesses`):
  * - Tab 1: Harnesses, split cleanly by technical transport mode:
- *   - Endpoint-routed (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot):
+ *   - Endpoint-routed (Claude Code, Codex, Kimi Code, OpenCode, GitHub Copilot):
  *     binds to an Account Pool + Routing Profile with a read-only preview of ready accounts.
  *   - Machine-signed-in (Antigravity): lists paired Sidekick machines, sign-in & quota state,
  *     active vs stale sessions, and default machine selection.
@@ -67,7 +67,7 @@ const HARNESSES_ASSIST = defineAssist({
   },
   summary:
     "Admin > AI Providers > Harnesses has two tabs: Harnesses and LLM Endpoints. Harnesses splits coding " +
-    "harnesses by technical mode: Endpoint-routed harnesses (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, " +
+    "harnesses by technical mode: Endpoint-routed harnesses (Claude Code, Codex, Kimi Code, OpenCode, " +
     "GitHub Copilot) pick a shared Account Pool and a Routing Profile (managed under Routing & Models > Profiles) " +
     "with a read-only preview of ready accounts, At a limit behavior, Model, Reporting, and Sessions; " +
     "Machine-signed-in harnesses (Antigravity) show paired Sidekick machines, online and sign-in status, quota state, " +

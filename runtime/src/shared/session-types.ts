@@ -34,6 +34,11 @@ export type GatewayAgentRow = {
    * agent. Its `executionKind` is then `acp`.
    */
   harness?: GatewayAgentHarness;
+  /**
+   * Plain notice for an agent whose stored harness this image no longer runs
+   * (e.g. Gemini CLI, D-1215); absent for every other agent.
+   */
+  unavailableHarnessNotice?: string;
 };
 
 /** What the roster says of a harness agent's harness (plan `harness-agents`, part 2). */

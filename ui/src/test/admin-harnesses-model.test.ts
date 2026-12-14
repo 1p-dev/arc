@@ -75,7 +75,7 @@ describe("the harness tabs and modes", () => {
   });
 
   it("splits endpoint-routed harnesses from machine-signed-in harnesses cleanly", () => {
-    const always = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"];
+    const always = ["claude", "codex", "kimi", "opencode", "copilot"];
     expect(endpointHarnessTabs([], "claude")).toEqual(always);
     expect(endpointHarnessTabs(["pi", "codex", "antigravity"], "claude")).toEqual([...always, "pi"]);
     expect(endpointHarnessTabs(["pi"], "aider")).toEqual([...always, "pi", "aider"]);

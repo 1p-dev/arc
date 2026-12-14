@@ -176,6 +176,18 @@ export function listAgentHarnesses(): AgentHarnessRow[] {
   return rows.flatMap((row) => rowOf(row) ?? []);
 }
 
+/** Every harness agent row naming a harness this image no longer runs, by agent id. */
+export function listUnavailableAgentHarnesses(): Array<{ agentId: string; harness: string }> {
+  const rows = getPlayerOneDb()
+    .prepare(`SELECT ${COLUMNS} FROM ${AGENT_HARNESS_TABLE} ORDER BY agent_id`)
+    .all() as Row[];
+  return rows.flatMap((row) =>
+    !rowOf(row) && typeof row.harness === "string" && row.harness && !isHarnessId(row.harness)
+      ? [{ agentId: row.agent_id, harness: row.harness }]
+      : [],
+  );
+}
+
 /**
  * Record an agent's harness, over whatever row it had. One statement, so no
  * reader finds the agent between two rows; a repeat writes the same row.

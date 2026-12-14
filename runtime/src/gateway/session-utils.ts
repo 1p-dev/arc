@@ -1,6 +1,7 @@
 import { setImmediate as setImmediatePromise } from "node:timers/promises";
 import {
   readHarnessAgentRows,
+  readUnavailableHarnessNotices,
   registeredExecutionKind,
   rosterHarnessOf,
 } from "../agents/agent-harness/execution-kind.js";
@@ -432,7 +433,12 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
   const scope = cfg.session?.scope ?? "per-sender";
   const configuredById = new Map<
     string,
-    { theme?: string; executionKind?: AgentExecutionKind; harness?: GatewayAgentRow["harness"] }
+    {
+      theme?: string;
+      executionKind?: AgentExecutionKind;
+      harness?: GatewayAgentRow["harness"];
+      unavailableHarnessNotice?: string;
+    }
   >();
   // Every agent's card in one read: its name, emoji and picture live there
   // (`agents/agent-name.ts`, `agents/agent-emoji.ts`, `agents/identity-avatar.ts`),
@@ -440,19 +446,24 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
   const cards = readAgentCardNames();
   // A harness agent is `acp` by its row of agent_harness, not by its entry.
   const harnessAgents = readHarnessAgentRows();
+  const unavailableHarnessNotices = readUnavailableHarnessNotices();
   for (const entry of cfg.agents?.list ?? []) {
     if (!entry?.id) {
       continue;
     }
     const id = normalizeAgentId(entry.id);
     const harnessRow = harnessAgents.get(id);
+    const unavailableNotice = harnessRow ? undefined : unavailableHarnessNotices.get(id);
     configuredById.set(id, {
       theme: entry.identity?.theme?.trim() || undefined,
       // Undefined when the entry names a kind this build does not know. The
       // roster then shows no execution badge rather than the wrong one, and a
       // consumer deciding on dispatch has to ask the service, not the roster.
-      executionKind: registeredExecutionKind(entry.runtime, harnessRow !== undefined) ?? undefined,
+      executionKind:
+        registeredExecutionKind(entry.runtime, harnessRow !== undefined || unavailableNotice !== undefined) ??
+        undefined,
       ...(harnessRow ? { harness: rosterHarnessOf(harnessRow) } : {}),
+      ...(unavailableNotice ? { unavailableHarnessNotice: unavailableNotice } : {}),
     });
   }
   // The ONE id that exists with no entry behind it: an installation that has
@@ -483,6 +494,7 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
       ...(Object.keys(identity).length > 0 ? { identity } : {}),
       executionKind: meta ? meta.executionKind : bootstrapOnly ? DEFAULT_AGENT_EXECUTION_KIND : undefined,
       ...(meta?.harness ? { harness: meta.harness } : {}),
+      ...(meta?.unavailableHarnessNotice ? { unavailableHarnessNotice: meta.unavailableHarnessNotice } : {}),
     };
   });
   return { defaultId, mainKey, scope, agents };

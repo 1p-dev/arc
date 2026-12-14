@@ -53,7 +53,7 @@ describe("a harness's reporting settings", () => {
     const view = harnessSettingsView(HARNESSES.opencode, undefined);
     expect(view.reporting).toBeUndefined();
     expect(view.noReporting).toMatch(/no usage reports/u);
-    for (const id of ["codex", "gemini", "copilot", "kimi", "opencode"] as const) {
+    for (const id of ["codex", "copilot", "kimi", "opencode"] as const) {
       expect(harnessSettingsView(HARNESSES[id], undefined).connectors, id).toBeUndefined();
     }
     expect(harnessSettingsView(HARNESSES.copilot, undefined).reporting?.switches).toBe("--disable-client-telemetry");

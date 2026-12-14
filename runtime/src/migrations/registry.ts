@@ -40,6 +40,7 @@ import { migration as harnessAgentMarks } from "./2026-11-27-harness-agent-marks
 import { migration as mainIdleCompactionDefaults } from "./2026-11-28-main-idle-compaction-defaults.js";
 import { migration as operatorChannelsToContactCard } from "./2026-11-30-operator-channels-to-contact-card.js";
 import { migration as automationOwnerOrigin } from "./2026-12-07-automation-owner-origin.js";
+import { migration as removeGeminiCliHarness } from "./2026-12-15-remove-gemini-cli-harness.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -95,4 +96,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   mainIdleCompactionDefaults,
   operatorChannelsToContactCard,
   automationOwnerOrigin,
+  removeGeminiCliHarness,
 ];

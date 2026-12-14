@@ -13,7 +13,6 @@ import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
   COPILOT_HARNESS,
-  GEMINI_HARNESS,
   HARNESS_ARC_MCP_RELAY_ENV,
   type HarnessDefinition,
   KIMI_HARNESS,
@@ -859,9 +858,9 @@ describe("Arc's ACP client as the arc backend", () => {
   });
 
   it("sends the servers the agent selected beside Arc's own, again at a reopen, and a remote one only to a harness that takes HTTP", async () => {
-    // Every harness Arc runs takes HTTP servers now (Gemini CLI 0.70.0 advertises them): one that does not stands in.
-    const noHttp: HarnessDefinition = { ...GEMINI_HARNESS, mcp: { ...GEMINI_HARNESS.mcp, transports: [] } };
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(noHttp) });
+    // Every harness Arc runs takes HTTP servers now: one that does not stands in.
+    const noHttp: HarnessDefinition = { ...OPENCODE_HARNESS, mcp: { ...OPENCODE_HARNESS.mcp, transports: [] } };
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), opencode: withFakeCommand(noHttp) });
     const selected = [
       {
         name: "files",
@@ -896,8 +895,8 @@ describe("Arc's ACP client as the arc backend", () => {
     }
 
     await ensureOpen({
-      sessionKey: "agent:gemini:acp:selected",
-      agent: "gemini",
+      sessionKey: "agent:opencode:acp:selected",
+      agent: "opencode",
       mode: "persistent",
       cwd: dir,
       mcpServers: selected,
@@ -1063,7 +1062,7 @@ describe("a turn the harness starts on its own", () => {
 // system". The client declares the capability only where the definition takes it, and routes each child's updates.
 describe("a harness's own subagents as sessions", () => {
   it("are declared for a harness whose definition takes them, and kept, with their brief, text and end", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(GEMINI_HARNESS) });
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), opencode: withFakeCommand(OPENCODE_HARNESS) });
     const handle = await ensureOpen({
       sessionKey: "agent:claude:acp:sub",
       agent: "claude",
@@ -1098,13 +1097,13 @@ describe("a harness's own subagents as sessions", () => {
     );
     expect(events).not.toContainEqual(expect.objectContaining({ text: "Done reading." }));
 
-    const gemini = await ensureOpen({
-      sessionKey: "agent:gemini:acp:sub",
-      agent: "gemini",
+    const opencode = await ensureOpen({
+      sessionKey: "agent:opencode:acp:sub",
+      agent: "opencode",
       mode: "persistent",
       cwd: dir,
     });
-    await turn(gemini, "hello");
+    await turn(opencode, "hello");
     expect(logged("initialize").at(-1)?.params.clientCapabilities).not.toHaveProperty("subagents");
   });
 });

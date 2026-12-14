@@ -115,19 +115,18 @@ describe("where a harness agent starts", () => {
 });
 
 describe("a harness agent whose harness Arc no longer runs", () => {
-  // Frank, 22 Nov 2026: Pi is no harness any more; an agent a row still names it for starts nothing, and says why.
-  it("starts nothing, and says the harness is gone and what to make instead", () => {
+  // Frank, 22 Nov 2026 (Pi) & 15 Dec 2026 (Gemini CLI, D-1215): an agent a row still names a retired harness for starts
+  // nothing, and returns a plain notice with no harness ids or tool lists.
+  it.each([
+    ["pip", "pi", "This agent uses a coding harness that is no longer supported, so it no longer runs."],
+    ["gemini-code", "gemini", "Gemini CLI has been replaced by Antigravity. This agent no longer runs."],
+  ])("starts nothing for %s (%s) and returns the plain notice", (agentId, retired, expected) => {
     const resolved = resolveHarnessAgentTarget({
-      agentId: "pip",
-      getHarness: () => ({ unavailable: "pi" }),
+      agentId,
+      getHarness: () => ({ unavailable: retired }),
     });
-    expect(resolved).toMatchObject({ kind: "refused", unavailable: true });
-    const error = resolved.kind === "refused" ? resolved.error : "";
-    expect(error).toContain('"pi", which Arc no longer runs as a coding harness');
-    expect(error).toContain(
-      "Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI or Antigravity CLI",
-    );
-    expect(fs.existsSync(playerOneWorkspaceDir("pip"))).toBe(false);
+    expect(resolved).toMatchObject({ kind: "refused", unavailable: true, error: expected });
+    expect(fs.existsSync(playerOneWorkspaceDir(agentId))).toBe(false);
   });
 });
 

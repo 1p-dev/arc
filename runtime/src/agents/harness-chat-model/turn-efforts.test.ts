@@ -49,9 +49,9 @@ describe("the levels a harness turn may send", () => {
     ]);
   });
 
-  it("are none for a harness that takes no effort", async () => {
-    const row = defaultAgentHarnessRow("robin", "gemini");
-    expect(await harnessTurnEffortLevels({ cfg, sessionKey: KEY, meta: meta("gemini") }, deps(row))).toEqual([]);
+  it("are none for a harness that takes no effort through Arc's endpoint", async () => {
+    const row = defaultAgentHarnessRow("robin", "kimi");
+    expect(await harnessTurnEffortLevels({ cfg, sessionKey: KEY, meta: meta("kimi") }, deps(row))).toEqual([]);
   });
 
   it("cannot be known when the list is unreadable, or when the levels are the model's own and no session listed them", async () => {

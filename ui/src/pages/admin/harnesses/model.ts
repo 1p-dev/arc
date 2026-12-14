@@ -32,7 +32,7 @@ export const DEFAULT_HARNESS = "claude";
  * The endpoint-routed harnesses the page always offers (held to runtime
  * `ENDPOINT_HARNESS_IDS` by `runtime/src/canon/harnesses/harnesses.ui-parity.test.ts`).
  */
-export const ALWAYS_HARNESSES = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"] as const;
+export const ALWAYS_HARNESSES = ["claude", "codex", "kimi", "opencode", "copilot"] as const;
 
 /** Harnesses that technically run using a paired machine's own sign-in (Mode 2). */
 export const MACHINE_HARNESSES = ["antigravity"] as const;

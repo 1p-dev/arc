@@ -94,23 +94,22 @@ describe("harnessConversationOf", () => {
     expect(harnessConversationOf("opencode", { headers: {}, body: { prompt_cache_key: opencode } })).toBeUndefined();
   });
 
-  it("pins Gemini CLI and Copilot CLI by their key alone: nothing on their wire names the conversation", () => {
-    // Gemini's one stable header is the installation's, shared by every session in its home; Copilot's request id is
-    // new on each request (round 2 of the live check, 24 Nov 2026).
+  it("pins Copilot CLI by its key alone: nothing on its wire names the conversation", () => {
+    // Copilot's request id is new on each request (round 2 of the live check, 24 Nov 2026).
     const withIds = {
-      headers: { "x-gemini-api-privileged-user-id": "fc48c557-b193-422b-b552-5c57566b7e7f", "x-request-id": "r-1" },
+      headers: { "x-request-id": "r-1" },
       body: { prompt_cache_key: SESSION },
     };
-    expect(harnessConversationOf("gemini", withIds)).toBeUndefined();
     expect(harnessConversationOf("copilot", withIds)).toBeUndefined();
   });
 
-  it("pins an unknown harness, Pi included, by its key alone", () => {
+  it("pins an unknown or retired harness, Pi and Gemini CLI included, by its key alone", () => {
     const withIds = {
       headers: { "x-claude-code-session-id": SESSION, "x-session-id": SESSION },
       body: { ...claudeBody(), prompt_cache_key: SESSION },
     };
     expect(harnessConversationOf("pi", withIds)).toBeUndefined();
+    expect(harnessConversationOf("gemini", withIds)).toBeUndefined();
     expect(harnessConversationOf(undefined, withIds)).toBeUndefined();
   });
 });

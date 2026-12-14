@@ -108,7 +108,10 @@ describe("agent.harness.get", () => {
 
     expect(answer).toMatchObject({
       ok: false,
-      payload: { error: "harness_unavailable", message: expect.stringContaining("no longer runs as a coding harness") },
+      payload: {
+        error: "harness_unavailable",
+        message: "This agent uses a coding harness that is no longer supported, so it no longer runs.",
+      },
     });
     expect(state.offered).not.toHaveBeenCalled();
   });

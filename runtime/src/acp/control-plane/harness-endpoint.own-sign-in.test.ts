@@ -101,7 +101,7 @@ describe("Antigravity CLI on its own sign-in", () => {
       keyId: "ak_stray",
       sessionKey: SESSION,
       harness: "antigravity",
-      access: { token: "ek_stray", endpoints: { google: "http://127.0.0.1:1/proxy/google" } }, // secret-scan-ok: a test fixture
+      access: { token: "ek_stray", endpoints: { openai: "http://127.0.0.1:1/proxy/openai/v1" } }, // secret-scan-ok: a test fixture
     });
     const d = deps();
     await route(d, { agent: "antigravity", machine: MACHINE });
@@ -110,7 +110,7 @@ describe("Antigravity CLI on its own sign-in", () => {
 });
 
 describe("every other harness keeps the endpoint rule", () => {
-  it.each(["gemini", "claude", "codex", "kimi", "opencode", "copilot"])(
+  it.each(["claude", "codex", "kimi", "opencode", "copilot"])(
     "%s with a paired computer set is still refused when it cannot go through Arc's endpoint",
     async (agent) => {
       const d = deps();
@@ -119,10 +119,10 @@ describe("every other harness keeps the endpoint rule", () => {
     },
   );
 
-  it("gemini with a paired computer set still goes through the endpoint with a key of its own", async () => {
+  it("copilot with a paired computer set still goes through the endpoint with a key of its own", async () => {
     const d = deps();
-    expect(await route(d, { agent: "gemini", machine: MACHINE, runtime: routesAll })).toBe(true);
-    expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "gemini", models: SERVED });
+    expect(await route(d, { agent: "copilot", machine: MACHINE, runtime: routesAll })).toBe(true);
+    expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "copilot", models: SERVED });
   });
 });
 
@@ -221,7 +221,7 @@ describe("the account of the sign-in on the agent's computer, at a session's sta
 
   it("is never asked for any other harness", async () => {
     const d = withAccount({ ...ok, parked: true });
-    expect(await route(d, { agent: "gemini", machine: MACHINE, runtime: routesAll })).toBe(true);
+    expect(await route(d, { agent: "kimi", machine: MACHINE, runtime: routesAll })).toBe(true);
     expect(d.ownSignInAccount).not.toHaveBeenCalled();
   });
 });

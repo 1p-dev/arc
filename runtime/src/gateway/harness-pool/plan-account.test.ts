@@ -171,8 +171,8 @@ describe("the provider a harness with no family routes to", () => {
   });
 });
 
-// Lane O, 22 Nov 2026: GitHub Copilot CLI and Gemini CLI have no sign-in of their own in Arc, so there is no free login
-// to keep them on. A key that bills routes them on their own family's model once it is in their list with the
+// Lane O, 22 Nov 2026: GitHub Copilot CLI has no sign-in of its own in Arc, so there is no free login
+// to keep it on. A key that bills routes it on its own family's model once it is in its list with the
 // operator's yes, and not before.
 describe("a harness with no sign-in of its own", () => {
   const googleKey = { type: "api_key", provider: "google", key: "AIza-test" }; // secret-scan-ok: a test fixture
@@ -181,7 +181,7 @@ describe("a harness with no sign-in of its own", () => {
   function routes(s: AuthProfileStore, record?: HarnessPoolRecord): boolean {
     return (
       harnessPoolRoutingAccount({
-        harness: "gemini",
+        harness: "copilot",
         store: s,
         now: NOW,
         readProviders: () => ["google"],

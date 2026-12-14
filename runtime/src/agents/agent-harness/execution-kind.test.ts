@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
-import { isHarnessAgent, readHarnessAgentIds, registeredExecutionKind, rosterHarnessOf } from "./execution-kind.js";
+import {
+  isHarnessAgent,
+  readHarnessAgentIds,
+  readUnavailableHarnessNotices,
+  registeredExecutionKind,
+  rosterHarnessOf,
+} from "./execution-kind.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
 /**
@@ -26,19 +32,36 @@ describe("a registration's execution kind with its harness row", () => {
     expect(registeredExecutionKind({ type: "warp-drive" }, true)).toBeNull();
   });
 
-  // Frank, 22 Nov 2026: Pi is no harness any more. An agent a row still names it for stays a harness agent, so a
-  // teammate start or a chat of it goes to the harness doors, which refuse it with the notice, and none runs it as an
-  // ordinary agent; the roster, which lists what can run, leaves it out.
-  it("counts an agent on a harness this image no longer runs as a harness agent, and lists it as none", () => {
+  // Frank, 22 Nov 2026 (Pi) & 15 Dec 2026 (Gemini CLI, D-1215): an agent a row still names a retired harness for
+  // stays a harness agent, is left out of active harness rows, and carries its plain unavailable notice.
+  it("counts an agent on a retired harness as a harness agent, omits it from active rows, and exposes its plain notice", async () => {
+    const { Value } = await import("@sinclair/typebox/value");
+    const { AgentsListResultSchema } = await import("../../gateway/protocol/schema/agents-models-skills.js");
     getPlayerOneDb()
       .prepare(
         `INSERT INTO agent_harness (agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, created_at, updated_at)
-         VALUES ('pip', 'pi', NULL, 'arc', 'folder', 0, NULL, '[]', '[]', '2026-11-21T00:00:00.000Z', '2026-11-21T00:00:00.000Z')`,
+         VALUES ('pip', 'pi', NULL, 'arc', 'folder', 0, NULL, '[]', '[]', '2026-11-21T00:00:00.000Z', '2026-11-21T00:00:00.000Z'),
+                ('gemini-code', 'gemini', NULL, 'arc', 'folder', 0, NULL, '[]', '[]', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
       )
       .run();
     expect(isHarnessAgent("pip")).toBe(true);
+    expect(isHarnessAgent("gemini-code")).toBe(true);
     expect(isHarnessAgent("scout")).toBe(false);
     expect(readHarnessAgentIds().has("pip")).toBe(false);
+    expect(readHarnessAgentIds().has("gemini-code")).toBe(false);
+    const notices = readUnavailableHarnessNotices();
+    expect(notices.get("pip")).toBe("This agent uses a coding harness that is no longer supported, so it no longer runs.");
+    expect(notices.get("gemini-code")).toBe("Gemini CLI has been replaced by Antigravity. This agent no longer runs.");
+    const listed = {
+      defaultId: "main",
+      mainKey: "main",
+      scope: "per-sender",
+      agents: [{ id: "gemini-code", executionKind: "acp", unavailableHarnessNotice: notices.get("gemini-code") }],
+    };
+    expect(
+      Value.Check(AgentsListResultSchema, listed),
+      JSON.stringify([...Value.Errors(AgentsListResultSchema, listed)]),
+    ).toBe(true);
   });
 
   // It drops the table: the last test in this file to read the database.
@@ -98,7 +121,7 @@ describe("the roster's harness block on its own sign-in", () => {
       Value.Check(AgentsListResultSchema, listed),
       JSON.stringify([...Value.Errors(AgentsListResultSchema, listed)]),
     ).toBe(true);
-    for (const harness of ["claude", "codex", "kimi", "opencode", "gemini", "copilot"] as const) {
+    for (const harness of ["claude", "codex", "kimi", "opencode", "copilot"] as const) {
       expect(rosterHarnessOf(defaultAgentHarnessRow("robin", harness))).not.toHaveProperty("ownSignIn");
     }
   });
