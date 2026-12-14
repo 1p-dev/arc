@@ -12,10 +12,15 @@
  * Time-outs and the wakes themselves are the sweeper's (`sweeper.ts`).
  */
 
+import { registerHarnessSeatLockBackend } from "../acp/harness-seat.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { boardOf, mergeLockRows, type LockBoardEntry } from "./board.js";
 import { admits, breakRow, queuePosition, releaseRow, settleResource } from "./decide.js";
-import { lockServiceState as state } from "./service-state.js";
+import {
+  lockServiceState as state,
+  registerLockNoticeSuppressor,
+  subscribeLockResourceChange,
+} from "./service-state.js";
 import { changeResource, listActiveLockRows } from "./store.js";
 import { afterLockChange, sweepDueLocks, type EndedHeldLockClaim } from "./sweeper.js";
 import type { LockHolder, LockRow } from "./types.js";
@@ -355,3 +360,12 @@ export async function lockStatus(resource?: string): Promise<LockBoardEntry[]> {
   }
   return [...byResource.values()].flatMap(boardOf);
 }
+
+registerHarnessSeatLockBackend({
+  claimLock,
+  releaseLock,
+  listActiveLocksForResource,
+  sweepDueLocks,
+  registerLockNoticeSuppressor,
+  subscribeLockResourceChange,
+});

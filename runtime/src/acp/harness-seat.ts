@@ -12,11 +12,9 @@
 
 import { type AgentHarnessSeat, getAgentHarness, listAgentHarnesses } from "../agents/agent-harness/store.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
-import { registerLockNoticeSuppressor, subscribeLockResourceChange } from "../locks/service-state.js";
-import { claimLock, listActiveLocksForResource, releaseLock, type LockBoardEntry } from "../locks/service.js";
-import { sweepDueLocks } from "../locks/sweeper.js";
+import type { LockBoardEntry } from "../locks/board.js";
 import type { LockHolder, LockNotice, LockRow } from "../locks/types.js";
-import { LOCK_LIMITS } from "../locks/validate.js";
+import { LOCK_LIMITS, type LockClaimInput } from "../locks/validate.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { readArcTeamPlace } from "../sessions/arc-team.js";
@@ -58,6 +56,24 @@ type TrackedHeldSeat = {
   generation: number;
 };
 
+export type HarnessSeatLockBackend = {
+  claimLock: (
+    holder: LockHolder,
+    input: LockClaimInput,
+    options?: { queue?: boolean },
+  ) => Promise<
+    | { status: "held"; renewed: boolean; board: LockBoardEntry[] }
+    | { status: "queued"; position: number; board: LockBoardEntry[] }
+    | { status: "busy"; board: LockBoardEntry[] }
+    | { status: "kind-mismatch"; board: LockBoardEntry[] }
+  >;
+  releaseLock: (sessionKey: string, resource: string) => Promise<{ status: string }>;
+  listActiveLocksForResource: (resource?: string) => LockRow[];
+  sweepDueLocks: () => Promise<unknown>;
+  registerLockNoticeSuppressor: (suppressor: (row: LockRow, notice: LockNotice) => boolean) => () => void;
+  subscribeLockResourceChange: (listener: (resource: string) => void) => () => void;
+};
+
 type HarnessSeatRegistry = {
   held: Map<string, TrackedHeldSeat>;
   waiting: Map<string, { sessionKey: string; resource: string; generation: number }>;
@@ -65,6 +81,7 @@ type HarnessSeatRegistry = {
   nextGen: number;
   suppressorInstalled: boolean;
   doneIdleMarker?: (sessionKey: string) => boolean;
+  locks?: HarnessSeatLockBackend;
 };
 
 const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
@@ -77,6 +94,30 @@ const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
     suppressorInstalled: false,
   }),
 );
+
+/**
+ * Registers the lock-pool backend for runtime-managed machine seats (`locks/service.ts` registers itself on load).
+ * Keeps `acp/harness-seat.ts` and `acp/control-plane/manager.ts` off `locks/service-state.ts` -> `plugins/runtime/index.ts`.
+ */
+export function registerHarnessSeatLockBackend(backend: HarnessSeatLockBackend): void {
+  seatRegistry.locks = backend;
+  if (!seatRegistry.suppressorInstalled) {
+    seatRegistry.suppressorInstalled = true;
+    backend.registerLockNoticeSuppressor((row, notice) => isManagedHarnessSeatNotice(row, notice));
+  }
+}
+
+function getLockBackend(): HarnessSeatLockBackend | undefined {
+  return seatRegistry.locks;
+}
+
+function requireLockBackend(): HarnessSeatLockBackend {
+  const backend = seatRegistry.locks;
+  if (!backend) {
+    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "Lock service is not initialized for machine seat claims.");
+  }
+  return backend;
+}
 
 /**
  * Registers the gateway's `markSessionDoneIdle` callback so `gateway/harness-done-reap.ts` can mark seated harness
@@ -115,8 +156,12 @@ export function ensureHarnessSeatNoticeSuppressor(): void {
   if (seatRegistry.suppressorInstalled) {
     return;
   }
+  const backend = getLockBackend();
+  if (!backend) {
+    return;
+  }
   seatRegistry.suppressorInstalled = true;
-  registerLockNoticeSuppressor((row, notice) => isManagedHarnessSeatNotice(row, notice));
+  backend.registerLockNoticeSuppressor((row, notice) => isManagedHarnessSeatNotice(row, notice));
 }
 
 function isManagedHarnessSeatNotice(row: LockRow, notice: LockNotice): boolean {
@@ -267,8 +312,9 @@ export async function claimHarnessSeatForStart(params: {
     return { status: "none" };
   }
   ensureHarnessSeatNoticeSuppressor();
+  const locks = requireLockBackend();
   const holder = buildHarnessSeatHolder(params.sessionKey);
-  const outcome = await claimLock(holder, seatClaimInput(seat, holder.agentId), {
+  const outcome = await locks.claimLock(holder, seatClaimInput(seat, holder.agentId), {
     queue: seat.onFull === "queue",
   });
   const now = (params.now ?? Date.now)();
@@ -441,7 +487,7 @@ async function waitForSeatGrant(params: {
       }
       let rows: LockRow[];
       try {
-        rows = listActiveLocksForResource(seat.resource);
+        rows = requireLockBackend().listActiveLocksForResource(seat.resource);
       } catch {
         return;
       }
@@ -478,13 +524,15 @@ async function waitForSeatGrant(params: {
       }
       signal.addEventListener("abort", onAbort, { once: true });
     }
-    unsub = subscribeLockResourceChange((resource) => {
+    const locks = requireLockBackend();
+    unsub = locks.subscribeLockResourceChange((resource) => {
       if (resource === seat.resource) {
         check();
       }
     });
     pollTimer = setInterval(() => {
-      void sweepDueLocks()
+      void locks
+        .sweepDueLocks()
         .catch(() => 0)
         .finally(() => check());
     }, QUEUED_SEAT_CHECK_INTERVAL_MS);
@@ -518,8 +566,12 @@ export async function releaseHarnessSeat(params: {
   if (!resource) {
     return false;
   }
+  const locks = getLockBackend();
+  if (!locks) {
+    return false;
+  }
   try {
-    const outcome = await releaseLock(params.sessionKey, resource);
+    const outcome = await locks.releaseLock(params.sessionKey, resource);
     if (outcome.status === "released" || outcome.status === "left") {
       log.info(
         `evt=harness-seat-released session=${params.sessionKey} resource=${resource} status=${outcome.status} why=${params.why}`,
@@ -591,8 +643,12 @@ export async function sweepTrackedHarnessSeats(params: {
         onFull: "queue" as const,
       };
       const holder = buildHarnessSeatHolder(entry.sessionKey);
+      const locks = getLockBackend();
+      if (!locks) {
+        continue;
+      }
       try {
-        const outcome = await claimLock(holder, seatClaimInput(seat, holder.agentId), { queue: false });
+        const outcome = await locks.claimLock(holder, seatClaimInput(seat, holder.agentId), { queue: false });
         if (outcome.status === "held") {
           const current = seatRegistry.held.get(key);
           if (current) {
@@ -633,11 +689,15 @@ export async function reconcileStaleHarnessSeatsOnBoot(): Promise<number> {
   if (resources.size === 0) {
     return 0;
   }
+  const locks = getLockBackend();
+  if (!locks) {
+    return 0;
+  }
   let released = 0;
   for (const resource of resources) {
     let active: LockRow[];
     try {
-      active = listActiveLocksForResource(resource);
+      active = locks.listActiveLocksForResource(resource);
     } catch {
       continue;
     }
