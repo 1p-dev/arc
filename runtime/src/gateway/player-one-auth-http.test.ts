@@ -17,6 +17,7 @@ import {
   revokeDeviceToken,
 } from "../infra/device-pairing.js";
 import { __testing as gitCommitTesting } from "../infra/git-commit.js";
+import { SIDEKICK_EXTENSION_IDS } from "../infra/sidekick-extension-ids.js";
 import { getPlayerOneBuildInfo, resolvePlayerOneBuildInfo, UNSTAMPED_COMMIT } from "../platform/build-info.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveRuntimeServiceVersion, resolveVersionFromModuleUrl } from "../version.js";
@@ -1030,9 +1031,11 @@ describe("device sign-in endpoints", () => {
   };
 
   // A browser extension has no loopback port, so it is handed back at the
-  // address the browser reserves for its own id.
-  const EXTENSION_ID = "nkjfmhcjdnbakpgkhlmldcgkhbanjfpo";
-  const OTHER_EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop";
+  // address the browser reserves for its own id. Only known Sidekick extensions
+  // are admitted.
+  const EXTENSION_ID = SIDEKICK_EXTENSION_IDS[0];
+  const OTHER_EXTENSION_ID = SIDEKICK_EXTENSION_IDS[1];
+  const UNKNOWN_EXTENSION_ID = "nkjfmhcjdnbakpgkhlmldcgkhbanjfpo";
   const extensionApproval = {
     state: "state-nonce-value-from-sidekick",
     codeChallenge: CHALLENGE,
@@ -1730,6 +1733,9 @@ describe("device sign-in endpoints", () => {
       "https://chromiumapp.org/",
       `https://${EXTENSION_ID}.chromiumapp.org.evil.test/`,
       `https://user:secret@${EXTENSION_ID}.chromiumapp.org/`,
+      // Syntactically valid Chromium ids that are not known Sidekick extensions.
+      `https://${UNKNOWN_EXTENSION_ID}.chromiumapp.org/`,
+      `https://${"a".repeat(32)}.chromiumapp.org/`,
     ]) {
       const refused = await requestCode(handler, sessionToken, { ...extensionApproval, redirectUri });
       expect(refused.status, redirectUri).toBe(400);
