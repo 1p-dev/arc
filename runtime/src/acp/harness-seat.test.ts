@@ -11,14 +11,17 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { maybeMarkHarnessDoneAtRunEnd } from "../gateway/harness-done-reap.js";
 import { claimLock, lockStatus, releaseLock } from "../locks/service.js";
 import { setLockServiceDepsForTests } from "../locks/service-state.js";
-import { ensureHarnessSessionCredential, revokeHarnessSessionCredentials } from "../mcp-server/harness-session/store.js";
+import {
+  ensureHarnessSessionCredential,
+  resetHarnessSessionCredentialsForTests,
+} from "../mcp-server/harness-session/credential.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../seat-keys/harness-session-registry.js";
 import { AcpSessionManager } from "./control-plane/manager.core.js";
 import { resolveDoneProcessIdleMs } from "./control-plane/manager.utils.js";
 import { ArcHarnessRuntime } from "./harness-client/runtime.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "./harness-client/transport.js";
-import { LocalAcpTransport } from "./harness-client/transport-local.js";
+import { LocalProcessTransport } from "./harness-client/transport-local.js";
 import {
   acquireHarnessSeatForProcess,
   claimHarnessSeatForStart,
@@ -89,6 +92,7 @@ beforeEach(() => {
   setLockServiceDepsForTests({
     deliver: async (params) => {
       deliveredNotices.push(params);
+      return { deliveryId: `d-${deliveredNotices.length}`, status: "queued" };
     },
   });
 });
@@ -97,8 +101,7 @@ afterEach(async () => {
   unregisterAcpRuntimeBackend("arc");
   await runtime?.stop();
   runtime = undefined;
-  revokeHarnessSessionCredentials(SESSION_1, "test-cleanup");
-  revokeHarnessSessionCredentials(SESSION_2, "test-cleanup");
+  resetHarnessSessionCredentialsForTests();
   resetHarnessSessionKeysForTests();
   resetHarnessSeatRegistryForTests();
   setLockServiceDepsForTests(null);
@@ -289,7 +292,7 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
     seedEndpoint(SESSION_1);
     seedEndpoint(SESSION_2);
 
-    const local = new LocalAcpTransport();
+    const local = new LocalProcessTransport();
     const channels: AcpChannel[] = [];
     const spyTransport: AcpTransport = {
       async open(launch: AcpLaunch) {
@@ -382,7 +385,11 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
       listAcpSessions: async () => [],
       requireBackend: () => ({ id: "arc", runtime: runtime! }),
       routeHarnessSession: async () => {},
-      harnessSessionStart: async ({ cwd }) => ({ cwd: cwd ?? workdir }),
+      harnessSessionStart: async ({ cwd }) => ({
+        cwd: cwd ?? workdir,
+        additionalDirectories: [],
+        readOnly: false,
+      }),
     });
 
     const first = await manager.initializeSession({

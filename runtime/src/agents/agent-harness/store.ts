@@ -81,7 +81,7 @@ export type AgentHarnessRow = {
    */
   modelSetBy: HarnessModelSetter | null;
   /** Shared machine-seat lock held by each live session process of this agent, or null when unset. */
-  seat: AgentHarnessSeat | null;
+  seat?: AgentHarnessSeat | null;
 };
 
 export const HARNESS_MODEL_SETTERS = ["operator", "agent"] as const;
