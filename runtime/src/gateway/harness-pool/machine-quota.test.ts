@@ -4,7 +4,7 @@ import type { AcpChannel, AcpLaunch, AcpTransport } from "../../acp/harness-clie
 import { resetComputerCliForTests } from "../../acp/harness-client/computer-cli.js";
 import { resetWindowsCliForTests } from "../../acp/harness-client/place/sidekick-windows-place.js";
 import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/antigravity.js";
-import { SIDEKICK_PROCESS_STREAM_VERBS } from "../../infra/sidekick-process-stream.js";
+import { SIDEKICK_PROCESS_STREAM_CAP, SIDEKICK_PROCESS_STREAM_VERBS } from "../../infra/sidekick-process-stream.js";
 import {
   DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
   MACHINE_QUOTA_FRESH_MS,
@@ -95,7 +95,7 @@ function makeRunnerDeps(params: {
     connId: params.connId ?? "conn-1",
     displayName: params.platform === "win32" ? "win-pc" : "wsl-pc",
     platform: params.platform,
-    caps: ["sidekick.mode:full-access"],
+    caps: ["sidekick.mode:full-access", SIDEKICK_PROCESS_STREAM_CAP],
     commands: [...SIDEKICK_PROCESS_STREAM_VERBS],
   };
   return {

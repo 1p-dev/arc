@@ -43,7 +43,7 @@ const routesAll = { routesThroughEndpoint: () => true } as unknown as AcpRuntime
 
 const route = (
   d: HarnessEndpointDeps,
-  over: { agent: string; machine?: string; starting?: boolean; runtime?: AcpRuntime },
+  over: { agent: string; machine?: string; starting?: boolean; pinnedModel?: string; runtime?: AcpRuntime },
 ) =>
   routeHarnessSession({
     cfg,
@@ -53,6 +53,7 @@ const route = (
     deps: d,
     starting: over.starting ?? true,
     ...(over.machine !== undefined ? { machine: over.machine } : {}),
+    ...(over.pinnedModel !== undefined ? { pinnedModel: over.pinnedModel } : {}),
   });
 
 afterEach(() => {
