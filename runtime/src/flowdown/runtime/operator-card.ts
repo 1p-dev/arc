@@ -229,6 +229,15 @@ export function readOperatorTeamChatDisplay(): TeamChatDisplayMode {
 }
 
 /**
+ * Read the operator's instance-wide `team_chat_display` setting without
+ * creating a card, returning the default (`show`) when no card exists yet.
+ */
+export function peekOperatorTeamChatDisplay(): TeamChatDisplayMode {
+  const card = getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
+  return card?.teamChatDisplay ?? DEFAULT_TEAM_CHAT_DISPLAY;
+}
+
+/**
  * Set how the operator's chats draw messages between agents. Written through
  * `updateContact`, which checks the mode (`OperatorCardFieldRefusal`) and
  * emits `contacts.changed` for the card, which is how an open chat hears of

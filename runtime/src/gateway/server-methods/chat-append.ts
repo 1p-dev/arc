@@ -40,15 +40,13 @@ import {
   transcribeAudioAttachmentRefs,
 } from "../../sessions/chat-attachment-manifest.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
-import { hasReadingSurface } from "../../sessions/surface-presence.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
-import { isUnreadEligibleSession } from "../../sessions/unread-eligibility.js";
+import { evaluateTranscriptMessageVisibility } from "../../sessions/unread-visible-text-runtime.js";
 import {
   recordOperatorParticipation,
   shouldRecordHostedChatAppendParticipation,
 } from "../../sidebar/operator-participation.js";
-import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
 import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
@@ -408,15 +406,13 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       // Append through the runtime's own pi (plugin-sdk seam) rather than a
       // plugin-bundled copy of pi-coding-agent — one canonical SessionManager,
       // so the write format can never drift from what the runtime reads.
-      const messageId = appendTranscriptMessage(
-        filePath,
-        buildAppendedTranscriptMessage({
-          role,
-          message: finalMessage,
-          timestamp,
-          idempotencyKey,
-        }) as TranscriptAppendableMessage,
-      );
+      const appendedMessage = buildAppendedTranscriptMessage({
+        role,
+        message: finalMessage,
+        timestamp,
+        idempotencyKey,
+      });
+      const messageId = appendTranscriptMessage(filePath, appendedMessage as TranscriptAppendableMessage);
 
       sessionIndexOnStart({
         sessionKey,
@@ -424,14 +420,22 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         agentId,
         playerOneSessionVersion,
       });
+      // An appended row is never a card's stamped answer: forged-marker
+      // neutralization, silent-token/marker stripping, team-chat display
+      // visibility, and unread eligibility all run through the shared rule.
+      const visibility = evaluateTranscriptMessageVisibility({
+        sessionKey,
+        agentId,
+        message: appendedMessage,
+        textOverride: effectiveDisplayText,
+      });
       sessionIndexOnMessage({
         sessionKey,
-        // An appended row is never a card's stamped answer: its marker, if any, is words in the chat lists.
-        text: previewTextWithoutForgedMarkers({ role }, effectiveDisplayText),
+        text: visibility.hidden ? visibility.rawText : visibility.visibleText,
         role,
         agentId,
-        unread:
-          role === "assistant" && isUnreadEligibleSession({ sessionKey }) ? !hasReadingSurface(sessionKey) : undefined,
+        ...(visibility.hidden ? { internal: true } : {}),
+        unread: visibility.unread,
       });
       emitSessionIndexUpdated(sessionKey, { action: "append_message", agentId, role });
 

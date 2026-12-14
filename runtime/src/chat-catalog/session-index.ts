@@ -18,6 +18,7 @@ import {
 } from "../sessions/session-kind.js";
 import { type SessionRoom, sessionRoomOf } from "../sessions/session-room.js";
 import { isUnreadEligibleSession, unreadEligibleSessionSql } from "../sessions/unread-eligibility.js";
+import { extractVisibleTextForRole, isSyntheticRuntimePreviewText } from "../sessions/unread-visible-text.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { CHAT_TRASH_TYPE, reconcileChatMissingFromRuntime, trashChatRestore } from "../trash/chat-trash.js";
 import { agentScopeCondition } from "./agent-scope.js";
@@ -242,10 +243,8 @@ const VOICE_PLACEHOLDER_TITLE = "Voice call";
  * They are stored as user-role messages but are not operator content, so they
  * must never become a session's title or its first/last text preview.
  */
-const SYNTHETIC_MARKER_RE = /^\s*(?:\[Team Chat Message\]\s*:\s*)?\[\[(?:oc|e):/i;
-
 function isSyntheticRuntimeText(text: string): boolean {
-  return SYNTHETIC_MARKER_RE.test(text);
+  return isSyntheticRuntimePreviewText(text);
 }
 
 /** Returns true if a title is missing, a raw key, or placeholder junk. */
@@ -670,20 +669,22 @@ export function sessionIndexOnMessage(params: {
        deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
-  // Runtime directives ([[oc:voice-warmup]], [[oc:task-event]], ...) and
-  // internal system entries are bookkeeping, not conversation: bump the
-  // counters but leave firstText/lastText/title to real content, however many
-  // messages later it arrives.
-  if (params.internal || isSyntheticRuntimeText(text)) {
+  // Runtime directives ([[oc:voice-warmup]], [[oc:task-event]], ...),
+  // internal system entries, silent tokens (NO_REPLY, SENTRY_OK, ...), and
+  // text that collapses to empty after stripping hidden markers are not
+  // visible conversation: bump the counters but leave firstText/lastText/title
+  // and unread state untouched, however many messages later real text arrives.
+  const visibleText = params.internal ? "" : extractVisibleTextForRole(text, params.role);
+  if (params.internal || !visibleText) {
     db.prepare(`UPDATE session_index SET messageCount = messageCount + 1, updatedAt = ? WHERE sessionKey = ?`).run(
       ...sqlParams(ts, sessionKey),
     );
     return NO_MESSAGE_RESULT;
   }
 
-  // Derive from the readable part only. The attachment manifest is transport
-  // and must never surface as a chat's name.
-  const snippet = takeLines(titleTextFromMessage(text), 4);
+  // Derive from the visible readable part only. The attachment manifest is
+  // transport and must never surface as a chat's name.
+  const snippet = takeLines(titleTextFromMessage(visibleText), 4);
 
   // Lineage and unread eligibility ride the read the title decision already
   // makes, so neither the change event nor the worker-session guard adds a
