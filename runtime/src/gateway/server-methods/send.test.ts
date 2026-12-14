@@ -611,4 +611,57 @@ describe("gateway send mirroring", () => {
       expect.objectContaining({ channel: "telegram" }),
     );
   });
+
+  it("refuses a repeat idempotencyKey past context.dedupe via durable session receipt (T-1214 Step 1)", async () => {
+    registrySeq += 1;
+    const telegramPlugin = {
+      ...createChannelTestPluginBase({ id: "telegram" }),
+      outbound: { deliveryMode: "direct" as const },
+    };
+    setActivePluginRegistry(
+      createTestRegistry([{ pluginId: "telegram", plugin: telegramPlugin, source: "test" }]),
+      `send-test-telegram-${registrySeq}`,
+    );
+    mocks.getChannelPlugin.mockReturnValue(telegramPlugin);
+    mocks.deliverOutboundPayloads.mockResolvedValueOnce([{ messageId: "m-tg-first" }]);
+    mocks.resolveOutboundSessionRoute.mockResolvedValue({
+      agentId: "main",
+      sessionKey: "agent:main:telegram:direct:repeat-check",
+      baseSessionKey: "agent:main:telegram:direct:repeat-check",
+      peer: { kind: "direct", id: "repeat-check" },
+      chatType: "direct",
+      from: "telegram:repeat-check",
+      to: "telegram:repeat-check",
+    });
+
+    const first = await runSend({
+      to: "repeat-check",
+      message: "once only",
+      channel: "telegram",
+      idempotencyKey: "idem-send-durable-repeat",
+    });
+    expect(first.respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ messageId: "m-tg-first" }),
+      undefined,
+      expect.objectContaining({ channel: "telegram" }),
+    );
+
+    const repeat = await runSend({
+      to: "repeat-check",
+      message: "once only",
+      channel: "telegram",
+      idempotencyKey: "idem-send-durable-repeat",
+    });
+    expect(repeat.respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        details: { reason: "duplicate_message_id" },
+      }),
+      expect.objectContaining({ channel: "telegram" }),
+    );
+    expect(mocks.deliverOutboundPayloads).toHaveBeenCalledTimes(1);
+  });
 });

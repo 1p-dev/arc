@@ -169,6 +169,12 @@ import {
   resolveChatSendTranscriptMediaFields,
   resolveTranscriptPath,
 } from "./chat-transcript-append.js";
+import {
+  duplicateMessageIdErrorShape,
+  findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds,
+  resolveIdempotencyTranscriptPath,
+} from "./client-message-idempotency.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type { GatewayRequestContext, GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
@@ -1674,6 +1680,21 @@ export const chatHandlers: GatewayRequestHandlers = {
       // conversation is known (`a2a/files/conversation-files-offer.ts`). The
       // person's own chat keeps the whole message, manifest and all, which is
       // what draws their attachments in their own bubble.
+      const duplicateRemote = await findDuplicateClientMessageId({
+        sessionKey,
+        aliasSessionKeys: [rawSessionKey],
+        candidateIds: [p.idempotencyKey],
+        transcriptPath: resolveIdempotencyTranscriptPath({
+          sessionId: entry?.sessionId,
+          storePath,
+          sessionFile: entry?.sessionFile,
+          agentId: sessionAgentId,
+        }),
+      });
+      if (duplicateRemote) {
+        respond(false, undefined, duplicateMessageIdErrorShape());
+        return;
+      }
       const lifted = extractAttachmentManifestFromText(remoteText.message);
       const sent = await sendA2aConversationMessage({
         sessionKey,
@@ -1715,6 +1736,10 @@ export const chatHandlers: GatewayRequestHandlers = {
         );
         return;
       }
+      recordAcceptedClientMessageIds({
+        sessionKey,
+        candidateIds: [p.idempotencyKey],
+      });
       respond(true, { status: "started" as const, sessionKey, contextKey: sent.context.contextKey });
       return;
     }
@@ -1916,6 +1941,27 @@ export const chatHandlers: GatewayRequestHandlers = {
       );
     });
     const stopCommand = isChatStopCommandText(inboundMessage);
+    if (
+      !stopCommand &&
+      !context.dedupe.get(`chat:${p.idempotencyKey}`) &&
+      !context.chatAbortControllers.get(p.idempotencyKey)
+    ) {
+      const duplicate = await findDuplicateClientMessageId({
+        sessionKey,
+        aliasSessionKeys: [rawSessionKey],
+        candidateIds: [p.idempotencyKey],
+        transcriptPath: resolveIdempotencyTranscriptPath({
+          sessionId: entry?.sessionId,
+          storePath,
+          sessionFile: entry?.sessionFile,
+          agentId: sessionAgentId,
+        }),
+      });
+      if (duplicate) {
+        respond(false, undefined, duplicateMessageIdErrorShape());
+        return;
+      }
+    }
     const normalizedAttachments = normalizeRpcAttachmentsToChatAttachments(p.attachments);
     // A steered voice note arrives as a workspace reference carrying no bytes.
     // Decode it here so everything downstream sees an ordinary text message,
@@ -2452,6 +2498,10 @@ export const chatHandlers: GatewayRequestHandlers = {
         });
         if (persisted.ok) {
           commandTurnPersisted = true;
+          recordAcceptedClientMessageIds({
+            sessionKey,
+            candidateIds: [clientRunId, clientMessageId],
+          });
         } else {
           context.logGateway.warn(`webchat command turn persist failed: ${persisted.error ?? "unknown error"}`);
         }
@@ -2759,6 +2809,10 @@ export const chatHandlers: GatewayRequestHandlers = {
           // already trusts on its other branch; read it here so the two cannot
           // disagree.
           const terminal = readAgentRunTerminalOutcome(clientRunId);
+          recordAcceptedClientMessageIds({
+            sessionKey,
+            candidateIds: [clientRunId, clientMessageId],
+          });
           if (terminal?.status === "error") {
             const failureMessage = terminal.error ?? "Agent run failed before reply.";
             setGatewayDedupeEntry({
@@ -2808,6 +2862,11 @@ export const chatHandlers: GatewayRequestHandlers = {
             // item is intentionally resumable with the same stable client ID,
             // so leave no completed entry that would swallow its retry.
             if (err.disposition === "cancelled") {
+              recordAcceptedClientMessageIds({
+                sessionKey,
+                candidateIds: [clientRunId, clientMessageId],
+                outcome: "dropped",
+              });
               setGatewayDedupeEntry({
                 dedupe: context.dedupe,
                 key: `chat:${clientRunId}`,
@@ -2846,6 +2905,10 @@ export const chatHandlers: GatewayRequestHandlers = {
           // writing its user row. Correlate against ordinary and mid-turn rows,
           // then persist one typed system error before the terminal live frame.
           await persistServerOwnedFailure(err);
+          recordAcceptedClientMessageIds({
+            sessionKey,
+            candidateIds: [clientRunId, clientMessageId],
+          });
           // AFTER the persistence: a press whose row that write carried is
           // answered by it (the watcher saw the certificate), and the release
           // finds nothing pending. Only a press whose row never landed reopens.
@@ -2885,6 +2948,10 @@ export const chatHandlers: GatewayRequestHandlers = {
       // and typed system error before signalling terminal failure.
       context.chatAbortControllers.delete(clientRunId);
       await persistServerOwnedFailure(err);
+      recordAcceptedClientMessageIds({
+        sessionKey,
+        candidateIds: [clientRunId, clientMessageId],
+      });
       dropPress();
       broadcastChatError({
         context,

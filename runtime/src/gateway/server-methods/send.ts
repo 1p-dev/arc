@@ -26,6 +26,11 @@ import {
   validateSendParams,
 } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
+import {
+  duplicateMessageIdErrorShape,
+  findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds,
+} from "./client-message-idempotency.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "./types.js";
 
 type InflightResult = {
@@ -242,6 +247,17 @@ export const sendHandlers: GatewayRequestHandlers = {
         }
         let mirroredSessionKey = route.sessionKey;
         let mirroredAgentId = routeAgentId;
+        const duplicate = await findDuplicateClientMessageId({
+          sessionKey: route.sessionKey,
+          candidateIds: [idem],
+        });
+        if (duplicate) {
+          return {
+            ok: false,
+            error: duplicateMessageIdErrorShape(),
+            meta: { channel },
+          };
+        }
         const outboundSession = buildOutboundSessionContext({
           cfg,
           agentId: routeAgentId,
@@ -323,6 +339,10 @@ export const sendHandlers: GatewayRequestHandlers = {
           ts: Date.now(),
           ok: true,
           payload,
+        });
+        recordAcceptedClientMessageIds({
+          sessionKey: mirroredSessionKey,
+          candidateIds: [idem],
         });
         return {
           ok: true,
