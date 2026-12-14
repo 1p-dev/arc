@@ -24,8 +24,11 @@ const CASES = [
   { file: "harnesses-desktop-dark.png", query: "route=/admin/harnesses?tab=harnesses&theme=dark", width: 1280, height: 800, phone: false },
   { file: "harnesses-phone-light.png", query: "route=/admin/harnesses?tab=harnesses&theme=light", width: 390, height: 844, phone: true },
   { file: "harnesses-phone-dark.png", query: "route=/admin/harnesses?tab=harnesses&theme=dark", width: 390, height: 844, phone: true },
-  { file: "machines-desktop-light.png", query: "route=/admin/harnesses?tab=machines&theme=light", width: 1280, height: 800, phone: false },
-  { file: "machines-desktop-dark.png", query: "route=/admin/harnesses?tab=machines&theme=dark", width: 1280, height: 800, phone: false },
+  { file: "machines-desktop-light.png", query: "route=/admin/harnesses?tab=machines&mode=full&theme=light", width: 1280, height: 800, phone: false },
+  { file: "machines-desktop-dark.png", query: "route=/admin/harnesses?tab=machines&mode=full&theme=dark", width: 1280, height: 800, phone: false },
+  { file: "machines-fallback-desktop-light.png", query: "route=/admin/harnesses?tab=machines&mode=fallback&theme=light", width: 1280, height: 800, phone: false },
+  { file: "machines-phone-light.png", query: "route=/admin/harnesses?tab=machines&mode=full&theme=light", width: 390, height: 844, phone: true },
+  { file: "machines-phone-dark.png", query: "route=/admin/harnesses?tab=machines&mode=full&theme=dark", width: 390, height: 844, phone: true },
   { file: "claude-detail-desktop-light.png", query: "route=/admin/harnesses/claude&theme=light", width: 1280, height: 800, phone: false },
 ];
 
