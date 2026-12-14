@@ -15,7 +15,6 @@
     "/apps/",
     "assets/",
     "CLAUDE.md",
-    "docker-compose.yml",
     "dist/",
     "docs/_layouts/",
     "node_modules/",

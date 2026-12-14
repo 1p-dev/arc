@@ -1214,10 +1214,26 @@ describe("the token scan", () => {
     for (const value of [
       ["hf", body].join("_"),
       ["glpat", body.slice(0, 20)].join("-"),
+      ["glpat", `${body.slice(0, 20)}.01.9a8b7c6d5`].join("-"),
+      ["glptt", body.slice(0, 20)].join("-"),
+      ["gldt", body.slice(0, 20)].join("-"),
+      ["glrt", body.slice(0, 20)].join("-"),
+      ["glrtr", body.slice(0, 20)].join("-"),
+      ["gljsrt", body.slice(0, 20)].join("-"),
+      ["glsoat", body.slice(0, 20)].join("-"),
+      ["glcbt", `64_${body.slice(0, 20)}`].join("-"),
+      ["gloas", body.slice(0, 20)].join("-"),
+      ["glft", body.slice(0, 20)].join("-"),
+      ["glimt", body.slice(0, 25).toLowerCase()].join("-"),
+      ["glwt", body.slice(0, 20)].join("-"),
+      ["glffct", body.slice(0, 20)].join("-"),
+      ["glagent", body.slice(0, 20)].join("-"),
       ["rk", "live", body].join("_"),
     ]) {
       expect(hasTokenShape(`token: ${value}`), value).toBe(true);
-      expect(maskTokenShapesInText(`token: ${value}`), value).not.toContain(body.slice(0, 20));
+      const masked = maskTokenShapesInText(`token: ${value}`);
+      expect(masked, value).not.toContain(value);
+      expect(hasTokenShape(masked), value).toBe(false);
     }
     // A commit id or a content hash: hex alone, with no prefix, is never a credential,
     // including SHA-256 digests starting with `acca` (pure hex) or lowercase AWS/base64 prefixes.
@@ -1257,6 +1273,21 @@ describe("the token scan", () => {
       "https://example.com/v1//x0123456789abcdefghijkl",
       "HF_q7x2m4n8p1r5t9v3k6w0z8y2",
       "GLPAT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLPTT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLDT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLRT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLRTR-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLJSRT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLSOAT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLCBT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLOAS-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLFT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLIMT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLWT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLFFCT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "GLAGENT-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "myglrt-q7x2m4n8p1r5t9v3k6w0z8y2",
+      "glpat-short1234567890",
       "age-secret-key-1q7x2m4n8p1r5t9v3k6w0z8y2p9r5t9v3k6w0z8y2p9r5t9v3k6w0z8y2",
     ]) {
       expect(hasTokenShape(`digest ${digest}`), digest).toBe(false);
@@ -1266,6 +1297,7 @@ describe("the token scan", () => {
     expect(hasTokenShape("the hf_hub_download helper")).toBe(false);
     expect(hasTokenShape("the sk_org_live_example_only_alpha identifier")).toBe(false);
     expect(hasTokenShape("the xwfp-example-only-alpha identifier")).toBe(false);
+    expect(hasTokenShape("the glrt-example-only-alpha-words identifier")).toBe(false);
   });
 
   it("does not warn when manifest.json carries a lowercase acca... SHA-256 digest", async () => {
