@@ -21,6 +21,7 @@ function makeWebhookTrigger(name: string): FlowTriggerSubscription {
     },
     registeredAt: 1,
     fireCount: 0,
+    nextFireAt: null,
   };
 }
 

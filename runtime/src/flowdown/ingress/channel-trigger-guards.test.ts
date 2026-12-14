@@ -33,6 +33,7 @@ function makeSubscription(overrides: Partial<FlowTriggerSubscription> = {}): Flo
     },
     registeredAt: 1,
     fireCount: 0,
+    nextFireAt: null,
     ...overrides,
   };
 }

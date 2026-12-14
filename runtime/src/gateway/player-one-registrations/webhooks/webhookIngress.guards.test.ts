@@ -1,5 +1,5 @@
-import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { registerSubscriptionCallback } from "../../../flowdown/ingress/subscription-consumers.js";
@@ -34,30 +34,28 @@ function makeReq(opts: {
   remoteAddress?: string;
   deferEnd?: boolean;
 }): { req: IncomingMessage; finish: () => void } {
-  const emitter = new EventEmitter() as EventEmitter & {
+  const stream = new PassThrough() as PassThrough & {
     method: string;
     url: string;
     headers: Record<string, string>;
     socket: { remoteAddress: string };
-    destroy: () => void;
   };
-  emitter.method = opts.method ?? "POST";
-  emitter.url = opts.url;
-  emitter.headers = { "content-type": "application/json", ...opts.headers };
-  emitter.socket = { remoteAddress: opts.remoteAddress ?? "203.0.113.10" };
-  emitter.destroy = () => {};
+  stream.method = opts.method ?? "POST";
+  stream.url = opts.url;
+  stream.headers = { "content-type": "application/json", ...opts.headers };
+  stream.socket = { remoteAddress: opts.remoteAddress ?? "203.0.113.10" };
 
   const finish = () => {
     if (opts.body !== undefined && opts.body.length > 0) {
-      emitter.emit("data", Buffer.from(opts.body, "utf8"));
+      stream.write(Buffer.from(opts.body, "utf8"));
     }
-    emitter.emit("end");
+    stream.end();
   };
 
   if (!opts.deferEnd) {
-    queueMicrotask(finish);
+    finish();
   }
-  return { req: emitter as unknown as IncomingMessage, finish };
+  return { req: stream as unknown as IncomingMessage, finish };
 }
 
 function makeRes() {
