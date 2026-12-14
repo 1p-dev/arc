@@ -31,6 +31,7 @@ import {
   reconcileStaleHarnessSeatsOnBoot,
   releaseHarnessSeat,
   resetHarnessSeatRegistryForTests,
+  resolveAgentHarnessSeat,
   sweepTrackedHarnessSeats,
 } from "./harness-seat.js";
 import { registerAcpRuntimeBackend, unregisterAcpRuntimeBackend } from "./runtime/registry.js";
@@ -463,6 +464,7 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     const marked: string[] = [];
     const baseDeps = {
       now: () => 1_700_000_000_000,
+      hasSeat: () => true,
       readOpenWaits: () => [],
       liveness: () => ({ alive: true as const }),
       activeRunNotices: () => 0,
@@ -472,6 +474,13 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
         return true;
       },
     };
+
+    const withoutSeat = await maybeMarkHarnessDoneAtRunEnd(
+      { sessionKey: SESSION_1, row: { sessionId: "s1" } },
+      { ...baseDeps, hasSeat: () => false },
+    );
+    expect(withoutSeat).toEqual({ marked: false, keptReason: "no-seat" });
+    expect(marked).toEqual([]);
 
     const doneRes = await maybeMarkHarnessDoneAtRunEnd({ sessionKey: SESSION_1, row: { sessionId: "s1" } }, baseDeps);
     expect(doneRes).toEqual({ marked: true });
@@ -559,7 +568,57 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     expect((await lockStatus(RESOURCE)).map((r) => r.sessionKey)).toEqual([SESSION_1]);
   });
 
+  it("leaves an own-process harness without a configured seat on the regular idle reaper (no fast done-end)", async () => {
+    await setAgentHarness(defaultAgentHarnessRow(AGENT_ID, "codex"));
+    const logPath = path.join(dir, "acp-done-no-seat.jsonl");
+    const workdir = path.join(dir, "work-done-no-seat");
+    fs.mkdirSync(workdir, { recursive: true });
+    seedEndpoint(SESSION_1);
+
+    let nowMs = 1_700_000_000_000;
+    const activeRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 20 * 60_000,
+      doneProcessIdleMs: 30_000,
+      ownProcessIdleSweepMs: 60 * 60_000,
+      now: () => nowMs,
+    });
+    runtime = activeRuntime;
+    const handle = await activeRuntime.ensureSession({
+      sessionKey: SESSION_1,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    await runTurn(activeRuntime, handle, "background work");
+
+    const reapCheck = await maybeMarkHarnessDoneAtRunEnd(
+      { sessionKey: SESSION_1, row: { sessionId: "s1" } },
+      {
+        now: () => nowMs,
+        hasSeat: (sk) => resolveAgentHarnessSeat(sk) !== null,
+        readOpenWaits: () => [],
+        liveness: () => ({ alive: false }),
+        activeRunNotices: () => 0,
+        pendingWork: async () => [],
+        markDoneIdle: () => activeRuntime.markSessionDoneIdle({ handle }),
+      },
+    );
+    expect(reapCheck).toEqual({ marked: false, keptReason: "no-seat" });
+    expect(activeRuntime.markSessionDoneIdle({ handle })).toBe(false);
+
+    // Past 30 s (60 s), the unseated process stays alive until regular processIdleMinutes (20 min).
+    nowMs += 60_000;
+    expect(await activeRuntime.sweepIdleOwnProcesses()).toBe(0);
+    expect((await activeRuntime.getStatus({ handle })).details?.status).toBe("alive");
+  });
+
   it("disables done-session fast reaping when doneProcessIdleMs is 0", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
     const logPath = path.join(dir, "acp-done-disabled.jsonl");
     const workdir = path.join(dir, "work-done-disabled");
     fs.mkdirSync(workdir, { recursive: true });

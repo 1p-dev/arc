@@ -35,7 +35,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { type HarnessNudgeDeliver, HarnessNudges } from "../harness-nudge/engine.js";
 import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
-import { currentHarnessSeatGeneration } from "../harness-seat.js";
+import { currentHarnessSeatGeneration, resolveAgentHarnessSeat } from "../harness-seat.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
 import type {
@@ -379,9 +379,17 @@ export class HarnessLiveSession {
     };
   }
 
-  /** Marks an idle own-process session done (turn ended with no wait set) for fast process reaping. */
+  /**
+   * Marks an idle own-process session done (turn ended with no wait set) for fast process reaping.
+   * Applies only to harness agents with a machine `seat` configured; unseated harnesses stay on `processIdleMinutes`.
+   */
   markDoneIdle(): boolean {
-    if (!this.opened || !harnessNeedsOwnProcess(this.plan.definition) || this.idleSince() === undefined) {
+    if (
+      !this.opened ||
+      !harnessNeedsOwnProcess(this.plan.definition) ||
+      this.idleSince() === undefined ||
+      resolveAgentHarnessSeat(this.plan.sessionKey) === null
+    ) {
       return false;
     }
     if (this.doneIdleSince === undefined) {
