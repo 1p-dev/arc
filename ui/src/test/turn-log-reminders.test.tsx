@@ -13,7 +13,7 @@ const NOW = new Date("2026-12-14T16:59:00Z");
 describe("collapsed silent-turn time range and reminders detail", () => {
   it("formats a range when start and end differ, and collapses identical labels to one", () => {
     const start = new Date(NOW.getTime() - 105 * 60_000);
-    const end = new Date(NOW.getTime() - 49 * 60_000);
+    const end = new Date(NOW.getTime() - 49 * 60_000 - 20_000);
     const { rerender, container } = render(
       <NowContext.Provider value={NOW}>
         <MessageTime date={start} until={end} />
@@ -21,7 +21,7 @@ describe("collapsed silent-turn time range and reminders detail", () => {
     );
     expect(container.textContent).toContain("–49m ago");
 
-    const same = new Date(NOW.getTime() - 49 * 60_000 + 5_000);
+    const same = new Date(end.getTime() + 5_000);
     rerender(
       <NowContext.Provider value={NOW}>
         <MessageTime date={end} until={same} />

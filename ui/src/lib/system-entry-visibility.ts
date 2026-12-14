@@ -127,15 +127,12 @@ export function isHiddenFromOperator(system: EntryFacts | undefined): boolean {
  */
 export const ENTRY_TYPES_WITH_NO_CARD: ReadonlySet<string> = new Set([
   "acp-progress",
-  "agent-turn-context",
   "arc-moved",
   // An agent-started backup or import ended: the agent's reply is the report.
   "backup-job",
-  "card-edit",
   "cli-watchdog",
   "compaction-warning",
   "connection-setup",
-  "context-notice",
   "exec-event",
   "fold-unindexed",
   "harness-work-lost",
@@ -145,8 +142,6 @@ export const ENTRY_TYPES_WITH_NO_CARD: ReadonlySet<string> = new Set([
   "memory-copy",
   "notification-event",
   "open-wait",
-  "panel-event",
-  "pinned-files",
   // A watched place's arrival or departure: the agent's reply is the report.
   "place-event",
   "position-taken-over",
@@ -157,7 +152,6 @@ export const ENTRY_TYPES_WITH_NO_CARD: ReadonlySet<string> = new Set([
   "prepared-agent-task",
   "run-result",
   "session-end",
-  "share-announcement",
   "sidekick-mode-changed",
   "storage-cleanup-requested",
   "team-chat-guidance",
