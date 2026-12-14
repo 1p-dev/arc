@@ -169,8 +169,7 @@ async function listArchiveEntries(archivePath: string): Promise<string[]> {
   const entries: string[] = [];
   await tar.t({
     file: archivePath,
-    gzip: true,
-    onentry: (entry) => {
+    onEntry: (entry) => {
       entries.push(entry.path);
     },
   });
@@ -178,33 +177,21 @@ async function listArchiveEntries(archivePath: string): Promise<string[]> {
 }
 
 async function extractManifest(params: { archivePath: string; manifestEntryPath: string }): Promise<string> {
-  let manifestContentPromise: Promise<string> | undefined;
+  let manifestContent: string | undefined;
   await tar.t({
     file: params.archivePath,
-    gzip: true,
-    onentry: (entry) => {
+    onEntry: async (entry) => {
       if (entry.path !== params.manifestEntryPath) {
-        entry.resume();
         return;
       }
-
-      manifestContentPromise = new Promise<string>((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer | string) => {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        });
-        entry.on("error", reject);
-        entry.on("end", () => {
-          resolve(Buffer.concat(chunks).toString("utf8"));
-        });
-      });
+      manifestContent = await entry.text();
     },
   });
 
-  if (!manifestContentPromise) {
+  if (manifestContent === undefined) {
     throw new Error(`Archive is missing manifest entry: ${params.manifestEntryPath}`);
   }
-  return await manifestContentPromise;
+  return manifestContent;
 }
 
 function isRootManifestEntry(entryPath: string): boolean {
