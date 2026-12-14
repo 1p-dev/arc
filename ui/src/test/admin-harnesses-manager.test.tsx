@@ -423,6 +423,49 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     ).toEqual({ id: "claude-code", onLimit: "wait" });
   });
 
+  it("shows the restart note before moving a coder and keeps mayChange unchanged on confirm", async () => {
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    if (!HTMLElement.prototype.hasPointerCapture) {
+      HTMLElement.prototype.hasPointerCapture = () => false;
+    }
+    if (!HTMLElement.prototype.scrollIntoView) {
+      HTMLElement.prototype.scrollIntoView = () => {};
+    }
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeUnsupportedSource()}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Coder Alpha");
+    const trigger = container.querySelector('[data-coder-machine-select="coder-alpha"]') as HTMLElement;
+    fireEvent.click(trigger);
+    const option = await screen.findByRole("option", { name: "workstation-win" });
+    fireEvent.click(option);
+
+    // Confirm dialog opens with HARNESS_RESTART_NOTE and no RPC sent yet.
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Saving restarts its open sessions at their next message.");
+    expect(dialog.textContent).toContain("anything");
+    expect(state.gateway.request.mock.calls.filter(([m]) => m === "agent.harness.set")).toHaveLength(0);
+
+    // Confirm sends machine + preserves mayChange: "anything" unchanged (never downgraded to "folder").
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move coder" }));
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([m]) => m === "agent.harness.set")).toHaveLength(1),
+    );
+    expect(
+      state.gateway.request.mock.calls.find(([m]) => m === "agent.harness.set")?.[1],
+    ).toEqual({
+      agentId: "coder-alpha",
+      harness: { machine: "workstation-win", mayChange: "anything" },
+    });
+    vi.unstubAllGlobals();
+  });
+
   it("renders Machines tab bridge at /admin/harnesses?tab=machines", async () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/admin/harnesses?tab=machines"]}>

@@ -9,6 +9,16 @@ import { projectsOutsidePool } from "@/components/pools/agent-pool-projects";
 import { AGENT_APPLIES_TO } from "@/components/pools/pool-chooser-model";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -26,6 +36,7 @@ import type {
 } from "@/gateway/harnessManager";
 import { useGateway } from "@/gateway/hooks";
 import type { PoolFallback } from "@/gateway/poolContext";
+import { HARNESS_RESTART_NOTE } from "@/lib/harness-tightens";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { agentsMonitor } from "@/monitors/instances";
@@ -211,6 +222,10 @@ export function CodersTab({
 }) {
   const gw = useGateway();
   const [busyMachineAgent, setBusyMachineAgent] = useState<string | null>(null);
+  const [pendingMove, setPendingMove] = useState<{
+    coder: HarnessCoderOverviewRow;
+    nextMachine: string | null;
+  } | null>(null);
   const [busyPoolAgent, setBusyPoolAgent] = useState<string | null>(null);
   const [pendingPool, setPendingPool] = useState<{
     agentId: string;
@@ -224,16 +239,19 @@ export function CodersTab({
     [data],
   );
 
-  const handleMoveMachine = async (coder: HarnessCoderOverviewRow, nextValue: string) => {
+  const requestMoveMachine = (coder: HarnessCoderOverviewRow, nextValue: string) => {
     const nextMachine = nextValue === OWN_COMPUTER ? null : nextValue;
     if (nextMachine === coder.machine) return;
+    setPendingMove({ coder, nextMachine });
+  };
+
+  const commitMoveMachine = async (coder: HarnessCoderOverviewRow, nextMachine: string | null) => {
     setBusyMachineAgent(coder.agentId);
     try {
-      const tightened = coder.mayChange === "anything";
-      const patch: Record<string, unknown> = {
-        machine: nextMachine,
-        ...(tightened ? { mayChange: "folder" } : {}),
-      };
+      // Preserve the coder's current mayChange explicitly so moving to another Sidekick machine
+      // does not trigger runtime/src/agents/agent-harness/creation.ts's silent downgrade from
+      // "anything" to "folder" when scope fields are omitted.
+      const patch = { machine: nextMachine, mayChange: coder.mayChange };
       const res = await gw.request("agent.harness.set", { agentId: coder.agentId, harness: patch });
       if (!res?.ok) {
         const msg =
@@ -247,11 +265,7 @@ export function CodersTab({
         /* monitor may not be started in isolated views */
       }
       await reload();
-      toast.success(
-        tightened
-          ? `${coder.name} moved to ${formatMachineLabel(nextMachine)} (access tightened to its folder).`
-          : `${coder.name} moved to ${formatMachineLabel(nextMachine)}.`,
-      );
+      toast.success(`${coder.name} moved to ${formatMachineLabel(nextMachine)}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -552,7 +566,7 @@ export function CodersTab({
                       <Select
                         value={coder.machine ?? OWN_COMPUTER}
                         disabled={machineBusy}
-                        onValueChange={(next) => void handleMoveMachine(coder, next)}
+                        onValueChange={(next) => requestMoveMachine(coder, next)}
                       >
                         <SelectTrigger
                           aria-label={`Move ${coder.name} to another machine`}
@@ -594,7 +608,7 @@ export function CodersTab({
                       <Select
                         value={coder.machine ?? OWN_COMPUTER}
                         disabled={machineBusy}
-                        onValueChange={(next) => void handleMoveMachine(coder, next)}
+                        onValueChange={(next) => requestMoveMachine(coder, next)}
                       >
                         <SelectTrigger
                           aria-label={`Move ${coder.name} to another machine (desktop)`}
@@ -708,6 +722,37 @@ export function CodersTab({
           </section>
         ))}
       </div>
+
+      <AlertDialog open={pendingMove !== null} onOpenChange={(open) => !open && setPendingMove(null)}>
+        <AlertDialogContent data-move-machine-dialog>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Move {pendingMove?.coder.name} to {formatMachineLabel(pendingMove?.nextMachine ?? null)}?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="space-y-1.5">
+              <span className="block">{HARNESS_RESTART_NOTE}</span>
+              <span className="block">
+                Its access ({pendingMove?.coder.mayChange}) stays unchanged on{" "}
+                {formatMachineLabel(pendingMove?.nextMachine ?? null)}.
+              </span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busyMachineAgent !== null}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busyMachineAgent !== null}
+              onClick={() => {
+                if (!pendingMove) return;
+                const { coder, nextMachine } = pendingMove;
+                setPendingMove(null);
+                void commitMoveMachine(coder, nextMachine);
+              }}
+            >
+              Move coder
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <CrossPayerPoolDialog
         request={pendingPool?.request ?? null}
