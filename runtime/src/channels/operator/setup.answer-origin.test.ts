@@ -29,6 +29,9 @@ vi.mock("../runtime-channel-send.js", async (importOriginal) => ({
   sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
 }));
 
+import { withholdsOperatorFacts } from "../../agents/prompt/operator-section.js";
+import { registerChannelChatOwnerCheck } from "../../agents/tools/policy/inside-session.js";
+import { resetOperatorChannelTargetCheckForTests } from "../../infra/operator-card-facts.js";
 import { clearNotificationChannelsForTests, registerMessagingNotificationChannels } from "../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import {
@@ -101,6 +104,7 @@ beforeEach(() => {
   clearPluginInteractiveHandlers();
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
+  resetOperatorChannelTargetCheckForTests();
   registerMessagingNotificationChannels({
     getConfig: () => ({}) as never,
     listPlugins: () => [],
@@ -132,6 +136,7 @@ afterEach(() => {
   clearPluginInteractiveHandlers();
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
+  resetOperatorChannelTargetCheckForTests();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   nodeFs.rmSync(tmpDir, { recursive: true, force: true });
@@ -520,5 +525,28 @@ describe("operator channel reply and button press origin stamping", () => {
     expect(getOperatorRequest(otherAsk.requestId)?.status).toBe("answered");
     expect(delivered).toHaveLength(1);
     expect(delivered[0].input.origin).toBe("contact");
+  });
+
+  it("wires verified operator WhatsApp target into operator card facts while still withholding unverified, email, and IRC DMs", () => {
+    registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "owner-tg");
+    installChannel({
+      channels: {
+        whatsapp: [{ phone: "+35699000001" }],
+        email: [{ address: "owner@example.com" }],
+        irc: [{ address: "owner-nick" }],
+      },
+      routing: { normal: ["whatsapp"] },
+    });
+
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:whatsapp:direct:+35699000001" })).toBe(
+      false,
+    );
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:whatsapp:direct:+15550009999" })).toBe(
+      true,
+    );
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:email:direct:owner@example.com" })).toBe(
+      true,
+    );
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: "agent:main:irc:direct:owner-nick" })).toBe(true);
   });
 });

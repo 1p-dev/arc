@@ -31,6 +31,7 @@
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
+import { registerOperatorChannelTargetCheck } from "../../infra/operator-card-facts.js";
 import { registerCoreButtonPressHandler, type CoreButtonPress } from "../../plugins/interactive.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { deriveSessionChatType } from "../../sessions/session-key-utils.js";
@@ -106,6 +107,13 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
       }
     },
     { cardBacked: true },
+  );
+  registerOperatorChannelTargetCheck((chat) =>
+    opIsConfiguredTarget({
+      channel: chat.channel,
+      accountId: chat.accountId,
+      conversationId: chat.peerId,
+    }),
   );
 
   // Surface any unverified / non-operator-vouched rows on the operator card

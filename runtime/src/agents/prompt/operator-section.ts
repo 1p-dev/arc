@@ -31,11 +31,17 @@
 
 import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import { DEFAULT_OPERATOR_NAME } from "../../canon/default-names.js";
-import { readOperatorCardFacts, type OperatorActiveModeFact } from "../../infra/operator-card-facts.js";
+import { channelCanAnswerAsOperator } from "../../channels/operator/inbound-authority.js";
+import {
+  isOperatorChannelDirectChat,
+  readOperatorCardFacts,
+  type OperatorActiveModeFact,
+} from "../../infra/operator-card-facts.js";
 import { resolveOperatorLanguage } from "../../infra/operator-language.js";
 import { resolveOperatorTimeZone } from "../../infra/operator-time-zone.js";
 import { speechLanguageName } from "../../infra/speech-language.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { externalDirectChatOf } from "../../sessions/external-direct-chat.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { readSessionSharedChat } from "../../sessions/session-origin.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
@@ -54,6 +60,32 @@ export type WithholdsOperatorFactsParams = {
 function isTelephonyCallerSessionKey(sessionKey: string): boolean {
   const rest = parseAgentSessionKey(sessionKey.trim().toLowerCase())?.rest;
   return Boolean(rest && (rest === "telephony" || rest.startsWith("telephony:")));
+}
+
+function isNonOperatorInboundChannelKey(sessionKey: string): boolean {
+  const rest = parseAgentSessionKey(sessionKey.trim().toLowerCase())?.rest;
+  if (!rest) {
+    return false;
+  }
+  const channelToken = rest.split(":")[0];
+  return Boolean(channelToken && !channelCanAnswerAsOperator(channelToken));
+}
+
+function isContactOrNonOperatorChannelChat(sessionKey: string): boolean {
+  if (isNonOperatorInboundChannelKey(sessionKey)) {
+    return true;
+  }
+  const chat = externalDirectChatOf(sessionKey);
+  if (!chat) {
+    return false;
+  }
+  if (!channelCanAnswerAsOperator(chat.channel)) {
+    return true;
+  }
+  if (!isContactsChat(sessionKey)) {
+    return false;
+  }
+  return !isOperatorChannelDirectChat(chat);
 }
 
 function isSharedChatForOperatorFacts(sessionKey: string): boolean {
@@ -94,7 +126,7 @@ export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): bo
   if (isSharedChatForOperatorFacts(sessionKey)) {
     return true;
   }
-  if (isContactsChat(sessionKey)) {
+  if (isContactOrNonOperatorChannelChat(sessionKey)) {
     return true;
   }
   if (isTelephonyCallerSessionKey(sessionKey) && params.senderIsOwner !== true) {

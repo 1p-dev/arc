@@ -36,7 +36,10 @@ vi.mock("../agents/agent-scope.js", async (importOriginal) => ({
 vi.mock("../agents/prompt-config/instruction-files.js", () => instructions);
 vi.mock("../agents/prompt/operator-section.js", () => operator);
 vi.mock("../agents/policy/local-resource-principal.js", () => jail);
-vi.mock("../infra/operator-card-facts.js", () => cardFacts);
+vi.mock("../infra/operator-card-facts.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../infra/operator-card-facts.js")>()),
+  ...cardFacts,
+}));
 vi.mock("../infra/operator-time-zone.js", () => timeZone);
 // A partial mock: config.js is a high-traffic barrel, and replacing it
 // wholesale drops exports a sibling sharing the fork needs.

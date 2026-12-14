@@ -18,10 +18,15 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
     sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
 }));
 
-import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
+import {
+  registerOperatorCardFacts,
+  registerOperatorChannelTargetCheck,
+  resetOperatorCardFactsForTests,
+  resetOperatorChannelTargetCheckForTests,
+} from "../../infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
-import { registerChannelChatOwnerCheck } from "../tools/policy/inside-session.js";
+import { isContactsChat, registerChannelChatOwnerCheck } from "../tools/policy/inside-session.js";
 import {
   buildOperatorPromptBlock,
   buildOperatorTimeZoneLine,
@@ -44,11 +49,13 @@ beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "operator-section-"));
   setStateDirEnv(stateDir);
   resetOperatorCardFactsForTests();
+  resetOperatorChannelTargetCheckForTests();
   resetOperatorTimeZoneForTests();
 });
 
 afterEach(() => {
   resetOperatorCardFactsForTests();
+  resetOperatorChannelTargetCheckForTests();
   resetOperatorTimeZoneForTests();
   restoreStateDirEnv(snapshot);
   fs.rmSync(stateDir, { recursive: true, force: true });
@@ -281,5 +288,63 @@ describe("who is told the operator's zone and notes", () => {
       expect(operatorTimeZoneForTurn(params), label).toBe("Europe/Malta");
       expect(operatorLanguageForTurn(params), label).toBe("mt");
     }
+  });
+
+  it("keeps operator card facts on a verified operator WhatsApp DM even when not in commands.ownerAllowFrom", () => {
+    registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "owner-tg");
+    registerOperatorChannelTargetCheck((chat) => chat.channel === "whatsapp" && chat.peerId === "+35699000001");
+    registerOperatorCardFacts(() => ({ timezone: "Europe/Malta", language: "mt" }));
+
+    const ownerWaKey = "agent:main:whatsapp:direct:+35699000001";
+    // WhatsApp stays outside for inside-rule harness/PC reach (isContactsChat untouched).
+    expect(isContactsChat(ownerWaKey)).toBe(true);
+    // Card facts, timezone, and language stay available on the verified operator WhatsApp DM.
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: ownerWaKey })).toBe(false);
+    expect(operatorTimeZoneForTurn({ agentId: "main", sessionKey: ownerWaKey })).toBe("Europe/Malta");
+    expect(operatorLanguageForTurn({ agentId: "main", sessionKey: ownerWaKey })).toBe("mt");
+  });
+
+  it("withholds operator card facts on unverified or non-operator WhatsApp DMs, email DMs, and IRC DMs", () => {
+    registerChannelChatOwnerCheck(
+      (chat) =>
+        (chat.channel === "telegram" && chat.peerId === "owner-tg") ||
+        (chat.channel === "irc" && chat.peerId === "owner-nick"),
+    );
+    registerOperatorChannelTargetCheck(
+      (chat) =>
+        (chat.channel === "whatsapp" && chat.peerId === "+35699000001") ||
+        (chat.channel === "email" && chat.peerId === "owner@example.com") ||
+        (chat.channel === "irc" && chat.peerId === "owner-nick"),
+    );
+    registerOperatorCardFacts(() => ({ timezone: "Europe/Malta", language: "mt" }));
+
+    for (const withheldKey of [
+      "agent:main:whatsapp:direct:+15550009999",
+      "agent:main:email:direct:owner@example.com",
+      "agent:main:email:work:direct:owner@example.com",
+      "agent:main:irc:direct:owner-nick",
+      "agent:main:internet-relay-chat:direct:owner-nick",
+    ]) {
+      expect(withholdsOperatorFacts({ agentId: "main", sessionKey: withheldKey }), withheldKey).toBe(true);
+      expect(operatorTimeZoneForTurn({ agentId: "main", sessionKey: withheldKey }), withheldKey).toBeUndefined();
+      expect(operatorLanguageForTurn({ agentId: "main", sessionKey: withheldKey }), withheldKey).toBeUndefined();
+    }
+  });
+
+  it("fails closed when no operator channel target check is registered or when the check throws", () => {
+    registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "owner-tg");
+    registerOperatorCardFacts(() => ({ timezone: "Europe/Malta", language: "mt" }));
+
+    const waKey = "agent:main:whatsapp:direct:+35699000001";
+    // No registration -> fails closed and withholds card facts.
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: waKey })).toBe(true);
+    expect(operatorTimeZoneForTurn({ agentId: "main", sessionKey: waKey })).toBeUndefined();
+
+    // Throwing check -> fails closed and withholds card facts.
+    registerOperatorChannelTargetCheck(() => {
+      throw new Error("store unavailable");
+    });
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: waKey })).toBe(true);
+    expect(operatorTimeZoneForTurn({ agentId: "main", sessionKey: waKey })).toBeUndefined();
   });
 });
