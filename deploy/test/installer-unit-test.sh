@@ -932,6 +932,21 @@ out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/re
 assert_contains "$out" "Restore complete." "P4: restore ignores backup project name and helper image"
 assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "victim_" "P4: restore never targets backup manifest COMPOSE_PROJECT_NAME"
 assert_not_contains "$(cat "${UPG_STATE}/docker.log")" "evil.example.com/pwn" "P4: restore never runs backup BACKUP_HELPER_IMAGE"
+assert_not_contains "$(cat "${INSTALL_DIR}/versions.env")" "evil.example.com/pwn" "P4: restore never overwrites live versions.env with backup helper image"
+
+# 7f2. P4c: Backup whose .env sets a different COMPOSE_PROJECT_NAME is refused BEFORE any docker call
+BAD_ENV_PROJ="${WORK_ROOT}/bad-env-project"
+cp -a "$BACKUP_DIR" "$BAD_ENV_PROJ"
+printf 'COMPOSE_PROJECT_NAME=victim\n' >> "${BAD_ENV_PROJ}/.env"
+(cd "$BAD_ENV_PROJ" && sha256sum player-one-home.tar.gz player-one-state.tar.gz fold-data.tar.gz qdrant-data.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+: > "${UPG_STATE}/docker.log"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_ENV_PROJ" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "P4: restore refuses backup .env with different COMPOSE_PROJECT_NAME"
+assert_contains "$out" 'COMPOSE_PROJECT_NAME="victim"' "P4: project mismatch message printed"
+assert_eq "$(cat "${UPG_STATE}/docker.log")" "" "P4: project mismatch refused before any docker call"
 
 # 7g. P6: docker-compose.override.yml modifying fold service refuses backup BEFORE stopping containers
 cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"

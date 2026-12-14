@@ -31,6 +31,9 @@ Your running Arc installation was not changed.'
 MSG_UNKNOWN_VOLUME_REFUSED_FMT='Refusing to restore %s: manifest lists unsupported volume "%s".
 Only the known Arc and Fold volumes may be restored. Your running Arc installation was not changed.'
 
+MSG_PROJECT_MISMATCH_REFUSED_FMT='Refusing to restore %s: backup .env sets COMPOSE_PROJECT_NAME="%s", which differs from this installation ("%s").
+Your running Arc installation was not changed.'
+
 MSG_ARCHIVE_TEST_FAILED_FMT='Refusing to restore %s: archive "%s" failed integrity test.
 Your running Arc installation and volumes were not changed.'
 
@@ -371,11 +374,16 @@ main() {
   validate_backup "$backup_dir"
 
   # 2. Load backup metadata (project name and helper image come ONLY from the live install, never the backup).
-  local backup_ver backup_ts project_name volumes_csv public_url helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
+  local backup_ver backup_ts project_name backup_env_project volumes_csv public_url helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
   backup_ver="$(read_env_value "${backup_dir}/manifest.env" "ARC_VERSION" || true)"
   backup_ver="${backup_ver#v}"
   backup_ts="$(read_env_value "${backup_dir}/manifest.env" "BACKUP_CREATED_AT" || echo "unknown")"
   project_name="$(resolve_live_project_name "$install_dir")"
+  backup_env_project="$(read_env_value "${backup_dir}/.env" "COMPOSE_PROJECT_NAME" || true)"
+  if [[ -n "$backup_env_project" && "$backup_env_project" != "$project_name" ]]; then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_PROJECT_MISMATCH_REFUSED_FMT" "$backup_dir" "$backup_env_project" "$project_name")" 1
+  fi
   volumes_csv="$(read_env_value "${backup_dir}/manifest.env" "VOLUMES_INCLUDED" || true)"
   public_url="$(read_env_value "${backup_dir}/.env" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
 
@@ -460,7 +468,7 @@ main() {
     )
   fi
 
-  # 7. Restore config files.
+  # 7. Restore config files (never overwrite live versions.env from an untrusted backup).
   (
     umask 077
     mkdir -p "$install_dir"
@@ -468,9 +476,6 @@ main() {
     chmod 600 "${install_dir}/.env"
   )
   cp "${backup_dir}/docker-compose.yml" "${install_dir}/docker-compose.yml"
-  if [[ -f "${backup_dir}/versions.env" ]]; then
-    cp "${backup_dir}/versions.env" "${install_dir}/versions.env"
-  fi
 
   # 8. Clear and extract every backed-up volume.
   for vol_short in "${vol_list[@]}"; do
