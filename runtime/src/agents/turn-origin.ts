@@ -17,6 +17,7 @@ import {
   isSelfOriginatingSystemEntry,
   type MessageOrigin,
   moreOutsideOrigin,
+  originStamp,
   resolveTurnOrigin,
   type TurnOrigin,
   type TurnOriginUnverifiedReason,
@@ -59,6 +60,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
 import { resolveAgentLocalResourcePrincipal } from "./policy/local-resource-principal.js";
+import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
 
 /**
  * A turn's origin (`sessions/message-origin.ts`), read once when its run
@@ -870,6 +872,49 @@ function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
     return { kind: "origin", origin, jobs };
   } catch {
     return { kind: "unreadable", jobs: {} };
+  }
+}
+
+/**
+ * The turn held for a live Fast voice `ask_agent` request in `sessionKey`, given the call's own
+ * authenticated origin (`voiceAskOrigin`): narrowed by the session's immutable standing (row origin,
+ * job origin, hosted/group/contact/local-agent check, and unrecorded agent-created or externally-started
+ * rows), without reading mutable `lastTurn` (a brand-new voice chat has none) and without forcing
+ * `:voice:` keys to `phone` (telephony is already `"phone"` in `callOrigin`). Fails closed on any
+ * store read error (`unreadable: true`).
+ */
+export function voiceCallSessionTurn(sessionKey: string, callOrigin: MessageOrigin): TurnOrigin {
+  const key = sessionKey.trim();
+  if (!key) {
+    return { passedOn: true };
+  }
+  try {
+    let rowOrigin = readSessionNoticeOrigin(key);
+    if (isA2aSessionKeyShape(key)) {
+      rowOrigin = rowOrigin === undefined ? "remote" : moreOutsideOrigin(rowOrigin, "remote");
+    }
+    const chatType = deriveSessionChatType(key);
+    if (chatType === "group" || chatType === "channel") {
+      rowOrigin = rowOrigin === undefined ? "group" : moreOutsideOrigin(rowOrigin, "group");
+    }
+    const jobOrigin = isSubagentSessionKey(key) ? readJobOriginForSession(key) : undefined;
+    const jobs = mergeScheduledJobsCarriers(
+      readSessionScheduledJobs(key),
+      isSubagentSessionKey(key) ? readJobScheduledJobsForSession(key) : undefined,
+    );
+    if (rowOrigin === undefined && jobOrigin === undefined) {
+      if (readSessionAgentCreated(key) || readSessionStartedBy(key)) {
+        return { passedOn: true, ...jobs };
+      }
+    }
+    const sessionOrigin =
+      rowOrigin === undefined || jobOrigin === undefined
+        ? (rowOrigin ?? jobOrigin)
+        : moreOutsideOrigin(rowOrigin, jobOrigin);
+    const origin = sessionOrigin === undefined ? callOrigin : moreOutsideOrigin(callOrigin, sessionOrigin);
+    return withSessionPassOnMark({ ...originStamp(origin), passedOn: true, ...jobs }, key);
+  } catch {
+    return { passedOn: true, unreadable: true };
   }
 }
 
