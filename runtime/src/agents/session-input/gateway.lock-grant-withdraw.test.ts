@@ -294,6 +294,7 @@ describe("lock grant mid-turn withdrawal and armed promotion guards (T-1210)", (
         kind: "system",
         type: "timer-callback",
         text: "Reminder fired.",
+        origin: "operator",
       },
     });
     await service.deliver({
@@ -400,7 +401,11 @@ describe("lock grant mid-turn withdrawal and armed promotion guards (T-1210)", (
       sessionKey: "agent:main:b",
       idempotencyKey: "follow-msg-1",
       steerMode: "interrupt",
-      input: { kind: "user", text: "status update after grant" },
+      input: {
+        kind: "user",
+        text: "status update after grant",
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:lead", origin: "operator" },
+      },
     });
     // Wait for the grant to be armed; note interrupt chain holds follow-msg-1 until
     // the grant settles or queues. Advance past B's 5-minute TTL before the run starts.
@@ -503,7 +508,11 @@ describe("lock grant mid-turn withdrawal and armed promotion guards (T-1210)", (
         sessionKey: "agent:main:b",
         idempotencyKey: "before-grant",
         steerMode: "interrupt",
-        input: { kind: "user", text: "first steer" },
+        input: {
+          kind: "user",
+          text: "first steer",
+          inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:lead", origin: "operator" },
+        },
       });
       await vi.waitFor(() => expect(run.messages).toHaveLength(1));
 
@@ -514,7 +523,11 @@ describe("lock grant mid-turn withdrawal and armed promotion guards (T-1210)", (
         sessionKey: "agent:main:b",
         idempotencyKey: "after-grant",
         steerMode: "interrupt",
-        input: { kind: "user", text: "second steer" },
+        input: {
+          kind: "user",
+          text: "second steer",
+          inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:lead", origin: "operator" },
+        },
       });
       await vi.waitFor(() => expect(run.messages).toHaveLength(3));
 

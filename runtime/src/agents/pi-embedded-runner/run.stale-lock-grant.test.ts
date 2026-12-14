@@ -35,6 +35,7 @@ describe("runEmbeddedPiAgent stale lock grant lane-wait guard (T-1210)", () => {
 
   beforeEach(() => {
     resetRunOverflowCompactionHarnessMocks();
+    mockedEnqueueCommandInLane.mockImplementation((_lane: string, task: () => unknown) => task());
     scratch = fs.mkdtempSync(path.join(os.tmpdir(), "run-stale-lock-grant-"));
     setPlayerOneDbPathForTests(path.join(scratch, "1p.db"));
     setLockServiceDepsForTests({
