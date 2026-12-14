@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   summarizeDeviceTokens: vi.fn(() => ({})),
   peekProcessPlayerOneAuthService: vi.fn<() => PlayerOneAuthService | undefined>(),
   revokeCompanionKeysForDevice: vi.fn<(deviceId: string) => Promise<number>>(),
+  revokeDevice: vi.fn<(deviceId: string) => boolean>(),
+  whenSessionsPersisted: vi.fn<() => Promise<void>>(),
 }));
 
 vi.mock("../../infra/canonical-gateway-device.js", () => ({
@@ -98,34 +100,44 @@ describe("device removal and companion renewal keys", () => {
     vi.clearAllMocks();
     mocks.loadOrCreateDeviceIdentity.mockReturnValue({ deviceId: RESERVED_DEVICE_ID });
     mocks.revokeCompanionKeysForDevice.mockResolvedValue(1);
+    mocks.revokeDevice.mockReturnValue(true);
+    mocks.whenSessionsPersisted.mockResolvedValue(undefined);
     mocks.peekProcessPlayerOneAuthService.mockReturnValue({
       revokeCompanionKeysForDevice: mocks.revokeCompanionKeysForDevice,
+      revokeDevice: mocks.revokeDevice,
+      whenSessionsPersisted: mocks.whenSessionsPersisted,
     } as unknown as PlayerOneAuthService);
     mocks.removePairedDevice.mockResolvedValue({ deviceId: DEVICE_ID });
     mocks.revokeDeviceToken.mockResolvedValue({ role: "node", revokedAtMs: 1_700_000_000_000 });
   });
 
-  it("revokes the renewal key when a pairing is removed", async () => {
+  it("revokes the renewal key and server-side session when a pairing is removed", async () => {
     const { context } = await callDeviceHandler("device.pair.remove", { deviceId: DEVICE_ID });
 
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(mocks.revokeDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(mocks.whenSessionsPersisted).toHaveBeenCalledTimes(1);
     expect(lastInfoLine(context)).toContain("companionKeys=1");
   });
 
-  it("revokes the renewal key even when the removal is not a revocation", async () => {
+  it("revokes the renewal key and server-side session even when the removal is not a revocation", async () => {
     // Unpairing is a clean-up rather than an eviction, and the key still goes:
     // a computer that has been forgotten cannot renew its way back in.
     const { context } = await callDeviceHandler("device.pair.remove", { deviceId: DEVICE_ID, revoke: false });
 
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(mocks.revokeDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(mocks.whenSessionsPersisted).toHaveBeenCalledTimes(1);
     expect(lastInfoLine(context)).toContain("revoked=no");
     expect(lastInfoLine(context)).toContain("companionKeys=1");
   });
 
-  it("revokes the renewal key when a device token is revoked", async () => {
+  it("revokes the renewal key and server-side session when a device token is revoked", async () => {
     const { context } = await callDeviceHandler("device.token.revoke", { deviceId: DEVICE_ID, role: "node" });
 
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(mocks.revokeDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(mocks.whenSessionsPersisted).toHaveBeenCalledTimes(1);
     expect(lastInfoLine(context)).toContain("companionKeys=1");
   });
 
@@ -137,6 +149,7 @@ describe("device removal and companion renewal keys", () => {
     await callDeviceHandler("device.token.revoke", { deviceId: "never-paired", role: "node" });
 
     expect(mocks.revokeCompanionKeysForDevice).not.toHaveBeenCalled();
+    expect(mocks.revokeDevice).not.toHaveBeenCalled();
   });
 
   it("forgets, never revokes, a phone signed in to the platform that removes itself (contract v1.1)", async () => {
@@ -178,8 +191,12 @@ describe("the operator's approval and the devices connected right now", () => {
     vi.clearAllMocks();
     mocks.loadOrCreateDeviceIdentity.mockReturnValue({ deviceId: RESERVED_DEVICE_ID });
     mocks.revokeCompanionKeysForDevice.mockResolvedValue(1);
+    mocks.revokeDevice.mockReturnValue(true);
+    mocks.whenSessionsPersisted.mockResolvedValue(undefined);
     mocks.peekProcessPlayerOneAuthService.mockReturnValue({
       revokeCompanionKeysForDevice: mocks.revokeCompanionKeysForDevice,
+      revokeDevice: mocks.revokeDevice,
+      whenSessionsPersisted: mocks.whenSessionsPersisted,
     } as unknown as PlayerOneAuthService);
     mocks.approveDevicePairing.mockResolvedValue({
       status: "approved",
@@ -196,8 +213,9 @@ describe("the operator's approval and the devices connected right now", () => {
       "req-1",
       expect.objectContaining({ connectedDeviceIds: new Set(["live-clone"]) }),
     );
-    // What it does retire loses its renewal key and its sockets.
+    // What it does retire loses its renewal key, server-side session, and sockets.
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith("old-device");
+    expect(mocks.revokeDevice).toHaveBeenCalledWith("old-device");
     expect(context.closeDeviceConnections).toHaveBeenCalledWith("old-device", 1008, "device replaced");
   });
 });

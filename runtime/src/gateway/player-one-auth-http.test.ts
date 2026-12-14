@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_ROLE_MAX_LENGTH, AUTH_USERNAME_MAX_LENGTH } from "../infra/auth-users.js";
 import { verifyDeviceBootstrapToken } from "../infra/device-bootstrap.js";
 import { deriveCodeChallenge } from "../infra/device-code.js";
-import { approveDevicePairing, requestDevicePairing } from "../infra/device-pairing.js";
+import {
+  approveDevicePairing,
+  removePairedDevice,
+  requestDevicePairing,
+  revokeDeviceToken,
+} from "../infra/device-pairing.js";
 import { __testing as gitCommitTesting } from "../infra/git-commit.js";
 import { SIDEKICK_EXTENSION_IDS } from "../infra/sidekick-extension-ids.js";
 import { getPlayerOneBuildInfo, resolvePlayerOneBuildInfo, UNSTAMPED_COMMIT } from "../platform/build-info.js";
@@ -21,7 +26,12 @@ import {
   createPlayerOneAuthHttpHandler,
   type PlayerOneAuthHttpHandler,
 } from "./player-one-auth-http.js";
-import { createLoginThrottle, resolveLoginClient, type LoginThrottleMode } from "./player-one-auth-login-throttle.js";
+import {
+  createDeviceExchangeThrottle,
+  createLoginThrottle,
+  resolveLoginClient,
+  type LoginThrottleMode,
+} from "./player-one-auth-login-throttle.js";
 import {
   PLAYER_ONE_AUTH_BOOTSTRAP_SCOPES,
   PLAYER_ONE_AUTH_TOKEN_LIFETIME_MS,
@@ -38,9 +48,11 @@ import {
 } from "./player-one-oidc.js";
 
 const logInfoSpy = vi.hoisted(() => vi.fn());
+const logWarnSpy = vi.hoisted(() => vi.fn());
 vi.mock("../logger.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../logger.js")>()),
   logInfo: logInfoSpy,
+  logWarn: logWarnSpy,
 }));
 
 // The claim's plan check (A-1201-11) is its own module's to test (agents/providers/player-one-plans.test.ts); here
@@ -2233,7 +2245,7 @@ describe("sign-in throttle", () => {
     });
   });
 
-  it("refuses nothing in warn mode, the default, and writes one line naming neither address nor username", async () => {
+  it("refuses nothing in warn mode, enforces by default, and writes one line naming neither address nor username", async () => {
     const service = await createService();
     const login = vi.spyOn(service, "login");
     const lines: string[] = [];
@@ -2251,12 +2263,309 @@ describe("sign-in throttle", () => {
     expect(lines[0]).not.toContain(ATTACKER);
     expect(lines[0]).not.toContain("admin");
 
-    // No throttle given: the handler builds one in the default mode, which refuses nothing.
+    // No throttle given: the handler builds one in the default mode (enforce),
+    // which returns 429 on the 11th wrong password from a direct address.
     const byDefault = createPlayerOneAuthHttpHandler({ service });
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < 10; i += 1) {
       expect((await attempt(byDefault, `guess-${i}`, ATTACKER)).status).toBe(401);
     }
-    expect((await attempt(byDefault, "admin-password", ATTACKER)).status).toBe(200);
+    const locked = await attempt(byDefault, "guess-10", ATTACKER);
+    expect(locked.status).toBe(429);
+    expect(Number(locked.headers["retry-after"])).toBeGreaterThan(0);
+    expect((await attempt(byDefault, "admin-password", ATTACKER)).status).toBe(429);
+  });
+
+  it("audits login successes, failures, and throttled refusals without logging secrets or raw failed usernames", async () => {
+    const service = await createService();
+    const throttle = createLoginThrottle({ mode: "enforce", maxFailures: 2, accountHashSecret: "audit-test-secret" });
+    const handler = createPlayerOneAuthHttpHandler({ service, loginThrottle: throttle });
+    logInfoSpy.mockClear();
+    logWarnSpy.mockClear();
+
+    const secretPassword = "admin-password"; // secret-scan-ok: test credential
+    const wrongPassword = "super-secret-wrong-guess"; // secret-scan-ok: test credential
+    const leakedAsUsername = "accidental-secret-in-username-field"; // secret-scan-ok: test credential
+    const plainAdminSha = createHash("sha256").update("admin").digest("hex").slice(0, 16);
+
+    // 1. Missing credentials -> 401 + warn audit line
+    const missing = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin" },
+      remoteAddress: ATTACKER,
+    });
+    expect(missing.status).toBe(401);
+    expect(logWarnSpy.mock.calls.map(([m]) => String(m))).toContainEqual(
+      expect.stringContaining("player-one-auth: login failed (missing_credentials) via=direct"),
+    );
+
+    // 2. Wrong password with arbitrary username -> 401 + warn audit line with keyed hash, never raw username/password/IP
+    logWarnSpy.mockClear();
+    expect((await attempt(handler, wrongPassword, ATTACKER, { username: leakedAsUsername })).status).toBe(401);
+    const failLines = logWarnSpy.mock.calls.map(([m]) => String(m));
+    const expectedKeyedHash = throttle.hashAccount(leakedAsUsername);
+    expect(failLines).toContainEqual(
+      `player-one-auth: login failed (invalid_credentials) account=${expectedKeyedHash} via=direct`,
+    );
+    for (const line of failLines) {
+      expect(line).not.toContain(wrongPassword);
+      expect(line).not.toContain(leakedAsUsername);
+      expect(line).not.toContain(ATTACKER);
+    }
+
+    // 3. Throttled refusal -> 429 + warn audit line using keyed hash (not plain SHA-256)
+    logWarnSpy.mockClear();
+    expect((await attempt(handler, wrongPassword, ATTACKER)).status).toBe(401);
+    expect((await attempt(handler, wrongPassword, ATTACKER)).status).toBe(401);
+    expect((await attempt(handler, wrongPassword, ATTACKER)).status).toBe(429);
+    const throttledLines = logWarnSpy.mock.calls.map(([m]) => String(m));
+    const adminKeyedHash = throttle.hashAccount("admin");
+    expect(adminKeyedHash).not.toBe(plainAdminSha);
+    expect(throttledLines).toContainEqual(
+      expect.stringMatching(
+        new RegExp(
+          `^player-one-auth: login refused \\(throttled\\) account=${adminKeyedHash} via=direct retryAfterSeconds=\\d+$`,
+        ),
+      ),
+    );
+    for (const line of throttledLines) {
+      expect(line).not.toContain(plainAdminSha);
+      expect(line).not.toContain(wrongPassword);
+      expect(line).not.toContain(ATTACKER);
+    }
+
+    // 4. Successful login -> 200 + info audit line without password, session token, or bootstrap token
+    logInfoSpy.mockClear();
+    const ok = await dispatch(handler, {
+      method: "POST",
+      path: "/api/auth/login",
+      body: { username: "admin", password: secretPassword, deviceId: "browser-audit-1" },
+      remoteAddress: OPERATOR,
+    });
+    expect(ok.status).toBe(200);
+    const okBody = parseJson(ok) as { token: string; bootstrapToken: string };
+    const infoLines = logInfoSpy.mock.calls.map(([m]) => String(m));
+    expect(infoLines).toContainEqual(
+      "player-one-auth: login succeeded user=admin (seed-user) role=admin device=browser-audit-1 via=direct",
+    );
+    for (const line of infoLines) {
+      expect(line).not.toContain(secretPassword);
+      expect(line).not.toContain(okBody.token);
+      expect(line).not.toContain(okBody.bootstrapToken);
+      expect(line).not.toContain(OPERATOR);
+    }
+    throttle.dispose();
+  });
+
+  it("rate-limits /api/auth/device-exchange per IP on failures and floods without blocking phone QR pending polls", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "player-one-auth-exchange-rl-"));
+    try {
+      const service = await createPlayerOneAuthService({
+        seedUsername: "admin",
+        seedPassword: "admin-password",
+        deviceBootstrapBaseDir: dir,
+        bootstrapIssuer: async () => "bootstrap-token",
+      });
+      const handler = createPlayerOneAuthHttpHandler({
+        service,
+        resolveLoginClient: (req) => resolveLoginClient(req, { trustedProxies: ["10.0.0.0/8"] }),
+      });
+
+      const verifier = "phone-qr-verifier-long-enough-for-pkce-s256-check-1";
+      const code = await service.issueDeviceCode({
+        userId: "seed-user",
+        state: "state-value-long-enough-1",
+        challenge: deriveCodeChallenge(verifier),
+        redirectUri: "https://1p.dev/sidekick-app/connect",
+        deviceName: "Pixel",
+        platform: "android",
+        ownOrigin: null,
+        approveAfterClaim: true,
+      });
+      expect(code).toBeTruthy();
+
+      // 1. Repeated invalid device-exchange attempts from one direct IP trigger 429 after 10 failures.
+      for (let i = 0; i < 10; i += 1) {
+        const res = await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/device-exchange",
+          body: { code: `bad-code-${i}`, codeVerifier: verifier },
+          remoteAddress: ATTACKER,
+        });
+        expect(res.status).toBe(400);
+      }
+      const blocked = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code: "bad-code-10", codeVerifier: verifier },
+        remoteAddress: ATTACKER,
+      });
+      expect(blocked.status).toBe(429);
+      expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+
+      // 2. Two phones behind the same trusted-proxy IP polling `202 pending` every 2s
+      // over two minutes (~120 polls total) never trip either rate bucket.
+      const verifierTwo = "phone-qr-verifier-long-enough-for-pkce-s256-check-2";
+      const codeTwo = await service.issueDeviceCode({
+        userId: "seed-user",
+        state: "state-value-long-enough-2",
+        challenge: deriveCodeChallenge(verifierTwo),
+        redirectUri: "https://1p.dev/sidekick-app/connect",
+        deviceName: "iPhone",
+        platform: "ios",
+        ownOrigin: null,
+        approveAfterClaim: true,
+      });
+      expect(codeTwo).toBeTruthy();
+
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const start = Date.now();
+        for (let tick = 0; tick < 60; tick += 1) {
+          vi.setSystemTime(start + tick * 2_000);
+          const pollA = await dispatch(handler, {
+            method: "POST",
+            path: "/api/auth/device-exchange",
+            body: { code, codeVerifier: verifier, deviceId: "phone-1", deviceName: "Pixel" },
+            remoteAddress: "10.0.0.5",
+            headers: { "x-forwarded-for": OPERATOR },
+          });
+          const pollB = await dispatch(handler, {
+            method: "POST",
+            path: "/api/auth/device-exchange",
+            body: { code: codeTwo, codeVerifier: verifierTwo, deviceId: "phone-2", deviceName: "iPhone" },
+            remoteAddress: "10.0.0.5",
+            headers: { "x-forwarded-for": OPERATOR },
+          });
+          expect(pollA.status).toBe(202);
+          expect(pollB.status).toBe(202);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+
+      // 3. Request-rate flooding past maxRequests on non-pending outcomes returns 429.
+      const tightExchange = createDeviceExchangeThrottle({ maxRequests: 4, maxFailures: 10 });
+      const floodHandler = createPlayerOneAuthHttpHandler({ service, deviceExchangeThrottle: tightExchange });
+      for (let i = 0; i < 4; i += 1) {
+        const bad = await dispatch(floodHandler, {
+          method: "POST",
+          path: "/api/auth/device-exchange",
+          body: { code: `flood-code-${i}`, codeVerifier: verifier },
+          remoteAddress: OPERATOR,
+        });
+        expect(bad.status).toBe(400);
+      }
+      const flooded = await dispatch(floodHandler, {
+        method: "POST",
+        path: "/api/auth/device-exchange",
+        body: { code: "flood-code-4", codeVerifier: verifier },
+        remoteAddress: OPERATOR,
+      });
+      expect(flooded.status).toBe(429);
+      expect(Number(flooded.headers["retry-after"])).toBeGreaterThan(0);
+      tightExchange.dispose();
+
+      // 4. Loopback and untrusted-proxy never lock out shared tunnels or unconfigured proxies.
+      for (let i = 0; i < 12; i += 1) {
+        const localRes = await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/device-exchange",
+          body: { code: `bad-local-${i}`, codeVerifier: verifier },
+          remoteAddress: "127.0.0.1",
+        });
+        expect(localRes.status).toBe(400);
+      }
+
+      // 5. Loosening via mode="warn" disables 429 enforcement on device-exchange too.
+      const warnHandler = createPlayerOneAuthHttpHandler({
+        service,
+        loginThrottle: createLoginThrottle({ mode: "warn" }),
+      });
+      for (let i = 0; i < 12; i += 1) {
+        const res = await dispatch(warnHandler, {
+          method: "POST",
+          path: "/api/auth/device-exchange",
+          body: { code: `bad-warn-${i}`, codeVerifier: verifier },
+          remoteAddress: ATTACKER,
+        });
+        expect(res.status).toBe(400);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses /api/auth/refresh for a revoked device, ends its session, and mints no bootstrap token", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "player-one-auth-revoked-refresh-"));
+    try {
+      const bootstrapIssuer = vi.fn(async () => "bootstrap-token");
+      const service = await createPlayerOneAuthService({
+        seedUsername: "admin",
+        seedPassword: "admin-password",
+        deviceBootstrapBaseDir: dir,
+        bootstrapIssuer,
+      });
+      const handler = createPlayerOneAuthHttpHandler({ service });
+
+      // Pair two browser devices and sign in with both, plus one unbound session.
+      for (const deviceId of ["revoked-browser", "token-revoked-browser", "healthy-browser"]) {
+        const pending = await requestDevicePairing(
+          { deviceId, publicKey: `pub-${deviceId}`, role: "operator", scopes: ["operator.admin"] },
+          dir,
+        );
+        await approveDevicePairing(pending.request.requestId, dir);
+      }
+
+      const revokedSession = await service.login("admin", "admin-password", "revoked-browser");
+      const tokenRevokedSession = await service.login("admin", "admin-password", "token-revoked-browser");
+      const healthySession = await service.login("admin", "admin-password", "healthy-browser");
+      const unboundSession = await service.login("admin", "admin-password");
+      expect(revokedSession && tokenRevokedSession && healthySession && unboundSession).toBeTruthy();
+
+      // Revoke devices directly in the pairing store (e.g. CLI or failed UI cascade).
+      await removePairedDevice("revoked-browser", dir, { revoke: true });
+      await revokeDeviceToken({ deviceId: "token-revoked-browser", role: "operator", baseDir: dir });
+
+      bootstrapIssuer.mockClear();
+
+      // Both revoked devices are refused 401 on refresh, emit no bootstrap token, and their sessions are deleted.
+      for (const session of [revokedSession!, tokenRevokedSession!]) {
+        const res = await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/refresh",
+          headers: { authorization: `Bearer ${session.token}` },
+        });
+        expect(res.status).toBe(401);
+        expect(res.body).toBe("");
+        expect(service.validateToken(session.token)).toBeNull();
+        // Subsequent refresh also answers 401.
+        const retry = await dispatch(handler, {
+          method: "POST",
+          path: "/api/auth/refresh",
+          headers: { authorization: `Bearer ${session.token}` },
+        });
+        expect(retry.status).toBe(401);
+      }
+      expect(bootstrapIssuer).not.toHaveBeenCalled();
+
+      // Unrevoked device and unbound session continue to refresh 200 normally.
+      const healthyRes = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/refresh",
+        headers: { authorization: `Bearer ${healthySession!.token}` },
+      });
+      expect(healthyRes.status).toBe(200);
+      const unboundRes = await dispatch(handler, {
+        method: "POST",
+        path: "/api/auth/refresh",
+        headers: { authorization: `Bearer ${unboundSession!.token}` },
+      });
+      expect(unboundRes.status).toBe(200);
+      expect(bootstrapIssuer).toHaveBeenCalledTimes(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("counts and logs nothing when off", async () => {
