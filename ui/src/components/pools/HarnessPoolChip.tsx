@@ -11,7 +11,7 @@ import {
 import { useHarnessPool } from "@/gateway/harnessPool";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { cn } from "@/lib/utils";
-import { HARNESSES_PATH, harnessPath } from "@/pages/admin/harnesses/model";
+import { CODERS_TAB_PATH, harnessPath } from "@/pages/admin/harnesses/model";
 
 function harnessSourceTag(source: EffectivePoolSource): string | null {
   switch (source) {
@@ -105,7 +105,7 @@ export function HarnessPoolChip({
       quiet = false;
       title = "Account pool: unavailable";
       description = effectiveDescription(effective, name, harnessName);
-      to = effective.source === "harness" || effective.source === "legacy" ? harnessPath(harness) : HARNESSES_PATH;
+      to = effective.source === "harness" || effective.source === "legacy" ? harnessPath(harness) : CODERS_TAB_PATH;
     } else {
       poolId = effective.poolId?.trim() || view?.poolId?.trim() || DEFAULT_POOL_ID;
       const pool = pools.find((entry) => entry.id === poolId);
@@ -118,7 +118,7 @@ export function HarnessPoolChip({
       quiet = effective.source === "harness" || effective.source === "legacy";
       title = `Account pool: ${name}`;
       description = effectiveDescription(effective, name, harnessName);
-      to = quiet ? harnessPath(harness) : HARNESSES_PATH;
+      to = quiet ? harnessPath(harness) : CODERS_TAB_PATH;
     }
   } else {
     poolId = view?.poolId?.trim() || DEFAULT_POOL_ID;

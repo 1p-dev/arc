@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HarnessPoolChip } from "@/components/pools/HarnessPoolChip";
-import { forgetAccountPools } from "@/gateway/accountPools";
 import { clearEffectiveHarnessPoolCache } from "@/gateway/harnessManager";
 import { forgetHarnessPools } from "@/gateway/harnessPool";
 
@@ -413,7 +412,6 @@ function renderAdminHarnesses(initialPath: string) {
 
 beforeEach(() => {
   state.request.mockReset();
-  forgetAccountPools();
   forgetHarnessPools();
   clearEffectiveHarnessPoolCache();
 });
