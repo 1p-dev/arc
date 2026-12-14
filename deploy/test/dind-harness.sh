@@ -269,27 +269,34 @@ EOF
   tar -czf "$out_tgz" -C "$stage" "arc-${ver}"
 }
 
+INNER_WORK=""
+INNER_INSTALL_DIR=""
+INNER_MOCK_PID=""
+
+cleanup_inner() {
+  if [[ -n "${INNER_MOCK_PID:-}" ]]; then
+    kill "$INNER_MOCK_PID" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${INNER_INSTALL_DIR:-}" && -f "${INNER_INSTALL_DIR}/docker-compose.yml" ]]; then
+    (
+      cd "$INNER_INSTALL_DIR" || exit 0
+      docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
+    )
+  fi
+  if [[ -n "${INNER_WORK:-}" && -d "$INNER_WORK" ]]; then
+    rm -rf "$INNER_WORK"
+  fi
+}
+
 run_in_daemon() {
   local work
   work="$(mktemp -d)"
   local install_dir="${work}/arc-install"
-  local mock_http_pid=""
-
-  cleanup_inner() {
-    if [[ -n "${mock_http_pid:-}" ]]; then
-      kill "$mock_http_pid" >/dev/null 2>&1 || true
-    fi
-    if [[ -f "${install_dir}/docker-compose.yml" ]]; then
-      (
-        cd "$install_dir" || exit 0
-        docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
-      )
-    fi
-    rm -rf "$work"
-  }
+  INNER_WORK="$work"
+  INNER_INSTALL_DIR="$install_dir"
   trap cleanup_inner EXIT INT TERM
 
-  echo "=== [DinD 1/5] Pull ${BASE_ALPINE} and build local stand-in images for v4.1.0 and v4.2.0 ==="
+  echo "=== [DinD 1/6] Pull ${BASE_ALPINE} and build local stand-in images for v4.1.0 and v4.2.0 ==="
   docker pull -q "$BASE_ALPINE" >/dev/null
   build_standin_image "arc-standin:4.1.0" "4.1.0" "${work}/img-410"
   build_standin_image "arc-standin:4.2.0" "4.2.0" "${work}/img-420"
@@ -347,7 +354,7 @@ with open(port_file, "w") as fh:
     fh.write(str(httpd.server_address[1]))
 httpd.serve_forever()
 PY
-  mock_http_pid=$!
+  INNER_MOCK_PID=$!
   for _ in $(seq 1 30); do
     [[ -s "$mock_port_file" ]] && break
     sleep 0.1
@@ -427,7 +434,7 @@ EOF
   local filtered_path
   # Symlink needed utilities into dabs_bin so we do not need real docker's dir in PATH.
   local util
-  for util in bash sh tar openssl awk sed grep tr head cat cp mv rm mkdir chmod stat df uname id mktemp env find date dirname basename sha256sum python3 sleep; do
+  for util in bash sh tar gzip gunzip openssl awk sed grep tr head cat cp mv rm mkdir chmod stat df uname id mktemp env find date dirname basename sha256sum python3 sleep; do
     if command -v "$util" >/dev/null 2>&1; then
       ln -sf "$(command -v "$util")" "${dabs_bin}/${util}"
     fi

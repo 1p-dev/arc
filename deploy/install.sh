@@ -348,6 +348,7 @@ prompt_line() {
       read -r reply < /dev/tty
     fi
   fi
+  reply="${reply%$'\r'}"
   printf -v "$out_var" '%s' "$reply"
 }
 
@@ -962,7 +963,10 @@ write_env_file() {
       printf '# Keep this file private (mode 600): it contains instance secrets.\n\n'
       printf 'ARC_VERSION=%s\n' "$(format_env_value "$version")"
       printf 'TRAEFIK_IMAGE=%s\n' "$(format_env_value "$traefik_image")"
-      printf 'COMPOSE_PROFILES=%s\n\n' "$(format_env_value "$compose_profiles")"
+      if [[ -n "$compose_profiles" ]]; then
+        printf 'COMPOSE_PROFILES=%s\n' "$(format_env_value "$compose_profiles")"
+      fi
+      printf '\n'
       printf 'PLAYER_ONE_GATEWAY_TOKEN=%s\n' "$(format_env_value "$gw_token")"
       printf 'PLAYER_ONE_INTERNAL_SECRET=%s\n' "$(format_env_value "$internal_secret")"
       printf 'PLAYER_ONE_SEED_USERNAME=%s\n' "$(format_env_value "$username")"

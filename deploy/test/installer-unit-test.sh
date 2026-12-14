@@ -693,7 +693,7 @@ out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
   "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-fold --no-voice \
     --dir "$ARCONLY_DIR" --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" 2>&1)"
 assert_contains "$out" "Arc v4.1.0 is running" "Arc-only (--no-fold) install succeeds"
-assert_contains "$(cat "${ARCONLY_DIR}/.env")" "COMPOSE_PROFILES=" "Arc-only .env has empty COMPOSE_PROFILES"
+assert_not_contains "$(cat "${ARCONLY_DIR}/.env")" "COMPOSE_PROFILES=" "Arc-only .env omits COMPOSE_PROFILES"
 
 out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
   "${ARCONLY_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/bkp-arconly" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
