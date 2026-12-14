@@ -12,7 +12,7 @@ import ChoiceCards from "./ChoiceCards";
 import Image from "./Image";
 import List from "./List";
 import Row from "./Row";
-import { collectPictures, drawnRect, fitRect, fromThumbnail, poseAt, thumbnailFrame, type Pose, type Rect } from "./lightbox-geometry";
+import { collectPictures, drawnRect, fitRect, fitWidthRect, fromThumbnail, isTallPicture, poseAt, thumbnailFrame, type Pose, type Rect } from "./lightbox-geometry";
 import { host } from "./test-host";
 import { host as hostB } from "./test-host-b";
 
@@ -175,6 +175,27 @@ describe("the lightbox", () => {
     expect(fitRect({ width: 1600, height: 900 }, { width: 1280, height: 900 })).toEqual({ left: 16, top: 95, width: 1248, height: 702 });
     expect(fitRect({ width: 600, height: 1200 }, { width: 1280, height: 900 })).toEqual({ left: 449, top: 64, width: 382, height: 764 });
     expect(fitRect({ width: 300, height: 200 }, { width: 1280, height: 900 })).toEqual({ left: 490, top: 346, width: 300, height: 200 });
+  });
+
+  it("fills width for very tall pictures without upscaling past natural width, and leaves ordinary pictures fit-to-screen", () => {
+    const desk = { width: 1280, height: 900 };
+    const phone = { width: 390, height: 844 };
+    const mockup = { width: 1920, height: 5204 };
+    expect(fitWidthRect(mockup, desk)).toEqual({ left: 16, top: 64, width: 1248, height: 3383 });
+    expect(fitWidthRect(mockup, phone)).toEqual({ left: 16, top: 64, width: 358, height: 970 });
+    expect(fitWidthRect(mockup, { width: 2560, height: 1440 })).toEqual({ left: 320, top: 64, width: 1920, height: 5204 });
+    expect(isTallPicture(mockup, desk)).toBe(true);
+    expect(isTallPicture(mockup, phone)).toBe(true);
+    // Ordinary landscape, square, small and standard portrait pictures stay fit-to-screen.
+    expect(isTallPicture({ width: 1600, height: 900 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 900, height: 900 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 900, height: 1200 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 800, height: 1200 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 1080, height: 1920 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 200, height: 500 }, desk)).toBe(false);
+    // A 1440x2800 page overflows on desktop, but at 358x696 already fits cleanly on a phone.
+    expect(isTallPicture({ width: 1440, height: 2800 }, desk)).toBe(true);
+    expect(isTallPicture({ width: 1440, height: 2800 }, phone)).toBe(false);
   });
 
   it("never fits a picture smaller than the card drew it, scaled as the card scaled it, and never larger than the room (DECISIONS 80)", () => {

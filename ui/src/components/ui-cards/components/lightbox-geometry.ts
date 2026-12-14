@@ -36,6 +36,33 @@ export function fitRect(natural: Size, viewport: Size, shown?: Size | null) {
   return { left: Math.round((viewport.width - width) / 2), top: Math.round(MARGIN.top + (roomH - height) / 2), width, height };
 }
 
+/**
+ * The picture's rect fitted to the viewport's width at its own aspect ratio, in whole pixels: its own width (or the
+ * width the card drew the whole picture at, DECISIONS 80), capped by the room's width, with its height unconstrained
+ * so a very tall picture fills the screen's width and scrolls vertically instead of shrinking to a narrow column.
+ */
+export function fitWidthRect(natural: Size, viewport: Size, shown?: Size | null): Rect {
+  const roomW = Math.max(1, viewport.width - 2 * MARGIN.side);
+  const known = natural.width > 0 && natural.height > 0;
+  const ratio = known ? natural.width / natural.height : 16 / 9;
+  const k = known && shown ? Math.max(1, shown.width / natural.width, shown.height / natural.height) : 1;
+  const width = Math.round(Math.min(roomW, natural.width > 0 ? natural.width * k : roomW));
+  const height = Math.round(width / ratio);
+  return { left: Math.round((viewport.width - width) / 2), top: MARGIN.top, width, height };
+}
+
+/**
+ * Whether a picture should open filled to the viewer's width and scrolling vertically: at least 1.8× taller than wide
+ * (excluding ordinary landscape, square, 3:4, 2:3 and 9:16 pictures) and overflowing the viewport's room height by
+ * more than 25% once filled to width (so small tall pictures or ones that already fit on a phone stay fit-to-screen).
+ */
+export function isTallPicture(natural: Size, viewport: Size, shown?: Size | null): boolean {
+  if (natural.width <= 0 || natural.height <= 0) return false;
+  if (natural.height / natural.width < 1.8) return false;
+  const roomH = Math.max(1, viewport.height - MARGIN.top - MARGIN.bottom);
+  return fitWidthRect(natural, viewport, shown).height > roomH * 1.25;
+}
+
 export type Rect = { left: number; top: number; width: number; height: number };
 export type Size = { width: number; height: number };
 /** A corner's radius, across (`h`) and down (`v`): a round corner has both the same. */

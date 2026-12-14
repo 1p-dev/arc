@@ -2581,15 +2581,18 @@
   justify-content: space-between;
   gap: 10px;
   padding: calc(var(--safe-top) + 14px) 18px 0;
+  pointer-events: none;
 }
 .ui-card .uc-lightbox-count {
   font-size: 13px;
   font-weight: 600;
   color: var(--uc-scrim-fg-muted);
+  pointer-events: auto;
 }
 .ui-card .uc-lightbox-tools {
   display: flex;
   gap: 8px;
+  pointer-events: auto;
 }
 .ui-card.uc-lightbox .uc-btn {
   background: var(--uc-scrim-fill);
@@ -2627,6 +2630,40 @@
   height: 100%;
   object-fit: contain;
   user-select: none;
+}
+/* Very tall pictures (mockups, long pages) fill the viewer's width and scroll vertically between the bar and the
+   caption so the scrim behind the buttons and caption never drops below contrast over a light picture. */
+.ui-card .uc-lightbox-scroll {
+  position: absolute;
+  top: calc(var(--safe-top) + 64px);
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px calc(var(--safe-bottom) + 16px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--uc-scrim-fill-hover) transparent;
+}
+.ui-card.uc-lightbox[data-caption="true"] .uc-lightbox-scroll {
+  bottom: calc(var(--safe-bottom) + 72px);
+  padding-bottom: 0;
+}
+.ui-card.uc-lightbox[data-zoom="in"] .uc-lightbox-scroll {
+  overflow-x: auto;
+}
+.ui-card .uc-lightbox-scroll .uc-lightbox-figure {
+  position: relative;
+  left: auto;
+  top: auto;
+  margin: 0 auto;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.ui-card .uc-lightbox-scroll .uc-lightbox-img {
+  width: 100%;
+  height: auto;
 }
 .ui-card .uc-lightbox-prev,
 .ui-card .uc-lightbox-next {
