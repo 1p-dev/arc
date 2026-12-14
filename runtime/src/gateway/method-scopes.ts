@@ -170,6 +170,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
     // (resting, can bill) and its sessions' accounts. No credential, no write.
     "harnesses.pool.get",
+    // Bounded overview of coding agents (projects, effective pools, live sessions, seats)
+    // and single-chat effective pool read for the composer pool chip. No credential, no write.
+    "harnesses.overview.get",
+    "harnesses.pool.effective",
     // Unified account pools list: no credentials, read-only summary with ready/account counts.
     "pools.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ
