@@ -11,24 +11,14 @@ import {
 import { ThreadMessageList } from "@/components/assistant-ui/thread/ThreadMessageList";
 import { GatewayContext } from "@/gateway/store";
 import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
-import { GatewayRequestError } from "@/gateway/requestError";
 import { useChatSync } from "@/hooks/useChatSync";
-import { DELIVERY_RETRY_ISSUE } from "@/hooks/useChatQueueReconcile";
+import type { QueueSnapshot, ServerComposerQueueItem } from "@/lib/server-composer-queue";
 import { convertToThreadMessages } from "@/lib/message-converter";
 import { chatDebug } from "@/lib/chat-debug";
-import { withHiddenKickoff } from "@/lib/hiddenKickoff";
 import { appendAttachmentManifest } from "@/lib/chat-attachment-store";
 import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
-
-/**
- * A recording long enough to need the runtime's segmented pipeline, and so the
- * durable queue. Short voice notes deliberately take the ordinary path instead,
- * where they are decoded on arrival and steer like any other message, so the
- * durable-delivery behaviours below only apply above this line.
- */
-const LONG_VOICE_NOTE_BYTES = 24_000_000;
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }));
 
 class MockGatewayClient {
@@ -78,7 +68,35 @@ class MockGatewayClient {
   /** What `chat.deliveryCancel` answers, by idempotency key; cancelled when absent. */
   deliveryCancelPayloads = new Map<string, Record<string, unknown>>();
   appendMessagePayloads = new Map<string, Record<string, unknown>>();
+  composerQueues = new Map<string, QueueSnapshot>();
+  composerQueueRevision = 0;
+  /** Default state for items enqueued via `chat.queue.enqueue` in tests. */
+  defaultEnqueuedState: ServerComposerQueueItem["state"] = "steered";
   requestObserver: ((method: string, params: Record<string, unknown>) => void) | null = null;
+
+  getComposerQueue(sessionKey: string): QueueSnapshot {
+    const existing = this.composerQueues.get(sessionKey);
+    if (existing) return existing;
+    return {
+      sessionKey,
+      paused: false,
+      pauseReason: null,
+      revision: 0,
+      items: [],
+    };
+  }
+
+  setComposerQueue(sessionKey: string, snapshot: Omit<QueueSnapshot, "sessionKey" | "revision"> & { revision?: number }): QueueSnapshot {
+    const next: QueueSnapshot = {
+      sessionKey,
+      paused: snapshot.paused,
+      pauseReason: snapshot.pauseReason,
+      revision: snapshot.revision ?? ++this.composerQueueRevision,
+      items: snapshot.items,
+    };
+    this.composerQueues.set(sessionKey, next);
+    return next;
+  }
 
   private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
   private statusSubs = new Set<(status: string, error?: string) => void>();
@@ -184,8 +202,97 @@ class MockGatewayClient {
   request = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
     this.requestObserver?.(method, params);
     switch (method) {
-      case "chat.abort":
+      case "chat.abort": {
+        const key = typeof params.sessionKey === "string" ? params.sessionKey : "test";
+        const current = this.getComposerQueue(key);
+        const next = this.setComposerQueue(key, {
+          paused: true,
+          pauseReason: "user",
+          items: current.items.map((item) =>
+            item.kind === "message"
+              ? { ...item, state: "paused", editable: true, cancellable: true, updatedAt: Date.now() }
+              : item,
+          ),
+        });
+        this.emit("chat.queue", next);
         return { ok: true, payload: { aborted: true, cancelled: true } };
+      }
+      case "chat.queue.list": {
+        const key = typeof params.sessionKey === "string" ? params.sessionKey : "test";
+        return { ok: true, payload: this.getComposerQueue(key) };
+      }
+      case "chat.queue.enqueue": {
+        const key = typeof params.sessionKey === "string" ? params.sessionKey : "test";
+        const id = String(params.idempotencyKey ?? crypto.randomUUID());
+        const kind = params.kind === "session-settings" ? "session-settings" : "message";
+        const current = this.getComposerQueue(key);
+        const now = Date.now();
+        const item: ServerComposerQueueItem =
+          kind === "session-settings"
+            ? {
+                deliveryId: `delivery:${id}`,
+                idempotencyKey: id,
+                kind: "session-settings",
+                state: "queued",
+                patch: (params.patch as Record<string, unknown> | undefined) ?? {},
+                cancellable: true,
+                editable: false,
+                agentRead: false,
+                createdAt: now,
+                updatedAt: now,
+              }
+            : {
+                deliveryId: `delivery:${id}`,
+                idempotencyKey: id,
+                kind: "message",
+                state: this.defaultEnqueuedState,
+                text: typeof params.text === "string" ? params.text : "",
+                displayText: typeof params.displayText === "string" ? params.displayText : undefined,
+                attachments: Array.isArray(params.attachments) ? (params.attachments as ServerComposerQueueItem["attachments"]) : undefined,
+                cancellable: true,
+                editable: this.defaultEnqueuedState === "queued" || this.defaultEnqueuedState === "paused" || this.defaultEnqueuedState === "next_turn",
+                agentRead: false,
+                createdAt: now,
+                updatedAt: now,
+              };
+        const next = this.setComposerQueue(key, {
+          paused: false,
+          pauseReason: null,
+          items: [...current.items, item],
+        });
+        return { ok: true, payload: { ok: true, item, queue: next } };
+      }
+      case "chat.queue.remove": {
+        const key = typeof params.sessionKey === "string" ? params.sessionKey : "test";
+        const id = String(params.idempotencyKey ?? "");
+        const current = this.getComposerQueue(key);
+        const next = this.setComposerQueue(key, {
+          paused: current.paused,
+          pauseReason: current.pauseReason,
+          items: current.items.filter((item) => item.idempotencyKey !== id),
+        });
+        return { ok: true, payload: { cancelled: true, queue: next } };
+      }
+      case "chat.queue.pause": {
+        const key = typeof params.sessionKey === "string" ? params.sessionKey : "test";
+        const current = this.getComposerQueue(key);
+        const next = this.setComposerQueue(key, {
+          paused: true,
+          pauseReason: "user",
+          items: current.items,
+        });
+        return { ok: true, payload: { ok: true, queue: next } };
+      }
+      case "chat.queue.resume": {
+        const key = typeof params.sessionKey === "string" ? params.sessionKey : "test";
+        const current = this.getComposerQueue(key);
+        const next = this.setComposerQueue(key, {
+          paused: false,
+          pauseReason: null,
+          items: current.items,
+        });
+        return { ok: true, payload: { ok: true, queue: next } };
+      }
       case "sessions.messages.subscribe":
         return this.targetedMessageSubscriptionsSupported
           ? { ok: true, payload: { subscribed: true } }
@@ -197,7 +304,12 @@ class MockGatewayClient {
         if (this.messagesOpenSessionPending) {
           return {
             ok: true,
-            payload: { subscribed: true, key: params.key, sessionPending: true },
+            payload: {
+              subscribed: true,
+              key: params.key,
+              sessionPending: true,
+              composerQueue: this.getComposerQueue(String(params.key ?? "test")),
+            },
           };
         }
         const history = this.historyPage({
@@ -214,6 +326,7 @@ class MockGatewayClient {
             key: params.key,
             history,
             activity,
+            composerQueue: this.getComposerQueue(String(params.key ?? "test")),
             watermark: {
               sessionId: history.sessionId,
               lineage: history.lineage,
@@ -373,22 +486,6 @@ function createWrapper(gateway: MockGatewayClient) {
   };
 }
 
-function seedPausedQueue(
-  sessionKey: string,
-  messages: Array<{ id: string; text: string }>,
-  pauseReason?: "transient" | "user",
-) {
-  window.localStorage.setItem(
-    `player-one:chat-queue:${sessionKey}`,
-    JSON.stringify({
-      version: 1,
-      paused: true,
-      pauseReason,
-      pending: messages.map((message) => ({ ...message, sessionKey })),
-    }),
-  );
-}
-
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => {
@@ -412,74 +509,11 @@ describe("useChatSync", () => {
     mocks.toastSuccess.mockClear();
   });
 
-  it("retires a stale hidden kickoff when another browser already completed it", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:hidden-kickoff-outbox";
-    const kickoff = withHiddenKickoff("Begin onboarding.");
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: false,
-        pending: [{
-          kind: "message",
-          id: "stale-browser-kickoff",
-          createdAt: Date.now(),
-          sessionKey,
-          text: kickoff,
-          suppressPreview: true,
-        }],
-      }),
-    );
-    gateway.historyPayload = {
-      messages: [
-        {
-          role: "user",
-          content: kickoff,
-          __playerOne: {
-            id: "durable-kickoff",
-            seq: 1,
-            clientMessageId: "other-browser-kickoff",
-          },
-        },
-        {
-          role: "assistant",
-          content: "Welcome.",
-          __playerOne: { id: "welcome", seq: 2 },
-        },
-      ],
-      status: null,
-      activeRunId: null,
-    };
-
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-    await waitFor(() => {
-      expect(window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`)).toBeNull();
-    });
-    expect(gateway.request.mock.calls.some(([method]) => method === "agent")).toBe(false);
-    expect(JSON.stringify(result.current.messages)).toContain("Welcome.");
-  });
-
-  it("shows an idle send in the timeline while retaining its hidden durable outbox row", async () => {
+  it("shows an idle send in the timeline without writing a browser localStorage queue and deduplicates on durable echo", async () => {
     const gateway = new MockGatewayClient();
     const accepted = deferred();
     gateway.agentGate = accepted.promise;
     const sessionKey = "agent:test:aa:idle-optimistic";
-    let persistedBeforeAgentRequest = false;
-    gateway.requestObserver = (method, params) => {
-      if (method !== "agent") return;
-      const stored = JSON.parse(
-        window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-      ) as { pending?: Array<{ id?: string }> };
-      persistedBeforeAgentRequest = stored.pending?.some(
-        (pending) => pending.id === params.idempotencyKey,
-      ) ?? false;
-    };
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
       { wrapper: createWrapper(gateway) },
@@ -503,16 +537,9 @@ describe("useChatSync", () => {
     const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
       ?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
-    expect(persistedBeforeAgentRequest).toBe(true);
     expect(result.current.queuedCount).toBe(0);
     expect(JSON.stringify(result.current.messages)).toContain("visible before acceptance");
-    const storedOutbox = JSON.parse(
-      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-    ) as { pending?: Array<{ text?: string; createdAt?: number }> };
-    expect(storedOutbox.pending?.[0]).toMatchObject({
-      text: "visible before acceptance",
-      createdAt: expect.any(Number),
-    });
+    expect(window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`)).toBeNull();
 
     accepted.resolve();
     await act(async () => {
@@ -585,14 +612,7 @@ describe("useChatSync", () => {
     };
   }
 
-  function storedPendingIds(sessionKey: string): string[] {
-    const stored = JSON.parse(
-      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-    ) as { pending?: Array<{ id?: string }> };
-    return (stored.pending ?? []).map((pending) => pending.id ?? "");
-  }
-
-  it("keeps the first message's preview, and its delivery open, until its own row lands, not the turn's Sidekick line (#837)", async () => {
+  it("keeps the first message's preview until its own row lands, not the turn's Sidekick line (#837)", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:first-send-sidekick-line";
     const { result } = renderHook(
@@ -607,7 +627,6 @@ describe("useChatSync", () => {
     const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
     const clientId = (sendCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey ?? "";
     expect(clientId).toBeTruthy();
-    expect(storedPendingIds(sessionKey)).toEqual([clientId]);
     const operatorRows = () =>
       result.current.messages.filter((message) => message.role === "user" && !message.system);
 
@@ -617,19 +636,15 @@ describe("useChatSync", () => {
     await waitFor(() =>
       expect(result.current.messages.some((message) => message.system?.type === "sidekick-mode-changed")).toBe(true),
     );
-    // The preview is still the operator's row, and the send is not yet durable.
+    // The preview is still the operator's row until the operator's own row lands.
     expect(operatorRows()).toHaveLength(1);
     expect(operatorRows()[0]).toMatchObject({ clientId, content: "first words of a new chat" });
-    expect(storedPendingIds(sessionKey)).toEqual([clientId]);
 
     act(() => {
       gateway.emit("session.message", operatorRowPush(sessionKey, clientId, 2, "first words of a new chat"));
     });
-    // The operator's own row is the echo: it replaces the preview and retires
-    // the delivery, so a send whose row never lands is still seen as unsent.
-    await waitFor(() => expect(storedPendingIds(sessionKey)).toEqual([]));
+    await waitFor(() => expect(operatorRows()[0]?.transcriptSeqs).toEqual([2]));
     expect(operatorRows()).toHaveLength(1);
-    expect(operatorRows()[0].transcriptSeqs).toEqual([2]);
     expect(JSON.stringify(result.current.messages).match(/first words of a new chat/g)).toHaveLength(1);
   });
 
@@ -692,7 +707,9 @@ describe("useChatSync", () => {
       gateway.emit("session.message", operatorRowPush(sessionKey, clientId, 2, "first words of a new chat"));
     });
     await settle();
-    await waitFor(() => expect(storedPendingIds(sessionKey)).toEqual([]));
+    await waitFor(() =>
+      expect(sync?.messages.find((m) => m.role === "user" && !m.system)?.transcriptSeqs).toEqual([2]),
+    );
     await settle();
     expect(screen.getAllByTestId("user-bubble")).toHaveLength(1);
     expect(screen.getByTestId("user-bubble")).toBe(bubble);
@@ -704,7 +721,6 @@ describe("useChatSync", () => {
     gateway.features = { methods: ["sessions.messages.open"], events: [] };
     gateway.messagesOpenSessionPending = true;
     const sessionKey = "agent:test:aa:pending-open-recovery";
-    seedPausedQueue(sessionKey, [{ id: "recovery-row", text: "sent then reloaded" }]);
     beginEarlyChatOpen(gateway as never, sessionKey);
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
@@ -713,13 +729,8 @@ describe("useChatSync", () => {
 
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
     // A reload during the first turn: the rows are not readable yet, so the
-    // snapshot is legitimately empty and the outbox row cannot reconcile.
+    // snapshot is legitimately empty.
     expect(result.current.messages).toHaveLength(0);
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    await act(async () => {
-      await result.current.sendNowFromQueue("recovery-row");
-    });
-    expect(result.current.queuedCount).toBe(1);
 
     // The turn flushes. Readability follows that flush, not any elapsed time,
     // so the pushed row is the signal -- and it carries the ASSISTANT row,
@@ -747,9 +758,9 @@ describe("useChatSync", () => {
       });
     });
 
-    // The recovery sync brings back the user row, which retires the outbox row.
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-    expect(JSON.stringify(result.current.messages)).toContain("sent then reloaded");
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages)).toContain("sent then reloaded");
+    });
   });
 
   it("spends the pending-open recovery only once, however many rows arrive (#481)", async () => {
@@ -791,235 +802,6 @@ describe("useChatSync", () => {
       .slice(before)
       .filter(([method]) => method === "sessions.messages.open" || method === "chat.history.page");
     expect(historyCalls.length).toBeLessThanOrEqual(2);
-  });
-
-  it("explains an unknown-agent rejection on the queue row itself (#477)", async () => {
-    const gateway = new MockGatewayClient();
-    gateway.agentResponse = {
-      ok: false,
-      error: {
-        code: "INVALID_REQUEST",
-        message: 'invalid agent params: unknown agent id "ghost"',
-      },
-    };
-    const sessionKey = "agent:ghost:aa:unknown-agent-dead-end";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "ghost" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    await act(async () => {
-      await result.current.sendMessage("hello ghost");
-    });
-
-    // A rejection no retry can fix must not present as a bare "Message not
-    // sent. Kept in queue." -- the row itself carries the reason.
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    expect(result.current.isQueuePaused).toBe(true);
-    const issue =
-      "This chat’s agent no longer exists, so the message can’t be delivered. Remove it from the queue, or start a new chat with an existing agent.";
-    const row = result.current.queuedMessages[0];
-    expect(row?.kind === "message" ? row.deliveryIssue : undefined).toBe(issue);
-    expect(mocks.toastError).toHaveBeenCalledWith(issue);
-  });
-
-  it("puts the runtime's refusal of a send on the row word for word and waits for the person (T-5c0e7f3a91d2)", async () => {
-    const gateway = new MockGatewayClient();
-    const refusal =
-      "Antigravity CLI could not be started for this chat: agy-pc may change only its folder, and Antigravity CLI has no sandbox on host.example.com (2) that could hold it to its folder, so it was not started there.";
-    gateway.agentResponse = { ok: false, error: { code: "INVALID_REQUEST", message: refusal } };
-    const sessionKey = "agent:agy-pc:aa:harness-refused";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "agy-pc" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    await act(async () => {
-      await result.current.sendMessage("hello agy");
-    });
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    expect(result.current.isQueuePaused).toBe(true);
-    const row = result.current.queuedMessages[0];
-    expect(row?.kind === "message" ? row.deliveryIssue : undefined).toBe(refusal);
-    expect(mocks.toastError).toHaveBeenCalledWith(refusal);
-    expect(mocks.toastError).not.toHaveBeenCalledWith("Message not sent. Kept in queue.");
-    // Nothing sends it again by itself: one attempt, then it waits for Remove, Edit or Resume.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(gateway.request.mock.calls.filter(([method]) => method === "agent")).toHaveLength(1);
-
-    // Remove still takes it out of the queue.
-    await act(async () => {
-      result.current.removeQueuedMessage(row!.id);
-      await Promise.resolve();
-    });
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-  });
-
-  it("keeps a refusal that can clear by itself (another instance did not answer) off the row", async () => {
-    const gateway = new MockGatewayClient();
-    gateway.agentResponse = {
-      ok: false,
-      error: {
-        code: "INVALID_REQUEST",
-        message: '"peer-agent" runs on another instance that did not answer.',
-        details: { reason: "peer_unreachable" },
-      },
-    };
-    const sessionKey = "agent:test:aa:peer-unreachable";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    await act(async () => {
-      await result.current.sendMessage("hello peer");
-    });
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    const row = result.current.queuedMessages[0];
-    expect(row?.kind === "message" ? row.deliveryIssue : undefined).toBeUndefined();
-  });
-
-  it("still treats a send that timed out as passing: no issue on the row, and it resumes by itself", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:send-timeout-transient";
-    gateway.requestObserver = (method) => {
-      if (method === "agent") throw new GatewayRequestError("Request timed out", "timeout");
-    };
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    await act(async () => {
-      await result.current.sendMessage("slow network");
-    });
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    const row = result.current.queuedMessages[0];
-    expect(row?.kind === "message" ? row.deliveryIssue : "").not.toBe("Request timed out");
-    expect(mocks.toastError).not.toHaveBeenCalled();
-  });
-
-  it("does not start transport when the browser outbox cannot be saved", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:outbox-write-failure";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-    const storageWrite = vi.spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new Error("storage full");
-      });
-
-    try {
-      await act(async () => {
-        await result.current.sendMessage("keep this visible");
-      });
-
-      expect(gateway.request.mock.calls.some(([method]) => method === "agent")).toBe(false);
-      expect(result.current.queuedCount).toBe(1);
-      expect(result.current.isQueuePaused).toBe(true);
-      expect(JSON.stringify(result.current.queuedMessages)).toContain("keep this visible");
-      expect(mocks.toastError).toHaveBeenCalledWith(
-        "Couldn’t save this message safely. It’s still in Delivery and hasn’t been sent.",
-      );
-    } finally {
-      storageWrite.mockRestore();
-    }
-  });
-
-  it("rejects a voice hand-off before hiding the recorder when its outbox claim cannot be saved", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:voice-outbox-write-failure";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-    const storageWrite = vi.spyOn(Storage.prototype, "setItem")
-      .mockImplementation(() => {
-        throw new Error("storage full");
-      });
-    let failure: unknown;
-
-    try {
-      await act(async () => {
-        try {
-          await result.current.sendMessage(
-            "",
-            undefined,
-            [{
-              mimeType: "audio/webm",
-              fileName: "voice.webm",
-              size: 5,
-              localVoiceJobId: "voice-job-not-handed-off",
-              origin: "voice-recorder",
-            }],
-            "Voice note",
-            { requireDurableOutbox: true },
-          );
-        } catch (error) {
-          failure = error;
-        }
-      });
-
-      expect(failure).toEqual(expect.objectContaining({
-        message: expect.stringContaining("still available in the recorder"),
-      }));
-      expect(result.current.queuedCount).toBe(0);
-      expect(gateway.request.mock.calls.some(([method]) => method === "agent")).toBe(false);
-      expect(gateway.request.mock.calls.some(([method]) => method === "chat.appendMessage"))
-        .toBe(false);
-    } finally {
-      storageWrite.mockRestore();
-    }
-  });
-
-  it("persists a voice hand-off before accepting it while the runtime is disconnected", async () => {
-    const gateway = new MockGatewayClient();
-    gateway.status = "disconnected";
-    const sessionKey = "agent:test:aa:voice-outbox-disconnected";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await act(async () => {
-      await result.current.sendMessage(
-        "",
-        undefined,
-        [{
-          mimeType: "audio/webm",
-          fileName: "voice.webm",
-          size: 5,
-          localVoiceJobId: "voice-job-disconnected",
-          origin: "voice-recorder",
-        }],
-        "Voice note",
-        { requireDurableOutbox: true },
-      );
-    });
-
-    expect(JSON.parse(
-      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-    )).toMatchObject({
-      pending: [{
-        attachments: [{ localVoiceJobId: "voice-job-disconnected" }],
-      }],
-    });
-    expect(result.current.queuedCount).toBe(1);
-    expect(gateway.request.mock.calls.some(([method]) => method === "chat.appendMessage"))
-      .toBe(false);
   });
 
   it("keeps an idle send at its turn boundary while initial history settles", async () => {
@@ -1393,80 +1175,6 @@ describe("useChatSync", () => {
     ]);
   });
 
-  it("keeps a browser-side agent failure in the queue and shows a toast", async () => {
-    const gateway = new MockGatewayClient();
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "agent") throw new Error("Not connected");
-      return originalRequest(method, params);
-    });
-    const sessionKey = "agent:test:aa:browser-agent-failure";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await act(async () => {
-      await result.current.sendMessage("keep this message");
-    });
-
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(JSON.stringify(result.current.queuedMessages)).toContain("keep this message");
-    expect(JSON.stringify(result.current.messages)).not.toContain("**Error:**");
-    expect(mocks.toastError).toHaveBeenCalledWith("Not connected. Message kept in queue.");
-    expect(gateway.request).not.toHaveBeenCalledWith(
-      "chat.reportClientFailure",
-      expect.anything(),
-    );
-  });
-
-  it("keeps a failed slash command in the queue and shows a toast", async () => {
-    const gateway = new MockGatewayClient();
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "chat.send") throw new Error("Runtime connection closed");
-      return originalRequest(method, params);
-    });
-    const sessionKey = "agent:test:aa:browser-command-failure";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await act(async () => {
-      await result.current.sendMessage("/status");
-    });
-
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(JSON.stringify(result.current.queuedMessages)).toContain("/status");
-    expect(mocks.toastError).toHaveBeenCalledWith("Not connected. Message kept in queue.");
-  });
-
-  it("keeps a slash command when a successful response has no run id", async () => {
-    const gateway = new MockGatewayClient();
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "chat.send") return { ok: true, payload: {} };
-      return originalRequest(method, params);
-    });
-    const sessionKey = "agent:test:aa:browser-command-missing-run-id";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await act(async () => {
-      await result.current.sendMessage("/status");
-    });
-
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(JSON.stringify(result.current.queuedMessages)).toContain("/status");
-    expect(mocks.toastError).toHaveBeenCalledWith("Invalid response. Message kept in queue.");
-  });
-
   it("settles a slash command immediately when the server emits an error", async () => {
     const gateway = new MockGatewayClient();
     const originalRequest = gateway.request.getMockImplementation()!;
@@ -1508,66 +1216,6 @@ describe("useChatSync", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
-  it("keeps a failed mid-run steer in the queue and shows a toast", async () => {
-    const gateway = new MockGatewayClient();
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "chat.send") throw new Error("Request timed out");
-      return originalRequest(method, params);
-    });
-    const sessionKey = "agent:test:aa:browser-steer-failure";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "active-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("mid-run update");
-    });
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(JSON.stringify(result.current.queuedMessages)).toContain("mid-run update");
-    expect(mocks.toastError).toHaveBeenCalledWith("Request timed out. Message kept in queue.");
-  });
-
-  it("keeps a mid-run steer when a successful response has no run id", async () => {
-    const gateway = new MockGatewayClient();
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "chat.send") return { ok: true, payload: {} };
-      return originalRequest(method, params);
-    });
-    const sessionKey = "agent:test:aa:browser-steer-missing-run-id";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "active-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("mid-run update");
-    });
-
-    await waitFor(() => expect(result.current.isQueuePaused).toBe(true));
-    expect(result.current.queuedCount).toBe(1);
-    expect(JSON.stringify(result.current.queuedMessages)).toContain("mid-run update");
-    expect(mocks.toastError).toHaveBeenCalledWith("Invalid response. Message kept in queue.");
-  });
-
   // The transcript-corrupt card's "Start a new chat" resets the chat through
   // `sessions.reset` (there is no typed `/reset`). No run starts, so the reset's
   // own `sessions.changed` is what brings the fresh transcript in.
@@ -1598,96 +1246,6 @@ describe("useChatSync", () => {
       gateway.emit("sessions.changed", { sessionKey, reason: "reset" });
     });
     await waitFor(() => expect(historyCallsSince(beforeReset)).toBeGreaterThanOrEqual(1));
-  });
-
-  it("keeps a failed Queue Send now message in the queue and shows a toast", async () => {
-    const gateway = new MockGatewayClient();
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "agent") throw new Error("Disconnected");
-      return originalRequest(method, params);
-    });
-    const sessionKey = "agent:test:aa:browser-send-now-failure";
-    seedPausedQueue(sessionKey, [{ id: "send-now-id", text: "send this now" }]);
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    await act(async () => {
-      await result.current.sendNowFromQueue("send-now-id");
-    });
-
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(JSON.stringify(result.current.queuedMessages)).toContain("send this now");
-    expect(mocks.toastError).toHaveBeenCalledWith("Not connected. Message kept in queue.");
-  });
-
-  it("keeps Queue Send now delivering until its sequenced row arrives", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:browser-send-now-durable";
-    seedPausedQueue(sessionKey, [{ id: "send-now-durable-id", text: "send this safely" }]);
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    await act(async () => {
-      await result.current.sendNowFromQueue("send-now-durable-id");
-    });
-
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-    expect(JSON.stringify(result.current.messages)).not.toContain("send this safely");
-    expect(window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`))
-      .toContain("send this safely");
-
-    act(() => {
-      gateway.emit("agent", {
-        sessionKey,
-        runId: "run-2",
-        stream: "lifecycle",
-        data: { phase: "start" },
-      });
-      gateway.emit("agent", {
-        sessionKey,
-        runId: "run-2",
-        stream: "assistant",
-        data: {
-          text: "reply survives acknowledgement",
-          delta: "reply survives acknowledgement",
-        },
-      });
-    });
-    await waitFor(() => {
-      expect(JSON.stringify(result.current.messages))
-        .toContain("reply survives acknowledgement");
-    });
-
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "durable-send-now-message",
-        messageSeq: 1,
-        message: {
-          role: "user",
-          content: "send this safely",
-          timestamp: Date.now(),
-          __playerOne: {
-            id: "durable-send-now-message",
-            seq: 1,
-            clientMessageId: "send-now-durable-id",
-          },
-        },
-      });
-    });
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-    expect(JSON.stringify(result.current.messages).match(/send this safely/g)).toHaveLength(1);
-    expect(JSON.stringify(result.current.messages)).toContain("reply survives acknowledgement");
   });
 
   it("uses a persisted server rejection without a client toast", async () => {
@@ -1787,8 +1345,7 @@ describe("useChatSync", () => {
     expect(result.current.isQueuePaused).toBe(false);
     expect(JSON.stringify(result.current.messages)).not.toContain("restore this exact draft");
     expect(mocks.toastError).not.toHaveBeenCalled();
-    const stored = window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`);
-    expect(stored === null || JSON.parse(stored).pending?.length === 0).toBe(true);
+    expect(window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`)).toBeNull();
   });
 
   it("takes a stop typed as a message as a stop, not a failed send to put back", async () => {
@@ -1819,63 +1376,7 @@ describe("useChatSync", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
-  it("keeps attachments recoverable when an oversized turn is rejected", async () => {
-    const gateway = new MockGatewayClient();
-    const originalRequest = gateway.request.getMockImplementation()!;
-    // The rejection must be survivable on either transport: an image message
-    // now travels as a reference through chat.appendMessage.
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "agent" || method === "chat.appendMessage") {
-        return {
-          ok: false,
-          error: {
-            code: "INVALID_REQUEST",
-            message: "Inline user text is too large.",
-            details: {
-              inlineUserTurnRejected: true,
-              code: "inline_user_turn_rejected",
-              attemptedBytes: 30_721,
-              limitBytes: 30_720,
-            },
-          },
-        };
-      }
-      return originalRequest(method, params);
-    });
-    const sessionKey = "agent:test:aa:inline-turn-attachment-rejected";
-    const onInlineUserTurnRejected = vi.fn();
-    const { result } = renderHook(
-      () =>
-        useChatSync(sessionKey, {
-          agentId: "test",
-          onInlineUserTurnRejected,
-        }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    await act(async () => {
-      await result.current.sendMessage("edit this retained draft", undefined, [
-        {
-          mimeType: "image/png",
-          fileName: "retained-image.png",
-          workspaceId: "workspace-1",
-          path: "uploads/retained-image.png",
-          size: 42,
-          url: "https://localhost/files/retained-image.png",
-        },
-      ]);
-    });
-
-    expect(onInlineUserTurnRejected).not.toHaveBeenCalled();
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(JSON.stringify(result.current.queuedMessages)).toContain("retained-image.png");
-    expect(JSON.stringify(result.current.queuedMessages)).toContain("edit this retained draft");
-    expect(mocks.toastError).not.toHaveBeenCalled();
-  });
-
-  it("parks a late oversized rejection under its origin chat after navigation", async () => {
+  it("does not leak a late oversized rejection into the composer after switching chats", async () => {
     const gateway = new MockGatewayClient();
     const rejectionGate = deferred();
     const originalRequest = gateway.request.getMockImplementation()!;
@@ -1923,455 +1424,8 @@ describe("useChatSync", () => {
     });
 
     expect(onInlineUserTurnRejected).not.toHaveBeenCalled();
-    const storedA = window.localStorage.getItem(`player-one:chat-queue:${chatA}`) ?? "";
-    const storedB = window.localStorage.getItem(`player-one:chat-queue:${chatB}`) ?? "";
-    expect(storedA).toContain("private oversized text from chat A");
-    expect(JSON.parse(storedA)).toMatchObject({ paused: true });
-    expect(storedB).not.toContain("private oversized text from chat A");
-  });
-
-  it("parks an unpersisted server rejection and shows a local toast", async () => {
-    const gateway = new MockGatewayClient();
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "agent") {
-        return {
-          ok: false,
-          error: {
-            message: "request rejected and transcript unavailable",
-            details: { chatFailurePersisted: false },
-          },
-        };
-      }
-      return originalRequest(method, params);
-    });
-    const sessionKey = "agent:test:aa:unpersisted-server-rejection";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await act(async () => {
-      await result.current.sendMessage("keep this queued");
-    });
-
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(JSON.stringify(result.current.queuedMessages)).toContain("keep this queued");
-    expect(mocks.toastError).toHaveBeenCalledWith("Message not sent. Kept in queue.");
-  });
-
-  it("keeps a routed follow-up delivering until its durable row arrives", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:session-1";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "run-1",
-      });
-    });
-
-    expect(result.current.isRunning).toBe(true);
-
-    await act(async () => {
-      await result.current.sendMessage("follow up");
-    });
-
-    // Mid-run the message is steered into the RUNNING turn via chat.send --
-    // never a fresh `agent` run -- and the row stays visible as delivering
-    // until the runtime publishes the durable transcript row.
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.send",
-        expect.objectContaining({ message: expect.stringContaining("follow up") }),
-      );
-    });
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-    expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
-    expect(gateway.request).not.toHaveBeenCalledWith(
-      "agent",
-      expect.objectContaining({ message: expect.stringContaining("follow up") }),
-    );
-
-    // The routing event can arrive before a natural-end fallback is persisted,
-    // so it must not claim durable delivery by itself.
-    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
-    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
-      ?.idempotencyKey;
-    expect(idempotencyKey).toBeTruthy();
-    act(() => {
-      gateway.emit("chat", { runId: idempotencyKey, sessionKey, state: "steered" });
-    });
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "durable-follow-up",
-        messageSeq: 1,
-        message: {
-          role: "user",
-          content: "follow up",
-          timestamp: Date.now(),
-          __playerOne: {
-            id: "durable-follow-up",
-            seq: 1,
-            clientMessageId: idempotencyKey,
-          },
-        },
-      });
-    });
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-    expect(gateway.request).not.toHaveBeenCalledWith(
-      "agent",
-      expect.objectContaining({ message: expect.stringContaining("follow up") }),
-    );
-  });
-
-  it("retries a disconnected idle send on reconnect with the same idempotency key", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:queue-reconnect";
-    seedPausedQueue(sessionKey, [{ id: "reconnect-message", text: "send after reconnect" }]);
-    gateway.requestObserver = (method) => {
-      if (method === "agent") throw new GatewayRequestError("Not connected", "not_connected");
-    };
-    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
-      wrapper: createWrapper(gateway),
-    });
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-    act(() => result.current.resumeQueue());
-    const sends = () => gateway.request.mock.calls.filter(([method]) => method === "agent");
-    await waitFor(() => {
-      expect(sends()).toHaveLength(1);
-      expect(result.current.isQueuePaused).toBe(true);
-    });
-
-    gateway.requestObserver = null;
-    act(() => gateway.emitStatus("connected"));
-    await waitFor(() => {
-      expect(result.current.isQueuePaused).toBe(false);
-      expect(sends().map(([, params]) => params?.idempotencyKey))
-        .toEqual(["reconnect-message", "reconnect-message"]);
-    });
-  });
-
-  it("keeps Stop's queue pause on reconnect and stores it as the person's pause", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:queue-stop-reconnect";
-    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
-      wrapper: createWrapper(gateway),
-    });
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-    act(() => gateway.emit("sessions.changed", { sessionKey, phase: "start", runId: "stop-run" }));
-    await act(async () => {
-      await result.current.sendMessage("keep stopped");
-      await result.current.cancelRun();
-    });
-    gateway.request.mockClear();
-    await act(async () => gateway.emitStatus("connected"));
-
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(result.current.queuedCount).toBe(1);
-    expect(gateway.request.mock.calls.some(([method]) => method === "agent" || method === "chat.send"))
-      .toBe(false);
-    expect(JSON.parse(window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}"))
-      .toMatchObject({ paused: true, pauseReason: "user" });
-  });
-
-  it("restores a reconnecting queue ready to send and keeps a stored Stop pause", async () => {
-    const reconnectKey = "agent:test:aa:queue-restore-reconnect";
-    const stopKey = "agent:test:aa:queue-restore-stop";
-    seedPausedQueue(reconnectKey, [{ id: "restored-send", text: "reconnecting row" }], "transient");
-    seedPausedQueue(stopKey, [{ id: "stopped-send", text: "stopped row" }], "user");
-    const reconnectGateway = new MockGatewayClient();
-    const stoppedGateway = new MockGatewayClient();
-    const reconnecting = renderHook(() => useChatSync(reconnectKey, { agentId: "test" }), {
-      wrapper: createWrapper(reconnectGateway),
-    });
-    const stopped = renderHook(() => useChatSync(stopKey, { agentId: "test" }), {
-      wrapper: createWrapper(stoppedGateway),
-    });
-
-    await waitFor(() => {
-      expect(reconnecting.result.current.isQueuePaused).toBe(false);
-      expect(reconnectGateway.request).toHaveBeenCalledWith("agent", expect.objectContaining({
-        idempotencyKey: "restored-send",
-      }));
-      expect(stopped.result.current.isLoadingHistory).toBe(false);
-    });
-    expect(stopped.result.current.isQueuePaused).toBe(true);
-    expect(stopped.result.current.queuedCount).toBe(1);
-    expect(stoppedGateway.request).not.toHaveBeenCalledWith("agent", expect.anything());
-  });
-
-  it.each(["ok", "timeout"] as const)(
-    "reconciles an unconfirmed steer without overtaking it when agent.wait returns %s",
-    async (status) => {
-      const gateway = new MockGatewayClient();
-      const sessionKey = `agent:test:aa:unconfirmed-steer-${status}`;
-      const originalRequest = gateway.request.getMockImplementation()!;
-      gateway.request.mockImplementation(async (method, params) => {
-        if (method === "agent.wait") {
-          return { ok: true, payload: { status, waitExpired: status === "timeout" } };
-        }
-        if (method === "chat.send") {
-          return { ok: true, payload: { runId: params?.idempotencyKey, status: "started" } };
-        }
-        return originalRequest(method, params);
-      });
-      const { result, unmount } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
-        wrapper: createWrapper(gateway),
-      });
-      await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-      vi.useFakeTimers();
-      try {
-        act(() => gateway.emit("sessions.changed", { sessionKey, phase: "start", runId: "steer-run" }));
-        await act(async () => result.current.sendMessage("unconfirmed first"));
-        const firstId = result.current.queuedMessages[0]?.id;
-        expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-        await act(async () => {
-          gateway.emit("sessions.changed", { sessionKey, phase: "end", runId: "steer-run" });
-        });
-        expect(result.current.isRunning).toBe(false);
-        await act(async () => result.current.sendMessage("waiting second"));
-        const agentSends = () => gateway.request.mock.calls.filter(([method]) => method === "agent");
-        expect(agentSends()).toHaveLength(0);
-
-        const resend = deferred();
-        gateway.agentGate = resend.promise;
-        await act(async () => vi.advanceTimersByTimeAsync(status === "ok" ? 8_100 : 65_000));
-        expect(gateway.request).toHaveBeenCalledWith("agent.wait", { runId: firstId, timeoutMs: 0 });
-
-        if (status === "timeout") {
-          expect(agentSends()).toHaveLength(0);
-          expect(result.current.isQueuePaused).toBe(true);
-          expect(result.current.queuedMessages).toHaveLength(2);
-          expect(result.current.queuedMessages[0]).toMatchObject({
-            id: firstId,
-            deliveryIssue: expect.stringMatching(/never confirmed.*Resume/i),
-          });
-          expect(JSON.stringify(result.current.queuedMessages[1])).toContain("waiting second");
-          expect(result.current.queuedMessages[0]?.status).toBeUndefined();
-          gateway.agentGate = null;
-          await act(async () => {
-            result.current.resumeQueue();
-            await vi.advanceTimersByTimeAsync(10);
-          });
-          expect(agentSends()).toHaveLength(1);
-          expect(agentSends()[0]?.[1]).toMatchObject({ message: "unconfirmed first" });
-          expect(agentSends()[0]?.[1]?.idempotencyKey).toEqual(expect.any(String));
-          expect(agentSends()[0]?.[1]?.idempotencyKey).not.toBe(firstId);
-          return;
-        }
-
-        expect(agentSends()).toHaveLength(1);
-        const retryId = agentSends()[0]?.[1]?.idempotencyKey;
-        expect(retryId).toEqual(expect.any(String));
-        expect(retryId).not.toBe(firstId);
-        expect(agentSends()[0]?.[1]?.message).toBe("unconfirmed first");
-        expect(result.current.queuedMessages[0]).toMatchObject({
-          id: firstId,
-          deliveryIssue: expect.stringMatching(/not confirmed.*sent again/i),
-        });
-        await act(async () => {
-          gateway.emit("session.message", {
-            sessionKey,
-            messageId: "retried-message",
-            messageSeq: 1,
-            message: {
-              role: "user",
-              content: "unconfirmed first",
-              __playerOne: { id: "retried-message", seq: 1, clientMessageId: retryId },
-            },
-          });
-          resend.resolve();
-        });
-        expect(result.current.queuedMessages.some((message) => message.id === firstId)).toBe(false);
-        const sends = gateway.request.mock.calls.filter(([method]) => method === "agent" || method === "chat.send");
-        expect(sends.map(([, params]) => params?.message))
-          .toEqual(["unconfirmed first", "unconfirmed first", "waiting second"]);
-      } finally {
-        unmount();
-        vi.useRealTimers();
-      }
-    },
-  );
-
-  it("holds a message for the person when its resend is not confirmed either, rather than send it a third time", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:unconfirmed-resend";
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: true,
-        pauseReason: "user",
-        pending: [{
-          kind: "message",
-          id: "resent-once",
-          createdAt: Date.now(),
-          sessionKey,
-          text: "already sent again",
-          serverAttemptId: "second-attempt",
-          deliveryIssue: DELIVERY_RETRY_ISSUE,
-        }],
-      }),
-    );
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "agent.wait") return { ok: true, payload: { status: "ok", waitExpired: false } };
-      return originalRequest(method, params);
-    });
-    const { result, unmount } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
-      wrapper: createWrapper(gateway),
-    });
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-    expect(result.current.queuePauseReason).toBe("user");
-    vi.useFakeTimers();
-    try {
-      const agentSends = () => gateway.request.mock.calls.filter(([method]) => method === "agent");
-      await act(async () => {
-        result.current.resumeQueue();
-        await vi.advanceTimersByTimeAsync(10);
-      });
-      expect(agentSends()).toHaveLength(1);
-      expect(agentSends()[0]?.[1]?.idempotencyKey).toBe("second-attempt");
-      // The gateway took it and the turn ended, with no transcript row for it.
-      await act(async () => {
-        gateway.emit("sessions.changed", { sessionKey, phase: "end", runId: "run-2" });
-      });
-      expect(result.current.isRunning).toBe(false);
-
-      await act(async () => vi.advanceTimersByTimeAsync(8_100));
-      expect(gateway.request).toHaveBeenCalledWith("agent.wait", { runId: "second-attempt", timeoutMs: 0 });
-      expect(agentSends()).toHaveLength(1);
-      expect(result.current.queuePauseReason).toBe("needs-person");
-      expect(result.current.queuedMessages[0]).toMatchObject({
-        id: "resent-once",
-        deliveryIssue: expect.stringMatching(/never confirmed.*Resume/i),
-      });
-      expect(result.current.queuedMessages[0]?.status).toBeUndefined();
-    } finally {
-      unmount();
-      vi.useRealTimers();
-    }
-  });
-
-  it("parks old-boot deliveries after a restart and lets the user remove or resume them", async () => {
-    const gateway = new MockGatewayClient();
-    gateway.snapshot = { bootedAtMs: 1_000 };
-    const sessionKey = "agent:test:aa:restart-delivery-recovery";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "old-boot-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("first old-boot interrupt");
-      await result.current.sendMessage("second old-boot interrupt");
-    });
-    await waitFor(() => {
-      expect(result.current.queuedMessages).toHaveLength(2);
-      expect(result.current.queuedMessages.every((message) => message.status === "delivering"))
-        .toBe(true);
-    });
-    const oldBootIds = result.current.queuedMessages.map((message) => message.id);
-
-    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
-    gateway.snapshot = { bootedAtMs: 2_000 };
-    act(() => gateway.emitStatus("connected"));
-
-    await waitFor(() => {
-      expect(result.current.isQueuePaused).toBe(true);
-      expect(result.current.queuedMessages).toHaveLength(2);
-      expect(result.current.queuedMessages.every((message) => message.status === undefined))
-        .toBe(true);
-      expect(result.current.queuedMessages.every((message) =>
-        message.kind === "message" &&
-        message.deliveryIssue ===
-          "The chat service restarted before it confirmed delivery. The message is still in Delivery. Resume to try again, or remove it."
-      )).toBe(true);
-    });
-    expect(JSON.parse(
-      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-    )).toMatchObject({ paused: true });
-
-    act(() => result.current.removeQueuedMessage(oldBootIds[0]!));
-    expect(result.current.queuedMessages.map((message) => message.id)).toEqual([oldBootIds[1]]);
-    expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
-
-    act(() => result.current.resumeQueue());
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({
-          message: "second old-boot interrupt",
-          idempotencyKey: oldBootIds[1],
-        }),
-      );
-    });
-  });
-
-  it("retires an old-boot delivery that became durable before restart reconciliation", async () => {
-    const gateway = new MockGatewayClient();
-    gateway.snapshot = { bootedAtMs: 3_000 };
-    const sessionKey = "agent:test:aa:restart-durable-delivery";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "durable-old-boot-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("persisted before restart");
-    });
-    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
-    const clientMessageId = result.current.queuedMessages[0]!.id;
-
-    gateway.historyPayload = {
-      messages: [{
-        role: "user",
-        content: "persisted before restart",
-        timestamp: Date.now(),
-        __playerOne: {
-          id: "durable-restart-row",
-          seq: 1,
-          clientMessageId,
-        },
-      }],
-      status: null,
-      activeRunId: null,
-    };
-    gateway.snapshot = { bootedAtMs: 4_000 };
-    act(() => gateway.emitStatus("connected"));
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-    expect(result.current.isQueuePaused).toBe(false);
-    expect(JSON.stringify(result.current.messages)).toContain("persisted before restart");
-    expect(gateway.request).not.toHaveBeenCalledWith("agent", expect.anything());
+    expect(window.localStorage.getItem(`player-one:chat-queue:${chatA}`)).toBeNull();
+    expect(window.localStorage.getItem(`player-one:chat-queue:${chatB}`)).toBeNull();
   });
 
   it("keeps paperclip audio and images as plain files, with no bytes in the agent frame", async () => {
@@ -2451,8 +1505,7 @@ describe("useChatSync", () => {
     expect(agentCall).toBeDefined();
     expect((agentCall![1] as { attachments?: unknown }).attachments).toBeUndefined();
     expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
-    const stored = window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "";
-    expect(stored).not.toContain("content");
+    expect(window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`)).toBeNull();
   });
 
   it("forwards a voice-note reference to the agent so it can be decoded", async () => {
@@ -2512,783 +1565,6 @@ describe("useChatSync", () => {
     expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
   });
 
-  it("cancels a long voice-note delivery through the durable delivery method", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:cancel-long-voice-note";
-    const clientId = "long-voice-note-browser-row";
-    const audioRef = {
-      workspaceId: "workspace-test",
-      path: "attachments/long-recording.m4a",
-      fileName: "long-recording.m4a",
-      mimeType: "audio/mp4",
-      size: 140_000_000,
-      origin: "voice-recorder" as const,
-    };
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: true,
-        pending: [{
-          kind: "message",
-          id: clientId,
-          createdAt: Date.now(),
-          sessionKey,
-          text: appendAttachmentManifest("", [audioRef]),
-          displayText: "Long recording",
-          attachments: [audioRef],
-        }],
-      }),
-    );
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-
-    await act(async () => {
-      await result.current.sendNowFromQueue(clientId);
-    });
-    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
-
-    act(() => result.current.removeQueuedMessage(clientId));
-
-    expect(gateway.request).toHaveBeenCalledWith("chat.deliveryCancel", {
-      sessionKey,
-      idempotencyKey: clientId,
-    });
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-  });
-
-  it("shows durable voice-note processing as running and cancels it from Stop", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:stop-audio-processing";
-    const clientId = "stop-audio-processing-row";
-    const audioRef = {
-      workspaceId: "workspace-test",
-      path: "attachments/interview.m4a",
-      fileName: "interview.m4a",
-      mimeType: "audio/mp4",
-      size: 140_000_000,
-      origin: "voice-recorder" as const,
-    };
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: true,
-        pending: [{
-          kind: "message",
-          id: clientId,
-          createdAt: Date.now(),
-          sessionKey,
-          text: appendAttachmentManifest("Summarise this", [audioRef]),
-          displayText: "Summarise this",
-          attachments: [audioRef],
-        }],
-      }),
-    );
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-
-    await act(async () => {
-      await result.current.sendNowFromQueue(clientId);
-    });
-    await waitFor(() => {
-      expect(result.current.isRunning).toBe(true);
-      expect(result.current.queuedMessages[0]).toMatchObject({
-        status: "delivering",
-        processingKind: "audio",
-        cancellable: true,
-      });
-    });
-
-    await act(async () => {
-      await result.current.cancelRun();
-    });
-
-    expect(gateway.request).toHaveBeenCalledWith("chat.deliveryCancel", {
-      sessionKey,
-      idempotencyKey: clientId,
-    });
-    expect(result.current.queuedCount).toBe(0);
-    expect(result.current.isRunning).toBe(false);
-    expect(result.current.isQueuePaused).toBe(false);
-  });
-
-  it("keeps a server-receipted voice delivery owned across a runtime restart", async () => {
-    const gateway = new MockGatewayClient();
-    gateway.snapshot = { bootedAtMs: 10_000 };
-    const sessionKey = "agent:test:aa:durable-voice-restart";
-    const clientId = "voice-browser-row";
-    const voiceRef = {
-      workspaceId: "workspace-test",
-      path: "attachments/voice.webm",
-      fileName: "voice.webm",
-      mimeType: "audio/webm",
-      size: LONG_VOICE_NOTE_BYTES,
-      origin: "voice-recorder" as const,
-    };
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: true,
-        pending: [{
-          kind: "message",
-          id: clientId,
-          createdAt: Date.now(),
-          sessionKey,
-          text: appendAttachmentManifest("", [voiceRef]),
-          displayText: "Voice note",
-          attachments: [voiceRef],
-        }],
-      }),
-    );
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    await act(async () => {
-      await result.current.sendNowFromQueue(clientId);
-    });
-
-    expect(gateway.request).toHaveBeenCalledWith(
-      "chat.appendMessage",
-      expect.objectContaining({
-        sessionKey,
-        idempotencyKey: clientId,
-        startTurn: true,
-        displayText: "Voice note",
-      }),
-    );
-    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
-    expect(JSON.parse(
-      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-    )).toMatchObject({
-      pending: [{ id: clientId, serverDeliveryId: `delivery:${clientId}` }],
-    });
-    act(() => result.current.resumeQueue());
-    expect(result.current.isQueuePaused).toBe(false);
-
-    gateway.snapshot = { bootedAtMs: 11_000 };
-    act(() => gateway.emitStatus("connected"));
-
-    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
-    expect(result.current.isQueuePaused).toBe(false);
-    expect(result.current.queuedMessages[0]).toMatchObject({
-      id: clientId,
-      deliveryIssue: undefined,
-    });
-
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "voice-durable-row",
-        messageSeq: 1,
-        message: {
-          role: "user",
-          content: "transcribed voice note",
-          timestamp: Date.now(),
-          __playerOne: {
-            id: "voice-durable-row",
-            seq: 1,
-            clientMessageId: clientId,
-          },
-        },
-      });
-    });
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-  });
-
-  it("parks a dropped voice delivery after restore without relying on a failure transcript", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:dropped-voice-restore";
-    const clientId = "dropped-voice-browser-row";
-    gateway.deliveryStatusPayloads.set(clientId, {
-      status: "dropped",
-      deliveryId: `delivery:${clientId}`,
-      lastError: "failure notice append also failed",
-    });
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: false,
-        pending: [{
-          kind: "message",
-          id: clientId,
-          createdAt: Date.now(),
-          sessionKey,
-          text: "Voice note",
-          displayText: "Voice note",
-          attachments: [{
-            workspaceId: "workspace-test",
-            path: "attachments/dropped.webm",
-            fileName: "dropped.webm",
-            mimeType: "audio/webm",
-            size: LONG_VOICE_NOTE_BYTES,
-            origin: "voice-recorder",
-          }],
-          serverDeliveryId: `delivery:${clientId}`,
-        }],
-      }),
-    );
-
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await waitFor(() => {
-      expect(result.current.isQueuePaused).toBe(true);
-      expect(result.current.queuedMessages[0]).toMatchObject({
-        id: clientId,
-        status: undefined,
-        deliveryIssue: expect.stringContaining("still saved"),
-      });
-    });
-    const stored = JSON.parse(
-      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-    ) as { pending?: Array<{ serverAttemptId?: string; serverDeliveryId?: string }> };
-    expect(stored.pending?.[0]?.serverAttemptId).toEqual(expect.any(String));
-    expect(stored.pending?.[0]?.serverAttemptId).not.toBe(clientId);
-    expect(stored.pending?.[0]?.serverDeliveryId).toBeUndefined();
-  });
-
-  it("rotates a dropped attempt when the browser lost its original delivery receipt", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:dropped-voice-lost-receipt";
-    const clientId = "dropped-lost-receipt-row";
-    const voiceRef = {
-      workspaceId: "workspace-test",
-      path: "attachments/dropped-lost-receipt.webm",
-      fileName: "dropped-lost-receipt.webm",
-      mimeType: "audio/webm",
-      size: LONG_VOICE_NOTE_BYTES,
-      origin: "voice-recorder" as const,
-    };
-    gateway.appendMessagePayloads.set(clientId, {
-      deliveryId: `delivery:${clientId}`,
-      deliveryStatus: "dropped",
-    });
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: true,
-        pending: [{
-          kind: "message",
-          id: clientId,
-          createdAt: Date.now(),
-          sessionKey,
-          text: appendAttachmentManifest("", [voiceRef]),
-          displayText: "Voice note",
-          attachments: [voiceRef],
-        }],
-      }),
-    );
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-
-    await act(async () => {
-      await result.current.sendNowFromQueue(clientId);
-    });
-    await waitFor(() => {
-      expect(result.current.isQueuePaused).toBe(true);
-      expect(result.current.queuedMessages[0]).toMatchObject({
-        id: clientId,
-        status: undefined,
-        deliveryIssue: expect.stringContaining("still saved"),
-      });
-    });
-    const stored = JSON.parse(
-      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-    ) as { pending?: Array<{ serverAttemptId?: string }> };
-    const retryId = stored.pending?.[0]?.serverAttemptId;
-    expect(retryId).toEqual(expect.any(String));
-    expect(retryId).not.toBe(clientId);
-
-    act(() => result.current.resumeQueue());
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.appendMessage",
-        expect.objectContaining({ idempotencyKey: retryId }),
-      );
-    });
-  });
-
-  it("parks a missing delivery for a same-identity retry after checking the transcript", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:missing-voice-restore";
-    const clientId = "missing-voice-browser-row";
-    gateway.deliveryStatusPayloads.set(clientId, { status: "missing" });
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: false,
-        pending: [{
-          kind: "message",
-          id: clientId,
-          createdAt: Date.now(),
-          sessionKey,
-          text: "Voice note",
-          displayText: "Voice note",
-          attachments: [{
-            workspaceId: "workspace-test",
-            path: "attachments/missing.webm",
-            fileName: "missing.webm",
-            mimeType: "audio/webm",
-            size: LONG_VOICE_NOTE_BYTES,
-            origin: "voice-recorder",
-          }],
-          serverDeliveryId: `delivery:${clientId}`,
-        }],
-      }),
-    );
-
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => {
-      expect(result.current.isQueuePaused).toBe(true);
-      expect(result.current.queuedMessages[0]).toMatchObject({
-        kind: "message",
-        deliveryIssue: expect.stringContaining("couldn’t confirm this delivery"),
-      });
-    });
-    const stored = JSON.parse(
-      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-    ) as { pending?: Array<{ serverAttemptId?: string; serverDeliveryId?: string }> };
-    expect(stored.pending?.[0]?.serverAttemptId).toBeUndefined();
-    expect(stored.pending?.[0]?.serverDeliveryId).toBeUndefined();
-
-    act(() => result.current.resumeQueue());
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.appendMessage",
-        expect.objectContaining({ idempotencyKey: clientId }),
-      );
-    });
-  });
-
-  it("retires a missing receipt when the matching durable transcript row exists", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:missing-receipt-with-transcript";
-    const clientId = "missing-receipt-transcript-row";
-    gateway.deliveryStatusPayloads.set(clientId, { status: "missing" });
-    gateway.historyPayload = {
-      messages: [{
-        role: "user",
-        content: "transcribed voice note",
-        timestamp: Date.now(),
-        __playerOne: {
-          id: "durable-voice-row",
-          seq: 1,
-          clientMessageId: clientId,
-        },
-      }],
-      status: null,
-      activeRunId: null,
-    };
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: false,
-        pending: [{
-          kind: "message",
-          id: clientId,
-          createdAt: Date.now(),
-          sessionKey,
-          text: "Voice note",
-          displayText: "Voice note",
-          attachments: [{
-            workspaceId: "workspace-test",
-            path: "attachments/found.webm",
-            fileName: "found.webm",
-            mimeType: "audio/webm",
-            size: LONG_VOICE_NOTE_BYTES,
-            origin: "voice-recorder",
-          }],
-          serverDeliveryId: `delivery:${clientId}`,
-        }],
-      }),
-    );
-
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-    expect(gateway.request).not.toHaveBeenCalledWith(
-      "chat.appendMessage",
-      expect.anything(),
-    );
-  });
-
-  it("keeps a terminally failed voice delivery removable and gives retry a fresh identity", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:failed-voice-delivery";
-    const clientId = "failed-voice-row";
-    const voiceRef = {
-      workspaceId: "workspace-test",
-      path: "attachments/failed.webm",
-      fileName: "failed.webm",
-      mimeType: "audio/webm",
-      size: LONG_VOICE_NOTE_BYTES,
-      origin: "voice-recorder" as const,
-    };
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: true,
-        pending: [{
-          kind: "message",
-          id: clientId,
-          createdAt: Date.now(),
-          sessionKey,
-          text: appendAttachmentManifest("", [voiceRef]),
-          displayText: "Voice note",
-          attachments: [voiceRef],
-        }],
-      }),
-    );
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
-    await act(async () => {
-      await result.current.sendNowFromQueue(clientId);
-    });
-    const firstDeliveryId = `delivery:${clientId}`;
-
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "voice-delivery-failed",
-        messageSeq: 1,
-        message: {
-          role: "user",
-          content: "[system] Voice delivery failed",
-          timestamp: Date.now(),
-          playerOneSystem: {
-            type: "session-input-failed",
-            severity: "warn",
-            data: { deliveryId: firstDeliveryId },
-          },
-          __playerOne: { id: "voice-delivery-failed", seq: 1 },
-        },
-      });
-    });
-
-    await waitFor(() => {
-      expect(result.current.isQueuePaused).toBe(true);
-      expect(result.current.queuedMessages[0]).toMatchObject({
-        id: clientId,
-        status: undefined,
-        deliveryIssue: expect.stringContaining("still saved"),
-      });
-    });
-    const stored = JSON.parse(
-      window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}",
-    ) as { pending?: Array<{ serverAttemptId?: string; serverDeliveryId?: string }> };
-    const retryId = stored.pending?.[0]?.serverAttemptId;
-    expect(retryId).toEqual(expect.any(String));
-    expect(retryId).not.toBe(clientId);
-    expect(stored.pending?.[0]?.serverDeliveryId).toBeUndefined();
-
-    act(() => result.current.resumeQueue());
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.appendMessage",
-        expect.objectContaining({ idempotencyKey: retryId }),
-      );
-    });
-  });
-
-  it("does not release a delivery on an ordinary same-boot reconnect", async () => {
-    const gateway = new MockGatewayClient();
-    gateway.snapshot = { bootedAtMs: 5_000 };
-    const sessionKey = "agent:test:aa:same-boot-delivery";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "same-boot-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("keep this delivery owned");
-    });
-    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
-    const activityCallsBeforeReconnect = gateway.request.mock.calls
-      .filter(([method]) => method === "chat.activity").length;
-
-    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
-    act(() => gateway.emitStatus("connected"));
-    await waitFor(() => {
-      expect(gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length)
-        .toBeGreaterThan(activityCallsBeforeReconnect);
-    });
-
-    expect(result.current.isQueuePaused).toBe(false);
-    expect(result.current.queuedMessages[0]).toMatchObject({
-      status: "delivering",
-      deliveryIssue: undefined,
-    });
-  });
-
-  it("does not park a message created on the new boot while restart reconciliation is running", async () => {
-    const gateway = new MockGatewayClient();
-    gateway.snapshot = { bootedAtMs: 6_000 };
-    const sessionKey = "agent:test:aa:restart-new-boot-send";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "old-boot-concurrent-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("old-boot delivery");
-    });
-    await waitFor(() => expect(result.current.queuedMessages[0]?.status).toBe("delivering"));
-    const oldBootId = result.current.queuedMessages[0]!.id;
-
-    const reconnectHistory = deferred();
-    gateway.historyPageGate = reconnectHistory.promise;
-    gateway.historyPayload = { messages: [], status: null, activeRunId: null };
-    gateway.snapshot = { bootedAtMs: 7_000 };
-    act(() => gateway.emitStatus("connected"));
-    await waitFor(() => expect(gateway.historyPageRequestsInFlight).toBeGreaterThan(0));
-
-    await act(async () => {
-      await result.current.sendMessage("new-boot queued message");
-    });
-    const newBootRow = result.current.queuedMessages.find((message) =>
-      JSON.stringify(message).includes("new-boot queued message")
-    );
-    expect(newBootRow).toBeDefined();
-
-    reconnectHistory.resolve();
-    await waitFor(() => expect(result.current.isQueuePaused).toBe(true));
-
-    expect(result.current.queuedMessages.find((message) => message.id === oldBootId))
-      .toMatchObject({ status: undefined, deliveryIssue: expect.stringContaining("restarted") });
-    expect(result.current.queuedMessages.find((message) => message.id === newBootRow!.id))
-      .toMatchObject({ status: undefined, deliveryIssue: undefined });
-  });
-
-  it("reports when an interrupt was rejected and queued for the next turn", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:steer-origin-mismatch";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "active-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("please change direction");
-    });
-
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.send",
-        expect.objectContaining({ message: "please change direction" }),
-      );
-    });
-    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
-    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
-      ?.idempotencyKey;
-    expect(idempotencyKey).toBeTruthy();
-
-    act(() => {
-      gateway.emit("chat", {
-        runId: idempotencyKey,
-        sessionKey,
-        state: "queued",
-        reason: "origin_mismatch",
-      });
-    });
-
-    expect(result.current.queuedMessages[0]).toMatchObject({
-      status: "delivering",
-      deliveryIssue:
-        "Couldn’t add this message to the current reply. It will be sent next.",
-    });
-
-    await act(async () => {
-      result.current.removeQueuedMessage(idempotencyKey!);
-      await Promise.resolve();
-    });
-    // Withdrawn from the next-turn queue, never stopped: chat.abort with a run
-    // id stops a message that has already started and pauses the rest.
-    expect(gateway.request).toHaveBeenCalledWith("chat.deliveryCancel", {
-      sessionKey,
-      idempotencyKey,
-    });
-    expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-  });
-
-  it("leaves a message that stopped the running reply as an ordinary delivering row, with no text (T-0133da574a66)", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:steer-interrupted";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", { sessionKey, phase: "start", runId: "active-run" });
-    });
-    await act(async () => {
-      await result.current.sendMessage("stop and do this");
-    });
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.send",
-        expect.objectContaining({ message: "stop and do this" }),
-      );
-    });
-    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
-    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
-
-    act(() => {
-      gateway.emit("chat", { runId: idempotencyKey, sessionKey, state: "queued", reason: "interrupted" });
-    });
-
-    expect(result.current.queuedMessages[0]).toMatchObject({
-      status: "delivering",
-      deliveryIssue: undefined,
-    });
-  });
-
-  describe("Remove on a message delivering into the running reply (#20)", () => {
-    async function twoMessagesDeliveringMidReply(sessionKey: string) {
-      const gateway = new MockGatewayClient();
-      const hook = renderHook(
-        () => useChatSync(sessionKey, { agentId: "test" }),
-        { wrapper: createWrapper(gateway) },
-      );
-      await waitFor(() => expect(hook.result.current.isLoadingHistory).toBe(false));
-      act(() => {
-        gateway.emit("sessions.changed", { sessionKey, phase: "start", runId: "active-run" });
-      });
-      await act(async () => {
-        await hook.result.current.sendMessage("first mid-reply message");
-        await hook.result.current.sendMessage("second mid-reply message");
-      });
-      await waitFor(() => {
-        expect(hook.result.current.queuedMessages).toHaveLength(2);
-        expect(hook.result.current.queuedMessages.every((message) => message.status === "delivering"))
-          .toBe(true);
-      });
-      const [firstId, secondId] = hook.result.current.queuedMessages.map((message) => message.id);
-      return { gateway, result: hook.result, firstId: firstId!, secondId: secondId! };
-    }
-
-    it("takes one message back without stopping the reply or touching the other", async () => {
-      const sessionKey = "agent:test:aa:withdraw-delivering";
-      const { gateway, result, firstId, secondId } = await twoMessagesDeliveringMidReply(sessionKey);
-      expect(result.current.isRunning).toBe(true);
-
-      await act(async () => {
-        result.current.removeQueuedMessage(firstId);
-        await Promise.resolve();
-      });
-
-      expect(gateway.request).toHaveBeenCalledWith("chat.deliveryCancel", {
-        sessionKey,
-        idempotencyKey: firstId,
-      });
-      await waitFor(() => expect(result.current.queuedMessages.map((message) => message.id)).toEqual([secondId]));
-      expect(result.current.queuedMessages[0]).toMatchObject({ status: "delivering" });
-      expect(result.current.isRunning).toBe(true);
-      expect(result.current.isQueuePaused).toBe(false);
-      expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
-      expect(mocks.toastSuccess).toHaveBeenCalledWith("Message removed. The agent never saw it.");
-    });
-
-    it("keeps a message the agent has already read, marks it read and says so", async () => {
-      const sessionKey = "agent:test:aa:withdraw-read";
-      const { gateway, result, firstId, secondId } = await twoMessagesDeliveringMidReply(sessionKey);
-      gateway.deliveryCancelPayloads.set(firstId, { cancelled: false, reason: "read" });
-
-      await act(async () => {
-        result.current.removeQueuedMessage(firstId);
-        await Promise.resolve();
-      });
-
-      await waitFor(() => expect(result.current.queuedMessages.find((message) => message.id === firstId))
-        .toMatchObject({ status: "delivering", agentRead: true }));
-      expect(result.current.queuedMessages.find((message) => message.id === secondId))
-        .not.toHaveProperty("agentRead");
-      expect(mocks.toastError).toHaveBeenCalledWith(
-        "The agent has already read this message, so it can’t be removed.",
-      );
-      expect(mocks.toastSuccess).not.toHaveBeenCalled();
-      expect(result.current.isRunning).toBe(true);
-
-      // Past the point of recall, a second press asks nothing.
-      const cancels = () => gateway.request.mock.calls.filter(([method]) => method === "chat.deliveryCancel").length;
-      const before = cancels();
-      act(() => result.current.removeQueuedMessage(firstId));
-      expect(cancels()).toBe(before);
-    });
-
-    it("says the reply is stopping when the runtime is taking the turn down", async () => {
-      const sessionKey = "agent:test:aa:withdraw-stopping";
-      const { gateway, result, firstId } = await twoMessagesDeliveringMidReply(sessionKey);
-      gateway.deliveryCancelPayloads.set(firstId, { cancelled: false, reason: "stopping" });
-
-      await act(async () => {
-        result.current.removeQueuedMessage(firstId);
-        await Promise.resolve();
-      });
-
-      await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(
-        "The reply is stopping. If the agent hadn’t read this message yet, it comes back to your queue.",
-      ));
-      expect(result.current.queuedMessages.map((message) => message.id)).toContain(firstId);
-      expect(result.current.queuedMessages.find((message) => message.id === firstId))
-        .not.toHaveProperty("agentRead");
-    });
-  });
-
   it("keeps replacement-run output when a steer misses the final seam", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:steer-final-seam-fallback";
@@ -3311,18 +1587,17 @@ describe("useChatSync", () => {
     });
     await waitFor(() => {
       expect(gateway.request).toHaveBeenCalledWith(
-        "chat.send",
-        expect.objectContaining({ message: "follow up at the seam" }),
+        "chat.queue.enqueue",
+        expect.objectContaining({ text: "follow up at the seam" }),
       );
     });
-    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.queue.enqueue");
     const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
       ?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
 
-    // The routing signal is deliberately absent. The accepted steer missed the
-    // final seam and the runtime started its follow-up under the stable client
-    // run ID before cursor repair supplied the durable user row.
+    // The accepted steer missed the final seam and the runtime started its
+    // follow-up under the stable client run ID before the durable user row landed.
     act(() => {
       gateway.emit("agent", {
         sessionKey,
@@ -3359,6 +1634,7 @@ describe("useChatSync", () => {
           },
         },
       });
+      gateway.emit("chat.queue", gateway.setComposerQueue(sessionKey, { paused: false, pauseReason: null, items: [] }));
     });
 
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
@@ -3825,7 +2101,7 @@ describe("useChatSync", () => {
     await waitFor(() => expect(result.current.isCompacting).toBe(false));
   });
 
-  it("does not bind batch siblings to a final-seam replacement run", async () => {
+  it("does not split a final-seam replacement run when a waiting sibling row lands", async () => {
     const gateway = new MockGatewayClient();
     gateway.historyPayload = {
       messages: [],
@@ -3833,10 +2109,36 @@ describe("useChatSync", () => {
       activeRunId: null,
     };
     const sessionKey = "agent:test:aa:steer-batch-final-seam";
-    seedPausedQueue(sessionKey, [
-      { id: "batch-seam-first", text: "first interruption" },
-      { id: "batch-seam-second", text: "second interruption" },
-    ]);
+    gateway.setComposerQueue(sessionKey, {
+      paused: false,
+      pauseReason: null,
+      items: [
+        {
+          deliveryId: "d-first",
+          idempotencyKey: "batch-seam-first",
+          kind: "message",
+          state: "delivering",
+          text: "first interruption",
+          cancellable: false,
+          editable: false,
+          agentRead: false,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          deliveryId: "d-second",
+          idempotencyKey: "batch-seam-second",
+          kind: "message",
+          state: "next_turn",
+          text: "second interruption",
+          cancellable: true,
+          editable: true,
+          agentRead: false,
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ],
+    });
     const splitLog = vi.spyOn(chatDebug, "log");
 
     try {
@@ -3850,20 +2152,8 @@ describe("useChatSync", () => {
         expect(result.current.queuedCount).toBe(2);
       });
 
-      act(() => {
-        result.current.resumeQueue();
-      });
-      await waitFor(() => {
-        expect(gateway.request.mock.calls.filter(([method]) => method === "chat.send"))
-          .toHaveLength(2);
-        expect(result.current.queuedMessages.every(
-          (message) => message.status === "delivering",
-        )).toBe(true);
-      });
-
       // The final-seam follow-up starts under one batch member's stable client
-      // ID. Its sibling targeted the old run too, so neither may bind to this
-      // replacement run when its first tool frame supplies the run ID.
+      // ID. A sibling still marked next_turn must not split this replacement run.
       act(() => {
         gateway.emit("session.tool", {
           sessionKey,
@@ -3905,6 +2195,11 @@ describe("useChatSync", () => {
             },
           },
         });
+        gateway.emit("chat.queue", gateway.setComposerQueue(sessionKey, {
+          paused: false,
+          pauseReason: null,
+          items: [gateway.getComposerQueue(sessionKey).items[0]!],
+        }));
       });
 
       await waitFor(() => expect(result.current.queuedCount).toBe(1));
@@ -3941,7 +2236,7 @@ describe("useChatSync", () => {
       await act(async () => {
         await result.current.sendMessage("interrupt adopted run");
       });
-      const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+      const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.queue.enqueue");
       const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
         ?.idempotencyKey;
       expect(idempotencyKey).toBeTruthy();
@@ -3961,6 +2256,7 @@ describe("useChatSync", () => {
             },
           },
         });
+        gateway.emit("chat.queue", gateway.setComposerQueue(sessionKey, { paused: false, pauseReason: null, items: [] }));
       });
 
       await waitFor(() => expect(result.current.queuedCount).toBe(0));
@@ -3995,7 +2291,7 @@ describe("useChatSync", () => {
       await act(async () => {
         await result.current.sendMessage("interrupt before the run ID arrives");
       });
-      const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+      const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.queue.enqueue");
       const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
         ?.idempotencyKey;
       expect(idempotencyKey).toBeTruthy();
@@ -4033,6 +2329,7 @@ describe("useChatSync", () => {
             },
           },
         });
+        gateway.emit("chat.queue", gateway.setComposerQueue(sessionKey, { paused: false, pauseReason: null, items: [] }));
       });
 
       await waitFor(() => expect(result.current.queuedCount).toBe(0));
@@ -4060,93 +2357,6 @@ describe("useChatSync", () => {
     } finally {
       splitLog.mockRestore();
     }
-  });
-
-  it("settles a delivering steer from its durable transcript push", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:durable-steer-ack";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "active-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("durably acknowledged update");
-    });
-
-    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
-    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
-      ?.idempotencyKey;
-    expect(idempotencyKey).toBeTruthy();
-    expect(sendCall?.[1]).toMatchObject({
-      message: "durably acknowledged update",
-    });
-    expect((sendCall?.[1] as { message?: string } | undefined)?.message).not.toContain("clientId");
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-
-    const durableMessage = {
-      role: "user",
-      content: "durably acknowledged update",
-      timestamp: Date.now(),
-      __playerOne: {
-        id: "durable-steer-message",
-        seq: 1,
-        clientMessageId: idempotencyKey,
-      },
-    };
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "provisional-steer-message",
-        message: {
-          role: "user",
-          content: "durably acknowledged update",
-          timestamp: Date.now(),
-          __playerOne: { clientMessageId: idempotencyKey },
-        },
-      });
-    });
-
-    // Persistence notifications without a transcript sequence are provisional.
-    // Keep the single local delivery row and do not paint a second chat row.
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-    expect(JSON.stringify(result.current.messages)).not.toContain("durably acknowledged update");
-
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "durable-steer-message",
-        messageSeq: 1,
-        message: durableMessage,
-      });
-    });
-
-    await waitFor(() => {
-      expect(result.current.queuedCount).toBe(0);
-    });
-    expect(JSON.stringify(result.current.messages).match(/durably acknowledged update/g)).toHaveLength(1);
-
-    // The compatibility steer-state event and a replayed durable push are both
-    // idempotent once the persisted row has acknowledged the client item.
-    act(() => {
-      gateway.emit("chat", { runId: idempotencyKey, sessionKey, state: "steered" });
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "durable-steer-message",
-        messageSeq: 1,
-        message: durableMessage,
-      });
-    });
-    expect(result.current.queuedCount).toBe(0);
-    expect(JSON.stringify(result.current.messages).match(/durably acknowledged update/g)).toHaveLength(1);
   });
 
   it("splits the live assistant activity overlay at a durably delivered interruption", async () => {
@@ -4189,7 +2399,7 @@ describe("useChatSync", () => {
     await act(async () => {
       await result.current.sendMessage("change direction now");
     });
-    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.queue.enqueue");
     const idempotencyKey = (steerCall?.[1] as { idempotencyKey?: string } | undefined)
       ?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
@@ -4229,6 +2439,7 @@ describe("useChatSync", () => {
           },
         },
       });
+      gateway.emit("chat.queue", gateway.setComposerQueue(sessionKey, { paused: false, pauseReason: null, items: [] }));
     });
 
     expect(result.current.queuedCount).toBe(0);
@@ -4298,11 +2509,11 @@ describe("useChatSync", () => {
     });
     await waitFor(() => expect(JSON.stringify(result.current.messages)).toContain(answer));
 
-    // He types while it is still replying: the web chat steers it into the run.
+    // He types while it is still replying: the web chat hands it to the server queue.
     await act(async () => {
       await result.current.sendMessage("actually, change of plan");
     });
-    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.queue.enqueue");
     const idempotencyKey = (steerCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
 
@@ -4438,7 +2649,7 @@ describe("useChatSync", () => {
     await act(async () => {
       await result.current.sendMessage("can you collect any stuff");
     });
-    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.queue.enqueue");
     const idempotencyKey = (steerCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
 
@@ -4485,6 +2696,7 @@ describe("useChatSync", () => {
   // first, then its row, then the message's row.
   const hostedMidTurn = async (overlayText: string, durableReply: string | null) => {
     const gateway = new MockGatewayClient();
+    gateway.defaultEnqueuedState = "queued";
     const sessionKey = "agent:test:a2a:0123456789abcdef";
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test", hostedChat: true }),
@@ -4498,7 +2710,7 @@ describe("useChatSync", () => {
     await act(async () => {
       await result.current.sendMessage("can you collect any stuff");
     });
-    const append = gateway.request.mock.calls.find(([method]) => method === "chat.appendMessage");
+    const append = gateway.request.mock.calls.find(([method]) => method === "chat.queue.enqueue");
     const idempotencyKey = (append?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
     expect(idempotencyKey).toBeTruthy();
     act(() => {
@@ -4887,426 +3099,6 @@ describe("useChatSync", () => {
     const rendered = JSON.stringify(result.current.messages);
     expect(rendered.match(/"type":"tool_use"/g)).toHaveLength(1);
     expect(rendered.match(/"type":"tool_result"/g)).toHaveLength(1);
-  });
-
-  it("repairs an unsequenced delivering push through the bounded cursor delta", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:unsequenced-steer-repair";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "active-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("repair my durable sequence");
-    });
-
-    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
-    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
-      ?.idempotencyKey;
-    expect(idempotencyKey).toBeTruthy();
-    gateway.historyPayload = {
-      ...gateway.historyPayload,
-      messages: [
-        {
-          role: "user",
-          content: "repair my durable sequence",
-          timestamp: Date.now(),
-          __playerOne: {
-            id: "repaired-steer-message",
-            seq: 1,
-            clientMessageId: idempotencyKey,
-          },
-        },
-      ],
-    };
-
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "repaired-steer-message",
-        message: {
-          role: "user",
-          content: "repair my durable sequence",
-          timestamp: Date.now(),
-          __playerOne: { clientMessageId: idempotencyKey },
-        },
-      });
-    });
-
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-    expect(JSON.stringify(result.current.messages)).not.toContain("repair my durable sequence");
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-    expect(JSON.stringify(result.current.messages).match(/repair my durable sequence/g)).toHaveLength(1);
-    expect(gateway.request).toHaveBeenCalledWith(
-      "chat.history.page",
-      expect.objectContaining({ sessionKey, after: 0 }),
-    );
-  });
-
-  it("settles a delivering steer from a cursor repair when its push is dropped", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:dropped-steer-push";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.history.page",
-        expect.objectContaining({ sessionKey }),
-      );
-    });
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "active-run",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage("recover dropped push");
-    });
-
-    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
-    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
-      ?.idempotencyKey;
-    expect(idempotencyKey).toBeTruthy();
-    gateway.historyPayload = {
-      ...gateway.historyPayload,
-      messages: [
-        {
-          role: "user",
-          content: "recover dropped push",
-          timestamp: Date.now(),
-          __playerOne: {
-            id: "recovered-steer",
-            seq: 1,
-            clientMessageId: idempotencyKey,
-          },
-        },
-      ],
-    };
-
-    // No session.message event is emitted. The lightweight routing signal
-    // wakes the bounded cursor repair, which finds the durable row and acks it.
-    act(() => {
-      gateway.emit("chat", { runId: idempotencyKey, sessionKey, state: "steered" });
-    });
-
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-    expect(JSON.stringify(result.current.messages).match(/recover dropped push/g)).toHaveLength(1);
-  });
-
-  it("steers during the run; Stop parks the delivering message and pauses the queue", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:session-2";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "run-1",
-      });
-    });
-
-    await act(async () => {
-      await result.current.sendMessage("after stop");
-    });
-
-    // The mid-run send is steered into the running turn immediately.
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.send",
-        expect.objectContaining({ message: expect.stringContaining("after stop") }),
-      );
-    });
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-
-    await act(async () => {
-      await result.current.cancelRun();
-    });
-
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith("chat.abort", expect.anything());
-    });
-
-    // Stop deliberately preserves the undrained steer as a paused local row.
-    // It must not auto-restart as a fresh agent run.
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBeUndefined();
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(gateway.request).not.toHaveBeenCalledWith(
-      "agent",
-      expect.objectContaining({ message: expect.stringContaining("after stop") }),
-    );
-  });
-
-  it("always pauses the queue when Stop is pressed", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:stop-always-pauses";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "run-with-empty-queue",
-      });
-    });
-    await act(async () => {
-      await result.current.cancelRun();
-    });
-
-    expect(result.current.queuedCount).toBe(0);
-    expect(result.current.isQueuePaused).toBe(true);
-  });
-
-  it("treats a deliberate new send as resuming a paused queue", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:session-3";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      result.current.pauseQueue();
-    });
-
-    expect(result.current.isQueuePaused).toBe(true);
-
-    await act(async () => {
-      await result.current.sendMessage("send later");
-    });
-
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: expect.stringContaining("send later") }),
-      );
-    });
-
-    expect(result.current.isQueuePaused).toBe(false);
-    expect(result.current.queuedCount).toBe(0);
-    expect(JSON.stringify(result.current.messages)).toContain("send later");
-
-    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
-    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
-      ?.idempotencyKey;
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "durable-resumed-message",
-        messageSeq: 1,
-        message: {
-          role: "user",
-          content: "send later",
-          timestamp: Date.now(),
-          __playerOne: {
-            id: "durable-resumed-message",
-            seq: 1,
-            clientMessageId: idempotencyKey,
-          },
-        },
-      });
-    });
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-  });
-
-  it("reorders queued messages before resuming", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:session-4";
-    seedPausedQueue(sessionKey, [
-      { id: "queue-first", text: "first" },
-      { id: "queue-second", text: "second" },
-    ]);
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    const [firstQueued, secondQueued] = result.current.queuedMessages;
-    expect(firstQueued).toBeDefined();
-    expect(secondQueued).toBeDefined();
-
-    act(() => {
-      result.current.moveQueuedMessage(secondQueued!.id, firstQueued!.id);
-      result.current.resumeQueue();
-    });
-
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: expect.stringContaining("second") }),
-      );
-    });
-  });
-
-  it("restores queued messages from local storage", async () => {
-    const sessionKey = "agent:test:aa:session-5";
-    seedPausedQueue(sessionKey, [{ id: "persisted-row", text: "persist me" }]);
-
-    const secondGateway = new MockGatewayClient();
-    const secondRender = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(secondGateway) },
-    );
-
-    expect(secondRender.result.current.queuedCount).toBe(1);
-    expect(secondRender.result.current.isQueuePaused).toBe(true);
-
-    act(() => {
-      secondRender.result.current.resumeQueue();
-    });
-
-    await waitFor(() => {
-      expect(secondGateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: expect.stringContaining("persist me") }),
-      );
-    });
-  });
-
-  it("stamps legacy outbox rows and prunes rows older than 30 days across chats", async () => {
-    const activeSessionKey = "agent:test:aa:retention-active";
-    const storedSessionKey = "agent:test:aa:retention-stored";
-    const now = Date.now();
-    window.localStorage.setItem(
-      `player-one:chat-queue:${storedSessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: true,
-        editingId: "expired-row",
-        pending: [
-          {
-            id: "expired-row",
-            sessionKey: storedSessionKey,
-            text: "older than a month",
-            createdAt: now - (30 * 24 * 60 * 60 * 1000) - 1,
-          },
-          {
-            id: "legacy-row",
-            sessionKey: storedSessionKey,
-            text: "age unknown, keep safely",
-          },
-        ],
-      }),
-    );
-
-    const gateway = new MockGatewayClient();
-    renderHook(
-      () => useChatSync(activeSessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    await waitFor(() => {
-      const stored = JSON.parse(
-        window.localStorage.getItem(`player-one:chat-queue:${storedSessionKey}`) ?? "{}",
-      ) as {
-        editingId?: string | null;
-        pending?: Array<{ id?: string; createdAt?: number }>;
-      };
-      expect(stored.pending).toHaveLength(1);
-      expect(stored.pending?.[0]).toMatchObject({
-        id: "legacy-row",
-        createdAt: expect.any(Number),
-      });
-      expect(stored.editingId).toBeNull();
-    });
-  });
-
-  it("restores a persisted session-settings boundary until the next message", async () => {
-    const sessionKey = "agent:test:aa:persisted-settings-boundary";
-    window.localStorage.setItem(
-      `player-one:chat-queue:${sessionKey}`,
-      JSON.stringify({
-        version: 1,
-        paused: true,
-        pending: [{
-          kind: "session-settings",
-          id: "persisted-settings-row",
-          sessionKey,
-          patch: { model: "anthropic/claude-sonnet-4-6" },
-        }],
-      }),
-    );
-    const applyQueuedSessionSettings = vi.fn(async () => true);
-    const gateway = new MockGatewayClient();
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    expect(result.current.queuedMessages).toEqual([{
-      kind: "session-settings",
-      id: "persisted-settings-row",
-      patch: { model: "anthropic/claude-sonnet-4-6" },
-      status: undefined,
-    }]);
-
-    act(() => {
-      result.current.resumeQueue();
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(applyQueuedSessionSettings).not.toHaveBeenCalled();
-    expect(result.current.queuedCount).toBe(1);
-
-    await act(async () => {
-      await result.current.sendMessage("continue with the restored model");
-    });
-
-    await waitFor(() => {
-      expect(applyQueuedSessionSettings).toHaveBeenCalledWith(sessionKey, {
-        model: "anthropic/claude-sonnet-4-6",
-      });
-      expect(result.current.queuedCount).toBe(0);
-      expect(JSON.stringify(result.current.messages))
-        .toContain("continue with the restored model");
-    });
-
-    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
-    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
-      ?.idempotencyKey;
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "durable-settings-message",
-        messageSeq: 1,
-        message: {
-          role: "user",
-          content: "continue with the restored model",
-          timestamp: Date.now(),
-          __playerOne: {
-            id: "durable-settings-message",
-            seq: 1,
-            clientMessageId: idempotencyKey,
-          },
-        },
-      });
-    });
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
   });
 
   it("keeps the thread active after tools_load while the automatic continuation is pending", async () => {
@@ -7047,12 +4839,11 @@ describe("useChatSync", () => {
     ).toHaveLength(1);
   });
 
-  it("starts empty on a sessionPending open and retires a flushed row on its durable push", async () => {
+  it("starts empty on a sessionPending open and receives the first send's durable push", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["sessions.messages.open"], events: [] };
     gateway.messagesOpenSessionPending = true;
     const sessionKey = "agent:test:aa:pending-open-first-send";
-    seedPausedQueue(sessionKey, [{ id: "jammed-row", text: "first send creates the session" }]);
     beginEarlyChatOpen(gateway as never, sessionKey);
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
@@ -7069,15 +4860,13 @@ describe("useChatSync", () => {
     expect(
       gateway.request.mock.calls.filter(([method]) => method === "sessions.messages.subscribe"),
     ).toHaveLength(0);
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
 
-    // Flush the row that sat queued while the session did not exist -- this
-    // send is what creates the session (the recorded incident shape).
     await act(async () => {
-      await result.current.sendNowFromQueue("jammed-row");
+      await result.current.sendMessage("first send creates the session");
     });
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const clientMessageId = (sendCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+    expect(clientMessageId).toBeTruthy();
 
     // The durable echo arrives on the subscription the pending open retained.
     act(() => {
@@ -7092,22 +4881,23 @@ describe("useChatSync", () => {
           __playerOne: {
             id: "durable-first-send",
             seq: 1,
-            clientMessageId: "jammed-row",
+            clientMessageId,
           },
         },
       });
     });
 
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-    expect(JSON.stringify(result.current.messages)).toContain("first send creates the session");
+    await waitFor(() => {
+      expect(result.current.messages.find((m) => m.role === "user")?.transcriptSeqs).toEqual([1]);
+    });
+    expect(JSON.stringify(result.current.messages).match(/first send creates the session/g)).toHaveLength(1);
   });
 
-  it("seeds the missing cursor from a run lifecycle event and retires the row it fetches", async () => {
+  it("seeds the missing cursor from a run lifecycle event and fetches the durable row", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["sessions.messages.open"], events: [] };
     gateway.messagesOpenSessionPending = true;
     const sessionKey = "agent:test:aa:pending-open-missed-push";
-    seedPausedQueue(sessionKey, [{ id: "missed-push-row", text: "echo push was lost" }]);
     beginEarlyChatOpen(gateway as never, sessionKey);
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
@@ -7115,17 +4905,17 @@ describe("useChatSync", () => {
     );
 
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
-    await waitFor(() => expect(result.current.queuedCount).toBe(1));
     await act(async () => {
-      await result.current.sendNowFromQueue("missed-push-row");
+      await result.current.sendMessage("echo push was lost");
     });
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "agent");
+    const clientMessageId = (sendCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+    expect(clientMessageId).toBeTruthy();
     const pagesBefore = gateway.request.mock.calls
       .filter(([method]) => method === "chat.history.page").length;
 
-    // No push arrives (the wedge case). The durable row exists server-side;
-    // a run lifecycle event on the cursor-less chat must trigger the fetch
-    // that observes it, or the row can never retire.
+    // No push arrives. The durable row exists server-side; a run lifecycle
+    // event on the cursor-less chat must trigger the fetch that observes it.
     gateway.historyPayload = {
       messages: [{
         role: "user",
@@ -7133,7 +4923,7 @@ describe("useChatSync", () => {
         __playerOne: {
           id: "durable-missed-push",
           seq: 1,
-          clientMessageId: "missed-push-row",
+          clientMessageId,
         },
       }],
     };
@@ -7141,12 +4931,14 @@ describe("useChatSync", () => {
       gateway.emit("sessions.changed", {
         sessionKey,
         phase: "end",
-        runId: "missed-push-row",
+        runId: clientMessageId,
         status: "done",
       });
     });
 
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    await waitFor(() => {
+      expect(result.current.messages.find((m) => m.role === "user")?.transcriptSeqs).toEqual([1]);
+    });
     expect(
       gateway.request.mock.calls.filter(([method]) => method === "chat.history.page").length,
     ).toBeGreaterThan(pagesBefore);
@@ -8789,257 +6581,7 @@ describe("useChatSync", () => {
     expect(result.current.isRunning).toBe(true);
   });
 
-  it("steers the next queued item mid-run instead of draining it as a new turn", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:session-6";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      result.current.pauseQueue();
-    });
-
-    await act(async () => {
-      await result.current.sendMessage("first");
-      await result.current.sendMessage("second");
-    });
-
-    act(() => {
-      result.current.resumeQueue();
-    });
-
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: expect.stringContaining("first") }),
-      );
-    });
-    const firstCall = gateway.request.mock.calls.find(
-      ([method, params]) =>
-        method === "agent" &&
-        String((params as { message?: unknown } | undefined)?.message).includes("first"),
-    );
-    const firstId = (firstCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "durable-first",
-        messageSeq: 1,
-        message: {
-          role: "user",
-          content: "first",
-          timestamp: Date.now(),
-          __playerOne: {
-            id: "durable-first",
-            seq: 1,
-            clientMessageId: firstId,
-          },
-        },
-      });
-    });
-
-    act(() => {
-      gateway.emitStatus("connected");
-    });
-
-    // "second" must never start a fresh `agent` run while "first"'s run is
-    // live -- it is steered into that run via chat.send instead.
-    await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.send",
-        expect.objectContaining({ message: expect.stringContaining("second") }),
-      );
-    });
-    expect(gateway.request).not.toHaveBeenCalledWith(
-      "agent",
-      expect.objectContaining({ message: expect.stringContaining("second") }),
-    );
-    const steerCall = gateway.request.mock.calls.find(
-      ([method, params]) =>
-        method === "chat.send" &&
-        String((params as { message?: unknown } | undefined)?.message).includes("second"),
-    );
-    const steerId = (steerCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
-    expect(steerId).toBeTruthy();
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "end",
-        runId: "run-2",
-      });
-    });
-
-    // Run end does not prove that a deferred follow-up was persisted. Keep the
-    // row without re-sending it until the runtime publishes the durable turn.
-    expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
-    act(() => {
-      gateway.emit("session.message", {
-        sessionKey,
-        messageId: "durable-second",
-        messageSeq: 2,
-        message: {
-          role: "user",
-          content: "second",
-          timestamp: Date.now(),
-          __playerOne: {
-            id: "durable-second",
-            seq: 2,
-            clientMessageId: steerId,
-          },
-        },
-      });
-    });
-    await waitFor(() => expect(result.current.queuedCount).toBe(0));
-    expect(gateway.request).not.toHaveBeenCalledWith(
-      "agent",
-      expect.objectContaining({ message: expect.stringContaining("second") }),
-    );
-  });
-
-  it("submits every currently deliverable item in one steering batch", async () => {
-    const gateway = new MockGatewayClient();
-    const gate = deferred();
-    gateway.chatSendGate = gate.promise;
-    const sessionKey = "agent:test:aa:steer-batch";
-    seedPausedQueue(sessionKey, [
-      { id: "batch-first", text: "first" },
-      { id: "batch-second", text: "second" },
-      { id: "batch-third", text: "third" },
-    ]);
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      result.current.resumeQueue();
-    });
-
-    await waitFor(() => {
-      expect(gateway.maxChatSendRequestsInFlight).toBe(2);
-    });
-    const batchCalls = gateway.request.mock.calls.filter(([method]) => method === "chat.send");
-    expect(batchCalls.map(([, params]) => params.message)).toEqual(["second", "third"]);
-
-    await act(async () => {
-      gate.resolve();
-      await gate.promise;
-    });
-  });
-
-  it("applies a queued settings boundary before dispatching the following message", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:session-settings-boundary";
-    const order: string[] = [];
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "agent") order.push("message");
-      return await originalRequest(method, params);
-    });
-    const applyQueuedSessionSettings = vi.fn(async () => {
-      order.push("settings");
-      return true;
-    });
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "old-model-run",
-      });
-    });
-    expect(result.current.isRunning).toBe(true);
-
-    act(() => {
-      expect(result.current.enqueueSessionSettingsChange({
-        model: "anthropic/claude-sonnet-4-6",
-      })).toBe(true);
-    });
-    await act(async () => {
-      await result.current.sendMessage("answer this on the selected model");
-    });
-
-    expect(result.current.queuedMessages.map((item) => item.kind)).toEqual([
-      "session-settings",
-      "message",
-    ]);
-    expect(gateway.request).not.toHaveBeenCalledWith(
-      "chat.send",
-      expect.objectContaining({ message: "answer this on the selected model" }),
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "end",
-        runId: "old-model-run",
-      });
-    });
-
-    await waitFor(() => {
-      expect(applyQueuedSessionSettings).toHaveBeenCalledWith(sessionKey, {
-        model: "anthropic/claude-sonnet-4-6",
-      });
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: "answer this on the selected model" }),
-      );
-    });
-    expect(order).toEqual(["settings", "message"]);
-  });
-
-  it("places the single settings boundary ahead of messages waiting for the next turn", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:settings-before-waiting-message";
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, {
-        agentId: "test",
-        applyQueuedSessionSettings: async () => true,
-      }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "start",
-        runId: "active-before-model-change",
-      });
-    });
-    await act(async () => {
-      await result.current.sendMessage(
-        "use the selected model for this image",
-        undefined,
-        [{ mimeType: "image/png", content: "aW1hZ2U=", fileName: "image.png" }],
-      );
-    });
-    expect(result.current.queuedMessages.map((item) => item.kind)).toEqual(["message"]);
-
-    act(() => {
-      result.current.enqueueSessionSettingsChange({ model: "openai/gpt-5.4" });
-      result.current.enqueueSessionSettingsChange({ model: "anthropic/claude-sonnet-4-6" });
-    });
-
-    expect(result.current.queuedMessages.map((item) => item.kind)).toEqual([
-      "session-settings",
-      "message",
-    ]);
-    expect(result.current.queuedMessages.filter((item) => item.kind === "session-settings"))
-      .toEqual([expect.objectContaining({
-        patch: { model: "anthropic/claude-sonnet-4-6" },
-      })]);
-    expect(gateway.request).not.toHaveBeenCalledWith("chat.send", expect.anything());
-  });
-
-  it("steers a reference-only attachment into the running turn instead of waiting", async () => {
+  it("enqueues a reference-only attachment mid-run without inlining bytes", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:attachment-steers-mid-run";
     const { result } = renderHook(
@@ -9055,10 +6597,6 @@ describe("useChatSync", () => {
       });
     });
 
-    // A photo is now just a manifest path, so it interrupts like any text
-    // message. It used to be held back for a fresh turn, which was correct only
-    // while an attachment meant inline bytes the runtime had to build a turn
-    // around.
     await act(async () => {
       await result.current.sendMessage(
         appendAttachmentManifest("look at this now", [{
@@ -9080,17 +6618,16 @@ describe("useChatSync", () => {
     });
 
     await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "chat.send",
-        expect.objectContaining({
-          sessionKey,
-          message: expect.stringContaining("attachments/urgent.png"),
-        }),
-      );
+      const enqueue = gateway.request.mock.calls.find(([method]) => method === "chat.queue.enqueue");
+      expect(enqueue).toBeDefined();
+      const params = enqueue![1] as { sessionKey?: string; text?: string; attachments?: unknown };
+      expect(params.sessionKey).toBe(sessionKey);
+      expect(params.text).toContain("attachments/urgent.png");
+      expect(params.attachments).toBeUndefined();
     });
   });
 
-  it("steers a short voice note into the running turn, carrying its reference", async () => {
+  it("enqueues a short voice note mid-run carrying its workspace reference", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:short-voice-note-steers";
     const voiceRef = {
@@ -9122,82 +6659,15 @@ describe("useChatSync", () => {
       );
     });
 
-    // Short enough to skip the segmented pipeline, so it takes the ordinary
-    // path and steers. The reference travels with it -- no bytes -- because the
-    // runtime decodes it into text on arrival.
     await waitFor(() => {
-      const steer = gateway.request.mock.calls.find(([method]) => method === "chat.send");
-      expect(steer).toBeDefined();
-      const params = steer![1] as { attachments?: Array<{ path?: string; content?: unknown }> };
+      const enqueue = gateway.request.mock.calls.find(([method]) => method === "chat.queue.enqueue");
+      expect(enqueue).toBeDefined();
+      const params = enqueue![1] as { attachments?: Array<{ path?: string; content?: unknown; origin?: string }> };
       expect(params.attachments?.[0]?.path).toBe("attachments/recording.webm");
       expect(params.attachments?.[0]?.content).toBeUndefined();
+      expect(params.attachments?.[0]?.origin).toBe("voice-recorder");
     });
     expect(gateway.request).not.toHaveBeenCalledWith("chat.appendMessage", expect.anything());
-  });
-
-  it("keeps one idle settings boundary and updates it until the next message", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:idle-session-settings-boundary";
-    const order: string[] = [];
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "agent") order.push("message");
-      return await originalRequest(method, params);
-    });
-    const applyQueuedSessionSettings = vi.fn(async () => {
-      order.push("settings");
-      return true;
-    });
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      expect(result.current.enqueueSessionSettingsChange({ model: "openai/gpt-5.4" })).toBe(true);
-    });
-    const firstId = result.current.queuedMessages[0]?.id;
-    expect(firstId).toBeDefined();
-    expect(result.current.queuedMessages).toEqual([{
-      kind: "session-settings",
-      id: firstId,
-      patch: { model: "openai/gpt-5.4" },
-      status: undefined,
-    }]);
-
-    act(() => {
-      result.current.enqueueSessionSettingsChange({ model: "anthropic/claude-sonnet-4-6" });
-      result.current.enqueueSessionSettingsChange({ thinkingLevel: "high" });
-    });
-    expect(result.current.queuedMessages).toEqual([{
-      kind: "session-settings",
-      id: firstId,
-      patch: {
-        model: "anthropic/claude-sonnet-4-6",
-        thinkingLevel: "high",
-      },
-      status: undefined,
-    }]);
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(applyQueuedSessionSettings).not.toHaveBeenCalled();
-
-    await act(async () => {
-      await result.current.sendMessage("use the pending model");
-    });
-
-    expect(applyQueuedSessionSettings).toHaveBeenCalledTimes(1);
-    expect(applyQueuedSessionSettings).toHaveBeenCalledWith(sessionKey, {
-      model: "anthropic/claude-sonnet-4-6",
-      thinkingLevel: "high",
-    });
-    expect(gateway.request).toHaveBeenCalledWith(
-      "agent",
-      expect.objectContaining({ message: "use the pending model" }),
-    );
-    expect(order).toEqual(["settings", "message"]);
   });
 
   it("ignores an out-of-order chat.activity poll that resolves after a direct sessions.patch applies", async () => {
@@ -9246,98 +6716,6 @@ describe("useChatSync", () => {
 
     expect(result.current.modelOverride).toBe("anthropic/claude-opus-5-5");
     expect(result.current.sessionThinkingLevel).toBe("high");
-  });
-
-  it("takes a field off the waiting settings boundary when a change sets it to undefined (B53)", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:settings-boundary-drops-level";
-    const applyQueuedSessionSettings = vi.fn(async () => true);
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    // A level queued for one model, then a switch to a model without it: the
-    // switch must not carry the level for the runtime to clamp.
-    act(() => {
-      result.current.enqueueSessionSettingsChange({ thinkingLevel: "xhigh" });
-      result.current.enqueueSessionSettingsChange({ model: "openai/gpt-5.4", thinkingLevel: undefined });
-    });
-    const controls = result.current.queuedMessages.filter((item) => item.kind === "session-settings");
-    expect(controls).toHaveLength(1);
-    expect(Object.keys((controls[0] as { patch: Record<string, unknown> }).patch)).toEqual(["model"]);
-
-    // A boundary left with nothing to change goes.
-    act(() => {
-      result.current.enqueueSessionSettingsChange({ model: undefined });
-    });
-    expect(result.current.queuedMessages.filter((item) => item.kind === "session-settings")).toEqual([]);
-  });
-
-  it("reuses the settings boundary when the picker changes while it is applying", async () => {
-    const gateway = new MockGatewayClient();
-    const sessionKey = "agent:test:aa:applying-session-settings-boundary";
-    const order: string[] = [];
-    const originalRequest = gateway.request.getMockImplementation()!;
-    gateway.request.mockImplementation(async (method, params) => {
-      if (method === "agent") order.push("message");
-      return await originalRequest(method, params);
-    });
-    let resolveFirst!: (applied: boolean) => void;
-    let firstApply = true;
-    const applyQueuedSessionSettings = vi.fn(async (
-      _key: string,
-      patch: Record<string, unknown>,
-    ) => {
-      order.push(`settings:${String(patch.model)}`);
-      if (!firstApply) return true;
-      firstApply = false;
-      return await new Promise<boolean>((resolve) => {
-        resolveFirst = resolve;
-      });
-    });
-    const { result } = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
-      { wrapper: createWrapper(gateway) },
-    );
-
-    act(() => {
-      result.current.enqueueSessionSettingsChange({ model: "openai/gpt-5.4" });
-    });
-    const settingsId = result.current.queuedMessages[0]?.id;
-    let sending!: Promise<void>;
-    act(() => {
-      sending = result.current.sendMessage("wait for the latest model");
-    });
-    await waitFor(() => expect(applyQueuedSessionSettings).toHaveBeenCalledTimes(1));
-
-    act(() => {
-      result.current.enqueueSessionSettingsChange({ model: "anthropic/claude-sonnet-4-6" });
-    });
-    expect(result.current.queuedMessages.filter((item) => item.kind === "session-settings"))
-      .toEqual([{
-        kind: "session-settings",
-        id: settingsId,
-        patch: { model: "anthropic/claude-sonnet-4-6" },
-        status: "applying",
-      }]);
-
-    await act(async () => {
-      resolveFirst(true);
-      await sending;
-    });
-    await waitFor(() => {
-      expect(applyQueuedSessionSettings).toHaveBeenCalledTimes(2);
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: "wait for the latest model" }),
-      );
-    });
-    expect(order).toEqual([
-      "settings:openai/gpt-5.4",
-      "settings:anthropic/claude-sonnet-4-6",
-      "message",
-    ]);
   });
 
   it("fires onToolComplete for a tool whose result arrives without a start event", async () => {
@@ -9448,157 +6826,6 @@ describe("useChatSync", () => {
     expect(completed.find((c) => c.toolName === "preview_url")?.isError).toBe(true);
   });
 
-  // #119: a message queued in one chat must never be delivered to another chat
-  // the user switches to. PendingSend now carries its ORIGIN sessionKey; every
-  // flush path sends to that key or re-homes the item to its origin's stored
-  // queue, and the persist effect never writes one session's queue under
-  // another session's storage key.
-  describe("queued sends stay bound to their origin chat (#119)", () => {
-    const storageKeyFor = (sessionKey: string) => `player-one:chat-queue:${sessionKey}`;
-
-    it("does not deliver a queued message to a different chat after switching, and flushes it on return to the origin", async () => {
-      const gateway = new MockGatewayClient();
-      const chatA = "agent:test:aa:origin-chat-a";
-      const chatB = "agent:test:aa:other-chat-b";
-      seedPausedQueue(chatA, [{ id: "origin-row", text: "bound to chat A" }]);
-
-      const { result, rerender } = renderHook(
-        ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
-        { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
-      );
-
-      // Chat A restores a deliberately parked row.
-      expect(result.current.queuedCount).toBe(1);
-
-      // Switch to chat B (same hook instance -- the mid-send chat-switch shape).
-      rerender({ sessionKey: chatB });
-
-      // Give any (buggy) flush a chance to fire.
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      // The queued message must not have been sent anywhere -- and in
-      // particular never with chat B's session key.
-      const agentCalls = gateway.request.mock.calls.filter(([method]) => method === "agent");
-      expect(
-        agentCalls.some(([, params]) =>
-          (params as { message?: string }).message?.includes("bound to chat A"),
-        ),
-      ).toBe(false);
-
-      // Storage stays partitioned: the message is durable under chat A's key
-      // and must never appear under chat B's (the poisoned-persist regression).
-      expect(window.localStorage.getItem(storageKeyFor(chatA)) ?? "").toContain("bound to chat A");
-      expect(window.localStorage.getItem(storageKeyFor(chatB)) ?? "").not.toContain("bound to chat A");
-
-      // Return to chat A: the queue restores (still paused) and flushes on
-      // resume -- to chat A.
-      rerender({ sessionKey: chatA });
-      await waitFor(() => {
-        expect(result.current.queuedCount).toBe(1);
-      });
-      act(() => {
-        result.current.resumeQueue();
-      });
-
-      await waitFor(() => {
-        expect(gateway.request).toHaveBeenCalledWith(
-          "agent",
-          expect.objectContaining({
-            sessionKey: chatA,
-            message: expect.stringContaining("bound to chat A"),
-          }),
-        );
-      });
-
-      // And never to chat B.
-      const deliveries = gateway.request.mock.calls.filter(
-        ([method, params]) =>
-          method === "agent" &&
-          (params as { message?: string }).message?.includes("bound to chat A"),
-      );
-      expect(deliveries).toHaveLength(1);
-      expect((deliveries[0]![1] as { sessionKey?: string }).sessionKey).toBe(chatA);
-    });
-
-    it("keeps a message queued behind a running turn bound to its origin across a switch", async () => {
-      const gateway = new MockGatewayClient();
-      const chatA = "agent:test:aa:running-chat-a";
-      const chatB = "agent:test:aa:ready-chat-b";
-
-      const { result, rerender } = renderHook(
-        ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
-        { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
-      );
-
-      // Chat A has a live run, so the send queues behind it.
-      act(() => {
-        gateway.emit("sessions.changed", { sessionKey: chatA, phase: "start", runId: "run-a" });
-      });
-      expect(result.current.isRunning).toBe(true);
-      await act(async () => {
-        await result.current.sendMessage("queued behind run in A");
-      });
-      expect(result.current.queuedCount).toBe(1);
-
-      // Switch to idle chat B; the queue pump becomes unblocked there. The
-      // queued message must not follow.
-      rerender({ sessionKey: chatB });
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      expect(
-        gateway.request.mock.calls.some(
-          ([method, params]) =>
-            method === "agent" &&
-            (params as { message?: string }).message?.includes("queued behind run in A"),
-        ),
-      ).toBe(false);
-      expect(window.localStorage.getItem(storageKeyFor(chatB)) ?? "").not.toContain(
-        "queued behind run in A",
-      );
-      expect(window.localStorage.getItem(storageKeyFor(chatA)) ?? "").toContain(
-        "queued behind run in A",
-      );
-    });
-
-    it("never writes one chat's queue under another chat's storage key, even transiently", async () => {
-      // The production leak's first hop: on the chat-switch render the persist
-      // effect used to run with the PREVIOUS chat's pendingSends state and
-      // write them under the NEW chat's storage key. The poisoned entry was
-      // cleaned up a render later in the happy path, but a remount landing in
-      // that window (the frozen-runtime-key release) restored and pumped it
-      // into the wrong chat. Spy on setItem to catch the transient write that
-      // a final-state assertion cannot see.
-      const gateway = new MockGatewayClient();
-      const chatA = "agent:test:aa:persist-chat-a";
-      const chatB = "agent:test:aa:persist-chat-b";
-      const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
-
-      try {
-        const { result, rerender } = renderHook(
-          ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
-          { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
-        );
-
-        act(() => {
-          gateway.emit("sessions.changed", { sessionKey: chatA, phase: "start", runId: "run-a" });
-        });
-        await act(async () => {
-          await result.current.sendMessage("private to A");
-        });
-        expect(result.current.queuedCount).toBe(1);
-
-        rerender({ sessionKey: chatB });
-        await new Promise((resolve) => setTimeout(resolve, 20));
-
-        const poisonedWrites = setItemSpy.mock.calls.filter(
-          ([key, value]) => key === storageKeyFor(chatB) && String(value).includes("private to A"),
-        );
-        expect(poisonedWrites).toHaveLength(0);
-      } finally {
-        setItemSpy.mockRestore();
-      }
-    });
-  });
 });
 
 describe("useChatSync progress overlay", () => {

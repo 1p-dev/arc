@@ -9,7 +9,10 @@ import {
   LEGACY_UI_DEVICE_AUTH_STORAGE_KEY,
   LEGACY_UI_STORAGE_KEY_PREFIXES,
 } from "../../../runtime/src/canon/legacy-names.js";
-import { CHAT_QUEUE_STORAGE_PREFIX, chatQueueStorageKey, normaliseStoredChatQueueState } from "@/lib/chat-queue-storage";
+import {
+  LEGACY_CHAT_QUEUE_STORAGE_PREFIX,
+  clearLegacyBrowserChatQueues,
+} from "@/lib/server-composer-queue";
 import { UPLOAD_CHECKPOINTS_STORAGE_KEY } from "@/lib/chat-upload-checkpoints";
 import { COMPOSER_DRAFT_STORAGE_PREFIX, composerDraftStorageKey, readComposerDraft } from "@/lib/composer-drafts";
 import { migrateLegacyBrowserStorage } from "@/lib/legacy-browser-storage";
@@ -40,7 +43,7 @@ describe("the old names", () => {
   it("map onto the prefixes the draft and outbox owners write today", () => {
     expect(LEGACY_UI_STORAGE_KEY_PREFIXES).toEqual({
       [OLD_DRAFT_PREFIX]: COMPOSER_DRAFT_STORAGE_PREFIX,
-      [OLD_QUEUE_PREFIX]: CHAT_QUEUE_STORAGE_PREFIX,
+      [OLD_QUEUE_PREFIX]: LEGACY_CHAT_QUEUE_STORAGE_PREFIX,
       [OLD_CHECKPOINTS_KEY]: UPLOAD_CHECKPOINTS_STORAGE_KEY,
     });
     expect(LEGACY_UI_DEVICE_AUTH_STORAGE_KEY).toBe("easy-device-auth");
@@ -66,15 +69,12 @@ describe("drafts and the outbox", () => {
 
     migrateLegacyBrowserStorage();
 
-    expect(keys()).toEqual(["aa-theme", chatQueueStorageKey(SESSION), composerDraftStorageKey(SESSION)].sort());
+    expect(keys()).toEqual(["aa-theme", `${LEGACY_CHAT_QUEUE_STORAGE_PREFIX}${SESSION}`, composerDraftStorageKey(SESSION)].sort());
     expect(localStorage.getItem(composerDraftStorageKey(SESSION))).toBe(draft);
-    expect(localStorage.getItem(chatQueueStorageKey(SESSION))).toBe(outbox);
+    expect(localStorage.getItem(`${LEGACY_CHAT_QUEUE_STORAGE_PREFIX}${SESSION}`)).toBe(outbox);
     expect(readComposerDraft(SESSION)).toBe("half a thought");
-    // The entry is the same send: its id is the idempotency key the retry uses.
-    const queued = normaliseStoredChatQueueState(localStorage.getItem(chatQueueStorageKey(SESSION))!, now);
-    expect(queued?.state.pending).toEqual([
-      expect.objectContaining({ id: "idem-7f3a", serverDeliveryId: "delivery-1", serverAttemptId: "attempt-1" }),
-    ]);
+    clearLegacyBrowserChatQueues(localStorage);
+    expect(localStorage.getItem(`${LEGACY_CHAT_QUEUE_STORAGE_PREFIX}${SESSION}`)).toBeNull();
   });
 
   it("keeps a value already under the new name, as the newer one, and still drops the old", () => {
@@ -103,7 +103,7 @@ describe("drafts and the outbox", () => {
     expect(localStorage.getItem(`${OLD_QUEUE_PREFIX}${SESSION}`)).toBe("pending");
     // And the next load finishes the move.
     migrateLegacyBrowserStorage();
-    expect(localStorage.getItem(chatQueueStorageKey(SESSION))).toBe("pending");
+    expect(localStorage.getItem(`${LEGACY_CHAT_QUEUE_STORAGE_PREFIX}${SESSION}`)).toBe("pending");
   });
 
   it("does nothing when storage itself is unavailable", () => {

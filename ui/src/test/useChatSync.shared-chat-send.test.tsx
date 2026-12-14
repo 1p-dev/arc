@@ -79,12 +79,42 @@ class HostedChatGateway {
         payload: { status: null, activeRunId: null, sessionActivity: { state: "idle", active: false } },
       };
     }
-    if (method === "chat.appendMessage") {
+    if (method === "chat.queue.enqueue") {
       if (this.appendResponse) return this.appendResponse;
       this.deliveries += 1;
-      return { ok: true, payload: { ok: true, deliveryId: `delivery-${this.deliveries}`, deliveryStatus: "queued" } };
+      const item = {
+        deliveryId: `delivery-${this.deliveries}`,
+        idempotencyKey: String(_params.idempotencyKey ?? `idem-${this.deliveries}`),
+        kind: "message",
+        state: "queued",
+        text: String(_params.text ?? ""),
+        cancellable: true,
+        editable: true,
+        agentRead: false,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      return {
+        ok: true,
+        payload: {
+          ok: true,
+          item,
+          queue: {
+            sessionKey: String(_params.sessionKey ?? HOSTED_KEY),
+            paused: false,
+            pauseReason: null,
+            revision: this.deliveries,
+            items: [item],
+          },
+        },
+      };
     }
-    if (method === "chat.deliveryStatus") return { ok: true, payload: { status: "queued" } };
+    if (method === "chat.queue.list") {
+      return {
+        ok: true,
+        payload: { sessionKey: String(_params.sessionKey ?? HOSTED_KEY), paused: false, pauseReason: null, revision: 0, items: [] },
+      };
+    }
     if (method === "chat.send") return { ok: true, payload: { runId: "steer-run", status: "started" } };
     if (method === "agent") return { ok: true, payload: { runId: "run-1" } };
     return { ok: true, payload: {} };
@@ -168,7 +198,7 @@ afterEach(() => {
 });
 
 describe("the owner's message in a shared chat", () => {
-  it("goes through the session-input transport, never agent and never chat.send", async () => {
+  it("goes through the server composer queue, never agent and never chat.send", async () => {
     const gateway = new HostedChatGateway();
     const { result } = mount(gateway, HOSTED_KEY, { hostedChat: true });
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
@@ -177,59 +207,47 @@ describe("the owner's message in a shared chat", () => {
       await result.current.sendMessage("what did they send you?");
     });
 
-    expect(gateway.calls("chat.appendMessage")).toEqual([
+    expect(gateway.calls("chat.queue.enqueue")).toEqual([
       {
         sessionKey: HOSTED_KEY,
-        role: "user",
-        message: "what did they send you?",
+        kind: "message",
+        text: "what did they send you?",
         idempotencyKey: expect.any(String),
-        startTurn: true,
       },
     ]);
     expect(gateway.calls("agent")).toHaveLength(0);
     expect(gateway.calls("chat.send")).toHaveLength(0);
-    // The door took it and a turn is on its way.
-    expect(result.current.isRunning).toBe(true);
     expect(mocks.toastError).not.toHaveBeenCalled();
-    // Still the browser's own copy: accepted is not acknowledged.
-    expect(JSON.stringify(result.current.messages).match(/what did they send you\?/g)).toHaveLength(1);
+    expect(result.current.queuedMessages).toHaveLength(1);
   });
 
-  it("sends what is typed WHILE A TURN RUNS through the same door, in order, and never steers", async () => {
+  it("sends what is typed WHILE A TURN RUNS through the same server queue door, in order, and never steers", async () => {
     const gateway = new HostedChatGateway();
     const { result } = mount(gateway, HOSTED_KEY, { hostedChat: true });
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
     await act(async () => {
       await result.current.sendMessage("first");
-    });
-    expect(result.current.isRunning).toBe(true);
-
-    // The turn that is running may be the other side's. The page never steers
-    // into it: whether these join it is the runtime's to decide, at its door.
-    await act(async () => {
       await result.current.sendMessage("second");
-    });
-    await act(async () => {
       await result.current.sendMessage("third");
     });
 
-    await waitFor(() => expect(gateway.calls("chat.appendMessage")).toHaveLength(3));
-    expect(gateway.calls("chat.appendMessage").map((call) => (call as { message: string }).message)).toEqual([
+    await waitFor(() => expect(gateway.calls("chat.queue.enqueue")).toHaveLength(3));
+    expect(gateway.calls("chat.queue.enqueue").map((call) => (call as { text: string }).text)).toEqual([
       "first",
       "second",
       "third",
     ]);
-    for (const call of gateway.calls("chat.appendMessage")) {
-      expect(call).toMatchObject({ sessionKey: HOSTED_KEY, role: "user", startTurn: true });
+    for (const call of gateway.calls("chat.queue.enqueue")) {
+      expect(call).toMatchObject({ sessionKey: HOSTED_KEY, kind: "message" });
     }
-    const keys = gateway.calls("chat.appendMessage").map((call) => (call as { idempotencyKey: string }).idempotencyKey);
+    const keys = gateway.calls("chat.queue.enqueue").map((call) => (call as { idempotencyKey: string }).idempotencyKey);
     expect(new Set(keys).size).toBe(3);
     expect(gateway.calls("chat.send")).toHaveLength(0);
     expect(gateway.calls("agent")).toHaveLength(0);
   });
 
-  it("retires its own copy on the durable row that carries its id, and on nothing else", async () => {
+  it("retires its queue row when the server publishes the durable row and clears the queue", async () => {
     const gateway = new HostedChatGateway();
     const { result } = mount(gateway, HOSTED_KEY, { hostedChat: true });
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
@@ -237,17 +255,25 @@ describe("the owner's message in a shared chat", () => {
     await act(async () => {
       await result.current.sendMessage("what have you told them so far?");
     });
-    const id = (gateway.calls("chat.appendMessage")[0] as { idempotencyKey: string }).idempotencyKey;
+    const id = (gateway.calls("chat.queue.enqueue")[0] as { idempotencyKey: string }).idempotencyKey;
 
-    act(() => gateway.pushOwnersRow(HOSTED_KEY, 1, "what have you told them so far?", id));
+    act(() => {
+      gateway.pushOwnersRow(HOSTED_KEY, 1, "what have you told them so far?", id);
+      gateway.emit("chat.queue", {
+        sessionKey: HOSTED_KEY,
+        paused: false,
+        pauseReason: null,
+        revision: 2,
+        items: [],
+      });
+    });
 
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(JSON.stringify(result.current.messages).match(/what have you told them so far\?/g)).toHaveLength(1);
-    // One delivery. The row's arrival sends nothing again.
-    expect(gateway.calls("chat.appendMessage")).toHaveLength(1);
+    expect(gateway.calls("chat.queue.enqueue")).toHaveLength(1);
   });
 
-  it("sends a typed command as words through the same door: a shared chat has no chat.send layer", async () => {
+  it("sends a typed command as words through the same server queue door: a shared chat has no chat.send layer", async () => {
     const gateway = new HostedChatGateway();
     const { result } = mount(gateway, HOSTED_KEY, { hostedChat: true });
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
@@ -256,14 +282,14 @@ describe("the owner's message in a shared chat", () => {
       await result.current.sendMessage("/status");
     });
 
-    expect(gateway.calls("chat.appendMessage")).toEqual([
-      { sessionKey: HOSTED_KEY, role: "user", message: "/status", idempotencyKey: expect.any(String), startTurn: true },
+    expect(gateway.calls("chat.queue.enqueue")).toEqual([
+      { sessionKey: HOSTED_KEY, kind: "message", text: "/status", idempotencyKey: expect.any(String) },
     ]);
     expect(gateway.calls("chat.send")).toHaveLength(0);
     expect(gateway.calls("agent")).toHaveLength(0);
   });
 
-  it("sends a message WITH A FILE through the same door, manifest in the text and no bytes on the call", async () => {
+  it("sends a message WITH A FILE through the same server queue door, manifest in the text and references preserved", async () => {
     const gateway = new HostedChatGateway();
     const { result } = mount(gateway, HOSTED_KEY, { hostedChat: true });
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
@@ -280,15 +306,15 @@ describe("the owner's message in a shared chat", () => {
       await result.current.sendMessage(text, undefined, [{ ...ref }]);
     });
 
-    expect(gateway.calls("chat.appendMessage")).toEqual([
-      { sessionKey: HOSTED_KEY, role: "user", message: text, idempotencyKey: expect.any(String), startTurn: true },
+    expect(gateway.calls("chat.queue.enqueue")).toEqual([
+      { sessionKey: HOSTED_KEY, kind: "message", text, attachments: [{ ...ref }], idempotencyKey: expect.any(String) },
     ]);
     expect(gateway.calls("agent")).toHaveLength(0);
     expect(gateway.calls("chat.send")).toHaveLength(0);
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
-  it("keeps an ordinarily refused message in the paused queue, and starts no run", async () => {
+  it("rejects an ordinarily refused message so the composer restores the draft, and starts no run", async () => {
     const gateway = new HostedChatGateway();
     const sentence = "This conversation has ended.";
     gateway.appendResponse = { ok: false, error: { code: "INVALID_REQUEST", message: sentence } };
@@ -296,14 +322,19 @@ describe("the owner's message in a shared chat", () => {
     const { result } = mount(gateway, HOSTED_KEY, { hostedChat: true, onHostedOwnerRefused });
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
+    let rejected = false;
     await act(async () => {
-      await result.current.sendMessage("are you there?");
+      try {
+        await result.current.sendMessage("are you there?");
+      } catch {
+        rejected = true;
+      }
     });
 
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(result.current.queuedMessages).toHaveLength(1);
+    expect(rejected).toBe(true);
+    expect(result.current.queuedMessages).toHaveLength(0);
     expect(result.current.isRunning).toBe(false);
-    expect(mocks.toastError).toHaveBeenCalled();
+    expect(mocks.toastError).toHaveBeenCalledWith(sentence);
     expect(onHostedOwnerRefused).not.toHaveBeenCalled();
     expect(gateway.calls("agent")).toHaveLength(0);
     expect(gateway.calls("chat.send")).toHaveLength(0);
@@ -344,13 +375,13 @@ describe("the owner's message in a SANDBOXED agent's shared chat", () => {
     // The sentence is the caller's to draw, where the person types. No toast says less beside it.
     expect(mocks.toastError).not.toHaveBeenCalled();
     // One try, through the one door.
-    expect(gateway.calls("chat.appendMessage")).toHaveLength(1);
+    expect(gateway.calls("chat.queue.enqueue")).toHaveLength(1);
     expect(gateway.calls("agent")).toHaveLength(0);
     expect(gateway.calls("chat.send")).toHaveLength(0);
     expect(JSON.stringify(result.current.messages)).not.toContain("what did they ask you?");
   });
 
-  it("keeps a message WITH A FILE in the paused queue with the sentence on its row: the composer cannot take files back", async () => {
+  it("returns the text of a refused message with a file to the composer and passes the sentence to the caller", async () => {
     const gateway = new HostedChatGateway();
     gateway.appendResponse = sandboxedRefusal();
     const onInlineUserTurnRejected = vi.fn();
@@ -369,18 +400,13 @@ describe("the owner's message in a SANDBOXED agent's shared chat", () => {
       await result.current.sendMessage(appendAttachmentManifest("read this first", [ref]), undefined, [{ ...ref }]);
     });
 
-    expect(result.current.queuedMessages).toHaveLength(1);
-    expect(result.current.queuedMessages[0]).toMatchObject({ deliveryIssue: SANDBOXED_SENTENCE });
-    expect(result.current.isQueuePaused).toBe(true);
-    expect(onInlineUserTurnRejected).not.toHaveBeenCalled();
+    expect(result.current.queuedMessages).toHaveLength(0);
+    expect(onInlineUserTurnRejected).toHaveBeenCalledWith("read this first");
     expect(onHostedOwnerRefused).toHaveBeenCalledWith({ sessionKey: HOSTED_KEY, sentence: SANDBOXED_SENTENCE });
-    expect(gateway.calls("chat.appendMessage")).toHaveLength(1);
+    expect(gateway.calls("chat.queue.enqueue")).toHaveLength(1);
   });
 
   it("CONTROL: knows the refusal by its typed code in the payload and by nothing else", async () => {
-    // The same code where the OTHER two doors put it, the code with no sentence,
-    // and the sentence under another code: none is this refusal, and each takes
-    // the ordinary way back (kept in the paused queue, toasted).
     for (const response of [
       { ok: false, error: { code: "INVALID_REQUEST", message: SANDBOXED_SENTENCE, details: { reason: "no_return_channel" } } },
       { ok: false, payload: { error: "no_return_channel" } },
@@ -400,14 +426,19 @@ describe("the owner's message in a SANDBOXED agent's shared chat", () => {
       });
       await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
 
+      let rejected = false;
       await act(async () => {
-        await result.current.sendMessage("hello?");
+        try {
+          await result.current.sendMessage("hello?");
+        } catch {
+          rejected = true;
+        }
       });
 
+      expect(rejected, JSON.stringify(response)).toBe(true);
       expect(onHostedOwnerRefused, JSON.stringify(response)).not.toHaveBeenCalled();
       expect(onInlineUserTurnRejected, JSON.stringify(response)).not.toHaveBeenCalled();
-      expect(result.current.queuedMessages, JSON.stringify(response)).toHaveLength(1);
-      expect(result.current.isQueuePaused, JSON.stringify(response)).toBe(true);
+      expect(result.current.queuedMessages, JSON.stringify(response)).toHaveLength(0);
       expect(mocks.toastError, JSON.stringify(response)).toHaveBeenCalled();
       unmount();
     }
@@ -415,7 +446,7 @@ describe("the owner's message in a SANDBOXED agent's shared chat", () => {
 });
 
 describe("control: every other chat sends as it did", () => {
-  it("a local chat sends through agent, and steers a second message through chat.send", async () => {
+  it("a local chat sends through agent when idle, and enqueues a second message through chat.queue.enqueue while running", async () => {
     const gateway = new HostedChatGateway();
     const { result } = mount(gateway, LOCAL_KEY);
     await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
@@ -430,9 +461,13 @@ describe("control: every other chat sends as it did", () => {
     await act(async () => {
       await result.current.sendMessage("and another thing");
     });
-    await waitFor(() => expect(gateway.calls("chat.send")).toHaveLength(1));
-    expect(gateway.calls("chat.send")[0]).toMatchObject({ sessionKey: LOCAL_KEY, message: "and another thing" });
-    expect(gateway.calls("chat.appendMessage")).toHaveLength(0);
+    await waitFor(() => expect(gateway.calls("chat.queue.enqueue")).toHaveLength(1));
+    expect(gateway.calls("chat.queue.enqueue")[0]).toMatchObject({
+      sessionKey: LOCAL_KEY,
+      kind: "message",
+      text: "and another thing",
+    });
+    expect(gateway.calls("chat.send")).toHaveLength(0);
   });
 
   it("a chat is NOT made a shared one by its key alone: the caller decides, from the agent too", async () => {

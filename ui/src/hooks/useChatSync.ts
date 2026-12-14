@@ -90,19 +90,23 @@ import type { UiResponseEnvelope } from "@/components/ui-cards/host/uiResponse";
 import { pressRefusalCode, pressRefusalReason, reportPressOutcome } from "@/components/ui-cards/chat/pressOutcomes";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
 import {
-  CHAT_QUEUE_STORAGE_VERSION,
-  CHAT_QUEUE_STORAGE_PREFIX,
-  chatQueueStorageKey,
-  normaliseStoredChatQueueState as normaliseSharedStoredQueueState,
-  strongerPauseReason,
+  clearLegacyBrowserChatQueues,
+  clearVoiceJobUploadInFlight,
+  computeReorderedQueueIds,
+  describeSteerRejection,
+  emptyQueueSnapshot,
+  isDuplicateMessageIdError,
+  isServerQueueItemInFlight,
+  markVoiceJobUploadInFlight,
+  normalizeQueueSnapshot,
+  SendPreAcceptError,
+  shouldApplyQueueSnapshot,
+  splitSessionSettingsPatch,
   type QueuePauseReason,
-} from "@/lib/chat-queue-storage";
-import { SEND_RETRY_EXHAUSTED_ISSUE, useChatQueuePause } from "./useChatQueuePause";
-import {
-  DELIVERY_RETRY_ISSUE,
-  UNCONFIRMED_DELIVERY_ISSUE,
-  useChatQueueReconcile,
-} from "./useChatQueueReconcile";
+  type QueueSnapshot,
+  type ServerComposerQueueItem,
+  type ServerComposerQueueItemState,
+} from "@/lib/server-composer-queue";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -221,12 +225,10 @@ export interface UseChatSyncOptions {
    * inline rejection does (`onInlineUserTurnRejected`).
    */
   onHostedOwnerRefused?: (refusal: { sessionKey: string; sentence: string }) => void;
-  /** Applies a typed settings control after the active run has ended and
-   *  before the queue dispatches the following message. */
-  applyQueuedSessionSettings?: (
-    sessionKey: string,
-    patch: Record<string, unknown>,
-  ) => Promise<boolean>;
+  /** Called when a queued `session-settings` barrier is removed or disappears
+   *  from the server queue (locally or from another device) so the picker can
+   *  revert its pending selection. */
+  onQueuedSessionSettingsRemoved?: () => void;
 }
 
 export interface RpcAttachment {
@@ -243,96 +245,39 @@ export interface RpcAttachment {
   origin?: "voice-recorder";
 }
 
-interface PendingQueueItemBase {
+/**
+ * Transient in-memory optimistic timeline preview for an ordinary idle send
+ * (`agent` or idle `chat.send`) while awaiting its positive-sequence transcript
+ * row. Never persisted to localStorage: busy/queued messages live on the server
+ * via `chat.queue.*` (T-1214).
+ */
+interface OptimisticIdleSend {
   id: string;
-  /** Creation time for local retention. Preserved across edits and retries. */
-  createdAt: number;
-  /** ORIGIN session key -- the chat this message was composed in. Every flush
-   *  path must send to THIS key (or re-home the item to its origin's stored
-   *  queue), never to the currently-active session: reading the live session
-   *  key at flush time let a message queued in a not-ready chat be delivered
-   *  into whatever chat the user switched to (#119). */
   sessionKey: string;
-  /** Transient queue-pump state. It is deliberately not persisted. */
-  status?: "sending" | "delivering" | "applying";
-}
-
-interface PendingSend extends PendingQueueItemBase {
-  kind: "message";
   text: string;
-  extraSystemPrompt?: string;
-  attachments?: RpcAttachment[];
-  displayText?: string;
-  suppressPreview?: boolean;
-  /** Session-mode overrides (model / thinkingLevel / fastMode / ...) forwarded
-   *  to the `agent` RPC so a brand-new session is born in the chosen mode -- no
-   *  /model command turn, no second round-trip. Open key/value bag; validated
-   *  runtime-side. Only set on the first message of a new chat. */
-  sessionOverrides?: Record<string, unknown>;
-  /** A card press: the envelope the runtime reads beside the message (private-repo/1p/plans/ui-cards/details/build-seams.md S5). */
-  uiResponse?: UiResponseEnvelope;
-  /** Durable runtime session-input receipt for a workspace-reference voice turn. */
-  serverDeliveryId?: string;
-  /** Fresh transport identity when the previous attempt cannot be reused. */
-  serverAttemptId?: string;
-  /** Browser-local time this attempt entered transport. */
-  inFlightAt?: number;
   preview?: RawChatMessage;
-  /** A normal idle send keeps this hidden outbox row behind its optimistic
-   *  timeline bubble. Queue and mid-turn messages omit it and remain visible
-   *  in the delivery panel. This is transient and deliberately not persisted. */
-  previewPlacement?: "timeline";
-  /** Durable transcript tail observed when the timeline preview was created.
-   *  Keeps the preview at its turn boundary without putting it into canonical
-   *  serverMessages. Transient and deliberately not persisted. */
   previewAfterSeq?: number;
-  /** Stable canonical predecessor for the preview. Sequence remains the
-   *  fallback when a transcript rewrite removes this row. */
   previewAfterMessageId?: string;
-  /** The canonical timeline was empty when the preview was created. */
   previewStartsTimeline?: boolean;
-  /** The preview was created before the first authoritative history snapshot.
-   *  The snapshot settles its sequence boundary before painting fetched rows. */
   previewAnchorPending?: boolean;
-  /** Stable run that was active when chat.send accepted this steer. The
-   *  cumulative overlay splits on acknowledgement only while this exact run is
-   *  still active. A final-seam fallback starts under a different run ID, so a
-   *  dropped or ambiguous routing event cannot clear its new-turn output. */
-  steerTargetRunId?: string;
-  /** Local run generation used while an adopted active run has no known run
-   *  ID. The target is rebound to the first stable ID for that run; an observed
-   *  replacement start advances the generation instead. */
-  steerTargetGeneration?: number;
-  /** Reporting-only detail when delivery needs explanation or user action. */
-  deliveryIssue?: string;
-  /** The runtime answered a Remove by saying the running turn has already
-   *  read this message, so it can no longer be taken back. Transient. */
-  agentRead?: boolean;
-  /** "sending" = an idle send represented by an optimistic timeline bubble.
-   *  "delivering" = a visible Delivery row accepted by the server and awaiting
-   *  its sequenced transcript row. It may be an active-run interruption, an
-   *  idle queued send, or a server-owned next-turn fallback. Routing and
-   *  run-end events are not delivery receipts.
-   *  Absent/undefined = waiting in the local queue. */
 }
-
-interface PendingSessionSettingsChange extends PendingQueueItemBase {
-  kind: "session-settings";
-  patch: Record<string, unknown>;
-}
-
-type PendingQueueItem = PendingSend | PendingSessionSettingsChange;
 
 export type QueuedChatMessagePreview = {
   kind: "message";
   id: string;
   preview: RawChatMessage;
+  /** Raw editable text for edit-in-place when distinct from preview display text. */
+  editText?: string;
+  /** Authoritative server item state (`queued`, `delivering`, `steered`, `next_turn`, `read`, `paused`, `failed`, `preprocessing`). */
+  state?: ServerComposerQueueItemState;
   /** "delivering" = server-owned delivery awaiting its durable transcript row. */
   status?: "delivering";
   /** Visible explanation when delivery needs explanation or user action. */
   deliveryIssue?: string;
   /** The server still owns a cancellable queued or preprocessing delivery. */
   cancellable?: boolean;
+  /** True while the server allows editing this item before delivery starts. */
+  editable?: boolean;
   /** The running turn has read it: Remove can no longer take it back. */
   agentRead?: boolean;
   /** Specialised work that is happening before the agent turn can start. */
@@ -345,77 +290,16 @@ export type QueuedChatMessagePreview = {
   status?: "applying";
 };
 
-interface DurableDeliveryStatusPayload {
-  status: "queued" | "processing" | "processed" | "dropped" | "missing";
-  deliveryId?: string;
-  attempts?: number;
-  lastError?: string;
-}
-
-interface StoredPendingSend {
-  kind?: "message";
-  id: string;
-  /** Optional only for records written before queue retention was introduced. */
-  createdAt?: number;
-  /** Origin session key. Optional for payloads stored before the field existed;
-   *  those deserialize with the storage key they were read from, which IS their
-   *  origin (the queue store is per-session). */
-  sessionKey?: string;
-  text: string;
-  extraSystemPrompt?: string;
-  attachments?: RpcAttachment[];
-  displayText?: string;
-  suppressPreview?: boolean;
-  sessionOverrides?: Record<string, unknown>;
-  /** A card press: the envelope the runtime reads beside the message (private-repo/1p/plans/ui-cards/details/build-seams.md S5). */
-  uiResponse?: UiResponseEnvelope;
-  serverDeliveryId?: string;
-  serverAttemptId?: string;
-  deliveryIssue?: string;
-}
-
-interface StoredPendingSessionSettingsChange {
-  kind: "session-settings";
-  id: string;
-  /** Optional only for records written before queue retention was introduced. */
-  createdAt?: number;
-  sessionKey?: string;
-  patch: Record<string, unknown>;
-}
-
-type StoredPendingQueueItem = StoredPendingSend | StoredPendingSessionSettingsChange;
-
-function describeSteerRejection(reason: string | undefined): string {
-  switch (reason) {
-    case "origin_mismatch":
-      return "Couldn’t add this message to the current reply. It will be sent next.";
-    case "compacting":
-      return "This chat is tidying its context, so your message will be sent next.";
-    case "no_active_run":
-    case "not_streaming":
-      return "The current reply finished before this message could be added. It will be sent next.";
-    default:
-      return "Couldn’t add this message to the current reply. It will be sent next.";
-  }
-}
-
 export interface SendMessageOptions {
   suppressPreview?: boolean;
-  /** Session-mode overrides forwarded to the `agent` RPC (see PendingSend). */
+  /** Session-mode overrides forwarded to the `agent` RPC so a brand-new session
+   *  is born in the chosen mode. Only set on the first message of a new chat. */
   sessionOverrides?: Record<string, unknown>;
   /** A card press: the envelope the runtime reads beside the message (private-repo/1p/plans/ui-cards/details/build-seams.md S5). */
   uiResponse?: UiResponseEnvelope;
-  /** Fail before accepting a media hand-off unless its small outbox reference
-   *  has been synchronously persisted. */
+  /** Kept for voice-recorder hand-off compatibility: voice recordings stay in
+   *  IndexedDB until the server accepts the upload + enqueue. */
   requireDurableOutbox?: boolean;
-}
-
-interface StoredQueueState {
-  version: 1;
-  paused: boolean;
-  pauseReason?: QueuePauseReason;
-  pending: StoredPendingQueueItem[];
-  editingId?: string | null;
 }
 
 export interface UseChatSyncResult {
@@ -472,6 +356,8 @@ export interface UseChatSyncResult {
   seededFromRevisitCache: boolean;
   isQueuePaused: boolean;
   queuePauseReason: QueuePauseReason | null;
+  /** True while the WebSocket is disconnected and queued items cannot be mutated live. */
+  isQueueReconnecting: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
   modelOverride: string | null;
   /** Who pinned it when it was not the operator: an agent, or Auto. */
@@ -537,13 +423,12 @@ export interface UseChatSyncResult {
   /** Retract a queued settings change; false when there was nothing waiting. */
   cancelSessionSettingsChange: () => boolean;
   removeQueuedMessage: (id: string) => void;
-  updateQueuedMessage: (id: string, text: string, displayText?: string) => void;
+  updateQueuedMessage: (id: string, text: string, displayText?: string) => Promise<boolean>;
   moveQueuedMessage: (id: string, targetId: string) => void;
   clearQueuedMessages: () => void;
   editingQueuedId: string | null;
   startEditingQueued: (id: string) => void;
   stopEditingQueued: () => void;
-  sendNowFromQueue: (id: string) => Promise<void>;
   pauseQueue: () => void;
   resumeQueue: () => void;
   cancelRun: () => Promise<void>;
@@ -582,9 +467,7 @@ const NO_MESSAGES: RawChatMessage[] = [];
 // silently dropped event and should normally return metadata only.
 const DEFAULT_POLL_INTERVAL = 60_000;
 const POLL_BACKOFF_MAX = 120_000;
-const QUEUE_STORAGE_VERSION = CHAT_QUEUE_STORAGE_VERSION;
 const QUEUED_SEND_GRACE_MS = 1_000;
-const QUEUE_NEXT_SEND_DELAY_MS = 1_500;
 const AUTO_CONTINUATION_PENDING_TIMEOUT_MS = 120_000;
 const MUTATION_RECONCILE_DELAY_MS = 300;
 const RUNNING_APPEND_RECONCILE_DELAY_MS = 600;
@@ -592,8 +475,6 @@ const ACTIVITY_RECONCILE_DELAY_MS = 1_250;
 const ACTIVITY_RECONCILE_SILENCE_MS = 3_500;
 const WATCHDOG_ACTIVITY_PROBE_INTERVAL_MS = 15_000;
 const LIVE_TEAM_CHAT_MESSAGE_PREFIX = "live-team-chat:";
-const RESTARTED_DELIVERY_NOTICE =
-  "The chat service restarted before it confirmed delivery. The message is still in Delivery. Resume to try again, or remove it.";
 /** Page size for server-backed load-older (chat.history.page). */
 const OLDER_PAGE_SIZE = 100;
 
@@ -723,6 +604,8 @@ interface FetchHistoryResult {
   autoContinuationPending: AutoContinuationPendingInfo | null;
   /** Runtime-owned summary of the current user-visible session state. */
   sessionActivity: SessionActivityInfo | null;
+  /** Authoritative server composer queue snapshot returned with atomic open. */
+  composerQueue?: QueueSnapshot | null;
   /** The read carried no settings: its activity snapshot was missing (the
    *  activity read failed, or the open's snapshot threw) or the read itself
    *  failed. Its null pin, effort and fast mode mean "not known", not "none",
@@ -1499,7 +1382,9 @@ async function fetchOpenedHistory(
     history?: unknown;
     activity?: unknown;
     watermark?: unknown;
+    composerQueue?: unknown;
   } | undefined;
+  const composerQueue = normalizeQueueSnapshot(payload?.composerQueue, sessionKey);
   if (response.ok && payload?.subscribed === true && payload.sessionPending === true) {
     // The session does not exist yet (a new chat whose first send has not run):
     // the runtime kept the subscription and shipped no history. Start empty;
@@ -1529,6 +1414,7 @@ async function fetchOpenedHistory(
       accountBilling: NO_ACCOUNT_BILLING,
       autoContinuationPending: null,
       sessionActivity: null,
+      composerQueue: composerQueue ?? emptyQueueSnapshot(sessionKey),
     };
   }
   if (!response.ok && isSessionNotFoundResponse(response)) {
@@ -1558,7 +1444,10 @@ async function fetchOpenedHistory(
     throw new Error("sessions.messages.open returned an invalid snapshot");
   }
 
-  const result = historyResultFromPage(history as HistoryPagePayload, activity);
+  const result = {
+    ...historyResultFromPage(history as HistoryPagePayload, activity),
+    composerQueue,
+  };
   if (chatDebug.enabled) {
     const roundTripMs = earlyOpen?.requestRoundTripMs() ?? Date.now() - t0;
     let bytes = 0;
@@ -1893,17 +1782,11 @@ function durableEchoClientId(message: RawChatMessage): string | undefined {
  * `durableEchoClientId`) can replace it. */
 function mergeOptimisticTimelinePreviews(
   current: RawChatMessage[],
-  pendingSends: PendingQueueItem[],
+  optimisticSends: OptimisticIdleSend[],
 ): RawChatMessage[] {
   let next = current;
-  for (const pending of pendingSends) {
-    if (
-      !isPendingSend(pending) ||
-      pending.previewPlacement !== "timeline" ||
-      !pending.preview
-    ) {
-      continue;
-    }
+  for (const pending of optimisticSends) {
+    if (!pending.preview) continue;
 
     const preview = pending.preview;
     const durableEchoExists = current.some((message) => durableEchoClientId(message) === pending.id);
@@ -2566,23 +2449,6 @@ function buildOptimisticUserContent(
   };
 }
 
-function isPendingSend(pending: PendingQueueItem): pending is PendingSend {
-  return pending.kind === "message";
-}
-
-function isPendingSendInFlight(pending: PendingQueueItem): boolean {
-  return pending.kind === "message" &&
-    (pending.status === "sending" || pending.status === "delivering");
-}
-
-/** The one notice a row keeps when it goes back into transport. "Being sent
- *  again" says what is happening to it, and marks the one automatic resend it
- *  has had (the idle delivery check parks it rather than resend twice). Any
- *  other notice described the attempt before this one. */
-function noticeKeptInTransport(pending: PendingSend): string | undefined {
-  return pending.deliveryIssue === DELIVERY_RETRY_ISSUE ? DELIVERY_RETRY_ISSUE : undefined;
-}
-
 /**
  * Above this a recording goes through the runtime's long-audio pipeline, which
  * segments it, checkpoints the segments and survives a restart. Matches the
@@ -2612,341 +2478,17 @@ function needsGatewayPreparation(attachment: RpcAttachment): boolean {
     (attachment.size ?? 0) > VOICE_NOTE_INLINE_MAX_BYTES;
 }
 
-function isDurableAttachmentReferenceSend(pending: PendingSend): boolean {
-  const prepared = pending.attachments?.filter(needsGatewayPreparation) ?? [];
+function isDurableAttachmentReferenceSend(attachments?: RpcAttachment[]): boolean {
+  const prepared = attachments?.filter(needsGatewayPreparation) ?? [];
   return prepared.length > 0 && prepared.every(
     (attachment) => Boolean(attachment.workspaceId && attachment.path),
   );
 }
 
-function deleteLocalVoiceJobs(items: PendingQueueItem[]): void {
-  const jobIds = new Set<string>();
-  for (const item of items) {
-    if (!isPendingSend(item)) continue;
-    for (const attachment of item.attachments ?? []) {
-      if (attachment.localVoiceJobId) jobIds.add(attachment.localVoiceJobId);
-    }
-  }
-  if (jobIds.size === 0) return;
+function deleteLocalVoiceJobIds(jobIds: readonly string[]): void {
+  if (jobIds.length === 0) return;
   const store = getVoiceMediaStore();
-  void Promise.allSettled([...jobIds].map((jobId) => store.deleteJob(jobId)));
-}
-
-function sameSessionSettingsPatch(
-  left: Record<string, unknown>,
-  right: Record<string, unknown>,
-): boolean {
-  const leftKeys = Object.keys(left);
-  const rightKeys = Object.keys(right);
-  return leftKeys.length === rightKeys.length && leftKeys.every(
-    (key) => Object.hasOwn(right, key) && Object.is(left[key], right[key]),
-  );
-}
-
-/** Keep one settings boundary per session and place it immediately before the
- *  first message that has not already entered the active turn. Later patches
- *  replace fields on that boundary, so the row always describes the next turn.
- *  A field set to undefined comes off the boundary: a model switch to a model
- *  without the level queued earlier takes that level off (B53), and a
- *  boundary left with no fields goes. */
-function upsertSessionSettingsControl(
-  pending: PendingQueueItem[],
-  sessionKey: string,
-  patch: Record<string, unknown>,
-  createId: () => string,
-): PendingQueueItem[] {
-  const controls = pending.filter(
-    (item): item is PendingSessionSettingsChange =>
-      item.kind === "session-settings" && item.sessionKey === sessionKey,
-  );
-  const mergedPatch = controls.reduce<Record<string, unknown>>(
-    (merged, control) => ({ ...merged, ...control.patch }),
-    {},
-  );
-  Object.assign(mergedPatch, patch);
-  for (const [field, value] of Object.entries(mergedPatch)) {
-    if (value === undefined) delete mergedPatch[field];
-  }
-  const applying = controls.some((item) => item.status === "applying");
-  const withoutControls = pending.filter(
-    (item) => item.kind !== "session-settings" || item.sessionKey !== sessionKey,
-  );
-  if (Object.keys(mergedPatch).length === 0) return applying ? pending : withoutControls;
-
-  const first = controls[0];
-  const control: PendingSessionSettingsChange = {
-    kind: "session-settings",
-    id: first?.id ?? createId(),
-    createdAt: first?.createdAt ?? Date.now(),
-    sessionKey,
-    patch: mergedPatch,
-    status: applying ? "applying" : undefined,
-  };
-  const nextTurnIndex = withoutControls.findIndex(
-    (item) => item.sessionKey === sessionKey && !isPendingSendInFlight(item),
-  );
-  const insertAt = nextTurnIndex >= 0 ? nextTurnIndex : withoutControls.length;
-  return [
-    ...withoutControls.slice(0, insertAt),
-    control,
-    ...withoutControls.slice(insertAt),
-  ];
-}
-
-function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueueItem {
-  if (pending.kind === "session-settings") {
-    return {
-      kind: pending.kind,
-      id: pending.id,
-      createdAt: pending.createdAt,
-      sessionKey: pending.sessionKey,
-      patch: pending.patch,
-    };
-  }
-  return {
-    kind: pending.kind,
-    id: pending.id,
-    createdAt: pending.createdAt,
-    sessionKey: pending.sessionKey,
-    text: pending.text,
-    extraSystemPrompt: pending.extraSystemPrompt,
-    attachments: pending.attachments,
-    displayText: pending.displayText,
-    suppressPreview: pending.suppressPreview,
-    sessionOverrides: pending.sessionOverrides,
-    uiResponse: pending.uiResponse,
-    serverDeliveryId: pending.serverDeliveryId,
-    serverAttemptId: pending.serverAttemptId,
-    deliveryIssue: pending.deliveryIssue,
-    // Deliberately do not persist status, interruption semantics, or
-    // timeline-preview placement/anchor: an in-flight request may not have
-    // reached the runtime before a reload/crash. Restoring it as a visible
-    // queued row re-sends it; the same attempt ID makes that a no-op
-    // if the first send did land, so the message is delivered exactly once
-    // instead of being silently lost.
-  };
-}
-
-/** `contextSessionKey` is the storage key the entry was read from -- the
- *  correct origin for legacy payloads stored before sessionKey existed. */
-function deserializePendingQueueItem(
-  stored: StoredPendingQueueItem,
-  contextSessionKey: string,
-): PendingQueueItem {
-  if (stored.kind === "session-settings") {
-    return {
-      kind: stored.kind,
-      id: stored.id,
-      createdAt: stored.createdAt ?? Date.now(),
-      sessionKey: stored.sessionKey ?? contextSessionKey,
-      patch: stored.patch,
-    };
-  }
-  const preview = stored.suppressPreview
-    ? undefined
-    : buildOptimisticUserMessage(stored.id, stored.displayText ?? stored.text, stored.attachments, stored.uiResponse);
-  return {
-    kind: "message",
-    id: stored.id,
-    createdAt: stored.createdAt ?? Date.now(),
-    sessionKey: stored.sessionKey ?? contextSessionKey,
-    text: stored.text,
-    extraSystemPrompt: stored.extraSystemPrompt,
-    attachments: stored.attachments,
-    displayText: stored.displayText,
-    suppressPreview: stored.suppressPreview,
-    sessionOverrides: stored.sessionOverrides,
-    uiResponse: stored.uiResponse,
-    serverDeliveryId: stored.serverDeliveryId,
-    serverAttemptId: stored.serverAttemptId,
-    deliveryIssue: stored.deliveryIssue,
-    status: stored.serverDeliveryId ? "delivering" : undefined,
-    preview,
-  };
-}
-
-function normaliseStoredQueueState(
-  raw: string,
-  now: number,
-): { state: StoredQueueState; changed: boolean } | null {
-  const normalised = normaliseSharedStoredQueueState(raw, now);
-  if (!normalised) return null;
-  return {
-    state: {
-      version: QUEUE_STORAGE_VERSION,
-      paused: normalised.state.paused,
-      pauseReason: normalised.state.pauseReason,
-      pending: normalised.state.pending as unknown as StoredPendingQueueItem[],
-      editingId: normalised.state.editingId,
-    },
-    changed: normalised.changed,
-  };
-}
-
-function persistNormalisedStoredQueueState(
-  key: string,
-  state: StoredQueueState,
-): void {
-  if (state.pending.length === 0 && !state.paused && !state.editingId) {
-    window.localStorage.removeItem(key);
-    return;
-  }
-  window.localStorage.setItem(key, JSON.stringify(state));
-}
-
-/** Prune all browser outboxes, including chats the user has not reopened. */
-function pruneStoredQueueStates(now = Date.now()): void {
-  if (typeof window === "undefined") return;
-  try {
-    const keys: string[] = [];
-    for (let index = 0; index < window.localStorage.length; index += 1) {
-      const key = window.localStorage.key(index);
-      if (key?.startsWith(CHAT_QUEUE_STORAGE_PREFIX)) keys.push(key);
-    }
-    for (const key of keys) {
-      try {
-        const raw = window.localStorage.getItem(key);
-        if (!raw) continue;
-        const normalised = normaliseStoredQueueState(raw, now);
-        if (normalised?.changed) {
-          persistNormalisedStoredQueueState(key, normalised.state);
-        }
-      } catch {
-        // Leave an unreadable record untouched rather than risking message loss.
-      }
-    }
-  } catch {
-    // Queue persistence is best-effort when browser storage is unavailable.
-  }
-}
-
-function readStoredQueueState(sessionKey: string): StoredQueueState | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const key = chatQueueStorageKey(sessionKey);
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return null;
-    const normalised = normaliseStoredQueueState(raw, Date.now());
-    if (!normalised) return null;
-    if (normalised.changed) persistNormalisedStoredQueueState(key, normalised.state);
-    return normalised.state;
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredQueueState(
-  sessionKey: string,
-  pending: PendingQueueItem[],
-  pauseReason: QueuePauseReason | null,
-  editingId?: string | null,
-): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    const key = chatQueueStorageKey(sessionKey);
-    if (pending.length === 0 && !pauseReason && !editingId) {
-      window.localStorage.removeItem(key);
-      return true;
-    }
-    const payload: StoredQueueState = {
-      version: QUEUE_STORAGE_VERSION,
-      paused: pauseReason !== null,
-      pauseReason: pauseReason ?? undefined,
-      pending: pending.map(serializePendingQueueItem),
-      editingId: editingId ?? undefined,
-    };
-    window.localStorage.setItem(key, JSON.stringify(payload));
-    return true;
-  } catch {
-    // Best-effort persistence only. If storage is full, keep the in-memory queue.
-    return false;
-  }
-}
-
-/** Synchronously prove that the active session's outbox is durable before a
- * transport RPC starts. In the normal case the in-memory queue is authoritative
- * and replaces storage exactly. During the one-render session-switch window,
- * merge only this session's rows into its existing store so foreign state can
- * neither poison nor erase the destination queue. */
-function persistQueueBeforeTransport(
-  sessionKey: string,
-  pending: PendingQueueItem[],
-  pauseReason: QueuePauseReason | null,
-  editingId?: string | null,
-): boolean {
-  const ownPending = pending.filter((item) => item.sessionKey === sessionKey);
-  if (ownPending.length === pending.length) {
-    return writeStoredQueueState(sessionKey, ownPending, pauseReason, editingId);
-  }
-  if (typeof window === "undefined") return false;
-
-  try {
-    const key = chatQueueStorageKey(sessionKey);
-    const raw = window.localStorage.getItem(key);
-    const existing = raw ? normaliseStoredQueueState(raw, Date.now()) : null;
-    // Do not overwrite a malformed record whose other messages cannot be
-    // recovered safely. Keep the current rows visible and stop before network.
-    if (raw && !existing) return false;
-
-    const merged = [...(existing?.state.pending ?? [])];
-    for (const item of ownPending) {
-      const serialized = serializePendingQueueItem(item);
-      const index = merged.findIndex((candidate) => candidate.id === item.id);
-      if (index >= 0) merged[index] = serialized;
-      else merged.push(serialized);
-    }
-    const requestedEditingId =
-      editingId && merged.some((item) => item.id === editingId)
-        ? editingId
-        : existing?.state.editingId;
-    persistNormalisedStoredQueueState(key, {
-      version: QUEUE_STORAGE_VERSION,
-      paused: pauseReason !== null,
-      pauseReason: pauseReason ?? undefined,
-      pending: merged,
-      editingId: requestedEditingId ?? undefined,
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Re-home a pending send to its ORIGIN session's stored queue (#119). Used when
- * a flush path finds an item whose origin is no longer the active session: the
- * message must never be retargeted at the current chat, so it goes back to its
- * origin's localStorage queue and flushes when the user returns to that chat
- * (the restore effect pumps non-empty restored queues). Appends without
- * disturbing the origin queue's editing state; dedupes by id. A failed send
- * passes the hold it needs (`pauseReason`) and replaces its stored copy, so its
- * notice goes with it; the origin keeps whichever hold is stronger.
- */
-function rehomePendingToOrigin(
-  pending: PendingQueueItem,
-  options?: { pauseReason: QueuePauseReason },
-): void {
-  if (typeof window === "undefined" || !pending.sessionKey) return;
-  try {
-    const existing = readStoredQueueState(pending.sessionKey);
-    const entries = existing?.pending ?? [];
-    const index = entries.findIndex((entry) => entry.id === pending.id);
-    if (index < 0) entries.push(serializePendingQueueItem(pending));
-    else if (options) entries[index] = serializePendingQueueItem(pending);
-    // A record paused before reasons were stored reads as a person's decision.
-    const existingReason = existing?.paused ? existing.pauseReason ?? "needs-person" : undefined;
-    const pauseReason = strongerPauseReason(existingReason, options?.pauseReason);
-    const payload: StoredQueueState = {
-      version: QUEUE_STORAGE_VERSION,
-      paused: pauseReason !== undefined,
-      pauseReason,
-      pending: entries,
-      editingId: existing?.editingId ?? undefined,
-    };
-    window.localStorage.setItem(chatQueueStorageKey(pending.sessionKey), JSON.stringify(payload));
-  } catch {
-    // Best-effort: worst case the message stays only in memory for this tab.
-  }
+  void Promise.allSettled(jobIds.map((jobId) => store.deleteJob(jobId)));
 }
 
 function stringifyRunError(raw: unknown, fallback = "The agent run failed."): string {
@@ -3062,23 +2604,20 @@ function permanentSendRejectionIssue(error: unknown): string | null {
 
 function recoverableSendToast(error: unknown): string {
   const message = stringifyRunError(error, "").toLowerCase();
-  if (message.includes("browser outbox")) {
-    return "Couldn’t save this message safely. It’s still in Delivery and hasn’t been sent.";
-  }
   if (
     message.includes("not connected") ||
     message.includes("disconnected") ||
     message.includes("connection closed")
   ) {
-    return "Not connected. Message kept in queue.";
+    return "Not connected. Your message was put back in the input.";
   }
   if (message.includes("timed out") || message.includes("timeout")) {
-    return "Request timed out. Message kept in queue.";
+    return "Request timed out. Your message was put back in the input.";
   }
   if (message.includes("runid") || message.includes("invalid response")) {
-    return "Invalid response. Message kept in queue.";
+    return "Invalid response from the chat service. Your message was put back in the input.";
   }
-  return "Message not sent. Kept in queue.";
+  return "Message not sent. Your message was put back in the input.";
 }
 
 // ---------------------------------------------------------------------------
@@ -3105,7 +2644,8 @@ export function useChatSync(
   hostedChatRef.current = options?.hostedChat === true;
   const onHostedOwnerRefusedRef = useRef(options?.onHostedOwnerRefused);
   onHostedOwnerRefusedRef.current = options?.onHostedOwnerRefused;
-  const applyQueuedSessionSettings = options?.applyQueuedSessionSettings;
+  const onQueuedSessionSettingsRemovedRef = useRef(options?.onQueuedSessionSettingsRemoved);
+  onQueuedSessionSettingsRemovedRef.current = options?.onQueuedSessionSettingsRemoved;
 
   // Mount-time seed: SessionContext's messages when it owns this session (the
   // continue-session flow), otherwise the short-lived transcript cache written
@@ -3354,32 +2894,24 @@ export function useChatSync(
   const lastMsgCountRef = useRef(0);
   const forceNextFetchRef = useRef(false);
   const isMountedRef = useRef(true);
-  const [pendingSends, setPendingSends] = useState<PendingQueueItem[]>([]);
-  const pendingSendsRef = useRef<PendingQueueItem[]>([]);
-  const sendBusyRef = useRef(false);
-  const steerSendBusyRef = useRef(false);
-  const lastGatewayBootMsRef = useRef<number | null>(gateway.snapshot?.bootedAtMs ?? null);
-  const gatewayRestartRecoveryEpochRef = useRef(0);
-  const deliveryStatusReconcileInFlightRef = useRef<{
-    sessionKey: string;
-    promise: Promise<void>;
-  } | null>(null);
-  const pumpSendQueueRef = useRef<(() => Promise<void>) | null>(null);
-  const {
-    queuePauseReason,
-    queuePauseReasonRef,
-    setQueuePaused,
-    recordTransientFailure,
-    resumeTransientQueue,
-    retriesRef,
-  } = useChatQueuePause(sessionKey, gateway, pumpSendQueueRef);
-  const isQueuePaused = queuePauseReason !== null;
-  const restoreNeedsPumpRef = useRef(false);
+  const [optimisticSends, setOptimisticSends] = useState<OptimisticIdleSend[]>([]);
+  const optimisticSendsRef = useRef<OptimisticIdleSend[]>([]);
+  const [composerQueue, setComposerQueue] = useState<QueueSnapshot>(() =>
+    emptyQueueSnapshot(sessionKey ?? ""),
+  );
+  const composerQueueRef = useRef<QueueSnapshot>(emptyQueueSnapshot(sessionKey ?? ""));
+  const [gatewayConnected, setGatewayConnected] = useState<boolean>(
+    () => gateway.status === "connected",
+  );
+  const isQueuePaused = composerQueue.paused;
+  const queuePauseReason: QueuePauseReason | null = composerQueue.paused
+    ? composerQueue.pauseReason
+    : null;
+  const isQueueReconnecting = !gatewayConnected;
   /** Set when an open returned an empty pending snapshot; spent by the first
    *  pushed row, which proves the transcript has become readable (#481). */
   const pendingOpenRecoveryRef = useRef(false);
   const queuedSendGraceUntilRef = useRef(0);
-  const queuePumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mutationReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduledMutationSyncRef = useRef<{ mode: TranscriptSyncMode; reasons: Set<string> } | null>(null);
   const activityReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -3389,88 +2921,43 @@ export function useChatSync(
   const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
   const editingQueuedIdRef = useRef<string | null>(null);
 
-  const syncPendingSends = useCallback((next: PendingQueueItem[]) => {
-    for (const id of retriesRef.current.keys()) {
-      if (!next.some((pending) => pending.id === id)) retriesRef.current.delete(id);
-    }
-    pendingSendsRef.current = next;
-    setPendingSends(next);
-  }, [retriesRef]);
+  const syncOptimisticSends = useCallback((next: OptimisticIdleSend[]) => {
+    optimisticSendsRef.current = next;
+    setOptimisticSends(next);
+  }, []);
 
-  const parkFailedServerDeliveries = useCallback((
-    ids: ReadonlySet<string>,
-    reason: "dropped" | "missing",
-  ) => {
-    if (ids.size === 0) return false;
-    let changed = false;
-    const next = pendingSendsRef.current.map((pending) => {
-      if (!ids.has(pending.id) || !isPendingSend(pending)) return pending;
-      changed = true;
-      return {
-        ...pending,
-        status: undefined,
-        serverDeliveryId: undefined,
-        serverAttemptId: reason === "dropped"
-          ? crypto.randomUUID()
-          : pending.serverAttemptId,
-        previewPlacement: undefined,
-        previewAfterSeq: undefined,
-        previewAfterMessageId: undefined,
-        previewStartsTimeline: undefined,
-        previewAnchorPending: undefined,
-        steerTargetRunId: undefined,
-        steerTargetGeneration: undefined,
-        deliveryIssue: reason === "dropped"
-          ? "The chat service couldn’t finish processing this attachment. It is still saved. Resume to try again, or remove it."
-          : "The chat service couldn’t confirm this delivery after reconnecting. The attachment is still saved. Resume to try again, or remove it.",
-      };
-    });
-    if (!changed) return false;
-    const key = sessionKeyRef.current;
-    const pauseReason = setQueuePaused("needs-person");
-    if (key) persistQueueBeforeTransport(key, next, pauseReason, editingQueuedIdRef.current);
-    syncPendingSends(next);
-    if (!activeRunIdRef.current) {
-      noteRunCleared(lastRunClearedAtRef, lastClearedRunRef, sessionKeyRef.current, null);
-      setIsRunning(false);
-      setStreamingMessage(null);
-    }
-    toast.error(
-      reason === "dropped"
-        ? "An attachment couldn’t be processed. It is still in Delivery so you can try again or remove it."
-        : "An attachment’s delivery couldn’t be confirmed after reconnecting. It is still in Delivery so you can try again or remove it.",
-    );
-    return true;
-  }, [setIsRunning, setQueuePaused, syncPendingSends]);
+  const applyServerQueueSnapshot = useCallback((snapshot: QueueSnapshot | null) => {
+    if (!snapshot) return;
+    const activeKey = sessionKeyRef.current;
+    if (!activeKey || snapshot.sessionKey !== activeKey) return;
+    const current = composerQueueRef.current;
+    if (!shouldApplyQueueSnapshot(current, snapshot)) return;
 
-  const bindUnnamedSteerTargetsToRun = useCallback((runId: string) => {
-    if (!isRunningRef.current || activeRunIdRef.current) return;
-    const generation = streamGenRef.current;
-    const unnamedTargets = pendingSendsRef.current.filter((pending) =>
-      isPendingSend(pending) &&
-      !pending.steerTargetRunId &&
-      pending.steerTargetGeneration === generation
+    const hadSettingsBarrier = current.items.some(
+      (item) => item.kind === "session-settings" && item.state !== "applying",
     );
-    // Every message submitted in one steering batch targets the same run. If a
-    // follow-up starts under any batch member's stable client ID, the whole
-    // cohort belongs to the replacement seam and none may bind to that run.
-    if (unnamedTargets.some((pending) =>
-      isPendingSend(pending) && (pending.serverAttemptId ?? pending.id) === runId,
-    )) return;
-    let changed = false;
-    const next = pendingSendsRef.current.map((pending) => {
-      if (
-        !isPendingSend(pending) ||
-        pending.steerTargetRunId ||
-        pending.steerTargetGeneration !== generation
-      ) {
-        return pending;
+    const hasSettingsBarrier = snapshot.items.some(
+      (item) => item.kind === "session-settings",
+    );
+    composerQueueRef.current = snapshot;
+    setComposerQueue(snapshot);
+
+    // If an idle send raced another device's run and the server moved it onto
+    // the composer queue, drop its optimistic timeline preview so it never
+    // renders in both the transcript and the queue panel.
+    if (optimisticSendsRef.current.length > 0 && snapshot.items.length > 0) {
+      const queuedIds = new Set(snapshot.items.map((item) => item.idempotencyKey));
+      if (optimisticSendsRef.current.some((pending) => queuedIds.has(pending.id))) {
+        syncOptimisticSends(
+          optimisticSendsRef.current.filter((pending) => !queuedIds.has(pending.id)),
+        );
       }
-      changed = true;
-      return { ...pending, steerTargetRunId: runId };
-    });
-    if (changed) syncPendingSends(next);
-  }, [syncPendingSends]);
+    }
+
+    if (hadSettingsBarrier && !hasSettingsBarrier) {
+      onQueuedSessionSettingsRemovedRef.current?.();
+    }
+  }, [syncOptimisticSends]);
 
   const resetStreamState = useCallback(() => {
     streamTextRef.current = "";
@@ -3486,7 +2973,6 @@ export function useChatSync(
   ) => {
     const clientIds = new Set<string>();
     const hiddenInputKinds = new Set<NonNullable<RawChatMessage["coveredHiddenInputs"]>[number]>();
-    const failedDeliveryIds = new Set<string>();
     for (const message of messages) {
       const echoClientId = durableEchoClientId(message);
       if (echoClientId) {
@@ -3498,20 +2984,6 @@ export function useChatSync(
       for (const kind of message.coveredHiddenInputs ?? []) {
         hiddenInputKinds.add(kind);
       }
-      if (message.system?.type === "session-input-failed") {
-        const deliveryId = message.system.data?.deliveryId;
-        if (typeof deliveryId === "string" && deliveryId) {
-          failedDeliveryIds.add(deliveryId);
-        }
-      }
-    }
-    if (failedDeliveryIds.size > 0) {
-      const failedIds = new Set(pendingSendsRef.current.filter((pending) =>
-        isPendingSend(pending) &&
-        pending.serverDeliveryId != null &&
-        failedDeliveryIds.has(pending.serverDeliveryId),
-      ).map((pending) => pending.id));
-      parkFailedServerDeliveries(failedIds, "dropped");
     }
     const activeRunId = activeRunIdRef.current;
     // The transcript as this call knows it: what the page holds and what came in.
@@ -3555,90 +3027,68 @@ export function useChatSync(
       );
     };
 
-    // A person's row this tab did not send (a teammate's message injected into
-    // the turn, another tab's, a channel's) closes the overlay the same way,
-    // when everything the overlay holds is already durable above it, so nothing
-    // live is lost (T-50c00f0f7f3d, mai 24 Nov 08:49).
+    // Split the live overlay when a mid-turn user row lands while a run is
+    // active: either a server-steered item for this chat or a foreign
+    // interruption (teammate, another device, channel) whose prior overlay is
+    // already durable above it (07/13 and T-50c00f0f7f3d).
     if (isRunningRef.current) {
-      const overlay = liveOverlay();
-      if (!isOverlayEmpty(overlay)) {
-        const ownIds = new Set(pendingSendsRef.current.map((pending) =>
-          isPendingSend(pending) ? pending.serverAttemptId ?? pending.id : pending.id));
-        const at = findForeignInterruption(
-          knownRows(),
-          messages,
-          (clientId) => ownIds.has(clientId) || clientId === activeRunId,
+      const steeredInterruptIds = new Set(
+        composerQueueRef.current.items
+          .filter(
+            (item) =>
+              item.kind === "message" &&
+              (item.state === "steered" || item.state === "read") &&
+              item.idempotencyKey !== activeRunId,
+          )
+          .map((item) => item.idempotencyKey),
+      );
+      const deliveredServerInterrupt = [...clientIds].filter((id) => steeredInterruptIds.has(id));
+      if (deliveredServerInterrupt.length > 0) {
+        const interruptionSet = new Set(deliveredServerInterrupt);
+        const interruptionAt = knownRows().findIndex((row) => {
+          const clientId = durableEchoClientId(row);
+          return clientId != null && interruptionSet.has(clientId);
+        });
+        splitLiveOverlay(
+          interruptionAt < 0 ? knownRows() : knownRows().slice(0, interruptionAt),
+          deliveredServerInterrupt,
+          "stream-split-at-delivered-interruption",
         );
-        const before = at < 0 ? null : knownRows().slice(0, at);
-        if (before && isOverlayDurable(overlay, before)) {
-          const row = knownRows()[at];
-          splitLiveOverlay(before, [row.clientId ?? row.messageId ?? "?"], "stream-split-at-foreign-interruption");
+      } else {
+        const overlay = liveOverlay();
+        if (!isOverlayEmpty(overlay)) {
+          const ownIdleIds = new Set(optimisticSendsRef.current.map((pending) => pending.id));
+          const at = findForeignInterruption(
+            knownRows(),
+            messages,
+            (clientId) => ownIdleIds.has(clientId) || clientId === activeRunId,
+          );
+          const before = at < 0 ? null : knownRows().slice(0, at);
+          if (before && isOverlayDurable(overlay, before)) {
+            const row = knownRows()[at];
+            splitLiveOverlay(
+              before,
+              [row.clientId ?? row.messageId ?? "?"],
+              "stream-split-at-foreign-interruption",
+            );
+          }
         }
       }
     }
 
     if (clientIds.size === 0 && hiddenInputKinds.size === 0) return;
-    const isAcknowledged = (pending: PendingQueueItem) => {
-      if (clientIds.has(
-        isPendingSend(pending) ? pending.serverAttemptId ?? pending.id : pending.id,
-      )) return true;
-      if (!isPendingSend(pending)) return false;
+    const isAcknowledged = (pending: OptimisticIdleSend) => {
+      if (clientIds.has(pending.id)) return true;
       const hiddenInputKind = classifyHiddenSyntheticInput(pending.text);
       return hiddenInputKind ? hiddenInputKinds.has(hiddenInputKind) : false;
     };
-    const acknowledged = pendingSendsRef.current
+    const acknowledged = optimisticSendsRef.current
       .filter(isAcknowledged)
       .map((pending) => pending.id);
     if (acknowledged.length === 0) return;
 
-    const activeRunGeneration = streamGenRef.current;
-    // A send the page did not tag as a steer (a shared chat's session-input
-    // send, or one whose tag a retry cleared) can still land inside the running
-    // turn. It splits the overlay too, but only an overlay the transcript
-    // already shows in full, so nothing live is lost (T-50c00f0f7f3d).
-    let untaggedSplitAllowed: boolean | undefined;
-    const untaggedMayInterrupt = (pending: PendingSend) => {
-      if (!isRunningRef.current || activeRunId === (pending.serverAttemptId ?? pending.id)) return false;
-      if (untaggedSplitAllowed === undefined) {
-        const overlay = liveOverlay();
-        untaggedSplitAllowed = !isOverlayEmpty(overlay) && isOverlayDurable(overlay, knownRows());
-      }
-      return untaggedSplitAllowed;
-    };
-    const deliveredInterrupts = pendingSendsRef.current
-      .filter((pending) =>
-        isPendingSend(pending) &&
-        isAcknowledged(pending) &&
-        (
-          pending.steerTargetRunId
-            ? pending.steerTargetRunId === activeRunId
-            : pending.steerTargetGeneration != null
-              ? activeRunId == null &&
-                isRunningRef.current &&
-                pending.steerTargetGeneration === activeRunGeneration
-              : untaggedMayInterrupt(pending)
-        ),
-      )
-      .map((pending) => pending.id);
-    if (deliveredInterrupts.length > 0) {
-      const interruptIds = new Set(pendingSendsRef.current.flatMap((pending) =>
-        isPendingSend(pending) && deliveredInterrupts.includes(pending.id)
-          ? [pending.serverAttemptId ?? pending.id]
-          : []));
-      const interruptionAt = knownRows().findIndex((row) => {
-        const clientId = durableEchoClientId(row);
-        return clientId != null && interruptIds.has(clientId);
-      });
-      splitLiveOverlay(
-        interruptionAt < 0 ? knownRows() : knownRows().slice(0, interruptionAt),
-        deliveredInterrupts,
-        "stream-split-at-delivered-interruption",
-      );
-    }
-
-    deleteLocalVoiceJobs(pendingSendsRef.current.filter(isAcknowledged));
-    syncPendingSends(
-      pendingSendsRef.current.filter((pending) => !isAcknowledged(pending)),
+    syncOptimisticSends(
+      optimisticSendsRef.current.filter((pending) => !isAcknowledged(pending)),
     );
     chatDebug.log(
       "ui",
@@ -3649,102 +3099,7 @@ export function useChatSync(
       },
       acknowledged.join(","),
     );
-    queueMicrotask(() => {
-      void pumpSendQueueRef.current?.();
-    });
-  }, [parkFailedServerDeliveries, resetStreamState, syncPendingSends]);
-
-  const parkOrphanedDeliveriesAfterRestart = useCallback((
-    key: string,
-    oldBootDeliveryIds: ReadonlySet<string>,
-  ) => {
-    const parkedIds: string[] = [];
-    const next = pendingSendsRef.current.map((pending) => {
-      if (
-        pending.sessionKey !== key ||
-        !oldBootDeliveryIds.has(pending.id) ||
-        !isPendingSend(pending) ||
-        pending.serverDeliveryId != null ||
-        !isPendingSendInFlight(pending)
-      ) {
-        return pending;
-      }
-      parkedIds.push(pending.id);
-      return {
-        ...pending,
-        status: undefined,
-        previewPlacement: undefined,
-        previewAfterSeq: undefined,
-        previewAfterMessageId: undefined,
-        previewStartsTimeline: undefined,
-        previewAnchorPending: undefined,
-        steerTargetRunId: undefined,
-        steerTargetGeneration: undefined,
-        deliveryIssue: RESTARTED_DELIVERY_NOTICE,
-      };
-    });
-    if (parkedIds.length === 0) return false;
-
-    // The old process can no longer own these attempts. Keep the browser copy
-    // durable and paused so the user can explicitly retry or remove it. A late
-    // positive-sequence transcript row still wins and retires the same ID.
-    const pauseReason = setQueuePaused("needs-person");
-    persistQueueBeforeTransport(key, next, pauseReason, editingQueuedIdRef.current);
-    syncPendingSends(next);
-    chatDebug.log(
-      "ui",
-      "delivery-parked-after-gateway-restart",
-      { sessionKey: key, data: { clientIds: parkedIds } },
-      parkedIds.join(","),
-    );
-    return true;
-  }, [setQueuePaused, syncPendingSends]);
-
-  const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown, issue?: string) => {
-    // A permanent rejection (e.g. the runtime's "unknown agent id") stays on
-    // the row: a toast alone leaves "Message not sent. Kept in queue." with an
-    // endlessly failing retry and no visible reason (#477).
-    const permanentIssue = issue ?? permanentSendRejectionIssue(error);
-    // No answer at all (a dropped connection, a timeout) is passing: hold the
-    // queue briefly and let it resume by itself. Pausing on it for good is
-    // what left two queued messages unsent until someone pressed Resume.
-    const transient = !permanentIssue && error instanceof GatewayRequestError;
-    const foreign = pending.sessionKey !== sessionKeyRef.current;
-    const retriesSpent = transient && !foreign && !recordTransientFailure(pending.id);
-    const deliveryIssue = permanentIssue
-      ?? (retriesSpent ? SEND_RETRY_EXHAUSTED_ISSUE : transient ? noticeKeptInTransport(pending) : undefined);
-    const restored = {
-      ...pending,
-      status: undefined,
-      previewPlacement: undefined,
-      previewAfterSeq: undefined,
-      previewAfterMessageId: undefined,
-      previewStartsTimeline: undefined,
-      previewAnchorPending: undefined,
-      steerTargetRunId: undefined,
-      steerTargetGeneration: undefined,
-      deliveryIssue,
-    };
-    if (foreign) {
-      // The person has moved to another chat. Hold this one in its own chat's
-      // queue, never in the chat on screen.
-      if (pendingSendsRef.current.some((candidate) => candidate.id === pending.id)) {
-        syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
-      }
-      rehomePendingToOrigin(restored, { pauseReason: transient ? "transient" : "needs-person" });
-      return;
-    }
-    if (!transient || retriesSpent) setQueuePaused("needs-person");
-    syncPendingSends([
-      restored,
-      ...pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
-    ]);
-    // A passing hold says so in the queue header (Reconnecting); a toast
-    // there would announce a failure that mends itself.
-    if (!transient || retriesSpent) {
-      toast.error(deliveryIssue ?? recoverableSendToast(error));
-    }
-  }, [recordTransientFailure, setQueuePaused, syncPendingSends]);
+  }, [resetStreamState, syncOptimisticSends]);
 
   const settleTimelinePreviewAnchors = useCallback((
     snapshotMessages: RawChatMessage[],
@@ -3752,14 +3107,8 @@ export function useChatSync(
   ) => {
     const predecessor = snapshotMessages.at(-1);
     let changed = false;
-    const next = pendingSendsRef.current.map((pending) => {
-      if (
-        !isPendingSend(pending) ||
-        pending.previewPlacement !== "timeline" ||
-        !pending.previewAnchorPending
-      ) {
-        return pending;
-      }
+    const next = optimisticSendsRef.current.map((pending) => {
+      if (!pending.previewAnchorPending) return pending;
       changed = true;
       return {
         ...pending,
@@ -3769,8 +3118,8 @@ export function useChatSync(
         previewAnchorPending: undefined,
       };
     });
-    if (changed) syncPendingSends(next);
-  }, [syncPendingSends]);
+    if (changed) syncOptimisticSends(next);
+  }, [syncOptimisticSends]);
 
   const setEditingQueuedId = useCallback((next: string | null) => {
     editingQueuedIdRef.current = next;
@@ -3859,9 +3208,6 @@ export function useChatSync(
         setIsRunning(false);
         setStreamingMessage(null);
         resetStreamState();
-        queueMicrotask(() => {
-          void pumpSendQueueRef.current?.();
-        });
       }
     }, timeoutMs);
 
@@ -3893,12 +3239,6 @@ export function useChatSync(
     setIsRunning(false);
     setStreamingMessage(null);
     resetStreamState();
-
-    if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
-    queuePumpTimerRef.current = setTimeout(() => {
-      queuePumpTimerRef.current = null;
-      void pumpSendQueueRef.current?.();
-    }, QUEUE_NEXT_SEND_DELAY_MS);
   }, [clearAutoContinuationPending, resetStreamState, setIsRunning]);
 
   const applySessionActivitySnapshot = useCallback((
@@ -3930,7 +3270,6 @@ export function useChatSync(
       clearAutoContinuationPending(`activity-${activity.state}`, key);
       queuedSendGraceUntilRef.current = 0;
       if (activity.activeRunId) {
-        bindUnnamedSteerTargetsToRun(activity.activeRunId);
         activeRunIdRef.current = activity.activeRunId;
       }
       // No run tracked: this is a run of its own, and any overlay still up
@@ -3982,7 +3321,6 @@ export function useChatSync(
 
     return false;
   }, [
-    bindUnnamedSteerTargetsToRun,
     clearAutoContinuationPending,
     clearRuntimeState,
     getActiveAutoContinuationPending,
@@ -3998,7 +3336,6 @@ export function useChatSync(
     return () => {
       isMountedRef.current = false;
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
       if (autoContinuationTimerRef.current) clearTimeout(autoContinuationTimerRef.current);
       if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
       scheduledMutationSyncRef.current = null;
@@ -4043,55 +3380,14 @@ export function useChatSync(
   }, [clearAutoContinuationPending, sessionKey, setReplyStuck]);
 
   useEffect(() => {
-    sendBusyRef.current = false;
-    setQueuePaused(null);
-    if (!sessionKey) {
-      syncPendingSends([]);
-      setEditingQueuedId(null);
-      restoreNeedsPumpRef.current = false;
-      queuedSendGraceUntilRef.current = 0;
-      if (queuePumpTimerRef.current) {
-        clearTimeout(queuePumpTimerRef.current);
-        queuePumpTimerRef.current = null;
-      }
-      return;
-    }
-    pruneStoredQueueStates();
-    const restored = readStoredQueueState(sessionKey);
-    // Restored rows never carry a "delivering" status (it isn't persisted), so
-    // a row that was mid-send at reload comes back as a plain queued row and
-    // re-sends -- idempotency-deduped, so exactly-once rather than lost.
-    const restoredPending =
-      restored?.pending.map((stored) => deserializePendingQueueItem(stored, sessionKey)) ?? [];
-    const hasSettingsControl = restoredPending.some(
-      (item) => item.kind === "session-settings" && item.sessionKey === sessionKey,
-    );
-    syncPendingSends(hasSettingsControl
-      ? upsertSessionSettingsControl(restoredPending, sessionKey, {}, () => crypto.randomUUID())
-      : restoredPending);
-    const restoredPause = restored?.paused && restored.pauseReason !== "transient"
-      ? restored.pauseReason ?? "needs-person"
-      : null;
-    if (restoredPause) setQueuePaused(restoredPause);
-    // Restore editing state -- composer text is now persisted in localStorage
-    // so the user can continue editing after a reload.
-    setEditingQueuedId(restored?.editingId ?? null);
-    restoreNeedsPumpRef.current = Boolean(restoredPending.length > 0 && !restoredPause);
-  }, [sessionKey, setQueuePaused, setEditingQueuedId, syncPendingSends]);
-
-  useEffect(() => {
-    if (!sessionKey) return;
-    // Transitional-render guard (#119): when the session key prop changes,
-    // this effect can fire with the PREVIOUS session's pendingSends state
-    // (the restore effect's setState lands next render). Writing those under
-    // the new key both poisoned the new session's stored queue with foreign
-    // messages (the wrong-conversation delivery on the next restore+pump) and
-    // could clobber the new session's own stored queue. Persist only when
-    // every item belongs to this session; foreign items are already durable
-    // under their origin key from the persist runs while it was active.
-    if (pendingSends !== pendingSendsRef.current || pendingSends.some((pending) => pending.sessionKey !== sessionKey)) return;
-    writeStoredQueueState(sessionKey, pendingSends, queuePauseReason, editingQueuedId);
-  }, [sessionKey, pendingSends, queuePauseReason, editingQueuedId]);
+    clearLegacyBrowserChatQueues();
+    syncOptimisticSends([]);
+    const empty = emptyQueueSnapshot(sessionKey ?? "");
+    composerQueueRef.current = empty;
+    setComposerQueue(empty);
+    setEditingQueuedId(null);
+    queuedSendGraceUntilRef.current = 0;
+  }, [sessionKey, setEditingQueuedId, syncOptimisticSends]);
 
   // -------------------------------------------------------------------------
   // Tier 2: Cursor-based transcript convergence
@@ -4291,6 +3587,9 @@ export function useChatSync(
           maxTranscriptSeqAcross(fetchedMsgs),
         ),
       );
+      if (result.composerQueue) {
+        applyServerQueueSnapshot(result.composerQueue);
+      }
       acknowledgePendingSendsFromMessages(msgs, "full-sync");
 
       // Clear force flag if set (e.g. after seeding from SessionContext).
@@ -4514,11 +3813,6 @@ export function useChatSync(
           setIsRunning(false);
           setStreamingMessage(null);
           resetStreamState();
-          if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
-          queuePumpTimerRef.current = setTimeout(() => {
-            queuePumpTimerRef.current = null;
-            void pumpSendQueueRef.current?.();
-          }, QUEUE_NEXT_SEND_DELAY_MS);
         }
       }
 
@@ -4536,6 +3830,7 @@ export function useChatSync(
     }
   }, [
     acknowledgePendingSendsFromMessages,
+    applyServerQueueSnapshot,
     gateway,
     isSessionMarkedNotFound,
     markSessionNotFound,
@@ -4761,176 +4056,24 @@ export function useChatSync(
     [requestTranscriptSync],
   );
 
-  const scheduleIdleDeliveryCheck = useChatQueueReconcile({
-    sessionKey,
-    gateway,
-    readIdleAttempt: () => {
-      if (
-        !isMountedRef.current || sessionKeyRef.current !== sessionKey ||
-        isRunningRef.current || getActiveAutoContinuationPending() ||
-        queuePauseReasonRef.current || gateway.status !== "connected"
-      ) return undefined;
-      const pending = pendingSendsRef.current.find((item) =>
-        item.sessionKey === sessionKey && isPendingSendInFlight(item),
-      );
-      if (!pending || !isPendingSend(pending) || pending.serverDeliveryId || pending.inFlightAt === undefined) {
-        return undefined;
-      }
-      return {
-        id: pending.id,
-        runId: pending.serverAttemptId ?? pending.id,
-        startedAt: pending.inFlightAt,
-        idleGeneration: streamGenRef.current,
-      };
-    },
-    syncTranscript: () => syncTranscriptDelta("idle-delivery-check"),
-    // Never drop the row. A finished attempt with no row goes back in the queue
-    // and is sent once more; an attempt the gateway cannot account for, or a
-    // second finished one, waits for the person. Either way it takes a fresh
-    // attempt ID, because the gateway would answer the old one from its
-    // idempotency cache without delivering anything.
-    recover: (id, status) => {
-      const current = pendingSendsRef.current.find((pending) => pending.id === id);
-      if (!current || !isPendingSend(current) || current.sessionKey !== sessionKey) return;
-      const retry = status === "terminal" && current.deliveryIssue !== DELIVERY_RETRY_ISSUE;
-      chatDebug.log(
-        "ui",
-        retry ? "delivery-unconfirmed-resend" : "delivery-unconfirmed-parked",
-        { sessionKey: current.sessionKey, runId: current.serverAttemptId ?? current.id, data: { clientId: id, status } },
-        status,
-      );
-      syncPendingSends(pendingSendsRef.current.map((pending) =>
-        pending === current
-          ? {
-              ...current,
-              status: undefined,
-              inFlightAt: undefined,
-              previewPlacement: undefined,
-              previewAfterSeq: undefined,
-              previewAfterMessageId: undefined,
-              previewStartsTimeline: undefined,
-              previewAnchorPending: undefined,
-              steerTargetRunId: undefined,
-              steerTargetGeneration: undefined,
-              agentRead: undefined,
-              serverAttemptId: crypto.randomUUID(),
-              deliveryIssue: retry ? DELIVERY_RETRY_ISSUE : UNCONFIRMED_DELIVERY_ISSUE,
-            }
-          : pending,
-      ));
-      if (!retry) setQueuePaused("needs-person");
-    },
-    pump: () => void pumpSendQueueRef.current?.(),
-  });
-
-  const reconcileServerDeliveries = useCallback(async (
-    reason: string,
-    transcriptAlreadySynced = false,
-  ) => {
+  const refreshServerQueue = useCallback(async (reason: string) => {
     const key = sessionKeyRef.current;
     if (!key || isSessionMarkedNotFound(key) || gateway.status !== "connected") return;
-    if (deliveryStatusReconcileInFlightRef.current?.sessionKey === key) {
-      await deliveryStatusReconcileInFlightRef.current.promise;
-      return;
-    }
-    const candidates = pendingSendsRef.current.flatMap((pending) => {
-      if (
-        !isPendingSend(pending)
-        || pending.sessionKey !== key
-        || !pending.serverDeliveryId
-      ) return [];
-      return [{
-        id: pending.id,
-        attemptId: pending.serverAttemptId ?? pending.id,
-        deliveryId: pending.serverDeliveryId,
-      }];
-    });
-    if (candidates.length === 0) return;
-
-    const reconciliation = (async () => {
-      const settled = await Promise.allSettled(candidates.map(async (candidate) => {
-        const response = await gateway.request("chat.deliveryStatus", {
-          sessionKey: key,
-          idempotencyKey: candidate.attemptId,
-        });
-        if (!response.ok) return null;
-        const payload = response.payload as DurableDeliveryStatusPayload | undefined;
-        if (
-          !payload
-          || !["queued", "processing", "processed", "dropped", "missing"]
-            .includes(payload.status)
-        ) return null;
-        return { candidate, payload };
-      }));
-      if (!isMountedRef.current || sessionKeyRef.current !== key) return;
-      const results = settled.flatMap((entry) =>
-        entry.status === "fulfilled" && entry.value ? [entry.value] : []
-      );
-      if (results.length === 0) return;
-
-      if (
-        !transcriptAlreadySynced
-        && results.some(({ payload }) => payload.status === "processed" || payload.status === "missing")
-      ) {
-        await syncTranscriptDelta(`voice-delivery-${reason}`);
-      }
-      if (!isMountedRef.current || sessionKeyRef.current !== key) return;
-
-      const stillOwnsAttempt = (id: string, attemptId: string, deliveryId: string) => {
-        const current = pendingSendsRef.current.find((pending) => pending.id === id);
-        return Boolean(
-          current
-          && isPendingSend(current)
-          && (current.serverAttemptId ?? current.id) === attemptId
-          && current.serverDeliveryId === deliveryId,
-        );
-      };
-      const droppedIds = new Set<string>();
-      const missingIds = new Set<string>();
-      let receiptChanged = false;
-      const reconciled = pendingSendsRef.current.map((pending) => {
-        if (!isPendingSend(pending)) return pending;
-        const result = results.find(({ candidate }) => candidate.id === pending.id);
-        if (!result || !stillOwnsAttempt(
-          result.candidate.id,
-          result.candidate.attemptId,
-          result.candidate.deliveryId,
-        )) return pending;
-        if (result.payload.status === "dropped") {
-          droppedIds.add(pending.id);
-          return pending;
-        }
-        if (result.payload.status === "missing") {
-          missingIds.add(pending.id);
-          return pending;
-        }
-        if (
-          (result.payload.status === "queued" || result.payload.status === "processing")
-          && result.payload.deliveryId
-          && result.payload.deliveryId !== pending.serverDeliveryId
-        ) {
-          receiptChanged = true;
-          return { ...pending, serverDeliveryId: result.payload.deliveryId };
-        }
-        return pending;
-      });
-      if (receiptChanged) {
-        persistQueueBeforeTransport(key, reconciled, queuePauseReasonRef.current, editingQueuedIdRef.current);
-        syncPendingSends(reconciled);
-      }
-      parkFailedServerDeliveries(droppedIds, "dropped");
-      parkFailedServerDeliveries(missingIds, "missing");
-    })();
-    const inFlight = { sessionKey: key, promise: reconciliation };
-    deliveryStatusReconcileInFlightRef.current = inFlight;
     try {
-      await reconciliation;
-    } finally {
-      if (deliveryStatusReconcileInFlightRef.current === inFlight) {
-        deliveryStatusReconcileInFlightRef.current = null;
+      const res = await gateway.request("chat.queue.list", { sessionKey: key });
+      if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
+      const snapshot = normalizeQueueSnapshot(res.payload, key);
+      if (snapshot) {
+        applyServerQueueSnapshot(snapshot);
+        chatDebug.log("state", "server-queue-refreshed", {
+          sessionKey: key,
+          data: { reason, revision: snapshot.revision, count: snapshot.items.length, paused: snapshot.paused },
+        }, `${snapshot.items.length} queued (rev=${snapshot.revision})`);
       }
+    } catch {
+      // Best-effort refresh; next open, reconnect or push reconciles.
     }
-  }, [gateway, isSessionMarkedNotFound, parkFailedServerDeliveries, queuePauseReasonRef, syncPendingSends, syncTranscriptDelta]);
+  }, [applyServerQueueSnapshot, gateway, isSessionMarkedNotFound]);
 
   const ensureTargetedMessageSubscription = useCallback(async (key: string) => {
     let supported = false;
@@ -5068,9 +4211,7 @@ export function useChatSync(
   const heartbeat = useCallback(async () => {
     if (isSessionMarkedNotFound(sessionKeyRef.current)) return;
     await syncTranscriptDelta("heartbeat");
-    if (isSessionMarkedNotFound(sessionKeyRef.current)) return;
-    await reconcileServerDeliveries("heartbeat", true);
-  }, [isSessionMarkedNotFound, reconcileServerDeliveries, syncTranscriptDelta]);
+  }, [isSessionMarkedNotFound, syncTranscriptDelta]);
 
   const schedulePoll = useCallback(() => {
     if (pollTimerRef.current) {
@@ -5115,6 +4256,7 @@ export function useChatSync(
     void (async () => {
       let openedAtomically = false;
       let pendingSnapshot = false;
+      let hydratedComposerQueue = false;
       if (
         earlyOpen ||
         gateway.features?.methods.includes("sessions.messages.open") === true
@@ -5124,6 +4266,7 @@ export function useChatSync(
           const result = await fetchOpenedHistory(gateway, key, earlyOpen);
           atomicSnapshotReceived = true;
           pendingSnapshot = result.sessionPending === true;
+          hydratedComposerQueue = Boolean(result.composerQueue);
           return result;
         });
         if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
@@ -5149,8 +4292,8 @@ export function useChatSync(
         }
       }
       if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
-      if (!isSessionMarkedNotFound(key)) {
-        await reconcileServerDeliveries("initial-load", true);
+      if (!hydratedComposerQueue && !isSessionMarkedNotFound(key)) {
+        await refreshServerQueue("initial-load");
       }
       if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
       setInitialHistoryState((previous) => (
@@ -5161,13 +4304,6 @@ export function useChatSync(
       setIsLoadingHistory(false);
       if (!isSessionMarkedNotFound(key)) {
         schedulePoll();
-      }
-      if (restoreNeedsPumpRef.current) {
-        restoreNeedsPumpRef.current = false;
-        queueMicrotask(() => {
-          if (sessionKeyRef.current !== key) return;
-          void pumpSendQueueRef.current?.();
-        });
       }
 
       // The open answered "no readable transcript yet": a brand-new chat
@@ -5203,7 +4339,7 @@ export function useChatSync(
     ensureTargetedMessageSubscription,
     gateway,
     isSessionMarkedNotFound,
-    reconcileServerDeliveries,
+    refreshServerQueue,
     syncTranscriptDelta,
   ]);
 
@@ -5255,14 +4391,14 @@ export function useChatSync(
         if (!key || isSessionMarkedNotFound(key)) return;
         void reconcileSessionActivity("visibility-return", true).then(async () => {
           if (isSessionMarkedNotFound(key)) return;
-          await reconcileServerDeliveries("visibility-return");
+          await refreshServerQueue("visibility-return");
           if (isMountedRef.current && sessionKeyRef.current === key && !isSessionMarkedNotFound(key)) schedulePoll();
         });
       }
     };
     document.addEventListener("visibilitychange", handler);
     return () => document.removeEventListener("visibilitychange", handler);
-  }, [isSessionMarkedNotFound, reconcileServerDeliveries, reconcileSessionActivity, schedulePoll]);
+  }, [isSessionMarkedNotFound, reconcileSessionActivity, refreshServerQueue, schedulePoll]);
 
   const scheduleMutationReconcile = useCallback((
     delayMs: number,
@@ -5385,36 +4521,17 @@ export function useChatSync(
     }
   }, [isSessionMarkedNotFound, liveCompactionEnded, liveCompactionStarted, scheduleActivityReconcile, scheduleMutationReconcile, setReplyStuck]));
 
-  // Runtime reconnection: repair both the lifecycle snapshot and any transcript
-  // gap. The transcript request is cursor-bounded, not a recent-window replay.
+  // Runtime reconnection: repair the subscription, lifecycle snapshot,
+  // cursor-bounded transcript gap, and authoritative server composer queue.
+  // Because queued messages live in SQLite on the server, a gateway restart
+  // no longer requires client-side parking or resending (T-1214).
   useEffect(() => {
+    setGatewayConnected(gateway.status === "connected");
     const unsub = gateway.onStatus((status) => {
+      setGatewayConnected(status === "connected");
       if (status !== "connected") return;
       const key = sessionKeyRef.current;
-      const previousBootMs = lastGatewayBootMsRef.current;
-      const currentBootMs = gateway.snapshot?.bootedAtMs ?? null;
-      const restartConfirmed =
-        previousBootMs !== null &&
-        currentBootMs !== null &&
-        previousBootMs !== currentBootMs;
-      // Keep the process identity current even while no chat is open. Otherwise
-      // the next ordinary reconnect could mistake an earlier boot change for a
-      // restart of messages that were actually created on the current boot.
-      lastGatewayBootMsRef.current = currentBootMs;
       if (!key || isSessionMarkedNotFound(key)) return;
-      const restartRecoveryEpoch = restartConfirmed
-        ? ++gatewayRestartRecoveryEpochRef.current
-        : gatewayRestartRecoveryEpochRef.current;
-      // Capture ownership before awaiting network reconciliation. Messages
-      // submitted to the new boot during that wait must never be reset with
-      // attempts that belonged to the dead process.
-      const oldBootDeliveryIds = restartConfirmed
-        ? new Set(
-            pendingSendsRef.current
-              .filter((pending) => pending.sessionKey === key && isPendingSendInFlight(pending))
-              .map((pending) => pending.id),
-          )
-        : null;
       void (async () => {
         // Listener registration survives reconnect in the UI process, but
         // the runtime's targeted registry belongs to the new connection.
@@ -5423,21 +4540,9 @@ export function useChatSync(
         if (!isMountedRef.current || sessionKeyRef.current !== key) return;
         await reconcileSessionActivity("gateway-reconnect", true);
         if (!isMountedRef.current || sessionKeyRef.current !== key) return;
-        await reconcileServerDeliveries("gateway-reconnect");
+        await refreshServerQueue("gateway-reconnect");
         if (!isMountedRef.current || sessionKeyRef.current !== key) return;
-        if (
-          oldBootDeliveryIds &&
-          gatewayRestartRecoveryEpochRef.current === restartRecoveryEpoch &&
-          gateway.snapshot?.bootedAtMs === currentBootMs
-        ) {
-          parkOrphanedDeliveriesAfterRestart(key, oldBootDeliveryIds);
-        }
         if (!isSessionMarkedNotFound(key)) schedulePoll();
-        queueMicrotask(() => {
-          if (!isMountedRef.current || sessionKeyRef.current !== key) return;
-          if (queuePauseReasonRef.current === "transient") resumeTransientQueue();
-          else void pumpSendQueueRef.current?.();
-        });
       })();
     });
     return unsub;
@@ -5445,11 +4550,8 @@ export function useChatSync(
     ensureTargetedMessageSubscription,
     gateway,
     isSessionMarkedNotFound,
-    parkOrphanedDeliveriesAfterRestart,
-    queuePauseReasonRef,
-    reconcileServerDeliveries,
     reconcileSessionActivity,
-    resumeTransientQueue,
+    refreshServerQueue,
     schedulePoll,
   ]);
 
@@ -5718,7 +4820,6 @@ export function useChatSync(
         }
         // New run starting on our session -- enter streaming mode
         if (activeRunIdRef.current !== p.runId) {
-          bindUnnamedSteerTargetsToRun(p.runId);
           clearAutoContinuationPending("lifecycle-start", sessionKey);
           // Flush the previous run's streamed text into server messages
           // before starting a new overlay.
@@ -5937,9 +5038,6 @@ export function useChatSync(
           } else {
             setIsRunning(false);
             scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, `lifecycle-${phase}`);
-            queueMicrotask(() => {
-              void pumpSendQueueRef.current?.();
-            });
           }
           // Converge the authoritative tail, then clear the streaming overlay.
           // Guard: if a new run started while we were fetching, don't wipe
@@ -5989,7 +5087,6 @@ export function useChatSync(
   }, [
     sessionKey,
     gateway,
-    bindUnnamedSteerTargetsToRun,
     clearAutoContinuationPending,
     emitStreamingMsg,
     getActiveAutoContinuationPending,
@@ -6016,7 +5113,6 @@ export function useChatSync(
       if (payload.sessionKey !== sessionKey || payload.stream !== "tool") return;
       setReplyStuck(false);
       if (!activeRunIdRef.current) {
-        bindUnnamedSteerTargetsToRun(payload.runId);
         liveToolFramesRef.current.clear();
         activeRunIdRef.current = payload.runId;
         streamGenRef.current += 1;
@@ -6026,7 +5122,6 @@ export function useChatSync(
       ingestLiveToolEvent(payload);
     });
   }, [
-    bindUnnamedSteerTargetsToRun,
     gateway,
     ingestLiveToolEvent,
     sessionKey,
@@ -6450,7 +5545,6 @@ export function useChatSync(
           // Skip if we already cancelled this run
           if (cancelledRunIdsRef.current.has(evt.runId)) return;
 
-          bindUnnamedSteerTargetsToRun(evt.runId);
           clearAutoContinuationPending("session-start", sessionKey);
           resetStreamState();
           activeRunIdRef.current = evt.runId;
@@ -6571,9 +5665,6 @@ export function useChatSync(
           } else {
             setIsRunning(false);
             scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, `session-${evt.phase}`);
-            queueMicrotask(() => {
-              void pumpSendQueueRef.current?.();
-            });
           }
           const gen = streamGenRef.current;
           void syncTranscriptDelta(`sessions-${evt.phase}`).then(() => {
@@ -6592,7 +5683,6 @@ export function useChatSync(
   }, [
     sessionKey,
     gateway,
-    bindUnnamedSteerTargetsToRun,
     clearAutoContinuationPending,
     clearSessionNotFound,
     doFetch,
@@ -6605,6 +5695,18 @@ export function useChatSync(
     setIsRunning,
     syncTranscriptDelta,
   ]);
+
+  // Live server composer queue updates ("chat.queue") installed before the
+  // passive initial-open effect subscribes so cross-device changes never slip
+  // through the open gap (T-1214).
+  useLayoutEffect(() => {
+    if (!sessionKey) return;
+    return gateway.on("chat.queue", (raw: unknown) => {
+      const snapshot = normalizeQueueSnapshot(raw);
+      if (!snapshot || snapshot.sessionKey !== sessionKey) return;
+      applyServerQueueSnapshot(snapshot);
+    });
+  }, [applyServerQueueSnapshot, gateway, sessionKey]);
 
   // -------------------------------------------------------------------------
   // Instant abort teardown -- react to the runtime's "chat" state:"aborted"
@@ -6627,89 +5729,12 @@ export function useChatSync(
           }
         | undefined;
       if (!evt) return;
-      const matchesAttempt = (pending: PendingQueueItem) =>
-        pending.sessionKey === sessionKey && isPendingSend(pending)
-        && (pending.serverAttemptId ?? pending.id) === evt.runId;
-      if (evt.state === "cancelled") {
-        if (evt.sessionKey !== sessionKey || !evt.runId) return;
-        syncPendingSends(
-          pendingSendsRef.current.filter((pending) => !matchesAttempt(pending)),
-        );
-        return;
-      }
-      // The runtime rejected the interrupt but retained the message on its safe
-      // next-turn lane. Keep awaiting the durable row, while replacing the
-      // misleading "Delivering into the current run" label with the real cause.
-      if (evt.state === "queued") {
-        if (evt.sessionKey !== sessionKey || !evt.runId) return;
-        if (!pendingSendsRef.current.some(matchesAttempt)) return;
-        // It stopped the running turn and goes in as its own, at once (T-0133da574a66). Nothing to explain: the row
-        // stays an ordinary delivering one, no longer aimed at the turn it stopped (Frank, 27 Nov 00:19: "cant it
-        // just work like it does elsewhere?").
-        if (evt.reason === "interrupted") {
-          syncPendingSends(
-            pendingSendsRef.current.map((pending) =>
-              matchesAttempt(pending)
-                ? { ...pending, steerTargetRunId: undefined, steerTargetGeneration: undefined, deliveryIssue: undefined }
-                : pending,
-            ),
-          );
-          return;
-        }
-        const deliveryIssue = describeSteerRejection(evt.reason);
-        chatDebug.log(
-          "ui",
-          "steer-queued",
-          { sessionKey, runId: evt.runId, data: { reason: evt.reason ?? "unknown" } },
-          deliveryIssue,
-        );
-        syncPendingSends(
-          pendingSendsRef.current.map((pending) =>
-            matchesAttempt(pending)
-              ? {
-                  ...pending,
-                  steerTargetRunId: undefined,
-                  steerTargetGeneration: undefined,
-                  deliveryIssue,
-                }
-              : pending,
-          ),
-        );
-        return;
-      }
-      // A mid-run steer changed routing state. It is not a durability receipt:
-      // a natural run end can emit this before the queued follow-up is written.
-      // Keep the delivery row until the real transcript record arrives, and
-      // use the state event only to repair a dropped message push.
+      // A mid-run steer routing hint still triggers a bounded delta sync in
+      // case the targeted session.message push was dropped.
       if (evt.state === "steered") {
         if (evt.sessionKey !== sessionKey || !evt.runId) return;
-        if (!pendingSendsRef.current.some(matchesAttempt)) return;
         chatDebug.log("ui", "steer-routed", { sessionKey, runId: evt.runId }, "awaiting durable row");
         void syncTranscriptDelta("steer-drained");
-        return;
-      }
-      // The run was stopped before this steer was delivered. Don't drop the
-      // message: revert its in-flight row back to a normal queued item and hold
-      // the whole queue paused so nothing auto-restarts. The user resumes it
-      // deliberately (Resume button, or by sending again).
-      if (evt.state === "paused") {
-        if (evt.sessionKey !== sessionKey || !evt.runId) return;
-        if (!pendingSendsRef.current.some(matchesAttempt)) return;
-        chatDebug.log("ui", "steer-paused", { sessionKey, runId: evt.runId }, "row reverted, queue paused");
-        syncPendingSends(
-          pendingSendsRef.current.map((p) =>
-            matchesAttempt(p)
-              ? {
-                  ...p,
-                  status: undefined,
-                  steerTargetRunId: undefined,
-                  steerTargetGeneration: undefined,
-                  deliveryIssue: undefined,
-                }
-              : p,
-          ),
-        );
-        setQueuePaused("needs-person");
         return;
       }
       if (evt.state !== "aborted") return;
@@ -6736,9 +5761,6 @@ export function useChatSync(
       setIsRunning(false);
       setStreamingMessage(null);
       resetStreamState();
-      queueMicrotask(() => {
-        void pumpSendQueueRef.current?.();
-      });
 
       // Reconcile with the authoritative transcript (pulls the persisted abort
       // notice / cleaned aborted message). Guard against a newer run starting.
@@ -6753,98 +5775,84 @@ export function useChatSync(
     });
 
     return unsub;
-  }, [sessionKey, gateway, clearAutoContinuationPending, resetStreamState, setIsRunning, setQueuePaused, syncPendingSends, syncTranscriptDelta]);
+  }, [sessionKey, gateway, clearAutoContinuationPending, resetStreamState, setIsRunning, syncTranscriptDelta]);
 
   // A message the runtime will never take as it stands goes back to the person
-  // who wrote it: words to the composer, and a message with files to the paused
-  // queue with the reason on its row, because the composer cannot take files
-  // back.
-  const returnRefusedSendToPerson = useCallback((pending: PendingSend, deliveryIssue: string) => {
-    const visibleText = pending.displayText ?? extractAttachmentManifest(pending.text).text;
-    const recoverable = {
-      ...pending,
-      status: undefined,
-      previewPlacement: undefined,
-      previewAfterSeq: undefined,
-      previewAfterMessageId: undefined,
-      previewStartsTimeline: undefined,
-      previewAnchorPending: undefined,
-      steerTargetRunId: undefined,
-      steerTargetGeneration: undefined,
-      deliveryIssue,
-    } satisfies PendingSend;
-    if (pending.sessionKey !== sessionKeyRef.current) {
-      syncPendingSends(
-        pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
-      );
-      rehomePendingToOrigin(recoverable, { pauseReason: "needs-person" });
-    } else if (pending.attachments?.length) {
-      syncPendingSends([
-        recoverable,
-        ...pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
-      ]);
-      setQueuePaused("needs-person");
-    } else {
-      syncPendingSends(
-        pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id),
-      );
-      onInlineUserTurnRejectedRef.current?.(visibleText);
-    }
-  }, [setQueuePaused, syncPendingSends]);
-
+  // who wrote it: words return to the composer so nothing is lost.
   const handleInlineUserTurnRejection = useCallback((
-    pending: PendingSend,
+    key: string,
+    text: string,
+    displayText: string | undefined,
     response: { error?: unknown; payload?: unknown },
   ): boolean => {
     if (!readInlineUserTurnRejection(response)) return false;
-    returnRefusedSendToPerson(pending, "Inline text is too large. Edit this message before sending it again.");
+    if (sessionKeyRef.current === key) {
+      const visibleText = displayText ?? extractAttachmentManifest(text).text;
+      onInlineUserTurnRejectedRef.current?.(visibleText);
+    }
     void syncTranscriptDelta("inline-user-turn-rejected");
     return true;
-  }, [returnRefusedSendToPerson, syncTranscriptDelta]);
+  }, [syncTranscriptDelta]);
 
   // The owner's door into a chat another instance started is shut when the
-  // chat's agent is sandboxed. The runtime says so in a sentence, before it
-  // queues or writes anything, so there is no row to wait for and no retry that
-  // could help: the words go back to the person and the sentence to the caller.
+  // chat's agent is sandboxed. The runtime says so in a sentence before
+  // queueing or writing anything: return the words to the composer and pass
+  // the sentence to the caller.
   const handleHostedOwnerRefusal = useCallback((
-    pending: PendingSend,
+    key: string,
+    text: string,
+    displayText: string | undefined,
     response: { error?: unknown; payload?: unknown },
   ): boolean => {
     const sentence = readHostedOwnerRefusal(response);
     if (!sentence) return false;
-    returnRefusedSendToPerson(pending, sentence);
-    onHostedOwnerRefusedRef.current?.({ sessionKey: pending.sessionKey, sentence });
+    if (sessionKeyRef.current === key) {
+      const visibleText = displayText ?? extractAttachmentManifest(text).text;
+      onInlineUserTurnRejectedRef.current?.(visibleText);
+    }
+    onHostedOwnerRefusedRef.current?.({ sessionKey: key, sentence });
     return true;
-  }, [returnRefusedSendToPerson]);
+  }, []);
+
+  const dropOptimisticSend = useCallback((id: string) => {
+    if (!optimisticSendsRef.current.some((candidate) => candidate.id === id)) return;
+    syncOptimisticSends(optimisticSendsRef.current.filter((candidate) => candidate.id !== id));
+  }, [syncOptimisticSends]);
+
+  const handleDuplicateMessageId = useCallback((id: string, localVoiceJobIds: readonly string[]) => {
+    dropOptimisticSend(id);
+    deleteLocalVoiceJobIds(localVoiceJobIds);
+    chatDebug.log("ui", "send-duplicate-already-delivered", {
+      sessionKey: sessionKeyRef.current ?? undefined,
+      runId: id,
+    }, "Server refused duplicate message id; treating as already delivered");
+    void syncTranscriptDelta("duplicate-message-id");
+  }, [dropOptimisticSend, syncTranscriptDelta]);
 
   // Slash commands have no command layer on the `agent` runtime method, so we
-  // route them through `chat.send`: it intercepts the command server-side and
-  // keeps the stored body raw (no injected timestamp). There is no streaming
-  // agent run for an intercepted command, so we send, then refresh history to
-  // surface the result and clear the running state.
-  const sendSlashCommand = useCallback(async (pending: PendingSend): Promise<void> => {
-    // Origin-bound (#119). Callers (performSendMessageNow / sendNowFromQueue)
-    // only reach here when the origin IS the active session, so the local UI
-    // side-effects below still target the right view.
-    const key = pending.sessionKey;
-    if (!key) return;
-    const attachments = pending.attachments
+  // route idle commands through `chat.send`: it intercepts the command
+  // server-side and keeps the stored body raw (no injected timestamp).
+  const sendSlashCommand = useCallback(async (params: {
+    id: string;
+    sessionKey: string;
+    text: string;
+    displayText?: string;
+    attachments?: RpcAttachment[];
+    uiResponse?: UiResponseEnvelope;
+    localVoiceJobIds: readonly string[];
+  }): Promise<void> => {
+    const { id, sessionKey: key, text, displayText, uiResponse, localVoiceJobIds } = params;
+    const attachments = params.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
       .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
 
-    // Ordinary commands use a local running line. `/compact` is deliberately
-    // excluded: its indicator is the durable typed transcript entry emitted by
-    // the runtime, never a browser-only streaming sentinel.
-    const commandName = pending.text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-    const isCompactCommand = isCompactionRequestText(pending.text);
+    const commandName = text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    const isCompactCommand = isCompactionRequestText(text);
     setStreamingMessage(
       commandName === "/compact"
         ? null
         : buildStreamingMessage(`Running \`${commandName}\`…`, []),
     );
-    // The compaction's card stands in from here, in its first stage, until the runtime announces the episode and
-    // its entries land (hooks/useLiveCompaction.ts): a run that only compacts writes them after its call, about
-    // twenty seconds on. The send is no running reply meanwhile, so none is made for it.
     let compactOutcome: "final" | "error" | "timeout" = "error";
     if (isCompactCommand) {
       compactSendInFlightRef.current = true;
@@ -6854,31 +5862,40 @@ export function useChatSync(
     try {
       const res = await gateway.request("chat.send", {
         sessionKey: key,
-        message: pending.text,
-        idempotencyKey: pending.serverAttemptId ?? pending.id,
+        message: text,
+        idempotencyKey: id,
         ...(attachments?.length ? { attachments } : {}),
-        ...(pending.uiResponse ? { uiResponse: pending.uiResponse } : {}),
+        ...(uiResponse ? { uiResponse } : {}),
       });
-      // The answer is back, so the run is known: from here the compaction is told by its run id, not by any run.
       if (isCompactCommand) compactSendInFlightRef.current = false;
       if (!res.ok) {
-        if (handleInlineUserTurnRejection(pending, res)) {
+        if (isDuplicateMessageIdError(res.error)) {
+          handleDuplicateMessageId(id, localVoiceJobIds);
           return;
         }
-        if (!responseHasPersistedChatFailure(res)) {
-          restoreUnpersistedSend(pending, res.error);
+        if (responseHasPersistedChatFailure(res)) {
+          void syncTranscriptDelta("slash-command-rejected");
+          return;
         }
+        dropOptimisticSend(id);
+        if (handleInlineUserTurnRejection(key, text, displayText, res)) {
+          return;
+        }
+        const message = permanentSendRejectionIssue(res.error) ?? recoverableSendToast(res.error);
+        toast.error(message);
+        throw new SendPreAcceptError(message, res.error);
+      }
+      deleteLocalVoiceJobIds(localVoiceJobIds);
+      const runId = (res.payload as { runId?: string } | undefined)?.runId;
+      if (!runId && isStopCommandAnswer(res.payload)) {
+        dropOptimisticSend(id);
         return;
       }
-      // chat.send acks immediately and runs the command (e.g. compaction)
-      // asynchronously. Keep the running indicator on and wait for the
-      // command's completion -- the runtime's "chat" final event for this
-      // runId -- before refreshing, so the result (divider + reply) lands and
-      // the optimistic turn reconciles instead of being dropped mid-flight.
-      const runId = (res.payload as { runId?: string } | undefined)?.runId;
       if (!runId) {
-        restoreUnpersistedSend(pending, "invalid response: no runId");
-        return;
+        dropOptimisticSend(id);
+        const message = recoverableSendToast("invalid response: no runId");
+        toast.error(message);
+        throw new SendPreAcceptError(message);
       }
       if (isCompactCommand) compactRunIdRef.current = runId;
       compactOutcome = await new Promise<"final" | "error" | "timeout">((resolve) => {
@@ -6902,7 +5919,15 @@ export function useChatSync(
         const timer = setTimeout(() => settle("timeout"), 120_000);
       });
     } catch (err) {
-      restoreUnpersistedSend(pending, err);
+      if (err instanceof SendPreAcceptError) throw err;
+      if (isDuplicateMessageIdError(err)) {
+        handleDuplicateMessageId(id, localVoiceJobIds);
+        return;
+      }
+      dropOptimisticSend(id);
+      const message = permanentSendRejectionIssue(err) ?? recoverableSendToast(err);
+      toast.error(message);
+      throw new SendPreAcceptError(message, err);
     } finally {
       setStreamingMessage(null);
       resetStreamState();
@@ -6912,8 +5937,6 @@ export function useChatSync(
       if (isCompactCommand) {
         compactSendInFlightRef.current = false;
         compactRunIdRef.current = null;
-        // The card hands over to its entries once they are read, so it is not let go before them: a compaction that
-        // made none (a skip, a refusal) is what is left for the send to end.
         void Promise.resolve(synced).then(
           () => liveCompactionSettle(compactOutcome),
           () => liveCompactionSettle(compactOutcome),
@@ -6921,25 +5944,40 @@ export function useChatSync(
       }
     }
   }, [
+    dropOptimisticSend,
     gateway,
+    handleDuplicateMessageId,
     handleInlineUserTurnRejection,
     liveCompactionBegin,
     liveCompactionSettle,
     resetStreamState,
-    restoreUnpersistedSend,
     setIsRunning,
     syncTranscriptDelta,
   ]);
 
-  const prepareVoiceMediaPending = useCallback(async (
-    pending: PendingSend,
-  ): Promise<PendingSend | null> => {
-    const localAttachments = pending.attachments?.filter(
+  /**
+   * Upload any local IndexedDB voice jobs to the agent workspace before handing
+   * the message to the server. Returns the job IDs to delete ONLY after the
+   * server accepts the send or enqueue so a pre-accept failure keeps the
+   * recording recoverable in IndexedDB.
+   */
+  const prepareVoiceMediaAttachments = useCallback(async (
+    key: string,
+    text: string,
+    attachments: RpcAttachment[] | undefined,
+  ): Promise<{
+    text: string;
+    attachments: RpcAttachment[] | undefined;
+    localVoiceJobIds: string[];
+  }> => {
+    const localAttachments = attachments?.filter(
       (attachment) => attachment.origin === "voice-recorder" && attachment.localVoiceJobId,
     ) ?? [];
-    if (localAttachments.length === 0) return pending;
+    if (localAttachments.length === 0) {
+      return { text, attachments, localVoiceJobIds: [] };
+    }
     if (!options?.agentId) {
-      throw new Error("This voice note has no destination agent yet. It is still saved in Delivery.");
+      throw new Error("This voice note has no destination agent yet. It is still saved in the recorder.");
     }
 
     const store = getVoiceMediaStore();
@@ -6947,7 +5985,7 @@ export function useChatSync(
     const completedJobIds: string[] = [];
     const preparedAttachments: RpcAttachment[] = [];
 
-    for (const attachment of pending.attachments ?? []) {
+    for (const attachment of attachments ?? []) {
       const jobId = attachment.localVoiceJobId;
       if (!jobId || attachment.origin !== "voice-recorder") {
         preparedAttachments.push(attachment);
@@ -6963,7 +6001,7 @@ export function useChatSync(
         }
         throw new Error("This saved voice note could not be opened. It has not been sent.");
       }
-      if (job.sessionKey !== pending.sessionKey) {
+      if (job.sessionKey !== key) {
         throw new Error(
           "This saved voice note belongs to another chat. It remains saved there and was not sent.",
         );
@@ -7021,45 +6059,15 @@ export function useChatSync(
       completedJobIds.push(jobId);
     }
 
-    // Every uploaded attachment, not just the recording (#536). The rule and
-    // the reason live with appendAttachmentManifest, which consumes this.
     const manifestRefs = buildAttachmentManifestRefs(preparedAttachments);
-    const baseText = extractAttachmentManifest(pending.text).text;
-    const prepared: PendingSend = {
-      ...pending,
-      // The strip above is deliberate and stays: prepareVoiceMediaPending is
-      // re-entrant (the send path and the retry sweep both call it), so
-      // rebuilding from a stripped base is what stops manifests accumulating.
-      // Widening the refs makes that rebuild lossless instead of lossy.
+    const baseText = extractAttachmentManifest(text).text;
+    return {
       text: appendAttachmentManifest(baseText, manifestRefs),
       attachments: preparedAttachments,
+      localVoiceJobIds: completedJobIds,
     };
-    const current = pendingSendsRef.current.find((candidate) => candidate.id === pending.id);
-    if (!current || !isPendingSend(current)) return null;
-    const next = pendingSendsRef.current.map((candidate) =>
-      candidate.id === pending.id
-        ? { ...current, text: prepared.text, attachments: prepared.attachments }
-        : candidate,
-    );
-    if (!persistQueueBeforeTransport(
-      pending.sessionKey,
-      next,
-      queuePauseReasonRef.current,
-      editingQueuedIdRef.current,
-    )) {
-      throw new Error("browser outbox unavailable");
-    }
-    syncPendingSends(next);
-    await Promise.allSettled(completedJobIds.map((jobId) => store.deleteJob(jobId)));
-    return next.find((candidate): candidate is PendingSend =>
-      candidate.id === pending.id && isPendingSend(candidate),
-    ) ?? null;
-  }, [gateway, options?.agentId, syncPendingSends]);
+  }, [gateway, options?.agentId]);
 
-  // The reply window as the runtime holds it now. A send opens it, and the
-  // window is what says this chat is waiting, so it is read back rather than
-  // the runtime's day restated here. A failed read costs nothing: the next open
-  // or full sync carries it.
   const refreshA2aReplyWindow = useCallback(async (key: string) => {
     try {
       const res = await gateway.request("chat.activity", { sessionKey: key });
@@ -7068,221 +6076,98 @@ export function useChatSync(
         (res.payload as { a2aRepliesAllowedUntil?: unknown } | undefined)?.a2aRepliesAllowedUntil,
       ));
     } catch {
-      // See above.
+      // Best-effort refresh; next open or sync carries it.
     }
   }, [gateway]);
 
-  // A chat whose agent runs on another instance. The `agent` method refuses an
-  // imported agent outright and `chat.send` owns that branch in the gateway, so
-  // there is no local run to start, stream or end. The outbox row is left as an
-  // idle send leaves it: the gateway writes the person's durable row, carrying
-  // this row's id, before anything leaves, and that row is the acknowledgement.
-  // The reply arrives as a pushed transcript row, like any words written
-  // outside a run. The one accepted answer with no row behind it is a typed
-  // stop, which the gateway acts on and writes nothing for.
-  const sendToRemoteAgent = useCallback(async (pending: PendingSend) => {
+  const sendToRemoteAgent = useCallback(async (params: {
+    id: string;
+    sessionKey: string;
+    text: string;
+    uiResponse?: UiResponseEnvelope;
+    localVoiceJobIds: readonly string[];
+  }) => {
+    const { id, sessionKey: key, text, uiResponse, localVoiceJobIds } = params;
     try {
       const res = await gateway.request("chat.send", {
-        sessionKey: pending.sessionKey,
-        message: pending.text,
-        idempotencyKey: pending.serverAttemptId ?? pending.id,
-        ...(pending.uiResponse ? { uiResponse: pending.uiResponse } : {}),
+        sessionKey: key,
+        message: text,
+        idempotencyKey: id,
+        ...(uiResponse ? { uiResponse } : {}),
       });
       if (!res.ok) {
-        restoreUnpersistedSend(pending, res.error, stringifyRunError(res.error, "") || undefined);
-        return;
+        if (isDuplicateMessageIdError(res.error)) {
+          handleDuplicateMessageId(id, localVoiceJobIds);
+          return;
+        }
+        dropOptimisticSend(id);
+        const message = stringifyRunError(res.error, "") || recoverableSendToast(res.error);
+        toast.error(message);
+        throw new SendPreAcceptError(message, res.error);
       }
+      deleteLocalVoiceJobIds(localVoiceJobIds);
       if ((res.payload as { status?: string } | undefined)?.status !== "started") {
-        syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
+        dropOptimisticSend(id);
         return;
       }
       void syncTranscriptDelta("remote-send-accepted");
-      void refreshA2aReplyWindow(pending.sessionKey);
+      void refreshA2aReplyWindow(key);
     } catch (error) {
-      restoreUnpersistedSend(pending, error);
-    }
-  }, [gateway, refreshA2aReplyWindow, restoreUnpersistedSend, syncPendingSends, syncTranscriptDelta]);
-
-  const performSendMessageNow = useCallback(async (pending: PendingSend) => {
-    // Send to the ORIGIN session, never the live one (#119). If the user
-    // switched chats between dequeue and this call, re-home the item to its
-    // origin's stored queue instead of delivering it into the wrong
-    // conversation (and instead of injecting its preview into the wrong view).
-    const key = pending.sessionKey;
-    if (!key || (!pending.text.trim() && !pending.attachments?.length)) return;
-    if (key !== sessionKeyRef.current) {
-      rehomePendingToOrigin(pending);
-      chatDebug.log("ui", "send-rehomed", { sessionKey: key }, "origin no longer active; message returned to its chat's queue");
-      return;
-    }
-
-    try {
-      const prepared = await prepareVoiceMediaPending(pending);
-      if (!prepared) return;
-      pending = prepared;
-    } catch (error) {
-      restoreUnpersistedSend(pending, error);
-      return;
-    }
-
-    const durableReferenceSend = isDurableAttachmentReferenceSend(pending);
-    // The owner's message in a chat another instance started goes through the
-    // session-input door whatever it carries and whatever is running: `agent`
-    // refuses such a chat, and a command typed here has no `chat.send` layer to
-    // go to, because that door refuses it as well.
-    const sessionInputSend = durableReferenceSend || hostedChatRef.current;
-    chatDebug.log(
-      "ui",
-      "send-message",
-      {
-        sessionKey: key,
-        runId: pending.id,
-        data: {
-          clientId: pending.id,
-          transport: remoteAgentRef.current ? "chat.send" : sessionInputSend ? "session-input" : "agent",
-          messageChars: pending.text.length,
-          attachmentCount: pending.attachments?.length ?? 0,
-        },
-      },
-      `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`,
-    );
-
-    // Above the command branch: a remote chat has no local command layer.
-    if (remoteAgentRef.current) {
-      await sendToRemoteAgent(pending);
-      return;
-    }
-
-    if (pending.text.trimStart().startsWith("/") && !sessionInputSend) {
-      await sendSlashCommand(pending);
-      return;
-    }
-
-    if (sessionInputSend) {
-      const attemptId = pending.serverAttemptId ?? pending.id;
-      // Label the row for what it actually carries. Testing "every attachment
-      // is not audio, or is a recording" is vacuously true for an image-only
-      // message, which would file a photo under "Voice note".
-      const audioAttachments = pending.attachments?.filter(
-        (attachment) => attachment.mimeType.startsWith("audio/"),
-      ) ?? [];
-      // Only a message that IS its attachment needs a label made for it. The
-      // owner's words are their own label, and the runtime falls back to them.
-      const fallbackDisplayText = !durableReferenceSend
-        ? undefined
-        : audioAttachments.length === 0
-          ? "Attachment"
-          : audioAttachments.every((attachment) => attachment.origin === "voice-recorder")
-            ? "Voice note"
-            : "Audio attachment";
-      const displayText = pending.displayText?.trim() || fallbackDisplayText;
-      try {
-        const response = await gateway.request("chat.appendMessage", {
-          sessionKey: key,
-          role: "user",
-          message: pending.text,
-          ...(displayText ? { displayText } : {}),
-          idempotencyKey: attemptId,
-          startTurn: true,
-          ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
-          ...(pending.sessionOverrides ? { sessionOverrides: pending.sessionOverrides } : {}),
-        });
-        if (!response.ok) {
-          if (handleInlineUserTurnRejection(pending, response)) {
-            return;
-          }
-          if (hostedChatRef.current && handleHostedOwnerRefusal(pending, response)) {
-            return;
-          }
-          restoreUnpersistedSend(pending, response.error ?? response.payload);
-          return;
-        }
-        const delivery = response.payload as {
-          deliveryId?: string;
-          deliveryStatus?: "queued" | "processing" | "processed" | "dropped";
-        } | undefined;
-        if (delivery?.deliveryStatus === "dropped") {
-          parkFailedServerDeliveries(new Set([pending.id]), "dropped");
-          return;
-        }
-        const deliveryId = delivery?.deliveryId;
-        if (!deliveryId) {
-          restoreUnpersistedSend(pending, "invalid response: no delivery receipt");
-          return;
-        }
-        const next = pendingSendsRef.current.map((candidate) =>
-          candidate.id === pending.id && isPendingSend(candidate)
-            ? {
-                ...candidate,
-                status: "delivering" as const,
-                serverDeliveryId: deliveryId,
-                serverAttemptId: attemptId === pending.id ? undefined : attemptId,
-                deliveryIssue: undefined,
-              }
-            : candidate,
-        );
-        syncPendingSends(next);
-        if (!persistQueueBeforeTransport(
-          key,
-          next,
-          queuePauseReasonRef.current,
-          editingQueuedIdRef.current,
-        )) {
-          toast.error(
-            `The ${durableReferenceSend ? "attachment" : "message"} was accepted, but this tab couldn’t save its delivery receipt. Keep this chat open while it appears.`,
-          );
-        }
-        if (!isRunningRef.current) streamGenRef.current += 1;
-        runAdoptedAtRef.current = Date.now();
-        setIsRunning(true);
-        setStreamingMessage((current) => current ?? {
-          role: "assistant",
-          content: [],
-          createdAt: new Date(),
-        });
-        chatDebug.log(
-          "ui",
-          "reference-send-accepted",
-          {
-            sessionKey: key,
-            runId: attemptId,
-            data: { clientId: attemptId, deliveryId, transport: "session-input" },
-          },
-          `deliveryId=${deliveryId}`,
-        );
-        void syncTranscriptDelta("reference-send-accepted");
-      } catch (error) {
-        restoreUnpersistedSend(pending, error);
+      if (error instanceof SendPreAcceptError) throw error;
+      if (isDuplicateMessageIdError(error)) {
+        handleDuplicateMessageId(id, localVoiceJobIds);
+        return;
       }
-      return;
+      dropOptimisticSend(id);
+      const message = permanentSendRejectionIssue(error) ?? recoverableSendToast(error);
+      toast.error(message);
+      throw new SendPreAcceptError(message, error);
     }
+  }, [dropOptimisticSend, gateway, handleDuplicateMessageId, refreshA2aReplyWindow, syncTranscriptDelta]);
 
-    // Reset streaming state -- don't create an empty placeholder message.
-    // The queue row remains visible until the durable user record arrives, and
-    // the streaming overlay will appear once actual assistant content arrives.
-    resetStreamState();
-    streamGenRef.current += 1;
+  const sendIdleAgentMessage = useCallback(async (params: {
+    id: string;
+    sessionKey: string;
+    text: string;
+    displayText?: string;
+    extraSystemPrompt?: string;
+    attachments?: RpcAttachment[];
+    sessionOverrides?: Record<string, unknown>;
+    uiResponse?: UiResponseEnvelope;
+    localVoiceJobIds: readonly string[];
+  }) => {
+    const {
+      id,
+      sessionKey: key,
+      text,
+      displayText,
+      extraSystemPrompt,
+      attachments,
+      sessionOverrides,
+      uiResponse,
+      localVoiceJobIds,
+    } = params;
+    const sendGen = ++streamGenRef.current;
     queuedSendGraceUntilRef.current = Date.now() + QUEUED_SEND_GRACE_MS;
-    runAdoptedAtRef.current = Date.now();
-
-    setStreamingMessage(null);
     setIsRunning(true);
+    resetStreamState();
+    setStreamingMessage({ role: "assistant", content: [], createdAt: new Date() });
 
     const settleFailedSend = () => {
+      if (streamGenRef.current !== sendGen) return;
+      queuedSendGraceUntilRef.current = 0;
       activeRunIdRef.current = null;
+      setIsRunning(false);
       setStreamingMessage(null);
       resetStreamState();
-      queuedSendGraceUntilRef.current = 0;
-      setIsRunning(false);
     };
 
     try {
-      // A recording travels as a workspace reference, which the runtime decodes
-      // into text on arrival. Forward those: they carry no bytes, and without
-      // them a voice note lands as a file with no transcript. Recorder origin
-      // only -- forwarding paperclip audio here would have the runtime
-      // transcribe an ordinary file nobody asked it to. Images stay paths.
-      const gatewayAttachments = pending.attachments
+      // Forward only inline bytes and voice-recorder workspace references (which
+      // the runtime transcribes on arrival). Plain workspace images and paperclip
+      // audio stay in the message text manifest so their bytes are never sent
+      // inline and paperclip audio is never transcribed uninvited.
+      const gatewayAttachments = attachments
         ?.filter((att) =>
           (att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/"))) ||
           (att.mimeType.startsWith("audio/") &&
@@ -7292,90 +6177,206 @@ export function useChatSync(
         )
         .map(toGatewayAttachment);
 
-      try {
-        (window as unknown as { __lastRpc?: unknown }).__lastRpc = {
-          fn: "sendImmediate(1442)",
-          hasExtra: !!pending.extraSystemPrompt,
-          extraLen: pending.extraSystemPrompt?.length ?? 0,
-          idempotencyKey: pending.serverAttemptId ?? pending.id,
-        };
-      } catch { /* ignore */ }
       const res = await gateway.request("agent", {
-        message: pending.text,
+        message: text,
         agentId: options?.agentId || undefined,
         sessionKey: key,
-        ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
+        ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
         ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
-        ...(pending.sessionOverrides ? { sessionOverrides: pending.sessionOverrides } : {}),
-        ...(pending.uiResponse ? { uiResponse: pending.uiResponse } : {}),
-        idempotencyKey: pending.serverAttemptId ?? pending.id,
+        ...(sessionOverrides ? { sessionOverrides } : {}),
+        ...(uiResponse ? { uiResponse } : {}),
+        idempotencyKey: id,
       });
 
       if (!res.ok) {
         settleFailedSend();
-        if (pending.uiResponse) {
-          // A refused card press is final (private-repo/1p/plans/ui-cards/details/build-seams.md S5): the
-          // card shows the reason and the person presses again. Nothing is
-          // parked in Delivery, where a retry could only be refused again.
-          syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
-          reportPressOutcome(pending.uiResponse.idempotencyKey, { ok: false, reason: pressRefusalReason(res.error), code: pressRefusalCode(res.error) });
-          return;
-        }
-        if (handleInlineUserTurnRejection(pending, res)) {
+        if (isDuplicateMessageIdError(res.error)) {
+          handleDuplicateMessageId(id, localVoiceJobIds);
           return;
         }
         if (responseHasPersistedChatFailure(res)) {
           void syncTranscriptDelta("agent-send-rejected");
-        } else {
-          restoreUnpersistedSend(pending, res.error);
+          return;
         }
+        dropOptimisticSend(id);
+        if (uiResponse) {
+          reportPressOutcome(uiResponse.idempotencyKey, {
+            ok: false,
+            reason: pressRefusalReason(res.error),
+            code: pressRefusalCode(res.error),
+          });
+          return;
+        }
+        if (handleInlineUserTurnRejection(key, text, displayText, res)) {
+          return;
+        }
+        const message = permanentSendRejectionIssue(res.error) ?? recoverableSendToast(res.error);
+        toast.error(message);
+        throw new SendPreAcceptError(message, res.error);
+      }
+
+      deleteLocalVoiceJobIds(localVoiceJobIds);
+      const payload = res.payload as {
+        runId?: string;
+        status?: string;
+        queue?: unknown;
+      } | undefined;
+      if (payload?.status === "queued") {
+        // Another device or turn started right as this idle send arrived; the
+        // server placed it on the composer queue and owns display from here.
+        dropOptimisticSend(id);
+        const snapshot = normalizeQueueSnapshot(payload.queue, key);
+        if (snapshot) applyServerQueueSnapshot(snapshot);
+        if (uiResponse) reportPressOutcome(uiResponse.idempotencyKey, { ok: true });
         return;
       }
 
-      const payload = res.payload as { runId?: string } | undefined;
       activeRunIdRef.current = payload?.runId ?? null;
-      if (pending.uiResponse) reportPressOutcome(pending.uiResponse.idempotencyKey, { ok: true });
+      if (uiResponse) reportPressOutcome(uiResponse.idempotencyKey, { ok: true });
       chatDebug.log(
         "ui",
         "send-response",
         {
           sessionKey: key,
           runId: activeRunIdRef.current ?? undefined,
-          data: { clientId: pending.id, transport: "agent", ok: res.ok },
+          data: { clientId: id, transport: "agent", ok: res.ok },
         },
         `runId=${activeRunIdRef.current ?? "none"}`,
       );
 
       if (!activeRunIdRef.current && isStopCommandAnswer(res.payload)) {
-        // A stop typed as a message, to a turn the runtime found running: it
-        // stopped that turn and wrote nothing, so this send is done and
-        // nothing is running. Not a failed send to put back.
-        syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
+        dropOptimisticSend(id);
         settleFailedSend();
         return;
       }
       if (!activeRunIdRef.current) {
-        restoreUnpersistedSend(pending, "invalid response: no runId");
+        dropOptimisticSend(id);
         settleFailedSend();
+        const message = recoverableSendToast("invalid response: no runId");
+        toast.error(message);
+        throw new SendPreAcceptError(message);
       }
     } catch (err) {
-      restoreUnpersistedSend(pending, err);
+      if (err instanceof SendPreAcceptError) throw err;
       settleFailedSend();
+      if (isDuplicateMessageIdError(err)) {
+        handleDuplicateMessageId(id, localVoiceJobIds);
+        return;
+      }
+      dropOptimisticSend(id);
+      const message = permanentSendRejectionIssue(err) ?? recoverableSendToast(err);
+      toast.error(message);
+      throw new SendPreAcceptError(message, err);
     }
   }, [
+    applyServerQueueSnapshot,
+    dropOptimisticSend,
     gateway,
-    handleHostedOwnerRefusal,
+    handleDuplicateMessageId,
     handleInlineUserTurnRejection,
     options?.agentId,
-    parkFailedServerDeliveries,
-    prepareVoiceMediaPending,
     resetStreamState,
-    restoreUnpersistedSend,
     setIsRunning,
-    sendSlashCommand,
-    sendToRemoteAgent,
-    syncPendingSends,
     syncTranscriptDelta,
+  ]);
+
+  const enqueueServerMessage = useCallback(async (params: {
+    id: string;
+    sessionKey: string;
+    text: string;
+    displayText?: string;
+    extraSystemPrompt?: string;
+    attachments?: RpcAttachment[];
+    sessionOverrides?: Record<string, unknown>;
+    uiResponse?: UiResponseEnvelope;
+    localVoiceJobIds: readonly string[];
+  }) => {
+    const {
+      id,
+      sessionKey: key,
+      text,
+      displayText,
+      extraSystemPrompt,
+      attachments,
+      sessionOverrides,
+      uiResponse,
+      localVoiceJobIds,
+    } = params;
+    try {
+      const gatewayAttachments = attachments
+        ?.filter((att) =>
+          (att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/"))) ||
+          (att.mimeType.startsWith("audio/") &&
+            att.origin === "voice-recorder" &&
+            att.workspaceId &&
+            att.path),
+        )
+        .map(toGatewayAttachment);
+      const res = await gateway.request("chat.queue.enqueue", {
+        sessionKey: key,
+        idempotencyKey: id,
+        kind: "message",
+        text,
+        ...(displayText ? { displayText } : {}),
+        ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
+        ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
+        ...(sessionOverrides ? { sessionOverrides } : {}),
+        ...(uiResponse ? { uiResponse } : {}),
+      });
+      if (!res.ok) {
+        if (isDuplicateMessageIdError(res.error)) {
+          handleDuplicateMessageId(id, localVoiceJobIds);
+          return;
+        }
+        if (uiResponse) {
+          reportPressOutcome(uiResponse.idempotencyKey, {
+            ok: false,
+            reason: pressRefusalReason(res.error),
+            code: pressRefusalCode(res.error),
+          });
+          return;
+        }
+        if (handleInlineUserTurnRejection(key, text, displayText, res)) {
+          return;
+        }
+        if (hostedChatRef.current && handleHostedOwnerRefusal(key, text, displayText, res)) {
+          return;
+        }
+        const message = permanentSendRejectionIssue(res.error) ?? recoverableSendToast(res.error);
+        toast.error(message);
+        throw new SendPreAcceptError(message, res.error);
+      }
+
+      deleteLocalVoiceJobIds(localVoiceJobIds);
+      const payload = res.payload as {
+        stopped?: boolean;
+        queue?: unknown;
+      } | undefined;
+      const snapshot = normalizeQueueSnapshot(payload?.queue, key);
+      if (snapshot) applyServerQueueSnapshot(snapshot);
+      if (uiResponse) reportPressOutcome(uiResponse.idempotencyKey, { ok: true });
+      chatDebug.log(
+        "ui",
+        payload?.stopped ? "server-queue-stop-command" : "server-queue-enqueued",
+        { sessionKey: key, runId: id, data: { clientId: id, revision: snapshot?.revision } },
+        payload?.stopped ? "stopped active run" : `queued (rev=${snapshot?.revision ?? "?"})`,
+      );
+    } catch (error) {
+      if (error instanceof SendPreAcceptError) throw error;
+      if (isDuplicateMessageIdError(error)) {
+        handleDuplicateMessageId(id, localVoiceJobIds);
+        return;
+      }
+      const message = permanentSendRejectionIssue(error) ?? recoverableSendToast(error);
+      toast.error(message);
+      throw new SendPreAcceptError(message, error);
+    }
+  }, [
+    applyServerQueueSnapshot,
+    gateway,
+    handleDuplicateMessageId,
+    handleHostedOwnerRefusal,
+    handleInlineUserTurnRejection,
   ]);
 
   const cancelRunCore = useCallback(async () => {
@@ -7387,726 +6388,351 @@ export function useChatSync(
     clearAutoContinuationPending("cancel-run", key);
     setIsRunning(false);
     activeRunIdRef.current = null;
-    // Stop closes the reply window in the runtime and writes nothing into the
-    // chat. Cleared here and not read back: `chat.abort` answers before that
-    // write is sure to have landed, and a read that raced it would bring the
-    // waiting line back.
     if (remoteAgentRef.current) setA2aRepliesAllowedUntil(null);
-    // Bump generation so any in-flight fetches from the old run are ignored
     streamGenRef.current += 1;
     const gen = streamGenRef.current;
-    // Clear streaming overlay immediately so old text disappears on stop
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
       animFrameRef.current = null;
     }
     setStreamingMessage(null);
     resetStreamState();
-    // Send the abort FIRST so the server persists partial text before we fetch
     await gateway.request("chat.abort", runId ? { sessionKey: key, runId } : { sessionKey: key });
-    // Only fetch if no new run started while we were awaiting the abort
     if (streamGenRef.current === gen) {
       void syncTranscriptDelta("local-abort-complete");
     }
   }, [gateway, clearAutoContinuationPending, setIsRunning, resetStreamState, syncTranscriptDelta]);
-  // Mid-run delivery: steer the contiguous plain-text queue prefix into the
-  // running turn as one submission window. Commands, attachments and queued
-  // settings remain boundaries and keep the hold-until-run-end behaviour.
-  // chat.send routes each stable queue item into the auto-reply
-  // pipeline where queue mode "steer" (webchat default) injects the message
-  // at the next tool-call seam; idempotencyKey doubles as the runId the
-  // runtime's durable transcript row carries the same client id and clears the
-  // delivery row. The separate "steered" state is only a reconciliation hint.
-  const steerSendMidRun = useCallback(async () => {
-    if (steerSendBusyRef.current || queuePauseReasonRef.current) return;
-    const activeKey = sessionKeyRef.current;
-
-    // A recording is still sitting in local storage at this point. Upload it and
-    // take its workspace reference first -- the same preparation an idle send
-    // does -- so chat.send receives something the runtime can decode. This also
-    // puts the manifest into the item's text, which is what makes it eligible
-    // for the batch below at all.
-    const localVoicePending = pendingSendsRef.current.filter(
-      (candidate): candidate is PendingSend =>
-        isPendingSend(candidate) &&
-        candidate.sessionKey === activeKey &&
-        !isPendingSendInFlight(candidate) &&
-        Boolean(candidate.attachments?.some((attachment) => attachment.localVoiceJobId)),
-    );
-    for (const pending of localVoicePending) {
-      try {
-        if (!await prepareVoiceMediaPending(pending)) return;
-      } catch (error) {
-        restoreUnpersistedSend(pending, error);
-        return;
-      }
-    }
-    // Snapshot every currently deliverable item and submit the snapshot
-    // together. This gives pi one steering window instead of letting a seam land
-    // between item-by-item acknowledgements. Settings and commands remain hard
-    // batch boundaries because they need a fresh turn.
-    //
-    // Ordinary attachments do not. They used to, when a photo travelled as
-    // base64 and the runtime had to build a native multimodal turn around it,
-    // which cannot be injected at a tool-call seam. Now an attachment message is
-    // just text carrying a workspace path, so it steers like any other message.
-    // Only media the runtime must open before the turn starts -- a voice note,
-    // whose transcript IS the message -- still needs a fresh turn.
-    const batch: PendingSend[] = [];
-    for (const pending of pendingSendsRef.current) {
-      if (pending.sessionKey !== activeKey || isPendingSendInFlight(pending)) {
-        continue;
-      }
-      if (!isPendingSend(pending)) {
-        break;
-      }
-      const text = pending.text.trim();
-      const eligible =
-        text.length > 0 &&
-        !text.startsWith("/") &&
-        // Reference-only attachments steer: the manifest rides inside the text.
-        // Anything carrying inline bytes must not, because this path sends no
-        // attachments field and those bytes would be dropped in silence.
-        !pending.attachments?.some(
-          (attachment) => needsGatewayPreparation(attachment) || attachment.content,
-        );
-      if (!eligible) {
-        break;
-      }
-      batch.push(pending);
-    }
-    if (batch.length === 0) return;
-
-    steerSendBusyRef.current = true;
-    const batchIds = new Set(batch.map((pending) => pending.id));
-    const steerTargetRunId = activeRunIdRef.current ?? undefined;
-    const steerTargetGeneration = streamGenRef.current;
-    const inFlightAt = Date.now();
-    syncPendingSends(pendingSendsRef.current.map((p) =>
-      batchIds.has(p.id) && isPendingSend(p)
-        ? {
-            ...p,
-            status: "delivering" as const,
-            inFlightAt,
-            steerTargetRunId,
-            steerTargetGeneration,
-            deliveryIssue: noticeKeptInTransport(p),
-          }
-        : p,
-    ));
-    for (const [index, pending] of batch.entries()) {
-      chatDebug.log(
-        "ui",
-        "steer-send",
-        {
-          sessionKey: activeKey ?? "",
-          runId: pending.id,
-          data: {
-            batchIndex: index,
-            batchSize: batch.length,
-            clientId: pending.id,
-            transport: "chat.send",
-            messageChars: pending.text.length,
-          },
-        },
-        `id=${pending.id} batch=${index + 1}/${batch.length}`,
-      );
-    }
-    try {
-      if (!persistQueueBeforeTransport(
-        batch[0]!.sessionKey,
-        pendingSendsRef.current,
-        queuePauseReasonRef.current,
-        editingQueuedIdRef.current,
-      )) {
-        syncPendingSends(pendingSendsRef.current.map((pending) =>
-          batchIds.has(pending.id) && isPendingSend(pending)
-            ? {
-                ...pending,
-                status: undefined,
-                previewPlacement: undefined,
-                previewAfterSeq: undefined,
-                previewAfterMessageId: undefined,
-                previewStartsTimeline: undefined,
-                previewAnchorPending: undefined,
-                steerTargetRunId: undefined,
-                steerTargetGeneration: undefined,
-                deliveryIssue: undefined,
-              }
-            : pending,
-        ));
-        setQueuePaused("needs-person");
-        toast.error(
-          batch.length === 1
-            ? "Couldn’t save this message safely. It’s still in Delivery and hasn’t been sent."
-            : "Couldn’t save these messages safely. They’re still in Delivery and haven’t been sent.",
-        );
-        return;
-      }
-      const outcomes = await Promise.all(batch.map(async (pending) => {
-        try {
-          const response = await gateway.request("chat.send", {
-            sessionKey: pending.sessionKey,
-            // Preserve the same durable correlation used by idle sends. If the
-            // runtime steers this message, or falls back to a queued follow-up,
-            // the eventual transcript row acknowledges this exact client item.
-            message: pending.text,
-            // References only, never bytes: steer eligibility already excludes
-            // anything carrying inline content. The runtime needs these to
-            // decode a steered voice note into text on arrival.
-            ...(pending.attachments?.length ? { attachments: pending.attachments } : {}),
-            ...(pending.uiResponse ? { uiResponse: pending.uiResponse } : {}),
-            idempotencyKey: pending.serverAttemptId ?? pending.id,
-          });
-          return { pending, response };
-        } catch (error) {
-          return { pending, error };
-        }
-      }));
-      const restore: Array<{ pending: PendingSend; error: unknown }> = [];
-      const stopped = new Set<string>();
-      for (const outcome of outcomes) {
-        if ("error" in outcome) {
-          chatDebug.log(
-            "ui",
-            "steer-send-failed",
-            { sessionKey: activeKey ?? "", runId: outcome.pending.id },
-            outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
-          );
-          restore.push({ pending: outcome.pending, error: outcome.error });
-          continue;
-        }
-        const res = outcome.response;
-        if (!res.ok) {
-          if (outcome.pending.uiResponse) {
-            // A refused card press is final (private-repo/1p/plans/ui-cards/details/build-seams.md S5); see sendImmediate.
-            syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== outcome.pending.id));
-            reportPressOutcome(outcome.pending.uiResponse.idempotencyKey, { ok: false, reason: pressRefusalReason(res.error), code: pressRefusalCode(res.error) });
-            continue;
-          }
-          if (handleInlineUserTurnRejection(outcome.pending, res)) {
-            continue;
-          }
-          if (responseHasPersistedChatFailure(res)) {
-            // The runtime says it wrote the failure, but the browser still
-            // needs to observe that sequenced transcript row before retiring
-            // its durable outbox copy.
-            void syncTranscriptDelta("steer-send-rejected");
-          } else {
-            restore.push({ pending: outcome.pending, error: res.error });
-          }
-          continue;
-        }
-        const runId = (res.payload as { runId?: string } | undefined)?.runId;
-        if (!runId && isStopCommandAnswer(res.payload)) {
-          // A stop typed while the reply runs: the runtime stopped it and wrote
-          // nothing. The send is done; the run's own end follows as events.
-          stopped.add(outcome.pending.id);
-          continue;
-        }
-        if (!runId) {
-          restore.push({
-            pending: outcome.pending,
-            error: "invalid response: no runId",
-          });
-          continue;
-        }
-        if (outcome.pending.uiResponse) reportPressOutcome(outcome.pending.uiResponse.idempotencyKey, { ok: true });
-        chatDebug.log(
-          "ui",
-          "steer-response",
-          {
-            sessionKey: activeKey ?? "",
-            runId,
-            data: {
-              batchSize: batch.length,
-              clientId: outcome.pending.id,
-              transport: "chat.send",
-              ok: true,
-            },
-          },
-          `id=${outcome.pending.id}`,
-        );
-      }
-      if (stopped.size > 0) {
-        syncPendingSends(pendingSendsRef.current.filter((candidate) => !stopped.has(candidate.id)));
-      }
-      // restoreUnpersistedSend prepends. Reverse iteration preserves the
-      // original FIFO order when more than one request failed.
-      for (let index = restore.length - 1; index >= 0; index -= 1) {
-        const failed = restore[index]!;
-        restoreUnpersistedSend(failed.pending, failed.error);
-      }
-    } finally {
-      steerSendBusyRef.current = false;
-      if (isMountedRef.current && isRunningRef.current && !queuePauseReasonRef.current) {
-        queueMicrotask(() => {
-          void steerSendMidRun();
-        });
-      }
-    }
-  }, [
-    gateway,
-    handleInlineUserTurnRejection,
-    prepareVoiceMediaPending,
-    restoreUnpersistedSend,
-    setQueuePaused,
-    syncPendingSends,
-    syncTranscriptDelta,
-  ]);
-
-  const pumpSendQueue = useCallback(async () => {
-    if (sendBusyRef.current || queuePauseReasonRef.current) return;
-    sendBusyRef.current = true;
-    let dequeued = false;
-    try {
-      if (gateway.status !== "connected") return;
-      const activeKey = sessionKeyRef.current;
-      if (!activeKey) return;
-
-      // A reload can restore an item after its transcript row was already
-      // fetched. Retire that item before considering a resend, even when the
-      // runtime's in-memory idempotency cache did not survive the reconnect.
-      acknowledgePendingSendsFromMessages(serverMessagesRef.current, "queue-pump");
-
-      if (isRunningRef.current || getActiveAutoContinuationPending()) {
-        // Mid-run: ask chat.send to deliver into the RUNNING turn (queue mode
-        // "steer") instead of holding the message until the run ends. The row
-        // stays visible until its durable transcript record arrives. A
-        // reporting-only "queued" event adds the visible fallback cause when
-        // the interrupt is rejected.
-        //
-        // Steer whenever a run is active and we're NOT in an auto-continuation
-        // window (the client starts the continuation turn itself; steering then
-        // would race it). We deliberately do NOT require activeRunIdRef: a run
-        // adopted from history/activity has isRunning=true but no local runId,
-        // and it is exactly the case we must steer into. The runtime is the
-        // authority on whether a live stream exists. If not, it enqueues the
-        // message as a follow-up (graceful fallback).
-        //
-        // A chat another instance started never steers from here: `chat.send`
-        // refuses a local person there. Each waiting message goes through the
-        // session-input door instead, one at a time and in order, and the
-        // runtime decides there whether it joins the turn that is running.
-        if (hostedChatRef.current) {
-          let next: PendingSend | undefined;
-          for (const pending of pendingSendsRef.current) {
-            if (pending.sessionKey !== activeKey || isPendingSendInFlight(pending)) continue;
-            // A queued settings change is a boundary here as it is for a steer.
-            if (isPendingSend(pending)) next = pending;
-            break;
-          }
-          if (!next) return;
-          const ownersMessage = next;
-          syncPendingSends(pendingSendsRef.current.map((pending) =>
-            pending.id === ownersMessage.id && isPendingSend(pending)
-              ? {
-                  ...pending,
-                  status: "delivering" as const,
-                  inFlightAt: Date.now(),
-                  steerTargetRunId: undefined,
-                  steerTargetGeneration: undefined,
-                  deliveryIssue: noticeKeptInTransport(pending),
-                }
-              : pending,
-          ));
-          if (!persistQueueBeforeTransport(
-            activeKey,
-            pendingSendsRef.current,
-            queuePauseReasonRef.current,
-            editingQueuedIdRef.current,
-          )) {
-            restoreUnpersistedSend(ownersMessage, "browser outbox unavailable");
-            return;
-          }
-          await performSendMessageNow(ownersMessage);
-          dequeued = true;
-          return;
-        }
-        const willSteer = isRunningRef.current && !getActiveAutoContinuationPending();
-        if (willSteer) {
-          void steerSendMidRun();
-        }
-        return;
-      }
-
-      // A delivering row is already accepted by the runtime. Do not resend it,
-      // drop it, or overtake it while idle: its durable transcript row is the
-      // delivery acknowledgement and restarts this pump, which also keeps FIFO
-      // when a steer became a follow-up turn. A row that never gets one (the
-      // attempt ended without delivery) is checked with the gateway after a
-      // wait. Only this chat's rows hold it: another chat's in-flight row
-      // never gets a row in this transcript, so it is re-homed below, and its
-      // own chat re-sends it under the same attempt ID, as after a reload.
-      if (pendingSendsRef.current.some((item) => item.sessionKey === activeKey && isPendingSendInFlight(item))) {
-        void syncTranscriptDelta("idle-delivery-reconcile");
-        scheduleIdleDeliveryCheck();
-        return;
-      }
-
-      // Origin guard (#119): the in-memory queue can briefly hold another
-      // session's items after a chat switch (the frozen-runtime-key window keeps
-      // this hook instance mounted while the session key prop changes). Never
-      // flush those here. Re-home each to its origin session's stored queue,
-      // where the restore effect pumps it when the user returns to that chat.
-      const foreign = pendingSendsRef.current.filter((p) => p.sessionKey !== activeKey);
-      if (foreign.length > 0) {
-        for (const item of foreign) rehomePendingToOrigin(item);
-        syncPendingSends(pendingSendsRef.current.filter((p) => p.sessionKey === activeKey));
-        chatDebug.log("ui", "queue-rehomed", { sessionKey: activeKey ?? "" }, `${foreign.length} item(s) returned to origin`);
-      }
-
-      const [next, ...rest] = pendingSendsRef.current;
-      if (!next) return;
-
-      if (next.kind === "session-settings") {
-        // Keep a lone control visible until there is a turn to consume it.
-        // This makes the selected next-turn model explicit even while idle.
-        if (!rest.some((pending) =>
-          pending.sessionKey === next.sessionKey && isPendingSend(pending),
-        )) return;
-        const appliedPatch = next.patch;
-        syncPendingSends(pendingSendsRef.current.map((pending) =>
-          pending.id === next.id ? { ...pending, status: "applying" as const } : pending,
-        ));
-        const applied = await applyQueuedSessionSettings?.(next.sessionKey, appliedPatch) ?? false;
-        const current = pendingSendsRef.current.find((pending) => pending.id === next.id);
-        if (
-          current?.kind === "session-settings" &&
-          !sameSessionSettingsPatch(current.patch, appliedPatch)
-        ) {
-          // The picker changed while the patch was in flight. Keep the same row
-          // and immediately apply its newest value before releasing the message.
-          syncPendingSends(pendingSendsRef.current.map((pending) =>
-            pending.id === next.id ? { ...pending, status: undefined } : pending,
-          ));
-          dequeued = true;
-          return;
-        }
-        if (!applied) {
-          syncPendingSends(pendingSendsRef.current.map((pending) =>
-            pending.id === next.id ? { ...pending, status: undefined } : pending,
-          ));
-          setQueuePaused("needs-person");
-          return;
-        }
-        syncPendingSends(pendingSendsRef.current.filter((pending) => pending.id !== next.id));
-        dequeued = true;
-      } else {
-        // This row is the browser's durable outbox copy. Its placement controls
-        // whether it appears in the timeline or delivery panel, but it remains
-        // persisted until a sequenced transcript row acknowledges the same
-        // client ID. Removing it before the RPC completed created a loss window
-        // when the runtime or page restarted between dequeue and persistence.
-        syncPendingSends(pendingSendsRef.current.map((pending) =>
-          pending.id === next.id && isPendingSend(pending)
-            ? {
-                ...pending,
-                status: pending.previewPlacement === "timeline"
-                  ? "sending" as const
-                  : "delivering" as const,
-                inFlightAt: Date.now(),
-                steerTargetRunId: undefined,
-                steerTargetGeneration: undefined,
-                deliveryIssue: noticeKeptInTransport(pending),
-              }
-            : pending,
-        ));
-        if (!persistQueueBeforeTransport(
-          activeKey,
-          pendingSendsRef.current,
-          queuePauseReasonRef.current,
-          editingQueuedIdRef.current,
-        )) {
-          restoreUnpersistedSend(next, "browser outbox unavailable");
-          return;
-        }
-        await performSendMessageNow(next);
-        // Continue the pump after the initial request starts. The running path
-        // skips this delivering outbox row and submits every remaining
-        // deliverable text item together in one steering batch. A failure
-        // pauses the queue first, so the scheduled pump safely no-ops.
-        dequeued = true;
-      }
-    } finally {
-      sendBusyRef.current = false;
-      if (dequeued && isMountedRef.current) {
-        queueMicrotask(() => {
-          void pumpSendQueue();
-        });
-      }
-    }
-  }, [
-    acknowledgePendingSendsFromMessages,
-    gateway,
-    getActiveAutoContinuationPending,
-    performSendMessageNow,
-    applyQueuedSessionSettings,
-    restoreUnpersistedSend,
-    scheduleIdleDeliveryCheck,
-    setQueuePaused,
-    steerSendMidRun,
-    syncPendingSends,
-    syncTranscriptDelta,
-  ]);
-  pumpSendQueueRef.current = pumpSendQueue;
 
   const sendMessage = useCallback(async (
     text: string,
     extraSystemPrompt?: string,
     attachments?: RpcAttachment[],
     displayText?: string,
-    options?: SendMessageOptions,
+    sendOptions?: SendMessageOptions,
   ) => {
     const key = sessionKeyRef.current;
     if (!key || (!text.trim() && !attachments?.length)) return;
     clearSessionNotFound(key);
 
-    const pendingId = crypto.randomUUID();
-    const preview = options?.suppressPreview
-      ? undefined
-      : buildOptimisticUserMessage(pendingId, displayText ?? text, attachments, options?.uiResponse);
-    const showInTimeline =
-      gateway.status === "connected" &&
-      !isRunningRef.current &&
-      !getActiveAutoContinuationPending() &&
-      !pendingSendsRef.current.some(isPendingSend);
-    const previewAfterSeq = showInTimeline
-      ? Math.max(
+    const clientId = crypto.randomUUID();
+    const initialVoiceJobIds = (attachments ?? [])
+      .map((attachment) => attachment.origin === "voice-recorder" ? attachment.localVoiceJobId : undefined)
+      .filter((jobId): jobId is string => Boolean(jobId));
+    for (const jobId of initialVoiceJobIds) {
+      markVoiceJobUploadInFlight(key, jobId);
+    }
+
+    try {
+      const prepared = await prepareVoiceMediaAttachments(key, text, attachments);
+      const preparedText = prepared.text;
+      const preparedAttachments = prepared.attachments;
+      const localVoiceJobIds = prepared.localVoiceJobIds;
+
+      const makeTimelinePreview = (): OptimisticIdleSend => {
+        const preview = sendOptions?.suppressPreview
+          ? undefined
+          : buildOptimisticUserMessage(
+              clientId,
+              displayText ?? preparedText,
+              preparedAttachments,
+              sendOptions?.uiResponse,
+            );
+        const previewAfterSeq = Math.max(
           historyCursorRef.current?.latestSeq ?? 0,
           lastPushedTranscriptSeqRef.current,
           maxTranscriptSeqAcross(serverMessagesRef.current),
-        )
-      : undefined;
-    const previewPredecessor = showInTimeline
-      ? serverMessagesRef.current.at(-1) ?? olderMessagesRef.current.at(-1)
-      : undefined;
-    const pending: PendingSend = {
-      kind: "message",
-      id: pendingId,
-      createdAt: Date.now(),
-      // Bind to the session it was composed in (#119): flush paths send to
-      // THIS key, never to whatever chat is active when the queue drains.
-      sessionKey: key,
-      text,
-      extraSystemPrompt,
-      attachments,
-      displayText,
-      suppressPreview: options?.suppressPreview,
-      sessionOverrides: options?.sessionOverrides,
-      uiResponse: options?.uiResponse,
-      preview,
-      previewPlacement: showInTimeline ? "timeline" : undefined,
-      previewAfterSeq,
-      previewAfterMessageId: previewPredecessor?.messageId,
-      previewStartsTimeline: showInTimeline && !previewPredecessor ? true : undefined,
-      previewAnchorPending: showInTimeline && historyCursorRef.current === null
-        ? true
-        : undefined,
-    };
-    const nextPending = [
-      ...pendingSendsRef.current,
-      pending,
-    ];
-    if (
-      options?.requireDurableOutbox &&
-      !persistQueueBeforeTransport(
-        key,
-        nextPending,
-        queuePauseReasonRef.current,
-        editingQueuedIdRef.current,
-      )
-    ) {
-      throw new Error(
-        "This browser couldn’t save the voice note in Delivery. It is still available in the recorder.",
-      );
-    }
-    syncPendingSends(nextPending);
-    chatDebug.log(
-      "ui",
-      "message-enqueued",
-      {
+        );
+        const previewPredecessor = serverMessagesRef.current.at(-1) ?? olderMessagesRef.current.at(-1);
+        return {
+          id: clientId,
+          sessionKey: key,
+          text: preparedText,
+          preview,
+          previewAfterSeq,
+          previewAfterMessageId: previewPredecessor?.messageId,
+          previewStartsTimeline: !previewPredecessor ? true : undefined,
+          previewAnchorPending: historyCursorRef.current === null ? true : undefined,
+        };
+      };
+
+      if (remoteAgentRef.current) {
+        const optimistic = makeTimelinePreview();
+        syncOptimisticSends([...optimisticSendsRef.current, optimistic]);
+        await sendToRemoteAgent({
+          id: clientId,
+          sessionKey: key,
+          text: preparedText,
+          uiResponse: sendOptions?.uiResponse,
+          localVoiceJobIds,
+        });
+        return;
+      }
+
+      const queueState = composerQueueRef.current;
+      const durableReferenceSend = isDurableAttachmentReferenceSend(preparedAttachments);
+      const useServerQueue =
+        isRunningRef.current ||
+        Boolean(getActiveAutoContinuationPending()) ||
+        queueState.paused ||
+        queueState.items.length > 0 ||
+        hostedChatRef.current ||
+        durableReferenceSend;
+
+      if (useServerQueue) {
+        await enqueueServerMessage({
+          id: clientId,
+          sessionKey: key,
+          text: preparedText,
+          displayText,
+          extraSystemPrompt,
+          attachments: preparedAttachments,
+          sessionOverrides: sendOptions?.sessionOverrides,
+          uiResponse: sendOptions?.uiResponse,
+          localVoiceJobIds,
+        });
+        return;
+      }
+
+      const optimistic = makeTimelinePreview();
+      syncOptimisticSends([...optimisticSendsRef.current, optimistic]);
+
+      if (preparedText.trimStart().startsWith("/")) {
+        await sendSlashCommand({
+          id: clientId,
+          sessionKey: key,
+          text: preparedText,
+          displayText,
+          attachments: preparedAttachments,
+          uiResponse: sendOptions?.uiResponse,
+          localVoiceJobIds,
+        });
+        return;
+      }
+
+      await sendIdleAgentMessage({
+        id: clientId,
         sessionKey: key,
-        runId: pendingId,
-        data: {
-          clientId: pendingId,
-          pendingCount: pendingSendsRef.current.length,
-          messageChars: text.length,
-          attachmentCount: attachments?.length ?? 0,
-        },
-      },
-      `pending=${pendingSendsRef.current.length}`,
-    );
-    // A deliberate new send resumes a queue the user paused with Stop: they
-    // want this message (and the parked ones it rides with) delivered now.
-    if (queuePauseReasonRef.current) setQueuePaused(null);
-    await pumpSendQueue();
+        text: preparedText,
+        displayText,
+        extraSystemPrompt,
+        attachments: preparedAttachments,
+        sessionOverrides: sendOptions?.sessionOverrides,
+        uiResponse: sendOptions?.uiResponse,
+        localVoiceJobIds,
+      });
+    } finally {
+      for (const jobId of initialVoiceJobIds) {
+        clearVoiceJobUploadInFlight(key, jobId);
+      }
+    }
   }, [
     clearSessionNotFound,
-    gateway.status,
+    enqueueServerMessage,
     getActiveAutoContinuationPending,
-    pumpSendQueue,
-    syncPendingSends,
-    setQueuePaused,
+    prepareVoiceMediaAttachments,
+    sendIdleAgentMessage,
+    sendSlashCommand,
+    sendToRemoteAgent,
+    syncOptimisticSends,
   ]);
 
-  const enqueueSessionSettingsChange = useCallback((patch: Record<string, unknown>): boolean => {
+  const enqueueSessionSettingsChange = useCallback((rawPatch: Record<string, unknown>): boolean => {
     const key = sessionKeyRef.current;
-    if (!key || Object.keys(patch).length === 0) return false;
-    syncPendingSends(upsertSessionSettingsControl(
-      pendingSendsRef.current,
-      key,
+    if (!key || Object.keys(rawPatch).length === 0) return false;
+    const { patch, unsetFields } = splitSessionSettingsPatch(rawPatch);
+    if (Object.keys(patch).length === 0 && unsetFields.length === 0) return false;
+    void gateway.request("chat.queue.enqueue", {
+      sessionKey: key,
+      idempotencyKey: crypto.randomUUID(),
+      kind: "session-settings",
       patch,
-      () => crypto.randomUUID(),
-    ));
-    queueMicrotask(() => {
-      void pumpSendQueueRef.current?.();
+      ...(unsetFields.length > 0 ? { unsetFields } : {}),
+    }).then((res) => {
+      if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
+      const snapshot = normalizeQueueSnapshot(
+        (res.payload as { queue?: unknown } | undefined)?.queue,
+        key,
+      );
+      if (snapshot) applyServerQueueSnapshot(snapshot);
+    }).catch(() => {
+      toast.error("Couldn’t queue the model change. Please try again.");
     });
     return true;
-  }, [syncPendingSends]);
+  }, [applyServerQueueSnapshot, gateway]);
 
-  /**
-   * Drop the queued settings change for this session, if one is waiting.
-   *
-   * The picker needs this to let a click on the CURRENTLY ACTIVE model undo a
-   * change you queued and thought better of, rather than queueing a second
-   * one. Returns whether anything was actually cancelled, so the caller can
-   * tell "I retracted your change" from "there was nothing to retract" and
-   * pick the right next action.
-   */
   const cancelSessionSettingsChange = useCallback((): boolean => {
     const key = sessionKeyRef.current;
     if (!key) return false;
-    const pending = pendingSendsRef.current.find(
-      (item) => item.kind === "session-settings" && item.sessionKey === key,
+    const pending = composerQueueRef.current.items.find(
+      (item) => item.kind === "session-settings" && item.state !== "applying",
     );
-    // An applying change is past the point of recall; only a waiting one goes.
-    if (!pending || pending.status === "applying") return false;
-    syncPendingSends(pendingSendsRef.current.filter((item) => item.id !== pending.id));
+    if (!pending) return false;
+    void gateway.request("chat.queue.remove", {
+      sessionKey: key,
+      idempotencyKey: pending.idempotencyKey,
+    }).then((res) => {
+      if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
+      const snapshot = normalizeQueueSnapshot(
+        (res.payload as { queue?: unknown } | undefined)?.queue,
+        key,
+      );
+      if (snapshot) applyServerQueueSnapshot(snapshot);
+    }).catch(() => {
+      toast.error("Couldn’t remove the queued model change. Please try again.");
+    });
     return true;
-  }, [syncPendingSends]);
-
-  // A delivering row can be taken back until the agent reads it (#20): a
-  // durable delivery while it is queued, preprocessing or steered and unread,
-  // and a chat.send message while it waits on the running turn's steering
-  // queue (until the next tool-call seam) or on the next-turn queue. The
-  // runtime decides, under the same claim its injector uses, and says which.
-  const isInFlight = (id: string) => {
-    const pending = pendingSendsRef.current.find((candidate) => candidate.id === id);
-    return pending ? isPendingSendInFlight(pending) : false;
-  };
+  }, [applyServerQueueSnapshot, gateway]);
 
   const removeQueuedMessage = useCallback((id: string) => {
-    const item = pendingSendsRef.current.find((pending) => pending.id === id);
-    if (!item) return;
-    // A queued SETTINGS change (a model switch waiting for the turn boundary)
-    // is retractable with no server round trip: nothing has been sent, and the
-    // row exists only to say what the next turn will carry. Before this, the
-    // guard below dropped every non-message kind, so the pending model row had
-    // no removal path at all -- the operator could queue a switch and then
-    // had no way out of it ("i cant remove it ... i'm stuck now"). The missing
-    // handler was the bug; the missing button only made it visible.
-    if (item.kind === "session-settings") {
-      syncPendingSends(pendingSendsRef.current.filter((pending) => pending.id !== id));
-      return;
-    }
-    if (!isPendingSend(item)) return;
-    if (isInFlight(id)) {
-      if (item.agentRead) return;
-      // One door for every delivering row. It never stops the running reply
-      // and never pauses the other queued messages, which `chat.abort` with a
-      // run id did when the message had already started.
-      void gateway.request("chat.deliveryCancel", {
-        sessionKey: item.sessionKey,
-        idempotencyKey: item.serverAttemptId ?? item.id,
-      }).then((response) => {
-        const payload = response.payload as { cancelled?: boolean; reason?: string } | undefined;
-        if (response.ok && payload?.cancelled === true) {
-          syncPendingSends(
-            pendingSendsRef.current.filter((pending) => pending.id !== item.id),
-          );
-          deleteLocalVoiceJobs([item]);
+    const key = sessionKeyRef.current;
+    if (!key) return;
+    const item = composerQueueRef.current.items.find(
+      (candidate) => candidate.idempotencyKey === id,
+    );
+    if (!item || item.agentRead) return;
+    void gateway.request("chat.queue.remove", {
+      sessionKey: key,
+      idempotencyKey: id,
+    }).then((response) => {
+      if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+      const payload = response.payload as {
+        cancelled?: boolean;
+        reason?: string;
+        removedKind?: string;
+        queue?: unknown;
+      } | undefined;
+      const snapshot = normalizeQueueSnapshot(payload?.queue, key);
+      if (snapshot) applyServerQueueSnapshot(snapshot);
+      if (response.ok && payload?.cancelled === true) {
+        if (editingQueuedIdRef.current === id) setEditingQueuedId(null);
+        if (item.kind === "message") {
           toast.success("Message removed. The agent never saw it.");
-          return;
         }
-        const reason = response.ok ? payload?.reason : undefined;
-        if (reason === "read" || reason === "processed") {
-          syncPendingSends(pendingSendsRef.current.map((pending) =>
-            pending.id === item.id && isPendingSend(pending)
-              ? { ...pending, agentRead: true }
-              : pending,
-          ));
-          toast.error("The agent has already read this message, so it can’t be removed.");
-          return;
+        return;
+      }
+      const reason = response.ok ? payload?.reason : undefined;
+      if (reason === "read" || reason === "processed") {
+        if (!snapshot) {
+          const current = composerQueueRef.current;
+          const patched: QueueSnapshot = {
+            ...current,
+            items: current.items.map((candidate) =>
+              candidate.idempotencyKey === id
+                ? { ...candidate, state: "read", agentRead: true, cancellable: false, editable: false }
+                : candidate,
+            ),
+          };
+          composerQueueRef.current = patched;
+          setComposerQueue(patched);
         }
-        if (reason === "stopping") {
-          toast.error("The reply is stopping. If the agent hadn’t read this message yet, it comes back to your queue.");
-          return;
-        }
-        if (!response.ok) {
-          toast.error("Couldn’t remove this message. Please try again.");
-          return;
-        }
-        toast.error("This message has already started, so it can’t be removed.");
-      }).catch(() => {
+        toast.error("The agent has already read this message, so it can’t be removed.");
+        return;
+      }
+      if (reason === "stopping") {
+        toast.error("The reply is stopping. If the agent hadn’t read this message yet, it comes back to your queue.");
+        return;
+      }
+      if (!response.ok) {
         toast.error("Couldn’t remove this message. Please try again.");
-      });
-      return;
-    }
-    syncPendingSends(
-      pendingSendsRef.current.filter((pending) => pending.id !== id),
-    );
-    deleteLocalVoiceJobs([item]);
-  }, [gateway, syncPendingSends]);
+        return;
+      }
+      toast.error("This message has already started, so it can’t be removed.");
+    }).catch(() => {
+      toast.error("Couldn’t remove this message. Please try again.");
+    });
+  }, [applyServerQueueSnapshot, gateway, setEditingQueuedId]);
 
-  const updateQueuedMessage = useCallback((id: string, text: string, displayText?: string) => {
-    if (!id || isInFlight(id)) return;
-    syncPendingSends(
-      pendingSendsRef.current.map((pending) => {
-        if (pending.id !== id || !isPendingSend(pending)) return pending;
-        const preview = buildOptimisticUserMessage(pending.id, displayText ?? text, pending.attachments, pending.uiResponse);
-        return { ...pending, text, displayText, preview };
-      }),
+  const updateQueuedMessage = useCallback(async (
+    id: string,
+    text: string,
+    displayText?: string,
+  ): Promise<boolean> => {
+    const key = sessionKeyRef.current;
+    if (!key || !id) return false;
+    const existing = composerQueueRef.current.items.find(
+      (candidate) => candidate.idempotencyKey === id && candidate.kind === "message",
     );
-  }, [syncPendingSends]);
+    const existingManifest = existing?.text
+      ? extractAttachmentManifest(existing.text).attachments
+      : [];
+    const nextText =
+      existingManifest.length > 0 && extractAttachmentManifest(text).attachments.length === 0
+        ? appendAttachmentManifest(text, existingManifest)
+        : text;
+    try {
+      const res = await gateway.request("chat.queue.edit", {
+        sessionKey: key,
+        idempotencyKey: id,
+        text: nextText,
+        ...(displayText ? { displayText } : {}),
+      });
+      if (!isMountedRef.current || sessionKeyRef.current !== key) return false;
+      const payload = res.payload as {
+        ok?: boolean;
+        reason?: string;
+        queue?: unknown;
+      } | undefined;
+      const snapshot = normalizeQueueSnapshot(payload?.queue, key);
+      if (snapshot) applyServerQueueSnapshot(snapshot);
+      if (res.ok && payload?.ok === true) {
+        return true;
+      }
+      const reason = res.ok ? payload?.reason : undefined;
+      if (reason === "read") {
+        toast.error("The agent has already read this message, so it can’t be edited.");
+      } else if (reason === "started" || reason === "processed") {
+        toast.error("This message has already started, so it can’t be edited.");
+      } else {
+        toast.error("Couldn’t update this queued message.");
+      }
+      return false;
+    } catch {
+      toast.error("Couldn’t update this queued message.");
+      return false;
+    }
+  }, [applyServerQueueSnapshot, gateway]);
 
   const moveQueuedMessage = useCallback((id: string, targetId: string) => {
-    if (!id || !targetId || id === targetId) return;
-    if (isInFlight(id) || isInFlight(targetId)) return;
-    const next = [...pendingSendsRef.current];
-    const fromIndex = next.findIndex((pending) => pending.id === id);
-    const toIndex = next.findIndex((pending) => pending.id === targetId);
-    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
-    if (!isPendingSend(next[fromIndex]!) || !isPendingSend(next[toIndex]!)) return;
-    // Settings controls are semantic barriers. A message can be reordered only
-    // inside the segment bounded by adjacent controls.
-    const crossesSettingsBoundary = next
-      .slice(Math.min(fromIndex, toIndex), Math.max(fromIndex, toIndex) + 1)
-      .some((pending) => pending.kind === "session-settings");
-    if (crossesSettingsBoundary) return;
-    const [moved] = next.splice(fromIndex, 1);
-    if (!moved) return;
-    next.splice(toIndex, 0, moved);
-    syncPendingSends(next);
-  }, [syncPendingSends]);
+    const key = sessionKeyRef.current;
+    if (!key) return;
+    const orderedIds = computeReorderedQueueIds(composerQueueRef.current.items, id, targetId);
+    if (!orderedIds) return;
+    void gateway.request("chat.queue.reorder", {
+      sessionKey: key,
+      orderedIds,
+    }).then((res) => {
+      if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
+      const snapshot = normalizeQueueSnapshot(
+        (res.payload as { queue?: unknown } | undefined)?.queue,
+        key,
+      );
+      if (snapshot) applyServerQueueSnapshot(snapshot);
+    }).catch(() => {
+      toast.error("Couldn’t reorder the queue. Please try again.");
+    });
+  }, [applyServerQueueSnapshot, gateway]);
 
   const clearQueuedMessages = useCallback(() => {
-    // Keep in-flight messages and settings boundaries. The trash action clears
-    // editable queued messages without silently cancelling a picker change.
-    const kept = pendingSendsRef.current.filter((pending) =>
-      isPendingSendInFlight(pending) || pending.kind === "session-settings",
-    );
-    const keptIds = new Set(kept.map((pending) => pending.id));
-    deleteLocalVoiceJobs(
-      pendingSendsRef.current.filter((pending) => !keptIds.has(pending.id)),
-    );
-    syncPendingSends(kept);
-    setEditingQueuedId(null);
-  }, [syncPendingSends, setEditingQueuedId]);
+    const key = sessionKeyRef.current;
+    if (!key) return;
+    void gateway.request("chat.queue.clear", { sessionKey: key }).then((res) => {
+      if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
+      const snapshot = normalizeQueueSnapshot(
+        (res.payload as { queue?: unknown } | undefined)?.queue,
+        key,
+      );
+      if (snapshot) applyServerQueueSnapshot(snapshot);
+      setEditingQueuedId(null);
+    }).catch(() => {
+      toast.error("Couldn’t clear the queue. Please try again.");
+    });
+  }, [applyServerQueueSnapshot, gateway, setEditingQueuedId]);
 
   const startEditingQueued = useCallback((id: string) => {
-    const item = pendingSendsRef.current.find((pending) => pending.id === id);
-    if (!item || !isPendingSend(item) || isInFlight(id)) return;
+    const item = composerQueueRef.current.items.find(
+      (candidate) => candidate.idempotencyKey === id,
+    );
+    if (!item || item.kind !== "message" || !item.editable) return;
     setEditingQueuedId(id);
   }, [setEditingQueuedId]);
 
@@ -8115,69 +6741,34 @@ export function useChatSync(
   }, [setEditingQueuedId]);
 
   const pauseQueue = useCallback(() => {
-    setQueuePaused("user");
-  }, [setQueuePaused]);
+    const key = sessionKeyRef.current;
+    if (!key) return;
+    void gateway.request("chat.queue.pause", { sessionKey: key }).then((res) => {
+      if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
+      const snapshot = normalizeQueueSnapshot(
+        (res.payload as { queue?: unknown } | undefined)?.queue,
+        key,
+      );
+      if (snapshot) applyServerQueueSnapshot(snapshot);
+    }).catch(() => {
+      toast.error("Couldn’t pause the queue. Please try again.");
+    });
+  }, [applyServerQueueSnapshot, gateway]);
 
   const resumeQueue = useCallback(() => {
-    setQueuePaused(null);
-    if (isMountedRef.current) {
-      if (queuePumpTimerRef.current) {
-        clearTimeout(queuePumpTimerRef.current);
-        queuePumpTimerRef.current = null;
-      }
-      queueMicrotask(() => {
-        void pumpSendQueueRef.current?.();
-      });
-    }
-  }, [setQueuePaused]);
-
-  const sendNowFromQueue = useCallback(async (id: string) => {
-    const item = pendingSendsRef.current.find((p) => p.id === id);
-    if (!item || !isPendingSend(item) || isPendingSendInFlight(item)) return;
-    // Origin-bound (#119): "send now" delivers to the chat the message was
-    // composed in. A foreign item (stale queue during a chat switch) is
-    // re-homed to its origin's stored queue rather than sent anywhere.
-    const key = item.sessionKey;
+    const key = sessionKeyRef.current;
     if (!key) return;
-    if (key !== sessionKeyRef.current) {
-      syncPendingSends(pendingSendsRef.current.filter((p) => p.id !== id));
-      rehomePendingToOrigin(item);
-      return;
-    }
-    // A queued row stays in Delivery until the server publishes its sequenced
-    // transcript record. It never gets an optimistic timeline preview.
-    const sendingItem: PendingSend = {
-      ...item,
-      status: "delivering",
-      inFlightAt: Date.now(),
-      previewPlacement: undefined,
-      previewAfterSeq: undefined,
-      previewAfterMessageId: undefined,
-      previewStartsTimeline: undefined,
-      previewAnchorPending: undefined,
-      steerTargetRunId: undefined,
-      steerTargetGeneration: undefined,
-      deliveryIssue: noticeKeptInTransport(item),
-    };
-    syncPendingSends(pendingSendsRef.current.map((pending) =>
-      pending.id === id ? sendingItem : pending,
-    ));
-    if (!persistQueueBeforeTransport(
-      key,
-      pendingSendsRef.current,
-      queuePauseReasonRef.current,
-      editingQueuedIdRef.current,
-    )) {
-      restoreUnpersistedSend(item, "browser outbox unavailable");
-      return;
-    }
-    await performSendMessageNow(sendingItem);
-  }, [
-    performSendMessageNow,
-    restoreUnpersistedSend,
-    syncPendingSends,
-  ]);
-
+    void gateway.request("chat.queue.resume", { sessionKey: key }).then((res) => {
+      if (!isMountedRef.current || sessionKeyRef.current !== key || !res.ok) return;
+      const snapshot = normalizeQueueSnapshot(
+        (res.payload as { queue?: unknown } | undefined)?.queue,
+        key,
+      );
+      if (snapshot) applyServerQueueSnapshot(snapshot);
+    }).catch(() => {
+      toast.error("Couldn’t resume the queue. Please try again.");
+    });
+  }, [applyServerQueueSnapshot, gateway]);
   // -------------------------------------------------------------------------
   // Combined output
   // -------------------------------------------------------------------------
@@ -8233,8 +6824,8 @@ export function useChatSync(
   }, [serverMessages, olderMessages, navigationMessages]);
 
   const timelineServer = useMemo(
-    () => mergeOptimisticTimelinePreviews(transformedServer, pendingSends),
-    [pendingSends, transformedServer],
+    () => mergeOptimisticTimelinePreviews(transformedServer, optimisticSends),
+    [optimisticSends, transformedServer],
   );
 
   // Merge server messages with the in-progress streaming message.
@@ -8423,34 +7014,37 @@ export function useChatSync(
   }, [timelineServer, streamingMessage]);
 
   const queuedMessages = useMemo<QueuedChatMessagePreview[]>(
-    () => pendingSends.flatMap((pending): QueuedChatMessagePreview[] => {
-      if (pending.kind === "session-settings") {
-        return [{
-          kind: pending.kind,
-          id: pending.id,
-          patch: pending.patch,
-          status: pending.status === "applying" ? "applying" : undefined,
-        }];
+    () => composerQueue.items.map((item: ServerComposerQueueItem): QueuedChatMessagePreview => {
+      if (item.kind === "session-settings") {
+        return {
+          kind: "session-settings",
+          id: item.idempotencyKey,
+          patch: item.patch ?? {},
+          status: item.state === "applying" ? "applying" : undefined,
+        };
       }
-      if (!pending.preview || pending.previewPlacement === "timeline") return [];
-      return [{
-        kind: pending.kind,
-        id: pending.id,
-        preview: pending.preview,
-        status: pending.status === "sending" || pending.status === "delivering"
-          ? "delivering"
-          : undefined,
-        deliveryIssue: pending.deliveryIssue,
-        cancellable: Boolean(pending.serverDeliveryId),
-        ...(pending.agentRead ? { agentRead: true } : {}),
-        processingKind:
-          (pending.status === "sending" || pending.status === "delivering") &&
-          pending.attachments?.some((attachment) => attachment.mimeType.startsWith("audio/"))
-            ? "audio"
-            : undefined,
-      }];
+      const extracted = item.text ? extractAttachmentManifest(item.text) : { text: "", attachments: [] };
+      const previewText = item.displayText ?? extracted.text;
+      const previewAttachments = item.attachments?.length ? item.attachments : extracted.attachments;
+      const preview = buildOptimisticUserMessage(item.idempotencyKey, previewText, previewAttachments);
+      const editText = extracted.text || previewText;
+      const deliveryIssue = item.deliveryIssue
+        ?? (item.steerRejectReason ? describeSteerRejection(item.steerRejectReason) : undefined);
+      return {
+        kind: "message",
+        id: item.idempotencyKey,
+        preview,
+        editText,
+        state: item.state,
+        status: isServerQueueItemInFlight(item) ? "delivering" : undefined,
+        deliveryIssue,
+        cancellable: item.cancellable,
+        editable: item.editable,
+        ...(item.agentRead || item.state === "read" ? { agentRead: true } : {}),
+        ...(item.processingKind ? { processingKind: item.processingKind } : {}),
+      };
     }),
-    [pendingSends],
+    [composerQueue.items],
   );
   const queuedCount = queuedMessages.length;
 
@@ -8735,76 +7329,35 @@ export function useChatSync(
 
   const cancelRun = useCallback(async () => {
     const key = sessionKeyRef.current;
-    const durableDelivery = pendingSendsRef.current.find(
-      (pending): pending is PendingSend =>
-        isPendingSend(pending) &&
-        pending.sessionKey === key &&
-        pending.status === "delivering" &&
-        Boolean(pending.serverDeliveryId),
+    const preprocessingAudio = composerQueueRef.current.items.find(
+      (item) =>
+        item.kind === "message" &&
+        item.state === "preprocessing" &&
+        item.processingKind === "audio",
     );
-    if (key && durableDelivery && !activeRunIdRef.current) {
+    if (key && preprocessingAudio && !activeRunIdRef.current) {
       try {
-        const response = await gateway.request("chat.deliveryCancel", {
+        const response = await gateway.request("chat.queue.remove", {
           sessionKey: key,
-          idempotencyKey: durableDelivery.serverAttemptId ?? durableDelivery.id,
+          idempotencyKey: preprocessingAudio.idempotencyKey,
         });
-        const cancelled =
-          response.ok &&
-          (response.payload as { cancelled?: boolean } | undefined)?.cancelled === true;
-        if (cancelled) {
-          const next = pendingSendsRef.current.filter(
-            (pending) => pending.id !== durableDelivery.id,
-          );
-          const paused = next.some((pending) => pending.sessionKey === key);
-          const pauseReason = setQueuePaused(paused ? "user" : null);
-          persistQueueBeforeTransport(key, next, pauseReason, editingQueuedIdRef.current);
-          syncPendingSends(next);
-          deleteLocalVoiceJobs([durableDelivery]);
+        const payload = response.payload as { cancelled?: boolean; queue?: unknown } | undefined;
+        const snapshot = normalizeQueueSnapshot(payload?.queue, key);
+        if (snapshot) applyServerQueueSnapshot(snapshot);
+        if (response.ok && payload?.cancelled === true) {
           clearRuntimeState("durable-delivery-cancelled", key);
           return;
         }
       } catch {
-        // The delivery may have crossed into an agent run. Fall through to the
-        // session abort path, which resolves that race safely.
+        // The delivery may have crossed into an agent run. Fall through to
+        // chat.abort, which resolves that race safely on the server.
       }
     }
-    const hasQueued = pendingSendsRef.current.some((p) => p.sessionKey === key);
-    // Stop must PAUSE the queue, not deliver or drop it. Do this SYNCHRONOUSLY
-    // and BEFORE the abort: the server's "aborted" broadcast fires a queue pump,
-    // and an unpaused idle pump drops the in-flight rows and sends the rest --
-    // which wiped the whole queue on Stop. setQueuePaused flips the ref
-    // immediately, so any racing pump early-returns and the queue survives.
-    setQueuePaused("user");
-    if (hasQueued) {
-      // Revert any in-flight ("delivering") steer back to a normal queued row
-      // and hold the whole queue. Nothing auto-restarts; the user resumes when
-      // they want (Resume button, or by sending again). The runtime also
-      // broadcasts "paused" for other clients viewing this session.
-      syncPendingSends(
-        pendingSendsRef.current.map((p) =>
-          p.status === "delivering"
-            ? {
-                ...p,
-                status: undefined,
-                steerTargetRunId: undefined,
-                steerTargetGeneration: undefined,
-                deliveryIssue: undefined,
-              }
-            : p,
-        ),
-      );
-    }
+    // chat.abort pauses the server composer queue (`pauseReason: "user"`),
+    // reverts any unread steered/armed items back to `"paused"`, and
+    // broadcasts `"chat.queue"` to every connected device.
     await cancelRunCore();
-    if (!isMountedRef.current) return;
-    if (queuePumpTimerRef.current) {
-      clearTimeout(queuePumpTimerRef.current);
-      queuePumpTimerRef.current = null;
-    }
-    // No queue to hold: keep the old behaviour (a no-op pump).
-    if (!hasQueued) {
-      void pumpSendQueue();
-    }
-  }, [cancelRunCore, clearRuntimeState, gateway, pumpSendQueue, syncPendingSends, setQueuePaused]);
+  }, [applyServerQueueSnapshot, cancelRunCore, clearRuntimeState, gateway]);
 
   return {
     messages,
@@ -8820,6 +7373,7 @@ export function useChatSync(
     seededFromRevisitCache,
     isQueuePaused,
     queuePauseReason,
+    isQueueReconnecting,
     modelOverride,
     modelInitiatedBy,
     modelChosenBy,
@@ -8849,7 +7403,6 @@ export function useChatSync(
     editingQueuedId,
     startEditingQueued,
     stopEditingQueued,
-    sendNowFromQueue,
     pauseQueue,
     resumeQueue,
     cancelRun,
