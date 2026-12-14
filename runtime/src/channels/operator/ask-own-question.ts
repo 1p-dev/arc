@@ -130,7 +130,7 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
   }
   const mergedOptionEffects =
     parsedOptions.optionEffects || params.optionEffects
-      ? { ...(parsedOptions.optionEffects ?? {}), ...(params.optionEffects ?? {}) }
+      ? { ...parsedOptions.optionEffects, ...params.optionEffects }
       : undefined;
   const entryCheck = validateInboxEntryFields({
     tagline: params.tagline,

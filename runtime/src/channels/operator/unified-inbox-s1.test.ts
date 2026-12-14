@@ -83,8 +83,8 @@ beforeEach(() => {
   deliveredTurns = [];
   registerNotificationChannel(
     createWebUiNotificationChannel({
-      broadcast: () => {},
-      hasConnectedClients: () => false,
+      emitAlert: () => undefined,
+      hasConnectedBrowser: () => false,
     }),
   );
   setOperatorConfigReader(() => ({
@@ -125,8 +125,20 @@ describe("unified inbox step 1: schema migration & entry fields", () => {
           id TEXT PRIMARY KEY,
           token TEXT NOT NULL UNIQUE,
           question TEXT NOT NULL,
+          context TEXT,
           source TEXT NOT NULL,
-          createdAt TEXT NOT NULL
+          urgency TEXT NOT NULL DEFAULT 'normal',
+          channels TEXT NOT NULL DEFAULT '[]',
+          status TEXT NOT NULL DEFAULT 'pending',
+          answer TEXT,
+          answeredAt TEXT,
+          answeredVia TEXT,
+          answeredFrom TEXT,
+          createdAt TEXT NOT NULL,
+          deadline TEXT,
+          timedOutAt TEXT,
+          cancelledAt TEXT,
+          cancelReason TEXT
         );
         INSERT INTO operator_requests (id, token, question, source, createdAt)
         VALUES ('old-1', 'tok-1', 'Legacy question?', '{"kind":"agent","agentId":"main"}', '2026-11-01T00:00:00.000Z');

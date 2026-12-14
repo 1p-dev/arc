@@ -196,7 +196,7 @@ export function validateInboxReplyTo(raw: unknown): ValidationResult<string | un
   if (!trimmed) {
     return { ok: true, value: undefined };
   }
-  if (trimmed.length > MAX_INBOX_ENTRY_REPLY_TO_LENGTH || /[\s\0]/.test(trimmed)) {
+  if (trimmed.length > MAX_INBOX_ENTRY_REPLY_TO_LENGTH || /\s/.test(trimmed) || trimmed.includes("\0")) {
     return {
       ok: false,
       error: "invalid_reply_to",
@@ -220,7 +220,12 @@ export function validateInboxPeople(raw: unknown): ValidationResult<string[] | u
       return { ok: false, error: "invalid_people", message: "each entry in people must be a contact id string." };
     }
     const trimmed = item.trim();
-    if (!trimmed || trimmed.length > MAX_INBOX_ENTRY_PERSON_ID_LENGTH || /[\r\n\0]/.test(trimmed)) {
+    if (
+      !trimmed ||
+      trimmed.length > MAX_INBOX_ENTRY_PERSON_ID_LENGTH ||
+      /[\r\n]/.test(trimmed) ||
+      trimmed.includes("\0")
+    ) {
       return { ok: false, error: "invalid_people", message: "each contact id in people must be a non-empty string." };
     }
     if (!seen.has(trimmed)) {
@@ -276,7 +281,7 @@ function validateBodyWorkspacePath(raw: unknown): ValidationResult<string> {
     };
   }
   // Reject inline HTML or data/javascript URIs smuggled into workspacePath.
-  if (/[<>\r\n\0]/.test(trimmed) || /^(?:data|javascript|vbscript):/i.test(trimmed)) {
+  if (/[<>\r\n]/.test(trimmed) || trimmed.includes("\0") || /^(?:data|javascript|vbscript):/i.test(trimmed)) {
     return {
       ok: false,
       error: "inline_html_not_allowed",

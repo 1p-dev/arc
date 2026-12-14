@@ -347,6 +347,8 @@ const ADVERTISED = [
   "operator.ask",
   "operator.cancelRequest",
   "operator.claimAction",
+  // Operator-only dismissal of any pending or unread info inbox entry (T-1215 Step 1).
+  "operator.dismissRequest",
   // "Explain more" on a question: not an answer (Frank, 26 Nov 2026).
   "operator.explainRequest",
   "operator.finaliseAction",

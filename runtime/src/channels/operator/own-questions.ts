@@ -60,17 +60,13 @@ export type OwnQuestionFailure = {
 
 export type OwnQuestionResult<T extends object = object> = ({ ok: true } & T) | OwnQuestionFailure;
 
-function sameSession(a: string | undefined, b: string | undefined): boolean {
-  return Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
-}
-
-/** True when `caller` is either the chat that created the entry or its `replyTo` target. */
+/** True when `caller` is either the chat that created the entry or its `replyTo` target (exact trimmed match). */
 export function ownsInboxEntry(request: Pick<OperatorRequest, "source" | "replyTo">, sessionKey: string): boolean {
   const caller = sessionKey.trim();
   if (!caller) {
     return false;
   }
-  return sameSession(operatorRequestSourceChat(request.source), caller) || sameSession(request.replyTo, caller);
+  return operatorRequestSourceChat(request.source) === caller || request.replyTo?.trim() === caller;
 }
 
 function isInfoEntry(request: Pick<OperatorRequest, "tags">): boolean {
@@ -291,7 +287,7 @@ export function updateOwnQuestion(params: {
   }
   const mergedOptionEffects =
     params.optionEffects !== undefined || parsedOptionEffects !== undefined
-      ? { ...(parsedOptionEffects ?? {}), ...(params.optionEffects ?? {}) }
+      ? { ...parsedOptionEffects, ...params.optionEffects }
       : undefined;
   const entryCheck = validateInboxEntryFields({
     tagline: params.tagline,

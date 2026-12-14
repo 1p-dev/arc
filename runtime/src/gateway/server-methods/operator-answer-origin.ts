@@ -1,7 +1,7 @@
 import { appIsTheOperator } from "../../apps/permissions/index.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
-import type { GatewayRequestHandlerOptions } from "./types.js";
+import type { GatewayClient, GatewayRequestHandlerOptions } from "./types.js";
 
 /**
  * Pure. Whether an answer to an operator request is the operator's own, so the turn it starts in the asking chat
@@ -38,7 +38,7 @@ export function operatorAnswerOrigin(client: GatewayRequestHandlerOptions["clien
  * - downloaded or non-owner apps (`appIsTheOperator(client) === false`),
  * - missing clients or non-operator roles.
  */
-export function isOperatorDismissCaller(client: GatewayRequestHandlerOptions["client"]): boolean {
+export function isOperatorDismissCaller(client: GatewayClient | null | undefined): boolean {
   if (
     !client?.connect?.client ||
     client.connect.role !== "operator" ||

@@ -125,14 +125,20 @@ const MCP_API_KEY_CLIENT = makeClient({
       contactId: "contact-harness",
       displayName: "Codex",
       scopes: ["operator.write"],
+      allowedMethods: new Set(["operator.dismissRequest"]),
     },
   },
-} as Partial<GatewayClient>);
+} as unknown as Partial<GatewayClient>);
 const PLATFORM_CALLER_CLIENT = makeClient({
   internal: {
-    platformCaller: { kind: "control-plane" },
+    platformCaller: {
+      actor: "control-plane",
+      expiresAtMs: Date.now() + 60_000,
+      checkMethod: () => true,
+      end: () => {},
+    },
   },
-} as Partial<GatewayClient>);
+} as unknown as Partial<GatewayClient>);
 const NODE_ROLE_CLIENT = makeClient({
   connect: {
     role: "node",
@@ -164,7 +170,7 @@ beforeEach(() => {
   clearNotificationChannelsForTests();
   deliveredTurns = [];
   registerNotificationChannel(
-    createWebUiNotificationChannel({ broadcast: () => {}, hasConnectedClients: () => false }),
+    createWebUiNotificationChannel({ emitAlert: () => undefined, hasConnectedBrowser: () => false }),
   );
   setOperatorConfigReader(() => ({
     channels: {},

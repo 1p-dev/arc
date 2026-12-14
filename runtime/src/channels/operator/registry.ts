@@ -1689,7 +1689,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const options = parsedOptions.options;
   const mergedOptionEffects =
     parsedOptions.optionEffects || params.optionEffects
-      ? { ...(parsedOptions.optionEffects ?? {}), ...(params.optionEffects ?? {}) }
+      ? { ...parsedOptions.optionEffects, ...params.optionEffects }
       : undefined;
   const entryFieldsCheck = validateInboxEntryFields({
     tagline: params.tagline,
