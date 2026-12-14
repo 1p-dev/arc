@@ -31,6 +31,11 @@ import { applyMediaUnderstanding } from "../../media-understanding/apply.js";
 import { normalizeAttachmentPath, normalizeAttachments } from "../../media-understanding/attachments.normalize.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { turnUseContext } from "../../sessions/turn-use-context.js";
+import {
+  recordOperatorParticipation,
+  resolveInboundParticipationChannel,
+  shouldRecordInboundChannelParticipation,
+} from "../../sidebar/operator-participation.js";
 import type { TtsSummarySession } from "../../tts/tts-core.js";
 import { maybeApplyTtsToPayload, resolveTtsConfig } from "../../tts/tts.js";
 import { resolveCommandAuthorization } from "../command-auth.js";
@@ -342,6 +347,30 @@ export async function tryDispatchAcpReply(params: {
       params.recordProcessed("completed", { reason: "acp_empty_prompt" });
       params.markIdle("message_completed");
       return { queuedFinal: false, counts };
+    }
+
+    if (
+      shouldRecordInboundChannelParticipation({
+        sessionKey,
+        senderIsOwner: authorization.senderIsOwner,
+        ownerAuthoritySource: authorization.ownerAuthoritySource,
+        channel: resolveInboundParticipationChannel(params.ctx),
+        surface: params.ctx.Surface,
+        provenanceKind: params.ctx.InputProvenance?.kind,
+        isSentry: params.isHeartbeat,
+        trustedRunAuthority: params.ctx.TrustedRunAuthority,
+        senderIsApp: params.ctx.SenderIsApp,
+        senderIsSoftware: params.ctx.SenderIsSoftware,
+      })
+    ) {
+      void recordOperatorParticipation({
+        sessionKey,
+        agentId: resolveAgentIdFromSessionKey(sessionKey),
+      }).catch((error: unknown) => {
+        logVerbose(
+          `operator participation index failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
     }
 
     // The harness is working: the operator's message joins its running turn rather than cutting it, when its
