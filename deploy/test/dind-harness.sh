@@ -1,0 +1,442 @@
+#!/usr/bin/env bash
+# End-to-end Docker-in-Docker (DinD) harness for deploy/install.sh,
+# deploy/upgrade.sh, and deploy/restore.sh across two pinned versions (4.1.0 -> 4.2.0 -> restore 4.1.0).
+#
+# Runs against a real Docker daemon (inside docker:27-dind on a build runner).
+# Builds lightweight stand-in images locally (no private registry required) so
+# it tests real Docker volumes, real container stop order, real tar/SHA-256
+# backup & restore, real compose recreate, and real HTTP smoke checks.
+#
+# Usage:
+#   # Direct (when already inside a DinD container or isolated Docker host):
+#   ./deploy/test/dind-harness.sh --in-daemon
+#
+#   # Outer launcher (starts an isolated docker:27-dind container, runs inside,
+#   # and cleans up with docker rm -fv + volume/disk check):
+#   ./deploy/test/dind-harness.sh
+
+set -euo pipefail
+
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOY_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/.." && pwd)"
+
+DIND_IMAGE="${DIND_IMAGE:-docker:27-dind}"
+DIND_CONTAINER="arc-installer-dind-$$"
+BASE_ALPINE="${BASE_ALPINE:-alpine:3.21}"
+
+run_outer_dind() {
+  local repo_root
+  repo_root="$(CDPATH='' cd -- "${DEPLOY_DIR}/.." && pwd)"
+
+  cleanup_outer() {
+    docker rm -fv "$DIND_CONTAINER" >/dev/null 2>&1 || true
+    printf '\n=== Post-cleanup Docker volumes & disk ===\n'
+    docker volume ls || true
+    df -h / || true
+  }
+  trap cleanup_outer EXIT INT TERM
+
+  echo "Starting isolated DinD container (${DIND_IMAGE}) as ${DIND_CONTAINER}..."
+  docker run -d --privileged \
+    --name "$DIND_CONTAINER" \
+    -v "${repo_root}:/repo:ro" \
+    -e DOCKER_TLS_CERTDIR="" \
+    "$DIND_IMAGE" \
+    --host=unix:///var/run/docker.sock >/dev/null
+
+  echo "Waiting for inner dockerd..."
+  local i
+  for i in $(seq 1 60); do
+    if docker exec "$DIND_CONTAINER" docker info >/dev/null 2>&1; then
+      break
+    fi
+    if (( i == 60 )); then
+      echo "FATAL: inner dockerd failed to start" >&2
+      docker logs "$DIND_CONTAINER" >&2 || true
+      exit 1
+    fi
+    sleep 1
+  done
+
+  echo "Installing bash, curl, openssl, tar, python3 inside DinD container..."
+  docker exec "$DIND_CONTAINER" apk add --no-cache bash curl openssl tar coreutils python3 >/dev/null
+
+  echo "Running installer/upgrade/restore harness inside DinD..."
+  docker exec "$DIND_CONTAINER" bash /repo/deploy/test/dind-harness.sh --in-daemon
+}
+
+# Stand-in container image builder: serves real HTTP on port 80/18789/3030 and
+# writes versioned state into the mounted named volumes.
+build_standin_image() {
+  local tag="$1"
+  local version="$2"
+  local build_dir="$3"
+  mkdir -p "$build_dir"
+  cat > "${build_dir}/Dockerfile" <<EOF
+FROM ${BASE_ALPINE}
+RUN apk add --no-cache python3 curl
+COPY server.py /server.py
+ENV STANDIN_VERSION=${version}
+CMD ["python3", "/server.py"]
+EOF
+  cat > "${build_dir}/server.py" <<'PY'
+import http.server, json, os, signal, socketserver, sys
+
+PORT = int(os.environ.get("STANDIN_PORT", "8080"))
+ROLE = os.environ.get("STANDIN_ROLE", "gateway")
+VER = os.environ.get("STANDIN_VERSION", "0.0.0")
+
+# Seed persistent state files into mounted volumes on boot if missing.
+if ROLE == "gateway":
+    os.makedirs("/home/node/.1p/vault-keys", exist_ok=True)
+    os.makedirs("/data/state", exist_ok=True)
+    kr = "/home/node/.1p/vault-keys/keyring.json"
+    if not os.path.exists(kr):
+        with open(kr, "w") as fh:
+            fh.write(json.dumps({"keyring_origin_version": VER}) + "\n")
+    db = "/data/state/vault.db"
+    if not os.path.exists(db):
+        with open(db, "w") as fh:
+            fh.write(f"vault-db-origin:{VER}\n")
+    with open("/data/state/migration.marker", "w") as fh:
+        fh.write(f"migrated-to:{VER}\n")
+elif ROLE == "fold":
+    os.makedirs("/data", exist_ok=True)
+    for suffix in ("", "-wal", "-shm"):
+        p = f"/data/fold.db{suffix}"
+        if not os.path.exists(p):
+            with open(p, "w") as fh:
+                fh.write(f"fold-origin:{VER}{suffix}\n")
+    with open("/data/fold.version", "w") as fh:
+        fh.write(f"{VER}\n")
+elif ROLE == "qdrant":
+    os.makedirs("/qdrant/storage", exist_ok=True)
+    p = "/qdrant/storage/collection.meta"
+    if not os.path.exists(p):
+        with open(p, "w") as fh:
+            fh.write(f"qdrant-origin:{VER}\n")
+    with open("/qdrant/storage/qdrant.version", "w") as fh:
+        fh.write(f"{VER}\n")
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/health":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"ok": True, "role": ROLE, "version": VER}).encode())
+        elif self.path in ("/api/auth/status", "/mcp"):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"ok": True, "route": self.path, "version": VER}).encode())
+        else:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", "default-src 'self'")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(f'<!doctype html><div id="root" data-ver="{VER}">Arc {VER}</div>'.encode())
+
+    def log_message(self, fmt, *args):
+        pass
+
+class ReusableTCPServer(socketserver.TCPServer):
+    allow_reuse_address = True
+
+httpd = ReusableTCPServer(("0.0.0.0", PORT), Handler)
+
+def handle_sigterm(_sig, _frame):
+    # Exit cleanly with code 0 on SIGTERM so docker compose stop is clean (never 137).
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, handle_sigterm)
+signal.signal(signal.SIGINT, handle_sigterm)
+httpd.serve_forever()
+PY
+  docker build -q -t "$tag" "$build_dir" >/dev/null
+}
+
+make_dind_compose() {
+  local dst="$1"
+  cat > "$dst" <<'EOF'
+name: arc
+
+services:
+  traefik:
+    image: ${TRAEFIK_IMAGE}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "80"
+      STANDIN_ROLE: "traefik"
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    networks:
+      - arc
+
+  ui:
+    image: ghcr.io/1p-dev/arc/ui:${ARC_VERSION}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "80"
+      STANDIN_ROLE: "ui"
+    networks:
+      - arc
+
+  gateway:
+    image: ghcr.io/1p-dev/arc/gateway:${ARC_VERSION}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "18789"
+      STANDIN_ROLE: "gateway"
+    volumes:
+      - player-one-home:/home/node/.1p
+      - player-one-state:/data/state
+      - player-one-tools:/data/tools
+    networks:
+      - arc
+
+  search-indexer:
+    image: ghcr.io/1p-dev/arc/search-indexer:${ARC_VERSION}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "4318"
+      STANDIN_ROLE: "search-indexer"
+    volumes:
+      - player-one-home:/player-one:ro
+      - player-one-state:/data/state:ro
+      - search-indexer-data:/data
+    networks:
+      - arc
+
+  fold:
+    profiles: ["fold"]
+    image: ${FOLD_IMAGE}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "3030"
+      STANDIN_ROLE: "fold"
+    volumes:
+      - fold-data:/data
+      - player-one-home:/player-one:ro
+    networks:
+      - arc
+
+  qdrant:
+    profiles: ["fold"]
+    image: ${QDRANT_IMAGE}
+    restart: unless-stopped
+    environment:
+      STANDIN_PORT: "6333"
+      STANDIN_ROLE: "qdrant"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - arc
+
+volumes:
+  player-one-home:
+  player-one-state:
+  player-one-tools:
+  search-indexer-data:
+  fold-data:
+  qdrant-data:
+
+networks:
+  arc:
+EOF
+}
+
+make_dind_tarball() {
+  local ver="$1"
+  local fold_ver="$2"
+  local out_tgz="$3"
+  local stage="$4"
+  mkdir -p "${stage}/arc-${ver}/deploy"
+  cp "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${DEPLOY_DIR}/smoke-check.sh" "${stage}/arc-${ver}/deploy/"
+  make_dind_compose "${stage}/arc-${ver}/deploy/docker-compose.yml"
+  cat > "${stage}/arc-${ver}/deploy/versions.env" <<EOF
+ARC_VERSION=${ver}
+FOLD_IMAGE=ghcr.io/1p-dev/fold-community:${fold_ver}
+QDRANT_IMAGE=qdrant/qdrant:v1.13.6
+TRAEFIK_IMAGE=traefik:v3.3.7
+BACKUP_HELPER_IMAGE=${BASE_ALPINE}
+EOF
+  tar -czf "$out_tgz" -C "$stage" "arc-${ver}"
+}
+
+run_in_daemon() {
+  local work
+  work="$(mktemp -d)"
+  local install_dir="${work}/arc-install"
+
+  cleanup_inner() {
+    if [[ -f "${install_dir}/docker-compose.yml" ]]; then
+      (
+        cd "$install_dir" || exit 0
+        docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
+      )
+    fi
+    rm -rf "$work"
+  }
+  trap cleanup_inner EXIT INT TERM
+
+  echo "=== [DinD 1/5] Pull ${BASE_ALPINE} and build local stand-in images for v4.1.0 and v4.2.0 ==="
+  docker pull -q "$BASE_ALPINE" >/dev/null
+  build_standin_image "arc-standin:4.1.0" "4.1.0" "${work}/img-410"
+  build_standin_image "arc-standin:4.2.0" "4.2.0" "${work}/img-420"
+  build_standin_image "fold-standin:0.6.3" "0.6.3" "${work}/img-fold-63"
+  build_standin_image "fold-standin:0.6.4" "0.6.4" "${work}/img-fold-64"
+
+  # Tag images to match the compose references (local tags; compose pull uses --policy / local shim).
+  for svc in gateway ui search-indexer; do
+    docker tag "arc-standin:4.1.0" "ghcr.io/1p-dev/arc/${svc}:4.1.0"
+    docker tag "arc-standin:4.2.0" "ghcr.io/1p-dev/arc/${svc}:4.2.0"
+  done
+  docker tag "fold-standin:0.6.3" "ghcr.io/1p-dev/fold-community:0.6.3"
+  docker tag "fold-standin:0.6.4" "ghcr.io/1p-dev/fold-community:0.6.4"
+  docker tag "arc-standin:4.1.0" "qdrant/qdrant:v1.13.6"
+  docker tag "arc-standin:4.1.0" "traefik:v3.3.7"
+
+  # Wrap docker so `docker compose ... pull` succeeds against our local test images
+  # while every other docker/compose command hits the real DinD daemon!
+  local wrap_bin="${work}/wrap-bin"
+  mkdir -p "$wrap_bin"
+  local real_docker
+  real_docker="$(command -v docker)"
+  cat > "${wrap_bin}/docker" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "compose" ]]; then
+  for a in "\$@"; do
+    if [[ "\$a" == "pull" ]]; then
+      exit 0
+    fi
+  done
+fi
+exec "${real_docker}" "\$@"
+EOF
+  chmod +x "${wrap_bin}/docker"
+
+  make_dind_tarball "4.1.0" "0.6.3" "${work}/v4.1.0.tar.gz" "${work}/stage-410"
+  make_dind_tarball "4.2.0" "0.6.4" "${work}/v4.2.0.tar.gz" "${work}/stage-420"
+
+  echo "=== [DinD 2/5] Fresh install v4.1.0 (with Docker absent simulated -> installed, then live start + smoke-check) ==="
+  # First simulate Docker absent by hiding docker behind a shim dir that installs wrap_bin/docker on sudo sh get-docker.sh
+  local dabs_bin="${work}/dabs-bin"
+  mkdir -p "$dabs_bin"
+  cat > "${dabs_bin}/curl" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ "$arg" == "https://get.docker.com" ]]; then
+    out_file=""
+    prev=""
+    for a in "$@"; do
+      [[ "$prev" == "-o" ]] && out_file="$a"
+      prev="$a"
+    done
+    printf '#!/bin/sh\necho "simulated get.docker.com"\n' > "$out_file"
+    exit 0
+  fi
+done
+exec /usr/bin/curl "$@"
+EOF
+  chmod +x "${dabs_bin}/curl"
+
+  cat > "${dabs_bin}/sudo" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "sh" && "\$2" == *get-docker.sh ]]; then
+  cp "${wrap_bin}/docker" "${dabs_bin}/docker"
+  chmod +x "${dabs_bin}/docker"
+  exit 0
+fi
+if [[ "\$1" == "docker" ]]; then
+  shift
+  exec "${dabs_bin}/docker" "\$@"
+fi
+exit 0
+EOF
+  chmod +x "${dabs_bin}/sudo"
+
+  # Build PATH excluding the directory holding real docker so install.sh triggers Docker setup.
+  local filtered_path
+  # Symlink needed utilities into dabs_bin so we do not need real docker's dir in PATH.
+  local util
+  for util in bash sh tar openssl awk sed grep tr head cat cp mv rm mkdir chmod stat df uname id mktemp env find date dirname basename sha256sum python3 sleep; do
+    if command -v "$util" >/dev/null 2>&1; then
+      ln -sf "$(command -v "$util")" "${dabs_bin}/${util}"
+    fi
+  done
+  filtered_path="${dabs_bin}"
+
+  # shellcheck disable=SC2016
+  printf 'dind-test-pass$1\n' > "${work}/pw.txt"
+  PATH="$filtered_path" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash "${DEPLOY_DIR}/install.sh" \
+      --non-interactive --install-docker \
+      --dir "$install_dir" \
+      --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --username "admin" \
+      --password-file "${work}/pw.txt" \
+      --url "http://127.0.0.1:18080" \
+      --port 18080 \
+      --with-fold --no-voice
+
+  echo "=== [DinD 3/5] Re-run install.sh with Docker present (idempotency check) ==="
+  local env_hash_before env_hash_after
+  env_hash_before="$(sha256sum "${install_dir}/.env" | awk '{print $1}')"
+  PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash "${DEPLOY_DIR}/install.sh" \
+      --non-interactive \
+      --dir "$install_dir" \
+      --version v4.2.0 \
+      --password "SHOULD-NOT-WRITE"
+  env_hash_after="$(sha256sum "${install_dir}/.env" | awk '{print $1}')"
+  [[ "$env_hash_before" == "$env_hash_after" ]] || { echo "FATAL: .env changed on re-run" >&2; exit 1; }
+
+  # Verify v4.1.0 state files exist in real Docker volumes
+  local m_before
+  m_before="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
+  [[ "$m_before" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected migrated-to:4.1.0, got $m_before" >&2; exit 1; }
+
+  echo "=== [DinD 4/5] Upgrade v4.1.0 -> v4.2.0 with real backup (stop fold -> qdrant -> rest, exit != 137) ==="
+  PATH="${wrap_bin}:$PATH" ARC_UPGRADE_SKIP_NOTES_API=1 \
+    "${install_dir}/upgrade.sh" v4.2.0 --backup --tarball-url "file://${work}/v4.2.0.tar.gz"
+
+  # Wait briefly for v4.2.0 container boot to update migration.marker
+  sleep 2
+  local m_after fold_after
+  m_after="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
+  fold_after="$(docker run --rm -v arc_fold-data:/f:ro "$BASE_ALPINE" cat /f/fold.version)"
+  [[ "$m_after" == "migrated-to:4.2.0" ]] || { echo "FATAL: expected migrated-to:4.2.0, got $m_after" >&2; exit 1; }
+  [[ "$fold_after" == "0.6.4" ]] || { echo "FATAL: expected fold 0.6.4, got $fold_after" >&2; exit 1; }
+
+  echo "=== [DinD 5/5] Downgrade refusal + full restore back to v4.1.0 ==="
+  if PATH="${wrap_bin}:$PATH" "${install_dir}/upgrade.sh" v4.1.0 >/dev/null 2>&1; then
+    echo "FATAL: downgrade without --restore should have failed" >&2
+    exit 1
+  fi
+
+  local backup_dir
+  backup_dir="$(find "${install_dir}/backups" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+  [[ -n "$backup_dir" ]] || { echo "FATAL: backup dir not found" >&2; exit 1; }
+
+  PATH="${wrap_bin}:$PATH" "${install_dir}/restore.sh" "$backup_dir" --yes
+
+  sleep 2
+  local m_restored fold_restored keyring_restored
+  m_restored="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
+  fold_restored="$(docker run --rm -v arc_fold-data:/f:ro "$BASE_ALPINE" cat /f/fold.version)"
+  keyring_restored="$(docker run --rm -v arc_player-one-home:/h:ro "$BASE_ALPINE" cat /h/vault-keys/keyring.json)"
+
+  [[ "$m_restored" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected restored 4.1.0, got $m_restored" >&2; exit 1; }
+  [[ "$fold_restored" == "0.6.3" ]] || { echo "FATAL: expected restored fold 0.6.3, got $fold_restored" >&2; exit 1; }
+  grep -Fq '"keyring_origin_version": "4.1.0"' <<< "$keyring_restored" || { echo "FATAL: keyring missing after restore" >&2; exit 1; }
+
+  echo "=== DinD HARNESS PASSED (install Docker-absent -> idempotent re-run -> upgrade with backup -> downgrade guard -> full restore) ==="
+}
+
+if [[ "${1:-}" == "--in-daemon" ]]; then
+  run_in_daemon
+else
+  run_outer_dind
+fi

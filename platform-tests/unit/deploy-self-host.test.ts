@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -106,5 +107,85 @@ describe("top-level self-host deploy directory (T-31f364023e09)", () => {
     expect(existsSync(path.join(repoRoot, "runtime/scripts/docker/cleanup-smoke/Dockerfile"))).toBe(
       true,
     );
+  });
+});
+
+describe("one-line installer, upgrade, and restore scripts", () => {
+  it("ships executable install, upgrade, restore, and test scripts alongside deploy/versions.env", () => {
+    for (const rel of [
+      "deploy/versions.env",
+      "deploy/install.sh",
+      "deploy/upgrade.sh",
+      "deploy/restore.sh",
+      "deploy/test/installer-unit-test.sh",
+      "deploy/test/dind-harness.sh",
+    ]) {
+      expect(existsSync(path.join(repoRoot, rel)), rel).toBe(true);
+    }
+    for (const exe of [
+      "deploy/install.sh",
+      "deploy/upgrade.sh",
+      "deploy/restore.sh",
+      "deploy/test/installer-unit-test.sh",
+      "deploy/test/dind-harness.sh",
+    ]) {
+      accessSync(path.join(repoRoot, exe), constants.X_OK);
+    }
+  });
+
+  it("pins concrete versions in deploy/versions.env (never latest) with multi-arch Fold Community", () => {
+    const versions = read("deploy/versions.env");
+    expect(versions).toMatch(/^ARC_VERSION=\d+\.\d+\.\d+/mu);
+    expect(versions).not.toMatch(/^ARC_VERSION=latest/mu);
+    expect(versions).toContain("FOLD_IMAGE=ghcr.io/1p-dev/fold-community:0.6.3");
+    expect(versions).toMatch(/^QDRANT_IMAGE=qdrant\/qdrant:v\d+\.\d+\.\d+/mu);
+    expect(versions).toMatch(/^TRAEFIK_IMAGE=traefik:v\d+\.\d+\.\d+/mu);
+    expect(versions).toMatch(/^BACKUP_HELPER_IMAGE=alpine:\d+\.\d+/mu);
+  });
+
+  it("leads root README with the one-line installer and keeps manual steps in deploy/README.md", () => {
+    const rootReadme = read("README.md");
+    expect(rootReadme).toContain("deploy/install.sh");
+    expect(rootReadme).toContain("./upgrade.sh");
+
+    const deployReadme = read("deploy/README.md");
+    expect(deployReadme).toContain("## One-line install (recommended)");
+    expect(deployReadme).toContain("## Five-step quick start (manual)");
+    expect(deployReadme).toContain("Database changes only go forward; going back needs this backup.");
+    // Fold Community is multi-arch, so the old Apple Silicon amd64 workaround is gone.
+    expect(deployReadme).not.toContain("DOCKER_DEFAULT_PLATFORM=linux/amd64");
+  });
+
+  it("keeps telemetry off, enforces paired backup volumes, and omits internal task IDs", () => {
+    const installSh = read("deploy/install.sh");
+    expect(installSh).toContain("HOMEBREW_NO_ANALYTICS=1");
+    expect(installSh).toContain("DO_NOT_TRACK=1");
+
+    const restoreSh = read("deploy/restore.sh");
+    expect(restoreSh).toContain("player-one-home");
+    expect(restoreSh).toContain("player-one-state");
+    expect(restoreSh).toContain("fold-data");
+    expect(restoreSh).toContain("qdrant-data");
+
+    const publicFiles = [
+      "README.md",
+      "deploy/README.md",
+      "deploy/versions.env",
+      "deploy/install.sh",
+      "deploy/upgrade.sh",
+      "deploy/restore.sh",
+    ];
+    for (const rel of publicFiles) {
+      const text = read(rel);
+      expect(text, rel).not.toMatch(/\bT-1214\b|\bT-31f364023e09\b|\bD-1214\b|\bA-1125\b/u);
+    }
+  });
+
+  it("passes the bash unit test suite for install, upgrade, backup, and restore", () => {
+    const out = execFileSync("bash", [path.join(repoRoot, "deploy/test/installer-unit-test.sh")], {
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    expect(out).toContain("0 failed");
   });
 });

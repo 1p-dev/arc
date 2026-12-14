@@ -4,11 +4,58 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 
 ## Prerequisites
 
-- Linux host (x86_64 or arm64) with Docker Engine and the Docker Compose v2 plugin (`docker compose version`), `git`, `curl`, and `openssl`.
-- At least 8 GiB of RAM (16 GiB recommended if building images from source or enabling Fold and voice).
+- **Linux (x86_64 or arm64)**, **macOS (Apple Silicon or Intel)**, or **Windows via WSL2** (Ubuntu or another Linux distribution).
+- At least 8 GiB of RAM (16 GiB recommended if enabling Fold Community and voice, or building from source) and at least 15 GiB of free disk space.
+- `curl`, `tar`, and `openssl`. Docker Engine with Compose v2 is required; the one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking.
 - An AI model provider account (API key or subscription) to connect in the app once it is up. Nothing answers until a provider is connected, and credentials are stored in the encrypted vault from the UI rather than in plaintext `.env` files.
 
-## Five-step quick start
+## One-line install (recommended)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/1p-dev/arc/v4.1.0/deploy/install.sh | bash
+```
+
+Replace `v4.1.0` with the release tag you want from the [Releases](https://github.com/1p-dev/arc/releases) page.
+
+The installer checks memory and disk space, offers to set up Docker if it is missing, fetches only `deploy/` for that release into `~/arc`, writes a pinned `.env` with generated secrets, starts the stack, and runs `./smoke-check.sh`. It sends no telemetry.
+
+Re-running the installer will never overwrite an existing `.env`; it offers to run `./upgrade.sh` instead.
+
+For unattended installs, pass flags directly to the script (run `install.sh --help` for the full list):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/1p-dev/arc/v4.1.0/deploy/install.sh | bash -s -- \
+  --non-interactive --install-docker --username admin --password-file /path/to/password \
+  --url https://arc.example.com --with-fold --no-voice
+```
+
+## Upgrading
+
+Move to a newer pinned release with one command from your install directory:
+
+```bash
+cd ~/arc
+./upgrade.sh v4.2.0
+```
+
+The upgrade script shows the release notes, offers a full backup of Arc and Fold Community first, pulls the new images, updates your pinned versions, restarts the stack, and runs `./smoke-check.sh`.
+
+- **Database changes only go forward; going back needs this backup.**
+- Pass `--backup` to back up without prompting, or `--no-backup` to skip the backup.
+- Moving to an older version is refused unless you pass `--restore <backup-dir>`.
+
+## Restoring a backup
+
+Backups are saved under `~/arc/backups/` with SHA-256 checksums and restricted permissions (`700`/`600`). Because a backup contains `.env` and your vault keyring, keep it private and never share or commit it.
+
+To restore a backup:
+
+```bash
+cd ~/arc
+./restore.sh backups/<backup-folder>
+```
+
+## Five-step quick start (manual)
 
 1. **Clone the repository and enter `deploy/`:**
 
@@ -100,8 +147,6 @@ To enable semantic memory search with Fold and Qdrant:
    ```bash
    docker compose --profile fold up -d
    ```
-
-On Apple Silicon hosts, if your Fold image is `linux/amd64`-only, set `DOCKER_DEFAULT_PLATFORM=linux/amd64` when pulling or running `fold`.
 
 ### Voice bot (`--profile voice-bot`)
 

@@ -1,0 +1,982 @@
+#!/usr/bin/env bash
+# Self-hosted Arc one-step upgrade with optional full backup (Arc + Fold Community).
+#
+# Usage:
+#   ./upgrade.sh <version> [--backup | --no-backup] [--restore <backup-dir>]
+#
+# Sends no telemetry. Refuses "latest". Refuses downgrades without --restore.
+
+set -euo pipefail
+
+# ============================================================================
+# USER-FACING STRINGS (kept in one place for review and edits)
+# ============================================================================
+
+MSG_LATEST_REFUSED='Error: "latest" is not allowed. Pass a pinned release version, for example:
+  ./upgrade.sh v4.2.0'
+
+MSG_INVALID_VERSION_FMT='Error: invalid version "%s". Pass a release version such as v4.2.0 or 4.2.0.'
+
+MSG_ALREADY_RUNNING_FMT='Arc is already running v%s. Nothing to do.
+To re-pull and recreate containers anyway, pass --force.'
+
+MSG_DOWNGRADE_REFUSED_FMT='Refusing to downgrade from v%s to v%s.
+Database changes only go forward; going back needs a backup taken before you upgraded.
+
+To roll back to v%s using an existing backup, run:
+  ./upgrade.sh v%s --restore <backup-dir>
+or:
+  ./restore.sh <backup-dir>'
+
+MSG_RESTORE_VERSION_MISMATCH_FMT='Refusing to restore: %s is from v%s, not v%s.
+Pass a backup taken on v%s, or run ./restore.sh %s directly to restore v%s.'
+
+MSG_HEADER_ARC_FMT='Arc upgrade: v%s -> v%s'
+MSG_HEADER_FOLD_FMT='Fold Community: %s -> %s'
+MSG_RELEASE_NOTES_HEADER_FMT='Release notes for v%s:'
+MSG_RELEASE_NOTES_FALLBACK_FMT='Could not fetch release notes from GitHub. See https://github.com/%s/%s/releases/tag/v%s'
+MSG_FOLD_RELEASE_NOTES_FMT='Fold Community release notes: https://github.com/1p-dev/fold-community/blob/v%s/docs/releases/v%s.md'
+
+MSG_BACKUP_OFFER_WITH_FOLD='Back up Arc (and Fold Community) data before upgrading? [Y/n]
+Database changes only go forward; going back needs this backup.'
+
+MSG_BACKUP_OFFER_ARC_ONLY='Back up Arc data before upgrading? [Y/n]
+Database changes only go forward; going back needs this backup.'
+
+MSG_BACKUP_SKIPPED_FMT='Skipping backup. Database changes only go forward; if this upgrade fails, going back to v%s will not be possible.'
+
+MSG_BACKUP_STOPPING='Stopping Arc to take a consistent backup...'
+MSG_BACKUP_COPYING_FMT='Backing up volumes and configuration to %s...'
+MSG_BACKUP_VERIFYING='Verifying SHA-256 checksums...'
+MSG_BACKUP_COMPLETE_FMT='Backup complete: %s'
+
+MSG_BACKUP_SECRETS_WARNING='WARNING: This backup contains secrets (.env and your vault keyring).
+Permissions have been set to 700/600. Keep this folder private and never share or commit it.'
+
+MSG_CUSTOM_FOLD_PATH_REFUSED_FMT='Refusing to back up: %s is set to "%s" in .env, which is outside /data.
+This script only backs up the named Docker volumes (fold-data at /data and qdrant-data). Back up that path manually or move it under /data before upgrading.'
+
+MSG_BACKUP_UNCLEAN_STOP_FMT='Backup aborted: container "%s" exited with code 137 (killed), so its data files cannot be trusted for a consistent backup.
+Restarting your existing Arc v%s stack...
+No upgrade changes were applied.'
+
+MSG_PULL_FAILED_FMT='Upgrade stopped: failed to pull images for v%s.
+Your running Arc v%s installation and data were not changed.'
+
+MSG_BACKUP_FAILED_FMT='Backup failed before the upgrade began.
+Restarting your existing Arc v%s stack...
+No upgrade changes were applied. Fix the backup error (for example free disk space) and try again.'
+
+MSG_UPGRADE_SUCCESS_FMT='Arc upgraded cleanly: v%s -> v%s
+Open Arc at: %s'
+
+MSG_UPGRADE_SUCCESS_BACKUP_LINE_FMT='Backup saved at: %s'
+
+MSG_UPGRADE_FAIL_WITH_BACKUP_FMT='Upgrade to v%s failed: the smoke check did not pass.
+
+To inspect the problem:
+  cd %s
+  docker compose ps
+  docker compose logs --tail 100 gateway
+
+To roll back to v%s using your backup:
+  cd %s
+  ./restore.sh %s'
+
+MSG_UPGRADE_FAIL_NO_BACKUP_FMT='Upgrade to v%s failed: the smoke check did not pass.
+
+No backup was taken before this upgrade. Database changes only go forward, so going back to v%s is not possible.
+
+Inspect the logs to fix the installation forward:
+  cd %s
+  docker compose ps
+  docker compose logs --tail 100 gateway
+  ./smoke-check.sh'
+
+# ============================================================================
+# DEFAULTS AND STATE
+# ============================================================================
+
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_OWNER="${ARC_REPO_OWNER:-1p-dev}"
+REPO_NAME="${ARC_REPO_NAME:-arc}"
+DEFAULT_BACKUP_HELPER_IMAGE="alpine:3.21"
+
+OPT_TARGET_VERSION=""
+OPT_BACKUP_MODE="prompt" # prompt | yes | no
+OPT_RESTORE_DIR=""
+OPT_BACKUP_PARENT=""
+OPT_DIR="$SCRIPT_DIR"
+OPT_TARBALL_URL=""
+OPT_SKIP_SMOKE=0
+OPT_FORCE=0
+OPT_DRY_RUN=0
+
+TMP_WORK_DIR=""
+
+cleanup() {
+  if [[ -n "${TMP_WORK_DIR:-}" && -d "$TMP_WORK_DIR" ]]; then
+    rm -rf "$TMP_WORK_DIR"
+  fi
+}
+trap cleanup EXIT INT TERM
+
+# ============================================================================
+# HELPERS
+# ============================================================================
+
+usage() {
+  cat <<'EOF'
+Usage: ./upgrade.sh <version> [options]
+
+Options:
+  --backup                  Take a backup without prompting
+  --no-backup               Skip the backup without prompting
+  --restore <backup-dir>    Required to move to an older version (delegates to restore.sh)
+  --backup-dir <dir>        Override backup parent directory (default: <install-dir>/backups)
+  --dir <path>              Install directory (default: directory containing upgrade.sh)
+  --tarball-url <url>       Override release tarball URL (for staging or tests)
+  --skip-smoke              Skip ./smoke-check.sh after restart
+  --force                   Allow re-applying the same version
+  --dry-run                 Print steps without modifying the stack
+  -h, --help                Show this help
+EOF
+}
+
+die() {
+  printf '%s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+read_env_value() {
+  local file="$1"
+  local target_key="$2"
+  local line key val
+  [[ -f "$file" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      ''|\#*) continue ;;
+    esac
+    if [[ "$line" == *=* ]]; then
+      key="${line%%=*}"
+      val="${line#*=}"
+      key="${key#"${key%%[![:space:]]*}"}"
+      key="${key%"${key##*[![:space:]]}"}"
+      if [[ "$key" == "$target_key" ]]; then
+        if [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
+          val="${val:1:${#val}-2}"
+          val="${val//\'\\\'\'/\'}"
+        elif [[ "$val" == \"*\" && ${#val} -ge 2 ]]; then
+          val="${val:1:${#val}-2}"
+        fi
+        printf '%s' "$val"
+        return 0
+      fi
+    fi
+  done < "$file"
+  return 1
+}
+
+format_env_value() {
+  local val="$1"
+  if [[ "$val" =~ ^[A-Za-z0-9_./:@+-]*$ ]]; then
+    printf '%s' "$val"
+  else
+    local escaped="${val//\'/\'\\\'\'}"
+    printf "'%s'" "$escaped"
+  fi
+}
+
+# Update or append KEY=VALUE in an env file while preserving other lines and mode 600.
+set_env_value() {
+  local file="$1"
+  local target_key="$2"
+  local raw_val="$3"
+  local formatted
+  formatted="$(format_env_value "$raw_val")"
+  local tmp_file
+  tmp_file="$(mktemp)"
+  local found=0
+  local line key
+  (
+    umask 077
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%$'\r'}"
+      if [[ "$line" == *=* && "$line" != \#* ]]; then
+        key="${line%%=*}"
+        key="${key#"${key%%[![:space:]]*}"}"
+        key="${key%"${key##*[![:space:]]}"}"
+        if [[ "$key" == "$target_key" ]]; then
+          printf '%s=%s\n' "$target_key" "$formatted"
+          found=1
+          continue
+        fi
+      fi
+      printf '%s\n' "$line"
+    done < "$file" > "$tmp_file"
+    if (( found == 0 )); then
+      printf '%s=%s\n' "$target_key" "$formatted" >> "$tmp_file"
+    fi
+    chmod 600 "$tmp_file"
+    mv "$tmp_file" "$file"
+  )
+}
+
+normalize_version() {
+  local raw="$1"
+  local trimmed="${raw#v}"
+  if [[ "$raw" == "latest" || "$trimmed" == "latest" ]]; then
+    die "$MSG_LATEST_REFUSED" 2
+  fi
+  if [[ ! "$trimmed" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_INVALID_VERSION_FMT" "$raw")" 2
+  fi
+  printf '%s' "$trimmed"
+}
+
+semver_cmp() {
+  local a="${1#v}"
+  local b="${2#v}"
+  local a_base="${a%%-*}"
+  local b_base="${b%%-*}"
+  local a_pre="" b_pre=""
+  [[ "$a" == *-* ]] && a_pre="${a#*-}"
+  [[ "$b" == *-* ]] && b_pre="${b#*-}"
+
+  local a1 a2 a3 b1 b2 b3
+  IFS='.' read -r a1 a2 a3 <<< "$a_base"
+  IFS='.' read -r b1 b2 b3 <<< "$b_base"
+  a1=$((10#${a1:-0})); a2=$((10#${a2:-0})); a3=$((10#${a3:-0}))
+  b1=$((10#${b1:-0})); b2=$((10#${b2:-0})); b3=$((10#${b3:-0}))
+
+  if (( a1 < b1 )); then echo -1; return; fi
+  if (( a1 > b1 )); then echo 1; return; fi
+  if (( a2 < b2 )); then echo -1; return; fi
+  if (( a2 > b2 )); then echo 1; return; fi
+  if (( a3 < b3 )); then echo -1; return; fi
+  if (( a3 > b3 )); then echo 1; return; fi
+
+  if [[ -z "$a_pre" && -z "$b_pre" ]]; then echo 0; return; fi
+  if [[ -z "$a_pre" && -n "$b_pre" ]]; then echo 1; return; fi
+  if [[ -n "$a_pre" && -z "$b_pre" ]]; then echo -1; return; fi
+  if [[ "$a_pre" == "$b_pre" ]]; then echo 0; return; fi
+  if [[ "$a_pre" < "$b_pre" ]]; then echo -1; else echo 1; fi
+}
+
+prompt_backup_yes_default() {
+  local prompt="$1"
+  if [[ ! -t 0 ]] && [[ ! -r /dev/tty || ! -w /dev/tty ]]; then
+    # Non-interactive with neither --backup nor --no-backup: safe default is back up.
+    return 0
+  fi
+  local reply=""
+  if [[ -t 0 ]]; then
+    printf '%s\n> ' "$prompt"
+    read -r reply
+  else
+    printf '%s\n> ' "$prompt" > /dev/tty
+    read -r reply < /dev/tty
+  fi
+  reply="${reply#"${reply%%[![:space:]]*}"}"
+  reply="${reply%"${reply##*[![:space:]]}"}"
+  if [[ -z "$reply" ]]; then
+    return 0
+  fi
+  case "$reply" in
+    [Yy]|[Yy][Ee][Ss]) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+sha256_write() {
+  local dir="$1"
+  shift
+  (
+    cd "$dir"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "$@" > SHA256SUMS
+    elif command -v shasum >/dev/null 2>&1; then
+      shasum -a 256 "$@" > SHA256SUMS
+    else
+      die "Missing sha256sum or shasum command." 1
+    fi
+  )
+}
+
+sha256_verify() {
+  local dir="$1"
+  (
+    cd "$dir"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum -c SHA256SUMS >/dev/null
+    elif command -v shasum >/dev/null 2>&1; then
+      shasum -a 256 -c SHA256SUMS >/dev/null
+    else
+      die "Missing sha256sum or shasum command." 1
+    fi
+  )
+}
+
+has_fold_profile() {
+  local profiles="$1"
+  local fold_url="$2"
+  case ",${profiles}," in
+    *,fold,*) return 0 ;;
+  esac
+  [[ -n "$fold_url" ]]
+}
+
+extract_image_tag() {
+  local img="$1"
+  if [[ "$img" == *:* ]]; then
+    printf '%s' "${img##*:}"
+  else
+    printf ''
+  fi
+}
+
+# ============================================================================
+# STAGING TARGET RELEASE
+# ============================================================================
+
+stage_target_release() {
+  local target_ver="$1"
+  local stage_dir="$2"
+  local tarball_url="$OPT_TARBALL_URL"
+  if [[ -z "$tarball_url" ]]; then
+    tarball_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/archive/refs/tags/v${target_ver}.tar.gz"
+  fi
+
+  local archive_file="${TMP_WORK_DIR}/target-release.tar.gz"
+  local extract_dir="${TMP_WORK_DIR}/target-extract"
+  mkdir -p "$extract_dir" "$stage_dir"
+
+  curl -fsSL "$tarball_url" -o "$archive_file"
+
+  local deploy_prefix
+  deploy_prefix="$(tar -tzf "$archive_file" | awk -F/ '
+    !found && $1 == "deploy" { print "deploy"; found=1 }
+    !found && $2 == "deploy" { print $1 "/deploy"; found=1 }
+  ')"
+  if [[ -z "$deploy_prefix" ]]; then
+    die "Target release archive did not contain a deploy/ directory." 1
+  fi
+
+  tar -xzf "$archive_file" -C "$extract_dir" "$deploy_prefix"
+
+  local src_dir="${extract_dir}/${deploy_prefix}"
+  if [[ ! -f "${src_dir}/docker-compose.yml" ]]; then
+    die "Target release deploy/ directory is missing docker-compose.yml." 1
+  fi
+
+  (
+    cd "$src_dir"
+    tar -cf - --exclude='./.env' --exclude='.env' .
+  ) | (
+    cd "$stage_dir"
+    tar -xf -
+  )
+}
+
+fetch_release_notes() {
+  local target_ver="$1"
+  if [[ -n "${ARC_UPGRADE_SKIP_NOTES_API:-}" ]]; then
+    return 1
+  fi
+  local api_url="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/tags/v${target_ver}"
+  local json
+  json="$(curl -fsSL --max-time 10 -H 'Accept: application/vnd.github+json' "$api_url" 2>/dev/null || true)"
+  [[ -n "$json" ]] || return 1
+
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+    body = (data.get("body") or "").strip()
+    if body:
+        print(body)
+        sys.exit(0)
+except Exception:
+    pass
+sys.exit(1)
+' <<< "$json"
+    return $?
+  elif command -v jq >/dev/null 2>&1; then
+    local body
+    body="$(jq -r '.body // ""' <<< "$json" 2>/dev/null || true)"
+    if [[ -n "$body" ]]; then
+      printf '%s\n' "$body"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+# ============================================================================
+# BACKUP (STOP ORDER, EXIT-137 GUARD, CUSTOM FOLD PATH GUARD, CHECKSUMS)
+# ============================================================================
+
+check_custom_fold_paths() {
+  local env_file="$1"
+  local var val
+  for var in ATTACHMENTS_PATH SUMMARIES_PATH REPOS_PATH DATABASE_PATH; do
+    val="$(read_env_value "$env_file" "$var" || true)"
+    if [[ -n "$val" ]]; then
+      case "$val" in
+        /data|/data/*) ;;
+        *)
+          # shellcheck disable=SC2059
+          die "$(printf "$MSG_CUSTOM_FOLD_PATH_REFUSED_FMT" "$var" "$val")" 1
+          ;;
+      esac
+    fi
+  done
+}
+
+# Stop services in required order: fold first, then qdrant, then the rest.
+# Verify every stopped container exited cleanly (not code 137 / SIGKILL).
+stop_stack_and_verify_clean_exit() {
+  local install_dir="$1"
+  local current_ver="$2"
+
+  # Record currently running container IDs for this project before stopping.
+  local running_ids=()
+  local cid
+  while IFS= read -r cid; do
+    [[ -n "$cid" ]] && running_ids+=("$cid")
+  done < <(
+    cd "$install_dir"
+    docker compose --profile fold --profile voice-bot ps -q 2>/dev/null || true
+  )
+
+  # 1. Stop fold first.
+  (
+    cd "$install_dir"
+    docker compose --profile fold stop fold >/dev/null 2>&1 || true
+  )
+
+  # 2. Stop qdrant second.
+  (
+    cd "$install_dir"
+    docker compose --profile fold stop qdrant >/dev/null 2>&1 || true
+  )
+
+  # 3. Stop all remaining services.
+  (
+    cd "$install_dir"
+    docker compose --profile fold --profile voice-bot stop >/dev/null
+  )
+
+  # 4. Verify every stopped container has exited cleanly (not code 137 / SIGKILL).
+  if (( ${#running_ids[@]} > 0 )); then
+    local status exit_code cname
+    for cid in "${running_ids[@]}"; do
+      status="$(docker inspect --format '{{.State.Status}}' "$cid" 2>/dev/null || echo "")"
+      exit_code="$(docker inspect --format '{{.State.ExitCode}}' "$cid" 2>/dev/null || echo "")"
+      cname="$(docker inspect --format '{{.Name}}' "$cid" 2>/dev/null || echo "$cid")"
+      cname="${cname#/}"
+      if [[ "$status" == "running" || "$exit_code" == "137" ]]; then
+        (
+          cd "$install_dir"
+          docker compose up -d >/dev/null 2>&1 || true
+        )
+        # shellcheck disable=SC2059
+        die "$(printf "$MSG_BACKUP_UNCLEAN_STOP_FMT" "$cname" "$current_ver")" 1
+      fi
+    done
+  fi
+}
+
+check_backup_disk_space() {
+  local backup_parent="$1"
+  local helper_image="$2"
+  shift 2
+  local vols=("$@")
+
+  local total_kb=0
+  local v kb
+  for v in "${vols[@]}"; do
+    kb="$(docker run --rm -v "${v}:/src:ro" "$helper_image" du -sk /src 2>/dev/null | awk '{print $1}' || echo 0)"
+    if [[ "$kb" =~ ^[0-9]+$ ]]; then
+      total_kb=$(( total_kb + kb ))
+    fi
+  done
+
+  # Require estimated size + 20% safety margin (minimum 256 MiB).
+  local needed_kb=$(( total_kb + total_kb / 5 + 262144 ))
+  local probe="$backup_parent"
+  while [[ ! -d "$probe" && "$probe" != "/" ]]; do
+    probe="$(dirname -- "$probe")"
+  done
+  local avail_kb
+  avail_kb="$(df -Pk "$probe" 2>/dev/null | awk 'NR==2 {print $4}')"
+  if [[ "$avail_kb" =~ ^[0-9]+$ ]] && (( avail_kb < needed_kb )); then
+    printf 'Insufficient free disk space for backup in %s (need ~%s MiB, have %s MiB).\n' \
+      "$backup_parent" "$(( needed_kb / 1024 ))" "$(( avail_kb / 1024 ))" >&2
+    return 1
+  fi
+  return 0
+}
+
+take_backup() {
+  local install_dir="$1"
+  local backup_parent="$2"
+  local current_ver="$3"
+  local fold_enabled="$4"
+  local helper_image="$5"
+  local out_dir_var="$6"
+
+  local env_file="${install_dir}/.env"
+  local project_name
+  project_name="$(read_env_value "$env_file" "COMPOSE_PROJECT_NAME" || echo "arc")"
+  [[ -n "$project_name" ]] || project_name="arc"
+
+  # Check custom Fold paths outside /data before stopping anything.
+  if [[ "$fold_enabled" == "1" ]]; then
+    check_custom_fold_paths "$env_file"
+  fi
+
+  # Required Arc pair: player-one-home (vault keyring) + player-one-state (vault.db + SQLite DBs).
+  local req_short=("player-one-home" "player-one-state")
+  local opt_short=("player-one-tools" "search-indexer-data")
+  if [[ "$fold_enabled" == "1" ]]; then
+    opt_short+=("fold-data" "qdrant-data")
+  fi
+  # Never include fastembed-cache (model download cache).
+
+  local short_vols=()
+  local full_vols=()
+  local s full_name
+  for s in "${req_short[@]}"; do
+    full_name="${project_name}_${s}"
+    if ! docker volume inspect "$full_name" >/dev/null 2>&1; then
+      printf 'Required volume "%s" not found; cannot take a complete backup.\n' "$full_name" >&2
+      return 1
+    fi
+    short_vols+=("$s")
+    full_vols+=("$full_name")
+  done
+
+  for s in "${opt_short[@]}"; do
+    full_name="${project_name}_${s}"
+    if docker volume inspect "$full_name" >/dev/null 2>&1; then
+      short_vols+=("$s")
+      full_vols+=("$full_name")
+    fi
+  done
+
+  # Ensure helper image is present and check free disk space BEFORE stopping stack.
+  docker image inspect "$helper_image" >/dev/null 2>&1 || docker pull -q "$helper_image" >/dev/null
+  check_backup_disk_space "$backup_parent" "$helper_image" "${full_vols[@]}"
+
+  local ts created_backup_dir
+  ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  created_backup_dir="${backup_parent}/${ts}-v${current_ver}"
+
+  (
+    umask 077
+    mkdir -p "$backup_parent"
+    mkdir -p "$created_backup_dir"
+    chmod 700 "$created_backup_dir"
+    touch "${created_backup_dir}/.incomplete"
+  )
+
+  printf '%s\n' "$MSG_BACKUP_STOPPING"
+  stop_stack_and_verify_clean_exit "$install_dir" "$current_ver"
+
+  # shellcheck disable=SC2059
+  printf "$MSG_BACKUP_COPYING_FMT\n" "$created_backup_dir"
+
+  local backup_files=()
+  local idx
+  for idx in "${!short_vols[@]}"; do
+    local vol_short="${short_vols[$idx]}"
+    local vol_full="${full_vols[$idx]}"
+    local archive_name="${vol_short}.tar.gz"
+    if ! docker run --rm \
+      -v "${vol_full}:/src:ro" \
+      -v "${created_backup_dir}:/dst" \
+      "$helper_image" \
+      tar czf "/dst/${archive_name}" -C /src .; then
+      return 1
+    fi
+    chmod 600 "${created_backup_dir}/${archive_name}"
+    backup_files+=("$archive_name")
+  done
+
+  (
+    umask 077
+    cp "${install_dir}/.env" "${created_backup_dir}/.env"
+    chmod 600 "${created_backup_dir}/.env"
+    cp "${install_dir}/docker-compose.yml" "${created_backup_dir}/docker-compose.yml"
+    chmod 600 "${created_backup_dir}/docker-compose.yml"
+
+    if [[ -f "${install_dir}/versions.env" ]]; then
+      cp "${install_dir}/versions.env" "${created_backup_dir}/versions.env"
+      chmod 600 "${created_backup_dir}/versions.env"
+    fi
+
+    local cur_fold cur_qdrant cur_traefik cur_profiles
+    cur_fold="$(read_env_value "$env_file" "FOLD_IMAGE" || true)"
+    cur_qdrant="$(read_env_value "$env_file" "QDRANT_IMAGE" || true)"
+    cur_traefik="$(read_env_value "$env_file" "TRAEFIK_IMAGE" || true)"
+    cur_profiles="$(read_env_value "$env_file" "COMPOSE_PROFILES" || true)"
+
+    local IFS=,
+    local vols_csv="${short_vols[*]}"
+    {
+      printf 'BACKUP_FORMAT=1\n'
+      printf 'BACKUP_CREATED_AT=%s\n' "$ts"
+      printf 'ARC_VERSION=%s\n' "$current_ver"
+      printf 'COMPOSE_PROJECT_NAME=%s\n' "$project_name"
+      printf 'COMPOSE_PROFILES=%s\n' "$cur_profiles"
+      printf 'FOLD_IMAGE=%s\n' "$cur_fold"
+      printf 'QDRANT_IMAGE=%s\n' "$cur_qdrant"
+      printf 'TRAEFIK_IMAGE=%s\n' "$cur_traefik"
+      printf 'VOLUMES_INCLUDED=%s\n' "$vols_csv"
+    } > "${created_backup_dir}/manifest.env"
+    chmod 600 "${created_backup_dir}/manifest.env"
+  )
+
+  backup_files+=(".env" "docker-compose.yml")
+  if [[ -f "${created_backup_dir}/versions.env" ]]; then
+    backup_files+=("versions.env")
+  fi
+  backup_files+=("manifest.env")
+
+  printf '%s\n' "$MSG_BACKUP_VERIFYING"
+  sha256_write "$created_backup_dir" "${backup_files[@]}"
+  chmod 600 "${created_backup_dir}/SHA256SUMS"
+  sha256_verify "$created_backup_dir"
+
+  rm -f "${created_backup_dir}/.incomplete"
+
+  # shellcheck disable=SC2059
+  printf "$MSG_BACKUP_COMPLETE_FMT\n\n" "$created_backup_dir"
+  printf '%s\n\n' "$MSG_BACKUP_SECRETS_WARNING"
+
+  printf -v "$out_dir_var" '%s' "$created_backup_dir"
+}
+
+# ============================================================================
+# ARGUMENT PARSING
+# ============================================================================
+
+parse_args() {
+  while (( $# > 0 )); do
+    case "$1" in
+      --backup)
+        OPT_BACKUP_MODE="yes"
+        shift
+        ;;
+      --no-backup)
+        OPT_BACKUP_MODE="no"
+        shift
+        ;;
+      --restore)
+        [[ $# -ge 2 ]] || die "Missing value for --restore" 2
+        OPT_RESTORE_DIR="$2"
+        shift 2
+        ;;
+      --backup-dir)
+        [[ $# -ge 2 ]] || die "Missing value for --backup-dir" 2
+        OPT_BACKUP_PARENT="$2"
+        shift 2
+        ;;
+      --dir)
+        [[ $# -ge 2 ]] || die "Missing value for --dir" 2
+        OPT_DIR="$2"
+        shift 2
+        ;;
+      --tarball-url)
+        [[ $# -ge 2 ]] || die "Missing value for --tarball-url" 2
+        OPT_TARBALL_URL="$2"
+        shift 2
+        ;;
+      --skip-smoke)
+        OPT_SKIP_SMOKE=1
+        shift
+        ;;
+      --force)
+        OPT_FORCE=1
+        shift
+        ;;
+      --dry-run)
+        OPT_DRY_RUN=1
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      -*)
+        die "Unknown option: $1 (run upgrade.sh --help)" 2
+        ;;
+      *)
+        if [[ -z "$OPT_TARGET_VERSION" ]]; then
+          OPT_TARGET_VERSION="$1"
+          shift
+        else
+          die "Unexpected argument: $1 (run upgrade.sh --help)" 2
+        fi
+        ;;
+    esac
+  done
+
+  if [[ -z "$OPT_TARGET_VERSION" ]]; then
+    usage >&2
+    exit 2
+  fi
+}
+
+# ============================================================================
+# MAIN
+# ============================================================================
+
+main() {
+  parse_args "$@"
+  TMP_WORK_DIR="$(mktemp -d)"
+
+  local target_ver
+  target_ver="$(normalize_version "$OPT_TARGET_VERSION")"
+
+  local install_dir
+  install_dir="$(CDPATH='' cd -- "${OPT_DIR%/}" && pwd)"
+  local env_file="${install_dir}/.env"
+  [[ -f "$env_file" ]] || die "Cannot find ${env_file}. Run install.sh first or pass --dir <install-dir>." 1
+
+  local current_ver
+  current_ver="$(read_env_value "$env_file" "ARC_VERSION" || true)"
+  [[ -n "$current_ver" ]] || die "ARC_VERSION is not set in ${env_file}." 1
+  current_ver="$(normalize_version "$current_ver")"
+
+  # 1. Version comparison and downgrade guard.
+  local cmp
+  cmp="$(semver_cmp "$target_ver" "$current_ver")"
+
+  if [[ "$cmp" == "0" && "$OPT_FORCE" != "1" ]]; then
+    # shellcheck disable=SC2059
+    printf "$MSG_ALREADY_RUNNING_FMT\n" "$current_ver"
+    exit 0
+  fi
+
+  if [[ "$cmp" == "-1" ]]; then
+    if [[ -z "$OPT_RESTORE_DIR" ]]; then
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_DOWNGRADE_REFUSED_FMT" "$current_ver" "$target_ver" "$target_ver" "$target_ver")" 1
+    fi
+    local restore_manifest="${OPT_RESTORE_DIR}/manifest.env"
+    [[ -f "$restore_manifest" ]] || die "Backup folder is missing manifest.env: ${OPT_RESTORE_DIR}" 1
+    local backup_ver
+    backup_ver="$(read_env_value "$restore_manifest" "ARC_VERSION" || true)"
+    backup_ver="${backup_ver#v}"
+    if [[ "$backup_ver" != "$target_ver" ]]; then
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_RESTORE_VERSION_MISMATCH_FMT" "$OPT_RESTORE_DIR" "$backup_ver" "$target_ver" "$target_ver" "$OPT_RESTORE_DIR" "$backup_ver")" 1
+    fi
+    local restore_args=("$OPT_RESTORE_DIR" "--dir" "$install_dir")
+    (( OPT_DRY_RUN == 1 )) && restore_args+=("--dry-run")
+    (( OPT_SKIP_SMOKE == 1 )) && restore_args+=("--skip-smoke")
+    exec "${install_dir}/restore.sh" "${restore_args[@]}"
+  fi
+
+  local profiles fold_url current_fold_image public_url
+  profiles="$(read_env_value "$env_file" "COMPOSE_PROFILES" || true)"
+  fold_url="$(read_env_value "$env_file" "FOLD_URL" || true)"
+  current_fold_image="$(read_env_value "$env_file" "FOLD_IMAGE" || true)"
+  public_url="$(read_env_value "$env_file" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
+
+  local fold_enabled="0"
+  if has_fold_profile "$profiles" "$fold_url"; then
+    fold_enabled="1"
+  fi
+
+  # 2. Stage target release deploy files (live stack untouched).
+  local stage_dir="${TMP_WORK_DIR}/stage-deploy"
+  local target_fold_image="" target_qdrant_image="" target_traefik_image="" helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
+
+  if (( OPT_DRY_RUN == 1 )) && [[ -z "$OPT_TARBALL_URL" ]]; then
+    mkdir -p "$stage_dir"
+    cp "${install_dir}/docker-compose.yml" "${stage_dir}/docker-compose.yml"
+    if [[ -f "${install_dir}/versions.env" ]]; then
+      cp "${install_dir}/versions.env" "${stage_dir}/versions.env"
+    fi
+  else
+    stage_target_release "$target_ver" "$stage_dir"
+  fi
+
+  if [[ -f "${stage_dir}/versions.env" ]]; then
+    target_fold_image="$(read_env_value "${stage_dir}/versions.env" "FOLD_IMAGE" || true)"
+    target_qdrant_image="$(read_env_value "${stage_dir}/versions.env" "QDRANT_IMAGE" || true)"
+    target_traefik_image="$(read_env_value "${stage_dir}/versions.env" "TRAEFIK_IMAGE" || true)"
+    local hi
+    hi="$(read_env_value "${stage_dir}/versions.env" "BACKUP_HELPER_IMAGE" || true)"
+    [[ -n "$hi" ]] && helper_image="$hi"
+  fi
+
+  # 3. Display version transition and release notes.
+  # shellcheck disable=SC2059
+  printf "$MSG_HEADER_ARC_FMT\n" "$current_ver" "$target_ver"
+  if [[ "$fold_enabled" == "1" && -n "$target_fold_image" ]]; then
+    # shellcheck disable=SC2059
+    printf "$MSG_HEADER_FOLD_FMT\n" "${current_fold_image:-default}" "$target_fold_image"
+  fi
+  printf '\n'
+  # shellcheck disable=SC2059
+  printf "$MSG_RELEASE_NOTES_HEADER_FMT\n" "$target_ver"
+  local notes
+  if notes="$(fetch_release_notes "$target_ver")"; then
+    printf '%s\n' "$notes"
+  else
+    # shellcheck disable=SC2059
+    printf "$MSG_RELEASE_NOTES_FALLBACK_FMT\n" "$REPO_OWNER" "$REPO_NAME" "$target_ver"
+  fi
+  if [[ "$fold_enabled" == "1" && -n "$target_fold_image" ]]; then
+    local target_fold_ver
+    target_fold_ver="$(extract_image_tag "$target_fold_image")"
+    target_fold_ver="${target_fold_ver#v}"
+    if [[ -n "$target_fold_ver" ]]; then
+      # shellcheck disable=SC2059
+      printf "$MSG_FOLD_RELEASE_NOTES_FMT\n" "$target_fold_ver" "$target_fold_ver"
+    fi
+  fi
+  printf '\n'
+
+  # 4. Decide whether to back up first.
+  local do_backup=1
+  case "$OPT_BACKUP_MODE" in
+    yes)
+      do_backup=1
+      ;;
+    no)
+      do_backup=0
+      # shellcheck disable=SC2059
+      printf "$MSG_BACKUP_SKIPPED_FMT\n\n" "$current_ver"
+      ;;
+    prompt)
+      local offer_msg="$MSG_BACKUP_OFFER_ARC_ONLY"
+      [[ "$fold_enabled" == "1" ]] && offer_msg="$MSG_BACKUP_OFFER_WITH_FOLD"
+      if prompt_backup_yes_default "$offer_msg"; then
+        do_backup=1
+      else
+        do_backup=0
+        # shellcheck disable=SC2059
+        printf "$MSG_BACKUP_SKIPPED_FMT\n\n" "$current_ver"
+      fi
+      ;;
+  esac
+
+  # Prepare staged .env with target pins (mode 600) for pre-pull.
+  local staged_env="${TMP_WORK_DIR}/staged.env"
+  (
+    umask 077
+    cp "$env_file" "$staged_env"
+    chmod 600 "$staged_env"
+  )
+  set_env_value "$staged_env" "ARC_VERSION" "$target_ver"
+  [[ -n "$target_traefik_image" ]] && set_env_value "$staged_env" "TRAEFIK_IMAGE" "$target_traefik_image"
+  if [[ "$fold_enabled" == "1" ]]; then
+    # Update FOLD_IMAGE only when unset or pointing at the standard 1p-dev Fold images.
+    if [[ -n "$target_fold_image" ]] && { [[ -z "$current_fold_image" ]] || [[ "$current_fold_image" == ghcr.io/example/fold* ]]; }; then
+      set_env_value "$staged_env" "FOLD_IMAGE" "$target_fold_image"
+    fi
+    [[ -n "$target_qdrant_image" ]] && set_env_value "$staged_env" "QDRANT_IMAGE" "$target_qdrant_image"
+  fi
+
+  local backup_parent="${OPT_BACKUP_PARENT:-${install_dir}/backups}"
+  if [[ "$backup_parent" != /* ]]; then
+    backup_parent="$(pwd)/${backup_parent}"
+  fi
+  backup_parent="${backup_parent%/}"
+  if (( OPT_DRY_RUN == 1 )); then
+    printf '[dry-run] pre-pull target images for v%s\n' "$target_ver"
+    if (( do_backup == 1 )); then
+      printf '[dry-run] stop fold -> qdrant -> rest, verify exit codes != 137, archive volumes + .env to %q\n' "$backup_parent"
+    fi
+    printf '[dry-run] apply staged deploy files, update ARC_VERSION=%s in %q\n' "$target_ver" "$env_file"
+    printf '[dry-run] (cd %q && docker compose up -d)\n' "$install_dir"
+    if (( OPT_SKIP_SMOKE == 0 )); then
+      printf '[dry-run] (cd %q && ./smoke-check.sh)\n' "$install_dir"
+    fi
+    exit 0
+  fi
+
+  # 5. Pre-pull target images while the live stack stays running.
+  if ! docker compose -f "${stage_dir}/docker-compose.yml" --env-file "$staged_env" pull; then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_PULL_FAILED_FMT" "$target_ver" "$current_ver")" 1
+  fi
+
+  # 6. Take backup if chosen.
+  local backup_dir=""
+  if (( do_backup == 1 )); then
+    if ! take_backup "$install_dir" "$backup_parent" "$current_ver" "$fold_enabled" "$helper_image" backup_dir; then
+      (
+        cd "$install_dir"
+        docker compose up -d >/dev/null 2>&1 || true
+      )
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_BACKUP_FAILED_FMT" "$current_ver")" 1
+    fi
+  fi
+
+  # 7. Apply staged deploy files (never touching .env or docker-compose.override.yml) and updated pins.
+  (
+    cd "$stage_dir"
+    tar -cf - --exclude='./.env' --exclude='.env' --exclude='./docker-compose.override.yml' --exclude='docker-compose.override.yml' .
+  ) | (
+    cd "$install_dir"
+    tar -xf -
+  )
+  for script in install.sh upgrade.sh restore.sh smoke-check.sh; do
+    if [[ -f "${install_dir}/${script}" ]]; then
+      chmod +x "${install_dir}/${script}"
+    fi
+  done
+
+  (
+    umask 077
+    cp "$staged_env" "$env_file"
+    chmod 600 "$env_file"
+  )
+
+  # 8. Recreate containers and smoke-check.
+  local upgrade_ok=1
+  if ! (
+    cd "$install_dir"
+    docker compose up -d
+  ); then
+    upgrade_ok=0
+  fi
+
+  if (( upgrade_ok == 1 && OPT_SKIP_SMOKE == 0 )); then
+    if ! (
+      cd "$install_dir"
+      ./smoke-check.sh
+    ); then
+      upgrade_ok=0
+    fi
+  fi
+
+  if (( upgrade_ok == 0 )); then
+    if [[ -n "$backup_dir" ]]; then
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_UPGRADE_FAIL_WITH_BACKUP_FMT" "$target_ver" "$install_dir" "$current_ver" "$install_dir" "$backup_dir")" 1
+    else
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_UPGRADE_FAIL_NO_BACKUP_FMT" "$target_ver" "$current_ver" "$install_dir")" 1
+    fi
+  fi
+
+  # shellcheck disable=SC2059
+  printf "$MSG_UPGRADE_SUCCESS_FMT\n" "$current_ver" "$target_ver" "$public_url"
+  if [[ -n "$backup_dir" ]]; then
+    # shellcheck disable=SC2059
+    printf "$MSG_UPGRADE_SUCCESS_BACKUP_LINE_FMT\n" "$backup_dir"
+  fi
+}
+
+main "$@"
