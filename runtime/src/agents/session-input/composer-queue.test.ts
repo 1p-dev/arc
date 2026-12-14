@@ -225,8 +225,12 @@ describe("server-held composer queue (schema, store, service)", () => {
       logger,
       pollMs: 5_000,
       hasPersisted: () => false,
-      trySteer: (item) => {
+      trySteer: (item, callbacks) => {
+        if (!activeRunBusy) {
+          return false;
+        }
         events.push(`steer:${item.idempotencyKey}`);
+        queueMicrotask(() => callbacks.onDrained());
         return true;
       },
       applyComposerSessionSettings: async (item) => {
