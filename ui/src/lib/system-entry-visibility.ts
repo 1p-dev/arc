@@ -41,6 +41,56 @@ function isVoiceResumeTurn(system: EntryFacts): boolean {
 }
 
 /**
+ * Whether a `timer-callback` entry was set by the agent itself (or predates
+ * `data.setBy`, which reads defensively as `"agent"`). Only a timer explicitly
+ * marked `setBy: "person"` draws its own notice strip in the thread; an agent's
+ * own timer draws no card and joins the collapsed silent-turn detail instead.
+ */
+export function isAgentTimerCallback(system: EntryFacts | undefined): boolean {
+  return system?.type === "timer-callback" && system.data?.setBy !== "person";
+}
+
+/** Short label for an agent timer reminder (`data.uiMessage`), else `"Scheduled callback"`. Never reads model text. */
+export function agentTimerLabel(system: EntryFacts | undefined): string {
+  const uiMessage = system?.data?.uiMessage;
+  return typeof uiMessage === "string" && uiMessage.trim() ? uiMessage.trim() : "Scheduled callback";
+}
+
+export const VISIBLE_VOICE_NOTICE_EVENTS: ReadonlySet<string> = new Set([
+  "error",
+  "no-response",
+  "reconnected",
+  // Kept for historical transcripts; current call start/end entries use
+  // type:"mode-change" and their dedicated mode card.
+  "call-started",
+  "call-ended",
+]);
+
+/**
+ * Whether a catch-all `system-notice` entry has an explicit strip in the chat.
+ * Any other `system-notice` (such as `memory-reminder` or an unknown source)
+ * renders nothing in `SystemNoticeCard`, so `drawsNothingForOperator` treats it
+ * the same way and never splits silent turns or notices across it.
+ */
+export function isVisibleSystemNotice(system: EntryFacts | undefined): boolean {
+  if (!system || system.type !== "system-notice") return false;
+  const source = typeof system.data?.source === "string" ? system.data.source : undefined;
+  const event = typeof system.data?.event === "string" ? system.data.event : undefined;
+  if (
+    source === "project-assignment" ||
+    source === "tool-result-unmask" ||
+    source === "harness-nudge" ||
+    source === "pre-compaction-check"
+  ) {
+    return true;
+  }
+  if (source === "voice") {
+    return event !== undefined && VISIBLE_VOICE_NOTICE_EVENTS.has(event);
+  }
+  return false;
+}
+
+/**
  * Whether the card is told to draw nothing for this entry: the deliberate
  * hides. The card reads this one; the converter reads it through
  * {@link drawsNothingForOperator}.
@@ -51,6 +101,7 @@ export function isHiddenFromOperator(system: EntryFacts | undefined): boolean {
     isSurfacePresenceNotice(system) ||
     isDuplicateVoiceInterruption(system) ||
     isVoiceResumeTurn(system) ||
+    isAgentTimerCallback(system) ||
     // The wake that starts a turn for a member the agent shared with.
     system.type === "share-wake"
   );
@@ -60,10 +111,11 @@ export function isHiddenFromOperator(system: EntryFacts | undefined): boolean {
  * Entry types the card dispatch (`SystemNoticeCard`) has no branch for at all,
  * so it falls through to nothing whatever the entry carries. The runtime writes
  * them for the agent: a Sidekick computer's access changing, a worker's stop
- * order, the files a run was given. A type whose card
- * can still return nothing on bad data (`a2a-transfer`, `a2a-delivery-failed`),
- * one the chat draws from another component (`engram-session-context`) and the
- * catch-all `system-notice` are not here.
+ * order, a journal wait waking, a runner result, the files a run was given. A
+ * type whose card can still return nothing on bad data (`a2a-transfer`,
+ * `a2a-delivery-failed`), one the chat draws from another component
+ * (`engram-session-context`) and the catch-all `system-notice` (checked via
+ * {@link isVisibleSystemNotice}) are not here.
  *
  * Why a list, and not the card's own answer: the converter would have to import
  * the dispatch, and with it a 2,000-line module and everything it renders, into
@@ -75,38 +127,57 @@ export function isHiddenFromOperator(system: EntryFacts | undefined): boolean {
  */
 export const ENTRY_TYPES_WITH_NO_CARD: ReadonlySet<string> = new Set([
   "acp-progress",
+  "agent-turn-context",
+  "arc-moved",
   // An agent-started backup or import ended: the agent's reply is the report.
   "backup-job",
+  "card-edit",
   "cli-watchdog",
   "compaction-warning",
   "connection-setup",
+  "context-notice",
   "exec-event",
   "fold-unindexed",
+  "harness-work-lost",
   "inbound-media",
   "manager-stop",
   // A Memory Space's copy ended or was cut off: the agent's reply is the report.
   "memory-copy",
   "notification-event",
+  "open-wait",
+  "panel-event",
+  "pinned-files",
   // A watched place's arrival or departure: the agent's reply is the report.
   "place-event",
+  "position-taken-over",
+  "post-compaction-check",
   "pre-compaction-check",
   "prepared-agent-attachment",
   "prepared-agent-result",
   "prepared-agent-task",
+  "run-result",
+  "session-end",
+  "share-announcement",
   "sidekick-mode-changed",
   "storage-cleanup-requested",
   "team-chat-guidance",
+  "team-chat-undelivered",
   "tool-call-recovery",
   "user-prompt-answer-unverified",
+  "voice-request",
+  "wait-ended",
   "worker-cancelled",
+  "worker-overload",
   "worker-resumed",
 ]);
 
 /**
  * Whether the chat draws nothing for this entry, so that it does not stand
- * between two notices. The deliberate hides, and the types with no card.
+ * between two notices or split silent turns. The deliberate hides, the types
+ * with no card, and catch-all `system-notice` entries without an explicit strip.
  */
 export function drawsNothingForOperator(system: EntryFacts | undefined): boolean {
   if (!system) return false;
+  if (system.type === "system-notice" && !isVisibleSystemNotice(system)) return true;
   return isHiddenFromOperator(system) || ENTRY_TYPES_WITH_NO_CARD.has(system.type);
 }

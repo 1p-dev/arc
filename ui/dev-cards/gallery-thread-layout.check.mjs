@@ -35,7 +35,11 @@ const VIEWS = {
   beside: { viewport: { width: 1280, height: 900 }, squeezed: true },
 };
 /** Tall enough for the whole thread to be on screen, so every row can be measured and is in the shot. */
-const HEIGHT = { frank: { page: 2100, phone: 3000, beside: 2400 }, steps: { page: 1100, phone: 1300, beside: 1200 } };
+const HEIGHT = {
+  frank: { page: 2100, phone: 3000, beside: 2400 },
+  steps: { page: 1100, phone: 1300, beside: 1200 },
+  "silent-stack": { page: 1200, phone: 1600, beside: 1400 },
+};
 const contextOf = (view, thread, mode) => {
   const { squeezed: _squeezed, ...options } = VIEWS[view];
   const tall = HEIGHT[thread]?.[view];
@@ -54,6 +58,11 @@ const WORDS = {
   running: ["Run the full checks on the branch", "Starting the checks", "The checks are running on afl"],
   guided: ["Did you send the UI changes yet?"],
   starting: ["Run the full checks on the branch", "Starting the checks"],
+  "silent-stack": [
+    "Keep checking the repo search and build seats",
+    "Reminder: check the release notes at 17:00",
+    "Repo search is back and the runner is free",
+  ],
 };
 const CARDS = {
   steps: ["Please review branch X", "Looks good, two nits.", "Thanks, merging after nits."],
@@ -62,6 +71,7 @@ const CARDS = {
   starting: ["Can I take afl for twenty minutes?", "Yes, afl is yours until 11:20."],
   solo: [],
   guided: ["The footer fix is merged and goes in the next roll."],
+  "silent-stack": ["Worker update ss-c1-1", "Worker update ss-c6-2"],
 };
 /**
  * In compact and hide: the footers each thread draws (replies' footer slots, rows of replies with nothing to read, the
@@ -77,9 +87,11 @@ const LAYOUT = {
     chips: [["Asking the reviewer which runner", "2"], ["One clean test is running", "1"], ["Merge it and tell", "1"], ["", "1"]],
   },
   running: { replyFooters: 2, bareRows: 0, operatorFooters: 1, chips: [["Starting the checks", "2"]] },
-  // Frank's 11:28 case: one footer row for the two empty replies, the chip on his own footer above the message.
-  guided: { replyFooters: 1, bareRows: 1, operatorFooters: 1, chips: [["Did you send the UI changes yet?", "1"]] },
+  // Frank's 11:28 case: one footer row for the two empty replies, carrying the chip right above the folded message.
+  guided: { replyFooters: 1, bareRows: 1, operatorFooters: 1, chips: [["", "1"]] },
   starting: { replyFooters: 2, bareRows: 0, operatorFooters: 1, chips: [["Starting the checks", "2"]] },
+  // Frank's 14 Dec 16:59 case: 8 silent turns + 2 agent timers collapse to 1 bare row with chip 21, plus 1 reply with words.
+  "silent-stack": { replyFooters: 2, bareRows: 1, operatorFooters: 1, chips: [["", "21"]] },
 };
 
 const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] });
@@ -203,9 +215,16 @@ async function check(thread, mode, view, open) {
   for (const said of words) expect(`the words "${said}" are on screen`, facts.text.includes(said));
   expect("no console error, page error or failed request", errors.length === 0);
   expect("the page does not scroll sideways", facts.scrollWidth <= contextOf(view, thread, mode).viewport.width);
+  if (thread === "silent-stack" && !open) {
+    expect("agent timer notice 'Coder check' draws no card in the thread", !facts.text.includes("Coder check: repo search and seats"));
+  }
   if (!folding) {
     for (const card of CARDS[thread]) expect(`the card "${card}" is on screen`, facts.text.includes(card));
     expect("no chip and no line in show", facts.chips.length + facts.lines === 0);
+    if (thread === "silent-stack") {
+      // In show mode, s6 and s7 have no team card between them and collapse into one bare row (7 bare rows instead of 8).
+      expect("show mode collapses adjacent silent turns with no visible card between them", facts.bareRows === 7);
+    }
   } else {
     const want = LAYOUT[thread];
     if (!open) for (const card of CARDS[thread]) expect(`the card "${card}" is folded`, !facts.text.includes(card));
@@ -254,7 +273,7 @@ async function check(thread, mode, view, open) {
   await context.close();
 }
 
-for (const thread of ["guided", "frank", "running", "starting", "steps", "solo"]) {
+for (const thread of ["silent-stack", "guided", "frank", "running", "starting", "steps", "solo"]) {
   for (const mode of ["show", "compact", "hide"]) {
     for (const view of ["page", "phone", "beside"]) await check(thread, mode, view, false);
   }

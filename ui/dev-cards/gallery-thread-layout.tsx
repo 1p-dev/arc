@@ -128,7 +128,7 @@ const said = (i: number, id: string, text: string, cost: ReturnType<typeof usage
       id: `${id}-notice`,
       content: [{ type: "text", text: notice }],
       createdAt: at(i + 0.5),
-      custom: { system: { type: "timer-callback", data: { uiMessage: notice } } },
+      custom: { system: { type: "timer-callback", data: { uiMessage: notice, setBy: "person" } } },
     }],
   } : {});
 /** A reply still being produced: its words so far, and a step still running. */
