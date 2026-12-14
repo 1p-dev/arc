@@ -62,6 +62,7 @@ import {
 import { getSessionProjectId } from "../../projects/store.js";
 import { WorkspaceCallerContext } from "../../workspaces/access.js";
 import { agentProfileForceLoadsSkill } from "../agent-profiles/resolve.js";
+import { isImportedAgentId } from "../policy/imported-agents.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import {
   appendSkillNote,
@@ -203,15 +204,19 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
     },
     async execute(_id: string, params: Record<string, unknown>) {
       try {
-        // save_memory is available to every agent except passthrough.
-        // Effective primary/project/global/legacy access is the boundary here,
-        // not a blanket sandbox refusal. Reality check for JAILED agents
-        // though: the memory-system route only returns a READ/WRITE guide, and
-        // the jail floor has no guarded Workspace write tools to act on
-        // it -- so a sandboxed agent cannot complete a memory-system save.
-        // Its real channels are suggestion_record (to its owner) and READS
-        // via sandbox_memory_search / sandbox_search_get_file. The skill-
-        // notes route refuses them itself.
+        // Imported (`a2a`) agents run on another instance and have no local
+        // workspace, Memory Space or skill-notes write path. Sandboxed/jailed
+        // agents have no guarded `workspace_write_file` in their jail floor and
+        // cannot write skill notes either; refuse both plainly (before any
+        // space lookup, so nothing leaks whether a space exists) rather than
+        // handing out an unreachable route.
+        if (agentId && isImportedAgentId(agentId)) {
+          return err(
+            "imported_agent_no_local_resources",
+            `Agent "${agentId}" runs on another instance and cannot write local Memory Spaces or skill notes through workspace_write_file.`,
+          );
+        }
+        const isSandboxedCaller = context.sandboxed === true || Boolean(agentId && isAgentJailed(agentId));
         const targetSlugInput = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
         const lessonRaw = typeof params.lesson === "string" ? params.lesson.trim() : "";
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
@@ -232,7 +237,15 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
             workspaceDir,
             agentId,
             sessionKey,
+            sandboxed: isSandboxedCaller,
           });
+        }
+
+        if (isSandboxedCaller) {
+          return err(
+            "sandbox_forbidden",
+            "Sandboxed agents cannot write to Memory Spaces because workspace_write_file is not available inside a sandbox. Use suggestion_record to pass a learning to your owner, or sandbox_memory_search to read.",
+          );
         }
 
         let policies: RouteFacts["policies"];
@@ -628,6 +641,7 @@ type SkillNoteInput = {
   workspaceDir?: string;
   agentId?: string;
   sessionKey?: string;
+  sandboxed?: boolean;
 };
 
 /** `{ skill, lesson }` or `{ skill, notes }`: the skill-notes route. */
@@ -644,19 +658,17 @@ async function saveSkillNote(input: SkillNoteInput): Promise<Record<string, unkn
     workspaceDir,
     agentId,
     sessionKey,
+    sandboxed,
   } = input;
   // Jailed agents must NOT write skill NOTES.md. The shared home is
   // instance-wide, so an append there would inject agent-controlled
   // text into skills other agents load; and per operator decision
   // (2026-07-02) the workspace scope stays closed for them too.
-  // Sandboxed agents record via suggestion_record (to their owner) or
-  // the access-gated memory-system route (target_slug) instead. (The
-  // memory-system routes stay open -- they are gated per space by its
-  // access.)
-  if (agentId && isAgentJailed(agentId)) {
+  // Sandboxed agents record via suggestion_record (to their owner) instead.
+  if (sandboxed || (agentId && isAgentJailed(agentId))) {
     return err(
       "sandbox_forbidden",
-      "Sandboxed agents can't write skill notes. Use suggestion_record to tell your owner, or save_memory with target_slug for a memory system you have write access to.",
+      "Sandboxed agents cannot write skill notes. Use suggestion_record to pass a learning to your owner.",
     );
   }
   if (targetSlug) {
