@@ -188,7 +188,10 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
     });
 
     const first = await claimHarnessSeatForStart({ sessionKey: SESSION_1 });
-    expect(first).toEqual({ status: "held", resource: RESOURCE, seats: 1 });
+    expect(first).toMatchObject({ status: "held", resource: RESOURCE, seats: 1 });
+    if (first.status === "held") {
+      expect(first.generation).toBeGreaterThan(0);
+    }
 
     const board = await lockStatus(RESOURCE);
     expect(board).toHaveLength(1);
@@ -212,7 +215,7 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
 
     await releaseHarnessSeat({ sessionKey: SESSION_1, why: "test" });
     const afterRelease = await claimHarnessSeatForStart({ sessionKey: SESSION_2 });
-    expect(afterRelease).toEqual({ status: "held", resource: RESOURCE, seats: 1 });
+    expect(afterRelease).toMatchObject({ status: "held", resource: RESOURCE, seats: 1 });
   });
 
   it("queues a second session by default, suppresses lock prose, and grants as soon as the first ends", async () => {
@@ -559,5 +562,171 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     nowMs += 60_000;
     expect(await runtime.sweepIdleOwnProcesses()).toBe(0);
     expect((await runtime.getStatus({ handle })).details?.status).toBe("alive");
+  });
+
+  it("keeps a seat acquired for a resuming (in-use) session during periodic sweeps (F1)", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
+    const logPath = path.join(dir, "acp-f1-sweep.jsonl");
+    const workdir = path.join(dir, "work-f1-sweep");
+    fs.mkdirSync(workdir, { recursive: true });
+    seedEndpoint(SESSION_1);
+
+    let nowMs = 1_700_000_000_000;
+    runtime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 20 * 60_000,
+      doneProcessIdleMs: 30_000,
+      ownProcessIdleSweepMs: 60_000,
+      now: () => nowMs,
+    });
+    const handle = await runtime.ensureSession({
+      sessionKey: SESSION_1,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    await runTurn(runtime, handle, "one");
+    expect(runtime.markSessionDoneIdle({ handle })).toBe(true);
+    nowMs += 31_000;
+    expect(await runtime.sweepIdleOwnProcesses()).toBe(1);
+    expect(await lockStatus(RESOURCE)).toEqual([]);
+
+    // Next turn acquires seat and marks session in use before reopening its adapter process.
+    await acquireHarnessSeatForProcess({ sessionKey: SESSION_1, now: () => nowMs });
+    const releaseHold = runtime.holdForTurn({ handle });
+    const waiterAc = new AbortController();
+    const waiter = acquireHarnessSeatForProcess({ sessionKey: SESSION_2, signal: waiterAc.signal, now: () => nowMs });
+    await vi.waitFor(async () => {
+      const board = await lockStatus(RESOURCE);
+      expect(board.some((row) => row.sessionKey === SESSION_2 && row.state === "waiting")).toBe(true);
+    });
+
+    await runtime.sweepIdleOwnProcesses();
+    const board = (await lockStatus(RESOURCE)).map((r) => [r.sessionKey, r.state]);
+    releaseHold();
+    waiterAc.abort();
+    await expect(waiter).rejects.toThrow(/aborted/i);
+
+    expect(board).toEqual([
+      [SESSION_1, "held"],
+      [SESSION_2, "waiting"],
+    ]);
+  });
+
+  it("aborts a queued seat re-acquire inside runtime.runTurn when the turn signal aborts (F1)", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
+    const logPath = path.join(dir, "acp-f1-abort.jsonl");
+    const workdir = path.join(dir, "work-f1-abort");
+    fs.mkdirSync(workdir, { recursive: true });
+    seedEndpoint(SESSION_2);
+
+    // Hold the only seat with SESSION_1 so SESSION_2's open queues in acquireSeat.
+    await claimHarnessSeatForStart({ sessionKey: SESSION_1 });
+
+    const activeRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+    });
+    runtime = activeRuntime;
+    const handle = await activeRuntime.ensureSession({
+      sessionKey: SESSION_2,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    const ac = new AbortController();
+    const turnPromise = (async () => {
+      for await (const _ev of activeRuntime.runTurn({
+        handle,
+        text: "blocked on seat",
+        mode: "prompt",
+        requestId: "req-abort-seat",
+        signal: ac.signal,
+      })) {
+        // consume
+      }
+    })();
+    await vi.waitFor(async () => {
+      const board = await lockStatus(RESOURCE);
+      expect(board.some((row) => row.sessionKey === SESSION_2 && row.state === "waiting")).toBe(true);
+    });
+    ac.abort();
+    await expect(turnPromise).rejects.toThrow(/aborted/i);
+    await vi.waitFor(async () => {
+      expect((await lockStatus(RESOURCE)).map((r) => [r.sessionKey, r.state])).toEqual([[SESSION_1, "held"]]);
+    });
+  });
+
+  it("fences late releases from a slow process stop so a newer turn keeps its seat (F2)", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 1, onFull: "queue" },
+    });
+    const logPath = path.join(dir, "acp-f2-fence.jsonl");
+    const workdir = path.join(dir, "work-f2-fence");
+    fs.mkdirSync(workdir, { recursive: true });
+    seedEndpoint(SESSION_1);
+
+    const local = new LocalProcessTransport();
+    let openGate: (() => void) | undefined;
+    const gated = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    let first = true;
+    const transport: AcpTransport = {
+      async open(launch: AcpLaunch) {
+        const ch = await local.open(launch);
+        if (!first) {
+          return ch;
+        }
+        first = false;
+        const stop = ch.stop.bind(ch);
+        return Object.assign(Object.create(Object.getPrototypeOf(ch)), ch, {
+          stop: async () => {
+            await gated;
+            await stop();
+          },
+        }) as AcpChannel;
+      },
+    };
+    runtime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      transport,
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+    });
+    const handle = await runtime.ensureSession({
+      sessionKey: SESSION_1,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    await runTurn(runtime, handle, "one");
+    const ending = runtime.endProcesses({ handle, reason: "stopped" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // A second turn reopens while the first connection's stop() is still awaiting the gate.
+    const second = await runTurn(runtime, handle, "two");
+    expect(second.some((event) => event.type === "done")).toBe(true);
+
+    // Let the first stop finish; its stale generation must not drop turn 2's held seat.
+    openGate?.();
+    await ending;
+    expect((await runtime.getStatus({ handle })).details?.status).toBe("alive");
+    expect((await lockStatus(RESOURCE)).map((r) => [r.sessionKey, r.state])).toEqual([[SESSION_1, "held"]]);
+
+    // And a subsequent endProcesses of the new live connection DOES release the seat cleanly.
+    expect(await runtime.endProcesses({ handle, reason: "stopped" })).toBe(true);
+    expect(await lockStatus(RESOURCE)).toEqual([]);
   });
 });

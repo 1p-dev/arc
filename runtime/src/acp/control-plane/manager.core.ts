@@ -24,6 +24,7 @@ import { harnessManagerName } from "../harness-manager.js";
 import {
   acquireHarnessSeatForProcess,
   claimHarnessSeatForStart,
+  currentHarnessSeatGeneration,
   type HarnessSeatWaitInfo,
   releaseHarnessSeat,
 } from "../harness-seat.js";
@@ -262,17 +263,29 @@ export class AcpSessionManager {
     // A stop or a halt ends the work, so the harness's key files go with it, between turns as well; its manager's next message writes them again.
     this.releaseKeyFiles(sessionKey, "stopped");
     const actorKey = normalizeActorKey(sessionKey);
+    const seatGen = currentHarnessSeatGeneration(sessionKey);
     const seatWaitAbort = this.seatWaitAbortBySession.get(actorKey);
     if (seatWaitAbort && !seatWaitAbort.signal.aborted) {
       seatWaitAbort.abort(makeAbortReason("manager_stop"));
-      void releaseHarnessSeat({ sessionKey, why: "stopped" });
+      if (seatGen !== undefined) {
+        void releaseHarnessSeat({ sessionKey, why: "stopped", expectedGeneration: seatGen });
+      }
       return true;
     }
     const activeTurn = this.activeTurnBySession.get(actorKey);
     if (!activeTurn || activeTurn.abortController.signal.aborted) {
       // Between turns its adapter process goes too, as the cut of a running turn ends it (`turn.ts`).
-      this.endSessionProcesses(sessionKey, "stopped");
-      void releaseHarnessSeat({ sessionKey, why: "stopped" });
+      // Release any idle/unstarted seat inside the actor queue fenced by `seatGen` so a halt never races a re-brief (F2).
+      if (!this.endSessionProcesses(sessionKey, "stopped", seatGen) && seatGen !== undefined) {
+        void this.actorQueue
+          .run(actorKey, async () => {
+            if (this.activeTurnBySession.has(actorKey)) {
+              return;
+            }
+            await releaseHarnessSeat({ sessionKey, why: "stopped", expectedGeneration: seatGen });
+          })
+          .catch(() => {});
+      }
       return false;
     }
     if (activeTurn.cancelState) {
@@ -290,7 +303,7 @@ export class AcpSessionManager {
    * 2026). Queued behind any turn of the session, which ends its own processes when it is cut. False when this
    * process holds no runtime for it.
    */
-  endSessionProcesses(sessionKey: string, why: string): boolean {
+  endSessionProcesses(sessionKey: string, why: string, expectedSeatGeneration?: number): boolean {
     const actorKey = normalizeActorKey(sessionKey);
     if (!this.runtimeCache.has(actorKey)) {
       return false;
@@ -302,6 +315,9 @@ export class AcpSessionManager {
           return;
         }
         const ended = await cached.runtime.endProcesses({ handle: cached.handle, reason: why });
+        if (!ended && expectedSeatGeneration !== undefined) {
+          await releaseHarnessSeat({ sessionKey, why, expectedGeneration: expectedSeatGeneration });
+        }
         // A session busy with a turn of the harness's own keeps its process: said so, not logged as ended.
         log.info(`evt=acp-session-processes-${ended ? "ended" : "kept"} session=${sessionKey} why=${why}`);
       })
@@ -347,7 +363,10 @@ export class AcpSessionManager {
     const queued = this.actorQueue.getPendingCountForSession(actorKey);
     const keyFiles = liveHarnessKeyFiles(sessionKey)?.size ?? 0;
     if (!activeTurn && !seatWaitAbort && queued === 0 && !this.runtimeCache.has(actorKey) && keyFiles === 0) {
-      void releaseHarnessSeat({ sessionKey, why });
+      const seatGen = currentHarnessSeatGeneration(sessionKey);
+      if (seatGen !== undefined) {
+        void releaseHarnessSeat({ sessionKey, why, expectedGeneration: seatGen });
+      }
       return undefined;
     }
     this.workEndsBySession.set(actorKey, this.workEndCount(actorKey) + 1);
@@ -862,7 +881,7 @@ export class AcpSessionManager {
       const seatWait = seatClaim.status === "queued" ? seatClaim.wait : undefined;
       const releaseInitSeat = async (why: string) => {
         if (seatClaim.status === "held" || seatClaim.status === "queued") {
-          await releaseHarnessSeat({ sessionKey, why });
+          await releaseHarnessSeat({ sessionKey, why, expectedGeneration: seatClaim.generation });
         }
       };
       // The credential exists before the runtime does, so every process the
@@ -1442,6 +1461,12 @@ export class AcpSessionManager {
           });
         }
       }
+      // Hold any already-cached runtime session in use immediately after acquiring the seat so a periodic seat sweep
+      // cannot mistake a reaped-but-resuming session for a dead process before `ensureRuntimeHandle` finishes (F1).
+      const preCached = this.runtimeCache.peek(actorKey);
+      if (preCached?.runtime.holdForTurn) {
+        releaseTurnHold = preCached.runtime.holdForTurn({ handle: preCached.handle });
+      }
       const ensured = await this.ensureRuntimeHandle({
         cfg: input.cfg,
         sessionKey,
@@ -1454,7 +1479,10 @@ export class AcpSessionManager {
       resumedSession = ensured.resumed;
       // From here the session is in use: its key files, its controls and its prompt go to its process, which a paired
       // computer's full cap must not let go of meanwhile (`ArcHarnessRuntime.holdForTurn`).
-      releaseTurnHold = runtime.holdForTurn?.({ handle });
+      if (!releaseTurnHold || preCached?.runtime !== runtime || preCached?.handle !== handle) {
+        releaseTurnHold?.();
+        releaseTurnHold = runtime.holdForTurn?.({ handle });
+      }
       // A fresh harness session's first turn leads with the install's
       // host rules; its own history carries them from then on. Read
       // after the ensure, which marks a resume that fell back to another

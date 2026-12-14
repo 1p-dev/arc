@@ -45,8 +45,8 @@ export type HarnessSeatWaitInfo = {
 
 export type HarnessSeatStartClaim =
   | { status: "none" }
-  | { status: "held"; resource: string; seats: number }
-  | { status: "queued"; wait: HarnessSeatWaitInfo }
+  | { status: "held"; resource: string; seats: number; generation: number }
+  | { status: "queued"; wait: HarnessSeatWaitInfo; generation: number }
   | { status: "busy"; error: string };
 
 type TrackedHeldSeat = {
@@ -55,11 +55,14 @@ type TrackedHeldSeat = {
   seats: number;
   claimedAt: number;
   renewedAt: number;
+  generation: number;
 };
 
 type HarnessSeatRegistry = {
   held: Map<string, TrackedHeldSeat>;
-  waiting: Map<string, { sessionKey: string; resource: string }>;
+  waiting: Map<string, { sessionKey: string; resource: string; generation: number }>;
+  sessionGen: Map<string, number>;
+  nextGen: number;
   suppressorInstalled: boolean;
 };
 
@@ -68,9 +71,26 @@ const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
   () => ({
     held: new Map(),
     waiting: new Map(),
+    sessionGen: new Map(),
+    nextGen: 0,
     suppressorInstalled: false,
   }),
 );
+
+function bumpSeatGeneration(key: string): number {
+  seatRegistry.nextGen += 1;
+  seatRegistry.sessionGen.set(key, seatRegistry.nextGen);
+  return seatRegistry.nextGen;
+}
+
+/**
+ * Returns the active seat generation for `sessionKey` (held or queued), used to fence late releases from a slow
+ * `stop()`, `close()`, or `lost()` so they can never drop a seat acquired by a newer turn.
+ */
+export function currentHarnessSeatGeneration(sessionKey: string): number | undefined {
+  const key = normalizeKey(sessionKey);
+  return seatRegistry.held.get(key)?.generation ?? seatRegistry.waiting.get(key)?.generation;
+}
 
 function normalizeKey(sessionKey: string): string {
   return sessionKey.trim().toLowerCase();
@@ -240,6 +260,7 @@ export async function claimHarnessSeatForStart(params: {
   const now = (params.now ?? Date.now)();
   const key = normalizeKey(params.sessionKey);
   if (outcome.status === "held") {
+    const generation = bumpSeatGeneration(key);
     seatRegistry.waiting.delete(key);
     seatRegistry.held.set(key, {
       sessionKey: params.sessionKey,
@@ -247,13 +268,15 @@ export async function claimHarnessSeatForStart(params: {
       seats: seat.seats,
       claimedAt: now,
       renewedAt: now,
+      generation,
     });
     log.info(
       `evt=harness-seat-claimed session=${params.sessionKey} resource=${seat.resource} seats=${seat.seats} renewed=${outcome.renewed}`,
     );
-    return { status: "held", resource: seat.resource, seats: seat.seats };
+    return { status: "held", resource: seat.resource, seats: seat.seats, generation };
   }
   if (outcome.status === "queued") {
+    const generation = bumpSeatGeneration(key);
     const wait = seatWaitInfoFromBoard({
       resource: seat.resource,
       seats: seat.seats,
@@ -263,7 +286,7 @@ export async function claimHarnessSeatForStart(params: {
     log.info(
       `evt=harness-seat-queued session=${params.sessionKey} resource=${seat.resource} position=${wait.position} ahead=${wait.ahead} held=${wait.held}/${seat.seats}`,
     );
-    return { status: "queued", wait };
+    return { status: "queued", wait, generation };
   }
   const error =
     outcome.status === "kind-mismatch"
@@ -286,7 +309,7 @@ export async function acquireHarnessSeatForProcess(params: {
   onWaiting?: (wait: HarnessSeatWaitInfo) => void | Promise<void>;
   onGranted?: () => void | Promise<void>;
   now?: () => number;
-}): Promise<{ acquired: boolean; resource?: string }> {
+}): Promise<{ acquired: boolean; resource?: string; generation?: number }> {
   const seat = params.seat !== undefined ? params.seat : resolveAgentHarnessSeat(params.sessionKey);
   if (!seat) {
     return { acquired: false };
@@ -304,14 +327,15 @@ export async function acquireHarnessSeatForProcess(params: {
     return { acquired: false };
   }
   if (initial.status === "held") {
-    return { acquired: true, resource: initial.resource };
+    return { acquired: true, resource: initial.resource, generation: initial.generation };
   }
   if (initial.status === "busy") {
     throw new AcpRuntimeError("ACP_TURN_FAILED", initial.error);
   }
 
   const key = normalizeKey(params.sessionKey);
-  seatRegistry.waiting.set(key, { sessionKey: params.sessionKey, resource: seat.resource });
+  const waitGeneration = initial.generation;
+  seatRegistry.waiting.set(key, { sessionKey: params.sessionKey, resource: seat.resource, generation: waitGeneration });
   let lastMessage = initial.wait.message;
   try {
     await params.onWaiting?.(initial.wait);
@@ -327,6 +351,7 @@ export async function acquireHarnessSeatForProcess(params: {
       },
     });
     const now = (params.now ?? Date.now)();
+    const generation = bumpSeatGeneration(key);
     seatRegistry.waiting.delete(key);
     seatRegistry.held.set(key, {
       sessionKey: params.sessionKey,
@@ -334,14 +359,22 @@ export async function acquireHarnessSeatForProcess(params: {
       seats: seat.seats,
       claimedAt: now,
       renewedAt: now,
+      generation,
     });
     log.info(`evt=harness-seat-granted session=${params.sessionKey} resource=${seat.resource} seats=${seat.seats}`);
     await params.onGranted?.();
-    return { acquired: true, resource: seat.resource };
+    return { acquired: true, resource: seat.resource, generation };
   } catch (error) {
-    seatRegistry.waiting.delete(key);
+    if (seatRegistry.waiting.get(key)?.generation === waitGeneration) {
+      seatRegistry.waiting.delete(key);
+    }
     if (params.signal?.aborted) {
-      await releaseLock(params.sessionKey, seat.resource).catch(() => {});
+      await releaseHarnessSeat({
+        sessionKey: params.sessionKey,
+        resource: seat.resource,
+        why: "wait-aborted",
+        expectedGeneration: waitGeneration,
+      }).catch(() => {});
     }
     throw error;
   }
@@ -453,8 +486,17 @@ export async function releaseHarnessSeat(params: {
   sessionKey: string;
   resource?: string;
   why: string;
+  /** When set, skips the release if a newer seat claim/wait has superseded this generation (F2 fence). */
+  expectedGeneration?: number;
 }): Promise<boolean> {
   const key = normalizeKey(params.sessionKey);
+  const latestGen = seatRegistry.sessionGen.get(key);
+  if (params.expectedGeneration !== undefined && latestGen !== undefined && latestGen !== params.expectedGeneration) {
+    log.info(
+      `evt=harness-seat-release-skipped session=${params.sessionKey} why=${params.why} expectedGen=${params.expectedGeneration} currentGen=${latestGen}`,
+    );
+    return false;
+  }
   const tracked = seatRegistry.held.get(key) ?? seatRegistry.waiting.get(key);
   const resource = params.resource ?? tracked?.resource ?? resolveAgentHarnessSeat(params.sessionKey)?.resource;
   seatRegistry.held.delete(key);
@@ -501,7 +543,7 @@ export async function releaseAllTrackedHarnessSeats(why: string): Promise<number
  * - Releases seats whose process died/ended without hitting an event hook, or that never started past the grace window.
  */
 export async function sweepTrackedHarnessSeats(params: {
-  sessionState: (sessionKey: string) => { alive: boolean; started: boolean } | undefined;
+  sessionState: (sessionKey: string) => { alive: boolean; started: boolean; inUse?: boolean } | undefined;
   now?: () => number;
 }): Promise<{ renewed: number; released: number }> {
   const now = (params.now ?? Date.now)();
@@ -509,14 +551,24 @@ export async function sweepTrackedHarnessSeats(params: {
   let released = 0;
   for (const [key, entry] of Array.from(seatRegistry.held.entries())) {
     const state = params.sessionState(entry.sessionKey);
-    const dead = state ? state.started && !state.alive : now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS;
+    // A session held in use (mid-turn or reopening after a done/idle reap) is never treated as dead (F1).
+    const dead = state
+      ? !state.inUse && state.started && !state.alive
+      : now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS;
     if (dead) {
-      if (await releaseHarnessSeat({ sessionKey: entry.sessionKey, resource: entry.resource, why: "process-dead" })) {
+      if (
+        await releaseHarnessSeat({
+          sessionKey: entry.sessionKey,
+          resource: entry.resource,
+          why: "process-dead",
+          expectedGeneration: entry.generation,
+        })
+      ) {
         released += 1;
       }
       continue;
     }
-    if (state?.alive && now - entry.renewedAt >= HARNESS_SEAT_RENEW_INTERVAL_MS) {
+    if ((state?.alive || state?.inUse) && now - entry.renewedAt >= HARNESS_SEAT_RENEW_INTERVAL_MS) {
       const seat = resolveAgentHarnessSeat(entry.sessionKey) ?? {
         resource: entry.resource,
         seats: entry.seats,
@@ -596,4 +648,6 @@ export async function reconcileStaleHarnessSeatsOnBoot(): Promise<number> {
 export function resetHarnessSeatRegistryForTests(): void {
   seatRegistry.held.clear();
   seatRegistry.waiting.clear();
+  seatRegistry.sessionGen.clear();
+  seatRegistry.nextGen = 0;
 }

@@ -139,10 +139,10 @@ export type ArcHarnessRuntimeDeps = {
   ownProcessIdleSweepMs?: number;
   /** Machine-seat lifecycle hooks; defaults to `acp/harness-seat.ts` over the installation lock pool. */
   seat?: {
-    acquire?: (sessionKey: string) => Promise<void>;
-    release?: (sessionKey: string, why: string) => Promise<void>;
+    acquire?: (sessionKey: string, signal?: AbortSignal) => Promise<number | undefined> | Promise<void>;
+    release?: (sessionKey: string, why: string, expectedGeneration?: number) => Promise<void>;
     sweep?: (
-      sessionState: (sessionKey: string) => { alive: boolean; started: boolean } | undefined,
+      sessionState: (sessionKey: string) => { alive: boolean; started: boolean; inUse?: boolean } | undefined,
       now: () => number,
     ) => Promise<unknown>;
     releaseAll?: (why: string) => Promise<unknown>;
@@ -198,10 +198,10 @@ export class ArcHarnessRuntime implements AcpRuntime {
   private readonly doneProcessIdleMs: number;
   private readonly ownProcessIdleSweepMs: number;
   private readonly seatHooks: {
-    acquire: (sessionKey: string) => Promise<void>;
-    release: (sessionKey: string, why: string) => Promise<void>;
+    acquire: (sessionKey: string, signal?: AbortSignal) => Promise<number | undefined>;
+    release: (sessionKey: string, why: string, expectedGeneration?: number) => Promise<void>;
     sweep: (
-      sessionState: (sessionKey: string) => { alive: boolean; started: boolean } | undefined,
+      sessionState: (sessionKey: string) => { alive: boolean; started: boolean; inUse?: boolean } | undefined,
       now: () => number,
     ) => Promise<unknown>;
     releaseAll: (why: string) => Promise<unknown>;
@@ -239,16 +239,21 @@ export class ArcHarnessRuntime implements AcpRuntime {
       deps.ownProcessIdleSweepMs > 0
         ? Math.round(deps.ownProcessIdleSweepMs)
         : Math.min(DEFAULT_OWN_PROCESS_IDLE_SWEEP_MS, Math.max(10, Math.floor(shortestTimeout / 4)));
+    const customAcquire = deps.seat?.acquire;
     this.seatHooks = {
-      acquire:
-        deps.seat?.acquire ??
-        (async (sessionKey) => {
-          await acquireHarnessSeatForProcess({ sessionKey, now: this.now });
-        }),
+      acquire: customAcquire
+        ? async (sessionKey, signal) => {
+            const res = await customAcquire(sessionKey, signal);
+            return typeof res === "number" ? res : undefined;
+          }
+        : async (sessionKey, signal) => {
+            const res = await acquireHarnessSeatForProcess({ sessionKey, signal, now: this.now });
+            return res.generation;
+          },
       release:
         deps.seat?.release ??
-        (async (sessionKey, why) => {
-          await releaseHarnessSeat({ sessionKey, why });
+        (async (sessionKey, why, expectedGeneration) => {
+          await releaseHarnessSeat({ sessionKey, why, expectedGeneration });
         }),
       sweep:
         deps.seat?.sweep ??
@@ -296,8 +301,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
       reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
       now: this.now,
-      acquireSeat: (sessionKey) => this.seatHooks.acquire(sessionKey),
-      releaseSeat: (sessionKey, why) => this.seatHooks.release(sessionKey, why),
+      acquireSeat: (sessionKey, signal) => this.seatHooks.acquire(sessionKey, signal),
+      releaseSeat: (sessionKey, why, expectedGeneration) => this.seatHooks.release(sessionKey, why, expectedGeneration),
     };
   }
 
@@ -513,12 +518,12 @@ export class ArcHarnessRuntime implements AcpRuntime {
     }
     const signInWatch = this.signInWatch(session.plan);
     try {
-      await session.ensureCurrent();
+      await session.ensureCurrent(input.signal);
     } catch (error) {
       signInWatch?.openFailed(error);
       throw error;
     }
-    await this.ensureArcMcpAttached(session, signInWatch);
+    await this.ensureArcMcpAttached(session, signInWatch, input.signal);
     await this.reprovisionRemoteKeyFilesIfNeeded(session);
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
@@ -583,8 +588,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
         `evt=harness-session-gone session=${session.plan.sessionKey} harness=${session.plan.definition.id} action=reopen`,
       );
       this.mcp.relays.get(session.plan.sessionKey)?.closeAll();
-      await session.reopenGone();
-      await this.ensureArcMcpAttached(session, signInWatch);
+      await session.reopenGone(input.signal);
+      await this.ensureArcMcpAttached(session, signInWatch, input.signal);
       await this.reprovisionRemoteKeyFilesIfNeeded(session);
       // Replace the earlier key-file notice so the retried prompt names only the new stream's paths, not removed ones.
       keyFilesNotice = session.takeKeyFileNotice();
@@ -625,6 +630,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
   private async ensureArcMcpAttached(
     session: HarnessLiveSession,
     signInWatch: HarnessSignInWatch | undefined,
+    signal?: AbortSignal,
   ): Promise<void> {
     const { definition, sessionKey, computer } = session.plan;
     if (
@@ -646,7 +652,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     await session.endProcesses("arc-mcp-missing");
     relay?.closeAll();
     try {
-      await session.ensureCurrent();
+      await session.ensureCurrent(signal);
     } catch (error) {
       signInWatch?.openFailed(error);
       throw error;
@@ -992,7 +998,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
       await this.seatHooks
         .sweep((sessionKey) => {
           const session = this.sessions.get(sessionKey);
-          return session ? { alive: session.alive, started: session.started } : undefined;
+          return session
+            ? { alive: session.alive, started: session.started, inUse: session.idleSince() === undefined }
+            : undefined;
         }, this.now)
         .catch(() => {});
       return released;
