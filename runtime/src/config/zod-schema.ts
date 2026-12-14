@@ -694,8 +694,10 @@ export const PlayerOneSchema = z
           .object({
             maxRequests: z.number().int().positive().optional(),
             windowMs: z.number().int().positive().optional(),
+            maxInFlightPerIp: z.number().int().positive().optional(),
             maxInFlightPerEndpoint: z.number().int().positive().optional(),
             maxInFlightGlobal: z.number().int().positive().optional(),
+            bodyReadTimeoutMs: z.number().int().positive().optional(),
           })
           .strict()
           .optional(),

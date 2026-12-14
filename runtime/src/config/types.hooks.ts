@@ -121,14 +121,18 @@ export type InternalHooksConfig = {
 };
 
 export type HooksIngressRateLimitConfig = {
-  /** Max requests per fixed window per client IP and per endpoint name (default: 120). */
+  /** Max requests per fixed window per client IP, and per endpoint name for unverified traffic (default: 120). */
   maxRequests?: number;
   /** Fixed rate-limit window duration in milliseconds (default: 60000). */
   windowMs?: number;
+  /** Max concurrent in-flight requests per client IP across `/webhooks/` (default: 4). */
+  maxInFlightPerIp?: number;
   /** Max concurrent in-flight requests per endpoint name (default: 8). */
   maxInFlightPerEndpoint?: number;
   /** Max total concurrent in-flight requests across `/webhooks/` (default: 32). */
   maxInFlightGlobal?: number;
+  /** Max milliseconds to wait while reading an inbound `/webhooks/` request body (default: 5000). */
+  bodyReadTimeoutMs?: number;
 };
 
 export type HooksConfig = {

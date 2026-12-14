@@ -12,6 +12,7 @@ import {
 } from "../../../plugin-sdk/webhook-memory-guards.js";
 import {
   createWebhookInFlightLimiter,
+  WEBHOOK_BODY_READ_DEFAULTS,
   WEBHOOK_IN_FLIGHT_DEFAULTS,
   type WebhookInFlightLimiter,
 } from "../../../plugin-sdk/webhook-request-guards.js";
@@ -20,28 +21,23 @@ import { DEDUPE_MAX, DEDUPE_TTL_MS } from "../../server-constants.js";
 export type WebhookIngressLimits = {
   maxRequests: number;
   windowMs: number;
+  maxInFlightPerIp: number;
   maxInFlightPerEndpoint: number;
   maxInFlightGlobal: number;
+  bodyReadTimeoutMs: number;
 };
 
 export const DEFAULT_WEBHOOK_INGRESS_LIMITS: Readonly<WebhookIngressLimits> = Object.freeze({
   maxRequests: WEBHOOK_RATE_LIMIT_DEFAULTS.maxRequests,
   windowMs: WEBHOOK_RATE_LIMIT_DEFAULTS.windowMs,
+  maxInFlightPerIp: 4,
   maxInFlightPerEndpoint: WEBHOOK_IN_FLIGHT_DEFAULTS.maxInFlightPerKey,
   maxInFlightGlobal: 32,
+  bodyReadTimeoutMs: WEBHOOK_BODY_READ_DEFAULTS.preAuth.timeoutMs,
 });
 
 const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
-const DELIVERY_ID_HEADERS = [
-  "idempotency-key",
-  "x-idempotency-key",
-  "x-webhook-id",
-  "webhook-id",
-  "svix-id",
-  "x-delivery-id",
-  "x-github-delivery",
-  "x-request-id",
-] as const;
+const EXPLICIT_IDEMPOTENCY_HEADERS = ["idempotency-key", "x-idempotency-key"] as const;
 
 const AUTH_OR_SIGNATURE_HEADERS = new Set([
   "authorization",
@@ -88,6 +84,10 @@ export function resolveWebhookIngressLimits(
       parsePositiveInt(env.PLAYER_ONE_WEBHOOK_RATE_LIMIT_WINDOW_MS) ??
       parsePositiveInt(configured?.windowMs) ??
       DEFAULT_WEBHOOK_INGRESS_LIMITS.windowMs,
+    maxInFlightPerIp:
+      parsePositiveInt(env.PLAYER_ONE_WEBHOOK_MAX_IN_FLIGHT_PER_IP) ??
+      parsePositiveInt(configured?.maxInFlightPerIp) ??
+      DEFAULT_WEBHOOK_INGRESS_LIMITS.maxInFlightPerIp,
     maxInFlightPerEndpoint:
       parsePositiveInt(env.PLAYER_ONE_WEBHOOK_MAX_IN_FLIGHT_PER_ENDPOINT) ??
       parsePositiveInt(configured?.maxInFlightPerEndpoint) ??
@@ -96,6 +96,10 @@ export function resolveWebhookIngressLimits(
       parsePositiveInt(env.PLAYER_ONE_WEBHOOK_MAX_IN_FLIGHT_GLOBAL) ??
       parsePositiveInt(configured?.maxInFlightGlobal) ??
       DEFAULT_WEBHOOK_INGRESS_LIMITS.maxInFlightGlobal,
+    bodyReadTimeoutMs:
+      parsePositiveInt(env.PLAYER_ONE_WEBHOOK_BODY_READ_TIMEOUT_MS) ??
+      parsePositiveInt(configured?.bodyReadTimeoutMs) ??
+      DEFAULT_WEBHOOK_INGRESS_LIMITS.bodyReadTimeoutMs,
   };
 }
 
@@ -117,9 +121,13 @@ function isAuthOrSignatureHeader(headerName: string): boolean {
 
 /**
  * Derive a replay key for a consumer-branch webhook POST, or `undefined` when
- * the request carries neither an explicit idempotency/delivery ID nor any
- * authentication/signature header (so unsigned contentless pokes such as A2A
- * reply pokes remain handled by their own consumer debounce).
+ * the request carries neither an auth/signature header nor an explicit
+ * idempotency key (so unsigned contentless pokes such as A2A reply pokes
+ * remain handled by their own consumer debounce).
+ *
+ * When any auth/signature header is present, always key on the auth/signature
+ * headers plus raw body bytes rather than unsigned delivery/request-id headers,
+ * so appending a fresh unsigned header cannot bypass deduplication.
  */
 export function resolveConsumerReplayKey(params: {
   name: string;
@@ -133,7 +141,20 @@ export function resolveConsumerReplayKey(params: {
     lowerHeaders[key.toLowerCase()] = value;
   }
 
-  for (const headerName of DELIVERY_ID_HEADERS) {
+  const authHeaderPairs = Object.entries(lowerHeaders)
+    .filter(([key, value]) => value.trim().length > 0 && isAuthOrSignatureHeader(key))
+    .toSorted(([a], [b]) => a.localeCompare(b));
+  if (authHeaderPairs.length > 0) {
+    const hash = createHash("sha256");
+    hash.update(`signed:${name}\0`, "utf8");
+    for (const [key, value] of authHeaderPairs) {
+      hash.update(`${key}:${value}\0`, "utf8");
+    }
+    hash.update(body);
+    return hash.digest("hex");
+  }
+
+  for (const headerName of EXPLICIT_IDEMPOTENCY_HEADERS) {
     const id = normalizeIdempotencyValue(lowerHeaders[headerName]);
     if (id) {
       return createHash("sha256").update(`id:${name}\0${headerName}\0${id}`, "utf8").digest("hex");
@@ -150,35 +171,27 @@ export function resolveConsumerReplayKey(params: {
     }
   }
 
-  const authHeaderPairs = Object.entries(lowerHeaders)
-    .filter(([key, value]) => value.trim().length > 0 && isAuthOrSignatureHeader(key))
-    .toSorted(([a], [b]) => a.localeCompare(b));
-  if (authHeaderPairs.length === 0) {
-    return undefined;
-  }
-
-  const hash = createHash("sha256");
-  hash.update(`signed:${name}\0`, "utf8");
-  for (const [key, value] of authHeaderPairs) {
-    hash.update(`${key}:${value}\0`, "utf8");
-  }
-  hash.update(body);
-  return hash.digest("hex");
+  return undefined;
 }
 
 export type WebhookIngressGuardController = {
-  checkRateLimit: (
+  checkIpRateLimit: (
     clientIpKey: string,
-    endpointName: string | null,
     limits: WebhookIngressLimits,
     nowMs?: number,
-  ) => { ok: true } | { ok: false; retryAfterSec: number; scope: "ip" | "endpoint" };
-  tryAcquireInFlight: (
+  ) => { ok: true } | { ok: false; retryAfterSec: number; scope: "ip" };
+  checkEndpointRateLimit: (
     endpointName: string,
     limits: WebhookIngressLimits,
-  ) => { ok: true; release: () => void } | { ok: false; scope: "global" | "endpoint" };
-  hasConsumerReplay: (key: string, nowMs?: number) => boolean;
-  rememberConsumerReplay: (key: string, nowMs?: number) => void;
+    nowMs?: number,
+  ) => { ok: true } | { ok: false; retryAfterSec: number; scope: "endpoint" };
+  tryAcquireInFlight: (
+    clientIpKey: string,
+    endpointName: string,
+    limits: WebhookIngressLimits,
+  ) => { ok: true; release: () => void } | { ok: false; scope: "global" | "ip" | "endpoint" };
+  tryReserveConsumerReplay: (key: string, nowMs?: number) => boolean;
+  releaseConsumerReplay: (key: string) => void;
   reset: () => void;
 };
 
@@ -188,6 +201,7 @@ export function createWebhookIngressGuardController(): WebhookIngressGuardContro
   let endpointLimiter: FixedWindowRateLimiter | null = null;
 
   let inFlightLimitsKey = "";
+  let ipInFlight: WebhookInFlightLimiter | null = null;
   let endpointInFlight: WebhookInFlightLimiter | null = null;
   let globalInFlight: WebhookInFlightLimiter | null = null;
 
@@ -212,11 +226,15 @@ export function createWebhookIngressGuardController(): WebhookIngressGuardContro
   };
 
   const ensureInFlightLimiters = (limits: WebhookIngressLimits) => {
-    const key = `${limits.maxInFlightPerEndpoint}:${limits.maxInFlightGlobal}`;
-    if (key === inFlightLimitsKey && endpointInFlight && globalInFlight) {
+    const key = `${limits.maxInFlightPerIp}:${limits.maxInFlightPerEndpoint}:${limits.maxInFlightGlobal}`;
+    if (key === inFlightLimitsKey && ipInFlight && endpointInFlight && globalInFlight) {
       return;
     }
     inFlightLimitsKey = key;
+    ipInFlight = createWebhookInFlightLimiter({
+      maxInFlightPerKey: limits.maxInFlightPerIp,
+      maxTrackedKeys: WEBHOOK_IN_FLIGHT_DEFAULTS.maxTrackedKeys,
+    });
     endpointInFlight = createWebhookInFlightLimiter({
       maxInFlightPerKey: limits.maxInFlightPerEndpoint,
       maxTrackedKeys: WEBHOOK_IN_FLIGHT_DEFAULTS.maxTrackedKeys,
@@ -238,26 +256,38 @@ export function createWebhookIngressGuardController(): WebhookIngressGuardContro
   };
 
   return {
-    checkRateLimit(clientIpKey, endpointName, limits, nowMs = Date.now()) {
+    checkIpRateLimit(clientIpKey, limits, nowMs = Date.now()) {
       ensureRateLimiters(limits);
       const retryAfterSec = Math.max(1, Math.ceil(limits.windowMs / 1000));
       if (ipLimiter!.isRateLimited(`ip:${clientIpKey}`, nowMs)) {
         return { ok: false, retryAfterSec, scope: "ip" };
       }
-      if (endpointName && endpointLimiter!.isRateLimited(`name:${endpointName}`, nowMs)) {
+      return { ok: true };
+    },
+    checkEndpointRateLimit(endpointName, limits, nowMs = Date.now()) {
+      ensureRateLimiters(limits);
+      const retryAfterSec = Math.max(1, Math.ceil(limits.windowMs / 1000));
+      if (endpointLimiter!.isRateLimited(`name:${endpointName}`, nowMs)) {
         return { ok: false, retryAfterSec, scope: "endpoint" };
       }
       return { ok: true };
     },
-    tryAcquireInFlight(endpointName, limits) {
+    tryAcquireInFlight(clientIpKey, endpointName, limits) {
       ensureInFlightLimiters(limits);
+      const activeIp = ipInFlight!;
       const activeGlobal = globalInFlight!;
       const activeEndpoint = endpointInFlight!;
+      const ipKey = `ip:${clientIpKey}`;
+      if (!activeIp.tryAcquire(ipKey)) {
+        return { ok: false, scope: "ip" };
+      }
       if (!activeGlobal.tryAcquire("global")) {
+        activeIp.release(ipKey);
         return { ok: false, scope: "global" };
       }
       if (!activeEndpoint.tryAcquire(endpointName)) {
         activeGlobal.release("global");
+        activeIp.release(ipKey);
         return { ok: false, scope: "endpoint" };
       }
       let released = false;
@@ -270,28 +300,30 @@ export function createWebhookIngressGuardController(): WebhookIngressGuardContro
           released = true;
           activeEndpoint.release(endpointName);
           activeGlobal.release("global");
+          activeIp.release(ipKey);
         },
       };
     },
-    hasConsumerReplay(key, nowMs = Date.now()) {
+    tryReserveConsumerReplay(key, nowMs = Date.now()) {
       pruneReplay(nowMs);
       const seenAt = consumerReplay.get(key);
-      if (seenAt === undefined) {
+      if (seenAt !== undefined) {
+        // Refresh insertion order for LRU eviction.
+        consumerReplay.delete(key);
+        consumerReplay.set(key, seenAt);
         return false;
       }
-      // Refresh insertion order for LRU eviction.
-      consumerReplay.delete(key);
-      consumerReplay.set(key, seenAt);
+      consumerReplay.set(key, nowMs);
+      pruneMapToMaxSize(consumerReplay, DEDUPE_MAX);
       return true;
     },
-    rememberConsumerReplay(key, nowMs = Date.now()) {
+    releaseConsumerReplay(key) {
       consumerReplay.delete(key);
-      consumerReplay.set(key, nowMs);
-      pruneReplay(nowMs);
     },
     reset() {
       ipLimiter?.clear();
       endpointLimiter?.clear();
+      ipInFlight?.clear();
       endpointInFlight?.clear();
       globalInFlight?.clear();
       consumerReplay.clear();

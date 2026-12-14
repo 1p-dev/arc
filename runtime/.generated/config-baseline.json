@@ -40846,6 +40846,16 @@
       "hasChildren": true
     },
     {
+      "path": "hooks.ingressRateLimit.bodyReadTimeoutMs",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "hooks.ingressRateLimit.maxInFlightGlobal",
       "kind": "core",
       "type": "integer",
@@ -40857,6 +40867,16 @@
     },
     {
       "path": "hooks.ingressRateLimit.maxInFlightPerEndpoint",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "hooks.ingressRateLimit.maxInFlightPerIp",
       "kind": "core",
       "type": "integer",
       "required": false,

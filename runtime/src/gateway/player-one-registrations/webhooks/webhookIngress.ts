@@ -10,7 +10,8 @@
 //      lines, the A2A reply poke): bounded body read, replay protection, then
 //      each row's consumer.
 // All branches share operator-configurable fixed-window rate limits (per client
-// IP and per endpoint name) and per-endpoint/global in-flight concurrency caps
+// IP, and per endpoint name for unverified traffic), per-IP/per-endpoint/global
+// in-flight concurrency caps, and pre-auth body read timeouts
 // (`webhook-ingress-guards.ts`). The runtime's /hooks registry answers on the
 // same prefix first for the names it owns (`gateway/server-http.ts`).
 //
@@ -51,13 +52,14 @@ import type { VaultRef } from "../../../vault/types.js";
 import { resolveRequestClientIp } from "../../net.js";
 import {
   createWebhookIngressGuardController,
+  DEFAULT_WEBHOOK_INGRESS_LIMITS,
   resolveConsumerReplayKey,
   resolveWebhookIngressLimits,
   type WebhookIngressGuardController,
+  type WebhookIngressLimits,
 } from "./webhook-ingress-guards.js";
 
 const ROUTE_PREFIX = "/webhooks/";
-const MAX_BODY_TIMEOUT_MS = 30_000;
 const defaultGuards = createWebhookIngressGuardController();
 
 export function resetWebhookIngressGuardsForTests(): void {
@@ -126,13 +128,13 @@ export async function handleWebhookIngress(
   const sourceIp = clientIp(req, api.config);
   const name = extractName(req.url);
 
-  const rateCheck = guards.checkRateLimit(sourceIp, name, limits, nowMs);
-  if (!rateCheck.ok) {
-    res.setHeader("Retry-After", String(rateCheck.retryAfterSec));
+  const ipRate = guards.checkIpRateLimit(sourceIp, limits, nowMs);
+  if (!ipRate.ok) {
+    res.setHeader("Retry-After", String(ipRate.retryAfterSec));
     sendJson(res, 429, {
       ok: false,
       error: "rate_limited",
-      scope: rateCheck.scope,
+      scope: ipRate.scope,
       ...(name ? { name } : {}),
     });
     return true;
@@ -157,7 +159,7 @@ export async function handleWebhookIngress(
     return true;
   }
 
-  const slot = guards.tryAcquireInFlight(name, limits);
+  const slot = guards.tryAcquireInFlight(sourceIp, name, limits);
   if (!slot.ok) {
     res.setHeader("Retry-After", "1");
     sendJson(res, 429, {
@@ -177,7 +179,12 @@ export async function handleWebhookIngress(
       // operator-managed via FLOW.md `## Trigger`; the compiler emits them
       // into flow_trigger_state and the v3 trigger lifecycle owns the row.
       // The ingress just looks them up and fires.
-      const triggerHandled = await tryFireTriggerSubscription(api, name, req, res, dependencies.triggerDeps);
+      const triggerHandled = await tryFireTriggerSubscription(api, name, req, res, {
+        ...dependencies.triggerDeps,
+        guards,
+        limits,
+        nowMs,
+      });
       if (triggerHandled) {
         return true;
       }
@@ -187,6 +194,7 @@ export async function handleWebhookIngress(
       // build lifecycle. Same lookup mechanics; different fire path.
       const consumerHandled = await tryFireConsumerSubscriptions(api, name, req, res, {
         guards,
+        limits,
         nowMs,
         sourceIp,
         listConsumerSubscriptions: dependencies.listConsumerSubscriptions,
@@ -194,6 +202,12 @@ export async function handleWebhookIngress(
         recordConsumerFire: dependencies.recordConsumerFire,
       });
       if (consumerHandled) {
+        return true;
+      }
+      const endpointRate = guards.checkEndpointRateLimit(name, limits, nowMs);
+      if (!endpointRate.ok) {
+        res.setHeader("Retry-After", String(endpointRate.retryAfterSec));
+        sendJson(res, 429, { ok: false, error: "rate_limited", scope: endpointRate.scope, name });
         return true;
       }
       sendJson(res, 404, { ok: false, error: "unknown_or_expired", name });
@@ -213,11 +227,18 @@ export async function handleWebhookIngress(
         sendJson(res, 403, { ok: false, error: "source_ip_not_allowed" });
         return true;
       }
+    } else {
+      const endpointRate = guards.checkEndpointRateLimit(name, limits, nowMs);
+      if (!endpointRate.ok) {
+        res.setHeader("Retry-After", String(endpointRate.retryAfterSec));
+        sendJson(res, 429, { ok: false, error: "rate_limited", scope: endpointRate.scope, name });
+        return true;
+      }
     }
 
     let body: Buffer;
     try {
-      body = await readBodyWithLimit(req, row.maxBytes, MAX_BODY_TIMEOUT_MS);
+      body = await readBodyWithLimit(req, row.maxBytes, limits.bodyReadTimeoutMs);
     } catch (err) {
       const e = err as { code?: string; message?: string };
       if (e.code === "BODY_TOO_LARGE") {
@@ -322,6 +343,9 @@ type FlowTriggerIngressDependencies = {
   getSubscriptions?: typeof getAllFlowTriggerSubscriptions;
   fireTrigger?: typeof fireCompiledTrigger;
   verifyHmac?: typeof verifyHmacIfConfigured;
+  guards?: WebhookIngressGuardController;
+  limits?: WebhookIngressLimits;
+  nowMs?: number;
 };
 
 export async function tryFireTriggerSubscription(
@@ -351,9 +375,10 @@ export async function tryFireTriggerSubscription(
   const maxBytes = subscriptions
     .map((s) => positiveInt(s.declaration.maxBytes, 1_000_000))
     .reduce((a, b) => Math.min(a, b), 1_000_000);
+  const bodyReadTimeoutMs = dependencies.limits?.bodyReadTimeoutMs ?? DEFAULT_WEBHOOK_INGRESS_LIMITS.bodyReadTimeoutMs;
   let body: Buffer;
   try {
-    body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
+    body = await readBodyWithLimit(req, maxBytes, bodyReadTimeoutMs);
   } catch (err) {
     const e = err as { code?: string };
     if (e.code === "BODY_TOO_LARGE") {
@@ -370,18 +395,44 @@ export async function tryFireTriggerSubscription(
   const sourceIp = clientIp(req, api.config);
 
   // For each matching subscription: HMAC-verify if configured, then fire.
-  // Multiple subscriptions on the same name are unusual but possible
-  // (two flows want to react to the same push). They each get the
-  // payload independently.
+  // Verified deliveries bypass the per-endpoint rate bucket so unsigned floods
+  // cannot lock out signed traffic; unsigned or failed-verification requests
+  // still count against the per-endpoint bucket.
   let firedCount = 0;
   let firstAuthFailure: { reason: string; subscriptionId: string } | null = null;
+  let endpointRateBlocked: { retryAfterSec: number; scope: "endpoint" } | null = null;
+  let unverifiedEndpointRate: { ok: true } | { ok: false; retryAfterSec: number; scope: "endpoint" } | null = null;
+  const checkUnverifiedEndpointLimit = () => {
+    if (unverifiedEndpointRate) {
+      return unverifiedEndpointRate;
+    }
+    if (dependencies.guards && dependencies.limits) {
+      unverifiedEndpointRate = dependencies.guards.checkEndpointRateLimit(
+        name,
+        dependencies.limits,
+        dependencies.nowMs,
+      );
+    } else {
+      unverifiedEndpointRate = { ok: true };
+    }
+    return unverifiedEndpointRate;
+  };
+
   for (const sub of subscriptions) {
+    const hasSigningConfig = Boolean(webhookSigningVaultRef(sub.declaration?.signingSecretRef));
     const verify = await (dependencies.verifyHmac ?? verifyHmacIfConfigured)(sub, body, headers);
     if (!verify.ok) {
       if (!firstAuthFailure) {
         firstAuthFailure = { reason: verify.reason, subscriptionId: sub.id };
       }
       continue;
+    }
+    if (!hasSigningConfig) {
+      const rate = checkUnverifiedEndpointLimit();
+      if (!rate.ok) {
+        endpointRateBlocked = rate;
+        continue;
+      }
     }
     const outcome = await (dependencies.fireTrigger ?? fireCompiledTrigger)(sub, {
       reason: "webhook_received",
@@ -408,7 +459,18 @@ export async function tryFireTriggerSubscription(
   }
 
   if (firedCount === 0 && firstAuthFailure) {
+    const rate = checkUnverifiedEndpointLimit();
+    if (!rate.ok) {
+      res.setHeader("Retry-After", String(rate.retryAfterSec));
+      sendJson(res, 429, { ok: false, error: "rate_limited", scope: rate.scope, name });
+      return true;
+    }
     sendJson(res, 401, { ok: false, error: "signature_invalid", reason: firstAuthFailure.reason });
+    return true;
+  }
+  if (firedCount === 0 && endpointRateBlocked) {
+    res.setHeader("Retry-After", String(endpointRateBlocked.retryAfterSec));
+    sendJson(res, 429, { ok: false, error: "rate_limited", scope: endpointRateBlocked.scope, name });
     return true;
   }
   if (firedCount === 0) {
@@ -536,6 +598,7 @@ function positiveInt(v: unknown, fallback: number): number {
 
 type ConsumerIngressDeps = {
   guards: WebhookIngressGuardController;
+  limits: WebhookIngressLimits;
   nowMs: number;
   sourceIp: string;
   listConsumerSubscriptions?: typeof listSubscriptions;
@@ -564,13 +627,20 @@ async function tryFireConsumerSubscriptions(
     return false;
   }
 
+  const endpointRate = deps.guards.checkEndpointRateLimit(name, deps.limits, deps.nowMs);
+  if (!endpointRate.ok) {
+    res.setHeader("Retry-After", String(endpointRate.retryAfterSec));
+    sendJson(res, 429, { ok: false, error: "rate_limited", scope: endpointRate.scope, name });
+    return true;
+  }
+
   const maxBytes = rows
     .map((r) => positiveInt((r.filter as { maxBytes?: unknown }).maxBytes, 1_000_000))
     .reduce((a, b) => Math.min(a, b), 1_000_000);
 
   let body: Buffer;
   try {
-    body = await readBodyWithLimit(req, maxBytes, MAX_BODY_TIMEOUT_MS);
+    body = await readBodyWithLimit(req, maxBytes, deps.limits.bodyReadTimeoutMs);
   } catch (err) {
     const e = err as { code?: string };
     if (e.code === "BODY_TOO_LARGE") {
@@ -587,7 +657,7 @@ async function tryFireConsumerSubscriptions(
   const bodyParsed = tryParseJson(headers["content-type"], body);
   const replayEnabled = rows.some((row) => (row.filter as { replayProtection?: unknown }).replayProtection !== false);
   const replayKey = replayEnabled ? resolveConsumerReplayKey({ name, headers, body, bodyParsed }) : undefined;
-  if (replayKey && deps.guards.hasConsumerReplay(replayKey, deps.nowMs)) {
+  if (replayKey && !deps.guards.tryReserveConsumerReplay(replayKey, deps.nowMs)) {
     sendJson(res, 200, { ok: true, name, deduped: true, kind: "consumer" });
     return true;
   }
@@ -608,22 +678,25 @@ async function tryFireConsumerSubscriptions(
   };
 
   let firedCount = 0;
-  for (const row of rows) {
-    const result = await (deps.dispatchConsumer ?? fireConsumer)(api, row.consumer, args);
-    if (result.ok) {
-      firedCount += 1;
-      (deps.recordConsumerFire ?? recordSubscriptionFire)(row.id);
-    } else {
-      api.logger?.warn?.(`[runtime webhook] consumer fire failed (${row.id}): ${result.reason}`);
+  try {
+    for (const row of rows) {
+      const result = await (deps.dispatchConsumer ?? fireConsumer)(api, row.consumer, args);
+      if (result.ok) {
+        firedCount += 1;
+        (deps.recordConsumerFire ?? recordSubscriptionFire)(row.id);
+      } else {
+        api.logger?.warn?.(`[runtime webhook] consumer fire failed (${row.id}): ${result.reason}`);
+      }
+    }
+  } finally {
+    if (replayKey && firedCount === 0) {
+      deps.guards.releaseConsumerReplay(replayKey);
     }
   }
 
   if (firedCount === 0) {
     sendJson(res, 500, { ok: false, error: "all_fires_failed", name });
     return true;
-  }
-  if (replayKey) {
-    deps.guards.rememberConsumerReplay(replayKey, deps.nowMs);
   }
   sendJson(res, 200, { ok: true, name, fired: firedCount, kind: "consumer" });
   return true;
