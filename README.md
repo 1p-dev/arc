@@ -5,8 +5,8 @@
 <br><br>
 
 [![Checks](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml/badge.svg?branch=main)](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml)
-[![Runtime image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/1p-dev/arc/actions/workflows/gateway-build.yml)
-[![UI image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/ui-build.yml?event=push&label=ui%20image)](https://github.com/1p-dev/arc/actions/workflows/ui-build.yml)
+[![Runtime image](https://img.shields.io/badge/ghcr.io-arc%2Fgateway-0f766e?logo=docker&logoColor=white)](https://github.com/1p-dev/arc/pkgs/container/arc%2Fgateway)
+[![UI image](https://img.shields.io/badge/ghcr.io-arc%2Fui-0f766e?logo=docker&logoColor=white)](https://github.com/1p-dev/arc/pkgs/container/arc%2Fui)
 [![Release](https://img.shields.io/github/v/tag/1p-dev/arc?filter=v*&label=release&color=0f766e)](https://github.com/1p-dev/arc/tags)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](.nvmrc)
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache%202.0-blue)](LICENSE)
