@@ -139,7 +139,7 @@ export function setCachedMachineQuotaEntry(
 
 export function clearCachedMachineQuotaForNode(nodeId: string): void {
   const needle = `:${nodeId.trim()}:`;
-  for (const key of [...cache.keys()]) {
+  for (const key of cache.keys()) {
     if (key.includes(needle)) {
       cache.delete(key);
     }
