@@ -859,7 +859,10 @@ main() {
     prompt)
       local offer_msg="$MSG_BACKUP_OFFER_ARC_ONLY"
       [[ "$fold_enabled" == "1" ]] && offer_msg="$MSG_BACKUP_OFFER_WITH_FOLD"
-      if prompt_backup_yes_default "$offer_msg"; then
+      if (( OPT_DRY_RUN == 1 )); then
+        printf '[dry-run] prompt (default yes): %s\n\n' "$offer_msg"
+        do_backup=1
+      elif prompt_backup_yes_default "$offer_msg"; then
         do_backup=1
       else
         do_backup=0

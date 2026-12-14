@@ -22,6 +22,7 @@ DEPLOY_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/.." && pwd)"
 
 DIND_IMAGE="${DIND_IMAGE:-docker:27-dind}"
 DIND_CONTAINER="arc-installer-dind-$$"
+DIND_VOLUME="arc-installer-dind-var-$$"
 BASE_ALPINE="${BASE_ALPINE:-alpine:3.21}"
 
 run_outer_dind() {
@@ -30,15 +31,18 @@ run_outer_dind() {
 
   cleanup_outer() {
     docker rm -fv "$DIND_CONTAINER" >/dev/null 2>&1 || true
+    docker volume rm -f "$DIND_VOLUME" >/dev/null 2>&1 || true
     printf '\n=== Post-cleanup Docker volumes & disk ===\n'
     docker volume ls || true
     df -h / || true
   }
   trap cleanup_outer EXIT INT TERM
 
-  echo "Starting isolated DinD container (${DIND_IMAGE}) as ${DIND_CONTAINER}..."
+  echo "Starting isolated DinD container (${DIND_IMAGE}) as ${DIND_CONTAINER} (named volume ${DIND_VOLUME})..."
+  docker volume create "$DIND_VOLUME" >/dev/null
   docker run -d --privileged \
     --name "$DIND_CONTAINER" \
+    -v "${DIND_VOLUME}:/var/lib/docker" \
     -v "${repo_root}:/repo:ro" \
     -e DOCKER_TLS_CERTDIR="" \
     "$DIND_IMAGE" \

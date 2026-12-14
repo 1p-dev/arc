@@ -618,6 +618,104 @@ set -e
 assert_eq "$rc" "1" "upgrade.sh fails when smoke-check fails (--no-backup)"
 assert_contains "$out" "No backup was taken before this upgrade." "upgrade failure without backup prints plain no-rollback text"
 
+# ============================================================================
+# 5. Extra edge-case coverage (pipe stdin, non-TTY, --upgrade, macOS Intel + brew,
+#    Arc-only without Fold, custom FOLD_IMAGE preservation, missing fold-data,
+#    validly-checksummed partial backup missing keyring)
+# ============================================================================
+
+echo "=== 5. Extra edge-case checks ==="
+
+# 5a. Piped invocation (simulating curl ... | bash where BASH_SOURCE is empty)
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  bash -s -- --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/piped-dry" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+assert_contains "$out" "Arc installer (v4.1.0)" "piped install.sh runs cleanly without BASH_SOURCE"
+assert_contains "$out" "ARC_VERSION=4.1.0" "piped install.sh pins ARC_VERSION"
+
+# 5b. Non-TTY without --password exits 2 with clear guidance
+set +e
+out="$(PATH="$CLEAN_PATH" STUB_DOCKER_STATE="$DABS_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --install-docker --skip-smoke \
+    --dir "${WORK_ROOT}/no-pw-inst" --tarball-url "file://${TGZ_410}" </dev/null 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "2" "non-interactive install without password exits 2"
+assert_contains "$out" "Cannot prompt because no terminal is attached." "non-TTY refusal message"
+
+# 5c. install.sh --upgrade delegates cleanly to upgrade.sh
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${DEPLOY_DIR}/install.sh" --upgrade v4.2.0 --dir "$INSTALL_DIR" --dry-run --tarball-url "file://${TGZ_420}" 2>&1)"
+assert_contains "$out" "Arc upgrade: v4.1.0 -> v4.2.0" "install.sh --upgrade delegates to upgrade.sh"
+
+# 5d. macOS Intel (x86_64) with Homebrew already present skips Homebrew install
+out="$(ARC_INSTALL_ARCH_OVERRIDE=amd64 ARC_INSTALL_ASSUME_BREW=1 ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os macos --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/mac-intel" 2>&1)"
+assert_not_contains "$out" "Homebrew/install/HEAD/install.sh" "macOS dry-run skips Homebrew install when brew exists"
+assert_contains "$out" "colima start --cpu 4 --memory 8 --arch x86_64" "macOS Intel dry-run uses --arch x86_64"
+
+# 5e. Custom non-1p-dev FOLD_IMAGE is preserved across upgrade.sh
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+sed -i 's|^FOLD_IMAGE=.*|FOLD_IMAGE=registry.example.com/custom/fold:9.9.9|' "${INSTALL_DIR}/.env"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${INSTALL_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=registry.example.com/custom/fold:9.9.9" "upgrade.sh preserves custom third-party FOLD_IMAGE"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" "upgrade.sh still updates ARC_VERSION with custom FOLD_IMAGE"
+
+# 5f. Arc-only install (--no-fold) -> upgrade with backup -> restore works without fold-data/qdrant-data
+ARCONLY_STATE="${WORK_ROOT}/arconly-state"
+ARCONLY_BIN="${WORK_ROOT}/arconly-bin"
+make_docker_stub "$ARCONLY_BIN" "$ARCONLY_STATE"
+mkdir -p "${ARCONLY_STATE}/volumes/arc_player-one-home/vault-keys"
+printf '{"key":"arconly"}\n' > "${ARCONLY_STATE}/volumes/arc_player-one-home/vault-keys/keyring.json"
+mkdir -p "${ARCONLY_STATE}/volumes/arc_player-one-state"
+printf 'arc-only-v1\n' > "${ARCONLY_STATE}/volumes/arc_player-one-state/vault.db"
+
+ARCONLY_DIR="${WORK_ROOT}/inst-arconly"
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-fold --no-voice \
+    --dir "$ARCONLY_DIR" --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" 2>&1)"
+assert_contains "$out" "Arc v4.1.0 is running" "Arc-only (--no-fold) install succeeds"
+assert_contains "$(cat "${ARCONLY_DIR}/.env")" "COMPOSE_PROFILES=" "Arc-only .env has empty COMPOSE_PROFILES"
+
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${ARCONLY_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/bkp-arconly" --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
+assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "Arc-only upgrade with backup succeeds"
+assert_not_contains "$out" "Fold Community release notes:" "Arc-only upgrade omits Fold release notes link"
+
+ARCONLY_BKP="$(find "${WORK_ROOT}/bkp-arconly" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" \
+  "${ARCONLY_DIR}/restore.sh" "$ARCONLY_BKP" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running" "Arc-only restore succeeds without Fold volumes"
+
+# 5g. Missing fold-data when qdrant-data is present MUST be refused
+BAD_NO_FOLD="${WORK_ROOT}/bad-no-fold"
+cp -a "$BACKUP_DIR" "$BAD_NO_FOLD"
+rm -f "${BAD_NO_FOLD}/fold-data.tar.gz"
+set +e
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" "${INSTALL_DIR}/restore.sh" "$BAD_NO_FOLD" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh refuses Fold backup missing fold-data"
+assert_contains "$out" 'missing paired Fold volume "fold-data"' "missing fold-data message"
+
+# 5h. Validly-checksummed partial backup (player-one-home omitted from manifest.env AND SHA256SUMS) MUST STILL be refused
+BAD_CRAFTED="${WORK_ROOT}/bad-crafted-no-keyring"
+cp -a "$ARCONLY_BKP" "$BAD_CRAFTED"
+rm -f "${BAD_CRAFTED}/player-one-home.tar.gz"
+sed -i 's/VOLUMES_INCLUDED=.*/VOLUMES_INCLUDED=player-one-state/' "${BAD_CRAFTED}/manifest.env"
+(cd "$BAD_CRAFTED" && sha256sum player-one-state.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+set +e
+out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" "${ARCONLY_DIR}/restore.sh" "$BAD_CRAFTED" --yes --skip-smoke 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "restore.sh refuses validly-checksummed partial backup missing player-one-home"
+assert_contains "$out" 'missing required volume "player-one-home"' "crafted partial backup refusal message"
+
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
 if (( FAIL > 0 )); then
