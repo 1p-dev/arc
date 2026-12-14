@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   peekProcessPlayerOneAuthService: vi.fn<() => PlayerOneAuthService | undefined>(),
   peekProcessPushService: vi.fn<() => PushService | null>(() => null),
   revokeCompanionKeysForDevice: vi.fn<(deviceId: string) => Promise<number>>(),
+  revokeDevice: vi.fn<(deviceId: string) => boolean>(),
+  whenSessionsPersisted: vi.fn<() => Promise<void>>(),
 }));
 
 vi.mock("../../infra/canonical-gateway-device.js", () => ({
@@ -124,9 +126,13 @@ beforeEach(() => {
   mocks.loadOrCreateDeviceIdentity.mockReturnValue({ deviceId: RESERVED_DEVICE_ID });
   mocks.peekProcessPlayerOneAuthService.mockReturnValue({
     revokeCompanionKeysForDevice: mocks.revokeCompanionKeysForDevice,
+    revokeDevice: mocks.revokeDevice,
+    whenSessionsPersisted: mocks.whenSessionsPersisted,
   } as unknown as PlayerOneAuthService);
   mocks.peekProcessPushService.mockReturnValue(null);
   mocks.revokeCompanionKeysForDevice.mockResolvedValue(0);
+  mocks.revokeDevice.mockReturnValue(false);
+  mocks.whenSessionsPersisted.mockResolvedValue(undefined);
 });
 
 describe("device.pair.list rows", () => {
@@ -265,6 +271,7 @@ describe("device.pair.approve replace", () => {
       connectedDeviceIds: new Set(),
     });
     expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith("old-device");
+    expect(mocks.revokeDevice).toHaveBeenCalledWith("old-device");
     expect(context.closeDeviceConnections).toHaveBeenCalledWith("old-device", 1008, "device replaced");
     expect(infoLines(context).filter((line) => line.includes("device pairing replaced"))).toEqual([
       "device pairing replaced device=old-device by=new-device revoked=yes companionKeys=2",
@@ -411,6 +418,7 @@ describe("device.pair.forget", () => {
     const { context, respond } = await callDeviceHandler("device.pair.forget", { deviceId: "sidekick-device" });
 
     expect(mocks.removePairedDevice).toHaveBeenCalledWith("sidekick-device", undefined, { revoke: false });
+    expect(mocks.revokeDevice).toHaveBeenCalledWith("sidekick-device");
     expect(context.closeDeviceConnections).toHaveBeenCalledWith("sidekick-device", 1000, "device unpaired");
     expect(infoLines(context)[0]).toBe("device pairing forgotten device=sidekick-device revoked=no companionKeys=1");
     expect(respond).toHaveBeenCalledWith(true, { deviceId: "sidekick-device", revoked: false }, undefined);
@@ -455,6 +463,7 @@ describe("device.pair.forgetStale", () => {
     mocks.forgetStaleDevices.mockResolvedValue({ forgotten: ["a", "b"] });
     const { respond } = await callDeviceHandler("device.pair.forgetStale", {});
     expect(mocks.revokeCompanionKeysForDevice.mock.calls.map((call) => call[0])).toEqual(["a", "b"]);
+    expect(mocks.revokeDevice.mock.calls.map((call) => call[0])).toEqual(["a", "b"]);
     expect(respondedPayload(respond).forgotten).toEqual(["a", "b"]);
   });
 
