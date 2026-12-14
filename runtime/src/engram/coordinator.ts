@@ -2290,7 +2290,9 @@ export class EngramCoordinator {
     if (
       !sameTargetBinding(trigger.targetBinding, current.targetBinding) ||
       !sameTargetBinding(trigger.targetBinding, currentBinding) ||
-      !trigger.targetBinding
+      !trigger.targetBinding ||
+      trigger.targetBinding.indexedRoot === "." ||
+      trigger.targetBinding.indexedRoot === ENGRAM_HELD_BACK_DIR
     ) {
       return false;
     }
@@ -2308,7 +2310,7 @@ export class EngramCoordinator {
     const remainingAdmittedInbox = pending.pendingKeys.filter((key) => admittedInbox.has(key));
     let remainingKeys = [...pending.pendingKeys];
 
-    if (remainingAdmittedInbox.length === 1 && adapter.setAsideInboxItem) {
+    if (heldBackNotes.length === 0 && remainingAdmittedInbox.length === 1 && adapter.setAsideInboxItem) {
       const inboxKey = remainingAdmittedInbox[0];
       const inboxFileName = inboxKey.slice("inbox:".length);
       try {
@@ -3498,8 +3500,9 @@ export class EngramCoordinator {
       // A permanent fault switched sleep off automatically; once the cause is
       // fixed, a manual trigger turns sleep back on and queues the run in one
       // step instead of refusing with engram_memory_space_sleep_disabled (T-1213).
-      const disabledByPermanentFault = memory.faultAt !== null && memory.faultPermanence === "permanent";
-      if (!disabledByPermanentFault) {
+      // Any operator sleep toggle clears sleepDisabledByFault so an explicit
+      // operator disable is never overridden by stale fault history.
+      if (!memory.sleepDisabledByFault) {
         throw new Error("engram_memory_space_sleep_disabled");
       }
       memory = updateEngramMemorySettings(normalized, { sleepEnabled: true }, this.db);
@@ -3810,6 +3813,7 @@ export class EngramCoordinator {
       lastCleanupAttemptAt: memory.lastCleanupAttemptAt,
       lastCleanupCompletedAt: memory.lastCleanupCompletedAt,
       heldBackNotes: memory.heldBackNotes,
+      sleepDisabledByFault: memory.sleepDisabledByFault,
       queueStatus: queueBySlug.get(memory.slug) ?? null,
     }));
     const activeCount = countActiveEngrams(this.db);

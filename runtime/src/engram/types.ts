@@ -109,6 +109,8 @@ export type EngramMemorySettings = {
   baselineReason: string | null;
   /** Notes set aside out of the inbox because they are unsafe to index; sleep continues for the rest. */
   heldBackNotes: EngramHeldBackNote[];
+  /** True only while sleep is switched off because a permanent fault disabled it; cleared by any operator sleep toggle. */
+  sleepDisabledByFault: boolean;
   migratedAt: string;
   updatedAt: string;
 };
@@ -619,6 +621,7 @@ export type EngramMemorySpaceSnapshot = Pick<
   | "lastCleanupAttemptAt"
   | "lastCleanupCompletedAt"
   | "heldBackNotes"
+  | "sleepDisabledByFault"
 > & {
   queueStatus: EngramQueueItem["status"] | null;
 };

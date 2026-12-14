@@ -397,6 +397,9 @@ export function createGatewayEngramRuntimeAdapter(params: {
       if (!isSafeDirectChildName(rawName)) {
         throw new Error("engram_held_back_name_invalid");
       }
+      if (request.targetBinding.indexedRoot === "." || request.targetBinding.indexedRoot === ENGRAM_HELD_BACK_DIR) {
+        throw new Error("engram_held_back_requires_unindexed_root");
+      }
       const memorySpaces = provider();
       const snapshot = await requireSnapshot(memorySpaces, request.slug, [`inbox:${rawName}`]);
       assertEngramTargetBinding(snapshot, request.targetBinding);

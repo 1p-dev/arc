@@ -59,6 +59,7 @@ describe("MemorySleepFaults", () => {
       slug: "legal-memory",
       title: "Legal memory",
       sleep_enabled: false,
+      sleep_disabled_by_fault: true,
       sleep_fault_at: "2026-07-21T08:00:00.000Z",
       sleep_fault_permanence: "permanent",
       sleep_fault_reason: "The inbox could not be cleared.",
@@ -131,6 +132,63 @@ describe("MemorySleepFaults", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show 1 affected space" }));
     expect(
       screen.getByText("Sleep continues for other notes in this Memory Space."),
+    ).toBeInTheDocument();
+  });
+
+  it("does not offer Re-enable & run when sleep was switched off by the operator despite stale permanent fault history", () => {
+    state.systems = [{
+      slug: "operator-off",
+      title: "Operator off",
+      sleep_enabled: false,
+      sleep_disabled_by_fault: false,
+      sleep_fault_at: "2026-07-21T08:00:00.000Z",
+      sleep_fault_permanence: "permanent",
+      sleep_fault_reason: "Older fault.",
+    }];
+    render(
+      <MemoryRouter>
+        <MemorySleepFaults />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 affected space" }));
+    expect(
+      screen.getByText("Sleep is off for this Memory Space. Repair it, then re-enable sleep."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Re-enable & run" })).not.toBeInTheDocument();
+  });
+
+  it("says an intake_safety note is still in the inbox and sleep is paused when nothing was moved to held-back/", () => {
+    const futureUntil = Date.now() + 6 * 60 * 60_000;
+    state.systems = [{
+      slug: "legacy-space",
+      title: "Legacy space",
+      sleep_enabled: true,
+      sleep_fault_at: "2026-12-14T16:48:04.098Z",
+      sleep_fault_category: "intake_safety",
+      sleep_fault_code: "admitted_content_unsafe_to_index",
+      sleep_fault_reason: "Contains vulnerability-reproduction details.",
+      sleep_cooldown_until: futureUntil,
+      sleep_held_back_notes: [],
+    }];
+    render(
+      <MemoryRouter>
+        <MemorySleepFaults />
+      </MemoryRouter>,
+    );
+
+    const alert = screen.getByRole("alert", { name: "Memory sleep errors" });
+    expect(alert).toHaveTextContent(
+      /A note in the inbox looks unsafe to index and is still in the inbox\..*Sleep is paused until/,
+    );
+    expect(alert).not.toHaveTextContent("was held back");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 affected space" }));
+    expect(
+      screen.queryByText("Sleep continues for other notes in this Memory Space."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Other Memory Spaces keep sleeping. Use Resume to lift the pause early, then Run now."),
     ).toBeInTheDocument();
   });
 

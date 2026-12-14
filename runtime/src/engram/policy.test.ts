@@ -46,6 +46,7 @@ function memory(overrides: Partial<EngramMemorySettings> = {}): EngramMemorySett
     baselineCode: null,
     baselineReason: null,
     heldBackNotes: [],
+    sleepDisabledByFault: false,
     migratedAt: "2026-07-01T00:00:00.000Z",
     updatedAt: "2026-07-21T10:00:00.000Z",
     ...overrides,

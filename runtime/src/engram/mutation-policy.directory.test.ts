@@ -237,13 +237,18 @@ describe("Engram directory mutation policy", () => {
       expect(() => assertEngramMutationAllowed(target, request)).toThrow("engram_mutation_outside_sleep_policy");
     }
 
-    // Legacy spaces (indexedRoot=".") still block write/edit/delete inside held-back/.
+    // Legacy spaces (indexedRoot=".") index the Space root, so held-back/ would still
+    // be Fold-indexed: deny creating it, moving into it, and mutating inside it.
     const legacyTarget: NativeEngramActiveTarget = {
       ...activeTarget({ layout: "legacy", indexedRoot: "." }),
       pendingSnapshot: ["inbox:unsafe.md"],
     };
-    expect(() => assertEngramMutationAllowed(legacyTarget, { kind: "delete", path: "held-back/unsafe.md" })).toThrow(
-      "engram_mutation_outside_sleep_policy",
-    );
+    for (const request of [
+      { kind: "create-directory", path: "held-back" },
+      { kind: "move", path: "inbox/unsafe.md", destinationPath: "held-back/unsafe.md" },
+      { kind: "delete", path: "held-back/unsafe.md" },
+    ] satisfies EngramMutationRequest[]) {
+      expect(() => assertEngramMutationAllowed(legacyTarget, request)).toThrow("engram_mutation_outside_sleep_policy");
+    }
   });
 });

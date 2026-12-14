@@ -69,7 +69,7 @@ function classifySpace(system: MemorySystemRow, now: number): ClassifiedSpace | 
     kind,
     paused,
     cooldownUntil,
-    permanentDisabled: system.sleep_enabled === false && system.sleep_fault_permanence === "permanent",
+    permanentDisabled: system.sleep_enabled === false && system.sleep_disabled_by_fault === true,
     heldBackNotes,
     sortKey,
   };
@@ -87,7 +87,13 @@ function formatHeldBackSummary(entry: ClassifiedSpace): string {
   const detail = entry.system.sleep_fault_reason
     ? ` ${asEngramSentence(entry.system.sleep_fault_reason)}`
     : "";
-  return `A note was held back because it looks unsafe to index.${detail} ${HELD_BACK_CHOICES}`;
+  const sleepState =
+    entry.paused && entry.cooldownUntil !== null
+      ? ` Sleep is paused until ${formatEngramTime(entry.cooldownUntil)}.`
+      : entry.system.sleep_enabled === false
+        ? " Sleep is off until this is resolved."
+        : "";
+  return `A note in the inbox looks unsafe to index and is still in the inbox.${detail}${sleepState} ${HELD_BACK_CHOICES}`;
 }
 
 function formatRowReason(entry: ClassifiedSpace): string {
@@ -117,7 +123,7 @@ function formatRowGuidance(entry: ClassifiedSpace): string {
   if (entry.system.sleep_enabled === false) {
     return "Sleep is off for this Memory Space. Repair it, then re-enable sleep.";
   }
-  if (entry.kind === "held_back") {
+  if (entry.kind === "held_back" && entry.heldBackNotes.length > 0) {
     return "Sleep continues for other notes in this Memory Space.";
   }
   if (entry.paused) {
@@ -155,7 +161,7 @@ function buildMemorySleepRepairPrompt(entries: readonly ClassifiedSpace[]): stri
       const notes = entry.heldBackNotes.map((note) => `${note.path} (${note.reason})`).join(", ");
       const noteContext = notes
         ? `held-back unsafe note(s): ${notes}. Two choices: rewrite without the unsafe details or move out of the index.`
-        : `held-back unsafe note (${entry.system.sleep_fault_reason ?? "intake safety"}). Two choices: rewrite without the unsafe details or move out of the index.`;
+        : `unsafe note still in the inbox (${entry.system.sleep_fault_reason ?? "intake safety"}). Two choices: rewrite without the unsafe details or move out of the index.`;
       return `${entry.system.slug}: ${noteContext}`;
     }
     if (entry.kind === "unconfirmed") {

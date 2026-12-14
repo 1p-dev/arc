@@ -79,6 +79,7 @@ export interface MemorySystemRow {
   sleep_fault_code?: string | null;
   sleep_cooldown_until?: number | null;
   sleep_held_back_notes?: HeldBackMemoryNote[] | null;
+  sleep_disabled_by_fault?: boolean;
 }
 
 export type ZonePolicy = "curated" | "organize-once" | "sharded" | "untouched";

@@ -109,6 +109,20 @@ function isHeldBackChildDestination(targetPath: string): boolean {
   return segments.length === 2 && segments[0] === ENGRAM_HELD_BACK_DIR && Boolean(segments[1]);
 }
 
+/**
+ * `held-back/` is only unindexed when Fold indexes a subdirectory below the
+ * Space root (e.g. `memory`). In the oldest legacy layout (`indexedRoot === "."`)
+ * `held-back/` sits inside the Fold-indexed root, so moving an unsafe note there
+ * would still index it.
+ */
+function canUseUnindexedHeldBack(binding: EngramTargetBinding): boolean {
+  return (
+    binding.indexedRoot !== "." &&
+    binding.indexedRoot.toLowerCase() !== ENGRAM_HELD_BACK_DIR &&
+    indexedRelativePath(binding, `${ENGRAM_HELD_BACK_DIR}/x`) === null
+  );
+}
+
 function admittedInboxItems(target: NativeEngramActiveTarget): Set<string> {
   return new Set(
     target.pendingSnapshot
@@ -211,6 +225,7 @@ function assertMoveMutation(target: NativeEngramActiveTarget, rawSource: unknown
   }
   if (isHeldBackPath(destination.targetPath)) {
     if (
+      !canUseUnindexedHeldBack(target.targetBinding) ||
       !isHeldBackChildDestination(destination.targetPath) ||
       targetPathIsExcluded(target.targetBinding, destination.targetPath) ||
       !isInboxPath(source)
@@ -298,6 +313,7 @@ function assertDirectoryMutation(
   if (isHeldBackPath(policy.targetPath)) {
     if (
       kind === "create-directory" &&
+      canUseUnindexedHeldBack(target.targetBinding) &&
       policy.targetPath === ENGRAM_HELD_BACK_DIR &&
       !targetPathIsExcluded(target.targetBinding, policy.targetPath)
     ) {

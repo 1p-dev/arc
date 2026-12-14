@@ -97,6 +97,7 @@ type MemorySettingsRow = {
   baseline_code: string | null;
   baseline_reason: string | null;
   held_back_notes_json: string | null;
+  sleep_disabled_by_fault: number;
   migrated_at: string;
   updated_at: string;
 };
@@ -551,6 +552,7 @@ function memorySettingsFromRow(row: MemorySettingsRow): EngramMemorySettings {
     baselineCode: row.baseline_code,
     baselineReason: row.baseline_reason,
     heldBackNotes: parseHeldBackNotes(row.held_back_notes_json),
+    sleepDisabledByFault: row.sleep_disabled_by_fault === 1,
     migratedAt: row.migrated_at,
     updatedAt: row.updated_at,
   };
@@ -1394,14 +1396,23 @@ export function updateEngramMemorySettings(
     5_256_000,
   );
   const sleepEnabled = patch.sleepEnabled ?? current.sleepEnabled;
+  const sleepDisabledByFault = patch.sleepEnabled !== undefined ? false : current.sleepDisabledByFault;
   const baselineNextCheckAt = sleepEnabled && !current.sleepEnabled ? null : current.baselineNextCheckAt;
   const updatedAt = nowIso();
   db.prepare(
     `UPDATE engram_memory_settings
-        SET sleep_enabled = ?, threshold_files = ?, threshold_minutes = ?,
+        SET sleep_enabled = ?, sleep_disabled_by_fault = ?, threshold_files = ?, threshold_minutes = ?,
             baseline_next_check_at = ?, updated_at = ?
       WHERE slug = ?`,
-  ).run(sleepEnabled ? 1 : 0, thresholdFiles, thresholdMinutes, baselineNextCheckAt, updatedAt, current.slug);
+  ).run(
+    sleepEnabled ? 1 : 0,
+    sleepDisabledByFault ? 1 : 0,
+    thresholdFiles,
+    thresholdMinutes,
+    baselineNextCheckAt,
+    updatedAt,
+    current.slug,
+  );
   return getEngramMemorySettings(current.slug, db)!;
 }
 
@@ -1434,7 +1445,7 @@ export function disableEngramMemoryAfterScanFailure(
       const updated = db
         .prepare(
           `UPDATE engram_memory_settings
-              SET sleep_enabled = 0, fault_at = ?, fault_reason = ?,
+              SET sleep_enabled = 0, sleep_disabled_by_fault = 1, fault_at = ?, fault_reason = ?,
                   fault_scope = ?, fault_permanence = ?, fault_category = ?, fault_code = ?,
                   updated_at = ?
             WHERE slug = ?`,
@@ -2498,6 +2509,7 @@ export function finishEngramRun(
         `UPDATE engram_memory_settings
           SET last_sleep_at = CASE WHEN ? = 1 THEN ? ELSE last_sleep_at END,
               sleep_enabled = CASE WHEN ? = 1 THEN 0 ELSE sleep_enabled END,
+              sleep_disabled_by_fault = CASE WHEN ? = 1 THEN 1 WHEN ? = 1 THEN 0 ELSE sleep_disabled_by_fault END,
               fault_at = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_at END,
               fault_reason = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_reason END,
               fault_scope = CASE WHEN ? = 1 THEN ? WHEN ? = 1 THEN NULL ELSE fault_scope END,
@@ -2528,6 +2540,8 @@ export function finishEngramRun(
         advancesLastSleep ? 1 : 0,
         finishedIso,
         faulted ? 1 : 0,
+        faulted ? 1 : 0,
+        advancesLastSleep ? 1 : 0,
         recordsFault ? 1 : 0,
         finishedIso,
         advancesLastSleep ? 1 : 0,
@@ -2704,12 +2718,14 @@ function faultQueueRowInTransaction(
     .prepare(
       `UPDATE engram_memory_settings
         SET sleep_enabled = CASE WHEN ? = 1 THEN 0 ELSE sleep_enabled END,
+            sleep_disabled_by_fault = CASE WHEN ? = 1 THEN 1 ELSE sleep_disabled_by_fault END,
             fault_at = ?, fault_reason = ?,
             fault_scope = ?, fault_permanence = ?, fault_category = ?, fault_code = ?,
             updated_at = ?
       WHERE slug = ?`,
     )
     .run(
+      disableSpace ? 1 : 0,
       disableSpace ? 1 : 0,
       nowText,
       reason.slice(0, 1000),
