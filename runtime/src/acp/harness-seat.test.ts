@@ -599,7 +599,7 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
         now: () => nowMs,
         hasSeat: (sk) => resolveAgentHarnessSeat(sk) !== null,
         readOpenWaits: () => [],
-        liveness: () => ({ alive: false }),
+        liveness: () => ({ alive: true as const }),
         activeRunNotices: () => 0,
         pendingWork: async () => [],
         markDoneIdle: () => activeRuntime.markSessionDoneIdle({ handle }),
