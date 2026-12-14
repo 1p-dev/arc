@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import * as flowProviderRuntime from "../../gateway/player-one-registrations/flowProviderRuntime.js";
 import * as flowTriggerRuntime from "../../gateway/player-one-registrations/flowTriggerRuntime.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import * as flowList from "../list.js";
+import { emitProviderEvent } from "../runtime/provider-events.js";
 import * as triggerFire from "../runtime/trigger-fire.js";
+import * as providerRegistry from "../store/provider-registry.js";
+import type { FlowProvider } from "../store/provider-registry.js";
 import type { FlowTriggerSubscription } from "../store/trigger-registry.js";
+import * as channelProviderReconciler from "./channel-provider-reconciler.js";
 import {
   clearProvisionalFlowChannelOutboundText,
   recordFlowChannelOutbound,
@@ -252,5 +257,140 @@ describe("channel.message flow trigger echo, bot, and fire-rate guards", () => {
     // After the original window passes, chat A resumes automatically.
     now += 60_001;
     expect((await dispatch("telegram:chat-a")).report.fired).toBe(1);
+  });
+
+  it("applies channels.defaults.triggerRateLimit on the provider-events path and through flow.events.emit", async () => {
+    const provider: FlowProvider = {
+      id: "channel-message-telegram-main",
+      name: "channel-message-telegram-main",
+      workspaceId: "ws-1",
+      providerPath: "/ws/providers/telegram/PROVIDER.md",
+      state: "active",
+      manifest: {
+        name: "channel-message-telegram-main",
+        eventTypes: ["channel.message"],
+      },
+      registeredAt: 1,
+      updatedAt: 1,
+      lastError: null,
+      disabledReason: null,
+    } as unknown as FlowProvider;
+
+    const sub = makeSubscription({
+      id: "sub_provider_cfg_1",
+      subscriptionId: "sub_provider_cfg_1",
+      declaration: {
+        type: "event",
+        eventType: "channel.message",
+        providerId: provider.id,
+        filter: { source: "channel", channel: "telegram", accountId: "main", from: ["*"] },
+      },
+    });
+
+    vi.spyOn(channelProviderReconciler, "startChannelProviderReconciler").mockImplementation(() => {});
+    vi.spyOn(providerRegistry, "discoverFlowProviders").mockResolvedValue([provider]);
+    vi.spyOn(providerRegistry, "getFlowProvider").mockReturnValue(provider);
+    let eventSeq = 0;
+    vi.spyOn(providerRegistry, "recordFlowProviderEvent").mockImplementation(
+      (input) =>
+        ({
+          id: `evt_${++eventSeq}`,
+          providerId: input.providerId,
+          type: input.type,
+          payload: input.payload,
+          state: input.state,
+          droppedReason: input.droppedReason ?? null,
+          matchedFlowNames: [],
+          startedRunIds: [],
+          createdAt: 1,
+        }) as unknown as ReturnType<typeof providerRegistry.recordFlowProviderEvent>,
+    );
+    vi.spyOn(providerRegistry, "updateFlowProviderEventDispatch").mockImplementation(
+      (input) =>
+        ({
+          id: input.eventId,
+          matchedFlowNames: input.matchedFlowNames,
+          startedRunIds: input.startedRunIds,
+          droppedReason: input.droppedReason ?? null,
+        }) as unknown as ReturnType<typeof providerRegistry.updateFlowProviderEventDispatch>,
+    );
+    vi.spyOn(flowList, "getAllFlowTriggerSubscriptions").mockResolvedValue([sub]);
+    const fireSpy = vi.spyOn(triggerFire, "fireCompiledTrigger").mockResolvedValue({ ok: true, runId: "run-prov-1" });
+
+    const cfg: PlayerOneConfig = {
+      channels: {
+        defaults: {
+          triggerRateLimit: { maxPerConversation: 1, maxPerSubscription: 2, windowMs: 60_000 },
+        },
+      },
+    };
+
+    const emitMsg = (chatId: string) =>
+      emitProviderEvent({
+        providerId: provider.id,
+        type: "channel.message",
+        payload: {
+          message: {
+            channel: "telegram",
+            accountId: "main",
+            chatId,
+            senderId: "user-1",
+            messageType: "text",
+            text: "hello",
+          },
+        },
+        cfg,
+      });
+
+    // 1st message in chat-1 fires; 2nd hits config maxPerConversation=1.
+    const first = await emitMsg("telegram:chat-1");
+    expect(first.startedRunIds).toEqual(["run-prov-1"]);
+    expect(first.droppedReason).toBeNull();
+
+    const second = await emitMsg("telegram:chat-1");
+    expect(second.startedRunIds).toEqual([]);
+    expect(second.droppedReason).toBe("conversation_rate_limited");
+
+    // 1st message in chat-2 fires (total 2 for subscription); via flow.events.emit RPC, api.config is forwarded so chat-3 hits maxPerSubscription=2.
+    const third = await emitMsg("telegram:chat-2");
+    expect(third.startedRunIds).toEqual(["run-prov-1"]);
+
+    let emitRpcHandler: MethodHandler | undefined;
+    const providerApi = {
+      config: cfg,
+      logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
+      registerGatewayMethod(name: string, fn: MethodHandler) {
+        if (name === "flow.events.emit") {
+          emitRpcHandler = fn;
+        }
+      },
+    } as unknown as PlayerOnePluginApi;
+    flowProviderRuntime.registerFlowProviderGateway(providerApi);
+    expect(emitRpcHandler).toBeDefined();
+
+    let rpcPayload: { event?: { startedRunIds?: string[]; droppedReason?: string | null } } | undefined;
+    await emitRpcHandler!({
+      params: {
+        providerId: provider.id,
+        type: "channel.message",
+        payload: {
+          message: {
+            channel: "telegram",
+            accountId: "main",
+            chatId: "telegram:chat-3",
+            senderId: "user-1",
+            messageType: "text",
+            text: "hello",
+          },
+        },
+      },
+      respond: (_ok, data) => {
+        rpcPayload = data as typeof rpcPayload;
+      },
+    });
+
+    expect(rpcPayload?.event?.startedRunIds).toEqual([]);
+    expect(rpcPayload?.event?.droppedReason).toBe("subscription_rate_limited");
+    expect(fireSpy).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,3 +1,4 @@
+import type { PlayerOneConfig } from "../../config/config.js";
 import {
   checkChannelTriggerFireRate,
   isBotChannelMessage,
@@ -44,6 +45,7 @@ export async function emitProviderEvent(params: {
   dedupeKey?: string | null;
   occurredAt?: string | null;
   agentId?: string;
+  cfg?: PlayerOneConfig;
 }) {
   await discoverFlowProviders();
   const provider = getFlowProvider(params.providerId);
@@ -116,7 +118,10 @@ export async function emitProviderEvent(params: {
       continue;
     }
     if (channelMsg) {
-      const limits = resolveChannelTriggerRateLimits({ declaration: subscription.declaration });
+      const limits = resolveChannelTriggerRateLimits({
+        cfg: params.cfg,
+        declaration: subscription.declaration,
+      });
       const rateCheck = checkChannelTriggerFireRate({
         subscriptionId: subscription.id,
         channel: typeof channelMsg.channel === "string" ? channelMsg.channel : "",
