@@ -104,15 +104,19 @@ export function recordMachineQuotaExhausted(params: {
     reportedOutageUntil: params.until,
     lastOutageAt: now,
   });
-  bumpLimitHit(limitHitKey(provider, params.nodeId), now);
-  if (params.storeId?.trim()) {
-    bumpLimitHit(limitHitKey(provider, params.nodeId, params.storeId), now);
+  if (!alreadyReported) {
+    bumpLimitHit(limitHitKey(provider, params.nodeId), now);
+    if (params.storeId?.trim()) {
+      bumpLimitHit(limitHitKey(provider, params.nodeId, params.storeId), now);
+    }
   }
   return { shouldNotifyAssigner: !alreadyReported };
 }
 
 /**
- * Read today's (UTC) reactive limit-hit count and last hit timestamp for a machine sign-in store.
+ * Read today's (UTC) quota outage-window count and last outage timestamp for a machine sign-in store.
+ * Counts once per distinct outage window (matching `shouldNotifyAssigner`, so multiple coders hitting
+ * the same outage do not multiply the count). Held in memory only — resets when the gateway restarts.
  * Falls back to the node-wide counter when no store-specific hit has been recorded (except for
  * shared desktop stores, which coders do not run on).
  */

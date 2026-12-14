@@ -58,7 +58,7 @@ export async function runComputerCommand(params: {
   args: readonly string[];
   /** Where it runs: the place's choice (`place/`); omitted on Windows before the home is known. */
   cwd?: string;
-  /** Extra non-secret environment variables layered over Sidekick's own environment. */
+  /** Non-secret environment variables merged into the command's launch on the computer. */
   env?: Readonly<Record<string, string>>;
   input?: Uint8Array;
   maxAnswerBytes: number;

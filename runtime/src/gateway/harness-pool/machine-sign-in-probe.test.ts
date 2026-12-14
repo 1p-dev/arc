@@ -38,6 +38,20 @@ const AGENT_CLIENT: GatewayClient = {
   clientIp: "127.0.0.1",
 };
 
+const OPERATOR_CLIENT: GatewayClient = {
+  connect: {
+    client: {
+      id: "player-one-control-ui",
+      displayName: "admin-ui",
+      mode: "webchat",
+      version: "1.0.0",
+      platform: "web",
+    },
+  } as GatewayClient["connect"],
+  connId: "conn-operator",
+  clientIp: "127.0.0.1",
+};
+
 const MACHINES: MachineRecord[] = [
   { name: "dev-wsl", kind: "sidekick", nodeId: "node-wsl", setup: [], notes: "" },
   { name: "dev-win", kind: "sidekick", nodeId: "node-win", setup: [], notes: "" },
@@ -195,19 +209,29 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
       },
     });
 
-    // Record 2 limit hits today on node-wsl (UTC day of NOW) and 1 yesterday on node-win.
-    recordMachineQuotaExhausted({
+    // Record 2 distinct outage windows today on node-wsl (with a duplicate coder hit in window 1
+    // that must NOT double-count) and 1 outage yesterday on node-win.
+    const hit1 = recordMachineQuotaExhausted({
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: "node-wsl",
       until: NOW + 60_000,
       now: NOW - 10_000,
     });
-    recordMachineQuotaExhausted({
+    const hit1Dup = recordMachineQuotaExhausted({
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: "node-wsl",
-      until: NOW + 120_000,
+      until: NOW + 75_000,
+      now: NOW - 8_000,
+    });
+    const hit2 = recordMachineQuotaExhausted({
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: "node-wsl",
+      until: NOW + 180_000,
       now: NOW - 5_000,
     });
+    expect(hit1.shouldNotifyAssigner).toBe(true);
+    expect(hit1Dup.shouldNotifyAssigner).toBe(false);
+    expect(hit2.shouldNotifyAssigner).toBe(true);
     recordMachineQuotaExhausted({
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
       nodeId: "node-win",
@@ -325,11 +349,33 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
     expect(calls).toHaveLength(3);
   });
 
-  it("refuses interactive reauth on storeId 'desktop' without ever touching Sidekick", async () => {
+  it("refuses interactive reauth on storeId 'desktop' (any case) without ever touching Sidekick", async () => {
     const findCli = vi.fn();
     const open = vi.fn();
-    const result = await startHarnessMachineSignInReauth(
-      { harness: "antigravity", machine: "dev-win", storeId: "desktop" },
+    for (const storeId of ["desktop", "DESKTOP"]) {
+      const result = await startHarnessMachineSignInReauth(
+        { harness: "antigravity", machine: "dev-win", storeId },
+        {
+          readMachine: (name) => MACHINES.find((m) => m.name === name),
+          placeFor: () => ({
+            facts: { os: "windows", wsl: false, shell: "cmd", connected: true, relay: "pipe" },
+            findCli,
+            run: vi.fn(),
+            transport: { open },
+          }),
+        },
+      );
+      expect(result).toMatchObject({ ok: false, code: "desktop_store_forbidden" });
+    }
+    expect(findCli).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("refuses storeId 'default' on Windows (invalid_store) and refuses unknown OS (unknown_platform)", async () => {
+    const findCli = vi.fn();
+    const open = vi.fn();
+    const wrongStore = await startHarnessMachineSignInReauth(
+      { harness: "antigravity", machine: "dev-win", storeId: "default" },
       {
         readMachine: (name) => MACHINES.find((m) => m.name === name),
         placeFor: () => ({
@@ -340,18 +386,31 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
         }),
       },
     );
+    expect(wrongStore).toMatchObject({ ok: false, code: "invalid_store" });
 
-    expect(result).toMatchObject({ ok: false, code: "desktop_store_forbidden" });
+    const unknownOs = await startHarnessMachineSignInReauth(
+      { harness: "antigravity", machine: "dev-win", storeId: "default" },
+      {
+        readMachine: (name) => MACHINES.find((m) => m.name === name),
+        placeFor: () => ({
+          facts: { os: "unknown", wsl: false, shell: "sh", connected: true, relay: "unix" },
+          findCli,
+          run: vi.fn(),
+          transport: { open },
+        }),
+      },
+    );
+    expect(unknownOs).toMatchObject({ ok: false, code: "unknown_platform" });
     expect(findCli).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("refuses non-operator callers on harnesses.signIns.reauth RPC", async () => {
-    let response: { ok: boolean; payload?: unknown } | undefined;
+  it("refuses non-operator callers and missing storeId on harnesses.signIns.reauth RPC", async () => {
+    let response: { ok: boolean; payload?: unknown; error?: unknown } | undefined;
     await harnessesHandlers["harnesses.signIns.reauth"]({
       params: { harness: "antigravity", machine: "dev-win", storeId: "file" },
-      respond: (ok: boolean, payload?: unknown) => {
-        response = { ok, payload };
+      respond: (ok: boolean, payload?: unknown, error?: unknown) => {
+        response = { ok, payload, error };
       },
       client: AGENT_CLIENT,
       context: {},
@@ -359,6 +418,91 @@ describe("harnesses.signIns.* & Antigravity multi-store probe/reauth (T-1214)", 
 
     expect(response?.ok).toBe(false);
     expect(response?.payload).toMatchObject({ code: "needs_operator_confirmation" });
+
+    let missingStoreRes: { ok: boolean; error?: { code?: string; message?: string } } | undefined;
+    await harnessesHandlers["harnesses.signIns.reauth"]({
+      params: { harness: "antigravity", machine: "dev-win" },
+      respond: (ok: boolean, _payload?: unknown, error?: { code?: string; message?: string }) => {
+        missingStoreRes = { ok, error };
+      },
+      client: OPERATOR_CLIENT,
+      context: {},
+    } as unknown as Parameters<(typeof harnessesHandlers)["harnesses.signIns.reauth"]>[0]);
+
+    expect(missingStoreRes?.ok).toBe(false);
+    expect(missingStoreRes?.error?.message).toContain("storeId");
+  });
+
+  it("serializes concurrent Promise.all reauth calls (single launch) and releases reservation on startup failure", async () => {
+    let resolveExit!: (code: number | null) => void;
+    const launches: AcpLaunch[] = [];
+    const makeChannel = (): AcpChannel => ({
+      stdin: new WritableStream(),
+      stdout: new ReadableStream({
+        start(controller) {
+          controller.close();
+        },
+      }),
+      exited: new Promise<number | null>((resolve) => {
+        resolveExit = resolve;
+      }),
+      stop: async () => {},
+    });
+
+    // 1) Startup failure (cli_not_installed) clears reservation so a later call can proceed.
+    const failed = await startHarnessMachineSignInReauth(
+      { harness: "antigravity", machine: "dev-win", storeId: "file" },
+      {
+        now: () => NOW,
+        readMachine: (name: string) => MACHINES.find((m) => m.name === name),
+        placeFor: () => ({
+          facts: { os: "windows" as const, wsl: false, shell: "cmd", connected: true, relay: "pipe" as const },
+          findCli: async () => undefined,
+          run: vi.fn(),
+          transport: { open: vi.fn() },
+        }),
+      },
+    );
+    expect(failed).toMatchObject({ ok: false, code: "cli_not_installed" });
+    expect(isHarnessMachineReauthInProgress("antigravity", "node-win", "file")).toBe(false);
+
+    // 2) Two simultaneous calls with a yielding findCli launch exactly one process.
+    const concurrentDeps = {
+      now: () => NOW,
+      readMachine: (name: string) => MACHINES.find((m) => m.name === name),
+      placeFor: () => ({
+        facts: { os: "windows" as const, wsl: false, shell: "cmd", connected: true, relay: "pipe" as const },
+        findCli: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return "C:\\agy\\agy.exe";
+        },
+        run: vi.fn(),
+        transport: {
+          open: async (launch: AcpLaunch) => {
+            launches.push(launch);
+            return makeChannel();
+          },
+        },
+      }),
+      onCompleted: vi.fn(),
+    };
+
+    const [first, second] = await Promise.all([
+      startHarnessMachineSignInReauth({ harness: "antigravity", machine: "dev-win", storeId: "file" }, concurrentDeps),
+      startHarnessMachineSignInReauth({ harness: "antigravity", machine: "dev-win", storeId: "file" }, concurrentDeps),
+    ]);
+
+    expect(launches).toHaveLength(1);
+    expect([first, second]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ok: true, status: "started" }),
+        expect.objectContaining({ ok: true, status: "already_running" }),
+      ]),
+    );
+
+    resolveExit(0);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(isHarnessMachineReauthInProgress("antigravity", "node-win", "file")).toBe(false);
   });
 
   it("starts interactive agy login on Windows 'file' store, deduplicates in-flight calls, and refreshes on exit 0", async () => {

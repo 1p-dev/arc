@@ -25,11 +25,17 @@ const log = createSubsystemLogger("gateway/harness-sign-in-reauth");
 /** Maximum wall-clock lifetime of an interactive `agy login` browser sign-in flow. */
 const REAUTH_TIMEOUT_MS = 5 * 60_000;
 
-type ActiveReauth = {
-  startedAt: number;
-  channel: AcpChannel;
-  timer: ReturnType<typeof setTimeout>;
-};
+type ActiveReauth =
+  | {
+      state: "starting";
+      startedAt: number;
+    }
+  | {
+      state: "running";
+      startedAt: number;
+      channel: AcpChannel;
+      timer: ReturnType<typeof setTimeout>;
+    };
 
 const activeReauths = new Map<string, ActiveReauth>();
 
@@ -43,8 +49,10 @@ export function isHarnessMachineReauthInProgress(harness: string, nodeId: string
 
 export async function clearActiveReauthsForTests(): Promise<void> {
   for (const active of activeReauths.values()) {
-    clearTimeout(active.timer);
-    await active.channel.stop().catch(() => undefined);
+    if (active.state === "running") {
+      clearTimeout(active.timer);
+      await active.channel.stop().catch(() => undefined);
+    }
   }
   activeReauths.clear();
 }
@@ -66,6 +74,7 @@ export type StartReauthResult =
         | "machine_not_found"
         | "machine_not_sidekick"
         | "machine_offline"
+        | "unknown_platform"
         | "invalid_store"
         | "cli_not_installed"
         | "spawn_failed";
@@ -151,6 +160,13 @@ export async function startHarnessMachineSignInReauth(
       message: `Machine ${record.name} is offline; connect Sidekick there before signing in again.`,
     };
   }
+  if (place.facts.os === "unknown") {
+    return {
+      ok: false,
+      code: "unknown_platform",
+      message: `Machine ${record.name} did not report its operating system; refusing interactive sign-in to avoid targeting the wrong store.`,
+    };
+  }
 
   const stores = signInStoresForPlatform(definition, place.facts.os);
   const storeSpec = stores.find((spec) => spec.storeId === storeId);
@@ -182,55 +198,68 @@ export async function startHarnessMachineSignInReauth(
     };
   }
 
-  let cliPath: string | undefined;
-  try {
-    cliPath = await place.findCli(definition);
-  } catch (err) {
-    log.warn(`evt=sign-in-reauth-find-cli-failed harness=${harness} machine=${record.name} err=${String(err)}`);
-    return {
-      ok: false,
-      code: "spawn_failed",
-      message: `Could not locate ${definition.displayName} on ${record.name}.`,
-    };
-  }
-  if (!cliPath) {
-    return {
-      ok: false,
-      code: "cli_not_installed",
-      message: `${definition.displayName} CLI is not installed on ${record.name}.`,
-    };
-  }
-
+  // Reserve synchronously before the first await so concurrent clicks/tabs cannot spawn two processes.
+  const reservation: ActiveReauth = { state: "starting", startedAt: (deps.now ?? Date.now)() };
+  activeReauths.set(key, reservation);
+  let launched = false;
   let channel: AcpChannel;
+  let timer: ReturnType<typeof setTimeout>;
   try {
-    channel = await place.transport.open({
-      command: cliPath,
-      args: [...probeSpec.reauthArgs],
-      env: { ...storeSpec.env },
+    let cliPath: string | undefined;
+    try {
+      cliPath = await place.findCli(definition);
+    } catch (err) {
+      log.warn(`evt=sign-in-reauth-find-cli-failed harness=${harness} machine=${record.name} err=${String(err)}`);
+      return {
+        ok: false,
+        code: "spawn_failed",
+        message: `Could not locate ${definition.displayName} on ${record.name}.`,
+      };
+    }
+    if (!cliPath) {
+      return {
+        ok: false,
+        code: "cli_not_installed",
+        message: `${definition.displayName} CLI is not installed on ${record.name}.`,
+      };
+    }
+
+    try {
+      channel = await place.transport.open({
+        command: cliPath,
+        args: [...probeSpec.reauthArgs],
+        env: { ...storeSpec.env },
+      });
+    } catch (err) {
+      log.warn(
+        `evt=sign-in-reauth-open-failed harness=${harness} machine=${record.name} store=${storeSpec.storeId} err=${String(err)}`,
+      );
+      return {
+        ok: false,
+        code: "spawn_failed",
+        message: `Failed to start interactive sign-in on ${record.name}.`,
+      };
+    }
+
+    const timeoutMs = deps.timeoutMs ?? REAUTH_TIMEOUT_MS;
+    timer = setTimeout(() => {
+      log.warn(`evt=sign-in-reauth-timeout harness=${harness} machine=${record.name} store=${storeSpec.storeId}`);
+      void channel.stop().catch(() => undefined);
+    }, timeoutMs);
+    timer.unref?.();
+
+    activeReauths.set(key, {
+      state: "running",
+      startedAt: reservation.startedAt,
+      channel,
+      timer,
     });
-  } catch (err) {
-    log.warn(
-      `evt=sign-in-reauth-open-failed harness=${harness} machine=${record.name} store=${storeSpec.storeId} err=${String(err)}`,
-    );
-    return {
-      ok: false,
-      code: "spawn_failed",
-      message: `Failed to start interactive sign-in on ${record.name}.`,
-    };
+    launched = true;
+  } finally {
+    if (!launched && activeReauths.get(key) === reservation) {
+      activeReauths.delete(key);
+    }
   }
-
-  const timeoutMs = deps.timeoutMs ?? REAUTH_TIMEOUT_MS;
-  const timer = setTimeout(() => {
-    log.warn(`evt=sign-in-reauth-timeout harness=${harness} machine=${record.name} store=${storeSpec.storeId}`);
-    void channel.stop().catch(() => undefined);
-  }, timeoutMs);
-  timer.unref?.();
-
-  activeReauths.set(key, {
-    startedAt: (deps.now ?? Date.now)(),
-    channel,
-    timer,
-  });
 
   // Drain stdout quietly so the child never blocks on a full pipe; never inspect or log its contents.
   void (async () => {
@@ -253,7 +282,7 @@ export async function startHarnessMachineSignInReauth(
   void channel.exited
     .then(async (code) => {
       const current = activeReauths.get(key);
-      if (current?.channel === channel) {
+      if (current?.state === "running" && current.channel === channel) {
         clearTimeout(current.timer);
         activeReauths.delete(key);
       }
@@ -280,7 +309,7 @@ export async function startHarnessMachineSignInReauth(
     })
     .catch(() => {
       const current = activeReauths.get(key);
-      if (current?.channel === channel) {
+      if (current?.state === "running" && current.channel === channel) {
         clearTimeout(current.timer);
         activeReauths.delete(key);
       }
