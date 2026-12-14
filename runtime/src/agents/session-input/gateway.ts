@@ -38,8 +38,10 @@ import { getPlayerOneDb } from "../../player-one-db/database.js";
 import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/types.js";
 import { isGatewayDraining } from "../../process/command-queue.js";
 import { oneLimitWidth } from "../../process/turn-budget.js";
+import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
+import { isTeamExcludedSessionKey, leadKeyOf } from "../../sessions/session-lineage.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
@@ -57,7 +59,7 @@ import { runInTurnUseScope } from "../turn-use-scope.js";
 import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
 import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
-import { senderNoticeFor } from "./sender-notice.js";
+import { runNoticeFailureLeadNotice, senderNoticeFor } from "./sender-notice.js";
 import {
   createSessionInputDeliveryService,
   SessionInputPersistenceRepairError,
@@ -347,7 +349,12 @@ export function sessionInputRoutingRunParams(
   const voiceMode = typeof routing.voiceMode === "boolean" ? routing.voiceMode : undefined;
   return {
     ...(surface || voiceMode !== undefined
-      ? { routing: { ...(surface ? { surface } : {}), ...(voiceMode !== undefined ? { voiceMode } : {}) } }
+      ? {
+          routing: {
+            ...(surface ? { surface } : {}),
+            ...(voiceMode !== undefined ? { voiceMode } : {}),
+          },
+        }
       : {}),
     ...(scope ? { routingScope: scope } : {}),
   };
@@ -388,9 +395,9 @@ function harnessTurnComing(store: SessionInputQueueStore, sessionKey: string): b
 }
 
 /**
- * A person's or a teammate's words for a coding harness's running turn, over ACP (`steerIntoHarnessTurn`). Typed system
- * input, input with attachments and input bound to a channel origin are not steered: a notice waits for the turn as it
- * always has (`commands/agent.ts`), and the others take a turn of their own.
+ * A person's or a teammate's words, or a `run-result` callback, for a coding harness's running turn over ACP
+ * (`steerIntoHarnessTurn`). Other typed system inputs, inputs with attachments and inputs bound to a channel origin
+ * are not steered: they wait for the turn or take a turn of their own (`commands/agent.ts`).
  */
 function steerQueuedSessionInputIntoHarnessTurn(params: {
   cfg: PlayerOneConfig;
@@ -406,17 +413,27 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
 }): boolean {
   const { item, callbacks } = params;
   const input = item.payload.input;
-  if (input.kind !== "user" || input.attachments?.length || item.payload.origin || !callbacks.onArmed) {
+  const isRunResult = input.kind === "system" && input.type === RUN_RESULT_SYSTEM_ENTRY_TYPE;
+  if (
+    (!isRunResult && input.kind !== "user") ||
+    (input.kind === "user" && input.attachments?.length) ||
+    item.payload.origin ||
+    !callbacks.onArmed
+  ) {
     return false;
   }
-  const queued = applyQueuedMessageLateness({
-    input,
-    queuedAtMs: item.createdAt,
-    nowMs: params.nowMs ?? Date.now(),
-    processStartedAtMs: params.processStartedAtMs ?? PROCESS_STARTED_AT,
-    ...(params.supersededByAtMs !== undefined ? { supersededByAtMs: params.supersededByAtMs } : {}),
-  });
-  const deliveredText = queued.input.kind === "user" ? queued.input.text : input.text;
+  const queued =
+    input.kind === "user"
+      ? applyQueuedMessageLateness({
+          input,
+          queuedAtMs: item.createdAt,
+          nowMs: params.nowMs ?? Date.now(),
+          processStartedAtMs: params.processStartedAtMs ?? PROCESS_STARTED_AT,
+          ...(params.supersededByAtMs !== undefined ? { supersededByAtMs: params.supersededByAtMs } : {}),
+        })
+      : undefined;
+  const systemEntry = input.kind === "system" ? toInputSystemEntry(input, item.idempotencyKey) : undefined;
+  const deliveredText = queued && queued.input.kind === "user" ? queued.input.text : input.text;
   const fallBack = callbacks.onExpired ?? (() => callbacks.onLost("ended"));
   callbacks.onArmed();
   // Armed: a turn about to start (the next queued one, or one the manager holds) takes it when it starts.
@@ -426,8 +443,10 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
       sessionKey: params.sessionKey,
       text: deliveredText,
       clientMessageId: item.idempotencyKey,
-      ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
-      ...(input.teamChat ? { teamChat: input.teamChat } : {}),
+      ...(systemEntry ? { systemEntry } : {}),
+      ...(input.kind === "user" && input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+      ...(input.kind === "system" ? systemInputProvenance(input) : {}),
+      ...(input.kind === "user" && input.teamChat ? { teamChat: input.teamChat } : {}),
       senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
       // Judged by the channel its own queued turn would name (`commands/agent.ts`, `replyChannel ?? channel`).
       ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
@@ -442,7 +461,7 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
         fallBack();
         return;
       }
-      if (queued.late) {
+      if (queued?.late) {
         logQueuedMessageLate({
           deliveryId: item.deliveryId,
           sessionKey: params.sessionKey,
@@ -450,7 +469,9 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
           logger: params.logger,
         });
       }
-      liftHaltForSteeredInput(params.sessionKey, input);
+      if (input.kind === "user") {
+        liftHaltForSteeredInput(params.sessionKey, input);
+      }
       callbacks.onDrained();
     })
     .catch(() => fallBack());
@@ -596,6 +617,9 @@ export function createGatewaySessionInputDeliveryService(params: {
   store?: SessionInputQueueStore;
   now?: () => number;
   processStartedAt?: number;
+  maxAttempts?: number;
+  retryDelayMs?: (attempts: number) => number;
+  pollIntervalMs?: number;
   beforeRunTurn?: (item: QueuedSessionInput) => (() => void) | undefined;
   prepareAttachments?: typeof prepareWorkspaceAttachmentInput;
   completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
@@ -641,6 +665,9 @@ export function createGatewaySessionInputDeliveryService(params: {
     store,
     logger: params.logger,
     now,
+    ...(params.maxAttempts !== undefined ? { maxAttempts: params.maxAttempts } : {}),
+    ...(params.retryDelayMs ? { retryDelayMs: params.retryDelayMs } : {}),
+    ...(params.pollIntervalMs !== undefined ? { pollIntervalMs: params.pollIntervalMs } : {}),
     // As wide as the one turn limit, read at every drain; 2 under "lanes".
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
@@ -998,6 +1025,40 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
     },
     notifySender: async (item, attempts) => {
+      if (item.payload.input.kind === "system" && item.payload.input.type === RUN_RESULT_SYSTEM_ENTRY_TYPE) {
+        let entry: ReturnType<typeof loadSessionEntry>["entry"];
+        try {
+          entry = loadSessionEntry(item.sessionKey).entry;
+        } catch {
+          entry = undefined;
+        }
+        const rawLead = isTeamExcludedSessionKey(item.sessionKey) ? null : leadKeyOf(entry);
+        const lead = rawLead && rawLead.toLowerCase() !== item.sessionKey.toLowerCase() ? rawLead : null;
+        const rawEndpointId = item.payload.input.data?.endpointId;
+        const endpointId = typeof rawEndpointId === "string" && rawEndpointId.trim() ? rawEndpointId.trim() : "unknown";
+        const why = (item.lastError ?? "").replaceAll(/\s+/g, " ").trim().slice(0, 300) || "unknown error";
+        params.logger.warn(
+          `evt=run-notice-delivery-failed deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+            `endpointId=${endpointId} attempts=${attempts} lead=${lead ?? "none"} error=${JSON.stringify(why)}`,
+        );
+        const leadNotice = lead
+          ? runNoticeFailureLeadNotice({
+              item,
+              attempts,
+              leadSessionKey: lead,
+              ...(entry?.label ? { sessionLabel: entry.label } : {}),
+            })
+          : null;
+        if (!leadNotice) {
+          return;
+        }
+        const queued = await deliver(leadNotice);
+        params.logger.info?.(
+          `evt=session-input-sender-notice deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+            `sender=${leadNotice.sessionKey} status=${queued.status}`,
+        );
+        return;
+      }
       const notice = senderNoticeFor(item, attempts);
       if (!notice) {
         return;
