@@ -16,9 +16,13 @@ vi.mock("../../agents/harnesses/sign-in.js", () => ({
   harnessSignIns: () => [["antigravity", { usageEntries: mocks.antigravityUsageEntries }]],
 }));
 
-vi.mock("../../projects/store.js", () => ({
-  listProjectIdsForEntities: mocks.listProjectIdsForEntities,
-}));
+vi.mock("../../projects/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../projects/store.js")>();
+  return {
+    ...actual,
+    listProjectIdsForEntities: mocks.listProjectIdsForEntities,
+  };
+});
 
 vi.mock("../../infra/provider-usage.js", () => ({
   loadProviderUsageSummaryCached: mocks.loadProviderUsageSummaryCached,

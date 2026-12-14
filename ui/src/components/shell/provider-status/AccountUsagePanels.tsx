@@ -164,7 +164,7 @@ export function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapsh
           label={w.label}
           percent={w.usedPercent}
           resetAt={w.resetAt}
-          reads={isCpaKeyBilling || Boolean(provider.signIn) ? "left" : "used"}
+          reads={isCpaKeyBilling ? "left" : "used"}
           blocked={w.blocked}
           retryAt={w.retryAt}
         />

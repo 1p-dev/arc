@@ -95,11 +95,11 @@ export function onlyHarnessLabel(harness: string): string {
 }
 
 /**
- * What the account's usage says in place of bars when the computer has not reported quota (e.g. Antigravity CLI
- * older than 1.5.30, computer offline, or read failed).
+ * What the account's usage says in place of bars: Google shares no quota left with apps like Arc, so there is never a
+ * reading to draw (the lead, 27 Nov 2026). Arc shows each turn's usage and rests the account at Google's limit.
  */
 export const MACHINE_SIGN_IN_NO_QUOTA_LINE =
-  "Quota not reported by this computer yet (requires Antigravity CLI 1.5.30 or newer). Arc still shows what each turn used, and pauses this sign-in when Google says the limit is reached.";
+  "Google doesn't share how much is left with apps like Arc. Arc shows what each turn used, and pauses this sign-in when Google says the limit is reached.";
 
 /** The skill the setup and sign-in chats start with. */
 export const ANTIGRAVITY_SETUP_SKILL = "antigravity-setup";

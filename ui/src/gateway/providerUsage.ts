@@ -158,18 +158,7 @@ export type ProviderUsageSnapshot = {
   /** A harness's own sign-in on a paired computer (Antigravity CLI: one per computer, shared by the agents there),
    *  not an account of Arc's: it has no profileId, so no Used for answer and no cooldown of Arc's to clear (runtime
    *  `runtime/src/acp/harness-client/antigravity/usage.ts`). */
-  signIn?: {
-    harness: string;
-    nodeId: string;
-    computerName: string;
-    agentIds: string[];
-    projectIds?: string[];
-    status?: string;
-    email?: string;
-    emailTold?: true;
-    quotaStatus?: "ok" | "not_reported";
-    quotaReason?: string;
-  };
+  signIn?: { harness: string; nodeId: string; computerName: string; agentIds: string[] };
   /** The upstream account is resting on its own provider cooldown until `until` (not Arc's cooldown). */
   resting?: { until: number; reason: string };
   /**
