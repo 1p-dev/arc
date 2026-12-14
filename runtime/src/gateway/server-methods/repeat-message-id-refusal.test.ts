@@ -457,6 +457,50 @@ describe("durable repeat client message ID refusal across send paths (T-1214 Ste
     });
   });
 
+  it("refuses repeat sessions.steer before interrupting an active run", async () => {
+    const key = "agent:main:sessions-steer-active";
+    const idSteer = `idem-${randomUUID()}`;
+
+    const first = await invoke(sessionsHandlers["sessions.steer"], "sessions.steer", {
+      key,
+      message: "First steer",
+      idempotencyKey: idSteer,
+    });
+    expect(first.ok).toBe(true);
+    await waitForCalls(state.dispatchInboundMessage, 1);
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Attach an active run to a fresh context (expired dedupe cache) and replay the same steer id.
+    const ctxWithActiveRun = createContext();
+    const activeAbortController = new AbortController();
+    const rec = state.sessionsByKey.get(key)!;
+    ctxWithActiveRun.chatAbortControllers.set("live-run-1", {
+      controller: activeAbortController,
+      sessionId: rec.sessionId,
+      sessionKey: key,
+      startedAtMs: Date.now(),
+      expiresAtMs: Date.now() + 60_000,
+    });
+
+    const repeat = await invoke(
+      sessionsHandlers["sessions.steer"],
+      "sessions.steer",
+      {
+        key,
+        message: "First steer",
+        idempotencyKey: idSteer,
+      },
+      ctxWithActiveRun,
+    );
+    expect(repeat.ok).toBe(false);
+    expect(repeat.error).toMatchObject({
+      code: ErrorCodes.INVALID_REQUEST,
+      details: { reason: "duplicate_message_id" },
+    });
+    expect(activeAbortController.signal.aborted).toBe(false);
+    expect(ctxWithActiveRun.chatAbortControllers.has("live-run-1")).toBe(true);
+  });
+
   it("refuses repeat chat.appendMessage (startTurn: true) and deduplicates startTurn: false against clientMessageId", async () => {
     const key = "agent:main:append-repeat";
     const deliveredId = `idem-${randomUUID()}`;

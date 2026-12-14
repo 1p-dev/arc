@@ -340,10 +340,12 @@ export const sendHandlers: GatewayRequestHandlers = {
           ok: true,
           payload,
         });
-        recordAcceptedClientMessageIds({
-          sessionKey: mirroredSessionKey,
-          candidateIds: [idem],
-        });
+        for (const receiptSessionKey of new Set([route.sessionKey, mirroredSessionKey])) {
+          recordAcceptedClientMessageIds({
+            sessionKey: receiptSessionKey,
+            candidateIds: [idem],
+          });
+        }
         return {
           ok: true,
           payload,

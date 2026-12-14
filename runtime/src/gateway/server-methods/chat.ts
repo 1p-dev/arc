@@ -2195,7 +2195,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
     }
 
-    const persistServerOwnedFailure = async (failure: unknown) => {
+    const persistServerOwnedFailure = async (failure: unknown): Promise<boolean> => {
       try {
         const failureMessage = failure instanceof Error ? failure.message : String(failure);
         const persisted = await persistChatRequestFailureInSessionLane({
@@ -2219,8 +2219,10 @@ export const chatHandlers: GatewayRequestHandlers = {
         if (!persisted.ok) {
           context.logGateway.warn(`webchat server failure persistence failed: ${persisted.error ?? "unknown error"}`);
         }
+        return persisted.ok;
       } catch (persistError) {
         context.logGateway.warn(`webchat server failure persistence failed: ${formatForLog(persistError)}`);
+        return false;
       }
     };
 
@@ -2904,11 +2906,13 @@ export const chatHandlers: GatewayRequestHandlers = {
           // The run may fail before, after, or without the normal runner
           // writing its user row. Correlate against ordinary and mid-turn rows,
           // then persist one typed system error before the terminal live frame.
-          await persistServerOwnedFailure(err);
-          recordAcceptedClientMessageIds({
-            sessionKey,
-            candidateIds: [clientRunId, clientMessageId],
-          });
+          const failurePersisted = await persistServerOwnedFailure(err);
+          if (failurePersisted) {
+            recordAcceptedClientMessageIds({
+              sessionKey,
+              candidateIds: [clientRunId, clientMessageId],
+            });
+          }
           // AFTER the persistence: a press whose row that write carried is
           // answered by it (the watcher saw the certificate), and the release
           // finds nothing pending. Only a press whose row never landed reopens.
@@ -2947,11 +2951,13 @@ export const chatHandlers: GatewayRequestHandlers = {
       // setup, before the dispatch promise exists. Persist the attempted turn
       // and typed system error before signalling terminal failure.
       context.chatAbortControllers.delete(clientRunId);
-      await persistServerOwnedFailure(err);
-      recordAcceptedClientMessageIds({
-        sessionKey,
-        candidateIds: [clientRunId, clientMessageId],
-      });
+      const syncFailurePersisted = await persistServerOwnedFailure(err);
+      if (syncFailurePersisted) {
+        recordAcceptedClientMessageIds({
+          sessionKey,
+          candidateIds: [clientRunId, clientMessageId],
+        });
+      }
       dropPress();
       broadcastChatError({
         context,

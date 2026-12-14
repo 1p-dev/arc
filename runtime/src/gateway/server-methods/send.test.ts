@@ -664,4 +664,64 @@ describe("gateway send mirroring", () => {
     );
     expect(mocks.deliverOutboundPayloads).toHaveBeenCalledTimes(1);
   });
+
+  it("refuses a repeat Telegram @handle send after mirror route re-keying (T-1214 Step 1)", async () => {
+    registrySeq += 1;
+    const telegramPlugin = {
+      ...createChannelTestPluginBase({ id: "telegram" }),
+      outbound: { deliveryMode: "direct" as const },
+    };
+    setActivePluginRegistry(
+      createTestRegistry([{ pluginId: "telegram", plugin: telegramPlugin, source: "test" }]),
+      `send-test-telegram-${registrySeq}`,
+    );
+    mocks.getChannelPlugin.mockReturnValue(telegramPlugin);
+    mocks.resolveOutboundTarget.mockReturnValue({ ok: true, to: "@handle_target" });
+    mocks.resolveOutboundSessionRoute.mockResolvedValue({
+      agentId: "main",
+      sessionKey: "agent:main:telegram:direct:@handle_target",
+      baseSessionKey: "agent:main:telegram:direct:@handle_target",
+      peer: { kind: "direct", id: "@handle_target" },
+      chatType: "direct",
+      from: "telegram:@handle_target",
+      to: "telegram:@handle_target",
+    });
+    mocks.deliverOutboundPayloads.mockImplementationOnce(async ({ mirror }) => {
+      await mirror?.resolveAfterDelivery?.({ chatId: "998877" });
+      return [{ messageId: "m-tg-rekeyed", chatId: "998877" }];
+    });
+
+    const first = await runSend({
+      to: "@handle_target",
+      message: "hello handle",
+      channel: "telegram",
+      idempotencyKey: "idem-send-telegram-handle-repeat",
+    });
+    expect(first.respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        messageId: "m-tg-rekeyed",
+        sessionKey: "agent:main:telegram:default:direct:998877",
+      }),
+      undefined,
+      expect.objectContaining({ channel: "telegram" }),
+    );
+
+    const repeat = await runSend({
+      to: "@handle_target",
+      message: "hello handle",
+      channel: "telegram",
+      idempotencyKey: "idem-send-telegram-handle-repeat",
+    });
+    expect(repeat.respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        details: { reason: "duplicate_message_id" },
+      }),
+      expect.objectContaining({ channel: "telegram" }),
+    );
+    expect(mocks.deliverOutboundPayloads).toHaveBeenCalledTimes(1);
+  });
 });

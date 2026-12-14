@@ -5,10 +5,7 @@ import {
 } from "../../agents/session-input/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
-import {
-  findClientMessageInTranscriptTail,
-  findIdempotentEntryInTranscriptTail,
-} from "../../sessions/transcript-idempotency.js";
+import { findAnyClientMessageOrIdempotencyKeyInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { resolveTranscriptPath } from "./chat-transcript-append.js";
 
@@ -135,17 +132,14 @@ export async function findDuplicateClientMessageId(params: {
 
   const transcriptPath = params.transcriptPath?.trim();
   if (transcriptPath && fs.existsSync(transcriptPath)) {
-    for (const id of ids) {
-      const byIdem = await findIdempotentEntryInTranscriptTail(transcriptPath, id);
-      if (byIdem) {
-        recordAcceptedClientMessageIds({ sessionKey: canonicalSessionKey, candidateIds: [id] });
-        return { matchedId: id, matchedEntryId: byIdem.entryId, source: "transcript" };
-      }
-      const byClient = await findClientMessageInTranscriptTail(transcriptPath, id);
-      if (byClient) {
-        recordAcceptedClientMessageIds({ sessionKey: canonicalSessionKey, candidateIds: [id] });
-        return { matchedId: id, matchedEntryId: byClient.entryId, source: "transcript" };
-      }
+    const matched = await findAnyClientMessageOrIdempotencyKeyInTranscriptTail(transcriptPath, ids);
+    if (matched) {
+      recordAcceptedClientMessageIds({ sessionKey: canonicalSessionKey, candidateIds: [matched.matchedId] });
+      return {
+        matchedId: matched.matchedId,
+        matchedEntryId: matched.entryId,
+        source: "transcript",
+      };
     }
   }
 
