@@ -153,13 +153,6 @@ function splitToolExecuteArgs(args: ToolExecuteArgsAny): {
   };
 }
 
-/**
- * `maskScope` is the chat a run's results belong to. With it, every result is
- * passed through the tool-result mask before the model reads it
- * (`tool-result-mask/`), errors included, since a failing command prints too.
- * Without it (no chat to hold an unmasked copy for, or no `tool_result_unmask`
- * the agent could call) nothing is masked: masking must never trap an agent.
- */
 export type ToolExecutedHookEvent = {
   toolName: string;
   toolCallId: string;
@@ -168,6 +161,13 @@ export type ToolExecutedHookEvent = {
   isError: boolean;
 };
 
+/**
+ * `maskScope` is the chat a run's results belong to. With it, every result is
+ * passed through the tool-result mask before the model reads it
+ * (`tool-result-mask/`), errors included, since a failing command prints too.
+ * Without it (no chat to hold an unmasked copy for, or no `tool_result_unmask`
+ * the agent could call) nothing is masked: masking must never trap an agent.
+ */
 export function toToolDefinitions(
   tools: AnyAgentTool[],
   options: {

@@ -575,6 +575,31 @@ describe("extractTouchedReposFromUpdate", () => {
         rawInput: { command: "rg -n Refund src/", workdir: "~/repos/Widget" },
       }),
     ).toEqual([{ display: "Widget", bare: "widget" }]);
+    // ACP execute shape (codex-acp `rawInput: { command, cwd }`): code reads count, metadata-only stays empty.
+    expect(
+      extractTouchedReposFromUpdate({
+        sessionUpdate: "tool_call",
+        kind: "execute",
+        title: "cat src/index.ts",
+        rawInput: { command: "cat src/index.ts", cwd: "/home/dev/repos/Widget" },
+      }),
+    ).toEqual([{ display: "Widget", bare: "widget" }]);
+    expect(
+      extractTouchedReposFromUpdate({
+        sessionUpdate: "tool_call",
+        kind: "execute",
+        title: "rg -n Refund",
+        rawInput: { command: "rg -n Refund", cwd: "/home/dev/repos/Widget" },
+      }),
+    ).toEqual([{ display: "Widget", bare: "widget" }]);
+    expect(
+      extractTouchedReposFromUpdate({
+        sessionUpdate: "tool_call",
+        kind: "execute",
+        title: "git status",
+        rawInput: { command: "git status", cwd: "/home/dev/repos/Widget" },
+      }),
+    ).toEqual([]);
   });
 
   it("excludes non-search context_search actions in isActualMemorySearchAction", () => {

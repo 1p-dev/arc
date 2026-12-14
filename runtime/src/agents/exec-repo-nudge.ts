@@ -11,8 +11,9 @@
  * Scoped strictly to agent-started worker sessions (subagent/a2a and teammate starts),
  * never operator chats, sandboxed runs, public agents, or sessions without reachable
  * `context_search`. Fast-paths to zero I/O whenever an `exec` command cannot touch a
- * known clone root, and bounds + catches every lookup so a hook failure or timeout never
- * breaks or delays the `exec` tool result.
+ * known clone root, keeps connected-repo reads cached (60 s TTL) and async lookups
+ * bounded (`EXEC_REPO_NUDGE_TIMEOUT_MS`), and catches every error so a hook failure or
+ * timeout never breaks or alters the `exec` tool result.
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
@@ -54,6 +55,7 @@ import {
   setNativeExecRepoSession,
   type NativeExecRepoSessionHandle,
 } from "./exec-repo-nudge-state.js";
+import type { ToolExecutedHookEvent } from "./pi-tool-definition-adapter.js";
 import { steerSystemEntryIntoActiveRun } from "./steering.js";
 import { normalizeToolName } from "./tool-policy.js";
 import { isMarkedToolRefusal } from "./tools/tool-refusal.js";
@@ -92,13 +94,21 @@ const defaultReadConnectedRepos = createCachedConnectedReposReader(() =>
     .map((space) => repositoryName(space.repository)),
 );
 
-export type ToolExecutedHookEvent = {
-  toolName: string;
-  toolCallId: string;
-  params: unknown;
-  result: AgentToolResult<unknown>;
-  isError: boolean;
-};
+export type { ToolExecutedHookEvent };
+
+/**
+ * Whether `context_search` is reachable in a run's tool universe (loaded directly or
+ * loadable via `tools_load`). Shared by `attempt.ts` and unit tests.
+ */
+export function isContextSearchReachable(
+  allowedToolNames: ReadonlySet<string>,
+  loadableToolNames: ReadonlySet<string>,
+): boolean {
+  return (
+    allowedToolNames.has("context_search") ||
+    (allowedToolNames.has("tools_load") && loadableToolNames.has("context_search"))
+  );
+}
 
 export type NativeExecRepoNudgeEligibilityParams = {
   sessionKey: string | undefined;

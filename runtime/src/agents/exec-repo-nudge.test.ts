@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HARNESS_NUDGE_SOURCE } from "../acp/harness-nudge/deliver.js";
@@ -6,6 +8,7 @@ import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import { notifyNativeExecRepoCompaction, resetNativeExecRepoNudgeStateForTests } from "./exec-repo-nudge-state.js";
 import {
   createNativeExecRepoNudgeHook,
+  isContextSearchReachable,
   isEligibleForNativeExecRepoNudge,
   type NativeExecRepoNudgeDeps,
   type NativeExecRepoNudgeHookParams,
@@ -108,7 +111,14 @@ describe("isEligibleForNativeExecRepoNudge (scope gate)", () => {
 
   it("skips ACP harness, external A2A, cron, flowdown, passthrough, engram, and sessions without context_search", () => {
     expect(isEligibleForNativeExecRepoNudge({ ...base, sessionKey: "agent:coder:acp:abc" })).toBe(false);
-    expect(isEligibleForNativeExecRepoNudge({ ...base, sessionKey: "agent:main:a2a:peer-digest" })).toBe(false);
+    // Include spawnedBy so this case specifically exercises the external A2A key exclusion (`isA2aSessionKeyShape`).
+    expect(
+      isEligibleForNativeExecRepoNudge({
+        ...base,
+        sessionKey: "agent:main:a2a:peer-digest",
+        spawnedBy: "agent:lead:subagent:a2a-lead",
+      }),
+    ).toBe(false);
     expect(
       isEligibleForNativeExecRepoNudge({
         ...base,
@@ -477,5 +487,31 @@ describe("createNativeExecRepoNudgeHook (R2 behaviour, cost, compaction, fail-op
       undefined as never,
     );
     expect(actual).toEqual(expected);
+  });
+});
+
+describe("attempt.ts wiring guard and contextSearchReachable helper", () => {
+  it("resolves context_search reachability from allowed and loadable tool sets", () => {
+    expect(isContextSearchReachable(new Set(["exec", "context_search"]), new Set())).toBe(true);
+    expect(isContextSearchReachable(new Set(["exec", "tools_load"]), new Set(["context_search"]))).toBe(true);
+    expect(isContextSearchReachable(new Set(["exec"]), new Set(["context_search"]))).toBe(false);
+    expect(isContextSearchReachable(new Set(["exec", "tools_load"]), new Set(["other"]))).toBe(false);
+  });
+
+  it("wires createNativeExecRepoNudgeHook into every splitSdkTools call in attempt.ts", () => {
+    const attemptPath = path.resolve(import.meta.dirname, "pi-embedded-runner/run/attempt.ts");
+    const source = fs.readFileSync(attemptPath, "utf8");
+
+    expect(source).toContain(
+      "const contextSearchReachable = isContextSearchReachable(allowedToolNames, loadableToolNames);",
+    );
+    expect(source).toMatch(
+      /const nativeExecRepoNudge = createNativeExecRepoNudgeHook\(\{[\s\S]*?spawnedBy: params\.spawnedBy \?\? undefined,[\s\S]*?sandboxed: Boolean\(sandbox\?\.enabled\),[\s\S]*?contextSearchReachable,[\s\S]*?engramPromptBuild: Boolean\(engramPromptBuild\),[\s\S]*?getBranchEntries:/,
+    );
+
+    const splitCalls = source.match(/\bsplitSdkTools\(\{/g) ?? [];
+    const wiredHooks = source.match(/\bonToolExecuted:\s*nativeExecRepoNudge\?\.onToolExecuted\b/g) ?? [];
+    expect(splitCalls.length).toBeGreaterThanOrEqual(3);
+    expect(wiredHooks.length).toBe(splitCalls.length);
   });
 });
