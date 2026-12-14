@@ -677,14 +677,15 @@ describe("outbound SSRF guard, redirects, and response size cap", () => {
 
   it("re-checks redirect targets and blocks redirects to loopback or private hosts", async () => {
     const fetchSpy = vi.fn(
-      async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1:8080/secret" } }),
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(null, { status: 302, headers: { location: "http://127.0.0.1:8080/secret" } }),
     );
     vi.stubGlobal("fetch", fetchSpy);
     const result = await run(def({ response: { fields: ["ok"] } }));
     expect(result.ok).toBe(false);
     expect(result.error?.code).toBe("ssrf_blocked");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect((fetchSpy.mock.calls[0]?.[1] as RequestInit).redirect).toBe("manual");
+    expect(fetchSpy.mock.calls[0]?.[1]?.redirect).toBe("manual");
   });
 
   it("strips authorization and custom secret headers on cross-origin redirects", async () => {
