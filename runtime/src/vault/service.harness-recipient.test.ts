@@ -294,8 +294,8 @@ describe("a harness recipient in the Vault service", () => {
     ).rejects.toBeInstanceOf(VaultAccessDeniedError);
 
     const unlock = await service.mintBackupPassphrase(operatorContext(), {
-      title: "host.example.com backup unlock code (2026-12-08)",
-      description: "Unlock code for host.example.com backup.",
+      title: "server1 backup unlock code (2026-12-08)",
+      description: "Unlock code for server1 backup.",
       projectId: "project-a",
       exportId: "exp-1",
     });
@@ -310,8 +310,8 @@ describe("a harness recipient in the Vault service", () => {
     const moveCodeSentinel = "player-one-move-1.SENTINEL_MOVE_CODE_42";
     const move = await service.storeBackupMoveCode(operatorContext(), {
       code: moveCodeSentinel,
-      title: "host.example.com move code (2026-12-08)",
-      description: "One-time move code for host.example.com.",
+      title: "server1 move code (2026-12-08)",
+      description: "One-time move code for server1.",
       projectId: "project-a",
       exportId: "exp-1",
       expiresAt: Date.now() + 3_600_000,
@@ -351,7 +351,7 @@ describe("a harness recipient in the Vault service", () => {
     const moveCodeSentinel = "player-one-move-1.RESOLVE_MOVE_CODE_99";
     const stored = await service.storeBackupMoveCode(operatorContext(), {
       code: moveCodeSentinel,
-      title: "host.example.com move code (2026-12-08)",
+      title: "server1 move code (2026-12-08)",
       projectId: "project-a",
       exportId: "exp-2",
       expiresAt: Date.now() + 3_600_000,
@@ -396,8 +396,8 @@ describe("a harness recipient in the Vault service", () => {
 
   it("reveals only live minted backup codes to the operator, locks backup provenance across create/edit/replace/restore, and blocks every agent/harness read path", async () => {
     const unlock = await service.mintBackupPassphrase(operatorContext(), {
-      title: "host.example.com backup unlock code (2026-12-08)",
-      description: "Unlock code for host.example.com backup.",
+      title: "server1 backup unlock code (2026-12-08)",
+      description: "Unlock code for server1 backup.",
       projectId: "project-a",
       exportId: "exp-reveal-1",
     });
@@ -407,8 +407,8 @@ describe("a harness recipient in the Vault service", () => {
     const moveCodeSentinel = "player-one-move-1.REVEAL_LIVE_MOVE_CODE_77";
     const move = await service.storeBackupMoveCode(operatorContext(), {
       code: moveCodeSentinel,
-      title: "host.example.com move code (2026-12-08)",
-      description: "One-time move code for host.example.com (valid 1 hour).",
+      title: "server1 move code (2026-12-08)",
+      description: "One-time move code for server1 (valid 1 hour).",
       projectId: "project-a",
       exportId: "exp-reveal-1",
       expiresAt: Date.now() + 3_600_000,
@@ -416,7 +416,7 @@ describe("a harness recipient in the Vault service", () => {
 
     const expiredMove = await service.storeBackupMoveCode(operatorContext(), {
       code: "player-one-move-1.REVEAL_EXPIRED_MOVE_CODE_88",
-      title: "host.example.com move code expired (2026-12-08)",
+      title: "server1 move code expired (2026-12-08)",
       projectId: "project-a",
       exportId: "exp-reveal-expired",
       expiresAt: Date.now() - 1000,

@@ -1352,8 +1352,8 @@ describe("an agent organises an import on arrival", () => {
     // Full-width letters read the same on the card, so they clash too.
     expect(await refused({ [P1]: `\uFF24${DEFAULT_PROJECT_NAME.slice(1)}` })).toBe("invalid_choice");
     expect(await refused({ [P1]: "Same", [P2]: "same" })).toBe("invalid_choice");
-    const planned = await inUsePlan(id, { projectNames: { [P1]: "  Work from host.example.com " } });
-    expect(planned.resolution.projectCreateNames).toEqual({ [P1]: "Work from host.example.com" });
+    const planned = await inUsePlan(id, { projectNames: { [P1]: "  Work from server1 " } });
+    expect(planned.resolution.projectCreateNames).toEqual({ [P1]: "Work from server1" });
   });
 
   it("gives a new digest for any changed choice, so a card answered on the old plan is refused at apply", async () => {
@@ -1468,20 +1468,20 @@ describe("an agent organises an import on arrival", () => {
     const refusal = refusalOf(() =>
       checkNewProjectNames(
         planned,
-        { ...everything, projectCreateNames: { [DEFAULT_PROJECT_ID]: "host.example.com import gate A" } },
+        { ...everything, projectCreateNames: { [DEFAULT_PROJECT_ID]: "server1 import gate A" } },
         projects,
       ),
     );
     expect(refusal?.code).toBe("invalid_choice");
     expect(refusal?.message).toContain("projectIdMap");
-    expect(refusal?.message).toContain("“host.example.com import gate A”");
+    expect(refusal?.message).toContain("“server1 import gate A”");
     expect(remedyFor(refusal)).toMatch(/import_plan again/);
     // The project the plan does make keeps its chosen name.
     expect(
       refusalOf(() =>
         checkNewProjectNames(
           planned,
-          { ...everything, projectCreateNames: { [P2]: "host.example.com import gate A G1" } },
+          { ...everything, projectCreateNames: { [P2]: "server1 import gate A G1" } },
           projects,
         ),
       ),
@@ -1526,12 +1526,12 @@ describe("an agent organises an import on arrival", () => {
     // Explicit projectNames creates a new project under the chosen name instead of matching by name.
     const created = await planWithLiveDependencies(
       id,
-      { projectNames: { [P1]: "Work from host.example.com" } },
+      { projectNames: { [P1]: "Work from server1" } },
       { freshSources: world({ inUse: true }) },
     );
     expect(created.plan.warnings).toEqual([]);
     expect(created.plan.createdProjects).toEqual([P1]);
-    expect(created.organisation.projects).toEqual([{ from: " work ", to: "Work from host.example.com", isNew: true }]);
+    expect(created.organisation.projects).toEqual([{ from: " work ", to: "Work from server1", isNew: true }]);
 
     // The confirm card lists the same-name mapping in the tool's words, covered by the plan digest.
     const applyTool = createImportApplyTool(
@@ -1595,12 +1595,12 @@ describe("an agent organises an import on arrival", () => {
 
     const resolvedCreate = await planWithLiveDependencies(
       id,
-      { projectNames: { [P1]: "Work (host.example.com)" } },
+      { projectNames: { [P1]: "Work (server1)" } },
       { freshSources: world({ inUse: true }) },
     );
     expect(resolvedCreate.plan.warnings).toEqual([]);
     expect(resolvedCreate.plan.createdProjects).toEqual([P1]);
-    expect(resolvedCreate.organisation.projects).toEqual([{ from: "Work", to: "Work (host.example.com)", isNew: true }]);
+    expect(resolvedCreate.organisation.projects).toEqual([{ from: "Work", to: "Work (server1)", isNew: true }]);
   });
 });
 

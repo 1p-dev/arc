@@ -173,7 +173,7 @@ describe("a harness agent's hand-over", () => {
     expect(asked).toEqual([KEY]);
   });
 
-  // Live on host.example.com, 22 Nov 2026: Codex searched and journaled, Claude Code did neither, reading the MCP server's
+  // Live on instance.example.com, 22 Nov 2026: Codex searched and journaled, Claude Code did neither, reading the MCP server's
   // instructions as background. So the line is in the system prompt it starts with, from the session's own part.
   it("tells a connected session in its system prompt, once, to search before it starts and to journal its start and end", async () => {
     const real: HarnessHandOverDeps = { ...deps, sessionPart: harnessSessionBrief };

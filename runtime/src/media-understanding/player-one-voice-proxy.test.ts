@@ -40,8 +40,8 @@ const OIDC_ENV = {
   PLAYER_ONE_OIDC_CLIENT_ID: "app-0001",
   PLAYER_ONE_OIDC_CLIENT_SECRET: "instance-client-secret", // secret-scan-ok: unit-test dummy
 };
-const PROXY_URL = "https://dev.example.com/groq";
-const PROXY_OPENAI_URL = "https://dev.example.com/groq/openai/v1";
+const PROXY_URL = "https://models.1p.dev/groq";
+const PROXY_OPENAI_URL = "https://models.1p.dev/groq/openai/v1";
 const MOCK_PROXY_URL = "http://127.0.0.1:18080/groq";
 const MOCK_PROXY_OPENAI_URL = "http://127.0.0.1:18080/groq/openai/v1";
 const SAMPLE_AUDIO = Buffer.alloc(2048, 7);
@@ -158,11 +158,11 @@ describe("PLAYER_ONE_VOICE_BASE_URL configuration (T-1211)", () => {
   it("rejects malformed URLs, non-https remote URLs, embedded credentials, queries and fragments", () => {
     for (const bad of [
       "not-a-url",
-      "ftp://dev.example.com/groq",
-      "http://dev.example.com/groq",
-      "https://user:pass@dev.example.com/groq", // secret-scan-ok: unit-test dummy
-      "https://dev.example.com/groq?foo=1",
-      "https://dev.example.com/groq#frag",
+      "ftp://models.1p.dev/groq",
+      "http://models.1p.dev/groq",
+      "https://user:pass@models.1p.dev/groq", // secret-scan-ok: unit-test dummy
+      "https://models.1p.dev/groq?foo=1",
+      "https://models.1p.dev/groq#frag",
     ]) {
       const resolved = resolvePlayerOneVoiceProxyConfig({ [PLAYER_ONE_VOICE_BASE_URL_ENV]: bad });
       expect(resolved.configured).toBe(true);

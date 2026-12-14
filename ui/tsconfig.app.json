@@ -38,6 +38,7 @@
     "../runtime/src/canon/a2ui-chat-catalogue.d.mts",
     "../runtime/src/canon/legacy-names.ts",
     "../runtime/src/canon/tools-load-call.ts",
+    "../runtime/src/canon/token-shapes.ts",
     "../runtime/src/shared/headline.ts"
   ]
 }

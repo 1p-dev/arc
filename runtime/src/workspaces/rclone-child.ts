@@ -48,7 +48,7 @@ const GIB = 1024 * 1024 * 1024;
  * the number cannot be a constant; it also cannot be a fraction, because the
  * gateway's own floor does not scale down with the container.
  *
- * `null` means no limit was readable -- a host without cgroups (host.example.com/mai under
+ * `null` means no limit was readable -- a host without cgroups (bare-metal hosts under
  * systemd, a developer's laptop), where there is no container envelope to
  * protect and the top tier is the honest answer.
  */
@@ -327,7 +327,7 @@ export type RcloneChildPaths = {
  * Where a child keeps its config and its bisync state.
  *
  * NEVER a literal path: the state dir is /data/state on a k8s tenant,
- * ~/.1p on host.example.com and something else again on a laptop, so it comes from the
+ * ~/.1p on a bare-metal host and something else again on a laptop, so it comes from the
  * one resolver. The sidecar kept these on its own PVC subPath, which the
  * gateway container cannot see, so a tenant's first pass in child mode
  * re-baselines (the ordinary, additive first pass of a pair) and every pass

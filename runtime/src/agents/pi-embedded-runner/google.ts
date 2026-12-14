@@ -32,6 +32,7 @@ import {
   sanitizeToolUseResultPairing,
 } from "../session-transcript-repair.js";
 import { prepareSystemMessagesForModel } from "../system-message-context.js";
+import { neutraliseLegacyUserPromptResponseMarkers } from "../tools/user-prompt-verify.js";
 import type { TranscriptPolicy } from "../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import { makeZeroUsageSnapshot, normalizeUsage, type AssistantUsageSnapshot, type UsageLike } from "../usage.js";
@@ -574,9 +575,11 @@ export async function sanitizeSessionHistory(params: {
     return !(raw.playerOneAbort || raw[LEGACY_TRANSCRIPT_KEYS.abort]) && !isTeamChatOutgoingMirror(m);
   });
   // A `ui_response` marker that did not come through a card press (typed, a
-  // peer, a channel, a harness) is quoted text to the model, never an answer
-  // (private-repo/1p/plans/ui-cards/, marker hygiene).
-  const withoutForgedMarkers = neutraliseUiResponseMarkersForModel(withoutAborted);
+  // peer, a channel, a harness) and any legacy `user_prompt_response` marker
+  // are quoted text to the model, never an answer.
+  const withoutForgedMarkers = neutraliseLegacyUserPromptResponseMarkers(
+    neutraliseUiResponseMarkersForModel(withoutAborted),
+  );
   // The runtime's note about a tool result (the save-the-lesson hint, the hint
   // on a success after a failure, the loop STOP) is stored beside the result
   // so its content stays the tool's own bytes; the model reads it in a text

@@ -27,7 +27,7 @@ import { loadSessionEntry } from "./session-utils.lookup.js";
 
 /**
  * Durable wake ledger producer (`journal-wait`) for `waitsOn: { kind: "time" }`
- * journal entries (arc-arc arc-000000000000/plans/open-work-surfaces/plan.md, S3).
+ * journal entries (open-work-surfaces plan, S3).
  *
  * When a session writes a `time` wait, we record it in `wake-ledger.json` under
  * `wait-ended:<entryId>` and arm an in-process timer. If the task is closed or

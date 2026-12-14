@@ -141,7 +141,7 @@ describe("pollCopilotDeviceToken", () => {
     expect(done).toEqual({
       status: "done",
       // The expiry five minutes before GitHub's, as every refresh stores it, so no request goes out on a token in its
-      // last seconds (lane O's live check on host.example.com, 23 Nov 2026: the first sign-in stored GitHub's exact expiry).
+      // last seconds (lane O's live check on a staging instance, 23 Nov 2026: the first sign-in stored GitHub's exact expiry).
       tokens: { access: "ghu_access", refresh: "ghr_refresh", expires: 1_000_000 + 28_800_000 - 300_000 }, // secret-scan-ok: fake token shapes
     });
     const noRefresh = await pollCopilotDeviceToken({
