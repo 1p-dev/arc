@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runPreparedReply } from "./get-reply-run.js";
 
+const participationMock = vi.hoisted(() => ({
+  recordOperatorParticipation: vi.fn(async () => null),
+}));
+
+vi.mock("../../sidebar/operator-participation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sidebar/operator-participation.js")>()),
+  recordOperatorParticipation: participationMock.recordOperatorParticipation,
+}));
+
 vi.mock("../../agents/auth-profiles/session-override.js", () => ({
   resolveSessionAuthProfileOverride: vi.fn().mockResolvedValue(undefined),
 }));
@@ -440,5 +449,93 @@ describe("runPreparedReply media-only handling", () => {
     expect(call).toBeTruthy();
     // Queue body (used by steer mode) must keep the full original text.
     expect(call?.followupRun.prompt).toContain("low steer this conversation");
+  });
+
+  it("wires inbound channel operator participation strictly to owner non-email channels", async () => {
+    vi.mocked(drainSystemEventsEntry).mockResolvedValue(undefined);
+
+    // Owner Telegram DM -> recorded.
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:direct:owner-1",
+        agentId: "main",
+        ctx: { Body: "hi from tg", RawBody: "hi from tg", Provider: "telegram", OriginatingChannel: "telegram" },
+        sessionCtx: {
+          Body: "hi from tg",
+          BodyStripped: "hi from tg",
+          Provider: "telegram",
+          OriginatingChannel: "telegram",
+        },
+        command: {
+          isAuthorizedSender: true,
+          commandBodyNormalized: "hi from tg",
+          abortKey: "agent:main:telegram:direct:owner-1",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    expect(participationMock.recordOperatorParticipation).toHaveBeenCalledTimes(1);
+    expect(participationMock.recordOperatorParticipation).toHaveBeenCalledWith({
+      sessionKey: "agent:main:telegram:direct:owner-1",
+      agentId: "main",
+    });
+
+    // Email channel even when senderIsOwner is true -> NOT recorded (D-1211 / M10).
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:email:thread-1",
+        agentId: "main",
+        ctx: { Body: "hi from email", RawBody: "hi from email", Provider: "email", OriginatingChannel: "email" },
+        sessionCtx: {
+          Body: "hi from email",
+          BodyStripped: "hi from email",
+          Provider: "email",
+          OriginatingChannel: "email",
+        },
+        command: {
+          isAuthorizedSender: true,
+          commandBodyNormalized: "hi from email",
+          abortKey: "agent:main:email:thread-1",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    // Non-owner Telegram contact -> NOT recorded (M15).
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:direct:contact-2",
+        agentId: "main",
+        ctx: {
+          Body: "hi from contact",
+          RawBody: "hi from contact",
+          Provider: "telegram",
+          OriginatingChannel: "telegram",
+        },
+        sessionCtx: {
+          Body: "hi from contact",
+          BodyStripped: "hi from contact",
+          Provider: "telegram",
+          OriginatingChannel: "telegram",
+        },
+        command: {
+          isAuthorizedSender: true,
+          commandBodyNormalized: "hi from contact",
+          abortKey: "agent:main:telegram:direct:contact-2",
+          ownerList: ["owner-1"],
+          senderIsOwner: false,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
   });
 });

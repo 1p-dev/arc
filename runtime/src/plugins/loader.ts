@@ -33,6 +33,11 @@ import {
   restoreMemoryPromptSection,
 } from "./memory-prompt-section.js";
 import { registerNativeOperatorSdkRoot } from "./native-sdk-resolver.js";
+import {
+  clearOperatorPluginRegistrations,
+  recordOperatorPluginRegistration,
+  setOperatorPluginRegistrationResolver,
+} from "./operator-extensions/registration-state.js";
 import { getOperatorExtensions } from "./operator-extensions/state.js";
 import { safeStatSync } from "./path-safety.js";
 import { createEmptyPluginRegistry, createPluginRegistry, type PluginRecord, type PluginRegistry } from "./registry.js";
@@ -220,6 +225,7 @@ export function clearPluginLoaderCache(): void {
   generationCache.clear();
   openAllowlistWarningCache.clear();
   clearMemoryPromptSection();
+  clearOperatorPluginRegistrations();
 }
 
 const defaultLogger = () => createSubsystemLogger("plugins");
@@ -1717,6 +1723,37 @@ function discoverForGeneration(options: PluginLoadOptions, cfg: PlayerOneConfig,
   return { discovery, manifestRegistry, generationKey };
 }
 
+function syncOperatorPluginRegistrationsFromRegistry(registry: PluginRegistry): void {
+  for (const record of registry.plugins) {
+    if (record.operatorExtension !== true || !record.rootDir) {
+      continue;
+    }
+    const providers =
+      record.status === "loaded"
+        ? registry.providers.filter((entry) => entry.pluginId === record.id).map((entry) => entry.provider.id)
+        : [];
+    const providerReplaces =
+      record.status === "loaded"
+        ? registry.providers
+            .filter((entry) => entry.pluginId === record.id && entry.replacesExisting === true)
+            .map((entry) => entry.provider.id)
+        : [];
+    const providerAttachments =
+      record.status === "loaded"
+        ? (registry.providerAttachments ?? [])
+            .filter((entry) => entry.pluginId === record.id)
+            .map((entry) => entry.attachment.providerId)
+        : [];
+    recordOperatorPluginRegistration({
+      pluginId: record.id,
+      rootDir: record.rootDir,
+      providers,
+      providerReplaces,
+      providerAttachments,
+    });
+  }
+}
+
 function hasExplicitRuntime(options: PluginLoadOptions): boolean {
   const runtime = options.runtimeOptions;
   return Boolean(runtime?.subagent || runtime?.sessionInput || runtime?.connections);
@@ -1751,6 +1788,9 @@ export function loadPlayerOnePlugins(options: PluginLoadOptions = {}): PluginReg
       manifestRegistry,
     });
     const registry = buildRegistryView(generation, { onlyPluginIds, coreGatewayHandlers });
+    if (!validateOnly) {
+      syncOperatorPluginRegistrationsFromRegistry(registry);
+    }
     maybeThrowOnPluginLoadError(registry, options.throwOnLoadError);
     if (installGlobals) {
       activatePluginRegistry(registry, `${generationKey}::private`, cfg);
@@ -1792,6 +1832,7 @@ export function loadPlayerOnePlugins(options: PluginLoadOptions = {}): PluginReg
       generation.views.set(viewKey, view);
     }
   }
+  syncOperatorPluginRegistrationsFromRegistry(view);
   maybeThrowOnPluginLoadError(view, options.throwOnLoadError);
   if (shouldActivate) {
     restoreMemoryPromptSection(generation.memoryPromptBuilder);
@@ -1799,6 +1840,21 @@ export function loadPlayerOnePlugins(options: PluginLoadOptions = {}): PluginReg
   }
   return view;
 }
+
+setOperatorPluginRegistrationResolver((params) => {
+  if (params.pluginIds.length === 0) {
+    return;
+  }
+  loadPlayerOnePlugins({
+    config: params.config as PluginLoadOptions["config"],
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+    onlyPluginIds: params.pluginIds,
+    activate: false,
+    cache: false,
+    cacheProviderSnapshot: true,
+  });
+});
 
 function safeRealpathOrResolve(value: string): string {
   try {

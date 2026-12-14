@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   isA2aHostedChat: vi.fn(),
   ownerDoor: vi.fn(),
   pluginDoor: vi.fn(),
+  recordOperatorParticipation: vi.fn(async () => null),
   jailed: false,
   /** Whose grant is behind the hosted chat: a paired instance's, or a public link's `@open`. */
   granteePeerId: "peer-1",
@@ -68,6 +69,11 @@ vi.mock("../../plugins/runtime/index.js", async (importOriginal) => ({
   createPluginRuntime: () => ({ sessionInput: { deliver: mocks.pluginDoor } }),
 }));
 
+vi.mock("../../sidebar/operator-participation.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sidebar/operator-participation.js")>()),
+  recordOperatorParticipation: mocks.recordOperatorParticipation,
+}));
+
 import { A2A_OPEN_GRANTEE_PEER_ID } from "../../a2a/open/types.js";
 import { A2A_HOSTED_OWNER_PROVENANCE } from "../session-input-runtime.js";
 import { chatAppendHandlers } from "./chat-append.js";
@@ -76,13 +82,14 @@ const HOSTED_SESSION = "agent:ada:a2a:0123456789abcdef";
 
 type Response = { ok: boolean; payload?: unknown };
 
-async function append(params: Record<string, unknown>): Promise<Response> {
+async function append(params: Record<string, unknown>, client?: Record<string, unknown>): Promise<Response> {
   const handler = (chatAppendHandlers as unknown as Record<string, (options: unknown) => Promise<void>>)[
     "chat.appendMessage"
   ];
   let response: Response | undefined;
   await handler?.({
     params,
+    ...(client !== undefined ? { client } : {}),
     context: { logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } },
     respond: (ok: boolean, payload?: unknown) => {
       response = { ok, payload };
@@ -194,5 +201,57 @@ describe("a person's message into a chat another instance opened", () => {
     expect(mocks.ownerDoor).not.toHaveBeenCalled();
     expect(mocks.pluginDoor.mock.calls[0]?.[0]?.input).not.toHaveProperty("inputProvenance");
     expect(mocks.pluginDoor.mock.calls[0]?.[0]?.steerMode).toBe("defer");
+  });
+
+  it("wires chat.appendMessage operator participation strictly to hosted chats with an operator-authorized caller", async () => {
+    const adminClient = { connect: { role: "operator", scopes: ["operator.admin", "operator.write"] } };
+    const writeOnlyClient = { connect: { role: "operator", scopes: ["operator.write"] } };
+
+    // Hosted chat + admin operator connection -> recorded.
+    mocks.isA2aHostedChat.mockReturnValue(true);
+    mocks.recordOperatorParticipation.mockClear();
+    await append(
+      {
+        sessionKey: HOSTED_SESSION,
+        role: "user",
+        message: "owner private note",
+        idempotencyKey: "part-hosted-admin",
+        startTurn: true,
+      },
+      adminClient,
+    );
+    expect(mocks.recordOperatorParticipation).toHaveBeenCalledTimes(1);
+    expect(mocks.recordOperatorParticipation).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionKey: HOSTED_SESSION, agentId: "ada", client: adminClient }),
+    );
+
+    // Hosted chat + unauthenticated write-only connection -> NOT recorded (P2-2).
+    mocks.recordOperatorParticipation.mockClear();
+    await append(
+      {
+        sessionKey: HOSTED_SESSION,
+        role: "user",
+        message: "write-only note",
+        idempotencyKey: "part-hosted-write-only",
+        startTurn: true,
+      },
+      writeOnlyClient,
+    );
+    expect(mocks.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    // Ordinary (non-hosted) chat + admin connection -> NOT recorded (M9).
+    mocks.isA2aHostedChat.mockReturnValue(false);
+    mocks.recordOperatorParticipation.mockClear();
+    await append(
+      {
+        sessionKey: "agent:ada:main",
+        role: "user",
+        message: "ordinary append",
+        idempotencyKey: "part-ordinary",
+        startTurn: true,
+      },
+      adminClient,
+    );
+    expect(mocks.recordOperatorParticipation).not.toHaveBeenCalled();
   });
 });
