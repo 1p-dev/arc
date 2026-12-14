@@ -108,6 +108,7 @@ describe("context_search session grouping", () => {
         q: "documentary exports",
         filter: 'type = "session_message"',
         limit: 28,
+        workspaceIds: [],
       },
       expect.objectContaining({ timeoutMs: expect.any(Number) }),
     );

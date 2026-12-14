@@ -71,6 +71,11 @@ COPY runtime/src/canon/legacy-names.ts /build/runtime/src/canon/
 # It imports nothing, so the one file is enough.
 COPY runtime/src/canon/tools-load-call.ts /build/runtime/src/canon/
 
+# And the shared token-shape credential dictionary, which
+# ui/src/components/assistant-ui/thread/utils.ts imports by a relative path out
+# of ui/ so UI secret masking stays aligned with runtime redaction. Zero imports.
+COPY runtime/src/canon/token-shapes.ts /build/runtime/src/canon/
+
 # And the headline helpers (normalizeHeadline, fallbackHeadline), which the UI
 # imports by a relative path out of ui/ for a journal entry or teammate message
 # with no headline. It imports nothing, so the one file is enough.

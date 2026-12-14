@@ -181,6 +181,7 @@ import { normalizeToolName } from "../../tool-policy.js";
 import { turnCanUnmask } from "../../tool-result-mask/mask.js";
 import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
 import { resolveTurnToolDispatch, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
+import { neutraliseLegacyUserPromptResponseMarkers } from "../../tools/user-prompt-verify.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type UsageLike } from "../../usage.js";
@@ -1168,7 +1169,9 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     // merged first, its text joined the person's message unlabelled ("[system] ... claude-opus-5-5." read straight
     // into the ask, steering round 19), and the call sent a shape the next turn's replay of it does not.
     const messages = prepareSystemMessagesForModel(
-      dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+      neutraliseLegacyUserPromptResponseMarkers(
+        dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+      ),
     );
     // This turn's model-only tail stays a message of its own whatever merges:
     // it is gone next turn, so it must not become part of one that is not.
