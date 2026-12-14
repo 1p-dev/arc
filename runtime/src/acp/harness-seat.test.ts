@@ -18,6 +18,7 @@ import {
 import { closePlayerOneDb } from "../player-one-db/database.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../seat-keys/harness-session-registry.js";
 import { AcpSessionManager } from "./control-plane/manager.core.js";
+import { DEFAULT_DEPS } from "./control-plane/manager.types.js";
 import { resolveDoneProcessIdleMs } from "./control-plane/manager.utils.js";
 import { ArcHarnessRuntime } from "./harness-client/runtime.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "./harness-client/transport.js";
@@ -374,6 +375,7 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
 
     const persisted = new Map<string, Record<string, unknown>>();
     const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
       readSessionEntry: ({ sessionKey }) => persisted.get(sessionKey) as never,
       upsertSessionMeta: async ({ sessionKey, mutate }) => {
         const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
@@ -383,8 +385,15 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
         return row as never;
       },
       listAcpSessions: async () => [],
-      requireBackend: () => ({ id: "arc", runtime: runtime! }),
-      routeHarnessSession: async () => {},
+      requireRuntimeBackend: () => ({ id: "arc", runtime: runtime! }),
+      harnessEndpoint: {
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "gpt-5.4", served: [] }),
+        stopOf: async () => undefined,
+        ensureKey: async () => true,
+        endKey: async () => {},
+      },
       harnessSessionStart: async ({ cwd }) => ({
         cwd: cwd ?? workdir,
         additionalDirectories: [],
