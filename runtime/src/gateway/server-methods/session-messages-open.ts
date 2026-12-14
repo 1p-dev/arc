@@ -6,6 +6,10 @@ import {
   formatValidationErrors,
   validateSessionsMessagesOpenParams,
 } from "../protocol/index.js";
+import {
+  emptyComposerQueueSnapshot,
+  readComposerQueueSnapshotForSession,
+} from "../composer-queue-runtime.js";
 import { loadSessionEntry } from "../session-utils.js";
 import { readChatHistoryPageAsync, type ChatHistoryPageReadResult } from "./chat-history-page.js";
 import { isSessionWorkInFlight, resolveChatActivitySnapshot } from "./chat.js";
@@ -110,7 +114,16 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
         }
       }
       if (sessionPending) {
-        respond(true, { subscribed: true, key: canonicalKey, sessionPending: true }, undefined);
+        respond(
+          true,
+          {
+            subscribed: true,
+            key: canonicalKey,
+            sessionPending: true,
+            composerQueue: emptyComposerQueueSnapshot(canonicalKey),
+          },
+          undefined,
+        );
         return;
       }
       if (added) {
@@ -130,6 +143,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
     }
 
     const history = historyResult.payload;
+    const composerQueue = readComposerQueueSnapshotForSession(canonicalKey);
     respond(
       true,
       {
@@ -137,6 +151,7 @@ export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {
         key: canonicalKey,
         history,
         activity,
+        composerQueue,
         watermark: {
           sessionId: history.sessionId,
           lineage: history.lineage,

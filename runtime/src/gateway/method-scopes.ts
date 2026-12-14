@@ -238,6 +238,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "chat.activity",
     "chat.deliveryStatus",
     "chat.history",
+    "chat.queue.list",
     // Paged history is a READ, same as chat.history. Without this entry the
     // method falls through to the WRITE_SCOPE default
     // (resolveRequiredOperatorScopeForMethod ?? WRITE_SCOPE) -- which blocks
@@ -432,6 +433,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // already listed as a READ above, and stays there.
     "chat.appendMessage",
     "chat.deliveryCancel",
+    "chat.queue.enqueue",
+    "chat.queue.edit",
+    "chat.queue.remove",
+    "chat.queue.clear",
+    "chat.queue.pause",
+    "chat.queue.resume",
+    "chat.queue.reorder",
     "sessions.create",
     "sessions.send",
     "sessions.steer",

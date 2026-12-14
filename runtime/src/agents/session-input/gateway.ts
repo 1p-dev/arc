@@ -70,7 +70,10 @@ import { systemInputProvenance } from "./system-input-provenance.js";
 import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callback-lateness.js";
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
+  type ComposerQueuePauseReason,
+  type QueueSnapshot,
   type SessionInputRouting,
+  type SessionInputSteerMode,
   hasTrustedOwnerTurnAuthorization,
   resolveSessionInputRunDispatchId,
   SessionInputTargetNotFoundError,
@@ -540,7 +543,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       sessionKey: params.sessionKey,
       steerId: item.deliveryId,
       clientMessageId: item.idempotencyKey,
-      displayText: deliveredText,
+      displayText: input.displayText ?? deliveredText,
       ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
       // A peer's message joining a running turn carries its speaker's tag in
@@ -624,6 +627,15 @@ export function createGatewaySessionInputDeliveryService(params: {
   prepareAttachments?: typeof prepareWorkspaceAttachmentInput;
   completeAttachmentPreparation?: typeof completeWorkspaceAttachmentPreparation;
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
+  /** Gateway-owned atomic turn-boundary applier for composer `session-settings` barriers. */
+  applyComposerSessionSettings?: (
+    item: QueuedSessionInput,
+    signal: AbortSignal,
+  ) => Promise<"applied" | "busy" | { failed: string }>;
+  /** Gateway-owned command dispatcher for queued composer `/commands` (`CommandAuthorized: true`). */
+  runComposerCommand?: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
+  /** Optional listener override for live `"chat.queue"` snapshot pushes. */
+  onComposerQueueSnapshot?: (snapshot: QueueSnapshot) => void;
   /** Test seam for checking whether a queued `lock` `granted` notice's claim is still held. */
   isLockClaimHeld?: (claimId: string, nowMs: number) => boolean;
 }) {
@@ -647,6 +659,15 @@ export function createGatewaySessionInputDeliveryService(params: {
       "cancel",
       "latestDeliveredFromSender",
       "countQueued",
+      "enqueueComposerMessage",
+      "upsertComposerSessionSettings",
+      "editComposerItem",
+      "removeComposerItem",
+      "clearComposerQueue",
+      "setComposerQueuePaused",
+      "revertComposerRowsToPaused",
+      "reorderComposerQueue",
+      "updateComposerItemFields",
     ]);
   const readSupersededByAt = (item: QueuedSessionInput): number | undefined => {
     const senderKey = queuedMessageSenderKey(item.payload.input);
@@ -672,6 +693,60 @@ export function createGatewaySessionInputDeliveryService(params: {
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
+    ...(params.applyComposerSessionSettings ? { applyComposerSessionSettings: params.applyComposerSessionSettings } : {}),
+    ...(params.onComposerQueueSnapshot ? { onComposerQueueSnapshot: params.onComposerQueueSnapshot } : {}),
+    preprocessComposerAudio: async (item, signal) => {
+      if (item.payload.input.kind !== "user") {
+        return undefined;
+      }
+      const audioRefs = (item.payload.input.attachments ?? []).filter((att) => att.mimeType.startsWith("audio/"));
+      if (audioRefs.length === 0) {
+        return undefined;
+      }
+      const loaded = loadSessionEntry(item.sessionKey);
+      const prepared = await runInTurnUseScope(
+        readTurnUseContextOfRun({
+          sessionKey: item.sessionKey,
+          ...(item.payload.input.inputProvenance ? { inputProvenance: item.payload.input.inputProvenance } : {}),
+          senderIsOwner: hasTrustedOwnerTurnAuthorization(item.payload),
+          ...(item.payload.delivery?.channel ? { messageChannel: item.payload.delivery.channel } : {}),
+          trigger: "user",
+        }),
+        () =>
+          (params.prepareAttachments ?? prepareWorkspaceAttachmentInput)({
+            deliveryId: item.deliveryId,
+            sessionKey: item.sessionKey,
+            message: item.payload.input.text,
+            attachments: audioRefs,
+            cfg: loaded.cfg,
+            signal,
+          }),
+      );
+      await (params.completeAttachmentPreparation ?? completeWorkspaceAttachmentPreparation)({
+        deliveryId: item.deliveryId,
+      }).catch((error) => {
+        params.logger.warn(
+          `composer audio preprocessing cleanup failed: deliveryId=${item.deliveryId} ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+      const existingNonAudio = (item.attachmentsJson ?? []).filter((att) => {
+        if (!att || typeof att !== "object") {
+          return true;
+        }
+        const mimeType = (att as { mimeType?: unknown }).mimeType;
+        return typeof mimeType !== "string" || !mimeType.startsWith("audio/");
+      });
+      const preparedInline = prepared.attachments.map(({ mimeType, fileName, content }) => ({
+        mimeType,
+        fileName,
+        content,
+      }));
+      return {
+        text: prepared.message,
+        displayText: prepared.message,
+        attachments: [...existingNonAudio, ...preparedInline],
+      };
+    },
     shouldDropBeforeDelivery: (item) => {
       const claimId = lockGrantClaimId(item.payload.input);
       if (!claimId) {
@@ -691,6 +766,15 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     trySteer: (item, callbacks) => {
       if (item.payload.input.kind === "user" && item.payload.input.attachments?.length) {
+        return false;
+      }
+      if (
+        item.payload.input.kind === "user" &&
+        item.payload.input.composerAttachments?.some(
+          (att) =>
+            Boolean(att && typeof att === "object" && typeof (att as { content?: unknown }).content === "string"),
+        )
+      ) {
         return false;
       }
       // An owner nudge carrying explicit channel delivery (`sandbox_nudge`) must run
@@ -862,6 +946,15 @@ export function createGatewaySessionInputDeliveryService(params: {
       const input = queued.input;
       const delivery = item.payload.delivery;
       engramAdmissions.delete(item.deliveryId);
+      if (
+        item.composerItem &&
+        input.kind === "user" &&
+        input.isSlashCommand === true &&
+        params.runComposerCommand
+      ) {
+        await params.runComposerCommand(item, signal, onDispatchStart);
+        return;
+      }
       const finishRunRegistration = params.beforeRunTurn?.(item);
       let releasePendingTurn: (() => void) | undefined;
       try {
@@ -908,18 +1001,37 @@ export function createGatewaySessionInputDeliveryService(params: {
               idempotencyKey: item.idempotencyKey,
             }
           : undefined;
+        const inlineComposerAttachments =
+          input.kind === "user" && Array.isArray(input.composerAttachments)
+            ? input.composerAttachments.flatMap((entry) => {
+                if (!entry || typeof entry !== "object") {
+                  return [];
+                }
+                const rec = entry as { mimeType?: unknown; fileName?: unknown; content?: unknown };
+                if (typeof rec.mimeType !== "string" || typeof rec.content !== "string") {
+                  return [];
+                }
+                return [
+                  {
+                    mimeType: rec.mimeType,
+                    ...(typeof rec.fileName === "string" ? { fileName: rec.fileName } : {}),
+                    content: rec.content,
+                  },
+                ];
+              })
+            : [];
+        const mergedAttachments = [
+          ...(prepared?.attachments.map(({ mimeType, fileName, content }) => ({
+            mimeType,
+            fileName,
+            content,
+          })) ?? []),
+          ...inlineComposerAttachments,
+        ];
         const runParams: Parameters<RunSessionInputTurn>[0] = {
           sessionKey: item.sessionKey,
           message: prepared?.message ?? input.text,
-          ...(prepared?.attachments.length
-            ? {
-                attachments: prepared.attachments.map(({ mimeType, fileName, content }) => ({
-                  mimeType,
-                  fileName,
-                  content,
-                })),
-              }
-            : {}),
+          ...(mergedAttachments.length > 0 ? { attachments: mergedAttachments } : {}),
           deliver: delivery?.deliver ?? false,
           ...(delivery?.channel ? { channel: delivery.channel } : {}),
           ...(delivery?.accountId ? { accountId: delivery.accountId } : {}),
@@ -1155,6 +1267,104 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     deliverWithOwnerTurnAuthorization(delivery: DeliverSessionInputParams, modelOverrideAuthorized?: true) {
       return deliver(delivery, undefined, modelOverrideAuthorized, true);
+    },
+    getComposerQueueSnapshot(sessionKey: string) {
+      const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
+      return service.getComposerQueueSnapshot(canonicalKey);
+    },
+    enqueueComposerMessage(enqueueParams: {
+      delivery: DeliverSessionInputParams;
+      displayText?: string;
+      attachments?: unknown[];
+      steerMode: SessionInputSteerMode;
+      modelOverrideAuthorized?: true;
+      ownerTurnAuthorized?: true;
+    }) {
+      const canonicalKey = loadSessionEntry(enqueueParams.delivery.sessionKey).canonicalKey;
+      return service.enqueueComposerMessage({
+        ...enqueueParams,
+        delivery: {
+          ...enqueueParams.delivery,
+          sessionKey: canonicalKey,
+        },
+      });
+    },
+    upsertComposerSessionSettings(upsertParams: {
+      sessionKey: string;
+      idempotencyKey: string;
+      patch: Record<string, unknown>;
+      unsetFields?: readonly string[];
+    }) {
+      const canonicalKey = loadSessionEntry(upsertParams.sessionKey).canonicalKey;
+      return service.upsertComposerSessionSettings({
+        ...upsertParams,
+        sessionKey: canonicalKey,
+      });
+    },
+    editComposerItem(editParams: {
+      sessionKey: string;
+      idempotencyKey: string;
+      text: string;
+      displayText?: string;
+    }) {
+      const canonicalKey = loadSessionEntry(editParams.sessionKey).canonicalKey;
+      return service.editComposerItem({
+        ...editParams,
+        sessionKey: canonicalKey,
+      });
+    },
+    async removeComposerItem(removeParams: { sessionKey: string; idempotencyKey: string }) {
+      const canonicalKey = loadSessionEntry(removeParams.sessionKey).canonicalKey;
+      const existing = store.findComposerItemByKey(canonicalKey, removeParams.idempotencyKey);
+      const result = service.removeComposerItem({
+        sessionKey: canonicalKey,
+        idempotencyKey: removeParams.idempotencyKey,
+      });
+      if (
+        result.cancelled &&
+        existing?.payload.input.kind === "user" &&
+        existing.payload.input.attachments?.length
+      ) {
+        await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
+          deliveryId: result.deliveryId,
+        }).catch((error) => {
+          params.logger.warn(
+            `composer attachment cleanup failed after removal: deliveryId=${result.deliveryId} ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
+      }
+      return result;
+    },
+    clearComposerQueue(clearParams: { sessionKey: string }) {
+      const canonicalKey = loadSessionEntry(clearParams.sessionKey).canonicalKey;
+      return service.clearComposerQueue({ sessionKey: canonicalKey });
+    },
+    pauseComposerQueue(pauseParams: {
+      sessionKey: string;
+      pauseReason?: ComposerQueuePauseReason;
+      revertUnread?: boolean;
+    }) {
+      const canonicalKey = loadSessionEntry(pauseParams.sessionKey).canonicalKey;
+      return service.pauseComposerQueue({
+        sessionKey: canonicalKey,
+        ...(pauseParams.pauseReason ? { pauseReason: pauseParams.pauseReason } : {}),
+        ...(pauseParams.revertUnread !== undefined ? { revertUnread: pauseParams.revertUnread } : {}),
+      });
+    },
+    resumeComposerQueue(resumeParams: { sessionKey: string }) {
+      const canonicalKey = loadSessionEntry(resumeParams.sessionKey).canonicalKey;
+      return service.resumeComposerQueue({ sessionKey: canonicalKey });
+    },
+    reorderComposerQueue(reorderParams: { sessionKey: string; orderedIds: readonly string[] }) {
+      const canonicalKey = loadSessionEntry(reorderParams.sessionKey).canonicalKey;
+      return service.reorderComposerQueue({
+        sessionKey: canonicalKey,
+        orderedIds: reorderParams.orderedIds,
+      });
+    },
+    notifySessionTurnEnded(sessionKey: string) {
+      const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
+      service.notifySessionTurnEnded(canonicalKey);
     },
   };
 

@@ -9,6 +9,11 @@ import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../../agents/model-fallback-failure.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
+import {
+  getGatewayComposerQueueService,
+  hasPendingComposerQueueOrPaused,
+} from "../composer-queue-runtime.js";
+import { enqueueComposerQueueMessage } from "./chat-queue.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import {
   connectionCarriesOwnerAuthority,
@@ -1238,6 +1243,60 @@ export const agentHandlers: GatewayRequestHandlers = {
       const preflightBudget = peekPlatformCallerAgentTurnBudget(softwareActor);
       if (!preflightBudget.allowed) {
         respond(false, undefined, platformCallerRateLimitWsError(preflightBudget));
+        return;
+      }
+    }
+
+    // Idle webchat sends use `agent`, but if another device or turn started
+    // concurrently (or the server composer queue is non-empty/paused), hand
+    // off into the durable composer queue and return `{ runId, status: "queued" }`
+    // so the browser drops its transient timeline preview cleanly (T-1214).
+    if (
+      !inlineUserTurnRejection &&
+      chatUiClient &&
+      !resolveAllowRemoteAuthorFromClient(client) &&
+      !inputSystemEntry &&
+      requestedSessionKey &&
+      getGatewayComposerQueueService()
+    ) {
+      const loadedForRace = loadSessionEntry(requestedSessionKey);
+      const raceCanonicalKey = loadedForRace.canonicalKey;
+      const raceSessionId = loadedForRace.entry?.sessionId;
+      let hasActiveController = false;
+      for (const active of context.chatAbortControllers.values()) {
+        if (
+          active.sessionKey === requestedSessionKey ||
+          active.sessionKey === raceCanonicalKey ||
+          loadSessionEntry(active.sessionKey).canonicalKey === raceCanonicalKey
+        ) {
+          hasActiveController = true;
+          break;
+        }
+      }
+      const hasActiveRace =
+        Boolean(raceSessionId && isEmbeddedPiRunActive(raceSessionId)) ||
+        hasActiveController ||
+        hasPendingComposerQueueOrPaused(raceCanonicalKey);
+      if (hasActiveRace) {
+        const queuedRace = await enqueueComposerQueueMessage({
+          sessionKey: requestedSessionKey,
+          idempotencyKey: idem,
+          text: message,
+          ...(request.attachments?.length ? { attachments: request.attachments } : {}),
+          ...(request.extraSystemPrompt ? { extraSystemPrompt: request.extraSystemPrompt } : {}),
+          ...(request.sessionOverrides
+            ? { sessionOverrides: request.sessionOverrides as Record<string, unknown> }
+            : {}),
+          ...(request.uiResponse ? { uiResponse: request.uiResponse } : {}),
+          client,
+        });
+        if (!queuedRace.ok) {
+          respond(false, undefined, queuedRace.error);
+          return;
+        }
+        const queuedPayload = { runId: idem, status: "queued" as const, queue: queuedRace.queue };
+        context.dedupe.set(`agent:${idem}`, { ts: Date.now(), ok: true, payload: queuedPayload });
+        respond(true, queuedPayload, undefined, { runId: idem });
         return;
       }
     }

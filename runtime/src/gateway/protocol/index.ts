@@ -76,6 +76,22 @@ import {
   ChannelsStatusResultSchema,
   type ChatAbortParams,
   ChatAbortParamsSchema,
+  type ChatQueueClearParams,
+  ChatQueueClearParamsSchema,
+  type ChatQueueEditParams,
+  ChatQueueEditParamsSchema,
+  type ChatQueueEnqueueParams,
+  ChatQueueEnqueueParamsSchema,
+  type ChatQueueListParams,
+  ChatQueueListParamsSchema,
+  type ChatQueuePauseParams,
+  ChatQueuePauseParamsSchema,
+  type ChatQueueRemoveParams,
+  ChatQueueRemoveParamsSchema,
+  type ChatQueueReorderParams,
+  ChatQueueReorderParamsSchema,
+  type ChatQueueResumeParams,
+  ChatQueueResumeParamsSchema,
   ChatActivityParamsSchema,
   type ChatDeliveryStatusParams,
   ChatDeliveryStatusParamsSchema,
@@ -649,6 +665,14 @@ export const validateChatHistoryParams = compileLazily(ChatHistoryParamsSchema);
 export const validateChatHistoryPageParams = compileLazily(ChatHistoryPageParamsSchema);
 export const validateChatSendParams = compileLazily(ChatSendParamsSchema);
 export const validateChatAbortParams = compileLazily<ChatAbortParams>(ChatAbortParamsSchema);
+export const validateChatQueueListParams = compileLazily<ChatQueueListParams>(ChatQueueListParamsSchema);
+export const validateChatQueueEnqueueParams = compileLazily<ChatQueueEnqueueParams>(ChatQueueEnqueueParamsSchema);
+export const validateChatQueueEditParams = compileLazily<ChatQueueEditParams>(ChatQueueEditParamsSchema);
+export const validateChatQueueRemoveParams = compileLazily<ChatQueueRemoveParams>(ChatQueueRemoveParamsSchema);
+export const validateChatQueueClearParams = compileLazily<ChatQueueClearParams>(ChatQueueClearParamsSchema);
+export const validateChatQueuePauseParams = compileLazily<ChatQueuePauseParams>(ChatQueuePauseParamsSchema);
+export const validateChatQueueResumeParams = compileLazily<ChatQueueResumeParams>(ChatQueueResumeParamsSchema);
+export const validateChatQueueReorderParams = compileLazily<ChatQueueReorderParams>(ChatQueueReorderParamsSchema);
 export const validateChatInjectParams = compileLazily<ChatInjectParams>(ChatInjectParamsSchema);
 export const validateChatEvent = compileLazily(ChatEventSchema);
 export const validateUpdateRunParams = compileLazily<UpdateRunParams>(UpdateRunParamsSchema);

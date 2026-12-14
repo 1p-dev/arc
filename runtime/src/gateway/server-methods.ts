@@ -57,6 +57,7 @@ import { chatCompactHandlers } from "./server-methods/chat-compact.js";
 import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
 import { chatMeaningHandlers } from "./server-methods/chat-meaning.js";
 import { chatMutationHandlers } from "./server-methods/chat-mutations.js";
+import { chatQueueHandlers } from "./server-methods/chat-queue.js";
 import { chatReportsHandlers } from "./server-methods/chat-reports.js";
 import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
@@ -245,6 +246,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...channelPairingHandlers,
   ...channelAllowHandlers,
   ...chatAppendHandlers,
+  ...chatQueueHandlers,
   ...chatHandlers,
   // UI cards (private-repo/1p/plans/ui-cards/, seam S6): the two read RPCs.
   ...uiCardsHandlers,

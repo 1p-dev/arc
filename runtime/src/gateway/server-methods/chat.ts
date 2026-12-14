@@ -143,6 +143,10 @@ import {
   validateChatSendParams,
 } from "../protocol/index.js";
 import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.js";
+import {
+  getGatewayComposerQueueService,
+  readComposerQueueSnapshotForSession,
+} from "../composer-queue-runtime.js";
 import { resolveSessionActivity } from "../session-activity.js";
 import { liftSessionHalt } from "../session-lifecycle-state.js";
 import {
@@ -1026,6 +1030,97 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
   };
 }
 
+function pauseComposerQueueOnAbort(canonicalKey: string): void {
+  try {
+    getGatewayComposerQueueService()?.pauseComposerQueue({
+      sessionKey: canonicalKey,
+      pauseReason: "user",
+      revertUnread: true,
+    });
+  } catch {
+    // Pausing composer queue on Stop is best-effort so abort never fails.
+  }
+}
+
+export function abortSessionRunsForComposerStop(params: {
+  context: GatewayRequestContext;
+  client: GatewayRequestHandlerOptions["client"];
+  sessionKey: string;
+  canonicalKey: string;
+}):
+  | { ok: false; error: ReturnType<typeof errorShape> }
+  | { ok: true; aborted: boolean; runIds: string[]; queue: ReturnType<typeof readComposerQueueSnapshotForSession> } {
+  const { context, client, sessionKey: rawSessionKey, canonicalKey } = params;
+  const requester = resolveChatAbortRequester(client);
+  const harnessRefusal = acpSessionStopAdminRefusal(
+    loadConfig(),
+    rawSessionKey,
+    connectionStopsAsOperator(client, requester),
+  );
+  if (harnessRefusal) {
+    return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, harnessRefusal) };
+  }
+  if (!requester.isSoftware) {
+    void cancelA2aDirectChatTurns({ sessionKey: rawSessionKey, requester }).catch(() => {
+      // Best-effort remote turn cancel, matching chat.abort and chat.send stop.
+    });
+  }
+  const ops = createChatAbortOps(context);
+  const res = abortChatRunsForSessionKeyWithPartials({
+    context,
+    ops,
+    sessionKey: rawSessionKey,
+    queueKey: canonicalKey,
+    abortOrigin: "stop-command",
+    stopReason: "stop",
+    requester,
+  });
+  if (res.unauthorized) {
+    return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized") };
+  }
+  void import("../session-cooldown-wake.runtime.js")
+    .then(({ endSessionCooldownWait }) => endSessionCooldownWait(canonicalKey))
+    .catch(() => undefined);
+  const stoppedRunId = stopChatRunNoClientStarted({
+    context,
+    ops,
+    client,
+    requester,
+    sessionKey: rawSessionKey,
+    canonicalKey,
+    alreadyStopped: res.runIds,
+  });
+  const paused = getGatewayComposerQueueService()?.pauseComposerQueue({
+    sessionKey: canonicalKey,
+    pauseReason: "user",
+    revertUnread: true,
+  });
+  const queue = paused?.queue ?? readComposerQueueSnapshotForSession(canonicalKey);
+  const runIds = stoppedRunId ? [...res.runIds, stoppedRunId] : res.runIds;
+  deferAbortedRunCleanup(
+    requester.isSoftware
+      ? {
+          context,
+          sessionKey: rawSessionKey,
+          runIds: res.runIds,
+          cascadeSubagents: false,
+        }
+      : {
+          context,
+          sessionKey: rawSessionKey,
+          runIds: res.runIds,
+          cascadeSubagents: true,
+          mayReach: appCascadeFilter(client, appProjectLookup),
+        },
+  );
+  return {
+    ok: true,
+    aborted: res.aborted || stoppedRunId !== undefined,
+    runIds,
+    queue,
+  };
+}
+
 export const chatHandlers: GatewayRequestHandlers = {
   "chat.activity": async ({ params, respond, context }) => {
     if (!validateChatActivityParams(params)) {
@@ -1283,6 +1378,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         canonicalKey: abortQueueKey,
         alreadyStopped: res.runIds,
       });
+      pauseComposerQueueOnAbort(abortQueueKey);
       respond(true, {
         ok: true,
         aborted: res.aborted || stoppedRunId !== undefined,
@@ -1321,6 +1417,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         canonicalKey: abortQueueKey,
         runId,
       });
+      pauseComposerQueueOnAbort(abortQueueKey);
       respond(true, { ok: true, aborted: stoppedRunId !== undefined, runIds: stoppedRunId ? [stoppedRunId] : [] });
       return;
     }
@@ -1379,6 +1476,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     if (!res.aborted) {
       discardPendingChatAbortPersistence(runId);
     }
+    pauseComposerQueueOnAbort(abortQueueKey);
     respond(true, {
       ok: true,
       aborted: res.aborted,
@@ -2069,6 +2167,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unauthorized"));
         return;
       }
+      pauseComposerQueueOnAbort(sessionKey);
       respond(true, { ok: true, aborted: res.aborted, runIds: res.runIds });
       deferAbortedRunCleanup({
         context,
