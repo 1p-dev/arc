@@ -490,7 +490,6 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
       aria-modal="true"
       aria-label={count > 1 ? `Picture ${at + 1} of ${count}${picture.alt ? `: ${picture.alt}` : ""}` : picture.alt || "Picture"}
       data-layout={scrollMode ? "scroll" : "fit"}
-      data-caption={caption ? "true" : undefined}
       data-zoom={scale > 1 ? "in" : "fit"}
       data-shown={shown ? "true" : undefined}
       onKeyDown={(event) => {

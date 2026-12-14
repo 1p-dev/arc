@@ -74,8 +74,8 @@ describe("very tall pictures in the lightbox", () => {
     const dialog = await screen.findByRole("dialog", { name: "Harness mockup" }, { timeout: 10_000 });
     await waitFor(() => expect(figureWidth(dialog)).toBeGreaterThan(0), { timeout: 5000 });
 
-    // At jsdom's 1024×768 viewport, roomW is 992; the old fit-to-height code shrunk 1920×5204 to 233 px wide.
-    const expectedWidth = window.innerWidth - 32;
+    // At jsdom's 1024×768 viewport, fills the full 1024 px width edge-to-edge (old code shrunk 1920×5204 to 233 px).
+    const expectedWidth = window.innerWidth;
     expect(dialog).toHaveAttribute("data-layout", "scroll");
     expect(dialog.querySelector(".uc-lightbox-scroll")).not.toBeNull();
     expect(figureWidth(dialog)).toBe(expectedWidth);

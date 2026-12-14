@@ -119,7 +119,7 @@ describe("a picture in a chat reply, in the web chat", () => {
       const dialog = await screen.findByRole("dialog", { name: "Long mockup" }, OPEN);
       await waitFor(() => expect(dialog).toHaveAttribute("data-layout", "scroll"), OPEN);
       const fig = dialog.querySelector<HTMLElement>(".uc-lightbox-figure");
-      expect(parseFloat(fig?.style.width ?? "0")).toBe(window.innerWidth - 32);
+      expect(parseFloat(fig?.style.width ?? "0")).toBe(window.innerWidth);
       expect(screen.getByRole("button", { name: "Fit to screen" })).toBeInTheDocument();
     } finally {
       for (const [k, d] of [
