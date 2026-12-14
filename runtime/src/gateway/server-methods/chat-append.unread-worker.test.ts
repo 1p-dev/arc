@@ -40,7 +40,7 @@ let directory = "";
 let transcriptPath = "";
 
 async function appendAssistant(sessionKey: string) {
-  const handler = chatAppendHandlers["chat.appendMessage"] as (opts: {
+  const handler = chatAppendHandlers["chat.appendMessage"] as unknown as (opts: {
     params: Record<string, unknown>;
     context: { logGateway: typeof logGateway };
     respond: (ok: boolean, payload?: unknown) => void;
