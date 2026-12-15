@@ -162,7 +162,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
       question: "First entry?",
       tagline: "Old tagline",
       options: ["Yes", "No"],
-      body: { kind: "url", href: "https://example.com/v1" },
+      body: { markdown: "See [v1](https://example.com/v1)" },
     });
     const firstId = String(first.requestId);
 
@@ -199,7 +199,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
         question: `Revised v${i}?`,
         tagline: `Tagline v${i}`,
         options: [`OptA-${i}`, `OptB-${i}`],
-        body: { kind: "url", href: `https://example.com/v${i}` },
+        body: { markdown: `See [v${i}](https://example.com/v${i})` },
       });
       expect(res).toEqual({ ok: true, revision: i });
     }
@@ -218,7 +218,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
       question: "Revised v6?",
       tagline: "Tagline v6",
       options: ["OptA-6", "OptB-6"],
-      body: { kind: "url", href: "https://example.com/v6" },
+      body: { markdown: "See [v6](https://example.com/v6)" },
     });
 
     // Bumping updatedAt on an ask change re-sorts firstId back to the top ahead of secondId
@@ -246,7 +246,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
     const older = await callQuestions({
       action: "ask",
       question: "Review dashboard card?",
-      body: { kind: "cards", recipe: "summary", data: { step: 1 } },
+      body: { markdown: "Dashboard summary step 1" },
     });
     const olderId = String(older.requestId);
     const initialUpdatedAt = getOperatorRequest(olderId)!.updatedAt;
@@ -264,7 +264,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
     const bodyUpdate = updateOwnQuestion({
       requestId: olderId,
       sessionKey: CREATOR_CHAT,
-      body: { kind: "cards", recipe: "summary", data: { step: 2 } },
+      body: { markdown: "Dashboard summary step 2" },
     });
     expect(bodyUpdate).toEqual({ ok: true, revision: 2 });
     const afterBodyUpdate = getOperatorRequest(olderId)!;

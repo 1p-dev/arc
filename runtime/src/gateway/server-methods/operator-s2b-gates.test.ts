@@ -1,0 +1,689 @@
+import { createHmac } from "node:crypto";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAppCredentialStore, type AppConnectionMark } from "../../apps/app-credential.js";
+import {
+  APP_METHOD_REFUSED_CODE,
+  APP_OUTSIDE_PROJECT_CODE,
+  appMethodRefusal,
+  appProjectScope,
+  type AppProjectLookup,
+} from "../../apps/permissions/index.js";
+import { resetOperatorConversationStateForTests } from "../../channels/operator/conversation-state.js";
+import {
+  askOperator,
+  clearOperatorChannelAdapters,
+  setOperatorConfigReader,
+  setOperatorOutboundSender,
+  stopOperatorDeadlineTimer,
+} from "../../channels/operator/registry.js";
+import {
+  installOperatorChatBridge,
+  type OperatorReplyTurnDeliveryParams,
+} from "../../channels/operator/request-entries.js";
+import {
+  clearNotificationChannelsForTests,
+  createWebUiNotificationChannel,
+  registerNotificationChannel,
+} from "../../notifications/index.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../../player-one-db/orchestration-store.js";
+import {
+  createProject,
+  setProjectDefaultWorkspace,
+  setProjectLink,
+  setSessionProjectId,
+} from "../../projects/store.js";
+import { signedFileLinkMessage } from "../../workspaces/signed-file-link.js";
+import { appProjectLookup } from "../app-project-lookup.js";
+import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
+import { operatorHandlers } from "./operator.js";
+import type { GatewayClient } from "./types.js";
+
+vi.mock("../../apps/permissions/installation.js", () => ({
+  appIsThisInstallations: (app: { source?: string }) => app?.source !== "downloaded",
+}));
+
+const ALPHA_CHAT = "agent:alpha:aa:s2b-gate-alpha";
+const BETA_CHAT = "agent:alpha:aa:s2b-gate-beta";
+const PRETEND_CHAT = "agent:alpha:aa:s2b-gate-pretend";
+const REAL_PROJECT = "aaaaaaaa-0000-4000-8000-00000000000a";
+const OTHER_PROJECT = "bbbbbbbb-0000-4000-8000-00000000000b";
+const PRETEND_PROJECT = "pppppppp-0000-4000-8000-00000000000p";
+
+const LIVE_DEVICE_ID = "dev-operator-live";
+const LIVE_DEVICE_TOKEN = "tok-operator-live-secret"; // secret-scan-ok -- test fixture token
+const REVOKED_DEVICE_ID = "dev-operator-revoked";
+
+let tempDir: string;
+let deliveredReplies: OperatorReplyTurnDeliveryParams[];
+let uninstallBridge: (() => void) | undefined;
+
+function makeClient(overrides: Partial<GatewayClient> = {}): GatewayClient {
+  return {
+    connect: {
+      role: "operator",
+      scopes: ["operator.write"],
+      device: { id: LIVE_DEVICE_ID },
+      client: {
+        id: GATEWAY_CLIENT_IDS.CONTROL_UI,
+        mode: "webchat",
+        version: "1.0.0",
+        platform: "web",
+      },
+    },
+    ...overrides,
+  } as GatewayClient;
+}
+
+const WEB_UI_CLIENT = makeClient();
+const MOBILE_CLIENT = makeClient({
+  connect: {
+    role: "operator",
+    scopes: ["operator.write"],
+    device: { id: LIVE_DEVICE_ID },
+    client: { id: GATEWAY_CLIENT_IDS.IOS_APP, mode: "ui", version: "1.0.0", platform: "ios" },
+  },
+} as Partial<GatewayClient>);
+const CLI_CLIENT = makeClient({
+  connect: {
+    role: "operator",
+    scopes: ["operator.write"],
+    device: { id: LIVE_DEVICE_ID },
+    client: { id: GATEWAY_CLIENT_IDS.CLI, mode: "cli", version: "1.0.0", platform: "linux" },
+  },
+} as Partial<GatewayClient>);
+const NON_OWNER_APP_CLIENT = makeClient({
+  connect: {
+    role: "operator",
+    scopes: ["operator.write"],
+    client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "webchat", version: "1.0.0", platform: "web" },
+  },
+  internal: {
+    app: {
+      source: "arc",
+      name: "arc-live",
+      title: "Live arc",
+      scopeProjectId: REAL_PROJECT,
+      credential: `appcred_${"b".repeat(32)}`, // secret-scan-ok -- test mark
+    },
+  },
+} as Partial<GatewayClient>);
+const DOWNLOADED_APP_MARK = {
+  source: "downloaded",
+  name: "third-party-inbox",
+  title: "Third party",
+  scopeProjectId: REAL_PROJECT,
+  credential: `appcred_${"d".repeat(32)}`, // secret-scan-ok -- test mark
+} as unknown as AppConnectionMark;
+const DOWNLOADED_APP_CLIENT = makeClient({
+  internal: { app: DOWNLOADED_APP_MARK },
+} as Partial<GatewayClient>);
+const AGENT_TOOL_CLIENT = makeClient({
+  connect: {
+    role: "operator",
+    scopes: ["operator.write"],
+    client: {
+      id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+      displayName: AGENT_TOOL_CLIENT_DISPLAY_NAME,
+      mode: "backend",
+      version: "1.0.0",
+      platform: "linux",
+    },
+  },
+} as Partial<GatewayClient>);
+const LOOPBACK_BACKEND_CLIENT = makeClient({
+  connect: {
+    role: "operator",
+    scopes: ["operator.write"],
+    client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, mode: "backend", version: "1.0.0", platform: "linux" },
+  },
+} as Partial<GatewayClient>);
+const LOCAL_CAPABILITY_CLIENT = makeClient({
+  internal: {
+    localRuntimeCapability: { capabilityId: "cap-1", sessionKey: ALPHA_CHAT },
+  },
+} as Partial<GatewayClient>);
+const MCP_API_KEY_CLIENT = makeClient({
+  internal: {
+    apiKeyCaller: {
+      keyId: "key-1",
+      contactId: "contact-harness",
+      displayName: "Codex",
+      scopes: ["operator.write"],
+      allowedMethods: new Set([
+        "operator.replyToRequest",
+        "operator.inboxThread",
+        "workspace.files.signUrl",
+      ]),
+    },
+  },
+} as unknown as Partial<GatewayClient>);
+const PLATFORM_CALLER_CLIENT = makeClient({
+  internal: {
+    platformCaller: {
+      actor: "control-plane",
+      expiresAtMs: Date.now() + 60_000,
+      checkMethod: () => true,
+      end: () => {},
+    },
+  },
+} as unknown as Partial<GatewayClient>);
+const NODE_ROLE_CLIENT = makeClient({
+  connect: {
+    role: "node",
+    scopes: ["operator.write"],
+    client: { id: GATEWAY_CLIENT_IDS.NODE_HOST, mode: "node", version: "1.0.0", platform: "linux" },
+  },
+} as Partial<GatewayClient>);
+
+function makeOwnAppClient(projectId: string, credential = `appcred_${"a".repeat(32)}`): GatewayClient {
+  return makeClient({
+    connect: {
+      role: "operator",
+      scopes: ["operator.write"],
+      client: { id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, mode: "backend", version: "1.0.0", platform: "web" },
+    },
+    internal: {
+      app: {
+        source: "arc",
+        name: "arc-live",
+        title: "Live arc",
+        scopeProjectId: projectId,
+        credential, // secret-scan-ok -- test mark
+        mintedByOwner: true,
+      },
+    },
+  } as Partial<GatewayClient>);
+}
+
+async function callOperatorRpc(
+  method: "operator.replyToRequest" | "operator.inboxThread",
+  params: Record<string, unknown>,
+  client: GatewayClient | null = WEB_UI_CLIENT,
+): Promise<{ ok: boolean; payload: Record<string, unknown> }> {
+  let result: { ok: boolean; payload: Record<string, unknown> } = { ok: false, payload: {} };
+  await operatorHandlers[method]({
+    params,
+    client,
+    respond: (ok, payload) => {
+      result = { ok, payload: (payload ?? {}) as Record<string, unknown> };
+    },
+  } as never);
+  return result;
+}
+
+beforeEach(() => {
+  tempDir = mkdtempSync(join(tmpdir(), "player-one-s2b-gates-"));
+  setOrchestrationDbPathForTests(join(tempDir, "orchestration.db"));
+  setPlayerOneDbPathForTests(join(tempDir, "player-one.db"));
+  getOrchestrationDb();
+  resetOperatorConversationStateForTests();
+
+  deliveredReplies = [];
+  clearNotificationChannelsForTests();
+  registerNotificationChannel(createWebUiNotificationChannel({ emit: () => {} }));
+  setOperatorConfigReader(() => ({ channels: [], defaultUrgency: "normal" }));
+  setOperatorOutboundSender(async () => ({ delivered: ["in-app"], failed: [] }));
+
+  uninstallBridge = installOperatorChatBridge({
+    appendPassive: async () => {},
+    deliverTurn: async () => {},
+    deliverReplyTurn: async (params) => {
+      deliveredReplies.push(params);
+      return {
+        delivered: true,
+        runId: `run-${deliveredReplies.length}`,
+        sessionId: "sid-live",
+        userMessageId: `msg-${deliveredReplies.length}`,
+      };
+    },
+    resolveReplySession: async ({ preferredSessionKey }) => ({
+      ok: true,
+      sessionKey: preferredSessionKey ?? ALPHA_CHAT,
+      sessionId: "sid-live",
+      changed: false,
+      createdFresh: false,
+    }),
+    inspectReplyTarget: ({ agentId }) => ({ agentId, agentName: "Alpha", live: true }),
+    readThreadTurn: async (pointer) => [
+      {
+        id: pointer.userMessageId,
+        role: "operator",
+        at: pointer.at,
+        runId: pointer.runId,
+        parts: [{ type: "text", text: "Operator follow-up" }],
+      },
+    ],
+    chatTitle: () => "Test Chat",
+    canReplyToSession: () => true,
+  });
+});
+
+afterEach(() => {
+  uninstallBridge?.();
+  uninstallBridge = undefined;
+  stopOperatorDeadlineTimer();
+  clearOperatorChannelAdapters();
+  clearNotificationChannelsForTests();
+  resetOperatorConversationStateForTests();
+  closeOrchestrationDb();
+  closePlayerOneDb();
+  setOrchestrationDbPathForTests(null);
+  setPlayerOneDbPathForTests(null);
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+describe("step 2b operator-only gates & pretend fence: operator.replyToRequest and operator.inboxThread", () => {
+  it("allows Web UI, mobile, CLI and owner-minted Arc app; refuses every non-operator and downloaded-app caller", async () => {
+    const project = createProject({ name: "Alpha Project" });
+    setSessionProjectId(ALPHA_CHAT, project.id);
+    const asked = await askOperator({
+      question: "Proceed with cutover?",
+      source: { kind: "agent", agentId: "alpha", sessionKey: ALPHA_CHAT },
+      tags: [`project:${project.id}`],
+    });
+
+    const ownApp = makeOwnAppClient(project.id);
+    for (const [label, client] of [
+      ["web-ui", WEB_UI_CLIENT],
+      ["mobile", MOBILE_CLIENT],
+      ["cli", CLI_CLIENT],
+      ["arc-own-app", ownApp],
+    ] as const) {
+      const threadRes = await callOperatorRpc("operator.inboxThread", { id: asked.requestId }, client);
+      expect(threadRes.ok, `inboxThread ${label}`).toBe(true);
+
+      const replyRes = await callOperatorRpc(
+        "operator.replyToRequest",
+        { requestId: asked.requestId, message: `Reply from ${label}` },
+        client,
+      );
+      expect(replyRes.ok, `replyToRequest ${label}`).toBe(true);
+    }
+
+    // Refused callers
+    for (const [label, client] of [
+      ["non-owner-app", NON_OWNER_APP_CLIENT],
+      ["downloaded-app", DOWNLOADED_APP_CLIENT],
+      ["agent-tool", AGENT_TOOL_CLIENT],
+      ["loopback-backend", LOOPBACK_BACKEND_CLIENT],
+      ["local-capability", LOCAL_CAPABILITY_CLIENT],
+      ["mcp-api-key", MCP_API_KEY_CLIENT],
+      ["platform-caller", PLATFORM_CALLER_CLIENT],
+      ["node-role", NODE_ROLE_CLIENT],
+      ["null-client", null],
+    ] as const) {
+      const threadRes = await callOperatorRpc("operator.inboxThread", { id: asked.requestId }, client);
+      expect(threadRes.ok, `inboxThread refused ${label}`).toBe(false);
+      expect(threadRes.payload.error, `inboxThread error ${label}`).toBe("operator_only");
+
+      const replyRes = await callOperatorRpc(
+        "operator.replyToRequest",
+        { requestId: asked.requestId, message: "Injected" },
+        client,
+      );
+      expect(replyRes.ok, `replyToRequest refused ${label}`).toBe(false);
+      expect(replyRes.payload.error, `replyToRequest error ${label}`).toBe("operator_only");
+    }
+
+    // Downloaded apps are ALSO refused at the method fence before reaching any handler
+    const liveStore = { isLive: () => true };
+    for (const method of ["operator.replyToRequest", "operator.inboxThread", "workspace.files.signUrl"]) {
+      expect(appMethodRefusal(method, DOWNLOADED_APP_MARK, liveStore)?.details, method).toEqual({
+        code: APP_METHOD_REFUSED_CODE,
+      });
+    }
+  });
+
+  it("enforces project scoping on operator.inboxThread and pretend fence + attachment scoping on operator.replyToRequest", async () => {
+    const alphaProject = createProject({ name: "Alpha" });
+    const betaProject = createProject({ name: "Beta" });
+    const pretendProject = createProject({ name: "Pretend" });
+    setProjectLink({ projectId: alphaProject.id, entityType: "workspace", entityId: "ws-alpha", access: "manage" });
+    setProjectDefaultWorkspace(alphaProject.id, "ws-alpha");
+    setProjectLink({ projectId: betaProject.id, entityType: "workspace", entityId: "ws-beta", access: "manage" });
+    setProjectDefaultWorkspace(betaProject.id, "ws-beta");
+    setProjectLink({ projectId: pretendProject.id, entityType: "workspace", entityId: "ws-pretend", access: "manage" });
+    setProjectDefaultWorkspace(pretendProject.id, "ws-pretend");
+
+    setSessionProjectId(ALPHA_CHAT, alphaProject.id);
+    setSessionProjectId(BETA_CHAT, betaProject.id);
+    setSessionProjectId(PRETEND_CHAT, pretendProject.id);
+
+    const alphaReq = await askOperator({
+      question: "Alpha question?",
+      source: { kind: "agent", agentId: "alpha", sessionKey: ALPHA_CHAT },
+      tags: [`project:${alphaProject.id}`],
+    });
+    const betaReq = await askOperator({
+      question: "Beta question?",
+      source: { kind: "agent", agentId: "alpha", sessionKey: BETA_CHAT },
+      tags: [`project:${betaProject.id}`],
+    });
+    const pretendReq = await askOperator({
+      question: "Pretend question?",
+      source: { kind: "agent", agentId: "alpha", sessionKey: PRETEND_CHAT },
+      pretend: true,
+      tags: [`project:${pretendProject.id}`],
+    });
+    const escapeReq = await askOperator({
+      question: "Pretend question with escaping replyTo?",
+      source: { kind: "agent", agentId: "alpha", sessionKey: PRETEND_CHAT },
+      replyTo: ALPHA_CHAT,
+      pretend: true,
+      tags: [`project:${pretendProject.id}`],
+    });
+    const unplacedFlowReq = await askOperator({
+      question: "Instance-wide flow question?",
+      source: { kind: "flow", runId: "r1", dispatchId: "d1", stepName: "s1", ownerAgentId: "alpha" },
+    });
+
+    const alphaApp = makeOwnAppClient(alphaProject.id);
+    const pretendApp = makeOwnAppClient(pretendProject.id);
+
+    const lookup: AppProjectLookup = {
+      ...appProjectLookup(),
+      isProject: (id) => id === alphaProject.id || id === betaProject.id || id === pretendProject.id,
+      isPretendProject: (id) => id === pretendProject.id,
+    };
+
+    // 1. Project A app reads Project A thread, gets not_found on Project B / pretend / unplaced flow
+    const alphaPin = appProjectScope("operator.inboxThread", { id: alphaReq.requestId }, alphaApp as never, lookup, {
+      project: alphaProject.id,
+    });
+    expect(alphaPin).toMatchObject({ ok: true, project: alphaProject.id });
+    const alphaThread = await callOperatorRpc(
+      "operator.inboxThread",
+      alphaPin.ok ? alphaPin.params! : { id: alphaReq.requestId },
+      alphaApp,
+    );
+    expect(alphaThread.ok).toBe(true);
+    expect(alphaThread.payload).toMatchObject({
+      id: alphaReq.requestId,
+      revision: 1,
+      messages: [],
+      replyTarget: { agentId: "alpha", agentName: "Alpha", live: true },
+    });
+
+    expect(await callOperatorRpc("operator.inboxThread", { id: betaReq.requestId }, alphaApp)).toMatchObject({
+      ok: false,
+      payload: { error: "not_found" },
+    });
+    expect(await callOperatorRpc("operator.inboxThread", { id: pretendReq.requestId }, alphaApp)).toMatchObject({
+      ok: false,
+      payload: { error: "not_found" },
+    });
+    expect(await callOperatorRpc("operator.inboxThread", { id: unplacedFlowReq.requestId }, alphaApp)).toMatchObject({
+      ok: false,
+      payload: { error: "not_found" },
+    });
+
+    // 2. Pretend app reads pretend thread, refused switching project, gets not_found on real & unplaced flow
+    const pretendPin = appProjectScope(
+      "operator.inboxThread",
+      { id: pretendReq.requestId },
+      pretendApp as never,
+      lookup,
+      { project: pretendProject.id },
+    );
+    expect(pretendPin).toMatchObject({ ok: true, project: pretendProject.id });
+    expect(
+      await callOperatorRpc("operator.inboxThread", pretendPin.ok ? pretendPin.params! : {}, pretendApp),
+    ).toMatchObject({ ok: true, payload: { id: pretendReq.requestId } });
+
+    const pretendSwitch = appProjectScope(
+      "operator.inboxThread",
+      { id: alphaReq.requestId, projectId: alphaProject.id },
+      pretendApp as never,
+      lookup,
+      { project: pretendProject.id },
+    );
+    expect(pretendSwitch).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
+    expect(await callOperatorRpc("operator.inboxThread", { id: alphaReq.requestId }, pretendApp)).toMatchObject({
+      ok: false,
+      payload: { error: "not_found" },
+    });
+    expect(await callOperatorRpc("operator.inboxThread", { id: unplacedFlowReq.requestId }, pretendApp)).toMatchObject({
+      ok: false,
+      payload: { error: "not_found" },
+    });
+
+    // 3. Pretend fence on operator.replyToRequest: allows pretend entry, refuses real entry & escaping replyTo
+    expect(
+      appProjectScope(
+        "operator.replyToRequest",
+        { requestId: pretendReq.requestId, message: "Pretend reply" },
+        pretendApp as never,
+        lookup,
+        { project: pretendProject.id },
+      ),
+    ).toMatchObject({ ok: true, project: pretendProject.id });
+
+    expect(
+      appProjectScope(
+        "operator.replyToRequest",
+        { requestId: alphaReq.requestId, message: "Real reply" },
+        pretendApp as never,
+        lookup,
+        { project: pretendProject.id },
+      ),
+    ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
+
+    expect(
+      appProjectScope(
+        "operator.replyToRequest",
+        { requestId: escapeReq.requestId, message: "Escape reply" },
+        pretendApp as never,
+        lookup,
+        { project: pretendProject.id },
+      ),
+    ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
+
+    // 4. App attachment from another project's workspace is refused even on its own entry
+    const crossAttach = await callOperatorRpc(
+      "operator.replyToRequest",
+      {
+        requestId: alphaReq.requestId,
+        message: "See file",
+        attachments: [{ workspaceId: "ws-beta", path: "secret.txt" }],
+      },
+      alphaApp,
+    );
+    expect(crossAttach).toMatchObject({ ok: false, payload: { error: "outside_project" } });
+
+    // Own project's workspace attachment succeeds
+    const ownAttach = await callOperatorRpc(
+      "operator.replyToRequest",
+      {
+        requestId: alphaReq.requestId,
+        message: "See file",
+        attachments: [{ workspaceId: "ws-alpha", path: "notes/spec.md" }],
+      },
+      alphaApp,
+    );
+    expect(ownAttach.ok).toBe(true);
+  });
+});
+
+describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC signing & fail-closed on revoked device", () => {
+  it("signs relative /__jobs__/workspace-file URLs for own project default & linked workspaces, refuses other projects, path escapes, revoked devices and non-operators", async () => {
+    const wsAlphaDir = join(tempDir, "ws-alpha");
+    const wsLinkedDir = join(tempDir, "ws-linked");
+    const wsBetaDir = join(tempDir, "ws-beta");
+    const outsideDir = join(tempDir, "outside-secret");
+    mkdirSync(join(wsAlphaDir, "images"), { recursive: true });
+    mkdirSync(join(wsLinkedDir, "audio"), { recursive: true });
+    mkdirSync(wsBetaDir, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(join(wsAlphaDir, "images", "shot.png"), "png-bytes");
+    writeFileSync(join(wsLinkedDir, "audio", "clip.mp3"), "mp3-bytes");
+    writeFileSync(join(wsBetaDir, "private.txt"), "beta-secret");
+    writeFileSync(join(outsideDir, "host-secret.txt"), "do-not-leak");
+    symlinkSync(join(outsideDir, "host-secret.txt"), join(wsAlphaDir, "images", "escape.txt"));
+
+    const alphaProject = createProject({ name: "Alpha" });
+    const betaProject = createProject({ name: "Beta" });
+    setProjectLink({ projectId: alphaProject.id, entityType: "workspace", entityId: "ws-alpha", access: "manage" });
+    setProjectDefaultWorkspace(alphaProject.id, "ws-alpha");
+    setProjectLink({ projectId: alphaProject.id, entityType: "workspace", entityId: "ws-linked", access: "use" });
+    setProjectLink({ projectId: betaProject.id, entityType: "workspace", entityId: "ws-beta", access: "manage" });
+    setProjectDefaultWorkspace(betaProject.id, "ws-beta");
+
+    const workspaces: Record<string, { id: string; localPath: string }> = {
+      "ws-alpha": { id: "ws-alpha", localPath: wsAlphaDir },
+      "ws-linked": { id: "ws-linked", localPath: wsLinkedDir },
+      "ws-beta": { id: "ws-beta", localPath: wsBetaDir },
+    };
+
+    const credStore = createAppCredentialStore();
+    const liveCred = credStore.mint({
+      ref: { source: "arc", name: "arc-live" },
+      title: "Live arc",
+      scopeProjectId: alphaProject.id,
+      scopes: ["operator.read", "operator.write"],
+      mintedByOwner: true,
+      mintedByDeviceId: LIVE_DEVICE_ID,
+    });
+    const revokedCred = credStore.mint({
+      ref: { source: "arc", name: "arc-live" },
+      title: "Live arc",
+      scopeProjectId: alphaProject.id,
+      scopes: ["operator.read", "operator.write"],
+      mintedByOwner: true,
+      mintedByDeviceId: REVOKED_DEVICE_ID,
+    });
+
+    const alphaApp = makeOwnAppClient(alphaProject.id, liveCred.credential);
+    const revokedDeviceApp = makeOwnAppClient(alphaProject.id, revokedCred.credential);
+    const endedCredApp = makeOwnAppClient(alphaProject.id, `appcred_${"z".repeat(32)}`);
+
+    const deps = {
+      appCredentials: () => credStore,
+      getWorkspace: async (id: string) => workspaces[id] ?? null,
+      getDeviceOperatorToken: async (deviceId: string) =>
+        deviceId === LIVE_DEVICE_ID ? { deviceId, token: LIVE_DEVICE_TOKEN } : null,
+      nowSeconds: () => 1_765_800_000,
+    };
+
+    // 1. Owner-minted app signs file in its project's default workspace -> valid relative URL with matching HMAC
+    const signedDefault = await signWorkspaceFileUrlForClient({
+      rawParams: { workspaceId: "ws-alpha", path: "images/shot.png", projectId: alphaProject.id },
+      client: alphaApp,
+      deps,
+    });
+    expect(signedDefault.ok).toBe(true);
+    if (!signedDefault.ok) {
+      return;
+    }
+    expect(signedDefault.url.startsWith("/__jobs__/workspace-file?")).toBe(true);
+    const query = new URLSearchParams(signedDefault.url.slice("/__jobs__/workspace-file?".length));
+    expect(query.get("workspaceId")).toBe("ws-alpha");
+    expect(query.get("path")).toBe("images/shot.png");
+    expect(query.get("deviceId")).toBe(LIVE_DEVICE_ID);
+    const expectedSig = createHmac("sha256", LIVE_DEVICE_TOKEN)
+      .update(
+        signedFileLinkMessage({
+          expires: Number(query.get("expires")),
+          workspaceId: "ws-alpha",
+          path: "images/shot.png",
+        }),
+      )
+      .digest("hex");
+    expect(query.get("sig")).toBe(expectedSig);
+
+    // 2. Owner-minted app signs file in an explicitly linked workspace of its project -> allowed
+    const signedLinked = await signWorkspaceFileUrlForClient({
+      rawParams: { workspaceId: "ws-linked", path: "audio/clip.mp3", projectId: alphaProject.id },
+      client: alphaApp,
+      deps,
+    });
+    expect(signedLinked.ok).toBe(true);
+
+    // 3. Direct operator connection with paired device -> allowed
+    const signedDirect = await signWorkspaceFileUrlForClient({
+      rawParams: { workspaceId: "ws-beta", path: "private.txt" },
+      client: WEB_UI_CLIENT,
+      deps,
+    });
+    expect(signedDirect.ok).toBe(true);
+
+    // 4. App trying to sign a file in another project's workspace -> refused (outside_project)
+    const crossProject = await signWorkspaceFileUrlForClient({
+      rawParams: { workspaceId: "ws-beta", path: "private.txt", projectId: alphaProject.id },
+      client: alphaApp,
+      deps,
+    });
+    expect(crossProject).toMatchObject({ ok: false, error: "outside_project" });
+
+    // 5. Pretend-project app cannot switch projectId via appProjectScope
+    const pretendApp = makeOwnAppClient(PRETEND_PROJECT, liveCred.credential);
+    const pretendLookup: AppProjectLookup = {
+      ...appProjectLookup(),
+      isProject: (id) => id === alphaProject.id || id === betaProject.id || id === PRETEND_PROJECT,
+      isPretendProject: (id) => id === PRETEND_PROJECT,
+    };
+    expect(
+      appProjectScope(
+        "workspace.files.signUrl",
+        { workspaceId: "ws-alpha", path: "images/shot.png", projectId: alphaProject.id },
+        pretendApp as never,
+        pretendLookup,
+        { project: PRETEND_PROJECT },
+      ),
+    ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
+
+    // 6. FAIL CLOSED on revoked minting device!
+    const revokedResult = await signWorkspaceFileUrlForClient({
+      rawParams: { workspaceId: "ws-alpha", path: "images/shot.png", projectId: alphaProject.id },
+      client: revokedDeviceApp,
+      deps,
+    });
+    expect(revokedResult).toMatchObject({ ok: false, error: "device_revoked" });
+
+    // 7. FAIL CLOSED on ended app credential!
+    const endedResult = await signWorkspaceFileUrlForClient({
+      rawParams: { workspaceId: "ws-alpha", path: "images/shot.png", projectId: alphaProject.id },
+      client: endedCredApp,
+      deps,
+    });
+    expect(endedResult).toMatchObject({ ok: false, error: "credential_ended" });
+
+    // 8. Path traversal, absolute paths, and symlink escape outside workspace root -> refused
+    for (const badPath of ["../outside-secret/host-secret.txt", "/etc/passwd", "images\\shot.png", "images/escape.txt"]) {
+      const badRes = await signWorkspaceFileUrlForClient({
+        rawParams: { workspaceId: "ws-alpha", path: badPath, projectId: alphaProject.id },
+        client: alphaApp,
+        deps,
+      });
+      expect(badRes, badPath).toMatchObject({ ok: false, error: "invalid_path" });
+    }
+
+    // 9. Non-operator / downloaded-app callers -> refused (operator_only)
+    for (const [label, client] of [
+      ["non-owner-app", NON_OWNER_APP_CLIENT],
+      ["downloaded-app", DOWNLOADED_APP_CLIENT],
+      ["agent-tool", AGENT_TOOL_CLIENT],
+      ["loopback-backend", LOOPBACK_BACKEND_CLIENT],
+      ["local-capability", LOCAL_CAPABILITY_CLIENT],
+      ["mcp-api-key", MCP_API_KEY_CLIENT],
+      ["platform-caller", PLATFORM_CALLER_CLIENT],
+      ["node-role", NODE_ROLE_CLIENT],
+      ["null-client", null],
+    ] as const) {
+      const res = await signWorkspaceFileUrlForClient({
+        rawParams: { workspaceId: "ws-alpha", path: "images/shot.png" },
+        client,
+        deps,
+      });
+      expect(res, `signUrl refused ${label}`).toMatchObject({ ok: false, error: "operator_only" });
+    }
+  });
+});

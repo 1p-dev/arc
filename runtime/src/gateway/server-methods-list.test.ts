@@ -356,12 +356,14 @@ const ADVERTISED = [
   "operator.getRequest",
   "operator.inboxList",
   "operator.inboxListAll",
+  "operator.inboxThread",
   "operator.listRequests",
   // Notices read or dismissed in the bell (#880).
   "operator.markNoticesRead",
   // The one-way notification a harness sends through `/mcp` (private-repo/1p/plans/easy-mcp/).
   "operator.notify",
   "operator.releaseAction",
+  "operator.replyToRequest",
   "operator.respondToRequest",
   "operator.setConfig",
   "operator.testChannel",
@@ -614,6 +616,7 @@ const ADVERTISED = [
   "workspace.files.move",
   "workspace.files.rename",
   "workspace.files.search",
+  "workspace.files.signUrl",
   "workspace.files.upload",
   "workspace.get",
   "workspace.getDefault",
