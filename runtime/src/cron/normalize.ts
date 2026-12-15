@@ -214,6 +214,14 @@ function coercePayload(payload: UnknownRecord, isPatch: boolean) {
       delete next.elevated;
     }
   }
+  if (typeof next.setBy === "string") {
+    const trimmed = next.setBy.trim().toLowerCase();
+    if (trimmed) {
+      next.setBy = trimmed;
+    } else {
+      delete next.setBy;
+    }
+  }
   return next;
 }
 

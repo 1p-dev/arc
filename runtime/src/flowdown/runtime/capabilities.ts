@@ -62,8 +62,7 @@ function computeWebhooksCapability(): FeatureStatus {
       reason:
         "PLAYER_ONE_PUBLIC_URL is not configured on this gateway. " +
         "Set it (or gateway.publicUrl in the config) to the gateway's externally-reachable base URL " +
-        "(e.g. https://your.host) so webhook URLs can be minted. " +
-        "See dev-skills/operations/SKILL.md → Public URL configuration.",
+        "(e.g. https://your.host) so webhook URLs can be minted.",
     };
   }
   // A public URL alone is not enough: with `hooks.enabled` off the runtime serves

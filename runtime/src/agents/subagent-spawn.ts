@@ -882,7 +882,7 @@ export async function spawnSubagentDirect(
     // Without this the strictness was unreachable from here. A job worker
     // spawned on an invented model was written unchecked, the refusal never
     // raised, the claim never rolled back, and the run fell down the chain onto
-    // whatever model the router had next -- on host.example.com that was a paid model at
+    // whatever model the router had next -- on a staging host that was a paid model at
     // $1.36 for one aborted worker (probe int-11, 2026-09-09). The teammate and
     // session-status paths passed this from the start; the spawn did not, and
     // `sessions_spawn` shares this function.
@@ -899,7 +899,7 @@ export async function spawnSubagentDirect(
     // Take the half-made row with us, exactly as the persist branch below
     // does: a refused pin is applied without its model, which left a row
     // carrying the spawn-depth, role and control-scope fields and nothing
-    // else, one per refusal for ever (probe int-11 on host.example.com, 2026-09-09).
+    // else, one per refusal for ever (probe int-11, 2026-09-09).
     //
     // Never when the key already had a row: that row is another session's,
     // and deleting it would stop that session's run and remove it.

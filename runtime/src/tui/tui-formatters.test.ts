@@ -227,7 +227,7 @@ describe("sanitizeRenderableText", () => {
 
   it("preserves long filesystem paths verbatim for copy safety", () => {
     const input =
-      "/Users/jasonshawn/PerfectXiao/a_very_long_directory_name_designed_specifically_to_test_the_line_wrapping_issue/file.txt";
+      "/Users/operator/PerfectXiao/a_very_long_directory_name_designed_specifically_to_test_the_line_wrapping_issue/file.txt";
     const sanitized = sanitizeRenderableText(input);
 
     expect(sanitized).toBe(input);

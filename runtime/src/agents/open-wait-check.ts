@@ -5,7 +5,7 @@ import type { PendingReason } from "./session-pending-work.js";
 
 /**
  * A wait nothing will wake, told when a run ends (arc-arc
- * arc-000000000000/plans/open-work-surfaces/plan.md, S2). Overnight on 1 Dec
+ * open-work-surfaces plan, S2). Overnight on 1 Dec
  * 2026 a coding harness wrote "waiting: standing by for mai's first aimed
  * report" and ended its turn; the report landed an hour later and nothing told
  * it, and a lead waited 45 minutes on a gate in the same way, until the

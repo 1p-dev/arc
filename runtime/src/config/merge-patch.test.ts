@@ -126,10 +126,10 @@ describe("applyMergePatch", () => {
     const base = {
       agents: {
         list: [
-          { id: "main", default: true, workspace: "/home/main" },
-          { id: "ota", workspace: "/home/ota" },
-          { id: "trading", workspace: "/home/trading" },
-          { id: "codex", workspace: "/home/codex" },
+          { id: "main", default: true, workspace: "/home/operator/main" },
+          { id: "ota", workspace: "/home/operator/ota" },
+          { id: "trading", workspace: "/home/operator/trading" },
+          { id: "codex", workspace: "/home/operator/codex" },
         ],
       },
     };
@@ -150,10 +150,10 @@ describe("applyMergePatch", () => {
     const main = merged.agents?.list?.find((entry) => entry.id === "main");
     expect(main?.model).toBe("claude-opus-4-20250918");
     expect(main?.default).toBe(true);
-    expect(main?.workspace).toBe("/home/main");
-    expect(merged.agents?.list?.find((entry) => entry.id === "ota")?.workspace).toBe("/home/ota");
-    expect(merged.agents?.list?.find((entry) => entry.id === "trading")?.workspace).toBe("/home/trading");
-    expect(merged.agents?.list?.find((entry) => entry.id === "codex")?.workspace).toBe("/home/codex");
+    expect(main?.workspace).toBe("/home/operator/main");
+    expect(merged.agents?.list?.find((entry) => entry.id === "ota")?.workspace).toBe("/home/operator/ota");
+    expect(merged.agents?.list?.find((entry) => entry.id === "trading")?.workspace).toBe("/home/operator/trading");
+    expect(merged.agents?.list?.find((entry) => entry.id === "codex")?.workspace).toBe("/home/operator/codex");
   });
 
   it("keeps existing id entries when patch mixes id and primitive entries", () => {

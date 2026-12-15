@@ -28,7 +28,7 @@ export const R4_AT = 0.9;
 
 /**
  * Reminder template for R2 (behaviour text held for operator word-for-word approval before merge; mirrors
- * `arc-000000000000/plans/coders-repo-memory/03-r2-nudge-text.md`).
+ * the coders-repo-memory nudge text spec).
  */
 export const R2_NUDGE_TEMPLATE =
   "You're working in <repo> but haven't searched its memory in this context. Search it first: context_search with repos: [\"<repo>\"].";
