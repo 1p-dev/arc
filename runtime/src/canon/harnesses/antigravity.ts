@@ -206,6 +206,34 @@ export const ANTIGRAVITY_HARNESS = {
   home: ".gemini/antigravity-cli",
   // Its account is the sign-in on the agent's computer, `google-antigravity:<nodeId>`, which holds no secret.
   login: { kind: "own-sign-in-on-machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER },
+  signInProbe: {
+    statusArgs: ["login", "--status"],
+    reauthArgs: ["login"],
+    stores: {
+      posix: [
+        {
+          storeId: "default",
+          storeKind: "default-posix",
+          isolated: true,
+          reauthAllowed: true,
+          label: "Isolated store",
+          env: {},
+        },
+      ],
+      // D-1215: Windows probes only the isolated file store (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`).
+      // Never probe or touch the shared desktop app store (even `agy login --status` may refresh/write it).
+      windows: [
+        {
+          storeId: "file",
+          storeKind: "isolated-file",
+          isolated: true,
+          reauthAllowed: true,
+          label: "Isolated store",
+          env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+        },
+      ],
+    },
+  },
   // No provider: its models are the ones its own sign-in serves, listed by its session.
   routingProfile: "antigravity",
   models: {
@@ -237,6 +265,14 @@ export const ANTIGRAVITY_HARNESS = {
   reach: {},
   runsOn: ["linux", "macos", "windows"],
   mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, attachesAtOpen: true, quirks: [] },
+  // Read-only quota check (agy 1.5.30+, no model call): runs strictly on the sign-in's own computer over Sidekick,
+  // minutes apart or on demand (never per turn). On Windows, AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 reads the file token
+  // store instead of Credential Manager.
+  usage: {
+    args: ["usage", "--json"],
+    windowsEnv: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+    minVersion: "1.5.30",
+  },
   reporting: {
     maker: "Google",
     // Always off: `--disable-telemetry` is in its launch command, whatever the setting says.

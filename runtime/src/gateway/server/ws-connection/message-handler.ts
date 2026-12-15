@@ -51,6 +51,7 @@ import { signInPlatformTokenUser } from "../../connection-user.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
 import { revokeAuthSessionForRemovedDevice, revokeCompanionKeysForRemovedDevice } from "../../device-companion-keys.js";
 import { normalizeDeviceHardware, normalizeDeviceMachineId } from "../../device-metadata-normalization.js";
+import { notifyMachineQuotaNodeConnected } from "../../harness-pool/machine-quota.js";
 import {
   authenticateLocalRuntimeGatewayCapability,
   type LocalRuntimeGatewayCapabilityMetadata,
@@ -1671,6 +1672,7 @@ export function attachGatewayWsMessageHandler(params: {
               mode: sidekickMode,
               computer: sidekickComputerName(nodeSession),
             });
+            notifyMachineQuotaNodeConnected(nodeSession.nodeId);
           }
           const instanceIdRaw = connectParams.client.instanceId;
           const instanceId = typeof instanceIdRaw === "string" ? instanceIdRaw.trim() : "";
