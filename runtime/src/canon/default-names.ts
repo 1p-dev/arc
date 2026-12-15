@@ -13,9 +13,9 @@
  * has is kept, "Player One" on an older install's main agent included.
  *
  * The copies that cannot import this module are pinned by
- * `default-names.test.ts`: the seed config (`ops/deploy/1p.json`), the main
+ * `default-names.test.ts`: the seed config (`deploy/1p.json`), the main
  * agent's built-in profile and the first-run playbook
- * (`ops/deploy/templates/BOOTSTRAP.md`).
+ * (`deploy/templates/BOOTSTRAP.md`).
  */
 
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";

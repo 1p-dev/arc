@@ -516,7 +516,7 @@ export async function ensureAgentWorkspace(params: {
     if (hasUserContent) {
       markState({ setupCompletedAt: nowIso() });
     } else {
-      // BOOTSTRAP.md is generated from ops/deploy/templates at build (and seeded by
+      // BOOTSTRAP.md is generated from deploy/templates at build (and seeded by
       // docker-setup on the container). If the packaged template is absent --
       // e.g. a source/dev build that never ran the generate step -- skip seeding
       // it rather than crash; the onboarding gate still shows, there's just no

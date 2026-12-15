@@ -27,7 +27,7 @@ function isTruthy(value: string | undefined): boolean {
  * included, which is what a full backup restore must not do: its boot step
  * replaces database files and the live config before any store opens. In a
  * tenant container `PLAYER_ONE_NO_RESPAWN=1` makes every restart in-process, and
- * `ops/deploy/start.sh` does not relaunch Node, so the only fresh process
+ * `deploy/start.sh` does not relaunch Node, so the only fresh process
  * there is the one a container restart brings. One box per process.
  */
 interface FreshProcessSlot {

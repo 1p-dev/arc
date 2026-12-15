@@ -2,7 +2,7 @@
 
 export { resolveOAuthDir, resolveStateDir, STATE_DIR } from "../config/paths.js";
 // The config filename, for the one caller that has to name the config before
-// any runtime exists: the container pre-flight (ops/deploy/docker-setup.mjs)
+// any runtime exists: the container pre-flight (deploy/docker-setup.mjs)
 // seeds a config before start.sh launches the runtime. It asks the canon
 // through this seam rather than carrying a second copy (AGENTS.md, one owner
 // per fact); the image resolves the seam to the built dist through

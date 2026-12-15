@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const read = (rel: string): string => readFileSync(path.join(repoRoot, rel), "utf8");
 
-describe("top-level self-host deploy directory (T-31f364023e09)", () => {
+describe("top-level self-host deploy directory", () => {
   it("ships the five-step self-host artefacts at top-level deploy/", () => {
     for (const rel of [
       "deploy/README.md",

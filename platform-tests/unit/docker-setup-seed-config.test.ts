@@ -5,14 +5,14 @@ import { describe, expect, it } from "vitest";
 /**
  * What the container seed IS, and what its basename is worth.
  *
- * `ops/deploy/docker-setup.mjs` copies `SEED_CONFIG` into `CONFIG_FILE` on
+ * `deploy/docker-setup.mjs` copies `SEED_CONFIG` into `CONFIG_FILE` on
  * a tenant's first boot. The two names are independent facts:
  *
  *   - the DESTINATION's name is the canon's. `resolveContainerConfigFile()`
  *     reads `PLAYER_ONE_CONFIG_FILENAME` through the state-paths seam
  *     (pinned next door in `docker-setup-config-name.test.ts`).
  *   - the SOURCE's name is only the name of a file inside the image, and the
- *     image copies the DIRECTORY (`COPY ops/deploy /app/deploy`), so nothing
+ *     image copies the DIRECTORY (`COPY deploy /app/deploy`), so nothing
  *     between the repository and the running container spells the basename.
  *
  * These pins hold the two halves of it: the constant and the shipped file
@@ -53,7 +53,7 @@ describe("the container seed config", () => {
     expect(() => JSON.parse(read(shipped))).not.toThrow();
     // The control: the check above can fail. A basename the seed does NOT use
     // is absent, so "the file is there" is a fact about this seed rather than
-    // about `ops/deploy` answering yes to everything.
+    // about `deploy` answering yes to everything.
     expect(existsSync(path.join(repoRoot, "deploy/not-the-seed.json"))).toBe(false);
   });
 

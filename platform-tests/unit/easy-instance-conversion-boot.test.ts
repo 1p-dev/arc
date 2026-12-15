@@ -9,7 +9,7 @@ import { createDockerSetupShim, dockerSetupTsxBin } from "../helpers/docker-setu
 /**
  * easy-instance-conversion: the container pre-flight's one call into the
  * one-time Easy instance conversion (runtime/src/conversions/README.md),
- * driven through the real `ops/deploy/docker-setup.mjs`.
+ * driven through the real `deploy/docker-setup.mjs`.
  *
  * The script reaches the conversion by the package export
  * `player-one/conversions/easy-instance`, the way the image does. These pin
