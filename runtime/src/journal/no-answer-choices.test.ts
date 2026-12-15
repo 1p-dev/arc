@@ -126,7 +126,7 @@ describe("journal.db and answer choices", () => {
       expect(versionOf(db)).toBe(JOURNAL_DB_SCHEMA_VERSION);
       expect(columnsOf(db)).toContain("choices");
       const deps = depsOver(db);
-      const raw = { ...WRITE, headline: "Waits on review: merge #178" };
+      const raw = { ...WRITE, headline: "Waits on review: merge the fix" };
       const written = await appendJournalEntry({ sessionKey: ARC.worker1.sessionKey, raw, idemKey: null }, deps);
       expect(written.ok).toBe(true);
       // A value an old build left in the column is never read back.
@@ -134,7 +134,7 @@ describe("journal.db and answer choices", () => {
       const read = queryJournal({ readerSessionKey: null, raw: { history: true }, maxBytes: 1_000_000 }, deps);
       expect(read.ok).toBe(true);
       const [entry] = read.ok ? read.page.entries : [];
-      expect(entry).toMatchObject({ note: "Ready to merge", headline: "Waits on review: merge #178" });
+      expect(entry).toMatchObject({ note: "Ready to merge", headline: "Waits on review: merge the fix" });
       expect(entry).not.toHaveProperty("choices");
       expect(columnsOf(db)).toContain("choices");
     } finally {

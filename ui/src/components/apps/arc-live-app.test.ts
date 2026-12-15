@@ -163,8 +163,8 @@ function fakeGateway(
       return { ok: true, payload: { ok: true, rootKey: KEYED, divisions: [], sessions: [top] } };
     }
     if (method === "arc.tree" && params.sessionKey === OPS_ARC) {
-      const top = { ...TREE.sessions[0], key: OPS_ARC, agentId: "main", title: null, label: "arc-000000000000:lead", description: null, firstLine: null, divisionId: "arc-000000000000", divisionName: "Operations" };
-      const divisions = [{ id: "arc-000000000000", name: "Operations", leadKey: OPS_ARC, managerKeys: [OPS_ARC], counts: {} }];
+      const top = { ...TREE.sessions[0], key: OPS_ARC, agentId: "main", title: null, label: "ops-abcdef012345:lead", description: null, firstLine: null, divisionId: "ops-abcdef012345", divisionName: "Operations" };
+      const divisions = [{ id: "ops-abcdef012345", name: "Operations", leadKey: OPS_ARC, managerKeys: [OPS_ARC], counts: {} }];
       return { ok: true, payload: { ok: true, rootKey: OPS_ARC, divisions, sessions: [top] } };
     }
     if (method === "arc.tree" && params.sessionKey === QUIET) {
@@ -559,7 +559,7 @@ describe("the live arc app", () => {
     const gw = start("");
     await settle();
     const select = document.getElementById("arc-select") as HTMLSelectElement;
-    // Live on host.example.com, 22 Nov 2026: a Claude Code session main started wrote nothing to the journal itself, so its tree
+    // Live on a dev instance, 22 Nov 2026: a Claude Code session main started wrote nothing to the journal itself, so its tree
     // was never offered. The runtime's own rows count.
     expect(gw.request).toHaveBeenCalledWith("journal.query", { limit: 100, runtime: true });
     expect([...select.options].map((option) => [option.value, option.textContent])).toEqual([
@@ -1251,7 +1251,7 @@ describe("Blocked and on hold, and Recently done", () => {
   // Frank, 25 Nov 2026 15:28: no raw ids. A row whose words carry one goes by its chat's name, said once.
   it("titles a finished task whose note carries a commit by its chat's name, and does not say the name twice", async () => {
     const gw = fakeGateway({ waiting: [] });
-    gw.journal.unshift(entry(17, 0.5, WORKER, "completed", "#254 green at edfaa939b3 (runner-host).", { taskId: "ci" }));
+    gw.journal.unshift(entry(17, 0.5, WORKER, "completed", "#254 green at edfaa939b3 (runner-3).", { taskId: "ci" }));
     start(`?chat=${encodeURIComponent(LEAD)}`, gw);
     await settle();
     // The whole note is one step away, in the row's detail.

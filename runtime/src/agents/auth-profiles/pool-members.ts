@@ -1,14 +1,17 @@
 /**
- * The accounts that belong in account pools (D-1207): the Accounts page's own rows (`checkOnboardStatus`), stored and
- * config-defined alike, machine sign-ins included, without the ones the platform or a router owns. Env keys are left
- * out: they are a payer fallback (`isHardPoolFenceId`), not accounts anyone adds to a pool.
+ * The accounts that belong in account pools (D-1207, T-1214): the Accounts page's own rows (`checkOnboardStatus`),
+ * stored and config-defined alike, without machine sign-ins (which belong to their machine, never a pool), managed
+ * infrastructure or router connections. Env keys are left out: they are a payer fallback (`isHardPoolFenceId`), not
+ * accounts anyone adds to a pool.
  */
 
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import {
+  cleanupMachineSignInsFromPoolsOnce,
   reconcilePoolMembership,
+  type MachineSignInPoolCleanupResult,
   type PoolMemberCandidate,
   type PoolMembershipReconcileResult,
 } from "../routing/pool-membership.js";
@@ -20,8 +23,9 @@ import type { AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
 
 /**
- * Whether a stored or config-defined account may sit in a pool. Managed infrastructure (`player-one-voice:platform`)
- * and a router's connection (`cliproxy:default`, which its copies name in `via.connectionProfileId`) never do.
+ * Whether a stored or config-defined account may sit in a pool. Machine sign-ins (`type: "machine"`), managed
+ * infrastructure (`player-one-voice:platform`) and a router's connection (`cliproxy:default`, which its copies name in
+ * `via.connectionProfileId`) never do.
  */
 export function isPoolMembershipCandidate(store: AuthProfileStore, profileId: string): boolean {
   const cred = store.profiles?.[profileId];
@@ -29,10 +33,21 @@ export function isPoolMembershipCandidate(store: AuthProfileStore, profileId: st
     // Config-defined (`<provider>:config`): an operator's own entry.
     return true;
   }
-  if (isManagedInfrastructureCredential(cred)) {
+  if (cred.type === "machine" || isManagedInfrastructureCredential(cred)) {
     return false;
   }
   return !isRouterConnectionAccount(store, profileId);
+}
+
+/** Stored `type: "machine"` profile IDs in `store`: they belong to their machine, not to any account pool. */
+export function listMachineSignInProfileIds(store: AuthProfileStore): string[] {
+  const ids: string[] = [];
+  for (const [id, cred] of Object.entries(store.profiles ?? {})) {
+    if (cred?.type === "machine") {
+      ids.push(id);
+    }
+  }
+  return ids;
 }
 
 /** Every account that belongs in some pool, from the same rows the Accounts page lists. */
@@ -56,10 +71,23 @@ export function listPoolMemberCandidates(params?: {
     }
     seen.add(row.id);
     const cred = store.profiles?.[row.id];
+    const isVirtual = Boolean(cred && isVirtualAccountCredential(cred));
+    const routerConnProvider =
+      isVirtual && cred && isVirtualAccountCredential(cred)
+        ? (store.profiles?.[cred.via.connectionProfileId]?.provider ??
+          cred.via.connectionProfileId.split(":")[0] ??
+          cred.via.adapter)
+        : undefined;
     out.push({
       id: row.id,
       provider: normalizeProviderIdForAuth(row.provider),
-      ...(cred && isVirtualAccountCredential(cred) ? { routerCopy: true } : {}),
+      ...(isVirtual && cred && isVirtualAccountCredential(cred)
+        ? {
+            routerCopy: true,
+            routerAdapter: cred.via.adapter,
+            ...(routerConnProvider ? { routerConnectionProvider: routerConnProvider } : {}),
+          }
+        : {}),
       ...(cred && isPlatformOwnedProfile(row.id, cred) ? { platformOwned: true } : {}),
     });
   }
@@ -69,13 +97,36 @@ export function listPoolMemberCandidates(params?: {
 const log = createSubsystemLogger("account-pools");
 
 /**
+ * One-time idempotent clean-up (T-1214): remove existing `type: "machine"` sign-ins from every account pool without
+ * disconnecting them.
+ */
+export function cleanupMachineSignInsFromAccountPools(params?: {
+  store?: AuthProfileStore;
+  now?: number;
+}): MachineSignInPoolCleanupResult {
+  const store = params?.store ?? ensureAuthProfileStore();
+  const result = cleanupMachineSignInsFromPoolsOnce({
+    machineProfileIds: listMachineSignInProfileIds(store),
+    ...(params?.now !== undefined ? { now: params.now } : {}),
+  });
+  if (result.removed.length > 0) {
+    log.info(
+      `[account-pools] removed machine sign-ins count=${result.removed.length} ${result.removed.map((r) => `${r.id}@${r.poolId}`).join(",")}`,
+    );
+  }
+  return result;
+}
+
+/**
  * Place every account that sits in no pool (the one-time seed on its first run): see `routing/pool-membership.ts`.
  * Never throws; a failure is logged and the accounts stay where they are (an account in no pool is not routable, so
  * this fails closed).
  */
 export function reconcileAccountPoolMembership(params?: { stateDir?: string }): PoolMembershipReconcileResult {
   try {
-    const result = reconcilePoolMembership({ candidates: listPoolMemberCandidates(params) });
+    const store = ensureAuthProfileStore();
+    cleanupMachineSignInsFromAccountPools({ store });
+    const result = reconcilePoolMembership({ candidates: listPoolMemberCandidates({ ...params, store }) });
     if (result.seeded || result.placed.length > 0) {
       log.info(
         `[account-pools] ${result.seeded ? "seed" : "placed"} added=${result.placed.length}` +

@@ -73,6 +73,8 @@ describe("an operator request an app answers or cancels", () => {
     expect(registry.cancel).toHaveBeenCalledWith({
       requestId: "r-2",
       reason: "cancelled by the operator from the Live arc app",
+      via: "arc-app",
+      from: { senderId: "app:arc:arc-live", displayName: "Live arc" },
     });
   });
 

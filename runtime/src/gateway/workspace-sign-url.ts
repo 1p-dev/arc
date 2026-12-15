@@ -236,7 +236,7 @@ export async function signWorkspaceFileUrlForClient(params: {
     }
     const readReq = deps?.getOperatorRequest ?? getOperatorRequest;
     const req = readReq(requestId);
-    if (!req || req.pretend === true) {
+    if (!req || req.pretend === true || req.heldUntil) {
       return { ok: false, error: "not_found", message: "Inbox entry not found." };
     }
     projectId = resolveRequestProjectId(req);

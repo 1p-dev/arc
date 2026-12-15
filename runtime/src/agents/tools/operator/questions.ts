@@ -40,6 +40,7 @@ import {
   updateOwnQuestion,
   withdrawOwnQuestion,
   WITHDRAW_REASONS,
+  type HeldAnswerOwnerContext,
   type OwnQuestionFailure,
 } from "../../../channels/operator/own-questions.js";
 import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS } from "../../../channels/operator/question.js";
@@ -153,6 +154,11 @@ const QuestionsInput = {
       type: "number",
       description: "How long the question stays open. Default 1440 (24 hours).",
     },
+    hold: {
+      type: "boolean",
+      description:
+        "For ask: set true when asking live in this chat. Stores the entry hidden from the inbox with no notification until settled here with answered_here or released after the hold timeout or session end.",
+    },
     remindAfterMinutes: {
       type: "number",
       description: `For remind: the new wait before the next step in a one-after-another mode. Default ${QUIET_ASK_DEFAULT_REMIND_MS / MINUTE_MS}, at least ${QUIET_ASK_MIN_REMIND_MS / MINUTE_MS}, never past half the time left.`,
@@ -190,6 +196,7 @@ type Input = {
   people?: unknown;
   tags?: unknown;
   expiresInMinutes?: unknown;
+  hold?: unknown;
   remindAfterMinutes?: unknown;
   outcome?: unknown;
   answer?: unknown;
@@ -238,6 +245,7 @@ const MESSAGES: Record<string, string> = {
   inline_html_not_allowed: "body must be a chat message ({ markdown?, uiIds? }), never inline HTML.",
   invalid_option_effect: "option effect must be a one-line string.",
   option_effect_too_long: "option effect is too long.",
+  owner_only: "Only the operator's own reply in this chat can settle a held question.",
 };
 
 export function createQuestionsTool(
@@ -245,12 +253,13 @@ export function createQuestionsTool(
   sessionKey?: string,
   caller?: WorkspaceCallerContext,
   checkWorkspaceLink?: WorkspaceLinkAccessChecker,
+  ownerContext?: HeldAnswerOwnerContext,
 ) {
   return {
     name: "questions",
     label: "Questions",
     description:
-      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body ({ markdown?, uiIds? }, cards, html/mockup workspacePath, url, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, options ({ label, effect?, icon?, colour? }; icons from Lucide e.g. rocket, check, eye-off, trash-2; colour sparingly from neutral/brand/success/warning/danger/info) and free tags; outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info, urgency low by default). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (alias path). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
+      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body ({ markdown?, uiIds? }, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, options ({ label, effect?, icon?, colour? } — icons from Lucide e.g. rocket, check, eye-off, trash-2; colour sparingly from neutral/brand/success/warning/danger/info), free tags, and hold: true when asked live in chat (kept hidden from the inbox and notifications until settled with answered_here or released on timeout/session end); outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info, urgency low by default). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (for held entries, requires the operator's own turn in this chat). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
     parameters: QuestionsInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as Input;
@@ -264,7 +273,7 @@ export function createQuestionsTool(
       }
       const resolvedAgent = agentId ?? "unknown";
       const workspaceCaller: WorkspaceCallerContext = caller ?? { agentId: resolvedAgent, sessionKey: callerSession };
-      return await run(action, input, resolvedAgent, callerSession, workspaceCaller, checkWorkspaceLink);
+      return await run(action, input, resolvedAgent, callerSession, workspaceCaller, checkWorkspaceLink, ownerContext);
     },
   };
 }
@@ -276,6 +285,7 @@ async function run(
   sessionKey: string,
   caller: WorkspaceCallerContext,
   checkWorkspaceLink?: WorkspaceLinkAccessChecker,
+  ownerContext?: HeldAnswerOwnerContext,
 ) {
   const requestId = text(input.requestId);
   switch (action) {
@@ -292,11 +302,14 @@ async function run(
             requestId: asked.requestId,
             urgency: asked.urgency,
             ...(asked.reason ? { reason: asked.reason } : {}),
+            ...(asked.heldUntil ? { held: true, heldUntil: asked.heldUntil } : {}),
             reachedChannels: asked.notifiedChannels.filter((channel) => channel !== "in-app"),
             ...(asked.failedChannels.length > 0 ? { failedChannels: asked.failedChannels } : {}),
             ...(asked.remindAt ? { remindAt: asked.remindAt } : {}),
             ...(asked.warnings?.length ? { warnings: asked.warnings } : {}),
-            hint: "Do not wait or ask again: the answer arrives in this chat when the operator gives it.",
+            hint: asked.heldUntil
+              ? "Held hidden from the inbox while waiting in this chat. Settle with answered_here when the operator replies here; otherwise it releases into the inbox automatically."
+              : "Do not wait or ask again: the answer arrives in this chat when the operator gives it.",
           })
         : failure(asked);
     }
@@ -404,7 +417,12 @@ async function run(
       return result.ok ? ok({ requestId, status: "withdrawn" }) : failure(result);
     }
     case "answered_here": {
-      const result = await answerOwnQuestionHere({ requestId, sessionKey, answer: text(input.answer) });
+      const result = await answerOwnQuestionHere({
+        requestId,
+        sessionKey,
+        answer: text(input.answer),
+        ownerContext,
+      });
       return result.ok ? ok({ requestId, status: "answered", answer: result.answer }) : failure(result);
     }
     case "remind": {
@@ -437,6 +455,7 @@ function askFields(input: Input) {
     ...entryInputFields(input),
     ...optional("expiresInMs", minutes(input.expiresInMinutes)),
     ...optional("remindAfterMs", minutes(input.remindAfterMinutes)),
+    ...(input.hold === true ? { hold: true } : {}),
   };
 }
 
@@ -460,6 +479,7 @@ function summary(request: OperatorRequest) {
     ...(request.optionEffects ? { optionEffects: request.optionEffects } : {}),
     ...(freeTags.length > 0 ? { tags: freeTags } : {}),
     sentToChannels: questionReachedAChannel(request),
+    ...(request.heldUntil ? { held: true, heldUntil: request.heldUntil } : {}),
     ...(waitingForReminder ? { remindAt: request.remindAt } : {}),
     ...(request.deadline ? { expiresAt: request.deadline } : {}),
     askedAt: request.createdAt,

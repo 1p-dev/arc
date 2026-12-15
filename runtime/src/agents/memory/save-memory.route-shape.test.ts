@@ -122,7 +122,7 @@ describe("save_memory({}) gives each writable space its ref, description and how
     expect(text).toContain(`\`ops\` arc://arc.example.com/${ops} (system: instance)`);
     expect(text).toContain("Pricing decisions and seat plans.");
     expect(text).toMatch(
-      /Save: a dated note with workspace_write_file\(\{"workspaceId":"[^"]+".*"path":"[^"]*inbox\/YYYY-MM-DD-short-slug\.md"\}\)\./,
+      /Save: a dated note with workspace_write_file\(\{"memorySpace":"[^"]+","path":"[^"]*inbox\/YYYY-MM-DD-short-slug\.md"\}\)\./,
     );
     // Only the space whose WRITE.md has rules of its own sends the agent to its guide.
     const pricingBlock = text.slice(

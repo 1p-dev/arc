@@ -27,6 +27,14 @@ export const ChannelsSchema = z
         groupPolicy: GroupPolicySchema.optional(),
         sentry: ChannelSentryVisibilitySchema,
         heartbeat: ChannelSentryVisibilitySchema,
+        triggerRateLimit: z
+          .object({
+            maxPerConversation: z.number().int().positive().optional(),
+            maxPerSubscription: z.number().int().positive().optional(),
+            windowMs: z.number().int().positive().optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict()
       .optional(),

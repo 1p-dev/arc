@@ -243,6 +243,7 @@ export async function handleToolsInvokeHttpRequest(
     // Gateway token or password auth belongs to the operator's own setup (Design Gate item 6).
     ...(ownerAuthorized ? { ownerAuthorized: true } : {}),
     ...(apiTurnOrigin ? { turnOrigin: apiTurnOrigin } : {}),
+    ...(isSoftwareCaller ? { strictSchemaValidation: true } : {}),
   });
   if (!outcome.ok) {
     sendJson(res, outcome.status, { ok: false, error: outcome.error });

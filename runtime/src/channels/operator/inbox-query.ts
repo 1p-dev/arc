@@ -215,13 +215,13 @@ function viewScopePredicate(
   }
   if (view === "needs-you" || view === "org-popup") {
     return {
-      sql: `${statusCol} = 'pending' AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?) AND COALESCE(${alias}.expectsReply, 1) = 1 AND ${alias}.action IS NULL${own}`,
+      sql: `${statusCol} = 'pending' AND ${alias}.heldUntil IS NULL AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?) AND COALESCE(${alias}.expectsReply, 1) = 1 AND ${alias}.action IS NULL${own}`,
       params: [nowIso],
     };
   }
   // alerts-waiting
   return {
-    sql: `${statusCol} = 'pending' AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?)${own}`,
+    sql: `${statusCol} = 'pending' AND ${alias}.heldUntil IS NULL AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?)${own}`,
     params: [nowIso],
   };
 }
@@ -276,7 +276,8 @@ export function buildInboxViewQuery(
       return {
         sql: `SELECT * FROM operator_requests
           WHERE ((+operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
-                 OR +operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
+                 OR +operator_requests.noticeUnread = 1)
+            AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
           ORDER BY operator_requests.${orderCol} DESC, operator_requests.id DESC
           LIMIT ?`,
         params: [nowIso, ...recipientFilter.params, ...before.params, ...tagFilter.params, fetchLimit],
@@ -289,10 +290,12 @@ export function buildInboxViewQuery(
       sql: `SELECT * FROM (
         SELECT * FROM operator_requests
         WHERE operator_requests.status = 'pending'
+          AND operator_requests.heldUntil IS NULL
           AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?)${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
         UNION
         SELECT * FROM operator_requests
-        WHERE operator_requests.noticeUnread = 1${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
+        WHERE operator_requests.noticeUnread = 1
+          AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
       ) ORDER BY ${orderCol} DESC, id DESC LIMIT ?`,
       params: [
         nowIso,
@@ -352,7 +355,8 @@ export function buildInboxFacetCountQuery(params: {
         sql: `WITH view_ids AS (
           SELECT id FROM operator_requests
           WHERE ((+operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
-                 OR +operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${projectFilter.clause}
+                 OR +operator_requests.noticeUnread = 1)
+            AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${projectFilter.clause}
         )
         SELECT t.tag AS tag, COUNT(*) AS cnt
         FROM view_ids b
@@ -365,10 +369,10 @@ export function buildInboxFacetCountQuery(params: {
     return {
       sql: `WITH bell_ids AS (
         SELECT id FROM operator_requests
-        WHERE status = 'pending' AND (deadline IS NULL OR deadline > ?)${own}${recipientFilter.clause}
+        WHERE status = 'pending' AND heldUntil IS NULL AND (deadline IS NULL OR deadline > ?)${own}${recipientFilter.clause}
         UNION
         SELECT id FROM operator_requests
-        WHERE noticeUnread = 1${own}${recipientFilter.clause}
+        WHERE noticeUnread = 1 AND heldUntil IS NULL${own}${recipientFilter.clause}
       )
       SELECT t.tag AS tag, COUNT(*) AS cnt
       FROM bell_ids b
@@ -419,17 +423,18 @@ function buildInboxTotalCountQuery(params: {
       return {
         sql: `SELECT COUNT(*) AS cnt FROM operator_requests
           WHERE ((+operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
-                 OR +operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${projectFilter.clause}`,
+                 OR +operator_requests.noticeUnread = 1)
+            AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${projectFilter.clause}`,
         params: [nowIso, ...recipientFilter.params, ...projectFilter.params],
       };
     }
     return {
       sql: `SELECT COUNT(*) AS cnt FROM (
         SELECT id FROM operator_requests
-        WHERE status = 'pending' AND (deadline IS NULL OR deadline > ?)${own}${recipientFilter.clause}
+        WHERE status = 'pending' AND heldUntil IS NULL AND (deadline IS NULL OR deadline > ?)${own}${recipientFilter.clause}
         UNION
         SELECT id FROM operator_requests
-        WHERE noticeUnread = 1${own}${recipientFilter.clause}
+        WHERE noticeUnread = 1 AND heldUntil IS NULL${own}${recipientFilter.clause}
       )`,
       params: [nowIso, ...recipientFilter.params, ...recipientFilter.params],
     };
@@ -471,14 +476,17 @@ export function buildInboxUnreadCountQuery(params: {
   if (params.view === "bell" || params.view === "waiting") {
     return {
       sql: `SELECT COUNT(*) AS cnt FROM operator_requests
-        WHERE operator_requests.noticeUnread = 1${own}${recipientFilter.clause}${projectFilter.clause}`,
+        WHERE operator_requests.noticeUnread = 1
+          AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${projectFilter.clause}`,
       params: [...recipientFilter.params, ...projectFilter.params],
     };
   }
   const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso, hasProject);
   return {
     sql: `SELECT COUNT(*) AS cnt FROM operator_requests
-      WHERE operator_requests.noticeUnread = 1 AND ${scope.sql}${recipientFilter.clause}${projectFilter.clause}`,
+      WHERE operator_requests.noticeUnread = 1
+        AND operator_requests.heldUntil IS NULL
+        AND ${scope.sql}${recipientFilter.clause}${projectFilter.clause}`,
     params: [...scope.params, ...recipientFilter.params, ...projectFilter.params],
   };
 }

@@ -154,10 +154,10 @@ export async function memorySystemPendingWork(
   options: PendingWorkOptions = {},
 ): Promise<PendingWork> {
   const { signal, admittedPendingKeys = [] } = options;
-  await readMemorySystemSleepContractAsync(row.system_root, "READ.md");
-  const writeContract = await readMemorySystemSleepContractAsync(row.system_root, "WRITE.md");
+  await readMemorySystemSleepContractAsync(row.system_root, "READ.md", row.workspace_path);
+  const writeContract = await readMemorySystemSleepContractAsync(row.system_root, "WRITE.md", row.workspace_path);
   const cleanupDue = writeContractRequiresEngramCleanup(writeContract);
-  const settings = await readSettingsForSleepAsync(row.system_root);
+  const settings = await readSettingsForSleepAsync(row.system_root, row.workspace_path);
   const inbox = memorySystemInboxPath(row);
   const inboxEntries = await pendingInboxEntries(row, excludedRoots, admittedPendingKeys, signal);
   const inboxFiles = inboxEntries.length;
@@ -203,6 +203,7 @@ export async function memorySystemPendingWork(
       // matches the keys byte for byte, so a resolving or case-folding helper does not apply.
       admittedEntries(admittedPendingKeys, zoneKeyPrefix(zonePath)).filter((file) => file.startsWith(`${zonePath}/`)),
       admittedPendingKeys.length === 0 ? policyFingerprint : undefined,
+      row.workspace_path,
     );
     if (newFiles.length > 0) {
       organizeOnce.push({ zone: zonePath, newFiles });

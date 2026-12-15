@@ -1,6 +1,10 @@
 import { appAnswerer } from "../../apps/permissions/index.js";
 import { isPretendProject } from "../../arc-live/pretend.js";
 import { computeOperatorConversationState } from "../../channels/operator/conversation-state.js";
+import {
+  normalizeStoredInboxHoldSettings,
+  validateInboxHoldSettingsUpdate,
+} from "../../channels/operator/held-questions.js";
 import type { InboxConversationState, InboxEntryOption } from "../../channels/operator/inbox-conversation-contract.js";
 import {
   classifyInboxItem,
@@ -374,6 +378,9 @@ async function handleInboxThread(params: {
     const result = await getOperatorInboxThread(id);
     if (!result.ok) {
       return respond(false, { error: result.error });
+    }
+    if (result.request.heldUntil) {
+      return respond(false, { error: "not_found" });
     }
     const decorated = forTheInbox(result.request);
     const taggedProjectId = result.request.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
@@ -1082,10 +1089,13 @@ export const operatorHandlers: GatewayRequestHandlers = {
   "operator.getConfig": async ({ respond }) => {
     try {
       const parsed = readOperatorChannelConfig();
+      const hold = normalizeStoredInboxHoldSettings(parsed);
       const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
       respond(true, {
         channels: normaliseChannelTargets(parsed.channels),
         routing: parsed.routing ?? {},
+        inboxHoldMinutes: hold.inboxHoldMinutes,
+        inboxHoldMaxMinutes: hold.inboxHoldMaxMinutes,
         ...(unverifiedChannels.length > 0 ? { unverifiedChannels } : {}),
       });
     } catch (e: any) {
@@ -1098,10 +1108,23 @@ export const operatorHandlers: GatewayRequestHandlers = {
   //   - a single target object (legacy shortcut; wrapped to a one-element array)
   //   - `null` to disable the channel entirely
   // Routing is merged per urgency tier.
+  // Hold timings (`inboxHoldMinutes`, `inboxHoldMaxMinutes`) are validated and
+  // merged against existing values when omitted.
   "operator.setConfig": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     try {
       const existing = readOperatorChannelConfig();
+      const existingHold = normalizeStoredInboxHoldSettings(existing);
+      const holdCheck = validateInboxHoldSettingsUpdate(
+        {
+          inboxHoldMinutes: params?.inboxHoldMinutes,
+          inboxHoldMaxMinutes: params?.inboxHoldMaxMinutes,
+        },
+        existingHold,
+      );
+      if (!holdCheck.ok) {
+        return respond(false, { error: holdCheck.error, message: holdCheck.message });
+      }
       const mergedChannels = normaliseChannelTargets(existing.channels);
 
       if (params?.channels && typeof params.channels === "object") {
@@ -1126,7 +1149,12 @@ export const operatorHandlers: GatewayRequestHandlers = {
         params?.routing && typeof params.routing === "object" ? (params.routing as Record<string, unknown>) : undefined,
       );
 
-      const next = { channels: mergedChannels, routing: mergedRouting };
+      const next = {
+        channels: mergedChannels,
+        routing: mergedRouting,
+        inboxHoldMinutes: holdCheck.value.inboxHoldMinutes,
+        inboxHoldMaxMinutes: holdCheck.value.inboxHoldMaxMinutes,
+      };
       await writeOperatorChannelConfig(next, undefined, { verifiedBy: resolveConfigVerifier(client) });
       const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
       respond(true, {

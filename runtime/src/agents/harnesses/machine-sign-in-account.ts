@@ -215,7 +215,14 @@ export async function recordMachineSignIn(
     if (params.change.kind === "resting" && account) {
       // The rest is the account's usage cooldown, through that cooldown's own writer, under its own lock.
       const { rest } = params.change;
-      await deps.markCooldown({ store: deps.read(), profileId, until: rest.until, reason: rest.reason });
+      await deps.markCooldown({
+        store: deps.read(),
+        profileId,
+        until: rest.until,
+        reason: rest.reason,
+        now: params.now,
+        recordFailureAt: true,
+      });
       const { shouldNotifyAssigner } = recordMachineQuotaExhausted({
         provider,
         nodeId: params.nodeId,

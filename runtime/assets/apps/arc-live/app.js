@@ -79,13 +79,29 @@
       tabs.show("decisions");
       pages.decisions.showDecision(key);
     },
+    /** Show a filed task on the Tasks page, opened, from a link on another page (Activity's lines). */
+    showTask: function (key) {
+      if (!pages.tasks || !pages.tasks.showTask) return;
+      tabs.show("tasks");
+      pages.tasks.showTask(key);
+    },
+    /** Switch to Now (where pending operator asks sit) from an "is waiting on" line in Activity. */
+    showNeeds: function () {
+      tabs.show("now");
+    },
+    /** The operator's own name as the host context knows it, or "" (never hardcoded; used for "You decided"). */
+    personName: function () {
+      var context = window.PlayerOne && typeof window.PlayerOne.context === "function" ? window.PlayerOne.context() : null;
+      return (context && context.person && typeof context.person.name === "string" && context.person.name.trim()) || "";
+    },
     /** Ask the page to open a chat, session, agent or job: it checks the ask before it goes (`sdk.js`, `gw.open`). */
     open: function (kind, ref) {
       if (gw && ref && typeof gw.open === "function") gw.open(kind, ref);
     },
-    /** The current host context (`{ projectId, allProjects, projectName, ... }`), or fallback before the host sends it. */
+    /** The current host context (`{ projectId, allProjects, projectName, ... }`), falling back to tracked scope. */
     context: function () {
-      var c = currentContext || (window.PlayerOne && typeof window.PlayerOne.context === "function" ? window.PlayerOne.context() : null);
+      if (currentContext) return currentContext;
+      var c = window.PlayerOne && typeof window.PlayerOne.context === "function" ? window.PlayerOne.context() : null;
       return c || { projectId: project || "", allProjects: allProjects, projectName: projectName };
     },
     /** Whether the current project scope has an arc (`false` hides Organization, Tasks and Decisions). */
@@ -181,7 +197,7 @@
    * Tasks counts the tasks under way, Decisions the questions waiting, Chats the chats (arc or project/all-projects).
    */
   function recount() {
-    var inboxCount = pages.inbox && pages.inbox.count ? pages.inbox.count() : 0;
+    var inboxCount = pages.inbox && typeof pages.inbox.count === "function" ? pages.inbox.count() : 0;
     var runningCount = last ? model.runningOf(last.tree, last.entries).length : 0;
     var chatsCount =
       pages.chats && typeof pages.chats.count === "function"
@@ -340,6 +356,15 @@
 
   function onChanged(change) {
     if (pages.inbox && typeof pages.inbox.onChanged === "function") pages.inbox.onChanged(change);
+    // Activity is project-scoped (not arc-scoped): any journal, session or division change in the project notifies it.
+    if (
+      change &&
+      (change.what === "journal" || change.what === "session" || change.what === "division") &&
+      pages.activity &&
+      typeof pages.activity.onChanged === "function"
+    ) {
+      pages.activity.onChanged(change);
+    }
     if (change && change.what === "session" && (!hasArc || allProjects) && pages.chats && typeof pages.chats.onChanged === "function") {
       pages.chats.onChanged(change);
     }
@@ -375,6 +400,9 @@
     done.update([], now);
     byId("truncated").hidden = true;
     liveText(now);
+    if (tabs.current() === "activity" && pages.activity && typeof pages.activity.shown === "function") {
+      pages.activity.shown();
+    }
     if (pages.chats && typeof pages.chats.loadScope === "function") {
       pages.chats.loadScope({ hasArc: false, allProjects: allProjects });
     }
@@ -413,17 +441,18 @@
       tabs.show("inbox");
       pages.inbox.openEntryById(targetEntryId);
     }
+    if (tabs.current() === "activity" && pages.activity && pages.activity.shown) pages.activity.shown();
     load();
   }
 
   function syncContext(context) {
     currentContext = context || null;
     project = context ? context.projectId : null;
-    allProjects = !!(context && context.allProjects);
+    allProjects = !!(context && context.allProjects === true);
     projectName = context && !allProjects && typeof context.projectName === "string" && context.projectName ? context.projectName : null;
   }
 
-  /** The person switched project or toggled All projects: drop old arc state and load the new scope. */
+  /** The person switched project or toggled All projects: update Inbox immediately, drop old arc state, and load the new scope. */
   function onContext(context) {
     if (!context) return;
     var nextAll = context.allProjects === true;

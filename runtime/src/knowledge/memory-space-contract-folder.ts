@@ -88,17 +88,17 @@ function checkedFolder(real: string): SpaceFolder {
   return { real, at: (name) => join(real, name), close: () => undefined };
 }
 
-/** The Space's root, which may not itself be a link; links above it are followed. */
-export function openSpaceRoot(root: string): SpaceFolder {
+/** The Space's root, which may not itself be a link (nor any ancestor under `anchorRoot`); links above it are followed. */
+export function openSpaceRoot(root: string, anchorRoot?: string | null): SpaceFolder {
   return refusingAs(null, "folder", () => {
     if (!descriptorWalkAvailable()) {
-      const real = resolveSafeExistingPath(root, root, "directory", REFUSED, MEMORY_SPACE_FILE_UNREADABLE);
+      const real = resolveSafeExistingPath(root, root, "directory", REFUSED, MEMORY_SPACE_FILE_UNREADABLE, anchorRoot);
       if (!real) {
         throw new Error("memory_space_folder_missing");
       }
       return checkedFolder(real);
     }
-    const opened = openSafeExistingSync(root, root, "directory", REFUSED, MEMORY_SPACE_FILE_UNREADABLE);
+    const opened = openSafeExistingSync(root, root, "directory", REFUSED, MEMORY_SPACE_FILE_UNREADABLE, anchorRoot);
     if (!opened) {
       throw new Error("memory_space_folder_missing");
     }

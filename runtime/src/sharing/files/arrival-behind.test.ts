@@ -1,8 +1,8 @@
 /**
  * A send built on an earlier send this side received and has not taken in
- * read "both sides changed it" when only the sender had (the third live
- * journey, O6, engram/inbox/2026-10-27-sharing-live-journey-3.md: the owner's
- * copy was still the original when the member's second send arrived). When
+ * read "both sides changed it" when only the sender had (live sharing check O6,
+ * 2026-10-27: the owner's copy was still the original when the member's second
+ * send arrived). When
  * the copy is unchanged since it was last in step and the built-on hash is a
  * send received here, the words say the copy is behind by more than one send
  * and where the earlier one is, and that one's file is kept for the agent to

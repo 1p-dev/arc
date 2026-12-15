@@ -1990,9 +1990,12 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         <div data-composer-model className="flex min-w-0 shrink items-center">
                           <ModelEffortPicker harness={harnessModels} onOpen={refreshHarnessModels} />
                         </div>
-                        {/* A harness chat runs on its harness's own pool: icon-only here, set on Admin > Harnesses. */}
+                        {/* A harness chat runs on its effective account pool (chat -> project -> coder -> harness fallback): icon-only here, linking to Admin > Harnesses. */}
                         <div data-composer-pool className="flex shrink-0 items-center empty:hidden">
-                          <HarnessPoolChip harness={harnessModels.harness} />
+                          <HarnessPoolChip
+                            harness={harnessModels.harness}
+                            sessionKey={started || currentSessionRow ? (composerSessionKey ?? null) : null}
+                          />
                         </div>
                       </ComposerModelControlsReveal>
                     ) : null

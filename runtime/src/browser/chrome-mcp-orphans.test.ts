@@ -125,6 +125,24 @@ describe("browser orphan ownership", () => {
     expect(declined).toEqual([{ pid: 926, reason: "user-data directory is outside Player One's browser root" }]);
   });
 
+  it("recognizes Playwright arm64 headless_shell without weakening directory ownership", () => {
+    const ownedDir = `${MANAGED}/headless-shell/user-data`;
+    const arm64Shell = "/home/node/.cache/ms-playwright/chromium_headless_shell-1228/chrome-linux/headless_shell";
+    const processes = [
+      proc(927, arm64Shell, `--user-data-dir=${ownedDir}`),
+      proc(928, arm64Shell, "--user-data-dir=/tmp/personal-headless-shell"),
+    ];
+
+    const { reap, declined } = selectOwnedBrowserProcesses({
+      processes,
+      managedRoots: [MANAGED],
+      selfPid: 1,
+    });
+
+    expect(reap).toEqual([927]);
+    expect(declined).toEqual([{ pid: 928, reason: "user-data directory is outside Player One's browser root" }]);
+  });
+
   it("inherits managed ownership through Chrome's live process tree", () => {
     const ownedDir = `${MANAGED}/headless-shell/user-data`;
     const externalDir = "/tmp/personal-headless-shell";

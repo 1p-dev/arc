@@ -915,7 +915,7 @@ describe("router model-scoped 429 isolation (T-1209)", () => {
       expect(unavailable.message).not.toContain("cooling down after failed requests");
     }
 
-    // Mixed-causes walk (like Example Org's log: cliproxy/gpt-6.2-astra rate-limited + openai-codex/gpt-6-luna signed out).
+    // Mixed-causes walk (like Acme Family's log: cliproxy/gpt-6.2-astra rate-limited + openai-codex/gpt-6-luna signed out).
     const mixedStore = makeClientKeyRouterStore("cliproxy");
     saveAuthProfileStore(mixedStore, tempDir);
     writeAccountPool({

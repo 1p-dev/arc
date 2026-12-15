@@ -791,7 +791,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       agentRepliedAt TEXT,
       thread        TEXT,
       pendingDismissAt TEXT,
-      pendingDismissMeta TEXT
+      pendingDismissMeta TEXT,
+      heldUntil     TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -966,6 +967,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       creator       TEXT,
       auth          TEXT NOT NULL DEFAULT '{"mode":"path"}',
       enabled       INTEGER NOT NULL DEFAULT 1,
+      disabledReason TEXT,
       oneShot       INTEGER NOT NULL DEFAULT 0,
       contentTypes  TEXT NOT NULL DEFAULT '[]',
       maxBytes      INTEGER NOT NULL DEFAULT 1048576,
@@ -1011,6 +1013,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // (rclone spawned by the gateway). Rows written before the child path exists
   // carry NULL and are reconciled over the rc API exactly as they always were.
   migrateAddColumn(db, "sync_operations", "runner", "TEXT");
+  // Distinguish an explicit operator disable from a temporary hooks-off pause so
+  // boot/reload reconciles never re-enable an operator-disabled config webhook.
+  migrateAddColumn(db, "webhook_endpoints", "disabledReason", "TEXT");
   // "walk" pins this mount to the folder-by-folder listing after a recursive
   // one was stopped at the sync memory ceiling. NULL is the ordinary listing.
   migrateAddColumn(db, "workspace_mount_points", "listing", "TEXT");
@@ -1703,7 +1708,6 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     -- 2026-05-17: listId is the primary partition. workspaceId
     -- preserved on disk for back-compat (callers still pass it; reads
     -- ignore it) -- safer than dropping a column in flight.
-    -- See engram/inbox/2026-05-17-contacts-drop-workspace-scoping.md.
     CREATE TABLE IF NOT EXISTS contacts (
       id              TEXT PRIMARY KEY,                   -- 'contact_<ulid>' or stable slug
       listId          TEXT NOT NULL DEFAULT 'list_main',  -- primary partition (top-level)
@@ -1985,6 +1989,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumnChecked(db, "operator_requests", "thread", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "pendingDismissAt", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "pendingDismissMeta", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "heldUntil", "TEXT");
   // Backfill updatedAt from createdAt once for legacy rows so status+updatedAt indexes
   // keep untouched rows in createdAt order while revised/settled rows bubble to the top.
   if (db.prepare("SELECT 1 FROM operator_requests WHERE updatedAt IS NULL LIMIT 1").get()) {
@@ -2001,6 +2006,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       ON operator_requests(updatedAt DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_operator_requests_pending_dismiss
       ON operator_requests(pendingDismissAt) WHERE pendingDismissAt IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_held
+      ON operator_requests(heldUntil) WHERE heldUntil IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_operator_requests_reply_waiting
       ON operator_requests(replyTurnAt) WHERE replyTurnAt IS NOT NULL AND agentRepliedAt IS NULL;
     CREATE TABLE IF NOT EXISTS operator_request_cards (
@@ -2030,9 +2037,13 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       contactId  TEXT PRIMARY KEY,
       routing    TEXT NOT NULL,
       migratedAt TEXT NOT NULL,
-      updatedAt  TEXT NOT NULL
+      updatedAt  TEXT NOT NULL,
+      inboxHoldMinutes    INTEGER,
+      inboxHoldMaxMinutes INTEGER
     );
   `);
+  migrateAddColumnChecked(db, "operator_channel_routing", "inboxHoldMinutes", "INTEGER");
+  migrateAddColumnChecked(db, "operator_channel_routing", "inboxHoldMaxMinutes", "INTEGER");
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);

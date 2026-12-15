@@ -20,7 +20,7 @@ const log = createSubsystemLogger("agents/pinned-files");
  * transcript entry, `pinned-files`, given in full when the session starts and
  * again after each compaction, never in the system prompt, because the text
  * changes whenever a pin or a file does and the cached prefix must not
- * (`engram/concepts/decisions/nothing-volatile-in-the-cached-prompt.md`). The
+ * (`docs/technical/runtime/prompt-assembly.md`). The
  * entry is appended and kept, so it is cached history from the next call on,
  * and written again only when no copy for the pins held now is in view
  * (`run/attach-pinned-files.ts`).
