@@ -85,10 +85,14 @@ export function HarnessMachinesSection({
   const gw = useGateway();
   const name = harnessLabel(view.harness);
   const machines: readonly HarnessSignedInMachine[] = view.machines ?? [];
+  // A machine is a default-machine choice once, by its own row: the rows of sign-in homes on it are the same machine.
+  const machineChoices = machines.filter((machine) => !machine.home);
   const defaultMachineId = view.defaultMachineId ?? "";
   const [savingMachine, setSavingMachine] = useState(false);
 
-  const onlineCount = machines.filter((m) => m.online).length;
+  // Machines, not sign-ins: a machine with sign-in homes has a row per home.
+  const machineCount = new Set(machines.map((m) => m.nodeId)).size;
+  const onlineCount = new Set(machines.filter((m) => m.online).map((m) => m.nodeId)).size;
   const totalStale = machines.reduce((sum, m) => sum + (m.staleSessions || 0), 0);
 
   const handleDefaultMachineChange = async (nodeId: string) => {
@@ -97,7 +101,7 @@ export function HarnessMachinesSection({
     try {
       await setHarnessDefaultMachine(gw, view.harness, nodeId);
       await reload();
-      const chosen = machines.find((m) => m.nodeId === nodeId)?.displayName ?? "machine";
+      const chosen = machineChoices.find((m) => m.nodeId === nodeId)?.displayName ?? "machine";
       toast.success(`New ${name} sessions will start on ${chosen}.`);
     } catch (err) {
       toast.error(`Couldn't change default machine: ${err instanceof Error ? err.message : String(err)}`);
@@ -115,7 +119,10 @@ export function HarnessMachinesSection({
         count={
           machines.length > 0 ? (
             <>
-              <SectionCount value={machines.length} label={machines.length === 1 ? "machine" : "machines"} />
+              <SectionCount
+                value={machineCount}
+                label={machineCount === 1 ? "machine" : "machines"}
+              />
               {`, ${onlineCount} online`}
             </>
           ) : undefined
@@ -145,7 +152,7 @@ export function HarnessMachinesSection({
             data-harness-default-machine-row
             control={() => (
               <Select
-                value={defaultMachineId || machines[0]?.nodeId || ""}
+                value={defaultMachineId || machineChoices[0]?.nodeId || ""}
                 disabled={savingMachine}
                 onValueChange={(value) => void handleDefaultMachineChange(value)}
               >
@@ -157,7 +164,7 @@ export function HarnessMachinesSection({
                   <SelectValue placeholder="Choose a machine" />
                 </SelectTrigger>
                 <SelectContent>
-                  {machines.map((machine) => (
+                  {machineChoices.map((machine) => (
                     <SelectItem key={machine.nodeId} value={machine.nodeId}>
                       {machine.displayName}
                       {!machine.online ? " (Offline)" : ""}
@@ -185,12 +192,13 @@ export function HarnessMachinesSection({
         ) : (
           <ul aria-label={`${name} paired machines`} className="divide-y divide-border">
             {machines.map((machine) => {
-              const isDefault = machine.nodeId === defaultMachineId;
+              const isDefault = machine.nodeId === defaultMachineId && !machine.home;
               const extensionMissing = machine.extensionStatus === "extension_not_installed";
               return (
                 <li
-                  key={machine.nodeId}
+                  key={`${machine.nodeId}:${machine.home ?? ""}`}
                   data-harness-machine={machine.nodeId}
+                  data-harness-machine-home={machine.home}
                   className={cn(
                     "flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5",
                     extensionMissing && UNAVAILABLE_CONFIG_ROW_CLASSES,

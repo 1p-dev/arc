@@ -222,10 +222,11 @@ export type MachineSignInTarget = { nodeId: string; home?: string };
 
 /**
  * A sign-in home is one folder name under the home of the account Sidekick runs as (`agy2-home` is `~/agy2-home`):
- * letters, digits, dot, underscore and hyphen, starting with a letter or digit (so never `.gemini` or `..`), at most 64.
- * One name keeps the path on the computer's side, keeps the account id readable, and stops two spellings of one folder.
+ * lower-case letters, digits, dot, underscore and hyphen, starting with a letter or digit (so never `.gemini` or `..`),
+ * at most 64. One name keeps the path on the computer's side, keeps the account id readable, and stops two spellings of
+ * one folder: lower case only, since a macOS folder answers to any case and every store id is compared lower-cased.
  */
-const SIGN_IN_HOME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
+const SIGN_IN_HOME = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
 
 /**
  * Separates the node id from the home in an account id. Node ids may hold `:` (`machines/validate.ts`), and neither a

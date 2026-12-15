@@ -343,8 +343,9 @@ function readRoutingProfileField(
 /**
  * The home its own sign-in's CLI runs in on its paired computer (T-1215): null for the account's own home, or one folder
  * name under it (`isMachineSignInHome`), so several sign-ins can live on one computer. Only for a harness on the
- * person's own sign-in, only on a paired computer; whose it is to set is the settings rules' (`settings.ts`). Windows is
- * refused by `signInHomePlatformRefusal`, which needs the computer's platform.
+ * person's own sign-in, only on a paired computer, checked on every change that leaves the row with a home (its machine's
+ * too); whose it is to set is the settings rules' (`settings.ts`). Windows is refused by `signInHomePlatformRefusal`,
+ * which needs the computer's platform.
  */
 function readSignInHomeField(
   raw: unknown,
@@ -360,16 +361,17 @@ function readSignInHomeField(
     );
   }
   const before = ctx.current?.signInHome ?? null;
-  if (home === before) {
-    return home;
-  }
-  const refused = harnessSettingRefusal(ctx.creator, { field: "signInHome", before, after: home });
-  if (refused) {
-    return refused;
+  if (home !== before) {
+    const refused = harnessSettingRefusal(ctx.creator, { field: "signInHome", before, after: home });
+    if (refused) {
+      return refused;
+    }
   }
   if (home === null) {
     return null;
   }
+  // Whether the home stays or changes, the row it ends on must be able to hold it: a move to another machine, or off
+  // every machine, that keeps a home is checked like a new one (review of #1462, P2-1).
   if (!harnessRunsOnOwnSignIn(harness)) {
     return refuse(
       "harness_sign_in_home_unsupported",
@@ -379,7 +381,7 @@ function readSignInHomeField(
   if (machine === null) {
     return refuse(
       "harness_sign_in_home_no_machine",
-      "harness.signInHome is a folder on the computer paired through Sidekick that the agent runs on, and this agent has no such computer. Set its machine first.",
+      "harness.signInHome is a folder on the computer paired through Sidekick that the agent runs on, and this agent would have no such computer. Set its machine first, or clear signInHome (null) with the move.",
     );
   }
   return home;

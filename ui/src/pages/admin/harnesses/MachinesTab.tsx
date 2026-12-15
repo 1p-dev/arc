@@ -142,7 +142,7 @@ export function MachinesTab({
     try {
       await setHarnessDefaultMachine(gw, "antigravity", nodeId);
       await reload();
-      const chosen = agyMachines.find((m) => m.nodeId === nodeId)?.displayName ?? "machine";
+      const chosen = agyMachines.find((m) => m.nodeId === nodeId && !m.home)?.displayName ?? "machine";
       toast.success(`New Antigravity CLI sessions will start on ${chosen}.`);
     } catch (err) {
       toast.error(`Couldn't change default machine: ${err instanceof Error ? err.message : String(err)}`);
@@ -221,7 +221,8 @@ export function MachinesTab({
     (m) => m.kind === "sidekick" && machineConnectionKind(m) === "online",
   ).length;
   const totalRunning = data.machines.reduce((sum, m) => sum + (m.runningCount || 0), 0);
-  const agyMachines = data.antigravityPoolView?.machines ?? [];
+  // One choice per machine: the rows of sign-in homes on a machine are that same machine.
+  const agyMachines = (data.antigravityPoolView?.machines ?? []).filter((machine) => !machine.home);
 
   return (
     <div

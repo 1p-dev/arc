@@ -86,9 +86,14 @@ export type HarnessPoolListEntry = {
   };
 };
 
-/** One paired Sidekick machine for a machine-signed-in harness (e.g. Antigravity). */
+/**
+ * One sign-in on a paired Sidekick machine for a machine-signed-in harness (e.g. Antigravity): the machine's own home,
+ * or a sign-in home of an agent's own there (`home`), so one machine can have several rows.
+ */
 export type HarnessSignedInMachine = {
   nodeId: string;
+  /** The sign-in home on the machine (`~/<home>`); absent for the account's own home. */
+  home?: string;
   displayName: string;
   online: boolean;
   signedIn: boolean;

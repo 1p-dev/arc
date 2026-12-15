@@ -23,7 +23,7 @@ import type { NodeListNode } from "../../shared/node-list-types.js";
 import { harnessComputerDeps } from "../harness-computer-deps.js";
 import type { NodeRegistry } from "../node-registry.js";
 import { getMachineLimitHits } from "./machine-sessions.js";
-import { homeOfSignInStore, signInHomeStore } from "./sign-in-home-store.js";
+import { signInHomeStore } from "./sign-in-home-store.js";
 
 const log = createSubsystemLogger("gateway/harness-sign-ins");
 
@@ -91,9 +91,7 @@ const probeCache = new Map<string, CachedSignInProbe>();
 const inflightProbes = new Map<string, Promise<CachedSignInProbe>>();
 
 function cacheKey(harness: string, nodeId: string, storeId: string): string {
-  // A home's name keeps its case: `~/Agy2` and `~/agy2` are two folders, and two sign-ins, on POSIX.
-  const store = homeOfSignInStore(storeId.trim()) ? storeId.trim() : storeId.trim().toLowerCase();
-  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${store}`;
+  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${storeId.trim().toLowerCase()}`;
 }
 
 export function clearSignInProbeCache(harness?: string, nodeId?: string, storeId?: string): void {

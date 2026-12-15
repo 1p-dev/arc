@@ -117,12 +117,41 @@ const QUOTA: HarnessesQuotaResponse = {
   ],
 };
 
-function makeGateway(quota: HarnessesQuotaResponse) {
+/** `harnesses.pool.get` on a computer with its own home and one sign-in home: one row per sign-in. */
+const POOL_VIEW = {
+  harness: "antigravity",
+  transportMode: "machine-signed-in",
+  defaultMachineId: NODE,
+  machines: [
+    {
+      nodeId: NODE,
+      displayName: "wsl-box",
+      online: true,
+      signedIn: true,
+      quotaState: "ready",
+      activeSessions: 1,
+      staleSessions: 0,
+    },
+    {
+      nodeId: NODE,
+      home: "agy2-home",
+      displayName: "wsl-box (~/agy2-home)",
+      online: true,
+      signedIn: true,
+      quotaState: "ready",
+      activeSessions: 2,
+      staleSessions: 0,
+    },
+  ],
+};
+
+function makeGateway(quota: HarnessesQuotaResponse, options: { machinesList?: boolean } = {}) {
   const answers: Record<string, unknown> = {
-    "machines.list": MACHINES,
+    ...(options.machinesList === false ? {} : { "machines.list": MACHINES }),
     "harnesses.signIns.list": SIGN_INS,
     "harnesses.quota.get": quota,
     "harnesses.overview.get": { now: NOW, coders: [], projects: [], availableMachines: [] },
+    "harnesses.pool.get": POOL_VIEW,
     "agents.list": { agents: [] },
   };
   return {
@@ -141,10 +170,10 @@ function MachinesFromWire() {
   return <MachinesTab data={data} loading={loading} error={error} reload={reload} />;
 }
 
-function renderMachines(quota: HarnessesQuotaResponse = QUOTA) {
+function renderMachines(quota: HarnessesQuotaResponse = QUOTA, options: { machinesList?: boolean } = {}) {
   return render(
     <MemoryRouter>
-      <GatewayContext.Provider value={makeGateway(quota)}>
+      <GatewayContext.Provider value={makeGateway(quota, options)}>
         <MachinesFromWire />
       </GatewayContext.Provider>
     </MemoryRouter>,
@@ -188,5 +217,35 @@ describe("Machines tab with two Antigravity sign-in homes on one computer (T-121
     const button = home.querySelector('[data-signin-reauth="wsl-box:home:agy2-home"]');
     expect(button).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Sign in again/u })).toHaveLength(2);
+  });
+});
+
+describe("Machines tab fallback (no machines.list) with two sign-in homes on one computer (T-1215)", () => {
+  it("draws a row per home, marks only the machine's own row default, and counts and offers the machine once", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      renderMachines(QUOTA, { machinesList: false });
+      const rows = await waitFor(() => {
+        const found = document.querySelectorAll(`[data-harness-machine="${NODE}"]`);
+        expect(found).toHaveLength(2);
+        return [...found] as HTMLElement[];
+      });
+      const own = rows.find((row) => !row.hasAttribute("data-harness-machine-home"));
+      const home = rows.find((row) => row.getAttribute("data-harness-machine-home") === "agy2-home");
+      expect(own?.textContent).toContain("Default");
+      expect(home?.textContent).toContain("wsl-box (~/agy2-home)");
+      expect(home?.textContent).not.toContain("Default");
+      expect(home?.textContent).toContain("2 active sessions");
+
+      const header = screen.getByTestId("harness-machines-header");
+      expect(header.textContent).toContain("1 machine");
+      expect(header.textContent).toContain("1 online");
+
+      // React warns on duplicate keys; one row per home must not reuse the machine's key.
+      const duplicateKeys = errors.mock.calls.filter((call) => String(call[0]).includes("same key"));
+      expect(duplicateKeys).toHaveLength(0);
+    } finally {
+      errors.mockRestore();
+    }
   });
 });

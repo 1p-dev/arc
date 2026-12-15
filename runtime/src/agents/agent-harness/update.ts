@@ -200,7 +200,11 @@ export async function updateHarnessAgent(
   if (plan.changed.length === 0) {
     return { ok: true, agentId: current.agentId, harness: plan.row, changed: [] };
   }
-  const windowsHome = plan.changed.includes("signInHome") ? await signInHomePlatformRefusal(plan.row, deps) : undefined;
+  // A home is checked against the machine the row ends on whenever either changes (review of #1462, P2-1).
+  const windowsHome =
+    plan.changed.includes("signInHome") || plan.changed.includes("machine")
+      ? await signInHomePlatformRefusal(plan.row, deps)
+      : undefined;
   if (windowsHome) {
     return windowsHome;
   }

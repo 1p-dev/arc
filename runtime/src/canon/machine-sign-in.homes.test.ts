@@ -67,10 +67,17 @@ describe("sign-in homes in machine sign-in account ids", () => {
     }
   });
 
-  it("accepts plain folder names up to 64 characters", () => {
+  it("accepts plain lower-case folder names up to 64 characters", () => {
     expect(isMachineSignInHome("agy2-home")).toBe(true);
-    expect(isMachineSignInHome("Home_2.b")).toBe(true);
+    expect(isMachineSignInHome("home_2.b")).toBe(true);
     expect(isMachineSignInHome("a".repeat(64))).toBe(true);
+  });
+
+  it("refuses upper case, so one folder on a case-insensitive disk is never two accounts", () => {
+    for (const bad of ["Agy2", "AGY2-HOME", "home_2.B"]) {
+      expect(isMachineSignInHome(bad)).toBe(false);
+      expect(machineSignInTargetOfProfile(`google-antigravity:node-1~${bad}`)).toBeUndefined();
+    }
   });
 
   it("parses an id whose tail after the separator is not a valid home as no target", () => {

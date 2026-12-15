@@ -43,9 +43,7 @@ type ActiveReauth =
 const activeReauths = new Map<string, ActiveReauth>();
 
 function reauthKey(harness: string, nodeId: string, storeId: string): string {
-  // A home's name keeps its case: `~/Agy2` and `~/agy2` are two folders on POSIX.
-  const store = homeOfSignInStore(storeId.trim()) ? storeId.trim() : storeId.trim().toLowerCase();
-  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${store}`;
+  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${storeId.trim().toLowerCase()}`;
 }
 
 export function isHarnessMachineReauthInProgress(harness: string, nodeId: string, storeId: string): boolean {
@@ -116,9 +114,9 @@ export async function startHarnessMachineSignInReauth(
 ): Promise<StartReauthResult> {
   const harness = params.harness.trim().toLowerCase();
   const machineName = params.machine.trim().toLowerCase();
-  // A home's store keeps its name's case (T-1215); every other store id is matched in lower case.
-  const home = homeOfSignInStore(params.storeId.trim());
-  const storeId = home ? params.storeId.trim() : params.storeId.trim().toLowerCase();
+  // Home names are lower case (canon `isMachineSignInHome`), so every store id is matched in lower case.
+  const storeId = params.storeId.trim().toLowerCase();
+  const home = homeOfSignInStore(storeId);
 
   // Hard guard: never start interactive sign-in on the shared desktop app store.
   if (storeId === "desktop") {

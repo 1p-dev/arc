@@ -16,6 +16,7 @@ const OPERATOR: HarnessCreator = { kind: "operator" };
 const AGENT: HarnessCreator = { kind: "agent", sessionKey: "agent:main:main", runId: "run-1" };
 const MACHINES: Record<string, MachineRecord> = {
   workstation1: { name: "workstation1", kind: "sidekick", nodeId: "node-7", setup: [], notes: "" },
+  winbox: { name: "winbox", kind: "sidekick", nodeId: "node-win", setup: [], notes: "" },
 };
 
 function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessUpdateDeps> = {}) {
@@ -94,8 +95,37 @@ describe("setting a harness agent's sign-in home", () => {
     expect(writes).toEqual([]);
   });
 
+  it("refuses moving an agent that keeps its home to a Windows computer, and writes nothing", async () => {
+    const computerPlatform = vi.fn(async (nodeId: string) => (nodeId === "node-win" ? "win32" : "linux"));
+    const { result, writes } = await change({ machine: "winbox" }, agy({ signInHome: "agy2-home" }), OPERATOR, {
+      computerPlatform,
+    });
+    expect(result).toMatchObject({ ok: false, error: "harness_sign_in_home_windows" });
+    expect(computerPlatform).toHaveBeenCalledWith("node-win");
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses taking an agent that keeps its home off its computer, and writes nothing", async () => {
+    const { result, writes } = await change({ machine: null }, agy({ signInHome: "agy2-home" }));
+    expect(result).toMatchObject({ ok: false, error: "harness_sign_in_home_no_machine" });
+    expect(writes).toEqual([]);
+  });
+
+  it("takes an agent off its computer when the same change clears its home", async () => {
+    const { result, writes } = await change({ machine: null, signInHome: null }, agy({ signInHome: "agy2-home" }));
+    expect(result).toMatchObject({ ok: true, harness: { machine: null, signInHome: null } });
+    expect(writes.at(-1)).toMatchObject({ machine: null, signInHome: null });
+  });
+
+  it("moves an agent that keeps its home to another POSIX computer", async () => {
+    const { result } = await change({ machine: "winbox" }, agy({ signInHome: "agy2-home" }), OPERATOR, {
+      computerPlatform: async () => "linux",
+    });
+    expect(result).toMatchObject({ ok: true, harness: { machine: "winbox", signInHome: "agy2-home" } });
+  });
+
   it("refuses a name that is not one plain folder", async () => {
-    for (const bad of ["../x", ".gemini", "a/b", "a~b", "a".repeat(65), 7]) {
+    for (const bad of ["../x", ".gemini", "a/b", "a~b", "a".repeat(65), "Agy2", 7]) {
       const { result, writes } = await change({ signInHome: bad });
       expect(result).toMatchObject({ ok: false, error: "invalid_harness" });
       expect(writes).toEqual([]);

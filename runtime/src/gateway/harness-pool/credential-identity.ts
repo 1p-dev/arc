@@ -17,9 +17,11 @@ export function credentialIdentity(store: AuthProfileStore, profileId: string): 
   if (!credential) {
     return undefined;
   }
-  // A sign-in held on a computer is one account per computer: its computer is its identity.
+  // A sign-in held on a computer is one account per computer and home there: they are its identity. The account's own
+  // home keeps the identity it had before homes (T-1215), so no yes given to it is asked again.
   if (credential.type === "machine") {
-    return `machine:${fingerprint(`${credential.provider}:${credential.nodeId}`)}`;
+    const home = credential.home ? `~${credential.home}` : "";
+    return `machine:${fingerprint(`${credential.provider}:${credential.nodeId}${home}`)}`;
   }
   const ref =
     credential.type === "api_key" ? credential.keyRef : credential.type === "token" ? credential.tokenRef : undefined;
