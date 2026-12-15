@@ -362,7 +362,7 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
 
   it("leaves a turn of one reply with its own footer, as it was", () => {
     const rows = [operator("u"), reply("a1", { usage: usage(10, 5) })];
-    // Nobody else takes part, so its name is left out.
+    // The chat's own agent's name is left out in compact and hide (D-f4ec315b9104).
     expect(buildThreadLayout(rows, ctx(mode)).plans.get("a1")).toEqual({ draw: "row", footer: "own", showName: false });
   });
 
@@ -552,11 +552,11 @@ describe.each(["compact", "hide"] as const)("the operator's messages that follow
     expect(planOf(layout, "u3")).toMatchObject({ footer: "own", continues: true, showName: false });
   });
 
-  it("keeps the name on the first where names show", () => {
+  it("leaves the operator's name out on the first bubble too even when a teammate takes part", () => {
     const layout = buildThreadLayout([operator("u1"), operator("u2"), reply("a1"), card("t1", "incoming")], ctx(mode));
-    expect(layout.namesNeeded).toBe(true);
-    expect(planOf(layout, "u1").showName).toBeUndefined();
-    expect(planOf(layout, "u2").showName).toBe(false);
+    expect(planOf(layout, "u1")).toMatchObject({ footer: "none", showName: false });
+    expect(planOf(layout, "u1").continues).toBeUndefined();
+    expect(planOf(layout, "u2")).toMatchObject({ footer: "own", continues: true, showName: false });
   });
 
   it("stay apart with a notice between them, a reply between them, or a row from anyone else", () => {
@@ -589,45 +589,44 @@ describe("the modes are rows of one table", () => {
   });
 });
 
-// Frank, 23 Nov 14:37: "Frank" sits over the operator's message though nobody else is in the chat.
+// D-f4ec315b9104 (Frank, 24 Nov 12:36): in compact (and hide), the operator's name and the chat's own agent's name are
+// never shown, whoever else takes part; only other agents' and other participants' names show, on their own messages.
+// Show mode is unchanged.
 describe.each(["compact", "hide"] as const)("names in %s", (mode) => {
   const SOLO = [operator("u1"), reply("a1"), reply("a2"), operator("u2", "and?"), reply("a3")];
-  const named = (rows: LayoutRow[]) => {
-    const layout = buildThreadLayout(rows, ctx(mode));
+  const named = (rows: LayoutRow[], extra: Partial<LayoutContext> = {}) => {
+    const layout = buildThreadLayout(rows, ctx(mode, extra));
     return Object.fromEntries(rows.map((row) => [row.id, planOf(layout, row.id).showName !== false]));
   };
 
-  it("leaves out the operator's name and the chat's own agent's while nobody else takes part", () => {
+  it("leaves out the operator's name and the chat's own agent's in a solo chat", () => {
     expect(named(SOLO)).toEqual({ u1: false, a1: false, a2: false, u2: false, a3: false });
     const layout = buildThreadLayout(SOLO, ctx(mode));
     expect(layout.blocks.map((block) => block.kind === "turn" ? block.showName : block.kind === "user" ? block.showName : null)).toEqual([false, false, false, false]);
   });
 
-  it("keeps every name in show", () => {
-    const layout = buildThreadLayout(SOLO, ctx("show"));
-    expect(layout.plans.size).toBe(0);
-    for (const block of layout.blocks) if (block.kind === "user" || block.kind === "turn") expect(block.showName).toBe(true);
+  it("keeps every name in show and in exempt chats", () => {
+    for (const layout of [buildThreadLayout(SOLO, ctx("show")), buildThreadLayout(SOLO, ctx(mode, { exempt: true }))]) {
+      expect(layout.plans.size).toBe(0);
+      for (const block of layout.blocks) if (block.kind === "user" || block.kind === "turn") expect(block.showName).toBe(true);
+    }
+    const withTeam = [...SOLO, card("t1", "incoming"), reply("w", { agentId: "writer" })];
+    const showLayout = buildThreadLayout(withTeam, ctx("show"));
+    for (const row of withTeam) expect(planOf(showLayout, row.id).showName, row.id).not.toBe(false);
+    for (const block of showLayout.blocks) if (block.kind === "user" || block.kind === "turn") expect(block.showName).toBe(true);
   });
 
-  it("brings every name back, in the whole thread, once anyone else takes part", () => {
-    // Counted over the thread, so the rows before the teammate's message have their names too.
-    expect(named([...SOLO, card("t1", "incoming")])).toEqual({ u1: true, a1: true, a2: true, u2: true, a3: true, t1: true });
-  });
-
-  // Frank, 23 Nov 21:27 (relayed through mc): a teammate exchange counts as someone else in the chat. The names are for
-  // chats with only the operator and the primary agent; they do not go from a turn with a teammate exchange, folded or open.
-  it("keeps every name beside a folded teammate exchange, and beside the same exchange opened", () => {
+  it("keeps the operator's and own agent's names hidden when a teammate takes part, folded or opened", () => {
     const rows = [operator("u1", "ask the reviewer"), reply("a1"), card("t1", "outgoing"), card("t2", "incoming"), reply("a2")];
     for (const open of [new Set<string>(), new Set(["t1"])]) {
       const layout = buildThreadLayout(rows, ctx(mode, { open }));
-      // The run's messages are folded behind the chip, or drawn in place, and either way no name is left out.
       expect(planOf(layout, "t1").draw).toBe(open.size === 0 ? "none" : "row");
-      for (const row of rows) expect(planOf(layout, row.id).showName, row.id).not.toBe(false);
-      for (const block of layout.blocks) if (block.kind === "user" || block.kind === "turn") expect(block.showName).toBe(true);
+      expect(named(rows, { open })).toEqual({ u1: false, a1: false, t1: true, t2: true, a2: false });
+      expect(layout.blocks.map((block) => block.kind === "turn" ? block.showName : block.kind === "user" ? block.showName : null)).toEqual([false, false]);
     }
   });
 
-  it("counts a teammate, an agent from outside, a guest, a caller, another agent's reply, an imported or scheduled reply and a voice line", () => {
+  it("hides the operator's and own agent's names beside every other participant, while keeping the other participant's name", () => {
     const person: LayoutRow = { id: "p", role: "user", content: text("hello"), metadata: { custom: { remotePeer: { author: { kind: "human", displayName: "Robin", peerId: "peer-1" } } } } };
     const caller: LayoutRow = { id: "c", role: "user", content: text("hello"), metadata: { custom: { caller: { label: "Caller" } } } };
     const source: LayoutRow = { id: "l", role: "user", content: text("hello"), metadata: { custom: { localSource: { kind: "email" } } } };
@@ -635,6 +634,7 @@ describe.each(["compact", "hide"] as const)("names in %s", (mode) => {
     const peer: LayoutRow = { id: "x", role: "user", content: text("from a peer"), metadata: { custom: { interSession: { sourceSessionKey: "agent:other:main" } } } };
     const others = [
       card("t1", "outgoing"),
+      card("t2", "incoming"),
       harnessReport("h1"),
       person,
       caller,
@@ -645,25 +645,26 @@ describe.each(["compact", "hide"] as const)("names in %s", (mode) => {
       reply("s", { scheduledTask: { jobId: "j", jobName: "n", status: "ok" } }),
       reply("v", { remoteLiveVoice: { speaker: "voice-model", provider: "openai" } }),
     ];
-    for (const other of others) expect(named([operator("u"), reply("a1"), other]), other.id).toMatchObject({ u: true, a1: true });
+    for (const other of others) {
+      expect(named([operator("u"), reply("a1"), other]), other.id).toEqual({ u: false, a1: false, [other.id]: true });
+    }
   });
 
-  it("does not count the chat's own agent by another name, a failed attempt of its own, or a notice from a connected instance", () => {
+  it("hides the chat's own agent by explicit agentId and a failed attempt of its own", () => {
     const notice: LayoutRow = { id: "n", role: "user", content: text("joined"), metadata: { custom: { remotePeer: { author: { kind: "notice" } } } } };
     const rows = [operator("u"), reply("a1", { agentId: "main" }), reply("f", { failedAttempt: { reason: "error" } }), notice];
     expect(named(rows)).toMatchObject({ u: false, a1: false, f: false });
   });
 
-  it("keeps names once they have shown in the chat (the rows are only what has loaded)", () => {
-    expect(buildThreadLayout(SOLO, ctx(mode)).namesNeeded).toBe(false);
-    const sticky = buildThreadLayout(SOLO, ctx(mode, { namesSticky: true }));
-    expect(sticky.namesNeeded).toBe(true);
-    expect(Object.values(Object.fromEntries(SOLO.map((row) => [row.id, planOf(sticky, row.id).showName !== false])))).toEqual([true, true, true, true, true]);
-    expect(buildThreadLayout([...SOLO, card("t1", "incoming")], ctx(mode)).namesNeeded).toBe(true);
-  });
-
-  it("keeps the name of a reply by someone other than the chat's own agent even where no one else is counted", () => {
-    const [turn] = turns([reply("w", { agentId: "writer" })], mode, { ownAgentId: "main" });
-    expect(turn.showName).toBe(true);
+  it("shows another agent's name on its own reply while hiding the operator's and own agent's in the same thread", () => {
+    const rows = [operator("u1"), reply("a1", { agentId: "main" }), reply("w1", { agentId: "writer" }), reply("a2", { agentId: "main" })];
+    expect(named(rows, { ownAgentId: "main" })).toEqual({ u1: false, a1: false, w1: true, a2: false });
+    const layout = buildThreadLayout(rows, ctx(mode, { ownAgentId: "main" }));
+    expect(layout.blocks.map((block) => (block.kind === "turn" || block.kind === "user" ? [block.kind, block.showName] : null))).toEqual([
+      ["user", false],
+      ["turn", false],
+      ["turn", true],
+      ["turn", false],
+    ]);
   });
 });

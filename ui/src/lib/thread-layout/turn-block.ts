@@ -36,7 +36,7 @@ export function drawTurn(
   draft: readonly DraftPiece[],
   authorId: string,
   ownAgentId: string | null | undefined,
-  namesNeeded: boolean,
+  hideOwnNames: boolean,
   owners: ReadonlyMap<string, readonly LayoutRow[]>,
   remindersByOwner?: ReadonlyMap<string, readonly TurnReminder[]>,
 ): { block: TurnBlock; plans: Map<string, RowPlan> } {
@@ -50,7 +50,7 @@ export function drawTurn(
   const footerOf = new Map(footers.map((footer) => [footer.rowId, footer]));
   // The chat's own agent is plain; a failed attempt is its too.
   const plain = authorId === `agent:${ownAgentId ?? ""}` || authorId.startsWith("failed:");
-  const showName = namesNeeded || !plain;
+  const showName = !hideOwnNames || !plain;
 
   const plans = new Map<string, RowPlan>();
   draft.forEach(({ row }, index) => {
@@ -70,7 +70,7 @@ export function drawTurn(
       footer: carried ? (folded ? "turn" : "own") : "none",
       ...(folded ? { turn: footer } : {}),
       ...(singleReminders ? { reminders: singleReminders } : {}),
-      ...(showName ? {} : { showName: false as const }),
+      ...(carried && !showName ? { showName: false as const } : {}),
     });
   });
   return { block: { kind: "turn", id: draft[0].row.id, authorId, showName, pieces, footers }, plans };

@@ -45,14 +45,14 @@
  * own images can use `Lightbox` the same way: give it the pictures, the index
  * and the element that opened it.
  */
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { useHoldModal } from "@/lib/modal-open";
 import { createPortal, flushSync } from "react-dom";
 import { cancelFrame, frame as nextFrame } from "framer-motion";
 import { ChromeIcon } from "./icons";
 import { afterAnimations, SPRING_DECK, tween, useReduce } from "./motion";
-import { fitRect, fromThumbnail, poseAt, readThumbnail, type Pose } from "./lightbox-geometry";
+import { fitRect, fitWidthRect, fromThumbnail, isTallPicture, poseAt, readThumbnail, type Pose } from "./lightbox-geometry";
 import { lockScroll } from "./scroll-lock";
 import { useHitAreas } from "./hit-areas";
 
@@ -100,10 +100,13 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   const pictures = given.filter((picture) => !failed.has(picture.src));
   const [index, setIndex] = useState(() => Math.min(Math.max(first, 0), Math.max(given.length - 1, 0)));
   const [scale, setScale] = useState(1);
+  // Very tall pictures open filled to width and scrolling vertically, with a toggle back to fit-to-screen.
+  const [userMode, setUserMode] = useState<"width" | "fit" | null>(null);
   const [shown, setShown] = useState(false);
   // The scrim's blur: on once the picture has landed, off before it moves back (the stylesheet runs both).
   const [blurred, setBlurred] = useState(false);
   const scrim = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const dialog = useRef<HTMLDivElement>(null);
@@ -135,7 +138,17 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   // Never smaller than the card drew it (DECISIONS 80): the img the card draws this picture in (else the opener, for
   // the picture it opened on) is read once the picture's size is known, and again when the window changes.
   const drawing = picture?.thumb ?? (index === first ? opener : null);
-  const fit = useMemo(() => (natural ? fitRect(natural, viewport, readThumbnail(drawing, natural)?.frame.picture) : null), [natural, viewport, drawing]);
+  const { fit, widthFit, tall } = useMemo(() => {
+    if (!natural) return { fit: null, widthFit: null, tall: false };
+    const shownSize = readThumbnail(drawing, natural)?.frame.picture;
+    return {
+      fit: fitRect(natural, viewport, shownSize),
+      widthFit: fitWidthRect(natural, viewport, shownSize),
+      tall: isTallPicture(natural, viewport, shownSize),
+    };
+  }, [natural, viewport, drawing]);
+  const scrollMode = tall && (userMode ?? "width") === "width";
+  const activeFit = scrollMode ? widthFit : fit;
 
   // The scroll under it is locked with its gutter kept, in the same commit as it opens and closes.
   useLayoutEffect(() => lockScroll(opener), [opener]);
@@ -184,9 +197,21 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   // The thumbnail now (the page may have moved under the viewer) and the pose that puts the fitted picture on its
   // own frame.
   const toThumbnail = useCallback(() => {
-    const now = fit ? readThumbnail(opener, natural) : null;
-    return now && fit ? { img: now.img, pose: fromThumbnail(now.frame, fit) } : null;
-  }, [opener, natural, fit]);
+    if (!activeFit) return null;
+    const now = readThumbnail(opener, natural);
+    if (!now) return null;
+    let target = activeFit;
+    if (scrollMode && figure.current && figure.current.offsetWidth > 0 && figure.current.offsetHeight > 0) {
+      const box = scroller.current?.getBoundingClientRect();
+      target = {
+        left: (box?.left ?? 0) + figure.current.offsetLeft,
+        top: (box?.top ?? activeFit.top) + figure.current.offsetTop - (scroller.current?.scrollTop ?? 0),
+        width: figure.current.offsetWidth,
+        height: figure.current.offsetHeight,
+      };
+    }
+    return { img: now.img, pose: fromThumbnail(now.frame, target) };
+  }, [opener, natural, activeFit, scrollMode]);
 
   // The move, retargetable: a close during the open runs back from where the open had got to.
   const progress = useRef(0);
@@ -241,7 +266,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   const grown = useRef(false);
   useLayoutEffect(() => {
     const el = figure.current;
-    if (!el || !fit || grown.current) return;
+    if (!el || !activeFit || grown.current) return;
     grown.current = true;
     const thumb = toThumbnail();
     if (reduce || !thumb) {
@@ -283,7 +308,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
           },
         );
       });
-  }, [fit, reduce, run, toThumbnail, hideThumbnail]);
+  }, [activeFit, reduce, run, toThumbnail, hideThumbnail]);
 
   // Another picture of the item on screen: the opener's thumbnail is itself again; back to it, hidden again.
   useEffect(() => {
@@ -303,7 +328,8 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
       if (el) el.style.visibility = "hidden";
       onClose();
     };
-    if (reduce || !el || !started.current || index !== first || !toThumbnail()) {
+    const scrolled = scrollMode && ((scroller.current?.scrollTop ?? 0) > 2 || (scroller.current?.scrollLeft ?? 0) > 2 || scale > 1);
+    if (reduce || !el || !started.current || index !== first || scrolled || !toThumbnail()) {
       moving.current?.stop();
       showThumbnail();
       onClose();
@@ -318,7 +344,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
     // The blur leaves first; the picture moves once it has gone.
     flushSync(() => setBlurred(false));
     afterAnimations(scrim.current, back, { transitions: true });
-  }, [reduce, index, first, onClose, run, toThumbnail, showThumbnail, blurred]);
+  }, [reduce, index, first, onClose, run, toThumbnail, showThumbnail, blurred, scrollMode, scale]);
 
   // Esc is the viewer's: caught on the window in the capture phase, before the composer's Esc-to-stop (a document
   // capture listener) or anything else on the page can see it, and stopped there. The fan under an opened picture
@@ -339,11 +365,59 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
     return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, []);
 
+  const zoomScroll = useCallback((next: number) => {
+    const clamped = next < 1.05 ? 1 : Math.min(6, Math.round(next * 100) / 100);
+    const box = scroller.current;
+    if (box && box.scrollHeight > 0) {
+      const ratioY = (box.scrollTop + box.clientHeight / 2) / box.scrollHeight;
+      const ratioX = box.scrollWidth > 0 ? (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth : 0.5;
+      flushSync(() => setScale(clamped));
+      box.scrollTop = Math.max(0, ratioY * box.scrollHeight - box.clientHeight / 2);
+      box.scrollLeft = Math.max(0, ratioX * box.scrollWidth - box.clientWidth / 2);
+    } else {
+      setScale(clamped);
+    }
+  }, []);
+
+  const zoomIn = useCallback(() => {
+    if (scrollMode) zoomScroll(scale * 1.5);
+    else if (tall) {
+      zoom.current?.reset();
+      setScale(1);
+      setUserMode("width");
+    } else zoom.current?.zoomIn();
+  }, [scrollMode, tall, scale, zoomScroll]);
+
+  const zoomOut = useCallback(() => {
+    if (scale <= 1) return;
+    if (scrollMode) zoomScroll(scale / 1.5);
+    else zoom.current?.zoomOut();
+  }, [scrollMode, scale, zoomScroll]);
+
+  const resetZoom = useCallback(() => {
+    if (scrollMode) zoomScroll(1);
+    else zoom.current?.reset();
+  }, [scrollMode, zoomScroll]);
+
+  const toggleFitMode = useCallback(() => {
+    if (!tall) return;
+    zoom.current?.reset();
+    setScale(1);
+    setUserMode(scrollMode ? "fit" : "width");
+  }, [tall, scrollMode]);
+
+  const onScrollWheel = (event: WheelEvent<HTMLDivElement>) => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    zoomScroll(scale * (event.deltaY < 0 ? 1.15 : 1 / 1.15));
+  };
+
   const go = useCallback(
     (step: number) => {
       if (count < 2) return;
       zoom.current?.reset();
       setScale(1);
+      setUserMode(null);
       setNatural(null);
       setIndex((current) => (Math.min(current, count - 1) + step + count) % count);
     },
@@ -357,15 +431,20 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
       go(-1);
+    } else if (scrollMode && scroller.current && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "PageDown" || event.key === "PageUp")) {
+      event.preventDefault();
+      const page = Math.round(scroller.current.clientHeight * 0.85);
+      const delta = event.key === "ArrowDown" ? 120 : event.key === "ArrowUp" ? -120 : event.key === "PageDown" ? page : -page;
+      scroller.current.scrollBy({ top: delta, behavior: reduce ? "auto" : "smooth" });
     } else if (event.key === "+" || event.key === "=") {
       event.preventDefault();
-      zoom.current?.zoomIn();
+      zoomIn();
     } else if (event.key === "-") {
       event.preventDefault();
-      zoom.current?.zoomOut();
+      zoomOut();
     } else if (event.key === "0") {
       event.preventDefault();
-      zoom.current?.reset();
+      resetZoom();
     } else if (event.key === "Tab" && dialog.current) {
       const nodes = [...dialog.current.querySelectorAll<HTMLElement>("button:not([disabled])")];
       if (nodes.length === 0) return;
@@ -396,6 +475,13 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   if (!picture) return null;
   const caption = picture.caption || picture.alt;
   const place = fit ? ({ left: fit.left, top: fit.top, width: fit.width, height: fit.height } as CSSProperties) : ({ visibility: "hidden" } as CSSProperties);
+  const scrollPlace: CSSProperties = widthFit && natural
+    ? {
+        width: Math.round(widthFit.width * scale),
+        maxWidth: scale > 1 ? "none" : "100%",
+        aspectRatio: `${natural.width} / ${natural.height}`,
+      }
+    : { visibility: "hidden" };
   return createPortal(
     <div
       ref={dialog}
@@ -403,6 +489,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
       role="dialog"
       aria-modal="true"
       aria-label={count > 1 ? `Picture ${at + 1} of ${count}${picture.alt ? `: ${picture.alt}` : ""}` : picture.alt || "Picture"}
+      data-layout={scrollMode ? "scroll" : "fit"}
       data-zoom={scale > 1 ? "in" : "fit"}
       data-shown={shown ? "true" : undefined}
       onKeyDown={(event) => {
@@ -423,30 +510,64 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
         </span>
         <span className="uc-lightbox-tools">
           {/* Held, not disabled, at the fitted size: a disabled button drops the focus it holds, and the trap with it. */}
-          <button type="button" className="uc-btn" data-size="icon" aria-label="Zoom out" onClick={() => scale > 1 && zoom.current?.zoomOut()} aria-disabled={scale <= 1 ? "true" : undefined}>
+          <button type="button" className="uc-btn" data-size="icon" aria-label="Zoom out" onClick={zoomOut} aria-disabled={scale <= 1 ? "true" : undefined}>
             <ChromeIcon name="minus" />
           </button>
-          <button type="button" className="uc-btn" data-size="icon" aria-label="Zoom in" onClick={() => zoom.current?.zoomIn()}>
+          <button type="button" className="uc-btn" data-size="icon" aria-label="Zoom in" onClick={zoomIn}>
             <ChromeIcon name="plus" />
           </button>
+          {tall ? (
+            <button
+              type="button"
+              className="uc-btn"
+              data-size="icon"
+              aria-label={scrollMode ? "Fit to screen" : "Fill width"}
+              title={scrollMode ? "Fit to screen" : "Fill width"}
+              onClick={toggleFitMode}
+            >
+              <ChromeIcon name={scrollMode ? "minimize-2" : "maximize-2"} />
+            </button>
+          ) : null}
           <button type="button" className="uc-btn" data-size="icon" aria-label="Close" data-lightbox-close onClick={close}>
             <ChromeIcon name="x" />
           </button>
         </span>
       </div>
-      <div ref={figure} className="uc-lightbox-figure" style={place} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
-        <Suspense fallback={<img className="uc-lightbox-img" src={picture.src} alt={picture.alt} draggable={false} />}>
-          <Zoom
-            key={picture.src}
-            src={picture.src}
-            alt={picture.alt}
-            onReady={onReady}
-            onScale={setScale}
-            onNatural={onNatural}
-            onFailed={onFailed}
-          />
-        </Suspense>
-      </div>
+      {scrollMode ? (
+        <div
+          ref={scroller}
+          className="uc-lightbox-scroll"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) close();
+          }}
+          onWheel={onScrollWheel}
+        >
+          <div
+            ref={figure}
+            className="uc-lightbox-figure"
+            style={scrollPlace}
+            onPointerDown={onPointerDown}
+            onPointerUp={onPointerUp}
+            onDoubleClick={() => zoomScroll(scale > 1 ? 1 : 2)}
+          >
+            <img className="uc-lightbox-img" src={picture.src} alt={picture.alt} draggable={false} onError={onFailed} />
+          </div>
+        </div>
+      ) : (
+        <div ref={figure} className="uc-lightbox-figure" style={place} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+          <Suspense fallback={<img className="uc-lightbox-img" src={picture.src} alt={picture.alt} draggable={false} />}>
+            <Zoom
+              key={picture.src}
+              src={picture.src}
+              alt={picture.alt}
+              onReady={onReady}
+              onScale={setScale}
+              onNatural={onNatural}
+              onFailed={onFailed}
+            />
+          </Suspense>
+        </div>
+      )}
       {count > 1 ? (
         <>
           <button type="button" className="uc-btn uc-lightbox-prev" data-size="icon" aria-label="Previous picture" onClick={() => go(-1)}>
