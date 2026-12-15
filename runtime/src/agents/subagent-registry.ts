@@ -1864,25 +1864,38 @@ export function repointSubagentRunsToManager(childSessionKey: string, managerSes
   if (!child || !manager) {
     return 0;
   }
+  const merged = getSubagentRunsSnapshotForRead(subagentRuns);
   let changed = 0;
-  for (const entry of subagentRuns.values()) {
+  for (const [runId, entry] of merged) {
     if (entry.childSessionKey !== child) {
       continue;
     }
     if (entry.controllerSessionKey === manager && entry.requesterSessionKey === manager) {
       continue;
     }
-    entry.controllerSessionKey = manager;
-    entry.requesterSessionKey = manager;
-    entry.requesterDisplayKey = manager;
-    entry.requesterOrigin = undefined;
+    const inMemory = subagentRuns.get(runId);
+    if (inMemory) {
+      inMemory.controllerSessionKey = manager;
+      inMemory.requesterSessionKey = manager;
+      inMemory.requesterDisplayKey = manager;
+      inMemory.requesterOrigin = undefined;
+      merged.set(runId, inMemory);
+    } else {
+      merged.set(runId, {
+        ...entry,
+        controllerSessionKey: manager,
+        requesterSessionKey: manager,
+        requesterDisplayKey: manager,
+        requesterOrigin: undefined,
+      });
+    }
     changed += 1;
   }
   if (changed > 0) {
     // The controller is a linking field edited in place: the relationship
-    // index must hear about it.
+    // index must hear about it, and persisted disk runs must be saved too.
     subagentRuns.markChanged();
-    persistSubagentRuns();
+    persistSubagentRunsToDisk(merged);
   }
   return changed;
 }
