@@ -5,7 +5,7 @@
  *    `providerReplaces`, `isProviderExtensionInstalled`, and `onboard.status`) count
  *    only when the extension actually registered its provider or attachment at
  *    runtime, while bundled behaviour stays unchanged.
- * 2. Proves that the real `anthropic-subscription` and `google-gemini-cli` extensions
+ * 2. Proves that the real `anthropic-subscription` and `openai-codex` extensions
  *    load cleanly from an operator-extensions directory with real manifests at floor
  *    `>=4.0.68 <5.0.0` (and are refused at `4.0.67`), including when tenant plugins
  *    are disabled (`plugins.enabled: false`).
@@ -524,7 +524,7 @@ describe("operator extension registration gating and subscription add-on manifes
   it("shadows a same-id bundled extension when an operator extension with that id loads and registers nothing", () => {
     stageRealExtension({ extId: "anthropic", targetRoot: bundledRoot });
     stageRealExtension({ extId: "anthropic-subscription", targetRoot: bundledRoot });
-    stageRealExtension({ extId: "google-gemini-cli", targetRoot: bundledRoot });
+    stageRealExtension({ extId: "openai-codex", targetRoot: bundledRoot });
 
     writeOperatorPackage({
       parentDir: operatorRoot,
@@ -534,16 +534,16 @@ describe("operator extension registration gating and subscription add-on manifes
     });
     writeOperatorPackage({
       parentDir: operatorRoot,
-      id: "google-gemini-cli",
+      id: "openai-codex",
       manifest: {
-        providers: ["google-gemini-cli"],
-        providerLabels: { "google-gemini-cli": "Gemini CLI OAuth" },
-        providerSignIn: { "google-gemini-cli": { refreshOAuth: true } },
+        providers: ["openai-codex"],
+        providerLabels: { "openai-codex": "OpenAI Codex" },
+        providerSignIn: { "openai-codex": { refreshOAuth: true } },
         connectCards: [
-          { cardId: "google-gemini-cli", provider: "google-gemini-cli", title: "Gemini CLI OAuth", auth: "oauth" },
+          { cardId: "codex", provider: "openai-codex", title: "ChatGPT Subscription", auth: "oauth" },
         ],
       },
-      code: `module.exports = { id: "google-gemini-cli", name: "Google Gemini CLI", register() {} };`,
+      code: `module.exports = { id: "openai-codex", name: "OpenAI Codex", register() {} };`,
     });
 
     const loaded = mountOperatorDir();
@@ -553,17 +553,17 @@ describe("operator extension registration gating and subscription add-on manifes
     const anthropic = available.find((entry) => entry.id === "anthropic");
     expect(anthropic?.authKinds).toEqual(["api_key"]);
     expect(anthropic?.connectCards?.map((card) => card.cardId) ?? []).not.toContain("claude-code");
-    expect(available.some((entry) => entry.id === "google-gemini-cli")).toBe(false);
+    expect(available.some((entry) => entry.id === "openai-codex")).toBe(false);
 
     expect(isProviderExtensionInstalled("anthropic", "oauth")).toBe(false);
-    expect(isProviderExtensionInstalled("google-gemini-cli")).toBe(false);
+    expect(isProviderExtensionInstalled("openai-codex")).toBe(false);
   });
 
-  it("loads real anthropic-subscription and google-gemini-cli from an operator dir at floor >=4.0.68 <5.0.0 and refuses 4.0.67", () => {
-    // Only base bundled providers (`anthropic`, `google`) are present — NO bundled
-    // `anthropic-subscription` or `google-gemini-cli`.
+  it("loads real anthropic-subscription and openai-codex from an operator dir at floor >=4.0.68 <5.0.0 and refuses 4.0.67", () => {
+    // Only base bundled providers (`anthropic`, `openai`) are present — NO bundled
+    // `anthropic-subscription` or `openai-codex`.
     stageRealExtension({ extId: "anthropic", targetRoot: bundledRoot });
-    stageRealExtension({ extId: "google", targetRoot: bundledRoot });
+    stageRealExtension({ extId: "openai", targetRoot: bundledRoot });
 
     stageRealExtension({
       extId: "anthropic-subscription",
@@ -571,7 +571,7 @@ describe("operator extension registration gating and subscription add-on manifes
       manifestOverride: { gateway: FLOOR_RANGE },
     });
     stageRealExtension({
-      extId: "google-gemini-cli",
+      extId: "openai-codex",
       targetRoot: operatorRoot,
       manifestOverride: { gateway: FLOOR_RANGE },
     });
@@ -586,7 +586,7 @@ describe("operator extension registration gating and subscription add-on manifes
     expect(refusedAtPreFloor.packages).toEqual([]);
     expect(
       refusedAtPreFloor.refused.map((r) => r.id ?? "").toSorted((left, right) => left.localeCompare(right)),
-    ).toEqual(["anthropic-subscription", "google-gemini-cli"]);
+    ).toEqual(["anthropic-subscription", "openai-codex"]);
     for (const refusal of refusedAtPreFloor.refused) {
       expect(refusal.reason).toContain(FLOOR_RANGE);
     }
@@ -594,7 +594,7 @@ describe("operator extension registration gating and subscription add-on manifes
     // Floor gateway (4.0.68) accepts both packages with code.
     const loadedAtFloor = mountOperatorDir(GATEWAY_AT_FLOOR);
     expect(loadedAtFloor.refused).toEqual([]);
-    expect(loadedAtFloor.packages.map((pkg) => pkg.id)).toEqual(["anthropic-subscription", "google-gemini-cli"]);
+    expect(loadedAtFloor.packages.map((pkg) => pkg.id)).toEqual(["anthropic-subscription", "openai-codex"]);
     expect(loadedAtFloor.packages.every((pkg) => pkg.hasCode && pkg.rangeChecked)).toBe(true);
 
     // Check both default config and `plugins.enabled: false` (operator extensions stay active).
@@ -607,15 +607,15 @@ describe("operator extension registration gating and subscription add-on manifes
 
     for (const cfg of [{}, { plugins: { enabled: false } }] satisfies PlayerOneConfig[]) {
       const available = resolveAvailableProviders({ config: cfg });
-      const geminiCli = available.find((entry) => entry.id === "google-gemini-cli");
-      expect(geminiCli).toBeDefined();
-      expect(geminiCli?.fromExtension).toBe(true);
-      expect(geminiCli?.authKinds).toEqual(["oauth"]);
-      expect(geminiCli?.connectCards?.map((card) => card.cardId)).toContain("google-gemini-cli");
+      const codex = available.find((entry) => entry.id === "openai-codex");
+      expect(codex).toBeDefined();
+      expect(codex?.fromExtension).toBe(true);
+      expect(codex?.authKinds).toEqual(["oauth"]);
+      expect(codex?.connectCards?.map((card) => card.cardId)).toContain("codex");
 
       expect(isProviderExtensionInstalled("anthropic", "oauth", { config: cfg })).toBe(true);
       expect(isProviderExtensionInstalled("anthropic", "token", { config: cfg })).toBe(true);
-      expect(isProviderExtensionInstalled("google-gemini-cli", "oauth", { config: cfg })).toBe(true);
+      expect(isProviderExtensionInstalled("openai-codex", "oauth", { config: cfg })).toBe(true);
 
       // Runtime sign-in, forwarding, CLI projection, and usage scopes all resolve from operator extensions.
       expect(resolveProviderWebOAuthWithPlugin({ provider: "anthropic", config: cfg })).toBeDefined();
@@ -626,16 +626,16 @@ describe("operator extension registration gating and subscription add-on manifes
       expect(resolveProviderUsagePluginScope({ provider: "anthropic", config: cfg })?.operatorIds).toContain(
         "anthropic-subscription",
       );
-      expect(resolveProviderUsagePluginScope({ provider: "google-gemini-cli", config: cfg })?.operatorIds).toContain(
-        "google-gemini-cli",
+      expect(resolveProviderUsagePluginScope({ provider: "openai-codex", config: cfg })?.operatorIds).toContain(
+        "openai-codex",
       );
       expect(
         resolveSignInPluginScopeForCapability({
-          provider: "google-gemini-cli",
+          provider: "openai-codex",
           capability: "refreshOAuth",
           config: cfg,
         })?.operatorIds,
-      ).toContain("google-gemini-cli");
+      ).toContain("openai-codex");
     }
   });
 });
