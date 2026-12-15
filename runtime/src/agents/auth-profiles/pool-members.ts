@@ -71,10 +71,23 @@ export function listPoolMemberCandidates(params?: {
     }
     seen.add(row.id);
     const cred = store.profiles?.[row.id];
+    const isVirtual = Boolean(cred && isVirtualAccountCredential(cred));
+    const routerConnProvider =
+      isVirtual && cred && isVirtualAccountCredential(cred)
+        ? (store.profiles?.[cred.via.connectionProfileId]?.provider ??
+          cred.via.connectionProfileId.split(":")[0] ??
+          cred.via.adapter)
+        : undefined;
     out.push({
       id: row.id,
       provider: normalizeProviderIdForAuth(row.provider),
-      ...(cred && isVirtualAccountCredential(cred) ? { routerCopy: true } : {}),
+      ...(isVirtual && cred && isVirtualAccountCredential(cred)
+        ? {
+            routerCopy: true,
+            routerAdapter: cred.via.adapter,
+            ...(routerConnProvider ? { routerConnectionProvider: routerConnProvider } : {}),
+          }
+        : {}),
       ...(cred && isPlatformOwnedProfile(row.id, cred) ? { platformOwned: true } : {}),
     });
   }
