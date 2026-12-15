@@ -15,8 +15,8 @@
  *
  * Every user row of a public chat, a public sandboxed (jailed) agent's chat,
  * is a visitor's: a stranger's words, whatever key it sits under (operator
- * ruling, 2026-10-19, engram/inbox/2026-10-19-security-boundary-is-public-sandboxed-agents.md;
- * audit item A3). A chat that counts as public only because the registry or
+ * ruling, 2026-10-19: the security boundary is public sandboxed agents; audit
+ * item A3). A chat that counts as public only because the registry or
  * the marks cannot be read is not claimed as a visitor's: its user rows are
  * "user (unverified)", fenced all the same (review round 3, N2). Whether a
  * chat is public is the caller's input (`public-chat.ts` decides it), so this

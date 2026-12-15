@@ -1053,7 +1053,7 @@ export interface ListContactsFilter {
    * Workspace scoping was removed from contacts 2026-05-17 -- a contact
    * is identified by its `id` and grouped by `listId` only. The same
    * human can be the primary operator regardless of which workspace a
-   * flow runs in. See engram/inbox/2026-05-17-contacts-drop-workspace-scoping.md.
+   * flow runs in.
    */
   workspaceId?: string;
   kind?: ContactKind;

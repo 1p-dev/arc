@@ -664,8 +664,8 @@ describe("the standing line's lifecycle over a real registry", () => {
     // The reconnect arrives on a new socket while the old one is half-open, so
     // the old close lands AFTER the new hello. It used to delete the session
     // the reconnect had just written, and the standing line then said nothing
-    // about a computer that was connected and answering (live probe,
-    // 2026-09-06; engram/inbox/2026-09-07-node-reconnect-race-and-sidekick-tool-names.md).
+    // about a computer that was connected and answering (reconnect race,
+    // 2026-09-06).
     const registry = new NodeRegistry();
     setSidekickPromptNodeSource(registry);
     registry.register(
