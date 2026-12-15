@@ -11,9 +11,8 @@
  * the caller (`loadSessionMetaPoint`); never the transcript. A call with no
  * session key is always told everything. The store is in memory, bounded and
  * process-wide on a global symbol (a module-local memo splits when the plugin
- * loader evaluates this module twice, engram/concepts/problems/
- * plugin-double-evaluation.md); a gateway restart forgets it, and the next
- * result is simply explained again.
+ * loader evaluates this module twice); a gateway restart forgets it, and the
+ * next result is simply explained again.
  */
 
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";

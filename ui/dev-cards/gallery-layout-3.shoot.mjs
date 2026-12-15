@@ -13,6 +13,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +30,7 @@ const base = process.argv[2] ?? "http://127.0.0.1:3391";
 const out = path.resolve(process.argv[3] ?? ".local/cards-shots/layout-3/after");
 const casesDir = path.resolve(arg("--cases", here));
 const demo = `file://${path.join(repo, "..", "private-repo/1p/plans/ui-cards/details/demo/easy-cards-v2.html")}`;
-const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const chrome = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 mkdirSync(out, { recursive: true });
 
 // The cases: the live check's records as they were before the agent's update, and the stats demo card.

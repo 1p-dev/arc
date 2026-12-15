@@ -58,6 +58,8 @@ export async function runComputerCommand(params: {
   args: readonly string[];
   /** Where it runs: the place's choice (`place/`); omitted on Windows before the home is known. */
   cwd?: string;
+  /** Non-secret environment variables merged into the command's launch on the computer. */
+  env?: Readonly<Record<string, string>>;
   input?: Uint8Array;
   maxAnswerBytes: number;
   timeoutMs?: number;
@@ -65,7 +67,7 @@ export async function runComputerCommand(params: {
   const channel = await params.transport.open({
     command: params.command,
     args: [...params.args],
-    env: {},
+    env: params.env ? { ...params.env } : {},
     ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
   });
   const timer = setTimeout(() => void channel.stop(), params.timeoutMs ?? DEFAULT_TIMEOUT_MS);

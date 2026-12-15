@@ -149,6 +149,12 @@ import {
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { enqueueComposerQueueMessage } from "./chat-queue.js";
 import { chatHandlers } from "./chat.js";
+import {
+  duplicateMessageIdErrorShape,
+  findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds,
+  resolveIdempotencyTranscriptPath,
+} from "./client-message-idempotency.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -1244,6 +1250,31 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
     }
 
+    const isSessionInputDispatch = resolveAllowRemoteAuthorFromClient(client);
+    if (requestedSessionKey && !isSessionInputDispatch) {
+      const loadedPreflight = loadSessionEntry(requestedSessionKey);
+      const subagentRefusal = harnessSubagentSendRefusal(loadedPreflight.entry);
+      if (subagentRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, subagentRefusal));
+        return;
+      }
+      const duplicate = await findDuplicateClientMessageId({
+        sessionKey: loadedPreflight.canonicalKey,
+        aliasSessionKeys: [requestedSessionKey],
+        candidateIds: [idem, clientMessageId],
+        transcriptPath: resolveIdempotencyTranscriptPath({
+          sessionId: loadedPreflight.entry?.sessionId,
+          storePath: loadedPreflight.storePath,
+          sessionFile: loadedPreflight.entry?.sessionFile,
+          agentId: runtimeAgentId,
+        }),
+      });
+      if (duplicate) {
+        respond(false, undefined, duplicateMessageIdErrorShape());
+        return;
+      }
+    }
+
     // Idle webchat sends use `agent`, but if another device or turn started
     // concurrently (or the server composer queue is non-empty/paused), hand
     // off into the durable composer queue and return `{ runId, status: "queued" }`
@@ -1251,7 +1282,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     if (
       !inlineUserTurnRejection &&
       chatUiClient &&
-      !resolveAllowRemoteAuthorFromClient(client) &&
+      !isSessionInputDispatch &&
       !inputSystemEntry &&
       requestedSessionKey &&
       getGatewayComposerQueueService()
@@ -2052,6 +2083,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         payload: accepted,
       },
     });
+    if (resolvedSessionKey && !isSessionInputDispatch) {
+      recordAcceptedClientMessageIds({
+        sessionKey: resolvedSessionKey,
+        candidateIds: [idem, clientMessageId],
+      });
+    }
     respond(true, accepted, undefined, { runId });
 
     // Nested-lane requests are internal A2A/agent-step deliveries (sessions_send,

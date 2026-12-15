@@ -212,8 +212,8 @@ type PlayerOneRegistrationsInput = {
  * factories, services, hook installers, routes), so a second module graph
  * that reached this function with a guard of its own would have found it
  * clear and recorded every one of them again: each core tool twice, each
- * service started twice. `engram/concepts/problems/plugin-double-evaluation.md`
- * forbids exactly that module-local memo. The one per-graph registry here is
+ * service started twice. Avoiding plugin double-evaluation forbids exactly
+ * that module-local memo. The one per-graph registry here is
  * the core gateway handler map, and a graph that is not serving has no use
  * for it.
  */

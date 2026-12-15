@@ -73,6 +73,8 @@ type MachineCommon = {
   setup: SetupEntry[];
   room?: Room;
   notes: string;
+  /** Optional ceiling on concurrent shared seats on `machine:<name>` (undefined = unset, D-95190464dc7b). */
+  seatLimit?: number;
   provenance?: MachineProvenance;
 };
 

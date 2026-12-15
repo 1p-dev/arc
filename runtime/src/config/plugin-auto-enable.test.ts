@@ -325,7 +325,7 @@ describe("applyPluginAutoEnable", () => {
     expect(result.config.plugins?.entries?.["env-primary"]?.enabled).toBeUndefined();
   });
 
-  it("auto-enables provider auth plugins when profiles exist", () => {
+  it("does not auto-enable google when retired google-gemini-cli profiles exist", () => {
     const result = applyPluginAutoEnable({
       config: {
         auth: {
@@ -340,7 +340,7 @@ describe("applyPluginAutoEnable", () => {
       env: {},
     });
 
-    expect(result.config.plugins?.entries?.google?.enabled).toBe(true);
+    expect(result.config.plugins?.entries?.google?.enabled).toBeUndefined();
   });
 
   it("auto-enables minimax when minimax-portal profiles exist", () => {

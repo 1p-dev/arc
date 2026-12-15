@@ -302,6 +302,10 @@ function resolveActiveState(params: {
     };
   }
   if (isActive(stats.usageCooldownUntil, now)) {
+    const startedAt =
+      typeof stats.usageCooldownStartedAt === "number" && Number.isFinite(stats.usageCooldownStartedAt)
+        ? stats.usageCooldownStartedAt
+        : undefined;
     return {
       reason: "rate_limit",
       source: "usage_cooldown",
@@ -310,6 +314,7 @@ function resolveActiveState(params: {
       // inferred; the canon owns the rule and both sides read it there.
       untilSource: isProviderStatedUsageWindowReason(stats.usageCooldownReason) ? "provider" : "derived",
       stateReason: stats.usageCooldownReason,
+      ...(startedAt !== undefined ? { lastFailureAt: startedAt } : {}),
     };
   }
   if (isActive(stats.cooldownUntil, now)) {

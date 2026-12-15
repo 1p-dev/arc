@@ -33,7 +33,8 @@ describe("session_input_sender_watermarks schema migration", () => {
     );
     expect(source).toMatch(/const ARC_DIVISIONS_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION \+ 1;/);
     expect(source).toMatch(/const SESSION_OPERATOR_LAST_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/const COMPOSER_QUEUE_SCHEMA_VERSION = SESSION_OPERATOR_LAST_SCHEMA_VERSION \+ 1;/);
+    expect(source).toMatch(/const MACHINES_SEAT_LIMIT_SCHEMA_VERSION = SESSION_OPERATOR_LAST_SCHEMA_VERSION \+ 1;/);
+    expect(source).toMatch(/const COMPOSER_QUEUE_SCHEMA_VERSION = MACHINES_SEAT_LIMIT_SCHEMA_VERSION \+ 1;/);
     expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = COMPOSER_QUEUE_SCHEMA_VERSION;/);
   });
 

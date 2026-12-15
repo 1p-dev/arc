@@ -159,8 +159,8 @@ function sourceErrorShape(resolution: HistorySourceFailure): ErrorShape {
  *
  * A transcript file does not appear until the first assistant reply lands, so
  * every freshly created chat spends its opening moments with a session row and
- * no file (`engram/concepts/problems/new-chat-transcript-deferral.md`). Reading
- * one used to answer `INVALID_REQUEST: Could not locate transcript file.` --
+ * no file (new-chat transcript deferral; see `docs/technical/runtime/sessions.md`).
+ * Reading one used to answer `INVALID_REQUEST: Could not locate transcript file.` --
  * four of them in the v0.3.193 shakedown, plus the `sessions.messages.open`
  * calls that read through this same function -- for the ordinary act of opening
  * a new chat.

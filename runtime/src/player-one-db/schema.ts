@@ -305,6 +305,13 @@ const ARC_DIVISIONS_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION + 1;
  */
 const SESSION_OPERATOR_LAST_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION + 1;
 /**
+ * Optional per-machine seat ceiling (T-1214, D-95190464dc7b refinement):
+ * nullable `seat_limit INTEGER` column on `machines` (unset/NULL by default),
+ * owned by `ensureMachinesSchema` in `machines-schema.ts`. Additive column only;
+ * chained after `session_operator_last`, never a literal.
+ */
+const MACHINES_SEAT_LIMIT_SCHEMA_VERSION = SESSION_OPERATOR_LAST_SCHEMA_VERSION + 1;
+/**
  * Server-held composer queue (T-1214 / D-1214): adds
  * `session_composer_queue_state` (`session_key`, `paused`, `pause_reason`,
  * `revision`, `updated_at`) and composer columns on `session_input_queue`
@@ -312,9 +319,9 @@ const SESSION_OPERATOR_LAST_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION + 1;
  * `attachments_json`, `patch_json`, `unset_fields_json`, `steer_reject_reason`,
  * `delivery_issue`) in `ensureComposerQueueSchema`. Additive table and columns
  * only; the version moves so `1p.db` is copied before the migration on first
- * boot (D-687ad6f74548). Chained after `session_operator_last`, never a literal.
+ * boot (D-687ad6f74548). Chained after `machines.seat_limit`, never a literal.
  */
-const COMPOSER_QUEUE_SCHEMA_VERSION = SESSION_OPERATOR_LAST_SCHEMA_VERSION + 1;
+const COMPOSER_QUEUE_SCHEMA_VERSION = MACHINES_SEAT_LIMIT_SCHEMA_VERSION + 1;
 export const PLAYER_ONE_DB_SCHEMA_VERSION = COMPOSER_QUEUE_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {

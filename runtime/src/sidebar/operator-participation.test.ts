@@ -29,6 +29,7 @@ import {
   OWNER_FALLBACK_OPERATOR_ID,
   PRIMARY_OWNER_META_KEY,
   recordOperatorParticipation,
+  resolveInboundParticipationChannel,
   resolveOperatorIdForClient,
   resolvePrimaryOwnerOperatorId,
   resolveSidebarOperatorId,
@@ -37,6 +38,7 @@ import {
   shouldRecordFastVoiceParticipation,
   shouldRecordHostedChatAppendParticipation,
   shouldRecordInboundChannelParticipation,
+  shouldRecordStandardVoiceParticipation,
 } from "./operator-participation.js";
 import { listSidebarChats } from "./store.js";
 
@@ -1163,7 +1165,18 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         provenanceKind: "external_user",
       }),
     ).toBe(true);
-    for (const excludedChannel of ["email", "gmail", "telephony", "phone", "webchat"]) {
+    for (const excludedChannel of [
+      "email",
+      "gmail",
+      "telephony",
+      "phone",
+      "webchat",
+      "cron-event",
+      "exec-event",
+      "heartbeat",
+      "cron",
+      "sentry",
+    ]) {
       expect(
         shouldRecordInboundChannelParticipation({
           sessionKey: `agent:main:${excludedChannel}:123`,
@@ -1174,6 +1187,57 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         }),
       ).toBe(false);
     }
+    // Cron/sentry/app/software flags always fail closed even if channel were non-excluded.
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        isSentry: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        trustedRunAuthority: "owner",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        surface: "cron-event",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        senderIsApp: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        senderIsSoftware: true,
+      }),
+    ).toBe(false);
+    // resolveInboundParticipationChannel strictly reads Provider/Surface, never OriginatingChannel.
+    expect(
+      resolveInboundParticipationChannel({ Provider: "cron-event", Surface: "cron-event" }, { Provider: "telegram" }),
+    ).toBe("cron-event");
+    expect(resolveInboundParticipationChannel({ Provider: undefined, Surface: undefined })).toBeUndefined();
     expect(
       shouldRecordInboundChannelParticipation({
         sessionKey: "agent:main:telegram:direct:123",
@@ -1233,5 +1297,188 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         startedByOrigin: "operator",
       }),
     ).toBe(false);
+
+    // 6. Standard (non-fast-voice) voice via openai-http
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "pipecat",
+        startedByOrigin: "operator",
+      }),
+    ).toBe(true);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "TELEPHONY",
+        startedByOrigin: "operator",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "pipecat",
+        startedByOrigin: "operator",
+        isTelephony: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "pipecat",
+        startedByOrigin: "operator",
+        isVoiceResume: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "pipecat",
+        startedByOrigin: "api",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: false,
+        transport: "pipecat",
+        startedByOrigin: "operator",
+      }),
+    ).toBe(false);
+  });
+
+  it("includes only participated pinned rows in My chats when includePinned is true, sorted by lastOperatorAt, with stale-folder guard and no double-counting", async () => {
+    const alice: PlayerOneAuthUser = {
+      id: "user-alice",
+      username: "alice",
+      role: "admin",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      isSeedUser: true,
+    };
+    const bob: PlayerOneAuthUser = {
+      id: "user-bob",
+      username: "bob",
+      role: "user",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      isSeedUser: false,
+    };
+    installFakeAuth({ "dev-alice": alice, "dev-bob": bob });
+    const aliceClient = makeClient("dev-alice");
+    const bobClient = makeClient("dev-bob");
+    const softwareClient = makeClient(null, { softwareActor: "control-plane" });
+    const { patchUiPrefs } = await import("../ui-prefs/store.js");
+
+    importChats([
+      {
+        sessionKey: "agent:main:aa:pinned-written",
+        sessionId: "pw",
+        agentId: "main",
+        title: "ACCOUNTS",
+        isPinned: true,
+        unreadAgentCount: 2,
+        messageCount: 5,
+        lastTextAt: "2026-12-15T09:00:00.000Z",
+        createdAt: "2026-12-10T09:00:00.000Z",
+        updatedAt: "2026-12-15T09:00:00.000Z",
+      },
+      {
+        sessionKey: "agent:main:aa:pinned-not-written",
+        sessionId: "pnw",
+        agentId: "main",
+        title: "AGENT OPENED PIN",
+        isPinned: true,
+        unreadAgentCount: 3,
+        messageCount: 5,
+        lastTextAt: "2026-12-15T11:30:00.000Z",
+        createdAt: "2026-12-10T09:00:00.000Z",
+        updatedAt: "2026-12-15T11:30:00.000Z",
+      },
+      {
+        sessionKey: "agent:main:aa:regular-written",
+        sessionId: "rw",
+        agentId: "main",
+        title: "Weekly notes",
+        isPinned: false,
+        unreadAgentCount: 1,
+        messageCount: 4,
+        lastTextAt: "2026-12-15T10:30:00.000Z",
+        createdAt: "2026-12-10T09:00:00.000Z",
+        updatedAt: "2026-12-15T10:30:00.000Z",
+      },
+    ]);
+    // Give the written pinned chat a stale folder assignment.
+    patchUiPrefs({
+      [`chatFolders:${DEFAULT_PROJECT_ID}`]: {
+        folders: [{ id: "work", name: "Work" }],
+        assign: { "agent:main:aa:pinned-written": "work" },
+      },
+    });
+    getPlayerOneDb().prepare("DELETE FROM session_operator_last WHERE operator_id = ?").run(OWNER_FALLBACK_OPERATOR_ID);
+
+    // Alice wrote in regular-written at 10:00 and pinned-written at 10:46.
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:aa:regular-written",
+      agentId: "main",
+      client: aliceClient,
+      activityAtMs: Date.parse("2026-12-15T10:00:00.000Z"),
+      emitEvent: false,
+    });
+    await recordOperatorParticipation({
+      sessionKey: "agent:main:aa:pinned-written",
+      agentId: "main",
+      client: aliceClient,
+      activityAtMs: Date.parse("2026-12-15T10:46:00.000Z"),
+      emitEvent: false,
+    });
+
+    // Without includePinned, Alice sees only the unpinned chat (existing behaviour).
+    const defaultPage = listSidebarChats({
+      projectId: DEFAULT_PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      participatedByOperatorId: resolveSidebarOperatorId(aliceClient)!,
+    });
+    expect(defaultPage.sessions.map((s) => s.sessionKey)).toEqual(["agent:main:aa:regular-written"]);
+
+    // With includePinned: true, Alice sees pinned-written FIRST (by lastOperatorAt),
+    // once, with its stale folder ignored and not counted in folderStats, and NOT pinned-not-written.
+    const optInPage = listSidebarChats({
+      projectId: DEFAULT_PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      includePinned: true,
+      includeFolderStats: true,
+      participatedByOperatorId: resolveSidebarOperatorId(aliceClient)!,
+    });
+    expect(
+      optInPage.sessions.map((s) => ({ key: s.sessionKey, isPinned: s.isPinned, lastOperatorAt: s.lastOperatorAt })),
+    ).toEqual([
+      { key: "agent:main:aa:pinned-written", isPinned: true, lastOperatorAt: "2026-12-15T10:46:00.000Z" },
+      { key: "agent:main:aa:regular-written", isPinned: false, lastOperatorAt: "2026-12-15T10:00:00.000Z" },
+    ]);
+    expect(optInPage.folderStats).toEqual([]);
+
+    // Bob (who did not write in either) sees nothing even with includePinned: true.
+    const bobPage = listSidebarChats({
+      projectId: DEFAULT_PROJECT_ID,
+      folder: null,
+      allProjects: true,
+      includePinned: true,
+      participatedByOperatorId: resolveSidebarOperatorId(bobClient)!,
+    });
+    expect(bobPage.sessions).toEqual([]);
+
+    // Software callers still get an empty My chats view even with includePinned: true.
+    const softwareRespond = vi.fn();
+    await sidebarHandlers["sidebar.chats.list"]({
+      params: {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        allProjects: true,
+        participated: true,
+        includePinned: true,
+      },
+      respond: softwareRespond,
+      client: softwareClient,
+    } as never);
+    expect(softwareRespond).toHaveBeenCalledWith(true, { sessions: [], nextCursor: null });
   });
 });

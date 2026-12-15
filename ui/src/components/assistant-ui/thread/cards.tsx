@@ -74,7 +74,7 @@ import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { voiceRepairRequest } from "@/components/voice/voiceRepairRequest";
 import { ABORT_NOTICE_RE, readAbortNotice, type AbortNotice } from "@/lib/abort-notice";
-import { isHiddenFromOperator } from "@/lib/system-entry-visibility";
+import { isHiddenFromOperator, isVisibleSystemNotice } from "@/lib/system-entry-visibility";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import {
   classifyLLMError,
@@ -1324,19 +1324,9 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   );
 }
 
-const VISIBLE_VOICE_NOTICE_EVENTS = new Set([
-  "error",
-  "no-response",
-  "reconnected",
-  // Kept for historical transcripts; current call start/end entries use
-  // type:"mode-change" and their dedicated mode card.
-  "call-started",
-  "call-ended",
-]);
-
 /** Whether this entry has an intentional SystemNoticeStrip treatment.
  * Catch-all system notices are matched by their emitter metadata so a
- * model-only sibling never becomes visible by accident. */
+ * model-only sibling never becomes visible by accident (`isVisibleSystemNotice`). */
 function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
   if (
     system.type === "gateway-restart" ||
@@ -1345,34 +1335,7 @@ function hasExplicitNoticeStrip(system: SystemNoticeMeta): boolean {
   ) {
     return true;
   }
-  if (system.type !== "system-notice") {
-    return false;
-  }
-
-  const source = typeof system.data?.source === "string" ? system.data.source : undefined;
-  const event = typeof system.data?.event === "string" ? system.data.event : undefined;
-  if (source === "project-assignment") {
-    return true;
-  }
-  // "Unmasked <name> for <tool>": an agent took a stored secret back out of the
-  // tool-result mask (runtime/src/agents/tool-result-mask/unmask-tool.ts).
-  if (source === "tool-result-unmask") {
-    return true;
-  }
-  // Arc's memory nudge steered into a coding harness's running turn: the harness read it, so whoever reads its chat
-  // sees what steered it (runtime/src/acp/harness-nudge/deliver.ts).
-  if (source === "harness-nudge") {
-    return true;
-  }
-  // Operator-triggered compaction on a session with `pre-compaction` pins: tell the operator immediately that pinned
-  // saves run first (up to a minute), or why they were skipped (runtime/src/agents/pins/pre-compaction-check.ts).
-  if (source === "pre-compaction-check") {
-    return true;
-  }
-  if (source === "voice") {
-    return event !== undefined && VISIBLE_VOICE_NOTICE_EVENTS.has(event);
-  }
-  return false;
+  return isVisibleSystemNotice(system);
 }
 
 const DISK_SAFEGUARD_NOTICE_TITLE = "Work stopped: disk space critically low";

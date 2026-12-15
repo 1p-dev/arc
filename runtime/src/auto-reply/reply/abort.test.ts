@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubagentRunRecord } from "../../agents/subagent-registry.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { loadSessionStore } from "../../config/sessions.js";
+import { loadSessionStore, type SessionEntry } from "../../config/sessions.js";
+import { TOP_LEVEL_MARKER } from "../../sessions/session-lineage.js";
 import {
   __testing as abortTesting,
   getAbortMemory,
@@ -16,6 +17,7 @@ import {
   resolveSessionEntryForKey,
   setAbortMemory,
   shouldSkipMessageByAbortCutoff,
+  stopSubagentsForRequester,
   stopSubagentsForRequesterYielding,
   tryFastAbortFromMessage,
 } from "./abort.js";
@@ -79,16 +81,28 @@ vi.mock("../../acp/control-plane/manager.js", () => ({
 }));
 
 describe("abort detection", () => {
-  async function writeSessionStore(storePath: string, sessionIdsByKey: Record<string, string>, nowMs = Date.now()) {
-    const storeEntries = Object.fromEntries(
-      Object.entries(sessionIdsByKey).map(([key, sessionId]) => [key, { sessionId, updatedAt: nowMs }]),
-    );
+  async function writeSessionStore(
+    storePath: string,
+    sessionIdsByKey: Record<string, string>,
+    nowMs = Date.now(),
+    sessionEntriesByKey?: Record<string, Partial<SessionEntry> & { sessionId: string }>,
+  ) {
+    const storeEntries: Record<string, Partial<SessionEntry> & { sessionId: string; updatedAt: number }> =
+      Object.fromEntries(
+        Object.entries(sessionIdsByKey).map(([key, sessionId]) => [key, { sessionId, updatedAt: nowMs }]),
+      );
+    if (sessionEntriesByKey) {
+      for (const [key, entry] of Object.entries(sessionEntriesByKey)) {
+        storeEntries[key] = { updatedAt: nowMs, ...entry };
+      }
+    }
     await fs.writeFile(storePath, JSON.stringify(storeEntries, null, 2));
   }
 
   async function createAbortConfig(params?: {
     commandsTextEnabled?: boolean;
     sessionIdsByKey?: Record<string, string>;
+    sessionEntriesByKey?: Record<string, Partial<SessionEntry> & { sessionId: string }>;
     nowMs?: number;
     /** `commands.ownerAllowFrom`: who the operator is on a channel. */
     ownerAllowFrom?: string[];
@@ -107,8 +121,8 @@ describe("abort detection", () => {
           }
         : {}),
     } as PlayerOneConfig;
-    if (params?.sessionIdsByKey) {
-      await writeSessionStore(storePath, params.sessionIdsByKey, params.nowMs);
+    if (params?.sessionIdsByKey || params?.sessionEntriesByKey) {
+      await writeSessionStore(storePath, params.sessionIdsByKey ?? {}, params.nowMs, params.sessionEntriesByKey);
     }
     return { root, storePath, cfg };
   }
@@ -932,5 +946,186 @@ describe("abort detection", () => {
     expect(subagentRegistryMocks.markSubagentRunTerminated).toHaveBeenCalledTimes(1);
     // The moved child was not walked: its own runs were never listed.
     expect(subagentRegistryMocks.listSubagentRunsForRequester.mock.calls.map((call) => call[0])).not.toContain(moved);
+  });
+
+  it("skips and does not walk a child whose SessionStore reportsTo moved under another manager", async () => {
+    const leadA = "agent:main:subagent:lead-a";
+    const leadB = "agent:main:subagent:lead-b";
+    const stayed = "agent:main:subagent:stayed-worker";
+    const moved = "agent:main:subagent:moved-worker";
+    const movedGrandchild = "agent:main:subagent:moved-grandchild";
+    const { cfg } = await createAbortConfig({
+      sessionEntriesByKey: {
+        [stayed]: { sessionId: "session-stayed", spawnedBy: leadA },
+        [moved]: { sessionId: "session-moved", spawnedBy: leadA, reportsTo: leadB },
+        [movedGrandchild]: { sessionId: "session-moved-gc", spawnedBy: moved },
+      },
+    });
+    const run = (runId: string, childSessionKey: string, requesterSessionKey: string): SubagentRunRecord => ({
+      runId,
+      childSessionKey,
+      requesterSessionKey,
+      requesterDisplayKey: requesterSessionKey,
+      task: runId,
+      cleanup: "keep",
+      createdAt: Date.now(),
+    });
+    const byController = new Map<string, SubagentRunRecord[]>([
+      [leadA, [run("run-stayed", stayed, leadA), run("run-moved", moved, leadA)]],
+      [moved, [run("run-moved-gc", movedGrandchild, moved)]],
+    ]);
+
+    for (const mode of ["sync", "yielding"] as const) {
+      subagentRegistryMocks.listSubagentRunsForRequester.mockReset().mockImplementation((key) => {
+        return byController.get(key) ?? [];
+      });
+      subagentRegistryMocks.markSubagentRunTerminated.mockClear();
+
+      const result =
+        mode === "sync"
+          ? stopSubagentsForRequester({ cfg, requesterSessionKey: leadA })
+          : await stopSubagentsForRequesterYielding({ cfg, requesterSessionKey: leadA });
+
+      expect(result, mode).toEqual({ stopped: 1 });
+      expect(subagentRegistryMocks.markSubagentRunTerminated, mode).toHaveBeenCalledTimes(1);
+      expect(subagentRegistryMocks.markSubagentRunTerminated, mode).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: "run-stayed", childSessionKey: stayed }),
+      );
+      expect(
+        subagentRegistryMocks.listSubagentRunsForRequester.mock.calls.map((call) => call[0]),
+        mode,
+      ).not.toContain(moved);
+    }
+  });
+
+  it("skips and does not walk a child detached with TOP_LEVEL_MARKER, even if its own run ended", async () => {
+    const leadA = "agent:main:subagent:lead-a";
+    const detachedActive = "agent:main:subagent:detached-active";
+    const detachedEnded = "agent:main:subagent:detached-ended";
+    const detachedGrandchild = "agent:main:subagent:detached-grandchild";
+    const now = Date.now();
+    const { cfg } = await createAbortConfig({
+      sessionEntriesByKey: {
+        [detachedActive]: { sessionId: "session-det-active", spawnedBy: leadA, reportsTo: TOP_LEVEL_MARKER },
+        [detachedEnded]: { sessionId: "session-det-ended", spawnedBy: leadA, reportsTo: TOP_LEVEL_MARKER },
+        [detachedGrandchild]: { sessionId: "session-det-gc", spawnedBy: detachedEnded },
+      },
+    });
+    const byController = new Map<string, SubagentRunRecord[]>([
+      [
+        leadA,
+        [
+          {
+            runId: "run-det-active",
+            childSessionKey: detachedActive,
+            requesterSessionKey: leadA,
+            requesterDisplayKey: leadA,
+            task: "detached active",
+            cleanup: "keep",
+            createdAt: now - 1_000,
+          },
+          {
+            runId: "run-det-ended",
+            childSessionKey: detachedEnded,
+            requesterSessionKey: leadA,
+            requesterDisplayKey: leadA,
+            task: "detached ended",
+            cleanup: "keep",
+            createdAt: now - 2_000,
+            endedAt: now - 500,
+          },
+        ],
+      ],
+      [
+        detachedEnded,
+        [
+          {
+            runId: "run-det-gc",
+            childSessionKey: detachedGrandchild,
+            requesterSessionKey: detachedEnded,
+            requesterDisplayKey: detachedEnded,
+            task: "detached grandchild",
+            cleanup: "keep",
+            createdAt: now - 400,
+          },
+        ],
+      ],
+    ]);
+
+    for (const mode of ["sync", "yielding"] as const) {
+      subagentRegistryMocks.listSubagentRunsForRequester.mockReset().mockImplementation((key) => {
+        return byController.get(key) ?? [];
+      });
+      subagentRegistryMocks.markSubagentRunTerminated.mockClear();
+
+      const result =
+        mode === "sync"
+          ? stopSubagentsForRequester({ cfg, requesterSessionKey: leadA })
+          : await stopSubagentsForRequesterYielding({ cfg, requesterSessionKey: leadA });
+
+      expect(result, mode).toEqual({ stopped: 0 });
+      expect(subagentRegistryMocks.markSubagentRunTerminated, mode).not.toHaveBeenCalled();
+      const walked = subagentRegistryMocks.listSubagentRunsForRequester.mock.calls.map((call) => call[0]);
+      expect(walked, mode).not.toContain(detachedActive);
+      expect(walked, mode).not.toContain(detachedEnded);
+    }
+  });
+
+  it("still stops ordinary, reparented, and legacy stub children and walks their descendants", async () => {
+    const leadA = "agent:main:subagent:lead-a";
+    const leadB = "agent:main:subagent:lead-b";
+    const ordinary = "agent:main:subagent:ordinary-child";
+    const reparented = "agent:main:subagent:reparented-child";
+    const reparentedGrandchild = "agent:main:subagent:reparented-grandchild";
+    const legacyStub = "agent:main:subagent:legacy-stub";
+    const { cfg } = await createAbortConfig({
+      sessionEntriesByKey: {
+        [ordinary]: { sessionId: "session-ord", spawnedBy: leadB },
+        [reparented]: { sessionId: "session-rep", spawnedBy: leadA, reportsTo: leadB },
+        [reparentedGrandchild]: { sessionId: "session-rep-gc", spawnedBy: reparented },
+        [legacyStub]: { sessionId: "session-legacy" },
+      },
+    });
+    const run = (runId: string, childSessionKey: string, requesterSessionKey: string): SubagentRunRecord => ({
+      runId,
+      childSessionKey,
+      requesterSessionKey,
+      requesterDisplayKey: requesterSessionKey,
+      task: runId,
+      cleanup: "keep",
+      createdAt: Date.now(),
+    });
+    const byController = new Map<string, SubagentRunRecord[]>([
+      [
+        leadB,
+        [run("run-ord", ordinary, leadB), run("run-rep", reparented, leadB), run("run-legacy", legacyStub, leadB)],
+      ],
+      [reparented, [run("run-rep-gc", reparentedGrandchild, reparented)]],
+    ]);
+
+    for (const mode of ["sync", "yielding"] as const) {
+      subagentRegistryMocks.listSubagentRunsForRequester.mockReset().mockImplementation((key) => {
+        return byController.get(key) ?? [];
+      });
+      subagentRegistryMocks.markSubagentRunTerminated.mockClear();
+
+      const result =
+        mode === "sync"
+          ? stopSubagentsForRequester({ cfg, requesterSessionKey: leadB })
+          : await stopSubagentsForRequesterYielding({ cfg, requesterSessionKey: leadB });
+
+      expect(result, mode).toEqual({ stopped: 4 });
+      expect(subagentRegistryMocks.markSubagentRunTerminated, mode).toHaveBeenCalledTimes(4);
+      for (const [runId, childSessionKey] of [
+        ["run-ord", ordinary],
+        ["run-rep", reparented],
+        ["run-rep-gc", reparentedGrandchild],
+        ["run-legacy", legacyStub],
+      ] as const) {
+        expect(subagentRegistryMocks.markSubagentRunTerminated, mode).toHaveBeenCalledWith(
+          expect.objectContaining({ runId, childSessionKey }),
+        );
+      }
+    }
   });
 });

@@ -170,6 +170,16 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
     // (resting, can bill) and its sessions' accounts. No credential, no write.
     "harnesses.pool.get",
+    // Cached read-only sign-in status per machine store (never copies or returns credentials).
+    "harnesses.signIns.list",
+    "harnesses.signIns.refresh",
+    // Cached / on-demand (60s-floor-bounded) read-only quota snapshot from paired computers (`agy usage --json`).
+    "harnesses.quota.get",
+    "harnesses.quota.refresh",
+    // Bounded overview of coding agents (projects, effective pools, live sessions, seats)
+    // and single-chat effective pool read for the composer pool chip. No credential, no write.
+    "harnesses.overview.get",
+    "harnesses.pool.effective",
     // Unified account pools list: no credentials, read-only summary with ready/account counts.
     "pools.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ
@@ -1206,6 +1216,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's settings: whether its sessions report to its maker and load its maker's connectors. The tool sets
     // them only on the operator's own message in the turn, checked in the tool.
     "harnesses.settings.set",
+    // Starts interactive sign-in on a paired computer for a coder store (refuses desktop store); operator admin only.
+    "harnesses.signIns.reauth",
     "providers.confirmPlaces",
     "providers.redeemPlaceGrant",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the
@@ -1283,6 +1295,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Breaking a lock releases another session's claim on a shared resource:
     // the operator's call alone (the agent tool refuses it to any other turn).
     "locks.break",
+    // Setting or clearing a machine's optional concurrent seat ceiling: operator admin only.
+    "machines.seatLimit.set",
     "engram.coordinator.settings.update",
     "engram.coordinator.cooldown.clear",
     "engram.coordinator.reenable",

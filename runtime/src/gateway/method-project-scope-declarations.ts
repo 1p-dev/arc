@@ -240,6 +240,7 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   "judge.",
   "locks.",
   "logs.",
+  "machines.",
   "maintenance.",
   "memory_accounts.",
   "memory_spaces.",

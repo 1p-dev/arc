@@ -145,6 +145,11 @@ import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { resolveSessionKeyFromResolveParams } from "../sessions-resolve.js";
 import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { chatHandlers } from "./chat.js";
+import {
+  duplicateMessageIdErrorShape,
+  findDuplicateClientMessageId,
+  resolveIdempotencyTranscriptPath,
+} from "./client-message-idempotency.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import { rejectUnregisteredAgentSession, rejectWebchatSessionMutation } from "./session-mutation-guards.js";
 import type {
@@ -461,7 +466,7 @@ async function handleSessionSend(params: {
   if (!key) {
     return;
   }
-  const { cfg, entry, canonicalKey } = loadSessionEntry(key);
+  const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(key);
   if (isPlatformCallerClient(params.client)) {
     const sessionAccess = checkPlatformCallerSessionAccess({
       cfg,
@@ -496,6 +501,31 @@ async function handleSessionSend(params: {
     return;
   }
 
+  const rawIdempotencyKey = (p as { idempotencyKey?: string }).idempotencyKey;
+  const providedIdempotencyKey =
+    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim() ? rawIdempotencyKey.trim() : undefined;
+  if (
+    providedIdempotencyKey &&
+    !params.context.dedupe?.get(`chat:${providedIdempotencyKey}`) &&
+    !params.context.chatAbortControllers?.get(providedIdempotencyKey)
+  ) {
+    const duplicate = await findDuplicateClientMessageId({
+      sessionKey: canonicalKey,
+      aliasSessionKeys: [key],
+      candidateIds: [providedIdempotencyKey],
+      transcriptPath: resolveIdempotencyTranscriptPath({
+        sessionId: entry.sessionId,
+        storePath,
+        sessionFile: entry.sessionFile,
+        agentId: resolveAgentIdFromSessionKey(canonicalKey),
+      }),
+    });
+    if (duplicate) {
+      params.respond(false, undefined, duplicateMessageIdErrorShape());
+      return;
+    }
+  }
+
   let interruptedActiveRun = false;
   if (params.interruptIfActive) {
     const interruptResult = await interruptSessionRunIfActive({
@@ -518,9 +548,7 @@ async function handleSessionSend(params: {
   let sendPayload: unknown;
   let sendCached = false;
   let startedRunId: string | undefined;
-  const rawIdempotencyKey = (p as { idempotencyKey?: string }).idempotencyKey;
-  const idempotencyKey =
-    typeof rawIdempotencyKey === "string" && rawIdempotencyKey.trim() ? rawIdempotencyKey.trim() : randomUUID();
+  const idempotencyKey = providedIdempotencyKey ?? randomUUID();
   await chatHandlers["chat.send"]({
     req: params.req,
     params: {

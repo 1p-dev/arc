@@ -105,36 +105,63 @@ export function isSessionInputPending(db: DatabaseSync, sessionKey: string, idem
   return row?.pending === 1;
 }
 
-const recordedOutcomeQueryByDatabase = new WeakMap<DatabaseSync, ReturnType<DatabaseSync["prepare"]>>();
-const recordReceiptIfAbsentQueryByDatabase = new WeakMap<DatabaseSync, ReturnType<DatabaseSync["prepare"]>>();
-
 export type RecordedSessionInputOutcome = "queued" | "processed" | "dropped";
 
+const recordedOutcomeQueriesByDatabase = new WeakMap<
+  DatabaseSync,
+  {
+    findReceipt: ReturnType<DatabaseSync["prepare"]>;
+    findQueued: ReturnType<DatabaseSync["prepare"]>;
+    insertReceiptIfAbsent: ReturnType<DatabaseSync["prepare"]>;
+  }
+>();
+
+function getRecordedOutcomeQueries(db: DatabaseSync) {
+  let queries = recordedOutcomeQueriesByDatabase.get(db);
+  if (!queries) {
+    queries = {
+      findReceipt: db.prepare(
+        "SELECT outcome FROM session_input_receipts WHERE session_key = ? AND idempotency_key = ? LIMIT 1",
+      ),
+      findQueued: db.prepare(
+        "SELECT 1 AS queued FROM session_input_queue WHERE session_key = ? AND idempotency_key = ? LIMIT 1",
+      ),
+      insertReceiptIfAbsent: db.prepare(
+        `INSERT OR IGNORE INTO session_input_receipts (
+           session_key, idempotency_key, delivery_id, outcome, completed_at
+         ) VALUES (?, ?, ?, ?, ?)`,
+      ),
+    };
+    recordedOutcomeQueriesByDatabase.set(db, queries);
+  }
+  return queries;
+}
+
+/**
+ * Check whether `(sessionKey, idempotencyKey)` already holds a durable queue row
+ * or receipt from any send path.
+ */
 export function findRecordedSessionInputOutcome(
   db: DatabaseSync,
   sessionKey: string,
   idempotencyKey: string,
 ): RecordedSessionInputOutcome | undefined {
-  let query = recordedOutcomeQueryByDatabase.get(db);
-  if (!query) {
-    query = db.prepare(
-      `SELECT outcome
-         FROM session_input_receipts
-        WHERE session_key = ? AND idempotency_key = ?
-        UNION ALL
-       SELECT 'queued' AS outcome
-         FROM session_input_queue
-        WHERE session_key = ? AND idempotency_key = ?
-        LIMIT 1`,
-    );
-    recordedOutcomeQueryByDatabase.set(db, query);
-  }
-  const row = query.get(sessionKey, idempotencyKey, sessionKey, idempotencyKey) as
-    | { outcome?: RecordedSessionInputOutcome }
+  const queries = getRecordedOutcomeQueries(db);
+  const receipt = queries.findReceipt.get(sessionKey, idempotencyKey) as
+    | { outcome: "processed" | "dropped" }
     | undefined;
-  return row?.outcome;
+  if (receipt) {
+    return receipt.outcome;
+  }
+  const queued = queries.findQueued.get(sessionKey, idempotencyKey) as { queued: number } | undefined;
+  return queued?.queued === 1 ? "queued" : undefined;
 }
 
+/**
+ * Record a durable session receipt for `(sessionKey, idempotencyKey)` when absent
+ * so retries across doors, beyond the in-memory dedupe window, or after restarts
+ * are refused consistently.
+ */
 export function recordSessionInputReceiptIfAbsent(
   db: DatabaseSync,
   params: {
@@ -145,21 +172,20 @@ export function recordSessionInputReceiptIfAbsent(
     completedAt?: number;
   },
 ): boolean {
-  let query = recordReceiptIfAbsentQueryByDatabase.get(db);
-  if (!query) {
-    query = db.prepare(
-      `INSERT OR IGNORE INTO session_input_receipts (
-         session_key, idempotency_key, delivery_id, outcome, completed_at
-       ) VALUES (?, ?, ?, ?, ?)`,
-    );
-    recordReceiptIfAbsentQueryByDatabase.set(db, query);
+  const sessionKey = params.sessionKey.trim();
+  const idempotencyKey = params.idempotencyKey.trim();
+  if (!sessionKey || !idempotencyKey) {
+    return false;
   }
-  const result = query.run(
-    params.sessionKey,
-    params.idempotencyKey,
-    params.deliveryId ?? params.idempotencyKey,
-    params.outcome ?? "processed",
-    params.completedAt ?? Date.now(),
+  const deliveryId = params.deliveryId?.trim() || idempotencyKey;
+  const outcome = params.outcome ?? "processed";
+  const completedAt = params.completedAt ?? Date.now();
+  const result = getRecordedOutcomeQueries(db).insertReceiptIfAbsent.run(
+    sessionKey,
+    idempotencyKey,
+    deliveryId,
+    outcome,
+    completedAt,
   );
   return Number(result.changes ?? 0) === 1;
 }
