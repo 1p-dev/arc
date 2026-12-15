@@ -99,6 +99,7 @@ const MACHINES_COLUMNS = `
           AND node_id NOT GLOB '*[^A-Za-z0-9._:-]*'
         )
       ),
+      seat_limit  INTEGER CHECK (seat_limit IS NULL OR (seat_limit BETWEEN 1 AND 1000)),
       CHECK (
         (kind = 'local' AND host IS NULL AND port IS NULL AND user IS NULL AND key_ref IS NULL AND node_id IS NULL)
         OR (kind = 'ssh' AND host IS NOT NULL AND port IS NOT NULL AND user IS NOT NULL AND key_ref IS NOT NULL
@@ -169,6 +170,11 @@ export function ensureMachinesSchema(db: DatabaseSync): void {
     rebuildForPairedComputers(db);
   }
   db.exec(`CREATE TABLE IF NOT EXISTS machines (${MACHINES_COLUMNS})`);
+  if (!hasColumn(db, "machines", "seat_limit")) {
+    db.exec(
+      "ALTER TABLE machines ADD COLUMN seat_limit INTEGER CHECK (seat_limit IS NULL OR (seat_limit BETWEEN 1 AND 1000))",
+    );
+  }
   // One computer, one record: two names for one paired computer would be two lists of seats for one machine.
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_machines_node ON machines(node_id) WHERE node_id IS NOT NULL");
 }

@@ -50,6 +50,8 @@ export const MACHINE_LIMITS = {
   maxMemoryMb: 100_000_000,
   maxDiskFreeMb: 1_000_000_000,
   maxCores: 100_000,
+  /** Maximum optional per-machine seat ceiling (aligned with `LOCK_LIMITS.maxSeats`). */
+  maxSeatLimit: 1_000,
 } as const;
 
 export type MachineRefusal = { error: string };
@@ -207,6 +209,17 @@ export function readUser(value: unknown): string | MachineRefusal {
 export function readPort(value: unknown): number | MachineRefusal {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65_535) {
     return refuse("port must be a whole number from 1 to 65535");
+  }
+  return value;
+}
+
+/** Optional per-machine seat ceiling: whole number 1..1000, or null to clear back to unset (None). */
+export function readSeatLimit(value: unknown): number | null | MachineRefusal {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MACHINE_LIMITS.maxSeatLimit) {
+    return refuse(`limit must be a whole number from 1 to ${MACHINE_LIMITS.maxSeatLimit}, or null to clear`);
   }
   return value;
 }

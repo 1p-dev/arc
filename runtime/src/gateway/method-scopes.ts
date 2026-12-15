@@ -1279,6 +1279,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Breaking a lock releases another session's claim on a shared resource:
     // the operator's call alone (the agent tool refuses it to any other turn).
     "locks.break",
+    // Setting or clearing a machine's optional concurrent seat ceiling: operator admin only.
+    "machines.seatLimit.set",
     "engram.coordinator.settings.update",
     "engram.coordinator.cooldown.clear",
     "engram.coordinator.reenable",
