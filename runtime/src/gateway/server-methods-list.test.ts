@@ -261,6 +261,7 @@ const ADVERTISED = [
   "locks.break",
   "locks.status",
   "logs.tail",
+  "machines.seatLimit.set",
   // Admin > Installation > Background Tasks (#69): the scheduler's tasks and
   // their Pause, Resume and Run now.
   "maintenance.tasks.list",
