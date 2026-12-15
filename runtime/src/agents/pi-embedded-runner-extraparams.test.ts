@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../extensions/anthropic/index.js";
 import cliproxyPlugin from "../../extensions/cliproxy/index.js";
-import googleGeminiCliPlugin from "../../extensions/google-gemini-cli/index.js";
 import googlePlugin from "../../extensions/google/index.js";
 import kilocodePlugin from "../../extensions/kilocode/index.js";
 import moonshotPlugin from "../../extensions/moonshot/index.js";
@@ -63,7 +62,6 @@ const bundledPlugins = [
   openaiPlugin,
   openaiCodexPlugin,
   googlePlugin,
-  googleGeminiCliPlugin,
   xaiPlugin,
   xaiSubscriptionPlugin,
   zaiPlugin,
