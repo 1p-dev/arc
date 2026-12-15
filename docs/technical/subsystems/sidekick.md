@@ -14,7 +14,7 @@ Enrolment is the installation's normal login, in the person's own browser. The c
 
 Signing out asks the instance to forget the device through `node.unpair.self`, then forgets the local credentials; the device key is kept so the same computer pairs again as the same device.
 
-On a hosted instance the phone apps can sign in to the Player One platform instead, once for every instance, and connect with a five-minute instance token the platform mints for this instance by token exchange: no pairing, no approval, and the device is listed and ended on the person's account page rather than on each instance. The gateway checks the token against the issuer's keys, binds Arc's record of the phone to the platform's `device_id`, renews the connection on `auth.renew` and closes it with 4401 `platform-token-expired` when a token lapses; a phone that came in this way comes back only this way. The whole contract is [Devices signed in to the platform](../runtime/auth.md#devices-signed-in-to-the-platform); the platform's half lives in `example-org/private-repo` and the phone's in `1p-dev/sidekick-mobile`.
+On a hosted instance the phone apps can sign in to the Player One platform instead, once for every instance, and connect with a five-minute instance token the platform mints for this instance by token exchange: no pairing, no approval, and the device is listed and ended on the person's account page rather than on each instance. The gateway checks the token against the issuer's keys, binds Arc's record of the phone to the platform's `device_id`, renews the connection on `auth.renew` and closes it with 4401 `platform-token-expired` when a token lapses; a phone that came in this way comes back only this way. The whole contract is [Devices signed in to the platform](../runtime/auth.md#devices-signed-in-to-the-platform); the platform's half lives in the hosted platform service and the phone's in `1p-dev/sidekick-mobile`.
 
 ## The access contract
 
@@ -209,7 +209,7 @@ Which modes ring is the mode table's: a mode that sends Urgent to the phone (Wor
 
 ### Not proven
 
-No Apple or Google credential was available when this was built, so delivery to a real phone, through APNs, FCM or a relay, has not been seen. Every send is tested against a stand-in for the provider. The platform's relay is built ([example-org/private-repo#249](https://github.com/example-org/private-repo/pull/249)) but has not met this instance: the token grant, the key read and the device refusals are tested against stand-ins for the auth server and the relay. A run's status has not been seen on a phone either: that iOS accepts the `liveactivity` pushes (the content state decoding, push-to-start) was checked against Apple's documented shape and the app's own type.
+No Apple or Google credential was available when this was built, so delivery to a real phone, through APNs, FCM or a relay, has not been seen. Every send is tested against a stand-in for the provider. The platform's relay is built, but has not met this instance: the token grant, the key read and the device refusals are tested against stand-ins for the auth server and the relay. A run's status has not been seen on a phone either: that iOS accepts the `liveactivity` pushes (the content state decoding, push-to-start) was checked against Apple's documented shape and the app's own type.
 
 ### Open outside mobile notification PRs
 

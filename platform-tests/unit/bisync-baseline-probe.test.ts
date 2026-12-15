@@ -266,7 +266,7 @@ describe("the job path asks the same question (#559)", () => {
 });
 
 describe("a pair whose state dir moved to ~/.1p keeps its baseline (rulings 45 and 46)", () => {
-  // The host step moves ~/.easy (mai) or ~/.openclaw (host.example.com) to ~/.1p and
+  // The host step moves ~/.easy or ~/.openclaw to ~/.1p and
   // rewrites workspaces.localPath, so every pair's session name changes while
   // its listings stay filed under the old one. Without the adoption rclone
   // finds no prior listings, the pass fails, and the manager retries with

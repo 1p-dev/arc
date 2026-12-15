@@ -452,7 +452,7 @@ describe("flow conversation locks: claimConversationForRun (G8)", () => {
     // nowhere near $HOME. The binding metadata must describe where the plugin
     // actually is, which is what the loader's own root resolver answers.
     const previousHome = process.env.HOME;
-    process.env.HOME = "/home/somebody-else";
+    process.env.HOME = "/home/other";
     mocks.resolvePluginSourceRoots.mockReturnValue({ global: "/mnt/tenant-7/state/extensions" });
     createConversationBindingRecord.mockResolvedValue({ bindingId: "b", status: "active" });
 
@@ -469,7 +469,7 @@ describe("flow conversation locks: claimConversationForRun (G8)", () => {
       expect(args.metadata.pluginRoot).toBe(
         "/mnt/tenant-7/state/extensions/team-orchestration",
       );
-      expect(args.metadata.pluginRoot.startsWith("/home/somebody-else")).toBe(false);
+      expect(args.metadata.pluginRoot.startsWith("/home/other")).toBe(false);
       expect(args.metadata.pluginRoot).not.toContain(".1p");
       expect(args.metadata.pluginId).toBe("team-orchestration");
     } finally {

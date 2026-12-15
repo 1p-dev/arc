@@ -1,7 +1,7 @@
 // Regression coverage for issue #371 -- a recovered coordinator could not
 // dispatch an approved remediation task.
 //
-// The live failure (instance tenant.example.com, runtime v0.3.142) was a dead-end tool
+// The live failure (hosted tenant, runtime v0.3.142) was a dead-end tool
 // refusal, not a broken dispatch path. In a planApproval job the coordinator is
 // told once, by `claimTaskInternal`, to "use task_submit_plan first". When a
 // worker later died holding a claim, the orchestrator reset the task to
