@@ -94,6 +94,9 @@
   --uc-scrim-fg-muted: hsl(var(--base-white) / 0.75);
   --uc-scrim-fill: hsl(var(--base-white) / 0.14);
   --uc-scrim-fill-hover: hsl(var(--base-white) / 0.24);
+  /* Floating lightbox chrome over edge-to-edge pictures: dark enough for >8:1 white contrast even on pure white. */
+  --uc-scrim-pill: rgb(9 10 20 / 0.76);
+  --uc-scrim-pill-hover: rgb(9 10 20 / 0.88);
   --uc-scrim-thumb: hsl(var(--base-white));
   --uc-scrim-thumb-fg: hsl(var(--gray-950));
 

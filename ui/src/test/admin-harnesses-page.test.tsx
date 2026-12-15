@@ -160,7 +160,7 @@ function answer(view: HarnessPoolView | ((harness: string) => HarnessPoolView) |
   });
 }
 
-function open(path = "/admin/harnesses") {
+function open(path = "/admin/harnesses/claude") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <AdminHarnesses />
@@ -282,7 +282,7 @@ describe("reading and mode navigation", () => {
     open("/admin/harnesses/codex");
     const codex = await screen.findByRole("link", { name: "Codex" });
     expect(codex.getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "Claude Code" }).getAttribute("href")).toBe("/admin/harnesses");
+    expect(screen.getByRole("link", { name: "Claude Code" }).getAttribute("href")).toBe("/admin/harnesses/claude");
     expect(codex.getAttribute("href")).toBe("/admin/harnesses/codex");
     expect(await screen.findByRole("link", { name: "aider" })).toHaveAttribute("href", "/admin/harnesses/aider");
     expect(screen.queryByRole("link", { name: "Gemini CLI" })).toBeNull();
@@ -300,7 +300,7 @@ describe("the Profiles tab (now under Routing & Models)", () => {
     );
     expect(await screen.findByText("GPT for code")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Profiles" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "Edit on its tab" }).getAttribute("href")).toBe("/admin/harnesses");
+    expect(screen.getByRole("link", { name: "Edit on its tab" }).getAttribute("href")).toBe("/admin/harnesses/claude");
     expect(screen.getByText(/Used by 1 agent/, { selector: "[data-profile='gpt-coding'] p" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Delete GPT for code" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Delete Spare" }) as HTMLButtonElement).disabled).toBe(false);

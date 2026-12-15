@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { AlertCircle, Laptop, PlugZap, RefreshCw, SquareCode } from "lucide-react";
+import { AlertCircle, ArrowLeft, Laptop, PlugZap, RefreshCw, SquareCode } from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
@@ -9,6 +9,7 @@ import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { useCodersOverview, useHarnessesSummary, useMachinesOverview } from "@/gateway/harnessManager";
 import {
   harnessesInTable,
   setHarnessSetting,
@@ -25,36 +26,47 @@ import Endpoints from "@/pages/Endpoints";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { CodersTab, countCoderWarnings } from "./harnesses/CodersTab";
 import { HarnessLimitSection } from "./harnesses/HarnessLimitSection";
 import { HarnessMachinesSection } from "./harnesses/HarnessMachinesSection";
 import { HarnessModelSection } from "./harnesses/HarnessModelSection";
 import { HarnessPoolBindingSection } from "./harnesses/HarnessPoolBindingSection";
 import { HarnessReportingSection } from "./harnesses/HarnessReportingSection";
 import { HarnessSessionsSection } from "./harnesses/HarnessSessionsSection";
+import { countHarnessWarnings, HarnessesOverviewTab } from "./harnesses/HarnessesOverviewTab";
 import { HarnessesSkeleton } from "./harnesses/HarnessesSkeleton";
+import { TabWarningBadge } from "./harnesses/HarnessVisualParts";
+import { countMachineWarnings } from "./harnesses/machines-model";
+import { MachinesTab } from "./harnesses/MachinesTab";
 import {
+  CODERS_TAB_PATH,
   endpointHarnessTabs,
   ENDPOINTS_TAB_PATH,
-  harnessFromPath,
   harnessLabel,
   harnessPath,
   harnessTransportMode,
-  HARNESSES_ROUTE,
-  isEndpointsTab,
+  HARNESSES_TAB_PATH,
   MACHINE_HARNESSES,
+  MACHINES_TAB_PATH,
   nextDeadline,
+  resolveHarnessesRoute,
+  type HarnessesTopTab,
 } from "./harnesses/model";
 import { useDeadlineTick } from "./harnesses/use-deadline-tick";
 
 /**
  * Admin > AI Providers > Harnesses (`/admin/harnesses`):
- * - Tab 1: Harnesses, split cleanly by technical transport mode:
- *   - Endpoint-routed (Claude Code, Codex, Kimi Code, OpenCode, GitHub Copilot):
- *     binds to an Account Pool + Routing Profile with a read-only preview of ready accounts.
- *   - Machine-signed-in (Antigravity): lists paired Sidekick machines, sign-in & quota state,
- *     active vs stale sessions, and default machine selection.
- *   Preserves `/admin/harnesses/:harness` deep-links.
- * - Tab 2: LLM Endpoints (`/admin/harnesses?tab=endpoints`; `/admin/endpoints` redirects here).
+ * - Tab 1: Coders (`/admin/harnesses`) — every coding agent grouped by project,
+ *   its harness, inline Move machine picker, what pays for it (pool + provenance or
+ *   machine sign-in), optional seat readout, and live running chats.
+ * - Tab 2: Machines (`/admin/harnesses?tab=machines`) — computers harnesses run on,
+ *   optional seat limits (`Limit (optional): None` by default), and Antigravity
+ *   sign-ins and quota.
+ * - Tab 3: Harnesses (`/admin/harnesses?tab=harnesses`, deep-links at `/admin/harnesses/<name>`) —
+ *   fallback defaults for endpoint-routed harnesses and one-line Antigravity link to
+ *   Machines, with Configure → into each harness's full detail view (Pool & Accounts,
+ *   At a limit, Model, Reporting, Sessions).
+ * - Tab 4: LLM Endpoints (`/admin/harnesses?tab=endpoints`; `/admin/endpoints` redirects here).
  *   Shared routing profiles live at `/admin/routing/profiles` (`/admin/harnesses/profiles` redirects there).
  */
 const HARNESSES_ASSIST = defineAssist({
@@ -63,39 +75,101 @@ const HARNESSES_ASSIST = defineAssist({
   coverage: {
     level: "full",
     notes:
-      "The agent can explain both technical harness modes (endpoint-routed vs machine-signed-in), inspect assigned pools, routing profiles, paired machines, and live sessions, and update harness settings when asked.",
+      "The agent can explain all four tabs (Coders, Machines, Harnesses, LLM Endpoints), both technical harness modes (endpoint-routed vs machine-signed-in), effective pool order (session -> project -> coder -> harness), paired machines, live sessions, and harness settings.",
   },
   summary:
-    "Admin > AI Providers > Harnesses has two tabs: Harnesses and LLM Endpoints. Harnesses splits coding " +
-    "harnesses by technical mode: Endpoint-routed harnesses (Claude Code, Codex, Kimi Code, OpenCode, " +
-    "GitHub Copilot) pick a shared Account Pool and a Routing Profile (managed under Routing & Models > Profiles) " +
-    "with a read-only preview of ready accounts, At a limit behavior, Model, Reporting, and Sessions; " +
-    "Machine-signed-in harnesses (Antigravity) show paired Sidekick machines, online and sign-in status, quota state, " +
-    "active vs stale sessions, and the default machine for new sessions. LLM Endpoints lists the OpenAI- and " +
-    "Anthropic-compatible direct HTTP endpoints.",
+    "Admin > AI Providers > Harnesses has four tabs: Coders (/admin/harnesses, every coding agent with its machine, " +
+    "effective account pool or machine sign-in, optional seat limit, and live chats), Machines " +
+    "(/admin/harnesses?tab=machines, paired computers, optional seat limits, and Antigravity sign-ins), Harnesses " +
+    "(/admin/harnesses?tab=harnesses and per-harness deep-links at /admin/harnesses/<name> for fallback pool, " +
+    "At a limit, Model, Reporting, and Sessions), and LLM Endpoints (/admin/harnesses?tab=endpoints, direct " +
+    "OpenAI- and Anthropic-compatible HTTP endpoints).",
   skills: ["ui-harnesses"],
-  panel: { title: "Harnesses", placeholder: "Ask about harnesses or endpoints…" },
+  panel: { title: "Harnesses", placeholder: "Ask about coders, machines, harnesses, or endpoints…" },
   prompts: [
     {
       id: "why-waiting",
       label: "Why is a session waiting?",
-      prompt: "A coding session is waiting for an account. Which accounts are cooling, when does the first one come back, and what are my options?",
+      prompt:
+        "A coding session is waiting for an account. Which accounts are cooling, when does the first one come back, and what are my options?",
     },
   ],
 });
 
-type TopTab = "harnesses" | "endpoints";
+const TAB_DESCRIPTIONS: Record<Exclude<HarnessesTopTab, "endpoints">, string> = {
+  coders: "Every coding agent by project, the computer it runs on, what pays for it, and what is running now.",
+  machines: "Computers harnesses run on, optional seat limits, and each machine's Antigravity sign-ins and quota.",
+  harnesses: "Fallback defaults for each harness when a session, project, or coder does not pick its own pool.",
+};
 
-function HarnessesTopTabs({ activeTab }: { activeTab: TopTab }) {
+type TabWarnings = {
+  coders?: number;
+  machines?: number;
+  harnesses?: number;
+};
+
+function HarnessesTopTabs({
+  activeTab,
+  warnings,
+  onRefresh,
+}: {
+  activeTab: HarnessesTopTab;
+  warnings?: TabWarnings;
+  onRefresh?: () => void;
+}) {
   return (
-    <ResponsiveTabHeader>
+    <ResponsiveTabHeader
+      actions={
+        onRefresh ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRefresh}
+            className={cn(ADMIN_ACTION_BUTTON_CLASS, "[@media(pointer:coarse)]:min-h-11")}
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Refresh
+          </Button>
+        ) : undefined
+      }
+    >
+      <ResponsiveTab asChild active={activeTab === "coders"}>
+        <Link
+          to={CODERS_TAB_PATH}
+          aria-current={activeTab === "coders" ? "page" : undefined}
+          data-harnesses-tab="coders"
+        >
+          <span>Coders</span>
+          <TabWarningBadge count={warnings?.coders ?? 0} />
+        </Link>
+      </ResponsiveTab>
+      <ResponsiveTab asChild active={activeTab === "machines"}>
+        <Link
+          to={MACHINES_TAB_PATH}
+          aria-current={activeTab === "machines" ? "page" : undefined}
+          data-harnesses-tab="machines"
+        >
+          <span>Machines</span>
+          <TabWarningBadge count={warnings?.machines ?? 0} />
+        </Link>
+      </ResponsiveTab>
       <ResponsiveTab asChild active={activeTab === "harnesses"}>
-        <Link to={HARNESSES_ROUTE} aria-current={activeTab === "harnesses" ? "page" : undefined} data-harnesses-tab="harnesses">
-          Harnesses
+        <Link
+          to={HARNESSES_TAB_PATH}
+          aria-current={activeTab === "harnesses" ? "page" : undefined}
+          data-harnesses-tab="harnesses"
+        >
+          <span>Harnesses</span>
+          <TabWarningBadge count={warnings?.harnesses ?? 0} />
         </Link>
       </ResponsiveTab>
       <ResponsiveTab asChild active={activeTab === "endpoints"}>
-        <Link to={ENDPOINTS_TAB_PATH} aria-current={activeTab === "endpoints" ? "page" : undefined} data-harnesses-tab="endpoints">
+        <Link
+          to={ENDPOINTS_TAB_PATH}
+          aria-current={activeTab === "endpoints" ? "page" : undefined}
+          data-harnesses-tab="endpoints"
+        >
           LLM Endpoints
         </Link>
       </ResponsiveTab>
@@ -104,7 +178,7 @@ function HarnessesTopTabs({ activeTab }: { activeTab: TopTab }) {
 }
 
 /**
- * Two-mode harness selector bar inside Tab 1:
+ * Two-mode harness selector bar inside per-harness detail view (`/admin/harnesses/<name>`):
  * - Endpoint-routed harnesses (use an Account Pool + Routing Profile)
  * - Machine-signed-in harnesses (Antigravity — run on paired Sidekick machines)
  */
@@ -189,13 +263,149 @@ function HarnessModeSelector({ open }: { open: string }) {
 export default function AdminHarnesses() {
   useAssistDefinition(HARNESSES_ASSIST, "page");
   const { pathname, search } = useLocation();
-  if (isEndpointsTab(search)) {
+  const route = resolveHarnessesRoute(pathname, search);
+
+  if (route.tab === "endpoints") {
     return <Endpoints stickyHeader={<HarnessesTopTabs activeTab="endpoints" />} />;
   }
-  return <HarnessTab harness={harnessFromPath(pathname)} />;
+  if (route.tab === "coders") {
+    return <CodersRouteView />;
+  }
+  if (route.tab === "machines") {
+    return <MachinesRouteView />;
+  }
+  if (route.detailHarness) {
+    return <HarnessDetailView harness={route.detailHarness} />;
+  }
+  return <HarnessesOverviewRouteView />;
 }
 
-function HarnessTab({ harness }: { harness: string }) {
+function CodersRouteView() {
+  const { data, loading, error, reload } = useCodersOverview();
+  const coderWarnings = countCoderWarnings(data);
+
+  return (
+    <PageShell
+      stickyHeader={
+        <HarnessesTopTabs
+          activeTab="coders"
+          warnings={{ coders: coderWarnings }}
+          onRefresh={() => void reload()}
+        />
+      }
+      fullBleedHeader
+      pageHeader={
+        <PageHeader
+          icon={SquareCode}
+          title="Harnesses"
+          titleAction={
+            <AssistExplainButton
+              prompt="Explain the Coders tab: which account pool or computer sign-in pays for each coder, and how moving a coder to another computer works."
+              title="Help with this page"
+            />
+          }
+          description={TAB_DESCRIPTIONS.coders}
+        />
+      }
+    >
+      <div className="max-w-5xl pb-4" data-admin-harnesses-page>
+        <CodersTab data={data} loading={loading} error={error} reload={reload} />
+      </div>
+    </PageShell>
+  );
+}
+
+function MachinesRouteView() {
+  const { data, loading, error, reload } = useMachinesOverview();
+  const machineWarnings = countMachineWarnings(data);
+
+  return (
+    <PageShell
+      stickyHeader={
+        <HarnessesTopTabs
+          activeTab="machines"
+          warnings={{ machines: machineWarnings }}
+          onRefresh={() => void reload({ forceProbe: true })}
+        />
+      }
+      fullBleedHeader
+      pageHeader={
+        <PageHeader
+          icon={Laptop}
+          title="Harnesses"
+          titleAction={
+            <AssistExplainButton
+              prompt="Explain the Machines tab: paired computers, optional seat limits, and computer sign-ins."
+              title="Help with this page"
+            />
+          }
+          description={TAB_DESCRIPTIONS.machines}
+        />
+      }
+    >
+      <div className="max-w-5xl pb-4" data-admin-harnesses-page>
+        <MachinesTab data={data} loading={loading} error={error} reload={reload} />
+      </div>
+    </PageShell>
+  );
+}
+
+function HarnessesOverviewRouteView() {
+  const routingApi = useRoutingApi();
+  const [inTable, setInTable] = useState<string[]>([]);
+  useEffect(() => {
+    void routingApi
+      .getTable()
+      .then((table) => setInTable(harnessesInTable(table)))
+      .catch(() => {
+        /* standing harnesses stay */
+      });
+  }, [routingApi]);
+
+  const endpointIds = useMemo(() => endpointHarnessTabs(inTable), [inTable]);
+  const allIds = useMemo(() => [...MACHINE_HARNESSES, ...endpointIds], [endpointIds]);
+  const { views, loading, error, now, reload } = useHarnessesSummary(allIds);
+  const harnessWarnings = countHarnessWarnings(views, now);
+
+  return (
+    <PageShell
+      stickyHeader={
+        <HarnessesTopTabs
+          activeTab="harnesses"
+          warnings={{ harnesses: harnessWarnings }}
+          onRefresh={() => void reload()}
+        />
+      }
+      fullBleedHeader
+      pageHeader={
+        <PageHeader
+          icon={SquareCode}
+          title="Harnesses"
+          titleAction={
+            <AssistExplainButton
+              prompt="Explain the Harnesses tab: default account pools, what happens at a limit, models, and computer sign-ins."
+              title="Help with this page"
+            />
+          }
+          description={TAB_DESCRIPTIONS.harnesses}
+        />
+      }
+    >
+      <div className="max-w-5xl pb-4" data-admin-harnesses-page>
+        <HarnessesOverviewTab
+          endpointIds={endpointIds}
+          views={views}
+          loading={loading}
+          error={error}
+          now={now}
+          reload={reload}
+        />
+      </div>
+    </PageShell>
+  );
+}
+
+function HarnessDetailView({ harness }: { harness: string }) {
   const name = harnessLabel(harness);
   const gw = useGateway();
   const { view, error, skewMs, reload } = useHarnessPool(harness);
@@ -224,7 +434,9 @@ function HarnessTab({ harness }: { harness: string }) {
   const saveOnLimit = (onLimit: HarnessOnLimit) =>
     saveRule(
       { onLimit },
-      onLimit === "wait" ? `${name} will wait for an account to come back` : `${name} will switch to the next account`,
+      onLimit === "wait"
+        ? `${name} will wait for an account to come back`
+        : `${name} will switch to the next account`,
     );
   const saveModels = (models: string[]) => {
     if (models.length === 0) {
@@ -240,7 +452,9 @@ function HarnessTab({ harness }: { harness: string }) {
       await setHarnessSetting(gw, harness, setting, value);
       await reload();
       toast.success(
-        value === "default" ? `${what} for ${name} is back on its default, off` : `${what} for ${name} is ${value} from its next turn`,
+        value === "default"
+          ? `${what} for ${name} is back on its default, off`
+          : `${what} for ${name} is ${value} from its next turn`,
       );
     } catch (failure) {
       toast.error(`Couldn't save ${name}'s setting: ${failure instanceof Error ? failure.message : String(failure)}`);
@@ -248,7 +462,7 @@ function HarnessTab({ harness }: { harness: string }) {
     }
   };
 
-  const stickyHeader = <HarnessesTopTabs activeTab="harnesses" />;
+  const stickyHeader = <HarnessesTopTabs activeTab="harnesses" onRefresh={() => void reload()} />;
 
   let body: ReactNode;
   if (view === null && error === null) {
@@ -262,7 +476,13 @@ function HarnessTab({ harness }: { harness: string }) {
           title={`${name} could not be loaded`}
           description={error ?? undefined}
           action={
-            <Button type="button" size="sm" variant="outline" className={ADMIN_ACTION_BUTTON_CLASS} onClick={() => void reload()}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className={ADMIN_ACTION_BUTTON_CLASS}
+              onClick={() => void reload()}
+            >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               Try again
             </Button>
@@ -278,7 +498,13 @@ function HarnessTab({ harness }: { harness: string }) {
             <AlertCircle aria-hidden="true" />
             <NoticeText>{error} What is shown is from the last answer.</NoticeText>
             <NoticeEnd>
-              <Button type="button" size="sm" variant="outline" className={ADMIN_ACTION_BUTTON_CLASS} onClick={() => void reload()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={ADMIN_ACTION_BUTTON_CLASS}
+                onClick={() => void reload()}
+              >
                 Try again
               </Button>
             </NoticeEnd>
@@ -296,7 +522,13 @@ function HarnessTab({ harness }: { harness: string }) {
             <AlertCircle aria-hidden="true" />
             <NoticeText>{error} What is shown is from the last answer.</NoticeText>
             <NoticeEnd>
-              <Button type="button" size="sm" variant="outline" className={ADMIN_ACTION_BUTTON_CLASS} onClick={() => void reload()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={ADMIN_ACTION_BUTTON_CLASS}
+                onClick={() => void reload()}
+              >
                 Try again
               </Button>
             </NoticeEnd>
@@ -315,7 +547,7 @@ function HarnessTab({ harness }: { harness: string }) {
     <PageShell
       stickyHeader={stickyHeader}
       fullBleedHeader
-      pageHeader={(
+      pageHeader={
         <PageHeader
           icon={isMachineMode ? Laptop : SquareCode}
           title={name}
@@ -331,9 +563,23 @@ function HarnessTab({ harness }: { harness: string }) {
               : `Endpoint-routed harness: consumes an Account Pool and Routing Profile through Arc's endpoint.`
           }
         />
-      )}
+      }
     >
-      <div className="max-w-4xl space-y-8" data-admin-harnesses-page data-harness-mode={mode} data-assist-surface={`Admin › Harnesses › ${name}`}>
+      <div
+        className="max-w-4xl space-y-6"
+        data-admin-harnesses-page
+        data-harness-mode={mode}
+        data-assist-surface={`Admin › Harnesses › ${name}`}
+      >
+        <div>
+          <Link
+            to={HARNESSES_TAB_PATH}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            All harnesses
+          </Link>
+        </div>
         <HarnessModeSelector open={harness} />
         {body}
       </div>

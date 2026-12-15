@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Admin → Harnesses
 
-The page is **Harnesses** (`/admin/harnesses`, third under Admin → AI Providers) with two top-level tabs: **Harnesses** (deep-links at `/admin/harnesses/<name>`: `codex`, `kimi`, `opencode`, `copilot`, `antigravity`, with Claude Code at the bare route) and **LLM Endpoints** (`/admin/harnesses?tab=endpoints`, covered by the `ui-endpoints` skill; `/admin/endpoints` redirects here). Shared **Routing Profiles** live on **Admin → Routing & Models → Profiles** (`/admin/routing/profiles`; `/admin/harnesses/profiles` redirects there; covered by `ui-models`).
+The page is **Harnesses** (`/admin/harnesses`, third under Admin → AI Providers) with four top-level tabs: **Coders** (the default bare route `/admin/harnesses`, listing every coding agent by project with its harness, inline machine picker, effective account pool or machine sign-in, optional seat readout, and live chats), **Machines** (`/admin/harnesses?tab=machines`, paired computers, optional per-machine seat limits, and machine-signed-in Antigravity sign-ins), **Harnesses** (`/admin/harnesses?tab=harnesses` for fallback defaults across harnesses, plus per-harness configure deep-links at `/admin/harnesses/<name>`: `claude`, `codex`, `kimi`, `opencode`, `copilot`, `antigravity`), and **LLM Endpoints** (`/admin/harnesses?tab=endpoints`, covered by the `ui-endpoints` skill; `/admin/endpoints` redirects here). Shared **Routing Profiles** live on **Admin → Routing & Models → Profiles** (`/admin/routing/profiles`; `/admin/harnesses/profiles` redirects there; covered by `ui-models`).
 
 Harnesses split into **two technical transport modes** (coded for technical capability only; the user decides account use):
 
@@ -32,7 +32,8 @@ Each endpoint-routed harness tab has five sections:
 
 ## Mode 2: Machine-signed-in harnesses (Antigravity)
 
-- **Paired machines** -- lists paired Sidekick computers and their own sign-ins with online state, sign-in status, **Quota healthy** / **Quota low** / **Quota exhausted** badge, active vs stale session counts, and a **Default machine** picker for new sessions. When a machine's provider extension is absent, its row dims with an **Extension not installed** badge instead of sign-in and quota badges. Credentials stay on each computer: Arc never copies credentials or silently rotates Google logins across machines.
+- **Machines tab (`/admin/harnesses?tab=machines`)** -- lists every registered computer (this server, paired Sidekick computers, SSH servers) with online/SSH state, running session count, optional seat ceiling (**Limit (optional): None** by default, edited via **Set limit** / **Change** without forcing a fixed seat count), Antigravity coder sign-in stores per machine (**Isolated store**), per-sign-in weekly and 5-hour quota when reported by the computer, limit hits today, **Sign in again** (runs interactive sign-in on that computer; credentials never leave it), coder links back to **Coders**, and the **Default machine for new Antigravity sessions** picker.
+- **Paired machines (per-harness `/admin/harnesses/antigravity`)** -- lists paired Sidekick computers and their own sign-ins with online state, sign-in status, **Quota healthy** / **Quota low** / **Quota exhausted** badge, active vs stale session counts, and a **Default machine** picker for new sessions. When a machine's provider extension is absent, its row dims with an **Extension not installed** badge instead of sign-in and quota badges. Credentials stay on each computer: Arc never copies credentials or silently rotates Google logins across machines.
 - **Quota & stale sessions** -- when a machine's quota runs out, Arc reports it once; when sign-in or quota renews on that machine, pre-outage sessions are marked stale so they can be replaced cleanly instead of looking idle.
 
 The page refreshes on cooldown changes, every 15 seconds while open, and when a cooldown timer expires.
@@ -53,7 +54,10 @@ Build real markdown links from these routes (or use `page.navigate` when asked):
 - Accounts & Pools, to connect accounts, manage pools and routers, or turn accounts off -- `/admin/accounts`
 - Routing Profiles (shared by Pools and Harnesses) -- `/admin/routing/profiles`
 - Routing & Models (Chat & Rules, Effort, Other Uses) -- `/admin/routing`
-- LLM Endpoints (second tab here) -- `/admin/harnesses?tab=endpoints`
+- Coders (first tab here) -- `/admin/harnesses`
+- Machines (second tab here) -- `/admin/harnesses?tab=machines`
+- Harnesses defaults (third tab here; per-harness configure at `/admin/harnesses/<name>`) -- `/admin/harnesses?tab=harnesses`
+- LLM Endpoints (fourth tab here) -- `/admin/harnesses?tab=endpoints`
 - Connect a coding harness to this installation over MCP -- `/admin/mcp/harnesses`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
