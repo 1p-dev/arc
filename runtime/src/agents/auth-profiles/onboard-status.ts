@@ -1153,7 +1153,10 @@ function missingHintForProvider(providerId: string, opts?: { subscription?: bool
 function resolveRowExtensionMetadata(
   row: ProviderInfo,
   manifestSnapshot: ActiveProviderManifestSnapshot,
-): Pick<ProviderInfo, "extensionStatus" | "missingExtensionHint" | "extensionRetired" | "headerChipMode" | "providerDisplay"> {
+): Pick<
+  ProviderInfo,
+  "extensionStatus" | "missingExtensionHint" | "extensionRetired" | "headerChipMode" | "providerDisplay"
+> {
   const normalized = normalizeProviderIdForAuth(row.canonicalProvider ?? row.provider);
   const facts = manifestSnapshot.providers.get(normalized);
 

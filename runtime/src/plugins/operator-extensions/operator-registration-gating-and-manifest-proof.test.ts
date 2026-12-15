@@ -539,9 +539,7 @@ describe("operator extension registration gating and subscription add-on manifes
         providers: ["openai-codex"],
         providerLabels: { "openai-codex": "OpenAI Codex" },
         providerSignIn: { "openai-codex": { refreshOAuth: true } },
-        connectCards: [
-          { cardId: "codex", provider: "openai-codex", title: "ChatGPT Subscription", auth: "oauth" },
-        ],
+        connectCards: [{ cardId: "codex", provider: "openai-codex", title: "ChatGPT Subscription", auth: "oauth" }],
       },
       code: `module.exports = { id: "openai-codex", name: "OpenAI Codex", register() {} };`,
     });
