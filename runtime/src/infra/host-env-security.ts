@@ -80,8 +80,10 @@ function normalizeHostOverrideEnvVarKey(rawKey: string): string | null {
  * trust: certificate checking and extra CAs (Node's own, and the CA-bundle and
  * cert-dir names OpenSSL, curl and the Python requests library read, which
  * programs the gateway runs such as uv honour), the proxy variables undici and
- * child processes read (net/proxy-env.ts owns those), and the hosts pi's Kimi
- * Code module sends an OAuth refresh token to. Node reads
+ * child processes read (net/proxy-env.ts owns those), the hosts pi's Kimi Code
+ * module sends an OAuth refresh token to, and `PLAYER_ONE_EXTRA_PROXY_HOSTS`
+ * (which extends the approved HTTPS host allowlist for Player One provider and
+ * trial client keys). Node reads
  * NODE_TLS_REJECT_UNAUTHORIZED from process.env on every new connection, and a
  * proxy dispatcher installed from process.env is process-wide and outlives the
  * run that set it, so neither a config write (config/config-env-vars.ts) nor a
@@ -101,6 +103,7 @@ const OUTBOUND_TRUST_ENV_KEYS: ReadonlySet<string> = new Set([
   ...PROXY_ENV_KEYS.map((key) => key.toUpperCase()),
   "KIMI_CODE_OAUTH_HOST",
   "KIMI_OAUTH_HOST",
+  "PLAYER_ONE_EXTRA_PROXY_HOSTS",
 ]);
 
 /**

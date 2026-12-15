@@ -42,12 +42,12 @@ import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { grantModelPin, readAgentsMayAskOutsideRouting, setModelSwitch } from "../agents/routing/store.js";
 import { setSandboxAdminRights } from "../agents/sandbox/admin-rights.js";
 import { getAgentOwner } from "../agents/sandbox/ownership.js";
-import { isActiveSandboxMode } from "../agents/sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../agents/sandbox/sandboxed-agents.js";
 import { applyWorkspaceShares } from "../agents/sandbox/workspace-shares.js";
 import { applyModelDefaultChange, resolveModelDefaultChange } from "../agents/tools/model-defaults.js";
 import { readToolGroup } from "../agents/tools/policy/agent-groups.js";
 import { AGENTS_MAY_ASK_SWITCH_NAME } from "../agents/tools/routing-row-words.js";
-import { applyAgentToolRequest, isKnownToolName, readAgentEntry } from "../agents/tools/rpc.js";
+import { applyAgentToolRequest, isKnownToolName, readAgentEntryWithDefaults } from "../agents/tools/rpc.js";
 import { CHAT_ROUTE_SETTING, type PermissionRequestChange } from "../canon/permission-requests.js";
 import { isRoutingKind } from "../canon/routing-kinds.js";
 import { askOperator, cancelOperatorRequestByDedupeKey } from "../channels/operator/registry.js";
@@ -289,15 +289,15 @@ function outsideRoutingClosed(): string {
 export function createPermissionRequestHost(deps: PermissionRequestHostDeps): PermissionRequestHost {
   return {
     describeAgent: async (agentId) => {
-      const entry = await readAgentEntry(agentId);
-      if (!entry) {
+      const loaded = await readAgentEntryWithDefaults(agentId);
+      if (!loaded) {
         return null;
       }
       return {
         id: agentId,
         // Its contact card's name (`agents/agent-name.ts`).
         name: agentNameFrom({ agentId, card: readAgentCardName(agentId) }),
-        sandboxed: isActiveSandboxMode(entry.sandbox),
+        sandboxed: isEffectiveSandboxActive(loaded.entry, loaded.defaultSandbox),
         // An agent nobody was named for is main's to configure, by convention.
         ownerId: getAgentOwner(agentId) ?? "main",
       };

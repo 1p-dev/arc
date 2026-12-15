@@ -73,6 +73,11 @@ const OperatorAskInput = {
       description:
         "Optional deadline. After this duration, the request is marked timed_out. Default: 24 hours. In-flow asks should usually let the flow's own timer manage this.",
     },
+    hold: {
+      type: "boolean",
+      description:
+        "Set true when asking live in this chat. Stores the question hidden from the inbox with no notification until settled in chat or released after the hold timeout or session end.",
+    },
   },
 } as const;
 
@@ -100,6 +105,7 @@ export function createOperatorAskTool(
         urgency?: unknown;
         reason?: unknown;
         timeoutMs?: number;
+        hold?: unknown;
       };
       if (input.urgency !== undefined && !isAcceptedNotificationLevel(input.urgency)) {
         return ok({
@@ -127,7 +133,8 @@ export function createOperatorAskTool(
         return ok({ ok: false, error: "workspace_access_denied", code: wsCheck.code, message: wsCheck.message });
       }
 
-      const { requestId, token, notifiedChannels, failedChannels } = await askOperator({
+      const hold = input.hold === true;
+      const { requestId, token, notifiedChannels, failedChannels, heldUntil } = await askOperator({
         question: input.question,
         context: input.context,
         ...(Array.isArray(input.options) ? { options: input.options } : {}),
@@ -136,10 +143,24 @@ export function createOperatorAskTool(
         urgency: level,
         ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
         timeoutMs: input.timeoutMs,
+        ...(hold ? { hold: true } : {}),
         // While this call waits, it returns the answer itself; after, the
-        // answer goes to the chat instead. Never both.
-        inlineWait: true,
+        // answer goes to the chat instead. Never both. Held asks return at once.
+        inlineWait: !hold,
       });
+
+      if (hold && heldUntil) {
+        return ok({
+          requestId,
+          token,
+          status: "held",
+          held: true,
+          heldUntil,
+          notifiedChannels,
+          failedChannels,
+          hint: "Held hidden from the inbox while waiting in this chat. Settle with questions answered_here when the operator replies here; otherwise it releases into the inbox automatically.",
+        });
+      }
 
       const settled = (current: OperatorRequest | null) => {
         if (current?.status === "answered") {

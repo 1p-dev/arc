@@ -161,7 +161,8 @@ describe("Live arc without an arc and shell project scope", () => {
     expect(document.getElementById("notice")?.textContent).toBe("");
     expect((document.getElementById("choose") as HTMLElement).hidden).toBe(true);
 
-    // Only Now, Activity and Chats are visible; Organization, Tasks and Decisions are hidden.
+    // Inbox, Now, Activity and Chats are visible; Organization, Tasks and Decisions are hidden.
+    expect((document.getElementById("tab-inbox") as HTMLElement).hidden).toBe(false);
     expect((document.getElementById("tab-now") as HTMLElement).hidden).toBe(false);
     expect((document.getElementById("tab-activity") as HTMLElement).hidden).toBe(false);
     expect((document.getElementById("tab-chats") as HTMLElement).hidden).toBe(false);

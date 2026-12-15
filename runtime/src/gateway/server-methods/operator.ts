@@ -1,6 +1,10 @@
 import { appAnswerer } from "../../apps/permissions/index.js";
 import { isPretendProject } from "../../arc-live/pretend.js";
 import { computeOperatorConversationState } from "../../channels/operator/conversation-state.js";
+import {
+  normalizeStoredInboxHoldSettings,
+  validateInboxHoldSettingsUpdate,
+} from "../../channels/operator/held-questions.js";
 import type { InboxConversationState, InboxEntryOption } from "../../channels/operator/inbox-conversation-contract.js";
 import {
   classifyInboxItem,
@@ -375,6 +379,9 @@ async function handleInboxThread(params: {
     if (!result.ok) {
       return respond(false, { error: result.error });
     }
+    if (result.request.heldUntil) {
+      return respond(false, { error: "not_found" });
+    }
     const decorated = forTheInbox(result.request);
     const taggedProjectId = result.request.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
     const entryProjectId =
@@ -482,14 +489,19 @@ function buildOptionDetails(request: OperatorRequest): InboxEntryOption[] | unde
   if (!request.options || request.options.length === 0) {
     return undefined;
   }
-  if (!request.optionEffects && !request.optionFromCard) {
+  if (!request.optionEffects && !request.optionFromCard && !request.optionMeta) {
     return undefined;
   }
-  return request.options.map((label) => ({
-    label,
-    ...(request.optionEffects?.[label] ? { effect: request.optionEffects[label] } : {}),
-    ...(request.optionFromCard?.[label] ? { fromCard: request.optionFromCard[label] } : {}),
-  }));
+  return request.options.map((label) => {
+    const meta = request.optionMeta?.[label];
+    return {
+      label,
+      ...(request.optionEffects?.[label] ? { effect: request.optionEffects[label] } : {}),
+      ...(meta?.icon ? { icon: meta.icon } : {}),
+      ...(meta?.colour ? { colour: meta.colour } : {}),
+      ...(request.optionFromCard?.[label] ? { fromCard: request.optionFromCard[label] } : {}),
+    };
+  });
 }
 
 function workspaceBelongsToProject(workspaceId: string, projectId: string): boolean {
@@ -515,6 +527,7 @@ function workspaceBelongsToProject(workspaceId: string, projectId: string): bool
  */
 function forTheInbox(request: OperatorRequest): OperatorRequest & {
   inboxKind: InboxItemKind;
+  unread: boolean;
   projectId?: string;
   explainable?: true;
   conversationState?: InboxConversationState;
@@ -524,6 +537,7 @@ function forTheInbox(request: OperatorRequest): OperatorRequest & {
   const optionDetails = buildOptionDetails(request);
   return {
     ...withProjectId(request),
+    unread: request.unread === true,
     inboxKind: classifyInboxItem(request),
     ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}),
     ...(conversationState ? { conversationState } : {}),
@@ -1027,8 +1041,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
     await handleInboxThread({ raw, respond, client, scope: "all" });
   },
 
-  // The operator read notices in the bell (#880) or opened a revised inbox
-  // entry (clearing `updatedMark`). Operator-only caller gate (same as dismiss).
+  // The operator read notices in the bell (#880), opened a revised inbox entry
+  // (clearing `updatedMark`), or marked a waiting entry unread (`unread: true`).
+  // Operator-only caller gate (same as dismiss).
   "operator.markNoticesRead": async ({ params: raw, respond, client }) => {
     if (!isOperatorDismissCaller(client)) {
       return respond(false, {
@@ -1037,6 +1052,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
       });
     }
     const params = readParams(raw);
+    if (params?.unread !== undefined && typeof params.unread !== "boolean") {
+      return respond(false, { error: "invalid_params", message: "unread must be a boolean" });
+    }
     const requestIds = Array.isArray(params?.requestIds)
       ? params.requestIds.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
       : typeof params?.requestId === "string" && params.requestId.trim()
@@ -1046,7 +1064,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
       return respond(false, { error: "missing_param", message: "requestIds is required" });
     }
     try {
-      respond(true, markOperatorNoticesRead(requestIds));
+      respond(true, markOperatorNoticesRead(requestIds, params?.unread === true ? { unread: true } : undefined));
     } catch (e: any) {
       respond(false, { error: "mark_read_failed", message: e?.message ?? String(e) });
     }
@@ -1071,10 +1089,13 @@ export const operatorHandlers: GatewayRequestHandlers = {
   "operator.getConfig": async ({ respond }) => {
     try {
       const parsed = readOperatorChannelConfig();
+      const hold = normalizeStoredInboxHoldSettings(parsed);
       const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
       respond(true, {
         channels: normaliseChannelTargets(parsed.channels),
         routing: parsed.routing ?? {},
+        inboxHoldMinutes: hold.inboxHoldMinutes,
+        inboxHoldMaxMinutes: hold.inboxHoldMaxMinutes,
         ...(unverifiedChannels.length > 0 ? { unverifiedChannels } : {}),
       });
     } catch (e: any) {
@@ -1087,10 +1108,23 @@ export const operatorHandlers: GatewayRequestHandlers = {
   //   - a single target object (legacy shortcut; wrapped to a one-element array)
   //   - `null` to disable the channel entirely
   // Routing is merged per urgency tier.
+  // Hold timings (`inboxHoldMinutes`, `inboxHoldMaxMinutes`) are validated and
+  // merged against existing values when omitted.
   "operator.setConfig": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     try {
       const existing = readOperatorChannelConfig();
+      const existingHold = normalizeStoredInboxHoldSettings(existing);
+      const holdCheck = validateInboxHoldSettingsUpdate(
+        {
+          inboxHoldMinutes: params?.inboxHoldMinutes,
+          inboxHoldMaxMinutes: params?.inboxHoldMaxMinutes,
+        },
+        existingHold,
+      );
+      if (!holdCheck.ok) {
+        return respond(false, { error: holdCheck.error, message: holdCheck.message });
+      }
       const mergedChannels = normaliseChannelTargets(existing.channels);
 
       if (params?.channels && typeof params.channels === "object") {
@@ -1115,7 +1149,12 @@ export const operatorHandlers: GatewayRequestHandlers = {
         params?.routing && typeof params.routing === "object" ? (params.routing as Record<string, unknown>) : undefined,
       );
 
-      const next = { channels: mergedChannels, routing: mergedRouting };
+      const next = {
+        channels: mergedChannels,
+        routing: mergedRouting,
+        inboxHoldMinutes: holdCheck.value.inboxHoldMinutes,
+        inboxHoldMaxMinutes: holdCheck.value.inboxHoldMaxMinutes,
+      };
       await writeOperatorChannelConfig(next, undefined, { verifiedBy: resolveConfigVerifier(client) });
       const unverifiedChannels = safeListUnverifiedOperatorChannelRows();
       respond(true, {

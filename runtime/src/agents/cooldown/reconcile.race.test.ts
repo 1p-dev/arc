@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import * as storeModule from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { __testing as usageTesting, clearProfileUsageAndRateLimitCooldowns } from "../auth-profiles/usage.js";
+import {
+  __testing as usageTesting,
+  clearProfileUsageAndRateLimitCooldowns,
+  recordProfileModelCooldown,
+} from "../auth-profiles/usage.js";
 import { type CooldownEvent, setCooldownEventSink } from "./events.js";
 import { reconcileProviderUsageCooldowns } from "./reconcile.js";
 
@@ -152,5 +156,100 @@ describe("clearProfileUsageAndRateLimitCooldowns lock-time guards", () => {
     expect(store.usageStats?.[PROFILE_ID]?.modelCooldowns).toEqual({
       "claude-fable-5": { until: COOLDOWN, reason: "model_rate_limit" },
     });
+  });
+
+  it("keeps the lastFailureAt guard intact on meter-only cooldowns and enforces it after virtual-account 429s", async () => {
+    const day1 = NOW - 11 * 24 * 60 * 60_000;
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [PROFILE_ID]: { type: "oauth", provider: "openai-codex", access: "a", refresh: "r", expires: COOLDOWN },
+      },
+      usageStats: {
+        [PROFILE_ID]: {
+          lastFailureAt: day1,
+        },
+      },
+    };
+    usageTesting.setDepsForTest({
+      updateAuthProfileStoreWithLock: async ({ updater }) => (updater(store) ? store : null),
+    });
+    vi.spyOn(storeModule, "loadAuthProfileStoreForRuntime").mockReturnValue(store);
+
+    // 1. Meter-only 100% reading records usageCooldownStartedAt without altering lastFailureAt.
+    await reconcileProviderUsageCooldowns(
+      {
+        updatedAt: NOW,
+        providers: [
+          {
+            provider: "openai-codex",
+            displayName: "ChatGPT",
+            profileId: PROFILE_ID,
+            windows: [{ label: "5h", usedPercent: 100, resetAt: RESET }],
+            observedAt: NOW,
+            lastSuccessAt: NOW,
+          },
+        ],
+      },
+      NOW,
+    );
+    expect(store.usageStats?.[PROFILE_ID]?.usageCooldownUntil).toBe(RESET);
+    expect(store.usageStats?.[PROFILE_ID]?.usageCooldownStartedAt).toBe(NOW);
+    expect(store.usageStats?.[PROFILE_ID]?.lastFailureAt).toBe(day1);
+
+    // 2. A virtual-account/router 429 moves lastFailureAt forward to NOW + 10s.
+    const failureAt = NOW + 10_000;
+    await recordProfileModelCooldown({
+      store,
+      profileId: PROFILE_ID,
+      modelId: "gpt-6.3-astra",
+      until: RESET,
+      reason: "model_cooldown",
+      now: failureAt,
+    });
+    expect(store.usageStats?.[PROFILE_ID]?.lastFailureAt).toBe(failureAt);
+
+    // 3. A cached pre-429 reading (observedAt <= failureAt) must NOT clear the cooldowns.
+    const blockedClear = await reconcileProviderUsageCooldowns(
+      {
+        updatedAt: failureAt,
+        providers: [
+          {
+            provider: "openai-codex",
+            displayName: "ChatGPT",
+            profileId: PROFILE_ID,
+            windows: [{ label: "5h", usedPercent: 0, resetAt: RESET + 60_000 }],
+            observedAt: failureAt - 5_000,
+            lastSuccessAt: failureAt - 5_000,
+          },
+        ],
+      },
+      failureAt + 1_000,
+    );
+    expect(blockedClear).toEqual([]);
+    expect(store.usageStats?.[PROFILE_ID]?.usageCooldownUntil).toBe(RESET);
+    expect(store.usageStats?.[PROFILE_ID]?.modelCooldowns?.["gpt-6.3-astra"]?.until).toBe(RESET);
+
+    // 4. A strictly newer reading after reset clears both the cooldown and usageCooldownStartedAt.
+    const cleared = await reconcileProviderUsageCooldowns(
+      {
+        updatedAt: failureAt + 60_000,
+        providers: [
+          {
+            provider: "openai-codex",
+            displayName: "ChatGPT",
+            profileId: PROFILE_ID,
+            windows: [{ label: "5h", usedPercent: 0, resetAt: RESET + 60_000 }],
+            observedAt: failureAt + 60_000,
+            lastSuccessAt: failureAt + 60_000,
+          },
+        ],
+      },
+      failureAt + 60_000,
+    );
+    expect(cleared).toEqual([PROFILE_ID]);
+    expect(store.usageStats?.[PROFILE_ID]?.usageCooldownUntil).toBeUndefined();
+    expect(store.usageStats?.[PROFILE_ID]?.usageCooldownStartedAt).toBeUndefined();
+    expect(store.usageStats?.[PROFILE_ID]?.modelCooldowns).toBeUndefined();
   });
 });

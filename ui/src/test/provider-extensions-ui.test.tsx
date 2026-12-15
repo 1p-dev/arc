@@ -328,6 +328,69 @@ describe("Slice 6D — graceful absence UI, availability verdicts & static brand
     expect(onRemoveClick).toHaveBeenCalledTimes(1);
   });
 
+  it("AccountStatusBadge renders No longer supported for retired providers ahead of Extension not installed and Signed out", () => {
+    const notice = "Gemini CLI sign-in is no longer supported. Use Antigravity or a Google Gemini API key instead.";
+    render(
+      <AccountStatusBadge
+        profileId="google-gemini-cli:default"
+        extensionNotInstalled
+        extensionRetired
+        missingExtensionHint={notice}
+        signedOut
+        formatRemaining={() => "5m"}
+      />,
+    );
+
+    const badge = screen.getByText("No longer supported");
+    expect(badge).toBeTruthy();
+    expect(screen.queryByText("Extension not installed")).toBeNull();
+    expect(screen.queryByText("Signed out")).toBeNull();
+    expect(badge.closest("[data-extension-retired]")?.getAttribute("title")).toBe(notice);
+  });
+
+  it("AccountActionBar retired-provider branch shows only the plain notice line and a single Remove button", () => {
+    const notice = "Gemini CLI sign-in is no longer supported. Use Antigravity or a Google Gemini API key instead.";
+    const onDisconnectClick = vi.fn();
+    const onRemoveFromPool = vi.fn();
+    render(
+      <AccountActionBar
+        actions={{
+          profileId: "google-gemini-cli:default",
+          providerName: "Gemini CLI OAuth",
+          accountName: "you@example.com",
+          isOAuth: true,
+          extensionNotInstalled: true,
+          extensionRetired: true,
+          missingExtensionHint: notice,
+          signedOut: true,
+          onSignInAgain: vi.fn(),
+          onTest: vi.fn(),
+          onRefresh: vi.fn(),
+          canDisable: true,
+          onTurnOff: vi.fn(),
+          poolName: "Default Pool",
+          onRemoveFromPool,
+          onDisconnectClick,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(notice)).toBeTruthy();
+    expect(screen.queryByText(/reinstall the extension/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Test" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Remove from/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+
+    const removeBtn = screen.getByRole("button", { name: "Remove" }) as HTMLButtonElement;
+    expect(removeBtn.disabled).toBe(false);
+    fireEvent.click(removeBtn);
+    expect(onDisconnectClick).toHaveBeenCalledTimes(1);
+    expect(onRemoveFromPool).not.toHaveBeenCalled();
+  });
+
   it("modelAvailabilityPresentation renders Extension not installed (amber, unusable) even when verdict.enabled is false", () => {
     const pres = modelAvailabilityPresentation(
       {
@@ -369,6 +432,7 @@ describe("Slice 6D — graceful absence UI, availability verdicts & static brand
     expect(providerDisplayName("anthropic")).toBe("Claude");
     expect(providerDisplayName("openai-codex")).toBe("ChatGPT");
     expect(providerDisplayName("google-antigravity")).toBe("Google Antigravity");
+    expect(providerDisplayName("google-gemini-cli")).toBe("Gemini CLI OAuth");
     expect(PROVIDER_LOGOS["anthropic"]).toBeTruthy();
     expect(PROVIDER_LOGOS["openai-codex"]).toBeTruthy();
     expect(PROVIDER_LOGOS["google-antigravity"]).toBeTruthy();

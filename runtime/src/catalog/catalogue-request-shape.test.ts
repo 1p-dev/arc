@@ -194,7 +194,7 @@ describe("the request-shape rules of the publish gate", () => {
     // A runtime still reads it (a catalogue published before the field), by the rule it replaced.
     expect(strictErrors(file)).toEqual([]);
     expect(checkSourceProviderFile(PROVIDER, file)).toEqual([
-      `${PROVIDER}.models[1] (${disabled.id}) can switch thinking off but has no thinkingOff: say how, "disabled" or "between_tools" (dev-skills/models-runbook, "Request shape")`,
+      `${PROVIDER}.models[1] (${disabled.id}) can switch thinking off but has no thinkingOff: say how, "disabled" or "between_tools" (docs/technical/subsystems/models.md)`,
     ]);
   });
 

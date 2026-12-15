@@ -1299,6 +1299,29 @@ describe("readLatestSessionUsageFromTranscript", () => {
 
     expect(readLatestSessionUsageFromTranscript(sessionId, storePath)).toBeNull();
   });
+
+  test("ignores acp-runtime and gateway-injected placeholder models and keeps the latest real turn model", () => {
+    const sessionId = "usage-placeholders";
+    writeTranscript(tmpDir, sessionId, [
+      { type: "session", version: 1, id: sessionId },
+      { message: { role: "assistant", provider: "antigravity", model: "claude-opus-5-5" } },
+      { message: { role: "assistant", provider: "antigravity", model: "gemini-4-neon" } },
+      { message: { role: "assistant", provider: "player-one", model: "acp-runtime" } },
+      { message: { role: "assistant", provider: "player-one", model: "gateway-injected" } },
+    ]);
+
+    expect(readLatestSessionUsageFromTranscript(sessionId, storePath)).toEqual({
+      modelProvider: "antigravity",
+      model: "gemini-4-neon",
+    });
+
+    const placeholderOnlyId = "usage-placeholder-only";
+    writeTranscript(tmpDir, placeholderOnlyId, [
+      { type: "session", version: 1, id: placeholderOnlyId },
+      { message: { role: "assistant", provider: "player-one", model: "acp-runtime" } },
+    ]);
+    expect(readLatestSessionUsageFromTranscript(placeholderOnlyId, storePath)).toBeNull();
+  });
 });
 
 describe("resolveSessionTranscriptCandidates", () => {

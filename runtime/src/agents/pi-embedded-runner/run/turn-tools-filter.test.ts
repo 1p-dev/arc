@@ -94,14 +94,18 @@ const ROADS: Array<[string, () => HookRunner | null]> = [
 /** The tools one turn is built with, from the tools phase to the filtered list. */
 async function toolsFor(params: {
   sessionKey: string;
+  agentId?: string;
   hookRunner: HookRunner | null;
   inputProvenanceKind?: InputProvenanceKind;
   senderIsOwner?: boolean;
+  jailStatus?: "jailed" | "not_jailed" | "unknown";
+  fromInside?: boolean;
 }): Promise<string[]> {
+  const agentId = params.agentId ?? harness.agentId;
   const toolsPhaseResult: PluginHookBeforePromptBuildResult = await resolvePromptBuildHookResult({
     prompt: "hello",
     messages: [],
-    hookCtx: { agentId: harness.agentId, sessionKey: params.sessionKey },
+    hookCtx: { agentId, sessionKey: params.sessionKey },
     hookRunner: params.hookRunner,
     phase: "tools",
   });
@@ -109,8 +113,11 @@ async function toolsFor(params: {
   expect(toolsPhaseResult.toolVisibilityInputs).toBeUndefined();
   const failClosed = resolveTurnToolsFailClosed({
     sessionKey: params.sessionKey,
+    agentId,
     inputProvenanceKind: params.inputProvenanceKind,
     senderIsOwner: params.senderIsOwner,
+    jailStatus: params.jailStatus,
+    fromInside: params.fromInside,
   });
   const filter = resolveTurnToolsFilter({ toolsPhaseResult, decidedAllow: undefined, failClosed });
   return applyTurnToolsFilter(BUILT, filter).tools.map((tool) => tool.name);
@@ -155,12 +162,79 @@ describe("a tools phase that hands over nothing", () => {
       }
       expect(visitor).toEqual([]);
 
-      // THE CONTROL: the same agent, the same failure, its own chat. The old
-      // answer stands there, so the floor really was there to be handed out.
-      const ordinary = await toolsFor({ sessionKey: `agent:${harness.agentId}:main`, hookRunner: runner() });
+      // THE CONTROL: an unjailed agent on an inside turn keeps the old answer,
+      // while a jailed agent on a non-A2A channel turn also fails closed.
+      const ordinary = await toolsFor({
+        sessionKey: "agent:main:main",
+        agentId: "main",
+        hookRunner: runner(),
+        jailStatus: "not_jailed",
+        fromInside: true,
+      });
       expect(ordinary).toEqual(JAIL_FLOOR);
+
+      const jailedChannel = await toolsFor({
+        sessionKey: `agent:${harness.agentId}:telegram:direct:42`,
+        agentId: harness.agentId,
+        hookRunner: runner(),
+        fromInside: false,
+      });
+      expect(jailedChannel).toEqual([]);
     });
   }
+
+  it("fails closed when the tools phase hands over nothing on a jailed, unknown-jail, or outside turn", async () => {
+    expect(
+      resolveTurnToolsFailClosed({
+        sessionKey: `agent:${harness.agentId}:telegram:direct:42`,
+        agentId: harness.agentId,
+        fromInside: false,
+      }),
+    ).toBe("jailed");
+    expect(
+      resolveTurnToolsFailClosed({
+        sessionKey: "agent:main:main",
+        agentId: "main",
+        jailStatus: "unknown",
+        fromInside: true,
+      }),
+    ).toBe("jail_unknown");
+    expect(
+      resolveTurnToolsFailClosed({
+        sessionKey: "agent:main:telegram:direct:42",
+        agentId: "main",
+        jailStatus: "not_jailed",
+        fromInside: false,
+      }),
+    ).toBe("outside_turn");
+    expect(
+      await toolsFor({
+        sessionKey: "agent:main:telegram:direct:42",
+        agentId: "main",
+        hookRunner: runnerWhoseHandlerThrows(),
+        jailStatus: "not_jailed",
+        fromInside: false,
+      }),
+    ).toEqual([]);
+    expect(
+      await toolsFor({
+        sessionKey: "agent:main:main",
+        agentId: "main",
+        hookRunner: runnerWhoseHandlerThrows(),
+        jailStatus: "unknown",
+        fromInside: true,
+      }),
+    ).toEqual([]);
+    // Passthrough stays unfiltered for outside API turns outside a jail or hosted chat.
+    expect(
+      resolveTurnToolsFailClosed({
+        sessionKey: `agent:${PASSTHROUGH_AGENT_ID}:main`,
+        agentId: PASSTHROUGH_AGENT_ID,
+        jailStatus: "not_jailed",
+        fromInside: false,
+      }),
+    ).toBeNull();
+  });
 
   it("gives a connected instance's chat no tool at all, whoever typed the turn", async () => {
     const grant = await createA2aGrant({
@@ -179,17 +253,27 @@ describe("a tools phase that hands over nothing", () => {
   });
 
   it("gives a remote peer's turn no tool at all wherever it lands, unless the operator's own harness acts for them", async () => {
-    const ordinary = `agent:${harness.agentId}:main`;
+    const ordinary = "agent:main:main";
     expect(
-      await toolsFor({ sessionKey: ordinary, hookRunner: runnerThatRejects(), inputProvenanceKind: "remote_peer" }),
+      await toolsFor({
+        sessionKey: ordinary,
+        agentId: "main",
+        hookRunner: runnerThatRejects(),
+        inputProvenanceKind: "remote_peer",
+        jailStatus: "not_jailed",
+        fromInside: false,
+      }),
     ).toEqual([]);
     // A harness the operator connected with the owner switch is the operator.
     expect(
       await toolsFor({
         sessionKey: ordinary,
+        agentId: "main",
         hookRunner: runnerThatRejects(),
         inputProvenanceKind: "remote_peer",
         senderIsOwner: true,
+        jailStatus: "not_jailed",
+        fromInside: true,
       }),
     ).toEqual(JAIL_FLOOR);
   });
@@ -256,11 +340,6 @@ describe("a decider that answers with no tool", () => {
 
   /** The filter for one turn, with the attempt's two questions asked the way it asks them. */
   function toolsForEmptyDecision(turn: Turn): string[] {
-    const failClosed = resolveTurnToolsFailClosed({
-      sessionKey: turn.sessionKey,
-      inputProvenanceKind: turn.provenance?.kind,
-      senderIsOwner: turn.senderIsOwner,
-    });
     // The origin the run holds, read from the turn's facts when it starts.
     const runId = `run-empty-decision-${(runs += 1)}`;
     holdRunTurnOrigin(
@@ -273,11 +352,20 @@ describe("a decider that answers with no tool", () => {
         ownerAuthoritySource: turn.ownerAuthoritySource,
       }),
     );
+    const fromInside = turnOriginIsOperator(runId);
+    const failClosed = resolveTurnToolsFailClosed({
+      sessionKey: turn.sessionKey,
+      agentId: turn.agentId,
+      inputProvenanceKind: turn.provenance?.kind,
+      senderIsOwner: turn.senderIsOwner,
+      jailStatus: turn.isSandbox ? "jailed" : "not_jailed",
+      fromInside,
+    });
     const filter = resolveTurnToolsFilter({
       toolsPhaseResult: { toolVisibilityInputs: { agentId: turn.agentId, isSandbox: turn.isSandbox } as never },
       decidedAllow: [],
       failClosed,
-      fromInside: turnOriginIsOperator(runId),
+      fromInside,
     });
     return applyTurnToolsFilter(turn.built, filter).tools.map((tool) => tool.name);
   }

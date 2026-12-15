@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { __testing as usageTesting } from "../auth-profiles/usage.js";
 import { FailoverError } from "../failover-error.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../providers/virtual-account-adapter.js";
 import {
   createDirectProviderAccountFailureReporter,
   createProviderAccountFailureReporter,
@@ -52,6 +57,8 @@ beforeEach(() => {
 
 afterEach(() => {
   providerAccountFailureTesting.setDepsForTest(null);
+  usageTesting.setDepsForTest(null);
+  clearVirtualAccountAdaptersForTests();
 });
 
 describe("createProviderAccountFailureReporter", () => {
@@ -310,5 +317,120 @@ describe("createDirectProviderAccountFailureReporter", () => {
       until: NOW + 45_000,
     });
     expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates lastFailureAt on a virtual-account 429 days after an older failure", async () => {
+    const day1 = Date.parse("2026-12-03T22:57:41Z");
+    const day12 = Date.parse("2026-12-14T13:21:26Z");
+    const resetAt = Date.parse("2026-12-14T17:00:53Z");
+    const profileId = "openai-codex:via:cliproxy:a6";
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [profileId]: {
+          type: "api_key",
+          provider: "openai-codex",
+          key: "router-key", // secret-scan-ok: inert test fixture
+          accountKind: "subscription",
+          servedModels: ["gpt-6.3-astra"],
+          servedKinds: ["chat"],
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "cliproxy:default",
+            prefix: "a6",
+            ref: "a6-ref",
+            label: "CLIProxyAPI",
+          },
+        },
+      },
+      usageStats: {
+        [profileId]: {
+          lastFailureAt: day1,
+        },
+      },
+    };
+    usageTesting.setDepsForTest({
+      updateAuthProfileStoreWithLock: async ({ updater }) => (updater(store) ? store : null),
+    });
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => {
+        throw new Error("unused");
+      },
+      classifyError: () => ({
+        kind: "account_model_cooldown",
+        retryAt: resetAt,
+        reason: "model_cooldown",
+        trace: { connectionProfileId: "cliproxy:default", status: 429 },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+    });
+
+    const reporter = createProviderAccountFailureReporter({
+      provider: "openai-codex",
+      profileId,
+      modelId: "gpt-6.3-astra",
+      store,
+      now: () => day12,
+    });
+    const verdict = await reporter.report(
+      Object.assign(new Error('OpenAI API error (429): {"type":"usage_limit_reached"}'), { status: 429 }),
+    );
+
+    expect(verdict.failoverReason).toBe("rate_limit");
+    expect(verdict.cooldownUntil).toBe(resetAt);
+    expect(store.usageStats?.[profileId]?.lastFailureAt).toBe(day12);
+    expect(store.usageStats?.[profileId]?.modelCooldowns?.["gpt-6.3-astra"]?.until).toBe(resetAt);
+  });
+
+  it("updates lastFailureAt and usageCooldownStartedAt on a client-key router quota 429 days after an older failure", async () => {
+    const day1 = Date.parse("2026-12-03T22:57:41Z");
+    const day12 = Date.parse("2026-12-14T13:21:26Z");
+    const profileId = "cliproxy:default";
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [profileId]: {
+          type: "api_key",
+          provider: "cliproxy",
+          key: "router-key", // secret-scan-ok: inert test fixture
+        },
+      },
+      usageStats: {
+        [profileId]: {
+          lastFailureAt: day1,
+          usageCooldownUntil: day1 + 3_600_000,
+          usageCooldownReason: "plan-limit",
+          usageCooldownStartedAt: day1,
+        },
+      },
+    };
+    usageTesting.setDepsForTest({
+      updateAuthProfileStoreWithLock: async ({ updater }) => (updater(store) ? store : null),
+    });
+
+    const reporter = createProviderAccountFailureReporter({
+      provider: "cliproxy",
+      profileId,
+      modelId: "gpt-6.3-astra",
+      store,
+      now: () => day12,
+    });
+    const verdict = await reporter.report(
+      Object.assign(
+        new Error(
+          '429 {"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"API key subscription quota exhausted: limit reached"}}',
+        ),
+        { status: 429, headers: { "retry-after": "3600" } },
+      ),
+    );
+
+    expect(verdict.genuineRateLimit).toBe(true);
+    expect(store.usageStats?.[profileId]?.usageCooldownUntil).toBe(day12 + 3_600_000);
+    expect(store.usageStats?.[profileId]?.usageCooldownStartedAt).toBe(day12);
+    expect(store.usageStats?.[profileId]?.lastFailureAt).toBe(day12);
   });
 });

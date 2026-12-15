@@ -267,27 +267,57 @@ describe("the operator changing a harness agent's settings", () => {
   });
 
   // Frank's ruling, 21 Nov 2026: the operator's yes to anything was for the machine it ran on.
-  it("takes anything back to its folder when the operator moves it onto a paired computer without naming it", async () => {
+  // T-1214: the narrowing is never quiet; every path that narrows returns scopeNarrowed naming how to set it back.
+  it("takes anything back to its folder when the operator moves it onto a paired computer without naming it, and names the narrowing", async () => {
     const anything = () => robin({ reach: "computer" });
-    expect((await change({ machine: "runner-host" }, OPERATOR, anything())).result).toMatchObject({
+    const ontoBox = (await change({ machine: "runner-host" }, OPERATOR, anything())).result;
+    expect(ontoBox).toMatchObject({
       ok: true,
       harness: { machine: "runner-host", reach: "folder", readOnly: false },
+      scopeNarrowed: {
+        from: "anything",
+        to: "folder",
+        machine: "runner-host",
+        reason: "moved to runner-host; set anything again to keep it there",
+        message: "may change: folder (moved to runner-host; set anything again to keep it there)",
+      },
     });
-    expect((await change({ machine: "runner-host", mayChange: "anything" }, OPERATOR, anything())).result).toMatchObject({
+    const explicitAnything = (await change({ machine: "runner-host", mayChange: "anything" }, OPERATOR, anything()))
+      .result;
+    expect(explicitAnything).toMatchObject({
       ok: true,
       harness: { machine: "runner-host", reach: "computer" },
     });
+    expect(explicitAnything.ok && explicitAnything.scopeNarrowed).toBeUndefined();
+    const explicitFolder = (await change({ machine: "runner-host", mayChange: "folder" }, OPERATOR, anything())).result;
+    expect(explicitFolder).toMatchObject({
+      ok: true,
+      harness: { machine: "runner-host", reach: "folder" },
+    });
+    expect(explicitFolder.ok && explicitFolder.scopeNarrowed).toBeUndefined();
     const onBox = robin({ reach: "computer", machine: "runner-host" });
-    expect((await change({ machine: "lab-mac" }, OPERATOR, onBox)).result).toMatchObject({
+    const boxToMac = (await change({ machine: "lab-mac" }, OPERATOR, onBox)).result;
+    expect(boxToMac).toMatchObject({
       ok: true,
       harness: { machine: "lab-mac", reach: "folder" },
+      scopeNarrowed: {
+        from: "anything",
+        to: "folder",
+        machine: "lab-mac",
+        reason: "moved to lab-mac; set anything again to keep it there",
+        message: "may change: folder (moved to lab-mac; set anything again to keep it there)",
+      },
     });
-    expect(
-      (await change({ machine: null }, OPERATOR, robin({ reach: "computer", machine: "runner-host" }))).result,
-    ).toMatchObject({
+    const backLocal = (await change({ machine: null }, OPERATOR, robin({ reach: "computer", machine: "runner-host" })))
+      .result;
+    expect(backLocal).toMatchObject({
       ok: true,
       harness: { machine: null, reach: "computer" },
     });
+    expect(backLocal.ok && backLocal.scopeNarrowed).toBeUndefined();
+    const alreadyFolder = (await change({ machine: "runner-host" }, OPERATOR, robin({ reach: "folder" }))).result;
+    expect(alreadyFolder).toMatchObject({ ok: true, harness: { machine: "runner-host", reach: "folder" } });
+    expect(alreadyFolder.ok && alreadyFolder.scopeNarrowed).toBeUndefined();
   });
 
   it.each([

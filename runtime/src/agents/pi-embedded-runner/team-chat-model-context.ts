@@ -26,12 +26,11 @@ import { isSystemEntryTextBlock } from "../system-message-context.js";
 /**
  * Attribution for incoming teammate turns, applied to the provider copy only.
  *
- * The contract is `engram/events/2026/08/01.md` ("Team-chat attribution,
- * guidance cadence and live routing repair"): the persisted text stays clean
- * for the UI, and a provider-boundary copy is prefixed with
- * `[Team chat: message from agent "...", not the operator]` on EVERY incoming
- * teammate turn. Only incoming user-role teammate messages are annotated;
- * assistant history never is.
+ * The team-chat attribution contract (`docs/technical/subsystems/teams.md`):
+ * the persisted text stays clean for the UI, and a provider-boundary copy is
+ * prefixed with `[Team chat: message from agent "...", not the operator]` on
+ * EVERY incoming teammate turn. Only incoming user-role teammate messages are
+ * annotated; assistant history never is.
  *
  * "Every incoming teammate turn" is the half this used to miss. Marking only
  * the newest user message from the CURRENT run's record attributed a teammate

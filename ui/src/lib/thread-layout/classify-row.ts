@@ -3,8 +3,8 @@
  * what the layout needs beyond them: who wrote a reply, and whether it has anything to read.
  */
 import { classifyTeamChatRow } from "@/lib/team-chat-display";
-import { drawsNothingForOperator } from "@/lib/system-entry-visibility";
-import type { LayoutRow } from "./types";
+import { agentTimerLabel, drawsNothingForOperator, isAgentTimerCallback } from "@/lib/system-entry-visibility";
+import type { LayoutRow, TurnReminder } from "./types";
 
 export type RowClass =
   /** The operator's own words (or any user row that is not between agents): ends a turn. */
@@ -61,7 +61,13 @@ export function classifyRow(row: LayoutRow, ownAgentId: string | null | undefine
   }
   if (team.kind === "quiet") return { kind: "quiet" };
   if (row.role === "user") return { kind: "user" };
-  if (row.role !== "assistant") return { kind: "other" };
+  if (row.role !== "assistant") {
+    const system = custom(row).system as { type?: unknown; data?: Record<string, unknown> } | undefined;
+    if (system && typeof system.type === "string" && drawsNothingForOperator({ type: system.type, data: system.data })) {
+      return { kind: "quiet" };
+    }
+    return { kind: "other" };
+  }
   return {
     kind: "reply",
     authorKey: authorKeyOf(row, ownAgentId),
@@ -77,10 +83,46 @@ export function classifyRow(row: LayoutRow, ownAgentId: string | null | undefine
  * message and its unseen guidance line between them drew two footers). An entry with no `system` facts is a divider (a
  * model or effort switch, a compaction, an omission) and is drawn.
  */
-function drawsNotice(entry: unknown): boolean {
+export function drawsNotice(entry: unknown): boolean {
   const system = (entry as { custom?: { system?: unknown } } | null)?.custom?.system as { type?: unknown; data?: Record<string, unknown> } | undefined;
   if (!system || typeof system.type !== "string") return true;
   return !drawsNothingForOperator({ type: system.type, data: system.data });
+}
+
+/** Extracts an agent-set timer reminder from a folded timeline entry, if it is one. */
+export function agentTimerFromEntry(entry: unknown, fallbackId: string): TurnReminder | null {
+  const obj = entry as { id?: unknown; createdAt?: LayoutRow["createdAt"]; custom?: { system?: unknown } } | null;
+  const system = obj?.custom?.system as { type?: unknown; data?: Record<string, unknown> } | undefined;
+  if (!system || typeof system.type !== "string") return null;
+  const facts = { type: system.type, data: system.data };
+  if (!isAgentTimerCallback(facts)) return null;
+  const id = typeof obj?.id === "string" && obj.id ? obj.id : fallbackId;
+  return {
+    id,
+    label: agentTimerLabel(facts),
+    ...(obj?.createdAt != null ? { at: obj.createdAt } : {}),
+  };
+}
+
+/** Extracts an agent-set timer reminder from a standalone `role: "system"` row, if it is one. */
+export function agentTimerOfRow(row: LayoutRow): TurnReminder | null {
+  if (row.role !== "system") return null;
+  const system = custom(row).system as { type?: unknown; data?: Record<string, unknown> } | undefined;
+  if (!system || typeof system.type !== "string") return null;
+  const facts = { type: system.type, data: system.data };
+  if (!isAgentTimerCallback(facts)) return null;
+  return {
+    id: row.id,
+    label: agentTimerLabel(facts),
+    ...(row.createdAt != null ? { at: row.createdAt } : {}),
+  };
+}
+
+/** The folded timeline entries attached before (user rows only) or after a row, in order. */
+export function timelineEntriesOf(row: LayoutRow, placement: "before" | "after"): unknown[] {
+  if (placement === "before" && row.role !== "user") return [];
+  const entries = placement === "before" ? custom(row).timelineBefore : custom(row).timelineAfter;
+  return Array.isArray(entries) ? entries : [];
 }
 
 /**

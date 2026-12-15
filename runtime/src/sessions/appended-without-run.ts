@@ -4,7 +4,7 @@
  *
  * Why it exists. The streaming voice recorder sends each captured chunk as its
  * own append-only `chat.appendMessage` and starts the run only on the final
- * chunk (see `engram/concepts/projects/audio-recording.md`). Between the first
+ * chunk (see `docs/technical/subsystems/voice.md`). Between the first
  * chunk and that run the session leaf is a run of unanswered user messages,
  * which is exactly the shape `closeInterruptedTurnIfNeeded` reads as "the
  * previous run died before it replied". On 2026-09-15 that misread split a

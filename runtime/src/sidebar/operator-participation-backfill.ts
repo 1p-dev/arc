@@ -1,3 +1,4 @@
+import { closeSync, openSync, readSync } from "node:fs";
 import { open } from "node:fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -134,6 +135,12 @@ function hasUntrustedSenderEnvelope(text: string, msg: Record<string, unknown>):
  * Inspect a parsed `mode-change` / system transcript entry for a voice
  * `call-started` record and record whether its transport is telephony or
  * non-telephony (browser/pipecat/livekit).
+ *
+ * `appendSystemEntry` persists `mode-change` system entries as `role: "user"`
+ * rows carrying `provenance: { kind: "internal_system" }` and
+ * `playerOneSystem: { type: "mode-change", data: { event: "call-started", ... } }`.
+ * Legacy `role: "system"` entries carry top-level `data`. Non-system user turns
+ * are ignored so caller-supplied fields can never spoof a call-start marker.
  */
 export function recordVoiceCallStartEntry(
   parsed: unknown,
@@ -150,7 +157,21 @@ export function recordVoiceCallStartEntry(
   const record = parsed as Record<string, unknown>;
   const nested = record.message;
   const container = (nested && typeof nested === "object" ? nested : record) as Record<string, unknown>;
+  const role = typeof container.role === "string" ? container.role : typeof record.role === "string" ? record.role : "";
+  const prov = (container.provenance ?? record.provenance) as Record<string, unknown> | undefined;
+  const isInternalSystem = Boolean(prov && typeof prov === "object" && prov.kind === "internal_system");
+  if (role === "user" && !isInternalSystem) {
+    return;
+  }
+  const p1s =
+    (container.playerOneSystem && typeof container.playerOneSystem === "object"
+      ? (container.playerOneSystem as Record<string, unknown>)
+      : undefined) ??
+    (record.playerOneSystem && typeof record.playerOneSystem === "object"
+      ? (record.playerOneSystem as Record<string, unknown>)
+      : undefined);
   const rawData =
+    (p1s?.data && typeof p1s.data === "object" ? p1s.data : undefined) ??
     (container.data && typeof container.data === "object" ? container.data : undefined) ??
     (record.data && typeof record.data === "object" ? record.data : undefined);
   if (!rawData || typeof rawData !== "object") {
@@ -345,6 +366,138 @@ export function seedOperatorParticipationFromIndex(
   return Number(result.changes ?? 0);
 }
 
+function readParsedOffsetSync(fd: number, offset: OffsetRow): unknown {
+  if (offset.byteLen <= 0 || offset.byteLen > MAX_OFFSET_READ_BYTES) {
+    return undefined;
+  }
+  const buffer = Buffer.allocUnsafe(offset.byteLen);
+  const bytesRead = readSync(fd, buffer, 0, offset.byteLen, offset.byteStart);
+  if (bytesRead <= 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(buffer.toString("utf8", 0, bytesRead));
+  } catch {
+    return undefined;
+  }
+}
+
+function mergeDistinctOffsets(first: readonly OffsetRow[], second: readonly OffsetRow[]): OffsetRow[] {
+  const seen = new Set<number>();
+  const merged: OffsetRow[] = [];
+  for (const row of first) {
+    if (!seen.has(row.byteStart)) {
+      seen.add(row.byteStart);
+      merged.push(row);
+    }
+  }
+  for (const row of second) {
+    if (!seen.has(row.byteStart)) {
+      seen.add(row.byteStart);
+      merged.push(row);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Synchronous bounded lookup used by the boot-once `:voice:` backfill migration
+ * inside the migration runner's transaction. Returns the ISO timestamp of the
+ * latest confirmed non-telephony `remoteLiveVoice.speaker === "operator"` turn
+ * in `transcriptPath`, or `null` when absent or telephony.
+ */
+export function findConfirmedNonTelephonyVoiceTurnSync(params: {
+  db: DatabaseSync;
+  sessionKey: string;
+  sessionId: string;
+  transcriptPath: string;
+  maxUserOffsets?: number;
+  maxCallStartOffsetsPerEdge?: number;
+}): string | null {
+  if (!isVoiceSessionKey(params.sessionKey) || !params.transcriptPath) {
+    return null;
+  }
+  const maxUserOffsets = Math.max(1, Math.min(params.maxUserOffsets ?? DEFAULT_MAX_USER_OFFSETS_PER_SESSION, 100));
+  const maxEdge = Math.max(
+    1,
+    Math.min(params.maxCallStartOffsetsPerEdge ?? DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION, 100),
+  );
+  const userOffsets = params.db
+    .prepare(
+      `SELECT byteStart, byteLen, timestampMs
+         FROM chat_history_offsets
+        WHERE sessionId = ?
+          AND role = 'user'
+     ORDER BY seq DESC
+        LIMIT ?`,
+    )
+    .all(params.sessionId, maxUserOffsets) as OffsetRow[];
+  if (userOffsets.length === 0) {
+    return null;
+  }
+
+  let fd: number;
+  try {
+    fd = openSync(params.transcriptPath, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const earliest = params.db
+      .prepare(
+        `SELECT byteStart, byteLen, timestampMs
+           FROM chat_history_offsets
+          WHERE sessionId = ?
+            AND role IN ('user', 'system')
+       ORDER BY seq ASC
+          LIMIT ?`,
+      )
+      .all(params.sessionId, maxEdge) as OffsetRow[];
+    const latest = params.db
+      .prepare(
+        `SELECT byteStart, byteLen, timestampMs
+           FROM chat_history_offsets
+          WHERE sessionId = ?
+            AND role IN ('user', 'system')
+       ORDER BY seq DESC
+          LIMIT ?`,
+      )
+      .all(params.sessionId, maxEdge) as OffsetRow[];
+    const voiceContext = {
+      telephonyCallIds: new Set<string>(),
+      nonTelephonyCallIds: new Set<string>(),
+      hasTelephonyCall: false,
+      hasNonTelephonyCall: false,
+    };
+    for (const offset of mergeDistinctOffsets(earliest, latest)) {
+      const parsed = readParsedOffsetSync(fd, offset);
+      if (parsed !== undefined) {
+        recordVoiceCallStartEntry(parsed, voiceContext);
+      }
+    }
+    if (!voiceContext.hasNonTelephonyCall) {
+      return null;
+    }
+    for (const offset of userOffsets) {
+      const parsed = readParsedOffsetSync(fd, offset);
+      if (parsed === undefined || !hasRemoteLiveVoiceField(parsed)) {
+        continue;
+      }
+      const iso = extractOperatorTurnTimestamp(params.sessionKey, parsed, offset.timestampMs, voiceContext);
+      if (iso) {
+        return iso;
+      }
+    }
+    return null;
+  } finally {
+    try {
+      closeSync(fd);
+    } catch {
+      // Ignore close error on read-only transcript fd.
+    }
+  }
+}
+
 async function readParsedOffset(handle: Awaited<ReturnType<typeof open>>, offset: OffsetRow): Promise<unknown> {
   if (offset.byteLen <= 0 || offset.byteLen > MAX_OFFSET_READ_BYTES) {
     return undefined;
@@ -516,11 +669,23 @@ export async function runOperatorParticipationBackfillBatch(
    ORDER BY seq DESC
       LIMIT ?`,
   );
-  const readSystemOffsetsStmt = db.prepare(
+  // `appendSystemEntry` stores `mode-change` (`call-started`) entries as
+  // `role = 'user'` with `provenance.kind = 'internal_system'`, while legacy
+  // fixtures used `role = 'system'`. Scan both the start and end of the session
+  // so long voice transcripts still see their opening `call-started` record.
+  const readEarliestVoiceSystemOffsetsStmt = db.prepare(
     `SELECT byteStart, byteLen, timestampMs
        FROM chat_history_offsets
       WHERE sessionId = ?
-        AND role = 'system'
+        AND role IN ('user', 'system')
+   ORDER BY seq ASC
+      LIMIT ?`,
+  );
+  const readLatestVoiceSystemOffsetsStmt = db.prepare(
+    `SELECT byteStart, byteLen, timestampMs
+       FROM chat_history_offsets
+      WHERE sessionId = ?
+        AND role IN ('user', 'system')
    ORDER BY seq DESC
       LIMIT ?`,
   );
@@ -531,10 +696,17 @@ export async function runOperatorParticipationBackfillBatch(
       continue;
     }
     const userOffsets = readUserOffsetsStmt.all(candidate.sessionId, maxOffsets) as OffsetRow[];
-    const lastAt = await findLastOperatorTurnInTranscript(
-      candidate,
-      userOffsets,
-      () => readSystemOffsetsStmt.all(candidate.sessionId, DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION) as OffsetRow[],
+    const lastAt = await findLastOperatorTurnInTranscript(candidate, userOffsets, () =>
+      mergeDistinctOffsets(
+        readEarliestVoiceSystemOffsetsStmt.all(
+          candidate.sessionId,
+          DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION,
+        ) as OffsetRow[],
+        readLatestVoiceSystemOffsetsStmt.all(
+          candidate.sessionId,
+          DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION,
+        ) as OffsetRow[],
+      ),
     );
     if (lastAt) {
       hits.push({

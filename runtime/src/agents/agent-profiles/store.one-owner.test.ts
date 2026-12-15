@@ -98,15 +98,16 @@ describe("every path that registers an agent settles its stored record", () => {
   const PLUMBING = new Set(["src/config/io.ts", "src/config/mutate.ts"]);
 
   it("calls the one settling wherever a registration is written", () => {
-    const registering = sourceFiles(path.join(runtimeRoot, "src"))
+    const registering = [path.join(runtimeRoot, "src"), path.join(runtimeRoot, "extensions")]
+      .flatMap((dir) => sourceFiles(dir))
       .map((file) => ({
         name: path.relative(runtimeRoot, file).split(path.sep).join("/"),
         source: fs.readFileSync(file, "utf8"),
       }))
       .filter(({ name, source }) => !PLUMBING.has(name) && source.includes("agentFileReviveIds"));
     // agent_create, the agents.create RPC, the CLI's add, imports, the backup
-    // applier, core provisioning and the dev-fake agents.
-    expect(registering.length).toBeGreaterThanOrEqual(7);
+    // applier, core provisioning, the dev-fake agents, and Feishu dynamic agents.
+    expect(registering.length).toBeGreaterThanOrEqual(8);
     const unsettled = registering
       .filter(({ source }) => !/\bsettleNewAgentRecord\(/.test(source))
       .map(({ name }) => name);

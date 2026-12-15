@@ -15,7 +15,7 @@ import { vendorRuntimeIntoFlow } from "../../runtime/src/flowdown/runtime/artifa
 
 // The runtime source lives in the repo at flowdown/runtime/js. Point the
 // resolver at it explicitly so the test is independent of install layout.
-const RUNTIME_SRC = nodePath.resolve(__dirname, "../../flowdown/runtime/js");
+const RUNTIME_SRC = nodePath.resolve(__dirname, "../../runtime/assets/flowdown/runtime/js");
 
 let tmpFlowDir: string;
 

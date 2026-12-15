@@ -18,6 +18,7 @@ import {
   resolveModelPinRefusal,
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
+import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { accountListsModel } from "../agents/providers/router-account-lists.js";
 import {
@@ -53,7 +54,13 @@ import {
 import type { AvailabilityReasonCode } from "../canon/availability-verdict.js";
 import { applyCompactionSettingsPatch } from "../config/compaction-settings.js";
 import type { PlayerOneConfig } from "../config/config.js";
-import { CURRENT_PLAYER_ONE_SESSION_VERSION, isSessionLabelTaken, type SessionEntry } from "../config/sessions.js";
+import {
+  CURRENT_PLAYER_ONE_SESSION_VERSION,
+  findSessionEntriesByLabel,
+  isSessionLabelTaken,
+  resolveAllAgentSessionStoreTargetsSync,
+  type SessionEntry,
+} from "../config/sessions.js";
 import { isTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES } from "../infra/team-chat-display.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
 import {
@@ -80,6 +87,7 @@ import { normalizeScheduledJobs, normalizeScheduledJobsCarrier } from "../sessio
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 import { sessionExistsRefusal } from "./session-create-only.js";
+import { isStorePathTemplate } from "./session-utils.lookup.js";
 import { applyHarnessChatModelPatch } from "./sessions-patch-harness-model.js";
 
 function invalid(message: string): { ok: false; error: ErrorShape } {
@@ -505,6 +513,24 @@ export async function applySessionsPatchToStore(params: {
             exceptKey: storeKey,
           });
           return invalid(`label already in use: ${parsed.label}${inTrash ? `. ${inTrash}` : ""}`);
+        }
+        // Prevent cross-store label collisions from jailed agents: a jailed agent
+        // cannot claim a label already held in any other agent store. Unjailed
+        // agents keep per-store label uniqueness.
+        if (isAgentJailed(sessionAgentId)) {
+          const storeConfig = cfg.session?.store;
+          const otherStoreTargets =
+            storeConfig && !isStorePathTemplate(storeConfig)
+              ? []
+              : resolveAllAgentSessionStoreTargetsSync(cfg).filter((target) => target.storePath !== params.storePath);
+          if (otherStoreTargets.length > 0) {
+            const crossStoreHolders = findSessionEntriesByLabel(otherStoreTargets, parsed.label).filter(
+              (holder) => holder.sessionKey !== storeKey,
+            );
+            if (crossStoreHolders.length > 0) {
+              return invalid(`label already in use: ${parsed.label}`);
+            }
+          }
         }
       } else {
         for (const [key, entry] of Object.entries(store)) {

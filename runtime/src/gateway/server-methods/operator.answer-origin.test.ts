@@ -94,12 +94,14 @@ describe("any other caller's answer carries no origin of its own", () => {
     });
     const recorded = await answer(harness);
     expect(recorded.answeredAsOperator).toBeUndefined();
+    expect(recorded.answerOrigin).toBe("api");
     expect(recorded.via).toBe("mcp");
   });
 
   it("an app no owner's device opened, though it claims the Control UI", async () => {
     const recorded = await answer(client({ internal: { app: { ...APP_MARK, mintedByOwner: false } } }));
     expect(recorded.answeredAsOperator).toBeUndefined();
+    expect(recorded.answerOrigin).toBe("api");
   });
 
   it("the shared gateway token's connections: the CLI, a backend, a plugin process, even holding admin", async () => {
@@ -108,19 +110,28 @@ describe("any other caller's answer carries no origin of its own", () => {
       client({ id: "gateway-client", mode: "backend", scopes: ["operator.admin", "operator.write"] }),
       client({ id: "node-host", mode: "node", scopes: ["operator.admin"] }),
     ]) {
-      expect((await answer(who)).answeredAsOperator).toBeUndefined();
+      const recorded = await answer(who);
+      expect(recorded.answeredAsOperator).toBeUndefined();
+      expect(recorded.answerOrigin).toBe("api");
     }
   });
 
   it("a local runtime capability, and a connection whose role is not the operator's, though both claim the UI", async () => {
-    expect((await answer(client({ internal: { localRuntimeCapability: { id: "cap" } } }))).answeredAsOperator).toBe(
-      undefined,
-    );
-    expect((await answer(client({ role: "node" }))).answeredAsOperator).toBeUndefined();
+    expect(await answer(client({ internal: { localRuntimeCapability: { id: "cap" } } }))).toMatchObject({
+      answerOrigin: "api",
+    });
+    expect(
+      (await answer(client({ internal: { localRuntimeCapability: { id: "cap" } } }))).answeredAsOperator,
+    ).toBeUndefined();
+    const nodeRecorded = await answer(client({ role: "node" }));
+    expect(nodeRecorded.answeredAsOperator).toBeUndefined();
+    expect(nodeRecorded.answerOrigin).toBe("api");
   });
 
   it("no connection at all", async () => {
-    expect((await answer(null)).answeredAsOperator).toBeUndefined();
+    const recorded = await answer(null);
+    expect(recorded.answeredAsOperator).toBeUndefined();
+    expect(recorded.answerOrigin).toBe("api");
   });
 
   it("never from what the params say: a backend naming in-app, the operator and the stamp itself", async () => {
@@ -131,6 +142,7 @@ describe("any other caller's answer carries no origin of its own", () => {
       origin: "operator",
     });
     expect(recorded.answeredAsOperator).toBeUndefined();
+    expect(recorded.answerOrigin).toBe("api");
     expect(recorded.origin).toBeUndefined();
   });
 });
