@@ -1,5 +1,5 @@
 /**
- * Clean 1280x800 light & dark screenshots for T-1215 step 6a (Live arc without an arc & All-projects Chats).
+ * Clean 1280x800 light & dark screenshots for Live arc without an arc and All-projects Chats.
  * Serves `runtime/assets/apps/arc-live/` under the real app CSP (`runtime/src/apps/app-csp.ts`) with a fake SDK,
  * verifies zero console/CSP errors, zero horizontal overflow, hidden arc tabs in no-arc mode, and per-row project
  * pills in All-projects Chats.

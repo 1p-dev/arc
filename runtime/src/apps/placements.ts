@@ -29,8 +29,8 @@ export type AppPlacements = { v: 1 } & Record<AppPlace, AppRef[]>;
 export const EMPTY_APP_PLACEMENTS: AppPlacements = { v: 1, ...emptyPlaceLists<AppRef>() };
 
 /**
- * What an installation starts with before the operator places any apps: empty, since Dashboard opens Live arc directly
- * (D-1215), keeping one sidebar entry. Once the operator places an app on the menu, their stored value is read.
+ * What an installation starts with before the operator places any apps: empty, since Dashboard opens Live arc directly,
+ * keeping one sidebar entry. Once the operator places an app on the menu, their stored value is read.
  */
 export const DEFAULT_APP_PLACEMENTS: AppPlacements = {
   ...EMPTY_APP_PLACEMENTS,

@@ -130,7 +130,7 @@ export type AppOpenCheck = (ask: AppOpenAsk) => Promise<boolean>;
 
 export type PageOpenCheckOptions = {
   /**
-   * Host-side permission to open non-trashed chats, sessions and jobs across projects (T-1215 step 6a):
+   * Host-side permission to open non-trashed chats, sessions and jobs across projects:
    * true ONLY for Arc's own unpinned app while the host itself holds `allProjects: true`, and never for a pretend
    * project or a project's own app. Never read from the frame.
    */

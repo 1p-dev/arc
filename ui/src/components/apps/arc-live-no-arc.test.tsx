@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
- * Step 6a (T-1215 / D-1215): Live arc without an arc, shell project & All-projects scope propagation,
+ * Live arc without an arc, shell project and All-projects scope propagation,
  * project-scoped and All-projects Chats with 200-row paging and per-row project pills.
  */
 
@@ -115,7 +115,7 @@ const BASE_CTX: ContextSnapshot = {
   locale: "en-GB",
 };
 
-describe("Live arc without an arc and shell project scope (T-1215 step 6a)", () => {
+describe("Live arc without an arc and shell project scope", () => {
   beforeEach(() => {
     clearArcLiveGlobals();
     window.history.replaceState(null, "", "/");

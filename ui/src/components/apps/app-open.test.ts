@@ -327,7 +327,7 @@ describe("the page's own word on an ask", () => {
     await expect(pageOpenCheck(async () => frame(true, { job: { id: "job_2" } }), "proj-a")({ kind: "job", ref: "job_1" })).resolves.toBe(false);
   });
 
-  describe("cross-project opens when the host holds allProjects (T-1215 step 6a, trust boundary)", () => {
+  describe("cross-project opens when the host holds allProjects (trust boundary)", () => {
     it("allows non-trashed chats, sessions and jobs in another project ONLY when allowAllProjects returns true", async () => {
       let allow = true;
       const uiRequest = vi.fn(async (method: string, params: Record<string, unknown>) => {

@@ -37,7 +37,7 @@ function calledMethods(): { methods: string[]; unreadable: string[] } {
 }
 
 /**
- * Instance-wide reads Live arc uses ONLY when the host says `allProjects: true` (T-1215 step 6a).
+ * Instance-wide reads Live arc uses ONLY when the host says `allProjects: true`.
  * Arc's own apps reach instance-wide reads as the operator does; pretend-project apps and downloaded apps are
  * refused them by `pretend-fence.ts` / `project-fence.ts`, and Live arc never calls them in a pretend project.
  */

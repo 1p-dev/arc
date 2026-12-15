@@ -101,7 +101,7 @@ function withChat(search: string, chat: string): string {
 
 /**
  * Live arc opened bare (from Dashboard or `/apps/arc/arc-live` with no `?chat=`): asks the runtime first so pretend
- * projects stay isolated and a dropped pretend setting opens nothing (D-1127). Under D-1215 Live arc serves every
+ * projects stay isolated and a dropped pretend setting opens nothing (D-1127). Live arc serves every
  * project with or without an arc:
  * - pretend project: opens on its own pretend chat with `pretend` pinned;
  * - All projects: opens with `allowAllProjects` and the newest non-pretend arc chat (if any) so arc tabs appear when
@@ -143,7 +143,7 @@ function AppPageAt({ name, search, appProjectId }: { name: string; search: strin
   return <AppPageBody name={name} search={search} appProjectId={appProjectId} />;
 }
 
-/** Live arc mounted directly at `/dashboard` (D-1215): identical to `/apps/arc/arc-live`, keeping the Dashboard nav active. */
+/** Live arc mounted directly at `/dashboard`: identical to `/apps/arc/arc-live`, keeping the Dashboard nav active. */
 export function LiveArcPage() {
   const { search } = useLocation();
   return <AppPageAt key={`/${ARC_LIVE_APP_NAME}${search}`} name={ARC_LIVE_APP_NAME} search={search} />;

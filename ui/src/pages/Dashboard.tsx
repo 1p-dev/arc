@@ -3,7 +3,7 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 /**
- * Dashboard page — every install's control centre (D-1215).
+ * Dashboard page — every install's control centre.
  *
  * Opens the Live arc app directly at `/dashboard`, so the Dashboard sidebar row
  * (with its Flows, Jobs, Scheduled and Active Agents children) and the mobile

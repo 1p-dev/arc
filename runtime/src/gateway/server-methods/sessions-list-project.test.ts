@@ -47,7 +47,7 @@ vi.mock("../../projects/store.js", async (importOriginal) => ({
 
 import { sessionsHandlers } from "./sessions.js";
 
-describe("sessions.list batched project lookup (T-1215 step 6a)", () => {
+describe("sessions.list batched project lookup", () => {
   beforeEach(() => {
     mocks.listSessionsPageCooperatively.mockClear();
     mocks.getSessionProjectIds.mockClear();

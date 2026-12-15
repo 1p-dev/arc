@@ -21,7 +21,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-/** Under D-1215 Dashboard opens Live arc directly, so fresh installs start with no duplicate menu entry. */
+/** Dashboard opens Live arc directly, so fresh installs start with no duplicate menu entry. */
 describe("the placements an installation starts with", () => {
   it("start empty while nothing was ever stored (Dashboard opens Live arc)", () => {
     expect(readAppPlacements(db).page).toEqual([]);

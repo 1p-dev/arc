@@ -15,7 +15,7 @@
   var JOURNAL_PAGES = 3;
   var JOURNAL_REACH_MS = 60 * 60000;
   var CHOICES_MAX = 10;
-  /** Page size for project-scoped and All-projects Chats reads (T-1215 step 6a). */
+  /** Page size for project-scoped and All-projects Chats reads. */
   var CHATS_PAGE_LIMIT = 200;
 
   function answer(res) {

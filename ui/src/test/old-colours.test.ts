@@ -147,7 +147,7 @@ describe("hard-coded old colours", () => {
     expect(read("src/index.css")).toMatch(/input,\s*progress \{\s*accent-color: hsl\(var\(--primary\)\);/);
   });
 
-  it("the dashboard opens Live arc (D-1215), and dashboard status cards have no grey glow", () => {
+  it("the dashboard opens Live arc, and dashboard status cards have no grey glow", () => {
     const dashboard = read("src/pages/Dashboard.tsx");
     expect(dashboard).toContain("LiveArcPage");
     expect(dashboard).not.toContain("--brand-icon");

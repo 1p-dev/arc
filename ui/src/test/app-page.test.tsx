@@ -157,7 +157,7 @@ describe("Live arc opened bare, from the menu", () => {
     });
   }
 
-  it("stays in the selected concrete project instead of jumping to another project's arc (D-1215 no-arc mode)", async () => {
+  it("stays in the selected concrete project instead of jumping to another project's arc in no-arc mode", async () => {
     answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, { [ARC_ROOT]: "proj-b" });
     openAt("/apps/arc/arc-live");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
@@ -189,7 +189,7 @@ describe("Live arc opened bare, from the menu", () => {
     ]);
   });
 
-  it("Dashboard (/dashboard) opens Live arc directly (D-1215)", async () => {
+  it("Dashboard (/dashboard) opens Live arc directly", async () => {
     answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
