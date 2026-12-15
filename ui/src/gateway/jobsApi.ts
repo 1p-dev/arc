@@ -2290,6 +2290,8 @@ export type OperatorRequest = {
   id: string;
   token: string;
   question: string;
+  /** Optional one-line summary shown in the inbox list and used as notification text. */
+  tagline?: string;
   context?: string;
   source: { kind: string; [k: string]: unknown };
   /** Normalized sender identity (N-13). */

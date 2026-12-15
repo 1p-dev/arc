@@ -132,7 +132,7 @@ const QuestionsInput = {
       type: "string",
       enum: [...QUESTION_URGENCIES],
       description:
-        "How important this is for notification routing: normal (default), urgent (requires a one-line reason), or low.",
+        "How important this is for notification routing: normal (default for ask), low (default for inform), or urgent (requires a one-line reason).",
     },
     replyTo: {
       type: "string",
@@ -250,7 +250,7 @@ export function createQuestionsTool(
     name: "questions",
     label: "Questions",
     description:
-      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body (cards, html/mockup workspacePath, url, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, option effects and free tags; outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (alias path). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
+      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body (cards, html/mockup workspacePath, url, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, option effects and free tags; outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info, urgency low by default). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (alias path). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
     parameters: QuestionsInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as Input;
