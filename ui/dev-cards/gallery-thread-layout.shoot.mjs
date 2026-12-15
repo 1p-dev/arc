@@ -28,13 +28,16 @@ const VIEWS = {
 };
 // The dev server proxies generated avatars to a runtime that is not here: a plain disc stands in for each.
 const AVATAR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#d9d4cc"/></svg>';
+// The runner has no Inter and no network, and its `sans-serif` is a monospace face: the chrome falls back to these.
+const SANS = '* { font-family: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif !important; } .font-mono, .font-mono * { font-family: "DejaVu Sans Mono", "Liberation Mono", monospace !important; }';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] });
 const result = { base, label, at: new Date().toISOString(), counts: {}, consoleErrors: [] };
 
-async function shoot(mode, theme, view, open) {
+async function shoot(mode, theme, view, open, expandLog = false) {
   const context = await browser.newContext({ ...VIEWS[view], colorScheme: theme });
   await context.route("**/__avatars__/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: AVATAR }));
+  await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, contentType: "text/css", body: "" }));
   const page = await context.newPage();
   page.on("pageerror", (error) => result.consoleErrors.push(String(error).slice(0, 300)));
   page.on("console", (message) => {
@@ -50,17 +53,28 @@ async function shoot(mode, theme, view, open) {
       await sleep(2000);
     }
   }
+  await page.addStyleTag({ content: SANS });
   await page.waitForSelector(process.env.WAIT ?? "[data-team-chat-run]", { timeout: 60_000 });
   await sleep(900);
   if (open) {
     await page.locator("[data-team-chat-run]").first().click();
     await sleep(700);
   }
-  const key = `${mode}-${theme}-${view}${open ? "-open" : ""}`;
+  if (expandLog) {
+    const toggle = page.locator('[data-reply-steps-only] button[aria-controls]').first();
+    if ((await toggle.count()) > 0) {
+      await toggle.click();
+      await sleep(700);
+    }
+  }
+  const key = `${mode}-${theme}-${view}${open ? "-open" : ""}${expandLog ? "-log" : ""}`;
   result.counts[key] = await page.evaluate(() => ({
     footers: document.querySelectorAll("[data-progress-slot]").length,
     footerOnlyRows: document.querySelectorAll("[data-reply-steps-only]").length,
     teamChatLines: document.querySelectorAll("[data-team-chat-run]").length,
+    noticeStrips: [...document.querySelectorAll("[data-notice]")].map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim()),
+    reminderHeader: document.querySelector("[data-progress-log-reminders]")?.textContent?.trim() ?? null,
+    reminderRows: [...document.querySelectorAll("[data-turn-log-reminder]")].map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim()),
     lineLabels: [...document.querySelectorAll("[data-team-chat-run]")].map((el) => el.getAttribute("aria-label")),
     footerTexts: [...document.querySelectorAll("[data-progress-slot]")].map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim()),
     // The names over messages: the operator's and the agent's. Each is a link or a bold line of text.
@@ -89,8 +103,9 @@ const wanted = process.env.SHOTS
   ? process.env.SHOTS.split(",").map((item) => item.split(":"))
   : ["compact", "hide"].flatMap((mode) => themes.flatMap((theme) => ["page", "phone"].map((view) => [mode, theme, view])));
 for (const [mode, theme, view] of wanted) {
-  await shoot(mode, theme, view, false);
-  if (process.env.OPEN === "1") await shoot(mode, theme, view, true);
+  await shoot(mode, theme, view, false, false);
+  if (process.env.OPEN === "1") await shoot(mode, theme, view, true, false);
+  if (process.env.EXPAND_LOG === "1") await shoot(mode, theme, view, false, true);
 }
 await browser.close();
 writeFileSync(path.join(out, `${label}-result.json`), `${JSON.stringify(result, null, 2)}\n`);

@@ -78,6 +78,82 @@ export function isSessionInputPending(db: DatabaseSync, sessionKey: string, idem
   return row?.pending === 1;
 }
 
+const recordedOutcomeQueriesByDatabase = new WeakMap<
+  DatabaseSync,
+  {
+    findReceipt: ReturnType<DatabaseSync["prepare"]>;
+    findQueued: ReturnType<DatabaseSync["prepare"]>;
+    insertReceiptIfAbsent: ReturnType<DatabaseSync["prepare"]>;
+  }
+>();
+
+function getRecordedOutcomeQueries(db: DatabaseSync) {
+  let queries = recordedOutcomeQueriesByDatabase.get(db);
+  if (!queries) {
+    queries = {
+      findReceipt: db.prepare(
+        "SELECT outcome FROM session_input_receipts WHERE session_key = ? AND idempotency_key = ? LIMIT 1",
+      ),
+      findQueued: db.prepare(
+        "SELECT 1 AS queued FROM session_input_queue WHERE session_key = ? AND idempotency_key = ? LIMIT 1",
+      ),
+      insertReceiptIfAbsent: db.prepare(
+        `INSERT OR IGNORE INTO session_input_receipts (
+           session_key, idempotency_key, delivery_id, outcome, completed_at
+         ) VALUES (?, ?, ?, ?, ?)`,
+      ),
+    };
+    recordedOutcomeQueriesByDatabase.set(db, queries);
+  }
+  return queries;
+}
+
+/**
+ * Check whether `(sessionKey, idempotencyKey)` already holds a durable queue row
+ * or receipt from any send path.
+ */
+export function findRecordedSessionInputOutcome(
+  db: DatabaseSync,
+  sessionKey: string,
+  idempotencyKey: string,
+): "queued" | "processed" | "dropped" | undefined {
+  const queries = getRecordedOutcomeQueries(db);
+  const receipt = queries.findReceipt.get(sessionKey, idempotencyKey) as
+    | { outcome: "processed" | "dropped" }
+    | undefined;
+  if (receipt) {
+    return receipt.outcome;
+  }
+  const queued = queries.findQueued.get(sessionKey, idempotencyKey) as { queued: number } | undefined;
+  return queued?.queued === 1 ? "queued" : undefined;
+}
+
+/**
+ * Record a durable session receipt for `(sessionKey, idempotencyKey)` when absent
+ * so retries across doors, beyond the in-memory dedupe window, or after restarts
+ * are refused consistently.
+ */
+export function recordSessionInputReceiptIfAbsent(
+  db: DatabaseSync,
+  params: {
+    sessionKey: string;
+    idempotencyKey: string;
+    deliveryId?: string;
+    outcome?: "processed" | "dropped";
+    completedAt?: number;
+  },
+): void {
+  const sessionKey = params.sessionKey.trim();
+  const idempotencyKey = params.idempotencyKey.trim();
+  if (!sessionKey || !idempotencyKey) {
+    return;
+  }
+  const deliveryId = params.deliveryId?.trim() || idempotencyKey;
+  const outcome = params.outcome ?? "processed";
+  const completedAt = params.completedAt ?? Date.now();
+  getRecordedOutcomeQueries(db).insertReceiptIfAbsent.run(sessionKey, idempotencyKey, deliveryId, outcome, completedAt);
+}
+
 function fromRow(row: QueueRow): QueuedSessionInput {
   const payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
   return {

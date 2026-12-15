@@ -32,4 +32,17 @@ describe("a harness's text in a chat", () => {
     expect(scrubHarnessText("Read src/app.ts", [STORED])).toBe("Read src/app.ts");
     expect(scrubHarnessText("", [STORED])).toBe("");
   });
+
+  it("masks a Vault-resolved value after 'key:' while keeping plain words after 'key:' untouched", () => {
+    // Built at test time: an unshaped Vault-resolved value has no prefix or digit run,
+    // so only exact-value scrubbing catches it; plain words after 'key:' stay readable.
+    const vaultResolved = ["unshaped", "vault", "secret", "passphrase"].join(" ");
+    const input = `client key: CLIProxyAPI; loaded key: ${vaultResolved}; persist-credentials: false`;
+    const out = scrubHarnessText(input, [vaultResolved]);
+
+    expect(out).not.toContain(vaultResolved);
+    expect(out).toContain("client key: CLIProxyAPI");
+    expect(out).toContain("persist-credentials: false");
+    expect(out).toContain("[masked]");
+  });
 });

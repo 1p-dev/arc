@@ -11,12 +11,13 @@ import { listLiveSeatKeys } from "../../seat-keys/store.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEdit } from "../harness-pool/edits.js";
+import { readEffectiveHarnessPoolForSession, readHarnessOverview } from "../harness-pool/overview.js";
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
-import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
+import type { GatewayRequestContext, GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 /**
  * The Admin Harnesses page's read of one harness's pool (`harness-pool/view.ts`): its routing rule, its own list of
@@ -298,11 +299,109 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
   }
 };
 
+async function listMergedNodesForHarnesses(
+  nodeRegistry: GatewayRequestContext["nodeRegistry"] | undefined,
+): Promise<NodeListNode[]> {
+  try {
+    const pairedList = await listDevicePairing();
+    const connected = nodeRegistry?.listConnected?.() ?? [];
+    const liveById = new Map(connected.map((node) => [node.nodeId, node]));
+    const merged = new Map<string, NodeListNode>();
+    for (const paired of pairedList.paired) {
+      const live = liveById.get(paired.deviceId);
+      merged.set(paired.deviceId, {
+        nodeId: paired.deviceId,
+        displayName: live?.displayName ?? paired.displayName,
+        label: live?.label ?? paired.label,
+        platform: live?.platform ?? paired.platform,
+        hardware: live?.hardware ?? paired.hardware,
+        machineId: live?.machineId ?? paired.machineId,
+        caps: live?.caps ?? [],
+        commands: live?.commands ?? [],
+        paired: true,
+        connected: Boolean(live),
+      });
+    }
+    for (const live of connected) {
+      if (!merged.has(live.nodeId)) {
+        merged.set(live.nodeId, {
+          nodeId: live.nodeId,
+          displayName: live.displayName,
+          label: live.label,
+          platform: live.platform,
+          hardware: live.hardware,
+          machineId: live.machineId,
+          caps: live.caps ?? [],
+          commands: live.commands ?? [],
+          paired: false,
+          connected: true,
+        });
+      }
+    }
+    return [...merged.values()];
+  } catch {
+    return [];
+  }
+}
+
 export const harnessesHandlers: GatewayRequestHandlers = {
   "harnesses.settings.set": setSetting,
   "harnesses.pool.add": editHandler("harnesses.pool.add"),
   "harnesses.pool.remove": editHandler("harnesses.pool.remove"),
   "harnesses.pool.order": editHandler("harnesses.pool.order"),
+  "harnesses.overview.get": async ({ params, respond, context }) => {
+    const rawAgentId = params.agentId;
+    if (rawAgentId !== undefined && typeof rawAgentId !== "string") {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.overview.get: agentId must be a string"),
+      );
+      return;
+    }
+    const agentId = typeof rawAgentId === "string" && rawAgentId.trim() ? rawAgentId.trim() : undefined;
+    try {
+      const cfg = loadConfig();
+      const overview = await readHarnessOverview(agentId ? { agentId } : {}, {
+        cfg,
+        listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+        sessions: async () =>
+          (await listAcpSessionEntries({ cfg })).flatMap(({ sessionKey, entry, acp }) =>
+            entry && acp && !isTrashed(sessionKey, entry.sessionId) ? [{ sessionKey, entry, acp }] : [],
+          ),
+        hasLiveTurn: (sessionKey) => getAcpSessionManager().hasLiveTurn(sessionKey),
+      });
+      respond(true, overview, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+  "harnesses.pool.effective": async ({ params, respond }) => {
+    const sessionKey = typeof params.sessionKey === "string" ? params.sessionKey.trim() : "";
+    const harness = harnessOf(params);
+    if (!sessionKey) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.pool.effective needs a sessionKey"));
+      return;
+    }
+    if (!harness) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "harnesses.pool.effective needs a harness name, such as claude or codex",
+        ),
+      );
+      return;
+    }
+    try {
+      const cfg = loadConfig();
+      const result = readEffectiveHarnessPoolForSession({ sessionKey, harness, cfg });
+      respond(true, result, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
   "harnesses.pool.get": async ({ params, respond, context }) => {
     const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
     if (!HARNESS_NAME_PATTERN.test(harness)) {
@@ -327,48 +426,7 @@ export const harnessesHandlers: GatewayRequestHandlers = {
             ),
           seatKeysOf: (sessionKey) => listLiveSeatKeys({ sessionKey }).map((seat) => seat.keyId),
           hasLiveTurn: (sessionKey) => getAcpSessionManager().hasLiveTurn(sessionKey),
-          nodes: async (): Promise<NodeListNode[]> => {
-            try {
-              const pairedList = await listDevicePairing();
-              const connected = context?.nodeRegistry?.listConnected?.() ?? [];
-              const liveById = new Map(connected.map((node) => [node.nodeId, node]));
-              const merged = new Map<string, NodeListNode>();
-              for (const paired of pairedList.paired) {
-                const live = liveById.get(paired.deviceId);
-                merged.set(paired.deviceId, {
-                  nodeId: paired.deviceId,
-                  displayName: live?.displayName ?? paired.displayName,
-                  label: live?.label ?? paired.label,
-                  platform: live?.platform ?? paired.platform,
-                  hardware: live?.hardware ?? paired.hardware,
-                  machineId: live?.machineId ?? paired.machineId,
-                  caps: live?.caps ?? [],
-                  commands: live?.commands ?? [],
-                  paired: true,
-                  connected: Boolean(live),
-                });
-              }
-              for (const live of connected) {
-                if (!merged.has(live.nodeId)) {
-                  merged.set(live.nodeId, {
-                    nodeId: live.nodeId,
-                    displayName: live.displayName,
-                    label: live.label,
-                    platform: live.platform,
-                    hardware: live.hardware,
-                    machineId: live.machineId,
-                    caps: live.caps,
-                    commands: live.commands,
-                    paired: false,
-                    connected: true,
-                  });
-                }
-              }
-              return [...merged.values()];
-            } catch {
-              return [];
-            }
-          },
+          nodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
         }),
       );
       respond(true, view, undefined);

@@ -16,15 +16,16 @@ import { type CronOwnerIncident, type CronOwnerNoticeDecision, stepCronOwnerInci
 import { isWallClockSchedule } from "../schedule.js";
 import { scheduledJobsOfRun } from "../scheduled-lineage.js";
 import { FIRST_SWEEP_DELAY_MS, SWEEP_CADENCE_MS, sweepCronRunSessions } from "../session-reaper.js";
-import type {
-  CronDeliveryStatus,
-  CronJob,
-  CronMessageChannel,
-  CronRunDeliveryOutcome,
-  CronRunErrorKind,
-  CronRunOutcome,
-  CronRunStatus,
-  CronRunTelemetry,
+import {
+  type CronDeliveryStatus,
+  type CronJob,
+  type CronMessageChannel,
+  type CronRunDeliveryOutcome,
+  type CronRunErrorKind,
+  type CronRunOutcome,
+  type CronRunStatus,
+  type CronRunTelemetry,
+  resolveTimerSetBy,
 } from "../types.js";
 import {
   abortedRunOutcome,
@@ -1530,6 +1531,7 @@ export async function executeJobCore(
       );
     }
     const effectiveTimerOrigin = effectiveCronJobOrigin(job, state.deps.loadConfig?.());
+    const setBy = resolveTimerSetBy(job.payload.setBy);
     const delivery = await deliver({
       sessionKey,
       idempotencyKey: `timer:${job.id}:${occurrence}`,
@@ -1550,6 +1552,7 @@ export async function executeJobCore(
         // is deleted once it fires, so the turn its callback starts carries who made it (`cron/scheduled-lineage.ts`).
         scheduledJobMakers: lineage.scheduledJobMakers,
         uiMessage: job.payload.uiMessage,
+        setBy,
         occurrence,
         repeatCount: job.payload.maxRuns,
         scheduledAtMs,

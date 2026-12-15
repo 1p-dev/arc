@@ -12,7 +12,7 @@ import ChoiceCards from "./ChoiceCards";
 import Image from "./Image";
 import List from "./List";
 import Row from "./Row";
-import { collectPictures, drawnRect, fitRect, fromThumbnail, poseAt, thumbnailFrame, type Pose, type Rect } from "./lightbox-geometry";
+import { collectPictures, drawnRect, fitRect, fitWidthRect, fromThumbnail, isTallPicture, poseAt, thumbnailFrame, type Pose, type Rect } from "./lightbox-geometry";
 import { host } from "./test-host";
 import { host as hostB } from "./test-host-b";
 
@@ -171,22 +171,43 @@ describe("the lightbox", () => {
     expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false"]);
   });
 
-  it("fits a picture between the bar and the caption at its own aspect, in whole pixels, never larger than itself", () => {
-    expect(fitRect({ width: 1600, height: 900 }, { width: 1280, height: 900 })).toEqual({ left: 16, top: 95, width: 1248, height: 702 });
-    expect(fitRect({ width: 600, height: 1200 }, { width: 1280, height: 900 })).toEqual({ left: 449, top: 64, width: 382, height: 764 });
-    expect(fitRect({ width: 300, height: 200 }, { width: 1280, height: 900 })).toEqual({ left: 490, top: 346, width: 300, height: 200 });
+  it("fits a picture into the full viewport at its own aspect, in whole pixels, never larger than itself", () => {
+    expect(fitRect({ width: 1600, height: 900 }, { width: 1280, height: 900 })).toEqual({ left: 0, top: 90, width: 1280, height: 720 });
+    expect(fitRect({ width: 600, height: 1200 }, { width: 1280, height: 900 })).toEqual({ left: 415, top: 0, width: 450, height: 900 });
+    expect(fitRect({ width: 300, height: 200 }, { width: 1280, height: 900 })).toEqual({ left: 490, top: 350, width: 300, height: 200 });
   });
 
-  it("never fits a picture smaller than the card drew it, scaled as the card scaled it, and never larger than the room (DECISIONS 80)", () => {
+  it("fills width edge-to-edge for very tall pictures without upscaling past natural width, and leaves ordinary pictures fit-to-screen", () => {
+    const desk = { width: 1280, height: 900 };
+    const phone = { width: 390, height: 844 };
+    const mockup = { width: 1920, height: 5204 };
+    expect(fitWidthRect(mockup, desk)).toEqual({ left: 0, top: 0, width: 1280, height: 3469 });
+    expect(fitWidthRect(mockup, phone)).toEqual({ left: 0, top: 0, width: 390, height: 1057 });
+    expect(fitWidthRect(mockup, { width: 2560, height: 1440 })).toEqual({ left: 320, top: 0, width: 1920, height: 5204 });
+    expect(isTallPicture(mockup, desk)).toBe(true);
+    expect(isTallPicture(mockup, phone)).toBe(true);
+    // Ordinary landscape, square, small and standard portrait pictures stay fit-to-screen.
+    expect(isTallPicture({ width: 1600, height: 900 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 900, height: 900 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 900, height: 1200 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 800, height: 1200 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 1080, height: 1920 }, desk)).toBe(false);
+    expect(isTallPicture({ width: 200, height: 500 }, desk)).toBe(false);
+    // A 1440x2800 page overflows on desktop, but at 390x758 already fits cleanly on a phone.
+    expect(isTallPicture({ width: 1440, height: 2800 }, desk)).toBe(true);
+    expect(isTallPicture({ width: 1440, height: 2800 }, phone)).toBe(false);
+  });
+
+  it("never fits a picture smaller than the card drew it, scaled as the card scaled it, and never larger than the viewport (DECISIONS 80)", () => {
     const desk = { width: 1280, height: 900 };
     // A 160 px square source drawn in a 355 px square product box: 355, not 160.
-    expect(fitRect({ width: 160, height: 160 }, desk, { width: 355, height: 355 })).toEqual({ left: 463, top: 269, width: 355, height: 355 });
+    expect(fitRect({ width: 160, height: 160 }, desk, { width: 355, height: 355 })).toEqual({ left: 463, top: 273, width: 355, height: 355 });
     // A 160 by 120 source covering that square box is drawn whole at 473 by 355: the viewer shows it at that scale.
-    expect(fitRect({ width: 160, height: 120 }, desk, { width: 1420 / 3, height: 355 })).toEqual({ left: 404, top: 269, width: 473, height: 355 });
+    expect(fitRect({ width: 160, height: 120 }, desk, { width: 1420 / 3, height: 355 })).toEqual({ left: 404, top: 273, width: 473, height: 355 });
     // Stretched by the card (`fill`): the larger of the two scales, at the picture's own aspect.
     expect(fitRect({ width: 160, height: 160 }, desk, { width: 355, height: 200 })).toMatchObject({ width: 355, height: 355 });
-    // Capped by the room, as before: on a phone the same picture is the screen's width less the sides.
-    expect(fitRect({ width: 160, height: 120 }, { width: 390, height: 844 }, { width: 1432 / 3, height: 358 })).toEqual({ left: 16, top: 284, width: 358, height: 269 });
+    // Capped by the viewport: on a phone the same picture fills the screen width edge-to-edge.
+    expect(fitRect({ width: 160, height: 120 }, { width: 390, height: 844 }, { width: 1432 / 3, height: 358 })).toEqual({ left: 0, top: 276, width: 390, height: 293 });
     // A picture larger than its drawing keeps the fit it had: its own size, or the room.
     expect(fitRect({ width: 1200, height: 800 }, desk, { width: 684, height: 456 })).toEqual(fitRect({ width: 1200, height: 800 }, desk));
     expect(fitRect({ width: 300, height: 200 }, desk, { width: 72, height: 48 })).toEqual(fitRect({ width: 300, height: 200 }, desk));
@@ -250,8 +271,8 @@ describe("the lightbox", () => {
     near(at0.window, frame.window);
     for (const r of [...at0.across, ...at0.down]) expect(r).toBeCloseTo(12, 6);
     expect(start.scaleX).toBeCloseTo(start.scaleY, 9);
-    // Fitted: no move, no scale, no cut, the viewer's own 12 px corners.
-    expect(poseAt(start, 1)).toEqual({ transform: "translate(0px, 0px) scale(1, 1)", clipPath: "inset(0px 0px 0px 0px round 12px 12px 12px 12px / 12px 12px 12px 12px)" });
+    // Fitted: no move, no scale, no cut, edge-to-edge 0 px corners.
+    expect(poseAt(start, 1)).toEqual({ transform: "translate(0px, 0px) scale(1, 1)", clipPath: "inset(0px 0px 0px 0px round 0px 0px 0px 0px / 0px 0px 0px 0px)" });
     // Half way, the window is between the two and still inside the moving picture.
     const half = landed(poseAt(start, 0.5), fit);
     expect(half.window.width).toBeGreaterThan(frame.window.width);

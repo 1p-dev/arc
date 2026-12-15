@@ -31,6 +31,7 @@ import {
   OWNER_FALLBACK_OPERATOR_ID,
   PRIMARY_OWNER_META_KEY,
   recordOperatorParticipation,
+  resolveInboundParticipationChannel,
   resolveOperatorIdForClient,
   resolvePrimaryOwnerOperatorId,
   resolveSidebarOperatorId,
@@ -39,6 +40,7 @@ import {
   shouldRecordFastVoiceParticipation,
   shouldRecordHostedChatAppendParticipation,
   shouldRecordInboundChannelParticipation,
+  shouldRecordStandardVoiceParticipation,
 } from "./operator-participation.js";
 import { listSidebarChats } from "./store.js";
 
@@ -1165,7 +1167,18 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         provenanceKind: "external_user",
       }),
     ).toBe(true);
-    for (const excludedChannel of ["email", "gmail", "telephony", "phone", "webchat"]) {
+    for (const excludedChannel of [
+      "email",
+      "gmail",
+      "telephony",
+      "phone",
+      "webchat",
+      "cron-event",
+      "exec-event",
+      "heartbeat",
+      "cron",
+      "sentry",
+    ]) {
       expect(
         shouldRecordInboundChannelParticipation({
           sessionKey: `agent:main:${excludedChannel}:123`,
@@ -1176,6 +1189,57 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         }),
       ).toBe(false);
     }
+    // Cron/sentry/app/software flags always fail closed even if channel were non-excluded.
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        isSentry: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        trustedRunAuthority: "owner",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        surface: "cron-event",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        senderIsApp: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: "agent:main:telegram:direct:123",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "telegram",
+        senderIsSoftware: true,
+      }),
+    ).toBe(false);
+    // resolveInboundParticipationChannel strictly reads Provider/Surface, never OriginatingChannel.
+    expect(
+      resolveInboundParticipationChannel({ Provider: "cron-event", Surface: "cron-event" }, { Provider: "telegram" }),
+    ).toBe("cron-event");
+    expect(resolveInboundParticipationChannel({ Provider: undefined, Surface: undefined })).toBeUndefined();
     expect(
       shouldRecordInboundChannelParticipation({
         sessionKey: "agent:main:telegram:direct:123",
@@ -1231,6 +1295,52 @@ describe("session_operator_last: per-person participation, fallback adoption, an
     expect(
       shouldRecordFastVoiceParticipation({
         role: "assistant",
+        transport: "pipecat",
+        startedByOrigin: "operator",
+      }),
+    ).toBe(false);
+
+    // 6. Standard (non-fast-voice) voice via openai-http
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "pipecat",
+        startedByOrigin: "operator",
+      }),
+    ).toBe(true);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "TELEPHONY",
+        startedByOrigin: "operator",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "pipecat",
+        startedByOrigin: "operator",
+        isTelephony: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "pipecat",
+        startedByOrigin: "operator",
+        isVoiceResume: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: true,
+        transport: "pipecat",
+        startedByOrigin: "api",
+      }),
+    ).toBe(false);
+    expect(
+      shouldRecordStandardVoiceParticipation({
+        hasLiveVoiceCall: false,
         transport: "pipecat",
         startedByOrigin: "operator",
       }),

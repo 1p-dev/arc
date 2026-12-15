@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ACCOUNT_ADD_TARGET_TTL_MS,
+  cleanupMachineSignInsFromPoolsOnce,
   clearAccountAddTargetForPool,
   matchesConfirmedPools,
   normalizeAddTargetProviderId,
@@ -11,6 +12,7 @@ import {
   poolDisconnectConfirmError,
   poolsContainingProfiles,
   readAccountAddTarget,
+  readMachineSignInPoolCleanupMarker,
   readPoolMembershipMarker,
   reconcilePoolMembership,
   SEED_EVERY_ACCOUNT,
@@ -395,5 +397,41 @@ describe("T-1208: pool disconnect confirmation helpers", () => {
     expect(err.code).toBe(POOL_DISCONNECT_CONFIRM_CODE);
     expect(err.details.pools).toEqual(live);
     expect(err.message).toContain("Default Pool, G1");
+  });
+});
+
+describe("T-1214: one-time machine sign-in pool cleanup", () => {
+  it("strips machine profile IDs from every pool once, writes the marker, and is idempotent on re-run", () => {
+    pool(DEFAULT_ACCOUNT_POOL_ID, [
+      "anthropic:a",
+      "google-antigravity:pc-win",
+      "openai:b",
+      "google-antigravity:pc-wsl",
+    ]);
+    pool("g1", ["anthropic:g1", "google-antigravity:pc-win"]);
+
+    expect(readMachineSignInPoolCleanupMarker()).toBeUndefined();
+    const first = cleanupMachineSignInsFromPoolsOnce({
+      machineProfileIds: ["google-antigravity:pc-win", "google-antigravity:pc-wsl"],
+      now: NOW,
+    });
+    expect(first).toEqual({
+      cleaned: true,
+      removed: [
+        { id: "google-antigravity:pc-win", poolId: DEFAULT_ACCOUNT_POOL_ID },
+        { id: "google-antigravity:pc-wsl", poolId: DEFAULT_ACCOUNT_POOL_ID },
+        { id: "google-antigravity:pc-win", poolId: "g1" },
+      ],
+    });
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "openai:b"]);
+    expect(order("g1")).toEqual(["anthropic:g1"]);
+    expect(readMachineSignInPoolCleanupMarker()).toEqual({ version: 1, cleanedAt: NOW, removedCount: 3 });
+
+    const second = cleanupMachineSignInsFromPoolsOnce({
+      machineProfileIds: ["google-antigravity:pc-win", "google-antigravity:pc-wsl"],
+      now: NOW + 1000,
+    });
+    expect(second).toEqual({ cleaned: false, removed: [] });
+    expect(readMachineSignInPoolCleanupMarker()?.cleanedAt).toBe(NOW);
   });
 });

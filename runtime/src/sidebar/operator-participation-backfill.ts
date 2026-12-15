@@ -1,3 +1,4 @@
+import { closeSync, openSync, readSync } from "node:fs";
 import { open } from "node:fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -474,12 +475,12 @@ export function seedOperatorParticipationFromIndex(
   return Number(result.changes ?? 0);
 }
 
-async function readParsedOffset(handle: Awaited<ReturnType<typeof open>>, offset: OffsetRow): Promise<unknown> {
+function readParsedOffsetSync(fd: number, offset: OffsetRow): unknown {
   if (offset.byteLen <= 0 || offset.byteLen > MAX_OFFSET_READ_BYTES) {
     return undefined;
   }
   const buffer = Buffer.allocUnsafe(offset.byteLen);
-  const { bytesRead } = await handle.read(buffer, 0, offset.byteLen, offset.byteStart);
+  const bytesRead = readSync(fd, buffer, 0, offset.byteLen, offset.byteStart);
   if (bytesRead <= 0) {
     return undefined;
   }
@@ -506,6 +507,122 @@ function mergeDistinctOffsets(first: readonly OffsetRow[], second: readonly Offs
     }
   }
   return merged;
+}
+
+/**
+ * Synchronous bounded lookup used by the boot-once `:voice:` backfill migration
+ * inside the migration runner's transaction. Returns the attribution (`lastAt`
+ * and optional authenticated `operatorId`) of the latest confirmed non-telephony
+ * `remoteLiveVoice.speaker === "operator"` turn in `transcriptPath`, or `null`
+ * when absent, telephony, or non-operator.
+ */
+export function findConfirmedNonTelephonyVoiceTurnSync(params: {
+  db: DatabaseSync;
+  sessionKey: string;
+  sessionId: string;
+  transcriptPath: string;
+  maxUserOffsets?: number;
+  maxCallStartOffsetsPerEdge?: number;
+}): OperatorTurnAttribution | null {
+  if (!isVoiceSessionKey(params.sessionKey) || !params.transcriptPath) {
+    return null;
+  }
+  const maxUserOffsets = Math.max(1, Math.min(params.maxUserOffsets ?? DEFAULT_MAX_USER_OFFSETS_PER_SESSION, 100));
+  const maxEdge = Math.max(
+    1,
+    Math.min(params.maxCallStartOffsetsPerEdge ?? DEFAULT_MAX_SYSTEM_OFFSETS_PER_SESSION, 100),
+  );
+  const userOffsets = params.db
+    .prepare(
+      `SELECT byteStart, byteLen, timestampMs
+         FROM chat_history_offsets
+        WHERE sessionId = ?
+          AND role = 'user'
+     ORDER BY seq DESC
+        LIMIT ?`,
+    )
+    .all(params.sessionId, maxUserOffsets) as OffsetRow[];
+  if (userOffsets.length === 0) {
+    return null;
+  }
+
+  let fd: number;
+  try {
+    fd = openSync(params.transcriptPath, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const earliest = params.db
+      .prepare(
+        `SELECT byteStart, byteLen, timestampMs
+           FROM chat_history_offsets
+          WHERE sessionId = ?
+            AND role IN ('user', 'system')
+       ORDER BY seq ASC
+          LIMIT ?`,
+      )
+      .all(params.sessionId, maxEdge) as OffsetRow[];
+    const latest = params.db
+      .prepare(
+        `SELECT byteStart, byteLen, timestampMs
+           FROM chat_history_offsets
+          WHERE sessionId = ?
+            AND role IN ('user', 'system')
+       ORDER BY seq DESC
+          LIMIT ?`,
+      )
+      .all(params.sessionId, maxEdge) as OffsetRow[];
+    const voiceContext: MutableVoiceTranscriptCallContext = {
+      telephonyCallIds: new Set<string>(),
+      nonTelephonyCallIds: new Set<string>(),
+      hasTelephonyCall: false,
+      hasNonTelephonyCall: false,
+      callStartersById: new Map<string, VoiceCallStarterSummary>(),
+    };
+    for (const offset of mergeDistinctOffsets(earliest, latest)) {
+      const parsed = readParsedOffsetSync(fd, offset);
+      if (parsed !== undefined) {
+        recordVoiceCallStartEntry(parsed, voiceContext);
+      }
+    }
+    if (!voiceContext.hasNonTelephonyCall) {
+      return null;
+    }
+    for (const offset of userOffsets) {
+      const parsed = readParsedOffsetSync(fd, offset);
+      if (parsed === undefined || !hasRemoteLiveVoiceField(parsed)) {
+        continue;
+      }
+      const turn = extractOperatorTurnAttribution(params.sessionKey, parsed, offset.timestampMs, voiceContext);
+      if (turn) {
+        return turn;
+      }
+    }
+    return null;
+  } finally {
+    try {
+      closeSync(fd);
+    } catch {
+      // Ignore close error on read-only transcript fd.
+    }
+  }
+}
+
+async function readParsedOffset(handle: Awaited<ReturnType<typeof open>>, offset: OffsetRow): Promise<unknown> {
+  if (offset.byteLen <= 0 || offset.byteLen > MAX_OFFSET_READ_BYTES) {
+    return undefined;
+  }
+  const buffer = Buffer.allocUnsafe(offset.byteLen);
+  const { bytesRead } = await handle.read(buffer, 0, offset.byteLen, offset.byteStart);
+  if (bytesRead <= 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(buffer.toString("utf8", 0, bytesRead));
+  } catch {
+    return undefined;
+  }
 }
 
 async function loadVoiceCallContext(
