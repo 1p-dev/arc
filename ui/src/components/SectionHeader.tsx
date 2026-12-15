@@ -33,21 +33,19 @@ export function SectionHeader({
   testId?: string;
 }) {
   return (
-    <header data-testid={testId} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-      <div className={description ? "min-w-0 flex-1 basis-64 space-y-1" : "min-w-0 flex-1 space-y-1"}>
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id={headingId} className="text-xl font-semibold leading-tight text-foreground">
-            {title}
-          </h2>
-          {count !== undefined && count !== null ? (
-            <p aria-live="polite" data-section-count className="text-sm tabular-nums text-muted-foreground">
-              {count}
-            </p>
-          ) : null}
-        </div>
-        {description ? <p className="max-w-2xl text-sm text-muted-foreground">{description}</p> : null}
+    <header data-testid={testId} className="space-y-1">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 id={headingId} className="text-xl font-semibold leading-tight text-foreground">
+          {title}
+        </h2>
+        {count !== undefined && count !== null ? (
+          <p aria-live="polite" data-section-count className="text-sm tabular-nums text-muted-foreground">
+            {count}
+          </p>
+        ) : null}
+        {actions ? <div className="ml-auto flex items-center gap-2 self-center">{actions}</div> : null}
       </div>
-      {actions ? <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+      {description ? <p className="max-w-2xl text-sm text-muted-foreground">{description}</p> : null}
     </header>
   );
 }

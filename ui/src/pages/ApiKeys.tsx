@@ -339,7 +339,7 @@ export default function ApiKeys() {
                 testId="model-keys-header"
                 description="Each key lets one app or script call your models through the LLM endpoints. Its full value shows once, when you create it."
                 actions={
-                  <Button variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={() => setCreateOpen(true)}>
+                  <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-xs [@media(pointer:coarse)]:h-11" onClick={() => setCreateOpen(true)}>
                     <Plus className="h-4 w-4" aria-hidden="true" />
                     New API key
                   </Button>
@@ -406,7 +406,7 @@ export default function ApiKeys() {
                 </>
               }
               actions={
-                <Button variant="outline" size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={() => setHarnessOpen(true)}>
+                <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-xs [@media(pointer:coarse)]:h-11" onClick={() => setHarnessOpen(true)}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   New harness key
                 </Button>
