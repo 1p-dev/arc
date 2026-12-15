@@ -17,6 +17,9 @@ type OpenedChannelRecord = {
   stops: number;
   closePeerEarly: () => void;
   events: string[];
+  openKeys: Array<{ name: string; env: string; value: string }>;
+  putKeys: string[];
+  removedKeys: string[];
 };
 
 function createFakeTransport(behavior: FakeAdapterBehavior = {}) {
@@ -24,7 +27,7 @@ function createFakeTransport(behavior: FakeAdapterBehavior = {}) {
   let nextChannelId = 0;
 
   const transport: AcpTransport = {
-    open: async () => {
+    open: async (launch) => {
       const id = ++nextChannelId;
       const toClient = new TransformStream<Uint8Array, Uint8Array>();
       const clientWriter = toClient.writable.getWriter();
@@ -36,10 +39,21 @@ function createFakeTransport(behavior: FakeAdapterBehavior = {}) {
         resolveExit = resolve;
       });
       let nextSession = 0;
+      const openKeys = (launch.keys ?? []).map((key) => ({
+        name: key.name,
+        env: key.env,
+        value: Buffer.from(key.data).toString("utf8"),
+      }));
+      for (const key of launch.keys ?? []) {
+        key.data.fill(0);
+      }
       const record: OpenedChannelRecord = {
         id,
         stops: 0,
         events: [],
+        openKeys,
+        putKeys: [],
+        removedKeys: [],
         closePeerEarly: () => {
           void clientWriter.close().catch(() => {});
         },
@@ -95,9 +109,18 @@ function createFakeTransport(behavior: FakeAdapterBehavior = {}) {
         stdout: toClient.readable,
         exited,
         keyFiles: {
-          putKey: async (name) => `/tmp/keys/${id}/${name}`,
-          removeKey: async () => true,
+          putKey: async (name) => {
+            record.putKeys.push(name);
+            return `/tmp/keys/${id}/${name}`;
+          },
+          removeKey: async (name) => {
+            record.removedKeys.push(name);
+            return true;
+          },
         },
+        ...(openKeys.length > 0
+          ? { openKeyPaths: Object.fromEntries(openKeys.map((key) => [key.name, `/tmp/keys/${id}/${key.name}`])) }
+          : {}),
         stop: async () => {
           record.stops += 1;
           await clientWriter.close().catch(() => {});
@@ -131,16 +154,24 @@ function holdKey(sessionKey: string, harness: string): void {
   });
 }
 
-function makeDeps(transport: AcpTransport, pool: HarnessConnectionPool) {
+function makeDeps(
+  transport: AcpTransport,
+  pool: HarnessConnectionPool,
+  options: {
+    facts?: () => HarnessComputerFacts;
+    ensureKeyFiles?: (input: { sessionKey: string; harness: string; workdir: string }) => Promise<unknown>;
+  } = {},
+) {
   return {
     connect: (params: Parameters<HarnessConnectionPool["connect"]>[0]) => pool.connect(params),
     release: (connection: Parameters<HarnessConnectionPool["release"]>[0], poolKey: string | undefined) =>
       pool.release(connection, poolKey),
     arcMcp: async () => ({ servers: () => [], env: {} }),
     sharedProcessCwd: () => "/tmp/shared",
+    ...(options.ensureKeyFiles ? { ensureKeyFiles: options.ensureKeyFiles } : {}),
     computer: {
       transport: () => transport,
-      facts: () => FACTS,
+      facts: options.facts ?? (() => FACTS),
       publicEndpoints: () => PUBLIC,
       ensureHome: async () => "/home/sam/.player-one/agents/robin",
       writeFolder: async ({ harness, folder }: { harness: string; folder: string }) =>
@@ -377,6 +408,184 @@ describe("HarnessLiveSession stream cleanup defects", () => {
 
     await session.close();
     await sibling.close();
+    await pool.stopAll();
+  });
+
+  it("stages multiple keys at stream open when open-keys is advertised, with zero putKey calls and no prompt notice", async () => {
+    const { transport, channels } = createFakeTransport();
+    const pool = new HarnessConnectionPool({ transport, idleMs: 60_000 });
+    const sessionKey = "agent:robin:acp:codex-open-keys";
+    holdKey(sessionKey, "codex");
+    const keys = [
+      { itemId: "item-1", env: "P1_KEY_FILE_GH", label: "GitHub" },
+      { itemId: "item-2", env: "P1_KEY_FILE_NPM", label: "NPM" },
+    ];
+    const handed: Buffer[] = [];
+    const ensure = () =>
+      ensureRemoteHarnessKeyFiles({
+        sessionKey,
+        keys,
+        context: { actorId: "robin", role: "agent" } as never,
+        service: {
+          harnessHoldsUse: async () => true,
+          resolveForRemoteHarnessKeyFile: async (_ctx: unknown, itemId: string) => {
+            const buf = Buffer.from(`secret-${itemId}`, "utf8");
+            handed.push(buf);
+            return buf;
+          },
+        } as never,
+      });
+
+    const session = await HarnessLiveSession.open({
+      plan: {
+        sessionKey,
+        definition: perSessionHarness(),
+        mode: "persistent",
+        cwd: "",
+        additionalDirectories: [],
+        readOnly: false,
+        mcpServers: [],
+        computer: COMPUTER,
+      },
+      deps: makeDeps(transport, pool, {
+        facts: () => ({ ...FACTS, openKeys: true, connection: "conn-1" }),
+        ensureKeyFiles: ensure,
+      }),
+    });
+
+    const written = await ensure();
+    expect(channels).toHaveLength(1);
+    expect(channels[0]?.openKeys.map((k) => k.env)).toEqual(["P1_KEY_FILE_GH", "P1_KEY_FILE_NPM"]);
+    expect(channels[0]?.putKeys).toEqual([]);
+    expect(written.environment.P1_KEY_FILE_GH).toContain("/tmp/keys/1/");
+    expect(written.environment.P1_KEY_FILE_NPM).toContain("/tmp/keys/1/");
+    expect(handed.every((buf) => buf.every((b) => b === 0))).toBe(true);
+
+    await session.ensureCurrent();
+    expect(channels).toHaveLength(1);
+    expect(session.takeKeyFileNotice()).toBeUndefined();
+
+    // Same keys and same connId: next turn keeps the same process.
+    await session.ensureCurrent();
+    expect(channels).toHaveLength(1);
+
+    await session.close();
+    await pool.stopAll();
+  });
+
+  it("reopens with fresh open-keys on transient Sidekick reconnect (connId change) and on mid-session key withdrawal", async () => {
+    const { transport, channels } = createFakeTransport();
+    const pool = new HarnessConnectionPool({ transport, idleMs: 60_000 });
+    const sessionKey = "agent:robin:acp:codex-open-keys-reopen";
+    holdKey(sessionKey, "codex");
+    let connId = "conn-1";
+    const granted = new Set(["item-1", "item-2"]);
+    const keys = [
+      { itemId: "item-1", env: "P1_KEY_FILE_GH", label: "GitHub" },
+      { itemId: "item-2", env: "P1_KEY_FILE_NPM", label: "NPM" },
+    ];
+    const ensure = () =>
+      ensureRemoteHarnessKeyFiles({
+        sessionKey,
+        keys,
+        context: { actorId: "robin", role: "agent" } as never,
+        service: {
+          harnessHoldsUse: async (_ctx: unknown, itemId: string) => granted.has(itemId),
+          resolveForRemoteHarnessKeyFile: async (_ctx: unknown, itemId: string) => Buffer.from(`secret-${itemId}`),
+        } as never,
+      });
+
+    const session = await HarnessLiveSession.open({
+      plan: {
+        sessionKey,
+        definition: perSessionHarness(),
+        mode: "persistent",
+        cwd: "",
+        additionalDirectories: [],
+        readOnly: false,
+        mcpServers: [],
+        computer: COMPUTER,
+      },
+      deps: makeDeps(transport, pool, {
+        facts: () => ({ ...FACTS, openKeys: true, connection: connId }),
+        ensureKeyFiles: ensure,
+      }),
+    });
+
+    await ensure();
+    await session.ensureCurrent();
+    session.markPrompted();
+    expect(channels).toHaveLength(1);
+    expect(channels[0]?.openKeys.map((k) => k.env)).toEqual(["P1_KEY_FILE_GH", "P1_KEY_FILE_NPM"]);
+
+    // Transient Sidekick WebSocket drop + reconnect (conn-1 -> conn-2): next turn detects connId change, stops
+    // channel 1 whose env held swept paths, and opens channel 2 with fresh open-keys.
+    connId = "conn-2";
+    await session.ensureCurrent();
+    expect(channels).toHaveLength(2);
+    expect(channels[0]?.stops).toBe(1);
+    expect(channels[1]?.openKeys.map((k) => k.env)).toEqual(["P1_KEY_FILE_GH", "P1_KEY_FILE_NPM"]);
+    expect(channels[1]?.putKeys).toEqual([]);
+    expect(session.takeKeyFileNotice()).toBeUndefined();
+
+    // Mid-session withdrawal of item-2: key.remove runs immediately on channel 2, then ensureCurrent detects
+    // openKeysEnv changed and reopens channel 3 with ONLY item-1 (no stale P1_KEY_FILE_NPM in env).
+    granted.delete("item-2");
+    const afterWithdraw = await ensure();
+    expect(afterWithdraw.withoutFile.map((k) => k.itemId)).toEqual(["item-2"]);
+    expect(channels[1]?.removedKeys).toHaveLength(1);
+    expect(channels[1]?.removedKeys[0]).toContain("p1_key_file_npm");
+
+    await session.ensureCurrent();
+    expect(channels).toHaveLength(3);
+    expect(channels[1]?.stops).toBe(1);
+    expect(channels[2]?.openKeys.map((k) => k.env)).toEqual(["P1_KEY_FILE_GH"]);
+    expect(channels[2]?.putKeys).toEqual([]);
+    expect(session.takeKeyFileNotice()).toBeUndefined();
+
+    await session.close();
+    await pool.stopAll();
+  });
+
+  it("keeps Claude Code (shared adapter) on key.put even when the computer advertises open-keys", async () => {
+    const { transport, channels } = createFakeTransport();
+    const pool = new HarnessConnectionPool({ transport, idleMs: 60_000 });
+    const sessionKey = "agent:robin:acp:claude-open-keys";
+    holdKey(sessionKey, "claude");
+    const session = await HarnessLiveSession.open({
+      plan: {
+        sessionKey,
+        definition: sharedHarness(),
+        mode: "persistent",
+        cwd: "",
+        additionalDirectories: [],
+        readOnly: false,
+        mcpServers: [],
+        computer: COMPUTER,
+      },
+      deps: makeDeps(transport, pool, {
+        facts: () => ({ ...FACTS, openKeys: true, connection: "conn-1" }),
+      }),
+    });
+
+    const written = await ensureRemoteHarnessKeyFiles({
+      sessionKey,
+      keys: [{ itemId: "item-1", env: "P1_KEY_FILE_GH", label: "GitHub" }],
+      context: { actorId: "robin", role: "agent" } as never,
+      service: {
+        harnessHoldsUse: async () => true,
+        resolveForRemoteHarnessKeyFile: async () => Buffer.from("claude-secret"),
+      } as never,
+    });
+    expect(channels).toHaveLength(1);
+    expect(channels[0]?.openKeys).toEqual([]);
+    expect(channels[0]?.putKeys).toHaveLength(1);
+    expect(written.environment.P1_KEY_FILE_GH).toContain("/tmp/keys/1/");
+
+    await session.ensureCurrent();
+    expect(session.takeKeyFileNotice()).toBeUndefined();
+
+    await session.close();
     await pool.stopAll();
   });
 });

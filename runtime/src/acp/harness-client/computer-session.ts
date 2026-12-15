@@ -24,7 +24,7 @@ import { REMOTE_HARNESSES_FOLDER, type writeRemoteHarnessFolder } from "./remote
 import { type ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "./remote-home.js";
 import type { RemoteKeyFileSink } from "./remote-key-files.js";
 import { harnessSessionTag, REMOTE_ENDPOINT_FOLDER } from "./session-facts.js";
-import type { AcpChannelKeyFiles, AcpTransport } from "./transport.js";
+import type { AcpChannelKeyFiles, AcpLaunchKey, AcpTransport } from "./transport.js";
 
 export type HarnessComputerDeps = {
   /** The Sidekick transport to a computer, by its node id (`transport-sidekick.ts`). */
@@ -60,9 +60,13 @@ export class HarnessComputerSide {
   constructor(
     readonly computer: AcpRuntimeComputer,
     private readonly plan: SessionView,
-    deps: HarnessComputerDeps,
+    private readonly deps: HarnessComputerDeps,
     /** Opens the session's connection for a key written before the session opened, and answers its key verbs. */
     openForKeys: () => Promise<AcpChannelKeyFiles | null>,
+    /** Opens the session's connection with pre-spawn keys when the computer advertises `sidekick.process:open-keys`. */
+    openWithKeys?: (
+      keys: readonly AcpLaunchKey[],
+    ) => Promise<{ openKeyPaths?: Readonly<Record<string, string>> } | null>,
   ) {
     this.where = sidekickPlace({ name: computer.name, nodeId: computer.nodeId }, deps);
     this.keySink = this.where.keyFileSink({
@@ -70,7 +74,24 @@ export class HarnessComputerSide {
       recipient: resolveAgentIdFromSessionKey(plan.sessionKey),
       tag: harnessSessionTag(plan.sessionKey),
       open: openForKeys,
+      ...(openWithKeys ? { openWithKeys } : {}),
+      supportsOpenKeys: () => this.supportsOpenKeys(),
     });
+  }
+
+  /** Whether this computer's Sidekick advertises `sidekick.process:open-keys` right now. */
+  supportsOpenKeys(): boolean {
+    return this.deps.facts(this.computer.nodeId).openKeys === true;
+  }
+
+  /** The computer's current Sidekick connection id, used to detect transient reconnects that swept key files. */
+  connectionId(): string | undefined {
+    return this.deps.facts(this.computer.nodeId).connection;
+  }
+
+  /** Whether the current stream received its key files in its launch environment via `sidekick.process:open-keys`. */
+  keysDeliveredInEnv(): boolean {
+    return this.keySink.deliveredInEnv();
   }
 
   get transport(): AcpTransport {

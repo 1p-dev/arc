@@ -212,4 +212,83 @@ describe("a harness session's key files on its paired computer", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(shared.files.size).toBe(0);
   });
+
+  it("stages keys via openWithKeys, marks deliveredInEnv, supports removeKey by same name, and resets on invalidate", async () => {
+    const first = stream("s-open");
+    const openCalls: Array<Array<{ name: string; env: string; value: string }>> = [];
+    const sink = registerRemoteKeyFileSink({
+      sessionKey: "agent:robin:acp:open-keys-1",
+      recipient: "robin",
+      tag: "a1b2c3d4e5f6000011112222",
+      open: async () => {
+        throw new Error("putKey open should not be called");
+      },
+      openWithKeys: async (keys) => {
+        openCalls.push(keys.map((k) => ({ name: k.name, env: k.env, value: Buffer.from(k.data).toString("utf8") })));
+        const openKeyPaths: Record<string, string> = {};
+        for (const k of keys) {
+          first.files.set(k.name, Buffer.from(k.data).toString("utf8"));
+          openKeyPaths[k.name] = `/home/sam/.sidekick/keys/s-open/${k.name}`;
+        }
+        sink.use(first.keyFiles);
+        return { openKeyPaths };
+      },
+      supportsOpenKeys: () => true,
+    });
+
+    const written = await vaultWrites("agent:robin:acp:open-keys-1");
+    expect(openCalls).toEqual([
+      [
+        {
+          name: "a1b2c3d4e5f6.p1_key_file_gh",
+          env: "P1_KEY_FILE_GH",
+          value: "material-of-agent:robin:acp:open-keys-1",
+        },
+      ],
+    ]);
+    expect(sink.deliveredInEnv()).toBe(true);
+    expect(written.environment).toEqual({
+      P1_KEY_FILE_GH: "/home/sam/.sidekick/keys/s-open/a1b2c3d4e5f6.p1_key_file_gh",
+    });
+    expect(sink.environment()).toEqual(written.environment);
+
+    // Mid-session withdrawal uses the exact same remoteKeyName on removeKey.
+    const withdrawn = await ensureRemoteHarnessKeyFiles({
+      sessionKey: "agent:robin:acp:open-keys-1",
+      keys: [KEY],
+      context: {} as never,
+      service: {
+        harnessHoldsUse: async () => false,
+        resolveForRemoteHarnessKeyFile: async () => Buffer.from(""),
+      } as never,
+    });
+    expect(withdrawn.withoutFile).toEqual([KEY]);
+    expect(first.files.size).toBe(0);
+
+    // Invalidate resets deliveredInEnv so the next stream can be judged fresh.
+    sink.invalidate();
+    expect(sink.deliveredInEnv()).toBe(false);
+    expect(sink.environment()).toEqual({});
+  });
+
+  it("refuses non-P1_KEY_FILE_* env names in openWithKeys", async () => {
+    registerRemoteKeyFileSink({
+      sessionKey: "agent:robin:acp:open-keys-bad-env",
+      recipient: "robin",
+      tag: "b".repeat(24),
+      open: async () => stream().keyFiles,
+      openWithKeys: async () => ({ openKeyPaths: {} }),
+    });
+    await expect(
+      ensureRemoteHarnessKeyFiles({
+        sessionKey: "agent:robin:acp:open-keys-bad-env",
+        keys: [{ itemId: "item-bad", env: "PATH", label: "Bad" }],
+        context: {} as never,
+        service: {
+          harnessHoldsUse: async () => true,
+          resolveForRemoteHarnessKeyFile: async () => Buffer.from("secret"),
+        } as never,
+      }),
+    ).rejects.toThrow(/P1_KEY_FILE_/u);
+  });
 });
