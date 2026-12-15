@@ -39,6 +39,7 @@ const HEIGHT = {
   frank: { page: 2100, phone: 3000, beside: 2400 },
   steps: { page: 1100, phone: 1300, beside: 1200 },
   "silent-stack": { page: 1200, phone: 1600, beside: 1400 },
+  "compact-names": { page: 960, phone: 1200, beside: 1100 },
 };
 const contextOf = (view, thread, mode) => {
   const { squeezed: _squeezed, ...options } = VIEWS[view];
@@ -63,6 +64,14 @@ const WORDS = {
     "Reminder: check the release notes at 17:00",
     "Repo search is back and the runner is free",
   ],
+  "compact-names": [
+    "Are we ready for tonight's 01:00 roll?",
+    "Footer spacing and mobile checks are all green.",
+    "Checked with Lumi",
+    "Sounds good — go ahead with the 01:00 roll.",
+    "Send me a quick summary once it's live.",
+    "Will do. I'll kick off the roll at 01:00",
+  ],
 };
 const CARDS = {
   steps: ["Please review branch X", "Looks good, two nits.", "Thanks, merging after nits."],
@@ -72,6 +81,7 @@ const CARDS = {
   solo: [],
   guided: ["The footer fix is merged and goes in the next roll."],
   "silent-stack": ["Worker update ss-c1-1", "Worker update ss-c6-2"],
+  "compact-names": ["Footer spacing and mobile checks are all green on the build."],
 };
 /**
  * In compact and hide: the footers each thread draws (replies' footer slots, rows of replies with nothing to read, the
@@ -92,15 +102,16 @@ const LAYOUT = {
   starting: { replyFooters: 2, bareRows: 0, operatorFooters: 1, chips: [["Starting the checks", "2"]] },
   // Frank's 14 Dec 16:59 case: 8 silent turns + 2 agent timers collapse to 1 bare row with chip 21, plus 1 reply with words.
   "silent-stack": { replyFooters: 2, bareRows: 1, operatorFooters: 1, chips: [["", "21"]] },
+  "compact-names": { replyFooters: 3, bareRows: 0, operatorFooters: 2, chips: [["Are we ready for tonight's 01:00 roll?", "1"]] },
 };
 
 const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu"] });
 const result = { label, base, expecting, at: new Date().toISOString(), cases: {}, failures: [], ok: true };
 
-async function check(thread, mode, view, open) {
-  const key = `${thread}-${mode}-${view}${open ? "-open" : ""}`;
+async function check(thread, mode, view, open, theme = "light") {
+  const key = `${thread}-${mode}-${theme}-${view}${open ? "-open" : ""}`;
   const errors = [];
-  const context = await browser.newContext({ ...contextOf(view, thread, mode), colorScheme: "light" });
+  const context = await browser.newContext({ ...contextOf(view, thread, mode), colorScheme: theme });
   await context.route("**/__avatars__/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: AVATAR }));
   await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, contentType: "text/css", body: "" }));
   const page = await context.newPage();
@@ -109,7 +120,7 @@ async function check(thread, mode, view, open) {
     if (message.type() === "error") errors.push(`console: ${message.text().slice(0, 300)}`);
   });
   page.on("requestfailed", (request) => errors.push(`requestfailed: ${request.url().slice(0, 200)}`));
-  const query = new URLSearchParams({ mode, theme: "light", thread, ...(VIEWS[view].squeezed ? { squeezed: "1" } : {}) });
+  const query = new URLSearchParams({ mode, theme, thread, ...(VIEWS[view].squeezed ? { squeezed: "1" } : {}) });
   for (let attempt = 0; attempt < 30; attempt += 1) {
     try {
       await page.goto(`${base}/dev-cards/gallery-thread-layout.html?${query}`, { waitUntil: "load", timeout: 60_000 });
@@ -186,8 +197,13 @@ async function check(thread, mode, view, open) {
         visible: visible(chip),
       };
     });
+    const isInsideTeamCard = (el) => Boolean(el.closest(".group")?.querySelector("[data-team-chat-body]"));
     const names = [...document.querySelectorAll("button[title$=\"'s page\"], .text-xs.font-semibold")]
-      .filter(visible)
+      .filter((el) => visible(el) && !isInsideTeamCard(el))
+      .map((el) => (el.textContent ?? "").trim())
+      .filter(Boolean);
+    const replyAgentNames = [...document.querySelectorAll("button[title$=\"'s page\"]")]
+      .filter((el) => visible(el) && !isInsideTeamCard(el))
       .map((el) => (el.textContent ?? "").trim())
       .filter(Boolean);
     return {
@@ -199,7 +215,8 @@ async function check(thread, mode, view, open) {
       noticeStrips: [...document.querySelectorAll("[data-notice]")].filter(visible).map(textOf),
       chips,
       names: [...new Set(names)],
-      agentNameShown: [...document.querySelectorAll("button[title$=\"'s page\"]")].some((el) => visible(el) && (el.textContent ?? "").trim() === "Mai"),
+      replyAgentNames: [...new Set(replyAgentNames)],
+      agentNameShown: replyAgentNames.includes("Mai"),
       scrollWidth: document.documentElement.scrollWidth,
       // Where each card's words stand, for "opened, the messages come just below the chip".
       cardTops: Object.fromEntries(
@@ -260,14 +277,18 @@ async function check(thread, mode, view, open) {
       expect(`opened, "${revealed}" comes just below the chip`, top !== undefined && top >= opened.bottom - 2 && top - opened.bottom < 160);
     }
   }
-  if (folding || thread === "solo") {
-    // Nobody but the two of them in `solo`: no name over either in compact and hide. Beside the tabs the operator's own
-    // name is always left out (operator, 2026-10-13); the agent's stays.
-    const namesLeftOut = folding && thread === "solo";
-    const operatorShown = !namesLeftOut && view !== "beside";
-    expect(operatorShown ? "the operator's name shows" : "the operator's name is left out", facts.names.includes("Sam") === operatorShown);
-    // The agent's name stands over a reply with words: a thread with none (`guided`: two empty replies) shows no name.
-    if (thread !== "guided") expect(namesLeftOut ? "the agent's name is left out" : "the agent's name shows", facts.agentNameShown === !namesLeftOut);
+  // D-f4ec315b9104: in compact and hide, the operator's name ("Sam") and the chat's own agent's name ("Mai") are never
+  // shown over their own messages, whoever else takes part; only other agents' names (e.g. "Lumi") show on their own
+  // messages. Show mode is unchanged (beside the tabs, the operator's own name is always left out: operator, 2026-10-13).
+  const namesLeftOut = folding;
+  const operatorShown = !namesLeftOut && view !== "beside";
+  expect(operatorShown ? "the operator's name shows" : "the operator's name is left out", facts.names.includes("Sam") === operatorShown);
+  // The chat's own agent's name stands over a reply with words: `guided` has only empty replies, so it never shows one.
+  if (thread !== "guided") {
+    expect(namesLeftOut ? "the chat's own agent's name is left out" : "the chat's own agent's name shows", facts.agentNameShown === !namesLeftOut);
+  }
+  if (thread === "compact-names") {
+    expect("other agent's name (Lumi) shows on her own message", facts.replyAgentNames.includes("Lumi"));
   }
   await page.screenshot({ path: path.join(out, `${label}-${key}.png`) });
   const { text: _text, cardTops: _tops, ...rest } = facts;
@@ -276,15 +297,112 @@ async function check(thread, mode, view, open) {
   await context.close();
 }
 
-for (const thread of ["silent-stack", "guided", "frank", "running", "starting", "steps", "solo"]) {
+/**
+ * D-bfd604cdaa2b ("the screen never moves under input"): focus the chat composer, type into it, then deliver a live
+ * incoming teammate message while focused. The composer box must not shift, focus/value/selection must hold, existing
+ * own-message rows above must not shift, and own names must stay hidden.
+ */
+async function checkInputStability(theme, view) {
+  const key = `input-stability-compact-${theme}-${view}`;
+  const errors = [];
+  const context = await browser.newContext({ ...VIEWS[view], colorScheme: theme });
+  await context.route("**/__avatars__/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: AVATAR }));
+  await context.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ status: 200, contentType: "text/css", body: "" }));
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(`pageerror: ${String(error).slice(0, 300)}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`console: ${message.text().slice(0, 300)}`);
+  });
+  page.on("requestfailed", (request) => errors.push(`requestfailed: ${request.url().slice(0, 200)}`));
+  const query = new URLSearchParams({ mode: "compact", theme, thread: "compact-names" });
+  await page.goto(`${base}/dev-cards/gallery-thread-layout.html?${query}`, { waitUntil: "load", timeout: 60_000 });
+  await page.addStyleTag({ content: SANS });
+  await page.waitForFunction(() => document.body.innerText.includes("Will do. I'll kick off the roll at 01:00"), { timeout: 60_000 });
+  await sleep(600);
+
+  const composer = page.locator("textarea").first();
+  await composer.click();
+  const draft = "Holding steady while a teammate posts";
+  await composer.fill(draft);
+  await sleep(200);
+
+  const snapshot = async () =>
+    page.evaluate(() => {
+      const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+      const isInsideTeamCard = (el) => Boolean(el.closest(".group")?.querySelector("[data-team-chat-body]"));
+      const ta = document.querySelector("textarea");
+      const r = ta?.getBoundingClientRect();
+      const firstReply = [...document.querySelectorAll("p")].find((p) => p.textContent?.includes("Checked with Lumi"));
+      const fr = firstReply?.getBoundingClientRect();
+      const names = [...document.querySelectorAll("button[title$=\"'s page\"], .text-xs.font-semibold")]
+        .filter((el) => visible(el) && !isInsideTeamCard(el))
+        .map((el) => (el.textContent ?? "").trim())
+        .filter(Boolean);
+      return {
+        focused: document.activeElement === ta,
+        value: ta?.value ?? null,
+        selectionStart: ta?.selectionStart ?? null,
+        composerBox: r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null,
+        firstReplyTop: fr ? fr.top : null,
+        chips: document.querySelectorAll("[data-team-chat-chip]").length,
+        names: [...new Set(names)],
+      };
+    });
+
+  const before = await snapshot();
+  await page.evaluate(() => window.__galleryPushTeammate?.());
+  await sleep(400);
+  const after = await snapshot();
+
+  const checks = [];
+  const expect = (name, ok) => checks.push({ name, ok: Boolean(ok) });
+  expect("no console error, page error or failed request", errors.length === 0);
+  expect("composer kept focus on live teammate message", before.focused && after.focused);
+  expect("composer kept exact typed text and caret", after.value === draft && after.selectionStart === before.selectionStart);
+  expect(
+    "composer bounding box did not move",
+    Boolean(
+      before.composerBox &&
+        after.composerBox &&
+        Math.abs(after.composerBox.x - before.composerBox.x) <= 0.5 &&
+        Math.abs(after.composerBox.y - before.composerBox.y) <= 0.5 &&
+        Math.abs(after.composerBox.w - before.composerBox.w) <= 0.5 &&
+        Math.abs(after.composerBox.h - before.composerBox.h) <= 0.5,
+    ),
+  );
+  expect(
+    "existing reply above did not shift vertically",
+    before.firstReplyTop !== null && after.firstReplyTop !== null && Math.abs(after.firstReplyTop - before.firstReplyTop) <= 0.5,
+  );
+  expect("live teammate message attached as a chip", after.chips === before.chips + 1);
+  expect("operator and own agent names stay hidden after live teammate message", !after.names.includes("Sam") && !after.names.includes("Mai"));
+  expect("other agent name (Lumi) still shows", after.names.includes("Lumi"));
+
+  result.cases[key] = { before, after, errors, checks };
+  if (expecting) for (const item of checks) if (!item.ok) result.failures.push(`${key}: ${item.name}`);
+  await context.close();
+}
+
+for (const thread of ["compact-names", "silent-stack", "guided", "frank", "running", "starting", "steps", "solo"]) {
   for (const mode of ["show", "compact", "hide"]) {
-    for (const view of ["page", "phone", "beside"]) await check(thread, mode, view, false);
+    for (const view of ["page", "phone", "beside"]) await check(thread, mode, view, false, "light");
   }
 }
-for (const thread of ["frank", "steps"]) {
+for (const thread of ["compact-names", "frank", "steps"]) {
   for (const mode of ["compact", "hide"]) {
-    for (const view of ["page", "phone", "beside"]) await check(thread, mode, view, true);
+    for (const view of ["page", "phone", "beside"]) await check(thread, mode, view, true, "light");
   }
+}
+// Dark theme coverage for compact-names across desktop, phone, and beside (compact, show, and opened).
+for (const mode of ["show", "compact", "hide"]) {
+  for (const view of ["page", "phone", "beside"]) await check("compact-names", mode, view, false, "dark");
+}
+for (const view of ["page", "phone"]) {
+  await check("compact-names", "compact", view, true, "dark");
+}
+// Input stability under live teammate arrival (D-bfd604cdaa2b): light, dark, and phone width.
+for (const theme of ["light", "dark"]) {
+  for (const view of ["page", "phone"]) await checkInputStability(theme, view);
 }
 await browser.close();
 result.ok = result.failures.length === 0;
