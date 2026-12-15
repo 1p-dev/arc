@@ -18,6 +18,9 @@ import { clearConfigCache } from "../../config/config.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SKIP_WRITE, type mutateConfigFile } from "../../config/mutate.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
+// Importing the real plugin loader installs the runtime registration resolver that
+// `plugins/providers.js` uses to record what each operator extension registers.
+import { clearPluginLoaderCache } from "../../plugins/loader.js";
 import { clearPluginManifestRegistryCache } from "../../plugins/manifest-registry.js";
 import { loadOperatorExtensions } from "../../plugins/operator-extensions/load.js";
 import { setOperatorExtensionsForTest } from "../../plugins/operator-extensions/state.js";
@@ -60,25 +63,39 @@ function chmodTree0755(dir: string, stopAt: string): void {
 }
 
 /**
- * Copy a real extension's manifest and package metadata from `runtime/extensions/<id>`
- * into `targetRoot/<id>` with strict 0755/0644 permissions (matching real operator/bundled roots).
+ * Copy a real extension package (manifest, package metadata and all of its source,
+ * skipping test files and node_modules) from `runtime/extensions/<id>` into
+ * `targetRoot/<id>` with strict 0755/0644 permissions (matching real operator/bundled
+ * roots). The whole package is needed so the real plugin loader can run its
+ * `register(api)`: operator manifests count only for what the package registers.
  */
-function stageRealExtensionManifest(extId: string, targetRoot: string): string {
+function stageRealExtension(extId: string, targetRoot: string): string {
   const srcDir = path.join(REPO_EXTENSIONS_ROOT, extId);
   const destDir = path.join(targetRoot, extId);
   fs.mkdirSync(destDir, { recursive: true });
   chmodTree0755(destDir, path.dirname(targetRoot));
-  for (const filename of ["1p.plugin.json", "package.json", "index.ts"]) {
-    const srcFile = path.join(srcDir, filename);
-    if (!fs.existsSync(srcFile)) {
-      continue;
+  const copyDir = (src: string, dest: string) => {
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+      if (entry.name.endsWith(".test.ts") || entry.name === "node_modules") {
+        continue;
+      }
+      const srcPath = path.join(src, entry.name);
+      const destPath = path.join(dest, entry.name);
+      if (entry.isDirectory()) {
+        fs.mkdirSync(destPath, { recursive: true });
+        if (process.platform !== "win32") {
+          fs.chmodSync(destPath, 0o755);
+        }
+        copyDir(srcPath, destPath);
+      } else if (entry.isFile()) {
+        fs.copyFileSync(srcPath, destPath);
+        if (process.platform !== "win32") {
+          fs.chmodSync(destPath, 0o644);
+        }
+      }
     }
-    const destFile = path.join(destDir, filename);
-    fs.copyFileSync(srcFile, destFile);
-    if (process.platform !== "win32") {
-      fs.chmodSync(destFile, 0o644);
-    }
-  }
+  };
+  copyDir(srcDir, destDir);
   if (process.platform !== "win32") {
     fs.chmodSync(destDir, 0o755);
   }
@@ -158,7 +175,7 @@ function makeConfigHarness(initial: PlayerOneConfig) {
   return { state, mutate };
 }
 
-describe("T-1206: router accounts remain routable and unpruned when subscription extensions unmount through the real manifest resolver", () => {
+describe("T-1206: router accounts remain routable and unpruned when a subscription extension unmounts through the real manifest resolver", () => {
   let tmpRoot: string;
   let stateDir: string;
   let agentDir: string;
@@ -174,7 +191,9 @@ describe("T-1206: router accounts remain routable and unpruned when subscription
       bundledSkills: new Set(),
     });
     expect(loaded.refused).toEqual([]);
+    expect(loaded.packages.every((pkg) => pkg.hasCode)).toBe(true);
     setOperatorExtensionsForTest(loaded);
+    clearPluginLoaderCache();
     clearPluginManifestRegistryCache();
   }
 
@@ -226,17 +245,17 @@ describe("T-1206: router accounts remain routable and unpruned when subscription
     clearRuntimeAuthProfileStoreSnapshots();
     clearVirtualAccountAdaptersForTests();
 
-    // Stage real bundled bases (`anthropic`, `google`, `cliproxy`) and the real detachable
+    // Stage real bundled bases (`anthropic`, `cliproxy`) and the real detachable
     // subscription extension (`anthropic-subscription`) in the operator root.
-    stageRealExtensionManifest("anthropic", bundledRoot);
-    stageRealExtensionManifest("google", bundledRoot);
-    stageRealExtensionManifest("cliproxy", bundledRoot);
-    stageRealExtensionManifest("anthropic-subscription", operatorRoot);
+    stageRealExtension("anthropic", bundledRoot);
+    stageRealExtension("cliproxy", bundledRoot);
+    stageRealExtension("anthropic-subscription", operatorRoot);
     mountOperatorRoot();
   });
 
   afterEach(() => {
     setOperatorExtensionsForTest(null);
+    clearPluginLoaderCache();
     clearPluginManifestRegistryCache();
     clearConfigCache();
     clearVirtualAccountAdaptersForTests();
