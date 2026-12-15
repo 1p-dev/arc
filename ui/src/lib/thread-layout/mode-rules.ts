@@ -28,7 +28,7 @@ export type ModeRule = {
 };
 
 export const MODE_RULES: Record<TeamChatDisplayMode, ModeRule> = {
-  show: { aggregate: false, teamPieces: "card", tally: "none", quietTally: false, hideObviousNames: false, mergeSender: false },
+  show: { aggregate: true, teamPieces: "card", tally: "none", quietTally: false, hideObviousNames: false, mergeSender: false },
   compact: { aggregate: true, teamPieces: "fold", tally: "chip", quietTally: false, hideObviousNames: true, mergeSender: true },
   hide: { aggregate: true, teamPieces: "fold", tally: "chip", quietTally: true, hideObviousNames: true, mergeSender: true },
 };
