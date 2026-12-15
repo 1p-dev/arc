@@ -314,6 +314,50 @@ describe("cron.add and the origin a callback carries", () => {
     expect(addMock).not.toHaveBeenCalled();
   });
 
+  it("accepts setBy person or agent on sessionInput and refuses unknown values", async () => {
+    for (const setBy of ["person", "agent"] as const) {
+      addMock.mockClear();
+      const respond = await callAdd(
+        {
+          ...addParams({
+            sessionTarget: `session:${DASHBOARD_SESSION_KEY}`,
+            payload: {
+              kind: "sessionInput",
+              systemMessage: "Check.",
+              uiMessage: "Checking",
+              maxRuns: 1,
+              setBy,
+            },
+          }),
+          makerSessionKey: DASHBOARD_SESSION_KEY,
+        },
+        runtimeBackendClient(),
+      );
+      expect(respond.mock.calls[0]?.[0]).toBe(true);
+      expect((storedCreate().payload as { setBy?: string }).setBy).toBe(setBy);
+    }
+
+    addMock.mockClear();
+    const invalid = await callAdd(
+      {
+        ...addParams({
+          sessionTarget: `session:${DASHBOARD_SESSION_KEY}`,
+          payload: {
+            kind: "sessionInput",
+            systemMessage: "Check.",
+            uiMessage: "Checking",
+            maxRuns: 1,
+            setBy: "human",
+          },
+        }),
+        makerSessionKey: DASHBOARD_SESSION_KEY,
+      },
+      runtimeBackendClient(),
+    );
+    expect(invalid.mock.calls[0]?.[0]).toBe(false);
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
   it("makes a job `1p cron add` creates the operator's, and still refuses an origin that connection states", async () => {
     // What `1p cron add` connects as (`cli/cron-cli/register.cron-add.ts`, `callGatewayFromCli`).
     const cliClient = {

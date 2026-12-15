@@ -87,3 +87,4 @@ export {
   WEBHOOK_RATE_LIMIT_DEFAULTS,
 } from "./webhook-ingress.js";
 export { applyBasicWebhookRequestGuards } from "./webhook-ingress.js";
+export { settleNewAgentRecord } from "../agents/agent-record/settle.js";

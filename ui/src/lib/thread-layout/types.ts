@@ -34,11 +34,6 @@ export type LayoutContext = {
   ownAgentId?: string | null;
   /** The runs of messages between agents the operator has opened, by `TeamTally.runId`. */
   open?: ReadonlySet<string>;
-  /**
-   * Names have shown in this chat before (the caller remembers): they stay. The rows are only what the chat has loaded,
-   * and the runtime does not say who else takes part, so a name that came with an older page must not go again.
-   */
-  namesSticky?: boolean;
 };
 
 /** One row of a turn, by what it is to the turn. */
@@ -52,22 +47,38 @@ export type TurnPiece =
   /** A row the thread draws as nothing. */
   | { kind: "quiet"; rowId: string };
 
+/** An agent-set timer callback folded into a turn or silent-turn group (`timer-callback` with `setBy !== "person"`). */
+export type TurnReminder = {
+  id: string;
+  /** Short operator-facing label from `data.uiMessage`, else `"Scheduled callback"`. */
+  label: string;
+  at?: LayoutRow["createdAt"];
+  /** The reply id this reminder woke, so the expanded log places it above that turn's steps. */
+  beforeRowId?: string;
+};
+
 /**
  * A footer a turn draws: the time, steps, models and usage of the reply that draws it, with those of the replies with
  * nothing to read that were folded into it (`turn-footer-owners.ts`), summed.
  */
 export type TurnFooter = {
-  /** The row that draws it: a reply with something to read, else the last of a group of replies with nothing to read. */
+  /** The row that draws it: a reply with something to read, else the first of a group of replies with nothing to read. */
   rowId: string;
   /** Every reply the sums cover, in order, the drawing one included. */
   pieceIds: string[];
   /** The time the footer names: the drawing reply's own. */
   at: LayoutRow["createdAt"];
+  /** Earliest reply timestamp in the footer group (for collapsed silent-turn time ranges). */
+  firstAt?: LayoutRow["createdAt"];
+  /** Latest reply timestamp in the footer group (for collapsed silent-turn time ranges). */
+  lastAt?: LayoutRow["createdAt"];
   steps: number;
-  /** The models that answered, the drawing reply's last. */
+  /** The models that answered, the drawing reply's last (or the newest reply's for a bare group). */
   models: string[];
   usage?: AssistantUsageBuckets;
   usageAccounting?: AssistantUsageAccounting;
+  /** Agent-set timer callbacks folded into this footer group, in chronological order. */
+  reminders?: TurnReminder[];
 };
 
 /** The messages between agents that arrived together, for the chip (or the line) that stands for them. */
@@ -112,6 +123,8 @@ export type RowPlan = {
   /** `own`: the row's own footer; `turn`: its footer with the steps of replies folded into it; `none`: no footer. */
   footer: "own" | "turn" | "none";
   turn?: TurnFooter;
+  /** Agent-set timer reminders folded onto a single reply (`footer: "own"`), shown inside its expanded log. */
+  reminders?: TurnReminder[];
   /**
    * The messages between agents that arrived after this row, as a chip beside its footer: the row that stands just above
    * them. A reply, or the operator's own bubble. Never a reply that is still running: its footer slot holds its
@@ -131,8 +144,6 @@ export type RowPlan = {
 export type ThreadLayout = {
   /** The mode the rows were laid out in: `show` for an exempt chat. */
   mode: TeamChatDisplayMode;
-  /** Whether names show over the operator's words and the chat's own agent's: someone else takes part, or they showed before. */
-  namesNeeded: boolean;
   blocks: ThreadBlock[];
   /** The runs of messages between agents, in thread order; none in `show`. */
   runs: TeamTally[];

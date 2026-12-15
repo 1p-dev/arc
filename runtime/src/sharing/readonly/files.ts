@@ -97,6 +97,49 @@ function key(pick: ReadonlyFilePick): string {
   return `${pick.workspaceId}\u0000${pick.path}`;
 }
 
+/** An as-given file reference whose admission canonicalised it to a different workspace id or path. */
+export type ReadonlyFileAlias = {
+  from: ReadonlyFilePick;
+  to: ReadonlyFilePick;
+};
+
+/**
+ * The picks a snapshot reads, after the files share's admission, alongside any
+ * as-given picks whose workspace id or path canonicalised to a different value
+ * (so a retake can carry saved exclusions from a slug id onto the canonical id).
+ */
+export async function admitReadonlyFilesWithAliases(
+  picks: readonly ReadonlyFilePick[],
+  caller: { agentId: string; sessionKey: string },
+  admit: typeof admitShareDocument = admitShareDocument,
+): Promise<{ admitted: ReadonlyFilePick[]; aliases: ReadonlyFileAlias[] }> {
+  const admitted: ReadonlyFilePick[] = [];
+  const aliases: ReadonlyFileAlias[] = [];
+  const tried = new Set<string>();
+  const kept = new Set<string>();
+  for (const pick of picks) {
+    if (admitted.length >= READONLY_SHARED_FILES_MAX || tried.has(key(pick))) {
+      continue;
+    }
+    tried.add(key(pick));
+    const result = await admit({ workspaceId: pick.workspaceId, path: pick.path, caller }).catch(() => null);
+    // The admitted path is the plain one, so two spellings of one file are one file, with one id.
+    const plain = result?.ok ? { workspaceId: result.document.workspaceId, path: result.document.path } : null;
+    if (!plain) {
+      continue;
+    }
+    const plainKey = key(plain);
+    if (!kept.has(plainKey)) {
+      kept.add(plainKey);
+      admitted.push(plain);
+    }
+    if (plainKey !== key(pick)) {
+      aliases.push({ from: pick, to: plain });
+    }
+  }
+  return { admitted, aliases };
+}
+
 /**
  * The picks a snapshot reads, after the files share's admission: only a file
  * the chat's own agent may read, a plain path inside its workspace, never one
@@ -108,21 +151,5 @@ export async function admitReadonlyFiles(
   caller: { agentId: string; sessionKey: string },
   admit: typeof admitShareDocument = admitShareDocument,
 ): Promise<ReadonlyFilePick[]> {
-  const admitted: ReadonlyFilePick[] = [];
-  const tried = new Set<string>();
-  const kept = new Set<string>();
-  for (const pick of picks) {
-    if (admitted.length >= READONLY_SHARED_FILES_MAX || tried.has(key(pick))) {
-      continue;
-    }
-    tried.add(key(pick));
-    const result = await admit({ workspaceId: pick.workspaceId, path: pick.path, caller }).catch(() => null);
-    // The admitted path is the plain one, so two spellings of one file are one file, with one id.
-    const plain = result?.ok ? { workspaceId: result.document.workspaceId, path: result.document.path } : null;
-    if (plain && !kept.has(key(plain))) {
-      kept.add(key(plain));
-      admitted.push(plain);
-    }
-  }
-  return admitted;
+  return (await admitReadonlyFilesWithAliases(picks, caller, admit)).admitted;
 }

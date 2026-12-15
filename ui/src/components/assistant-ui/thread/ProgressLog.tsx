@@ -34,18 +34,23 @@ import { maskSecrets } from "./utils";
 
 export function ProgressLogToggle({
   count,
+  reminderCount = 0,
   open,
   onToggle,
   controlsId,
   className,
 }: {
   count: number;
+  reminderCount?: number;
   open: boolean;
   onToggle: () => void;
   controlsId: string;
   className?: string;
 }) {
-  const label = `${count} ${count === 1 ? "step" : "steps"}`;
+  const label =
+    count > 0 || reminderCount === 0
+      ? `${count} ${count === 1 ? "step" : "steps"}`
+      : `${reminderCount} ${reminderCount === 1 ? "reminder" : "reminders"}`;
   return (
     <button
       type="button"
@@ -278,6 +283,8 @@ export function ProgressLog({
   live = false,
   tail,
   rules,
+  reminderCount = 0,
+  trailingReminders,
 }: {
   entries: readonly ProgressEntry[];
   open: boolean;
@@ -298,6 +305,10 @@ export function ProgressLog({
   live?: boolean;
   /** A turn's log: a node drawn before the entry with the id, where one reply's steps end and the next one's start. */
   rules?: ReadonlyMap<string, ReactNode>;
+  /** Count of agent-set timer reminders folded into this log, shown in the panel header. */
+  reminderCount?: number;
+  /** Any reminders not attached to a step rule (trailing or from a 0-step turn). */
+  trailingReminders?: ReactNode;
 }) {
   const count = entries.length;
   const title = live ? "What's happening" : "What happened";
@@ -322,6 +333,14 @@ export function ProgressLog({
           <span className="text-muted-foreground/60">·</span>
           <span className="tabular-nums text-muted-foreground">
             {count} {count === 1 ? "step" : "steps"}
+          </span>
+        </>
+      )}
+      {reminderCount > 0 && (
+        <>
+          <span className="text-muted-foreground/60">·</span>
+          <span className="tabular-nums text-muted-foreground" data-progress-log-reminders={reminderCount}>
+            {reminderCount} {reminderCount === 1 ? "reminder" : "reminders"}
           </span>
         </>
       )}
@@ -361,6 +380,7 @@ export function ProgressLog({
                 <ProgressLogRow entry={entry} />
               </Fragment>
             ))}
+            {trailingReminders}
             {live && tail && (
               // The run beyond its steps: "Thinking" before the first one,
               // "Writing" while the answer streams (operator, 2026-09-06).

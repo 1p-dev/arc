@@ -13,7 +13,7 @@ The runtime is our own source and tracks no upstream; the MIT licence notice for
 | Runtime | `runtime/` | One Node process. Agents and sessions, prompt assembly, skills, tools, model routing, channels, jobs, flows, scheduling, projects and workspaces, sign-in and device pairing, and the HTTP and WebSocket surfaces everything else connects to. |
 | Web UI | `ui/` | A React and TypeScript single-page app built with Vite. Served as a static bundle by nginx, with no server of its own; it talks to the runtime directly. |
 | Bundled extensions | `runtime/extensions/` | One directory per chat channel or model provider, compiled into the runtime image and switched on or off per installation from configuration. |
-| Flowdown library | `flowdown/` | The flow linter, the runtime entry schema, and the CLI and SDK that compiled flow artefacts call while they run. |
+| Flowdown library | `runtime/assets/flowdown/` | The flow linter, the runtime entry schema, and the CLI and SDK that compiled flow artefacts call while they run. |
 | Vault broker | `services/vault/` | A Go binary, `player-one-vault`, that runs as its own system user and mediates access to stored secrets. |
 | Search indexer | `services/search-indexer/` | A service with an embedded SQLite database and an FTS5 index over sessions, jobs, tasks, agents, skills and workspace file names. |
 | Voice bot | `services/voice-bot/` | A Python service that runs real-time voice calls. |

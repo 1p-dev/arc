@@ -16,7 +16,7 @@
  *   - Aggregate ALL assistant text rather than pairing each user turn with the
  *     message after it. In a tool-heavy turn the message after the user is a
  *     text-less tool call, and pairing concluded "the agent has not replied" and
- *     never titled (2026-07-01, engram/events/2026/07/01-auto-titler-robust-trigger-and-idempotency.md).
+ *     never titled (fixed 2026-07-01 for robust trigger and idempotency).
  *   - Runtime bookkeeping is not conversation. `[[oc:*]]` and `[[e:*]]`
  *     envelopes and typed system entries are excluded by the same classifier the
  *     chat catalogue uses, so "has a person said anything" has one answer here.

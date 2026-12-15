@@ -23,8 +23,7 @@ export interface TimestampInjectionOptions {
  * the current time by other means — the system prompt carries the time zone and
  * tells the agent to call `session_status` for the date/time/day-of-week,
  * cron/heartbeat prompts inject their own `Current time:` line, and inbound
- * channel messages keep their envelope timestamp. See issue 3658 and
- * engram/inbox/2026-06-15-agent-timestamp-injection-trailing-html-comment.md.
+ * channel messages keep their envelope timestamp (see issue 3658).
  *
  * Kept as a pass-through (rather than deleting the two call sites in chat.ts and
  * agent.ts) so the removal is a single, low-risk change; the call sites and the

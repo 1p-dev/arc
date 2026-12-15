@@ -185,6 +185,12 @@ function sortCandidateTargets(targets: Iterable<CandidateTarget>): CandidateTarg
 export function buildMigratedModelRefPlan(params: {
   store: AuthProfileStore;
   defaultPoolAccountOrder?: readonly string[];
+  /**
+   * When set (installs with account pools), restrict candidate targets to virtual accounts
+   * that belong to at least one pool so unplaced router copies (T-1215) never become targets
+   * in `migrated_model_refs`.
+   */
+  pooledProfileIds?: ReadonlySet<string>;
   connectionProfileIds?: readonly string[];
   existingModelRefs?: ReadonlyMap<string, string>;
   /**
@@ -223,6 +229,9 @@ export function buildMigratedModelRefPlan(params: {
   let fallbackRank = poolRankByProfile.size + 1;
   for (const [profileId, credential] of Object.entries(profiles)) {
     if (!isVirtualAccountCredential(credential) || credential.servedModels.length === 0) {
+      continue;
+    }
+    if (params.pooledProfileIds && !params.pooledProfileIds.has(profileId)) {
       continue;
     }
     const connId = credential.via.connectionProfileId;

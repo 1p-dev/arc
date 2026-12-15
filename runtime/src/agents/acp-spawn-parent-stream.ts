@@ -1,7 +1,8 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
+import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { RESUME_HELD_LEAD } from "../acp/runtime/resume-held.js";
-import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
+import { readAcpSessionEntry, upsertAcpSessionMeta } from "../acp/runtime/session-meta.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config/sessions/paths.js";
 import { isCutShortLifecycleEnd, onAgentEvent } from "../infra/agent-events.js";
 import { queueTeamChatChainForNextTurn } from "../sessions/team-chat-turn-chain.js";
@@ -29,6 +30,10 @@ function truncate(value: string, maxChars: number): string {
     return value.slice(0, maxChars);
   }
   return `${value.slice(0, maxChars - 1)}…`;
+}
+
+function formatUtcHm(epochMs: number): string {
+  return `${new Date(epochMs).toISOString().slice(11, 16)} UTC`;
 }
 
 function toTrimmedString(value: unknown): string | undefined {
@@ -113,6 +118,10 @@ export function startAcpSpawnParentStreamRelay(params: {
     deliverSystemSessionInput?: typeof deliverSystemSessionInput;
     /** The values what it brings is masked of (`agents/tool-result-mask/harness-secrets.ts`); a test gives its own. */
     secretValues?: (sessionKey: string) => Promise<readonly string[]>;
+    hasRunningTurn?: (sessionKey: string) => boolean;
+    readAcpSessionEntry?: typeof readAcpSessionEntry;
+    upsertAcpSessionMeta?: typeof upsertAcpSessionMeta;
+    noteManagerTold?: typeof noteManagerTold;
   };
 }): AcpSpawnParentRelayHandle {
   const runId = params.runId.trim();
@@ -132,6 +141,11 @@ export function startAcpSpawnParentStreamRelay(params: {
   const relayLabel = truncate(compactWhitespace(params.agentId), 40) || "ACP child";
   const contextPrefix = `acp-spawn:${runId}`;
   const deliverSessionInput = params.deps?.deliverSystemSessionInput ?? deliverSystemSessionInput;
+  const checkHasRunningTurn =
+    params.deps?.hasRunningTurn ?? ((sessionKey: string) => getAcpSessionManager().hasRunningTurn(sessionKey));
+  const readSessionEntry = params.deps?.readAcpSessionEntry ?? readAcpSessionEntry;
+  const updateSessionMeta = params.deps?.upsertAcpSessionMeta ?? upsertAcpSessionMeta;
+  const markManagerTold = params.deps?.noteManagerTold ?? noteManagerTold;
   // What it tells the starter (a failure, in the harness's or its adapter's words) can quote what the harness's files
   // held: masked before it reaches the starter's model (security re-read of lane J, G1). Read as the relay starts.
   let secretValues: readonly string[] = [];
@@ -207,14 +221,14 @@ export function startAcpSpawnParentStreamRelay(params: {
     });
   };
   let eventSequence = 0;
-  const emit = (text: string, contextKey: string, event: "error" | "timeout") => {
+  const emit = (text: string, contextKey: string, event: "error" | "timeout", extraData?: Record<string, unknown>) => {
     const cleaned = text.trim();
     if (!cleaned) {
       return;
     }
-    if (event === "error") {
-      // The manager end notice does not tell this failure again.
-      noteManagerTold(params.childSessionKey);
+    if (event === "error" || event === "timeout") {
+      // The manager end notice / heartbeat does not tell this failure or timeout again (T-1213).
+      markManagerTold(params.childSessionKey);
     }
     const masked = scrubHarnessText(cleaned, secretValues);
     logEvent("system_event", { contextKey, text: masked });
@@ -246,6 +260,7 @@ export function startAcpSpawnParentStreamRelay(params: {
           runId,
           childSessionKey: params.childSessionKey,
           agentId: params.agentId,
+          ...extraData,
         },
       },
     })
@@ -270,11 +285,52 @@ export function startAcpSpawnParentStreamRelay(params: {
     if (disposed) {
       return;
     }
-    emit(
-      `${relayLabel} stream relay timed out after ${Math.max(1, Math.round(maxRelayLifetimeMs / 1000))}s without completion.`,
-      `${contextPrefix}:timeout`,
-      "timeout",
-    );
+    let running = false;
+    try {
+      running = Boolean(checkHasRunningTurn(params.childSessionKey));
+    } catch {
+      running = false;
+    }
+    let lastActivityAt: number | undefined;
+    try {
+      const stored = readSessionEntry({ sessionKey: params.childSessionKey });
+      const rawAt = stored?.acp?.lastActivityAt ?? stored?.entry?.updatedAt;
+      if (typeof rawAt === "number" && Number.isFinite(rawAt)) {
+        lastActivityAt = rawAt;
+      }
+    } catch {
+      lastActivityAt = undefined;
+    }
+    const timeoutSeconds = Math.max(1, Math.round(maxRelayLifetimeMs / 1000));
+    const quietSuffix = lastActivityAt !== undefined ? `, quiet since ${formatUtcHm(lastActivityAt)}` : "";
+    const statusText = running ? `still running${quietSuffix}` : `not running${quietSuffix}`;
+    const actionHint = running
+      ? "Send it a message or stop it."
+      : "Check its transcript, send it a message, or stop it.";
+    const timeoutMessage = `${relayLabel} stream relay timed out after ${timeoutSeconds}s without completion (${statusText}). ${actionHint}`;
+    try {
+      void updateSessionMeta({
+        sessionKey: params.childSessionKey,
+        mutate: (current) => {
+          if (!current) {
+            return undefined;
+          }
+          return {
+            ...current,
+            state: running ? "running" : "error",
+            lastError: timeoutMessage,
+          };
+        },
+      }).catch(() => {
+        // Best-effort status sync; never block or drop the parent notice.
+      });
+    } catch {
+      // Best-effort status sync; never block or drop the parent notice.
+    }
+    emit(timeoutMessage, `${contextPrefix}:timeout`, "timeout", {
+      running,
+      ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
+    });
     dispose();
   }, maxRelayLifetimeMs);
   relayLifetimeTimer.unref?.();

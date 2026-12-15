@@ -3,13 +3,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("node:dns/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:dns/promises")>();
+  return {
+    ...actual,
+    lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
+  };
+});
+
 import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
-import { closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { listCatalogue, setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
-import {
-  claimOperatorTool,
-  clearOperatorToolClaimsForTest,
-} from "../../runtime/src/agents/tools/policy/operator-tool-claims.js";
 import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 import { readDefinition, writeDefinition } from "../../runtime/src/agents/tools/dynamic/storage.js";
 import {
@@ -20,6 +23,11 @@ import {
   createToolTestTool,
   createToolUpdateTool,
 } from "../../runtime/src/agents/tools/dynamic/tool-create.js";
+import {
+  claimOperatorTool,
+  clearOperatorToolClaimsForTest,
+} from "../../runtime/src/agents/tools/policy/operator-tool-claims.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/player-one-db/orchestration-store.js";
 
 /**
  * The dynamic-tool authoring lifecycle, as the owner drives it.
@@ -307,7 +315,10 @@ describe("tool_update", () => {
   it("refuses an update that would break validation, leaving the stored version intact", async () => {
     await create({ definition: body() });
     const result = parse(
-      await update({ name: "sandbox_order_lookup", definition: { impl: { kind: "http", method: "GET", url: "ftp://x/y" } } }),
+      await update({
+        name: "sandbox_order_lookup",
+        definition: { impl: { kind: "http", method: "GET", url: "ftp://x/y" } },
+      }),
     );
     expect(result.error).toBe("invalid_definition");
     expect((await readDefinition("sandbox_order_lookup"))?.version).toBe(1);
@@ -377,18 +388,17 @@ describe("tool_test", () => {
   it("a passing live test is the go-live moment: verified with mode live", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(JSON.stringify({ status: "shipped", eta: "tomorrow", internal: "hidden" }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        }),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ status: "shipped", eta: "tomorrow", internal: "hidden" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
       ),
     );
     await create({ definition: body() });
     // Register the secret the definition references so the executor resolves.
-    const result = parse(
-      await test_({ name: "sandbox_order_lookup", input: { reference: "AB-1234" }, live: true }),
-    );
+    const result = parse(await test_({ name: "sandbox_order_lookup", input: { reference: "AB-1234" }, live: true }));
     // The secret is not registered, so the live call fails closed and the tool
     // stays unverified -- the failure path is the contract, not an accident.
     expect(result.mode).toBe("live");
@@ -400,19 +410,20 @@ describe("tool_test", () => {
   it("a passing live test on a secret-free tool promotes it and projects only whitelisted fields", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(JSON.stringify({ status: "shipped", eta: "tomorrow", internal: "hidden" }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        }),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ status: "shipped", eta: "tomorrow", internal: "hidden" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
       ),
     );
     await create({
-      definition: body({ impl: { kind: "http", method: "GET", url: "https://api.acme.test/orders/{{input.reference}}" } }),
+      definition: body({
+        impl: { kind: "http", method: "GET", url: "https://api.acme.test/orders/{{input.reference}}" },
+      }),
     });
-    const result = parse(
-      await test_({ name: "sandbox_order_lookup", input: { reference: "AB-1234" }, live: true }),
-    );
+    const result = parse(await test_({ name: "sandbox_order_lookup", input: { reference: "AB-1234" }, live: true }));
     expect(result.verified).toBe(true);
     expect((result.result as { payload?: unknown }).payload).toEqual({ status: "shipped", eta: "tomorrow" });
     const stamp = (await readDefinition("sandbox_order_lookup"))?.verification;

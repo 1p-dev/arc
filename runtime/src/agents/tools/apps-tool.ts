@@ -9,9 +9,8 @@
  * - `place` and `unplace` change the operator's own layout, so they run only on the operator's turns
  *   (`inside-turn.ts`), exactly as the panels tool's `side` does. So does `prefer`, the person's choice of how an app
  *   opens in the side panel (the whole app, or one of its tabs: `apps/panel-view.ts`).
- * - A coding agent (the `coding` profile) may only list, get, add and copy (the rule set for part 1, recorded in
- *   engram/inbox/2026-11-20-apps-registry.md): it writes apps and carries nothing of the web interface, so removing
- *   an app and the operator's placements are not its to touch. Without this, a coding worker the operator's turn
+ * - A coding agent (the `coding` profile) may only list, get, add and copy (`docs/technical/subsystems/apps.md`): it
+ *   writes apps and carries nothing of the web interface, so removing an app and the operator's placements are not its to touch. Without this, a coding worker the operator's turn
  *   passed work to would pass the turn check above, and remove needs only the same `manage` as add.
  * - There is no grant or open action: an app reaches the gateway as the person who opens it, and only the operator's
  *   page opens one (`apps.session.mint`, the stated boundary of `apps/app-session-rpc.ts`).
