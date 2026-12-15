@@ -1,0 +1,12 @@
+{
+  "source": "Synthetic arc decision records fixture for unit tests (covers hex-named decisions with bold Date/Decided fields and prose-only D-1125-<slug>.md decisions).",
+  "files": {
+    "D-00d37b5f7ce9-menu-positions-come-from-the-shipped-nav-tree.md": "# Menu positions come from the shipped nav tree\n\n**Date:** 2026-09-02\n**Decided by:** Operator\n\nMenu ordering is declared once in the shipped navigation tree rather than duplicated per page.\n",
+    "D-0253de06be8c-idle-compaction-is-off-on-managers-until-it-is-account-aware.md": "# Idle compaction stays off on managers until account-aware\n\n**Date:** 2026-10-14\n**Decided by:** Operator\n\nManager sessions skip idle compaction until compaction respects per-account routing limits.\n",
+    "D-04bc9d1fb98c-a-job-s-page-gets-stop-resume-and-close.md": "# A job's page gets stop, resume and close\n\n**Date:** 2026-10-21\n**Decided by:** Operator\n\nEvery job detail view exposes stop, resume and close actions backed by the same RPC contract.\n",
+    "D-062280cdf4d8-existing-installs-do-not-move.md": "# Existing installs keep their data directory\n\n**Date:** 2026-11-04\n**Decided by:** Operator\n\nUpgrades read existing state directories in place without migrating paths on boot.\n",
+    "D-1125-decisions-live-in-files.md": "# Decisions live in one file each\n\nDecided by the operator on 25 Nov 2026. Every decision is filed as its own markdown document under the division's decisions folder so links stay stable.\n",
+    "D-1125-job-origin-one-hop.md": "# Job origin stays one hop deep\n\nDecided by the operator on 25 Nov 2026. Job origin links point directly to the session that started the run rather than chaining ancestors.\n",
+    "D-1125-restart-safeguard-release.md": "# Who can release a worker paused by the restart-loop safeguard\n\nDecided by the operator on 25 Nov 2026. Only the operator or the division lead may release a worker paused by the restart-loop safeguard.\n"
+  }
+}
