@@ -109,6 +109,7 @@ import {
 import { isConfiguredProviderModelWindowUnknown } from "../../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../../custom-api-registry.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../defaults.js";
+import { createNativeExecRepoNudgeHook, isContextSearchReachable } from "../../exec-repo-nudge.js";
 import { isTimeoutError } from "../../failover-error.js";
 import { isAgentRunTimeoutUnbounded } from "../../lanes.js";
 import { resolveModelAuthMode } from "../../model-auth.js";
@@ -2788,11 +2789,25 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         sandboxed: Boolean(sandbox?.enabled),
       };
 
+      const contextSearchReachable = isContextSearchReachable(allowedToolNames, loadableToolNames);
+      const nativeExecRepoNudge = createNativeExecRepoNudgeHook({
+        agentId: sessionAgentId,
+        sessionKey: params.sessionKey,
+        sessionId: params.sessionId,
+        spawnedBy: params.spawnedBy ?? undefined,
+        sandboxed: Boolean(sandbox?.enabled),
+        contextSearchReachable,
+        engramPromptBuild: Boolean(engramPromptBuild),
+        getBranchEntries: () =>
+          typeof sessionManager?.getBranch === "function" ? sessionManager.getBranch() : undefined,
+      });
+
       const { customTools } = splitSdkTools({
         tools: effectiveTools,
         sandboxEnabled: !!sandbox?.enabled,
         maskScope: toolResultMaskScope,
         hookContext: turnHookContext,
+        onToolExecuted: nativeExecRepoNudge?.onToolExecuted,
       });
 
       // Add client tools (OpenResponses hosted tools) to customTools
@@ -2829,6 +2844,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             sandboxEnabled: !!sandbox?.enabled,
             maskScope: toolResultMaskScope,
             hookContext: turnHookContext,
+            onToolExecuted: nativeExecRepoNudge?.onToolExecuted,
           }).customTools;
         },
         allowedToolNames,
@@ -2883,6 +2899,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           sandboxEnabled: !!sandbox?.enabled,
           maskScope: toolResultMaskScope,
           hookContext: turnHookContext,
+          onToolExecuted: nativeExecRepoNudge?.onToolExecuted,
         }).customTools;
         const byName = new Map(resolved.map((tool) => [tool.name, tool]));
         // Plan order, so the array pi hands us is already the order the
