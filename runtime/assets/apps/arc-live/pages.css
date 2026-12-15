@@ -702,7 +702,7 @@
 .inb-entry-outcome.inb-out-band-withdrawn .inb-outcome-ic { color: hsl(var(--muted-foreground)); }
 
 .inb-entry-scroll { flex: 1 1 auto; min-height: 0; }
-.inb-entry-reading { max-width: 760px; margin: 0 auto; padding: 20px 20px 32px; }
+.inb-entry-reading { max-width: 760px; margin: 0 auto; padding: 20px 20px 32px; --uc-font: var(--font); --uc-display: var(--font); }
 .inb-entry-loading { max-width: 720px; margin: 24px auto; padding: 14px 16px; font-size: 13.5px; color: hsl(var(--muted-foreground)); }
 .inb-entry-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 720px; margin: 0 auto 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid hsl(var(--border)); background: hsl(var(--card)); font-size: 13px; color: hsl(var(--foreground)); }
 .inb-retry-btn { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid hsl(var(--border)); background: hsl(var(--background)); font-size: 12px; font-weight: 500; color: hsl(var(--foreground)); }
