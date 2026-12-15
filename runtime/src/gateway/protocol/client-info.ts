@@ -95,7 +95,7 @@ export type GatewayClientInfo = {
    *
    * A clean reinstall or a credential wipe gives a companion a fresh keypair,
    * so the same computer joins the paired list a second time and the operator
-   * is left comparing two rows called `host.example.com` (mai, 2026-09-11). This is
+   * is left comparing two rows called `WORKSTATION1` (observed 2026-09-11). This is
    * the one field that survives that, because it is a property of the hardware
    * rather than of the install.
    *

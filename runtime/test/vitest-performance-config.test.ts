@@ -1,6 +1,12 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadVitestExperimentalConfig, resolveVitestCompileCacheDir } from "../vitest.performance-config.ts";
+import {
+  loadVitestExperimentalConfig,
+  resolveVitestCompileCacheDir,
+  resolveVitestFsModuleCachePath,
+} from "../vitest.performance-config.ts";
 
 describe("loadVitestExperimentalConfig", () => {
   it("enables the filesystem module cache by default", () => {
@@ -44,6 +50,28 @@ describe("loadVitestExperimentalConfig", () => {
         printImportBreakdown: true,
       },
     });
+  });
+
+  it("keys fsModuleCachePath on pnpm-lock.yaml when repoRoot is provided", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vitest-fs-cache-key-"));
+    try {
+      const lockPath = path.join(dir, "pnpm-lock.yaml");
+      fs.writeFileSync(lockPath, "lockfileVersion: '9.0'\nimporters: {}\n", "utf8");
+      const first = loadVitestExperimentalConfig({}, dir);
+      expect(first.experimental?.fsModuleCache).toBe(true);
+      const expectedPrefix = path.join(dir, "node_modules", ".experimental-vitest-cache-");
+      expect(first.experimental?.fsModuleCachePath?.startsWith(expectedPrefix)).toBe(true);
+      expect(first.experimental?.fsModuleCachePath?.slice(expectedPrefix.length)).toMatch(/^[0-9a-f]{12}$/);
+
+      fs.writeFileSync(lockPath, "lockfileVersion: '9.0'\nimporters:\n  .: {}\n", "utf8");
+      const second = loadVitestExperimentalConfig({}, dir);
+      expect(second.experimental?.fsModuleCachePath).not.toBe(first.experimental?.fsModuleCachePath);
+
+      expect(loadVitestExperimentalConfig({ PLAYER_ONE_VITEST_FS_MODULE_CACHE: "0" }, dir)).toEqual({});
+      expect(resolveVitestFsModuleCachePath(path.join(dir, "missing"))).toBeUndefined();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

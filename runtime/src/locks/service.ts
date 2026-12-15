@@ -13,6 +13,7 @@
  */
 
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveMachineSeatLimitForResource } from "../machines/seat-limit.js";
 import { boardOf, mergeLockRows, type LockBoardEntry } from "./board.js";
 import { admits, breakRow, queuePosition, releaseRow, settleResource } from "./decide.js";
 import { lockServiceState as state } from "./service-state.js";
@@ -69,8 +70,9 @@ export async function claimLock(
     outcome: LockClaimOutcome;
     endedHeld: EndedHeldLockClaim[];
   }>(input.resource, (rows) => {
+    const resourceCeiling = resolveMachineSeatLimitForResource(input.resource);
     const mine = rows.find((row) => row.sessionKey === holder.sessionKey)?.id;
-    const settled = settleResource(rows, now, mine).map((row) =>
+    const settled = settleResource(rows, now, mine, resourceCeiling).map((row) =>
       row.id === mine && row.state === "ended" ? { ...row, notice: undefined } : row,
     );
     const endedHeld = expiredHeldClaims(settled);
@@ -107,7 +109,7 @@ export async function claimLock(
     }
     const holders = current.filter((row) => row.state === "held");
     const queueEmpty = !current.some((row) => row.state === "waiting");
-    const free = queueEmpty && admits(holders, input);
+    const free = queueEmpty && admits(holders, input, resourceCeiling);
     if (!free && !opts.queue) {
       return {
         write: { update: settled },
@@ -151,9 +153,10 @@ export async function releaseLock(sessionKey: string, resource: string): Promise
     outcome: LockReleaseOutcome;
     endedHeld: EndedHeldLockClaim[];
   }>(resource, (rows) => {
+    const resourceCeiling = resolveMachineSeatLimitForResource(resource);
     const own = rows.find((row) => row.sessionKey === sessionKey);
     if (!own) {
-      const settled = settleResource(rows, now);
+      const settled = settleResource(rows, now, undefined, resourceCeiling);
       return {
         write: { update: settled },
         result: {
@@ -164,7 +167,7 @@ export async function releaseLock(sessionKey: string, resource: string): Promise
     }
     const released = releaseRow(own, now);
     const rest = rows.filter((row) => row.id !== own.id);
-    const settled = settleResource(rest, now);
+    const settled = settleResource(rest, now, undefined, resourceCeiling);
     const endedHeld = [
       ...(own.state === "held" ? [{ id: own.id, sessionKey: own.sessionKey }] : []),
       ...expiredHeldClaims(settled),
@@ -261,16 +264,17 @@ async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow[
       }>(resource, (rows) => {
         // Read again under the change: a wait granted since the read is held
         // now, and stays when only waits are being left.
+        const resourceCeiling = resolveMachineSeatLimitForResource(resource);
         const own = rows.find((row) => row.sessionKey === sessionKey && states.has(row.state));
         if (!own) {
-          const settled = settleResource(rows, now);
+          const settled = settleResource(rows, now, undefined, resourceCeiling);
           return {
             write: { update: settled },
             result: { endedIt: false, endedHeldForResource: expiredHeldClaims(settled) },
           };
         }
         const rest = rows.filter((row) => row.id !== own.id);
-        const settled = settleResource(rest, now);
+        const settled = settleResource(rest, now, undefined, resourceCeiling);
         return {
           write: { update: [releaseRow(own, now), ...settled] },
           result: {
@@ -312,12 +316,13 @@ export async function breakLock(params: {
     outcome: LockBreakOutcome;
     endedHeld: EndedHeldLockClaim[];
   }>(params.resource, (rows) => {
+    const resourceCeiling = resolveMachineSeatLimitForResource(params.resource);
     const targets = rows.filter(
       (row) => row.state === "held" && (params.claimId === undefined || row.id === params.claimId),
     );
     const broken = targets.map((row) => breakRow(row, now, params.reason));
     const rest = rows.filter((row) => !targets.includes(row));
-    const settled = settleResource(rest, now);
+    const settled = settleResource(rest, now, undefined, resourceCeiling);
     return {
       write: { update: [...broken, ...settled] },
       result: {
@@ -338,6 +343,27 @@ export async function breakLock(params: {
   }
   await afterLockChange(endedHeld);
   return outcome;
+}
+
+/**
+ * Re-settle one lock resource now (for example after a machine's optional seat
+ * ceiling is raised or cleared so queued waiters can be promoted immediately).
+ */
+export async function settleLockResource(resource: string): Promise<number> {
+  const now = state.deps.now();
+  const { changed, endedHeld } = await changeResource<{
+    changed: number;
+    endedHeld: EndedHeldLockClaim[];
+  }>(resource, (rows) => {
+    const resourceCeiling = resolveMachineSeatLimitForResource(resource);
+    const settled = settleResource(rows, now, undefined, resourceCeiling);
+    return {
+      write: { update: settled },
+      result: { changed: settled.length, endedHeld: expiredHeldClaims(settled) },
+    };
+  });
+  await afterLockChange(endedHeld);
+  return changed;
 }
 
 /** Who holds and who waits, for one resource or the whole pool. Time-outs already due are settled first. */

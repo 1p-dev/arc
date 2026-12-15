@@ -89,6 +89,9 @@ export function buildFullSessionRow(params: {
     ? resolveTranscriptPath({ key, sessionId, sessionFile, storePath: params.storePath })
     : undefined;
 
+  const requestedModel =
+    typeof entry.requestedModel === "string" && entry.requestedModel.trim() ? entry.requestedModel.trim() : undefined;
+
   return {
     key: params.displayKey,
     kind,
@@ -109,6 +112,7 @@ export function buildFullSessionRow(params: {
     updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : undefined,
     sessionId,
     model: typeof entry.model === "string" ? entry.model : undefined,
+    ...(requestedModel ? { requestedModel } : {}),
     contextTokens: typeof entry.contextTokens === "number" ? entry.contextTokens : undefined,
     totalTokens: typeof entry.totalTokens === "number" ? entry.totalTokens : undefined,
     estimatedCostUsd: typeof entry.estimatedCostUsd === "number" ? entry.estimatedCostUsd : undefined,

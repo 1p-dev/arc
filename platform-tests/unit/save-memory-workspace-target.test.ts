@@ -136,7 +136,7 @@ describe("save_memory guarded Workspace targets", () => {
     }
   });
 
-  it("returns an exact UUID and basePath which can write inside a nested Memory root", async () => {
+  it("returns a UUID-free memorySpace target which can write inside a nested Memory root (and keeps legacy workspaceId compatible)", async () => {
     const container = join(directory, "memory-systems");
     const systemRoot = join(container, "memories", "research");
     const workspace = await workspaceCreate({
@@ -157,10 +157,10 @@ describe("save_memory guarded Workspace targets", () => {
     expect(guide).toEqual(expect.any(String));
     const target = firstJsonBlock(guide as string);
     expect(target).toEqual({
-      workspaceId: workspace.id,
-      basePath: "memories/research",
+      memorySpace: "research",
       path: "memory/inbox/YYYY-MM-DD-short-slug.md",
     });
+    expect(guide).not.toContain(workspace.id);
     expect(guide).toContain("## READ.md (when this Space applies)");
     expect(guide).toContain("Remember durable research knowledge here");
     expect(guide).toContain("## WRITE.md (where and how to write)");
@@ -175,7 +175,19 @@ describe("save_memory guarded Workspace targets", () => {
       content: "# Target check\n",
     });
     expect(JSON.parse(write.content[0]!.text)).toMatchObject({
+      workspaceId: workspace.id,
       message: "File written: memory/inbox/2026-07-16-target-check.md",
+    });
+
+    const legacyWrite = await createWorkspaceWriteFileTool(context).execute("legacy-write", {
+      workspaceId: workspace.id,
+      basePath: "memories/research",
+      path: "memory/inbox/2026-07-16-legacy-check.md",
+      content: "# Legacy check\n",
+    });
+    expect(JSON.parse(legacyWrite.content[0]!.text)).toMatchObject({
+      workspaceId: workspace.id,
+      message: "File written: memory/inbox/2026-07-16-legacy-check.md",
     });
   });
 
@@ -380,17 +392,18 @@ describe("save_memory guarded Workspace targets", () => {
     expect(output.match(/^- \*\*instance\*\*: /gm)).toHaveLength(1);
     expect(output).toContain("1. `dedicated` (system: instance)");
     expect(output).toContain("2. `nested` (system: instance)");
-    expect(output).toContain(
-      `workspace_write_file({"workspaceId":"${nestedWorkspace.id}","basePath":"memories/nested"`,
-    );
-    expect(output).toContain(`workspace_write_file({"workspaceId":"${dedicatedWorkspace.id}","path":`);
+    expect(output).toContain('workspace_write_file({"memorySpace":"nested","path":');
+    expect(output).toContain('workspace_write_file({"memorySpace":"dedicated","path":');
+    expect(output).not.toContain(nestedWorkspace.id);
+    expect(output).not.toContain(dedicatedWorkspace.id);
 
     const nested = (await tool.execute("guide", { target_slug: "nested" })) as string;
-    expect(nested).toContain(`"workspaceId": "${nestedWorkspace.id}"`);
-    expect(nested).toContain('"basePath": "memories/nested"');
+    expect(nested).toContain('"memorySpace": "nested"');
+    expect(nested).not.toContain(nestedWorkspace.id);
     const dedicated = (await tool.execute("guide", { target_slug: "dedicated" })) as string;
-    expect(dedicated).toContain(`"workspaceId": "${dedicatedWorkspace.id}"`);
-    expect(dedicated).toContain("This Memory root is the Workspace root, so omit `basePath`.");
+    expect(dedicated).toContain('"memorySpace": "dedicated"');
+    expect(dedicated).not.toContain(dedicatedWorkspace.id);
+    expect(dedicated).toContain("Use this `memorySpace` slug (no `workspaceId` or `basePath` needed).");
   });
 
   it("labels and prioritises a writable current-project Memory Space", async () => {

@@ -57,7 +57,7 @@ export default function Link({ href, label, icon, openLink, accessibility, weigh
     >
       {Glyph ? <Glyph className="uc-icon" aria-hidden="true" strokeWidth={2} /> : WorkspaceGlyph ? <WorkspaceGlyph className="uc-icon" aria-hidden="true" strokeWidth={2} /> : null}
       {text}
-      {!Glyph && address.startsWith("https:") ? <ExternalLink className="uc-icon" aria-hidden="true" strokeWidth={2} /> : null}
+      {!Glyph && address.toLowerCase().startsWith("https://") ? <ExternalLink className="uc-icon" aria-hidden="true" strokeWidth={2} /> : null}
     </a>
   );
 }

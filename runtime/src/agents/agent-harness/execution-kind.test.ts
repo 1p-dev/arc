@@ -85,7 +85,7 @@ describe("the roster's harness block on its own sign-in", () => {
   it("says an agent on its own sign-in takes no routing profile, fitting the agents.list schema, and no other does", async () => {
     const { Value } = await import("@sinclair/typebox/value");
     const { AgentsListResultSchema } = await import("../../gateway/protocol/schema/agents-models-skills.js");
-    const agy = rosterHarnessOf({ ...defaultAgentHarnessRow("agy-pc", "antigravity"), machine: "host.example.com" });
+    const agy = rosterHarnessOf({ ...defaultAgentHarnessRow("agy-pc", "antigravity"), machine: "workstation1" });
 
     expect(agy).toMatchObject({ id: "antigravity", ownSignIn: true });
     const listed = {

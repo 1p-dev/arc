@@ -9,6 +9,7 @@
  */
 
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
+import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessTurnUsage } from "../../sessions/harness-turn-usage.js";
 import type { AcpRuntimeEvent, AcpSteerOutcome } from "../runtime/types.js";
@@ -39,6 +40,25 @@ function addTurnUsage(a: HarnessTurnUsage | undefined, b: HarnessTurnUsage | und
     cacheWrite: a.cacheWrite + b.cacheWrite,
     costUsd: a.costUsd + b.costUsd,
   };
+}
+
+/**
+ * Pure. When a harness definition declares `acp.terminalErrorChunks` (such as Antigravity CLI, which surfaces upstream
+ * 4xx/5xx errors as an `agent_message_chunk` followed by `stopReason: "end_turn"`, T-1213), returns the trimmed error
+ * text if the turn's final text chunk matches one of the adapter's declared patterns; otherwise undefined.
+ */
+export function matchTerminalErrorChunk(
+  lastTextChunk: string | undefined,
+  config: HarnessDefinition["acp"]["terminalErrorChunks"],
+): string | undefined {
+  if (!config?.patterns.length || !lastTextChunk) {
+    return undefined;
+  }
+  const trimmed = lastTextChunk.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  return config.patterns.some((pattern) => pattern.test(trimmed)) ? trimmed : undefined;
 }
 
 /**
@@ -107,6 +127,7 @@ export async function* runHarnessTurn(params: {
   let activePromptId = 1;
   let nextPromptId = 2;
   let accumulatedUsage: HarnessTurnUsage | undefined;
+  let lastTextChunk: string | undefined;
   let handoff:
     | {
         fromId: number;
@@ -127,6 +148,13 @@ export async function* runHarnessTurn(params: {
 
   const finishWithAnswer = (answer: PromptAnswer | undefined) => {
     const stopReason = typeof answer?.stopReason === "string" ? answer.stopReason : undefined;
+    if (!stopped && stopReason !== "cancelled") {
+      const terminalError = matchTerminalErrorChunk(lastTextChunk, definition.acp.terminalErrorChunks);
+      if (terminalError) {
+        finishWithError(new Error(terminalError));
+        return;
+      }
+    }
     // Only a harness Arc's endpoint never sees reports its own usage here: every other is read from the endpoint's
     // call log, and its adapter's report covers different things for each (`commands/acp-turn-endpoint-usage.ts`).
     const usage = addTurnUsage(accumulatedUsage, harnessSignIn(definition.id)?.turnUsage(answer?.usage));
@@ -188,6 +216,7 @@ export async function* runHarnessTurn(params: {
         if (handoff && handoff.fromId === promptId) {
           accumulatedUsage = addTurnUsage(accumulatedUsage, harnessSignIn(definition.id)?.turnUsage(answer?.usage));
           activePromptId = handoff.toId;
+          lastTextChunk = undefined;
           resolveHandoff("injected");
           return;
         }
@@ -271,6 +300,11 @@ export async function* runHarnessTurn(params: {
     update: (update) => {
       const event = harnessUpdateEvent(update, definition.acp);
       if (event) {
+        if (event.type === "text_delta" && event.text.trim()) {
+          lastTextChunk = event.text;
+        } else if (event.type === "tool_call") {
+          lastTextChunk = undefined;
+        }
         events.push(event);
       }
       // A limit the harness reported (`acp.notices`), written by the turn as Arc's own typed entry.

@@ -245,7 +245,7 @@ describe("oc_vault access_request for a flow's webhook", () => {
   });
 
   it("in a project chat, asks for the webhook of a flow in the project's workspace, where the agent's flows land", async () => {
-    // host.example.com, 20 Nov: main built gh-pr-events in the Testing project's workspace,
+    // instance.example.com, 20 Nov: main built gh-pr-events in the Testing project's workspace,
     // and its ask was refused because main's own workspace is another one.
     chat.projectWorkspaceId = workspaceId;
     chat.jailed = { main: false };

@@ -14,7 +14,7 @@ import { createAgentsListTool } from "./agents-list-tool.js";
  * The registry restated the predicate as `!!entry.sandbox` (issue #649), which
  * is the presence of the key rather than its value, so an opted-out agent was
  * reported as sandboxed AND as not dispatchable -- and every coordinator
- * reading the roster was told it could not take delegated work. host.example.com's `main`
+ * reading the roster was told it could not take delegated work. server1's `main`
  * carried exactly that block (commit 4bc76147c, 2026-04-18).
  *
  * This is the WIRING pin the existing suites lack. `agents-list-tool.test.ts`

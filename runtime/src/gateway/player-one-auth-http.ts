@@ -16,6 +16,7 @@ import {
   type DeviceCodePlatform,
 } from "../infra/device-code.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
+import { isSidekickExtensionOrigin } from "../infra/sidekick-extension-ids.js";
 import { logInfo, logWarn } from "../logger.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { getGatewayWarmupState, repairGatewayReadinessFiles } from "../platform/gateway-warmup.js";
@@ -516,7 +517,8 @@ const PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]+$/;
  * something the browser hands an extension. The host is
  * `DEVICE_CODE_EXTENSION_REDIRECT_HOST`, beside the code's grant in
  * `infra/device-code.ts`; this is Chromium's extension id alphabet, exactly 32
- * characters of `a` to `p`.
+ * characters of `a` to `p`, restricted to the known Sidekick extension origins
+ * in `infra/sidekick-extension-ids.ts`.
  */
 export const DEVICE_CODE_EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 
@@ -560,7 +562,11 @@ function isExtensionRedirectUri(value: unknown): value is string {
     return false;
   }
   const [id, ...domain] = url.hostname.split(".");
-  return domain.join(".") === DEVICE_CODE_EXTENSION_REDIRECT_HOST && DEVICE_CODE_EXTENSION_ID_PATTERN.test(id);
+  return (
+    domain.join(".") === DEVICE_CODE_EXTENSION_REDIRECT_HOST &&
+    DEVICE_CODE_EXTENSION_ID_PATTERN.test(id) &&
+    isSidekickExtensionOrigin(`chrome-extension://${id}`)
+  );
 }
 
 /** Either destination, and nothing else; the two above say why each is safe. */

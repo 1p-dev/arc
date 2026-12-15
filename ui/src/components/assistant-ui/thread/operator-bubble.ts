@@ -15,7 +15,6 @@ import { parseJobCancelledMarker } from "@/components/chat/JobCancelledCard";
 import { parseJobNeedsInputMarker } from "@/components/chat/JobNeedsInputCard";
 import { parseTaskEventMarker } from "@/components/chat/TaskEventCard";
 import { parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
-import { parseUserPromptResponse } from "@/components/chat/UserPromptResponseCard";
 import { parseWebPageReplyMarker } from "@/components/chat/WebPageReplyCard";
 import { parseWorkerRuntimeNotice } from "@/components/chat/WorkerRuntimeNoticeCard";
 import { parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
@@ -52,7 +51,6 @@ export function drawsOperatorBubble(row: UserRow): boolean {
   const marker = [
     isCompactionRequestText,
     (words: string) => cardAnswerEntry(words, custom),
-    parseUserPromptResponse,
     parseWorkerTaskInitMarker,
     parseWorkerRuntimeNotice,
     isModelCommandEcho,

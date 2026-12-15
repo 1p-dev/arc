@@ -20,6 +20,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -28,7 +29,7 @@ const { chromium } = require("playwright-core");
 const base = process.argv[2] ?? "http://127.0.0.1:3311";
 const out = path.resolve(process.argv[3] ?? ".local/cards-shots/viewer-min/after");
 const only = (process.argv[4] ?? "product,wide,contain,pair,large").split(",");
-const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const chrome = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 const PICTURES = path.resolve(out, "../pictures");
 mkdirSync(out, { recursive: true });
 mkdirSync(PICTURES, { recursive: true });

@@ -57,6 +57,7 @@ vi.mock("@/lib/platform-sign-in", async (importOriginal) => ({
 }));
 
 import ConnectDevice from "@/pages/ConnectDevice";
+import { SIDEKICK_EXTENSION_ORIGINS } from "@/lib/sidekick-frame";
 import {
   buildDeviceRedirect,
   parseDeviceConnectQuery,
@@ -71,7 +72,8 @@ import {
 const STATE = "state-nonce-value-from-sidekick";
 const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 const REDIRECT = "http://127.0.0.1:53125/callback";
-const EXTENSION_ID = "nkjfmhcjdnbakpgkhlmldcgkhbanjfpo";
+const EXTENSION_ID = SIDEKICK_EXTENSION_ORIGINS[0].replace("chrome-extension://", "");
+const UNKNOWN_EXTENSION_ID = "nkjfmhcjdnbakpgkhlmldcgkhbanjfpo";
 const EXTENSION_REDIRECT = `https://${EXTENSION_ID}.chromiumapp.org/`;
 
 function connectQuery(overrides: Record<string, string> = {}): string {
@@ -161,8 +163,12 @@ describe("the redirect guard", () => {
       "https://chromiumapp.org/",
       `https://${EXTENSION_ID}.chromiumapp.org.evil.test/`,
       `https://user:secret@${EXTENSION_ID}.chromiumapp.org/`,
+      // Syntactically valid Chromium ids that are not known Sidekick extensions.
+      `https://${UNKNOWN_EXTENSION_ID}.chromiumapp.org/`,
+      `https://${"a".repeat(32)}.chromiumapp.org/`,
     ]) {
       expect(parseDeviceRedirect(refused), refused).toBeNull();
+      expect(buildDeviceRedirect(refused, { code: "abc", state: STATE }), refused).toBeNull();
     }
   });
 
@@ -385,6 +391,14 @@ describe("the consent page", () => {
 
   it("refuses an extension request whose address is a look-alike host", () => {
     renderPage(extensionQuery({ redirect_uri: `https://${EXTENSION_ID}.chromiumapp.org.evil.test/` }));
+
+    expect(screen.getByRole("heading", { name: /not valid/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it("refuses an extension request whose id is not a known Sidekick extension", () => {
+    renderPage(extensionQuery({ redirect_uri: `https://${UNKNOWN_EXTENSION_ID}.chromiumapp.org/` }));
 
     expect(screen.getByRole("heading", { name: /not valid/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();

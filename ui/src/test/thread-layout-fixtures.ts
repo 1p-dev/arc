@@ -65,13 +65,38 @@ export const noReply = (id: string): LayoutRow => ({ id, role: "assistant", cont
  * A system entry of this type the converter folded onto the row, drawn after it as the converter carries it
  * (`custom.system`). `team-chat-guidance`, the line a team chat writes to the agent, is one the chat draws nothing for.
  */
-export const withSystemEntry = (row: LayoutRow, type: string, at: "after" | "before" = "after"): LayoutRow => ({
+export const withSystemEntry = (
+  row: LayoutRow,
+  type: string,
+  at: "after" | "before" = "after",
+  data?: Record<string, unknown>,
+  createdAt?: LayoutRow["createdAt"],
+): LayoutRow => ({
   ...row,
   metadata: {
     ...row.metadata,
-    custom: { ...row.metadata?.custom, [at === "after" ? "timelineAfter" : "timelineBefore"]: [{ id: `s-${row.id}`, content: "", custom: { system: { type, severity: "info" } } }] },
+    custom: {
+      ...row.metadata?.custom,
+      [at === "after" ? "timelineAfter" : "timelineBefore"]: [
+        {
+          id: `s-${row.id}`,
+          content: "",
+          ...(createdAt != null ? { createdAt } : {}),
+          custom: { system: { type, severity: "info", ...(data ? { data } : {}) } },
+        },
+      ],
+    },
   },
 });
+export const withAgentTimer = (
+  row: LayoutRow,
+  uiMessage = "Coder check: repo search and seats",
+  setBy?: "agent",
+  createdAt?: LayoutRow["createdAt"],
+): LayoutRow =>
+  withSystemEntry(row, "timer-callback", "after", { uiMessage, ...(setBy ? { setBy } : {}) }, createdAt);
+export const withPersonTimer = (row: LayoutRow, uiMessage = "Remind me at 17:00", createdAt?: LayoutRow["createdAt"]): LayoutRow =>
+  withSystemEntry(row, "timer-callback", "after", { uiMessage, setBy: "person" }, createdAt);
 export const withNotice = (row: LayoutRow): LayoutRow => ({
   ...row,
   metadata: { ...row.metadata, custom: { ...row.metadata?.custom, timelineAfter: [{ id: `n-${row.id}`, content: "Cache test: timer wake" }] } },

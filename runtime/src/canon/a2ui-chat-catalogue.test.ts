@@ -1005,11 +1005,18 @@ describe("rule: links and media only on allowed protocols", () => {
     expect(isAllowedLinkHref("workspace:///etc/passwd")).toBe(false);
     expect(isAllowedLinkHref("workspace://ws-1/has space.md")).toBe(false);
     expect(isAllowedLinkHref("//evil.example")).toBe(false);
+    expect(isAllowedLinkHref("https:evil.example")).toBe(false);
+    expect(isAllowedLinkHref("https:../../settings")).toBe(false);
+    expect(isAllowedLinkHref("https:/settings")).toBe(false);
+    expect(isAllowedLinkHref("https:\\\\evil.example")).toBe(false);
+    expect(isAllowedLinkHref("HTTPS:evil.example")).toBe(false);
     expect(isAllowedLinkHref("/javascript:1")).toBe(false);
     expect(isAllowedLinkHref("chat/agent")).toBe(false);
     expect(isAllowedLinkHref("javascript:1")).toBe(false);
     expect(isAllowedLinkHref(undefined)).toBe(false);
     expect(isAllowedMediaUrl("https://x/a.jpg")).toBe(true);
+    expect(isAllowedMediaUrl("https:x/a.jpg")).toBe(false);
+    expect(isAllowedMediaUrl("https:/x/a.jpg")).toBe(false);
     expect(isAllowedMediaUrl("https://x/a.svg")).toBe(false);
     expect(isAllowedMediaUrl("mailto:a@b")).toBe(false);
   });

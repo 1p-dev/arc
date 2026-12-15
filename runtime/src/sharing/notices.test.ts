@@ -152,10 +152,10 @@ describe("a notice before the share's name is known (the second live journey, O2
       shareId,
       shareName: "",
       by: "operator",
-      detail: 'waiting for "host.example.com"',
+      detail: 'waiting for "instance.example.com"',
     });
     expect(text).toBe(
-      `Asked to join a share; waiting for the owner: share (id ${shareId}); waiting for "host.example.com"; by operator.`,
+      `Asked to join a share; waiting for the owner: share (id ${shareId}); waiting for "instance.example.com"; by operator.`,
     );
   });
 

@@ -15,7 +15,7 @@
  *     converted for a workspace alone: the junk step would take its own
  *     backups).
  *
- * A fresh volume has none of these. Bare metal (mai, host.example.com) never gets here:
+ * A fresh volume has none of these. Bare-metal hosts never gets here:
  * its state dir IS its config home, which this refuses outright, and the host
  * step already left `1p.json`, `1p.db` and only symlinks under the old names.
  */

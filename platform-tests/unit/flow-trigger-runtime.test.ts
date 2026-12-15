@@ -971,7 +971,7 @@ describe("flow trigger runtime", () => {
           nodePath.join(
             import.meta.dirname,
             "../..",
-            "flowdown/runtime/js/lib/examples/approval-request/manifest.json",
+            "runtime/assets/flowdown/runtime/js/lib/examples/approval-request/manifest.json",
           ),
           "utf8",
         ),

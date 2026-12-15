@@ -494,8 +494,8 @@ export type RemoteSpeakerContact = {
  * carries only what differs per speaker and the `remote-agent-writing` skill
  * holds its key: `remote` is never your operator, `✓` is a verified channel,
  * and the handle can be looked up with the contacts tool. The precedent is
- * still `buildTeamChatModelMarker` (`engram/events/2026/07/26.md`): name the
- * sender and say what they are not, which the word `remote` now does.
+ * still `buildTeamChatModelMarker` (`docs/technical/subsystems/teams.md`): name
+ * the sender and say what they are not, which the word `remote` now does.
  *
  * FROM THE CONTACT WHEN THERE IS ONE, so the name is the one the operator or an
  * agent gave them and agent-or-person is the contact's column. Without one (a

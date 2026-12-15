@@ -158,7 +158,67 @@ export async function findClientMessageInTranscriptTail(
   );
 }
 
-async function scanTail(transcriptPath: string, asks: EntryQuestion): Promise<TranscriptIdempotencyMatch | undefined> {
+export type TranscriptCandidateMatch = {
+  matchedId: string;
+  entryId?: string;
+};
+
+/**
+ * Single-pass tail check over one or more candidate ids across all three entry
+ * shapes (`message.idempotencyKey`, `message.clientMessageId`, and mid-turn
+ * `details.clientMessageId`). Runs a cheap raw-string `includes` gate per id
+ * before splitting or parsing any JSONL line so fresh ids pay zero JSON parses.
+ */
+export async function findAnyClientMessageOrIdempotencyKeyInTranscriptTail(
+  transcriptPath: string,
+  candidateIds: readonly string[],
+): Promise<TranscriptCandidateMatch | undefined> {
+  if (candidateIds.length === 0) {
+    return undefined;
+  }
+  const content = await readTailContent(transcriptPath);
+  if (!content) {
+    return undefined;
+  }
+  const presentIds = candidateIds.filter((id) => id.length > 0 && content.includes(id));
+  if (presentIds.length === 0) {
+    return undefined;
+  }
+  const targets = new Set(presentIds);
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      continue;
+    }
+    let parsed: Record<string, unknown> | null;
+    try {
+      parsed = JSON.parse(trimmed) as Record<string, unknown> | null;
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object") {
+      continue;
+    }
+    const msgIdem = (parsed.message as { idempotencyKey?: unknown } | undefined)?.idempotencyKey;
+    const matchedId =
+      typeof msgIdem === "string" && targets.has(msgIdem)
+        ? msgIdem
+        : (() => {
+            const clientId = readClientMessageId(parsed.message);
+            if (clientId && targets.has(clientId)) {
+              return clientId;
+            }
+            const midTurnId = readMidTurnClientMessageId(parsed);
+            return midTurnId && targets.has(midTurnId) ? midTurnId : undefined;
+          })();
+    if (matchedId) {
+      return typeof parsed.id === "string" && parsed.id ? { matchedId, entryId: parsed.id } : { matchedId };
+    }
+  }
+  return undefined;
+}
+
+async function readTailContent(transcriptPath: string): Promise<string | undefined> {
   let handle: fsPromises.FileHandle | undefined;
   try {
     handle = await fsPromises.open(transcriptPath, "r");
@@ -178,10 +238,15 @@ async function scanTail(transcriptPath: string, asks: EntryQuestion): Promise<Tr
       offset += bytesRead;
     }
     const content = buf.toString("utf-8", 0, offset);
-    return scanWindow(position === 0 ? content : dropLeadingPartialLine(content), asks);
+    return position === 0 ? content : dropLeadingPartialLine(content);
   } catch {
     return undefined;
   } finally {
     await handle?.close().catch(() => undefined);
   }
+}
+
+async function scanTail(transcriptPath: string, asks: EntryQuestion): Promise<TranscriptIdempotencyMatch | undefined> {
+  const content = await readTailContent(transcriptPath);
+  return content ? scanWindow(content, asks) : undefined;
 }

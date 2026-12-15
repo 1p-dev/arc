@@ -9,8 +9,7 @@
  * relative `imageUrl` served by the /__avatar-pool__/<slug> runtime route --
  * embed it in chat markdown (`![name](imageUrl)`) to show previews. Image
  * BYTES are never inlined in the response (no base64/data URLs): a handful of
- * previews would otherwise flood the model context -- see
- * engram/concepts/problems/agent-avatar-inline-bloat.md.
+ * previews would otherwise flood the model context.
  *
  * Duplicate-face guards, in two layers:
  *   - build time: the index generator (scripts/build-avatar-pool-index.mjs)

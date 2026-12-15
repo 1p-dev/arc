@@ -1585,8 +1585,7 @@ export async function callAgent(
   // Optional: auto-prepend skill bodies. The artifact passes config.skills
   // through as options.skills; we resolve to text and inline. This replaces
   // the older "tell the LLM to call skills_load" pattern that leaked
-  // <skills_load> tags into agent responses (see flowdown-compiler-credentials
-  // § 6 and engram/inbox/2026-05-18-skills-as-runtime-injection.md).
+  // <skills_load> tags into agent responses (see `runtime/skills-injection.ts`).
   const skillNames = Array.isArray(params.skills) ? parseSkillNames(params.skills) : [];
   const resolvedSkills = skillNames.length > 0 ? await resolveSkillsForRun(run, skillNames) : [];
   const prompt =

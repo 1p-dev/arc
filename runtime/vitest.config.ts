@@ -202,6 +202,6 @@ export default defineConfig({
         "src/infra/tailscale.ts",
       ],
     },
-    ...loadVitestExperimentalConfig(),
+    ...loadVitestExperimentalConfig(process.env, repoRoot),
   },
 });

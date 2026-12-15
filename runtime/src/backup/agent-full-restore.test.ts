@@ -1510,7 +1510,7 @@ describe("agent full restore on a fresh Arc (step 6)", () => {
   it("decides full-restore provider-key card wording from actual restored credentials (not includesSecrets alone)", async () => {
     const askingKey = "agent:main:webchat:provider-keys-card";
     await seedAskingChat(askingKey, "Move chat");
-    const authArchivePath = "instance/files/home/agents/default/agent/auth-profiles.json";
+    const authArchivePath = "instance/files/home/agents/default/agent/auth-profiles.json"; // identity-scan-ok: backup archive root path, not a Linux user home
     const vaultArchivePath = INSTANCE_ARCHIVE_PATHS.vault;
 
     const stageWithAuth = async (params: {

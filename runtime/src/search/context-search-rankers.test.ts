@@ -247,15 +247,15 @@ describe("the per-kind directions", () => {
   });
 
   it("says a passing mention of the subject does not make a knowledge kind needed, to both rankers", () => {
-    // The chat that prompted it: "tell me about generation one" showed
-    // fold.md at 0.84, whose only mention is the domain host.example.com.
+    // The chat that prompted it: "tell me about example org" showed
+    // fold.md at 0.84, whose only mention is the domain fold.example.com.
     const passing =
       "it only mentions the subject in passing, for example in a URL, a domain name, a file path or a code identifier";
-    const brief = "The operator asked about the company Generation One: what it is and what it does.";
+    const brief = "The operator asked about the company Example Org: what it is and what it does.";
     const fold = candidate(
       "file",
       "/ws/docs/fold.md:1-40",
-      "docs/fold.md:1-40: Fold runs at https://host.example.com for search.",
+      "docs/fold.md:1-40: Fold runs at https://fold.example.com for search.",
     );
     const question = buildJudgeRequest(brief, assignCandidateKeys([fold])).questions.c01;
     expect((question.criteria as { false: string }).false).toContain(passing);

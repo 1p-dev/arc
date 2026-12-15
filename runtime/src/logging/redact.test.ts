@@ -43,6 +43,16 @@ describe("redactSensitiveText", () => {
     expect(output).toBe('{"token":"abcdef…ghij"}');
   });
 
+  it("masks escaped stringified JSON fields", () => {
+    const val = ["abcdef", "1234567890", "ghij"].join("");
+    const input = JSON.stringify({ payload: JSON.stringify({ token: val }) });
+    const output = redactSensitiveText(input, {
+      mode: "tools",
+      patterns: defaults,
+    });
+    expect(output).toBe('{"payload":"{\\"token\\":\\"abcdef…ghij\\"}"}');
+  });
+
   it("masks bearer tokens", () => {
     const input = "Authorization: Bearer abcdef1234567890ghij";
     const output = redactSensitiveText(input, {

@@ -10,6 +10,7 @@
  */
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -17,7 +18,7 @@ const { chromium } = require("playwright-core");
 
 const base = process.argv[2] ?? "http://127.0.0.1:3271";
 const out = process.argv[3] ?? ".local/cards-shots/components-a";
-const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const chrome = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({

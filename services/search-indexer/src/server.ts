@@ -295,6 +295,22 @@ export function buildMembershipFilter(membership: SearchMembership | undefined):
   return { sql: branches.join(" OR "), params };
 }
 
+/**
+ * Workspace-only scope for searches without project membership: leaves non-workspace
+ * document types untouched while restricting `workspace_file` rows to the authorised
+ * workspace ids. An empty array excludes every `workspace_file` row.
+ */
+export function buildWorkspaceScopeFilter(workspaceIds: string[] | undefined): ParsedFilter {
+  if (workspaceIds === undefined) return { sql: "", params: [] };
+  if (workspaceIds.length === 0) {
+    return { sql: "d.type != 'workspace_file'", params: [] };
+  }
+  return {
+    sql: "d.type != 'workspace_file' OR d.workspace_id IN (SELECT value FROM json_each(?))",
+    params: [JSON.stringify(workspaceIds)],
+  };
+}
+
 /** Parse Meilisearch-style sort strings (e.g. "updated_at_ts:desc") into SQL ORDER BY. */
 function parseSortClauses(sort: string[]): string {
   return sort.map((s) => {
@@ -1320,6 +1336,10 @@ export function createServer(params: {
       const membership = membershipRaw && typeof membershipRaw === "object"
         ? membershipRaw as SearchMembership
         : undefined;
+      const workspaceIdsRaw = req.method === "POST" ? body.workspaceIds : undefined;
+      const workspaceIds = Array.isArray(workspaceIdsRaw)
+        ? workspaceIdsRaw.filter((id): id is string => typeof id === "string")
+        : undefined;
 
       const start = performance.now();
       const hasQuery = query.trim().length > 0;
@@ -1341,16 +1361,17 @@ export function createServer(params: {
       const tokenCount = query.trim().split(/\s+/).filter(Boolean).length;
       const userFilter = parseMeiliFilter(remainingFilters.length > 0 ? remainingFilters : undefined);
       const membershipFilter = buildMembershipFilter(membership);
+      const workspaceScopeFilter = membership ? { sql: "", params: [] } : buildWorkspaceScopeFilter(workspaceIds);
       // ANDed with the caller's own filter, so ranking and limiting both run inside
       // the authorised set instead of over a global page trimmed afterwards.
-      const parsed: ParsedFilter = membershipFilter.sql
-        ? {
-          sql: userFilter.sql
-            ? `(${userFilter.sql}) AND (${membershipFilter.sql})`
-            : `(${membershipFilter.sql})`,
-          params: [...userFilter.params, ...membershipFilter.params],
-        }
-        : userFilter;
+      const combinedFilters = [userFilter, membershipFilter, workspaceScopeFilter].filter((f) => f.sql.length > 0);
+      const parsed: ParsedFilter =
+        combinedFilters.length === 0
+          ? { sql: "", params: [] }
+          : {
+              sql: combinedFilters.map((f) => `(${f.sql})`).join(" AND "),
+              params: combinedFilters.flatMap((f) => f.params),
+            };
       profile.buildMs = performance.now() - start;
 
       const SELECT_COLS = SEARCH_HIT_COLUMNS;
@@ -1383,7 +1404,7 @@ export function createServer(params: {
         FROM search_fts
         JOIN search_documents d ON d.rowid = search_fts.rowid
         WHERE search_fts MATCH ?`;
-        if (parsed.sql) { sql += ` AND ${parsed.sql}`; p.push(...parsed.params); }
+        if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
         sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY search_fts.rank";
         sql += " LIMIT ? OFFSET ?";
         p.push(fetchLimit, offset);
@@ -1409,7 +1430,7 @@ export function createServer(params: {
       } else {
         const p: unknown[] = [];
         let sql = `SELECT ${SELECT_COLS}, NULL AS score, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1`;
-        if (parsed.sql) { sql += ` AND ${parsed.sql}`; p.push(...parsed.params); }
+        if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
         sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY d.updated_at_ts DESC";
         sql += " LIMIT ? OFFSET ?";
         p.push(fetchLimit, offset);
