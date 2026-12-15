@@ -14,6 +14,9 @@ on:
         description: 'Image tag (e.g., v1.0.0 or v1.0.0-dev)'
         required: true
 
+permissions:
+  contents: read
+
 concurrency:
   group: voice-bot-build-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -28,6 +31,7 @@ jobs:
   # branch or tag, and requires main ancestry whenever publishing.
   release_on_main:
     name: verify release commit is on main
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     runs-on: ubuntu-24.04
     permissions:
       contents: read

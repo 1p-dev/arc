@@ -34,8 +34,15 @@ const WORKFLOWS = [resolve(process.cwd(), ".github/workflows"), resolve(process.
 const PINNED_HOSTED_UBUNTU = /^ubuntu-\d{2}\.\d{2}(-arm)?$/;
 const SAFE_TRIGGERS = new Set(["push", "workflow_dispatch", "workflow_call", "schedule", "pull_request"]);
 
-type Job = { "runs-on"?: unknown; uses?: string; if?: string; with?: Record<string, unknown> };
-type Workflow = { on?: unknown; jobs?: Record<string, Job> };
+type Job = {
+  "runs-on"?: unknown;
+  uses?: string;
+  if?: string;
+  needs?: string | string[];
+  permissions?: Record<string, string>;
+  with?: Record<string, unknown>;
+};
+type Workflow = { on?: unknown; permissions?: Record<string, string>; jobs?: Record<string, Job> };
 
 function triggers(workflow: Workflow): string[] {
   const on = workflow.on;
@@ -159,6 +166,40 @@ function injectionProblems(name: string, workflow: Workflow): string[] {
       if (step.run && /\$\{\{\s*(github\.event\.|inputs\.|github\.head_ref)/.test(step.run)) {
         problems.push(`${name}:${id}: step "${step.name ?? "(unnamed)"}" pastes an input into its script`);
       }
+    }
+  }
+  return problems;
+}
+
+const AUTOMATIC_TRIGGERS = new Set(["push", "pull_request", "schedule"]);
+
+/** Every workflow must declare read-only default permissions (`contents: read` only) at workflow level. */
+function defaultPermissionProblems(name: string, workflow: Workflow): string[] {
+  const perms = workflow.permissions;
+  if (!perms || typeof perms !== "object" || Array.isArray(perms)) {
+    return [`${name}: missing top-level permissions (must default to contents: read)`];
+  }
+  const entries = Object.entries(perms);
+  if (entries.length !== 1 || perms.contents !== "read") {
+    return [`${name}: top-level permissions ${JSON.stringify(perms)} must be strictly { contents: "read" }`];
+  }
+  return [];
+}
+
+/** Every workflow with an automatic trigger must gate its entry jobs on `!github.event.repository.private`. */
+function privateRepoDormancyProblems(name: string, workflow: Workflow): string[] {
+  if (!triggers(workflow).some((t) => AUTOMATIC_TRIGGERS.has(t))) {
+    return [];
+  }
+  const problems: string[] = [];
+  for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+    const hasNeeds = Array.isArray(job.needs) ? job.needs.length > 0 : Boolean(job.needs);
+    if (hasNeeds) {
+      continue;
+    }
+    const cond = typeof job.if === "string" ? bareExpression(job.if) : "";
+    if (!cond || !wholeExpression(cond) || !/!\s*github\.event\.repository\.private\b/.test(cond)) {
+      problems.push(`${name}:${id}: entry job must gate automatic runs on !github.event.repository.private`);
     }
   }
   return problems;
@@ -354,6 +395,45 @@ jobs:
     expect(injectionProblems("x.yml", workflow)).toEqual([
       'x.yml:build: step "Resolve" pastes an input into its script',
     ]);
+  });
+});
+
+describe("every workflow defaults to read-only permissions and stays dormant while private", () => {
+  it("declares top-level permissions: contents: read on every workflow", () => {
+    expect(workflowFiles().flatMap(([name, workflow]) => defaultPermissionProblems(name, workflow))).toEqual([]);
+  });
+
+  it("refuses missing or write top-level permissions", () => {
+    expect(defaultPermissionProblems("missing.yml", fixture("on: workflow_dispatch\njobs: {}"))).toEqual([
+      "missing.yml: missing top-level permissions (must default to contents: read)",
+    ]);
+    expect(
+      defaultPermissionProblems(
+        "write.yml",
+        fixture("on: workflow_dispatch\npermissions:\n  contents: read\n  packages: write\njobs: {}"),
+      ),
+    ).toEqual([
+      'write.yml: top-level permissions {"contents":"read","packages":"write"} must be strictly { contents: "read" }',
+    ]);
+  });
+
+  it("gates every automatic-trigger entry job with !github.event.repository.private", () => {
+    expect(workflowFiles().flatMap(([name, workflow]) => privateRepoDormancyProblems(name, workflow))).toEqual([]);
+  });
+
+  it("refuses ungated automatic entry jobs and allows workflow_call-only workflows", () => {
+    expect(
+      privateRepoDormancyProblems(
+        "ungated.yml",
+        fixture("on:\n  push:\n    tags: ['v*']\njobs:\n  gate:\n    runs-on: ubuntu-24.04\n"),
+      ),
+    ).toEqual(["ungated.yml:gate: entry job must gate automatic runs on !github.event.repository.private"]);
+    expect(
+      privateRepoDormancyProblems(
+        "reusable.yml",
+        fixture("on:\n  workflow_call:\njobs:\n  gate:\n    runs-on: ubuntu-24.04\n"),
+      ),
+    ).toEqual([]);
   });
 });
 
