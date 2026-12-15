@@ -356,7 +356,7 @@ export type OperatorRequest = {
   recipientDisplayName?: string;
   /** Normalized sender identity derived from `source` (N-13). */
   sender?: OperatorRequestSender;
-  /** Unified inbox optional entry fields (Step 1 / D-1214-unified-inbox-entry-fields). */
+  /** Optional unified inbox entry fields. */
   tagline?: string;
   body?: InboxEntryBody;
   priority?: InboxEntryPriority;

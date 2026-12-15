@@ -444,7 +444,7 @@ describe("unified inbox step 1: inform, close, pretend & bell/history views", ()
     expect(pretendAsk.ok).toBe(true);
     const requestId = String(pretendAsk.requestId);
 
-    // Default bell & RPC omit pretend rows (D-1127)
+    // Default bell & RPC omit pretend rows.
     const defaultBell = queryInboxView({ view: "bell" });
     expect(defaultBell.requests.some((r) => r.id === requestId)).toBe(false);
 

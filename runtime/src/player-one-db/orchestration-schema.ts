@@ -1930,7 +1930,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // the primary operator lookup succeeds on every legacy upgrade path.
   migrateAddColumnChecked(db, "operator_requests", "recipientContactId", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "recipientDisplayName", "TEXT");
-  // Unified inbox entry fields (T-1215 Step 1 / D-1214-unified-inbox-entry-fields):
+  // Unified inbox entry fields:
   // driven from the single canonical declaration in `channels/operator/entry-fields.ts`.
   for (const spec of INBOX_ENTRY_FIELD_SPECS) {
     migrateAddColumnChecked(db, "operator_requests", spec.column, spec.sqlType);

@@ -1,5 +1,5 @@
 /**
- * Canonical unified inbox entry fields (Step 1 / D-1214-unified-inbox-entry-fields).
+ * Canonical unified inbox entry fields.
  *
  * One place declares every optional unified-inbox field on `operator_requests`,
  * its SQLite column spec, its runtime type, its write-boundary validation, and
