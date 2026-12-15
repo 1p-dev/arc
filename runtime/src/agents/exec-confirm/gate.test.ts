@@ -258,6 +258,26 @@ describe.skipIf(process.platform === "win32")("the agent-confirm token", () => {
     expect(await confirmed.run.stillAsConfirmed()).toBe(false);
   });
 
+  it("answers held wrapper and here-string forms with confirm-required, never a flat refusal (T-1214-exec-guard-wrapper-gaps)", async () => {
+    for (const command of [
+      "docker exec c sh -c 'rm -rf build'",
+      "kubectl exec pod -- sh -c 'rm -rf build'",
+      "su -c 'rm -rf build'",
+      "runuser -u x -- sh -c 'rm -rf build'",
+      "flock /tmp/l -c 'rm -rf build'",
+      'bash <<<"rm -rf build"',
+    ]) {
+      const first = await gate(command);
+      expect(first.kind, command).toBe("required");
+      if (first.kind !== "required") {
+        continue;
+      }
+      const { token } = first.payload.confirm;
+      const second = await gate(command, { token });
+      expect(second.kind, `${command} confirm`).toBe("confirmed");
+    }
+  });
+
   it("lets plain non-recursive rm -f ~/path pass while keeping recursive variants held (T-1210)", async () => {
     expect((await gate("rm -f ~/run-logs/hold-check.marker")).kind).toBe("pass");
     expect((await gate("id=check; rm -f ~/run-logs/hold-$id.marker")).kind).toBe("pass");

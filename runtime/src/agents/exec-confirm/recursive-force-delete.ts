@@ -25,6 +25,8 @@ import type { ClassOperands, ConfirmLine, ExecConfirmClass } from "./types.js";
  * handed code in an argument.
  */
 
+const RUNS_CODE_ARG = new Set(["eval", "flock", "runuser", "ssh", "su"]);
+
 function argvOf(segment: ExecCommandSegment): readonly string[] {
   return segment.resolution?.effectiveArgv ?? segment.argv;
 }
@@ -84,18 +86,25 @@ function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
   );
   // A here-document that feeds a shell or interpreter runs its body as code.
   const heredocToRunner = segments.some(
-    (segment) => segment.heredoc === true && runsProgram(segment, (word) => runsCode(programNameOf(word))),
+    (segment) =>
+      segment.heredoc === true &&
+      runsProgram(segment, (word) => {
+        const name = programNameOf(word);
+        return runsCode(name) || name === "ssh" || name === "su" || name === "runuser";
+      }),
   );
   if ((line.segments === null || programDynamic || heredocToRunner) && looselyDeletesRecursively(text)) {
     return true;
   }
-  // Code handed to a shell or an interpreter (`bash -c "rm -f $X zz"`) is one
-  // word to the parse; the loose scan reads it as code, data blanked where the
+  // Code handed to a shell, an interpreter, `eval`, or `ssh` (`bash -c "rm -f $X zz"`)
+  // is one word to the parse; the loose scan reads it as code, data blanked where the
   // segment is found in the line.
   return segments.some(
     (segment) =>
-      runsProgram(segment, (word) => runsCode(programNameOf(word))) &&
-      looselyDeletesRecursively(blankedRaw(line.command, text, segment.raw)),
+      runsProgram(segment, (word) => {
+        const name = programNameOf(word);
+        return runsCode(name) || RUNS_CODE_ARG.has(name);
+      }) && looselyDeletesRecursively(blankedRaw(line.command, text, segment.raw)),
   );
 }
 
