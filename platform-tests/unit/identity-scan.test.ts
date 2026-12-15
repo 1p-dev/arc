@@ -379,8 +379,8 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
   });
 
   it("flags concrete Engram paths split across 4096-char and second window edges", () => {
-    const firstEdge = `${"a".repeat(4096 - 15)}${"engram/"}concepts/arc-runner-traps.md`;
-    const secondEdge = `${"b".repeat(7936 - 15)}${"engram/"}concepts/arc-runner-traps.md`;
+    const firstEdge = `${"a".repeat(4096 - 16)} ${"engram/"}concepts/arc-runner-traps.md`;
+    const secondEdge = `${"b".repeat(7936 - 16)} ${"engram/"}concepts/arc-runner-traps.md`;
     writeRel(repo, "docs/window-edge.md", `${firstEdge}\n${secondEdge}\n`);
     git(repo, ["add", "docs/window-edge.md"]);
 
