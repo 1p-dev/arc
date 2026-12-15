@@ -103,6 +103,8 @@ export type SessionInputSteerCallbacks = {
   onQueued?: () => void;
   /** The armed steer was never collected: the queued-turn fallback applies. */
   onExpired?: () => void;
+  /** Dropped before reaching the model because it became stale while armed or on pi's queue. */
+  onDropped?: (reason: string) => void;
   /** Why an immediate steer attempt was refused, when known (`runs.ts`). */
   onRefused?: (reason: string) => void;
 };
@@ -677,9 +679,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const heartbeatTimers = new Map<string, NodeJS.Timeout>();
   const deliveryControllers = new Map<string, AbortController>();
   const dispatchedDeliveries = new Set<string>();
+  const armedDeliveries = new Map<string, QueuedSessionInput>();
   const inFlightSessions = new Set<string>();
   const liveComposerStates = new Map<string, ComposerQueueLiveState>();
-  const armedComposerDeliveries = new Map<string, QueuedSessionInput>();
 
   const publishComposerSnapshot = (sessionKey: string): QueueSnapshot => {
     const snapshot = deps.store.readComposerSnapshot(sessionKey, liveComposerStates);
@@ -1420,14 +1422,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // the session rather than for a run that is streaming now.
       let armed = false;
       let composerSteerRefusal: string | undefined;
+      let droppedReason: string | undefined;
       const composerBlockedByEarlier =
         item.composerItem === true && deps.store.hasEarlierComposerSteerBlocker(item.sessionKey, item.deliveryId);
       const steerOutcome =
         item.payload.steerMode === "defer" || composerBlockedByEarlier
           ? "not-active"
-          : await new Promise<"not-active" | "drained" | MidTurnSteerLostReason | "stopped">((resolve) => {
+          : await new Promise<"not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped">((resolve) => {
               let settled = false;
-              const settle = (value: "not-active" | "drained" | MidTurnSteerLostReason | "stopped") => {
+              const settle = (value: "not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped") => {
                 if (settled) {
                   return;
                 }
@@ -1451,17 +1454,19 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                   },
                   onLost: (reason) => settle(reason),
                   onQueued: () => {
+                    armedDeliveries.delete(item.deliveryId);
+                    dispatchedDeliveries.add(item.deliveryId);
                     if (item.composerItem) {
-                      armedComposerDeliveries.delete(item.deliveryId);
-                      dispatchedDeliveries.add(item.deliveryId);
                       setLiveComposerState(item, { state: "steered" });
                     }
                   },
                   onArmed: () => {
                     armed = true;
-                    if (item.composerItem) {
-                      armedComposerDeliveries.set(item.deliveryId, item);
-                    }
+                    armedDeliveries.set(item.deliveryId, item);
+                  },
+                  onDropped: (reason) => {
+                    droppedReason = reason;
+                    settle("dropped");
                   },
                   // No run collected the armed steer, so this delivery starts
                   // the turn it would have started had the handler refused.
@@ -1499,7 +1504,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               }
             });
       if (armed) {
-        armedComposerDeliveries.delete(item.deliveryId);
+        armedDeliveries.delete(item.deliveryId);
         // Whatever happens next -- the steer drained, it expired into a turn,
         // the delivery was cancelled -- nothing may collect it a second time.
         deps.releaseArmedSteer?.(item);
@@ -1507,6 +1512,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
       if (stopped || steerOutcome === "stopped") {
         liveComposerStates.delete(item.deliveryId);
+        return;
+      }
+      if (steerOutcome === "dropped") {
+        finish(item, "dropped");
+        deps.logger.info?.(
+          `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${droppedReason ?? "stale"}`,
+        );
         return;
       }
       if (steerOutcome === "drained") {
@@ -1632,8 +1644,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
+      armedDeliveries.delete(item.deliveryId);
       dispatchedDeliveries.delete(item.deliveryId);
-      armedComposerDeliveries.delete(item.deliveryId);
       liveComposerStates.delete(item.deliveryId);
     }
   };
@@ -1737,11 +1749,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     // session rather than for a run that is streaming now.
     let armed = false;
     let lastSteerRefusalReason: string | undefined;
-    const attemptSteer = (): Promise<"not-active" | "rejected" | "drained" | MidTurnSteerLostReason | "stopped"> =>
+    let droppedReason: string | undefined;
+    const attemptSteer = (): Promise<
+      "not-active" | "rejected" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped"
+    > =>
       new Promise((resolve) => {
         armed = false;
+        droppedReason = undefined;
         let settled = false;
-        const settle = (value: "not-active" | "rejected" | "drained" | MidTurnSteerLostReason | "stopped"): void => {
+        const settle = (
+          value: "not-active" | "rejected" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped",
+        ): void => {
           if (settled) {
             return;
           }
@@ -1768,10 +1786,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             // fixed, so the next interrupt worker for the session may push
             // behind it. Waiting for the model to READ it instead costs a whole
             // reply cycle per message (the 0.3.198 shakedown's A3).
+            // Also record `dispatchedDeliveries` so an armed steer promoted onto
+            // pi's queue stays withdrawable via `cancel()` until drained.
             onQueued: () => {
+              armedDeliveries.delete(item.deliveryId);
+              dispatchedDeliveries.add(item.deliveryId);
               if (item.composerItem) {
-                armedComposerDeliveries.delete(item.deliveryId);
-                dispatchedDeliveries.add(item.deliveryId);
                 setLiveComposerState(item, { state: "steered" });
               }
               onSteerPushed?.();
@@ -1783,9 +1803,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             // whatever the depth of the turn queue behind it.
             onArmed: () => {
               armed = true;
-              if (item.composerItem) {
-                armedComposerDeliveries.set(item.deliveryId, item);
-              }
+              armedDeliveries.set(item.deliveryId, item);
+            },
+            onDropped: (reason) => {
+              droppedReason = reason;
+              settle("dropped");
             },
             // Nothing collected it and the lane went quiet: this attempt
             // refused, so the retry budget and the FIFO fallback run as before.
@@ -1870,7 +1892,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
         const outcome = await attemptSteer();
         if (armed) {
-          armedComposerDeliveries.delete(item.deliveryId);
+          armedDeliveries.delete(item.deliveryId);
           // Whatever happened next -- drained, expired, cancelled -- nothing
           // may collect this batch a second time.
           deps.releaseArmedSteer?.(item);
@@ -1878,6 +1900,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
         if (stopped || outcome === "stopped") {
           liveComposerStates.delete(item.deliveryId);
+          return;
+        }
+        if (outcome === "dropped") {
+          finish(item, "dropped");
+          deps.logger.info?.(
+            `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${droppedReason ?? "stale"}`,
+          );
           return;
         }
         if (outcome === "drained") {
@@ -1940,8 +1969,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       clearInterval(heartbeat);
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
+      armedDeliveries.delete(item.deliveryId);
       dispatchedDeliveries.delete(item.deliveryId);
-      armedComposerDeliveries.delete(item.deliveryId);
       liveComposerStates.delete(item.deliveryId);
     }
   };
@@ -2273,6 +2302,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             reason: steer === "read" || steer === "stopping" ? steer : "started",
           };
         }
+      } else {
+        const armedItem = armedDeliveries.get(status.deliveryId);
+        if (armedItem) {
+          armedDeliveries.delete(status.deliveryId);
+          // Disarm synchronously so no sweep in the same tick can promote it
+          // onto pi's queue before the abort continuation runs.
+          deps.releaseArmedSteer?.(armedItem);
+        }
       }
       deliveryControllers.get(status.deliveryId)?.abort(new Error("session input delivery cancelled"));
       return deps.store.cancel(normalized, { now: now() });
@@ -2591,9 +2628,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             };
           }
         }
-        if (armedComposerDeliveries.has(existing.deliveryId)) {
+        if (armedDeliveries.has(existing.deliveryId)) {
           deps.releaseArmedSteer?.(existing);
-          armedComposerDeliveries.delete(existing.deliveryId);
+          armedDeliveries.delete(existing.deliveryId);
         }
         liveComposerStates.delete(existing.deliveryId);
         deliveryControllers.get(existing.deliveryId)?.abort(new Error("composer queue item removed"));
@@ -2650,7 +2687,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         const revertedIds: string[] = [];
         for (const item of items) {
           const live = liveComposerStates.get(item.deliveryId);
-          const isArmed = armedComposerDeliveries.has(item.deliveryId);
+          const isArmed = armedDeliveries.has(item.deliveryId);
           const isDispatched = dispatchedDeliveries.has(item.deliveryId);
           if (!live && !isArmed && !isDispatched) {
             continue;
@@ -2674,7 +2711,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           }
           if (isArmed) {
             deps.releaseArmedSteer?.(item);
-            armedComposerDeliveries.delete(item.deliveryId);
+            armedDeliveries.delete(item.deliveryId);
           }
           liveComposerStates.delete(item.deliveryId);
           deliveryControllers.get(item.deliveryId)?.abort(new Error("composer queue paused on abort"));

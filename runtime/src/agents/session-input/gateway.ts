@@ -489,9 +489,11 @@ function steerQueuedSessionInputIntoActiveRun(params: {
   item: QueuedSessionInput;
   callbacks: SessionInputSteerCallbacks;
   onSteerRejected?: (reason: string) => void;
+  now?: () => number;
   nowMs?: number;
   processStartedAtMs?: number;
   supersededByAtMs?: number;
+  isLockClaimHeld?: (claimId: string, nowMs: number) => boolean;
   logger?: Logger;
 }): boolean {
   const { sessionId, item, callbacks } = params;
@@ -578,12 +580,31 @@ function steerQueuedSessionInputIntoActiveRun(params: {
   }
   // A timer callback that reaches its chat late says so (T-aadc9215833d).
   const timed = applyTimerCallbackLateness(input, params.nowMs ?? Date.now());
+  const grantClaimId = lockGrantClaimId(input);
+  const checkLockClaimHeld = params.isLockClaimHeld ?? isLockClaimHeld;
+  const currentNow = params.now ?? Date.now;
   const steered = steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(timed.input, item.idempotencyKey), {
     steerId: item.deliveryId,
     sessionKey: params.sessionKey,
     ...(callbacks.onQueued ? { onQueued: callbacks.onQueued } : {}),
     onDrained: callbacks.onDrained,
     onLost: callbacks.onLost,
+    ...(grantClaimId && callbacks.onDropped ? { onDropped: () => callbacks.onDropped?.("stale-lock-grant") } : {}),
+    ...(grantClaimId ? { exemptFromCap: true } : {}),
+    ...(grantClaimId
+      ? {
+          shouldDropBeforePush: () => {
+            try {
+              return checkLockClaimHeld(grantClaimId, currentNow()) ? "keep" : "drop";
+            } catch (error) {
+              params.logger?.warn?.(
+                `session input armed lock-grant check failed, deferring: deliveryId=${item.deliveryId} ${error instanceof Error ? error.message : String(error)}`,
+              );
+              return "defer";
+            }
+          },
+        }
+      : {}),
     ...(item.payload.origin ? { origin: item.payload.origin } : {}),
     ...(onRejected ? { onRejected } : {}),
     ...(nextRun ? { nextRun } : {}),
@@ -866,9 +887,11 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: loaded.canonicalKey,
         item,
         callbacks: guardedCallbacks,
+        now,
         nowMs,
         processStartedAtMs: processStartedAt,
         ...(supersededByAtMs !== undefined ? { supersededByAtMs } : {}),
+        ...(params.isLockClaimHeld ? { isLockClaimHeld: params.isLockClaimHeld } : {}),
         logger: params.logger,
         // An Engram health check that cannot reach its run is the whole of
         // old tracker #627, and it used to leave no trace above debug level.
@@ -898,10 +921,15 @@ export function createGatewaySessionInputDeliveryService(params: {
     releaseArmedSteer: (item) => {
       cancelArmedSteer(item.deliveryId);
     },
-    // A person's own words only (#20): typed system input steered into a turn
-    // stays where its producer put it.
-    withdrawSteer: (deliveryId) =>
-      store.get(deliveryId)?.payload.input.kind === "user" ? withdrawMidTurnSteer(deliveryId) : "unknown",
+    // A person's own words (#20), or a `lock` `granted` notice cancelled when
+    // its claim ends (T-1210): every other typed system input steered into a
+    // turn stays where its producer put it.
+    withdrawSteer: (deliveryId) => {
+      const input = store.get(deliveryId)?.payload.input;
+      return input && (input.kind === "user" || lockGrantClaimId(input) !== undefined)
+        ? withdrawMidTurnSteer(deliveryId)
+        : "unknown";
+    },
     runTurn: async (item, signal, onDispatchStart) => {
       const loaded = loadSessionEntry(item.sessionKey);
       const targetAgentId = assertSessionInputAgentAvailable({

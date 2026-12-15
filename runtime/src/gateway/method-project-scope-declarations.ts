@@ -253,6 +253,7 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   "onboarding.",
   "operator.",
   "orchestration.",
+  "phoneLines.",
   "pins.",
   "platform.",
   "pools.",

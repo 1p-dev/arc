@@ -185,6 +185,9 @@ function arm(fixture: Fixture = {}) {
       const cursor = typeof params.cursor === "string" ? params.cursor : "";
       return { ok: true, payload: pages[cursor] ?? { calls: [] } };
     }
+    if (method === "phoneLines.pin.status") {
+      return { ok: true, payload: { set: false, hasOperatorNumbers: lines.length > 0 } };
+    }
     return { ok: true, payload: {} };
   });
 }
@@ -489,5 +492,54 @@ describe("the calls", () => {
     renderPage();
     expect(await screen.findByText(NO_PHONE_CALLS_MESSAGE)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("shows the unset PIN banner, validates masked double entry, and sets the PIN via phoneLines.pin.set", async () => {
+    arm({
+      overrides: {
+        "phoneLines.pin.status": { ok: true, payload: { set: false, hasOperatorNumbers: true } },
+        "phoneLines.pin.set": { ok: true, payload: { set: true, updatedAt: Date.now() } },
+      },
+    });
+    renderPage();
+    expect(
+      await screen.findByText("Calls from your numbers won't use owner tools until you set a phone PIN."),
+    ).toBeInTheDocument();
+    const pinInput = screen.getByLabelText(/^PIN$/i) as HTMLInputElement;
+    const confirmInput = screen.getByLabelText(/Confirm PIN/i) as HTMLInputElement;
+    expect(pinInput.type).toBe("password");
+    expect(confirmInput.type).toBe("password");
+
+    fireEvent.change(pinInput, { target: { value: "482910" } });
+    fireEvent.change(confirmInput, { target: { value: "482911" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set PIN" }));
+    expect(await screen.findByText("The two PIN entries do not match.")).toBeInTheDocument();
+    expect(requestsFor("phoneLines.pin.set")).toEqual([]);
+
+    fireEvent.change(confirmInput, { target: { value: "482910" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set PIN" }));
+    await waitFor(() =>
+      expect(requestsFor("phoneLines.pin.set")).toEqual([{ pin: "482910", confirmPin: "482910" }]),
+    );
+  });
+
+  it("shows set and locked PIN states and confirms before removing the PIN", async () => {
+    const lockedUntil = Date.now() + 30 * 60_000;
+    arm({
+      overrides: {
+        "phoneLines.pin.status": {
+          ok: true,
+          payload: { set: true, updatedAt: Date.now() - 60_000, lockedUntil, hasOperatorNumbers: true },
+        },
+        "phoneLines.pin.clear": { ok: true, payload: { set: false, cleared: true } },
+      },
+    });
+    renderPage();
+    expect(await screen.findByText("Phone PIN is set")).toBeInTheDocument();
+    expect(screen.getByText(/PIN checks are locked until/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Remove PIN/i }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove PIN" }));
+    await waitFor(() => expect(requestsFor("phoneLines.pin.clear")).toEqual([{}]));
   });
 });

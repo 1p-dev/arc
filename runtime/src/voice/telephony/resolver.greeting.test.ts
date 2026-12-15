@@ -54,12 +54,19 @@ function deps(): { deps: TelephonyResolverDeps; started: () => VoiceSessionRecor
     rebindVoiceSessionCall: vi.fn(),
     updateVoiceSessionMetadata: vi.fn(),
     hasActiveVoiceCall: vi.fn(() => false),
+    moveVoiceSessionToChat: vi.fn(),
     armVoiceSessionPreparationLease: vi.fn(),
     appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true, messageId: "m1" })),
     ensureChat: vi.fn(async () => ({ created: true, sessionId: "sid" })),
     insertCall: vi.fn(),
     bindCallProviderId: vi.fn(() => true),
     stampCallTurn: vi.fn(() => true),
+    updateCallSessionKey: vi.fn(() => true),
+    readOwnerPin: vi.fn(async () => undefined),
+    evaluateOwnerPinAttempt: vi.fn(async () => ({
+      status: "unset" as const,
+      replacementText: "No phone PIN is set.",
+    })),
   };
   return { deps: d, started: () => live };
 }

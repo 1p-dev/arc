@@ -1096,6 +1096,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The operator brings an existing chat into a division (sessions/arc-move-rpc.ts): operator-only in the
     // handler as well, like `arc.approve`.
     "arc.move",
+    // The install's spoken phone PIN (voice/telephony/admin-methods.ts): operator-only UI sign-in, never agent-accessible.
+    "phoneLines.pin.status",
+    "phoneLines.pin.set",
+    "phoneLines.pin.clear",
     // Which services this instance signs requests to (signed-requests/). The
     // operator's alone: person-only in the handler as well.
     "signedRequests.destination.set",
