@@ -148,7 +148,7 @@ for (const c of CASES) {
   if (c.cropFile) {
     const clip = await page.evaluate(() => {
       const composer = document.querySelector("[data-pool-chip-composer]")?.getBoundingClientRect();
-      const tooltip = document.querySelector('[role="tooltip"]')?.getBoundingClientRect();
+      const tooltip = document.querySelector("[data-radix-popper-content-wrapper]")?.getBoundingClientRect();
       if (!composer) return null;
       const x1 = Math.max(0, Math.floor(Math.min(composer.left, tooltip ? tooltip.left : composer.left) - 24));
       const y1 = Math.max(0, Math.floor(Math.min(composer.top, tooltip ? tooltip.top : composer.top) - 24));
