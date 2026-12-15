@@ -500,7 +500,17 @@ export function installCoreAgentTools(): void {
       groupId: ctx.groupId,
     }),
   );
-  api.registerTool((ctx: any) => createQuestionsTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
+  api.registerTool((ctx: any) =>
+    createQuestionsTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx), undefined, {
+      cfg: ctx.config,
+      messageChannel: ctx.messageChannel,
+      accountId: ctx.agentAccountId,
+      senderId: ctx.requesterSenderId,
+      senderIsOwner: ctx.senderIsOwner,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
+      groupId: ctx.groupId,
+    }),
+  );
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));

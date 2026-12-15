@@ -5,7 +5,10 @@ import {
   resolvePlayerOneManagedSkillsDir,
   resolvePlayerOneStateDir,
 } from "../../canon/paths.js";
-import { renderOpenOperatorQuestionsSection } from "../../channels/operator/open-questions.js";
+import {
+  renderHeldOperatorQuestionsSection,
+  renderOpenOperatorQuestionsSection,
+} from "../../channels/operator/open-questions.js";
 import { sessionIndexGetLastExternalUserAt } from "../../chat-catalog/session-index.js";
 import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
@@ -413,6 +416,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // in every chat that is not an operator channel conversation. Computed
     // here because it rides the custom base's tail as well as the others.
     const openOperatorQuestionsSection = sessionKey ? renderOpenOperatorQuestionsSection(sessionKey) : "";
+    const heldOperatorQuestionsSection = sessionKey ? renderHeldOperatorQuestionsSection(sessionKey) : "";
 
     // How many of the chat's todo items are open, one line, or nothing when
     // none is (todo-count-section.ts). The list survives a compaction; this
@@ -438,6 +442,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       const diskSafeguardTail = [
         openTodosLine,
         openOperatorQuestionsSection,
+        heldOperatorQuestionsSection,
         diskSafeguardDirective,
         diskSafeguardSkillPrompt,
       ]
@@ -741,6 +746,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
         openTodosLine,
         pendingFlowAsksSection,
         openOperatorQuestionsSection,
+        heldOperatorQuestionsSection,
         largeUploadSection,
         diskSafeguardDirective,
         diskSafeguardSkillTail,

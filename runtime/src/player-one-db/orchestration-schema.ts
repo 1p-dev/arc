@@ -791,7 +791,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       agentRepliedAt TEXT,
       thread        TEXT,
       pendingDismissAt TEXT,
-      pendingDismissMeta TEXT
+      pendingDismissMeta TEXT,
+      heldUntil     TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1985,6 +1986,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumnChecked(db, "operator_requests", "thread", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "pendingDismissAt", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "pendingDismissMeta", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "heldUntil", "TEXT");
   // Backfill updatedAt from createdAt once for legacy rows so status+updatedAt indexes
   // keep untouched rows in createdAt order while revised/settled rows bubble to the top.
   if (db.prepare("SELECT 1 FROM operator_requests WHERE updatedAt IS NULL LIMIT 1").get()) {
@@ -2001,6 +2003,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       ON operator_requests(updatedAt DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_operator_requests_pending_dismiss
       ON operator_requests(pendingDismissAt) WHERE pendingDismissAt IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_held
+      ON operator_requests(heldUntil) WHERE heldUntil IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_operator_requests_reply_waiting
       ON operator_requests(replyTurnAt) WHERE replyTurnAt IS NOT NULL AND agentRepliedAt IS NULL;
     CREATE TABLE IF NOT EXISTS operator_request_cards (
@@ -2030,9 +2034,13 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       contactId  TEXT PRIMARY KEY,
       routing    TEXT NOT NULL,
       migratedAt TEXT NOT NULL,
-      updatedAt  TEXT NOT NULL
+      updatedAt  TEXT NOT NULL,
+      inboxHoldMinutes    INTEGER,
+      inboxHoldMaxMinutes INTEGER
     );
   `);
+  migrateAddColumnChecked(db, "operator_channel_routing", "inboxHoldMinutes", "INTEGER");
+  migrateAddColumnChecked(db, "operator_channel_routing", "inboxHoldMaxMinutes", "INTEGER");
 
   seedDefaultTags(db);
   repairRequiredSystemAgentTagsInDb(db);
