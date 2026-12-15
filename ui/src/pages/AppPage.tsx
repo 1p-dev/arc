@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AppInProject, AppView } from "@/components/apps/AppView";
-import { parseEntryIdParam } from "@/components/apps/app-frame-protocol";
+import { appPageMountKey, parseEntryIdParam } from "@/components/apps/app-frame-protocol";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { isAppProjectId } from "@/lib/app-routes";
@@ -143,21 +143,6 @@ function AppPageAt({ name, search, appProjectId }: { name: string; search: strin
   const bare = appProjectId === undefined && name === ARC_LIVE_APP_NAME && !new URLSearchParams(search).has("chat");
   if (bare) return <BareLiveArc name={name} search={search} />;
   return <AppPageBody name={name} search={search} appProjectId={appProjectId} />;
-}
-
-/**
- * Mount key for `AppPageAt`: for Live arc, strips `entry` from `search` so opening `?entry=<id>` while Live arc
- * is already open pushes `{ t: "navigate", entryId }` over the port instead of remounting the iframe and discarding
- * unsent input. Any other query change (such as switching `?chat=`) still mounts a fresh session.
- */
-export function appPageMountKey(projectId: string | undefined, name: string, search: string): string {
-  if (name === ARC_LIVE_APP_NAME && search) {
-    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
-    params.delete("entry");
-    const rest = params.toString();
-    return `${projectId ?? ""}/${name}${rest ? `?${rest}` : ""}`;
-  }
-  return `${projectId ?? ""}/${name}${search}`;
 }
 
 /** Live arc mounted directly at `/dashboard`: identical to `/apps/arc/arc-live`, keeping the Dashboard nav active. */

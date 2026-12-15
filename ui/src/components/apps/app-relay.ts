@@ -181,10 +181,10 @@ export function relayAppPort(port: PortLike, transport: AppTransport, options: A
       }
       Promise.resolve(options.onVoiceCapture(parsed.ask)).then(
         (outcome) => {
-          if (outcome.ok) {
-            send({ t: APP_PORT_KINDS.voiceCaptureRes, id: parsed.ask.id, ok: true, result: outcome.result });
-          } else {
+          if ("error" in outcome) {
             send({ t: APP_PORT_KINDS.voiceCaptureRes, id: parsed.ask.id, ok: false, error: outcome.error });
+          } else {
+            send({ t: APP_PORT_KINDS.voiceCaptureRes, id: parsed.ask.id, ok: true, result: outcome.result });
           }
         },
         (error: unknown) => {

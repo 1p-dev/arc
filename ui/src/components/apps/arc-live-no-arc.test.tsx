@@ -241,9 +241,9 @@ describe("Live arc without an arc and shell project scope", () => {
     emitContext({ ...BASE_CTX, projectId: "proj-home", projectName: "Home" });
     await flush();
 
-    // Arc tabs hide and active tab falls back to tab 0 (Now).
+    // Arc tabs hide and active tab falls back to tab 0 (Inbox).
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(true);
-    expect(document.getElementById("tab-now")?.getAttribute("aria-selected")).toBe("true");
+    expect(document.getElementById("tab-inbox")?.getAttribute("aria-selected")).toBe("true");
     expect(document.getElementById("arc-title")?.textContent).toBe("Home");
     expect(document.querySelector("#tab-chats .count")?.textContent).toBe("1");
 

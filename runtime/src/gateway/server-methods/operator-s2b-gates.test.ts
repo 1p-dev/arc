@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppCredentialStore, type AppConnectionMark } from "../../apps/app-credential.js";
-import { APP_OUTSIDE_PROJECT_CODE, appProjectScope, type AppProjectLookup } from "../../apps/permissions/index.js";
+import {
+  APP_OUTSIDE_PROJECT_CODE,
+  appMethodRefusal,
+  appProjectScope,
+  type AppProjectLookup,
+} from "../../apps/permissions/index.js";
 import { resetOperatorConversationStateForTests } from "../../channels/operator/conversation-state.js";
 import {
   askOperator,
@@ -38,7 +43,7 @@ import {
 import { signedFileLinkMessage } from "../../workspaces/signed-file-link.js";
 import { appProjectLookup } from "../app-project-lookup.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
-import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
+import { signWorkspaceFileUrlForClient, type WorkspaceSignUrlDeps } from "../workspace-sign-url.js";
 import { operatorHandlers } from "./operator.js";
 import type { GatewayClient } from "./types.js";
 
@@ -709,20 +714,24 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
   });
 
   it("enforces All-projects twins: inboxThreadAll and signUrlAll refuse pretend & downloaded apps and check projectId server-side", async () => {
+    const alphaProject = createProject({ name: "Alpha" });
+    const betaProject = createProject({ name: "Beta" });
+    pretendProjectIds.add(PRETEND_PROJECT);
+    setOperatorPretendOrigin((sessionKey) => sessionKey === PRETEND_CHAT);
+
     const betaReq = await askOperator({
       question: "Cross-project question in Beta?",
       context: "Body text in project Beta.",
       body: { markdown: "Body markdown in project Beta." },
       options: ["Approve", "Hold"],
-      source: { kind: "agent", agentId: "main", sessionKey: "agent:main:beta-all-1" },
+      source: { kind: "agent", agentId: "main", sessionKey: BETA_CHAT },
       tags: [`project:${betaProject.id}`],
       channels: [],
     });
     const pretendReq = await askOperator({
       question: "Pretend entry?",
-      source: { kind: "agent", agentId: "main", sessionKey: "agent:main:pretend-all-1" },
+      source: { kind: "agent", agentId: "main", sessionKey: PRETEND_CHAT },
       tags: [`project:${PRETEND_PROJECT}`],
-      pretend: true,
       channels: [],
     });
 
@@ -781,15 +790,17 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     // 4. Downloaded app is REFUSED both twins at method-fence.
     const credStore = createAppCredentialStore();
     const dlCred = credStore.mint({
-      appKey: "downloaded:demo",
+      ref: { source: "arc", name: "demo" },
       title: "Demo",
-      projectId: alphaProject.id,
+      scopeProjectId: alphaProject.id,
       scopes: ["operator.read"],
-      mintedByDeviceId: "dev-live",
-      installed: false,
+      mintedByOwner: true,
+      mintedByDeviceId: LIVE_DEVICE_ID,
     });
-    const dlApp = {
-      ...DOWNLOADED_APP_CLIENT.internal.app,
+    const dlBase = DOWNLOADED_APP_CLIENT.internal?.app;
+    expect(dlBase).toBeDefined();
+    const dlApp: AppConnectionMark = {
+      ...dlBase!,
       credential: dlCred.credential, // secret-scan-ok -- synthetic test fixture
     };
     expect(appMethodRefusal("operator.inboxThreadAll", dlApp, credStore)).not.toBeNull();
@@ -798,24 +809,24 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     // 5. workspace.files.signUrlAll signs a workspace belonging to the entry's own project (Beta),
     //    ignoring any client-supplied projectId, and refuses workspaces outside Beta or pretend entries.
     const liveCred = credStore.mint({
-      appKey: "arc/arc-live",
+      ref: { source: "arc", name: "arc-live" },
       title: "Live arc",
-      projectId: alphaProject.id,
+      scopeProjectId: alphaProject.id,
       scopes: ["operator.read", "operator.write"],
-      mintedByDeviceId: "dev-live",
-      installed: true,
+      mintedByOwner: true,
+      mintedByDeviceId: LIVE_DEVICE_ID,
     });
     const alphaSigningApp = makeOwnAppClient(alphaProject.id, liveCred.credential);
-    const wsBetaRoot = path.join(tmpDir, "ws-beta-all");
-    fs.mkdirSync(wsBetaRoot, { recursive: true });
-    fs.writeFileSync(path.join(wsBetaRoot, "preview.png"), "png");
+    const wsBetaRoot = join(tempDir, "ws-beta-all");
+    mkdirSync(wsBetaRoot, { recursive: true });
+    writeFileSync(join(wsBetaRoot, "preview.png"), "png");
     const signDeps: WorkspaceSignUrlDeps = {
       appCredentials: () => credStore,
-      getWorkspace: async (id) => (id === "ws-beta" ? { id: "ws-beta", localPath: wsBetaRoot } : null),
-      workspaceBelongsToProject: (wsId, projId) => wsId === "ws-beta" && projId === betaProject.id,
-      getDeviceOperatorToken: async (deviceId) =>
-        deviceId === "dev-live"
-          ? { deviceId, token: "fixture-value" } // secret-scan-ok -- synthetic test fixture
+      getWorkspace: async (id: string) => (id === "ws-beta" ? { id: "ws-beta", localPath: wsBetaRoot } : null),
+      workspaceBelongsToProject: (wsId: string, projId: string) => wsId === "ws-beta" && projId === betaProject.id,
+      getDeviceOperatorToken: async (deviceId: string) =>
+        deviceId === LIVE_DEVICE_ID
+          ? { deviceId, token: LIVE_DEVICE_TOKEN }
           : null,
       nowSeconds: () => 1_765_760_000,
     };

@@ -120,15 +120,15 @@ describe("host-delegated voice capture protocol & security gate", () => {
   it("resolves upload workspace strictly from context projectId and fails closed when none exists", async () => {
     const uiRequest = vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === "project.get" && params?.projectId === "proj-a") {
-        return { ok: true, payload: { project: { defaultWorkspaceId: "ws-proj-a" } } };
+        return { type: "res" as const, id: "1", ok: true, payload: { project: { defaultWorkspaceId: "ws-proj-a" } } };
       }
       if (method === "project.get" && params?.projectId === "proj-b") {
-        return { ok: true, payload: { project: {} } };
+        return { type: "res" as const, id: "2", ok: true, payload: { project: {} } };
       }
       if (method === "project.links.list" && params?.projectId === "proj-b") {
-        return { ok: true, payload: { links: [{ entityId: "ws-linked-b" }] } };
+        return { type: "res" as const, id: "3", ok: true, payload: { links: [{ entityId: "ws-linked-b" }] } };
       }
-      return { ok: true, payload: {} };
+      return { type: "res" as const, id: "4", ok: true, payload: {} };
     });
 
     await expect(resolveProjectWorkspaceId(uiRequest, "proj-a")).resolves.toBe("ws-proj-a");

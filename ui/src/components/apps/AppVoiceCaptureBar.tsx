@@ -105,7 +105,7 @@ export function AppVoiceCaptureBar({
     agentId,
     inputDeviceId: "",
     autoSubmitEnabled: false,
-    autoSubmitSensitivity: "normal",
+    autoSubmitSensitivity: "balanced",
     speakBackPending: false,
     getTextAndSelection: () => ({
       text: dictatedTextRef.current,

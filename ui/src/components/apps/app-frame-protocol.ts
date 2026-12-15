@@ -62,6 +62,21 @@ export function parseEntryIdParam(search: string): string | null {
   return isValidEntryId(trimmed) ? trimmed : null;
 }
 
+/**
+ * Mount key for `AppPageAt`: for Live arc (`arc-live`), strips `entry` from `search` so opening `?entry=<id>`
+ * while Live arc is already open pushes `{ t: "navigate", entryId }` over the port instead of remounting the iframe
+ * and discarding unsent input. Any other query change (such as switching `?chat=`) still mounts a fresh session.
+ */
+export function appPageMountKey(projectId: string | undefined, name: string, search: string): string {
+  if (name === "arc-live" && search) {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    params.delete("entry");
+    const rest = params.toString();
+    return `${projectId ?? ""}/${name}${rest ? `?${rest}` : ""}`;
+  }
+  return `${projectId ?? ""}/${name}${search}`;
+}
+
 export type AppVoiceAttachmentRef = {
   workspaceId: string;
   path: string;
