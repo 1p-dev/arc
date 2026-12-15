@@ -1,4 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ADMIN_SCOPE,
+  authorizeOperatorScopesForMethod,
+  resolveLeastPrivilegeOperatorScopesForMethod,
+} from "../../gateway/method-scopes.js";
 
 const gatewayMocks = {
   callGatewayTool: vi.fn(),
@@ -140,6 +145,14 @@ describe("channel_inbound tool", () => {
         }),
       }),
     );
+
+    // Owner's in-process loopback (callGatewayTool) asks for the least-privilege
+    // scope of the called method: channels.email.filters.test must resolve to
+    // operator.admin so the loopback is authorized.
+    const method = gatewayMocks.callGatewayTool.mock.calls[0]?.[0] as string;
+    const loopbackScopes = resolveLeastPrivilegeOperatorScopesForMethod(method);
+    expect(loopbackScopes).toEqual([ADMIN_SCOPE]);
+    expect(authorizeOperatorScopesForMethod(method, loopbackScopes)).toEqual({ allowed: true });
   });
 
   it("refuses a filter dry run on a channel that has no filter block", async () => {

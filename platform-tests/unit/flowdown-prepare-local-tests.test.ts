@@ -62,7 +62,7 @@ function seedFlow(...segments: string[]): string {
   return flowDir;
 }
 
-const runtimeSource = join(__dirname, "../../flowdown/runtime/js");
+const runtimeSource = join(__dirname, "../../runtime/assets/flowdown/runtime/js");
 let root: string;
 
 beforeEach(() => {

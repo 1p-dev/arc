@@ -15,6 +15,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -32,7 +33,7 @@ const out = path.resolve(positional[1] ?? ".local/cards-shots/clickable-rows/sho
 const widths = arg("--widths", "1280,390").split(",").map(Number);
 const themes = arg("--themes", mode === "live" ? "light" : "light,dark").split(",");
 const only = arg("--only", "");
-const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const chrome = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 const PICS = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../.local/cards-shots/parity/pictures");
 /** Hosts the page itself needs; any other page a press opens is answered with a stub. */
 const KEEP = new Set(["127.0.0.1", "fonts.googleapis.com", "fonts.gstatic.com", "upload.wikimedia.org", "images.example.com"]);

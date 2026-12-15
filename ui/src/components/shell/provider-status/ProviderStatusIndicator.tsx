@@ -8,7 +8,7 @@
  * account and gives one state in words (./tile-state.ts): its most-used limit as a meter with its percentage,
  * "Paused" and when it is back, "Idle", "Signed out". Alerts (a problem, a cooldown, usage at 85% or more) with
  * per-account mutes, the cooldown clear with its toast and the service status link are unchanged. The panel is
- * z-[600] so it clears the site-assist panel (z-40) and dialogs (z-50): engram/concepts/projects/header-status-panel.md.
+ * z-[600] so it clears the site-assist panel (z-40) and dialogs (z-50).
  *
  * The panel's width never depends on how many tiles there are: 44.5rem on a desktop, room for six whole tiles between
  * the scroll arrows beside the hidden tiles' menu, the screen less 8px a side on a phone. It grew with the tiles before, so with two accounts it

@@ -85,6 +85,8 @@ async function resolveForwardableAuth(params: {
   agentDir: string;
   /** The account a session already ran on, honoured while it is healthy (the selector's own rule). */
   preferredProfile?: string;
+  /** Optional active account pool id (e.g. a harness caller's bound pool); omitted uses Default Pool. */
+  poolId?: string;
   /** The turn the request is for (`ProtocolProxyCaller.turnContext`), or the listing's `OUTSIDE_ANY_TURN`. */
   turnContext?: TurnContextInput;
 }): Promise<ResolvedProviderAuth | undefined> {
@@ -105,6 +107,7 @@ async function resolveForwardableAuth(params: {
       agentDir: params.agentDir,
       allowProviderPlugins: false,
       routableFor: "chat",
+      ...(params.poolId ? { poolId: params.poolId } : {}),
       ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
       ...(anyKind ? {} : { apiKeyOnly: true }),
       ...(params.turnContext ? { turnContext: params.turnContext } : {}),
@@ -140,7 +143,7 @@ async function resolveForwardableAuth(params: {
  * turn its request is for (`harness-pool/pool.ts` `proxyRequestTurnUseContext`). With none, the request is judged an
  * unknown turn: from outside (T-1207).
  */
-export type ProtocolProxyCaller = { harness: boolean; turnContext?: TurnContextInput };
+export type ProtocolProxyCaller = { harness: boolean; turnContext?: TurnContextInput; poolId?: string };
 
 /**
  * The account's provider readies what its requests need before one is sent (GitHub Copilot's API host for the
@@ -185,6 +188,7 @@ async function resolveEligibleModel(params: {
   }
   const auth = await resolveForwardableAuth({
     ...params,
+    ...(params.caller.poolId ? { poolId: params.caller.poolId } : {}),
     ...(params.caller.turnContext ? { turnContext: params.caller.turnContext } : {}),
   });
   if (!auth?.apiKey || !(await preparedForDispatch(params.model, auth, params.agentDir))) {
@@ -292,6 +296,7 @@ export async function listProtocolProxyModels(
         model,
         cfg,
         agentDir,
+        ...(caller.poolId ? { poolId: caller.poolId } : {}),
         turnContext: caller.turnContext ?? OUTSIDE_ANY_TURN,
       }).then(async (found) =>
         found?.apiKey && (await preparedForDispatch(model, found, agentDir)) ? found : undefined,

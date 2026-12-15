@@ -13,11 +13,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const REPO = path.resolve(__dirname, "..", "..");
-const PACKAGE_DIR = path.join(REPO, "flowdown/runtime/js");
+const PACKAGE_DIR = path.join(REPO, "runtime/assets/flowdown/runtime/js");
 
 /** Where documented imports live: shipped skills and templates, the Flowdown
  *  tree (runtime, examples, catalogue), the docs, and the compiler sources. */
-const ROOTS = ["runtime/assets", "flowdown", "docs", "runtime/src/flowdown", "runtime/src/agents/tools/flowdown"];
+const ROOTS = ["runtime/assets", "docs", "runtime/src/flowdown", "runtime/src/agents/tools/flowdown"];
 const EXTENSIONS = new Set([".md", ".mjs", ".js", ".cjs", ".ts", ".mts"]);
 const SKIP_DIRS = new Set(["node_modules", "dist", ".git"]);
 

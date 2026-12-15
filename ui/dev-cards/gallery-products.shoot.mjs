@@ -18,6 +18,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { measureCard } from "./polish-measure.mjs";
@@ -38,7 +39,7 @@ const base = mode === "gallery" ? (positional[0] ?? "http://127.0.0.1:3397") : n
 const out = path.resolve(mode === "gallery" ? positional[1] : positional[0]);
 const widths = arg("--widths", "1280,390").split(",").map(Number);
 const themes = arg("--themes", "light,dark").split(",");
-const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const chrome = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

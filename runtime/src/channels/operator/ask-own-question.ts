@@ -85,6 +85,8 @@ export type AskOwnQuestionParams = {
   canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
   /** Test seam for looking up `ui_show` body cards for choice lifting. */
   getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
+  /** Hold this live question hidden from the inbox until answered in chat or released on timeout / session end. */
+  hold?: boolean;
 } & InboxEntryFields;
 
 export type AskedQuestion = {
@@ -94,6 +96,7 @@ export type AskedQuestion = {
   notifiedChannels: string[];
   failedChannels: Array<{ channel: string; error: string }>;
   remindAt?: string;
+  heldUntil?: string;
   warnings?: string[];
 };
 
@@ -211,6 +214,7 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     ...(validatedTags && validatedTags.length > 0 ? { tags: validatedTags } : {}),
     ...entryFields,
     ...(mergedOptions.optionFromCard ? { optionFromCard: mergedOptions.optionFromCard } : {}),
+    ...(params.hold === true ? { hold: true } : {}),
   });
   const remindAt = getOperatorRequest(asked.requestId)?.remindAt;
   return {
@@ -221,6 +225,7 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     notifiedChannels: asked.notifiedChannels,
     failedChannels: asked.failedChannels,
     ...(remindAt ? { remindAt } : {}),
+    ...(asked.heldUntil ? { heldUntil: asked.heldUntil } : {}),
     ...(parsedOptions.optionWarnings?.length ? { warnings: parsedOptions.optionWarnings } : {}),
   };
 }

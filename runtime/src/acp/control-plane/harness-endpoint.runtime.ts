@@ -30,16 +30,18 @@ export async function readOwnSignInAccountFacts(params: {
   harness: string;
   machine: string;
   now: number;
+  pinnedModel?: string;
 }): Promise<OwnSignInAccountFacts | undefined> {
   const [
     { readMachine },
     { loadAuthProfileStore },
     { isMachineSignInCredential },
-    { readHarnessPoolRecord },
+    { readHarnessPoolRecord, readHarnessQuotaHoldPercent },
     { harnessDefinitionOf },
     { machineSignInProfileId },
     { isOperatorDisableActive, isUsageCooldownActive },
     { harnessSignIn },
+    { evaluateMachineQuotaStartHold },
   ] = await Promise.all([
     import("../../machines/store.js"),
     import("../../agents/auth-profiles/store.js"),
@@ -49,6 +51,7 @@ export async function readOwnSignInAccountFacts(params: {
     import("../../canon/machine-sign-in.js"),
     import("../../canon/availability.js"),
     import("../../agents/harnesses/sign-in.js"),
+    import("../../gateway/harness-pool/machine-quota-store.js"),
   ]);
   const signIn = harnessSignIn(params.harness);
   const definition = harnessDefinitionOf(params.harness);
@@ -57,12 +60,23 @@ export async function readOwnSignInAccountFacts(params: {
     return undefined;
   }
   const profileId = machineSignInProfileId(machine.nodeId, signIn.provider);
+  const hold = evaluateMachineQuotaStartHold({
+    harness: definition.id,
+    displayName: definition.displayName,
+    nodeId: machine.nodeId,
+    computerName: machine.name,
+    ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
+    thresholdPercent: readHarnessQuotaHoldPercent(definition.id),
+    now: params.now,
+    ...(signIn.quotaGroupForModel ? { selectGroup: signIn.quotaGroupForModel } : {}),
+  });
   const facts: OwnSignInAccountFacts = {
     profileId,
     accountWords: signIn.accountWords,
     ...(signIn.expiredRefusalPrefix ? { expiredRefusalPrefix: signIn.expiredRefusalPrefix } : {}),
     setupSkill: definition.setupSkill,
     computerName: machine.name,
+    ...(hold.held ? { quotaHold: { message: hold.message } } : {}),
   };
   const store = loadAuthProfileStore();
   const account = store.profiles[profileId];

@@ -41,7 +41,7 @@ function calledMethods(): { methods: string[]; unreadable: string[] } {
  * Arc's own apps reach instance-wide reads as the operator does; pretend-project apps and downloaded apps are
  * refused them by `pretend-fence.ts` / `project-fence.ts`, and Live arc never calls them in a pretend project.
  */
-const INSTANCE_WIDE_ALL_PROJECTS_READS: ReadonlySet<string> = new Set([
+const ALL_PROJECTS_READS: ReadonlySet<string> = new Set([
   // All-projects Inbox list & entry thread: pinned single-project twins are `operator.inboxList` / `inboxThread`.
   "operator.inboxListAll",
   "operator.inboxThreadAll",
@@ -85,10 +85,7 @@ describe("the Live arc app's gateway methods", () => {
   it("are each project-scoped, an inbox answer, or an explicit All-projects read (refused to pretend projects)", () => {
     for (const method of calledMethods().methods) {
       const projectScoped = projectScopeOf(method)?.scope === "project";
-      expect(
-        projectScoped || APP_ANSWER_METHODS.has(method) || INSTANCE_WIDE_ALL_PROJECTS_READS.has(method),
-        method,
-      ).toBe(true);
+      expect(projectScoped || APP_ANSWER_METHODS.has(method) || ALL_PROJECTS_READS.has(method), method).toBe(true);
     }
   });
 

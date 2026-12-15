@@ -59,6 +59,7 @@ export interface StartArtifactRunParams {
   runtimeGrant?: {
     allowedMethods?: string[];
     agents?: string[];
+    enforceAskAgentGrant?: boolean;
     expiresInMs?: number;
     limits?: {
       maxAgentCalls?: number;

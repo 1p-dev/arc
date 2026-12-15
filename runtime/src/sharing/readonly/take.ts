@@ -20,10 +20,11 @@ import { readSessionMessagesAsync } from "../../gateway/session-utils.fs.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { externalSenderLabel } from "../../sessions/chat-row-speaker.js";
 import { scrubExactValues } from "../../vault/exact-scrub.js";
+import type { admitShareDocument } from "../documents.js";
 import { shareAgentName } from "../self-profile.js";
 import type { ShareRefusal } from "../types.js";
-import { readonlyFileId } from "./file-id.js";
-import { admitReadonlyFiles, linkedFilePicks, panelFilePicks } from "./files.js";
+import { readonlyFileId, readonlyRefId } from "./file-id.js";
+import { admitReadonlyFilesWithAliases, linkedFilePicks, panelFilePicks } from "./files.js";
 import { maskPdfBytes } from "./pdf.js";
 import { buildReadonlyItems, readonlyAgentMessagesOf } from "./snapshot-build.js";
 import { chatAgentAccess, stageReadonlyFiles } from "./snapshot-media.js";
@@ -72,6 +73,8 @@ export type TakeReadonlyDeps = {
     picks: readonly ReadonlyFilePick[],
     caller: { agentId: string; sessionKey: string },
   ) => Promise<ReadonlyFilePick[]>;
+  /** Single-file admission used by default when `admitFiles` is not overridden. */
+  admitDocument?: typeof admitShareDocument;
 };
 
 /** The chat as the page reads it: its messages with their envelopes stripped, or null when it has none yet. */
@@ -132,12 +135,21 @@ function uniquePicks(picks: readonly ReadonlyFilePick[]): ReadonlyFilePick[] {
   });
 }
 
+export type CarriedReadonlyFileId = {
+  from: string;
+  to: string;
+  /** True only when another file in the snapshot still uses `from` as its address. */
+  keepFrom: boolean;
+};
+
 export type TakenReadonly = {
   takenAt: number;
   messages: number;
   title: string;
   /** The files the snapshot offers, by id and name, for the dialog's list. */
   offered: ReadonlyOfferedFile[];
+  /** As-given to canonical id pairs from this take, so retakes carry saved exclusions forward. */
+  carriedFileIds: CarriedReadonlyFileId[];
 };
 
 /** Take the copy's snapshot now and put it in place, or refuse with nothing changed. */
@@ -169,10 +181,22 @@ export async function takeReadonlySnapshot(
     ...(deps.panelFiles ?? panelFilePicks)(input.sessionKey, input.now),
     ...linkedFilePicks(messages),
   ]);
-  const admitted = await (deps.admitFiles ?? admitReadonlyFiles)(picks, {
-    agentId: input.agentId,
-    sessionKey: input.sessionKey,
-  });
+  const { admitted, aliases } = deps.admitFiles
+    ? {
+        admitted: await deps.admitFiles(picks, {
+          agentId: input.agentId,
+          sessionKey: input.sessionKey,
+        }),
+        aliases: [],
+      }
+    : await admitReadonlyFilesWithAliases(
+        picks,
+        {
+          agentId: input.agentId,
+          sessionKey: input.sessionKey,
+        },
+        deps.admitDocument,
+      );
   // A file open in a tab and linked in a reply is one file, offered once.
   for (const pick of uniquePicks(admitted)) {
     const name = pick.path.split("/").filter(Boolean).at(-1) ?? pick.path;
@@ -219,7 +243,22 @@ export async function takeReadonlySnapshot(
       const file = files[index];
       return file && !file.left && file.id ? [{ id: file.id, name: file.name }] : [];
     });
-    return { ok: true, taken: { takenAt: input.now, messages: built.items.length, title, offered } };
+    const stagedIds = new Set(files.flatMap((file) => (file.id ? [file.id] : [])));
+    const carriedFileIds: CarriedReadonlyFileId[] = [];
+    const seenCarried = new Set<string>();
+    for (const { from, to } of aliases) {
+      const fromId = readonlyRefId(input.localId, from);
+      const toId = readonlyRefId(input.localId, to);
+      const pair = `${fromId}\u0000${toId}`;
+      if (fromId !== toId && !seenCarried.has(pair)) {
+        seenCarried.add(pair);
+        carriedFileIds.push({ from: fromId, to: toId, keepFrom: stagedIds.has(fromId) });
+      }
+    }
+    return {
+      ok: true,
+      taken: { takenAt: input.now, messages: built.items.length, title, offered, carriedFileIds },
+    };
   } catch (error) {
     await discardReadonlyStage(stage);
     throw error;

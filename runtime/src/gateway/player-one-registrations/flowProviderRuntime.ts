@@ -274,6 +274,7 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
         dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
         occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
         agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+        cfg: api.config,
       }),
     })),
   );
@@ -310,7 +311,7 @@ export function registerFlowProviderGateway(api: PlayerOnePluginApi): void {
 }
 
 function createFlowProviderBridgeHandlers(
-  _api: PlayerOnePluginApi,
+  api: PlayerOnePluginApi,
 ): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
   const executeCredentialRequest = async (params: Record<string, unknown>) => {
     const providerId = await requireProviderId(params.providerId);
@@ -349,6 +350,7 @@ function createFlowProviderBridgeHandlers(
           dedupeKey: typeof params.dedupeKey === "string" ? params.dedupeKey : null,
           occurredAt: typeof params.occurredAt === "string" ? params.occurredAt : null,
           agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+          cfg: api.config,
         }),
       }),
     ],

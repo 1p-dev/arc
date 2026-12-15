@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from starlette.websockets import WebSocketDisconnect
 
-from voice_bot.auth import log_refusal, log_safe, parse_voice_expires, verify_start_proof
+from voice_bot.auth import constant_time_equal, log_refusal, log_safe, parse_voice_expires, verify_start_proof
 from voice_bot.call_updates import tell_call
 from voice_bot.config import AppConfig, build_config_summary, load_config
 from voice_bot.control.player_one import (
@@ -436,12 +436,30 @@ async def tunnel_ws(ws: WebSocket):
     await tunnel_endpoint(ws)
 
 
+def _extract_bearer_token(request: Request) -> str | None:
+    auth = request.headers.get("authorization")
+    if not auth:
+        return None
+    scheme, _, bearer_value = auth.partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    stripped = bearer_value.strip()
+    return stripped or None
+
+
 @app.get("/tunnel/status")
-async def tunnel_status() -> dict[str, object]:
-    # Health only: gateway ids name tenants and address their calls, and this
-    # endpoint answers anyone.
-    tunnels = get_registry().status()
-    return {"count": len(tunnels), "tunnels": tunnels}
+async def tunnel_status(request: Request) -> dict[str, object]:
+    expected = config.runtime.status_token  # secret-scan-ok: configured env secret, not a literal
+    if expected:
+        provided = _extract_bearer_token(request)
+        if not provided or not constant_time_equal(provided, expected):
+            log_refusal("tunnel_status", "status_token_invalid", None)
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        tunnels = get_registry().status()
+        return {"ok": True, "count": len(tunnels), "tunnels": tunnels}
+    # Without a configured status token, answer as a plain liveness check with
+    # no tenant count or per-tunnel telemetry.
+    return {"ok": True}
 
 
 def describe_start_body(body: Any) -> str:

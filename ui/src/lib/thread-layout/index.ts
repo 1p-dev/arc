@@ -10,4 +10,5 @@ export type {
   ThreadLayout,
   TurnFooter,
   TurnPiece,
+  TurnReminder,
 } from "./types";

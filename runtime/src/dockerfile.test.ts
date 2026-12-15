@@ -49,6 +49,17 @@ describe("Dockerfile", () => {
     expect(dockerfile).not.toContain("last-known-good-versions-with-downloads.json");
   });
 
+  it("installs arm64 Chromium and headless_shell via Playwright while keeping amd64 CfT", async () => {
+    const dockerfile = await readFile(releaseDockerfilePath, "utf8");
+
+    expect(dockerfile).toContain('if [ "${TARGETARCH:-amd64}" = "amd64" ]; then');
+    expect(dockerfile).toContain('-name "chrome" -path "*/chrome-linux64/*"');
+    expect(dockerfile).toContain('-name "chrome" -path "*/chrome-linux/*"');
+    expect(dockerfile).toContain('-name "headless_shell" -path "*/chrome-linux/*"');
+    expect(dockerfile).toContain('ln -sf "$HEADLESS_SHELL_PATH" /opt/chrome-headless-shell/chrome-headless-shell');
+    expect(dockerfile).toContain('ln -sf "$CHROMIUM_PATH" /usr/bin/chromium');
+  });
+
   it("type-checks Player One before the release image build", async () => {
     const dockerfile = await readFile(releaseDockerfilePath, "utf8");
     const typecheckIndex = dockerfile.indexOf("RUN pnpm typecheck");
@@ -135,5 +146,15 @@ describe("Dockerfile.ui's policy generator", () => {
       missing.map((file) => file.replace(`${resolve(repoRoot, "..")}/`, "")),
       "add a COPY line for each of these to Dockerfile.ui's policy-generator stage",
     ).toEqual([]);
+  });
+
+  it("selects ngx_brotli compiler flags by TARGETARCH instead of hardcoding x86-64", async () => {
+    const dockerfile = await readFile(uiDockerfilePath, "utf8");
+
+    expect(dockerfile).toContain('case "${TARGETARCH:-amd64}" in');
+    expect(dockerfile).toContain('amd64) BROTLI_ARCH_FLAGS="-m64 -march=x86-64 -mtune=generic" ;;');
+    expect(dockerfile).toContain('arm64) BROTLI_ARCH_FLAGS="-march=armv8-a -mtune=generic" ;;');
+    expect(dockerfile).not.toContain('-DCMAKE_C_FLAGS="-Ofast -m64 -march=x86-64');
+    expect(dockerfile).not.toContain('-DCMAKE_CXX_FLAGS="-Ofast -m64 -march=x86-64');
   });
 });

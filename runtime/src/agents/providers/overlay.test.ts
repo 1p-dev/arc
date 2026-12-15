@@ -327,26 +327,36 @@ describe("applyProvidersOverlay", () => {
   });
 
   it("lets a player-one-trial store row's approved baseUrl win over a stale config block", () => {
-    upsertProvider(
-      {
-        id: "player-one-trial",
-        type: "player-one-trial",
-        baseUrl: "https://dev.example.com",
-        api: "openai-completions",
-        enabled: true,
-        discovery: false,
-      },
-      "plan-check",
-    );
-    const cfg = cfgWith({
-      "player-one-trial": {
-        baseUrl: "https://providers.1p.dev",
-        api: "openai-completions",
-        models: [],
-      },
-    });
-    const merged = applyProvidersOverlay(cfg).models?.providers?.["player-one-trial"] as Record<string, unknown>;
-    expect(merged.baseUrl).toBe("https://dev.example.com");
+    const prevExtraHosts = process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS;
+    process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS = "proxy.example.com";
+    try {
+      upsertProvider(
+        {
+          id: "player-one-trial",
+          type: "player-one-trial",
+          baseUrl: "https://proxy.example.com",
+          api: "openai-completions",
+          enabled: true,
+          discovery: false,
+        },
+        "plan-check",
+      );
+      const cfg = cfgWith({
+        "player-one-trial": {
+          baseUrl: "https://providers.1p.dev",
+          api: "openai-completions",
+          models: [],
+        },
+      });
+      const merged = applyProvidersOverlay(cfg).models?.providers?.["player-one-trial"] as Record<string, unknown>;
+      expect(merged.baseUrl).toBe("https://proxy.example.com");
+    } finally {
+      if (prevExtraHosts === undefined) {
+        delete process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS;
+      } else {
+        process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS = prevExtraHosts;
+      }
+    }
   });
 
   it("returns the providers overlay and finishes v2 -> v3 migration when loadConfig triggers the upgrade with no logging in 1p.json", () => {
