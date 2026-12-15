@@ -290,7 +290,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     const overview: HarnessesOverviewResponse = {
       now: NOW,
       projects: [
-        { id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null },
+        { id: "proj-a", name: "Project Alpha", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
         { id: "proj-b", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
       ],
       availableMachines: [
@@ -310,7 +310,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
           machineOnline: true,
           mayChange: "folder",
           projects: [
-            { id: "proj-a", name: "Project Alpha", defaultPoolId: null },
+            { id: "proj-a", name: "Project Alpha", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
             { id: "proj-b", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
           ],
           agentPoolId: null,
@@ -330,7 +330,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
           machineOnline: true,
           mayChange: "folder",
           projects: [
-            { id: "proj-a", name: "Project Alpha", defaultPoolId: null },
+            { id: "proj-a", name: "Project Alpha", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
             { id: "proj-b", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
           ],
           agentPoolId: null,
@@ -379,10 +379,15 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     expect(container.querySelector('[data-coder-warning="agy-shared"]')).not.toBeNull();
     expect(container.querySelector('[data-coder-warning="coder-shared-ep"]')).toBeNull();
     expect(container.querySelector('[data-coder-warning="agy-beta"]')).toBeNull();
+    // Both projects share one pool, so only the sign-in reason applies. It is said once, in the group header.
     const signInGroup = container.querySelector('[data-coder-group="shared-sign-in"]');
     expect(signInGroup?.querySelector('[data-coder-row="agy-shared"]')).not.toBeNull();
     expect(signInGroup?.textContent).toContain("One sign-in, several projects");
-    expect(signInGroup?.textContent).toContain("every project it's in pays from that account");
+    expect([...(signInGroup?.querySelectorAll("[data-coder-group-note]") ?? [])].map((n) => n.textContent)).toEqual([
+      "This coder uses its computer's sign-in, so every project it's in pays from that account.",
+    ]);
+    expect(signInGroup?.querySelector("[data-coder-warning-chip]")).toBeNull();
+    expect(signInGroup?.textContent).not.toContain("pays for all projects");
     const everyGroup = container.querySelector('[data-coder-group="in-every-project"]');
     expect(everyGroup?.querySelector('[data-coder-row="coder-shared-ep"]')).not.toBeNull();
     expect(everyGroup?.textContent).toContain("In every project");
@@ -396,6 +401,72 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     expect(container.textContent).toContain("2 / 12");
     expect(container.textContent).toContain("optional limit");
     expect(container.textContent).toContain("1 · no limit");
+  });
+
+  it("warns any coder linked to projects with different project pools, counting no pool as one value, and shows both lines when both reasons apply", async () => {
+    const local = { id: "proj-local", name: "Example Org", defaultPoolId: "g1", defaultPoolName: "G1" };
+    const main = { id: "proj-main", name: "Player One", defaultPoolId: null, defaultPoolName: null };
+    const docs = { id: "proj-docs", name: "Docs", defaultPoolId: null, defaultPoolName: null };
+    const coder = (agentId: string, transportMode: "endpoint-routed" | "machine-signed-in", projects: (typeof local)[]) => ({
+      agentId,
+      name: agentId,
+      harnessId: transportMode === "endpoint-routed" ? "claude" : "antigravity",
+      harnessName: transportMode === "endpoint-routed" ? "Claude Code" : "Antigravity CLI",
+      transportMode,
+      machine: "workstation-linux",
+      machineKind: "sidekick" as const,
+      machineOnline: true,
+      mayChange: "folder" as const,
+      projects,
+      agentPoolId: null,
+      ...(transportMode === "endpoint-routed"
+        ? { effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness" as const, unreadable: false } }
+        : { machineSignIn: { storeId: "default", email: "team-a@example.com", plan: "Google AI Ultra", isolated: true } }),
+      seat: null,
+      runningCount: 0,
+      runningSessions: [],
+    });
+    const overview: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [local, main, docs],
+      availableMachines: [{ name: "local", kind: "local", online: true }],
+      coders: [
+        coder("mixed-ep", "endpoint-routed", [local, main]),
+        coder("mixed-agy", "machine-signed-in", [local, main]),
+        coder("same-ep", "endpoint-routed", [main, docs]),
+      ],
+    };
+    const source: HarnessManagerDataSource = {
+      ...makeUnsupportedSource(),
+      getOverview: async () => ({ supported: true, data: overview }),
+    };
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("mixed-agy", { selector: "a" });
+    const notes = (groupId: string) =>
+      [...container.querySelectorAll(`[data-coder-group="${groupId}"] [data-coder-group-note]`)].map((n) => n.textContent);
+    const poolsLine = "Linked to projects that pay from different account pools. Keep each company's coders separate.";
+    const signInLine = "This coder uses its computer's sign-in, so every project it's in pays from that account.";
+    expect(container.querySelector('[data-coder-group="mixed-pools"] [data-coder-row="mixed-ep"]')).not.toBeNull();
+    expect(notes("mixed-pools")).toEqual([poolsLine]);
+    // Both reasons: both lines, once, in that coder's group header.
+    expect(
+      container.querySelector('[data-coder-group="shared-sign-in+mixed-pools"] [data-coder-row="mixed-agy"]'),
+    ).not.toBeNull();
+    expect(notes("shared-sign-in+mixed-pools")).toEqual([signInLine, poolsLine]);
+    expect(container.textContent?.split(poolsLine).length).toBe(3);
+    expect(container.querySelector("[data-coder-warning-chip]")).toBeNull();
+    // Both projects have no pool: that is one value, so no warning.
+    expect(container.querySelector('[data-coder-group="in-2-projects"] [data-coder-row="same-ep"]')).not.toBeNull();
+    expect(container.querySelector('[data-coder-warning="same-ep"]')).toBeNull();
+    expect(container.querySelector('[data-tab-warning-count="2"]')).not.toBeNull();
   });
 
   it("buildCoderGroups names a shared endpoint coder's group by how many projects it is in", () => {

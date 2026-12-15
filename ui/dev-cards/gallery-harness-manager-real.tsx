@@ -515,13 +515,15 @@ const QUOTA_DATA: HarnessesQuotaResponse = {
 };
 
 /**
- * `data=many`: the shape of a real install. Two endpoint coders linked to all ten projects, one machine
- * sign-in linked to two, and two coders that each belong to one project.
+ * `data=many`: the shape of a real install. Ten projects with no pool of their own, two endpoint coders linked to
+ * all of them, one machine sign-in linked to two, and two coders that each belong to one project.
+ * `data=mixed`: the same plus a second company's project on its own pool. Codex is linked to it too (projects with
+ * different pools), and so is the machine sign-in (both reasons).
  */
 const MANY_PROJECTS = [
-  { id: "proj-website", name: "Website", defaultPoolId: "web", defaultPoolName: "Web Pool" },
+  { id: "proj-website", name: "Website", defaultPoolId: null, defaultPoolName: null },
   { id: "proj-mobile", name: "Mobile App", defaultPoolId: null, defaultPoolName: null },
-  { id: "proj-billing", name: "Billing", defaultPoolId: "billing", defaultPoolName: "Billing Pool" },
+  { id: "proj-billing", name: "Billing", defaultPoolId: null, defaultPoolName: null },
   { id: "proj-docs", name: "Docs", defaultPoolId: null, defaultPoolName: null },
   { id: "proj-support", name: "Support Desk", defaultPoolId: null, defaultPoolName: null },
   { id: "proj-data", name: "Data Pipeline", defaultPoolId: null, defaultPoolName: null },
@@ -603,7 +605,7 @@ const MANY_OVERVIEW_DATA: HarnessesOverviewResponse = {
       mayChange: "folder",
       projects: [manyRef("proj-website")],
       agentPoolId: null,
-      effectivePool: { poolId: "web", poolName: "Web Pool", source: "project", sourceProjectName: "Website", unreadable: false },
+      effectivePool: { poolId: "default", poolName: "Claude Code Pool", source: "harness", unreadable: false },
       seat: { running: 1, limit: null },
       runningCount: 1,
       runningSessions: [{ sessionKey: "agent:web-coder:acp:run-4", lastActivityAt: NOW - 60_000 }],
@@ -620,7 +622,7 @@ const MANY_OVERVIEW_DATA: HarnessesOverviewResponse = {
       mayChange: "folder",
       projects: [manyRef("proj-billing")],
       agentPoolId: null,
-      effectivePool: { poolId: "billing", poolName: "Billing Pool", source: "project", sourceProjectName: "Billing", unreadable: false },
+      effectivePool: { poolId: "codex-pool", poolName: "Codex Pool", source: "harness", unreadable: false },
       seat: { running: 0, limit: null },
       runningCount: 0,
       runningSessions: [],
@@ -628,7 +630,19 @@ const MANY_OVERVIEW_DATA: HarnessesOverviewResponse = {
   ],
 };
 
-const overviewData = params.get("data") === "many" ? MANY_OVERVIEW_DATA : OVERVIEW_DATA;
+const OTHER_COMPANY = { id: "proj-other", name: "Example Org", defaultPoolId: "g1", defaultPoolName: "G1 Pool" };
+
+const MIXED_OVERVIEW_DATA: HarnessesOverviewResponse = {
+  ...MANY_OVERVIEW_DATA,
+  projects: [...MANY_PROJECTS, OTHER_COMPANY],
+  coders: MANY_OVERVIEW_DATA.coders.map((c) =>
+    c.agentId === "codex" || c.agentId === "agy-workstation" ? { ...c, projects: [...c.projects, OTHER_COMPANY] } : c,
+  ),
+};
+
+const dataParam = params.get("data");
+const overviewData =
+  dataParam === "many" ? MANY_OVERVIEW_DATA : dataParam === "mixed" ? MIXED_OVERVIEW_DATA : OVERVIEW_DATA;
 
 const fakeSource: HarnessManagerDataSource = {
   getMachines: async () => (mode === "full" ? { supported: true, data: MACHINES_LIST_DATA } : { supported: false }),
