@@ -3,6 +3,7 @@ import type { AppConnectionMark } from "../../apps/app-credential.js";
 import {
   APP_ANSWER_METHODS,
   APP_OPERATOR_PROJECT_METHODS,
+  appMethodRefusal,
   appProjectScope,
   type AppProjectLookup,
 } from "../../apps/permissions/index.js";
@@ -478,11 +479,28 @@ describe("operator.inboxList & operator.inboxListAll scoping, pretend isolation,
     ).toBe(false);
   });
 
-  it("registers downloaded-app refusals through the permissions index and refuses unauthorized callers on both inboxList and inboxListAll", async () => {
+  it("allows own apps at appMethodRefusal, registers downloaded-app refusals through the permissions index, and refuses unauthorized callers on both inboxList and inboxListAll", async () => {
+    // Set-membership assertions via the public permissions index (behavioural
+    // downloaded-app `appMethodRefusal` and `handleGatewayRequest` assertions
+    // live in `apps/permissions/operator-inbox.downloaded.test.ts`,
+    // `method-fence.downloaded.test.ts`, and `gate.downloaded.test.ts` because
+    // `permissions.guard.test.ts` forbids mocking `apps/permissions/installation.js`
+    // from outside `apps/permissions/`).
     expect(APP_OPERATOR_PROJECT_METHODS.has("operator.inboxList")).toBe(true);
     expect(projectScopeOf("operator.inboxListAll")?.scope).toBe("instance");
     expect(APP_ANSWER_METHODS.has("operator.undoDismiss")).toBe(true);
     expect(APP_ANSWER_METHODS.has("operator.markNoticesRead")).toBe(true);
+
+    const ownAppMark = ARC_OWN_APP_CLIENT.internal!.app!;
+    const live = { isLive: () => true };
+    for (const method of [
+      "operator.inboxList",
+      "operator.inboxListAll",
+      "operator.undoDismiss",
+      "operator.markNoticesRead",
+    ]) {
+      expect(appMethodRefusal(method, ownAppMark, live), method).toBeNull();
+    }
 
     for (const client of [
       NON_OWNER_APP_CLIENT,
