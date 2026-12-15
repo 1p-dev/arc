@@ -41,6 +41,8 @@ import { migration as mainIdleCompactionDefaults } from "./2026-11-28-main-idle-
 import { migration as operatorChannelsToContactCard } from "./2026-11-30-operator-channels-to-contact-card.js";
 import { migration as automationOwnerOrigin } from "./2026-12-07-automation-owner-origin.js";
 import { migration as dynamicToolPrivateNetworkOptIn } from "./2026-12-13-dynamic-tool-private-network-opt-in.js";
+import { migration as backfillVoiceOperatorParticipation } from "./2026-12-14-backfill-voice-operator-participation.js";
+import { migration as clearNonOperatorUnread } from "./2026-12-14-clear-non-operator-unread.js";
 import { migration as removeGeminiCliHarness } from "./2026-12-15-remove-gemini-cli-harness.js";
 import type { PlayerOneMigration } from "./types.js";
 
@@ -98,5 +100,7 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   operatorChannelsToContactCard,
   automationOwnerOrigin,
   dynamicToolPrivateNetworkOptIn,
+  backfillVoiceOperatorParticipation,
+  clearNonOperatorUnread,
   removeGeminiCliHarness,
 ];

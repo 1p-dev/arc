@@ -1,9 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { MachineRecord } from "../../machines/types.js";
 import type { AgentHarnessRow } from "./store.js";
+import type { HarnessUpdateDeps } from "./update.js";
 
 const state = vi.hoisted(() => ({
-  rows: new Map<string, unknown>(),
+  rows: new Map<string, AgentHarnessRow>(),
   offered: vi.fn(),
+  announced: [] as string[],
+  ended: [] as string[],
+  machines: {
+    "runner-host": { name: "runner-host", kind: "sidekick", nodeId: "n1", setup: [], notes: "" },
+    "lab-mac": { name: "lab-mac", kind: "sidekick", nodeId: "n2", setup: [], notes: "" },
+    "web-01": {
+      name: "web-01",
+      kind: "ssh",
+      address: { host: "h", port: 22, user: "u", keyRef: "vault:{k}" },
+      setup: [],
+      notes: "",
+    },
+  } as Record<string, MachineRecord>,
 }));
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
@@ -11,16 +27,7 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
   loadConfig: () => ({ mcp: { servers: { docs: { url: "https://docs.example.com/mcp" } } } }),
 }));
 vi.mock("../../machines/store.js", () => ({
-  listMachines: () => [
-    { name: "runner-host", kind: "sidekick", nodeId: "n1", setup: [], notes: "" },
-    {
-      name: "web-01",
-      kind: "ssh",
-      address: { host: "h", port: 22, user: "u", keyRef: "vault:{k}" },
-      setup: [],
-      notes: "",
-    },
-  ],
+  listMachines: () => Object.values(state.machines),
 }));
 vi.mock("./store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./store.js")>()),
@@ -30,6 +37,25 @@ vi.mock("./store.js", async (importOriginal) => ({
     agentId === "pip" ? { unavailable: "pi" } : state.rows.get(agentId),
 }));
 vi.mock("./offered-models.js", () => ({ harnessOfferedModels: state.offered }));
+vi.mock("./update-deps.js", () => ({
+  defaultHarnessUpdateDeps: (): HarnessUpdateDeps => ({
+    drives: () => true,
+    mayStartHarness: async () => true,
+    isSessionSandboxed: () => false,
+    config: () =>
+      ({ mcp: { servers: { docs: { url: "https://docs.example.com/mcp" } } } }) as unknown as PlayerOneConfig,
+    readMachine: (name) => state.machines[name],
+    getHarness: (agentId) => state.rows.get(agentId),
+    setHarness: async (row) => {
+      state.rows.set(row.agentId, row);
+    },
+    announce: (agentId) => state.announced.push(agentId),
+    endSessions: async (agentId) => {
+      state.ended.push(agentId);
+      return 1;
+    },
+  }),
+}));
 
 import { registerHarnessAgentRpcs } from "./rpc.js";
 import { defaultAgentHarnessRow } from "./store.js";
@@ -62,6 +88,8 @@ async function call(method: string, params: unknown): Promise<Answer> {
 beforeEach(() => {
   state.rows.clear();
   state.offered.mockReset();
+  state.announced.length = 0;
+  state.ended.length = 0;
 });
 
 describe("agent.harness.get", () => {
@@ -83,7 +111,7 @@ describe("agent.harness.get", () => {
       choices: {
         readOnly: { claude: true },
         // Only the computers paired through Sidekick: an ssh machine is not one the agent may run on.
-        machines: ["runner-host"],
+        machines: ["runner-host", "lab-mac"],
         mcpServers: [{ name: "docs", operatorOnly: false }],
         models: {
           arc: ["anthropic/opus", "anthropic/sonnet"],
@@ -114,5 +142,44 @@ describe("agent.harness.get", () => {
       },
     });
     expect(state.offered).not.toHaveBeenCalled();
+  });
+});
+
+describe("agent.harness.set", () => {
+  it("reports scopeNarrowed when moving an anything coder to another paired computer without naming a scope", async () => {
+    state.rows.set("robin", { ...defaultAgentHarnessRow("robin", "claude"), reach: "computer" });
+
+    const answer = await call("agent.harness.set", { agentId: "robin", harness: { machine: "runner-host" } });
+
+    expect(answer.ok).toBe(true);
+    expect(answer.payload).toMatchObject({
+      agentId: "robin",
+      changed: ["machine", "reach"],
+      harness: { machine: "runner-host", mayChange: "folder", reach: "folder", readOnly: false },
+      scopeNarrowed: {
+        from: "anything",
+        to: "folder",
+        machine: "runner-host",
+        reason: "moved to runner-host; set anything again to keep it there",
+        message: "may change: folder (moved to runner-host; set anything again to keep it there)",
+      },
+    });
+  });
+
+  it("omits scopeNarrowed when the caller names mayChange explicitly on a machine move", async () => {
+    state.rows.set("robin", { ...defaultAgentHarnessRow("robin", "claude"), reach: "computer" });
+
+    const answer = await call("agent.harness.set", {
+      agentId: "robin",
+      harness: { machine: "runner-host", mayChange: "anything" },
+    });
+
+    expect(answer.ok).toBe(true);
+    expect(answer.payload).toMatchObject({
+      agentId: "robin",
+      changed: ["machine"],
+      harness: { machine: "runner-host", mayChange: "anything", reach: "computer" },
+    });
+    expect(answer.payload.scopeNarrowed).toBeUndefined();
   });
 });

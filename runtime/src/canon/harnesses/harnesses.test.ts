@@ -11,7 +11,9 @@ import {
   harnessDefinitionOf,
   harnessDisplayName,
   harnessIdOf,
+  harnessKeyFileDelivery,
   harnessRoster,
+  harnessUsesOwnProcess,
   isCanonicalLoginHarness,
   isHarnessId,
 } from "./index.js";
@@ -355,6 +357,17 @@ describe("where a harness runs on a paired computer, per kind of computer", () =
       if (acp.windows) {
         expect(acp.windows.command, id).toMatch(/\.exe$/iu);
       }
+    }
+  });
+
+  it("delivers key files in the prompt header only for own-process harnesses on a paired computer", () => {
+    expect(harnessUsesOwnProcess(HARNESSES.claude)).toBe(false);
+    expect(harnessKeyFileDelivery({ harness: "claude", onComputer: false })).toBe("env");
+    expect(harnessKeyFileDelivery({ harness: "claude", onComputer: true })).toBe("env");
+    for (const id of HARNESS_IDS.filter((candidate) => candidate !== "claude")) {
+      expect(harnessUsesOwnProcess(HARNESSES[id]), id).toBe(true);
+      expect(harnessKeyFileDelivery({ harness: id, onComputer: false }), `${id} local`).toBe("env");
+      expect(harnessKeyFileDelivery({ harness: id, onComputer: true }), `${id} paired`).toBe("prompt");
     }
   });
 });
