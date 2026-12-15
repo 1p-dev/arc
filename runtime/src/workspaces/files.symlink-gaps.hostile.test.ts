@@ -207,7 +207,8 @@ describe("the name a protection list is matched against", () => {
   });
 
   it("is the folder a link in a parent leads to", () => {
-    expect(workspaceRelativeTarget(workspaceRoot, ref(), "alias/inbox/note.md")).toBe("engram/inbox/note.md");
+    const target = workspaceRelativeTarget(workspaceRoot, ref(), "alias/inbox/note.md");
+    expect(target).toBe("engram/inbox/note.md"); // identity-scan-ok: synthetic workspace symlink test path
     expect(workspaceRelativeTarget(workspaceRoot, ref(), "shortcut/a.md")).toBe("docs/a.md");
   });
 

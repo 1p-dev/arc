@@ -312,6 +312,62 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
     const afterFp = runScan(repo, ["--staged"]);
     expect(afterFp.status, afterFp.out).toBe(0);
   });
+
+  it("allows generic Engram folder layout shapes while still failing concrete dated, named, or task-id note paths", () => {
+    const genericLines = [
+      "Default folders: `engram/inbox/`, `engram/concepts/`, `engram/events/`, `engram/library/`.",
+      "Bare prefixes without trailing slash: `engram/inbox`, `engram/concepts`, `engram/events`, `engram/library`.",
+      "Placeholders: `engram/concepts/<area>/<topic>.md`, `engram/events/YYYY/MM/DD.md`, `engram/inbox/<YYYY-MM-DD>-<slug>.md`, `engram/inbox/YYYY-MM-DD-short-slug.md`.",
+      "Contract files: `engram/README.md` and `engram/memory.md`.",
+      "",
+    ].join("\n");
+    writeRel(repo, "runtime/assets/skill-data/repository-memory/SKILL.md", genericLines);
+    writeRel(repo, "docs/engram-layout.md", genericLines);
+    git(repo, ["add", "runtime/assets/skill-data/repository-memory/SKILL.md", "docs/engram-layout.md"]);
+    const clean = runScan(repo, ["--staged", "--public-only"]);
+    expect(clean.status, clean.out).toBe(0);
+
+    // Concrete paths must fail everywhere, including inside repository-memory/SKILL.md and on lines
+    // that also contain a generic folder prefix.
+    const concreteCases: Array<{ name: string; rel: string; line: string }> = [
+      {
+        name: "dated inbox note",
+        rel: "docs/note.md",
+        line: ["see ", "engram/", "inbox/2026-12-14-release-notes.md\n"].join(""),
+      },
+      {
+        name: "concrete concept topic slug",
+        rel: "runtime/src/sample.ts",
+        line: ["// ", "engram/", "concepts/tools/tool-policy-layering.md\n"].join(""),
+      },
+      {
+        name: "task-id path in inbox",
+        rel: "docs/task.md",
+        line: ["see ", "engram/", "inbox/T-934961ddbbd1-notes.md\n"].join(""),
+      },
+      {
+        name: "task-id path in concepts",
+        rel: "runtime/assets/skill-data/repository-memory/SKILL.md",
+        line: ["example: ", "engram/", "concepts/T-1214-plan.md\n"].join(""),
+      },
+      {
+        name: "generic prefix mixed with concrete note on the same line",
+        rel: "runtime/assets/skill-data/repository-memory/SKILL.md",
+        line: ["from `engram/inbox/` to `", "engram/", "concepts/tools/tool-policy-layering.md`\n"].join(""),
+      },
+    ];
+
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    for (const tc of concreteCases) {
+      git(repo, ["reset", "-q", "--hard", base]);
+      writeRel(repo, tc.rel, tc.line);
+      git(repo, ["add", tc.rel]);
+      const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+      expect(res.status, `${tc.name}: ${res.out}`).toBe(1);
+      const parsed = JSON.parse(res.stdout) as { findings: Array<{ ruleId: string }> };
+      expect(parsed.findings.map((f) => f.ruleId), tc.name).toEqual(["stale-engram-path"]);
+    }
+  });
 });
 
 describe("identity-scan --public-only, --range, and --history", () => {

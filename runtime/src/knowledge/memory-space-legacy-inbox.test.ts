@@ -76,8 +76,14 @@ describe("legacy inbox admission", () => {
     const report = admitLegacyInboxContent(row, [row]);
 
     expect(report.admitted).toEqual([
-      { from: "engram/inbox/2026-07-08-client-call.md", to: "memory/memory/inbox/2026-07-08-client-call.md" },
-      { from: "fold/engram/inbox/2026-07-12-release.md", to: "memory/memory/inbox/2026-07-12-release.md" },
+      {
+        from: "engram/inbox/2026-07-08-client-call.md", // identity-scan-ok: synthetic legacy inbox test fixture
+        to: "memory/memory/inbox/2026-07-08-client-call.md",
+      },
+      {
+        from: "fold/engram/inbox/2026-07-12-release.md", // identity-scan-ok: synthetic legacy inbox test fixture
+        to: "memory/memory/inbox/2026-07-12-release.md",
+      },
     ]);
     expect(readFileSync(join(activeInbox(row), "2026-07-08-client-call.md"), "utf8")).toBe("call notes\n");
     expect(readFileSync(join(activeInbox(row), "2026-07-12-release.md"), "utf8")).toBe("release notes\n");
@@ -143,7 +149,7 @@ describe("legacy inbox admission", () => {
     const report = admitLegacyInboxContent(row, [row]);
 
     expect(report.admitted.map((file) => file.from)).toEqual([
-      "shared-space/engram/inbox/left-behind.md",
+      "shared-space/engram/inbox/left-behind.md", // identity-scan-ok: synthetic legacy inbox test fixture
       "shared-space/inbox/oldest.md",
     ]);
     expect(readdirSync(join(root, "memory", "inbox")).toSorted()).toEqual(["left-behind.md", "oldest.md"]);
@@ -175,10 +181,22 @@ describe("legacy inbox admission", () => {
     });
     const later = admitLegacyInboxContent(row, [row]);
 
-    expect(first.admitted.map((file) => file.from)).toEqual(["engram/inbox/fresh.md"]);
-    expect(first.held).toEqual([{ path: "engram/inbox/copied-by-hand.md", why: "consolidated before" }]);
+    expect(first.admitted.map((file) => file.from)).toEqual([
+      "engram/inbox/fresh.md", // identity-scan-ok: synthetic legacy inbox test fixture
+    ]);
+    expect(first.held).toEqual([
+      {
+        path: "engram/inbox/copied-by-hand.md", // identity-scan-ok: synthetic legacy inbox test fixture
+        why: "consolidated before",
+      },
+    ]);
     expect(later.admitted).toEqual([]);
-    expect(later.held).toEqual([{ path: "engram/inbox/copied-by-hand.md", why: "consolidated before" }]);
+    expect(later.held).toEqual([
+      {
+        path: "engram/inbox/copied-by-hand.md", // identity-scan-ok: synthetic legacy inbox test fixture
+        why: "consolidated before",
+      },
+    ]);
     expect(inboxNames(row)).toEqual(["fresh.md"]);
   });
 
@@ -190,9 +208,12 @@ describe("legacy inbox admission", () => {
     const report = admitLegacyInboxContent(row, [row]);
     const finding = legacyInboxFinding(row, report);
 
-    expect(report.blocked.map((file) => file.path)).toEqual(["engram/inbox/attachments", "engram/inbox/linked.md"]);
+    expect(report.blocked.map((file) => file.path)).toEqual([
+      "engram/inbox/attachments", // identity-scan-ok: synthetic legacy inbox test fixture
+      "engram/inbox/linked.md", // identity-scan-ok: synthetic legacy inbox test fixture
+    ]);
     expect(finding).toMatchObject({ code: LEGACY_INBOX_FINDING_CODE });
-    expect(finding?.reason).toContain("engram/inbox/attachments");
+    expect(finding?.reason).toContain("engram/inbox/attachments"); // identity-scan-ok: synthetic legacy inbox fixture
     expect(finding?.reason).toContain("memory/memory/inbox/");
 
     rmSync(join(workspace, "engram", "inbox", "attachments"), { recursive: true });

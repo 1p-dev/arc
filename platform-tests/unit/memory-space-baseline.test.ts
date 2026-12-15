@@ -146,7 +146,7 @@ describe("Memory Space structural baseline", () => {
       status: "repaired",
       createdDirectories: [],
       code: "memory_space_legacy_inbox_unadmitted",
-      reason: expect.stringContaining("engram/inbox/attachments"),
+      reason: expect.stringContaining("engram/inbox/attachments"), // identity-scan-ok: synthetic legacy inbox test path
     });
     expect(readFileSync(join(root, "memory", "inbox", "2026-07-08-note.md"), "utf8")).toBe(
       "stranded\n",

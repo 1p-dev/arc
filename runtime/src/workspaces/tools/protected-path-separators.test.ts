@@ -99,12 +99,12 @@ describe("the protected-path guard and the write resolver read one name", () => 
         workspace: { id: WORKSPACE_ID, localPath: workspaceRoot } as never,
         ref: { provider: "local", uri: workspaceRoot },
       },
-      relPath: "engram/inbox/note.md",
+      relPath: "engram/inbox/note.md", // identity-scan-ok: synthetic protected workspace path
       verb: "write",
       toolName: "workspace_write_file",
     });
 
-    expect(refusal?.message).toContain('"engram/inbox/note.md"');
+    expect(refusal?.message).toContain('"engram/inbox/note.md"'); // identity-scan-ok: synthetic protected path
     expect(refusal?.message).not.toContain("\\");
   });
 

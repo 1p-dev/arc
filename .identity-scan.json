@@ -371,7 +371,25 @@
   "allowlist": {
     "files": [],
     "strings": [],
-    "patterns": [],
+    "patterns": [
+      {
+        "rules": [
+          "stale-engram-path"
+        ],
+        "matchTarget": "token",
+        "pattern": "^engram/(?:(?:inbox|concepts|events|library)/?|memory\\.md|README\\.md|index\\.md|(?:concepts|events|inbox)/\\.\\.\\.|concepts/(?:<[^/>]+>(?:/<[^/>]+>)*)(?:\\.md)?|events/YYYY/MM/DD\\.md|inbox/(?:<YYYY-MM-DD>|YYYY-MM-DD)-(?:<[^>]+>|short-slug)\\.md)$",
+        "reason": "Engram is a shipped product feature; these are its generic folder layout, not Arc's own notes."
+      },
+      {
+        "glob": "runtime/assets/skill-data/modernise-memory-space/SKILL.md",
+        "rules": [
+          "stale-engram-path"
+        ],
+        "matchTarget": "token",
+        "pattern": "^engram/concepts/x\\.md$",
+        "reason": "Shipped skill placeholder example awaiting skill-writer wording update to <topic>.md (D-1202)."
+      }
+    ],
     "fingerprints": []
   }
 }

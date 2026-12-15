@@ -815,7 +815,7 @@ describe("the variety cap", () => {
       entry("job", "job:local-pilot", 0.8),
       entry("tool", "workspace_list_files", 0.79),
       entry("file", "/ws/main/projects/local/pitch.md", 0.78),
-      entry("memory", "/data/memory/mai/engram/concepts/projects/local-one.md:1-80", 0.77),
+      entry("memory", "/data/memory/main/memory/concepts/projects/local-transit.md:1-80", 0.77),
     ];
     // Ten rows at most: without the cap the seven chats fill them and the note is eleventh.
     expect(
@@ -823,9 +823,9 @@ describe("the variety cap", () => {
         perKind: 100,
         perFolder: 100,
       }).shown.map((s) => s.key),
-    ).not.toContain("/data/memory/mai/engram/concepts/projects/local-one.md:1-80");
+    ).not.toContain("/data/memory/main/memory/concepts/projects/local-transit.md:1-80");
     const { shown, notShown } = selectShown(list, RANKER_THRESHOLDS.judgement);
-    expect(shown.map((s) => s.key)).toContain("/data/memory/mai/engram/concepts/projects/local-one.md:1-80");
+    expect(shown.map((s) => s.key)).toContain("/data/memory/main/memory/concepts/projects/local-transit.md:1-80");
     expect(shown.filter((s) => s.candidate.kind === "chat")).toHaveLength(4);
     expect(notShown.filter((s) => s.capped === "kind")).toHaveLength(3);
   });

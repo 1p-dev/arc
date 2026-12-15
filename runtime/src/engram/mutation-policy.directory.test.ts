@@ -181,7 +181,12 @@ describe("Engram directory mutation policy", () => {
     });
     cleanup.pendingSnapshot = [MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY];
 
-    for (const path of ["engram/concepts/unused", "engram/concepts", "engram"]) {
+    const dirs = [
+      "engram/concepts/unused", // identity-scan-ok: synthetic empty-directory test fixture
+      "engram/concepts",
+      "engram",
+    ];
+    for (const path of dirs) {
       expectDenied(ordinary, { kind: "delete-directory", path });
       expectDenied(cleanup, { kind: "create-directory", path });
       expectAllowed(cleanup, { kind: "delete-directory", path });

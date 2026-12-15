@@ -130,7 +130,7 @@ describe("links out are refused", () => {
   });
 
   it("refuses a folder link inside the workspace to engram as protected_path, on the real path", async () => {
-    write("engram/concepts/decisions/ruling.md");
+    write("engram/concepts/decisions/ruling.md"); // identity-scan-ok: synthetic protected workspace path
     fs.mkdirSync(path.join(root, "docs"));
     fs.symlinkSync(path.join(root, "engram"), path.join(root, "docs", "e"));
     expect(await admit("docs/e/concepts/decisions/ruling.md")).toMatchObject({ ok: false, code: "protected_path" });

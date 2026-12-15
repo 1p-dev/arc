@@ -344,9 +344,24 @@ function compileAllowlist(raw, sourceName) {
           `${sourceName}: allowlist.patterns[${i}] must specify a non-empty "rules" array to prevent global wildcard bypass`,
         );
       }
+      const matchTarget = entry.matchTarget === "token" ? "token" : "value";
+      if (entry.matchTarget !== undefined && entry.matchTarget !== "value" && entry.matchTarget !== "token") {
+        throw new Error(
+          `${sourceName}: allowlist.patterns[${i}] has invalid "matchTarget" (expected "value" or "token")`,
+        );
+      }
+      let globRe = null;
+      if (entry.glob !== undefined) {
+        if (typeof entry.glob !== "string" || !entry.glob.trim()) {
+          throw new Error(`${sourceName}: allowlist.patterns[${i}] has invalid "glob"`);
+        }
+        globRe = globToRe(entry.glob.trim());
+      }
       compiled.patterns.push({
         re: new RegExp(entry.pattern, typeof entry.flags === "string" ? entry.flags : ""),
         rules: new Set(entry.rules),
+        matchTarget,
+        globRe,
         reason: entry.reason.trim(),
       });
     }
@@ -530,7 +545,7 @@ function loadScanner(root, opts) {
     return false;
   }
 
-  function isAllowlisted(rel, ruleId, value, fp) {
+  function isAllowlisted(rel, ruleId, value, fp, span = value) {
     if (allowlist.fingerprints.has(fp)) return true;
     for (const entry of allowlist.files) {
       if (entry.rules && !entry.rules.has(ruleId)) continue;
@@ -543,7 +558,9 @@ function loadScanner(root, opts) {
     }
     for (const entry of allowlist.patterns) {
       if (entry.rules && !entry.rules.has(ruleId)) continue;
-      if (entry.re.test(value)) return true;
+      if (entry.globRe && !entry.globRe.test(rel)) continue;
+      const subject = entry.matchTarget === "token" ? span : value;
+      if (entry.re.test(subject)) return true;
     }
     return false;
   }
@@ -595,8 +612,15 @@ function loadScanner(root, opts) {
           const checkVal = rule.excludeValuesCaseInsensitive ? value.toLowerCase() : value;
           if (rule.excludeValues.has(checkVal)) continue;
 
+          const rest = win.slice.slice(match.index);
+          const spanMatch = /^[^\s`"'(),;{}\[\]\\]+/.exec(rest);
+          let span = spanMatch ? spanMatch[0] : value;
+          if (!span.endsWith("...")) {
+            span = span.replace(/[.,?!:]+$/, "");
+          }
+
           const fp = fingerprint(normRel, rule.id, value);
-          if (isAllowlisted(normRel, rule.id, value, fp)) continue;
+          if (isAllowlisted(normRel, rule.id, value, fp, span)) continue;
 
           findings.push({
             rel: normRel,

@@ -410,7 +410,12 @@ describe("native Engram tools", () => {
         unreadable: 0,
         removableEmptyDirectories: 4,
       },
-      removableEmptyDirectories: ["engram/concepts/unused", "engram/concepts", "engram", "system/unused"],
+      removableEmptyDirectories: [
+        "engram/concepts/unused", // identity-scan-ok: synthetic empty-directory test fixture
+        "engram/concepts",
+        "engram",
+        "system/unused",
+      ],
       truncated: false,
       emptyDirectoriesTruncated: false,
       limits: { maxEntries: 20_000, maxEmptyDirectories: 250 },
@@ -423,7 +428,11 @@ describe("native Engram tools", () => {
 
     expect(payload(result)).toMatchObject({
       result: {
-        removableEmptyDirectories: ["engram/concepts/unused", "engram/concepts", "engram"],
+        removableEmptyDirectories: [
+          "engram/concepts/unused", // identity-scan-ok: synthetic empty-directory test fixture
+          "engram/concepts",
+          "engram",
+        ],
         reportedCandidatesExcludedByPolicy: 1,
       },
     });
