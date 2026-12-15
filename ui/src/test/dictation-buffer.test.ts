@@ -93,9 +93,9 @@ describe("dictation-buffer", () => {
 
     // 2) Paste inside draft
     const r3 = applyDictationInterim(r2.state, r2.text, { start: r2.text.length, end: r2.text.length }, "on host");
-    const pastedInside = "LOG-42: See this exact error. on host.example.com host";
+    const pastedInside = "LOG-42: See this exact error. on instance.example.com host";
     const r4 = applyDictationFinal(r3.state, pastedInside, { start: 42, end: 42 }, "please check.");
-    expect(r4.text).toContain("host.example.com");
+    expect(r4.text).toContain("instance.example.com");
     expect(r4.text).toContain("please check.");
 
     // 3) Paste after draft

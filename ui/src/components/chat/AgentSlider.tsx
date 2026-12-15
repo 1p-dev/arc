@@ -21,7 +21,7 @@ import {
 import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { SESSION_PILL_CLASS, SessionRoleBadge, SessionTeamRows, sessionPlace } from "@/components/chat/SessionPlace";
-import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
+import { ShowHelpersButton, hasTeamLevels } from "@/components/chat/ShowHelpersButton";
 import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -712,7 +712,7 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               {visible.map((member, i) => (
                 <MemberAvatar key={member.m.key} member={member} rowClass={rowClassAt(i, spaced[i])} now={now} appearIndex={i + 1} onOpen={openSession} onTooltipOpen={closeOverflow} />
               ))}
-              {overflow.length > 0 && (
+              {overflow.length > 0 && !hasTeamLevels(team) && (
                 <OverflowAvatars
                   members={overflow}
                   rowClass={rowClassAt(visible.length, false)}
@@ -722,13 +722,13 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
                   onOpenChange={setOverflowOpen}
                 />
               )}
-              {/* Last in DOM order, so the far left of the mirrored row: past
-                  the "+N" fold, in its own space (operator, 2026-09-15). */}
+              {/* Last in DOM order, so the far left of the mirrored row: replaces
+                  the "+N" fold on multi-level teams with the live working count. */}
               <ShowHelpersButton
                 team={team}
                 popup={sessionKey ? { open: treeOpen, onOpenChange: setTreeOpen, sessionKey } : undefined}
                 onTooltipOpen={closeOverflow}
-                className={rowClassAt(visible.length + (overflow.length > 0 ? 1 : 0), true)}
+                className={rowClassAt(visible.length + (overflow.length > 0 && !hasTeamLevels(team) ? 1 : 0), true)}
               />
             </div>
             {/* Share members, last in DOM order: the far left of the mirrored row, in their own space. */}

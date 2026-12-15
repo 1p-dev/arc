@@ -51,9 +51,8 @@ const cfg = {
       { id: "offblock", name: "Off block", sandbox: { mode: "off" } },
       { id: "noneblock", name: "None block", sandbox: { mode: "none" } },
       { id: "disabledblock", name: "Disabled block", sandbox: { mode: "disabled" } },
-      // Legacy empty block: deliberately still ACTIVE, so an existing install
-      // is never silently un-jailed. Kept as a control on the fix's blast
-      // radius, not as an endorsement of the shape.
+      // Empty block without `mode`: runtime resolves missing mode to `"off"`,
+      // so the classifier agrees and does not mark it sandboxed.
       { id: "emptyblock", name: "Empty block", sandbox: {} },
       // Genuinely sandboxing modes -- must be untouched by the fix.
       { id: "jailed", name: "Jailed", sandbox: { mode: "all" } },
@@ -144,9 +143,9 @@ describe("agents_list sandbox classification, through the real registry", () => 
       { id: "offblock", sandbox: false, dispatchable: true, hasReason: false },
       { id: "noneblock", sandbox: false, dispatchable: true, hasReason: false },
       { id: "disabledblock", sandbox: false, dispatchable: true, hasReason: false },
-      // CONTROLS -- these pass with the fix reverted, so a green run here is
-      // not evidence on its own that the pin above is being exercised.
-      { id: "emptyblock", sandbox: true, dispatchable: false, hasReason: true },
+      // Empty block without `mode` matches runtime mode="off" (not sandboxed).
+      { id: "emptyblock", sandbox: false, dispatchable: true, hasReason: false },
+      // CONTROLS -- genuinely sandboxing modes remain jailed.
       { id: "jailed", sandbox: true, dispatchable: false, hasReason: true },
       { id: "nonmain", sandbox: true, dispatchable: false, hasReason: true },
     ];

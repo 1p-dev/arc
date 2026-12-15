@@ -30,6 +30,7 @@ import { PlayerOneSchema } from "./zod-schema.js";
 const LEGACY_REMOVED_PLUGIN_IDS = new Set([
   RETIRED_ACPX_PLUGIN_ID,
   "google-antigravity-auth",
+  "google-gemini-cli",
   "google-gemini-cli-auth",
   "memory-core",
 ]);

@@ -4,7 +4,7 @@
 </picture>
 <br><br>
 
-[![Checks](https://github.com/1p-dev/arc/actions/workflows/checks.yml/badge.svg)](https://github.com/1p-dev/arc/actions/workflows/checks.yml)
+[![Checks](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml/badge.svg?branch=main)](https://github.com/1p-dev/arc/actions/workflows/pr-check-public.yml)
 [![Runtime image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/1p-dev/arc/actions/workflows/gateway-build.yml)
 [![UI image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/ui-build.yml?event=push&label=ui%20image)](https://github.com/1p-dev/arc/actions/workflows/ui-build.yml)
 [![Release](https://img.shields.io/github/v/tag/1p-dev/arc?filter=v*&label=release&color=0f766e)](https://github.com/1p-dev/arc/tags)
@@ -54,7 +54,7 @@ Player One is provider-agnostic. An installation connects the AI accounts it is 
 | [Web UI](docs/technical/ui/README.md) | `ui/` | A React and TypeScript single-page application served as a static bundle, talking to the runtime over one WebSocket |
 | [Managed browser](docs/technical/subsystems/browser.md) | `runtime/src/browser/` | A Chromium the runtime launches and owns, driven by Playwright over the DevTools protocol: headless for routine automation, upgraded in place to a headed browser streamed into the web UI through noVNC when a person watches or signs in, with persistent named profiles bound per project |
 | [Forge](docs/technical/subsystems/agents.md) | `runtime/src/agents/forge/`, `runtime/assets/templates/packs/` | Agent creation: one pipeline from a template pack, a written role or a synthesised one, with 77 bundled packs across 13 categories and a read-only catalogue in the web UI |
-| [Flowdown](docs/technical/flowdown/README.md) | `flowdown/` | The flow language: a Markdown source format, a linter, an entry-point schema, and the runtime library that compiled flows call back through |
+| [Flowdown](docs/technical/flowdown/README.md) | `runtime/src/flowdown/`, `runtime/assets/flowdown/` | The flow language: a Markdown source format, a linter, an entry-point schema, and the runtime library that compiled flows call back through |
 | [Vault broker](docs/technical/subsystems/vault.md) | `services/vault/` | A Go binary that injects secrets into child processes over a Unix socket, so a credential can be used without entering a model's context |
 | [Search indexer](docs/technical/memory/search.md) | `services/search-indexer/` | A full-text index (SQLite FTS5) over chats, jobs, agents, skills and workspace files, fed by the runtime |
 | [Voice bot](docs/technical/subsystems/voice.md) | `services/voice-bot/` | A Python service that runs real-time voice calls against the same agents and memory as text |

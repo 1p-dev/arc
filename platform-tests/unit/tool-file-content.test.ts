@@ -63,6 +63,33 @@ describe("buildFileToolContent", () => {
     expect(result.payloadText).toBe(Buffer.from([0, 1, 2, 3]).toString("base64"));
     expect(result.blocks).toHaveLength(0);
   });
+
+  it("never claims an image is visible when the sanitizer omits the image payload", async () => {
+    const emptyPng = await buildFileToolContent({
+      bytes: Buffer.alloc(0),
+      mimeType: "image/png",
+      fileName: "empty.png",
+    });
+
+    expect(emptyPng.kind).toBe("omitted");
+    expect(emptyPng.encoding).toBe("omitted");
+    expect(emptyPng.blocks).toHaveLength(0);
+    expect(emptyPng.payloadText).not.toMatch(/visible in this result/i);
+    expect(emptyPng.payloadText).toMatch(/omitted|could not be attached/i);
+
+    const tooTight = await buildFileToolContent({
+      bytes: PNG_BYTES,
+      mimeType: "image/png",
+      fileName: "tiny-limit.png",
+      imageSanitization: { maxBytes: 1 },
+    });
+
+    expect(tooTight.kind).toBe("omitted");
+    expect(tooTight.encoding).toBe("omitted");
+    expect(tooTight.blocks).toHaveLength(0);
+    expect(tooTight.payloadText).not.toMatch(/visible in this result/i);
+    expect(tooTight.payloadText).toMatch(/omitted|could not be attached/i);
+  });
 });
 
 describe("isTextMime", () => {

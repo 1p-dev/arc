@@ -25,6 +25,7 @@ import { formatDurationSpan } from "@/lib/duration";
 import { accountDisplayName } from "@/lib/accountName";
 import { sanitizeTileAccountLabel } from "@/lib/accountPoolDisplay";
 import { providerDisplayName } from "@/lib/provider-display";
+import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
@@ -366,8 +367,20 @@ export function buildHeaderChips(args: {
   /** Injectable clock: a timed operator disable expires by derivation, so the
    *  filter below needs a "now" the tests can pin. */
   now?: number;
+  /** Active project scope (`scopeProjectId` when narrowed to one project; omitted for All projects). */
+  projectId?: string;
+  /** Optional project agent membership fallback when a `signIn` entry predates `signIn.projectIds`. */
+  projectAgentMembership?: Record<string, string[]> | null;
 }): HeaderChip[] {
-  const { providers, accounts, tokenUsageByProvider, ollamaTokens = null, grokTokens = null } = args;
+  const {
+    providers,
+    accounts,
+    tokenUsageByProvider,
+    ollamaTokens = null,
+    grokTokens = null,
+    projectId,
+    projectAgentMembership,
+  } = args;
   const now = args.now ?? Date.now();
   const profileMap = accounts?.profiles ?? accounts?.byProfile ?? {};
 
@@ -770,18 +783,44 @@ export function buildHeaderChips(args: {
   }
 
   // 4. `sign-in` chips: paired-computer machine sign-ins (driven directly by `snap.signIn`).
+  const signInMatchesProject = (signIn: NonNullable<ProviderUsageSnapshot["signIn"]>): boolean => {
+    if (!projectId) return true;
+    if (Array.isArray(signIn.projectIds)) {
+      if (signIn.projectIds.length === 0) return projectId === DEFAULT_PROJECT_ID;
+      return signIn.projectIds.includes(projectId);
+    }
+    if (projectAgentMembership != null) {
+      if (signIn.agentIds.length === 0) return projectId === DEFAULT_PROJECT_ID;
+      return signIn.agentIds.some((agentId) => {
+        const linked = projectAgentMembership[agentId];
+        if (!linked) return projectId === DEFAULT_PROJECT_ID;
+        return linked.includes(projectId);
+      });
+    }
+    return true;
+  };
+
   const signInChips: HeaderChip[] = providers
     .filter((snap) => {
       if (!snap.signIn) return false;
       const id = snap.provider.toLowerCase();
+      const accountEntry = snap.profileId ? (profileMap[snap.profileId] ?? accounts?.byProfile[snap.profileId]) : undefined;
+      const accountProviderId = accountEntry?.provider?.toLowerCase();
       if (isExtensionAbsent(accounts, snap.profileId, id)) return false;
+      if (accountProviderId && isExtensionAbsent(accounts, snap.profileId, accountProviderId)) return false;
       if (accounts?.headerChipModes?.[id] === "none") return false;
-      const own = (provider: string) => provider.toLowerCase() === id;
+      if (accountProviderId && accounts?.headerChipModes?.[accountProviderId] === "none") return false;
+      const own = (provider: string) => {
+        const lower = provider.toLowerCase();
+        return lower === id || (accountProviderId !== undefined && lower === accountProviderId);
+      };
       if (providerFamilySwitchedOff(accounts, own)) return false;
+      if (accountEntry && isDisableStanding(accountEntry.disabled, now)) return false;
+      if (!signInMatchesProject(snap.signIn)) return false;
       return true;
     })
     .map((snap): HeaderChip => {
-      const percents = snap.windows.length ? pickHeaderWindows(snap.windows) : [];
+      const percents = snap.windows.length ? pickHeaderWindows(servingWindows(snap.windows)) : [];
       const family = headerFamilyLabel(snap.provider, accounts, snap.displayName);
       return {
         key: `${snap.provider}:${snap.signIn!.nodeId}`,
@@ -922,8 +961,10 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
       : isDirectAccount
         ? "Direct"
         : undefined;
+    const signInEmail = sanitizeTileAccountLabel(chip.provider?.signIn?.email);
     const title = [
       identity && identity.toLowerCase() !== family.toLowerCase() ? identity : undefined,
+      signInEmail && signInEmail.toLowerCase() !== identity?.toLowerCase() ? signInEmail : undefined,
       family,
       transport,
     ]
@@ -962,14 +1003,21 @@ export function resolveHeaderProviderAlert(
     return { kind: "issue", issue };
   }
 
-  // A snapshot's own non-serving status (`status`) stays apart from transient refresh issues
-  // so a stale read carrying `refreshIssue` never masks Signed out or Error into Idle.
+  // A snapshot's own non-serving status (`status` or `signIn.status`) stays apart from transient refresh
+  // issues so a stale read carrying `refreshIssue` never masks Signed out or Error into Idle or Not reported yet.
   const snapshotStatus = chip.provider?.status;
   if (snapshotStatus === "needs-sign-in") {
     return { kind: "error", error: "Signed out" };
   }
   if (snapshotStatus === "error") {
     return { kind: "error", error: chip.provider?.error?.trim() || "Account unavailable" };
+  }
+  const signInStatus = chip.provider?.signIn?.status;
+  if (signInStatus === "expired") {
+    return { kind: "error", error: "Signed out" };
+  }
+  if (signInStatus === "needs-verifying") {
+    return { kind: "error", error: "Needs verifying" };
   }
 
   // New snapshots separate refresh failures from account health. Ignore the

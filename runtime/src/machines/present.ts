@@ -93,6 +93,7 @@ export function machineForModel(machine: MachineRecord, options: { withKeyRef: b
     ...(machine.kind === "sidekick" ? { node: machine.nodeId } : {}),
     setup: machine.setup.map(setupForModel),
     ...(machine.room ? { room: roomForModel(machine.room) } : {}),
+    ...(machine.seatLimit !== undefined ? { seatLimit: machine.seatLimit } : {}),
     ...(machine.notes ? { notes: machine.notes } : {}),
     ...(provenance
       ? {
@@ -144,6 +145,7 @@ export function shortViewForModel(view: MachineView, now: number) {
         }
       : {}),
     seatCount: view.seats.length,
+    ...(machine.seatLimit !== undefined ? { seatLimit: machine.seatLimit } : {}),
     seats: view.seats.slice(0, LIST_SEATS).map((seat) => seatForModel(seat, now)),
     ...(view.seats.length > LIST_SEATS ? { moreSeats: view.seats.length - LIST_SEATS } : {}),
     ...(view.queued > 0 ? { queued: view.queued } : {}),

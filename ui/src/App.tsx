@@ -58,7 +58,6 @@ import { adminSections } from "./components/nav/admin-sections";
 // workspaces) ships as its own chunk rather than bloating the initial bundle.
 // The Suspense boundary lives in <Layout> around the <Outlet>, so the topbar
 // and sidebar stay mounted while a page chunk downloads.
-const Activity = lazyWithRetry(() => import("./pages/Activity"));
 const ActiveAgents = lazyWithRetry(() => import("./pages/ActiveAgents"));
 const AgentDetail = lazyWithRetry(() => import("./pages/AgentDetail"));
 const Agents = lazyWithRetry(() => import("./pages/Agents"));
@@ -202,7 +201,8 @@ export const appRoutes = (
       {/* Before :name -- a tag filter is not an agent. */}
       <Route path="/agents/tag/:tag" element={<Agents />} />
       <Route path="/agents/:name/*" element={<AgentDetail />} />
-      <Route path="/activity" element={<Activity />} />
+      {/* T-1215 / D-1215: /activity redirects to Live arc's Activity tab; Activity.tsx stays until the inbox takes its asks. */}
+      <Route path="/activity" element={<Navigate to="/apps/arc/arc-live?tab=activity" replace />} />
       <Route path="/jobs" element={<JobSelector />} />
       {/* Job LIST views are routed, so each tab is a real
           URL with its own history entry. Nested under

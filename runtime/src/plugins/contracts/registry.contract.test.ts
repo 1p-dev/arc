@@ -152,7 +152,6 @@ describe("plugin contract registry", () => {
   });
   it("keeps multi-provider and split-provider plugin ownership explicit", () => {
     expect(findProviderIdsForPlugin("google")).toEqual(["google"]);
-    expect(findProviderIdsForPlugin("google-gemini-cli")).toEqual(["google-gemini-cli"]);
     expect(findProviderIdsForPlugin("minimax")).toEqual(["minimax", "minimax-portal"]);
     expect(findProviderIdsForPlugin("openai")).toEqual(["openai"]);
     expect(findProviderIdsForPlugin("openai-codex")).toEqual(["openai-codex"]);
@@ -239,12 +238,6 @@ describe("plugin contract registry", () => {
       mediaUnderstandingProviderIds: ["google"],
       imageGenerationProviderIds: ["google"],
       webSearchProviderIds: ["gemini"],
-    });
-    expect(findRegistrationForPlugin("google-gemini-cli")).toMatchObject({
-      providerIds: ["google-gemini-cli"],
-      speechProviderIds: [],
-      mediaUnderstandingProviderIds: [],
-      imageGenerationProviderIds: [],
     });
     expect(findRegistrationForPlugin("openai")).toMatchObject({
       providerIds: ["openai"],

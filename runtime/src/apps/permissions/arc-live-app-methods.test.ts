@@ -36,6 +36,18 @@ function calledMethods(): { methods: string[]; unreadable: string[] } {
   return { methods: [...methods].toSorted(), unreadable };
 }
 
+/**
+ * Instance-wide reads Live arc uses ONLY when the host says `allProjects: true`.
+ * Arc's own apps reach instance-wide reads as the operator does; pretend-project apps and downloaded apps are
+ * refused them by `pretend-fence.ts` / `project-fence.ts`, and Live arc never calls them in a pretend project.
+ */
+const ALL_PROJECTS_READS: ReadonlySet<string> = new Set([
+  // All-projects Inbox list: called only when the shell selects All projects; refused to pretend projects.
+  "operator.inboxListAll",
+  // All-projects Chats list: `session_index.list` is pinned to one project; `sessions.list` is instance-wide and paged.
+  "sessions.list",
+]);
+
 describe("the Live arc app's gateway methods", () => {
   it("are exactly these, so a new call is read before it ships", () => {
     expect(calledMethods().methods).toEqual([
@@ -45,9 +57,16 @@ describe("the Live arc app's gateway methods", () => {
       "arc.waiting",
       "chat.send",
       "journal.query",
+      "operator.dismissRequest",
       "operator.explainRequest",
+      "operator.inboxList",
+      "operator.inboxListAll",
+      "operator.markNoticesRead",
       "operator.respondToRequest",
+      "operator.undoDismiss",
+      "session_index.list",
       "session_index.search",
+      "sessions.list",
     ]);
   });
 
@@ -55,19 +74,29 @@ describe("the Live arc app's gateway methods", () => {
     expect(calledMethods().unreadable).toEqual([]);
   });
 
-  it("are each project-scoped or an answer to the inbox: nothing an app in a pretend project is refused", () => {
+  it("are each project-scoped, an inbox answer, or an explicit All-projects read (refused to pretend projects)", () => {
     for (const method of calledMethods().methods) {
       const projectScoped = projectScopeOf(method)?.scope === "project";
-      expect(projectScoped || APP_ANSWER_METHODS.has(method), method).toBe(true);
+      expect(projectScoped || APP_ANSWER_METHODS.has(method) || ALL_PROJECTS_READS.has(method), method).toBe(true);
     }
   });
 
   it("write nowhere but a chat of the project and the inbox's answers", () => {
-    // The app files no record and writes no journal entry: it reads records, and its two writes are a message to a
-    // chat (held to the project) and an answer to a question (held to the project's own asking chats).
+    // The app files no record and writes no journal entry: it reads records and the inbox, and its writes are a
+    // message to a chat (held to the project) and inbox actions (held to the project's own asking chats).
     const writes = calledMethods().methods.filter(
-      (method) => !/^(arc\.|journal\.query|session_index\.search)/u.test(method),
+      (method) =>
+        !/^(arc\.|journal\.query|session_index\.(?:list|search)|sessions\.list|operator\.inboxList(?:All)?$)/u.test(
+          method,
+        ),
     );
-    expect(writes).toEqual(["chat.send", "operator.explainRequest", "operator.respondToRequest"]);
+    expect(writes).toEqual([
+      "chat.send",
+      "operator.dismissRequest",
+      "operator.explainRequest",
+      "operator.markNoticesRead",
+      "operator.respondToRequest",
+      "operator.undoDismiss",
+    ]);
   });
 });

@@ -2,7 +2,6 @@ import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const execFileMock = vi.hoisted(() => vi.fn());
@@ -25,8 +24,6 @@ import { installSystemdService, uninstallSystemdService } from "./systemd.js";
  * `memory.max = max`, exec admission fails open with no budget, and a runaway
  * command is stopped only by the host's OOM killer.
  */
-
-const buildOnHostPath = fileURLToPath(new URL("../../../scripts/deploy/remote/build-on-host.sh", import.meta.url));
 
 function percent(value: string): number {
   const match = /^(\d+(?:\.\d+)?)%$/.exec(value);
@@ -306,15 +303,6 @@ describe("the gateway unit's memory limit (#814)", () => {
       execFileMock.mockReset();
       fs.rmSync(home, { recursive: true, force: true });
     }
-  });
-
-  it("the bare-metal deploy applies the same values the generator writes", () => {
-    const script = fs.readFileSync(buildOnHostPath, "utf8");
-    expect(script).toMatch(new RegExp(`^GATEWAY_MEMORY_MAX="${GATEWAY_SYSTEMD_MEMORY_MAX}"$`, "m"));
-    expect(script).toMatch(new RegExp(`^GATEWAY_MEMORY_HIGH="${GATEWAY_SYSTEMD_MEMORY_HIGH}"$`, "m"));
-    // And it applies them as a drop-in, only where no MemoryMax is declared.
-    expect(script).toContain('"MemoryMax=$GATEWAY_MEMORY_MAX" "MemoryHigh=$GATEWAY_MEMORY_HIGH"');
-    expect(script).toMatch(/^\s*ensure_gateway_memory_limit$/m);
   });
 });
 

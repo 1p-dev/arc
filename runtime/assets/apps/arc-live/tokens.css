@@ -13,6 +13,8 @@
   --page: 60 25% 98%;
   --primary: 40 4% 14%;
   --primary-foreground: 60 25% 98%;
+  --secondary: 50 12% 91%;
+  --secondary-foreground: 60 3% 6%;
   --muted: 50 12% 91%;
   --muted-foreground: 45 2% 38%;
   --border: 50 14% 92%;
@@ -34,10 +36,15 @@
   --status-done: 160 84% 39%;
   --status-warn: 38 92% 50%;
   --status-idle: 220 9% 46%;
+  --tone-info: var(--status-running);
   --tone-info-fg: 224.3 76.3% 48%;
+  --tone-success: var(--status-done);
   --tone-success-fg: 162.9 93.5% 24.3%;
+  --tone-warning: var(--status-warn);
   --tone-warning-fg: 26 90.5% 37.1%;
+  --tone-danger: 0 84.2% 60.2%;
   --tone-danger-fg: 0 73.7% 41.8%;
+  --all-projects: 0 74% 42%;
   --shadow-surface: 0 1px 6px rgb(0 0 0 / 0.04), 0 0 24px rgb(0 0 0 / 0.05);
   --shadow-raised: 0 2px 8px rgb(0 0 0 / 0.06), 0 0 32px rgb(0 0 0 / 0.08);
   --shadow-floating: 0 3px 16px rgb(0 0 0 / 0.1), 0 0 40px rgb(0 0 0 / 0.08);
@@ -56,6 +63,8 @@
   --page: 60 3% 14%;
   --primary: 45 10% 92%;
   --primary-foreground: 60 4% 10%;
+  --secondary: 30 2% 19%;
+  --secondary-foreground: 45 10% 92%;
   --muted: 30 2% 19%;
   --muted-foreground: 48 3% 65%;
   --border: 40 3% 17%;
@@ -75,6 +84,7 @@
   --tone-success-fg: 158.1 64.4% 51.6%;
   --tone-warning-fg: 43.3 96.4% 56.3%;
   --tone-danger-fg: 0 90.6% 70.8%;
+  --all-projects: 0 74% 42%;
   --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px rgb(0 0 0 / 0.35);
   --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0 32px rgb(0 0 0 / 0.5);
   --shadow-floating: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 32px rgb(0 0 0 / 0.55);

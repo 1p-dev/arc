@@ -20,7 +20,7 @@ export type AcceptedNotificationLevel = (typeof ACCEPTED_NOTIFICATION_LEVELS)[nu
 
 const ACCEPTED_LEVEL_SET: ReadonlySet<string> = new Set(ACCEPTED_NOTIFICATION_LEVELS);
 
-export const NOTIFICATION_KINDS = ["question", "approval", "notice", "reply", "test"] as const;
+export const NOTIFICATION_KINDS = ["question", "approval", "notice", "info", "reply", "test"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** True when `raw` names a canonical notification level or a supported legacy alias. */
@@ -359,6 +359,8 @@ export type NotificationDeliveryInput = {
   readonly expectReply: boolean;
   /** Answer choices as offered on the item (see `recommendation` for any separate recommended choice). */
   readonly options?: readonly string[];
+  /** Optional per-option icon and colour metadata keyed by choice label (used by channels like Telegram). */
+  readonly optionMeta?: Readonly<Record<string, { readonly icon?: string; readonly colour?: string }>>;
   readonly recommendation?: string;
   readonly explainable?: boolean;
   readonly action?: NotificationAction;

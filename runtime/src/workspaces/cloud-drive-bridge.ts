@@ -4,7 +4,7 @@ import { isOAuthProvider, type WorkspaceRemote } from "../orchestration/types.js
 import { CLOUD_DRIVE_PROVIDERS, normalizeRemoteOptions } from "./cloud-drive-providers.js";
 import { buildCloudDriveSetupSessionKey } from "./cloud-drive-setup.js";
 import { withWorkspaceConnectionRuntime } from "./connection-runtime-store.js";
-import { buildRcloneBrokeredConnection } from "./rclone-connection-string.js";
+import { buildRcloneBrokeredChildEnv, buildRcloneBrokeredConnection } from "./rclone-connection-string.js";
 import { RcloneTokenBroker, type BrokerLeaseScope } from "./rclone-token-broker.js";
 
 /**
@@ -21,7 +21,19 @@ import { RcloneTokenBroker, type BrokerLeaseScope } from "./rclone-token-broker.
  */
 
 export type ResolvedRemoteFs = {
+  /** Full remote specification for daemon mode (`rcloneRc` over HTTP). */
   fs: string;
+  /**
+   * Credential-free remote specification for child-mode argv (`:<backend>:<path>`
+   * for brokered cloud drives, or `<remoteName>:<path>` for named remotes).
+   * Credentials travel in {@link childEnv} instead of process arguments.
+   */
+  childFs: string;
+  /**
+   * Backend environment variables (`RCLONE_<BACKEND>_*`) supplying the
+   * short-lived token, broker lease, and backend options to a child process.
+   */
+  childEnv?: Readonly<Record<string, string>>;
   /**
    * The filesystem as bisync names its session: rclone names the pair after
    * the Fs, `:<backend>{hash}:<path>` for a connection string, and drops the
@@ -93,6 +105,7 @@ export async function resolveConnectionRemoteFs(
   if (!remote.connectionRefId) {
     return {
       fs: `${remote.remoteName}:${path}`,
+      childFs: `${remote.remoteName}:${path}`,
       sessionFs: `${remote.remoteName}:${path}`,
       redactions: [],
       memoryOnlyConfig: false,
@@ -111,16 +124,20 @@ export async function resolveConnectionRemoteFs(
   const token = await brokerAccessToken(scope, false);
   const { lease, tokenUrl } = await tokenBroker().issue({ ...scope, initialAccessToken: token.accessToken }); // secret-scan-ok: short-lived projection, no literal secret
   const { backend, fixedOptions } = CLOUD_DRIVE_PROVIDERS[provider];
-  const root = buildRcloneBrokeredConnection({
+  const brokeredInput = {
     backend,
     accessToken: token.accessToken, // secret-scan-ok: short-lived projection, no literal secret
     expiresAt: token.expiresAt,
     lease,
     tokenUrl,
     options: { ...fixedOptions, ...remoteOptions },
-  });
+  };
+  const root = buildRcloneBrokeredConnection(brokeredInput);
+  const childEnv = buildRcloneBrokeredChildEnv(brokeredInput);
   return {
     fs: `${root}${path}`,
+    childFs: `:${backend}:${path}`,
+    childEnv,
     sessionFs: `:${backend}:${path}`,
     redactions: [root, token.accessToken, lease],
     memoryOnlyConfig: true,

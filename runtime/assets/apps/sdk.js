@@ -16,9 +16,10 @@
  *
  *   PlayerOne.context();                                         // the page's context, or null before it has said
  *   PlayerOne.onContextChange((context) => { ... });             // each change, not at subscribe; returns an unsubscribe
- *   // context = { projectId, agentId, sessionKey, person: { id, name } | null, theme, locale }: what Arc's own pages
- *   // have. The project is the one the person works in and follows their picker. Every request this SDK makes is held
- *   // to it by the page, which adds it; the app passes nothing and cannot change it. Read it once, then listen:
+ *   // context = { projectId, allProjects, projectName, agentId, sessionKey, person: { id, name } | null, theme, locale }
+ *   // What Arc's own pages have. The project is the one the person works in and follows their picker (`allProjects: true`
+ *   // when the shell is on All projects, with `projectId` still the last selected concrete project). Every request this
+ *   // SDK makes is held to it by the page, which adds it; the app passes nothing and cannot change it. Read it once, then listen:
  *   //   const now = PlayerOne.context(); if (now) use(now); PlayerOne.onContextChange(use);
  *   // Types: `sdk.d.ts`, beside this file in the Arc repo (it is not served into the frame).
  *
@@ -88,8 +89,11 @@
       who && typeof who === "object" && typeof who.id === "string" && typeof who.name === "string"
         ? Object.freeze({ id: who.id, name: who.name })
         : null;
+    var allProjects = raw.allProjects === true;
     return Object.freeze({
       projectId: raw.projectId,
+      allProjects: allProjects,
+      projectName: allProjects ? null : textOrNull(raw.projectName),
       agentId: textOrNull(raw.agentId),
       sessionKey: textOrNull(raw.sessionKey),
       person: person,

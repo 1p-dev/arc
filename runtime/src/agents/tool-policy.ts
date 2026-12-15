@@ -212,21 +212,16 @@ export function stripPluginOnlyAllowlist(
     registeredNames ??= classification.registeredToolNames?.() ?? new Set<string>();
     return registeredNames.has(entry);
   };
-  let hasCoreEntry = false;
   for (const entry of normalized) {
     if (entry === "*") {
-      hasCoreEntry = true;
       continue;
     }
     const isPluginEntry = entry === "group:plugins" || pluginIds.has(entry) || pluginTools.has(entry);
     const expanded = expandToolGroups([entry]);
     // Policies are portable capability declarations. A shipped core tool can be
     // absent from this particular runtime after provider, model, authorization,
-    // or config gates, but it must still keep an explicit allowlist restrictive.
+    // or config gates, so it should not be flagged as unmatched.
     const isCoreEntry = expanded.some((tool) => coreTools.has(tool) || isKnownCoreToolId(tool));
-    if (isCoreEntry) {
-      hasCoreEntry = true;
-    }
     if (!isCoreEntry && !isPluginEntry) {
       // Classify at the source rather than calling every one of these
       // "unknown": a registered name is not stale, and the removal action
@@ -242,13 +237,10 @@ export function stripPluginOnlyAllowlist(
       unmatched.push({ name: entry, verdict });
     }
   }
-  const strippedAllowlist = !hasCoreEntry;
-  // When an allowlist contains only plugin tools, we strip it to avoid accidentally
-  // disabling core tools. Users who want additive behavior should prefer `tools.alsoAllow`.
-  if (strippedAllowlist) {
-    // Note: logging happens in the caller (pi-tools/tools-invoke) after this function returns.
-    // We keep this note here for future maintainers.
-  }
+  // Do not fail open by dropping `policy.allow` when it names no core tools:
+  // an explicit allowlist targeting only plugin tools (or unknown entries)
+  // must stay restrictive rather than granting every core tool. Callers who
+  // want additive behavior alongside core tools use `tools.alsoAllow`.
   const seen = new Set<string>();
   const unmatchedAllowlist = unmatched.filter((entry) => {
     if (seen.has(entry.name)) {
@@ -258,10 +250,10 @@ export function stripPluginOnlyAllowlist(
     return true;
   });
   return {
-    policy: strippedAllowlist ? { ...policy, allow: undefined } : policy,
+    policy,
     unmatchedAllowlist,
     unknownAllowlist: unmatchedAllowlist.filter((e) => e.verdict === "unknown").map((e) => e.name),
-    strippedAllowlist,
+    strippedAllowlist: false,
   };
 }
 
