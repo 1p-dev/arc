@@ -4,12 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppCredentialStore, type AppConnectionMark } from "../../apps/app-credential.js";
-import {
-  APP_OUTSIDE_PROJECT_CODE,
-  appMethodRefusal,
-  appProjectScope,
-  type AppProjectLookup,
-} from "../../apps/permissions/index.js";
+import { APP_OUTSIDE_PROJECT_CODE, appProjectScope, type AppProjectLookup } from "../../apps/permissions/index.js";
 import { resetOperatorConversationStateForTests } from "../../channels/operator/conversation-state.js";
 import {
   askOperator,
@@ -791,27 +786,19 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
       ),
     ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
 
-    // 4. Downloaded app is REFUSED both twins at method-fence.
-    const credStore = createAppCredentialStore();
-    const dlCred = credStore.mint({
-      ref: { source: "arc", name: "demo" },
-      title: "Demo",
-      scopeProjectId: alphaProject.id,
-      scopes: ["operator.read"],
-      mintedByOwner: true,
-      mintedByDeviceId: LIVE_DEVICE_ID,
-    });
-    const dlBase = DOWNLOADED_APP_CLIENT.internal?.app;
-    expect(dlBase).toBeDefined();
-    const dlApp: AppConnectionMark = {
-      ...dlBase!,
-      credential: dlCred.credential, // secret-scan-ok -- synthetic test fixture
-    };
-    expect(appMethodRefusal("operator.inboxThreadAll", dlApp, credStore)).not.toBeNull();
-    expect(appMethodRefusal("workspace.files.signUrlAll", dlApp, credStore)).not.toBeNull();
+    // 4. Downloaded app is REFUSED both twins at the operator gate (method-fence refusal under
+    //    appIsThisInstallations=false is pinned in method-fence.downloaded.test.ts).
+    const dlThreadRes = await callOperatorRpc(
+      "operator.inboxThreadAll" as never,
+      { id: betaReq.requestId },
+      DOWNLOADED_APP_CLIENT,
+    );
+    expect(dlThreadRes).toMatchObject({ ok: false, payload: { error: "operator_only" } });
 
     // 5. workspace.files.signUrlAll signs a workspace belonging to the entry's own project (Beta),
-    //    ignoring any client-supplied projectId, and refuses workspaces outside Beta or pretend entries.
+    //    ignoring any client-supplied projectId, and refuses workspaces outside Beta, pretend entries,
+    //    and downloaded apps.
+    const credStore = createAppCredentialStore();
     const liveCred = credStore.mint({
       ref: { source: "arc", name: "arc-live" },
       title: "Live arc",
@@ -878,5 +865,15 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
         deps: signDeps,
       }),
     ).toMatchObject({ ok: false, error: "not_found" });
+
+    // Downloaded app -> refused (operator_only)
+    expect(
+      await signWorkspaceFileUrlForClient({
+        rawParams: { requestId: betaReq.requestId, workspaceId: "ws-beta", path: "preview.png" },
+        client: DOWNLOADED_APP_CLIENT,
+        scope: "all",
+        deps: signDeps,
+      }),
+    ).toMatchObject({ ok: false, error: "operator_only" });
   });
 });
