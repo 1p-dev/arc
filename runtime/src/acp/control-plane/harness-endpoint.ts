@@ -79,6 +79,7 @@ export type HarnessEndpointDeps = {
     harness: string;
     machine: string;
     now: number;
+    pinnedModel?: string;
   }) => Promise<OwnSignInAccountFacts | undefined>;
   now?: () => number;
 };
@@ -188,7 +189,12 @@ async function routeOwnSignInSession(params: RouteHarnessSessionParams): Promise
     const now = (deps.now ?? Date.now)();
     let facts: OwnSignInAccountFacts | undefined;
     try {
-      facts = await deps.ownSignInAccount({ harness: params.agent, machine: params.machine.trim(), now });
+      facts = await deps.ownSignInAccount({
+        harness: params.agent,
+        machine: params.machine.trim(),
+        now,
+        ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
+      });
     } catch (error) {
       // An account that cannot be read now refuses nothing: the computer is still the deciding setting.
       log.warn(

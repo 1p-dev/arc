@@ -288,6 +288,8 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "fold_sources.list": KEEP_READ,
   "gateway.identity.get": KEEP_READ,
   "harnesses.pool.get": KEEP_READ,
+  "harnesses.quota.get": KEEP_READ,
+  "harnesses.quota.refresh": KEEP_READ,
   health: KEEP_READ,
   "instance.overview": KEEP_READ,
   "instructions.limits": KEEP_READ,
