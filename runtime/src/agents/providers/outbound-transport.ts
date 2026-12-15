@@ -3,7 +3,11 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { RoutableKind } from "../../canon/account-routability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelApi } from "../../config/types.models.js";
-import { isRouterConnectionAccount, routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
+import {
+  isRouterConnectionAccount,
+  routerPoolReachesAccountOffInArc,
+  routerPoolReachesAccountOutsideMembers,
+} from "../auth-profiles/account-use-refusal.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
@@ -18,7 +22,7 @@ import {
 import { recordVirtualAccountFailureTrace, sanitizeFailureTraceText } from "./outbound-transport-trace.js";
 import { bindRouterCredentialOfProfile, resolveConnectionBaseUrl } from "./router-credential-binding.js";
 import { resolveRouterKeyState, swapRetiredRouterKey } from "./router-key-rotation.js";
-import { readStreamAuthProfileId, readStreamPoolId } from "./served-model-capture.js";
+import { readStreamAuthProfileId } from "./served-model-capture.js";
 import { getProvider } from "./store.js";
 import {
   getVirtualAccountAdapter,
@@ -494,17 +498,7 @@ export function routerPoolReachesAccountOutsidePool(
   if (!pool) {
     return isNamedOrUnreadable;
   }
-  const members = new Set(pool.accountOrder);
-  for (const [id, entry] of Object.entries(store.profiles)) {
-    if (
-      isVirtualAccountCredential(entry) &&
-      entry.via.connectionProfileId === connectionProfileId &&
-      !members.has(id)
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return routerPoolReachesAccountOutsideMembers(store, connectionProfileId, new Set(pool.accountOrder));
 }
 
 /**
@@ -896,7 +890,7 @@ export function prepareOutboundStreamCall<
     clientToken: options?.apiKey, // secret-scan-ok: runtime credential passed through
     baseUrl: ctx.baseUrl,
     cfg: ctx.cfg,
-    poolId: ctx.poolId ?? readStreamPoolId(options),
+    ...(ctx.poolId ? { poolId: ctx.poolId } : {}),
     now: ctx.now,
     onTrace: ctx.onTrace,
     onFailureTrace: ctx.onFailureTrace,

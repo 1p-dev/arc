@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountUsableInArc, routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import { getApiKeyForModel } from "../model-auth.js";
 import { resetRoutingDbDegradedWarnForTests } from "../routing/pool-fence-seen.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
@@ -13,7 +14,6 @@ import {
 } from "../routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
 import { OutboundTransportError, prepareOutboundStreamCall, resolveOutboundTransport } from "./outbound-transport.js";
-import { withStreamAuthProfileId, withStreamPoolId } from "./served-model-capture.js";
 
 // The router connection's plain pool (Use in Arc 03 row 7): an unprefixed call to `cliproxy:default` lets the router
 // choose among every account it holds. While one of them is off in Arc, the connection is off in Arc too and an
@@ -200,13 +200,6 @@ describe("the router's plain pool across account pools", () => {
         { store: s, profileId: "cliproxy:default", poolId: "g1" },
       ),
     ).toThrow(OutboundTransportError);
-    expect(() =>
-      prepareOutboundStreamCall(
-        cliproxyModel,
-        withStreamPoolId(withStreamAuthProfileId({ apiKey: ROUTER_KEY }, "cliproxy:default"), "g1"),
-        { store: s },
-      ),
-    ).toThrow(OutboundTransportError);
   });
 
   it("refuses a bare router-connection call when the router holds an unplaced copy", () => {
@@ -263,5 +256,105 @@ describe("the router's plain pool across account pools", () => {
       ok: false,
       reason: "router_connection_with_pools",
     });
+  });
+
+  it("resolves cliproxy:default through getApiKeyForModel on single-pool installs and refuses on cross-pool, unplaced, or G1 turns", async () => {
+    const s = store();
+
+    // Single pool: Default holds every router copy (and not cliproxy:default itself).
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+
+    // All five call shapes resolve cliproxy:default cleanly.
+    const forms = [
+      { poolId: DEFAULT_ACCOUNT_POOL_ID },
+      {},
+      { profileId: "cliproxy:default", poolId: DEFAULT_ACCOUNT_POOL_ID },
+      { profileId: "cliproxy:default", routableFor: "chat" as const },
+      { profileId: "cliproxy:default" },
+    ];
+    for (const extra of forms) {
+      const resolved = await getApiKeyForModel({
+        model: cliproxyModel,
+        store: s,
+        ...extra,
+      });
+      expect(resolved.profileId).toBe("cliproxy:default");
+      expect(resolved.apiKey).toBe(ROUTER_KEY);
+    }
+
+    // Two pools where Default holds all router copies and G1 holds only a direct key: Default resolves, G1 refuses.
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["openai:key"],
+      strategy: { kind: "inherit" },
+    });
+    expect(
+      (await getApiKeyForModel({ model: cliproxyModel, store: s, poolId: DEFAULT_ACCOUNT_POOL_ID })).profileId,
+    ).toBe("cliproxy:default");
+    await expect(
+      getApiKeyForModel({ model: cliproxyModel, store: s, profileId: "cliproxy:default", poolId: "g1" }),
+    ).rejects.toThrow();
+
+    // Default holds a1 (even if cliproxy:default is left in Default's row) and G1 holds a2 -> refused everywhere.
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["cliproxy:default", "anthropic:via:cliproxy:a1"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+    for (const extra of [
+      {},
+      { poolId: DEFAULT_ACCOUNT_POOL_ID },
+      { profileId: "cliproxy:default" },
+      { profileId: "cliproxy:default", poolId: DEFAULT_ACCOUNT_POOL_ID },
+      { profileId: "cliproxy:default", poolId: "g1" },
+    ]) {
+      await expect(getApiKeyForModel({ model: cliproxyModel, store: s, ...extra })).rejects.toThrow();
+    }
+
+    // Unplaced copy (a2 in no pool): refused.
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a1"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["openai:key"],
+      strategy: { kind: "inherit" },
+    });
+    await expect(
+      getApiKeyForModel({ model: cliproxyModel, store: s, profileId: "cliproxy:default" }),
+    ).rejects.toThrow();
+
+    // Unreadable pool: refused.
+    await expect(
+      getApiKeyForModel({
+        model: cliproxyModel,
+        store: s,
+        profileId: "cliproxy:default",
+        poolId: UNREADABLE_ACCOUNT_POOL_ID,
+      }),
+    ).rejects.toThrow();
   });
 });

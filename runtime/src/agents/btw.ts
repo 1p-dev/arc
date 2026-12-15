@@ -34,7 +34,7 @@ import { resolveModelWithRegistry } from "./pi-embedded-runner/model.js";
 import { getActiveEmbeddedRunSnapshot } from "./pi-embedded-runner/runs.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { discoverAuthStorage, discoverModels } from "./pi-model-discovery.js";
-import { withStreamAuthProfileId, withStreamPoolId } from "./providers/served-model-capture.js";
+import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
 import { resolveActivePoolForContext } from "./routing/active-pool.js";
 import { resolveRoute } from "./routing/router.js";
 import { stripToolResultDetails } from "./session-transcript-repair.js";
@@ -418,16 +418,13 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
           },
         ],
       },
-      withStreamPoolId(
-        withStreamAuthProfileId(
-          {
-            apiKey,
-            reasoning: resolveSimpleThinkingLevel(params.resolvedThinkLevel),
-            signal: params.opts?.abortSignal,
-          },
-          apiKeyInfo.profileId ?? authProfileId,
-        ),
-        activePoolId,
+      withStreamAuthProfileId(
+        {
+          apiKey,
+          reasoning: resolveSimpleThinkingLevel(params.resolvedThinkLevel),
+          signal: params.opts?.abortSignal,
+        },
+        apiKeyInfo.profileId ?? authProfileId,
       ),
     );
 

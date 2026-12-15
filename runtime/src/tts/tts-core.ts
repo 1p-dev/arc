@@ -22,7 +22,7 @@ import { completeSimple } from "../agents/pi-api-registry.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../agents/pi-embedded-runner/utils.js";
 import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js";
-import { withStreamAuthProfileId, withStreamPoolId } from "../agents/providers/served-model-capture.js";
+import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import type { TurnContextInput } from "../agents/turn-use-scope.js";
@@ -634,22 +634,19 @@ export async function summarizeText(params: {
         ],
       },
       withStreamRoutingKind(
-        withStreamPoolId(
-          withStreamAuthProfileId(
-            {
-              apiKey,
-              // No temperature: it bought a summary nothing, and a model may refuse one (the
-              // catalogue's refusedParams; Moonshot answers anything but its own fixed value with an error).
-              maxTokens: Math.ceil(targetLength / 2), // secret-scan-ok: token budget, not a credential
-              // The cheap pick's level; none for off or a configured summaryModel (the provider's own default).
-              ...(selection.thinking && selection.thinking !== "off"
-                ? { reasoning: mapThinkingLevel(selection.thinking) as SimpleStreamOptions["reasoning"] }
-                : {}),
-              signal: controller.signal,
-            },
-            auth.profileId,
-          ),
-          poolScope.poolId,
+        withStreamAuthProfileId(
+          {
+            apiKey,
+            // No temperature: it bought a summary nothing, and a model may refuse one (the
+            // catalogue's refusedParams; Moonshot answers anything but its own fixed value with an error).
+            maxTokens: Math.ceil(targetLength / 2), // secret-scan-ok: token budget, not a credential
+            // The cheap pick's level; none for off or a configured summaryModel (the provider's own default).
+            ...(selection.thinking && selection.thinking !== "off"
+              ? { reasoning: mapThinkingLevel(selection.thinking) as SimpleStreamOptions["reasoning"] }
+              : {}),
+            signal: controller.signal,
+          },
+          auth.profileId,
         ),
         "chat",
       ),
