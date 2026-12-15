@@ -222,6 +222,8 @@ describe("the caller a key calls as", () => {
     useCount: 0,
     storePreview: true,
     contactId: "contact_1",
+    poolId: null,
+    allowedModels: null,
   };
 
   it("may reach exactly the methods of the tools its scopes open", () => {

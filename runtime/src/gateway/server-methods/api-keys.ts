@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool } from "../../agents/routing/pools-store.js";
 import { type ApiKeyScope, hasOwnerApiKeyScope, isMcpScope } from "../../canon/api-key-scopes.js";
 import { loadConfig } from "../../config/config.js";
 import { ensureChannelContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
@@ -11,11 +12,14 @@ import {
   listApiKeys,
   MCP_KEY_CONTACT_CHANNEL,
   mintApiKeyId,
+  normalizeApiKeyAllowedModelsInput,
+  normalizeApiKeyPoolIdInput,
   reissueApiKey,
   resolveLiveApiKeyById,
   revokeApiKey,
   setApiKeyOwner,
   setApiKeyStorePreview,
+  updateApiKeyBinding,
 } from "../api-keys-store.js";
 import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyId, type ProtocolProxyWire } from "../protocol-proxy-endpoints.js";
 import { listProtocolProxyModels } from "../protocol-proxy-inference.js";
@@ -75,23 +79,35 @@ function isOperatorIssuableScope(scope: unknown): scope is ApiKeyScope {
 }
 
 const OWNER_SWITCH_OPERATOR_ONLY = "the owner switch can only be set by the operator from API keys";
+const KEY_BINDING_OPERATOR_ONLY = "pool and model restrictions can only be set by the operator from API keys";
 
 /**
  * Only the operator's own connection (`isOperatorCaller`, never a loopback
  * `gateway-client` agent tool, `localRuntimeCapability`, non-operator app or
- * API-key caller) may turn on or change an API key's owner switch (T-1208).
+ * API-key caller) may turn on or change an API key's owner switch or payer
+ * pool/model bindings.
  */
 function isOperatorOwnerSwitchCaller(client: GatewayClient | null | undefined): boolean {
   return !client?.internal?.apiKeyCaller && isOperatorCaller(client);
 }
 
-const CREATE_PARAM_FIELDS = new Set(["name", "scopes", "expiresAt"]);
+function poolExistsForApiKeyBinding(poolId: string): boolean {
+  if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
+    return true;
+  }
+  return Boolean(readAccountPool(poolId));
+}
+
+const CREATE_PARAM_FIELDS = new Set(["name", "scopes", "expiresAt", "poolId", "allowedModels"]);
 const SET_OWNER_PARAM_FIELDS = new Set(["id", "owner"]);
+const UPDATE_PARAM_FIELDS = new Set(["id", "poolId", "allowedModels"]);
 
 type CreateApiKeyParams = {
   name: string;
   scopes?: ApiKeyScope[];
   expiresAt?: number | null;
+  poolId?: string | null;
+  allowedModels?: string[] | null;
 };
 
 function parseCreateParams(
@@ -104,7 +120,7 @@ function parseCreateParams(
       message: `invalid apikeys.create params: unexpected field ${unexpectedField}`,
     };
   }
-  const { name, scopes, expiresAt } = params;
+  const { name, scopes, expiresAt, poolId, allowedModels } = params;
   if (typeof name !== "string" || !name.trim()) {
     return { ok: false, message: "name must be a non-empty string" };
   }
@@ -136,12 +152,37 @@ function parseCreateParams(
     }
     parsedExpiresAt = expiresAt;
   }
+  let parsedPoolId: string | null | undefined;
+  if ("poolId" in params && poolId !== undefined) {
+    try {
+      parsedPoolId = normalizeApiKeyPoolIdInput(poolId);
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  let parsedAllowedModels: string[] | null | undefined;
+  if ("allowedModels" in params && allowedModels !== undefined) {
+    try {
+      parsedAllowedModels = normalizeApiKeyAllowedModelsInput(allowedModels);
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  if (
+    ((parsedPoolId !== undefined && parsedPoolId !== null) ||
+      (parsedAllowedModels !== undefined && parsedAllowedModels !== null)) &&
+    parsedScopes?.some(isMcpScope)
+  ) {
+    return { ok: false, message: "poolId and allowedModels are only for plain completions keys" };
+  }
   return {
     ok: true,
     value: {
       name: name.trim(),
       ...(parsedScopes !== undefined ? { scopes: parsedScopes } : {}),
       ...(parsedExpiresAt !== undefined ? { expiresAt: parsedExpiresAt } : {}),
+      ...(parsedPoolId !== undefined ? { poolId: parsedPoolId } : {}),
+      ...(parsedAllowedModels !== undefined ? { allowedModels: parsedAllowedModels } : {}),
     },
   };
 }
@@ -233,6 +274,30 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
     if (parsed.value.scopes && hasOwnerApiKeyScope(parsed.value.scopes) && !isOperatorOwnerSwitchCaller(client)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OWNER_SWITCH_OPERATOR_ONLY));
       return;
+    }
+    const setsKeyBinding =
+      (parsed.value.poolId !== undefined && parsed.value.poolId !== null) ||
+      (parsed.value.allowedModels !== undefined && parsed.value.allowedModels !== null);
+    if (setsKeyBinding && !isOperatorOwnerSwitchCaller(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, KEY_BINDING_OPERATOR_ONLY));
+      return;
+    }
+    if (parsed.value.poolId) {
+      let exists: boolean;
+      try {
+        exists = poolExistsForApiKeyBinding(parsed.value.poolId);
+      } catch (err) {
+        respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+        return;
+      }
+      if (!exists) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${parsed.value.poolId}" does not exist.`),
+        );
+        return;
+      }
     }
     try {
       const { record, token } = parsed.value.scopes?.some(isMcpScope)
@@ -368,6 +433,105 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
           ? `API key ${id} is a seat key and cannot carry the owner switch`
           : updated.reason === "not_completions_key"
             ? `API key ${id} is not a completions key and cannot use the completions owner switch`
+            : `unknown, revoked or expired API key: ${id}`;
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
+      return;
+    }
+    context.broadcast("apikeys.changed", {}, { dropIfSlow: true });
+    respond(true, { record: updated.record }, undefined);
+  },
+
+  "apikeys.update": async ({ params, respond, context, client }) => {
+    // Only the operator may set or change a model key's account pool binding
+    // or model allowlist. Never reachable from an agent tool, loopback
+    // gateway-client, non-operator app, or an API key caller.
+    if (!isOperatorOwnerSwitchCaller(client)) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, KEY_BINDING_OPERATOR_ONLY));
+      return;
+    }
+    const unexpectedField = Object.keys(params).find((key) => !UPDATE_PARAM_FIELDS.has(key));
+    if (unexpectedField) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, `invalid apikeys.update params: unexpected field ${unexpectedField}`),
+      );
+      return;
+    }
+    const id = typeof params.id === "string" ? params.id.trim() : "";
+    if (!id) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "id must be a non-empty string"));
+      return;
+    }
+    const hasPoolId = "poolId" in params && params.poolId !== undefined;
+    const hasAllowedModels = "allowedModels" in params && params.allowedModels !== undefined;
+    if (!hasPoolId && !hasAllowedModels) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "apikeys.update requires poolId or allowedModels"),
+      );
+      return;
+    }
+    let parsedPoolId: string | null | undefined;
+    if (hasPoolId) {
+      try {
+        parsedPoolId = normalizeApiKeyPoolIdInput(params.poolId);
+      } catch (err) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, err instanceof Error ? err.message : String(err)),
+        );
+        return;
+      }
+    }
+    let parsedAllowedModels: string[] | null | undefined;
+    if (hasAllowedModels) {
+      try {
+        parsedAllowedModels = normalizeApiKeyAllowedModelsInput(params.allowedModels);
+      } catch (err) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, err instanceof Error ? err.message : String(err)),
+        );
+        return;
+      }
+    }
+    if (parsedPoolId) {
+      let exists: boolean;
+      try {
+        exists = poolExistsForApiKeyBinding(parsedPoolId);
+      } catch (err) {
+        respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+        return;
+      }
+      if (!exists) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${parsedPoolId}" does not exist.`),
+        );
+        return;
+      }
+    }
+    let updated: ReturnType<typeof updateApiKeyBinding>;
+    try {
+      updated = updateApiKeyBinding(id, {
+        ...(hasPoolId ? { poolId: parsedPoolId } : {}),
+        ...(hasAllowedModels ? { allowedModels: parsedAllowedModels } : {}),
+      });
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+      return;
+    }
+    if (!updated.ok) {
+      const message =
+        updated.reason === "seat_key"
+          ? `API key ${id} is a seat key and cannot carry pool or model bindings`
+          : updated.reason === "not_completions_key"
+            ? `API key ${id} is not a completions key and cannot carry pool or model bindings`
             : `unknown, revoked or expired API key: ${id}`;
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
       return;

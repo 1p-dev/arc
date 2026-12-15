@@ -3,8 +3,8 @@
  *
  * Wire contract (shared with Admin Accounts & Pools UI):
  * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId> }`;
- *   a row is `AccountPool & { readyCount?: number; accountCount: number; payerSummary: string }`, the payer in the
- *   words the cross-payer card uses (`describePoolPayer`)
+ *   a row is `AccountPool & { readyCount?: number; accountCount: number; apiKeyCount: number; payerSummary: string }`,
+ *   the payer in the words the cross-payer card uses (`describePoolPayer`)
  * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
  * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
@@ -69,6 +69,7 @@ import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { listProjects, updateProject } from "../../projects/store.js";
+import { countLiveApiKeysByPool } from "../api-keys-store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
@@ -96,9 +97,20 @@ function requireOwnerForPoolWrite(
 export type PoolListRow = AccountPool & {
   readyCount?: number;
   accountCount: number;
+  /** Number of live non-seat API keys bound to this pool. */
+  apiKeyCount: number;
   /** Who pays for the pool, from the one helper the cross-payer card uses (`describePoolPayer`). */
   payerSummary: string;
 };
+
+function safeCountLiveApiKeysByPool(now: number): Map<string, number> {
+  try {
+    return countLiveApiKeysByPool(now);
+  } catch (err) {
+    log.warn(`evt=pool-api-key-counts-unread error=${String(err)}`);
+    return new Map();
+  }
+}
 
 function safeReadAuthStore(): AuthProfileStore | null {
   try {
@@ -310,6 +322,7 @@ const listPools: GatewayRequestHandler = ({ respond }) => {
     const hasDefault = stored.some((pool) => pool.id === DEFAULT_ACCOUNT_POOL_ID);
     const defaultFallback = isRoutingStorePoolsLost() ? emptyDefaultFailClosedPool() : synthesizeDefaultPool(store);
     const pools = hasDefault ? stored : [defaultFallback, ...stored];
+    const apiKeyCounts = safeCountLiveApiKeysByPool(now);
     const rows: PoolListRow[] = pools.map((pool) => {
       const accountOrder = filterOutMachineProfiles(pool.accountOrder, store);
       const visiblePool = accountOrder.length === pool.accountOrder.length ? pool : { ...pool, accountOrder };
@@ -317,6 +330,7 @@ const listPools: GatewayRequestHandler = ({ respond }) => {
         ...visiblePool,
         accountCount: accountOrder.length,
         readyCount: countReadyAccounts(accountOrder, store, now),
+        apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
         payerSummary: describePoolPayer(visiblePool),
       };
     });
@@ -569,7 +583,11 @@ const deletePool: GatewayRequestHandler = ({ params, respond, client }) => {
     } catch (cleanupErr) {
       log.warn(`evt=pool-delete-project-cleanup-failed id=${id} error=${String(cleanupErr)}`);
     }
-    log.info(`evt=pool-deleted id=${id}`);
+    // Deliberately leave `api_keys.pool_id` intact: clearing it on pool delete would silently
+    // turn a pool-bound key into an unbound key that falls through to Default Pool. Keeping
+    // the deleted pool id ensures bound keys fail closed until edited or revoked.
+    const boundApiKeys = safeCountLiveApiKeysByPool(Date.now()).get(id) ?? 0;
+    log.info(`evt=pool-deleted id=${id} boundApiKeys=${boundApiKeys}`);
     respond(true, { ok: true }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
