@@ -53,18 +53,19 @@ import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selecti
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
 import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
 import {
-  isPoolFenceSeen,
-  isRoutingStoreAvailable,
-  ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL,
-} from "./routing/pool-fence-seen.js";
-import { DEFAULT_ACCOUNT_POOL_ID, isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
+  DEFAULT_ACCOUNT_POOL_ID,
+  isHardPoolFenceId,
+  isPoolListFenced,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "./routing/pools-store.js";
 import {
   TEST_HARNESS_API_KEY,
   TEST_HARNESS_PROVIDER_ID,
   isTestHarnessProviderEnabled,
 } from "./test-harness/catalog.js";
-import { type TurnContextInput, effectiveTurnUseContext } from "./turn-use-scope.js";
+import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from "./turn-use-scope.js";
 
 export { ensureAuthProfileStore, resolveAuthProfileOrder } from "./auth-profiles.js";
 export { AccountKeptOutError } from "./auth-profiles/routability.js";
@@ -432,7 +433,13 @@ export async function resolveApiKeyForProvider(params: {
       return true;
     }
     const effectivePoolId = params.poolId?.trim();
-    if (!effectivePoolId && (isRoutingStoreAvailable() || !isPoolFenceSeen())) {
+    // Operator account probes and model discovery pass an explicit profileId outside any turn
+    // (`OUTSIDE_ANY_TURN`) with no poolId and no routableFor so an unplaced or named-pool account
+    // can be tested or discovered directly.
+    if (!effectivePoolId && params.turnContext === OUTSIDE_ANY_TURN && !params.routableFor) {
+      return true;
+    }
+    if (!effectivePoolId && !isPoolListFenced(undefined)) {
       return true;
     }
     const poolOrder = resolveAuthProfileOrder({

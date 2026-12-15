@@ -3,11 +3,12 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { RoutableKind } from "../../canon/account-routability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelApi } from "../../config/types.models.js";
-import { routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
+import { isRouterConnectionAccount, routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { customApiWire } from "../custom-api-wire.js";
+import { isPoolListFenced } from "../routing/pools-store.js";
 import { recordVirtualAccountFailureTrace, sanitizeFailureTraceText } from "./outbound-transport-trace.js";
 import { bindRouterCredentialOfProfile, resolveConnectionBaseUrl } from "./router-credential-binding.js";
 import { resolveRouterKeyState, swapRetiredRouterKey } from "./router-key-rotation.js";
@@ -453,6 +454,30 @@ function routerPoolOffInArc(store: AuthProfileStore, profileId: string): Outboun
   };
 }
 
+/**
+ * An unprefixed call to a router connection (`cliproxy:default`) on an install with account pools:
+ * the router would pick among every account behind it across pools, and a router connection is never
+ * a pool member (`pool-members.ts`). Pool-less installs keep pre-pool behaviour.
+ */
+function routerPoolRefusedWithPools(
+  store: AuthProfileStore,
+  profileId: string,
+): OutboundTransportResolution | undefined {
+  if (!isPoolListFenced(undefined) || !isRouterConnectionAccount(store, profileId)) {
+    return undefined;
+  }
+  const adapter = store.profiles[profileId]?.provider ?? profileId.split(":")[0] ?? profileId;
+  return {
+    ok: false,
+    mode: "virtual",
+    reason: "not_used_in_arc",
+    message: `${profileId} reaches every account on its router across pools, so this call was not sent. Pick a model through one of the router's accounts instead.`,
+    connectionProfileId: profileId,
+    profileId,
+    via: { adapter, connectionProfileId: profileId, prefix: "", ref: "", label: adapter },
+  };
+}
+
 export function resolveOutboundTransport(
   store: AuthProfileStore | undefined,
   profileId: string | undefined,
@@ -467,7 +492,11 @@ export function resolveOutboundTransport(
   const profile = store.profiles[trimmedProfileId];
   if (!profile || !isVirtualAccountCredential(profile)) {
     const missing = missingRouterAccount(trimmedProfileId, profile);
-    return missing ?? routerPoolOffInArc(store, trimmedProfileId) ?? { ok: true, mode: "direct" };
+    return (
+      missing ??
+      routerPoolOffInArc(store, trimmedProfileId) ??
+      routerPoolRefusedWithPools(store, trimmedProfileId) ?? { ok: true, mode: "direct" }
+    );
   }
   const via = profile.via;
   const fail = (

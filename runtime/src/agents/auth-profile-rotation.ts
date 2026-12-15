@@ -47,6 +47,7 @@ import {
 } from "./cooldown/provider-account-failure.js";
 import { describeFailoverError, FailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
+import { isPoolListFenced } from "./routing/pools-store.js";
 
 // Injected rather than imported directly at each call site, matching
 // auth-profiles/usage.ts: the store read and the credential resolution both
@@ -131,6 +132,10 @@ export type AuthProfileRotationParams<T> = {
   runId?: string;
   /** The caller's pinned/active account. A preference, never a lock. */
   preferredProfileId?: string;
+  /** Active account pool id: fences rotation and credential resolution strictly to this pool (or Default when omitted). */
+  poolId?: string;
+  /** Hard payer-affinity allowlist intersected with the active pool. */
+  allowedProfiles?: readonly string[];
   /**
    * The binding the caller would have used on its own. Used verbatim when the
    * provider has no auth profiles, and as the fallback when the store cannot be
@@ -208,6 +213,8 @@ async function resolveBinding(params: {
   workspaceDir?: string;
   store: AuthProfileStore;
   profileId: string;
+  poolId?: string;
+  allowedProfiles?: readonly string[];
   rotated: boolean;
   inheritedHeaders?: Record<string, string>;
 }): Promise<AuthProfileBinding> {
@@ -216,6 +223,8 @@ async function resolveBinding(params: {
     model: params.model,
     cfg: params.cfg,
     profileId: params.profileId,
+    ...(params.poolId ? { poolId: params.poolId } : {}),
+    ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
     store: params.store,
     agentDir: params.agentDir,
   });
@@ -333,6 +342,8 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         store,
         provider,
         modelId: params.model.id,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+        ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
         preferredProfile: params.preferredProfileId,
         exclude: tried,
         allowCooldownProbe: probeAvailable,
@@ -364,6 +375,8 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         workspaceDir: params.workspaceDir,
         store,
         profileId,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+        ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
         // The inherited headers were resolved for the caller's own account, so
         // they are only safe to reuse verbatim on that same account. That is
         // the first attempt -- unless the caller named an account and the
@@ -460,6 +473,8 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         store,
         provider,
         modelId: params.model.id,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+        ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
         preferredProfile: params.preferredProfileId,
         exclude: tried,
         allowCooldownProbe: probeAvailable,
@@ -487,6 +502,16 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   });
   if (lastError !== undefined) {
     throw lastError;
+  }
+  if (isPoolListFenced(params.poolId) || params.allowedProfiles !== undefined) {
+    throw new FailoverError(
+      `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`,
+      {
+        reason: "auth",
+        provider,
+        model: params.model.id,
+      },
+    );
   }
   // Nothing was ever attempted (every account excluded, or all cooled with no
   // probe allowed). Fall back to the caller's own binding rather than failing

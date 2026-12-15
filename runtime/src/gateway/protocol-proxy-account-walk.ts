@@ -149,10 +149,7 @@ export function createAccountWalk(
       },
       { store, agentDir },
     );
-    if (
-      verdict.reason === "disabled_capability_for_pool" ||
-      (isNonDefaultBoundPool && verdict.reason === "not_in_pool")
-    ) {
+    if (verdict.reason === "disabled_capability_for_pool" || verdict.reason === "not_in_pool") {
       poolDisabledForChat = true;
     } else if (verdict.accounts.length > 0) {
       const inPoolOrder: string[] = [];
@@ -171,6 +168,7 @@ export function createAccountWalk(
             cfg: params.cfg,
             store,
             provider: params.provider,
+            poolId: normalizedBoundPoolId,
             routableFor: "chat",
             ...(params.turnContext ? { turnContext: params.turnContext } : {}),
           }),
@@ -194,6 +192,7 @@ export function createAccountWalk(
           cfg: params.cfg,
           store,
           provider: params.provider,
+          poolId: normalizedBoundPoolId,
           routableFor: "chat",
           ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         }),
@@ -330,6 +329,7 @@ export function createAccountWalk(
             provider: accountProvider,
             cfg: params.cfg,
             profileId: selection.profileId,
+            ...(normalizedBoundPoolId ? { poolId: normalizedBoundPoolId } : {}),
             store,
             agentDir,
             allowProviderPlugins: false,
@@ -404,6 +404,7 @@ export function createAccountWalk(
           provider: accountProvider,
           cfg: params.cfg,
           profileId: selection.profileId,
+          ...(normalizedBoundPoolId ? { poolId: normalizedBoundPoolId } : {}),
           store,
           agentDir,
           allowProviderPlugins: false,
@@ -433,6 +434,7 @@ export function createAccountWalk(
       const auth = await resolveApiKeyForProvider({
         provider: params.provider,
         cfg: params.cfg,
+        ...(normalizedBoundPoolId ? { poolId: normalizedBoundPoolId } : {}),
         store,
         agentDir,
         allowProviderPlugins: false,
