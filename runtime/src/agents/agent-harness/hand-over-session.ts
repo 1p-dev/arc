@@ -17,6 +17,7 @@ import { loadArcCodingWorkerSkill, loadArcWorkerSkill } from "../../acp/control-
 import { type HarnessPairedPartner, withHarnessFirstPromptBrief } from "../../acp/control-plane/harness-mcp.js";
 import { harnessManagerName } from "../../acp/harness-manager.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import type { HarnessKeyFileDelivery } from "../../canon/harnesses/index.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
@@ -35,6 +36,7 @@ export async function buildHarnessSessionBrief(params: {
   sessionKey: string;
   starterSessionKey?: string;
   connected: boolean;
+  keyFileDelivery?: HarnessKeyFileDelivery;
 }): Promise<HarnessSessionBriefDetails> {
   const entry = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry;
   const starter = params.starterSessionKey ?? harnessSessionStarter(entry);
@@ -53,6 +55,7 @@ export async function buildHarnessSessionBrief(params: {
     managerName,
     connected: params.connected,
     keys: readHarnessKeyRefs(entry?.harnessKeys),
+    ...(params.keyFileDelivery ? { keyFileDelivery: params.keyFileDelivery } : {}),
     ...(arcSkill ? { arcSkill } : {}),
     ...(arcCodingSkill ? { arcCodingSkill } : {}),
     ...(pairedPartner ? { pairedPartner } : {}),
@@ -68,6 +71,7 @@ export async function harnessSessionBrief(params: {
   sessionKey: string;
   starterSessionKey?: string;
   connected: boolean;
+  keyFileDelivery?: HarnessKeyFileDelivery;
 }): Promise<string | undefined> {
   return (await buildHarnessSessionBrief(params)).brief;
 }

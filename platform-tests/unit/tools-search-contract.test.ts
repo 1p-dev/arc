@@ -205,4 +205,19 @@ describe("tools_search query and list paths", () => {
     const names = (result.results as Array<{ name: string }>).map((r) => r.name);
     expect(names).toEqual(expect.arrayContaining(["zz_tsc_loadable", "zz_tsc_denied", "zz_tsc_session"]));
   });
+
+  it("handles Object.prototype property words in queries without throwing (T-1213)", async () => {
+    for (const query of ["constructor", "constructors", "toString", "__proto__", "hasOwnProperty"]) {
+      const result: Record<string, any> = await tool().execute("c", { query }, {});
+      expect(result.status).toBe("ok");
+    }
+    const combined: Record<string, any> = await tool().execute(
+      "c",
+      { query: "zzsearch constructor constructors toString __proto__ hasOwnProperty" },
+      {},
+    );
+    expect(combined.status).toBe("ok");
+    const names = (combined.results as Array<{ name: string }>).map((r) => r.name);
+    expect(names).toContain("zz_tsc_loadable");
+  });
 });

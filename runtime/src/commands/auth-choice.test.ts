@@ -5,7 +5,6 @@ import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription
 import anthropicPlugin from "../../extensions/anthropic/index.js";
 import chutesPlugin from "../../extensions/chutes/index.js";
 import cloudflareAiGatewayPlugin from "../../extensions/cloudflare-ai-gateway/index.js";
-import googleGeminiCliPlugin from "../../extensions/google-gemini-cli/index.js";
 import googlePlugin from "../../extensions/google/index.js";
 import huggingfacePlugin from "../../extensions/huggingface/index.js";
 import kimiCodingPlugin from "../../extensions/kimi-coding/index.js";
@@ -173,7 +172,6 @@ function createDefaultProviderPlugins() {
     chutesPlugin,
     cloudflareAiGatewayPlugin,
     googlePlugin,
-    googleGeminiCliPlugin,
     huggingfacePlugin,
     kimiCodingPlugin,
     minimaxPlugin,

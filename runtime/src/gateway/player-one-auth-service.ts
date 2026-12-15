@@ -33,6 +33,7 @@ import {
   type DeviceCodePlatform,
   type DeviceCodeRedeemResult,
 } from "../infra/device-code.js";
+import { isDeviceRevoked } from "../infra/device-pairing.js";
 import {
   loadPlatformSessions,
   savePlatformSessions,
@@ -429,6 +430,7 @@ export interface PlayerOneAuthService {
   revokeToken(token: string): boolean;
   revokeDevice(deviceId: string): boolean;
   revokeByDeviceId(deviceId: string): boolean;
+  isDeviceRevoked?(deviceId: string): Promise<boolean>;
   getDeviceIdForToken(token: string): string | null;
   /**
    * The user whose live session is bound to this device, or null. The browser
@@ -1477,15 +1479,31 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
     if (!normalizedDeviceId) {
       return false;
     }
+    let removed = false;
     const digest = this.deviceTokens.get(normalizedDeviceId); // secret-scan-ok: in-memory lookup
-    if (!digest) {
-      return false;
+    if (digest) {
+      removed = this.removeTokenDigest(digest); // secret-scan-ok: runtime token revocation
     }
-    return this.removeTokenDigest(digest); // secret-scan-ok: runtime token revocation
+    // Sweep the token map too so no session bound to this deviceId can survive
+    // even if a map entry was out of sync with deviceTokens.
+    for (const [candidateDigest, record] of this.tokens) {
+      if (record.deviceId === normalizedDeviceId) {
+        removed = this.removeTokenDigest(candidateDigest) || removed;
+      }
+    }
+    return removed;
   }
 
   revokeByDeviceId(deviceId: string): boolean {
     return this.revokeDevice(deviceId);
+  }
+
+  async isDeviceRevoked(deviceId: string): Promise<boolean> {
+    try {
+      return await isDeviceRevoked(deviceId, this.deviceBootstrapBaseDir);
+    } catch {
+      return false;
+    }
   }
 
   getDeviceIdForToken(token: string): string | null {
@@ -2096,6 +2114,10 @@ export class InMemoryPlayerOneAuthService implements PlayerOneAuthService {
         continue;
       }
       if (record.deviceId) {
+        if (await this.isDeviceRevoked(record.deviceId)) {
+          refused = true;
+          continue;
+        }
         const heldDigest = this.deviceTokens.get(record.deviceId);
         const held = heldDigest ? this.tokens.get(heldDigest) : undefined;
         // One live session per device is what generateToken guarantees, so a

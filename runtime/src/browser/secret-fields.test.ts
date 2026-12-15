@@ -311,6 +311,118 @@ describe("rich in-page secret inspection never returns or logs values", () => {
     expect(desc).toMatchObject({ enumerable: false, configurable: false, writable: false });
     expect(Object.isFrozen(desc?.value)).toBe(true);
   });
+
+  it("mitigates DOM node replacement via closure-salted bounded value hashes while keeping ordinary non-secret fields unmasked", () => {
+    const fakeWin: Record<string, unknown> = {};
+    const makeEl = (attrs: Record<string, string>, value: string) =>
+      ({
+        tagName: "INPUT",
+        getAttribute: (name: string) => attrs[name] ?? null,
+        value,
+        ownerDocument: { defaultView: fakeWin },
+      }) as unknown as Element;
+
+    const originalPw = makeEl({ type: "password", "aria-label": "API key" }, syntheticSk);
+    expect(markSecretFieldIfApplicableInPage(originalPw, tokens)).toBe(true);
+
+    // Brand-new text input node carrying the same secret (cloneNode / React key change / Show swap).
+    const replacementText = makeEl({ type: "text", "aria-label": "API key" }, syntheticSk);
+    expect(inspectSecretFieldInPage(replacementText, { tokens, name: "API key" })).toEqual({ secret: true });
+    expect(secretFieldProbeInPage(replacementText, tokens)).toBe(true);
+
+    // Ordinary text in a non-secret field that never matched a secret stays unmasked.
+    const ordinary = makeEl({ type: "text", "aria-label": "Display name" }, "ordinary-workspace-name");
+    expect(inspectSecretFieldInPage(ordinary, { tokens, name: "Display name" })).toEqual({ secret: false });
+    expect(secretFieldProbeInPage(ordinary, tokens)).toBe(false);
+
+    // The salt and hash sets stay inside the factory closure (no raw hashes or salt on state
+    // properties; the frozen state object under the window symbol remains reachable from page
+    // script until the CDP isolated-world follow-up moves it off main-world window).
+    const sym = Symbol.for("__arcSecretFieldsState__");
+    const stateObj = (fakeWin as Record<symbol, Record<string, unknown>>)[sym];
+    expect(JSON.stringify(stateObj)).not.toContain(syntheticSk);
+    expect(Object.keys(stateObj)).not.toContain("salt");
+    expect(Object.keys(stateObj)).not.toContain("valueHashes");
+
+    // A separate window has its own isolated state and random salt.
+    const otherWin: Record<string, unknown> = {};
+    const otherPageText = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => (name === "type" ? "text" : null),
+      value: syntheticSk,
+      ownerDocument: { defaultView: otherWin },
+    } as unknown as Element;
+    expect(secretFieldProbeInPage(otherPageText, tokens)).toBe(false);
+
+    // Bounded eviction: adding > 64 distinct evictable secrets evicts the oldest hash,
+    // while a pinned Arc-filled secret is never evicted by 70+ page-churn entries.
+    const evictWin: Record<string, unknown> = {};
+    const makeEvictEl = (type: string, value: string) =>
+      ({
+        tagName: "INPUT",
+        getAttribute: (name: string) => (name === "type" ? type : null),
+        value,
+        ownerDocument: { defaultView: evictWin },
+      }) as unknown as Element;
+    const pinnedSecret = "pinned-arc-secret-0000"; // secret-scan-ok: synthetic test value
+    const firstSecret = "secret-value-0000"; // secret-scan-ok: synthetic test value
+    expect(markSecretFieldIfApplicableInPage(makeEvictEl("password", pinnedSecret), { tokens, pin: true })).toBe(true);
+    expect(markSecretFieldIfApplicableInPage(makeEvictEl("password", firstSecret), tokens)).toBe(true);
+    for (let i = 1; i <= 70; i += 1) {
+      markSecretFieldIfApplicableInPage(makeEvictEl("password", `secret-value-${String(i).padStart(4, "0")}`), tokens);
+    }
+    expect(secretFieldProbeInPage(makeEvictEl("text", firstSecret), tokens)).toBe(false);
+    expect(secretFieldProbeInPage(makeEvictEl("text", "secret-value-0070"), tokens)).toBe(true);
+    expect(secretFieldProbeInPage(makeEvictEl("text", pinnedSecret), tokens)).toBe(true);
+
+    // Length cap (> 512 chars): long values are skipped in both record and match paths,
+    // and elements exposing textLength > 512 never even have .value accessed.
+    const longWin: Record<string, unknown> = {};
+    const longVal = "x".repeat(600);
+    let valueReads = 0;
+    const longPw = {
+      tagName: "INPUT",
+      getAttribute: (name: string) => (name === "type" ? "password" : null),
+      value: longVal,
+      ownerDocument: { defaultView: longWin },
+    } as unknown as Element;
+    expect(markSecretFieldIfApplicableInPage(longPw, { tokens, pin: true })).toBe(true);
+    const shortSecret = "short-secret-cap-test"; // secret-scan-ok: synthetic test value
+    expect(
+      markSecretFieldIfApplicableInPage(
+        {
+          tagName: "INPUT",
+          getAttribute: (name: string) => (name === "type" ? "password" : null),
+          value: shortSecret,
+          ownerDocument: { defaultView: longWin },
+        } as unknown as Element,
+        { tokens, pin: true },
+      ),
+    ).toBe(true);
+    const longTextarea = {
+      tagName: "TEXTAREA",
+      getAttribute: () => null,
+      textLength: 1_000_000,
+      get value() {
+        valueReads += 1;
+        return longVal;
+      },
+      ownerDocument: { defaultView: longWin },
+    } as unknown as Element;
+    expect(secretFieldProbeInPage(longTextarea, tokens)).toBe(false);
+    expect(valueReads).toBe(0);
+    expect(
+      secretFieldProbeInPage(
+        {
+          tagName: "TEXTAREA",
+          getAttribute: () => null,
+          value: longVal,
+          ownerDocument: { defaultView: longWin },
+        } as unknown as Element,
+        tokens,
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("ensureStickySecretFieldTrackerOnPage bounds stalled frames and relay pages", () => {

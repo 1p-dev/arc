@@ -181,6 +181,7 @@ import { normalizeToolName } from "../../tool-policy.js";
 import { turnCanUnmask } from "../../tool-result-mask/mask.js";
 import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
 import { resolveTurnToolDispatch, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
+import { neutraliseLegacyUserPromptResponseMarkers } from "../../tools/user-prompt-verify.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type UsageLike } from "../../usage.js";
@@ -1168,7 +1169,9 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     // merged first, its text joined the person's message unlabelled ("[system] ... claude-opus-5-5." read straight
     // into the ask, steering round 19), and the call sent a shape the next turn's replay of it does not.
     const messages = prepareSystemMessagesForModel(
-      dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+      neutraliseLegacyUserPromptResponseMarkers(
+        dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+      ),
     );
     // This turn's model-only tail stays a message of its own whatever merges:
     // it is gone next turn, so it must not become part of one that is not.
@@ -2756,6 +2759,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             agentDir,
             workspaceDir: resolvedWorkspace,
             authProfileId: params.authProfileId,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
             sessionKey: params.sessionKey,
             runId: params.runId,
             compactionSettings,
@@ -3651,16 +3656,45 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         params.sessionKey,
       );
       let loopbackRetryBudget: ReturnType<typeof createAttemptRetryBudgetCoordinator> | undefined;
+      let loopbackRetriesExhausted = false;
+      let preContentRetriesExhausted = false;
+      activeSession.agent.streamFunction = wrapStreamFnLoopbackConnectRetry(activeSession.agent.streamFunction, {
+        runAbortSignal: runAbortController.signal,
+        onRetry: ({ provider, model, attempt, maxRetries, delayMs }) => {
+          log.warn(
+            `evt=loopback_connect_retry runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} attempt=${attempt}/${maxRetries} delayMs=${delayMs}`,
+          );
+        },
+        onRetryExhausted: ({ provider, model, retriesUsed, maxRetries }) => {
+          loopbackRetriesExhausted = true;
+          preContentRetriesExhausted = true;
+          loopbackRetryBudget?.suppressPiRetryForCurrentCall();
+          log.warn(
+            `evt=loopback_connect_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} retriesUsed=${retriesUsed}/${maxRetries}`,
+          );
+        },
+      });
       if (!params.compactOnly) {
         const retryBudget = createAttemptRetryBudgetCoordinator(settingsManager);
         loopbackRetryBudget = retryBudget;
         restoreRetryBudget = () => retryBudget.restore();
         retryBudgetCleanup = attachRetryBudgetRestore(activeSession, retryBudget);
+        if (params.skipPreContentRetry) {
+          // Cooling probe: suppress both wrapper retries and Pi's prompt-path auto-retry for this attempt.
+          retryBudget.suppressPiRetryForCurrentCall();
+        }
         activeSession.agent.streamFunction = wrapStreamFnPreContentTimeoutRetry(activeSession.agent.streamFunction, {
-          maxRetries: retryBudget.maxFastTimeoutRetries,
+          maxRetries: params.skipPreContentRetry ? 0 : retryBudget.maxFastTimeoutRetries,
           runAbortSignal: runAbortController.signal,
+          shouldSkipRetry: () => loopbackRetriesExhausted,
           onCallStart: () => {
-            retryBudget.restore();
+            loopbackRetriesExhausted = false;
+            preContentRetriesExhausted = false;
+            if (!params.skipPreContentRetry) {
+              retryBudget.restore();
+            }
           },
           onRetry: ({ provider, model, attempt, maxRetries, delayMs, elapsedMs }) => {
             log.warn(
@@ -3670,6 +3704,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             );
           },
           onRetryExhausted: ({ provider, model, retriesUsed, maxRetries, elapsedMs }) => {
+            preContentRetriesExhausted = true;
             retryBudget.suppressPiRetryForCurrentCall();
             log.warn(
               `evt=fast_timeout_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
@@ -3686,22 +3721,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           },
         });
       }
-      activeSession.agent.streamFunction = wrapStreamFnLoopbackConnectRetry(activeSession.agent.streamFunction, {
-        runAbortSignal: runAbortController.signal,
-        onRetry: ({ provider, model, attempt, maxRetries, delayMs }) => {
-          log.warn(
-            `evt=loopback_connect_retry runId=${params.runId} sessionId=${params.sessionId} ` +
-              `provider=${provider} model=${model} attempt=${attempt}/${maxRetries} delayMs=${delayMs}`,
-          );
-        },
-        onRetryExhausted: ({ provider, model, retriesUsed, maxRetries }) => {
-          loopbackRetryBudget?.suppressPiRetryForCurrentCall();
-          log.warn(
-            `evt=loopback_connect_retry_exhausted runId=${params.runId} sessionId=${params.sessionId} ` +
-              `provider=${provider} model=${model} retriesUsed=${retriesUsed}/${maxRetries}`,
-          );
-        },
-      });
       activeSession.agent.streamFunction = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFunction, {
         timeoutMs: resolveProviderFirstContentTimeoutMs(),
         ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
@@ -4502,9 +4521,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
         try {
           // An answered image stays in the history as it was sent, on every later turn of every kind, until compaction
-          // summarises it with everything else. Swapping it for a marker after the fact rewrote the cached prompt from the
-          // image onward (A-1126, mai 26 Nov 2026), and history is not edited after the fact to save room (Frank, 11 Nov
-          // 2026, engram/inbox/2026-11-11-tool-result-trim-removed.md).
+          // summarizes it with everything else. Swapping it for a marker after the fact rewrote the cached prompt from the
+          // image onward (26 Nov 2026), and history is not edited after the fact to save room (operator ruling, 11 Nov 2026).
 
           // Detect and load images referenced in the prompt for vision-capable models.
           // Images are prompt-local only (pi-like behavior).
@@ -5311,6 +5329,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         ...(promptDryRun ? { promptDryRun: promptDryRun.result() } : {}),
         ...(virtualAccountFailureTrace ? { virtualAccountFailureTrace } : {}),
         ...(outboundTransportError ? { outboundTransportError } : {}),
+        ...(preContentRetriesExhausted ? { preContentRetriesExhausted: true } : {}),
       };
     } finally {
       // Always tear down the session (and release the lock) before we leave this attempt.

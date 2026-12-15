@@ -606,7 +606,6 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
   // be hinted -- the compile worker would either reach for `exec` + curl
   // /tools/invoke (slow, breaks parallel tool use) or have to `tools_load`
   // it on every turn. Mirrors the same agent's skill kernel at line ~308.
-  // See engram/inbox/2026-05-15-phase9-live-e2e-on-mai.md.
   "flowdown-compiler": [...AGENT_PROFILES.worker.forceLoadedTools],
   sandbox: [...AGENT_PROFILES.public.forceLoadedTools],
   engram: [...AGENT_PROFILES.engram.forceLoadedTools],

@@ -38,10 +38,14 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   compactionTriggerDisarmed?: boolean;
   /** Auth profile resolved for this attempt's provider/model call. */
   authProfileId?: string;
+  poolId?: string;
+  allowedProfileIds?: readonly string[];
   /** Credential class selected for this attempt, without account identity. */
   credentialType?: ResolvedProviderAuth["mode"];
   /** Source for the resolved auth profile (user-locked or automatic). */
   authProfileIdSource?: "auto" | "user";
+  /** Skip pre-content same-account transient retries (e.g. when probing a cooling account). */
+  skipPreContentRetry?: boolean;
   provider: string;
   modelId: string;
   model: Model<Api>;
@@ -117,4 +121,6 @@ export type EmbeddedRunAttemptResult = {
   modelSwitchRequest?: { provider: string; model: string; thinkLevel?: ThinkLevel };
   /** The request a `promptDryRun` attempt assembled instead of sending. */
   promptDryRun?: AssembledPromptInput;
+  /** True when the attempt's pre-content stream retry wrapper already exhausted its same-account retry budget. */
+  preContentRetriesExhausted?: boolean;
 };

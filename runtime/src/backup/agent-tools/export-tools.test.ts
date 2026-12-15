@@ -294,7 +294,7 @@ describe("step 4 agent backup export", () => {
         getVault: async () => {
           throw new Error("vault_locked");
         },
-        resolveInstanceName: async () => "host.example.com",
+        resolveInstanceName: async () => "server1",
       },
       moveSource: () => ({
         availability: () => ({ available: true, refusal: null, maxPartBytes: 1e9 }),
@@ -334,7 +334,7 @@ describe("step 4 agent backup export", () => {
     const deps: AgentExportRunDeps = {
       vault: {
         getVault: async () => vaultService,
-        resolveInstanceName: async () => "host.example.com",
+        resolveInstanceName: async () => "server1",
         resolveSessionProjectId: () => "proj-1",
         now: () => Date.UTC(2026, 11, 8, 10, 0, 0),
       },
@@ -362,7 +362,7 @@ describe("step 4 agent backup export", () => {
       return;
     }
     expect(outcome.mode).toBe("wholeSet");
-    expect(outcome.unlockCode?.title).toBe("host.example.com backup unlock code (2026-12-08 10:00)");
+    expect(outcome.unlockCode?.title).toBe("server1 backup unlock code (2026-12-08 10:00)");
     expect(outcome.unlockCode?.vaultRef).toMatch(/^vault:\{.+\}$/u);
 
     // Wait for async post-export move code mint.
@@ -373,7 +373,7 @@ describe("step 4 agent backup export", () => {
     const rec = getExport(outcome.exportId);
     expect(rec?.startedBySessionKey).toBe("agent:main:main");
     expect(rec?.agentDelivery?.state).toBe("ready");
-    expect(rec?.agentDelivery?.moveCodeTitle).toBe("host.example.com move code (2026-12-08 10:00)");
+    expect(rec?.agentDelivery?.moveCodeTitle).toBe("server1 move code (2026-12-08 10:00)");
     expect(rec?.agentDelivery?.moveCodeRef).toMatch(/^vault:\{.+\}$/u);
 
     // Calling agent and harness CANNOT read or use either minted Vault item.
@@ -477,7 +477,7 @@ describe("step 4 agent backup export", () => {
       {
         vault: {
           getVault: async () => vaultService,
-          resolveInstanceName: async () => "host.example.com",
+          resolveInstanceName: async () => "server1",
           resolveSessionProjectId: () => "proj-1",
         },
         moveSource: () => ({
@@ -682,7 +682,7 @@ describe("step 4 agent backup export", () => {
       {
         vault: {
           getVault: async () => vaultService,
-          resolveInstanceName: async () => "host.example.com",
+          resolveInstanceName: async () => "server1",
           resolveSessionProjectId: () => "proj-1",
           now: () => Date.UTC(2026, 11, 8, 10, 0, 0),
         },
@@ -697,7 +697,7 @@ describe("step 4 agent backup export", () => {
     expect(outcome.includesSecrets).toBe(false);
     expect(outcome.encrypted).toBe(true);
     expect(outcome.unlockCode?.vaultRef).toMatch(/^vault:\{.+\}$/u);
-    expect(outcome.unlockCode?.title).toBe("host.example.com backup unlock code (2026-12-08 10:00)");
+    expect(outcome.unlockCode?.title).toBe("server1 backup unlock code (2026-12-08 10:00)");
     expect(JSON.stringify(outcome)).not.toContain(PASSPHRASE_SENTINEL);
 
     await new Promise((resolve) => setTimeout(resolve, 20));

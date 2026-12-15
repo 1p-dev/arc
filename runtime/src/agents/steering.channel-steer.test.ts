@@ -143,4 +143,33 @@ describe("the channel path's stamp, for Telegram and Discord", () => {
       }).origin,
     ).toBeUndefined();
   });
+
+  it("a non-owner group member never steers into an operator-started run, even in an outside-origin group session (T-1207)", () => {
+    const groupTarget = { provider: "telegram", accountId: "tg-main", to: "telegram:-100999888" };
+    const groupSession = "agent:main:telegram:tg-main:group:-100999888";
+    // The operator started this run in a group session whose held turn origin is outside ("group"),
+    // so the run holds ownerTurn: true (and operator_answer's owner caller context).
+    setActiveEmbeddedRun(
+      "sid-group-owner",
+      { ...runHandle(groupTarget), runId: "run-group-owner", ownerTurn: true },
+      groupSession,
+      "main",
+    );
+    const release = holdRunTurnOrigin("run-group-owner", { origin: "group", passedOn: false }, groupSession);
+    const memberProvenance = stampSteerProvenance({
+      messageProvider: "telegram",
+      senderIsOwner: false,
+      ownerAuthoritySource: "none",
+      sessionKey: groupSession,
+    });
+    expect(memberProvenance.origin).toBe("group");
+    expect(
+      steerIntoActiveRun("sid-group-owner", "Approve the deploy", {
+        source: "user",
+        origin: groupTarget,
+        inputProvenance: memberProvenance,
+      }),
+    ).toBe(false);
+    release();
+  });
 });

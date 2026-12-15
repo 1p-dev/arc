@@ -41,11 +41,11 @@ describe("a harness turn resumed after a gateway restart", () => {
     emitAgentEvent({
       runId: "resume-run-held",
       stream: "lifecycle",
-      data: { phase: "error", error: resumeHeldMessage("host.example.com-wsl is not connected now") },
+      data: { phase: "error", error: resumeHeldMessage("workstation1-wsl is not connected now") },
     });
     const [sent] = deliver.mock.calls.at(0) ?? [];
     const text = (sent as { input: { text: string } }).input.text;
-    expect(text).toContain("could not be resumed: host.example.com-wsl is not connected now. It is held");
+    expect(text).toContain("could not be resumed: workstation1-wsl is not connected now. It is held");
     expect(text).not.toContain("Its chat and its work so far are kept");
     relay.dispose();
   });

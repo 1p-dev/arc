@@ -251,6 +251,33 @@ export type HarnessOwnModel = { value: string; name: string; catalogue?: string;
 /** A kind of paired computer a harness runs on. */
 export type HarnessComputerOs = "linux" | "macos" | "windows";
 
+/** Canonical identifier of one machine-held sign-in store on a paired computer. */
+export type HarnessMachineSignInStoreId = "default" | "file" | "desktop";
+
+/** Isolation classification of a machine-held sign-in store. */
+export type HarnessMachineSignInStoreKind = "default-posix" | "isolated-file" | "desktop-shared";
+
+/** Canon spec of one sign-in store on a paired computer (no secrets, env toggles only). */
+export type HarnessMachineSignInStoreSpec = {
+  readonly storeId: HarnessMachineSignInStoreId;
+  readonly storeKind: HarnessMachineSignInStoreKind;
+  readonly isolated: boolean;
+  /** Whether Arc may trigger interactive re-auth on this store (false for shared desktop app stores). */
+  readonly reauthAllowed: boolean;
+  readonly label: string;
+  readonly env: Readonly<Record<string, string>>;
+};
+
+/** Read-only status probe and interactive re-auth metadata for an own-sign-in harness. */
+export type HarnessMachineSignInProbeSpec = {
+  readonly statusArgs: readonly string[];
+  readonly reauthArgs: readonly string[];
+  readonly stores: {
+    readonly posix: readonly HarnessMachineSignInStoreSpec[];
+    readonly windows: readonly HarnessMachineSignInStoreSpec[];
+  };
+};
+
 export type HarnessDefinition = {
   /** Its routing name: the session key's agent segment, its `harness:<id>` scope, its folder in the state dir. */
   id: HarnessId;
@@ -573,6 +600,17 @@ export type HarnessDefinition = {
   /** Compatibility flags added to its environment at every start. No credential is ever one. */
   spawnEnv?: Readonly<Record<string, string>>;
   /**
+   * Optional read-only usage/quota subcommand for a harness on its own sign-in (`own-sign-in-on-machine`), run on
+   * that sign-in's own paired computer over Sidekick's process stream (never on the gateway and never per turn).
+   */
+  usage?: {
+    args: readonly string[];
+    /** Extra non-secret environment variables needed when running the usage command on native Windows. */
+    windowsEnv?: Readonly<Record<string, string>>;
+    /** Minimum CLI version known to support this read-only command (older versions report "not reported"). */
+    minVersion?: string;
+  };
+  /**
    * What the harness reports to its maker by itself, and the documented way to stop it, which Arc applies when its
    * "Reporting to <maker>" setting resolves to off (`gateway/harness-pool/reporting.ts`; A-1125-41, 25 Nov 2026).
    * Required, so a harness cannot ship without saying: one with nothing to stop says so in `none`.
@@ -583,6 +621,8 @@ export type HarnessDefinition = {
    * servers), and the documented way to stop it, applied when "Load my <maker> connectors" is off.
    */
   connectors?: { service: string; off: { env: Readonly<Record<string, string>> }; source: string };
+  /** Read-only sign-in status probe & interactive re-auth metadata for machine-signed-in harnesses. */
+  signInProbe?: HarnessMachineSignInProbeSpec;
   /**
    * Fields believed but not yet seen through its ACP adapter, or absent because its way is not yet known (decision 23).
    */

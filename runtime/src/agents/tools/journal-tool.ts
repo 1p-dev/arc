@@ -97,7 +97,7 @@ export const JournalInput = Type.Object(
     headline: Type.Optional(
       Type.String({
         maxLength: JOURNAL_LIMITS.noteInputChars,
-        description: `write: plain-word summary, e.g. Delete guard fix ready (at most ${HEADLINE_MAX_CHARS} characters; longer is cut with a warning).`,
+        description: `What happened to the work, in plain words, at most ${HEADLINE_MAX_CHARS} characters; no ids, PR numbers, hashes, hosts or paths.`,
       }),
     ),
     waitsOn: Type.Optional(

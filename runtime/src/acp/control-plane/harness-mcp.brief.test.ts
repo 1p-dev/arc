@@ -12,6 +12,7 @@ import {
   HARNESS_SAVE_MEMORY_BRIEF,
   HARNESS_TURN_ENDS_BRIEF,
   HARNESS_WORKSPACE_FILES_BRIEF,
+  harnessKeysBrief,
   harnessManagerBrief,
   MANAGER_RESPOND_BRIEF,
   NO_MANAGER_MCP_BRIEF,
@@ -117,7 +118,7 @@ describe("a harness session's first prompt", () => {
     }
   });
 
-  // Live on host.example.com, 22 Nov 2026: a harness another session started should know the operator may not be watching.
+  // Live on instance.example.com, 22 Nov 2026: a harness another session started should know the operator may not be watching.
   it("tells a harness another session started that the operator may not be watching, and to ask its manager", () => {
     for (const connected of [true, false]) {
       const prompt = withHarnessFirstPromptBrief("Fix it.", { managerName: "main", connected });
@@ -138,5 +139,46 @@ describe("a harness session's first prompt", () => {
     const without = withHarnessFirstPromptBrief("Fix the parser.", params);
     expect(withHarnessFirstPromptBrief("Fix the parser.", { ...params, handOver: "  " })).toBe(without);
     expect(without.startsWith("Your manager is")).toBe(true);
+  });
+
+  it("tells an own-process paired-computer harness to read key paths from its latest prompt line, not an env var", () => {
+    const KEY2 = { itemId: "item-2", env: "P1_KEY_FILE_DOCS_TOKEN", label: "Docs token" };
+    const one = harnessKeysBrief([KEY], "prompt");
+    expect(one).toContain("No environment variable is set for it in your shell");
+    expect(one).toContain('latest "Arc: your key files on this computer" line');
+    expect(one).toContain("reclaim");
+    expect(one).toContain("Deploy token (listed as P1_KEY_FILE_DEPLOY_TOKEN)");
+    expect(one).toContain("your manager included");
+    expect(one).not.toContain("The environment variable below holds");
+    expect(one).not.toContain("read the path from the variable");
+
+    const two = harnessKeysBrief([KEY, KEY2], "prompt");
+    expect(two).toContain("No environment variable is set for them in your shell");
+    expect(two).toContain(
+      "Deploy token (listed as P1_KEY_FILE_DEPLOY_TOKEN), Docs token (listed as P1_KEY_FILE_DOCS_TOKEN)",
+    );
+    expect(two).toContain("always use the paths from the latest line");
+    expect(two).not.toContain("The environment variables below hold");
+
+    const prompt = withHarnessFirstPromptBrief("Run build.", {
+      managerName: "lead",
+      connected: true,
+      keys: [KEY],
+      keyFileDelivery: "prompt",
+    });
+    expect(prompt).toContain(one);
+    expect(prompt).not.toContain("The environment variable below holds");
+
+    // Env delivery (shared adapter / gateway host) keeps the env-var wording.
+    const envPrompt = withHarnessFirstPromptBrief("Run build.", {
+      managerName: "lead",
+      connected: true,
+      keys: [KEY],
+      keyFileDelivery: "env",
+    });
+    expect(envPrompt).toContain(
+      "The environment variable below holds the path of each file: P1_KEY_FILE_DEPLOY_TOKEN (Deploy token).",
+    );
+    expect(envPrompt).not.toContain("No environment variable is set");
   });
 });

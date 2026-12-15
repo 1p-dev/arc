@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const execFileAsync = promisify(execFile);
-const CLI_PATH = path.resolve(import.meta.dirname, "../../flowdown/runtime/cli/flowdown.mjs");
+const CLI_PATH = path.resolve(import.meta.dirname, "../../runtime/assets/flowdown/runtime/cli/flowdown.mjs");
 
 type RecordedCall = { method: string; params: Record<string, unknown> };
 

@@ -1,6 +1,6 @@
 /**
  * `providers` action=connect_router (T-ed83194ae649): connect a CLIProxyAPI router that runs elsewhere with a client
- * key Arc makes itself, so nobody types one. Design: arc-arc `arc-000000000000/plans/router-key-connect/design.md`.
+ * key Arc makes itself, so nobody types one. Design: the router-key-connect design.
  *
  * 1. Refused for a sandboxed session. The management key is an item the owner already holds in this chat's project
  *    (`owner-held`, as `link_router_key` checks it), and the address is https or this computer.

@@ -7,6 +7,8 @@ export const LIMITS = {
   fileBytes: 1_000_000_000,
   chunkBytes: 1024 * 1024,
   concurrency: 4,
+  peerConcurrency: 8,
+  globalConcurrency: 32,
   ttlMs: 12 * 60 * 60_000,
   attempts: 5,
   backoffMs: 1_000,
@@ -28,6 +30,9 @@ export const LIMITS = {
   reapIntervalMs: 60 * 60_000,
   stalePartialMs: 7 * 24 * 60 * 60_000,
 } as const;
+
+export const INSTANCE_TRANSFER_PEER_CONCURRENCY_ENV = "PLAYER_ONE_INSTANCE_TRANSFER_PEER_CONCURRENCY";
+export const INSTANCE_TRANSFER_GLOBAL_CONCURRENCY_ENV = "PLAYER_ONE_INSTANCE_TRANSFER_GLOBAL_CONCURRENCY";
 
 export const REFUSALS = [
   "invalid_offer",

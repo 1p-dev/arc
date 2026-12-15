@@ -228,19 +228,23 @@ export async function typeViaPlaywright(opts: {
   const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
   const timeout = resolveInteractionTimeoutMs(opts.timeoutMs);
   const markTokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
-  const tryMarkSecretField = async (): Promise<boolean | null> => {
+  const tryMarkSecretField = async (pin: boolean): Promise<boolean | null> => {
     if (typeof locator.evaluate !== "function") {
       return false;
     }
     try {
-      return await locator.evaluate(markSecretFieldIfApplicableInPage, markTokens, {
-        timeout: Math.min(timeout, 500),
-      });
+      return await locator.evaluate(
+        markSecretFieldIfApplicableInPage,
+        pin ? { tokens: markTokens, pin: true } : markTokens,
+        {
+          timeout: Math.min(timeout, 500),
+        },
+      );
     } catch {
       return null;
     }
   };
-  const preMarked = await tryMarkSecretField();
+  const preMarked = await tryMarkSecretField(false);
   try {
     if (opts.slowly) {
       await locator.click({ timeout });
@@ -248,8 +252,8 @@ export async function typeViaPlaywright(opts: {
     } else {
       await locator.fill(text, { timeout });
     }
-    if (preMarked === null) {
-      await tryMarkSecretField();
+    if (preMarked !== false) {
+      await tryMarkSecretField(true);
     }
     if (opts.submit) {
       await locator.press("Enter", { timeout });
@@ -296,23 +300,27 @@ export async function fillFormViaPlaywright(opts: {
       }
       continue;
     }
-    const tryMarkSecretField = async (): Promise<boolean | null> => {
+    const tryMarkSecretField = async (pin: boolean): Promise<boolean | null> => {
       if (typeof locator.evaluate !== "function") {
         return false;
       }
       try {
-        return await locator.evaluate(markSecretFieldIfApplicableInPage, markTokens, {
-          timeout: Math.min(timeout, 500),
-        });
+        return await locator.evaluate(
+          markSecretFieldIfApplicableInPage,
+          pin ? { tokens: markTokens, pin: true } : markTokens,
+          {
+            timeout: Math.min(timeout, 500),
+          },
+        );
       } catch {
         return null;
       }
     };
-    const preMarked = await tryMarkSecretField();
+    const preMarked = await tryMarkSecretField(false);
     try {
       await locator.fill(value, { timeout });
-      if (preMarked === null) {
-        await tryMarkSecretField();
+      if (preMarked !== false) {
+        await tryMarkSecretField(true);
       }
     } catch (err) {
       const friendly = toAIFriendlyError(err, ref);

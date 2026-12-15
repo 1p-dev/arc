@@ -168,6 +168,7 @@ async function resolveRuntimeModel(params: {
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg: params.cfg,
     provider: params.provider,
+    modelId: cleanModelId,
     agentDir: params.agentDir,
     sessionEntry: params.sessionEntry,
     sessionStore: params.sessionStore,
@@ -327,6 +328,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
         profileId: pinnedProfileId,
         provider: model.provider,
         modelId: model.id,
+        ...(activePoolId ? { poolId: activePoolId } : {}),
         includeSameConnectionSiblings: true,
       });
     } catch {

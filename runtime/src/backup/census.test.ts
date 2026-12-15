@@ -612,7 +612,7 @@ describe("the customer's own content in the instance part", () => {
       "instance/vault/items.jsonl",
       // The same names under the secrets folder, another root, or the wrong case.
       "instance/secrets/files/state/canvas/index.js",
-      "instance/files/home/canvas/index.js",
+      "instance/files/home/canvas/index.js", // identity-scan-ok: backup archive root path, not a Linux user home
       "instance/files/state/Canvas/index.js",
       "instance/files/state/canvas-old/index.js",
       "instance/files/state/extensions/acme/index.js",

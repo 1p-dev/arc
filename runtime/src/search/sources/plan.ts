@@ -80,6 +80,7 @@ export async function planSearch(
     workspaceDir,
     projectId,
     projectScope: policy.projectScope,
+    allowedWorkspaceIds: policy.allowedWorkspaceIds,
     profile,
     publicChats: params.publicChats === true,
     admitWithinMs: searchCallBudgetMs(),

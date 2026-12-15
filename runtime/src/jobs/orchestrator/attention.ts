@@ -234,8 +234,8 @@ export async function bubbleAttentionToCaller(
   // deliver:true is explicit and the install has more than one channel
   // configured -- the first cut of this code tripped on that and lost the
   // bubble entirely with "Channel is required when multiple channels are
-  // configured: telegram, email"). See engram/events/2026/05/15.md for
-  // the decision tree on deliver/channel pairings.
+  // configured: telegram, email"). Leaving both unset lets the runtime route
+  // to the calling session without requiring an explicit delivery channel.
   try {
     await subagentRun({
       sessionKey: callingSession,

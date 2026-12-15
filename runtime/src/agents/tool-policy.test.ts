@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { isToolAllowed, resolveSandboxToolPolicyForAgent } from "./sandbox/tool-policy.js";
 import type { SandboxToolPolicy } from "./sandbox/types.js";
+import { isToolAllowedByPolicyName } from "./tool-policy-match.js";
 import { TOOL_POLICY_CONFORMANCE } from "./tool-policy.conformance.js";
 import {
   applyOwnerOnlyToolPolicy,
@@ -222,5 +223,43 @@ describe("resolveSandboxToolPolicyForAgent", () => {
     const resolved = resolveSandboxToolPolicyForAgent(cfg, undefined);
     expect(resolved.allow).toEqual(["read"]);
     expect(resolved.deny).toEqual(["image"]);
+  });
+});
+
+describe("Object.prototype keys in TOOL_GROUPS (T-1213)", () => {
+  const PROTO_NAMES = [
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+    "Constructor",
+    "ToString",
+    "CONSTRUCTOR",
+    "oc_constructor",
+    "oc___proto__",
+  ];
+
+  it("treats prototype property names as ordinary non-group names without throwing or widening", () => {
+    for (const name of PROTO_NAMES) {
+      expect(() => expandToolGroups([name])).not.toThrow();
+      const expected = normalizeToolName(name);
+      expect(expandToolGroups([name])).toEqual([expected]);
+    }
+    const withGroup = expandToolGroups(["group:fs", "constructor", "__proto__"]);
+    expect(withGroup).toEqual([...TOOL_GROUPS["group:fs"], "constructor", "__proto__"]);
+  });
+
+  it("does not throw or widen allow/deny checks when prototype names appear in a policy", () => {
+    const allowOnlyProto: SandboxToolPolicy = { allow: PROTO_NAMES };
+    expect(isToolAllowed(allowOnlyProto, "exec")).toBe(false);
+    expect(isToolAllowed(allowOnlyProto, "read")).toBe(false);
+    expect(isToolAllowedByPolicyName("exec", allowOnlyProto)).toBe(false);
+    expect(isToolAllowedByPolicyName("read", allowOnlyProto)).toBe(false);
+
+    const denyProtoAndExec: SandboxToolPolicy = { allow: ["read", "exec"], deny: [...PROTO_NAMES, "exec"] };
+    expect(isToolAllowed(denyProtoAndExec, "read")).toBe(true);
+    expect(isToolAllowed(denyProtoAndExec, "exec")).toBe(false);
+    expect(isToolAllowedByPolicyName("read", denyProtoAndExec)).toBe(true);
+    expect(isToolAllowedByPolicyName("exec", denyProtoAndExec)).toBe(false);
   });
 });

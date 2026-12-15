@@ -193,7 +193,7 @@ describe("host=node against a Sidekick computer", () => {
     mocks.listNodes.mockResolvedValue([
       {
         nodeId: "sidekick-9",
-        displayName: "host.example.com",
+        displayName: "workstation1",
         platform: "windows",
         connected: true,
         commands: ["shell.run", "shell.close"],
@@ -244,7 +244,7 @@ describe("host=node against a Sidekick computer", () => {
       },
       {
         nodeId: "sidekick-11",
-        displayName: "host.example.com",
+        displayName: "workstation1",
         platform: "windows",
         connected: true,
         commands: ["shell.run", "shell.close"],
@@ -264,7 +264,7 @@ describe("host=node against a Sidekick computer", () => {
     }));
     try {
       await expect(executeNodeHostCommand(params({ requestedNode: "frank-pc" }))).rejects.toThrow(
-        /frank-pc \(sidekick-10\).*host.example.com \(sidekick-11\)/,
+        /frank-pc \(sidekick-10\).*workstation1 \(sidekick-11\)/,
       );
       expect(mocks.callGatewayTool).not.toHaveBeenCalled();
     } finally {

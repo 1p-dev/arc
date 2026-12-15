@@ -17,7 +17,19 @@ describe("Link", () => {
     expect(screen.getByRole("link", { name: "mailto:hello@example.com" })).toBeInTheDocument();
   });
 
-  it.each(["javascript:alert(1)", "data:text/html,hi", "vbscript:x", "http://example.com", "ftp://x", "//evil", "example.com"])(
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,hi",
+    "vbscript:x",
+    "http://example.com",
+    "ftp://x",
+    "//evil",
+    "example.com",
+    "https:evil.example",
+    "https:../../settings",
+    "https:/settings",
+    "https:\\\\evil.example",
+  ])(
     "renders %s as text, never as a link",
     (href) => {
       render(<Link {...host()} href={href} label="Click" />);

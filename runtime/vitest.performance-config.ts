@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 
 type EnvMap = Record<string, string | undefined>;
@@ -12,21 +14,48 @@ const isDisabled = (value: string | undefined): boolean => {
   return normalized === "0" || normalized === "false";
 };
 
-export function loadVitestExperimentalConfig(env: EnvMap = process.env): {
+/**
+ * Key Vitest's persistent `fsModuleCache` directory on `pnpm-lock.yaml`.
+ *
+ * `pnpm install --frozen-lockfile` preserves `node_modules/.experimental-vitest-cache`,
+ * so when a dependency changes its package entrypoint (for example `sharp` 0.34 -> 0.35
+ * or `tar` 7 -> 8) untouched source files would otherwise load stale cached transforms
+ * pointing at the old entrypoint path.
+ */
+export function resolveVitestFsModuleCachePath(repoRoot: string): string | undefined {
+  const lockPath = path.join(repoRoot, "pnpm-lock.yaml");
+  try {
+    const lockHash = crypto.createHash("sha256").update(fs.readFileSync(lockPath)).digest("hex").slice(0, 12);
+    return path.join(repoRoot, "node_modules", `.experimental-vitest-cache-${lockHash}`);
+  } catch {
+    return undefined;
+  }
+}
+
+export function loadVitestExperimentalConfig(
+  env: EnvMap = process.env,
+  repoRoot?: string,
+): {
   experimental?: {
     fsModuleCache?: true;
+    fsModuleCachePath?: string;
     importDurations?: { print: true };
     printImportBreakdown?: true;
   };
 } {
   const experimental: {
     fsModuleCache?: true;
+    fsModuleCachePath?: string;
     importDurations?: { print: true };
     printImportBreakdown?: true;
   } = {};
 
   if (!isDisabled(env.PLAYER_ONE_VITEST_FS_MODULE_CACHE)) {
     experimental.fsModuleCache = true;
+    const cachePath = repoRoot ? resolveVitestFsModuleCachePath(repoRoot) : undefined;
+    if (cachePath) {
+      experimental.fsModuleCachePath = cachePath;
+    }
   }
   if (isEnabled(env.PLAYER_ONE_VITEST_IMPORT_DURATIONS)) {
     experimental.importDurations = { print: true };

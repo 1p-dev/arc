@@ -485,7 +485,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       kind: "other",
       rawInput: {
         query: "harness nudge",
-        sources: ["fold-community://host.example.com/00000000-0000-4000-8000-000000000000"],
+        sources: ["fold-community://fold.example.com/00000000-0000-4000-8000-000000000001"],
       },
     });
     nudges.heard(call("gh pr diff 1265 -R 1p-dev/arc", "execute"));
@@ -709,6 +709,80 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     expect(sent[1]?.chatText).toBe(
       "You're working in 1p-dev/arc but haven't searched its memory in this context. Search it first: context_search with repos: [\"1p-dev/arc\"].",
     );
+  });
+
+  it("nudges once with canonical owner/name on real bdeada9b PC clone-root grep and stays silent on metadata-only check (T-1213)", async () => {
+    const readConnectedRepos = vi.fn(async () => ["1p-dev/arc", "example-org/sample-repo"]);
+    const { nudges, sent } = r2Engine({ harness: "antigravity", readConnectedRepos });
+
+    // Coder searched 1p-dev/arc at job start, but NOT example-org/sample-repo.
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "s-arc",
+      title: "MCP Tool context_search",
+      kind: "execute",
+      rawInput: JSON.stringify({
+        ServerName: "player-one",
+        ToolName: "context_search",
+        Arguments: { query: "arc-private plan", repos: ["1p-dev/arc"] },
+      }),
+    });
+
+    // Metadata-only existence check under .../git/1p/sample-repo fires nothing.
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "meta-fe",
+      title: "if [ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]; then echo present; fi",
+      kind: "execute",
+      rawInput: JSON.stringify({
+        CommandLine: "if [ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]; then echo present; fi",
+      }),
+    });
+    await nudges.atSeam();
+    expect(sent).toEqual([]);
+
+    // Exact bdeada9b L134 tool call (title truncated at 200 chars, full script in rawInput.CommandLine).
+    const realCommand = [
+      "WT=~/dev/git/1p/arc/.worktrees/T-5e1c0a7b3d92",
+      'cd "$WT"',
+      'echo "=== scripts/runners/ internal & external path refs ==="',
+      "grep -rnE '(scripts/|ops/|lock\\.sh|hosts\\.conf|notify-result|remote-run|repo-name|battery|ARC_REPO|\\.local)' scripts/runners/ --exclude-dir=test",
+      'echo "=== scripts/deploy/ internal & external path refs ==="',
+      "grep -rnE '(scripts/|ops/|lock\\.sh|remote-hosts|deploy-profiles|\\.local|a2a-dev|build-on-host|front-door|backup-state|prune-config)' scripts/deploy/ --exclude-dir=test | head -n 80",
+      'echo "=== sample-repo/scripts/nas-cargo refs (if present) ==="',
+      "if [ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]; then",
+      "  grep -nE '(repos/1p|scripts/|lock\\.sh|hosts\\.conf|arc-build)' ~/dev/git/1p/sample-repo/scripts/nas-cargo || true",
+      "else",
+      '  echo "(not found at ~/dev/git/1p/sample-repo/scripts/nas-cargo)"',
+      "fi",
+    ].join("\n");
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "call_12232746797530585643",
+      title: realCommand.slice(0, 200),
+      kind: "execute",
+      rawInput: JSON.stringify({
+        CommandLine: realCommand,
+        WaitMsBeforeAsync: 10000,
+      }),
+    });
+    await nudges.atSeam();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.rule).toBe("R2");
+    expect(sent[0]?.chatText).toBe(
+      "You're working in example-org/sample-repo but haven't searched its memory in this context. Search it first: context_search with repos: [\"example-org/sample-repo\"].",
+    );
+
+    // Subsequent read in .../git/1p/sample-repo in the same context generation does not re-fire R2.
+    nudges.heard({
+      sessionUpdate: "tool_call",
+      toolCallId: "cat-fe-2",
+      title: "cat ~/dev/git/1p/sample-repo/scripts/nas-cargo",
+      kind: "execute",
+      rawInput: JSON.stringify({ CommandLine: "cat ~/dev/git/1p/sample-repo/scripts/nas-cargo" }),
+    });
+    await nudges.atSeam();
+    expect(sent).toHaveLength(1);
   });
 
   it("uses stored searchedRepos identity-only after compaction for a bare path without suppressing re-arming", async () => {

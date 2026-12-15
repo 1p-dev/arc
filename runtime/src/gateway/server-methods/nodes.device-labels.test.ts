@@ -62,7 +62,7 @@ describe("node.list device labels", () => {
     mocks.listDevicePairing.mockResolvedValue({
       pending: [],
       paired: [
-        pairedNode({ deviceId: "offline-node", displayName: "host.example.com", label: "Spare PC" }),
+        pairedNode({ deviceId: "offline-node", displayName: "WORKSTATION1", label: "Spare PC" }),
         pairedNode({ deviceId: "live-node", displayName: "WORKSTATION2" }),
       ],
     });
@@ -80,7 +80,7 @@ describe("node.list device labels", () => {
 
     const nodes = listedNodes(respond);
     const byId = new Map(nodes.map((node) => [node.nodeId, node]));
-    expect(byId.get("offline-node")).toMatchObject({ displayName: "host.example.com", label: "Spare PC" });
+    expect(byId.get("offline-node")).toMatchObject({ displayName: "WORKSTATION1", label: "Spare PC" });
     // The live session's copy wins for a connected computer: a rename that
     // landed since the last store read is already on it.
     expect(byId.get("live-node")).toMatchObject({ displayName: "WORKSTATION2", label: "Studio PC" });
@@ -105,13 +105,13 @@ describe("node.describe device labels", () => {
   it("carries the label for an offline computer", async () => {
     mocks.listDevicePairing.mockResolvedValue({
       pending: [],
-      paired: [pairedNode({ deviceId: "offline-node", displayName: "host.example.com", label: "Spare PC" })],
+      paired: [pairedNode({ deviceId: "offline-node", displayName: "WORKSTATION1", label: "Spare PC" })],
     });
 
     const respond = await callNodeHandler("node.describe", { nodeId: "offline-node" }, []);
     expect(respond.mock.calls[0]?.[1]).toMatchObject({
       nodeId: "offline-node",
-      displayName: "host.example.com",
+      displayName: "WORKSTATION1",
       label: "Spare PC",
       connected: false,
     });

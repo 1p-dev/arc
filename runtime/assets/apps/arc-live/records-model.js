@@ -19,7 +19,7 @@
   var HEX_ID = /^[TD]-[0-9a-f]{6,64}(?![0-9A-Za-z])/;
   /** An id as someone writes it in words: one bounded run of name characters after the letter, each start tried once. */
   var RECORD_IDS = /\b([TD])-[0-9A-Za-z][0-9A-Za-z_-]{0,250}/g;
-  /** A division's id in someone's words: a readable start and twelve hex digits (`arc-000000000000`). */
+  /** A division's id in someone's words: a readable start and twelve hex digits (`ops-abcdef012345`). */
   var DIVISION_IDS = /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*?-[0-9a-f]{12}\b/g;
   /** The most ids a record's `replaces` or `replacedBy` holds: the method's own cap. */
   var LINKED_MAX = 10;
@@ -51,7 +51,7 @@
   /** One filed record as the pages use it, every field text, or null when it is not a record of `kind`. */
   /**
    * Where a record is filed, as the method says it once it reads several record repos (Frank, 26 Nov 2026 01:33: the
-   * company's decisions beside the arc's, in tabs): `{ repo: "example-org/private-repo", name: "Company" }`, the name from the
+   * company's decisions beside the arc's, in tabs): `{ repo: "example-org/company-records", name: "Company" }`, the name from the
    * arc's own list of record repos, else the repo's own name. Null from a gateway that reads one repo and says nothing.
    */
   function sourceOf(source) {

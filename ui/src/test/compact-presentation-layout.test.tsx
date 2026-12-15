@@ -77,14 +77,14 @@ describe("CompactLayout", () => {
 
   it("hands the page the surface and environment from the URL", () => {
     const { getByTestId } = renderCompact(
-      "/chat/agent/main/aa/1f2e?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=host.example.com",
+      "/chat/agent/main/aa/1f2e?presentation=compact&surface=sidekick-desktop&os=Windows&osVersion=11&device=WORKSTATION-1",
     );
     expect(JSON.parse(getByTestId("presentation").textContent ?? "{}")).toEqual({
       compact: true,
       sidebar: false,
       viewer: false,
       surface: "sidekick-desktop",
-      env: { os: "Windows", osVersion: "11", device: "host.example.com" },
+      env: { os: "Windows", osVersion: "11", device: "WORKSTATION-1" },
     });
   });
 });

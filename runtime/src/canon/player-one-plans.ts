@@ -1,7 +1,7 @@
 /**
  * Canon fact: which accounts are Player One plan accounts (A-1201-11, plan
- * `arc-000000000000/plans/player-one-ai/plan.md` in arc-arc), and which of them are the trial's
- * (D-1207, two Player One extensions: `arc-000000000000/plans/two-player-one-extensions/`).
+ * the Player One AI plan), and which of them are the trial's
+ * (D-1207, two Player One extensions: the two-player-one-extensions plan).
  *
  * A Player One Cloud install asks the platform once, on its first start, which
  * AI plans it has (and after that only when someone asks: the Add an account
