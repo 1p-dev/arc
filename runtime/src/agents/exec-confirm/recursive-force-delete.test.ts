@@ -580,6 +580,9 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
       "docker exec -u root -w /app c sh -c 'rm -rf /tmp/victim'",
       'for d in a b; do docker exec c sh -c "rm -rf $d"; done',
       "docker compose -f compose.yml exec -T web sh -c 'rm -rf /tmp/victim'",
+      "docker-compose exec web sh -c 'rm -rf /tmp/victim'",
+      'docker-compose -f compose.yml exec -T web bash -lc "rm -rf /tmp/victim"',
+      "docker container exec c sh -c 'rm -rf /tmp/victim'",
       "podman exec -it c bash -c 'rm -rf /tmp/victim'",
       "kubectl exec pod -- sh -c 'rm -rf /tmp/victim'",
       "kubectl -n prod exec -it pod -c app -- bash -lc 'rm -rf /tmp/victim'",
@@ -615,6 +618,9 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
 
     const safeWrappers = [
       "docker exec c echo 'rm -rf is dangerous'",
+      "docker-compose exec web echo 'rm -rf x'",
+      "docker-compose ps",
+      "docker container exec c echo 'rm -rf x'",
       "docker exec c find /x -type f -printf '%s\\n'",
       "docker ps --filter 'name=rm -rf'",
       'docker commit -m "avoid rm -rf" c img',

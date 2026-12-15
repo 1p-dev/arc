@@ -750,29 +750,41 @@ function isFlockCommandOption(option: string): boolean {
   );
 }
 
-/** Step past `docker [global] (exec | compose [opts] exec) [exec-opts] CONTAINER` or `podman [global] exec [exec-opts] CONTAINER`. */
+/** Step past `docker [global] (exec | container exec | compose [opts] exec)`, `docker-compose [opts] exec`, or `podman [global] (exec | container exec)` and its target positional. */
 function unwrapContainerExec(argv: readonly string[], start: number, name: string): number | null {
   let j = start + 1;
-  while (j < argv.length) {
-    const option = argv[j] ?? "";
-    if (!option.startsWith("-") || option === "-") {
-      break;
-    }
-    j += launcherOptionWords(option, CONTAINER_GLOBAL_VALUED);
-  }
-  let sub = argv[j];
-  if (name === "docker" && sub === "compose") {
-    j += 1;
+  if (name === "docker-compose") {
+    const composeGlobalValued = [...CONTAINER_GLOBAL_VALUED, ...DOCKER_COMPOSE_VALUED];
     while (j < argv.length) {
       const option = argv[j] ?? "";
       if (!option.startsWith("-") || option === "-") {
         break;
       }
-      j += launcherOptionWords(option, DOCKER_COMPOSE_VALUED);
+      j += launcherOptionWords(option, composeGlobalValued);
     }
-    sub = argv[j];
+  } else {
+    while (j < argv.length) {
+      const option = argv[j] ?? "";
+      if (!option.startsWith("-") || option === "-") {
+        break;
+      }
+      j += launcherOptionWords(option, CONTAINER_GLOBAL_VALUED);
+    }
+    const sub = argv[j];
+    if (name === "docker" && sub === "compose") {
+      j += 1;
+      while (j < argv.length) {
+        const option = argv[j] ?? "";
+        if (!option.startsWith("-") || option === "-") {
+          break;
+        }
+        j += launcherOptionWords(option, DOCKER_COMPOSE_VALUED);
+      }
+    } else if (sub === "container") {
+      j += 1;
+    }
   }
-  if (sub !== "exec") {
+  if (argv[j] !== "exec") {
     return null;
   }
   j += 1;
@@ -901,7 +913,7 @@ export function effectiveProgramIndex(argv: readonly string[]): number {
       }
       continue;
     }
-    if (name === "docker" || name === "podman") {
+    if (name === "docker" || name === "podman" || name === "docker-compose") {
       const next = unwrapContainerExec(argv, i, name);
       if (next !== null) {
         i = next;

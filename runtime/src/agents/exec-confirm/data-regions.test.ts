@@ -19,6 +19,9 @@ describe("the data in a line, for the recursive-delete scans", () => {
     expect(blankShellData('git commit -m "stop rm -rf false holds"')).toBe('git commit -m "                       "');
     // Unwrapped container/su/flock wrappers running a data command still blank its quoted args.
     expect(blankShellData("docker exec c echo 'rm -rf safe'")).toBe("docker exec c echo '           '");
+    expect(blankShellData("docker-compose exec web echo 'rm -rf safe'")).toBe(
+      "docker-compose exec web echo '           '",
+    );
     expect(blankShellData("kubectl exec pod -- echo 'rm -rf safe'")).toBe("kubectl exec pod -- echo '           '");
     expect(blankShellData("runuser -u x -- echo 'rm -rf safe'")).toBe("runuser -u x -- echo '           '");
     expect(blankShellData("flock /tmp/l echo 'rm -rf safe'")).toBe("flock /tmp/l echo '           '");
@@ -69,6 +72,8 @@ describe("the data in a line, for the recursive-delete scans", () => {
       "docker exec -i c sh <<'EOF'\nrm -rf /x\nEOF",
       "kubectl exec -i p -- sh <<'EOF'\nrm -rf /x\nEOF",
       "docker exec c sh -c 'rm -rf build'",
+      "docker-compose exec web sh -c 'rm -rf build'",
+      "docker container exec c sh -c 'rm -rf build'",
       "docker exec c \"sh\" -c 'rm -rf build'",
       "kubectl exec pod -- sh -c 'rm -rf build'",
       "su -c 'rm -rf build'",
