@@ -118,20 +118,28 @@ export type SessionIndexListRow = {
   unreadAgentCount?: number;
   kind: string | null; model: string | null; lastText: string | null;
   lastTextAt: string | null; updatedAt: string; createdAt: string;
+  /** When the requesting operator last wrote in this chat (My chats mode). */
+  lastOperatorAt?: string | null;
   /** The catalogue's classification; `helper` exactly when the row is below a lead. */
   chatKind?: string | null;
   /** Absent on every chat no other instance is in. */
   room?: "shared" | "team" | null;
 };
-export function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
+export function rowToSidebarSession(
+  r: SessionIndexListRow,
+  options?: { sortByOperator?: boolean },
+): SidebarSession {
   const unreadAgentCount = Math.max(0, Number(r.unreadAgentCount ?? 0));
+  const sortSource = options?.sortByOperator && r.lastOperatorAt
+    ? r.lastOperatorAt
+    : (r.lastTextAt ?? r.updatedAt);
   return {
     key: r.sessionKey,
     sessionId: r.sessionId ?? undefined,
     kind: r.kind ?? "direct",
     label: r.title ?? undefined,
     lastMessagePreview: r.lastText ?? undefined,
-    updatedAt: r.lastTextAt ? new Date(r.lastTextAt).getTime() : r.updatedAt ? new Date(r.updatedAt).getTime() : null,
+    updatedAt: sortSource ? new Date(sortSource).getTime() : null,
     model: r.model ?? undefined,
     agentId: r.agentId ?? undefined,
     projectId: r.projectId,
@@ -159,11 +167,20 @@ export function partitionOrganisedSidebarSessions(
   pinnedKeys: ReadonlySet<string>,
   folderOf: (sessionKey: string, projectId: string) => string | null,
   organised: boolean,
+  visiblePinKeys?: ReadonlySet<string>,
 ): { rowsByFolder: Map<string, SidebarSession[]>; recent: SidebarSession[] } {
+  const shownPinKeys = visiblePinKeys ?? pinnedKeys;
   const rowsByFolder = new Map<string, SidebarSession[]>();
   const recent: SidebarSession[] = [];
   for (const session of mergeUniqueSidebarSessions(sessions)) {
-    if (organised && pinnedKeys.has(session.key)) continue;
+    if (organised && shownPinKeys.has(session.key)) continue;
+    // A pinned chat not currently shown in Pinned (past the 6-row Show cutoff,
+    // or any pin while Pinned is Hidden) lands in Recent by activity rather
+    // than inside a folder (Pinned wins over folder placement).
+    if (organised && pinnedKeys.has(session.key)) {
+      recent.push(session);
+      continue;
+    }
     const folderId = organised ? folderOf(session.key, session.projectId) : null;
     if (!folderId) {
       recent.push(session);
@@ -174,6 +191,27 @@ export function partitionOrganisedSidebarSessions(
     rowsByFolder.set(folderId, rows);
   }
   return { rowsByFolder, recent };
+}
+
+/**
+ * Keys from a drag that the Recent drop zone accepts: pins dragged out of the
+ * visible Pinned section (to unpin) and unpinned chats dragged out of a folder
+ * (to unfile). A hidden pin already shown in Recent is not accepted, so
+ * dropping it onto Recent or itself never unpins it or alters pin order.
+ */
+export function recentDropCandidateKeys(
+  draggedChatKeys: readonly string[],
+  options: {
+    visiblePinKeys: ReadonlySet<string>;
+    effectivePinnedKeys: ReadonlySet<string>;
+    isFoldered: (chatKey: string) => boolean;
+  },
+): string[] {
+  return draggedChatKeys.filter((chatKey) => {
+    if (options.visiblePinKeys.has(chatKey)) return true;
+    if (options.effectivePinnedKeys.has(chatKey)) return false;
+    return options.isFoldered(chatKey);
+  });
 }
 
 export const SIDEBAR_PAGE = 40;

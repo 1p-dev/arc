@@ -24,8 +24,8 @@ describe("a session in a tree", () => {
   it.each([
     ["a manager above it", { spawnedBy: "agent:main:main" }],
     ["sessions below it", { childSessionKeys: ["agent:main:subagent:w1"] }],
-    ["a division", { arcTeam: "arc-000000000000" }],
-    ["a division it leads", { arcTeamsLed: ["arc-000000000000"] }],
+    ["a division", { arcTeam: "arc-ui-abcdef012345" }],
+    ["a division it leads", { arcTeamsLed: ["arc-ui-abcdef012345"] }],
     ["a role", { role: "worker" }],
   ])("is one with %s", (_what, fields) => {
     expect(isSessionInATree(row(fields), false)).toBe(true);

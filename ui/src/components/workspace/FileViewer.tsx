@@ -407,7 +407,10 @@ function XlsxViewer({
     const load = async () => {
       // Dynamic import: SheetJS (~700 kB) is the single biggest dependency in
       // the app, so it only loads the first time a spreadsheet is opened.
-      const XLSX = await import("xlsx");
+      const [XLSX, { sanitizePreviewHtml }] = await Promise.all([
+        import("xlsx"),
+        import("@/lib/sanitize-preview-html"),
+      ]);
 
       let arrayBuffer: ArrayBuffer;
       if (directUrl) {
@@ -428,7 +431,7 @@ function XlsxViewer({
       const sheetNames = workbook.SheetNames;
       const htmls = sheetNames.map((name) => {
         const ws = workbook.Sheets[name];
-        return XLSX.utils.sheet_to_html(ws, { editable: false });
+        return sanitizePreviewHtml(XLSX.utils.sheet_to_html(ws, { editable: false }));
       });
 
       if (!cancelled) {
@@ -482,7 +485,7 @@ function XlsxViewer({
       <QuietScroller axis="both" frameClassName="flex-1" className="overflow-auto p-3">
         <div
           className="xlsx-table text-xs"
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: SheetJS output, not user-controlled
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify allowlist (sanitizePreviewHtml)
           dangerouslySetInnerHTML={{ __html: html }}
         />
       </QuietScroller>
@@ -513,7 +516,11 @@ function DocxViewer({
     const load = async () => {
       // Dynamic import: mammoth + its docx-parsing transitive deps (parse5,
       // jszip, xmldom, bluebird, ...) only load when a Word doc is opened.
-      const mammoth = (await import("mammoth")).default;
+      const [mammothModule, { sanitizePreviewHtml }] = await Promise.all([
+        import("mammoth"),
+        import("@/lib/sanitize-preview-html"),
+      ]);
+      const mammoth = mammothModule.default;
 
       let arrayBuffer: ArrayBuffer;
       if (directUrl) {
@@ -531,7 +538,7 @@ function DocxViewer({
       }
 
       const result = await mammoth.convertToHtml({ arrayBuffer });
-      if (!cancelled) setHtml(result.value);
+      if (!cancelled) setHtml(sanitizePreviewHtml(result.value));
     };
 
     load().catch((err) => { if (!cancelled) setError(err?.message ?? "Failed to parse document."); });
@@ -556,7 +563,7 @@ function DocxViewer({
   return (
     <div
       className="prose prose-base dark:prose-invert max-w-none"
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: mammoth output from user's own file
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify allowlist (sanitizePreviewHtml)
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

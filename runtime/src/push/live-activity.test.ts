@@ -12,6 +12,7 @@ import {
   swiftDate,
 } from "./live-activity.js";
 import { pushChatRef } from "./notification.js";
+import { runToolLabel, runToolLabelWithoutPreview } from "./run-labels.js";
 
 const NOW_MS = 1_700_000_000_000;
 const NOW_SEC = NOW_MS / 1000;
@@ -232,5 +233,40 @@ describe("the FCM data message", () => {
     const data = build("update", going, true).message.data as Record<string, unknown>;
     expect(data.label).toBe("Comparing the three hotels near the river");
     expect(data.title).toBe("Plan the trip to Lisbon");
+  });
+});
+
+describe("Object.prototype keys in RUN_TOOL_LABELS (T-1213)", () => {
+  const PROTO_TOOL_NAMES = [
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+    "valueOf",
+    "Constructor",
+    "ToString",
+    "CONSTRUCTOR",
+  ];
+
+  it("falls back to a plain string label with preview, and Working without preview", () => {
+    for (const name of PROTO_TOOL_NAMES) {
+      const withPreview = runToolLabel(name);
+      expect(typeof withPreview, name).toBe("string");
+      expect(withPreview.trim().length, name).toBeGreaterThan(0);
+      expect(runToolLabelWithoutPreview(name), name).toBe("Working");
+
+      const noPreviewState = JSON.parse(
+        JSON.stringify(runContentState({ ...going, toolName: name, note: undefined }, false)),
+      ) as Record<string, unknown>;
+      expect(noPreviewState.label, name).toBe("Working");
+
+      const previewState = JSON.parse(
+        JSON.stringify(runContentState({ ...going, toolName: name, note: undefined }, true)),
+      ) as Record<string, unknown>;
+      expect(previewState.label, name).toBe(withPreview);
+    }
+    expect(runToolLabel("constructor")).toBe("Constructor");
+    expect(runToolLabel("toString")).toBe("ToString");
+    expect(runToolLabel("hasOwnProperty")).toBe("HasOwnProperty");
   });
 });

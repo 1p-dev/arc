@@ -80,12 +80,15 @@ describe("what the operator is told is on and off", () => {
     // their link has no protection at all.
     for (const caps of [A2A_OPEN_DEFAULT_CAPS, withLimits]) {
       const sentence = describeA2aOpenAlwaysOnGuards(caps);
-      // THE THREE NUMBERS SOMETHING ENFORCES, and none of the ones nothing does.
+      // THE NUMBERS SOMETHING ENFORCES, and none of the ones nothing does.
       expect(sentence).toContain(`${A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS} messages a minute`);
       expect(sentence).toContain(`${caps.newConversationsPerHourPerAddress} new conversations an hour`);
       expect(sentence).toContain(`${caps.concurrentStreamsPerAddress} replies open at once`);
+      expect(sentence).toContain(`${caps.turnsPerMinute} messages a minute`);
+      expect(sentence).toContain(`${caps.newConversationsPerMinute} new conversations a minute`);
+      expect(sentence).toContain(`${caps.concurrentStreams} replies open at once`);
+      expect(sentence).toContain(`streams up to ${Math.ceil(caps.streamDeadlineMs / 1000)} seconds`);
       expect(sentence).not.toContain("round trips");
-      expect(sentence).not.toContain(String(caps.turnsPerMinute));
     }
     const whole = describeA2aOpenProtections(A2A_OPEN_DEFAULT_CAPS);
     expect(whole).toContain("You chose no limits.");

@@ -17,7 +17,7 @@ export async function handleCommands(params: HandleCommandsParams): Promise<Comm
   if (HANDLERS === null) {
     HANDLERS = (await loadCommandHandlersRuntime()).loadCommandHandlers();
   }
-  if (!isNonUserReplyTurn(params.ctx, params.opts)) {
+  if (!isNonUserReplyTurn(params.ctx, params.opts) && params.ctx.UiResponse === undefined) {
     // There is no `/new` or `/reset`: message text never resets a chat, so either
     // is words to the model like any other text (operator ruling, 2026-09-24).
     const allowTextCommands = shouldHandleTextCommands({

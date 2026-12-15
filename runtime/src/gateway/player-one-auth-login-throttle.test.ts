@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import type { IncomingMessage } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_LOGIN_THROTTLE_MODE,
   LOGIN_MAX_QUEUED_VERIFICATIONS,
+  createDeviceExchangeThrottle,
   createLoginThrottle,
   parseLoginThrottleMode,
   resolveLoginClient,
@@ -170,11 +173,135 @@ describe("resolveLoginClient", () => {
 });
 
 describe("parseLoginThrottleMode", () => {
-  it("reads off, warn and enforce, and anything else as warn", () => {
+  it("reads off, warn and enforce, and defaults unset or unrecognised values to enforce", () => {
+    expect(DEFAULT_LOGIN_THROTTLE_MODE).toBe("enforce");
     expect(parseLoginThrottleMode("off")).toBe("off");
     expect(parseLoginThrottleMode(" Enforce ")).toBe("enforce");
     expect(parseLoginThrottleMode("warn")).toBe("warn");
-    expect(parseLoginThrottleMode(undefined)).toBe("warn");
-    expect(parseLoginThrottleMode("on")).toBe("warn");
+    expect(parseLoginThrottleMode(undefined)).toBe("enforce");
+    expect(parseLoginThrottleMode("on")).toBe("enforce");
+  });
+});
+
+describe("login throttle keyed account hash", () => {
+  it("uses a keyed hash rather than plain SHA-256 and varies across secrets", () => {
+    const plainSha256 = createHash("sha256").update("admin").digest("hex").slice(0, 16);
+    const first = createLoginThrottle({ accountHashSecret: "install-secret-a" }); // secret-scan-ok: test fixture
+    const firstRepeat = createLoginThrottle({ accountHashSecret: "install-secret-a" }); // secret-scan-ok: test fixture
+    const second = createLoginThrottle({ accountHashSecret: "install-secret-b" }); // secret-scan-ok: test fixture
+    const randomA = createLoginThrottle();
+    const randomB = createLoginThrottle();
+    try {
+      expect(first.hashAccount("admin")).toMatch(/^[0-9a-f]{16}$/);
+      expect(first.hashAccount("admin")).not.toBe(plainSha256);
+      expect(first.hashAccount("Admin")).toBe(firstRepeat.hashAccount("ADMIN"));
+      expect(first.hashAccount("admin")).not.toBe(second.hashAccount("admin"));
+      expect(randomA.hashAccount("admin")).not.toBe(plainSha256);
+      expect(randomA.hashAccount("admin")).not.toBe(randomB.hashAccount("admin"));
+    } finally {
+      first.dispose();
+      firstRepeat.dispose();
+      second.dispose();
+      randomA.dispose();
+      randomB.dispose();
+    }
+  });
+});
+
+describe("device-exchange throttle", () => {
+  it("locks out after repeated failures on direct and trusted-proxy addresses without penalising pending polls", () => {
+    const lines: string[] = [];
+    const exchange = createDeviceExchangeThrottle({
+      maxFailures: 3,
+      maxRequests: 20,
+      log: (line) => lines.push(line),
+    });
+    try {
+      const attacker: LoginClient = { address: "203.0.113.9", via: "direct" };
+      const phone: LoginClient = { address: "198.51.100.4", via: "trusted-proxy" };
+
+      // Legitimate phone QR polling (202 pending) never trips the failure lockout.
+      for (let i = 0; i < 6; i += 1) {
+        const d = exchange.admit({ client: phone });
+        expect(d.kind).toBe("allowed");
+        if (d.kind === "allowed") {
+          d.attempt.pending();
+        }
+      }
+
+      // Three failures lock out the offending IP only.
+      for (let i = 0; i < 3; i += 1) {
+        const d = exchange.admit({ client: attacker });
+        expect(d.kind).toBe("allowed");
+        if (d.kind === "allowed") {
+          d.attempt.failed();
+        }
+      }
+      expect(exchange.admit({ client: attacker })).toMatchObject({ kind: "throttled", reason: "failures" });
+      expect(exchange.admit({ client: phone }).kind).toBe("allowed");
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("device-exchange rate limited");
+      expect(lines[0]).not.toContain("203.0.113.9");
+    } finally {
+      exchange.dispose();
+    }
+  });
+
+  it("caps non-pending request rate per IP, skips pending polls for two concurrent pollers over two minutes, and spares loopback and untrusted-proxy", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const lines: string[] = [];
+    const exchange = createDeviceExchangeThrottle({
+      maxRequests: 3,
+      maxFailures: 10,
+      log: (line) => lines.push(line),
+    });
+    const defaultExchange = createDeviceExchangeThrottle();
+    try {
+      // Two concurrent phones polling every 2s from one address over 2 minutes (~120 polls)
+      // never trip the default 60/min request bucket or the failure bucket.
+      const sharedOffice: LoginClient = { address: "198.51.100.42", via: "direct" };
+      const start = Date.now();
+      for (let tick = 0; tick < 60; tick += 1) {
+        vi.setSystemTime(start + tick * 2_000);
+        for (let phone = 0; phone < 2; phone += 1) {
+          const decision = defaultExchange.admit({ client: sharedOffice });
+          expect(decision.kind).toBe("allowed");
+          if (decision.kind === "allowed") {
+            decision.attempt.pending();
+          }
+        }
+      }
+
+      // Non-pending outcomes (e.g. repeated completed/failed exchanges) still trip maxRequests.
+      const attacker: LoginClient = { address: "203.0.113.10", via: "direct" };
+      for (let i = 0; i < 3; i += 1) {
+        const d = exchange.admit({ client: attacker });
+        expect(d.kind).toBe("allowed");
+        if (d.kind === "allowed") {
+          d.attempt.succeeded();
+        }
+      }
+      expect(exchange.admit({ client: attacker })).toMatchObject({ kind: "throttled", reason: "rate" });
+
+      // Loopback and untrusted-proxy never lock out shared tunnels/proxies.
+      const loopback: LoginClient = { address: "127.0.0.1", via: "loopback" };
+      const untrusted: LoginClient = { address: "10.0.0.5", via: "untrusted-proxy" };
+      for (let i = 0; i < 5; i += 1) {
+        const lb = exchange.admit({ client: loopback });
+        expect(lb.kind).toBe("allowed");
+        if (lb.kind === "allowed") {
+          lb.attempt.failed();
+        }
+        const up = exchange.admit({ client: untrusted });
+        expect(up.kind).toBe("allowed");
+        if (up.kind === "allowed") {
+          up.attempt.failed();
+        }
+      }
+    } finally {
+      defaultExchange.dispose();
+      exchange.dispose();
+      vi.useRealTimers();
+    }
   });
 });

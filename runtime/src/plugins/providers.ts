@@ -30,6 +30,13 @@ import {
   type PluginManifestRegistry,
 } from "./manifest-registry.js";
 import type { OperatorExtensionSet } from "./operator-extensions/load.js";
+import {
+  ensureOperatorPluginRegistrations,
+  filterManifestRecordByOperatorRegistration,
+  getOperatorPluginRegistrationGeneration,
+  getRecordedOperatorPluginRegistration,
+  pluginDeclaresProviderManifestContributions,
+} from "./operator-extensions/registration-state.js";
 import { getOperatorExtensions } from "./operator-extensions/state.js";
 import type { PluginOrigin, ProviderSignInCapabilities, ProviderUsageMetadata } from "./types.js";
 
@@ -167,6 +174,8 @@ function selectActiveProviderManifests(params: {
   effectiveConfig: PlayerOneConfig;
   normalizedPluginsConfig: NormalizedPluginsConfig;
   orderedActive: PluginManifestRecord[];
+  /** Unfiltered active manifests before narrowing operator packs to runtime registrations (for fail-closed security guards). */
+  orderedActiveDeclared: PluginManifestRecord[];
 } {
   const effectiveConfig = resolveEffectiveManifestConfig(params.config);
   const normalizedPluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
@@ -175,17 +184,56 @@ function selectActiveProviderManifests(params: {
     workspaceDir: params.workspaceDir,
     env: params.env,
   });
+  const unrecordedOperatorIds = registry.plugins
+    .filter(
+      (plugin) =>
+        plugin.operatorExtension === true &&
+        pluginDeclaresProviderManifestContributions(plugin) &&
+        !getRecordedOperatorPluginRegistration(plugin.id, plugin.rootDir),
+    )
+    .map((plugin) => plugin.id);
+  if (unrecordedOperatorIds.length > 0) {
+    ensureOperatorPluginRegistrations({
+      pluginIds: unrecordedOperatorIds,
+      config: effectiveConfig,
+      workspaceDir: params.workspaceDir,
+      env: params.env,
+    });
+  }
   const operatorPluginIds = new Set(
     registry.plugins.filter((plugin) => plugin.operatorExtension === true).map((plugin) => plugin.id),
   );
-  const orderedActive = orderProviderManifestRecords(
+  const orderedActiveDeclared = orderProviderManifestRecords(
     registry.plugins.filter(
       (plugin) =>
         !(plugin.origin === "bundled" && operatorPluginIds.has(plugin.id)) &&
         isPluginIncludedForManifestRead(plugin, effectiveConfig, normalizedPluginsConfig),
     ),
   );
-  return { registry, effectiveConfig, normalizedPluginsConfig, orderedActive };
+  const orderedActive = orderedActiveDeclared.map((plugin) => {
+    if (plugin.operatorExtension !== true) {
+      return plugin;
+    }
+    const registration = getRecordedOperatorPluginRegistration(plugin.id, plugin.rootDir);
+    return registration ? filterManifestRecordByOperatorRegistration(plugin, registration) : plugin;
+  });
+  return { registry, effectiveConfig, normalizedPluginsConfig, orderedActive, orderedActiveDeclared };
+}
+
+/**
+ * Active provider manifest records in precedence order (`operatorExtension` >
+ * `bundled` > enabled non-bundled), with same-id bundled plugins shadowed by
+ * operator extensions and operator manifests narrowed strictly to providers and
+ * attachments actually registered at runtime.
+ */
+export function selectActiveProviderManifestRecords(
+  params: {
+    config?: PluginLoadOptions["config"];
+    workspaceDir?: string;
+    env?: PluginLoadOptions["env"];
+  } = {},
+): PluginManifestRecord[] {
+  return selectActiveProviderManifests(params).orderedActive;
 }
 
 /**
@@ -531,6 +579,7 @@ function getManifestRegistryGeneration(): number {
 type CachedUsageProviderSnapshot = {
   manifestGen: number;
   operatorSet: OperatorExtensionSet;
+  operatorRegistrationGen: number;
   workspaceDir: string | undefined;
   env: NodeJS.ProcessEnv | undefined;
   hasNonBundledUsagePlugin: boolean;
@@ -550,6 +599,7 @@ function resolveUsageProvidersSnapshot(
 ): CachedUsageProviderSnapshot | undefined {
   const manifestGen = getManifestRegistryGeneration();
   const operatorSet = getOperatorExtensions();
+  const operatorRegistrationGen = getOperatorPluginRegistrationGeneration();
 
   // Hot-path memoisation: when no non-bundled plugin declares `providerUsage`,
   // the effective usage set depends only on bundled + operator manifests
@@ -562,6 +612,7 @@ function resolveUsageProvidersSnapshot(
     cachedDefaultUsageSnapshot &&
     cachedDefaultUsageSnapshot.manifestGen === manifestGen &&
     cachedDefaultUsageSnapshot.operatorSet === operatorSet &&
+    cachedDefaultUsageSnapshot.operatorRegistrationGen === operatorRegistrationGen &&
     !cachedDefaultUsageSnapshot.hasNonBundledUsagePlugin
   ) {
     return cachedDefaultUsageSnapshot;
@@ -573,6 +624,7 @@ function resolveUsageProvidersSnapshot(
       byConfig &&
       byConfig.manifestGen === manifestGen &&
       byConfig.operatorSet === operatorSet &&
+      byConfig.operatorRegistrationGen === operatorRegistrationGen &&
       byConfig.workspaceDir === params.workspaceDir &&
       byConfig.env === params.env
     ) {
@@ -619,9 +671,11 @@ function resolveUsageProvidersSnapshot(
 
   const sorted = [...providers].toSorted((a, b) => a.localeCompare(b));
   const nextGen = getManifestRegistryGeneration();
+  const nextOperatorRegistrationGen = getOperatorPluginRegistrationGeneration();
   const snapshot: CachedUsageProviderSnapshot = {
     manifestGen: nextGen,
     operatorSet,
+    operatorRegistrationGen: nextOperatorRegistrationGen,
     workspaceDir: params.workspaceDir,
     env: params.env,
     hasNonBundledUsagePlugin,
@@ -1402,15 +1456,18 @@ export function resolveRouterManagementOwner(params: {
   if (!normalizedProvider) {
     return undefined;
   }
-  const { orderedActive } = selectActiveProviderManifests(params);
-  const direct = routerManagementOwnerAmong(normalizedProvider, orderedActive);
+  // Fail-closed security guard: inspect declared operator manifests (before
+  // narrowing by runtime registration) so an operator pack targeting a router
+  // provider always blocks handing out the router's management key.
+  const { orderedActiveDeclared } = selectActiveProviderManifests(params);
+  const direct = routerManagementOwnerAmong(normalizedProvider, orderedActiveDeclared);
   if (direct !== "none") {
     return direct === "refused" ? undefined : { pluginId: direct.owner, provider: normalizedProvider };
   }
   // A named instance: its own id must belong to nobody (no manifest owns or targets it, not curated).
   const claimed =
     curatedProviderFileId(normalizedProvider) !== undefined ||
-    orderedActive.some(
+    orderedActiveDeclared.some(
       (plugin) => pluginOwnsProvider(plugin, normalizedProvider) || pluginTargetsProvider(plugin, normalizedProvider),
     );
   if (claimed) {
@@ -1421,7 +1478,7 @@ export function resolveRouterManagementOwner(params: {
   if (!normalizedType || normalizedType === normalizedProvider) {
     return undefined;
   }
-  const byType = routerManagementOwnerAmong(normalizedType, orderedActive);
+  const byType = routerManagementOwnerAmong(normalizedType, orderedActiveDeclared);
   return typeof byType === "object" ? { pluginId: byType.owner, provider: normalizedType } : undefined;
 }
 

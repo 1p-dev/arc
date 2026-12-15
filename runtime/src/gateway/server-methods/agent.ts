@@ -77,6 +77,7 @@ import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js"
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
+import { recordOperatorParticipation, shouldRecordAgentParticipation } from "../../sidebar/operator-participation.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {
@@ -146,6 +147,12 @@ import {
 } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { chatHandlers } from "./chat.js";
+import {
+  duplicateMessageIdErrorShape,
+  findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds,
+  resolveIdempotencyTranscriptPath,
+} from "./client-message-idempotency.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -1241,6 +1248,31 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
     }
 
+    const isSessionInputDispatch = resolveAllowRemoteAuthorFromClient(client);
+    if (requestedSessionKey && !isSessionInputDispatch) {
+      const loadedPreflight = loadSessionEntry(requestedSessionKey);
+      const subagentRefusal = harnessSubagentSendRefusal(loadedPreflight.entry);
+      if (subagentRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, subagentRefusal));
+        return;
+      }
+      const duplicate = await findDuplicateClientMessageId({
+        sessionKey: loadedPreflight.canonicalKey,
+        aliasSessionKeys: [requestedSessionKey],
+        candidateIds: [idem, clientMessageId],
+        transcriptPath: resolveIdempotencyTranscriptPath({
+          sessionId: loadedPreflight.entry?.sessionId,
+          storePath: loadedPreflight.storePath,
+          sessionFile: loadedPreflight.entry?.sessionFile,
+          agentId: runtimeAgentId,
+        }),
+      });
+      if (duplicate) {
+        respond(false, undefined, duplicateMessageIdErrorShape());
+        return;
+      }
+    }
+
     // Webchat recordings arrive as base64 RPC attachments. Route them through
     // the same provider-aware media-understanding service used by channels and
     // extensions, then let the ordinary attachment parser handle images.
@@ -1932,6 +1964,24 @@ export const agentHandlers: GatewayRequestHandlers = {
           sessionKey: resolvedSessionKey,
           agentId: externalAgentId,
         });
+        if (
+          shouldRecordAgentParticipation({
+            inputProvenanceKind: inputProvenance?.kind,
+            ownerAuthoritySource: ownerAuthority.source,
+          })
+        ) {
+          try {
+            await recordOperatorParticipation({
+              sessionKey: resolvedSessionKey,
+              agentId: externalAgentId,
+              client,
+            });
+          } catch (error) {
+            context.logGateway.warn(
+              `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
         // File the session under the Project its binding names. Inbound channel
         // messages carry no Project of their own, so without this they resolve
         // to the default one -- which is not somewhere a customer-facing agent
@@ -1977,6 +2027,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         payload: accepted,
       },
     });
+    if (resolvedSessionKey && !isSessionInputDispatch) {
+      recordAcceptedClientMessageIds({
+        sessionKey: resolvedSessionKey,
+        candidateIds: [idem, clientMessageId],
+      });
+    }
     respond(true, accepted, undefined, { runId });
 
     // Nested-lane requests are internal A2A/agent-step deliveries (sessions_send,

@@ -8,6 +8,7 @@ import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js"
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { checkReplyPipelineUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
+import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import { routeDroppedTraceSteps } from "../../canon/displacement.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
@@ -22,6 +23,11 @@ import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
+import {
+  recordOperatorParticipation,
+  resolveInboundParticipationChannel,
+  shouldRecordInboundChannelParticipation,
+} from "../../sidebar/operator-participation.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { isNonUserReplyTurn } from "../command-auth.js";
@@ -322,7 +328,13 @@ export async function runPreparedReply(
   // answers, the stored one belongs to the model the chat selected.
   let turnThinkLevel: ThinkLevel | undefined = directives.hasThinkDirective ? directives.thinkLevel : undefined;
   // Extract first-token think hint from the user body (external_user turns only).
-  if (!resolvedThinkLevel && prefixedBodyBase && allowTextCommands && !isNonUserReplyTurn(ctx, opts)) {
+  if (
+    !resolvedThinkLevel &&
+    prefixedBodyBase &&
+    allowTextCommands &&
+    !isNonUserReplyTurn(ctx, opts) &&
+    ctx.UiResponse === undefined
+  ) {
     const parts = prefixedBodyBase.split(/\s+/);
     const maybeLevel = normalizeThinkLevel(parts[0]);
     if (maybeLevel && (maybeLevel !== "xhigh" || supportsXHighThinking(provider, model))) {
@@ -479,6 +491,7 @@ export async function runPreparedReply(
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg,
     provider,
+    modelId: model,
     agentDir,
     sessionEntry,
     sessionStore,
@@ -618,6 +631,33 @@ export async function runPreparedReply(
       ...(isReasoningTagProvider(provider) ? { enforceFinalTag: true } : {}),
     },
   };
+
+  // Record owner participation for inbound external messaging channels (Telegram,
+  // WhatsApp, etc.). Key strictly off inbound ingress (`Provider`/`Surface`), never
+  // the outbound `OriginatingChannel`, so cron/sentry deliveries to Telegram or
+  // webchat turns routed to a channel never misattribute participation.
+  const inboundChannel = resolveInboundParticipationChannel(ctx, sessionCtx);
+  const inboundProvenanceKind = ctx.InputProvenance?.kind ?? sessionCtx.InputProvenance?.kind;
+  if (
+    shouldRecordInboundChannelParticipation({
+      sessionKey,
+      senderIsOwner: command.senderIsOwner,
+      ownerAuthoritySource: command.ownerAuthoritySource,
+      channel: inboundChannel,
+      surface: ctx.Surface ?? sessionCtx.Surface,
+      provenanceKind: inboundProvenanceKind,
+      isSentry: opts?.isSentry,
+      trustedRunAuthority: ctx.TrustedRunAuthority,
+      senderIsApp: appMessageIsOutside(ctx),
+      senderIsSoftware: ctx.SenderIsSoftware,
+    })
+  ) {
+    void recordOperatorParticipation({ sessionKey, agentId }).catch((error: unknown) => {
+      logVerbose(
+        `operator participation index failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  }
 
   const { runReplyAgent } = await loadAgentRunnerRuntime();
   return runReplyAgent({

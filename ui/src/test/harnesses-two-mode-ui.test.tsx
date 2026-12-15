@@ -183,7 +183,7 @@ afterEach(() => cleanup());
 describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
   it("renders Mode 1 Endpoint-routed harness with Pool picker, Routing Profile picker, read-only ready accounts preview, and zero duplicate list editors", async () => {
     const { container } = render(
-      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
         <AdminHarnesses />
       </MemoryRouter>,
     );
@@ -243,7 +243,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
 
   it("opens Pool Settings modal when clicking Edit pool on an endpoint-routed harness", async () => {
     const { container } = render(
-      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
         <AdminHarnesses />
       </MemoryRouter>,
     );
@@ -287,7 +287,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     });
 
     const { container } = render(
-      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
         <AdminHarnesses />
       </MemoryRouter>,
     );

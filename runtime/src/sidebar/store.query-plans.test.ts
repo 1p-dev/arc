@@ -38,9 +38,9 @@ function seed(count: number, analyze: boolean): void {
   const entries = Array.from({ length: count }, (_, index) => {
     const timestamp = new Date(Date.UTC(2026, 10, 1) - index * 60_000).toISOString();
     return {
-      sessionKey: `agent:main:aa:chat-${String(index).padStart(5, "0")}`,
+      sessionKey: `agent:${index % 3 === 0 ? "main" : "coder"}:aa:chat-${String(index).padStart(5, "0")}`,
       sessionId: `chat-${index}`,
-      agentId: "main",
+      agentId: index % 3 === 0 ? "main" : "coder",
       title: `chat ${index}`,
       messageCount: 2,
       unreadAgentCount: index % 7 === 0 ? 1 : 0,
@@ -50,6 +50,15 @@ function seed(count: number, analyze: boolean): void {
     };
   });
   importChats(entries);
+  const insertParticipation = db.prepare(
+    `INSERT INTO session_operator_last (operator_id, session_key, last_at, project_id, agent_id)
+     VALUES (?, ?, ?, ?, ?)`,
+  );
+  entries.forEach((entry, index) => {
+    if (index % 2 === 0) {
+      insertParticipation.run("op-1", entry.sessionKey, entry.updatedAt, DEFAULT_PROJECT_ID, entry.agentId);
+    }
+  });
   const assign: Record<string, string> = {};
   entries.forEach((entry, index) => {
     if (index % 5 === 0) {
@@ -104,13 +113,17 @@ function plansOf(options: SidebarChatListOptions): string[][] {
  * from its assignments.
  */
 function readsEveryChat(plan: string[]): boolean {
-  const chatLines = plan.filter((detail) => /^(SCAN|SEARCH) (chat|source_chat|session_index)\b/.test(detail));
+  const chatLines = plan.filter((detail) =>
+    /^(SCAN|SEARCH) (chat|source_chat|session_index|participation|session_operator_last)\b/.test(detail),
+  );
   const bareScan = chatLines.some((detail) => detail.startsWith("SCAN") && !/USING (COVERING )?INDEX/.test(detail));
   const automatic = chatLines.some((detail) => detail.includes("AUTOMATIC"));
   const assignmentsFromJson = plan.some((detail) => detail.startsWith("SCAN assignment VIRTUAL TABLE"));
   const sorted = plan.some((detail) => detail.includes("USE TEMP B-TREE FOR ORDER BY"));
   const notByKey = chatLines.some(
-    (detail) => !/USING INDEX sqlite_autoindex_session_index_1 \(sessionKey=\?\)/.test(detail),
+    (detail) =>
+      !/USING INDEX sqlite_autoindex_session_index_1 \(sessionKey=\?\)/.test(detail) &&
+      !/USING INDEX sqlite_autoindex_session_operator_last_1 \(operator_id=\? AND session_key=\?\)/.test(detail),
   );
   return bareScan || automatic || assignmentsFromJson || (sorted && notByKey);
 }
@@ -150,6 +163,89 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
         cursor: { sortAt: "2026-10-31T00:00:00.000Z", sessionKey: "agent:main:aa:chat-00010" },
       },
       /^SEARCH assignment USING COVERING INDEX idx_chat_folder_assignments_folder/,
+    ],
+    [
+      "My chats: All projects, All agents",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        allProjects: true,
+        allProjectFolders: true,
+        participatedByOperatorId: "op-1",
+        includeFolderStats: true,
+        prefetchFolders: folderRefs,
+      },
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_recency \(operator_id=\?\)/,
+    ],
+    [
+      "My chats: one Project, All agents",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        participatedByOperatorId: "op-1",
+        includeFolderStats: true,
+        prefetchFolders: folderRefs,
+      },
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_project_recency \(operator_id=\? AND project_id=\?\)/,
+    ],
+    [
+      "My chats: All projects, one agent",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        allProjects: true,
+        allProjectFolders: true,
+        agentId: "main",
+        participatedByOperatorId: "op-1",
+      },
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_agent_recency \(operator_id=\? AND agent_id=\?\)/,
+    ],
+    [
+      "My chats: one Project, one agent",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        agentId: "main",
+        participatedByOperatorId: "op-1",
+      },
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_project_agent_recency \(operator_id=\? AND project_id=\? AND agent_id=\?\)/,
+    ],
+    [
+      "My chats: one folder's next page",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: folderRefs[0],
+        participatedByOperatorId: "op-1",
+        cursor: { sortAt: "2026-10-31T00:00:00.000Z", sessionKey: "agent:main:aa:chat-00010" },
+      },
+      /^SEARCH assignment USING COVERING INDEX idx_chat_folder_assignments_folder/,
+    ],
+    [
+      "All projects with includePinned",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        allProjects: true,
+        allProjectFolders: true,
+        includePinned: true,
+        includeFolderStats: true,
+        prefetchFolders: folderRefs,
+      },
+      /^SCAN chat USING INDEX idx_session_index_sort_recency/,
+    ],
+    [
+      "My chats: All projects, All agents, includePinned",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        allProjects: true,
+        allProjectFolders: true,
+        participatedByOperatorId: "op-1",
+        includePinned: true,
+        includeFolderStats: true,
+        prefetchFolders: folderRefs,
+      },
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_recency \(operator_id=\?\)/,
     ],
   ] as Array<[string, SidebarChatListOptions, RegExp]>)("%s", (_name, options, pageAccess) => {
     for (const analyze of [false, true]) {

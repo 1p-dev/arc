@@ -1,12 +1,28 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearConfigCache } from "../../config/config.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
-import { type AccountPool, writeAccountPool } from "../routing/pools-store.js";
-import { closeRoutingStore } from "../routing/store.js";
+import {
+  isPoolFenceSeen,
+  isRoutingStoreAvailable,
+  isRoutingStorePoolsLost,
+  resetRoutingDbDegradedWarnForTests,
+} from "../routing/pool-fence-seen.js";
+import { readPoolMembershipMarker, reconcilePoolMembership } from "../routing/pool-membership.js";
+import {
+  type AccountPool,
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  readAccountPool,
+  writeAccountPool,
+} from "../routing/pools-store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
 import { checkOutsideTurnToolCall } from "./policy/outside-turn-gate.js";
 import { createProjectGetTool } from "./project-get.js";
 import { runRoutingPoolAction } from "./routing-pools.js";
@@ -614,49 +630,261 @@ describe("routing tool set_pool_placement", () => {
     }
   });
 
-  it("writes directly via pools.update on an operator turn (no card), clears on inherit/null, and rejects invalid inputs", async () => {
-    const rpc = vi.fn(async (_method: string, params: Record<string, unknown>) => ({
-      pool: {
-        id: String(params.id),
+  it("writes directly in-process on an operator turn (no card, no pools.update RPC), clears on inherit/null, rejects invalid inputs, and blocks sandboxed turns", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-direct-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const prevConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    const configPath = join(tempDir, "1p.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ agents: { list: [{ id: "main" }, { id: "jailbot", sandbox: { mode: "all" } }] } }),
+      "utf8",
+    );
+    process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+    clearConfigCache();
+    closeRoutingStore();
+    try {
+      writeAccountPool({
+        id: "g1",
         name: "G1",
         isDefault: false,
         accountOrder: ["anthropic:via:cliproxy:a2", "anthropic:default"],
         strategy: { kind: "inherit" },
-        ...(params.placement ? { placement: params.placement } : {}),
-      },
-    }));
-    const askAccess = vi.fn();
-    const deps = {
-      sessionKey: operatorTurn.sessionKey,
-      operatorDeviceTurn: operatorTurn,
-      rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
-      askAccess: askAccess as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
-    };
+      });
+      const rpc = vi.fn(async () => ({ ok: true }));
+      const askAccess = vi.fn();
+      const deps = {
+        sessionKey: operatorTurn.sessionKey,
+        operatorDeviceTurn: operatorTurn,
+        rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+        askAccess: askAccess as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+      };
 
-    const setFill = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "fill" }, deps);
-    expect(setFill).toMatchObject({ status: "ok", poolId: "g1", placement: "fill" });
-    expect(rpc).toHaveBeenCalledWith("pools.update", { id: "g1", placement: "fill" });
-    expect(askAccess).not.toHaveBeenCalled();
+      const setFill = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "fill" }, deps);
+      expect(setFill).toMatchObject({ status: "ok", poolId: "g1", placement: "fill" });
+      expect(readAccountPool("g1")?.placement).toBe("fill");
+      expect(rpc).not.toHaveBeenCalled();
+      expect(askAccess).not.toHaveBeenCalled();
 
-    const clearInherit = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: "inherit" }, deps);
-    expect(clearInherit).toMatchObject({ status: "ok", poolId: "g1", placement: null });
-    expect(rpc).toHaveBeenCalledWith("pools.update", { id: "g1", placement: null });
+      // Sandboxed agent turn cannot reach set_pool_placement even with an operator origin.
+      const sandboxedTurn = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: "g1", placement: "spread" },
+        {
+          sessionKey: "agent:jailbot:aa:visitor",
+          agentId: "jailbot",
+          operatorDeviceTurn: {
+            sessionKey: "agent:jailbot:aa:visitor",
+            agentId: "jailbot",
+            origin: { origin: "operator", passedOn: false },
+          },
+          rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+          askAccess: askAccess as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+        },
+      );
+      expect(sandboxedTurn).toMatchObject({ status: "error", error: "operator_only" });
+      expect(readAccountPool("g1")?.placement).toBe("fill");
+      expect(askAccess).not.toHaveBeenCalled();
 
-    const clearNull = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: null }, deps);
-    expect(clearNull).toMatchObject({ status: "ok", poolId: "g1", placement: null });
+      const clearInherit = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: "g1", placement: "inherit" },
+        deps,
+      );
+      expect(clearInherit).toMatchObject({ status: "ok", poolId: "g1", placement: null });
+      expect(readAccountPool("g1")?.placement).toBeUndefined();
 
-    const badPlacement = await runRoutingPoolAction(
-      "set_pool_placement",
-      { poolId: "g1", placement: "invalid" },
-      { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
-    );
-    expect(badPlacement).toMatchObject({ status: "error", error: "invalid_params" });
+      const clearNull = await runRoutingPoolAction("set_pool_placement", { poolId: "g1", placement: null }, deps);
+      expect(clearNull).toMatchObject({ status: "ok", poolId: "g1", placement: null });
 
-    const missingPool = await runRoutingPoolAction(
-      "set_pool_placement",
-      { placement: "fill" },
-      { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
-    );
-    expect(missingPool).toMatchObject({ status: "error", error: "invalid_params" });
+      const badPlacement = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: "g1", placement: "invalid" },
+        { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
+      );
+      expect(badPlacement).toMatchObject({ status: "error", error: "invalid_params" });
+
+      const missingPool = await runRoutingPoolAction(
+        "set_pool_placement",
+        { placement: "fill" },
+        { sessionKey: operatorTurn.sessionKey, operatorDeviceTurn: operatorTurn },
+      );
+      expect(missingPool).toMatchObject({ status: "error", error: "invalid_params" });
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      if (prevConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
+      } else {
+        process.env.PLAYER_ONE_CONFIG_PATH = prevConfigPath;
+      }
+      clearConfigCache();
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("raises a confirm card instead of writing directly on a scheduled-job operator turn (M7)", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-scheduled-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    closeRoutingStore();
+    try {
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:default"],
+        strategy: { kind: "inherit" },
+      });
+      const rpc = vi.fn(async () => ({ ok: true }));
+      const askAccess = vi.fn(async () => ({
+        ok: true as const,
+        message: "Waiting for operator confirmation.",
+        requestId: "req-g1-scheduled",
+        question: "Main asks to set account placement for account pool G1 to fill.",
+        alreadyAsked: false,
+      }));
+      const res = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: "g1", placement: "fill" },
+        {
+          sessionKey: operatorTurn.sessionKey,
+          operatorDeviceTurn: {
+            sessionKey: operatorTurn.sessionKey,
+            origin: { origin: "operator", passedOn: false, scheduledJobs: ["daily-brief"] },
+          },
+          rpc: rpc as unknown as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["rpc"]>,
+          askAccess: askAccess as NonNullable<Parameters<typeof runRoutingPoolAction>[2]["askAccess"]>,
+        },
+      );
+      expect(res).toMatchObject({
+        status: "pending",
+        requiresConfirmation: true,
+        requestId: "req-g1-scheduled",
+        poolId: "g1",
+        placement: "fill",
+      });
+      expect(rpc).not.toHaveBeenCalled();
+      expect(askAccess).toHaveBeenCalledTimes(1);
+      expect(readAccountPool("g1")?.placement).toBeUndefined();
+    } finally {
+      closeRoutingStore();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("holds pre-loss named-pool accounts out of Default when set_pool_placement runs during routing.db loss (#1119)", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "routing-pools-placement-loss-"));
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_STATE_DIR = tempDir;
+    process.env.PLAYER_ONE_AGENT_DIR = tempDir;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    clearRuntimeAuthProfileStoreSnapshots();
+    resetRoutingDbDegradedWarnForTests();
+    closeRoutingStore();
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(join(tempDir, "1p.db"));
+    const dbPath = join(tempDir, "routing.db");
+    setRoutingDbPathForTests(dbPath);
+    try {
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:acct-a": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "tok-a",
+            refresh: "ref-a",
+            expires: Date.now() + 3_600_000,
+          },
+          "anthropic:g1": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "tok-g1",
+            refresh: "ref-g1",
+            expires: Date.now() + 3_600_000,
+          },
+        },
+      };
+      writeFileSync(join(tempDir, "auth-profiles.json"), JSON.stringify(store), "utf8");
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:acct-a"],
+        strategy: { kind: "inherit" },
+      });
+      writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: ["anthropic:g1"],
+        strategy: { kind: "inherit" },
+      });
+      expect(isPoolFenceSeen()).toBe(true);
+
+      // Simulate routing.db loss and empty recreation on a fenced install.
+      closeRoutingStore();
+      rmSync(dbPath, { force: true });
+      rmSync(`${dbPath}-wal`, { force: true });
+      rmSync(`${dbPath}-shm`, { force: true });
+      setRoutingDbPathForTests(dbPath);
+      expect(isRoutingStoreAvailable()).toBe(false);
+      expect(isRoutingStorePoolsLost()).toBe(true);
+
+      const res = await runRoutingPoolAction(
+        "set_pool_placement",
+        { poolId: DEFAULT_ACCOUNT_POOL_ID, placement: "fill" },
+        {
+          sessionKey: operatorTurn.sessionKey,
+          operatorDeviceTurn: operatorTurn,
+        },
+      );
+      expect(res).toMatchObject({ status: "ok", poolId: DEFAULT_ACCOUNT_POOL_ID, placement: "fill" });
+      expect(isRoutingStoreAvailable()).toBe(true);
+      expect(readPoolMembershipMarker()).toBeDefined();
+      expect(
+        reconcilePoolMembership({
+          candidates: [{ id: "anthropic:acct-a" }, { id: "anthropic:g1" }],
+        }),
+      ).toEqual({ seeded: false, placed: [] });
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder ?? []).toEqual([]);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.placement).toBe("fill");
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      closeRoutingStore();
+      closePlayerOneDb();
+      setRoutingDbPathForTests(null);
+      setPlayerOneDbPathForTests(null);
+      resetRoutingDbDegradedWarnForTests();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });

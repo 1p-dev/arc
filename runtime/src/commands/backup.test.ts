@@ -180,7 +180,7 @@ describe("backup commands", () => {
 
       const extractDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-extract-"));
       try {
-        await tar.x({ file: result.archivePath, cwd: extractDir, gzip: true });
+        await tar.x({ file: result.archivePath, cwd: extractDir });
         const archiveRoot = path.join(extractDir, buildBackupArchiveRoot(nowMs));
         const manifest = JSON.parse(await fs.readFile(path.join(archiveRoot, "manifest.json"), "utf8")) as {
           assets: Array<{ kind: string; archivePath: string }>;
@@ -243,7 +243,7 @@ describe("backup commands", () => {
       });
       const extractDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-vault-extract-"));
       try {
-        await tar.x({ file: result.archivePath, cwd: extractDir, gzip: true });
+        await tar.x({ file: result.archivePath, cwd: extractDir });
         const stateAsset = result.assets.find((asset) => asset.kind === "state");
         expect(stateAsset).toBeDefined();
         const archivedState = path.join(

@@ -9,7 +9,7 @@ import type { DeliverSessionInputParams } from "./session-input/types.js";
 
 /**
  * Pure decisions and runtime-only wake text for named journal waits (arc-arc
- * arc-000000000000/plans/open-work-surfaces/plan.md, S3).
+ * open-work-surfaces plan, S3).
  *
  * Every wake goes only to the session that wrote the wait, keyed by
  * `wait-ended:<entryId>` so retries, concurrent triggers and restarts deliver

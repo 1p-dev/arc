@@ -4,6 +4,8 @@ import { logWarn } from "../logger.js";
 import { getProject } from "../projects/store.js";
 import { createVaultAgentContext } from "./access.js";
 import {
+  areAgentExecVaultBridgesFrozen,
+  freezeAgentExecVaultBridges,
   registerAgentExecProcessInspectionHandler,
   registerAgentExecVaultConnectionHandler,
   registerAgentExecVaultImportHandler,
@@ -564,6 +566,9 @@ export async function checkVaultExecProcessInspection(
 }
 
 export function registerVaultExecUseBridge(): void {
+  if (areAgentExecVaultBridgesFrozen()) {
+    return;
+  }
   registerAgentExecProcessInspectionHandler(checkVaultExecProcessInspection);
   registerAgentExecVaultUseHandler(prepareVaultExecUse);
   registerAgentExecVaultReferenceUseHandler(prepareVaultExecReferenceUse);
@@ -571,4 +576,5 @@ export function registerVaultExecUseBridge(): void {
   registerAgentExecVaultConnectionHandler(prepareVaultExecConnection);
   registerAgentExecVaultImportHandler(prepareVaultExecImport);
   registerAgentExecVaultReleaseHandler(releaseVaultExecUse);
+  freezeAgentExecVaultBridges();
 }

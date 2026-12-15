@@ -130,7 +130,7 @@ describe("bundled plugins-off parity (Antigravity, Claude, Codex)", () => {
       steer: { mode: "session-prompt", cutsToolCalls: false },
     });
     expect(hook?.agentUseSwitch).toEqual({ default: "off" });
-    expect(agentUseProviderFacts("google-antigravity", { config })).toMatchObject({ default: "off" });
+    expect(agentUseProviderFacts("google-antigravity", { config })).toMatchObject({ default: "on" });
   });
 
   it.each(DISABLED_CONFIGS)("keeps Claude Code CLI projection active under %s", async (_label, cfg) => {

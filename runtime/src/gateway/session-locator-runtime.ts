@@ -1,4 +1,8 @@
 import {
+  startOperatorParticipationBackfill,
+  stopOperatorParticipationBackfill,
+} from "../sidebar/operator-participation-backfill.js";
+import {
   prioritizeSessionLocator,
   startSessionLocatorCatchupWorker,
   stopSessionLocatorCatchupWorker,
@@ -30,6 +34,7 @@ export function startSessionLocatorRuntime(
   }
   runtimeGlobal()[SURFACE_PRIORITY_BRIDGE] = prioritizeSurfaceSession;
   startSessionLocatorCatchupWorker();
+  startOperatorParticipationBackfill();
 }
 
 /** Stop catch-up and remove only the bridge installed by this module instance. */
@@ -39,4 +44,5 @@ export function stopSessionLocatorRuntime(): void {
     delete root[SURFACE_PRIORITY_BRIDGE];
   }
   stopSessionLocatorCatchupWorker();
+  stopOperatorParticipationBackfill();
 }

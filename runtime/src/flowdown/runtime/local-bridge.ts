@@ -146,8 +146,17 @@ export function startFlowRuntimeLocalBridge(
           });
           return;
         }
+        // Strip every `__`-prefixed internal key so a child flow cannot forge
+        // owner authority, caller provenance, or future gateway-stamped flags
+        // over the local bridge before `__grantValidated` is stamped (T-1208).
+        const safeParams: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(params)) {
+          if (!key.startsWith("__")) {
+            safeParams[key] = value;
+          }
+        }
         const payload = await handler({
-          ...params,
+          ...safeParams,
           capabilityGrant: req.headers["x-flowdown-grant"],
           __grantValidated: true,
         });

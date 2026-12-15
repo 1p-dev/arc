@@ -97,7 +97,7 @@ describe("a harness's model name, as a catalogue ref", () => {
   });
 });
 
-// Live check of lane W on host.example.com, 23 Nov 2026: Claude Code on a GPT profile reported its own alias, which read as
+// Live check of lane W on instance.example.com, 23 Nov 2026: Claude Code on a GPT profile reported its own alias, which read as
 // Claude Opus on the catalogue's Anthropic rows, so a reply served on GPT-6.2 Sol was footed as Claude Opus 5.5. On
 // another family's surface every alias of its own runs the session's model.
 // A-1125-17 (mai, 25 Nov 2026): a fresh Claude Code session reports `default`, its name for whatever its main slot

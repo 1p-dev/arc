@@ -8,6 +8,7 @@ import {
   isLikelyContextOverflowError,
   isTransientHttpError,
 } from "../pi-embedded-helpers/errors.js";
+import { isTransientNetworkOrStreamDropMessage } from "../pi-embedded-helpers/failover-matches.js";
 import { isProviderStallGuardErrorMessage } from "./provider-first-content-timeout.js";
 
 /**
@@ -226,6 +227,54 @@ export function isFastUpstreamTimeoutError(params: {
     return false;
   }
   return isHttp408TimeoutMessage(message) || FAST_UPSTREAM_TIMEOUT_PHRASE_RE.test(message);
+}
+
+/**
+ * Matches fast pre-output transient transport/network drops (e.g., Anthropic SDK
+ * `"Connection error."`, `ECONNRESET`, `socket hang up`, premature stream end)
+ * within `maxElapsedMs` that have no HTTP status code and are NOT long stall
+ * guards or aborts. Used alongside `isFastUpstreamTimeoutError` so
+ * `continueAgentRun` turns (`resumeFailedTurn` / `inputSystemEntry`, which
+ * bypass Pi's auto-retry) still retry healthy accounts before failing over to
+ * another account or model.
+ */
+export function isPreContentTransientNetworkError(params: {
+  error?: unknown;
+  message?: string;
+  elapsedMs: number;
+  maxElapsedMs?: number;
+}): boolean {
+  const maxElapsedMs = params.maxElapsedMs ?? DEFAULT_FAST_UPSTREAM_TIMEOUT_MAX_ELAPSED_MS;
+  const elapsedMs = Number.isFinite(params.elapsedMs) ? Math.max(0, params.elapsedMs) : 0;
+  if (maxElapsedMs > 0 && elapsedMs > maxElapsedMs) {
+    return false;
+  }
+  const described = params.error !== undefined ? describeFailoverError(params.error) : undefined;
+  const message = (params.message ?? described?.message ?? "").trim();
+  if (!message || isProviderStallGuardErrorMessage(message)) {
+    return false;
+  }
+  if (isAbortStopMessage(message) || isLikelyContextOverflowError(message)) {
+    return false;
+  }
+  if (params.error instanceof Error && params.error.name === "AbortError") {
+    return false;
+  }
+  if (described?.reason && described.reason !== "timeout") {
+    return false;
+  }
+  const status = described?.status ?? readHttpStatusFromText(message);
+  if (status !== undefined) {
+    return false;
+  }
+  if (isTransientHttpError(message)) {
+    return false;
+  }
+  const classified = classifyFailoverReason(message);
+  if (classified !== null && classified !== "timeout") {
+    return false;
+  }
+  return isTransientNetworkOrStreamDropMessage(message);
 }
 
 export function assistantMessageHasOutputOrToolCall(message: AssistantMessage | undefined): boolean {

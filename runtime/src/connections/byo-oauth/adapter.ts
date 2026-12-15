@@ -84,6 +84,12 @@ function byoUseSpec(
     );
   }
   const transport = input.transport ?? "proxy";
+  const tokenFreeLinks = target.tokenFreeLinks?.length
+    ? target.tokenFreeLinks.map((rule) => ({
+        keys: [...rule.keys],
+        ...(rule.onPathsWith ? { onPathsWith: rule.onPathsWith } : {}),
+      }))
+    : undefined;
   return {
     consumer: descriptor.id,
     purpose: `use the ${target.label} through a connected account`,
@@ -95,6 +101,7 @@ function byoUseSpec(
       port: 443,
       methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
       pathPrefixes: [...target.pathPrefixes],
+      ...(tokenFreeLinks ? { tokenFreeLinks } : {}),
       injection: { type: "bearer" },
       envAliases: transport === "proxy" ? [byoTokenEnvAlias(descriptor.id)] : [],
       allowPrivateNetwork: false,

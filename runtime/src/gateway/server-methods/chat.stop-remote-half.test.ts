@@ -26,8 +26,19 @@ const cancelRemoteHalf = vi.hoisted(() =>
   })),
 );
 
+const idempotencyMocks = vi.hoisted(() => ({
+  findDuplicateClientMessageId: vi.fn(async () => undefined),
+  recordAcceptedClientMessageIds: vi.fn(),
+}));
+
 vi.mock("../../a2a/conversation/cancel.js", () => ({
   cancelA2aDirectChatTurns: cancelRemoteHalf,
+}));
+
+vi.mock("./client-message-idempotency.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  findDuplicateClientMessageId: idempotencyMocks.findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds: idempotencyMocks.recordAcceptedClientMessageIds,
 }));
 
 vi.mock("../session-utils.js", async (importOriginal) => {
@@ -55,6 +66,9 @@ const DEVICE = { connId: "conn-1", connect: { device: { id: "device-1" }, scopes
 
 afterEach(() => {
   cancelRemoteHalf.mockClear();
+  idempotencyMocks.findDuplicateClientMessageId.mockReset();
+  idempotencyMocks.findDuplicateClientMessageId.mockResolvedValue(undefined);
+  idempotencyMocks.recordAcceptedClientMessageIds.mockReset();
 });
 
 describe("stopping a turn that runs on another instance", () => {
@@ -80,7 +94,7 @@ describe("stopping a turn that runs on another instance", () => {
     await chatHandlers["chat.send"]({
       params: { sessionKey: REMOTE_CHAT, message: "/stop", idempotencyKey: "idem-stop-remote" },
       respond,
-      context: createChatAbortContext() as never,
+      context: createChatAbortContext({ dedupe: new Map() }) as never,
       req: {} as never,
       client: DEVICE as never,
       isWebchatConnect: () => false,
@@ -106,7 +120,7 @@ describe("stopping a turn that runs on another instance", () => {
     await chatHandlers["chat.send"]({
       params: { sessionKey: REMOTE_CHAT, message: "   ", idempotencyKey: "idem-not-a-stop" },
       respond,
-      context: createChatAbortContext() as never,
+      context: createChatAbortContext({ dedupe: new Map() }) as never,
       req: {} as never,
       client: DEVICE as never,
       isWebchatConnect: () => false,

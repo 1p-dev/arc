@@ -121,7 +121,7 @@ describe("a chat's existence is one point read and its project one lookup", () =
     await call(handlers, RECORDS, { sessionKey: UNKNOWN_CHAT, kind: "task" });
     expect(asked).toEqual([]);
     // One division asked for needs no order across divisions.
-    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", division: "arc-000000000000" });
+    await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", division: "arc-ui-abcdef012345" });
     expect(asked).toEqual([]);
     // The order of the asking arc's own divisions first (A-1125-60) reads the tree, for a chat already known and
     // allowed: whether it exists is told by the answer itself by then.

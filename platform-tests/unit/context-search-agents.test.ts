@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { scoreAgent, tokenise } from "../../runtime/src/agents/forge/template-search.js";
+import { SYNONYMS, scoreAgent, tokenise } from "../../runtime/src/agents/forge/template-search.js";
 import type { AgentProfile } from "../../runtime/src/agents/registry/builtin-profiles.js";
 
 const NO_SYNONYMS: Record<string, string[]> = {};
@@ -88,5 +88,22 @@ describe("scoreAgent", () => {
       strengths: "Contract negotiation support.",
     });
     expect(scoreAgent(bare, tokenise("contract"), NO_SYNONYMS)).toBe(4.5);
+  });
+
+  it("ignores Object.prototype keys with both SYNONYMS and plain-object tables (T-1213)", () => {
+    const queries = [
+      "constructor",
+      "constructors",
+      "toString",
+      "__proto__",
+      "hasOwnProperty",
+      "MoneyValue round decimal precision negative value constructor",
+    ];
+    for (const table of [SYNONYMS, NO_SYNONYMS]) {
+      for (const query of queries) {
+        expect(() => scoreAgent(dina, tokenise(query), table)).not.toThrow();
+      }
+      expect(scoreAgent(dina, tokenise("contract constructor"), table)).toBeGreaterThan(0);
+    }
   });
 });

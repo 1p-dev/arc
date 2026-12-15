@@ -45,6 +45,7 @@ import {
   type HarnessPoolRecordReadResult,
 } from "./list-store.js";
 import { harnessPoolList, type HarnessFamilyReader, type HarnessPoolRecord } from "./list.js";
+import { normalizeQuotaHoldPercent } from "./machine-quota-store.js";
 
 const log = createSubsystemLogger("gateway/harness-pool-binding");
 const UNREADABLE_HARNESS_POOL_ID = "__unreadable__";
@@ -350,6 +351,7 @@ export function writeHarnessBinding(
     poolId?: string | null;
     routingProfile?: string | null;
     defaultMachineId?: string | null;
+    quotaHoldPercent?: number | null;
   },
   deps: Pick<HarnessBoundPoolDeps, "readRecord" | "readRecordStrict" | "writeRecord"> = {},
 ): HarnessPoolRecord {
@@ -374,6 +376,7 @@ export function writeHarnessBinding(
     ...(current?.poolId ? { poolId: current.poolId } : {}),
     ...(current?.routingProfile ? { routingProfile: current.routingProfile } : {}),
     ...(current?.defaultMachineId ? { defaultMachineId: current.defaultMachineId } : {}),
+    ...(current?.quotaHoldPercent !== undefined ? { quotaHoldPercent: current.quotaHoldPercent } : {}),
   };
 
   if ("poolId" in patch) {
@@ -395,6 +398,17 @@ export function writeHarnessBinding(
       delete next.defaultMachineId;
     } else if (patch.defaultMachineId !== undefined) {
       next.defaultMachineId = patch.defaultMachineId.trim();
+    }
+  }
+  if ("quotaHoldPercent" in patch) {
+    if (patch.quotaHoldPercent === null) {
+      delete next.quotaHoldPercent;
+    } else if (patch.quotaHoldPercent !== undefined) {
+      const normalized = normalizeQuotaHoldPercent(patch.quotaHoldPercent);
+      if (normalized === undefined) {
+        throw new Error(`Invalid quotaHoldPercent for ${harness}: expected integer 0..50 or null.`);
+      }
+      next.quotaHoldPercent = normalized;
     }
   }
 

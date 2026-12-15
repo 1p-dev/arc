@@ -18,8 +18,8 @@
  * none before it waits for the next reply that draws: one with words, or the reply running now, whose row is on screen
  * already as its progress line, so no row of its own appears for a moment and goes again as the reply starts talking.
  */
-import { hasNoticeAfter } from "./classify-row";
-import type { LayoutRow } from "./types";
+import { agentTimerFromEntry, agentTimerOfRow, drawsNotice, hasNoticeAfter, timelineEntriesOf } from "./classify-row";
+import type { LayoutRow, TurnReminder } from "./types";
 
 /** What a piece of a turn is, to the footers. */
 export type Slot =
@@ -47,7 +47,9 @@ export function footerOwners(pieces: readonly FooterPiece[]): Map<string, Layout
   /** The footer on screen that a reply with nothing to read, coming now, folds into: none once something is drawn after it. */
   let before: string | null = null;
   const share = () => {
-    if (waiting.length > 0) carried.set(waiting[waiting.length - 1].id, waiting);
+    // Own the collapsed bare row by its first silent reply so every team-chat card across the run stands below it and
+    // joins one summed chip on that line, and later silent turns arriving live update the row in place without shifting.
+    if (waiting.length > 0) carried.set(waiting[0].id, waiting);
     waiting = [];
   };
   const cut = () => {
@@ -72,4 +74,71 @@ export function footerOwners(pieces: readonly FooterPiece[]): Map<string, Layout
   }
   share();
   return carried;
+}
+
+/**
+ * Agent-set timer reminders folded into each footer owner, in chronological order. Each reminder attaches to the reply
+ * it woke (`beforeRowId`), or trails the last reply before a visible break or the end of the thread.
+ */
+export function footerReminders(
+  pieces: readonly FooterPiece[],
+  owners: ReadonlyMap<string, readonly LayoutRow[]>,
+): Map<string, TurnReminder[]> {
+  const ownerOf = new Map<string, string>();
+  for (const [ownerId, rows] of owners) {
+    for (const row of rows) ownerOf.set(row.id, ownerId);
+  }
+  const byOwner = new Map<string, TurnReminder[]>();
+  const attach = (ownerId: string, list: readonly TurnReminder[], beforeRowId?: string) => {
+    if (list.length === 0) return;
+    let bucket = byOwner.get(ownerId);
+    if (!bucket) {
+      bucket = [];
+      byOwner.set(ownerId, bucket);
+    }
+    for (const item of list) {
+      bucket.push(beforeRowId ? { ...item, beforeRowId } : item);
+    }
+  };
+
+  let pending: TurnReminder[] = [];
+  let lastOwner: string | null = null;
+  const flushToLast = () => {
+    if (lastOwner && pending.length > 0) attach(lastOwner, pending);
+    pending = [];
+  };
+  const walkTimeline = (row: LayoutRow, placement: "before" | "after") => {
+    const entries = timelineEntriesOf(row, placement);
+    entries.forEach((entry, idx) => {
+      if (drawsNotice(entry)) {
+        flushToLast();
+        lastOwner = null;
+        return;
+      }
+      const reminder = agentTimerFromEntry(entry, `${row.id}:${placement}:${idx}`);
+      if (reminder) pending.push(reminder);
+    });
+  };
+
+  for (const { row, slot } of pieces) {
+    walkTimeline(row, "before");
+    const selfReminder = agentTimerOfRow(row);
+    if (selfReminder) pending.push(selfReminder);
+
+    if (slot === "break") {
+      flushToLast();
+      lastOwner = null;
+    } else if (slot === "body" || slot === "starting" || slot === "silent") {
+      const ownerId = ownerOf.get(row.id) ?? null;
+      if (ownerId && pending.length > 0) {
+        attach(ownerId, pending, row.id);
+        pending = [];
+      }
+      lastOwner = ownerId;
+    }
+
+    walkTimeline(row, "after");
+  }
+  flushToLast();
+  return byOwner;
 }

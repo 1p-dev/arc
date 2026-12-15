@@ -1,5 +1,5 @@
 /**
- * harness_setup and site_admin on a config that still names the deleted acpx plugin (host.example.com, 22 Nov 2026).
+ * harness_setup and site_admin on a config that still names the deleted acpx plugin (instance.example.com, 22 Nov 2026).
  *
  * harness_setup took `acpx` out of `plugins.allow` itself, and its write failed after raising its card:
  * "partial_write: 1p.json did not retain the requested state (~plugins.allow)". The loaded config left the name out,

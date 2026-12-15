@@ -3,7 +3,7 @@
  * a command's final text, or, for an ACP harness's turn, the text it streamed as blocks (`dispatch-acp.ts`) and any
  * final after them. A harness's turn reaches `chat.send` through the reply dispatcher, which has no transcript writer
  * (the `agent` RPC's ACP branch has one, `commands/acp-turn-transcript.ts`); before this a chat a person or a harness
- * sent with `chat.send` showed the harness's answer live and lost it on the next history read (host.example.com, 21 Nov 2026).
+ * sent with `chat.send` showed the harness's answer live and lost it on the next history read (live check, 21 Nov 2026).
  */
 
 import type { ReplyPayload } from "../../auto-reply/types.js";

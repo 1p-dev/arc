@@ -669,6 +669,7 @@ export async function runCronIsolatedAgentTurn(params: {
   const authProfileId = await resolveSessionAuthProfileOverride({
     cfg: cfgWithAgentDefaults,
     provider,
+    modelId: model,
     agentDir,
     sessionEntry: cronSession.sessionEntry,
     // resolveCronSession no longer carries the whole store; this resolver only
@@ -796,6 +797,7 @@ export async function runCronIsolatedAgentTurn(params: {
         profileId: pinnedProfileId,
         provider,
         modelId: model,
+        ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
         includeSameConnectionSiblings: true,
       });
     })();

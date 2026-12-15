@@ -93,7 +93,7 @@ const READ_ONLY_CALLS: Readonly<Record<string, ReadonlySet<string>>> = {
 
 /** Pure. Whether this call only looks: a named read-only action of `browser` or `nodes`. exec never is. */
 export function deviceCallIsReadOnly(tool: string, action: unknown): boolean {
-  return typeof action === "string" && READ_ONLY_CALLS[tool]?.has(action.trim()) === true;
+  return typeof action === "string" && Object.hasOwn(READ_ONLY_CALLS, tool) && READ_ONLY_CALLS[tool].has(action.trim());
 }
 
 /**

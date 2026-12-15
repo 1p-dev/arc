@@ -1,10 +1,10 @@
 /**
  * The turn a finished run owes the session that started it: a typed system
  * turn into that session's own chat, through the durable session-input queue
- * (`deliverSystemSessionInput`), the way a lock's grant reaches its holder
- * (`locks/notice.ts`). The queue starts a turn when the chat is idle and holds
- * it behind a running one, so the result arrives whether the session's turn
- * was cut short, is still going, or ended long ago.
+ * (`deliverSystemSessionInput`), with `steerMode: "interrupt"` so the notice
+ * joins a running turn (or cuts through an occupied FIFO queue) instead of
+ * sitting behind an open turn, and starts or respawns a turn when the session
+ * is idle (T-1201).
  *
  * The words are the runtime's, built from the checked fields alone
  * (`payload.ts`); nothing the poster sent is passed on as prose. The key is
@@ -69,6 +69,7 @@ export function runResultDelivery(
   return {
     sessionKey: params.sessionKey,
     idempotencyKey: `run-result:${params.endpointId}`,
+    steerMode: "interrupt",
     input: {
       kind: "system",
       type: RUN_RESULT_SYSTEM_ENTRY_TYPE,
@@ -112,6 +113,7 @@ export function runNoticeExpiredDelivery(
   return {
     sessionKey: params.sessionKey,
     idempotencyKey: `run-result-expired:${params.endpointId}`,
+    steerMode: "interrupt",
     input: {
       kind: "system",
       type: RUN_RESULT_SYSTEM_ENTRY_TYPE,

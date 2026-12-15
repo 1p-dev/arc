@@ -51,7 +51,7 @@ export type JournalUrgency = (typeof JOURNAL_URGENCIES)[number];
  * What a `waiting` or `blocked` status entry waits on (`waitsOn`), so the
  * runtime can wake its writer when that thing produces its result or ends,
  * and can tell an open wait that names nothing (arc-arc,
- * arc-000000000000/plans/open-work-surfaces/plan.md; Frank, 1 Dec 2026: "the
+ * open-work-surfaces plan; Frank, 1 Dec 2026: "the
  * stall recorder's report sat unread for hours"). `session`: a session key;
  * `task`: another session's journal task id; `run`: a run-notice endpoint id;
  * `question`: an operator question id; `lock`: a lock name; `time`: an ISO
@@ -110,7 +110,7 @@ export type JournalWriteFields = {
   wholeNote: string;
   taskId: string | null;
   files: string[];
-  /** What the writer is told when its note or headline was trimmed to fit; null when both fitted. */
+  /** What the writer is told when its note or headline was trimmed to fit or had ids stripped; null when untouched. */
   warning: string | null;
   /** The entry's short human line (`shared/headline.ts`); absent when none was given. */
   headline?: string;
@@ -298,7 +298,7 @@ export function parseJournalWrite(
   if (!parsedFiles.ok) {
     return parsedFiles;
   }
-  const parsedHeadline = parseHeadlineField(raw.headline, JOURNAL_LIMITS.noteInputChars);
+  const parsedHeadline = parseHeadlineField(raw.headline, JOURNAL_LIMITS.noteInputChars, { stripIds: true });
   if (!parsedHeadline.ok) {
     return parsedHeadline;
   }

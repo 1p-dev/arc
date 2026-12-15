@@ -35,7 +35,7 @@ const SHIPPED_ARC_WORKER = path.resolve(import.meta.dirname, "../../../assets/sk
 const SHIPPED_ARC_CODING = path.resolve(import.meta.dirname, "../../../assets/skill-data/arc-coding/SKILL.md");
 
 const LEAD_KEY = "agent:arc-manager:subagent:a2a-11111111-1111-4111-8111-111111111111";
-const DIVISION = "arc-000000000000";
+const DIVISION = "arc-abcdef012345";
 const FIRST_PROMPT_KEY = "agent:first-prompt-coder:acp:22222222-2222-4222-8222-222222222222";
 const CLAUDE_KEY = "agent:arc-coder:acp:33333333-3333-4333-8333-333333333333";
 const PLAIN_KEY = "agent:first-prompt-coder:acp:44444444-4444-4444-8444-444444444444";
