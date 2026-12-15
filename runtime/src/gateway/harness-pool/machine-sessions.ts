@@ -26,8 +26,14 @@ import { isPairedComputer } from "../../machines/paired.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { parseHarnessPoolRecord } from "./list.js";
+import {
+  DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  MACHINE_QUOTA_HOLD_MAX_AGE_MS,
+  type MachineQuotaSnapshot,
+  buildMachineQuotaSnapshot,
+} from "./machine-quota-store.js";
 
-export type MachineSignedInQuotaState = "ready" | "exhausted" | "expired" | "needs-verifying" | "unknown";
+export type MachineSignedInQuotaState = "ready" | "low" | "exhausted" | "expired" | "needs-verifying" | "unknown";
 
 export type HarnessMachineSummary = {
   nodeId: string;
@@ -35,6 +41,8 @@ export type HarnessMachineSummary = {
   online: boolean;
   signedIn: boolean;
   quotaState: MachineSignedInQuotaState;
+  /** Per-group remaining quota and reset times read on the machine (`agy usage --json`, 1.5.30+). */
+  quota?: MachineQuotaSnapshot;
   activeSessions: number;
   staleSessions: number;
 };
@@ -48,10 +56,49 @@ type MachineFreshnessState = {
   renewedAt?: number;
 };
 
+type MachineLimitHitState = {
+  /** UTC day (`YYYY-MM-DD`) for `count`. */
+  day: string;
+  count: number;
+  lastHitAt: number;
+};
+
+type MachineQuotaExhaustedListener = (event: { provider: string; nodeId: string; until: number }) => void;
+
 const machineFreshness = new Map<string, MachineFreshnessState>();
+const machineLimitHits = new Map<string, MachineLimitHitState>();
+const quotaExhaustedListeners = new Set<MachineQuotaExhaustedListener>();
+
+/** Subscribe to new machine quota exhaustion events (fires at most once per outage window). */
+export function registerMachineQuotaExhaustedListener(listener: MachineQuotaExhaustedListener): () => void {
+  quotaExhaustedListeners.add(listener);
+  return () => {
+    quotaExhaustedListeners.delete(listener);
+  };
+}
 
 function machineKey(provider: string, nodeId: string): string {
   return `${provider.trim().toLowerCase()}:${nodeId.trim()}`;
+}
+
+function limitHitKey(provider: string, nodeId: string, storeId?: string): string {
+  const base = machineKey(provider, nodeId);
+  const store = storeId?.trim().toLowerCase();
+  return store ? `${base}:${store}` : base;
+}
+
+function utcDayOf(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function bumpLimitHit(key: string, now: number): void {
+  const day = utcDayOf(now);
+  const current = machineLimitHits.get(key);
+  if (current && current.day === day) {
+    machineLimitHits.set(key, { day, count: current.count + 1, lastHitAt: now });
+  } else {
+    machineLimitHits.set(key, { day, count: 1, lastHitAt: now });
+  }
 }
 
 /**
@@ -61,6 +108,7 @@ function machineKey(provider: string, nodeId: string): string {
 export function recordMachineQuotaExhausted(params: {
   provider?: string;
   nodeId: string;
+  storeId?: string;
   until: number;
   now?: number;
 }): { shouldNotifyAssigner: boolean } {
@@ -75,7 +123,47 @@ export function recordMachineQuotaExhausted(params: {
     reportedOutageUntil: params.until,
     lastOutageAt: now,
   });
+  if (!alreadyReported) {
+    bumpLimitHit(limitHitKey(provider, params.nodeId), now);
+    if (params.storeId?.trim()) {
+      bumpLimitHit(limitHitKey(provider, params.nodeId, params.storeId), now);
+    }
+    for (const listener of quotaExhaustedListeners) {
+      try {
+        listener({ provider, nodeId: params.nodeId, until: params.until });
+      } catch {
+        // Never disrupt turn failure handling if a quota refresh listener throws.
+      }
+    }
+  }
   return { shouldNotifyAssigner: !alreadyReported };
+}
+
+/**
+ * Read today's (UTC) quota outage-window count and last outage timestamp for a machine sign-in store.
+ * Counts once per distinct outage window (matching `shouldNotifyAssigner`, so multiple coders hitting
+ * the same outage do not multiply the count). Held in memory only — resets when the gateway restarts.
+ * Falls back to the node-wide counter when no store-specific hit has been recorded (except for
+ * shared desktop stores, which coders do not run on).
+ */
+export function getMachineLimitHits(
+  provider: string,
+  nodeId: string,
+  storeId?: string,
+  now: number = Date.now(),
+): { limitHitsToday: number; lastLimitHitAt?: number } {
+  const day = utcDayOf(now);
+  const normalizedStore = storeId?.trim().toLowerCase();
+  const storeEntry = normalizedStore ? machineLimitHits.get(limitHitKey(provider, nodeId, normalizedStore)) : undefined;
+  const fallbackEntry = normalizedStore === "desktop" ? undefined : machineLimitHits.get(limitHitKey(provider, nodeId));
+  const entry = storeEntry ?? fallbackEntry;
+  if (!entry) {
+    return { limitHitsToday: 0 };
+  }
+  return {
+    limitHitsToday: entry.day === day ? entry.count : 0,
+    lastLimitHitAt: entry.lastHitAt,
+  };
 }
 
 /**
@@ -117,6 +205,7 @@ export function isSessionStaleOnMachine(params: {
 /** Reset in-memory machine freshness tracking (unit tests only). */
 export function resetMachineFreshnessForTests(): void {
   machineFreshness.clear();
+  machineLimitHits.clear();
 }
 
 /** Read the explicit default Sidekick machine `nodeId` configured for a Mode 2 harness, if any. */
@@ -193,6 +282,8 @@ export function buildHarnessMachinesSummary(params: {
   nodes: readonly NodeListNode[];
   sessions: ReadonlyArray<{ sessionKey: string; entry: SessionEntry; acp: SessionAcpMeta }>;
   now: number;
+  /** Hold threshold (%) for evaluating `quota.startHold` and `"low"` badge state. */
+  quotaHoldPercent?: number;
   /** Optional fallback mapping an ACP session key to its agent's paired computer `nodeId`. */
   sessionNodeIdResolver?: (sessionKey: string) => string | undefined;
 }): HarnessMachineSummary[] {
@@ -244,14 +335,42 @@ export function buildHarnessMachinesSummary(params: {
     sessionCounts.set(nodeId, counts);
   }
 
+  const thresholdPercent = params.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
   return [...byNode.entries()]
     .map(([nodeId, info]): HarnessMachineSummary => {
-      const { signedIn, quotaState } = resolveMachineQuotaState({
+      const { signedIn, quotaState: baseQuotaState } = resolveMachineQuotaState({
         store: params.store,
         nodeId,
         provider,
         now: params.now,
       });
+      const quota = buildMachineQuotaSnapshot({
+        harness: params.harness,
+        nodeId,
+        online: info.online,
+        thresholdPercent,
+        now: params.now,
+      });
+      let quotaState: MachineSignedInQuotaState = baseQuotaState;
+      const readingYoungEnoughForState =
+        quota.readAt !== undefined && params.now - quota.readAt <= MACHINE_QUOTA_HOLD_MAX_AGE_MS;
+      if (
+        baseQuotaState !== "exhausted" &&
+        baseQuotaState !== "expired" &&
+        baseQuotaState !== "needs-verifying" &&
+        quota.status === "ok" &&
+        quota.groups.length > 0 &&
+        readingYoungEnoughForState
+      ) {
+        const minRemaining = Math.min(...quota.groups.map((g) => g.minRemainingPercent));
+        if (minRemaining <= 0) {
+          quotaState = "exhausted";
+        } else if (quota.groups.some((g) => g.holdingStarts) || minRemaining <= Math.max(thresholdPercent, 15)) {
+          quotaState = "low";
+        } else {
+          quotaState = "ready";
+        }
+      }
       const counts = sessionCounts.get(nodeId) ?? { active: 0, stale: 0 };
       return {
         nodeId,
@@ -259,6 +378,7 @@ export function buildHarnessMachinesSummary(params: {
         online: info.online,
         signedIn,
         quotaState,
+        quota,
         activeSessions: counts.active,
         staleSessions: counts.stale,
       };
