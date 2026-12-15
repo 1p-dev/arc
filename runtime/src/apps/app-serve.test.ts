@@ -159,7 +159,51 @@ describe("the shipped components an app loads from __ui", () => {
         expect(served?.headers["Content-Type"], rest).toBe(type);
         expect(served?.headers["Content-Security-Policy"], rest).toBe(APP_CONTENT_SECURITY_POLICY);
         expect(served?.headers["X-Content-Type-Options"], rest).toBe("nosniff");
+        expect(served?.headers["Cache-Control"], rest).toBe("private, no-cache");
+        expect(String(served?.headers.ETag ?? ""), rest).toMatch(/^"[0-9a-f]{16}"$/);
       }
+    }
+  });
+
+  it("caches shipped __ui files with ETag and 304 Not Modified while keeping CSP and nosniff, and leaves app files no-store", async () => {
+    const dir = path.join(fixture.arc, "arc-live");
+    mkdirSync(path.join(dir, APP_UI_DIR));
+    writeFileSync(path.join(dir, APP_UI_DIR, "mine.js"), "mine()");
+    const { instanceId } = harness.open(LIVE);
+
+    const first = await harness.get(instanceId, `/${APP_UI_DIR}/chat-thread.js`);
+    expect(first?.status).toBe(200);
+    const etag = String(first?.headers.ETag ?? "");
+    expect(etag).toMatch(/^"[0-9a-f]{16}"$/);
+
+    // Exact match, weak ETag, comma-separated list, wildcard, and HEAD all return 304 with no body and full security headers.
+    for (const [method, header] of [
+      ["GET", etag],
+      ["GET", `W/${etag}`],
+      ["GET", `"other00000000000", ${etag}`],
+      ["GET", "*"],
+      ["HEAD", etag],
+    ] as const) {
+      const notModified = await harness.get(instanceId, `/${APP_UI_DIR}/chat-thread.js`, method, header);
+      expect(notModified?.status, `${method} ${header}`).toBe(304);
+      expect(notModified?.body, `${method} ${header}`).toBeUndefined();
+      expect(notModified?.headers["Content-Security-Policy"], `${method} ${header}`).toBe(APP_CONTENT_SECURITY_POLICY);
+      expect(notModified?.headers["X-Content-Type-Options"], `${method} ${header}`).toBe("nosniff");
+      expect(notModified?.headers["Cache-Control"], `${method} ${header}`).toBe("private, no-cache");
+      expect(notModified?.headers.ETag, `${method} ${header}`).toBe(etag);
+    }
+
+    // Mismatched ETag re-serves 200 with full body.
+    const stale = await harness.get(instanceId, `/${APP_UI_DIR}/chat-thread.js`, "GET", '"0000000000000000"');
+    expect(stale?.status).toBe(200);
+    expect(stale?.body?.toString()).toBe(FAKE_UI_FILES["chat-thread.js"]);
+
+    // An app's own files (including custom files inside __ui/) and __sdk.js stay Cache-Control: no-store with no ETag.
+    for (const rest of ["/", "/js/app.js", `/${APP_UI_DIR}/mine.js`, `/${APP_SDK_FILE}`]) {
+      const own = await harness.get(instanceId, rest, "GET", "*");
+      expect(own?.status, rest).toBe(200);
+      expect(own?.headers["Cache-Control"], rest).toBe("no-store");
+      expect(own?.headers.ETag, rest).toBeUndefined();
     }
   });
 

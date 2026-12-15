@@ -26,7 +26,12 @@ export function appServeHarness(roots: AppRoots, overrides: Partial<AppServeDeps
     readUiFile: async (file) => (file in FAKE_UI_FILES ? Buffer.from(FAKE_UI_FILES[file]) : null),
     ...overrides,
   };
-  async function get(instanceId: string, restRaw: string | undefined, method = "GET"): Promise<Served | null> {
+  async function get(
+    instanceId: string,
+    restRaw: string | undefined,
+    method = "GET",
+    ifNoneMatch?: string,
+  ): Promise<Served | null> {
     let served: Served | undefined;
     const res = {
       writeHead: (status: number, headers: Record<string, string | number> = {}) => {
@@ -39,7 +44,7 @@ export function appServeHarness(roots: AppRoots, overrides: Partial<AppServeDeps
       },
     };
     const urlPath = `/__files__/${instanceId}${restRaw ?? ""}`;
-    const handled = await tryServeAppInstance({ instanceId, restRaw, urlPath, method, res }, deps);
+    const handled = await tryServeAppInstance({ instanceId, restRaw, urlPath, method, ifNoneMatch, res }, deps);
     return handled ? (served ?? null) : null;
   }
   return {
