@@ -300,7 +300,7 @@ function CodersRouteView() {
           title="Harnesses"
           titleAction={
             <AssistExplainButton
-              prompt="Explain the Admin Harnesses Coders tab: how pool order works (session -> project -> coder -> harness), what machine sign-ins mean, and how moving a coder works."
+              prompt="Explain the Coders tab: which account pool or computer sign-in pays for each coder, and how moving a coder to another computer works."
               title="Help with this page"
             />
           }
@@ -335,7 +335,7 @@ function MachinesRouteView() {
           title="Harnesses"
           titleAction={
             <AssistExplainButton
-              prompt="Explain the Admin Harnesses Machines tab: paired computers, optional seat limits, and how machine-signed-in harnesses like Antigravity work."
+              prompt="Explain the Machines tab: paired computers, optional seat limits, and computer sign-ins."
               title="Help with this page"
             />
           }
@@ -383,7 +383,7 @@ function HarnessesOverviewRouteView() {
           title="Harnesses"
           titleAction={
             <AssistExplainButton
-              prompt="Explain the Admin Harnesses tab: fallback pools, At a limit, model chains, and how endpoint-routed harnesses differ from machine-signed-in harnesses."
+              prompt="Explain the Harnesses tab: default account pools, what happens at a limit, models, and computer sign-ins."
               title="Help with this page"
             />
           }
