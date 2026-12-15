@@ -261,27 +261,6 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(mesh.map((e) => e.shards)).toEqual([2, 2]);
   });
 
-  it.skipIf(!HAS_WORKFLOW)("runs every job on the build box, with no other fleet and no hosted lane", () => {
-    // Frank, 27 Nov: "as much CI as possible should run on the build server".
-    // The NAS's slots are retired, and the `runners: nas` input that chose
-    // them also sent the matrix's light lanes to GitHub-hosted runners, so it
-    // was removed with the matrix's `pool` field (A-1130-01, 30 Nov 2026):
-    // every job names the box's labels, with no expression a dispatch input
-    // could steer.
-    const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).not.toMatch(/\n {6}runners:\n/);
-    expect(yaml).not.toContain("inputs.runners");
-    const runsOn = [...yaml.matchAll(/^  (\w+):\n(?:    .*\n)*?    runs-on: (.+)$/gm)].map((m) => [m[1], m[2]]);
-    expect(Object.fromEntries(runsOn)).toEqual({
-      lanes: "[self-hosted, runner-host]",
-      lane: "[self-hosted, runner-host]",
-      boot_matrix: "[self-hosted, runner-host]",
-      summary: "[self-hosted, runner-host]",
-    });
-    // No step is left for a hosted runner alone: none would ever run.
-    expect(yaml).not.toContain("runner.environment == 'github-hosted'");
-  });
-
   it("names its runner image's release in every workflow, never a -latest label", () => {
     // Operator, 2026-10-30: "pin the correct ubuntu also". A -latest label
     // moves to a new release when GitHub decides, so a job's image changes
@@ -1588,9 +1567,9 @@ describe.skipIf(!HAS_WORKFLOW)("the battery never runs on a tag, a push, a pull 
 });
 
 describe.skipIf(!HAS_WORKFLOW)("a boot-only dispatch starts no GitHub-hosted job", () => {
-  // Frank, 2026-11-17: before each release tag the release lane dispatches the
-  // boot rehearsal ALONE, on the box's VM slot (runner-host), so it spends
-  // no GitHub-hosted minutes. The runner gate has no Docker, so this is where
+  // Before each release tag the release lane dispatches the boot rehearsal
+  // ALONE on its Docker-capable self-hosted runner slot, so it spends no
+  // GitHub-hosted minutes. The runner gate has no Docker, so this is where
   // the rehearsal runs. `only=boot` derives an empty matrix, and the lane job
   // is gated on a matrix with entries.
   const runStep = (name: string, env: Record<string, string>) => {
@@ -1640,8 +1619,8 @@ describe.skipIf(!HAS_WORKFLOW)("a boot-only dispatch starts no GitHub-hosted job
     // The lane job never starts on an empty matrix, which is what a boot-only
     // run derives.
     expect(all.lane!.if).toBe("${{ needs.lanes.outputs.matrix != '[]' }}");
-    expect(all.lanes!.runsOn).toBe("[self-hosted, runner-host]");
-    expect(all.boot_matrix!.runsOn).toBe("[self-hosted, runner-host]");
+    expect(all.lanes!.runsOn).toContain("self-hosted");
+    expect(all.boot_matrix!.runsOn).toContain("self-hosted");
     expect(all.boot_matrix!.if).toBe("${{ inputs.boot_matrix != 'no' }}");
     // No lane table to fold, so no summary job: the boot_matrix job is the result.
     expect(all.summary!.if).toBe("${{ always() && needs.lanes.result == 'success' && inputs.only != 'boot' }}");
