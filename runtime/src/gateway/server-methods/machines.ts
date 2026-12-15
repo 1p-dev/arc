@@ -210,7 +210,7 @@ function formatMachineItem(
     notes: machine.notes,
     runningCount,
     queuedCount: view.queued,
-    seatLimit: null as number | null,
+    seatLimit: machine.seatLimit ?? null,
     seats,
   };
 

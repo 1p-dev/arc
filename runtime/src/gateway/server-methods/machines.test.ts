@@ -7,7 +7,7 @@ import { setLockServiceDepsForTests } from "../../locks/service-state.js";
 import { claimLock } from "../../locks/service.js";
 import { stopLockService } from "../../locks/sweeper.js";
 import { readLockClaim } from "../../locks/validate.js";
-import { addMachine } from "../../machines/service.js";
+import { addMachine, setMachineSeatLimit } from "../../machines/service.js";
 import { getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { projectScopeOf } from "../method-project-scope.js";
@@ -252,6 +252,7 @@ describe("machines.* gateway methods", () => {
   it("gets one machine by name, surfaces damaged rows via handle, and refuses unknown or invalid names", async () => {
     const deps = { now: () => NOW, sessionLabel: () => undefined };
     await addMachine({ name: "dev-wsl", kind: "sidekick", nodeId: "node-wsl-1", notes: "WSL" }, "main", deps);
+    await setMachineSeatLimit("dev-wsl", 12, "operator", deps);
 
     // Plant a damaged row (bypasses normal validation with an invalid ssh host).
     const db = getPlayerOneDb();
@@ -276,6 +277,7 @@ describe("machines.* gateway methods", () => {
       kind: "sidekick",
       online: true,
       connectionState: "online",
+      seatLimit: 12,
     });
 
     const damaged = await callHandler(handlers, "machines.get", { name: "broken-box" });
