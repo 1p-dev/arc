@@ -62,16 +62,23 @@ jobs:
             TAG="$GITHUB_REF_NAME"
           fi
           if [[ -n "$TAG" ]]; then
+            if [[ "$TAG" == *$'\n'* || "$TAG" == *$'\r'* ]] || ! [[ "$TAG" =~ ^(gateway-)?v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+              echo "::error::refusing invalid tag: $(printf '%q' "$TAG")" >&2
+              exit 1
+            fi
             PUBLISH=true
+            CLEAN_TAG="${TAG#gateway-}"
+            VERSION="${CLEAN_TAG#v}"
+            if [[ "$CLEAN_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              STABLE=true
+            else
+              STABLE=false
+            fi
           else
             PUBLISH=false
+            VERSION="0.0.0"
+            STABLE=false
           fi
-          CLEAN_TAG="${TAG#gateway-}"
-          VERSION="${CLEAN_TAG#v}"
-          case "$CLEAN_TAG" in
-            *-*) STABLE=false ;;
-            *)   STABLE=true ;;
-          esac
           IMAGE_NAME="$(printf '%s/gateway' "$REPO" | tr '[:upper:]' '[:lower:]')"
 
           WORKDIR="$(mktemp -d)"
@@ -151,13 +158,13 @@ jobs:
       contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.release_on_main.outputs.sha }}
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: '1.26.12'
           cache-dependency-path: services/vault/go.mod
@@ -195,6 +202,7 @@ jobs:
     name: build gateway (linux/amd64)
     needs: [release_on_main, vault-verify]
     runs-on: ubuntu-24.04
+    environment: release
     permissions:
       contents: read
       packages: write
@@ -202,7 +210,7 @@ jobs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.release_on_main.outputs.sha }}
           persist-credentials: false
@@ -215,10 +223,11 @@ jobs:
           df -h /
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Log in to Container Registry
-        uses: docker/login-action@v3
+        if: needs.release_on_main.outputs.publish == 'true'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -226,7 +235,7 @@ jobs:
 
       - name: Build and push linux/amd64 image by digest
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           platforms: linux/amd64
@@ -247,6 +256,7 @@ jobs:
     name: build gateway (linux/arm64)
     needs: [release_on_main, vault-verify]
     runs-on: ubuntu-24.04-arm
+    environment: release
     permissions:
       contents: read
       packages: write
@@ -254,7 +264,7 @@ jobs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.release_on_main.outputs.sha }}
           persist-credentials: false
@@ -267,10 +277,11 @@ jobs:
           df -h /
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Log in to Container Registry
-        uses: docker/login-action@v3
+        if: needs.release_on_main.outputs.publish == 'true'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -278,7 +289,7 @@ jobs:
 
       - name: Build and push linux/arm64 image by digest
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           platforms: linux/arm64
@@ -300,6 +311,7 @@ jobs:
     needs: [release_on_main, build-amd64, build-arm64]
     if: needs.release_on_main.outputs.publish == 'true'
     runs-on: ubuntu-24.04
+    environment: release
     permissions:
       contents: read
       packages: write
@@ -307,10 +319,10 @@ jobs:
       attestations: write
     steps:
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Log in to Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -318,7 +330,7 @@ jobs:
 
       - name: Extract metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}
           labels: |
@@ -359,7 +371,7 @@ jobs:
       # run provenance attestation once the repository is public.
       - name: Attest image provenance
         if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ${{ env.REGISTRY }}/${{ needs.release_on_main.outputs.image_name }}
           subject-digest: ${{ steps.manifest.outputs.digest }}
@@ -374,11 +386,12 @@ jobs:
     needs: [release_on_main, merge]
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref_name, 'v0.0.0-') && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-24.04
+    environment: release
     permissions:
       contents: write
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.release_on_main.outputs.sha }}
           persist-credentials: false

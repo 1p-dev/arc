@@ -15,12 +15,16 @@
  *    secrets on an outsider's event (`pull_request_target`, `workflow_run`,
  *    `issue_comment`, etc.) are refused outright.
  *
- * 3. RELEASE GATES, NO SCRIPT INJECTION, NO PRIVATE CDN OR BULK SECRETS.
- *    Tag-triggered jobs cannot bypass `release_on_main`; no `run:` block
- *    interpolates untrusted event or dispatch expressions; no workflow names
- *    `UI_ASSETS_R2_*` or reads secrets in bulk (`toJSON(secrets)` /
- *    `secrets[...]`); and `.github/CODEOWNERS` assigns `@1p-dev/maintainers`
- *    to CI workflows, CI scripts, and their guard tests.
+ * 3. RELEASE GATES, ACTION PINNING, RELEASE ENVIRONMENT, NO SCRIPT INJECTION,
+ *    NO PRIVATE CDN OR BULK SECRETS.
+ *    Tag-triggered jobs cannot bypass `release_on_main`; every third-party
+ *    `uses:` is pinned to a full 40-hex commit SHA (reusable jobs may call
+ *    local `./.github/workflows/` files only); every publishing job holding
+ *    `packages: write`, `contents: write`, or `id-token: write` targets
+ *    `environment: release`; no `run:` block interpolates any `${{` expression;
+ *    no workflow names `UI_ASSETS_R2_*` or reads secrets in bulk
+ *    (`toJSON(secrets)` / `secrets[...]`); and `.github/CODEOWNERS` assigns
+ *    `@1p-dev/maintainers` to CI workflows, CI scripts, and their guard tests.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -32,15 +36,25 @@ const WORKFLOWS = [resolve(process.cwd(), ".github/workflows"), resolve(process.
 );
 
 const PINNED_HOSTED_UBUNTU = /^ubuntu-\d{2}\.\d{2}(-arm)?$/;
+const LOCAL_REUSABLE_WORKFLOW = /^\.\/\.github\/workflows\/(?!.*\.\.)[A-Za-z0-9._/-]+\.ya?ml$/;
+const PINNED_ACTION_USES = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}$/;
 const SAFE_TRIGGERS = new Set(["push", "workflow_dispatch", "workflow_call", "schedule", "pull_request"]);
+
+type Step = {
+  name?: string;
+  uses?: string;
+  run?: string;
+};
 
 type Job = {
   "runs-on"?: unknown;
   uses?: string;
   if?: string;
   needs?: string | string[];
+  environment?: string | { name?: string };
   permissions?: Record<string, string>;
   with?: Record<string, unknown>;
+  steps?: Step[];
 };
 type Workflow = { on?: unknown; permissions?: Record<string, string>; jobs?: Record<string, Job> };
 
@@ -55,18 +69,69 @@ function triggers(workflow: Workflow): string[] {
   return on && typeof on === "object" ? Object.keys(on) : [];
 }
 
-/** Every non-reusable job must run on a pinned GitHub-hosted ubuntu-NN.NN or ubuntu-NN.NN-arm runner. */
+/** Every non-reusable job must run on a pinned GitHub-hosted ubuntu-NN.NN or ubuntu-NN.NN-arm runner; reusable jobs must stay local. */
 function runnerProblems(name: string, workflow: Workflow): string[] {
   const problems: string[] = [];
   for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
     const key = `${name}:${id}`;
-    if (job.uses) {
+    if (job.uses !== undefined) {
+      if (typeof job.uses !== "string" || !LOCAL_REUSABLE_WORKFLOW.test(job.uses)) {
+        problems.push(
+          `${key}: reusable workflow uses ${JSON.stringify(job.uses)} must be a local ./.github/workflows/ file`,
+        );
+      }
       continue;
     }
     const runsOn = job["runs-on"];
     if (typeof runsOn !== "string" || !PINNED_HOSTED_UBUNTU.test(runsOn)) {
       problems.push(
         `${key}: runs-on ${JSON.stringify(runsOn)} must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** Every `uses:` in a workflow (job or step) must be a local ./.github/workflows/ file or pinned to a 40-hex commit SHA. */
+function actionPinProblems(name: string, workflow: Workflow): string[] {
+  const problems: string[] = [];
+  const isPinnedOrLocal = (uses: unknown): boolean =>
+    typeof uses === "string" && (LOCAL_REUSABLE_WORKFLOW.test(uses) || PINNED_ACTION_USES.test(uses));
+
+  for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+    const key = `${name}:${id}`;
+    if (job.uses !== undefined && !isPinnedOrLocal(job.uses)) {
+      problems.push(`${key}: job uses ${JSON.stringify(job.uses)} must be local ./.github/workflows/ or pinned by 40-hex SHA`);
+    }
+    for (const step of job.steps ?? []) {
+      if (step.uses !== undefined && !isPinnedOrLocal(step.uses)) {
+        problems.push(
+          `${key}: step "${step.name ?? "(unnamed)"}" uses ${JSON.stringify(step.uses)} must be pinned by 40-hex SHA`,
+        );
+      }
+    }
+  }
+  return problems;
+}
+
+const PUBLISH_PERMISSIONS = ["packages", "contents", "id-token"] as const;
+
+/** Every job holding publish-capable write permissions must run in `environment: release`. */
+function releaseEnvironmentProblems(name: string, workflow: Workflow): string[] {
+  const problems: string[] = [];
+  for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
+    const perms = job.permissions;
+    if (!perms || typeof perms !== "object") {
+      continue;
+    }
+    const writePerms = PUBLISH_PERMISSIONS.filter((perm) => perms[perm] === "write");
+    if (writePerms.length === 0) {
+      continue;
+    }
+    const envName = typeof job.environment === "string" ? job.environment : job.environment?.name;
+    if (envName !== "release") {
+      problems.push(
+        `${name}:${id}: holds ${writePerms.map((p) => `${p}: write`).join(", ")} without environment: release`,
       );
     }
   }
@@ -158,13 +223,13 @@ function gateProblems(name: string, workflow: Workflow): string[] {
   return problems;
 }
 
-/** run: scripts with an expression a dispatcher or a pull request author writes, pasted in as code. */
+/** run: scripts must never interpolate ${{ ... }} expressions directly (pass values through env:). */
 function injectionProblems(name: string, workflow: Workflow): string[] {
   const problems: string[] = [];
   for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
-    for (const step of (job as { steps?: Array<{ name?: string; run?: string }> }).steps ?? []) {
-      if (step.run && /\$\{\{\s*(github\.event\.|inputs\.|github\.head_ref)/.test(step.run)) {
-        problems.push(`${name}:${id}: step "${step.name ?? "(unnamed)"}" pastes an input into its script`);
+    for (const step of job.steps ?? []) {
+      if (step.run && step.run.includes("${{")) {
+        problems.push(`${name}:${id}: step "${step.name ?? "(unnamed)"}" interpolates a \${{ expression in run:`);
       }
     }
   }
@@ -186,20 +251,54 @@ function defaultPermissionProblems(name: string, workflow: Workflow): string[] {
   return [];
 }
 
-/** Every workflow with an automatic trigger must gate its entry jobs on `!github.event.repository.private`. */
+/**
+ * Every workflow with an automatic trigger must gate its entry jobs on
+ * `!github.event.repository.private`, and no job may use `always()`,
+ * `!cancelled()`, `cancelled()`, or `failure()` unless it requires an upstream
+ * job's result `== 'success'` as a top-level `&&` term.
+ */
 function privateRepoDormancyProblems(name: string, workflow: Workflow): string[] {
   if (!triggers(workflow).some((t) => AUTOMATIC_TRIGGERS.has(t))) {
     return [];
   }
   const problems: string[] = [];
   for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
-    const hasNeeds = Array.isArray(job.needs) ? job.needs.length > 0 : Boolean(job.needs);
-    if (hasNeeds) {
+    const needList = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
+    const cond = typeof job.if === "string" ? bareExpression(job.if) : "";
+    const usesStatusOverride = Boolean(cond && /\b(always|cancelled|failure)\(\)/.test(cond));
+
+    if (needList.length === 0) {
+      if (!cond || !wholeExpression(cond) || !/!\s*github\.event\.repository\.private\b/.test(cond)) {
+        problems.push(`${name}:${id}: entry job must gate automatic runs on !github.event.repository.private`);
+      } else if (usesStatusOverride) {
+        problems.push(`${name}:${id}: entry job cannot use always()/cancelled()/failure() in an automatic-trigger workflow`);
+      }
       continue;
     }
-    const cond = typeof job.if === "string" ? bareExpression(job.if) : "";
-    if (!cond || !wholeExpression(cond) || !/!\s*github\.event\.repository\.private\b/.test(cond)) {
-      problems.push(`${name}:${id}: entry job must gate automatic runs on !github.event.repository.private`);
+
+    if (!cond) {
+      continue;
+    }
+    if (!wholeExpression(cond)) {
+      problems.push(`${name}:${id}: its if is not one expression, so it can bypass private-repo dormancy`);
+      continue;
+    }
+    if (!usesStatusOverride) {
+      continue;
+    }
+    const needSet = new Set(needList);
+    const parts = topLevel(cond);
+    const requiresUpstreamSuccess =
+      parts.balanced &&
+      !parts.or &&
+      parts.and.some((term) => {
+        const match = /^needs\.([A-Za-z0-9_-]+)\.result\s*==\s*'success'$/.exec(term);
+        return Boolean(match && needSet.has(match[1]!));
+      });
+    if (!requiresUpstreamSuccess) {
+      problems.push(
+        `${name}:${id}: status function in automatic-trigger workflow must require an upstream job result == 'success'`,
+      );
     }
   }
   return problems;
@@ -260,7 +359,7 @@ describe("every public workflow job runs on a pinned GitHub-hosted ubuntu runner
     expect(workflowFiles().flatMap(([name, workflow]) => runnerProblems(name, workflow))).toEqual([]);
   });
 
-  it("accepts ubuntu-NN.NN and ubuntu-NN.NN-arm and refuses self-hosted, dynamic, and -latest runners", () => {
+  it("accepts ubuntu-NN.NN and ubuntu-NN.NN-arm and refuses self-hosted, dynamic, -latest, and remote reusable workflows", () => {
     const workflow = fixture(`
 on: workflow_dispatch
 jobs:
@@ -268,6 +367,14 @@ jobs:
     runs-on: ubuntu-24.04
   arm64:
     runs-on: ubuntu-24.04-arm
+  local_reusable:
+    uses: ./.github/workflows/release-on-main.yml
+  remote_reusable:
+    uses: other-org/other-repo/.github/workflows/ci.yml@0123456789abcdef0123456789abcdef01234567
+  traversal_reusable:
+    uses: ./.github/workflows/../evil.yml
+  non_workflow_local:
+    uses: ./scripts/evil.yml
   self_hosted_custom:
     runs-on: [self-hosted, linux]
   self_hosted_docker:
@@ -284,6 +391,9 @@ jobs:
     runs-on: ubuntu-24.04-arm64
 `);
     expect(runnerProblems("x.yml", workflow)).toEqual([
+      'x.yml:remote_reusable: reusable workflow uses "other-org/other-repo/.github/workflows/ci.yml@0123456789abcdef0123456789abcdef01234567" must be a local ./.github/workflows/ file',
+      'x.yml:traversal_reusable: reusable workflow uses "./.github/workflows/../evil.yml" must be a local ./.github/workflows/ file',
+      'x.yml:non_workflow_local: reusable workflow uses "./scripts/evil.yml" must be a local ./.github/workflows/ file',
       'x.yml:self_hosted_custom: runs-on ["self-hosted","linux"] must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm',
       'x.yml:self_hosted_docker: runs-on ["self-hosted","custom-docker"] must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm',
       'x.yml:self_hosted_pr: runs-on ["self-hosted","custom-pr"] must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm',
@@ -291,6 +401,96 @@ jobs:
       'x.yml:floating_latest: runs-on "ubuntu-latest" must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm',
       `x.yml:dynamic_expr: runs-on "\${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'hosted' && 'ubuntu-24.04' || fromJSON('[\\"self-hosted\\", \\"custom\\"]') }}" must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm`,
       'x.yml:wrong_arm_suffix: runs-on "ubuntu-24.04-arm64" must be a pinned GitHub-hosted runner matching ubuntu-NN.NN or ubuntu-NN.NN-arm',
+    ]);
+  });
+});
+
+describe("every third-party action is pinned to a 40-hex commit SHA", () => {
+  it("pins every uses: across all public workflows", () => {
+    expect(workflowFiles().flatMap(([name, workflow]) => actionPinProblems(name, workflow))).toEqual([]);
+  });
+
+  it("refuses unpinned tags, branches, short SHAs, and docker:// references while accepting 40-hex SHAs and local workflows", () => {
+    const workflow = fixture(`
+on: workflow_dispatch
+jobs:
+  local_call:
+    uses: ./.github/workflows/release-on-main.yml
+  unpinned_call:
+    uses: org/repo/.github/workflows/reusable.yml@v1
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Pinned root action
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Pinned subpath action
+        uses: org/repo/sub/action@0123456789abcdef0123456789abcdef01234567
+      - name: Major tag
+        uses: actions/checkout@v4
+      - name: Semver tag
+        uses: docker/login-action@v3.7.0
+      - name: Branch ref
+        uses: actions/setup-node@main
+      - name: Short SHA
+        uses: actions/setup-go@924ae3a
+      - name: Docker ref
+        uses: docker://alpine:3.20
+`);
+    expect(actionPinProblems("x.yml", workflow)).toEqual([
+      'x.yml:unpinned_call: job uses "org/repo/.github/workflows/reusable.yml@v1" must be local ./.github/workflows/ or pinned by 40-hex SHA',
+      'x.yml:build: step "Major tag" uses "actions/checkout@v4" must be pinned by 40-hex SHA',
+      'x.yml:build: step "Semver tag" uses "docker/login-action@v3.7.0" must be pinned by 40-hex SHA',
+      'x.yml:build: step "Branch ref" uses "actions/setup-node@main" must be pinned by 40-hex SHA',
+      'x.yml:build: step "Short SHA" uses "actions/setup-go@924ae3a" must be pinned by 40-hex SHA',
+      'x.yml:build: step "Docker ref" uses "docker://alpine:3.20" must be pinned by 40-hex SHA',
+    ]);
+  });
+});
+
+describe("every publishing job targets environment: release", () => {
+  it("puts every job with packages: write, contents: write, or id-token: write in environment: release", () => {
+    expect(workflowFiles().flatMap(([name, workflow]) => releaseEnvironmentProblems(name, workflow))).toEqual([]);
+  });
+
+  it("refuses publishing permissions without environment: release and allows read-only jobs without an environment", () => {
+    const workflow = fixture(`
+on: workflow_dispatch
+jobs:
+  readonly:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+  ok_string:
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+  ok_object:
+    runs-on: ubuntu-24.04
+    environment:
+      name: release
+    permissions:
+      id-token: write
+  missing_packages:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+  wrong_env_contents:
+    runs-on: ubuntu-24.04
+    environment: staging
+    permissions:
+      contents: write
+  missing_oidc:
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+`);
+    expect(releaseEnvironmentProblems("x.yml", workflow)).toEqual([
+      "x.yml:missing_packages: holds packages: write without environment: release",
+      "x.yml:wrong_env_contents: holds contents: write without environment: release",
+      "x.yml:missing_oidc: holds id-token: write without environment: release",
     ]);
   });
 });
@@ -373,27 +573,33 @@ jobs:
   });
 });
 
-describe("no workflow pastes an input into a script", () => {
-  it("passes every input and event field to run: scripts through env", () => {
+describe("no workflow interpolates ${{ }} inside a run: script", () => {
+  it("passes every expression to run: scripts through env", () => {
     expect(workflowFiles().flatMap(([name, workflow]) => injectionProblems(name, workflow))).toEqual([]);
   });
 
-  it("finds one pasted in", () => {
+  it("refuses any ${{ in run:, including non-input expressions", () => {
     const workflow = fixture(`
 on: workflow_dispatch
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - name: Resolve
+      - name: Input expr
         run: TAG="\${{ github.event.inputs.tag }}"
+      - name: Ref expr
+        run: echo "\${{ github.ref_name }}"
+      - name: Output expr
+        run: echo "\${{ steps.meta.outputs.tags }}"
       - name: Safe
         env:
           INPUT_TAG: \${{ github.event.inputs.tag }}
         run: TAG="$INPUT_TAG"
 `);
     expect(injectionProblems("x.yml", workflow)).toEqual([
-      'x.yml:build: step "Resolve" pastes an input into its script',
+      'x.yml:build: step "Input expr" interpolates a ${{ expression in run:',
+      'x.yml:build: step "Ref expr" interpolates a ${{ expression in run:',
+      'x.yml:build: step "Output expr" interpolates a ${{ expression in run:',
     ]);
   });
 });
@@ -421,7 +627,7 @@ describe("every workflow defaults to read-only permissions and stays dormant whi
     expect(workflowFiles().flatMap(([name, workflow]) => privateRepoDormancyProblems(name, workflow))).toEqual([]);
   });
 
-  it("refuses ungated automatic entry jobs and allows workflow_call-only workflows", () => {
+  it("refuses ungated automatic entry jobs and status overrides without an upstream == 'success', while allowing workflow_call-only workflows", () => {
     expect(
       privateRepoDormancyProblems(
         "ungated.yml",
@@ -434,6 +640,48 @@ describe("every workflow defaults to read-only permissions and stays dormant whi
         fixture("on:\n  workflow_call:\njobs:\n  gate:\n    runs-on: ubuntu-24.04\n"),
       ),
     ).toEqual([]);
+    expect(
+      privateRepoDormancyProblems(
+        "bypass.yml",
+        fixture(`
+on:
+  push:
+    tags: ['v*']
+jobs:
+  gate:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-24.04
+  ok_plain:
+    needs: [gate]
+    runs-on: ubuntu-24.04
+  ok_not_cancelled:
+    needs: [gate, other]
+    if: \${{ !cancelled() && needs.gate.result == 'success' && (needs.other.result == 'skipped' || needs.other.result == 'success') }}
+    runs-on: ubuntu-24.04
+  bad_always:
+    needs: [gate]
+    if: always()
+    runs-on: ubuntu-24.04
+  bad_not_cancelled:
+    needs: [gate]
+    if: \${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+  bad_or_beside:
+    needs: [gate]
+    if: \${{ !cancelled() || needs.gate.result == 'success' }}
+    runs-on: ubuntu-24.04
+  bad_nested:
+    needs: [gate]
+    if: \${{ always() && (needs.gate.result == 'success' || true) }}
+    runs-on: ubuntu-24.04
+`),
+      ),
+    ).toEqual([
+      "bypass.yml:bad_always: status function in automatic-trigger workflow must require an upstream job result == 'success'",
+      "bypass.yml:bad_not_cancelled: status function in automatic-trigger workflow must require an upstream job result == 'success'",
+      "bypass.yml:bad_or_beside: status function in automatic-trigger workflow must require an upstream job result == 'success'",
+      "bypass.yml:bad_nested: status function in automatic-trigger workflow must require an upstream job result == 'success'",
+    ]);
   });
 });
 

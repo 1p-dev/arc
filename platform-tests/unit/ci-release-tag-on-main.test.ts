@@ -145,6 +145,7 @@ describe("every tag-triggered build waits on the release-on-main gate", () => {
   it("uploads deploy/install.sh as install.sh on full gateway v* releases only", () => {
     const text = readFileSync(join(WORKFLOWS, "gateway-build.yml"), "utf8");
     const block = jobBlock(text, "publish-release-asset");
+    expect(existsSync(join(repoRoot, "deploy/install.sh"))).toBe(true);
     expect(block).toContain("runs-on: ubuntu-24.04");
     expect(block).toContain("needs: [release_on_main, merge]");
     expect(block).toMatch(/permissions:\n\s+contents: write/);
@@ -158,6 +159,41 @@ describe("every tag-triggered build waits on the release-on-main gate", () => {
     expect(block).toContain("--clobber");
     expect(block).not.toContain("--draft");
     expect(block).not.toContain("--prerelease");
+  });
+
+  it("never logs in, pushes images, or pushes registry buildcache when tag is empty (no publish)", () => {
+    const gateway = readFileSync(join(WORKFLOWS, "gateway-build.yml"), "utf8");
+    for (const arch of ["amd64", "arm64"] as const) {
+      const block = jobBlock(gateway, `build-${arch}`);
+      expect(block, `gateway build-${arch} login gate`).toMatch(
+        /- name: Log in to Container Registry\n\s+if: needs\.release_on_main\.outputs\.publish == 'true'\n/,
+      );
+      expect(block, `gateway build-${arch} push: false`).toContain("push: false");
+      expect(block, `gateway build-${arch} cacheonly fallback`).toContain(
+        `outputs: \${{ needs.release_on_main.outputs.publish == 'true' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, needs.release_on_main.outputs.image_name) || 'type=cacheonly' }}`,
+      );
+      expect(block, `gateway build-${arch} empty cache-to fallback`).toContain(
+        `cache-to: \${{ needs.release_on_main.outputs.publish == 'true' && format('type=registry,ref={0}/{1}:buildcache-${arch},mode=max,compression=zstd,ignore-error=true', env.REGISTRY, needs.release_on_main.outputs.image_name) || '' }}`,
+      );
+    }
+    expect(jobBlock(gateway, "merge")).toContain("if: needs.release_on_main.outputs.publish == 'true'");
+
+    const ui = readFileSync(join(WORKFLOWS, "ui-build.yml"), "utf8");
+    for (const arch of ["amd64", "arm64"] as const) {
+      const block = jobBlock(ui, `build-${arch}`);
+      expect(block, `ui build-${arch} verify build push: false`).toMatch(
+        /- name: Build image for verification[\s\S]*?push: false/,
+      );
+      expect(block, `ui build-${arch} login gate`).toMatch(
+        /- name: Log in to Container Registry\n\s+if: needs\.release_on_main\.outputs\.publish == 'true'\n/,
+      );
+      expect(block, `ui build-${arch} push step gate`).toMatch(
+        new RegExp(
+          `- name: Push linux/${arch} image by digest\\n\\s+id: push\\n\\s+if: needs\\.release_on_main\\.outputs\\.publish == 'true'\\n`,
+        ),
+      );
+    }
+    expect(jobBlock(ui, "merge")).toContain("if: needs.release_on_main.outputs.publish == 'true'");
   });
 });
 
@@ -203,7 +239,7 @@ describe("inline release_on_main gate (live git checks)", () => {
     workflowFile: string,
     jobName: string,
     extraEnv: Record<string, string>,
-  ): { code: number; stdout: string; stderr: string; outputs: Record<string, string> } => {
+  ): { code: number; stdout: string; stderr: string; rawOutput: string; outputs: Record<string, string> } => {
     const script = inlineGateScript(workflowFile, jobName);
     const outFile = join(dir, `gh-out-${Math.random().toString(36).slice(2)}`);
     writeFileSync(outFile, "");
@@ -223,8 +259,9 @@ describe("inline release_on_main gate (live git checks)", () => {
     };
     try {
       const stdout = execFileSync("bash", ["-c", script], { cwd: dir, env, encoding: "utf8", stdio: "pipe" });
+      const rawOutput = readFileSync(outFile, "utf8");
       const outputs = Object.fromEntries(
-        readFileSync(outFile, "utf8")
+        rawOutput
           .trim()
           .split("\n")
           .filter(Boolean)
@@ -233,13 +270,15 @@ describe("inline release_on_main gate (live git checks)", () => {
             return [line.slice(0, idx), line.slice(idx + 1)];
           }),
       );
-      return { code: 0, stdout, stderr: "", outputs };
+      return { code: 0, stdout, stderr: "", rawOutput, outputs };
     } catch (error) {
       const failed = error as { status?: number; stdout?: string; stderr?: string };
+      const rawOutput = existsSync(outFile) ? readFileSync(outFile, "utf8") : "";
       return {
         code: failed.status ?? 1,
         stdout: failed.stdout ?? "",
         stderr: failed.stderr ?? "",
+        rawOutput,
         outputs: {},
       };
     }
@@ -320,6 +359,7 @@ describe("inline release_on_main gate (live git checks)", () => {
         expect(res.code, res.stderr).toBe(0);
         expect(res.outputs.sha).toBe(offMain);
         expect(res.outputs.publish).toBe("false");
+        expect(res.outputs.stable).toBe("false");
       });
 
       it("refuses a commit reachable only through refs/pull/*", () => {
@@ -330,6 +370,76 @@ describe("inline release_on_main gate (live git checks)", () => {
           INPUT_REF: prOnly,
         });
         expect(res.code).not.toBe(0);
+      });
+    });
+  }
+
+  for (const { workflowFile, validPrefix, wrongPrefix } of [
+    { workflowFile: "gateway-build.yml", validPrefix: "gateway-", wrongPrefix: "ui-" },
+    { workflowFile: "ui-build.yml", validPrefix: "ui-", wrongPrefix: "gateway-" },
+    { workflowFile: "voice-bot-build.yml", validPrefix: "voice-", wrongPrefix: "search-" },
+    { workflowFile: "search-indexer-build.yml", validPrefix: "search-", wrongPrefix: "voice-" },
+  ] as const) {
+    describe(`${workflowFile} tag validation`, () => {
+      it("accepts its own component prefix and marks semver release tags stable", () => {
+        const res = runGate(workflowFile, GATE_JOB, {
+          GITHUB_EVENT_NAME: "workflow_dispatch",
+          GITHUB_SHA: mainTip,
+          INPUT_TAG: `${validPrefix}v1.2.3`,
+          INPUT_REF: "",
+        });
+        expect(res.code, res.stderr).toBe(0);
+        expect(res.outputs.sha).toBe(mainTip);
+        expect(res.outputs.publish).toBe("true");
+        expect(res.outputs.version).toBe("1.2.3");
+        expect(res.outputs.stable).toBe("true");
+      });
+
+      it("marks prerelease tags non-stable", () => {
+        const res = runGate(workflowFile, GATE_JOB, {
+          GITHUB_EVENT_NAME: "workflow_dispatch",
+          GITHUB_SHA: mainTip,
+          INPUT_TAG: `${validPrefix}v1.2.3-rc.1`,
+          INPUT_REF: "",
+        });
+        expect(res.code, res.stderr).toBe(0);
+        expect(res.outputs.version).toBe("1.2.3-rc.1");
+        expect(res.outputs.stable).toBe("false");
+      });
+
+      it("refuses a newline in tag without writing a second sha= to GITHUB_OUTPUT", () => {
+        const res = runGate(workflowFile, GATE_JOB, {
+          GITHUB_EVENT_NAME: "workflow_dispatch",
+          GITHUB_SHA: mainTip,
+          INPUT_TAG: `v1.0.0\nsha=${offMain}`,
+          INPUT_REF: "",
+        });
+        expect(res.code).not.toBe(0);
+        expect(res.rawOutput).toBe("");
+        expect(res.rawOutput).not.toContain("sha=");
+      });
+
+      it("refuses vfoo-style tags before GITHUB_OUTPUT and never marks them stable", () => {
+        const res = runGate(workflowFile, GATE_JOB, {
+          GITHUB_EVENT_NAME: "workflow_dispatch",
+          GITHUB_SHA: mainTip,
+          INPUT_TAG: "vfoo",
+          INPUT_REF: "",
+        });
+        expect(res.code).not.toBe(0);
+        expect(res.rawOutput).toBe("");
+        expect(res.rawOutput).not.toContain("stable=true");
+      });
+
+      it("refuses another component's tag prefix", () => {
+        const res = runGate(workflowFile, GATE_JOB, {
+          GITHUB_EVENT_NAME: "workflow_dispatch",
+          GITHUB_SHA: mainTip,
+          INPUT_TAG: `${wrongPrefix}v1.2.3`,
+          INPUT_REF: "",
+        });
+        expect(res.code).not.toBe(0);
+        expect(res.rawOutput).toBe("");
       });
     });
   }

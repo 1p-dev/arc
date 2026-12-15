@@ -7,9 +7,9 @@
 # disabled, and zero secrets.
 #
 # Private-repo cost guard: while 1p-dev/arc is still private, every job is
-# skipped on pull_request and push so it spends zero hosted minutes; internal
-# PRs continue on pr-check.yml until cutover. workflow_dispatch is always
-# allowed so maintainers can prove this workflow before going public.
+# skipped on pull_request and push so it spends zero hosted minutes; automatic
+# runs activate once the repository is public. workflow_dispatch is always
+# allowed so maintainers can verify this workflow before going public.
 #
 # Important GitHub-side fence (N3): on a public repository, pull_request runs
 # the workflow files from the PR itself, so an outsider could add their own
@@ -63,7 +63,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Full history and blobs so merge-base/diff work offline after
           # persist-credentials: false strips the checkout token.
@@ -111,7 +111,7 @@ jobs:
           echo "event=$EVENT_NAME head=$(git rev-parse HEAD) base=$BASE"
           echo "BASE=$BASE" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
 
