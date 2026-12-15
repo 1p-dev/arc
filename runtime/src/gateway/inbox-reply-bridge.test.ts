@@ -47,10 +47,14 @@ vi.mock("./session-utils.js", () => ({
   resolveSessionTranscriptCandidates: vi.fn(() => []),
 }));
 
-vi.mock("../config/sessions.js", () => ({
-  SessionStore: { deleteIfSessionId: mocks.deleteIfSessionId },
-  updateSessionStoreKeys: mocks.updateSessionStoreKeys,
-}));
+vi.mock("../config/sessions.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/sessions.js")>();
+  return {
+    ...actual,
+    SessionStore: { ...actual.SessionStore, deleteIfSessionId: mocks.deleteIfSessionId },
+    updateSessionStoreKeys: mocks.updateSessionStoreKeys,
+  };
+});
 
 vi.mock("./session-generation-identity.js", () => ({
   ensureAndBindSessionGeneration: mocks.ensureAndBindSessionGeneration,
@@ -61,18 +65,26 @@ vi.mock("../sessions/session-lineage-stamp.js", () => ({
   projectSessionLineage: mocks.projectSessionLineage,
 }));
 
-vi.mock("../projects/store.js", () => ({
-  getProject: mocks.getProject,
-}));
+vi.mock("../projects/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../projects/store.js")>();
+  return {
+    ...actual,
+    getProject: mocks.getProject,
+  };
+});
 
 vi.mock("../sessions/session-project-change.js", () => ({
   assignInitialSessionProject: mocks.assignInitialSessionProject,
 }));
 
-vi.mock("../chat-catalog/store.js", () => ({
-  getChat: mocks.getChat,
-  listChats: vi.fn(() => []),
-}));
+vi.mock("../chat-catalog/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../chat-catalog/store.js")>();
+  return {
+    ...actual,
+    getChat: mocks.getChat,
+    listChats: vi.fn(() => []),
+  };
+});
 
 vi.mock("../config/config.js", () => ({
   loadConfig: mocks.loadConfig,
@@ -125,15 +137,11 @@ function makeRealSessionInputSetup() {
     logger: { warn: vi.fn() },
     subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
     runFromStoredAuthority: vi.fn(async (runParams) => ({ runId: String(runParams.idempotencyKey ?? "") })),
-    prepareAttachments: vi.fn(async ({ message }) => ({
-      message,
-      attachments: [{ mimeType: "application/pdf", fileName: "spec.pdf", content: "base64-pdf" }],
-    })),
   });
   const bridge = createInboxReplyBridge({
     // Mirrors server.impl.ts: plain `service.deliver`, NEVER `deliverWithRunAuthority`.
-    deliverSessionInput: (params) => {
-      const receipt = service.deliver(params);
+    deliverSessionInput: async (params) => {
+      const receipt = await service.deliver(params);
       deliveredIds.push(receipt.deliveryId);
       return receipt;
     },
@@ -155,7 +163,6 @@ function makeBaseReplyParams(
     data: {
       requestId: "req-1",
       event: "reply",
-      question: "Approve invoice?",
       via: "in-app",
       replyText: "Can you double-check the totals?",
     },
@@ -211,7 +218,6 @@ describe("inbox-reply-bridge through real session-input delivery service (P1-1, 
         data: {
           requestId: "req-1",
           event: "reply",
-          question: "Approve invoice?",
           via: "arc-app",
           replyText: "See attached spec",
         },
