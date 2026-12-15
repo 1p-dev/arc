@@ -643,7 +643,7 @@ describe("ProviderStatusIndicator chat-header readout with Player One Trial (T-1
       },
     };
     const now = Date.now();
-    // Reproduce the exact host.example.com usage.status snapshot (displayName omitted).
+    // Reproduce the exact trial-instance usage.status snapshot (displayName omitted).
     state.usage = {
       data: {
         updatedAt: now,

@@ -13,7 +13,7 @@ import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } f
 const LEAD = "agent:main:lead";
 const WORKER = "agent:designer:worker-1";
 const BRAND = "brand-4c2f9a1b0000";
-const OPS = "arc-000000000000";
+const OPS = "ops-abcdef012345";
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const MIN = 60_000;
 const SCRIPT = "<script>alert(1)</script> Which host";
@@ -411,14 +411,14 @@ describe("the filed decisions", () => {
 
   // Frank, 26 Nov 2026 01:33: the company's decisions beside the arc's, "can we group them please (tabs)".
   it("groups the decisions by where they are filed in tabs, All first, once they come from more than one record repo", async () => {
-    const arc = { repo: "example-org/private-repo", name: "Arc" };
-    const company = { repo: "example-org/private-repo", name: "Company" };
+    const arc = { repo: "example-org/arc-records", name: "Arc" };
+    const company = { repo: "example-org/company-records", name: "Company" };
     const items = [
       ...Array.from({ length: 4 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Arc decision ${i + 1}`, "decided", "Frank", OPS, `2026-11-2${i}`, { source: arc })),
       ...Array.from({ length: 2 }, (_, i) => record(`D-${String(i).padStart(8, "c")}`, `Company decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-26", { source: company })),
     ];
     const ok = (payload: unknown) => ({ ok: true, payload });
-    start(fakeGateway({ records: ok({ ok: true, items, total: 6, totals: { "example-org/private-repo": 4, "example-org/private-repo": 2 }, truncated: false }) }));
+    start(fakeGateway({ records: ok({ ok: true, items, total: 6, totals: { "example-org/arc-records": 4, "example-org/company-records": 2 }, truncated: false }) }));
     await settle();
     await openTab("decisions");
     const row = panel().querySelector(".rc-srcs") as HTMLElement;
@@ -444,8 +444,8 @@ describe("the filed decisions", () => {
   it("keeps two decisions of one id from two record repos as two rows", async () => {
     const ok = (payload: unknown) => ({ ok: true, payload });
     const items = [
-      record("D-1126-the-beta-ships", "The beta ships tonight", "decided", "Frank", OPS, "2026-11-26", { source: { repo: "example-org/private-repo", name: "Arc" } }),
-      record("D-1126-the-beta-ships", "The company's beta note", "decided", "Frank", OPS, "2026-11-26", { source: { repo: "example-org/private-repo", name: "Company" } }),
+      record("D-1126-the-beta-ships", "The beta ships tonight", "decided", "Frank", OPS, "2026-11-26", { source: { repo: "example-org/arc-records", name: "Arc" } }),
+      record("D-1126-the-beta-ships", "The company's beta note", "decided", "Frank", OPS, "2026-11-26", { source: { repo: "example-org/company-records", name: "Company" } }),
     ];
     start(fakeGateway({ records: ok({ ok: true, items, total: 2, truncated: false }) }));
     await settle();
@@ -456,8 +456,8 @@ describe("the filed decisions", () => {
   // A-1126-12: the tabs count what the feed holds of each repo, and a repo's tab reads that repo alone, 24 at a time,
   // so Company never loses its decisions to Arc's newer ones (the Arc lead, 26 Nov 2026 01:51).
   it("counts each repo's decisions from the feed, and reads a repo's tab alone, from its newest", async () => {
-    const arc = { repo: "example-org/private-repo", name: "Arc" };
-    const company = { repo: "example-org/private-repo", name: "Company" };
+    const arc = { repo: "example-org/arc-records", name: "Arc" };
+    const company = { repo: "example-org/company-records", name: "Company" };
     const arcAll = Array.from({ length: 60 }, (_, i) => record(`D-${String(i).padStart(8, "a")}`, `Arc decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-26", { source: arc }));
     const companyAll = Array.from({ length: 12 }, (_, i) => record(`D-${String(i).padStart(8, "c")}`, `Company decision ${i + 1}`, "decided", "Frank", OPS, "2026-11-20", { source: company }));
     const asked = record("D-0000000q", "Which host for the site?", "proposed", "Frank", OPS, "2026-11-01", { source: company });
@@ -510,8 +510,8 @@ describe("the filed decisions", () => {
 
   it("shows no tabs with one record repo, and says in one line which repo could not be read", async () => {
     const ok = (payload: unknown) => ({ ok: true, payload });
-    const items = DECISIONS.map((d) => ({ ...d, source: { repo: "example-org/private-repo", name: "Arc" } }));
-    start(fakeGateway({ records: ok({ ok: true, items, total: items.length, truncated: false, missing: [{ repo: "example-org/private-repo", name: "Company", code: "not_found" }] }) }));
+    const items = DECISIONS.map((d) => ({ ...d, source: { repo: "example-org/arc-records", name: "Arc" } }));
+    start(fakeGateway({ records: ok({ ok: true, items, total: items.length, truncated: false, missing: [{ repo: "example-org/company-records", name: "Company", code: "not_found" }] }) }));
     await settle();
     await openTab("decisions");
     expect((panel().querySelector(".rc-srcs") as HTMLElement).hidden).toBe(true);
