@@ -94,20 +94,54 @@ export function maskAriaNodesFallback<
   return out;
 }
 
+export type MaskAriaNodesViaCdpOptions = {
+  /**
+   * CDP isolated-world execution context IDs on `send`. When provided,
+   * `DOM.resolveNode` resolves strictly into one of these isolated worlds so
+   * `Runtime.callFunctionOn` reads isolated sticky state and leaves zero
+   * properties or symbols on main-world `window`.
+   */
+  executionContextIds?: readonly number[];
+};
+
+async function resolveNodeObjectId(
+  send: CdpSendFn,
+  backendNodeId: number,
+  executionContextIds?: readonly number[],
+): Promise<string | undefined> {
+  if (executionContextIds && executionContextIds.length > 0) {
+    for (const executionContextId of executionContextIds) {
+      try {
+        const resolved = (await send("DOM.resolveNode", { backendNodeId, executionContextId })) as {
+          object?: { objectId?: string };
+        };
+        if (resolved?.object?.objectId) {
+          return resolved.object.objectId;
+        }
+      } catch {
+        // Node may belong to another frame's isolated world; try remaining contexts.
+      }
+    }
+    return undefined;
+  }
+  const resolved = (await send("DOM.resolveNode", { backendNodeId })) as {
+    object?: { objectId?: string };
+  };
+  return resolved?.object?.objectId;
+}
+
 async function inspectAriaNodeViaCdp(
   send: CdpSendFn,
   node: AriaSnapshotNode,
   tokens: string[],
+  executionContextIds?: readonly number[],
 ): Promise<SecretFieldVerdict> {
   if (typeof node.backendDOMNodeId !== "number") {
     return { secret: null };
   }
   let objectId: string | undefined;
   try {
-    const resolved = (await send("DOM.resolveNode", { backendNodeId: node.backendDOMNodeId })) as {
-      object?: { objectId?: string };
-    };
-    objectId = resolved?.object?.objectId;
+    objectId = await resolveNodeObjectId(send, node.backendDOMNodeId, executionContextIds);
     if (!objectId) {
       return { secret: null };
     }
@@ -150,7 +184,11 @@ async function inspectAriaNodeViaCdp(
  * and any value-derived `name` or `description` before the raw ARIA snapshot
  * leaves the browser layer. Never returns or logs the DOM element's value.
  */
-export async function maskAriaNodesViaCdp(send: CdpSendFn, nodes: AriaSnapshotNode[]): Promise<AriaSnapshotNode[]> {
+export async function maskAriaNodesViaCdp(
+  send: CdpSendFn,
+  nodes: AriaSnapshotNode[],
+  opts?: MaskAriaNodesViaCdpOptions,
+): Promise<AriaSnapshotNode[]> {
   const candidates = nodes
     .map((node, index) => ({ node, index }))
     .filter(({ node }) => ARIA_VALUE_ROLES.has((node.role ?? "").toLowerCase()));
@@ -163,7 +201,7 @@ export async function maskAriaNodesViaCdp(send: CdpSendFn, nodes: AriaSnapshotNo
   for (let from = 0; from < asked.length; from += CDP_PROBE_CONCURRENCY) {
     await Promise.all(
       asked.slice(from, from + CDP_PROBE_CONCURRENCY).map(async ({ node, index }) => {
-        const verdict = await inspectAriaNodeViaCdp(send, node, tokens);
+        const verdict = await inspectAriaNodeViaCdp(send, node, tokens, opts?.executionContextIds);
         if (verdict.secret === false) {
           return;
         }
