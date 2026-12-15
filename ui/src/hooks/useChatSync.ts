@@ -2949,6 +2949,30 @@ function rehomePendingToOrigin(
   }
 }
 
+function removePendingFromOriginStorage(sessionKey: string, pendingId: string): void {
+  if (typeof window === "undefined" || !sessionKey) return;
+  try {
+    const existing = readStoredQueueState(sessionKey);
+    if (!existing) return;
+    const nextEntries = existing.pending.filter((entry) => entry.id !== pendingId);
+    if (nextEntries.length === existing.pending.length) return;
+    if (nextEntries.length === 0) {
+      window.localStorage.removeItem(chatQueueStorageKey(sessionKey));
+      return;
+    }
+    window.localStorage.setItem(
+      chatQueueStorageKey(sessionKey),
+      JSON.stringify({
+        ...existing,
+        pending: nextEntries,
+        editingId: existing.editingId === pendingId ? undefined : existing.editingId,
+      }),
+    );
+  } catch {
+    // Best-effort cleanup of an already-delivered stale outbox copy.
+  }
+}
+
 function stringifyRunError(raw: unknown, fallback = "The agent run failed."): string {
   if (typeof raw === "string" && raw.trim()) return raw;
   if (raw && typeof raw === "object") {
@@ -3047,6 +3071,12 @@ const SEND_REFUSALS_THAT_CLEAR: ReadonlySet<string> = new Set([
   "no_transport",
   "grant_budget_exceeded",
 ]);
+
+function isDuplicateMessageIdError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const answer = error as { code?: unknown; details?: { reason?: unknown } };
+  return answer.code === "INVALID_REQUEST" && answer.details?.reason === "duplicate_message_id";
+}
 
 function permanentSendRejectionIssue(error: unknown): string | null {
   const message = stringifyRunError(error, "").toLowerCase();
@@ -3701,6 +3731,21 @@ export function useChatSync(
   }, [setQueuePaused, syncPendingSends]);
 
   const restoreUnpersistedSend = useCallback((pending: PendingSend, error?: unknown, issue?: string) => {
+    // The server already accepted or delivered this client message id. Drop the
+    // stale browser outbox copy without pausing the queue or restoring draft text,
+    // and catch up the transcript so the delivered row is visible.
+    if (isDuplicateMessageIdError(error)) {
+      const foreign = pending.sessionKey !== sessionKeyRef.current;
+      if (pendingSendsRef.current.some((candidate) => candidate.id === pending.id)) {
+        syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
+      }
+      if (foreign) {
+        removePendingFromOriginStorage(pending.sessionKey, pending.id);
+      } else {
+        void requestTranscriptSyncRef.current?.("delta", "duplicate-message-id");
+      }
+      return;
+    }
     // A permanent rejection (e.g. the runtime's "unknown agent id") stays on
     // the row: a toast alone leaves "Message not sent. Kept in queue." with an
     // endlessly failing retry and no visible reason (#477).
