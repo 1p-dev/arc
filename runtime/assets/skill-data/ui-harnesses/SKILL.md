@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Admin → Harnesses
 
-The page is **Harnesses** (`/admin/harnesses`, third under Admin → AI Providers) with two top-level tabs: **Harnesses** (deep-links at `/admin/harnesses/<name>`: `codex`, `kimi`, `opencode`, `gemini`, `copilot`, `antigravity`, with Claude Code at the bare route) and **LLM Endpoints** (`/admin/harnesses?tab=endpoints`, covered by the `ui-endpoints` skill; `/admin/endpoints` redirects here). Shared **Routing Profiles** live on **Admin → Routing & Models → Profiles** (`/admin/routing/profiles`; `/admin/harnesses/profiles` redirects there; covered by `ui-models`).
+The page is **Harnesses** (`/admin/harnesses`, third under Admin → AI Providers) with four top-level tabs: **Coders** (the default bare route `/admin/harnesses`, listing every coding agent by project with its harness, inline machine picker, effective account pool or machine sign-in, optional seat readout, and live chats), **Machines** (`/admin/harnesses?tab=machines`, paired computers, optional per-machine seat limits, and machine-signed-in Antigravity sign-ins), **Harnesses** (`/admin/harnesses?tab=harnesses` for fallback defaults across harnesses, plus per-harness configure deep-links at `/admin/harnesses/<name>`: `claude`, `codex`, `kimi`, `opencode`, `gemini`, `copilot`, `antigravity`), and **LLM Endpoints** (`/admin/harnesses?tab=endpoints`, covered by the `ui-endpoints` skill; `/admin/endpoints` redirects here). Shared **Routing Profiles** live on **Admin → Routing & Models → Profiles** (`/admin/routing/profiles`; `/admin/harnesses/profiles` redirects there; covered by `ui-models`).
 
 Harnesses split into **two technical transport modes** (coded for technical capability only; the user decides account use):
 
@@ -53,7 +53,10 @@ Build real markdown links from these routes (or use `page.navigate` when asked):
 - Accounts & Pools, to connect accounts, manage pools and routers, or turn accounts off -- `/admin/accounts`
 - Routing Profiles (shared by Pools and Harnesses) -- `/admin/routing/profiles`
 - Routing & Models (Chat & Rules, Effort, Other Uses) -- `/admin/routing`
-- LLM Endpoints (second tab here) -- `/admin/harnesses?tab=endpoints`
+- Coders (first tab here) -- `/admin/harnesses`
+- Machines (second tab here) -- `/admin/harnesses?tab=machines`
+- Harnesses defaults (third tab here; per-harness configure at `/admin/harnesses/<name>`) -- `/admin/harnesses?tab=harnesses`
+- LLM Endpoints (fourth tab here) -- `/admin/harnesses?tab=endpoints`
 - Connect a coding harness to this installation over MCP -- `/admin/mcp/harnesses`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
