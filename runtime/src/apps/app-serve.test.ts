@@ -50,7 +50,8 @@ describe("serving an open Arc app", () => {
   it("uses the exact policy the design fixes: sandboxed, no same origin, no way out", () => {
     expect(APP_CONTENT_SECURITY_POLICY).toBe(
       "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'self' 'unsafe-inline'; " +
-        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; " +
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; " +
+        "font-src 'self' data:; frame-src 'self' https:; connect-src 'none'; " +
         "frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
     );
     expect(APP_CONTENT_SECURITY_POLICY).not.toContain("allow-same-origin");
@@ -143,11 +144,13 @@ describe("an app instance that is not live", () => {
 });
 
 describe("the shipped components an app loads from __ui", () => {
-  it("serves the org chart script and styles in any folder, as the file types they are, under the app headers", async () => {
+  it("serves the org chart and chat thread scripts and styles in any folder, as the file types they are, under the app headers", async () => {
     const { instanceId } = harness.open(LIVE);
     for (const [file, type] of [
       ["org-chart.js", "text/javascript; charset=utf-8"],
       ["org-chart.css", "text/css; charset=utf-8"],
+      ["chat-thread.js", "text/javascript; charset=utf-8"],
+      ["chat-thread.css", "text/css; charset=utf-8"],
     ] as const) {
       for (const rest of [`/${APP_UI_DIR}/${file}`, `/help/${APP_UI_DIR}/${file}`]) {
         const served = await harness.get(instanceId, rest);
@@ -206,6 +209,8 @@ describe("the shipped components an app loads from __ui", () => {
     }
     expect(appUiFileOf(`${APP_UI_DIR}/org-chart.js`)).toBe("org-chart.js");
     expect(appUiFileOf(`a/b/${APP_UI_DIR}/org-chart.css`)).toBe("org-chart.css");
+    expect(appUiFileOf(`${APP_UI_DIR}/chat-thread.js`)).toBe("chat-thread.js");
+    expect(appUiFileOf(`a/b/${APP_UI_DIR}/chat-thread.css`)).toBe("chat-thread.css");
     // The reader takes the same fixed list: a path, a traversal or an inherited name is no file, whatever is on disk.
     for (const file of [
       "../sdk.js",
