@@ -469,7 +469,8 @@ export type HarnessDefinition = {
     credentialFile?: string;
     /**
      * For a harness on its own sign-in (`own-sign-in-on-machine`): the provider of the account Arc keeps for that
-     * sign-in, one per computer (`google-antigravity:<nodeId>`, canon `machine-sign-in.ts`). It holds no secret and
+     * sign-in, one per computer and home there (`google-antigravity:<nodeId>`, `~<home>` after it for an agent's sign-in
+     * home, canon `machine-sign-in.ts`). It holds no secret and
      * never routes. Kept here, not in `provider` below, since that one feeds endpoint routing.
      */
     provider?: MachineSignInProvider;

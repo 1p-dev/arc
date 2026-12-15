@@ -5,14 +5,16 @@
  * A harness on the person's own sign-in (`own-sign-in-on-machine`, e.g. Antigravity CLI) keeps that sign-in on one
  * paired computer, where its CLI keeps it. Arc never sees it, so the account Arc stores for it holds no secret: it
  * records which computer holds a sign-in, what the last read there said about it, and what the person told about it.
- * One account per computer, since the CLI keeps one sign-in per OS user and every agent on that computer shares it.
+ * One account per sign-in: the CLI keeps one sign-in per home, so every agent in the account's own home on a computer
+ * shares one, and an agent with a sign-in home of its own there (`agent_harness.sign_in_home`, T-1215) has that home's.
  *
  * - The provider id (e.g. `google-antigravity`) is kept apart from the harness id (`antigravity`) so the harness's own
  *   model names never read as a routable chat endpoint's. Because routed virtual accounts (`<provider>:via:<adapter>:<prefix>`)
  *   may share the same upstream provider id without being machine-held sign-ins, machine-only behaviour gates on
  *   `credential.type === "machine"` (`isMachineSignInCredentialType`), not unconditionally on `provider`.
- * - The Mode 2 account id is `<provider>:<nodeId>`, the Sidekick node that holds the sign-in; `:via:` virtual account
- *   ids are never machine sign-in ids and are rejected by `nodeIdOfMachineSignInProfile`.
+ * - The Mode 2 account id is `<provider>:<nodeId>`, the Sidekick node that holds the sign-in, with `~<home>` after it for
+ *   a sign-in home of its own (`machineSignInProfileId`); `:via:` virtual account ids are never machine sign-in ids and
+ *   are rejected by `nodeIdOfMachineSignInProfile`.
  * - Its status is what the last read on that computer said: `signed-in`, `needs-verifying` (the maker refused the
  *   account as not eligible until it is verified) or `expired` (the read failed on the sign-in).
  *
