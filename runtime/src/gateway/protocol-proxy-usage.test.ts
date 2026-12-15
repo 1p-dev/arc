@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { IncomingMessage, type ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,7 +12,7 @@ import {
 } from "../agents/routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../agents/routing/store.js";
 import type { UsageSummary } from "../infra/provider-usage.types.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { insertSeatKeyRow } from "../seat-keys/store.js";
 import { createApiKey, ensureHistoryReadServiceApiKey, revokeApiKey } from "./api-keys-store.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
@@ -468,36 +468,26 @@ describe("GET /proxy/usage", () => {
     expect((deletedRes.json().error as { type: string }).type).toBe("not_found_error");
     expect(usageMocks.loadProviderUsageSummaryCached).not.toHaveBeenCalled();
 
-    // 2. routing.db throws -> 503 (never Default Pool!)
+    // 2. Real unreadable routing.db -> 503 (never 404 "missing" or 200 Default Pool!)
+    const corruptRoutingPath = join(tempDir, "corrupt-routing.db");
+    writeFileSync(corruptRoutingPath, "not-a-sqlite-database");
+    setRoutingDbPathForTests(corruptRoutingPath);
     const unreadablePoolRes = makeRes();
     await handleProtocolProxyUsageRequest(unreadablePoolRes.res, {
       apiKeyId: record.id,
-      deps: {
-        policyDeps: {
-          caller: null,
-          readPool: () => {
-            throw new Error("routing.db locked");
-          },
-        },
-      },
     });
     expect(unreadablePoolRes.status()).toBe(503);
     expect((unreadablePoolRes.json().error as { type: string }).type).toBe("overloaded_error");
 
-    // 3. api_keys store throws -> 503 (never Default Pool!)
+    // 3. Real api_keys SQLite read fault (rename pool_id column so SELECT throws) -> 503 (never 200 Default Pool!)
+    setRoutingDbPathForTests(join(tempDir, "routing.db"));
+    getPlayerOneDb().exec(`ALTER TABLE api_keys RENAME COLUMN pool_id TO broken_pool_id`);
     const unreadableKeyRes = makeRes();
     await handleProtocolProxyUsageRequest(unreadableKeyRes.res, {
       apiKeyId: record.id,
-      deps: {
-        policyDeps: {
-          caller: null,
-          resolveLiveKey: () => {
-            throw new Error("1p.db io error");
-          },
-        },
-      },
     });
     expect(unreadableKeyRes.status()).toBe(503);
     expect((unreadableKeyRes.json().error as { type: string }).type).toBe("overloaded_error");
+    expect(usageMocks.loadProviderUsageSummaryCached).not.toHaveBeenCalled();
   });
 });
