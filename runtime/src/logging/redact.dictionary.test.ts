@@ -173,6 +173,12 @@ const REDACTED: Row[] = [
     expected: "fold_s…key1",
   },
   {
+    name: "fold_ api key with prefix_secret underscore format",
+    input: ["fold", "aB3dE5fG", "hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC"].join("_"),
+    secret: ["fold", "aB3dE5fG", "hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7bC"].join("_"),
+    expected: "fold_a…A7bC",
+  },
+  {
     name: "re_ Resend key (named by the 2026-09-08 approval-card ruling)",
     input: "send --key re_shakedown0006resendkey",
     secret: "re_shakedown0006resendkey",
@@ -293,6 +299,20 @@ const UNTOUCHED = [
   "digest Gldt-FakeFixture0123456789abcd",
   "short glpat-Fake123456789012345",
   "embedded myglrt-FakeFixture0123456789abcd",
+  // Plain words, numbers, booleans, paths, cookie names, and non-secret query params (T-9d2f6b3e1a54).
+  "client key: CLIProxyAPI has no usage route",
+  "Blocked on the key: Vault won't show me",
+  "same key: 24 h",
+  "key: runtime/src/auth/api-key.ts",
+  "claude-api-key: Anthropic API",
+  "codex-api-key: OpenAI API",
+  "holdsLegacySecret=false",
+  "persist-credentials: false",
+  "cookie fold_oauth_state and FOLD_OAUTH_STATE",
+  "https://example.test/callback?token=state&next=/home", // secret-scan-ok: sighting fixture, plain query param not a credential
+  "query param ?token=<token>",
+  "tools fold_indexing and fold_relocate",
+  "helper re_authenticate_session and sk-learn-pipeline",
 ];
 
 describe("the redaction dictionary", () => {

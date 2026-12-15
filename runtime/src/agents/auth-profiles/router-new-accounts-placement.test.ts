@@ -10,11 +10,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
-import type {
-  AdapterConnectionContext,
-  VirtualAccountAdapter,
-  VirtualAccountSnapshot,
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type AdapterConnectionContext,
+  type VirtualAccountAdapter,
+  type VirtualAccountSnapshot,
 } from "../providers/virtual-account-adapter.js";
+import { readMigratedModelRefs } from "../routing/migration-redirects.js";
 import {
   clearVanishedRouterCopyPoolsForConnection,
   readAccountAddTarget,
@@ -30,6 +33,7 @@ import {
 } from "../routing/pools-store.js";
 import { closeRoutingStore, openRoutingStoreHandle, setRoutingDbPathForTests } from "../routing/store.js";
 import { applyAdapterAccountsToStore, syncAdapterAccounts } from "./adapter-sync.js";
+import { buildMigratedModelRefPlan } from "./migrate-saved-choices.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import { reconcileAccountPoolMembership } from "./pool-members.js";
 import { clearRuntimeAuthProfileStoreSnapshots, ensureAuthProfileStore } from "./store.js";
@@ -74,13 +78,18 @@ function makeAdapter(snapshots: () => VirtualAccountSnapshot[]): VirtualAccountA
   };
 }
 
-function claudeSnap(params: { ref: string; prefix: string; email?: string }): VirtualAccountSnapshot {
+function claudeSnap(params: {
+  ref: string;
+  prefix: string;
+  email?: string;
+  servedModels?: string[];
+}): VirtualAccountSnapshot {
   return {
     provider: "anthropic",
     accountKind: "subscription",
     ref: params.ref,
     prefix: params.prefix,
-    servedModels: ["claude-haiku-4-5", "claude-sonnet-4-6"],
+    servedModels: params.servedModels ?? ["claude-haiku-4-5", "claude-sonnet-4-6"],
     servedKinds: ["chat"],
     display: {
       status: "active",
@@ -231,9 +240,12 @@ beforeEach(() => {
   setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
   setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
   clearRuntimeAuthProfileStoreSnapshots();
+  clearVirtualAccountAdaptersForTests();
+  registerVirtualAccountAdapter(makeAdapter(() => []));
 });
 
 afterEach(() => {
+  clearVirtualAccountAdaptersForTests();
   clearRuntimeAuthProfileStoreSnapshots();
   closeRoutingStore();
   closePlayerOneDb();
@@ -275,9 +287,20 @@ describe("T-1215: multi-pool unrouted rule, watcher safety, and single-pool pari
     expect(readDefaultAccountPool()?.accountOrder).toEqual(defaultBefore);
     expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:direct-g1"]);
 
-    // Unrouted account is never selected for Default or G1 routing.
+    // Unrouted account is never selected for Default or G1 routing, while a pooled copy on the same router IS.
     const liveStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
     expect(liveStore.profiles[newId]).toBeDefined();
+    liveStore.accountPlace = { ...liveStore.accountPlace, [newId]: "routable" };
+    // Sanity: the unrouted copy itself is eligible if placed in a pool, proving the assertions below are non-vacuous.
+    expect(
+      resolveAuthProfileOrder({
+        store: liveStore,
+        provider: "anthropic",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        listed: [newId],
+        routableFor: "chat",
+      }),
+    ).toEqual([newId]);
     expect(
       resolveAuthProfileOrder({
         store: liveStore,
@@ -319,28 +342,147 @@ describe("T-1215: multi-pool unrouted rule, watcher safety, and single-pool pari
 
     expect(readDefaultAccountPool()?.accountOrder).toEqual([...defaultBefore, "anthropic:via:cliproxy:a9"]);
   });
+
+  it("P1-1(b): unpooled router copy is excluded from Default/G1 unpinned routing and from migrated_model_refs written on sync", async () => {
+    const store = baseStore();
+    applyAdapterAccountsToStore(store, {
+      adapterId: "cliproxy",
+      provider: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      snapshots: [claudeSnap({ ref: "ref-a9", prefix: "a9", email: "one-p@example.com" })],
+      now: NOW,
+    });
+    writeStore(store);
+    setupPoolsAndMarker({
+      store,
+      defaultOrder: ["anthropic:direct-1p", "anthropic:via:cliproxy:a9"],
+      g1Order: ["anthropic:direct-g1"],
+    });
+
+    // New Local account a10 syncs on the same router, serving both shared models and an exclusive model.
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter(() => [
+        claudeSnap({ ref: "ref-a9", prefix: "a9", email: "one-p@example.com" }),
+        claudeSnap({
+          ref: "ref-a10",
+          prefix: "a10",
+          email: "local-d1@example.com",
+          servedModels: ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-exclusive"],
+        }),
+      ]),
+      conn: makeConn(),
+      now: () => NOW + 1000,
+    });
+
+    const a9 = "anthropic:via:cliproxy:a9";
+    const a10 = "anthropic:via:cliproxy:a10";
+    const liveStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    expect(liveStore.profiles[a10]).toBeDefined();
+    expect(readDefaultAccountPool()?.accountOrder).not.toContain(a10);
+    expect(readAccountPool("g1")?.accountOrder).not.toContain(a10);
+
+    // Non-vacuous routing check: pooled a9 IS routable in Default while unplaced a10 is NOT (even when marked routable).
+    const routableStore: AuthProfileStore = {
+      ...liveStore,
+      accountPlace: {
+        ...liveStore.accountPlace,
+        [a9]: "routable",
+        [a10]: "routable",
+      },
+    };
+    const defaultOrder = resolveAuthProfileOrder({
+      store: routableStore,
+      provider: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      routableFor: "chat",
+      now: NOW + 2000,
+    });
+    expect(defaultOrder).toContain(a9);
+    expect(defaultOrder).not.toContain(a10);
+
+    // Migrated model refs written on sync never point to unplaced a10, even for a model only a10 serves.
+    const migratedRefs = readMigratedModelRefs();
+    expect(migratedRefs.get("cliproxy/claude-opus-exclusive")).toBeUndefined();
+    for (const target of migratedRefs.values()) {
+      expect(target).not.toContain(a10);
+    }
+
+    const plan = buildMigratedModelRefPlan({
+      store: liveStore,
+      defaultPoolAccountOrder: readDefaultAccountPool()?.accountOrder,
+      pooledProfileIds: new Set([
+        ...(readDefaultAccountPool()?.accountOrder ?? []),
+        ...(readAccountPool("g1")?.accountOrder ?? []),
+      ]),
+      now: NOW + 2000,
+    });
+    expect(plan.singleRefs["cliproxy/claude-opus-exclusive"]).toBeUndefined();
+    expect(plan.chainRefs["cliproxy/claude-sonnet-4-6"]).not.toContain(`anthropic/claude-sonnet-4-6@${a10}`);
+  });
 });
 
-describe("T-1215: Cause 2 — Add-dialog pool target holds for router copies", () => {
-  it("places a newly synced router copy into G1 when Add target names its upstream provider card (claude-code)", async () => {
+describe("T-1215: Cause 2 — Add-dialog pool target holds for router cards without stealing direct targets", () => {
+  it("P1-2: router copy never steals a direct upstream-provider Add target (claude-code); direct sign-in still lands in G1", async () => {
     const { defaultBefore } = setupPoolsAndMarker({
       store: baseStore(),
       defaultOrder: ["anthropic:direct-1p"],
       g1Order: ["anthropic:direct-g1"],
     });
+    // Operator opens G1 and starts a direct Claude sign-in (Add target { g1, anthropic }).
     writeAccountAddTarget("g1", NOW, "claude-code");
 
+    // Within 15 min, a Claude account is signed into the shared CLIProxyAPI router and syncs.
     await syncAdapterAccounts({
       provider: "cliproxy",
       agentDir,
-      adapter: makeAdapter(() => [claudeSnap({ ref: "ref-g1-a9", prefix: "a9", email: "local-d1@example.com" })]),
+      adapter: makeAdapter(() => [claudeSnap({ ref: "ref-1p-a9", prefix: "a9", email: "one-p@example.com" })]),
       conn: makeConn(),
       now: () => NOW + 1000,
     });
 
-    expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:direct-g1", "anthropic:via:cliproxy:a9"]);
+    // Router copy stays unrouted and leaves G1's direct target intact.
+    expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:direct-g1"]);
     expect(readDefaultAccountPool()?.accountOrder).toEqual(defaultBefore);
-    expect(readAccountAddTarget(NOW + 2000)).toBeUndefined();
+    expect(readAccountAddTarget(NOW + 2000)?.poolId).toBe("g1");
+    expect(readAccountAddTarget(NOW + 2000)?.providerId).toBe("anthropic");
+
+    // Now the direct Claude sign-in finishes and reconciles: it takes G1, not Default.
+    const afterSyncStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+    afterSyncStore.profiles["anthropic:direct-g1-new"] = {
+      type: "api_key",
+      provider: "anthropic",
+      keyRef: KEY_REF,
+    };
+    writeStore(afterSyncStore);
+    const reconciled = reconcileAccountPoolMembership({ stateDir });
+    expect(reconciled.placed).toEqual([{ id: "anthropic:direct-g1-new", poolId: "g1" }]);
+    expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:direct-g1", "anthropic:direct-g1-new"]);
+    expect(readDefaultAccountPool()?.accountOrder).toEqual(defaultBefore);
+    expect(readAccountAddTarget(NOW + 4000)).toBeUndefined();
+  });
+
+  it("P1-2: router copy never steals an untargeted (custom-endpoint) Add target", async () => {
+    const { defaultBefore } = setupPoolsAndMarker({
+      store: baseStore(),
+      defaultOrder: ["anthropic:direct-1p"],
+      g1Order: ["anthropic:direct-g1"],
+    });
+    writeAccountAddTarget("g1", NOW);
+
+    await syncAdapterAccounts({
+      provider: "cliproxy",
+      agentDir,
+      adapter: makeAdapter(() => [claudeSnap({ ref: "ref-1p-a9", prefix: "a9", email: "one-p@example.com" })]),
+      conn: makeConn(),
+      now: () => NOW + 1000,
+    });
+
+    expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:direct-g1"]);
+    expect(readDefaultAccountPool()?.accountOrder).toEqual(defaultBefore);
+    expect(readAccountAddTarget(NOW + 2000)?.poolId).toBe("g1");
   });
 
   it("places all newly synced router copies into G1 in one pass when Add target names the router (cliproxy)", async () => {

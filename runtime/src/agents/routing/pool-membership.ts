@@ -191,18 +191,23 @@ function candidateMatchesAddTarget(
   if (target.excludeIds?.includes(candidate.id)) {
     return { matches: false, routerConnectionMatch: false };
   }
+  if (candidate.routerCopy) {
+    // Router copies take an Add target ONLY when the target explicitly names the router (its adapter or parent
+    // connection provider, e.g. `cliproxy`). Never let a router copy consume an upstream-provider target
+    // (`anthropic`, `openai-codex`) or an untargeted custom-endpoint target set by a direct sign-in — otherwise
+    // a concurrent router sync steals the target and dumps the direct account into Default Pool (T-1215).
+    const routerMatch = Boolean(
+      target.providerId &&
+      ((candidate.routerAdapter && sameProvider(target.providerId, candidate.routerAdapter)) ||
+        (candidate.routerConnectionProvider && sameProvider(target.providerId, candidate.routerConnectionProvider))),
+    );
+    return { matches: routerMatch, routerConnectionMatch: routerMatch };
+  }
   if (!target.providerId) {
     return { matches: true, routerConnectionMatch: false };
   }
   if (!candidate.provider || sameProvider(target.providerId, candidate.provider)) {
     return { matches: true, routerConnectionMatch: false };
-  }
-  if (
-    candidate.routerCopy &&
-    ((candidate.routerAdapter && sameProvider(target.providerId, candidate.routerAdapter)) ||
-      (candidate.routerConnectionProvider && sameProvider(target.providerId, candidate.routerConnectionProvider)))
-  ) {
-    return { matches: true, routerConnectionMatch: true };
   }
   return { matches: false, routerConnectionMatch: false };
 }
@@ -1248,8 +1253,9 @@ export type SyncedRouterCopyPlacementResult = {
 
 /**
  * Place newly synced router copies (already ordered for Default Pool, and not restored by vanished-copy restore):
- * - If a live `accountAddTarget` matches (by upstream provider, router adapter/connection, or untargeted), place into
- *   `target.poolId` and consume the target (batch-consuming across a router-connection add target).
+ * - If a live `accountAddTarget` explicitly names this router (adapter or parent connection provider, e.g. `cliproxy`),
+ *   place into `target.poolId` and consume the target across the batch. Direct-account upstream targets (`anthropic`,
+ *   `openai-codex`) and untargeted targets are never consumed by router copies.
  * - Else on a single-pool install (`account_pools` has <= 1 pool), append to Default Pool (D-1207).
  * - Else on a multi-pool install (`account_pools` has > 1 pool), leave unrouted in no pool until placed (T-1215).
  */
