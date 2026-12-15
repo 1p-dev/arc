@@ -287,6 +287,7 @@ function compileRule(raw, sourceName, isPrivate) {
     matchCommitMessages: Boolean(raw.matchCommitMessages),
     matchAuthorMeta: Boolean(raw.matchAuthorMeta),
     mask: raw.mask !== undefined ? Boolean(raw.mask) : true,
+    pragmaBypass: isPrivate ? false : raw.pragmaBypass !== false,
     isPrivate,
   };
 }
@@ -585,8 +586,9 @@ function loadScanner(root, opts) {
     }
 
     for (const rule of rules) {
-      // Inline pragmas require a reason and never bypass private literal rules.
-      if (hasInlinePragma && !rule.isPrivate) continue;
+      // Inline pragmas require a reason and never bypass private literal rules
+      // or public rules marked pragmaBypass: false.
+      if (hasInlinePragma && rule.pragmaBypass) continue;
       if (targetKind === "commit-message" && !rule.matchCommitMessages) continue;
       if (targetKind === "commit-author" && !rule.matchAuthorMeta) continue;
       if (targetKind === "file") {
@@ -604,15 +606,18 @@ function loadScanner(root, opts) {
             if (match[0].length === 0) rule.re.lastIndex += 1;
             continue;
           }
+          const absPos = win.offset + match.index;
           if (seenOffsets) {
-            const absPos = win.offset + match.index;
             if (seenOffsets.has(absPos)) continue;
             seenOffsets.add(absPos);
           }
           const checkVal = rule.excludeValuesCaseInsensitive ? value.toLowerCase() : value;
           if (rule.excludeValues.has(checkVal)) continue;
 
-          const rest = win.slice.slice(match.index);
+          // Compute the token span from the full line rather than win.slice so a
+          // concrete path split across a window edge cannot truncate into an
+          // allowlisted generic prefix.
+          const rest = text.slice(absPos);
           const spanMatch = /^[^\s`"'(),;{}\[\]\\]+/.exec(rest);
           let span = spanMatch ? spanMatch[0] : value;
           if (!span.endsWith("...")) {

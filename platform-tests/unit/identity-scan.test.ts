@@ -277,31 +277,40 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
     });
     fs.writeFileSync(path.join(repo, ".identity-scan.json"), JSON.stringify(cfg, null, 2));
 
-    // Line 1: stale-engram-path (allowed by rule-scoped allowlist)
-    // Line 2: linux-home-path (NOT allowed by rule-scoped allowlist!)
-    // Line 3: linux-home-path with inline pragma (allowed)
-    // Line 4: arc-division-id on next line (NOT cleared by line 3's pragma!)
-    const content = [
+    // docs/scoped.md:
+    //   Line 1: stale-engram-path (allowed by rule-scoped file allowlist)
+    //   Line 2: linux-home-path (NOT allowed by rule-scoped allowlist!)
+    //   Line 3: arc-division-id (NOT allowed by rule-scoped allowlist!)
+    const scopedContent = [
       "see " + "engram/" + "concepts/a.md",
       "bad " + "/home/" + "jdoe/one",
-      "ok " + "/home/" + "jdoe/two // identity-scan-ok: synthetic example",
       "div " + "arc-" + "a1b2c3d4e5f6",
       "",
     ].join("\n");
-    writeRel(repo, "docs/scoped.md", content);
-    git(repo, ["add", "docs/scoped.md"]);
+    // docs/inline-pragma.md:
+    //   Line 1: stale-engram-path with inline pragma (allowed on its own line)
+    //   Line 2: stale-engram-path on next line (NOT cleared by line 1's pragma!)
+    const pragmaContent = [
+      "ok " + "engram/" + "concepts/synthetic-a.md // identity-scan-ok: synthetic example",
+      "bad " + "engram/" + "concepts/synthetic-b.md",
+      "",
+    ].join("\n");
+    writeRel(repo, "docs/scoped.md", scopedContent);
+    writeRel(repo, "docs/inline-pragma.md", pragmaContent);
+    git(repo, ["add", "docs/scoped.md", "docs/inline-pragma.md"]);
 
     const res = runScan(repo, ["--staged", "--json"]);
     expect(res.status).toBe(1);
     const parsed = JSON.parse(res.stdout) as {
-      findings: Array<{ lineNo: number; ruleId: string; fp: string }>;
+      findings: Array<{ rel: string; lineNo: number; ruleId: string; fp: string }>;
     };
-    expect(parsed.findings.map((f) => [f.lineNo, f.ruleId])).toEqual([
-      [2, "linux-home-path"],
-      [4, "arc-division-id"],
+    expect(parsed.findings.map((f) => [f.rel, f.lineNo, f.ruleId])).toEqual([
+      ["docs/inline-pragma.md", 2, "stale-engram-path"],
+      ["docs/scoped.md", 2, "linux-home-path"],
+      ["docs/scoped.md", 3, "arc-division-id"],
     ]);
 
-    // Adding the two exact fingerprints with reasons clears them cleanly.
+    // Adding the exact fingerprints with reasons clears them cleanly.
     for (const f of parsed.findings) {
       cfg.allowlist.fingerprints.push({
         fingerprint: f.fp,
@@ -362,6 +371,83 @@ describe("identity-scan allowlist reasons, scoping, and inline pragmas", () => {
       git(repo, ["reset", "-q", "--hard", base]);
       writeRel(repo, tc.rel, tc.line);
       git(repo, ["add", tc.rel]);
+      const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+      expect(res.status, `${tc.name}: ${res.out}`).toBe(1);
+      const parsed = JSON.parse(res.stdout) as { findings: Array<{ ruleId: string }> };
+      expect(parsed.findings.map((f) => f.ruleId), tc.name).toEqual(["stale-engram-path"]);
+    }
+  });
+
+  it("flags concrete Engram paths split across 4096-char and second window edges", () => {
+    const firstEdge = `${"a".repeat(4096 - 15)}${"engram/"}concepts/arc-runner-traps.md`;
+    const secondEdge = `${"b".repeat(7936 - 15)}${"engram/"}concepts/arc-runner-traps.md`;
+    writeRel(repo, "docs/window-edge.md", `${firstEdge}\n${secondEdge}\n`);
+    git(repo, ["add", "docs/window-edge.md"]);
+
+    const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+    expect(res.status, res.out).toBe(1);
+    const parsed = JSON.parse(res.stdout) as {
+      findings: Array<{ lineNo: number; ruleId: string }>;
+    };
+    expect(parsed.findings.map((f) => [f.lineNo, f.ruleId])).toEqual([
+      [1, "stale-engram-path"],
+      [2, "stale-engram-path"],
+    ]);
+  });
+
+  it("refuses identity-scan-ok pragmas on private-category public rules", () => {
+    const lines = [
+      `path = ${"/home/"}jdoe/x // identity-scan-ok: attempting machine-path bypass`,
+      `const div = "${"arc-"}a1b2c3d4e5f6"; // identity-scan-ok: attempting division-id bypass`,
+      `cd ${"~/git/"}internal-repo // identity-scan-ok: attempting checkout-path bypass`,
+      `const ws = "${"websites-workspace-"}12ab34cd"; // identity-scan-ok: attempting workspace-id bypass`,
+      "",
+    ].join("\n");
+    writeRel(repo, "docs/no-pragma-bypass.md", lines);
+    git(repo, ["add", "docs/no-pragma-bypass.md"]);
+
+    const res = runScan(repo, ["--staged", "--public-only", "--json"]);
+    expect(res.status, res.out).toBe(1);
+    const parsed = JSON.parse(res.stdout) as {
+      findings: Array<{ lineNo: number; ruleId: string }>;
+    };
+    expect(parsed.findings.map((f) => [f.lineNo, f.ruleId])).toEqual([
+      [1, "linux-home-path"],
+      [2, "arc-division-id"],
+      [3, "operator-git-checkout-path"],
+      [4, "internal-workspace-id"],
+    ]);
+  });
+
+  it("allows only known angle-bracket Engram placeholders and flags arbitrary words", () => {
+    const allowedPlaceholders = [
+      "Placeholders: `engram/concepts/<topic>.md`, `engram/concepts/<area>/<topic>.md`, `engram/concepts/<path>`, `engram/inbox/<YYYY-MM-DD>-<slug>.md`.",
+      "",
+    ].join("\n");
+    writeRel(repo, "docs/placeholders-ok.md", allowedPlaceholders);
+    git(repo, ["add", "docs/placeholders-ok.md"]);
+    const okRes = runScan(repo, ["--staged", "--public-only"]);
+    expect(okRes.status, okRes.out).toBe(0);
+
+    const base = git(repo, ["rev-parse", "HEAD"]);
+    const disallowedCases: Array<{ name: string; line: string }> = [
+      {
+        name: "arbitrary concept placeholder word",
+        line: `see ${"engram/"}concepts/<arc-runner-traps>.md\n`,
+      },
+      {
+        name: "arbitrary nested concept placeholder word",
+        line: `see ${"engram/"}concepts/<area>/<arc-runner-traps>.md\n`,
+      },
+      {
+        name: "arbitrary inbox placeholder word",
+        line: `see ${"engram/"}inbox/<YYYY-MM-DD>-<arc-runner-traps>.md\n`,
+      },
+    ];
+    for (const tc of disallowedCases) {
+      git(repo, ["reset", "-q", "--hard", base]);
+      writeRel(repo, "docs/placeholders-bad.md", tc.line);
+      git(repo, ["add", "docs/placeholders-bad.md"]);
       const res = runScan(repo, ["--staged", "--public-only", "--json"]);
       expect(res.status, `${tc.name}: ${res.out}`).toBe(1);
       const parsed = JSON.parse(res.stdout) as { findings: Array<{ ruleId: string }> };
