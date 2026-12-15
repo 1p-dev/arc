@@ -1191,7 +1191,7 @@ function collectExecRuntimeFindings(cfg: PlayerOneConfig): SecurityAuditFinding[
         `Detected risky safeBinTrustedDirs entries:\n${riskyTrustedDirHits.slice(0, 10).join("\n")}` +
         (riskyTrustedDirHits.length > 10 ? `\n- +${riskyTrustedDirHits.length - 10} more entries.` : ""),
       remediation:
-        "Prefer root-owned immutable bins, keep default trust dirs (/bin, /usr/bin), and avoid trusting temporary/home/package-manager paths unless tightly controlled.",
+        "Prefer root-owned immutable bins, keep default trust dirs (/bin, /usr/bin), and avoid trusting temporary, home, or package-manager paths unless tightly controlled.",
     });
   }
 

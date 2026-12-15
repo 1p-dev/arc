@@ -124,7 +124,7 @@ export const ANTIGRAVITY_HARNESS = {
     binary: "agy",
     binaryPaths: [],
     // Google's installer puts it here, which Sidekick's PATH need not hold: Arc finds it and launches it by full path.
-    // On Windows it is a bare `.exe` that is not on PATH either (host.example.com, 27 Nov 2026).
+    // On Windows it is a bare `.exe` that is not on PATH either (Windows host, 27 Nov 2026).
     computerPaths: { posix: [".local/bin/agy"], windows: ["%LOCALAPPDATA%\\agy\\bin\\agy.exe"] },
     version: "1.5.18",
     downloads: {
@@ -160,7 +160,7 @@ export const ANTIGRAVITY_HARNESS = {
   },
   acp: {
     command: "agy acp --disable-telemetry",
-    // Its Windows build is a bare `.exe`, started with the same arguments, no shell (host.example.com, 27 Nov 2026).
+    // Its Windows build is a bare `.exe`, started with the same arguments, no shell (Windows host, 27 Nov 2026).
     windows: { command: "agy.exe", args: ["acp", "--disable-telemetry"] },
     process: "per-session",
     // agy acp advertises no `_meta.steering`, yet accepts a second `session/prompt` mid-turn: prompt 1 settles early

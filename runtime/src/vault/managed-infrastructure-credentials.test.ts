@@ -435,7 +435,7 @@ describe("managed infrastructure credentials", () => {
     const result = await syncManagedGroqCredential(
       {
         env: {
-          PLAYER_ONE_VOICE_BASE_URL: "https://dev.example.com/groq",
+          PLAYER_ONE_VOICE_BASE_URL: "https://models.1p.dev/groq",
           [MANAGED_GROQ_ENV_NAME]: "gsk_ignored_when_proxy_is_set", // secret-scan-ok: unit-test dummy
         },
       },

@@ -83,7 +83,7 @@ export function applyToolPolicyPipeline(params: {
   /**
    * True for a caller that is never the owner, so every owner-only name in an allowlist is absent by design and the
    * line saying so would repeat on every call: a coding harness's session MCP (`gateway/agent-tool-door.ts`), which
-   * builds its tools at every request (host.example.com, 21 Nov 2026: two such lines per harness turn). The other verdicts
+   * builds its tools at every request (live check, 21 Nov 2026: two such lines per harness turn). The other verdicts
    * are still said.
    */
   ownerOnlyExpected?: boolean;

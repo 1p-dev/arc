@@ -1511,7 +1511,7 @@ export function normalizeLegacyConfigEnv<T>(env: T): T {
 
 /**
  * The config-home directory names an older build used, either of which was
- * the real directory on a given host (mai's was `.easy`, host.example.com's `.openclaw`).
+ * the real directory on a given host (some legacy hosts used `.easy`, others `.openclaw`).
  * A flow trigger registered after the 2026-09-02 resolver flip hashed its
  * FLOW.md's real path, so its stored id may be a digest under either name;
  * `flowdown/store/trigger-registry.ts` adopts a row stored under each onto the

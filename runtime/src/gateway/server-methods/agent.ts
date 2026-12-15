@@ -147,6 +147,12 @@ import {
 } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { chatHandlers } from "./chat.js";
+import {
+  duplicateMessageIdErrorShape,
+  findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds,
+  resolveIdempotencyTranscriptPath,
+} from "./client-message-idempotency.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -1242,6 +1248,31 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
     }
 
+    const isSessionInputDispatch = resolveAllowRemoteAuthorFromClient(client);
+    if (requestedSessionKey && !isSessionInputDispatch) {
+      const loadedPreflight = loadSessionEntry(requestedSessionKey);
+      const subagentRefusal = harnessSubagentSendRefusal(loadedPreflight.entry);
+      if (subagentRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, subagentRefusal));
+        return;
+      }
+      const duplicate = await findDuplicateClientMessageId({
+        sessionKey: loadedPreflight.canonicalKey,
+        aliasSessionKeys: [requestedSessionKey],
+        candidateIds: [idem, clientMessageId],
+        transcriptPath: resolveIdempotencyTranscriptPath({
+          sessionId: loadedPreflight.entry?.sessionId,
+          storePath: loadedPreflight.storePath,
+          sessionFile: loadedPreflight.entry?.sessionFile,
+          agentId: runtimeAgentId,
+        }),
+      });
+      if (duplicate) {
+        respond(false, undefined, duplicateMessageIdErrorShape());
+        return;
+      }
+    }
+
     // Webchat recordings arrive as base64 RPC attachments. Route them through
     // the same provider-aware media-understanding service used by channels and
     // extensions, then let the ordinary attachment parser handle images.
@@ -1996,6 +2027,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         payload: accepted,
       },
     });
+    if (resolvedSessionKey && !isSessionInputDispatch) {
+      recordAcceptedClientMessageIds({
+        sessionKey: resolvedSessionKey,
+        candidateIds: [idem, clientMessageId],
+      });
+    }
     respond(true, accepted, undefined, { runId });
 
     // Nested-lane requests are internal A2A/agent-step deliveries (sessions_send,

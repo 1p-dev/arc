@@ -2568,6 +2568,7 @@
   position: fixed;
   inset: 0;
   z-index: 70;
+  overflow: hidden;
   color: var(--uc-scrim-fg);
 }
 .ui-card .uc-lightbox-bar {
@@ -2580,29 +2581,38 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: calc(var(--safe-top) + 14px) 18px 0;
+  padding: calc(var(--safe-top) + 12px) 20px 0 16px;
+  pointer-events: none;
 }
 .ui-card .uc-lightbox-count {
   font-size: 13px;
   font-weight: 600;
-  color: var(--uc-scrim-fg-muted);
+  color: var(--uc-scrim-fg);
+  pointer-events: auto;
+}
+.ui-card .uc-lightbox-count:not(:empty) {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--uc-scrim-pill);
+  box-shadow: inset 0 0 0 1px var(--uc-scrim-fill);
 }
 .ui-card .uc-lightbox-tools {
   display: flex;
   gap: 8px;
+  pointer-events: auto;
 }
 .ui-card.uc-lightbox .uc-btn {
-  background: var(--uc-scrim-fill);
+  background: var(--uc-scrim-pill);
   color: var(--uc-scrim-fg);
-  box-shadow: none;
+  box-shadow: inset 0 0 0 1px var(--uc-scrim-fill);
 }
 .ui-card.uc-lightbox .uc-btn:hover:not(:disabled, [aria-disabled="true"]) {
-  background: var(--uc-scrim-fill-hover);
+  background: var(--uc-scrim-pill-hover);
 }
 .ui-card.uc-lightbox .uc-btn:is(:disabled, [aria-disabled="true"]) {
   cursor: default;
   color: var(--uc-scrim-fg-muted);
-  background: var(--uc-scrim-fill);
+  background: var(--uc-scrim-pill);
 }
 /* The scrim and the chrome follow the picture's move in and out (Lightbox.tsx sets --uc-lightbox-in while it moves,
    from 0 over the thumbnail to 1 fitted); at rest the property is gone and they are fully in */
@@ -2613,8 +2623,14 @@
   position: absolute;
   z-index: 1;
   overflow: hidden;
-  border-radius: var(--uc-radius-sm);
+  border-radius: 0;
   touch-action: none;
+}
+/* When zoomed in during fit mode, let the picture expand across the full modal viewport instead of clipping to its
+   initial fitted rectangle. */
+.ui-card.uc-lightbox[data-layout="fit"][data-zoom="in"] .uc-lightbox-figure,
+.ui-card.uc-lightbox[data-layout="fit"][data-zoom="in"] .uc-lightbox-zoom {
+  overflow: visible !important;
 }
 .ui-card .uc-lightbox-zoom,
 .ui-card .uc-lightbox-zoom-content {
@@ -2627,6 +2643,34 @@
   height: 100%;
   object-fit: contain;
   user-select: none;
+}
+/* Very tall pictures (mockups, long pages) fill the entire viewer edge-to-edge and scroll vertically with the
+   toolbar and caption floating cleanly over the picture. */
+.ui-card .uc-lightbox-scroll {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--uc-scrim-pill) transparent;
+}
+.ui-card.uc-lightbox[data-zoom="in"] .uc-lightbox-scroll {
+  overflow-x: auto;
+}
+.ui-card .uc-lightbox-scroll .uc-lightbox-figure {
+  position: relative;
+  left: auto;
+  top: auto;
+  margin: 0 auto;
+  border-radius: 0;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.ui-card .uc-lightbox-scroll .uc-lightbox-img {
+  width: 100%;
+  height: auto;
 }
 .ui-card .uc-lightbox-prev,
 .ui-card .uc-lightbox-next {
@@ -2643,15 +2687,21 @@
 }
 .ui-card .uc-lightbox-caption {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: calc(var(--safe-bottom) + 22px);
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 14px);
+  transform: translateX(-50%);
   z-index: 2;
   margin: 0;
+  max-width: min(calc(100% - 32px), 480px);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--uc-scrim-pill);
+  box-shadow: inset 0 0 0 1px var(--uc-scrim-fill);
   text-align: center;
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--uc-scrim-fg);
+  pointer-events: none;
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;

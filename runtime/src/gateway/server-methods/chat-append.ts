@@ -41,7 +41,10 @@ import {
 } from "../../sessions/chat-attachment-manifest.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
-import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
+import {
+  findClientMessageInTranscriptTail,
+  findIdempotentEntryInTranscriptTail,
+} from "../../sessions/transcript-idempotency.js";
 import { evaluateTranscriptMessageVisibility } from "../../sessions/unread-visible-text-runtime.js";
 import {
   recordOperatorParticipation,
@@ -50,6 +53,7 @@ import {
 import { isChatUiClient } from "../../utils/message-channel.js";
 import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
+import { loadSessionEntry } from "../session-utils.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
   formatInlineUserTurnRejection,
@@ -62,6 +66,11 @@ import {
 import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 import { withdrawChatSendMessage } from "./chat-withdraw.js";
 import { resolveChatAbortRequester } from "./chat.js";
+import {
+  duplicateMessageIdErrorShape,
+  findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds,
+} from "./client-message-idempotency.js";
 import type { GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -240,6 +249,12 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       const inlineUserTurnRejection = inlineUserText ? getInlineUserTurnRejection(inlineUserText) : undefined;
       const { agentId, sessionId, filePath, created, playerOneSessionVersion } =
         await ensureAppendableSession(sessionKey);
+      let canonicalSessionKey = sessionKey;
+      try {
+        canonicalSessionKey = loadSessionEntry(sessionKey).canonicalKey || sessionKey;
+      } catch {
+        // Synthetic unit tests may mock session files without a session-store entry.
+      }
       if (inlineUserTurnRejection) {
         const warning = await appendSystemEntryInSessionLane({
           sessionKey,
@@ -268,7 +283,9 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       // no second session-index bump. The startTurn path is not this path; its
       // duplicates are already caught by the durable queue's receipt.
       if (!startTurn && idempotencyKey) {
-        const alreadyAppended = await findIdempotentEntryInTranscriptTail(filePath, idempotencyKey);
+        const alreadyAppended =
+          (await findIdempotentEntryInTranscriptTail(filePath, idempotencyKey)) ??
+          (await findClientMessageInTranscriptTail(filePath, idempotencyKey));
         if (alreadyAppended) {
           respond(true, {
             ok: true,
@@ -276,6 +293,19 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             sessionId,
             createdSession: created,
           });
+          return;
+        }
+      }
+      if (startTurn && idempotencyKey) {
+        const duplicate = await findDuplicateClientMessageId({
+          sessionKey: canonicalSessionKey,
+          aliasSessionKeys: [sessionKey],
+          candidateIds: [idempotencyKey],
+          transcriptPath: filePath,
+          allowDroppedReceipt: true,
+        });
+        if (duplicate) {
+          respond(false, undefined, duplicateMessageIdErrorShape());
           return;
         }
       }
@@ -385,6 +415,10 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
           // always reserved.
           steerMode: hostedOwner ? "interrupt" : "defer",
         });
+        if (receipt.status === "processed" || receipt.status === "duplicate") {
+          respond(false, undefined, duplicateMessageIdErrorShape());
+          return;
+        }
         if (shouldRecordHostedChatAppendParticipation({ hostedOwner, client })) {
           void recordOperatorParticipation({ sessionKey, agentId, client }).catch((error: unknown) => {
             context.logGateway.warn(
@@ -413,6 +447,12 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         idempotencyKey,
       });
       const messageId = appendTranscriptMessage(filePath, appendedMessage as TranscriptAppendableMessage);
+      if (role === "user" && idempotencyKey) {
+        recordAcceptedClientMessageIds({
+          sessionKey: canonicalSessionKey,
+          candidateIds: [idempotencyKey],
+        });
+      }
 
       sessionIndexOnStart({
         sessionKey,

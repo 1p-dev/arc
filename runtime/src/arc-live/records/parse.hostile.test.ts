@@ -8,8 +8,67 @@ import {
   plainText,
   RECORD_PATTERNS_FOR_TEST,
 } from "./parse.js";
-import { timed } from "./records.test-helpers.js";
 import { DIVISION_NAME } from "./walk.js";
+
+/** Thread CPU time (user + system, microseconds) spent by `run`; immune to OS descheduling under load. */
+function threadCpuUs(run: () => unknown): number {
+  const before = process.threadCpuUsage();
+  run();
+  const after = process.threadCpuUsage();
+  return after.user - before.user + (after.system - before.system);
+}
+
+/** Thread CPU time (milliseconds) spent by `run`. */
+function threadCpuMs(run: () => unknown): number {
+  return threadCpuUs(run) / 1_000;
+}
+
+/** Warm up once, then return the median thread CPU time (ms) across `rounds` samples. */
+function medianThreadCpuMs(run: () => unknown, rounds = 5): number {
+  run();
+  const samples: number[] = [];
+  for (let i = 0; i < rounds; i += 1) {
+    samples.push(threadCpuMs(run));
+  }
+  samples.sort((a, b) => a - b);
+  return samples[Math.floor(samples.length / 2)];
+}
+
+/**
+ * Equal-total-work thread-CPU scaling ratio between `small` and `large`:
+ * runs `scaleFactor` calls of `small` against 1 call of `large` across
+ * alternating-order rounds so GC and cache drift cannot favor one side.
+ * Linear code scores ~1.0x; quadratic code scores ~`scaleFactor`x.
+ */
+function medianLinearScaleRatio(small: () => unknown, large: () => unknown, scaleFactor: number, rounds = 5): number {
+  const runSmall = () =>
+    threadCpuUs(() => {
+      for (let i = 0; i < scaleFactor; i += 1) {
+        small();
+      }
+    });
+  const runLarge = () => threadCpuUs(large);
+
+  // Warm up JIT on both sizes before sampling.
+  runSmall();
+  runLarge();
+
+  const ratios: number[] = [];
+  for (let round = 0; round < rounds; round += 1) {
+    let smallUs: number;
+    let largeUs: number;
+    if (round % 2 === 0) {
+      smallUs = runSmall();
+      largeUs = runLarge();
+    } else {
+      largeUs = runLarge();
+      smallUs = runSmall();
+    }
+    ratios.push(largeUs / Math.max(smallUs, 1));
+  }
+  ratios.sort((a, b) => a - b);
+  return ratios[Math.floor(ratios.length / 2)];
+}
 
 /**
  * A record file is written by whoever can write the workspace, so the parse
@@ -18,7 +77,7 @@ import { DIVISION_NAME } from "./walk.js";
  * reorder text.
  */
 
-const DIVISION = "arc-000000000000";
+const DIVISION = "arc-runtime-000000000000";
 
 function task(text: string, name = "T-aaaaaaaaaaaa-hostile.md"): ParsedRecord | null {
   return parseRecord({ kind: "task", division: DIVISION, file: `${DIVISION}/tasks/${name}`, name, text });
@@ -41,28 +100,38 @@ function strings(item: ParsedRecord): string[] {
 
 describe("parseRecord does a bounded amount of work on a hostile line", () => {
   const BRACKETS = "[".repeat(120_000);
+  // Generous thread-CPU cap (real cost is <1 ms CPU): catches catastrophic
+  // backtracking or un-capped scanning without flaking on host CPU preemption.
+  const HOSTILE_LINE_CPU_CAP_MS = 100;
+
   it.each([
     ["title", `# ${BRACKETS}\n`],
     ["owner", `# T\n\n**Owner:** ${BRACKETS}\n`],
     ["first paragraph", `# T\n\n${BRACKETS}\n`],
     ["paragraph under the first heading", `# T\n\n## What\n\n${BRACKETS}\n`],
-  ])("a line of 120,000 opening brackets in the %s is read in under 100 ms", async (_where, text) => {
-    const { value, ms } = await timed(() => task(text));
+  ])("a line of 120,000 opening brackets in the %s is read in bounded thread CPU", (_where, text) => {
+    const value = task(text);
     expect(value).not.toBeNull();
-    expect(ms).toBeLessThan(100);
-  });
-
-  it("many long lines in one paragraph are read in under 100 ms", async () => {
-    const lines = Array.from({ length: 120 }, () => "[".repeat(2_000)).join("\n");
-    const { value, ms } = await timed(() => task(`# T\n\n${lines}\n`));
+    expect(value?.title.length).toBeLessThanOrEqual(301);
+    expect(value?.owner?.length ?? 0).toBeLessThanOrEqual(301);
     expect(value?.summary.length).toBeLessThanOrEqual(201);
-    expect(ms).toBeLessThan(100);
+    expect(medianThreadCpuMs(() => task(text))).toBeLessThan(HOSTILE_LINE_CPU_CAP_MS);
   });
 
-  it("a link with a huge text or target is not unwrapped, and costs the same", async () => {
-    const { value, ms } = await timed(() => task(`# T\n\n[${"a".repeat(1_500)}](${"b".repeat(1_500)})\n`));
+  it("many long lines in one paragraph are read in bounded thread CPU", () => {
+    const lines = Array.from({ length: 120 }, () => "[".repeat(2_000)).join("\n");
+    const doc = `# T\n\n${lines}\n`;
+    const value = task(doc);
+    expect(value?.summary.length).toBeLessThanOrEqual(201);
+    expect(medianThreadCpuMs(() => task(doc))).toBeLessThan(HOSTILE_LINE_CPU_CAP_MS);
+  });
+
+  it("a link with a huge text or target is not unwrapped, and costs bounded thread CPU", () => {
+    const doc = `# T\n\n[${"a".repeat(1_500)}](${"b".repeat(1_500)})\n`;
+    const value = task(doc);
     expect(value).not.toBeNull();
-    expect(ms).toBeLessThan(100);
+    expect(value?.summary.startsWith("[aaa")).toBe(true);
+    expect(medianThreadCpuMs(() => task(doc))).toBeLessThan(HOSTILE_LINE_CPU_CAP_MS);
   });
 });
 
@@ -123,7 +192,7 @@ describe("a date is a day on the calendar", () => {
 describe("what the task template gives", () => {
   const TEMPLATE = `# Read an arc's filed tasks
 
-**Owner:** arc-000000000000 manager
+**Owner:** arc-runtime-000000000000 manager
 **Status:** In progress (since Monday)
 **Raised:** 2026-11-23, by Frank.
 **Part of:** [T-6a4f7e1c4a04](T-6a4f7e1c4a04-organization-view.md)
@@ -187,16 +256,16 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
   const P = RECORD_PATTERNS_FOR_TEST;
   const N = P.LINE_CHARS;
   /**
-   * Runs `run` 20 times and answers the milliseconds taken. The 200 ms budgets are loose so a loaded runner passes
-   * them; a pattern gone quadratic on a capped line costs seconds, which they still catch.
+   * Warmed-up median thread CPU time (ms) for 20 runs of `run`. Thread CPU
+   * ignores OS descheduling on a busy build box; a pattern gone quadratic on a
+   * capped line burns seconds of CPU, well past the 200 ms budget.
    */
-  const twentyRuns = (run: () => unknown): number => {
-    const start = performance.now();
-    for (let i = 0; i < 20; i += 1) {
-      run();
-    }
-    return performance.now() - start;
-  };
+  const medianTwentyRunsCpuMs = (run: () => unknown): number =>
+    medianThreadCpuMs(() => {
+      for (let i = 0; i < 20; i += 1) {
+        run();
+      }
+    });
   const all = (pattern: RegExp, line: string) => () => [...line.matchAll(pattern)];
   const cases: Array<[string, () => unknown]> = [
     [
@@ -219,13 +288,17 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
     ["NOTHING on a line that starts like a nothing word", () => P.NOTHING.exec("n".repeat(N))],
     ["DIVISION_NAME on a 255-byte name that fails at its end", () => DIVISION_NAME.test(`${"a".repeat(254)}!`)],
   ];
-  it.each(cases)("%s: 20 runs in under 200 ms", (_what, run) => {
-    expect(twentyRuns(run)).toBeLessThan(200);
+  it.each(cases)("%s: 20 runs in under 200 ms thread CPU", (_what, run) => {
+    expect(medianTwentyRunsCpuMs(run)).toBeLessThan(200);
   });
 
   // Links are unwrapped by one pass of string handling now (`unwrapLinks`, the delta look of #191), so a text of
-  // brackets costs its length. Timed at plainText's cap, and checked to grow with the length, not its square.
+  // brackets costs its length. Verified via equal-total-work thread-CPU scaling (1 x M vs 8 x M/8, matching the
+  // contact-list-pictures pattern) so linear code scores ~1x and a quadratic regression scores ~8x without any
+  // wall-clock floor that runner-host load breaks.
   const M = P.PLAIN_TEXT_MAX_CHARS;
+  const PLAIN_TEXT_SCALE_FACTOR = 8;
+  const PLAIN_TEXT_MAX_LINEAR_RATIO = 3.5;
   it.each([
     ["a line of brackets", (n: number) => `${"[".repeat(n - 2)}](`],
     ["links whose target never closes", (n: number) => `[a](${"b".repeat(n - 4)}`],
@@ -234,14 +307,30 @@ describe("every pattern the parser runs stays linear on a worst-case capped line
       (n: number) => `![${"a".repeat(299)}](`.repeat(Math.ceil(n / 304)).slice(0, n),
     ],
   ])(
-    "plainText on %s at its cap: 20 runs in under 200 ms, and twice the length costs under four times",
-    (_what, line) => {
-      expect(twentyRuns(() => plainText(line(M)))).toBeLessThan(200);
-      const half = twentyRuns(() => plainText(line(M / 2)));
-      const whole = twentyRuns(() => plainText(line(M)));
-      // The floor is for a loaded runner: on runner-host, with the whole folder's tests beside it, one took 18 ms against
-      // a floor of 5 (5d06abdb, #312). A pass gone quadratic costs seconds at this length, well past it.
-      expect(whole).toBeLessThan(Math.max(4 * half, 50));
+    "plainText on %s at its cap: 20 runs in under 200 ms thread CPU, and scales linearly with length",
+    (what, line) => {
+      const full = line(M);
+      const small = line(M / PLAIN_TEXT_SCALE_FACTOR);
+      expect(medianTwentyRunsCpuMs(() => plainText(full))).toBeLessThan(200);
+      // Batch 40 calls of M vs 320 calls of M/8 (same 160,000 total chars) so each
+      // thread-CPU sample is several milliseconds above microsecond timer noise.
+      const ratio = medianLinearScaleRatio(
+        () => {
+          for (let i = 0; i < 40; i += 1) {
+            plainText(small);
+          }
+        },
+        () => {
+          for (let i = 0; i < 40; i += 1) {
+            plainText(full);
+          }
+        },
+        PLAIN_TEXT_SCALE_FACTOR,
+      );
+      expect(
+        ratio,
+        `plainText(${what}) scale ratio ${ratio.toFixed(2)}x exceeded ${PLAIN_TEXT_MAX_LINEAR_RATIO}x (${M / PLAIN_TEXT_SCALE_FACTOR} vs ${M})`,
+      ).toBeLessThan(PLAIN_TEXT_MAX_LINEAR_RATIO);
     },
   );
 
@@ -282,22 +371,38 @@ describe("the pattern work of a file, and of a whole parse at the cap, is bounde
       text: file,
     });
 
-  // The budgets are loose on purpose, so a loaded runner does not fail them (5d06abdb's second nit): the cost they
-  // guard against was ~350 ms a file and ~89 s a parse, and this code takes about 0.5 ms and 135 ms.
-  it("parses one 256 KiB file of bracket-filled fields in under 100 ms, reading at most HEADER_FIELDS_MAX fields", () => {
-    parse();
-    const start = performance.now();
+  // Deterministic cap check + thread-CPU budgets (immune to OS descheduling on
+  // loaded runners): the un-capped defect cost ~350 ms a file and ~89 s for 256
+  // files; capped parsing takes ~0.5 ms and ~135 ms of thread CPU.
+  it("stops reading header fields past HEADER_FIELDS_MAX, and parses one 256 KiB hostile file in under 100 ms thread CPU", () => {
+    const withinCap = [
+      "# Within cap",
+      "",
+      ...Array.from({ length: HEADER_FIELDS_MAX - 1 }, (_, i) => `**Field ${i}:** value`),
+      "**Owner:** StillRead",
+    ].join("\n");
+    const pastCap = [
+      "# Past cap",
+      "",
+      ...Array.from({ length: HEADER_FIELDS_MAX }, (_, i) => `**Field ${i}:** value`),
+      "**Owner:** IgnoredPastCap",
+    ].join("\n");
+    expect(task(withinCap)?.owner).toBe("StillRead");
+    expect(task(pastCap)?.owner).toBeNull();
+
     const item = parse();
-    expect(performance.now() - start).toBeLessThan(100);
     expect(item?.title).toBe("A hostile record");
+    expect(medianThreadCpuMs(parse)).toBeLessThan(100);
   });
 
-  it("parses 256 such files, the 64 MiB a parse may read, in under 6 s", () => {
-    const start = performance.now();
-    for (let i = 0; i < 256; i += 1) {
-      parse();
-    }
-    expect(performance.now() - start).toBeLessThan(6_000);
+  it("parses 256 such files, the 64 MiB a parse may read, in under 6 s thread CPU", () => {
+    parse();
+    const cpuMs = threadCpuMs(() => {
+      for (let i = 0; i < 256; i += 1) {
+        parse();
+      }
+    });
+    expect(cpuMs).toBeLessThan(6_000);
   });
 
   it("still reads a real header's fields, all of them", () => {

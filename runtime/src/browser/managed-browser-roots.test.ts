@@ -48,7 +48,7 @@ function k8sLayout(): Layout {
   };
 }
 
-/** mai and host.example.com: no state-dir override, so both roots are `~/.1p`. */
+/** mai and server1: no state-dir override, so both roots are `~/.1p`. */
 function bareMetalLayout(): Layout {
   return { home: path.join(fixtureRoot, "home", "operator"), stateDir: undefined };
 }

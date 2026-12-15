@@ -184,3 +184,33 @@ export function canonicalLoginHarnessOf(provider: string): CanonicalLoginHarness
 export function harnessDisplayName(value: string): string {
   return harnessDefinitionOf(value)?.displayName ?? value;
 }
+
+/** Whether a session of this harness needs an adapter process of its own (`per-session` or no `sessionEnv`). */
+export function harnessUsesOwnProcess(definition: Pick<HarnessDefinition, "acp">): boolean {
+  return definition.acp.process === "per-session" || definition.acp.sessionEnv === undefined;
+}
+
+/**
+ * How a harness session receives its Vault key files' paths:
+ * - `"env"`: in `P1_KEY_FILE_<NAME>` environment variables (every harness on this installation, and a shared-adapter
+ *   harness such as Claude Code on a paired computer, which takes per-session env in `session/new`).
+ * - `"prompt"`: in the prompt header (`Arc: your key files on this computer: ...`) because an own-process harness on a
+ *   paired computer starts its Sidekick stream before `process.stream.key.put` writes its key files, so its process
+ *   environment never holds `P1_KEY_FILE_<NAME>`.
+ */
+export type HarnessKeyFileDelivery = "env" | "prompt";
+
+/** How a harness session receives its Vault key files' paths on this installation or on a paired computer. */
+export function harnessKeyFileDelivery(params: {
+  harness: string | Pick<HarnessDefinition, "acp"> | undefined;
+  onComputer: boolean;
+}): HarnessKeyFileDelivery {
+  if (!params.onComputer) {
+    return "env";
+  }
+  const definition = typeof params.harness === "string" ? harnessDefinitionOf(params.harness) : params.harness;
+  if (!definition) {
+    return "env";
+  }
+  return harnessUsesOwnProcess(definition) ? "prompt" : "env";
+}

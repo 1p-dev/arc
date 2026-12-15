@@ -55,7 +55,7 @@ export function zodShapeOf(schema: unknown): z.ZodRawShape {
   }
   const json: unknown = JSON.parse(rawJson);
   // A tool that takes no arguments may say so with an empty schema (`workspace_list`'s `parameters: {}`), which zod
-  // reads as any value: it is an object with none (host.example.com, 21 Nov 2026, where the session MCP skipped the tool).
+  // reads as any value: it is an object with none (live check, 21 Nov 2026, where the session MCP skipped the tool).
   let shape: z.ZodRawShape;
   if (saysNothing(json)) {
     shape = {};
@@ -85,7 +85,7 @@ type AgentToolAnswer = { content?: Array<{ type: string; text?: string }>; detai
  * that returns its payload as a plain object, with no `content[]`, is read as
  * an agent's run reads it (`normalizeToolExecutionResult`): its payload's text,
  * with the payload as its details. Read raw, it answered a harness nothing
- * (`memory_system_list` on host.example.com, 22 Nov 2026, called directly and through
+ * (`memory_system_list` in a live check, 22 Nov 2026, called directly and through
  * `tools_call` alike).
  */
 export async function answerOf(run: () => Promise<unknown>, toolName = "tool"): Promise<McpToolResult> {

@@ -16,7 +16,11 @@
  */
 
 import { harnessFolderReachSettings, harnessReachModeApplies } from "../../agents/harness-permissions/index.js";
-import type { HarnessDefinition, HarnessSettingDelivery } from "../../canon/harnesses/index.js";
+import {
+  harnessUsesOwnProcess,
+  type HarnessDefinition,
+  type HarnessSettingDelivery,
+} from "../../canon/harnesses/index.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
 
 /** An MCP server in ACP's shape (`McpServerStdio`), as `session/new` takes it. */
@@ -82,7 +86,7 @@ function takesMcpServer(definition: HarnessDefinition, server: AcpRuntimeMcpServ
 
 /** Whether a session of this harness needs an adapter process of its own. */
 export function harnessNeedsOwnProcess(definition: HarnessDefinition): boolean {
-  return definition.acp.process === "per-session" || definition.acp.sessionEnv === undefined;
+  return harnessUsesOwnProcess(definition);
 }
 
 /** Sets a dotted path (`claudeCode.options.env`) in a plain object, making the objects on the way. */

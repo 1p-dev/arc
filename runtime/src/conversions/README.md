@@ -6,7 +6,7 @@ Code that converts an installation made by an older product into one Player One 
 
 Lets a Player One instance boot from a restored export of an old Easy instance (operator decisions, 2026-10-16). Data contents are not converted: memories, notes, transcripts and rows stay as they are. The job is to make the restored files land where Player One looks, with a link for the old location.
 
-**Where it runs.** `ops/deploy/docker-setup.mjs` (the container pre-flight, run as `node` by `ops/deploy/start.sh` after the root ownership sweep) calls `runEasyInstanceConversionAtBoot()` as the first thing in `main()`, before any config is seeded or read and before the gateway starts. Bare metal (mai, host.example.com) never runs the pre-flight, and the gate refuses a tree whose state dir is its config home anyway.
+**Where it runs.** `ops/deploy/docker-setup.mjs` (the container pre-flight, run as `node` by `ops/deploy/start.sh` after the root ownership sweep) calls `runEasyInstanceConversionAtBoot()` as the first thing in `main()`, before any config is seeded or read and before the gateway starts. Bare-metal hosts never runs the pre-flight, and the gate refuses a tree whose state dir is its config home anyway.
 
 **The gate** (`easy-instance/detect.ts`). With no marker, the tree is converted when any of these holds:
 

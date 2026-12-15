@@ -96,17 +96,21 @@ export function describeA2aOpenBusinessLimits(caps: A2aOpenCaps): A2aOpenProtect
  *
  * IT NAMES WHAT IS ENFORCED AND NOTHING ELSE. It used to list six guards, from
  * the numbers on the row, while nothing read five of them: a sentence an
- * operator would have relied on and that no code stood behind. The guard that
- * exists is per client address (`flood-guard.ts`), in three halves, and all
- * three are here. When another is built it joins this sentence in the same
- * commit.
+ * operator would have relied on and that no code stood behind. Every guard
+ * named here is enforced by `flood-guard.ts` and `request-handler.ts`. When
+ * another is built it joins this sentence in the same commit.
  */
 export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
+  const streamSeconds = Math.ceil(caps.streamDeadlineMs / 1000);
   return (
     `Flood protection is always on and is not affected by any of that: ` +
     `from one network address, ${A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS} messages a minute, ` +
     `${caps.newConversationsPerHourPerAddress} new conversations an hour ` +
-    `and ${caps.concurrentStreamsPerAddress} replies open at once.`
+    `and ${caps.concurrentStreamsPerAddress} replies open at once; ` +
+    `across the link, ${caps.turnsPerMinute} messages a minute, ` +
+    `${caps.newConversationsPerMinute} new conversations a minute, ` +
+    `${caps.concurrentStreams} replies open at once ` +
+    `and streams up to ${streamSeconds} seconds.`
   );
 }
 

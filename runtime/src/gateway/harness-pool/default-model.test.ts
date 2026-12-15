@@ -5,7 +5,7 @@ import { harnessArcDefaultModel } from "./default-model.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
 
 // The model a harness agent on Arc's account is made with when it is given none and its harness brings none of its own
-// (host.example.com, 21 Nov: an agent with no model, a Claude sign-in in its list and a signed-out one beside it, was started
+// (instance.example.com, 21 Nov: an agent with no model, a Claude sign-in in its list and a signed-out one beside it, was started
 // on its harness's own login). The first its account list can serve, in the list's order, an account out of its pool
 // skipped.
 

@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getAgentRunContext } from "../../infra/agent-events.js";
+import { settleLockResource } from "../../locks/service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { connectionFor } from "../../machines/connect.js";
 import { machineKnownHosts } from "../../machines/known-hosts.js";
@@ -11,6 +12,7 @@ import {
   getMachineView,
   listMachineViews,
   removeMachine,
+  setMachineSeatLimit,
   updateMachine,
   type MachineDeps,
   type MachineFailure,
@@ -24,6 +26,7 @@ import {
   readMachineFilters,
   readMachineName,
   readMachineUpdate,
+  readSeatLimit,
 } from "../../machines/validate.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { isRemotePeerInputProvenance } from "../../sessions/input-provenance.js";
@@ -59,7 +62,7 @@ import { toolRefusalResult } from "./registry/tool-result.js";
 
 export const MACHINES_TOOL_NAME = "machines";
 
-const ACTIONS = ["list", "get", "add", "update", "remove"] as const;
+const ACTIONS = ["list", "get", "add", "update", "set_seat_limit", "remove"] as const;
 
 const log = createSubsystemLogger("agents/machines");
 
@@ -149,6 +152,12 @@ const MachinesInput = Type.Object(
       Type.String({
         maxLength: MACHINE_LIMITS.notesChars * 2,
         description: `add, update: what helps the next agent decide, one paragraph of at most ${MACHINE_LIMITS.notesChars} characters. Replaces the notes; an empty string clears them.`,
+      }),
+    ),
+    limit: Type.Optional(
+      Type.Union([Type.Integer({ minimum: 1, maximum: MACHINE_LIMITS.maxSeatLimit }), Type.Null()], {
+        description:
+          "set_seat_limit (required): optional ceiling on concurrent seats for this machine (1..1000), or null to clear back to unset (None).",
       }),
     ),
     division: Type.Optional(
@@ -401,6 +410,33 @@ export function createMachinesTool(ctx: MachinesToolContext) {
         return jsonResult({
           status: "ok",
           changed: updated.changed,
+          machine: machineForModel(updated.machine, { withKeyRef: true }),
+        });
+      }
+
+      if (action === "set_seat_limit") {
+        const limit = readSeatLimit(params.limit);
+        if (isMachineRefusal(limit)) {
+          throw new ToolInputError(limit.error);
+        }
+        const updated = await setMachineSeatLimit(name, limit, by, deps);
+        if (!updated.ok) {
+          return failureResult(updated);
+        }
+        if (limit === null || (updated.previousLimit !== null && limit > updated.previousLimit)) {
+          await settleLockResource(machineSeatResource(name)).catch(() => 0);
+        }
+        log.info("machine seat limit set", {
+          evt: "machine-seat-limit-set",
+          machine: name,
+          limit: limit === null ? "none" : limit,
+          by,
+          session: sessionKey,
+        });
+        return jsonResult({
+          status: "ok",
+          name,
+          seatLimit: updated.seatLimit,
           machine: machineForModel(updated.machine, { withKeyRef: true }),
         });
       }

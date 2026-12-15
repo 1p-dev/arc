@@ -398,9 +398,9 @@ describe("the Sidekick descriptors", () => {
   // are real arrivals rather than the remount storm site-assist guards against.
   it("folds the reported meta into the standing-line fragment", () => {
     const k = bareKey();
-    attachSurface(k, { surface: "sidekick-desktop", instanceId: "win-1", meta: "host.example.com" });
+    attachSurface(k, { surface: "sidekick-desktop", instanceId: "win-1", meta: "WORKSTATION1" });
     expect(buildSurfaceContext(k, false)).toBe(
-      "[Active surfaces: sidekick-desktop (native chat window on host.example.com)]",
+      "[Active surfaces: sidekick-desktop (native chat window on WORKSTATION1)]",
     );
   });
 
@@ -442,9 +442,9 @@ describe("the environment line", () => {
         appVersion: "1.2.0",
         os: "Windows",
         osVersion: "11",
-        device: "host.example.com",
+        device: "WORKSTATION1",
       }),
-    ).toBe("[Sidekick desktop 1.2.0 on Windows 11, host.example.com]");
+    ).toBe("[Sidekick desktop 1.2.0 on Windows 11, WORKSTATION1]");
   });
 
   it("renders the extension's browser between the app and the OS", () => {
@@ -465,7 +465,7 @@ describe("the environment line", () => {
   });
 
   it("renders a lone device, and nothing at all for an empty object", () => {
-    expect(formatSurfaceEnvLine({ device: "host.example.com" })).toBe("[host.example.com]");
+    expect(formatSurfaceEnvLine({ device: "WORKSTATION1" })).toBe("[WORKSTATION1]");
     expect(formatSurfaceEnvLine({})).toBeUndefined();
   });
 
@@ -531,11 +531,11 @@ describe("the environment line", () => {
     attachSurface(k, {
       surface: "sidekick-desktop",
       instanceId: "win-1",
-      meta: "host.example.com",
+      meta: "WORKSTATION1",
       extraLines: [formatSurfaceEnvLine(env!)!],
     });
     expect(buildSurfaceContext(k, false)).toBe(
-      "[Active surfaces: sidekick-desktop (native chat window on host.example.com)]\n" +
+      "[Active surfaces: sidekick-desktop (native chat window on WORKSTATION1)]\n" +
         "[Sidekick desktop 1.2.0 on Windows 11]",
     );
   });
@@ -573,27 +573,27 @@ describe("the machine line in the attach entry", () => {
   // it -- at the cost of one entry rather than a cache miss per transition.
   const ENV_LINE =
     "[Sidekick desktop 0.2.0-alpha.12 on Windows 10.0.22621, " +
-    "host.example.com (Intel(R) Core(TM) i5-8600 CPU @ 3.10GHz, 32 GB)]";
+    "WORKSTATION1 (Intel(R) Core(TM) i5-8600 CPU @ 3.10GHz, 32 GB)]";
 
   it("carries the window's environment line, after the surface fragment", () => {
     const k = key();
     attachSurface(k, {
       surface: "sidekick-desktop",
       instanceId: "win-1",
-      meta: "host.example.com",
+      meta: "WORKSTATION1",
       extraLines: [ENV_LINE],
     });
     expect(appendSystemEntry.mock.calls[0][0].text).toBe(
-      `Surface attached: sidekick-desktop (native chat window on host.example.com) ${ENV_LINE}.`,
+      `Surface attached: sidekick-desktop (native chat window on WORKSTATION1) ${ENV_LINE}.`,
     );
   });
 
   it("writes the entry exactly as before when the window reported no environment", () => {
     // The control for the case above: the suffix is the only difference.
     const k = key();
-    attachSurface(k, { surface: "sidekick-desktop", instanceId: "win-1", meta: "host.example.com" });
+    attachSurface(k, { surface: "sidekick-desktop", instanceId: "win-1", meta: "WORKSTATION1" });
     expect(appendSystemEntry.mock.calls[0][0].text).toBe(
-      "Surface attached: sidekick-desktop (native chat window on host.example.com).",
+      "Surface attached: sidekick-desktop (native chat window on WORKSTATION1).",
     );
   });
 
@@ -618,7 +618,7 @@ describe("the machine line in the attach entry", () => {
     // The idempotent upsert still governs, so a 60-second heartbeat or a
     // reconnect cannot repeat the machine line into the transcript.
     const k = key();
-    const window = { surface: "sidekick-desktop", instanceId: "win-1", meta: "host.example.com", extraLines: [ENV_LINE] };
+    const window = { surface: "sidekick-desktop", instanceId: "win-1", meta: "WORKSTATION1", extraLines: [ENV_LINE] };
     attachSurface(k, window);
     attachSurface(k, window);
     expect(appendSystemEntry).toHaveBeenCalledTimes(1);
@@ -644,13 +644,13 @@ describe("the machine line in the attach entry", () => {
     attachSurface(k, {
       surface: "sidekick-desktop",
       instanceId: "win-1",
-      meta: "host.example.com",
+      meta: "WORKSTATION1",
       extraLines: [ENV_LINE],
     });
     appendSystemEntry.mockClear();
     detachSurface(k, "sidekick-desktop", "win-1");
     expect(appendSystemEntry.mock.calls[0][0].text).toBe(
-      "Surface detached: sidekick-desktop (native chat window on host.example.com). Its formatting rules no longer apply.",
+      "Surface detached: sidekick-desktop (native chat window on WORKSTATION1). Its formatting rules no longer apply.",
     );
   });
 });
