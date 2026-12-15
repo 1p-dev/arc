@@ -174,7 +174,11 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
       const limit = params.limit || 200;
       return Promise.resolve({ ok: true, payload: { ok: true, items: items.slice(offset, offset + limit), total: items.length, totals, truncated: items.length > offset + limit, divisions, ...(params.kind === "task" ? { sections } : {}) } });
     };
-    window.PlayerOne = Object.freeze({ instanceId: "shots", connect: () => Promise.resolve(gw) });
+    window.PlayerOne = Object.freeze({
+      instanceId: "shots",
+      connect: () => Promise.resolve(gw),
+      context: () => ({ projectId: "proj-1", sessionKey: "agent:main:main", person: { id: "op-1", name: "Alex Morgan" } }),
+    });
   }, { calm, many });
   if (init) await page.addInitScript(init.fn, init.arg);
   await page.goto(`${ORIGIN}/index.html?chat=${encodeURIComponent("agent:main:main")}${query ? `&${query}` : ""}`, { waitUntil: "load" });
@@ -210,6 +214,113 @@ if (process.env.ORG_ONLY === "1") {
     await page.screenshot({ path: path.join(out, file), fullPage: shot.full });
     console.log(JSON.stringify(await tabFacts(page, "organization", file, errorsBefore)));
     await orgDiagram(page, file, shot);
+    await context.close();
+  }
+  await browser.close();
+  console.log(errors.length ? `ERRORS (${errors.length}):\n${errors.join("\n")}` : "no console errors");
+  console.log(sideways.length ? `SIDEWAYS: ${sideways.join(", ")}` : "nothing scrolls sideways");
+  process.exit(errors.length || sideways.length ? 1 : 0);
+}
+
+// `ACTIVITY_FEED_ONLY=1` shoots Live arc's Activity tab at 1280×800 light & dark (collapsed and expanded) plus 390×844,
+// and verifies fixed 24px collapsed line height, zero horizontal overflow, scroll-hold, expand reveal, and "Show everything".
+if (process.env.ACTIVITY_FEED_ONLY === "1") {
+  const initFeed = () => {
+    const { gw, data } = window.__arcLive;
+    const read = gw.request;
+    const day = (back) => {
+      const d = new Date();
+      d.setDate(d.getDate() - back);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+    const filedDecisions = data.filedDecisions || [
+      { id: "D-1215-control-centre", kind: "decision", title: "Live arc is the control centre", status: "decided", owner: "Alex (00:12, through Lead)", division: "ui-0f868447db37", date: day(0), summary: "Inbox and activity live together in Live arc.", file: "ui/decisions/D-1215.md", url: "", replaces: [], replacedBy: [] },
+      { id: "D-1214-voice-guard", kind: "decision", title: "Voice request origin preserved through dispatch", status: "decided", owner: "Ops lead (23:45)", division: "platform-7a3b91c2", date: day(1), summary: "Subagent turns keep their live voice origin.", file: "platform/decisions/D-1214.md", url: "", replaces: [], replacedBy: [] },
+    ];
+    const filedTasks = data.filedTasks || [
+      { id: "restore", kind: "task", title: "Docker live-restore verification", status: "done", owner: "Daedalus", division: "platform-7a3b91c2", date: day(0), summary: "Verify container survival across reloads.", file: "platform/tasks/restore.md", section: "done" },
+    ];
+    gw.request = (method, params) => {
+      if (method === "arc.records.list") return window.__feed(params.kind === "decision" ? filedDecisions : filedTasks, params);
+      return read(method, params);
+    };
+  };
+  for (const theme of ["light", "dark"]) {
+    const errorsBefore = errors.length;
+    const { context, page } = await open({ width: 1280, height: 800, theme, calm: false, query: "tab=activity", init: { fn: initFeed, arg: null } });
+    await sleep(700);
+    const collapsed = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("#panel-activity .act-f-row")];
+      const lineHeights = rows.map((r) => Math.round(r.querySelector(".act-f-line").getBoundingClientRect().height));
+      const badLineHeights = lineHeights.filter((h) => h !== 24);
+      const sw = document.getElementById("act-show-everything");
+      return {
+        rows: rows.length,
+        days: document.querySelectorAll("#panel-activity .act-f-day").length,
+        badLineHeights,
+        switchOff: sw?.getAttribute("aria-checked") === "false",
+        filtersHidden: document.querySelector("#panel-activity .act-filters")?.hidden === true,
+        sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      };
+    });
+    await page.screenshot({ path: path.join(out, `01-activity-feed-${theme}.png`), fullPage: false });
+    if (collapsed.sideways) sideways.push(`01-activity-feed-${theme}.png`);
+    const expanded = await page.evaluate(async () => {
+      const buttons = [...document.querySelectorAll("#panel-activity .act-f-more")].filter((b) => !b.hidden);
+      buttons.slice(0, 4).forEach((b) => b.click());
+      await new Promise((r) => setTimeout(r, 350));
+      const openDetails = [...document.querySelectorAll("#panel-activity .act-f-detail-wrap")].filter((d) => !d.hidden).map((d) => d.textContent);
+      return { expandedCount: openDetails.length, openDetails: openDetails.slice(0, 4), sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+    });
+    await page.screenshot({ path: path.join(out, `02-activity-feed-expanded-${theme}.png`), fullPage: false });
+    if (expanded.sideways) sideways.push(`02-activity-feed-expanded-${theme}.png`);
+
+    // Check scroll-hold & "Show everything" switch on light pass.
+    let extra = {};
+    if (theme === "light") {
+      extra = await page.evaluate(async () => {
+        // Scroll down and emit a new journal entry → must hold behind pill!
+        window.scrollTo(0, 200);
+        const before = document.querySelectorAll("#panel-activity .act-f-row").length;
+        const { data, gw } = window.__arcLive;
+        const now = Date.now();
+        data.entries.unshift({ id: 99901, at: now, who: "Arc lead", sessionKey: "agent:main:arc", rootKey: "agent:main:main", role: "manager", kind: "status", scale: "task", urgency: "notable", status: "active", taskId: "scroll-probe", headline: "Scroll hold check task", note: "Probe.", files: [], divisions: [], runtime: false, currentStatus: null });
+        gw.emit("arc.changed", { what: "journal", rootKey: "agent:main:main", sessionKey: "agent:main:arc", divisionIds: [], entry: {}, ts: now });
+        await new Promise((r) => setTimeout(r, 700));
+        const duringScroll = document.querySelectorAll("#panel-activity .act-f-row").length;
+        const pill = document.querySelector("#panel-activity .held-pill");
+        const pillShown = pill ? !pill.hidden : false;
+        const pillText = pill ? pill.textContent : "";
+        if (pill && !pill.hidden) pill.click();
+        await new Promise((r) => setTimeout(r, 200));
+        const afterPill = document.querySelectorAll("#panel-activity .act-f-row").length;
+        // Toggle Show everything ON then OFF
+        const sw = document.getElementById("act-show-everything");
+        sw.click();
+        await new Promise((r) => setTimeout(r, 500));
+        const logRows = document.querySelectorAll("#panel-activity .act-row").length;
+        const filtersVisible = document.querySelector("#panel-activity .act-filters")?.hidden === false;
+        sw.click();
+        await new Promise((r) => setTimeout(r, 500));
+        return { scrollY: Math.round(window.scrollY), before, duringScroll, pillShown, pillText, afterPill, logRows, filtersVisible };
+      });
+    }
+    const ok = collapsed.rows > 0 && collapsed.badLineHeights.length === 0 && collapsed.switchOff && collapsed.filtersHidden && !collapsed.sideways && !expanded.sideways && expanded.expandedCount > 0 && errors.length === errorsBefore;
+    console.log(JSON.stringify({ check: `activity-feed-1280-${theme}`, collapsed, expanded, extra, errors: errors.length - errorsBefore, ok }));
+    if (!ok) errors.push(`activity feed 1280/${theme} check failed`);
+    await context.close();
+  }
+  // Narrow 390px phone check
+  {
+    const { context, page } = await open({ width: 390, height: 844, theme: "light", calm: false, query: "tab=activity", init: { fn: initFeed, arg: null } });
+    await sleep(600);
+    const narrow = await page.evaluate(() => ({
+      rows: document.querySelectorAll("#panel-activity .act-f-row").length,
+      sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    }));
+    await page.screenshot({ path: path.join(out, "03-activity-feed-390-light.png"), fullPage: false });
+    if (narrow.sideways) sideways.push("03-activity-feed-390-light.png");
+    console.log(JSON.stringify({ check: "activity-feed-390-light", ...narrow, ok: narrow.rows > 0 && !narrow.sideways }));
     await context.close();
   }
   await browser.close();
@@ -397,8 +508,8 @@ for (const theme of ["light", "dark"]) {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     };
     const filed = [
-      { id: "D-3a7c1e5b", kind: "decision", title: "Cards are checked in a real browser before anyone shows them", status: "decided", owner: "Frank (09:30, through the Arc lead)", division: "ui-0f868447db37", date: day(0), summary: "A screenshot goes with every UI change.", file: "ui/decisions/D-3a7c1e5b.md", url: "", replaces: [], replacedBy: [] },
-      { id: "D-5b2e9c4d", kind: "decision", title: "Questions for the operator go on Now at once", status: "decided", owner: null, division: "arc-2b7c91d4", date: day(0), summary: "", file: "arc/decisions/D-5b2e9c4d.md", url: "", replaces: [], replacedBy: [] },
+      { id: "D-3a7c1e5b", kind: "decision", title: "Cards are checked in a real browser before anyone shows them", status: "decided", owner: "Alex (09:30, through the Arc lead)", division: "ui-0f868447db37", date: day(0), summary: "A screenshot goes with every UI change.", file: "ui/decisions/D-3a7c1e5b.md", url: "", replaces: [], replacedBy: [] },
+      { id: "D-5b2e9c4d", kind: "decision", title: "Questions for the operator go on Now at once", status: "decided", owner: "Arc lead (08:15)", division: "arc-2b7c91d4", date: day(0), summary: "", file: "arc/decisions/D-5b2e9c4d.md", url: "", replaces: [], replacedBy: [] },
       { id: "D-7d4f2a6e", kind: "decision", title: "Which host serves the launch site", status: "open", owner: null, division: "platform-7a3b91c2", date: day(1), summary: "", file: "platform/decisions/D-7d4f2a6e.md", url: "", replaces: [], replacedBy: [] },
     ];
     gw.request = (method, params) => (method === "arc.records.list" ? window.__feed(params.kind === "decision" ? filed : [], params) : read(method, params));
@@ -406,28 +517,24 @@ for (const theme of ["light", "dark"]) {
   for (const [width, theme] of [[1440, "light"], [420, "light"]]) {
     const { context, page } = await open({ width, height: 900, theme, calm: false, query: "tab=activity", init: { fn: init, arg: null } });
     const found = await page.evaluate(async () => {
-      const lines = () => [...document.querySelectorAll("#panel-activity .act-line")];
+      const lines = () => [...document.querySelectorAll("#panel-activity .act-f-row")].filter((row) => row.querySelector(".act-f-verb")?.textContent === "decided");
       const t0 = performance.now();
-      while (lines().length < 3 && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 50));
+      while (lines().length < 2 && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 50));
       await new Promise((r) => setTimeout(r, 400));
-      const list = [...document.querySelectorAll("#panel-activity .act-list > li")].map((li) => (li.classList.contains("act-day") ? `# ${li.textContent}` : `${li.classList.contains("act-line") ? "decision" : "entry"}: ${li.querySelector(".act-t")?.textContent}`));
-      const first = lines()[0];
       return {
-        lines: lines().map((row) => ({ title: row.querySelector(".act-t")?.textContent, who: row.querySelector(".act-who")?.textContent, division: row.querySelector(".act-dv")?.textContent, status: row.querySelector(".act-w")?.textContent, glyph: !!row.querySelector(".act-glyph svg") })),
-        order: list.slice(0, 7),
-        ledByDecisions: list[0]?.startsWith("# ") && list[1]?.startsWith("decision:"),
-        glyphBox: first ? Math.round(first.querySelector(".act-glyph").getBoundingClientRect().width) : 0,
+        lines: lines().map((row) => ({ title: row.querySelector(".act-f-title")?.textContent, who: row.querySelector(".act-f-who")?.textContent, verb: row.querySelector(".act-f-verb")?.textContent })),
       };
     });
     await page.screenshot({ path: path.join(out, `arc-live-activity-decisions-${width}-${theme}.png`), fullPage: false });
     const opened = await page.evaluate(async () => {
-      document.querySelector("#panel-activity .act-line .act-t")?.click();
+      const row = [...document.querySelectorAll("#panel-activity .act-f-row")].find((r) => r.querySelector(".act-f-title")?.textContent === "Cards are checked in a real browser before anyone shows them");
+      row?.querySelector(".act-f-title")?.click();
       await new Promise((r) => setTimeout(r, 900));
-      const row = [...document.querySelectorAll("#panel-decisions .rc")].find((r) => r.querySelector(".rc-title")?.textContent === "Cards are checked in a real browser before anyone shows them");
-      return { decisionsShown: document.getElementById("tab-decisions")?.getAttribute("aria-selected") === "true", rowOpen: row?.querySelector(".xr-more")?.getAttribute("aria-expanded") === "true" };
+      const decRow = [...document.querySelectorAll("#panel-decisions .rc")].find((r) => r.querySelector(".rc-title")?.textContent === "Cards are checked in a real browser before anyone shows them");
+      return { decisionsShown: document.getElementById("tab-decisions")?.getAttribute("aria-selected") === "true", rowOpen: decRow?.querySelector(".xr-more")?.getAttribute("aria-expanded") === "true" };
     });
     await page.screenshot({ path: path.join(out, `arc-live-activity-decisions-opened-${width}-${theme}.png`), fullPage: false });
-    const ok = found.lines.length === 3 && found.lines.every((line) => line.glyph && line.who === "Decision filed") && found.ledByDecisions && found.glyphBox === 28 && opened.decisionsShown && opened.rowOpen;
+    const ok = found.lines.length === 2 && found.lines.some((line) => line.who === "You" && line.verb === "decided") && opened.decisionsShown && opened.rowOpen;
     console.log(JSON.stringify({ check: `activity-decisions-${width}-${theme}`, ...found, ...opened, ok }));
     if (!ok && process.env.EXPECT_ACTIVITY_DECISIONS !== "0") errors.push(`activity decisions at ${width}/${theme}: ${JSON.stringify({ found, opened })}`);
     await context.close();
@@ -1068,6 +1175,13 @@ if (!process.env.SAMPLE) {
     const typeAcross = async (tab, sel, between) => {
       await page.click(`#tab-${tab}`);
       await sleep(400);
+      if (tab === "activity") {
+        const sw = page.locator("#act-show-everything");
+        if ((await sw.count()) && (await sw.getAttribute("aria-checked")) !== "true") {
+          await sw.click();
+          await sleep(400);
+        }
+      }
       const box = page.locator(sel).first();
       if (!(await box.count())) return { missing: true };
       await box.click();
@@ -1112,6 +1226,13 @@ if (!process.env.SAMPLE) {
     for (const [tab, name, sel] of CHOICES) {
       await page.click(`#tab-${tab}`);
       await sleep(400);
+      if (tab === "activity") {
+        const sw = page.locator("#act-show-everything");
+        if ((await sw.count()) && (await sw.getAttribute("aria-checked")) !== "true") {
+          await sw.click();
+          await sleep(400);
+        }
+      }
       const choice = page.locator(sel).first();
       if (!(await choice.count())) {
         results.push({ box: `${tab}/${name}`, missing: true, ok: false });
