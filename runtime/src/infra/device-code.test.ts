@@ -379,13 +379,13 @@ describe("a phone's QR code waits for the person to approve the phone that scann
     deviceName: "iPhone (QR code)",
     approveAfterClaim: true,
   };
-  const redeem = (code: string, deviceId: string | null, codeVerifier = VERIFIER, deviceName = "contributor's iPhone") =>
+  const redeem = (code: string, deviceId: string | null, codeVerifier = VERIFIER, deviceName = "Alex's iPhone") =>
     redeemDeviceCode({ baseDir, now, code, codeVerifier, deviceId, deviceName });
   const pending = (newClaim: boolean) => ({
     ok: false,
     reason: "pending",
     newClaim,
-    claim: expect.objectContaining({ deviceId: "phone-1", deviceName: "contributor's iPhone" }),
+    claim: expect.objectContaining({ deviceId: "phone-1", deviceName: "Alex's iPhone" }),
   });
 
   it("claims, shows the phone by name and confirmation code, and signs in only once approved", async () => {
@@ -401,7 +401,7 @@ describe("a phone's QR code waits for the person to approve the phone that scann
     expect(confirmationCode).toMatch(/^\d{6}$/);
     expect(await deviceCodeStatus({ baseDir, now, code: issued.code, userId: "seed-user" })).toEqual({
       state: "claimed",
-      deviceName: "contributor's iPhone",
+      deviceName: "Alex's iPhone",
       platform: "ios",
       confirmationCode,
     });
@@ -415,7 +415,7 @@ describe("a phone's QR code waits for the person to approve the phone that scann
     ).toBeNull();
     expect(
       await decideDeviceCode({ baseDir, now, code: issued.code, userId: "seed-user", approve: true }),
-    ).toMatchObject({ deviceId: "phone-1", deviceName: "contributor's iPhone", confirmationCode });
+    ).toMatchObject({ deviceId: "phone-1", deviceName: "Alex's iPhone", confirmationCode });
 
     const signedIn = await redeem(issued.code, "phone-1");
     expect(signedIn.ok).toBe(true);

@@ -304,7 +304,14 @@ const ARC_DIVISIONS_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION + 1;
  * Chained after `arc_divisions`, never a literal.
  */
 const SESSION_OPERATOR_LAST_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_OPERATOR_LAST_SCHEMA_VERSION;
+/**
+ * Optional per-machine seat ceiling (T-1214, D-95190464dc7b refinement):
+ * nullable `seat_limit INTEGER` column on `machines` (unset/NULL by default),
+ * owned by `ensureMachinesSchema` in `machines-schema.ts`. Additive column only;
+ * chained after `session_operator_last`, never a literal.
+ */
+const MACHINES_SEAT_LIMIT_SCHEMA_VERSION = SESSION_OPERATOR_LAST_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_SEAT_LIMIT_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {

@@ -88,4 +88,27 @@ describe("extractPdfContent round-trip", () => {
     const { text } = await extract(buildPdf({ lines: [SHAKEDOWN_LINE], fontSize: 18, pageWidth: 700 }));
     expect(text).toBe(SHAKEDOWN_LINE);
   });
+
+  it("renders multi-page PDFs to PNG images when extracted text is below minTextChars", async () => {
+    const lines = ["Short p1", "Short p2"];
+    let imageError: unknown;
+    const { text, images } = await extractPdfContent({
+      buffer: buildPdf({ lines }),
+      maxPages: 20,
+      maxPixels: 1_000_000,
+      minTextChars: 10_000,
+      onImageExtractionError: (err) => {
+        imageError = err;
+      },
+    });
+    expect(text).toBe(lines.join("\n\n"));
+    expect(imageError).toBeUndefined();
+    expect(images).toHaveLength(2);
+    for (const img of images) {
+      expect(img.type).toBe("image");
+      expect(img.mimeType).toBe("image/png");
+      const raw = Buffer.from(img.data, "base64");
+      expect(raw.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    }
+  });
 });

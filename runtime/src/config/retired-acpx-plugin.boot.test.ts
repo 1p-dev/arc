@@ -1,6 +1,6 @@
 /**
  * The acpx plugin was deleted in the harness agents round (21 Nov 2026), and a stored config may still name it: its
- * entry under `plugins.entries` and its name in `plugins.allow` and `plugins.deny`. On host.example.com and mai (22 Nov 2026)
+ * entry under `plugins.entries` and its name in `plugins.allow` and `plugins.deny`. On instance.example.com and mai (22 Nov 2026)
  * every boot logged "Removed acpx from plugins.allow" while the file kept it, and harness_setup's removal of it read
  * back as a partial write: the loaded config left the name out of the list, so every write's diff against it saw no
  * change, and the merge onto the file as stored kept the name. This runs the gateway boot's own steps
@@ -17,7 +17,7 @@ const { migrateLegacyConfig, readConfigFileSnapshot, readConfigFileSnapshotForWr
   await vi.importActual<typeof import("./config.js")>("./config.js");
 const { mutateConfigFile } = await vi.importActual<typeof import("./mutate.js")>("./mutate.js");
 
-// The plugins block host.example.com held, with a deny list beside it.
+// The plugins block instance.example.com held, with a deny list beside it.
 const STORED = {
   plugins: {
     allow: [RETIRED_ACPX_PLUGIN_ID, "email", "mcp", "player-one-models", "whatsapp"],

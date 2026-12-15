@@ -16,6 +16,7 @@ import {
   type DeviceCodePlatform,
 } from "../infra/device-code.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
+import { isSidekickExtensionOrigin } from "../infra/sidekick-extension-ids.js";
 import { logInfo, logWarn } from "../logger.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
 import { getGatewayWarmupState, repairGatewayReadinessFiles } from "../platform/gateway-warmup.js";
@@ -23,8 +24,10 @@ import { resolveRuntimeServiceVersion } from "../version.js";
 import { normalizeRateLimitClientIp } from "./auth-rate-limit.js";
 import { PLATFORM_REAUTH_PURPOSE, platformReauthPageUrl, recordPlatformReauth } from "./platform-reauth.js";
 import {
+  createDeviceExchangeThrottle,
   createLoginThrottle,
   resolveLoginClient,
+  type DeviceExchangeThrottle,
   type LoginClient,
   type LoginThrottle,
 } from "./player-one-auth-login-throttle.js";
@@ -96,6 +99,10 @@ export type PlayerOneAuthHttpHandlerOptions = {
   resolveLoginClient?: (req: IncomingMessage) => LoginClient;
   /** Counts wrong passwords on `/api/auth/login`; one per handler, in the default mode, by default. */
   loginThrottle?: LoginThrottle;
+  /** Per-IP rate limit for `/api/auth/device-exchange`; follows `loginThrottle.mode` by default. */
+  deviceExchangeThrottle?: DeviceExchangeThrottle;
+  /** Checks whether a device id is on the gateway's revocation denylist (defense-in-depth on `/api/auth/refresh`). */
+  isDeviceRevoked?: (deviceId: string) => boolean | Promise<boolean>;
   /**
    * Sign in with Player One. Null or absent means the installation keeps its
    * password form; set, the `/api/auth/oidc/*` routes exist, `/api/auth/login`
@@ -510,7 +517,8 @@ const PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]+$/;
  * something the browser hands an extension. The host is
  * `DEVICE_CODE_EXTENSION_REDIRECT_HOST`, beside the code's grant in
  * `infra/device-code.ts`; this is Chromium's extension id alphabet, exactly 32
- * characters of `a` to `p`.
+ * characters of `a` to `p`, restricted to the known Sidekick extension origins
+ * in `infra/sidekick-extension-ids.ts`.
  */
 export const DEVICE_CODE_EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 
@@ -554,7 +562,11 @@ function isExtensionRedirectUri(value: unknown): value is string {
     return false;
   }
   const [id, ...domain] = url.hostname.split(".");
-  return domain.join(".") === DEVICE_CODE_EXTENSION_REDIRECT_HOST && DEVICE_CODE_EXTENSION_ID_PATTERN.test(id);
+  return (
+    domain.join(".") === DEVICE_CODE_EXTENSION_REDIRECT_HOST &&
+    DEVICE_CODE_EXTENSION_ID_PATTERN.test(id) &&
+    isSidekickExtensionOrigin(`chrome-extension://${id}`)
+  );
 }
 
 /** Either destination, and nothing else; the two above say why each is safe. */
@@ -819,6 +831,8 @@ async function handleAuthRoute(params: {
   gatewayProbe: PlayerOneAuthGatewayProbe;
   resolveLoginClient: (req: IncomingMessage) => LoginClient;
   loginThrottle: LoginThrottle;
+  deviceExchangeThrottle: DeviceExchangeThrottle;
+  isDeviceRevoked: (deviceId: string) => boolean | Promise<boolean>;
   oidc: PlayerOneOidcClient | null;
   platformDeviceSignIn: boolean;
   now: () => Date;
@@ -836,10 +850,12 @@ async function handleAuthRoute(params: {
     if (body === READ_JSON_FAILED) {
       return;
     }
+    const client = params.resolveLoginClient(req);
     const username = getJsonValue(body, "username");
     const password = getJsonValue(body, "password"); // secret-scan-ok: authenticated request input
     const deviceId = getJsonValue(body, "deviceId");
     if (typeof username !== "string" || typeof password !== "string") {
+      logWarn(`player-one-auth: login failed (missing_credentials) via=${client.via}`);
       sendEmpty(res, 401);
       return;
     }
@@ -852,17 +868,22 @@ async function handleAuthRoute(params: {
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
-    // Counted, and refused only in enforce mode, before the password is hashed:
+    // Counted, and refused in enforce mode, before the password is hashed:
     // see player-one-auth-login-throttle.ts.
-    const admitted = params.loginThrottle.admit({ client: params.resolveLoginClient(req), username });
+    const account = params.loginThrottle.hashAccount(username);
+    const admitted = params.loginThrottle.admit({ client, username });
     if (admitted.kind === "throttled") {
       // The sign-in page words the wait from `retryAfterSeconds`.
       const retryAfterSeconds = Math.max(1, Math.ceil(admitted.retryAfterMs / 1000));
+      logWarn(
+        `player-one-auth: login refused (throttled) account=${account} via=${client.via} retryAfterSeconds=${retryAfterSeconds}`,
+      );
       res.setHeader("Retry-After", String(retryAfterSeconds));
       sendJson(res, 429, { error: "Too many sign-in attempts", retryAfterSeconds });
       return;
     }
     if (admitted.kind === "busy") {
+      logWarn(`player-one-auth: login refused (busy) account=${account} via=${client.via}`);
       res.setHeader("Retry-After", "1");
       sendJson(res, 503, { error: "Busy" });
       return;
@@ -870,10 +891,16 @@ async function handleAuthRoute(params: {
     const session = await admitted.attempt.verify(() => service.login(username, password, deviceId));
     if (!session) {
       admitted.attempt.failed();
+      logWarn(`player-one-auth: login failed (invalid_credentials) account=${account} via=${client.via}`);
       sendEmpty(res, 401);
       return;
     }
     admitted.attempt.succeeded();
+    const loginDeviceId =
+      typeof deviceId === "string" && deviceId.trim().length > 0 ? describeForLog(deviceId.trim()) : "(none)";
+    logInfo(
+      `player-one-auth: login succeeded user=${describeForLog(session.user.username)} (${session.user.id}) role=${session.user.role} device=${loginDeviceId} via=${client.via}`,
+    );
     sendJson(res, 200, {
       token: session.token, // secret-scan-ok: generated runtime session token
       bootstrapToken: await service.issueBootstrapToken(bootstrapRole),
@@ -901,7 +928,19 @@ async function handleAuthRoute(params: {
       return;
     }
     const token = getBearerToken(req); // secret-scan-ok: runtime request credential
-    const session = token ? service.refreshToken(token) : null;
+    if (!token) {
+      sendEmpty(res, 401);
+      return;
+    }
+    const boundDeviceId = service.getDeviceIdForToken(token);
+    if (boundDeviceId && (await params.isDeviceRevoked(boundDeviceId))) {
+      service.revokeToken(token);
+      await service.whenSessionsPersisted();
+      logWarn(`player-one-auth: session refresh refused for revoked device ${describeForLog(boundDeviceId)}`);
+      sendEmpty(res, 401);
+      return;
+    }
+    const session = service.refreshToken(token);
     if (!session) {
       sendEmpty(res, 401);
       return;
@@ -1005,14 +1044,27 @@ async function handleAuthRoute(params: {
   if (route.kind === "device-exchange") {
     // No bearer: the companion holds the code and the verifier, and nothing
     // else. Possession of both is the proof, and the code is spent either way.
+    const client = params.resolveLoginClient(req);
+    const exchangeAdmitted = params.deviceExchangeThrottle.admit({ client });
+    if (exchangeAdmitted.kind === "throttled") {
+      const retryAfterSeconds = Math.max(1, Math.ceil(exchangeAdmitted.retryAfterMs / 1000));
+      logWarn(
+        `player-one-auth: device code exchange refused (throttled:${exchangeAdmitted.reason}) via=${client.via} retryAfterSeconds=${retryAfterSeconds}`,
+      );
+      res.setHeader("Retry-After", String(retryAfterSeconds));
+      sendJson(res, 429, { error: "Too many device exchange attempts", retryAfterSeconds });
+      return;
+    }
     const body = await readJsonObject(req, res, params.maxJsonBodyBytes);
     if (body === READ_JSON_FAILED) {
+      exchangeAdmitted.attempt.failed();
       return;
     }
     const code = getJsonValue(body, "code");
     const codeVerifier = getJsonValue(body, "codeVerifier"); // secret-scan-ok: authenticated request input
     const deviceId = getJsonValue(body, "deviceId");
     if (typeof code !== "string" || !isCodeVerifier(codeVerifier) || !isOptionalDeviceId(deviceId)) {
+      exchangeAdmitted.attempt.failed();
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
@@ -1024,6 +1076,7 @@ async function handleAuthRoute(params: {
       deviceName: typeof deviceNameValue === "string" ? deviceNameValue : null,
     });
     if (!redeemed.ok && redeemed.reason === "pending") {
+      exchangeAdmitted.attempt.pending();
       // A phone's QR code waits for the person to approve this phone on the
       // page that showed it. The phone asks again; nothing is spent. It shows
       // the confirmation code, and the page shows the same digits beside its
@@ -1042,6 +1095,7 @@ async function handleAuthRoute(params: {
       return;
     }
     if (!redeemed.ok) {
+      exchangeAdmitted.attempt.failed();
       // One answer for a bad code, a wrong verifier, a replay and an expiry:
       // the caller learns only that this attempt bought nothing.
       logWarn(`player-one-auth: device code exchange refused (${redeemed.reason})`);
@@ -1050,10 +1104,12 @@ async function handleAuthRoute(params: {
     }
     const user = service.getUser(redeemed.record.userId);
     if (!user) {
+      exchangeAdmitted.attempt.failed();
       logWarn(`player-one-auth: device code exchange found no user ${redeemed.record.userId}`);
       sendJson(res, 400, { error: "Invalid or expired code" });
       return;
     }
+    exchangeAdmitted.attempt.succeeded();
     // The code's grant, recorded when it was issued, says what else it buys:
     // a code a person carried here by hand buys the node pairing alone.
     const { grant } = redeemed.record;
@@ -1704,6 +1760,10 @@ export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandler
     ((reason: string) => repairGatewayReadinessFiles(reason, { info: logInfo, warn: logWarn }));
   const resolveLoginClientFor = options.resolveLoginClient ?? ((req: IncomingMessage) => resolveLoginClient(req));
   const loginThrottle = options.loginThrottle ?? createLoginThrottle();
+  const deviceExchangeThrottle =
+    options.deviceExchangeThrottle ?? createDeviceExchangeThrottle({ mode: loginThrottle.mode });
+  const isDeviceRevokedFor =
+    options.isDeviceRevoked ?? ((deviceId: string) => options.service.isDeviceRevoked?.(deviceId) ?? false);
   const oidc = options.oidc ?? null;
   const platformDeviceSignIn = options.platformDeviceSignIn ?? oidc !== null;
 
@@ -1813,6 +1873,8 @@ export function createPlayerOneAuthHttpHandler(options: PlayerOneAuthHttpHandler
           gatewayProbe,
           resolveLoginClient: resolveLoginClientFor,
           loginThrottle,
+          deviceExchangeThrottle,
+          isDeviceRevoked: isDeviceRevokedFor,
           oidc,
           platformDeviceSignIn,
           now,

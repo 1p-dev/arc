@@ -1014,7 +1014,7 @@ const IDENTIFIER_JOIN = /[./\\_@:=?#&]/;
 /**
  * Prose words for the phrase rule, by the name rule's tokenisation, with a
  * break (null) where a URL, domain name, file path or code identifier stands,
- * so a phrase never matches a passing mention such as host.example.com.
+ * so a phrase never matches a passing mention such as fold.example.com.
  */
 function proseWords(text: string): (string | null)[] {
   return text.split(/\s+/).flatMap((chunk) => {

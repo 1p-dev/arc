@@ -132,7 +132,7 @@ vi.mock("../context-sources/service.js", async (importOriginal) => ({
 }));
 vi.mock("./context-search-scope.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./context-search-scope.js")>()),
-  buildContextSearchResourceScope: () => ({}),
+  buildContextSearchResourceScope: () => ({ ownedWorkspaceIds: new Set(["ws-1"]) }),
   resolveContextSearchSources: (
     _agentId: string,
     sources: ReadonlyArray<{ id: string }>,

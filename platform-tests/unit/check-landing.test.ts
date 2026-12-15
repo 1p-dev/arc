@@ -128,7 +128,7 @@ describe("check-landing", () => {
 
   it("has nothing to check for prose", async () => {
     // AGENTS.md is also the name of a workspace file, which dozens of tests mention.
-    expect(await plan("AGENTS.md", "engram/inbox/note.md")).toContain("Nothing to check.");
+    expect(await plan("AGENTS.md", "CONTRIBUTING.md")).toContain("Nothing to check.");
   });
 
   it("drops prose from a change that also holds code", async () => {
@@ -157,12 +157,12 @@ describe("check-landing", () => {
     expect(opaqueOut).toContain("unit/ci-affected-tests.test.ts");
     expect(opaqueOut).not.toContain("unit/ci-battery-workflow.test.ts");
 
-    // Unrelated scripts/ and ops/ci-runner/ changes skip all three CI tests.
+    // Unrelated scripts/ changes skip all three CI tests.
     for (const unrelated of [
-      "scripts/runners/run-on.sh",
+      "scripts/install-git-hooks.sh",
       "scripts/docs/rpc-methods-notes.json",
-      "scripts/deploy/deploy-remote.sh",
-      "ops/ci-runner/ci-box-slot.sh",
+      "scripts/convert-sessions.sh",
+      "scripts/voice-smoke/README.md",
       "scripts/ci/ui-image-framing-smoke.sh",
     ]) {
       const out = await plan(unrelated);
@@ -609,12 +609,12 @@ describe("check-landing CI_TEST_PATHS_JSON guard", () => {
       findUncoveredCiReads('const x = readFileSync(join(ROOT, "scripts/new-unlisted.sh"), "utf8");', rel, patterns),
     ).toEqual(["scripts/new-unlisted.sh"]);
 
-    // Directory scan must fail even when one specific file in that directory (box.conf.example) is listed.
-    expect(findUncoveredCiReads('readdirSync(join(ROOT, "ops/ci-runner"));', rel, patterns)).toEqual([
-      "ops/ci-runner/",
+    // Directory scan must fail even when one specific file in that directory (scripts/boot-matrix/run.sh) is listed.
+    expect(findUncoveredCiReads('readdirSync(join(ROOT, "scripts/boot-matrix"));', rel, patterns)).toEqual([
+      "scripts/boot-matrix/",
     ]);
 
-    expect(findUncoveredCiReads('globSync("scripts/runners/*.sh");', rel, patterns)).toEqual(["scripts/runners/*.sh"]);
+    expect(findUncoveredCiReads('globSync("scripts/docs/*.py");', rel, patterns)).toEqual(["scripts/docs/*.py"]);
 
     expect(findUncoveredCiReads('readFileSync("scripts/secret-scan.mjs", "utf8");', rel, patterns)).toEqual([
       "scripts/secret-scan.mjs",

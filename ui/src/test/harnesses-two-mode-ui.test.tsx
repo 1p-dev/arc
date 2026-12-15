@@ -98,7 +98,7 @@ const ANTIGRAVITY_VIEW: HarnessPoolView = {
   machines: [
     {
       nodeId: "node-pc-1",
-      displayName: "host.example.com-wsl",
+      displayName: "workstation-1-wsl",
       online: true,
       signedIn: true,
       quotaState: "healthy",
@@ -183,7 +183,7 @@ afterEach(() => cleanup());
 describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
   it("renders Mode 1 Endpoint-routed harness with Pool picker, Routing Profile picker, read-only ready accounts preview, and zero duplicate list editors", async () => {
     const { container } = render(
-      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
         <AdminHarnesses />
       </MemoryRouter>,
     );
@@ -212,7 +212,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
       </MemoryRouter>,
     );
 
-    await screen.findAllByText("host.example.com-wsl");
+    await screen.findAllByText("workstation-1-wsl");
     expect(container.querySelector('[data-harness-mode="machine-signed-in"]')).not.toBeNull();
     expect(container.querySelector("[data-harness-machines]")).not.toBeNull();
     expect(container.querySelector("[data-harness-pool-binding]")).toBeNull();
@@ -243,7 +243,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
 
   it("opens Pool Settings modal when clicking Edit pool on an endpoint-routed harness", async () => {
     const { container } = render(
-      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
         <AdminHarnesses />
       </MemoryRouter>,
     );
@@ -287,7 +287,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     });
 
     const { container } = render(
-      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
         <AdminHarnesses />
       </MemoryRouter>,
     );

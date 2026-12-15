@@ -982,7 +982,7 @@ describe("AcpSessionManager", () => {
     // a few seconds at the boot resume. The text is `checkHarnessComputer`'s, as `computer-session.ts` throws it.
     [
       "its computer is not connected",
-      "host.example.com-wsl is not connected now, so Claude Code cannot start there. Open Sidekick on it, then send again.",
+      "workstation1-wsl is not connected now, so Claude Code cannot start there. Open Sidekick on it, then send again.",
     ],
   ])(
     "holds a session whose stored id cannot be resumed (%s): the turn fails, nothing fresh is opened, the stored id stays",

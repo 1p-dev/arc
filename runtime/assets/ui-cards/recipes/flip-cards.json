@@ -19,7 +19,7 @@
   "data": {
     "topic": "Spanish food words",
     "cards": [
-      {"value": "manzana", "front": "la manzana", "hint": "fruit", "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Red_Apple.jpg/960px-Red_Apple.jpg", "alt": "A red apple", "back": "the apple", "example": "Me como una manzana."},
+      {"value": "manzana", "front": "la manzana", "hint": "fruit", "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Apple-2535260_1920.jpg/960px-Apple-2535260_1920.jpg", "alt": "A red apple", "back": "the apple", "example": "Me como una manzana."},
       {"value": "pan", "front": "el pan", "back": "the bread", "example": "El pan está caliente."},
       {"value": "queso", "front": "el queso", "back": "the cheese", "example": "Este queso es de Manchego."},
       {"value": "leche", "front": "la leche", "back": "the milk", "example": "¿Quieres leche en el café?"},

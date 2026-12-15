@@ -497,9 +497,8 @@ const DATA_THAT_RUNS = [
 ];
 
 /**
- * The two shapes the operator decided on 2026-10-30 stay asked about
- * (engram/inbox/2026-10-30-exec-confirm-rm-f-pinned-variable.md): a value from
- * outside the line, and one from a command substitution. Ops' plain
+ * The two shapes the operator decided on 2026-10-30 stay asked about: a value
+ * from outside the line, and one from a command substitution. Plain
  * `rm -f "$f"` on a temp file (20 Nov) is held for the same reason when the
  * line does not pin `$f`.
  */
@@ -578,5 +577,30 @@ describe("what a recursive forced delete acts on", () => {
     expect(scan.unresolved.map((entry) => entry.reason)).toContain(
       "the program is built when the line runs, so it may be rm",
     );
+  });
+
+  it("handles prototype-named programs without crashing or escalating inert arguments, while keeping real commands identical (T-1213)", () => {
+    for (const cmd of [
+      "constructor -v",
+      "./constructor --help",
+      "constructor.exe -f foo",
+      "__proto__ -x bar",
+      "Constructor -rf build",
+      "constructor $arg",
+      'constructor bash -c "echo hi"',
+    ]) {
+      expect(() => judged(cmd), cmd).not.toThrow();
+      expect(judged(cmd), cmd).toEqual({ parsed: false, refused: false });
+    }
+    // Real commands keep identical decisions.
+    for (const cmd of [
+      "rm -rf build",
+      'bash -c "rm -rf build"',
+      "env FOO=1 rm -rf build",
+      "sudo rm -rf build",
+      "nohup rm -rf build",
+    ]) {
+      expect(judged(cmd), cmd).toEqual({ parsed: true, refused: true });
+    }
   });
 });

@@ -100,7 +100,7 @@ const IN_AN_HOUR = Date.now() + 3_600_000;
 const THREAD_CASES: NoticeCase[] = [
   // Notices drawn by SystemNoticeStrip (cards.tsx)
   { id: "mcp-notice", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:1587 (operator-request)", thread: true, node: notice("operator-request", "info", "", { uiMessage: "Notice from Claude Code (MCP)" }) },
-  { id: "timer-callback", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2216 (timer-callback)", thread: true, node: notice("timer-callback", "info", "", { uiMessage: "Scheduled callback: check the deploy" }) },
+  { id: "timer-callback", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2216 (timer-callback)", thread: true, node: notice("timer-callback", "info", "", { uiMessage: "Scheduled callback: check the deploy", setBy: "person" }) },
   { id: "chat-joined", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2187 (a2a chat joined)", thread: true, node: notice("a2a-chat-joined", "info", "Sam from Studio North joined this chat with an invite.") },
   { id: "browser-handback", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2223 (browser-handback)", thread: true, node: notice("browser-handback", "info", "The login page is signed in; the agent can carry on.") },
   { id: "gateway-restart", group: "Thread notices", where: "SystemNoticeStrip, cards.tsx:2254 (gateway-restart)", thread: true, node: notice("gateway-restart", "warn", "", {}) },

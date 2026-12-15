@@ -108,6 +108,12 @@ export type SearchQueryParams = {
    */
   membership?: SearchMembership;
   /**
+   * Authorised workspace ids for an unprojected search (`projectScope === undefined`):
+   * constrains `workspace_file` documents inside SQL ranking while leaving other
+   * document types untouched. An empty array excludes every `workspace_file` hit.
+   */
+  workspaceIds?: string[];
+  /**
    * The query's vector on the model chat meaning search is bound to: the indexer
    * answers `vectorHits` beside the keyword hits, inside the same filter
    * (`search/chat-meaning/`). It goes over POST only.
@@ -971,8 +977,9 @@ export async function querySearchIndex(
   // tens of KB, past the request-header budget -- so a scoped search goes over POST
   // with the same parameters in the body.
   const membership = params.membership;
+  const workspaceIds = params.workspaceIds;
   const postBody =
-    membership === undefined && params.vector === undefined
+    membership === undefined && workspaceIds === undefined && params.vector === undefined
       ? undefined
       : {
           q: params.q,
@@ -982,6 +989,7 @@ export async function querySearchIndex(
           ...(typeof params.offset === "number" ? { offset: params.offset } : {}),
           ...(params.sort?.length ? { sort: params.sort } : {}),
           ...(membership ? { membership } : {}),
+          ...(workspaceIds !== undefined ? { workspaceIds } : {}),
           ...(params.vector ? { vector: params.vector } : {}),
         };
 

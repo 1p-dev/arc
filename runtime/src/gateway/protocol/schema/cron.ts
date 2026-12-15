@@ -217,6 +217,9 @@ export const CronPayloadSchema = Type.Union([
       uiMessage: NonEmptyString,
       maxRuns: Type.Integer({ minimum: 1, maximum: 10 }),
       route: Type.Optional(CronSessionInputRouteSchema),
+      // Who asked for the timer: "person" for a person-requested reminder,
+      // "agent" for the agent's own check-back or polling timer.
+      setBy: Type.Optional(Type.Union([Type.Literal("agent"), Type.Literal("person")])),
       // The origin of the turn that set the callback; only the runtime's own
       // connection may state it (`server-methods/cron.ts`).
       origin: Type.Optional(Type.String({ enum: [...MESSAGE_ORIGINS] })),

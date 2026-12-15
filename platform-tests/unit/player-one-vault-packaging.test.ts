@@ -20,9 +20,12 @@ if (!repoRoot) {
 const read = (path: string): string => readFileSync(resolve(repoRoot, path), "utf8");
 
 describe("player-one-vault packaging contract", () => {
-  it("verifies the static vault broker in gateway-build.yml and pins the Go version against go.mod", () => {
+  it("verifies the static vault broker in gateway-build.yml and builds it from services/vault/ per target arch without leaking Go into final-runtime", () => {
     const gatewayWorkflow = read(".github/workflows/gateway-build.yml");
     const dockerfile = read("Dockerfile");
+    const finalStageIndex = dockerfile.lastIndexOf("\nFROM ");
+    const finalStage = finalStageIndex >= 0 ? dockerfile.slice(finalStageIndex) : dockerfile;
+
     const vaultVerifyStart = gatewayWorkflow.indexOf("\n  vault-verify:\n");
     expect(vaultVerifyStart, "gateway-build.yml must define a vault-verify job").toBeGreaterThan(-1);
     const nextJobOffset = gatewayWorkflow.slice(vaultVerifyStart + 16).search(/\n  [a-zA-Z0-9_-]+:\n/u);
@@ -31,28 +34,46 @@ describe("player-one-vault packaging contract", () => {
         ? gatewayWorkflow.slice(vaultVerifyStart, vaultVerifyStart + 16 + nextJobOffset)
         : gatewayWorkflow.slice(vaultVerifyStart);
 
-    // Pin the toolchain against the module's own requirement rather than a
-    // literal, so a deliberate Go bump updates one file instead of two.
+    // Pin the toolchain against the module's own requirement across go.mod,
+    // the Dockerfile builder stage, and CI so a Go bump updates one source of truth.
     const workflowGo = /go-version: '([\d.]+)'/u.exec(vaultVerify)?.[1];
+    const dockerfileGo = /^ARG GO_IMAGE="golang:([\d.]+)-bookworm@sha256:[a-f0-9]{64}"$/mu.exec(dockerfile)?.[1];
     const moduleGo = /^go (\S+)$/mu.exec(read("services/vault/go.mod"))?.[1];
     expect(moduleGo).toBeDefined();
     expect(workflowGo).toBe(moduleGo);
+    expect(dockerfileGo).toBe(moduleGo);
     expect(vaultVerify).toContain("go test -mod=readonly ./...");
     expect(vaultVerify).toContain("govulncheck ./...");
     expect(vaultVerify).toContain("go-licenses check ./...");
     expect(gatewayWorkflow).toContain("needs: [release_on_main, vault-verify]");
-    expect(dockerfile).toContain(
-      "FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA} AS player-one-vault-bin",
-    );
-    expect(dockerfile).toContain(
+    expect(gatewayWorkflow).not.toContain("PLAYER_ONE_VAULT_SHA");
+
+    // Gateway Dockerfile builds the static broker in its own builder stage so
+    // multi-arch public builds require no private vault-bin image.
+    expect(dockerfile).toContain("FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS player-one-vault-bin");
+    expect(dockerfile).toContain("COPY services/vault/go.mod services/vault/go.sum ./");
+    expect(dockerfile).toContain("RUN go mod download && go mod verify");
+    expect(dockerfile).toContain("go vet ./...");
+    expect(dockerfile).toContain('CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH:-amd64}"');
+    expect(dockerfile).toContain("go build -mod=readonly -trimpath -buildvcs=false");
+    expect(dockerfile).toContain("readelf -l /player-one-vault > /tmp/player-one-vault.ph");
+    expect(dockerfile).toContain("! grep -q 'INTERP' /tmp/player-one-vault.ph");
+    expect(dockerfile).not.toMatch(/readelf -l \/player-one-vault\s*\|/u);
+    expect(dockerfile).toContain("sha256sum player-one-vault > /player-one-vault.sha256");
+    expect(dockerfile).not.toContain("FROM ghcr.io/1p-dev/1p/vault-bin:");
+    expect(finalStage).toContain(
       "COPY --from=player-one-vault-bin /player-one-vault /usr/local/bin/player-one-vault",
+    );
+    expect(finalStage).toContain(
+      "COPY --from=player-one-vault-bin /player-one-vault.sha256 /usr/local/share/player-one-vault/player-one-vault.sha256",
     );
     // The runtime CLI owns the bare name `1p`, so the broker ships under its
     // full name only. Pinned as an absence here and as the CLI owning that
     // name in platform-tests/unit/player-one-cli-naming.test.ts.
     expect(dockerfile).not.toMatch(/ln -s\S* player-one-vault \/usr\/local\/bin\/1p\b/u);
-    expect(dockerfile).not.toMatch(/FROM\s+golang:/);
-    expect(dockerfile).not.toMatch(/RUN\s+go\s+build/);
+    expect(finalStage).not.toMatch(/FROM\s+golang:/);
+    expect(finalStage).not.toMatch(/go\s+build/);
+    expect(finalStage).not.toMatch(/COPY\s+services\/vault/);
     expect(dockerfile).not.toMatch(/COPY\s+native\/player-one-vault/);
   });
 

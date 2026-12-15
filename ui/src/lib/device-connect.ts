@@ -1,3 +1,5 @@
+import { isSidekickExtensionOrigin } from "./sidekick-frame";
+
 /**
  * The browser half of Sidekick's sign-in.
  *
@@ -133,10 +135,11 @@ export function parseLoopbackRedirect(raw: string): URL | null {
 
 /**
  * An extension's own redirect, or null. The shape is pinned exactly: `https`
- * on `<32 characters of a-p>.chromiumapp.org`, no port, no credentials, no
- * query and no fragment. A host that merely resembles it
- * (`chromiumapp.org.evil.test`) is a stranger being handed the sign-in this
- * page is about to approve.
+ * on `<32 characters of a-p>.chromiumapp.org` whose id matches one of the known
+ * Sidekick extension origins (`SIDEKICK_EXTENSION_ORIGINS`), no port, no
+ * credentials, no query and no fragment. A host that merely resembles it
+ * (`chromiumapp.org.evil.test`) or names an unknown extension id is a stranger
+ * being handed the sign-in this page is about to approve.
  */
 export function parseExtensionRedirect(raw: string): URL | null {
   let url: URL;
@@ -149,7 +152,8 @@ export function parseExtensionRedirect(raw: string): URL | null {
   if (url.search || url.hash) return null;
   const [id, ...domain] = url.hostname.split(".");
   if (domain.join(".") !== DEVICE_CONNECT_EXTENSION_HOST) return null;
-  return DEVICE_CONNECT_EXTENSION_ID.test(id) ? url : null;
+  if (!DEVICE_CONNECT_EXTENSION_ID.test(id)) return null;
+  return isSidekickExtensionOrigin(`chrome-extension://${id}`) ? url : null;
 }
 
 /** Where this instance sends a browser back to, when it sends it to itself. */

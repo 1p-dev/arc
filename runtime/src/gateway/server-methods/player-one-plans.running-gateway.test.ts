@@ -1,5 +1,5 @@
 // Player One AI (A-1201-11) on a running gateway: the plan account the platform's nudge writes is seen at once, and a
-// removed one is gone at once, with no restart. Live check pass 1 on host.example.com (2 Dec 2026): the install booted
+// removed one is gone at once, with no restart. Live check pass 1 on trial.example.com (2 Dec 2026): the install booted
 // with no accounts, so the secrets runtime froze an empty accounts snapshot; the nudge then wrote the plan account
 // to disk, and providers.usedFor ("unknown provider account"), models.list (no Player One AI) and every run kept
 // reading the empty snapshot until a restart. This drives that sequence with the real plan check, the real locked

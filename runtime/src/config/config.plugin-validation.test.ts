@@ -291,46 +291,44 @@ describe("config plugin validation", () => {
     }
   });
 
-  it("warns for removed google gemini auth plugin ids instead of failing validation", async () => {
-    const removedId = "google-gemini-cli-auth";
-    const res = validateInSuite({
-      agents: { list: [{ id: "pi" }] },
-      plugins: {
-        enabled: false,
-        entries: { [removedId]: { enabled: true } },
-        allow: [removedId],
-        deny: [removedId],
-        slots: { memory: removedId },
-      },
-    });
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(res.warnings).toEqual(
-        expect.arrayContaining([
-          {
-            path: `plugins.entries.${removedId}`,
-            message:
-              "plugin removed: google-gemini-cli-auth (stale config entry ignored; remove it from plugins config)",
-          },
-          {
-            path: "plugins.allow",
-            message:
-              "plugin removed: google-gemini-cli-auth (stale config entry ignored; remove it from plugins config)",
-          },
-          {
-            path: "plugins.deny",
-            message:
-              "plugin removed: google-gemini-cli-auth (stale config entry ignored; remove it from plugins config)",
-          },
-          {
-            path: "plugins.slots.memory",
-            message:
-              "plugin removed: google-gemini-cli-auth (stale config entry ignored; remove it from plugins config)",
-          },
-        ]),
-      );
-    }
-  });
+  it.each(["google-gemini-cli-auth", "google-gemini-cli"])(
+    "warns for removed google gemini auth plugin id %s instead of failing validation",
+    async (removedId) => {
+      const res = validateInSuite({
+        agents: { list: [{ id: "pi" }] },
+        plugins: {
+          enabled: false,
+          entries: { [removedId]: { enabled: true } },
+          allow: [removedId],
+          deny: [removedId],
+          slots: { memory: removedId },
+        },
+      });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.warnings).toEqual(
+          expect.arrayContaining([
+            {
+              path: `plugins.entries.${removedId}`,
+              message: `plugin removed: ${removedId} (stale config entry ignored; remove it from plugins config)`,
+            },
+            {
+              path: "plugins.allow",
+              message: `plugin removed: ${removedId} (stale config entry ignored; remove it from plugins config)`,
+            },
+            {
+              path: "plugins.deny",
+              message: `plugin removed: ${removedId} (stale config entry ignored; remove it from plugins config)`,
+            },
+            {
+              path: "plugins.slots.memory",
+              message: `plugin removed: ${removedId} (stale config entry ignored; remove it from plugins config)`,
+            },
+          ]),
+        );
+      }
+    },
+  );
 
   it("does not auto-allow config-loaded overrides of bundled web search plugin ids", async () => {
     const res = validateInSuite({

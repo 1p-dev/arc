@@ -28,7 +28,7 @@ vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
 useBundledProviderPlugins([githubCopilotPlugin, playerOneModelsPlugin]);
 
 /**
- * Frank's live bug on host.example.com (22 Nov 2026): main on a Copilot Free account was sent Claude Sonnet 5.5, the
+ * Frank's live bug on instance.example.com (22 Nov 2026): main on a Copilot Free account was sent Claude Sonnet 5.5, the
  * catalogue's GitHub Copilot default, then Gemini 4 Argon, and GitHub refused both. Free serves GPT-4.1 alone through
  * the API. With the account's served models stored on its credential, the registry the picker, routing and Arc's
  * endpoint read holds only those rows, and a turn pinned to another is refused before any request with a sentence

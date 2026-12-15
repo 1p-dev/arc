@@ -4,22 +4,14 @@
  * nothing it does not serve.
  *
  * A front door that serves the UI as its catch-all hands any path it does not
- * route to the UI, which answers with its index page. That is how host.example.com (bare
- * metal) lost `/__a2a__` and `/webhooks`, how Kubernetes tenants lost
- * `/__avatar-pool__`, and how Compose lost `/proxy` and `/hooks`: each copy of
- * the list was written by hand and nobody compared it with the runtime. Here the
- * list comes from the runtime itself -- the routes the gateway registers, read
- * back from the core route registry after the real registrars have run, plus the
- * protocol-proxy table and the few paths its own HTTP server answers -- and both
- * shipped copies are held to it:
- *   - bare metal: `scripts/deploy/remote/front-door.sh paths`, which renders the
- *     host's Traefik file on every gateway deploy;
- *   - Compose: the Traefik labels on the gateway service in
- *     `ops/deploy/docker-compose.yml`.
- * The Kubernetes ingress lives in player-one-admin and cannot be read from
- * here; its list is the same set.
+ * route to the UI, which answers with its index page. Here the list comes from
+ * the runtime itself -- the routes the gateway registers, read back from the
+ * core route registry after the real registrars have run, plus the
+ * protocol-proxy table and the few paths its own HTTP server answers -- and the
+ * shipped Compose front door (`ops/deploy/docker-compose.yml` Traefik labels on
+ * the gateway service) is held to it. Bare-metal deploy scripts in the private
+ * companion repository check parity against `docker-compose.yml`.
  */
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -49,13 +41,6 @@ const NOT_PUBLIC = new Set(["/internal"]);
 
 const trimSlash = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, "") : p);
 const covers = (prefix: string, path: string): boolean => path === prefix || path.startsWith(`${prefix}/`);
-
-function bareMetalPrefixes(): string[] {
-  const out = execFileSync("bash", [join(repoRoot, "scripts", "deploy", "remote", "front-door.sh"), "paths"], {
-    encoding: "utf8",
-  });
-  return out.split("\n").filter(Boolean).map(trimSlash);
-}
 
 /** Every path a Traefik label on the Compose gateway service sends to it. */
 function composePrefixes(): string[] {
@@ -130,10 +115,7 @@ describe("the gateway's public paths and the front doors the repo ships", () => 
     }
   });
 
-  for (const [door, prefixesOf] of [
-    ["bare metal (front-door.sh)", bareMetalPrefixes],
-    ["Compose (docker-compose.yml labels)", composePrefixes],
-  ] as const) {
+  for (const [door, prefixesOf] of [["Compose (docker-compose.yml labels)", composePrefixes]] as const) {
     it(`${door} routes every path the gateway serves`, () => {
       const prefixes = prefixesOf();
       const missing = served.filter((path) => !prefixes.some((prefix) => covers(prefix, path)));

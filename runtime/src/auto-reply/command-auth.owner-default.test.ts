@@ -312,3 +312,41 @@ describe("commands.allowFrom and a sender the ingress could not verify", () => {
     ).toBe(false);
   });
 });
+
+describe("commands.allowFrom and card presses", () => {
+  it("honours a card press not-authorised flag even when commands.allowFrom is set", () => {
+    const cfg = {
+      commands: { allowFrom: { "*": ["*"] } },
+    } as unknown as PlayerOneConfig;
+    const baseCtx: MsgContext = {
+      Provider: "webchat",
+      Surface: "webchat",
+      ChatType: "direct",
+      SenderId: "operator-1",
+    };
+    expect(resolveCommandAuthorization({ ctx: baseCtx, cfg, commandAuthorized: true }).isAuthorizedSender).toBe(true);
+    expect(
+      resolveCommandAuthorization({
+        ctx: {
+          ...baseCtx,
+          UiResponse: { uiId: "ui-1", round: 1, revision: 1, action: "submit" },
+        },
+        cfg,
+        commandAuthorized: false,
+      }).isAuthorizedSender,
+    ).toBe(false);
+    // Even if a caller omits `commandAuthorized: false`, a card press never authorises commands.
+    expect(
+      resolveCommandAuthorization({
+        ctx: {
+          ...baseCtx,
+          UiResponse: { uiId: "ui-1", round: 1, revision: 1, action: "submit" },
+        },
+        cfg,
+        commandAuthorized: true,
+      }).isAuthorizedSender,
+    ).toBe(false);
+    // On internal webchat, an explicit commandAuthorized: false from ingress stays binding.
+    expect(resolveCommandAuthorization({ ctx: baseCtx, cfg, commandAuthorized: false }).isAuthorizedSender).toBe(false);
+  });
+});

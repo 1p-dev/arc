@@ -14,7 +14,7 @@
   /**
    * A machine-made name: an agent key (`agent:...`), or text carrying a generated id, a run of 8 or more hex digits
    * between separators with at least one letter among them (`team-chat-ops-manager-89d554ad`, a division's
-   * `arc-000000000000`), so a date such as `deploy-20261125` still names its chat. Frank's standing rule: nothing that
+   * `ops-abcdef012345`), so a date such as `deploy-20261125` still names its chat. Frank's standing rule: nothing that
    * reaches him shows an id. The org pop-up's `org-model.ts` holds the same rule (the parity test).
    */
   var MACHINE_ID = /(^|[-_:./])(?=[0-9]*[a-f])[0-9a-f]{8,}(?=$|[-_:./])/i;
@@ -31,10 +31,10 @@
     return /^agent:/.test(name) || MACHINE_ID.test(name) ? "" : name;
   }
 
-  /** A label made of a division's id and a role (`arc-000000000000:lead`): the division's name and the role. */
+  /** A label made of a division's id and a role (`ops-abcdef012345:lead`): the division's name and the role. */
   var ROLE_LABEL = /^([a-z][a-z0-9-]*?)-([0-9a-f]{12}):([a-z][a-z-]*)$/i;
 
-  /** "Ops lead" for `arc-000000000000:lead`: the division's name from the tree, else its id's readable start. */
+  /** "Ops lead" for `ops-abcdef012345:lead`: the division's name from the tree, else its id's readable start. */
   function roleName(text, divisionNames) {
     var m = ROLE_LABEL.exec(typeof text === "string" ? text.trim() : "");
     if (!m) return "";

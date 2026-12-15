@@ -180,7 +180,6 @@ const CASES: Case[] = [
   { name: "a caller's words", row: said("What model are you running on?", { caller: { number: "+442079460123" } }), bubble: false },
   { name: "a /compact command echo", row: said("/compact Preserve the current plan and pending work"), bubble: false },
   { name: "a ui-card answer with its press stamp", row: said(UI_ANSWER_TEXT, UI_ANSWER_STAMP), bubble: false },
-  { name: "a user prompt response", row: said(USER_PROMPT_RESPONSE), bubble: false },
   { name: "a worker task init", row: said(WORKER_INIT_MESSAGE), bubble: false },
   { name: "a worker follow-up notice", row: said(SILENT_EXIT_MESSAGE), bubble: false },
   { name: "a worker cancelled notice", row: said(WORKER_CANCELLED_MESSAGE), bubble: false },
@@ -263,6 +262,8 @@ const CASES: Case[] = [
   },
   // A ui_response marker with no press stamp is somebody's words, so it stays the operator's bubble.
   { name: "a typed ui_response marker with no stamp", row: said(UI_ANSWER_TEXT), bubble: true },
+  // A legacy user_prompt_response marker never draws an answer card, so it stays the operator's bubble.
+  { name: "a legacy user_prompt_response marker", row: said(USER_PROMPT_RESPONSE), bubble: true },
 ];
 
 describe("a user row has the operator's footer exactly where drawsOperatorBubble says", () => {

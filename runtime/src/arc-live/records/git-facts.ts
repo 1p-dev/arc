@@ -177,7 +177,7 @@ export function remoteOwnerRepo(url: string): OwnerRepo | null {
 
 /**
  * The owner and repository a remote URL names when it is a GitHub remote, else null. An item's `url` is a GitHub
- * page, so a checkout whose origin is `gitlab.com/example-org/private-repo` is another repository with the same name.
+ * page, so a checkout whose origin is `gitlab.com/example-org/arc-records` is another repository with the same name.
  */
 export function githubOwnerRepo(url: string): OwnerRepo | null {
   const remote = parseRemote(url);

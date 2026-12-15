@@ -14,7 +14,7 @@ import { createJournalStore } from "./store.js";
 /**
  * A named wait (`waitsOn`): what a waiting or blocked status waits on, so the
  * runtime can wake its writer, and can tell a wait that names nothing
- * (arc-arc arc-000000000000/plans/open-work-surfaces/plan.md, S1).
+ * (open-work-surfaces plan, S1).
  */
 
 const NOW = Date.parse("2026-12-01T09:00:00Z");

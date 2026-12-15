@@ -472,7 +472,7 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
-  // host.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs.
+  // instance.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs.
   it("writes the model the harness ran the turn on into its reply rows, as its session reports it", async () => {
     await withAcpSessionEnvInfo(async ({ storePath }) => {
       // A name of the harness's own that no catalogue row carries: it is kept, on the harness's provider.
@@ -1237,7 +1237,7 @@ describe("agentCommand ACP runtime routing", () => {
 
   describe("a teammate's message to a harness session", () => {
     // Frank, 21 Nov: "there should be no auto reply ofc, agents decide who they
-    // reply to". On host.example.com the relay that sent a harness turn's whole reply
+    // reply to". On instance.example.com the relay that sent a harness turn's whole reply
     // back to its sender, and main's standing "reply hello", ping-ponged
     // without end. A harness answers with `teammate` on its session MCP, as
     // any agent does, and the message's chain counts that answer.

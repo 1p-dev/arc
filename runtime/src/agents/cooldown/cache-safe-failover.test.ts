@@ -304,4 +304,40 @@ describe("cache-safe same-model failover (D-1203)", () => {
     const verdict = await reporter.report(Object.assign(new Error("502 Bad Gateway"), { status: 502 }));
     expect(verdict.transientRetryable).toBe(true);
   });
+
+  it("marks 408 and transient network/stream-drop failures as transientRetryable, but not stall guards, rate limits, or auth errors", async () => {
+    const now = 1_700_000_000_000;
+    const reportOnce = (error: unknown) =>
+      createProviderAccountFailureReporter({
+        provider: "anthropic",
+        profileId: "anthropic:direct",
+        modelId: "claude-opus-5-5",
+        store: makeStore(),
+        agentDir: tempDir,
+        now: () => now,
+      }).report(error);
+
+    for (const err of [
+      Object.assign(new Error("408 Request timed out."), { status: 408 }),
+      new Error("408 Request timed out."),
+      new Error("Connection error."),
+      new Error("connect ECONNRESET"),
+      new Error("Anthropic stream ended before message_stop"),
+    ]) {
+      const verdict = await reportOnce(err);
+      expect(verdict.failoverReason).toBe("timeout");
+      expect(verdict.transientRetryable).toBe(true);
+    }
+
+    for (const err of [
+      new Error("Provider response stalled before first content (180s)."),
+      new Error("Provider response stalled mid-stream (no events for 300s)."),
+      new Error("429 rate limit exceeded"),
+      new Error("401 unauthorized"),
+      new Error("402 payment required"),
+    ]) {
+      const verdict = await reportOnce(err);
+      expect(verdict.transientRetryable).not.toBe(true);
+    }
+  });
 });

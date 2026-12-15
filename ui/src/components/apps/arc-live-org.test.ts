@@ -82,7 +82,7 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     expect(nodeText(page.el, division(COMPANY))).toEqual({ name: "Company", lead: "No lead yet", status: "2 filed tasks", serves: null });
     expect(nodeOf(page.el, division(COMPANY))?.classList.contains("og-nolead")).toBe(true);
     // Arc's line names no folder: its areas are ground inside Arc, not divisions of their own.
-    expect(nodeOf(page.el, "division:arc-000000000000")).toBeNull();
+    expect(nodeOf(page.el, "division:arc-ui-1a2b3c4d5e6f")).toBeNull();
     expect(nodeText(page.el, ROOT).status).toMatch(/^4 divisions · /);
     // Its detail: nobody to open, and no chats yet.
     pressNode(page.el, division(COMPANY));
@@ -487,11 +487,11 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
   it("gives each division an icon from the words of its name, the group mark for any other, and a colour that is the same on every read", () => {
     mountOrg();
     const { markOf } = (window as unknown as { ArcLiveOrgTree: { markOf: (id: string, name: string) => { icon: string; hue: number } } }).ArcLiveOrgTree;
-    expect(markOf("arc-000000000000", "Ops").icon).toBe("wrench");
-    expect(markOf("arc-000000000000", "Company").icon).toBe("building-2");
+    expect(markOf("ops-abcdef012345", "Ops").icon).toBe("wrench");
+    expect(markOf("org-abcdef012345", "Company").icon).toBe("building-2");
     expect(markOf("x-123", "Runtime team").icon).toBe("cpu");
     expect(markOf("zzz-0123", "Zzz").icon).toBe("division");
-    expect(markOf("arc-000000000000", "Ops").hue).toBe(markOf("another-id", "Ops").hue);
+    expect(markOf("ops-abcdef012345", "Ops").hue).toBe(markOf("another-id", "Ops").hue);
     expect(markOf("a", "Ops").hue).not.toBe(markOf("a", "Platform").hue);
     // Every icon a division can wear is in the app's own set.
     const dom = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/dom.js"), "utf8");
@@ -562,7 +562,7 @@ describe("the live arc's Organization tab, a diagram of the arc", () => {
     const longLeadless = "Unassigned compliance audit checklist for long-running background automation jobs";
     const map = {
       ...MAP_ANSWER,
-      repos: [{ name: longLeadless, repo: "example-org/private-repo", divisions: [COMPANY] }],
+      repos: [{ name: longLeadless, repo: "example-org/company-records", divisions: [COMPANY] }],
     };
     const { page } = mountOrg(fakeSdk({ "arc.records.list": map }));
     page.update(

@@ -2078,7 +2078,18 @@ function hasAllowedProtocol(value, protocols) {
     return false;
   }
   // A bare scheme (`mailto:`) parses; it opens nothing and is refused.
-  return protocols.includes(url.protocol) && url.href.length > url.protocol.length;
+  if (!protocols.includes(url.protocol) || url.href.length <= url.protocol.length) {
+    return false;
+  }
+  // Require `scheme://` (forward slashes only) for hierarchical web schemes:
+  // WHATWG URL accepts `https:host`, `https:/path`, and `https:\\host`, while
+  // browsers on an `https:` page resolve `https:path` as a same-origin relative URL.
+  if (url.protocol === "https:" || url.protocol === "http:") {
+    if (!value.trim().toLowerCase().startsWith(`${url.protocol}//`)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** A call's address: a phone number, an optional leading plus, then digits with spaces, dots, dashes or brackets. */

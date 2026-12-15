@@ -68,7 +68,7 @@ export type FanOutQuery = {
  * none (the spaces whose descriptions fit the query best first, `space-fit.ts`).
  */
 export type ContextSearchCallerPolicy =
-  | { kind: "agent" }
+  | { kind: "agent"; senderIsOwner?: boolean; runId?: string }
   | { kind: "operator_memory"; sourceId: string }
   | { kind: "operator"; kinds: readonly SearchKind[]; order?: readonly string[]; instanceOnly?: boolean };
 
@@ -130,6 +130,8 @@ export type SearchCaller = {
   workspaceDir?: string;
   projectId?: string;
   projectScope?: ProjectContextSearchScope;
+  /** Authorised workspace ids for an unprojected agent search (`projectScope === undefined`). */
+  allowedWorkspaceIds?: ReadonlySet<string>;
   profile: FanOutProfile;
   publicChats: boolean;
   /** The admission budget for the gated sources (`searchCallBudgetMs`). */
