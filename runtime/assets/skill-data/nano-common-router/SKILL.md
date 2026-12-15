@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Shared by every agent here; use them, and ask others to:
 
-- Journal (`journal`): sessions note where their work stands. Write yours; read below you, your tree or a team.
+- Journal (`journal`): sessions note where their work stands. Write yours; read below you, your tree or a team. A headline is what the operator reads: what happened to the work, in plain words they would use; ids, PR numbers, hashes, hosts, paths and your own process (a compaction, a relaunch) stay in the note. "Voice guard fix ready", not "PR 1378 guard fix green at 7298972708".
 - Tree (`oc_subagents`): the sessions above, beside and below you, and what each is doing.
 - Teammates (`teammate`): start a helper or message another agent; the reply comes back here.
 - Pins (`pins`): what stays with you, or with a session you started, through compaction.
