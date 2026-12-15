@@ -164,8 +164,8 @@ describe("resolvePrompt", () => {
   });
 
   it("passes a configured audio prompt through untouched", () => {
-    expect(resolvePrompt("audio", "Player One, Fold, Engram, Example Org")).toBe(
-      "Player One, Fold, Engram, Example Org",
+    expect(resolvePrompt("audio", "Player One, Fold, Engram, Astra Vance")).toBe(
+      "Player One, Fold, Engram, Astra Vance",
     );
   });
 

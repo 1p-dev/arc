@@ -8,6 +8,7 @@ import { resolveWorkspaceRelativeMediaPath } from "../../media/workspace-relativ
 import type { MediaUnderstandingProvider } from "../../plugin-sdk/media-understanding.js";
 import { resolveUserPath } from "../../utils.js";
 import { decideOneCallModel } from "../one-call-model.js";
+import { errorResult, ToolInputError } from "./common.js";
 import {
   coerceImageAssistantText,
   coerceImageModelConfig,
@@ -31,6 +32,7 @@ import {
   hasToolModelConfig,
   resolveDefaultModelRef,
 } from "./model-config.helpers.js";
+import { PlatformRefusalError } from "./tool-refusal.js";
 import {
   resolveSandboxedBridgeMediaPath,
   runWithImageModelFallback,
@@ -42,6 +44,16 @@ import {
 
 const DEFAULT_PROMPT = "Describe the image.";
 const DEFAULT_MAX_IMAGES = 20;
+const SINGLE_IMAGE_TIMEOUT_MS = 30_000;
+const EXTRA_IMAGE_TIMEOUT_MS = 15_000;
+const MAX_MULTI_IMAGE_TIMEOUT_MS = 180_000;
+
+function resolveImagePromptTimeoutMs(imageCount: number): number {
+  if (imageCount <= 1) {
+    return SINGLE_IMAGE_TIMEOUT_MS;
+  }
+  return Math.min(MAX_MULTI_IMAGE_TIMEOUT_MS, SINGLE_IMAGE_TIMEOUT_MS + (imageCount - 1) * EXTRA_IMAGE_TIMEOUT_MS);
+}
 
 const imageToolProviderDeps = {
   buildProviderRegistry,
@@ -52,6 +64,7 @@ export const __testing = {
   decodeDataUrl,
   coerceImageAssistantText,
   resolveImageToolMaxTokens,
+  resolveImagePromptTimeoutMs,
   setProviderDepsForTest(overrides?: {
     buildProviderRegistry?: typeof buildProviderRegistry;
     getMediaUnderstandingProvider?: typeof getMediaUnderstandingProvider;
@@ -162,7 +175,7 @@ async function runImagePrompt(params: {
           model: modelId,
           prompt: params.prompt,
           maxTokens: resolveImageToolMaxTokens(undefined),
-          timeoutMs: 30_000,
+          timeoutMs: resolveImagePromptTimeoutMs(params.images.length),
           cfg: providerCfg,
           agentDir: params.agentDir,
           ...(chosenOnPurpose ? { onPurpose: true } : {}),
@@ -315,7 +328,7 @@ export function createImageTool(options?: {
         imageInputs.push(trimmedCandidate);
       }
       if (imageInputs.length === 0) {
-        throw new Error("image required");
+        throw new ToolInputError("image required");
       }
 
       // MARK: - Enforce max images cap
@@ -347,7 +360,7 @@ export function createImageTool(options?: {
           })
         : undefined;
       if (gate && !gate.go) {
-        throw new Error(gate.message);
+        throw new PlatformRefusalError(gate.message);
       }
       const maxBytesMb = typeof record.maxBytesMb === "number" ? record.maxBytesMb : undefined;
       const maxBytes = pickMaxBytes(options?.config, maxBytesMb);
@@ -379,7 +392,7 @@ export function createImageTool(options?: {
         const trimmed = imageRawInput.trim();
         const imageRaw = trimmed.startsWith("@") ? trimmed.slice(1).trim() : trimmed;
         if (!imageRaw) {
-          throw new Error("image required (empty string in array)");
+          throw new ToolInputError("image required (empty string in array)");
         }
 
         // The tool accepts file paths, file/data URLs, or http(s) URLs. In some
@@ -408,7 +421,7 @@ export function createImageTool(options?: {
         }
 
         if (sandboxConfig && isHttpUrl) {
-          throw new Error("Sandboxed image tool does not allow remote URLs.");
+          throw new PlatformRefusalError("Sandboxed image tool does not allow remote URLs.");
         }
 
         const resolvedImage = (() => {
@@ -462,7 +475,7 @@ export function createImageTool(options?: {
           throw error;
         }
         if (media.kind !== "image") {
-          throw new Error(`Unsupported media type: ${media.kind}`);
+          throw new ToolInputError(`Unsupported media type: ${media.kind}`);
         }
 
         const mimeType =
@@ -479,18 +492,30 @@ export function createImageTool(options?: {
       // A model the call names is the only one tried. Otherwise the Images list, as it is now.
       const imageModelConfig = modelOverride ? {} : resolveImageModelConfigForTool({ cfg: options?.config, agentDir });
       if (!imageModelConfig) {
-        throw new Error(
+        throw new PlatformRefusalError(
           "No model can describe an image now: no row of the Images list (Image Models, Vision) can serve. Connect a provider on the Accounts page, or name a model.",
         );
       }
-      const result = await runImagePrompt({
-        cfg: options?.config,
-        agentDir,
-        imageModelConfig,
-        modelOverride,
-        prompt: promptRaw,
-        images: loadedImages.map((img) => ({ buffer: img.buffer, mimeType: img.mimeType })),
-      });
+      let result: Awaited<ReturnType<typeof runImagePrompt>>;
+      try {
+        result = await runImagePrompt({
+          cfg: options?.config,
+          agentDir,
+          imageModelConfig,
+          modelOverride,
+          prompt: promptRaw,
+          images: loadedImages.map((img) => ({ buffer: img.buffer, mimeType: img.mimeType })),
+        });
+      } catch (error) {
+        const message = error instanceof Error && error.message ? error.message : String(error);
+        return errorResult({
+          message,
+          kind: "transient",
+          retriable: true,
+          tool: "image",
+          details: { code: "image_analysis_failed", imageCount: loadedImages.length },
+        });
+      }
 
       const imageDetails =
         loadedImages.length === 1

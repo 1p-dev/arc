@@ -28,6 +28,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -39,7 +40,7 @@ const pixelmatch = fromRuntime("pixelmatch");
 const base = process.argv[2] ?? "http://127.0.0.1:3297";
 const out = path.resolve(process.argv[3] ?? ".local/cards-shots/viewer-fit/after");
 const only = (process.argv[4] ?? "feature,portrait,contain,strip").split(",");
-const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const chrome = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 const PICTURES = path.resolve(out, "../pictures");
 mkdirSync(out, { recursive: true });
 mkdirSync(PICTURES, { recursive: true });

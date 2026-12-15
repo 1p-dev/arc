@@ -316,6 +316,10 @@ function parsePlan(rawIdToken: unknown): string | undefined {
   return plan && PLAN_RE.test(plan) ? plan : undefined;
 }
 
+function parseCodexAccountId(rawIdToken: unknown): string | undefined {
+  return isRecord(rawIdToken) ? safeShortText(rawIdToken.chatgpt_account_id) : undefined;
+}
+
 function parseModelCooldowns(
   rawCooldowns: unknown,
   now: number,
@@ -419,9 +423,12 @@ export function normalizeCliProxyCredentialsToSnapshots(params: {
         ? { ...(appealUrl ? { appealUrl } : {}) }
         : undefined;
 
-    // Only sign-in accounts carry emails/plans; API-key accounts can place the raw key in `account` or `label`.
+    // Only sign-in accounts carry emails/plans/accountIds; API-key accounts can place the raw key in `account` or `label`.
+    const codexAccountId =
+      isSignIn && mapped.provider === "openai-codex" ? parseCodexAccountId(entry.id_token) : undefined;
     const rawDisplay: VirtualAccountDisplay = {
       ...(isSignIn && safeShortText(entry.email) ? { email: safeShortText(entry.email) } : {}),
+      ...(codexAccountId ? { accountId: codexAccountId } : {}),
       ...(isSignIn && parsePlan(entry.id_token) ? { plan: parsePlan(entry.id_token) } : {}),
       status,
       ...(suspension ? { suspension } : {}),

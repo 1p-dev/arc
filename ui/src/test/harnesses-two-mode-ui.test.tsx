@@ -98,7 +98,7 @@ const ANTIGRAVITY_VIEW: HarnessPoolView = {
   machines: [
     {
       nodeId: "node-pc-1",
-      displayName: "host.example.com-wsl",
+      displayName: "workstation-1-wsl",
       online: true,
       signedIn: true,
       quotaState: "healthy",
@@ -212,7 +212,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
       </MemoryRouter>,
     );
 
-    await screen.findAllByText("host.example.com-wsl");
+    await screen.findAllByText("workstation-1-wsl");
     expect(container.querySelector('[data-harness-mode="machine-signed-in"]')).not.toBeNull();
     expect(container.querySelector("[data-harness-machines]")).not.toBeNull();
     expect(container.querySelector("[data-harness-pool-binding]")).toBeNull();

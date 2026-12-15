@@ -12,7 +12,9 @@ const ENDS_WORK: ReadonlySet<string> = new Set(["completed", "stopped", "failed"
 
 /**
  * A machine-made name: an agent key (`agent:...`), or text carrying a generated id, a run of 8 or more hex digits
- * between separators with at least one letter among them. Nothing shown to the operator carries raw ids.
+ * between separators with at least one letter among them (`ops-abcdef012345`), so a date such as `deploy-20261125`
+ * still names its chat. Nothing shown to the operator carries raw ids. The live arc app's `model.js` holds the same
+ * rule (the parity test).
  */
 const MACHINE_ID = /(^|[-_:./])(?=[0-9]*[a-f])[0-9a-f]{8,}(?=$|[-_:./])/i;
 
@@ -25,10 +27,10 @@ function shownName(text: string | null | undefined): string {
   return /^agent:/.test(name) || MACHINE_ID.test(name) ? "" : name;
 }
 
-/** A label made of a division's id and a role (`arc-000000000000:lead`). */
+/** A label made of a division's id and a role (`ops-abcdef012345:lead`). */
 const ROLE_LABEL = /^([a-z][a-z0-9-]*?)-([0-9a-f]{12}):([a-z][a-z-]*)$/i;
 
-/** "Ops lead" for `arc-000000000000:lead`: the division's name, else its id's readable start, and the role. */
+/** "Ops lead" for `ops-abcdef012345:lead`: the division's name, else its id's readable start, and the role. */
 function roleName(text: string | null | undefined, divisionNames?: ReadonlyMap<string, string>): string {
   const m = ROLE_LABEL.exec(text?.trim() ?? "");
   if (!m) return "";

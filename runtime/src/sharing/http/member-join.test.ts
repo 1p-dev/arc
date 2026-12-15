@@ -1,8 +1,8 @@
 /**
  * A member's first roster through the real member route and the real chat
- * path (the second live journey, engram/inbox/2026-10-26-sharing-live-journey-2.md).
+ * path (live sharing check, 2026-10-26).
  *
- * F3: on host.example.com every roster push answered 500, because the member's share
+ * F3: every roster push answered 500, because the member's share
  * chat was bound before its catalogue row existed ("chat catalogue row
  * disappeared before binding"), so no member could ever join. The tests that
  * should have caught it doubled `chat.js` or stubbed its target; nothing here

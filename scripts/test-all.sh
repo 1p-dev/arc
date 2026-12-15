@@ -220,19 +220,19 @@ set_select() { LANE_SELECT["$1"]="$2"; }
 # through the tests that name or walk it.
 RUNTIME_REACH="runtime/**,services/search-indexer/contracts/**,read:ui/index.html,read:ui/src/**"
 # ui/tsconfig.app.json and the vite/vitest aliases pull these runtime files in.
-UI_ROOTS="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/entry-point-schema.d.mts"
+UI_ROOTS="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,runtime/assets/flowdown/runtime/js/entry-point-schema.d.mts"
 # The UI's tests import the same, and flowdown's entry-point schema module.
 # They also READ the runtime's card recipes, several through a template
 # (`recipes/${name}.json`, the name a bare string), so a change to one makes
 # the lane full rather than leaving it to a match on the file's name.
-UI_REACH="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/**,full:runtime/assets/ui-cards/**"
+UI_REACH="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,runtime/assets/flowdown/runtime/js/**,full:runtime/assets/ui-cards/**"
 # platform-tests follows imports into runtime source, its extensions, test
 # helpers, scripts and assets, the UI, flowdown, the deploy scripts, the web
 # SDK, the search indexer and the repository's own scripts (tsconfig allowJs,
 # the aliases in vitest.config.ts, and ~1,970 relative imports counted on
 # 2026-10-15). Not plugin/: that directory is retired, and naming it here fails
 # platform-tests/unit/plugin-directory-retired.test.ts.
-TESTS_REACH="platform-tests/**,runtime/src/**,runtime/extensions/**,runtime/test/**,runtime/scripts/**,runtime/assets/**,ui/src/**,flowdown/**,ops/deploy/**,packages/web-sdk/**,services/search-indexer/**,scripts/**"
+TESTS_REACH="platform-tests/**,runtime/src/**,runtime/extensions/**,runtime/test/**,runtime/scripts/**,runtime/assets/**,ui/src/**,ops/deploy/**,packages/web-sdk/**,services/search-indexer/**,scripts/**"
 
 # NOT LANES, and deliberately so: two suites are LIVE. They are listed here
 # because their absence is a decision, and an undocumented absence is

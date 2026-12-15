@@ -13,7 +13,7 @@ import {
 } from "./virtual-account-adapter.js";
 
 /**
- * T-1209 (Example Org, 9 Dec 2026): one 401 on a management read, with a wrong management key, held the whole router
+ * T-1209 (Acme Family, 9 Dec 2026): one 401 on a management read, with a wrong management key, held the whole router
  * connection for 24 h, and every chat and Test through its accounts failed inside Arc with "Router connection
  * cliproxy:default is temporarily unavailable (management_held)", though chat goes out with the client key, which
  * worked. Linking the right key, Sync and an in-process restart did not clear it. The router-accounts plan keeps the
@@ -117,7 +117,7 @@ describe("a refused management key never blocks chat or Test through the client 
     );
     expect(fetchFn).toHaveBeenCalledTimes(1);
 
-    // Example Org's failure: chat through the client key refused inside Arc with "(management_held)".
+    // Acme Family's failure: chat through the client key refused inside Arc with "(management_held)".
     const chat = chatThroughA6(T0 + 2_000);
     expect(chat.ok ? "sent" : chat.message).toBe("sent");
     if (chat.ok && chat.mode === "virtual") {

@@ -2,8 +2,8 @@
  * Which agent ids are IMPORTED, i.e. registered with the `a2a` execution kind
  * and therefore executed on another instance.
  *
- * The answer comes from the canonical registration and nothing else, per
- * `engram/concepts/decisions/agent-registration-authority.md`: a directory, a
+ * The answer comes from the canonical registration and nothing else
+ * (`docs/technical/subsystems/agents.md`): a directory, a
  * profile, a project link or a caller-supplied id is not an existence
  * authority, so none of them can make an agent imported and none of them can
  * make an imported agent local. `composeAgentsIntoConfig` is what projects the

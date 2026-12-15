@@ -170,6 +170,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
     // (resting, can bill) and its sessions' accounts. No credential, no write.
     "harnesses.pool.get",
+    // Cached read-only sign-in status per machine store (never copies or returns credentials).
+    "harnesses.signIns.list",
+    "harnesses.signIns.refresh",
+    // Cached / on-demand (60s-floor-bounded) read-only quota snapshot from paired computers (`agy usage --json`).
+    "harnesses.quota.get",
+    "harnesses.quota.refresh",
     // Bounded overview of coding agents (projects, effective pools, live sessions, seats)
     // and single-chat effective pool read for the composer pool chip. No credential, no write.
     "harnesses.overview.get",
@@ -242,6 +248,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "chat.activity",
     "chat.deliveryStatus",
     "chat.history",
+    "chat.queue.list",
     // Paged history is a READ, same as chat.history. Without this entry the
     // method falls through to the WRITE_SCOPE default
     // (resolveRequiredOperatorScopeForMethod ?? WRITE_SCOPE) -- which blocks
@@ -436,6 +443,13 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // already listed as a READ above, and stays there.
     "chat.appendMessage",
     "chat.deliveryCancel",
+    "chat.queue.enqueue",
+    "chat.queue.edit",
+    "chat.queue.remove",
+    "chat.queue.clear",
+    "chat.queue.pause",
+    "chat.queue.resume",
+    "chat.queue.reorder",
     "sessions.create",
     "sessions.send",
     "sessions.steer",
@@ -1082,6 +1096,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The operator brings an existing chat into a division (sessions/arc-move-rpc.ts): operator-only in the
     // handler as well, like `arc.approve`.
     "arc.move",
+    // The install's spoken phone PIN (voice/telephony/admin-methods.ts): operator-only UI sign-in, never agent-accessible.
+    "phoneLines.pin.status",
+    "phoneLines.pin.set",
+    "phoneLines.pin.clear",
     // Which services this instance signs requests to (signed-requests/). The
     // operator's alone: person-only in the handler as well.
     "signedRequests.destination.set",
@@ -1202,6 +1220,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's settings: whether its sessions report to its maker and load its maker's connectors. The tool sets
     // them only on the operator's own message in the turn, checked in the tool.
     "harnesses.settings.set",
+    // Starts interactive sign-in on a paired computer for a coder store (refuses desktop store); operator admin only.
+    "harnesses.signIns.reauth",
     "providers.confirmPlaces",
     "providers.redeemPlaceGrant",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the

@@ -41,7 +41,7 @@ export function isTextMime(mimeType: string): boolean {
   return TEXT_MIME_PREFIXES.some((p) => lower.startsWith(p));
 }
 
-export type FileToolContentKind = "text" | "image" | "base64";
+export type FileToolContentKind = "text" | "image" | "base64" | "omitted";
 
 export interface FileToolContent {
   kind: FileToolContentKind;
@@ -52,7 +52,7 @@ export interface FileToolContent {
    */
   mimeType: string;
   /** `encoding` for a JSON payload, matching what `payloadText` holds. */
-  encoding: "utf-8" | "base64" | "image";
+  encoding: "utf-8" | "base64" | "image" | "omitted";
   /**
    * What belongs in a JSON payload's content field. For an image this is a
    * short note rather than the base64, so the bytes travel exactly once --
@@ -117,24 +117,34 @@ export async function buildFileToolContent(params: {
     params.imageSanitization ?? {},
   );
 
-  if (blocks.length === 0) {
+  const imageOut = blocks.find(
+    (block): block is Extract<ToolContentBlock, { type: "image" }> =>
+      block.type === "image" && typeof block.data === "string" && block.data.trim().length > 0,
+  );
+  if (!imageOut) {
     // The sanitiser drops an image it cannot bring under the provider's
-    // limits. Say so plainly rather than falling back to base64 the model
-    // cannot read anyway.
+    // limits (returning a text notice or nothing). Never claim the image is
+    // visible when no image block survived.
+    const omissionText = blocks
+      .filter((block): block is Extract<ToolContentBlock, { type: "text" }> => block.type === "text")
+      .map((block) => block.text.trim())
+      .filter(Boolean)
+      .join("\n");
     return {
-      kind: "base64",
+      kind: "omitted",
       mimeType,
-      encoding: "base64",
-      payloadText: "",
+      encoding: "omitted",
+      payloadText: omissionText || `Image (${mimeType}) could not be attached as an image block.`,
       blocks: [],
     };
   }
 
+  const effectiveMimeType = imageOut.mimeType || mimeType;
   return {
     kind: "image",
-    mimeType,
+    mimeType: effectiveMimeType,
     encoding: "image",
-    payloadText: `Returned as an image block (${mimeType}); it is visible in this result.`,
+    payloadText: `Returned as an image block (${effectiveMimeType}); it is visible in this result.`,
     blocks,
   };
 }

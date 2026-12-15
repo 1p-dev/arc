@@ -201,6 +201,14 @@ describe("guard B: the producers are found by reading the tree", () => {
     // `resolveToolWorkspaceId`, the one rule for which workspace a file tool
     // acts on (0.3.245): `missing_workspace_id`, registered above.
     "chosen.code": "workspaces/tools/shared.ts",
+    // `resolveMemorySpaceToolTarget`: explicit `memorySpace` resolution on
+    // `workspace_{write,edit,read}_file` (`invalid_params`,
+    // `imported_agent_no_local_resources`, `sandbox_forbidden`,
+    // `memory_space_not_found`, `memory_write_access_required`,
+    // `memory_read_access_required`, `memory_workspace_not_registered`,
+    // `memory_workspace_path_mismatch`, `memory_workspace_path_unsafe`,
+    // `memory_inbox_missing`), all registered in `tool-refusal.ts`.
+    "memoryTarget.code": "workspaces/tools/memory-space-target.ts",
     // `WorkspaceMountCapacityError`, the mount-capacity guard.
     "error.code": "workspaces/manager.ts",
     // Local descriptors: the code is a literal in the same module, already in

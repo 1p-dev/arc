@@ -98,7 +98,7 @@ Inside a running installation the pass-2 verdict is stored against the hashes of
 From the repository root:
 
 ```text
-npx tsx flowdown/lint.ts <path> [options]
+npx tsx runtime/assets/flowdown/lint.ts <path> [options]
 ```
 
 `<path>` is a `FLOW.md` file, a flow directory, or a directory to walk. Only files named `FLOW.md` are linted; every other file is ignored.

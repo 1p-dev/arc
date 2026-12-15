@@ -288,6 +288,8 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "fold_sources.list": KEEP_READ,
   "gateway.identity.get": KEEP_READ,
   "harnesses.pool.get": KEEP_READ,
+  "harnesses.quota.get": KEEP_READ,
+  "harnesses.quota.refresh": KEEP_READ,
   health: KEEP_READ,
   "instance.overview": KEEP_READ,
   "instructions.limits": KEEP_READ,
@@ -353,6 +355,7 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "chat.deliveryStatus": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
   "chat.history": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
   "chat.history.page": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
+  "chat.queue.list": { decision: "own-session", sessionKeyParams: ["sessionKey"] },
   "chat.reports.list": {
     decision: "own-session",
     sessionKeyParams: ["sessionKey"],
@@ -410,6 +413,8 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "engram.runs.list": REFUSE_READ,
   "harnesses.overview.get": REFUSE_READ,
   "harnesses.pool.effective": REFUSE_READ,
+  "harnesses.signIns.list": REFUSE_READ,
+  "harnesses.signIns.refresh": REFUSE_READ,
   "inbox.read": REFUSE_READ,
   "instructions.get": REFUSE_READ,
   "journal.query": REFUSE_READ,
@@ -465,6 +470,7 @@ export const PLATFORM_CALLER_EVENT_POLICY: Readonly<Record<string, PlatformCalle
   // --- Session-bound events: OWN-SESSION ---
   agent: "own-session",
   chat: "own-session",
+  "chat.queue": "own-session",
   "chat.side_result": "own-session",
   "panels.changed": "own-session",
   "session.message": "own-session",
