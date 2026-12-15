@@ -640,6 +640,7 @@ export function resolveModelForJob(params: {
         profileId: primaryProfileId,
         provider: primary.provider,
         modelId: primary.model,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
         includeSameConnectionSiblings: true,
       });
     } catch {
@@ -724,6 +725,7 @@ function needPickOnAccount(params: {
             profileId: pickProfileId,
             provider: first.provider,
             modelId: first.model,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
             includeSameConnectionSiblings: true,
           });
         } catch {
