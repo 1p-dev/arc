@@ -255,12 +255,16 @@ describe("phone_line prepare", () => {
     );
   });
 
-  it("stamps the owner's authority on a call prepared from the owner's chat, and not on a caller's", async () => {
+  it("marks a call prepared from the owner's chat as PIN-eligible without granting ownerAuthority upfront, and leaves a caller's unprivileged", async () => {
     const asOwner = deps();
     await run(createPhoneLineTool(owner, asOwner), { action: "prepare" });
-    expect(asOwner.startVoiceSession).toHaveBeenCalledWith(
-      expect.objectContaining({ metadata: expect.objectContaining({ ownerAuthority: true }) }),
-    );
+    const ownerMetadata = (asOwner.startVoiceSession as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.metadata as
+      | Record<string, unknown>
+      | undefined;
+    expect(ownerMetadata).toBeDefined();
+    expect(ownerMetadata?.ownerNumber).toBe(true);
+    expect(ownerMetadata).not.toHaveProperty("ownerAuthority");
+
     const asCaller = deps();
     await run(createPhoneLineTool(caller, asCaller), { action: "prepare" });
     const metadata = (asCaller.startVoiceSession as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.metadata as
@@ -268,6 +272,7 @@ describe("phone_line prepare", () => {
       | undefined;
     expect(metadata).toBeDefined();
     expect(metadata).not.toHaveProperty("ownerAuthority");
+    expect(metadata).not.toHaveProperty("ownerNumber");
   });
 
   it("still prepares when the durable copy cannot be written", async () => {

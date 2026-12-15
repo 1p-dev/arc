@@ -61,6 +61,14 @@ export const SECRET_AUTOCOMPLETE_TOKENS = [
 /** Refs one probe may ask about: a page with more value fields than this is pathological. */
 export const SECRET_FIELDS_MAX_REFS = 200;
 
+/**
+ * FIFO cap on Arc-filled pinned secret value hashes per document.
+ * Four times the 64-entry page-originated `valueHashes` cap (~32 KB worst-case per document):
+ * comfortably covers long-lived single-page sessions of Arc secret fills without allowing
+ * unbounded growth, while keeping Arc-filled hashes isolated from page-driven churn.
+ */
+export const SECRET_FIELDS_MAX_PINNED_VALUE_HASHES = 256;
+
 /** Snapshot text associated with a ref, checked inside the page against the element's live value. */
 export type SecretFieldTextContext = {
   name?: string;
@@ -98,16 +106,15 @@ export type SecretFieldInPageInput = {
 
 /**
  * Installs an idempotent in-page sticky secret-field tracker. Standalone (closes over
- * nothing) so Playwright can register it via `context.addInitScript` / `page.addInitScript`
- * and run it on already-loaded frames. Leaves no enumerable or string-keyed `window` globals
- * (`Object.keys`/`Object.getOwnPropertyNames` unchanged); the per-page salt and hash sets
- * stay inside the factory closure, while the frozen state object under `Symbol.for(...)`
- * remains reachable from page script until the CDP isolated-world follow-up moves the state
- * off main-world `window`. Makes zero DOM writes, swallows all errors, observes only
- * `type`/`autocomplete` attribute mutations (never `class`, `style`, `childList`, or
- * `characterData`), and attaches passive capture-phase listeners using `composedPath()[0]`
- * to mark shadow-DOM and SPA-mounted `-webkit-text-security` fields on operator input before
- * any snapshot.
+ * nothing) so Playwright/CDP can register it in the dedicated isolated world (standard
+ * pages) or fall back to `addInitScript` / `frame.evaluate` on Sidekick CDP relay tabs.
+ * Leaves no enumerable or string-keyed `window` globals (`Object.keys`/`Object.getOwnPropertyNames`
+ * unchanged), and zero symbols on main-world `window` when running in the isolated world.
+ * The per-page salt and bounded hash sets stay inside the factory closure. Makes zero DOM
+ * writes, swallows all errors, observes only `type`/`autocomplete` attribute mutations
+ * (never `class`, `style`, `childList`, or `characterData`), and attaches passive
+ * capture-phase listeners using `composedPath()[0]` to mark shadow-DOM and SPA-mounted
+ * `-webkit-text-security` fields on operator input before any snapshot.
  */
 export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
   try {
@@ -174,6 +181,7 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
         }
       }
       const MAX_SECRET_VALUE_HASHES = 64;
+      const MAX_PINNED_VALUE_HASHES = 256;
       const MIN_SECRET_VALUE_LEN = 4;
       const MAX_TRACKED_REFS = 64;
       const pinnedValueHashes = new Set<string>();
@@ -227,6 +235,13 @@ export function installStickySecretFieldTrackerInPage(tokens: string[]): void {
         const hash = hashValue(trimmed);
         if (pin === true) {
           pinnedValueHashes.add(hash);
+          while (pinnedValueHashes.size > MAX_PINNED_VALUE_HASHES) {
+            const oldest = pinnedValueHashes.values().next().value;
+            if (oldest === undefined) {
+              break;
+            }
+            pinnedValueHashes.delete(oldest);
+          }
           return;
         }
         const prev = lastHashByEl.get(el);
@@ -532,9 +547,10 @@ export type MarkSecretFieldInPageInput = string[] | { tokens: string[]; pin?: bo
 /**
  * Fill-time mark run inside the page on the target element right before and after
  * Arc types/fills into it. Standalone (closes over nothing). When `pin: true` is passed
- * (post-fill), the element's salted value hash is stored in the non-evictable pinned set
- * so page-driven churn cannot evict a secret Arc itself filled. Returns boolean only,
- * never the value.
+ * (post-fill), the element's salted value hash is stored in a FIFO-capped pinned set
+ * (`MAX_PINNED_VALUE_HASHES = 256`) separate from page-originated `valueHashes`, so
+ * page-driven churn can never evict a secret Arc itself filled while memory stays bounded.
+ * Returns boolean only, never the value.
  */
 export function markSecretFieldIfApplicableInPage(element: Element | null, input: MarkSecretFieldInPageInput): boolean {
   try {
@@ -603,6 +619,7 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, input
         }
       }
       const MAX_SECRET_VALUE_HASHES = 64;
+      const MAX_PINNED_VALUE_HASHES = 256;
       const MIN_SECRET_VALUE_LEN = 4;
       const MAX_TRACKED_REFS = 64;
       const pinnedValueHashes = new Set<string>();
@@ -656,6 +673,13 @@ export function markSecretFieldIfApplicableInPage(element: Element | null, input
         const hash = hashValue(trimmed);
         if (pinHash === true) {
           pinnedValueHashes.add(hash);
+          while (pinnedValueHashes.size > MAX_PINNED_VALUE_HASHES) {
+            const oldest = pinnedValueHashes.values().next().value;
+            if (oldest === undefined) {
+              break;
+            }
+            pinnedValueHashes.delete(oldest);
+          }
           return;
         }
         const prev = lastHashByEl.get(el);
@@ -891,6 +915,10 @@ export function markPageCdpRelayStickyTracker(page: unknown): void {
   }
 }
 
+export function isPageCdpRelayStickyTracker(page: unknown): boolean {
+  return Boolean(page && typeof page === "object" && stickyTrackerCdpRelayPages.has(page));
+}
+
 /**
  * Idempotently installs the sticky secret-field tracker on a Playwright `Page`
  * so both future navigations/iframes (`addInitScript`) and already-loaded frames
@@ -1028,6 +1056,7 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
       }
     }
     const MAX_SECRET_VALUE_HASHES = 64;
+    const MAX_PINNED_VALUE_HASHES = 256;
     const MIN_SECRET_VALUE_LEN = 4;
     const MAX_TRACKED_REFS = 64;
     const pinnedValueHashes = new Set<string>();
@@ -1081,6 +1110,13 @@ export function secretFieldProbeInPage(element: Element | null, tokens: string[]
       const hash = hashValue(trimmed);
       if (pinHash === true) {
         pinnedValueHashes.add(hash);
+        while (pinnedValueHashes.size > MAX_PINNED_VALUE_HASHES) {
+          const oldest = pinnedValueHashes.values().next().value;
+          if (oldest === undefined) {
+            break;
+          }
+          pinnedValueHashes.delete(oldest);
+        }
         return;
       }
       const prev = lastHashByEl.get(el);
@@ -1294,6 +1330,7 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
       }
     }
     const MAX_SECRET_VALUE_HASHES = 64;
+    const MAX_PINNED_VALUE_HASHES = 256;
     const MIN_SECRET_VALUE_LEN = 4;
     const MAX_TRACKED_REFS = 64;
     const pinnedValueHashes = new Set<string>();
@@ -1347,6 +1384,13 @@ export function inspectSecretFieldInPage(element: Element | null, input: SecretF
       const hash = hashValue(trimmed);
       if (pinHash === true) {
         pinnedValueHashes.add(hash);
+        while (pinnedValueHashes.size > MAX_PINNED_VALUE_HASHES) {
+          const oldest = pinnedValueHashes.values().next().value;
+          if (oldest === undefined) {
+            break;
+          }
+          pinnedValueHashes.delete(oldest);
+        }
         return;
       }
       const prev = lastHashByEl.get(el);

@@ -16,6 +16,9 @@ export const PHONE_LINE_CALLS_METHOD = "phoneLine.calls";
 export const PHONE_LINE_UPDATE_METHOD = "phoneLine.update";
 export const PHONE_LINE_TEST_METHOD = "phoneLine.test";
 export const PHONE_LINE_REMOVE_METHOD = "phoneLine.remove";
+export const PHONE_LINES_PIN_STATUS_METHOD = "phoneLines.pin.status";
+export const PHONE_LINES_PIN_SET_METHOD = "phoneLines.pin.set";
+export const PHONE_LINES_PIN_CLEAR_METHOD = "phoneLines.pin.clear";
 
 /** The setup skill the empty state points at; settled with Lane B (private-repo/1p/plans/voice/details/telephony-bridge-log.md). */
 export const PHONE_LINES_SKILL = "phone-lines";
@@ -77,6 +80,13 @@ export type PhoneCallsPage = { calls: PhoneCallSummary[]; nextCursor?: string };
 
 export type PhoneLineCheck = { check: string; ok: boolean; detail: string };
 export type PhoneLineTestResult = { ok: boolean; checks: PhoneLineCheck[]; note?: string };
+
+export type PhonePinStatus = {
+  set: boolean;
+  updatedAt?: number;
+  lockedUntil?: number;
+  hasOperatorNumbers: boolean;
+};
 
 function cleanString(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -214,6 +224,26 @@ export function readPhoneLineTestResult(payload: unknown): PhoneLineTestResult {
   }
   const note = cleanString(payload.note);
   return { ok: payload.ok === true, checks, ...(note ? { note } : {}) };
+}
+
+/** The `phoneLines.pin.status` payload. Never carries a PIN value. */
+export function readPhonePinStatus(payload: unknown): PhonePinStatus {
+  if (!isRecord(payload)) return { set: false, hasOperatorNumbers: false };
+  const updatedAt = cleanNumber(payload.updatedAt);
+  const lockedUntil = cleanNumber(payload.lockedUntil);
+  return {
+    set: payload.set === true,
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
+    ...(lockedUntil !== undefined ? { lockedUntil } : {}),
+    hasOperatorNumbers: payload.hasOperatorNumbers === true,
+  };
+}
+
+/** 24-hour clock time for a lockout expiry, e.g. "23:10". */
+export function formatPinClock(epochMs: number): string {
+  const at = new Date(epochMs);
+  if (!Number.isFinite(at.getTime())) return "";
+  return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 }
 
 // ---------------------------------------------------------------------------

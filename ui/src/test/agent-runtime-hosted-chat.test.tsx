@@ -76,7 +76,6 @@ vi.mock("@/hooks/useChatSync", () => ({
       editingQueuedId: null,
       startEditingQueued: vi.fn(),
       stopEditingQueued: vi.fn(),
-      sendNowFromQueue: vi.fn(),
       pauseQueue: vi.fn(),
       resumeQueue: vi.fn(),
       cancelRun: vi.fn(),

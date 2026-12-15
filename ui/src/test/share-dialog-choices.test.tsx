@@ -26,7 +26,7 @@ vi.mock("@/components/ui/select", () => ({
   SelectItem: ({ value, children }: { value: string; children: React.ReactNode }) => <option value={value}>{children}</option>,
 }));
 vi.mock("@/contexts/OperatorIdentityContext", () => ({
-  useOperatorIdentity: () => ({ displayName: "contributor", initials: "FW", cardPath: "/manage/contacts", ready: true }),
+  useOperatorIdentity: () => ({ displayName: "Alex Rivera", initials: "AR", cardPath: "/manage/contacts", ready: true }),
 }));
 vi.mock("@/components/panels/usePanels", () => ({
   usePanels: () => ({ state: { tabs: state.tabs, activeTabId: null, rev: 1 }, loaded: true }),

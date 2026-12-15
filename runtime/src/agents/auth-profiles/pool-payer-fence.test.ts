@@ -12,17 +12,24 @@ import { getApiKeyForModel } from "../model-auth.js";
 import { runWithModelFallback } from "../model-fallback.js";
 import { resolveModelForJob } from "../model-selection.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
+import { resolveOutboundTransport } from "../providers/outbound-transport.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+} from "../providers/virtual-account-adapter.js";
 import { resolveHelperPoolScope } from "../routing/helper-model.runtime.js";
 import * as poolFenceSeen from "../routing/pool-fence-seen.js";
 import * as poolsStore from "../routing/pools-store.js";
 import { autoProvidersInRoutingOrder, resolveRoute } from "../routing/router.js";
 import { setRoutingDbPathForTests } from "../routing/store.js";
+import { OUTSIDE_ANY_TURN } from "../turn-use-scope.js";
 import { resolveAuthProfileOrder, resolveAuthProfileOrderForUse } from "./order.js";
+import { resolvePayerAffinityProfiles, resolvePayerAffinityProfilesForSet } from "./payer-affinity.js";
 import { settleSessionAccountForTurn } from "./place-moving-session.js";
 import { selectAuthProfile } from "./select.js";
 import { resolveSessionAuthProfileOverride } from "./session-override.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
-import type { AuthProfileStore } from "./types.js";
+import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
@@ -370,6 +377,297 @@ describe("chat-turn pool payer fence", () => {
         routableFor: "chat",
       }),
     ).toEqual(["anthropic:acct-b"]);
+  });
+
+  it("intersects Default Pool strictly with allowedProfiles, pins, and same-router siblings (parity with named pools)", async () => {
+    clearVirtualAccountAdaptersForTests();
+    registerVirtualAccountAdapter({
+      id: "cliproxy",
+      listAccounts: async () => [],
+      nameAccounts: async () => ({ ok: true, results: [] }),
+      prepareRequest: () => null,
+      fetchAccountUsage: async () => ({ provider: "anthropic" as never, displayName: "Claude", windows: [] }),
+      classifyError: () => ({
+        kind: "upstream_error",
+        retryable: false,
+        reason: "err",
+        trace: { connectionProfileId: "cliproxy:default" },
+      }),
+      connectionHealth: () => ({ healthy: true }),
+    });
+    const makeCopy = (prefix: string): VirtualAccountCredential => ({
+      type: "api_key",
+      provider: "anthropic",
+      key: `router-client-key-${prefix}`, // secret-scan-ok -- inert test fixture
+      accountKind: "subscription",
+      servedModels: ["claude-sonnet-4-6"],
+      servedKinds: ["chat"],
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix,
+        ref: prefix,
+        label: "CLIProxyAPI",
+      },
+    });
+    const A9 = "anthropic:via:cliproxy:a9";
+    const G9 = "anthropic:via:cliproxy:g9";
+    const A10 = "anthropic:via:cliproxy:a10";
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": {
+          type: "api_key",
+          provider: "cliproxy",
+          key: "router-conn-key", // secret-scan-ok -- inert test fixture
+        },
+        [A9]: makeCopy("a9"),
+        [G9]: makeCopy("g9"),
+        [A10]: makeCopy("a10"),
+      },
+      accountPlace: {
+        [A9]: "routable",
+        [G9]: "routable",
+        [A10]: "routable",
+      },
+    };
+    const claudeModel = {
+      id: "claude-sonnet-4-6",
+      name: "claude-sonnet-4-6",
+      api: "anthropic-messages",
+      provider: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 16_000,
+      maxTokens: 2048,
+    } as never;
+
+    try {
+      // Pool-less install: unprefixed router connection keeps pre-pool behaviour.
+      expect(resolveOutboundTransport(store, "cliproxy:default", "cliproxy/claude-sonnet-4-6", "chat")).toMatchObject({
+        ok: true,
+        mode: "direct",
+      });
+
+      // Seed pools: Default=[a9], g1=[g9], a10 unplaced.
+      poolsStore.writeAccountPool({
+        id: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+        name: poolsStore.DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: [A9],
+        strategy: { kind: "inherit" },
+      });
+      poolsStore.writeAccountPool({
+        id: "g1",
+        name: "G1",
+        isDefault: false,
+        accountOrder: [G9],
+        strategy: { kind: "inherit" },
+      });
+
+      // Sanity: copies are genuinely eligible in their own pools (non-vacuous).
+      expect(
+        resolveAuthProfileOrder({
+          store,
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          poolId: "default",
+          routableFor: "chat",
+        }),
+      ).toEqual([A9]);
+      expect(
+        resolveAuthProfileOrder({
+          store,
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          poolId: "g1",
+          routableFor: "chat",
+        }),
+      ).toEqual([G9]);
+
+      // 1. Same-router sibling expansion stays strictly inside the active pool (Default and g1).
+      for (const defaultPoolArg of ["default", undefined] as const) {
+        const defaultExpanded = resolvePayerAffinityProfilesForSet({
+          store,
+          profileIds: [A9],
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          includeSameConnectionSiblings: true,
+          ...(defaultPoolArg ? { poolId: defaultPoolArg } : {}),
+        });
+        expect(defaultExpanded).toEqual([A9]);
+        expect(
+          resolveAuthProfileOrder({
+            store,
+            provider: "anthropic",
+            modelId: "claude-sonnet-4-6",
+            ...(defaultPoolArg ? { poolId: defaultPoolArg } : {}),
+            allowedProfiles: [A9, A10, G9],
+            routableFor: "chat",
+          }),
+        ).toEqual([A9]);
+      }
+      expect(
+        resolvePayerAffinityProfiles({
+          store,
+          profileId: G9,
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          includeSameConnectionSiblings: true,
+          poolId: "g1",
+        }),
+      ).toEqual([G9]);
+
+      // 2. Direct @pin of a G1 account or an unplaced copy fails closed in Default (order, select, model-auth).
+      for (const outsideId of [G9, A10]) {
+        for (const defaultPoolArg of ["default", undefined] as const) {
+          expect(
+            resolveAuthProfileOrder({
+              store,
+              provider: "anthropic",
+              modelId: "claude-sonnet-4-6",
+              ...(defaultPoolArg ? { poolId: defaultPoolArg } : {}),
+              allowedProfiles: [outsideId],
+              named: [outsideId],
+              routableFor: "chat",
+            }),
+          ).toEqual([]);
+          expect(
+            selectAuthProfile({
+              store,
+              provider: "anthropic",
+              modelId: "claude-sonnet-4-6",
+              ...(defaultPoolArg ? { poolId: defaultPoolArg } : {}),
+              allowedProfiles: [outsideId],
+              preferredProfile: outsideId,
+              preferredSource: "user",
+              routableFor: "chat",
+            }).order,
+          ).toEqual([]);
+          await expect(
+            getApiKeyForModel({
+              model: claudeModel,
+              store,
+              ...(defaultPoolArg ? { poolId: defaultPoolArg } : {}),
+              profileId: outsideId,
+              allowedProfiles: [outsideId],
+              routableFor: "chat",
+            }),
+          ).rejects.toThrow(/No eligible/i);
+        }
+        // Even an explicit profileId without allowedProfiles and without poolId must never return an outside account.
+        const fallbackInDefault = await getApiKeyForModel({
+          model: claudeModel,
+          store,
+          profileId: outsideId,
+          routableFor: "chat",
+        });
+        expect(fallbackInDefault.profileId).toBe(A9);
+      }
+
+      // In-pool pin still works in Default.
+      const inPoolPin = await getApiKeyForModel({
+        model: claudeModel,
+        store,
+        profileId: A9,
+        allowedProfiles: [A9],
+        routableFor: "chat",
+      });
+      expect(inPoolPin.profileId).toBe(A9);
+
+      // Operator account probe outside any turn (Test button) still works for an unplaced account.
+      const probedUnplaced = await getApiKeyForModel({
+        model: claudeModel,
+        store,
+        profileId: A10,
+        turnContext: OUTSIDE_ANY_TURN,
+      });
+      expect(probedUnplaced.profileId).toBe(A10);
+
+      // 3. Unprefixed router connection (`cliproxy:default`) is refused on pooled installs.
+      const connTransport = resolveOutboundTransport(store, "cliproxy:default", "cliproxy/claude-sonnet-4-6", "chat");
+      expect(connTransport).toMatchObject({ ok: false, reason: "router_connection_with_pools" });
+      if (!connTransport.ok) {
+        expect(connTransport.message).toMatch(/router's accounts/i);
+      }
+      await expect(
+        getApiKeyForModel({
+          model: { ...(claudeModel as object), provider: "cliproxy" } as never,
+          store,
+          profileId: "cliproxy:default",
+          allowedProfiles: ["cliproxy:default"],
+          routableFor: "chat",
+        }),
+      ).rejects.toThrow(/No eligible/i);
+
+      // 4. Managed-infrastructure and host/env fallbacks stay intact in Default when allowedProfiles is omitted.
+      const storeWithManaged: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:managed-infra": {
+            type: "api_key",
+            provider: "anthropic",
+            key: "test-managed-key", // secret-scan-ok -- inert test fixture
+            metadata: { vaultManaged: "managed-infrastructure-anthropic" },
+          },
+          [G9]: makeCopy("g9"),
+        },
+        accountPlace: { [G9]: "routable" },
+      };
+      poolsStore.writeAccountPool({
+        id: poolsStore.DEFAULT_ACCOUNT_POOL_ID,
+        name: poolsStore.DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: [],
+        strategy: { kind: "inherit" },
+      });
+      // Non-chat call in Default still sees managed-infrastructure fallback, never G1's copy.
+      expect(
+        resolveAuthProfileOrder({
+          store: storeWithManaged,
+          provider: "anthropic",
+          poolId: "default",
+        }),
+      ).toEqual(["anthropic:managed-infra"]);
+      // Chat call in Default with empty Default Pool still uses keyless/host fallback (e.g. Ollama), never G1's copy.
+      const ollamaModel = {
+        id: "llama3.2",
+        name: "llama3.2",
+        api: "ollama",
+        provider: "ollama",
+        baseUrl: "http://127.0.0.1:11434",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 16_000,
+        maxTokens: 2048,
+      } as never;
+      const keylessFallback = await getApiKeyForModel({
+        model: ollamaModel,
+        cfg: {
+          models: {
+            providers: {
+              ollama: { baseUrl: "http://127.0.0.1:11434", models: [{ id: "llama3.2" }] },
+            },
+          },
+        } as unknown as PlayerOneConfig,
+        store: storeWithManaged,
+        routableFor: "chat",
+      });
+      expect(keylessFallback.profileId).toBeUndefined();
+      // And Anthropic chat in Default with empty Default Pool refuses rather than leaking G1's copy.
+      await expect(
+        getApiKeyForModel({
+          model: claudeModel,
+          store: storeWithManaged,
+          routableFor: "chat",
+        }),
+      ).rejects.toThrow(/No API key found/i);
+    } finally {
+      clearVirtualAccountAdaptersForTests();
+    }
   });
 
   it("fails closed in both order.ts and router.ts when a pool-row read throws", () => {

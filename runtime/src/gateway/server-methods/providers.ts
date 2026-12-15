@@ -2093,7 +2093,7 @@ export const providersHandlers: GatewayRequestHandlers = {
           forgetProviderDiscovery(parsed.value.id);
         }
         pruneDiscoveredRowsToLiveRouters();
-        // Place the new account in its pool now, before the discovery below reads its key (T-1209, Example Org). The
+        // Place the new account in its pool now, before the discovery below reads its key (T-1209, Acme Family). The
         // key lookup reads the Default Pool's list, and the watcher that places a new account runs 250 ms after this
         // write, so the first discovery found no account, sent no key, took a 401 and backed off for minutes. Same
         // call the watcher makes (and `pools.setAddTarget`): it only adds accounts that sit in no pool.

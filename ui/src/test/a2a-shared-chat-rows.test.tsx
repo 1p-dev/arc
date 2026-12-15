@@ -284,14 +284,14 @@ describe("this agent's send to the other side", () => {
         toSessionKey: undefined,
         remoteRecipient: {
           kind: "agent",
-          displayName: "Tester (Player One, host.example.com)",
+          displayName: "Tester (Player One, instance.example.com)",
           peerId: "share:2a37cd59-4ef4-4974-a890-12a7300e8876:23a5fa1d-71c0-4e55-80a5-4bfaf6ed4ff1",
         },
       }),
       null,
     );
     const recipient = document.querySelector("[data-a2a-peer-send-to]");
-    expect(recipient).toHaveTextContent("Tester (Player One, host.example.com)");
+    expect(recipient).toHaveTextContent("Tester (Player One, instance.example.com)");
     expect(recipient).toHaveTextContent("Foreign agent");
   });
 
