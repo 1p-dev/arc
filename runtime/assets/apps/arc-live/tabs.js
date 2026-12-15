@@ -17,6 +17,9 @@
 
   /** What a tab's number counts, in words, for its hover and its name read aloud. */
   var COUNTED = {
+    inbox: function (n) {
+      return n + " waiting on you";
+    },
     tasks: function (n) {
       return n + " under way: running, waiting or blocked";
     },
@@ -24,6 +27,7 @@
 
   /** Every tab, in order. `count` names a number the page keeps on it. */
   var TABS = [
+    { id: "inbox", name: "Inbox", count: "inbox" },
     { id: "now", name: "Now" },
     { id: "organization", name: "Organization" },
     { id: "activity", name: "Activity" },
@@ -33,24 +37,26 @@
   ];
 
   /**
-   * `nowPanel` is Now's page; `built` holds the other pages that are built, by tab id (each `{ el }`). `onSelect(id)`
-   * hears each change of tab. `opts.single` hides the row for good: one page alone, as a panel of its own. Returns the
-   * row (hidden when Now is the only page), the panels after Now (to place after `nowPanel`), `counts({ tasks,
-   * decisions, chats })`, `show(id)` and `current()`.
+   * `nowPanel` is Now's page; `built` holds the other pages that are built, by tab id (each `{ el }`). When `built.inbox`
+   * is present, Inbox is tab 0 and Now follows as tab 1; otherwise Now stays tab 0. `onSelect(id)` hears each change of
+   * tab. `opts.single` hides the row for good: one page alone, as a panel of its own. Returns the row, the extra panels
+   * (excluding `nowPanel`), `counts({ inbox, tasks, decisions, chats })`, `show(id)`, `current()` and `defaultId`.
    */
   function mount(nowPanel, onSelect, built, opts) {
-    var shown = TABS.filter(function (tab, i) {
-      return i === 0 || !!(built && built[tab.id]);
+    var shown = TABS.filter(function (tab) {
+      return tab.id === "now" || !!(built && built[tab.id]);
     });
     var single = !!(opts && opts.single);
     var row = h("div", { class: "tabs", role: "tablist", "aria-label": "Arc pages", hidden: single || shown.length < 2 });
     var tabs = [];
     var panels = [];
-    var current = shown[0].id;
+    var extraPanels = [];
+    var defaultId = shown[0].id;
+    var current = defaultId;
 
     shown.forEach(function (tab, i) {
-      var panel = i === 0 ? nowPanel : built[tab.id].el;
-      if (i > 0) panel.hidden = true;
+      var panel = tab.id === "now" ? nowPanel : built[tab.id].el;
+      panel.hidden = i !== 0;
       panel.id = "panel-" + tab.id;
       panel.setAttribute("role", "tabpanel");
       panel.setAttribute("aria-labelledby", "tab-" + tab.id);
@@ -75,6 +81,7 @@
       button._kind = tab.count;
       tabs.push(button);
       panels.push(panel);
+      if (tab.id !== "now") extraPanels.push(panel);
       row.appendChild(button);
     });
 
@@ -103,7 +110,7 @@
       select(next, true);
     });
 
-    /** The numbers on Tasks, Decisions and Chats, where those tabs are built; Decisions is red while anything waits. */
+    /** The numbers on Inbox, Tasks, Decisions and Chats, where those tabs are built. */
     function counts(numbers) {
       tabs.forEach(function (button) {
         if (!button._count) return;
@@ -116,7 +123,10 @@
           if (n === 0) button.removeAttribute("aria-label");
           else button.setAttribute("aria-label", button.querySelector(".tab-name").textContent + ", " + said(n));
         }
-        button._count.classList.toggle("quiet", !(button._kind === "decisions" && n > 0));
+        var isInbox = button._kind === "inbox" && n > 0;
+        var isDecisions = button._kind === "decisions" && n > 0;
+        button._count.classList.toggle("primary", isInbox);
+        button._count.classList.toggle("quiet", !(isInbox || isDecisions));
       });
     }
 
@@ -130,9 +140,10 @@
 
     return {
       el: row,
-      panels: panels.slice(1),
+      panels: extraPanels,
       counts: counts,
       show: show,
+      defaultId: defaultId,
       current: function () {
         return current;
       },
