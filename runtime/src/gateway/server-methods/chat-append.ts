@@ -46,6 +46,7 @@ import {
   findClientMessageInTranscriptTail,
   findIdempotentEntryInTranscriptTail,
 } from "../../sessions/transcript-idempotency.js";
+import { isUnreadEligibleSession } from "../../sessions/unread-eligibility.js";
 import {
   recordOperatorParticipation,
   shouldRecordHostedChatAppendParticipation,
@@ -469,7 +470,8 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         text: previewTextWithoutForgedMarkers({ role }, effectiveDisplayText),
         role,
         agentId,
-        unread: role === "assistant" ? !hasReadingSurface(sessionKey) : undefined,
+        unread:
+          role === "assistant" && isUnreadEligibleSession({ sessionKey }) ? !hasReadingSurface(sessionKey) : undefined,
       });
       emitSessionIndexUpdated(sessionKey, { action: "append_message", agentId, role });
 
