@@ -2,6 +2,7 @@ import type { ResponseFrame } from "@/gateway/types";
 import { APP_HOST_ERRORS, APP_PORT_KINDS, type AppPortMessage, type AppPortRequest } from "./app-frame-protocol";
 import { readAppOpen, type AppOpenAsk } from "./app-open";
 import { isAppPopoutMessage, readAppViewMessage } from "./app-view";
+import { readVoiceCaptureRequest, type AppVoiceCaptureAsk, type AppVoiceCaptureOutcome } from "./app-voice-capture";
 
 /**
  * The relay between an app's port and the app's own gateway connection, the one way the frame reaches the gateway.
@@ -76,6 +77,8 @@ export type AppRelayOptions = {
   onView?: (query: string) => void;
   /** The app asks to move to a window of its own. */
   onPopout?: () => void;
+  /** The app asks the host page to capture voice on its own origin (`app-voice-capture.ts`). */
+  onVoiceCapture?: (ask: AppVoiceCaptureAsk) => Promise<AppVoiceCaptureOutcome>;
 };
 
 export function relayAppPort(port: PortLike, transport: AppTransport, options: AppRelayOptions = {}): AppRelay {
@@ -151,6 +154,48 @@ export function relayAppPort(port: PortLike, transport: AppTransport, options: A
     }
     if (kind === APP_PORT_KINDS.popout) {
       if (isAppPopoutMessage(event.data)) options.onPopout?.();
+      return;
+    }
+    if (kind === APP_PORT_KINDS.voiceCapture) {
+      const parsed = readVoiceCaptureRequest(event.data);
+      if (!parsed) return;
+      if ("refuse" in parsed) {
+        if (parsed.refuse.id !== undefined) {
+          send({
+            t: APP_PORT_KINDS.voiceCaptureRes,
+            id: parsed.refuse.id,
+            ok: false,
+            error: { code: APP_HOST_ERRORS.invalidRequest, message: parsed.refuse.message },
+          });
+        }
+        return;
+      }
+      if (!options.onVoiceCapture) {
+        send({
+          t: APP_PORT_KINDS.voiceCaptureRes,
+          id: parsed.ask.id,
+          ok: false,
+          error: { code: "unavailable", message: "Voice capture is not available in this host." },
+        });
+        return;
+      }
+      Promise.resolve(options.onVoiceCapture(parsed.ask)).then(
+        (outcome) => {
+          if (outcome.ok) {
+            send({ t: APP_PORT_KINDS.voiceCaptureRes, id: parsed.ask.id, ok: true, result: outcome.result });
+          } else {
+            send({ t: APP_PORT_KINDS.voiceCaptureRes, id: parsed.ask.id, ok: false, error: outcome.error });
+          }
+        },
+        (error: unknown) => {
+          send({
+            t: APP_PORT_KINDS.voiceCaptureRes,
+            id: parsed.ask.id,
+            ok: false,
+            error: { code: "voice_failed", message: error instanceof Error ? error.message : "Voice capture failed." },
+          });
+        },
+      );
       return;
     }
     const read = readPortRequest(event.data);

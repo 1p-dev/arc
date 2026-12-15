@@ -76,6 +76,8 @@ type Gateway = {
   canOpen: (kind: unknown, ref: unknown) => Promise<boolean>;
   setView: (query: unknown) => void;
   popout: () => void;
+  captureVoice: (options?: unknown) => Promise<unknown>;
+  onNavigate: (fn: (target: { entryId: string }) => void) => () => void;
   onTheme: (fn: (mode: string) => void) => () => void;
   theme: string | null;
   status: string;
@@ -354,7 +356,7 @@ describe("the frame SDK's page context", () => {
     const dts = DTS[0];
     for (const name of [
       "connect", "request", "on", "onStatus", "onTheme", "open", "canOpen", "openChat", "setView", "popout",
-      "context", "onContextChange", "ContextSnapshot", "instanceId", "theme", "status",
+      "captureVoice", "onNavigate", "context", "onContextChange", "ContextSnapshot", "instanceId", "theme", "status",
     ]) {
       expect(dts, name).toMatch(new RegExp(`\\b${name}\\b`));
     }
@@ -370,5 +372,46 @@ describe("the frame SDK's page context", () => {
     expect(Object.isFrozen(sdk.playerOne.context())).toBe(true);
     sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: { ...CONTEXT, allProjects: false, projectName: "Home" } } });
     expect(sdk.playerOne.context()).toMatchObject({ projectId: "proj-a", allProjects: false, projectName: "Home" });
+  });
+
+  it("handles host->frame navigate with validated entryId and host-delegated captureVoice over the port", async () => {
+    const { sdk, gw } = await connected();
+    const navigated: Array<{ entryId: string }> = [];
+    const off = gw.onNavigate((target) => navigated.push(target));
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.navigate, entryId: "entry-42" } });
+    off();
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.navigate, entryId: "entry-99" } });
+    expect(navigated).toEqual([{ entryId: "entry-42" }]);
+    expect(Object.isFrozen(navigated[0])).toBe(true);
+
+    const textPromise = gw.captureVoice({ mode: "dictate", agentId: "planner" });
+    const req1 = sdk.port.postMessage.mock.calls.at(-1)?.[0] as { t: string; id: string; mode: string; agentId: string };
+    expect(req1).toMatchObject({ t: APP_PORT_KINDS.voiceCapture, mode: "dictate", agentId: "planner" });
+    sdk.port.onmessage?.({
+      data: { t: APP_PORT_KINDS.voiceCaptureRes, id: req1.id, ok: true, result: { kind: "text", text: "Looks good" } },
+    });
+    await expect(textPromise).resolves.toBe("Looks good");
+
+    const attPromise = gw.captureVoice({ mode: "record" });
+    const req2 = sdk.port.postMessage.mock.calls.at(-1)?.[0] as { t: string; id: string };
+    const attachment = {
+      workspaceId: "ws-1",
+      path: "attachments/2026/dec/15/voice-note.webm",
+      fileName: "voice-note.webm",
+      mimeType: "audio/webm",
+      size: 4096,
+      origin: "voice-recorder",
+    };
+    sdk.port.onmessage?.({
+      data: { t: APP_PORT_KINDS.voiceCaptureRes, id: req2.id, ok: true, result: { kind: "attachment", attachment } },
+    });
+    await expect(attPromise).resolves.toEqual(attachment);
+
+    const cancelPromise = gw.captureVoice();
+    const req3 = sdk.port.postMessage.mock.calls.at(-1)?.[0] as { t: string; id: string };
+    sdk.port.onmessage?.({
+      data: { t: APP_PORT_KINDS.voiceCaptureRes, id: req3.id, ok: true, result: null },
+    });
+    await expect(cancelPromise).resolves.toBeNull();
   });
 });
