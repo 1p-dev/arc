@@ -654,7 +654,7 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 | `PNPM_HOME` | ENV | `${PLAYER_ONE_TOOLS}/pnpm` |
 | `YARN_GLOBAL_FOLDER` | ENV | `${PLAYER_ONE_TOOLS}/yarn` |
 | `YARN_CACHE_FOLDER` | ENV | `${PLAYER_ONE_TOOLS}/yarn/cache` |
-| `FLOWDOWN_CLI_PATH` | ENV | `/app/flowdown/runtime/cli/flowdown.mjs` |
+| `FLOWDOWN_CLI_PATH` | ENV | `/app/assets/flowdown/runtime/cli/flowdown.mjs` |
 | `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` | ENV | `/data/state/gws` |
 | `GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND` | ENV | `file` |
 

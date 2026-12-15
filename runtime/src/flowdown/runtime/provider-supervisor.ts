@@ -8,6 +8,7 @@ import {
   type PrepareAgentChildLaunchInput,
   type PreparedAgentChildLaunch,
 } from "../../agents/child-runtime.js";
+import { resolvePlayerOneFlowdownCliPath } from "../../canon/bundled-content-dir.js";
 import { LEGACY_FLOW_PROVIDER_ENV_NAMES, withLegacyEnvNames } from "../../canon/legacy-names.js";
 import {
   issueLocalRuntimeGatewayCapability,
@@ -401,9 +402,12 @@ function resolveFlowdownCliPath(): string {
   }
   const cwd = process.cwd();
   return (
-    flowdownCliCandidates({ moduleDir, home: process.env.HOME ?? "", cwd }).find((candidate) =>
-      nodeFs.existsSync(candidate),
-    ) ?? flowdownCliFallbackPath(cwd)
+    flowdownCliCandidates({
+      fromCanon: resolvePlayerOneFlowdownCliPath(),
+      moduleDir,
+      home: process.env.HOME ?? "",
+      cwd,
+    }).find((candidate) => nodeFs.existsSync(candidate)) ?? flowdownCliFallbackPath(cwd)
   );
 }
 

@@ -45,6 +45,10 @@ import {
 // The two param types describe the executor contract, so they live with it.
 // Re-exported because the call sites and every artifact test name them here.
 export type { ResumeArtifactRunParams, StartArtifactRunParams };
+import {
+  resolvePlayerOneFlowdownCliPath,
+  resolvePlayerOneFlowdownRuntimeJsDir,
+} from "../../canon/bundled-content-dir.js";
 import { LEGACY_FLOW_ARTIFACT_ENV_NAMES, normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import { isWithin, playerOneStatePath as statePath } from "../../canon/paths.js";
 // Static import is safe: runWaits imports only db + types (no back-edge to this
@@ -2016,6 +2020,7 @@ function resolveFlowdownCliPath(): string {
   const cwd = process.cwd();
   return (
     flowdownCliCandidates({
+      fromCanon: resolvePlayerOneFlowdownCliPath(),
       moduleDir: artifactRunnerModuleDir(),
       home: process.env.HOME ?? "",
       cwd,
@@ -2060,6 +2065,7 @@ export function resolveFlowdownRuntimeJsDir(): string | null {
   }
   return (
     flowdownRuntimeJsCandidates({
+      fromCanon: resolvePlayerOneFlowdownRuntimeJsDir(),
       moduleDir: artifactRunnerModuleDir(),
       home: process.env.HOME ?? "",
       cwd: process.cwd(),
