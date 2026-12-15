@@ -563,6 +563,68 @@ describe("durable repeat client message ID refusal across send paths (T-1214 Ste
     expect(linesAfter).toBe(linesBefore);
   });
 
+  it("preserves dropped receipt reconciliation on chat.appendMessage while refusing processed receipts and other paths", async () => {
+    const key = "agent:main:append-dropped-reconcile";
+    const droppedId = `dropped-${randomUUID()}`;
+    const db = getPlayerOneDb();
+    db.prepare(
+      `INSERT INTO session_input_receipts (
+         session_key, idempotency_key, delivery_id, outcome, completed_at
+       ) VALUES (?, ?, ?, 'dropped', ?)`,
+    ).run(key, droppedId, "dropped-delivery-1", Date.now());
+
+    state.sessionInputDeliver.mockResolvedValueOnce({
+      deliveryId: "dropped-delivery-1",
+      status: "dropped",
+    });
+
+    const appendDropped = await invoke(chatAppendHandlers["chat.appendMessage"], "chat.appendMessage", {
+      sessionKey: key,
+      role: "user",
+      message: "Dropped voice note",
+      idempotencyKey: droppedId,
+      startTurn: true,
+    });
+    expect(appendDropped.ok).toBe(true);
+    expect(appendDropped.payload).toMatchObject({
+      ok: true,
+      deliveryId: "dropped-delivery-1",
+      deliveryStatus: "dropped",
+    });
+    expect(state.sessionInputDeliver).toHaveBeenCalledTimes(1);
+
+    // Other send paths do not expose dropped-delivery reconciliation and still refuse repeat IDs.
+    const sendDropped = await invoke(chatHandlers["chat.send"], "chat.send", {
+      sessionKey: key,
+      message: "Dropped voice note",
+      idempotencyKey: droppedId,
+    });
+    expect(sendDropped.ok).toBe(false);
+    expect(sendDropped.error).toMatchObject({
+      code: ErrorCodes.INVALID_REQUEST,
+      details: { reason: "duplicate_message_id" },
+    });
+
+    // A processed receipt from sessionInput.deliver is still refused on chat.appendMessage.
+    const processedId = `processed-${randomUUID()}`;
+    state.sessionInputDeliver.mockResolvedValueOnce({
+      deliveryId: "processed-delivery-1",
+      status: "processed",
+    });
+    const appendProcessed = await invoke(chatAppendHandlers["chat.appendMessage"], "chat.appendMessage", {
+      sessionKey: key,
+      role: "user",
+      message: "Already processed",
+      idempotencyKey: processedId,
+      startTurn: true,
+    });
+    expect(appendProcessed.ok).toBe(false);
+    expect(appendProcessed.error).toMatchObject({
+      code: ErrorCodes.INVALID_REQUEST,
+      details: { reason: "duplicate_message_id" },
+    });
+  });
+
   it("catches pre-fix transcript tail clientMessageId & midTurnClientMessageId and still permits paused retries", async () => {
     const key = "agent:main:transcript-tail-check";
     const sessionId = randomUUID();

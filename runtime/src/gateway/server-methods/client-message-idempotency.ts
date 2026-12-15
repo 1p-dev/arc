@@ -97,12 +97,17 @@ export function recordAcceptedClientMessageIds(params: {
  * `session_input_queue`) and the bounded 1 MiB transcript tail for any repeat
  * client message ID / idempotency key on the session. Backfills a durable
  * receipt if a pre-fix repeat is discovered only in the transcript tail.
+ * Callers that reconcile dropped durable deliveries (`chat.appendMessage`) can
+ * pass `allowDroppedReceipt: true` so `"dropped"` receipts flow through to the
+ * queue's idempotent `{ status: "dropped" }` response instead of being refused
+ * as already delivered.
  */
 export async function findDuplicateClientMessageId(params: {
   sessionKey: string;
   aliasSessionKeys?: readonly (string | undefined)[];
   candidateIds: readonly (string | undefined)[];
   transcriptPath?: string;
+  allowDroppedReceipt?: boolean;
 }): Promise<DuplicateClientMessageMatch | undefined> {
   const sessionKeys = normalizeUniqueValues([params.sessionKey, ...(params.aliasSessionKeys ?? [])]);
   const ids = normalizeUniqueValues(params.candidateIds);
@@ -119,7 +124,7 @@ export async function findDuplicateClientMessageId(params: {
         if (outcome === "queued") {
           return { matchedId: id, source: "queued" };
         }
-        if (outcome === "processed" || outcome === "dropped") {
+        if (outcome === "processed" || (outcome === "dropped" && !params.allowDroppedReceipt)) {
           return { matchedId: id, source: "receipt" };
         }
       }
