@@ -1,0 +1,425 @@
+/**
+ * Real AdminHarnesses page rendered over a fake gateway for real-browser verification
+ * (desktop 1280x800 and phone 390x844 coarse pointer, light and dark themes).
+ *
+ * Query params:
+ * - `route`: `/admin/harnesses` | `/admin/harnesses?tab=harnesses` | `/admin/harnesses?tab=machines` | `/admin/harnesses/claude`
+ * - `mode`: `fallback` (overview RPC not landed yet -> shows quiet "Not available yet") | `full` (overview RPC live)
+ * - `theme`: `light` | `dark`
+ */
+/* eslint-disable react-refresh/only-export-components */
+import { StrictMode, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider } from "next-themes";
+import "../src/index.css";
+import { Toaster } from "../src/components/ui/sonner";
+import { TooltipProvider } from "../src/components/ui/tooltip";
+import { DevModeProvider } from "../src/contexts/DevModeContext";
+import { DevelopmentModeProvider } from "../src/contexts/DevelopmentModeContext";
+import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
+import {
+  HarnessManagerSourceProvider,
+  type HarnessManagerDataSource,
+  type HarnessesOverviewResponse,
+} from "../src/gateway/harnessManager";
+import type { HarnessPoolView } from "../src/gateway/harnessPool";
+import { GatewayContext } from "../src/gateway/store";
+import AdminHarnesses from "../src/pages/admin/AdminHarnesses";
+import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
+
+const params = new URLSearchParams(window.location.search);
+const theme = params.get("theme") === "dark" ? "dark" : "light";
+const route = params.get("route") ?? "/admin/harnesses";
+const mode = params.get("mode") === "fallback" ? "fallback" : "full";
+
+document.documentElement.classList.toggle("dark", theme === "dark");
+try {
+  localStorage.setItem("aa-theme", theme);
+} catch {
+  /* ignore */
+}
+
+const NOW = Date.UTC(2026, 11, 14, 21, 30, 0);
+
+const POOLS = [
+  {
+    id: "default",
+    name: "Claude Code Pool",
+    isDefault: true,
+    accountOrder: ["anthropic:work", "anthropic:spare"],
+    strategy: { kind: "inherit" },
+    accountCount: 2,
+    readyCount: 2,
+  },
+  {
+    id: "codex-pool",
+    name: "Codex Pool",
+    isDefault: false,
+    accountOrder: ["openai-codex:main"],
+    strategy: { kind: "inherit" },
+    accountCount: 1,
+    readyCount: 1,
+  },
+  {
+    id: "team-b",
+    name: "Team B Pool",
+    isDefault: false,
+    accountOrder: ["anthropic:team-b"],
+    strategy: { kind: "inherit" },
+    accountCount: 1,
+    readyCount: 1,
+  },
+];
+
+const CLAUDE_VIEW: HarnessPoolView = {
+  harness: "claude",
+  scope: "harness:claude",
+  transportMode: "endpoint-routed",
+  poolId: "default",
+  poolName: "Claude Code Pool",
+  routingProfile: "claude-code",
+  profile: "claude-code",
+  rule: {
+    id: "harness-claude",
+    enabled: true,
+    when: [{ provider: "scope", value: "harness:claude" }],
+    use: { models: ["anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"] },
+  },
+  onLimit: "fallover",
+  readyAccounts: [
+    { profileId: "anthropic:work", provider: "anthropic", label: "Work Plan", planLabel: "Claude Max", phrase: "in_your_plan", state: "ready" },
+    { profileId: "anthropic:spare", provider: "anthropic", label: "Spare Plan", planLabel: "Claude Max", phrase: "in_your_plan", state: "ready" },
+  ],
+  list: [],
+  pools: [],
+  sessions: [
+    {
+      sessionKey: "agent:coder-alpha:acp:run-1",
+      label: "Build harness page",
+      state: "running",
+      mode: "persistent",
+      liveTurn: true,
+      lastActivityAt: NOW - 45_000,
+      accounts: [{ provider: "anthropic", profileId: "anthropic:work" }],
+    },
+  ],
+  settings: {
+    maker: "Anthropic",
+    reporting: { on: false, source: "default", switches: "DISABLE_TELEMETRY=1, DO_NOT_TRACK=1", sources: [] },
+    connectors: { on: false, source: "default", service: "claude.ai", switches: "ENABLE_CLAUDEAI_MCP_SERVERS=false", doc: "" },
+  },
+  now: NOW,
+};
+
+const CODEX_VIEW: HarnessPoolView = {
+  ...CLAUDE_VIEW,
+  harness: "codex",
+  scope: "harness:codex",
+  poolId: "codex-pool",
+  poolName: "Codex Pool",
+  routingProfile: "codex",
+  profile: "codex",
+  rule: {
+    id: "harness-codex",
+    enabled: true,
+    when: [{ provider: "scope", value: "harness:codex" }],
+    use: { models: ["openai-codex/gpt-6.2-sol"] },
+  },
+  readyAccounts: [
+    { profileId: "openai-codex:main", provider: "openai-codex", label: "ChatGPT Pro", planLabel: "ChatGPT Pro", phrase: "in_your_plan", state: "ready" },
+  ],
+  sessions: [],
+  settings: {
+    maker: "OpenAI",
+    reporting: { on: false, source: "default", switches: "", sources: [] },
+  },
+};
+
+const GEMINI_VIEW: HarnessPoolView = {
+  ...CLAUDE_VIEW,
+  harness: "gemini",
+  scope: "harness:gemini",
+  poolId: "default",
+  poolName: "Claude Code Pool",
+  routingProfile: "gemini-cli",
+  profile: "gemini-cli",
+  rule: null,
+  readyAccounts: [
+    { profileId: "google:main", provider: "google", label: "Gemini Plan", phrase: "in_your_plan", state: "ready" },
+  ],
+  sessions: [],
+  settings: {
+    maker: "Google",
+    reporting: { on: false, source: "default", switches: "", sources: [] },
+  },
+};
+
+const ANTIGRAVITY_VIEW: HarnessPoolView = {
+  harness: "antigravity",
+  scope: "harness:antigravity",
+  transportMode: "machine-signed-in",
+  defaultMachineId: "node-linux",
+  machines: [
+    {
+      nodeId: "node-linux",
+      displayName: "workstation-linux",
+      online: true,
+      signedIn: true,
+      quotaState: "healthy",
+      activeSessions: 2,
+      staleSessions: 0,
+    },
+    {
+      nodeId: "node-win",
+      displayName: "workstation-win",
+      online: true,
+      signedIn: true,
+      quotaState: "healthy",
+      activeSessions: 1,
+      staleSessions: 0,
+    },
+  ],
+  rule: null,
+  onLimit: "fallover",
+  list: [],
+  pools: [],
+  sessions: [
+    {
+      sessionKey: "agent:agy-alpha:acp:run-2",
+      label: "Verify tabs",
+      state: "running",
+      mode: "persistent",
+      liveTurn: true,
+      lastActivityAt: NOW - 15_000,
+      accounts: [],
+    },
+  ],
+  now: NOW,
+};
+
+const OVERVIEW_DATA: HarnessesOverviewResponse = {
+  now: NOW,
+  projects: [
+    { id: "proj-alpha", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null },
+    { id: "proj-beta", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
+  ],
+  availableMachines: [
+    { name: "local", kind: "local", online: true },
+    { name: "workstation-linux", kind: "sidekick", online: true },
+    { name: "workstation-win", kind: "sidekick", online: true },
+  ],
+  coders: [
+    {
+      agentId: "coder-alpha",
+      name: "Coder",
+      harnessId: "claude",
+      harnessName: "Claude Code",
+      transportMode: "endpoint-routed",
+      machine: "workstation-linux",
+      machineKind: "sidekick",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: [{ id: "proj-alpha", name: "Project Alpha", defaultPoolId: null }],
+      agentPoolId: null,
+      effectivePool: { poolId: "default", poolName: "Claude Code Pool", source: "harness", unreadable: false },
+      seat: { running: 2, limit: 12 },
+      runningCount: 1,
+      runningSessions: [{ sessionKey: "agent:coder-alpha:acp:run-1", label: "Build harness page", lastActivityAt: NOW - 45_000 }],
+    },
+    {
+      agentId: "reviewer-alpha",
+      name: "Reviewer",
+      harnessId: "codex",
+      harnessName: "Codex",
+      transportMode: "endpoint-routed",
+      machine: "workstation-linux",
+      machineKind: "sidekick",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: [{ id: "proj-alpha", name: "Project Alpha", defaultPoolId: null }],
+      agentPoolId: null,
+      effectivePool: { poolId: "codex-pool", poolName: "Codex Pool", source: "harness", unreadable: false },
+      seat: { running: 2, limit: 12 },
+      runningCount: 0,
+      runningSessions: [],
+    },
+    {
+      agentId: "agy-beta",
+      name: "Antigravity (Beta)",
+      harnessId: "antigravity",
+      harnessName: "Antigravity CLI",
+      transportMode: "machine-signed-in",
+      machine: "workstation-win",
+      machineKind: "sidekick",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: [{ id: "proj-beta", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" }],
+      agentPoolId: null,
+      machineSignIn: { storeId: "file", email: "team-b@example.com", plan: "Google AI Ultra", isolated: true },
+      seat: { running: 1, limit: null },
+      runningCount: 1,
+      runningSessions: [{ sessionKey: "agent:agy-beta:acp:run-3", lastActivityAt: NOW - 20_000 }],
+    },
+    {
+      agentId: "agy-alpha",
+      name: "Antigravity",
+      harnessId: "antigravity",
+      harnessName: "Antigravity CLI",
+      transportMode: "machine-signed-in",
+      machine: "workstation-linux",
+      machineKind: "sidekick",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: [
+        { id: "proj-alpha", name: "Project Alpha", defaultPoolId: null },
+        { id: "proj-beta", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
+      ],
+      agentPoolId: null,
+      machineSignIn: { storeId: "default", email: "team-a@example.com", plan: "Google AI Ultra", isolated: true },
+      seat: { running: 2, limit: 12 },
+      runningCount: 2,
+      runningSessions: [{ sessionKey: "agent:agy-alpha:acp:run-2", lastActivityAt: NOW - 15_000 }],
+    },
+  ],
+};
+
+const fakeGateway = {
+  status: "connected" as const,
+  error: null,
+  httpBaseUrl: "http://127.0.0.1:3439",
+  on: () => () => {},
+  onStatus: () => () => {},
+  request: async (method: string, reqParams?: Record<string, unknown>) => {
+    if (method === "pools.list") {
+      return { ok: true, payload: { defaultPoolId: "default", pools: POOLS, agentPools: {} } };
+    }
+    if (method === "routing.get") {
+      return { ok: true, payload: { rules: [CLAUDE_VIEW.rule, CODEX_VIEW.rule] } };
+    }
+    if (method === "routing.profiles.list") {
+      return {
+        ok: true,
+        payload: {
+          profiles: [
+            { id: "claude-code", label: "Claude Code", harness: "claude", models: ["anthropic/claude-opus-5-5"], onLimit: "fallover", usedBy: [] },
+            { id: "codex", label: "Codex", harness: "codex", models: ["openai-codex/gpt-6.2-sol"], onLimit: "fallover", usedBy: [] },
+          ],
+        },
+      };
+    }
+    if (method === "agents.list") {
+      return {
+        ok: true,
+        payload: {
+          agents: [
+            {
+              id: "coder-alpha",
+              name: "Coder",
+              executionKind: "acp",
+              harness: { id: "claude", displayName: "Claude Code", seeded: false, machine: "workstation-linux", mayChange: "folder", reach: "folder", readOnly: false, model: null, models: [], mcpServers: [] },
+            },
+            {
+              id: "reviewer-alpha",
+              name: "Reviewer",
+              executionKind: "acp",
+              harness: { id: "codex", displayName: "Codex", seeded: false, machine: "workstation-linux", mayChange: "folder", reach: "folder", readOnly: false, model: null, models: [], mcpServers: [] },
+            },
+            {
+              id: "agy-alpha",
+              name: "Antigravity",
+              executionKind: "acp",
+              harness: { id: "antigravity", displayName: "Antigravity CLI", seeded: false, machine: "workstation-linux", mayChange: "folder", reach: "folder", readOnly: false, model: null, models: [], mcpServers: [], ownSignIn: true },
+            },
+          ],
+        },
+      };
+    }
+    if (method === "agent.harness.get") {
+      return { ok: true, payload: { choices: { machines: ["workstation-linux", "workstation-win"] } } };
+    }
+    if (method === "harnesses.pool.get") {
+      const h = String(reqParams?.harness ?? "claude");
+      if (h === "antigravity") return { ok: true, payload: ANTIGRAVITY_VIEW };
+      if (h === "codex") return { ok: true, payload: CODEX_VIEW };
+      if (h === "gemini") return { ok: true, payload: GEMINI_VIEW };
+      if (h === "claude") return { ok: true, payload: CLAUDE_VIEW };
+      return {
+        ok: true,
+        payload: {
+          ...GEMINI_VIEW,
+          harness: h,
+          scope: `harness:${h}`,
+          poolName: "Default Pool",
+          readyAccounts: [{ profileId: `${h}:main`, provider: h, state: "ready" }],
+        },
+      };
+    }
+    if (method === "models.list") return { ok: true, payload: { models: [] } };
+    if (method === "onboard.status" || method === "usage.status") return { ok: true, payload: { providers: [] } };
+    if (method === "routing.profiles.set" || method === "harnesses.settings.set" || method === "agent.harness.set" || method === "pools.assignAgent") {
+      return { ok: true, payload: { ok: true } };
+    }
+    return { ok: false, error: { message: `unknown method: ${method}` } };
+  },
+};
+
+const fakeSource: HarnessManagerDataSource = {
+  getMachines: async () => ({ supported: false }),
+  getMachine: async () => ({ supported: false }),
+  getOverview: async () => (mode === "full" ? { supported: true, data: OVERVIEW_DATA } : { supported: false }),
+  getEffectivePool: async () => ({ supported: false }),
+  setMachineSeatLimit: async (name, limit) => ({ name, seatLimit: limit }),
+  listSignIns: async () => ({ supported: false }),
+  refreshSignIns: async () => ({ supported: false }),
+  reauthSignIn: async (p) => ({ ok: true, status: "started", machine: p.machine, nodeId: "node-linux", storeId: p.storeId }),
+  getQuota: async () => ({ supported: false }),
+  refreshQuota: async () => ({ supported: false }),
+};
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false } },
+});
+
+function ReadyShell() {
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      document.body.dataset.galleryReady = "1";
+    }, 250);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <AdminHarnesses />
+      <Toaster />
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <ThemeProvider attribute="class" defaultTheme={theme} forcedTheme={theme} enableSystem={false}>
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider>
+          <DevModeProvider>
+            <DevelopmentModeProvider>
+              <HeaderSearchProvider>
+                <SiteAssistProvider>
+                  <GatewayContext.Provider value={fakeGateway as never}>
+                    <HarnessManagerSourceProvider value={fakeSource}>
+                      <MemoryRouter initialEntries={[route]}>
+                        <ReadyShell />
+                      </MemoryRouter>
+                    </HarnessManagerSourceProvider>
+                  </GatewayContext.Provider>
+                </SiteAssistProvider>
+              </HeaderSearchProvider>
+            </DevelopmentModeProvider>
+          </DevModeProvider>
+        </TooltipProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
+  </StrictMode>,
+);
