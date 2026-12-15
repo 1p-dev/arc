@@ -23,6 +23,9 @@ import {
   HarnessManagerSourceProvider,
   type HarnessManagerDataSource,
   type HarnessesOverviewResponse,
+  type HarnessesQuotaResponse,
+  type HarnessesSignInsListResponse,
+  type MachinesListResponse,
 } from "../src/gateway/harnessManager";
 import type { HarnessPoolView } from "../src/gateway/harnessPool";
 import { GatewayContext } from "../src/gateway/store";
@@ -365,17 +368,174 @@ const fakeGateway = {
   },
 };
 
+const MACHINES_LIST_DATA: MachinesListResponse = {
+  now: NOW,
+  machines: [
+    {
+      name: "workstation-linux",
+      kind: "sidekick",
+      nodeId: "node-linux",
+      online: true,
+      connectionState: "online",
+      osLabel: "Ubuntu 24.04",
+      setup: [{ name: "antigravity", kind: "harness", installed: true, checkedAt: NOW }],
+      notes: "",
+      runningCount: 3,
+      seatLimit: 12,
+      seats: [{ sessionKey: "agent:agy-alpha:acp:run-2", agentId: "agy-alpha" }],
+    },
+    {
+      name: "workstation-win",
+      kind: "sidekick",
+      nodeId: "node-win",
+      online: true,
+      connectionState: "online",
+      osLabel: "Windows 11",
+      setup: [{ name: "antigravity", kind: "harness", installed: true, checkedAt: NOW }],
+      notes: "",
+      runningCount: 1,
+      seatLimit: null,
+      seats: [{ sessionKey: "agent:agy-beta:acp:run-3", agentId: "agy-beta" }],
+    },
+    {
+      name: "local",
+      kind: "local",
+      online: true,
+      connectionState: "online",
+      osLabel: "This server",
+      setup: [],
+      notes: "",
+      runningCount: 0,
+      seatLimit: null,
+    },
+    {
+      name: "remote-box",
+      kind: "ssh",
+      online: false,
+      connectionState: "unprobed",
+      osLabel: "Ubuntu 22.04",
+      runsCommands: false,
+      setup: [],
+      notes: "",
+      runningCount: 0,
+      seatLimit: null,
+    },
+  ],
+};
+
+const SIGN_INS_DATA: HarnessesSignInsListResponse = {
+  now: NOW,
+  harness: "antigravity",
+  signIns: [
+    {
+      id: "workstation-linux:default",
+      storeId: "default",
+      harness: "antigravity",
+      machine: "workstation-linux",
+      nodeId: "node-linux",
+      storeKind: "default-posix",
+      isolated: true,
+      signedIn: true,
+      email: "team-a@example.com",
+      plan: "Google AI Ultra",
+      probeStatus: "ok",
+      reauthAllowed: true,
+      agentIds: ["agy-alpha"],
+      limitHitsToday: 0,
+    },
+    {
+      id: "workstation-win:file",
+      storeId: "file",
+      harness: "antigravity",
+      machine: "workstation-win",
+      nodeId: "node-win",
+      storeKind: "isolated-file",
+      isolated: true,
+      signedIn: true,
+      email: "team-b@example.com",
+      plan: "Google AI Ultra",
+      probeStatus: "ok",
+      reauthAllowed: true,
+      agentIds: ["agy-beta"],
+      limitHitsToday: 0,
+    },
+    {
+      id: "workstation-win:desktop",
+      storeId: "desktop",
+      harness: "antigravity",
+      machine: "workstation-win",
+      nodeId: "node-win",
+      storeKind: "desktop-shared",
+      isolated: false,
+      signedIn: true,
+      email: null,
+      probeStatus: "ok",
+      reauthAllowed: false,
+      agentIds: [],
+      limitHitsToday: 0,
+    },
+  ],
+};
+
+const QUOTA_DATA: HarnessesQuotaResponse = {
+  harness: "antigravity",
+  now: NOW,
+  hold: { thresholdPercent: 5 },
+  machines: [
+    {
+      nodeId: "node-linux",
+      storeId: "default",
+      displayName: "workstation-linux",
+      online: true,
+      quota: {
+        status: "ok",
+        observedAt: NOW - 60_000,
+        readAt: NOW - 60_000,
+        groups: [
+          {
+            id: "gemini",
+            name: "Gemini Models",
+            minRemainingPercent: 56,
+            holdingStarts: false,
+            buckets: [
+              { id: "gemini-weekly", name: "Weekly", window: "weekly", remainingPercent: 56, usedPercent: 44, remainingFraction: 0.56, resetAt: NOW + 120 * 3_600_000 },
+              { id: "gemini-5h", name: "5-hour", window: "5h", remainingPercent: 85, usedPercent: 15, remainingFraction: 0.85, resetAt: NOW + 2 * 3_600_000 },
+            ],
+          },
+          {
+            id: "claude-gpt",
+            name: "Claude and GPT models",
+            minRemainingPercent: 100,
+            holdingStarts: false,
+            buckets: [
+              { id: "3p-weekly", name: "Weekly", window: "weekly", remainingPercent: 100, usedPercent: 0, remainingFraction: 1 },
+              { id: "3p-5h", name: "5-hour", window: "5h", remainingPercent: 100, usedPercent: 0, remainingFraction: 1 },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      nodeId: "node-win",
+      storeId: "file",
+      displayName: "workstation-win",
+      online: true,
+      quota: { status: "not_reported", reason: "unsupported_version", groups: [] },
+    },
+  ],
+};
+
 const fakeSource: HarnessManagerDataSource = {
-  getMachines: async () => ({ supported: false }),
+  getMachines: async () => (mode === "full" ? { supported: true, data: MACHINES_LIST_DATA } : { supported: false }),
   getMachine: async () => ({ supported: false }),
   getOverview: async () => (mode === "full" ? { supported: true, data: OVERVIEW_DATA } : { supported: false }),
   getEffectivePool: async () => ({ supported: false }),
   setMachineSeatLimit: async (name, limit) => ({ name, seatLimit: limit }),
-  listSignIns: async () => ({ supported: false }),
-  refreshSignIns: async () => ({ supported: false }),
+  listSignIns: async () => (mode === "full" ? { supported: true, data: SIGN_INS_DATA } : { supported: false }),
+  refreshSignIns: async () => (mode === "full" ? { supported: true, data: SIGN_INS_DATA } : { supported: false }),
   reauthSignIn: async (p) => ({ ok: true, status: "started", machine: p.machine, nodeId: "node-linux", storeId: p.storeId }),
-  getQuota: async () => ({ supported: false }),
-  refreshQuota: async () => ({ supported: false }),
+  getQuota: async () => (mode === "full" ? { supported: true, data: QUOTA_DATA } : { supported: false }),
+  refreshQuota: async () => (mode === "full" ? { supported: true, data: QUOTA_DATA } : { supported: false }),
 };
 
 const queryClient = new QueryClient({

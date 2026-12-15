@@ -62,9 +62,9 @@ export type CoderProjectGroupView = {
 };
 
 export function coderWarningText(coder: HarnessCoderOverviewRow): string | null {
-  if (coder.transportMode === "machine-signed-in" && coder.projects.length > 1) {
+  if (coder.projects.length > 1) {
     const names = coder.projects.map((p) => p.name).join(" + ");
-    return `Shared sign-in · ${names}`;
+    return `Shared across projects · ${names}`;
   }
   if (coder.transportMode === "endpoint-routed" && coder.effectivePool?.unreadable) {
     return "Pool unavailable";
@@ -143,7 +143,7 @@ export function buildCoderGroups(data: CodersViewData): CoderProjectGroupView[] 
     groups.push({
       id: "shared",
       name: "Shared across projects",
-      poolNote: "Endpoint coders take each project's pool; machine sign-ins do not",
+      poolNote: "Warning: each coding agent should belong to one project only",
       coders: shared,
     });
   }
@@ -430,14 +430,30 @@ export function CodersTab({
             data-coder-group={group.id}
             className="border-b border-border/70 last:border-b-0"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 bg-muted/40 px-4 py-1.5 text-xs">
+            <div
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-4 py-1.5 text-xs",
+                group.id === "shared"
+                  ? "bg-[color-mix(in_srgb,hsl(var(--tone-warning))_10%,hsl(var(--card)))]"
+                  : "bg-muted/40",
+              )}
+            >
               <div className="flex items-center gap-2">
+                {group.id === "shared" ? (
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--tone-warning-fg))]" aria-hidden="true" />
+                ) : null}
                 <h2 id={`coder-group-${group.id}`} className="font-semibold text-foreground">
                   {group.name}
                 </h2>
                 <span className="text-muted-foreground tabular-nums">{group.coders.length}</span>
               </div>
-              <span className="text-muted-foreground">{group.poolNote}</span>
+              <span
+                className={cn(
+                  group.id === "shared" ? "font-medium text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground",
+                )}
+              >
+                {group.poolNote}
+              </span>
             </div>
 
             <ul aria-label={`${group.name} coders`} className="divide-y divide-border/60">
