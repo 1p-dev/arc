@@ -97,6 +97,8 @@ export type SessionInputSteerCallbacks = {
   onQueued?: () => void;
   /** The armed steer was never collected: the queued-turn fallback applies. */
   onExpired?: () => void;
+  /** Dropped before reaching the model because it became stale while armed or on pi's queue. */
+  onDropped?: (reason: string) => void;
   /** Why an immediate steer attempt was refused, when known (`runs.ts`). */
   onRefused?: (reason: string) => void;
 };
@@ -610,6 +612,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const heartbeatTimers = new Map<string, NodeJS.Timeout>();
   const deliveryControllers = new Map<string, AbortController>();
   const dispatchedDeliveries = new Set<string>();
+  const armedDeliveries = new Map<string, QueuedSessionInput>();
   const inFlightSessions = new Set<string>();
   // The global concurrency slots, held only from claim until the turn is
   // DISPATCHED -- not for the whole run. This is the fix for old tracker #595:
@@ -1122,12 +1125,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       // True while the steering handler holds this input for the next run on
       // the session rather than for a run that is streaming now.
       let armed = false;
+      let droppedReason: string | undefined;
       const steerOutcome =
         item.payload.steerMode === "defer"
           ? "not-active"
-          : await new Promise<"not-active" | "drained" | MidTurnSteerLostReason | "stopped">((resolve) => {
+          : await new Promise<"not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped">((resolve) => {
               let settled = false;
-              const settle = (value: "not-active" | "drained" | MidTurnSteerLostReason | "stopped") => {
+              const settle = (value: "not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped") => {
                 if (settled) {
                   return;
                 }
@@ -1142,8 +1146,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
                 const accepted = deps.trySteer(item, {
                   onDrained: () => settle("drained"),
                   onLost: (reason) => settle(reason),
+                  onQueued: () => {
+                    armedDeliveries.delete(item.deliveryId);
+                    dispatchedDeliveries.add(item.deliveryId);
+                  },
                   onArmed: () => {
                     armed = true;
+                    armedDeliveries.set(item.deliveryId, item);
+                  },
+                  onDropped: (reason) => {
+                    droppedReason = reason;
+                    settle("dropped");
                   },
                   // No run collected the armed steer, so this delivery starts
                   // the turn it would have started had the handler refused.
@@ -1177,12 +1190,20 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               }
             });
       if (armed) {
+        armedDeliveries.delete(item.deliveryId);
         // Whatever happens next -- the steer drained, it expired into a turn,
         // the delivery was cancelled -- nothing may collect it a second time.
         deps.releaseArmedSteer?.(item);
       }
 
       if (stopped || steerOutcome === "stopped") {
+        return;
+      }
+      if (steerOutcome === "dropped") {
+        finish(item, "dropped");
+        deps.logger.info?.(
+          `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${droppedReason ?? "stale"}`,
+        );
         return;
       }
       if (steerOutcome === "drained") {
@@ -1252,6 +1273,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
+      armedDeliveries.delete(item.deliveryId);
       dispatchedDeliveries.delete(item.deliveryId);
     }
   };
@@ -1338,11 +1360,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     // True while the steering handler holds this input for the next run on the
     // session rather than for a run that is streaming now.
     let armed = false;
-    const attemptSteer = (): Promise<"not-active" | "rejected" | "drained" | MidTurnSteerLostReason | "stopped"> =>
+    let droppedReason: string | undefined;
+    const attemptSteer = (): Promise<
+      "not-active" | "rejected" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped"
+    > =>
       new Promise((resolve) => {
         armed = false;
+        droppedReason = undefined;
         let settled = false;
-        const settle = (value: "not-active" | "rejected" | "drained" | MidTurnSteerLostReason | "stopped"): void => {
+        const settle = (
+          value: "not-active" | "rejected" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped",
+        ): void => {
           if (settled) {
             return;
           }
@@ -1361,7 +1389,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             // fixed, so the next interrupt worker for the session may push
             // behind it. Waiting for the model to READ it instead costs a whole
             // reply cycle per message (the 0.3.198 shakedown's A3).
-            onQueued: () => onSteerPushed?.(),
+            // Also record `dispatchedDeliveries` so an armed steer promoted onto
+            // pi's queue stays withdrawable via `cancel()` until drained.
+            onQueued: () => {
+              armedDeliveries.delete(item.deliveryId);
+              dispatchedDeliveries.add(item.deliveryId);
+              onSteerPushed?.();
+            },
             // Between two back-to-back turns there is no steerable run for a
             // second or two, and the retry budget used to be the only way
             // across that gap. Arming crosses it exactly: the handler holds
@@ -1369,6 +1403,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             // whatever the depth of the turn queue behind it.
             onArmed: () => {
               armed = true;
+              armedDeliveries.set(item.deliveryId, item);
+            },
+            onDropped: (reason) => {
+              droppedReason = reason;
+              settle("dropped");
             },
             // Nothing collected it and the lane went quiet: this attempt
             // refused, so the retry budget and the FIFO fallback run as before.
@@ -1427,12 +1466,20 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
         const outcome = await attemptSteer();
         if (armed) {
+          armedDeliveries.delete(item.deliveryId);
           // Whatever happened next -- drained, expired, cancelled -- nothing
           // may collect this batch a second time.
           deps.releaseArmedSteer?.(item);
         }
 
         if (stopped || outcome === "stopped") {
+          return;
+        }
+        if (outcome === "dropped") {
+          finish(item, "dropped");
+          deps.logger.info?.(
+            `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${droppedReason ?? "stale"}`,
+          );
           return;
         }
         if (outcome === "drained") {
@@ -1463,6 +1510,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       clearInterval(heartbeat);
       heartbeatTimers.delete(item.deliveryId);
       deliveryControllers.delete(item.deliveryId);
+      armedDeliveries.delete(item.deliveryId);
       dispatchedDeliveries.delete(item.deliveryId);
     }
   };
@@ -1793,6 +1841,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             deliveryId: status.deliveryId,
             reason: steer === "read" || steer === "stopping" ? steer : "started",
           };
+        }
+      } else {
+        const armedItem = armedDeliveries.get(status.deliveryId);
+        if (armedItem) {
+          armedDeliveries.delete(status.deliveryId);
+          // Disarm synchronously so no sweep in the same tick can promote it
+          // onto pi's queue before the abort continuation runs.
+          deps.releaseArmedSteer?.(armedItem);
         }
       }
       deliveryControllers.get(status.deliveryId)?.abort(new Error("session input delivery cancelled"));
