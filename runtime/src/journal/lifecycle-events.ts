@@ -8,6 +8,7 @@ import { OUTPUT_SPENT_ON_THINKING } from "../agents/output-spent-on-thinking.js"
 import type { SessionEntry } from "../config/sessions/types.js";
 import { turnCutOf, type TurnCutWhy } from "../infra/agent-events.js";
 import { logWarn } from "../logger.js";
+import { redactSensitiveText } from "../logging/redact.js";
 import type { JournalStatus } from "./fields.js";
 import { JOURNAL_RUNTIME_NOTES as NOTES } from "./runtime-notes.js";
 import { appendRuntimeTaskEvent, type JournalServiceDeps } from "./service.js";
@@ -73,6 +74,153 @@ function readCooldownResetAt(event: LifecycleEventLike): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
+const MAX_FAILURE_DETAIL_CHARS = 300;
+const MAX_COOLDOWN_RESET_SPAN_MS = 32 * 24 * 60 * 60 * 1000;
+
+function cleanFailureDetail(raw: string): string | undefined {
+  const stripped = raw
+    .replace(/^\s*⚠️\s*/u, "")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+  if (!stripped) {
+    return undefined;
+  }
+  const redacted = redactSensitiveText(stripped).trim();
+  if (!redacted) {
+    return undefined;
+  }
+  if (redacted.length <= MAX_FAILURE_DETAIL_CHARS) {
+    return redacted;
+  }
+  return `${redacted.slice(0, MAX_FAILURE_DETAIL_CHARS - 1).trimEnd()}…`;
+}
+
+function isDisplayableResetAt(until: unknown, referenceAt: number): until is number {
+  return (
+    typeof until === "number" &&
+    Number.isFinite(until) &&
+    until > 0 &&
+    until - referenceAt <= MAX_COOLDOWN_RESET_SPAN_MS &&
+    !Number.isNaN(new Date(until).getTime())
+  );
+}
+
+type SerializedModelFailureLike = {
+  reason?: unknown;
+  title?: unknown;
+  message?: unknown;
+  why?: unknown;
+  attempts?: unknown;
+};
+
+type SerializedAttemptLike = {
+  provider?: unknown;
+  model?: unknown;
+  reason?: unknown;
+  until?: unknown;
+};
+
+/**
+ * Summarize why a run failed from a lifecycle `phase: "error"` payload so the
+ * starter's end notice names cooldowns and reset times (or the model failure)
+ * instead of a bare "its run failed". Returns `{}` when the event
+ * carries no failure detail.
+ */
+export function extractLifecycleFailureDetail(data: LifecycleEventLike["data"]): {
+  detail?: string;
+  cooldownUntil?: number;
+} {
+  if (!data) {
+    return {};
+  }
+  const referenceAt =
+    typeof data.endedAt === "number" && Number.isFinite(data.endedAt) && data.endedAt > 0 ? data.endedAt : Date.now();
+  const explicitReset = readCooldownResetAt({ data });
+  const rawFailure = data.modelFailure;
+  if (rawFailure && typeof rawFailure === "object") {
+    const failure = rawFailure as SerializedModelFailureLike;
+    const reason = typeof failure.reason === "string" ? failure.reason : undefined;
+    const attempts = Array.isArray(failure.attempts) ? (failure.attempts as SerializedAttemptLike[]) : [];
+    const coolingRefs: string[] = [];
+    let earliestUntil: number | undefined;
+    let sawRateLimitAttempt = false;
+    let sawOtherAttempt = false;
+    for (const attempt of attempts) {
+      if (!attempt || typeof attempt !== "object") {
+        continue;
+      }
+      const attemptReason = typeof attempt.reason === "string" ? attempt.reason : undefined;
+      const until = isDisplayableResetAt(attempt.until, referenceAt) ? attempt.until : undefined;
+      if (attemptReason === "rate_limit" || until !== undefined) {
+        sawRateLimitAttempt = true;
+        if (until !== undefined) {
+          earliestUntil = earliestUntil === undefined ? until : Math.min(earliestUntil, until);
+        }
+        const provider = typeof attempt.provider === "string" ? attempt.provider.trim() : "";
+        const model = typeof attempt.model === "string" ? attempt.model.trim() : "";
+        const ref = provider && model ? `${provider}/${model}` : model || provider;
+        if (ref && !coolingRefs.includes(ref) && coolingRefs.length < 3) {
+          coolingRefs.push(ref);
+        }
+      } else {
+        sawOtherAttempt = true;
+      }
+    }
+    const cooldownUntil =
+      earliestUntil ??
+      (explicitReset !== undefined && isDisplayableResetAt(explicitReset, referenceAt) ? explicitReset : undefined);
+    if (sawRateLimitAttempt || reason === "rate_limit") {
+      const untilIso = cooldownUntil !== undefined ? new Date(cooldownUntil).toISOString() : undefined;
+      let summary: string;
+      if (coolingRefs.length === 1) {
+        summary = untilIso
+          ? `${coolingRefs[0]}'s account is cooling until ${untilIso}`
+          : `${coolingRefs[0]}'s account is cooling down`;
+      } else if (coolingRefs.length > 1) {
+        summary = untilIso
+          ? `accounts for ${coolingRefs.join(", ")} are cooling until ${untilIso}`
+          : `accounts for ${coolingRefs.join(", ")} are cooling down`;
+      } else if (untilIso) {
+        summary = `account is cooling until ${untilIso}`;
+      } else {
+        const title = typeof failure.title === "string" ? failure.title.trim() : "";
+        const message = typeof failure.message === "string" ? failure.message.trim() : "";
+        summary = title && message ? `${title}: ${message}` : title || message || "account is cooling down";
+      }
+      if (sawOtherAttempt) {
+        const why = typeof failure.why === "string" ? failure.why.trim() : "";
+        if (why) {
+          summary = `${summary}; ${why}`;
+        }
+      }
+      const detail = cleanFailureDetail(summary);
+      return {
+        ...(detail ? { detail } : {}),
+        ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+      };
+    }
+    const why = typeof failure.why === "string" ? failure.why.trim() : "";
+    const title = typeof failure.title === "string" ? failure.title.trim() : "";
+    const message = typeof failure.message === "string" ? failure.message.trim() : "";
+    const detail = cleanFailureDetail(why || (title && message ? `${title}: ${message}` : title || message));
+    if (detail) {
+      return { detail };
+    }
+  }
+  if (typeof data.error === "string") {
+    const detail = cleanFailureDetail(data.error);
+    if (detail) {
+      return {
+        detail,
+        ...(explicitReset !== undefined && isDisplayableResetAt(explicitReset, referenceAt)
+          ? { cooldownUntil: explicitReset }
+          : {}),
+      };
+    }
+  }
+  return {};
+}
+
 /** What a run's start, end or error means for the task, or null when it is not one to record. */
 export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
   const phase = event.data?.phase;
@@ -110,7 +258,12 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
 export type LifecycleEnd =
   | { outcome: "ended" }
   | { outcome: "stopped"; stoppedBy?: string; cut?: TurnCutWhy }
-  | { outcome: "died"; died: "run-failed" | "timed-out" | "output-spent-on-thinking" }
+  | {
+      outcome: "died";
+      died: "run-failed" | "timed-out" | "output-spent-on-thinking";
+      detail?: string;
+      cooldownUntil?: number;
+    }
   | { outcome: "waiting"; waitingUntil: number };
 
 /**
@@ -144,13 +297,20 @@ export function lifecycleEndOf(event: LifecycleEventLike): LifecycleEnd | null {
       const waitingUntil = readCooldownResetAt(event);
       return waitingUntil !== undefined ? { outcome: "waiting", waitingUntil } : null;
     }
-    case "failed":
+    case "failed": {
       // A run whose last call thought through its whole output allowance,
       // also after the run continued it at a lower effort (#87).
+      if (event.data?.errorKind === OUTPUT_SPENT_ON_THINKING) {
+        return { outcome: "died", died: "output-spent-on-thinking" };
+      }
+      const failure = extractLifecycleFailureDetail(event.data);
       return {
         outcome: "died",
-        died: event.data?.errorKind === OUTPUT_SPENT_ON_THINKING ? "output-spent-on-thinking" : "run-failed",
+        died: "run-failed",
+        ...(failure.detail ? { detail: failure.detail } : {}),
+        ...(failure.cooldownUntil !== undefined ? { cooldownUntil: failure.cooldownUntil } : {}),
       };
+    }
     case "blocked":
       // A timeout, named. An abort nothing named is the journal's "stuck", but
       // not a death to tell: a reset, a newer message cutting in, a channel's

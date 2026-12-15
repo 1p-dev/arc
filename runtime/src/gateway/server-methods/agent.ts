@@ -6,7 +6,12 @@ import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
-import { isModelFallbackFailureError, resolveCooldownWaitResetAt } from "../../agents/model-fallback-failure.js";
+import {
+  formatTerminalModelFailureForUser,
+  isModelFallbackFailureError,
+  resolveCooldownWaitResetAt,
+  serializeTerminalModelFailure,
+} from "../../agents/model-fallback-failure.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
@@ -456,8 +461,9 @@ function dispatchAgentRunFromGateway(params: {
           stream: "lifecycle",
           data: {
             phase: "error",
-            error: failureMessage,
+            error: isModelFallbackFailureError(err) ? formatTerminalModelFailureForUser(err) : failureMessage,
             endedAt: nowEnded,
+            ...(isModelFallbackFailureError(err) ? { modelFailure: serializeTerminalModelFailure(err) } : {}),
             ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
           },
         });

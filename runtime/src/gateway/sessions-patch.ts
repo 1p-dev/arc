@@ -35,9 +35,11 @@ import { isKnownRole } from "../agents/routing/roles.js";
 import { readPoolSpawnGrant, redeemPoolSpawnGrant } from "../agents/routing/store.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
+  type AgentModelCooldownRefusal,
   type AgentModelNotInCatalogueRefusal,
-  resolveAgentProviderConnectedRefusal,
   resolveAgentModelCatalogueRefusal,
+  resolveAgentModelCooldownRefusal,
+  resolveAgentProviderConnectedRefusal,
 } from "../agents/session-model-authority.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
@@ -144,10 +146,16 @@ function normalizeSubagentControlScope(raw: string): "children" | "none" | undef
 }
 
 export type AvailabilityPatchRefusal = {
-  kind: "PROVIDER_DISABLED" | "POOL_CAPABILITY_DISABLED" | "MODEL_DISABLED" | "ACCOUNT_NOT_USED_IN_ARC";
+  kind:
+    | "PROVIDER_DISABLED"
+    | "POOL_CAPABILITY_DISABLED"
+    | "MODEL_DISABLED"
+    | "ACCOUNT_NOT_USED_IN_ARC"
+    | "ACCOUNT_COOLING";
   candidate: string;
   reason?: AvailabilityReasonCode;
   canBill?: boolean;
+  retryAt?: number;
   message: string;
 };
 
@@ -155,10 +163,12 @@ export type SessionPatchModelRefusal = (
   | ModelFitRefusal
   | ModelPinRefusal
   | AgentModelNotInCatalogueRefusal
+  | AgentModelCooldownRefusal
   | AvailabilityPatchRefusal
 ) & {
   reason?: AvailabilityReasonCode;
   canBill?: boolean;
+  retryAt?: number;
 };
 
 export async function applySessionsPatchToStore(params: {
@@ -676,6 +686,15 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  const readSessionProject = (key: string) => {
+    try {
+      const projectId = getSessionProjectId(key)?.trim();
+      return { projectId: projectId || undefined, project: projectId ? getProject(projectId) : null };
+    } catch {
+      return { projectId: undefined, project: null };
+    }
+  };
+
   // A coding-harness chat's model is its harness's, checked against the chat's own list and handed to its session
   // (sessions-patch-harness-model.ts); the routing arms below are for chats Arc itself runs.
   const harnessModelNamed = "model" in patch && patch.model !== undefined;
@@ -776,15 +795,58 @@ export async function applySessionsPatchToStore(params: {
       const candidateCatalogEntry = catalog.find(
         (entry) => entry.provider === resolved.ref.provider && entry.id === resolved.ref.model,
       );
+      const authStoreForModelCheck = (() => {
+        try {
+          return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+        } catch {
+          return undefined;
+        }
+      })();
+      const availabilityPoolId = (() => {
+        if ("poolId" in patch && typeof patch.poolId === "string" && patch.poolId.trim()) {
+          try {
+            return normalizeAccountPoolId(patch.poolId);
+          } catch {
+            return undefined;
+          }
+        }
+        if ("poolId" in patch && patch.poolId === null) {
+          try {
+            const { projectId, project } = readSessionProject(storeKey);
+            return resolveActivePoolForContext(
+              { agentId: sessionAgentId, projectId },
+              { readProjectDefaultPool: () => project?.defaultPoolId?.trim() || undefined },
+            ).poolId;
+          } catch {
+            return undefined;
+          }
+        }
+        if (next.poolId?.trim()) {
+          return next.poolId.trim().toLowerCase();
+        }
+        try {
+          const { projectId, project } = readSessionProject(storeKey);
+          return resolveActivePoolForContext(
+            { agentId: sessionAgentId, projectId },
+            { readProjectDefaultPool: () => project?.defaultPoolId?.trim() || undefined },
+          ).poolId;
+        } catch {
+          return undefined;
+        }
+      })();
       const availabilityVerdict = evaluateAvailability(
         {
           kind: "chat",
           modelRef: { provider: resolved.ref.provider, model: resolved.ref.model },
           ...(namedAccount ? { profileId: namedAccount } : {}),
+          ...(availabilityPoolId ? { poolId: availabilityPoolId } : {}),
           caller: patch.initiatedBy === "agent" ? "agent" : "operator",
           now,
         },
-        candidateCatalogEntry?.name ? { modelLabel: candidateCatalogEntry.name } : undefined,
+        {
+          ...(authStoreForModelCheck ? { store: authStoreForModelCheck } : {}),
+          ...(candidateCatalogEntry?.name ? { modelLabel: candidateCatalogEntry.name } : {}),
+        },
       );
       if (!isDefault) {
         const pinRefusal = resolveModelPinRefusal({
@@ -845,7 +907,7 @@ export async function applySessionsPatchToStore(params: {
         modelRefused =
           resolveAgentProviderConnectedRefusal({
             cfg,
-            store: ensureAuthProfileStore(),
+            store: authStoreForModelCheck ?? ensureAuthProfileStore(),
             provider: resolved.ref.provider,
             model: resolved.ref.model,
           }) ?? undefined;
@@ -894,6 +956,19 @@ export async function applySessionsPatchToStore(params: {
         if (!fit.ok) {
           modelRefused = fit.refusal;
         }
+      }
+      // A model whose every eligible account in this pool (or the named account)
+      // is cooling: refuse an agent's pin up front with the reset time instead of
+      // accepting a start that fails on its first model call. Placed
+      // before spending a one-shot not-routable pin grant so refusing a cooling
+      // model never burns the operator's approval.
+      if (!modelRefused && patch.initiatedBy === "agent") {
+        modelRefused =
+          resolveAgentModelCooldownRefusal({
+            candidate: resolved.key,
+            verdict: availabilityVerdict,
+            now,
+          }) ?? undefined;
       }
       // The operator's yes is spent only now that the pin is going to be written,
       // so a refusal above (the fit guard) costs the agent nothing. A grant spent
@@ -946,14 +1021,6 @@ export async function applySessionsPatchToStore(params: {
   }
 
   // Account pool binding on the session/task (D-1203; `null` clears back to agent/project/default inheritance).
-  const readSessionProject = (key: string) => {
-    try {
-      const projectId = getSessionProjectId(key)?.trim();
-      return { projectId: projectId || undefined, project: projectId ? getProject(projectId) : null };
-    } catch {
-      return { projectId: undefined, project: null };
-    }
-  };
   let pendingSpawnGrant: { parentKey: string; poolId: string; projectId?: string; coversChildren: boolean } | undefined;
   if ("poolId" in patch) {
     const rawPool = patch.poolId;
