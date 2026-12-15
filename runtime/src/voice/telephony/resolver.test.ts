@@ -58,6 +58,8 @@ function deps(overrides: Partial<TelephonyResolverDeps> = {}): TelephonyResolver
         callId: input.callId,
         sessionKey: input.sessionKey,
         transport: input.transport,
+        startedByOrigin: input.startedByOrigin,
+        startedByOperatorId: input.startedByOperatorId,
         metadata: input.metadata,
         instanceId: "inst-new",
       }),
@@ -148,10 +150,12 @@ describe("resolveTelephonyTurn: first turn", () => {
         event: "call-started",
         callId: "vapi-1",
         transport: "telephony",
+        startedByOrigin: "phone",
         lineId: "line_1",
         direction: "inbound",
       }),
     });
+    expect(started.data).not.toHaveProperty("startedByOperatorId");
     expect(String(started.text)).toMatch(/^Telephone call started: replies on this session are now spoken aloud\./);
     expect(d.armVoiceSessionPreparationLease).toHaveBeenCalledWith(
       expect.objectContaining({ callId: "vapi-1" }),

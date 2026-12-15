@@ -19,6 +19,7 @@ import { isMessageOrigin, type MessageOrigin, moreOutsideOrigin } from "../sessi
 import { isVoiceSessionKey, VOICE_SESSION_KEY_MARKER } from "../sessions/session-key-utils.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { voiceCallStartedStarterData } from "./call-started-data.js";
 import { FAST_VOICE_SET_LANGUAGE, type FastVoiceTool } from "./fast-voice-tool-specs.js";
 import { voiceLanguageTag } from "./language-tag.js";
 import type { RealtimeVoiceContext } from "./realtime-context.js";
@@ -438,11 +439,12 @@ function buildRecord(
   // An empty list is a start's own answer (a reconnect says nothing), so it replaces the call's; none keeps it, and
   // the voice-bot's own start (control.start) never names one.
   const connectionCues = Array.isArray(input.connectionCues) ? input.connectionCues : existing?.connectionCues;
+  const transport = cleanString(input.transport) ?? existing?.transport ?? DEFAULT_TRANSPORT;
   return {
     agentId: cleanString(input.agentId) ?? existing?.agentId ?? "main",
     callId,
     sessionKey,
-    transport: cleanString(input.transport) ?? existing?.transport ?? DEFAULT_TRANSPORT,
+    transport,
     // Keep the same instance across reconnects (existing record), mint a fresh
     // one for a genuinely new call (no existing record -> a restart after end).
     instanceId: existing?.instanceId ?? cleanString(input.instanceId) ?? randomUUID(),
@@ -473,22 +475,36 @@ function buildRecord(
       ? {}
       : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
-    ...startedByOriginFor(input, existing),
-    ...((cleanString(input.startedByOperatorId) ?? existing?.startedByOperatorId)
-      ? { startedByOperatorId: cleanString(input.startedByOperatorId) ?? existing?.startedByOperatorId }
-      : {}),
+    ...startedByFieldsFor(input, existing, transport),
   };
 }
 
-/** A reconnect never widens who started the call: the more outside of the two origins, or the one that is known. */
-function startedByOriginFor(
+/**
+ * A reconnect never widens who started the call: the more outside of the two
+ * origins, or the one that is known. `startedByOperatorId` is kept only when
+ * the resolved origin is `"operator"` and the call is not telephony,
+ * preserving the original starter across reconnects and dropping it if a
+ * reconnect narrows the call outside.
+ */
+function startedByFieldsFor(
   input: VoiceSessionStartInput,
   existing: VoiceSessionRecord | undefined,
-): { startedByOrigin?: MessageOrigin } {
+  transport: string,
+): { startedByOrigin?: MessageOrigin; startedByOperatorId?: string } {
   const given = isMessageOrigin(input.startedByOrigin) ? input.startedByOrigin : undefined;
   const kept = existing?.startedByOrigin;
   const origin = given && kept ? moreOutsideOrigin(kept, given) : (given ?? kept);
-  return origin ? { startedByOrigin: origin } : {};
+  if (!origin) {
+    return {};
+  }
+  if (origin !== "operator" || transport === TELEPHONY_TRANSPORT) {
+    return { startedByOrigin: origin };
+  }
+  const operatorId = existing?.startedByOperatorId ?? cleanString(input.startedByOperatorId);
+  return {
+    startedByOrigin: origin,
+    ...(operatorId ? { startedByOperatorId: operatorId } : {}),
+  };
 }
 
 /**
@@ -890,6 +906,7 @@ const BROWSER_CALL_INSTRUCTIONS =
  * (see buildTelephonyCallInstructions for why it differs).
  */
 export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCallSystemEntry {
+  const starter = voiceCallStartedStarterData(session);
   const remote = remoteLiveVoiceOf(session);
   if (remote) {
     // One line: the channel skill it activates says the rest, on every turn
@@ -909,6 +926,7 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
         event: "call-started",
         callId: session.callId,
         transport: session.transport,
+        ...starter,
         remoteLiveVoice: remote,
         loadedSkills: [REMOTE_LIVE_VOICE_SKILL],
       },
@@ -935,6 +953,7 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
       event: "call-started",
       callId: session.callId,
       transport: session.transport,
+      ...starter,
       ...telephony,
     },
     // Scoped to instanceId, NOT callId: ending and restarting voice on the same
