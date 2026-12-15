@@ -36,8 +36,8 @@ export const SPAWN_DESCRIPTION_MAX_CHARS = 200;
  * NOT added here: `titleSource` is constrained by a CHECK on two live tables
  * (`sessions` in sessions.db, `session_index` in 1p.db), and SQLite can only
  * widen a CHECK by rebuilding the table -- a migration of the session store and
- * the catalogue's largest table, on every tenant, for a label. See the
- * provenance table in engram/events/2026/07/02-title-source-positive-provenance.md.
+ * the catalogue's largest table, on every tenant, for a label (title-source
+ * positive provenance table, 2026-07-02).
  */
 export const SPAWN_TITLE_SOURCE: SessionTitleSource = "auto";
 

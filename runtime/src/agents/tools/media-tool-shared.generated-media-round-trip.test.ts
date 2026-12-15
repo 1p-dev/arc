@@ -6,9 +6,9 @@
  * image path is outside the authorized media roots"), while the `workspace://`
  * form of the same file worked. One tool wrote where the other would not read.
  *
- * The mechanism is a workspace disagreement, the same family as
- * `engram/inbox/2026-08-23-a-default-that-is-not-the-sessions-project.md`. A
- * session that belongs to a project works in that PROJECT'S workspace, and
+ * The mechanism is a workspace disagreement (a default workspace that is not
+ * the session's project workspace). A session that belongs to a project works
+ * in that PROJECT'S workspace, and
  * `resolveGeneratedMediaDestination` -- the one resolver `image_generate` stages
  * through -- honours that. The media tools built their accepted roots from the
  * tool's `workspaceDir`, which is the AGENT workspace, plus the default local

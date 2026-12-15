@@ -2,7 +2,7 @@
  * What Fold saw and did not put in the index, per project, shaped once and
  * cached.
  *
- * The blind spot this closes (investigated 2026-09-11, engram/inbox): Fold
+ * The blind spot this closes (investigated 2026-09-11): Fold
  * skipped 18 JSON files of 2.5 to 40.8 MB under one project and reported
  * `files_skipped: 5`, and two files that failed summarisation stayed unindexed
  * while the project's health read "healthy". An operator searching that corpus

@@ -19,8 +19,8 @@
 //
 // Kept in its own module (depends only on fs/path + the contacts directory) so
 // it is unit-testable without pulling in the runtime's Player One plugin-sdk
-// imports. See private-repo/1p/plans/flowdown-v6/details/catalogue-testing.md "Headline finding" +
-// engram/inbox/2026-05-24-contact-list-recipient-nondeterminism-paging.md.
+// imports. See private-repo/1p/plans/flowdown-v6/details/catalogue-testing.md
+// "Headline finding" (contact list recipient paging must stay deterministic).
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
