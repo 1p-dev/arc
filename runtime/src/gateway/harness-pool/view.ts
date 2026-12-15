@@ -11,6 +11,7 @@
  */
 
 import { harnessWaitOf } from "../../acp/harness-wait.js";
+import { listAgentHarnesses } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore, readStoredAccounts } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
@@ -33,6 +34,8 @@ import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../conf
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
 import { peekProviderUsageSnapshots } from "../../infra/provider-usage.load.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { listMachines } from "../../machines/store.js";
+import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import {
@@ -155,7 +158,37 @@ export type HarnessPoolViewDeps = {
   readRecordStrict?: (harness: string) => HarnessPoolRecordReadResult;
   /** Paired Sidekick nodes for Mode 2 (`machine-signed-in`) harnesses. */
   nodes?: () => Promise<NodeListNode[]> | NodeListNode[];
+  /** Resolves an ACP session key's paired computer `nodeId` when session metadata carries none. */
+  sessionNodeIdOf?: (sessionKey: string) => string | undefined;
 };
+
+function defaultSessionNodeIdResolver(): (sessionKey: string) => string | undefined {
+  let nodeIdByAgent: Map<string, string> | undefined;
+  return (sessionKey: string): string | undefined => {
+    if (!nodeIdByAgent) {
+      nodeIdByAgent = new Map<string, string>();
+      try {
+        const nodeIdByMachine = new Map<string, string>();
+        for (const machine of listMachines()) {
+          if (machine.kind === "sidekick") {
+            nodeIdByMachine.set(machine.name.trim().toLowerCase(), machine.nodeId);
+          }
+        }
+        for (const row of listAgentHarnesses()) {
+          const machineName = row.machine?.trim().toLowerCase();
+          const nodeId = machineName ? nodeIdByMachine.get(machineName) : undefined;
+          if (nodeId) {
+            nodeIdByAgent.set(row.agentId.trim().toLowerCase(), nodeId);
+          }
+        }
+      } catch {
+        // Leave empty when 1p.db is unavailable in lightweight tests.
+      }
+    }
+    const agentId = parseAgentSessionKey(sessionKey)?.agentId?.trim().toLowerCase();
+    return agentId ? nodeIdByAgent.get(agentId) : undefined;
+  };
+}
 
 export function defaultHarnessPoolViewDeps(
   cfg: PlayerOneConfig,
@@ -171,6 +204,7 @@ export function defaultHarnessPoolViewDeps(
     readList: (harness, store) => readHarnessPoolList({ harness, store, cfg }),
     readRecord: readHarnessPoolRecord,
     readRecordStrict: readHarnessPoolRecordStrict,
+    sessionNodeIdOf: defaultSessionNodeIdResolver(),
     ...rest,
   };
 }
@@ -314,6 +348,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       sessions: rows,
       now: deps.now,
       quotaHoldPercent: thresholdPercent,
+      sessionNodeIdResolver: deps.sessionNodeIdOf,
     });
     modeFields = {
       machines,

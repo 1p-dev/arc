@@ -56,7 +56,7 @@ These files were copied into the repository from other projects and carry their 
 
 ## Dependencies the audit flags
 
-`ops/docs/LICENSE-AUDIT.md` is the repository's dependency licence audit, dated 4 March 2026. It covers two dependency trees as they resolved on that date.
+The dependency licence audit from 4 March 2026 covers two dependency trees as they resolved on that date.
 
 | Tree | Packages | Licences counted | Copyleft found |
 |---|---|---|---|

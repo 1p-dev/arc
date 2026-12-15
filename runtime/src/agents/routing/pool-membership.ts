@@ -3,7 +3,7 @@
  * the Default Pool is an ordinary pool with its own list. Nothing here treats Default as "every account".
  *
  * One reconcile does all automatic placement, so every way an account can appear (the Add dialog, chat onboarding,
- * the CLI, an agent tool, a machine sign-in, a router sync, a config entry) lands in exactly one pool:
+ * the CLI, an agent tool, a router sync, a config entry) lands in exactly one pool:
  * - **First run (the one-time seed, behind `accountPoolMembershipSeedV1`):** only eligible accounts found in no pool
  *   join Default (Frank's (b), 22:37). An account already in a named pool stays out of Default unless its list names
  *   it. A re-run changes nothing.
@@ -13,7 +13,7 @@
  *   sync has no pool context). An account already in a pool is left where it is.
  *
  * Eligible accounts are the caller's (`listPoolMemberCandidates`): the Accounts page's rows without env keys,
- * managed infrastructure or router connections.
+ * machine sign-ins (T-1214: they belong to their machine, never a pool), managed infrastructure or router connections.
  */
 
 import { normalizeProviderIdForAuth } from "../provider-id.js";
@@ -34,6 +34,7 @@ import { openRoutingStoreHandle } from "./store.js";
 export const SEED_EVERY_ACCOUNT = false;
 
 export const POOL_MEMBERSHIP_SEED_KEY = "accountPoolMembershipSeedV1";
+export const MACHINE_SIGN_IN_POOL_CLEANUP_KEY = "machineSignInPoolCleanupV1";
 export const POOL_RECOVERY_HELD_OUT_KEY = "accountPoolRecoveryHeldOut";
 export const ACCOUNT_ADD_TARGET_KEY = "accountAddTarget";
 export const VANISHED_ROUTER_COPY_POOLS_KEY = "vanishedRouterCopyPools";
@@ -55,6 +56,17 @@ export type PoolMembershipMarker = {
   seededAt: number;
   seedMode: "every-account" | "no-pool-only";
   seedAdded: number;
+};
+
+export type MachineSignInPoolCleanupMarker = {
+  version: 1;
+  cleanedAt: number;
+  removedCount: number;
+};
+
+export type MachineSignInPoolCleanupResult = {
+  cleaned: boolean;
+  removed: Array<{ id: string; poolId: string }>;
 };
 
 /** `providerId`: the provider whose connect set it; only an account of that provider takes it (review P2-3). */
@@ -218,9 +230,141 @@ function parseHeldOut(value: unknown): string[] {
   return normalizeAccountPoolOrder(value);
 }
 
+function parseMachineCleanupMarker(value: unknown): MachineSignInPoolCleanupMarker | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const rec = value as Record<string, unknown>;
+  if (rec.version !== 1) {
+    return undefined;
+  }
+  return {
+    version: 1,
+    cleanedAt: typeof rec.cleanedAt === "number" ? rec.cleanedAt : 0,
+    removedCount: typeof rec.removedCount === "number" ? rec.removedCount : 0,
+  };
+}
+
 /** The one-time seed's record, or undefined before it has run. */
 export function readPoolMembershipMarker(): PoolMembershipMarker | undefined {
   return parseMarker(readSetting(POOL_MEMBERSHIP_SEED_KEY));
+}
+
+/** Record of the one-time clean-up that took machine sign-ins out of account pools, or undefined before it has run. */
+export function readMachineSignInPoolCleanupMarker(): MachineSignInPoolCleanupMarker | undefined {
+  return parseMachineCleanupMarker(readSetting(MACHINE_SIGN_IN_POOL_CLEANUP_KEY));
+}
+
+/**
+ * One-time idempotent clean-up (T-1214): remove stored `type: "machine"` sign-in profile IDs from every account pool
+ * and from `accountPoolRecoveryHeldOut` without disconnecting any account. Runs once behind
+ * `machineSignInPoolCleanupV1`; later calls take no write lock.
+ */
+export function cleanupMachineSignInsFromPoolsOnce(params: {
+  machineProfileIds: readonly string[];
+  now?: number;
+}): MachineSignInPoolCleanupResult {
+  const handle = openRoutingStoreHandle();
+  if (!handle || isRoutingStorePoolsLost()) {
+    return { cleaned: false, removed: [] };
+  }
+  if (readMachineSignInPoolCleanupMarker()) {
+    return { cleaned: false, removed: [] };
+  }
+  const now = params.now ?? Date.now();
+  const machineSet = new Set(normalizeAccountPoolOrder(params.machineProfileIds));
+  const removed: Array<{ id: string; poolId: string }> = [];
+  let poolsChanged = false;
+  let ran = false;
+
+  handle.db.exec("BEGIN IMMEDIATE");
+  try {
+    const markerRow = handle.db
+      .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+      .get(MACHINE_SIGN_IN_POOL_CLEANUP_KEY) as { value_json: string } | undefined;
+    let existingMarker: MachineSignInPoolCleanupMarker | undefined;
+    try {
+      existingMarker = markerRow ? parseMachineCleanupMarker(JSON.parse(markerRow.value_json)) : undefined;
+    } catch {
+      existingMarker = undefined;
+    }
+    if (existingMarker) {
+      handle.db.exec("COMMIT");
+      return { cleaned: false, removed: [] };
+    }
+
+    if (machineSet.size > 0) {
+      const rows = handle.db.prepare(`SELECT id, account_order_json FROM account_pools`).all() as PoolRow[];
+      const updatePool = handle.db.prepare(
+        `UPDATE account_pools SET account_order_json = ?, updated_at = ? WHERE id = ?`,
+      );
+      for (const row of rows) {
+        const current = parseOrder(row.account_order_json);
+        const next: string[] = [];
+        for (const id of current) {
+          if (machineSet.has(id)) {
+            removed.push({ id, poolId: row.id });
+          } else {
+            next.push(id);
+          }
+        }
+        if (next.length !== current.length) {
+          updatePool.run(JSON.stringify(next), now, row.id);
+          poolsChanged = true;
+        }
+      }
+
+      const heldOutRow = handle.db
+        .prepare(`SELECT value_json FROM routing_settings WHERE key = ?`)
+        .get(POOL_RECOVERY_HELD_OUT_KEY) as { value_json: string } | undefined;
+      if (heldOutRow?.value_json) {
+        let heldOutList: string[] = [];
+        try {
+          heldOutList = parseHeldOut(JSON.parse(heldOutRow.value_json));
+        } catch {
+          heldOutList = [];
+        }
+        const remaining = heldOutList.filter((id) => !machineSet.has(id));
+        if (remaining.length !== heldOutList.length) {
+          if (remaining.length === 0) {
+            handle.db.prepare(`DELETE FROM routing_settings WHERE key = ?`).run(POOL_RECOVERY_HELD_OUT_KEY);
+          } else {
+            handle.db
+              .prepare(
+                `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+              )
+              .run(POOL_RECOVERY_HELD_OUT_KEY, JSON.stringify(remaining));
+          }
+        }
+      }
+    }
+
+    const nextMarker: MachineSignInPoolCleanupMarker = {
+      version: 1,
+      cleanedAt: now,
+      removedCount: removed.length,
+    };
+    handle.db
+      .prepare(
+        `INSERT INTO routing_settings (key, value_json) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+      )
+      .run(MACHINE_SIGN_IN_POOL_CLEANUP_KEY, JSON.stringify(nextMarker));
+    ran = true;
+    handle.db.exec("COMMIT");
+  } catch (err) {
+    handle.db.exec("ROLLBACK");
+    throw err;
+  }
+
+  if (ran) {
+    handle.bump();
+  }
+  if (poolsChanged) {
+    observePoolFence(now);
+  }
+  return { cleaned: ran, removed };
 }
 
 /**

@@ -12,7 +12,7 @@
 import { readA2aPeerText } from "../a2a/peer-text.js";
 import { listActiveLockRows } from "../locks/store.js";
 import type { LockRow } from "../locks/types.js";
-import { applyMachineUpdate, buildMachine, changedFields, type Stamp } from "./record.js";
+import { applyMachineSeatLimit, applyMachineUpdate, buildMachine, changedFields, type Stamp } from "./record.js";
 import { changeMachine, listMachines, readMachine } from "./store.js";
 import { LOCAL_MACHINE_NAME, MACHINE_SEAT_PREFIX, MAX_MACHINES, type MachineRecord } from "./types.js";
 import type { MachineAddInput, MachineFilters, MachineUpdateInput } from "./validate.js";
@@ -215,6 +215,35 @@ export async function updateMachine(
       return { write: next, result: { ok: true, machine: next, changed: changedFields(input) } };
     },
   );
+}
+
+export async function setMachineSeatLimit(
+  name: string,
+  limit: number | null,
+  by: string,
+  deps: MachineDeps,
+): Promise<MachineResult<{ machine: MachineRecord; previousLimit: number | null; seatLimit: number | null }>> {
+  const stamp: Stamp = { by, at: deps.now() };
+  return changeMachine<
+    MachineResult<{ machine: MachineRecord; previousLimit: number | null; seatLimit: number | null }>
+  >(name, (current) => {
+    if (!current) {
+      return { result: NOT_FOUND(name) };
+    }
+    const next = applyMachineSeatLimit(current, limit, stamp);
+    if ("error" in next) {
+      return { result: { ok: false, code: "refused", message: next.error } };
+    }
+    return {
+      write: next,
+      result: {
+        ok: true,
+        machine: next,
+        previousLimit: current.seatLimit ?? null,
+        seatLimit: next.seatLimit ?? null,
+      },
+    };
+  });
 }
 
 export async function removeMachine(
