@@ -170,6 +170,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
     // (resting, can bill) and its sessions' accounts. No credential, no write.
     "harnesses.pool.get",
+    // Cached read-only sign-in status per machine store (never copies or returns credentials).
+    "harnesses.signIns.list",
+    "harnesses.signIns.refresh",
     // Cached / on-demand (60s-floor-bounded) read-only quota snapshot from paired computers (`agy usage --json`).
     "harnesses.quota.get",
     "harnesses.quota.refresh",
@@ -1205,6 +1208,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's settings: whether its sessions report to its maker and load its maker's connectors. The tool sets
     // them only on the operator's own message in the turn, checked in the tool.
     "harnesses.settings.set",
+    // Starts interactive sign-in on a paired computer for a coder store (refuses desktop store); operator admin only.
+    "harnesses.signIns.reauth",
     "providers.confirmPlaces",
     "providers.redeemPlaceGrant",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the

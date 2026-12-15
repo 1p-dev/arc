@@ -251,6 +251,33 @@ export type HarnessOwnModel = { value: string; name: string; catalogue?: string;
 /** A kind of paired computer a harness runs on. */
 export type HarnessComputerOs = "linux" | "macos" | "windows";
 
+/** Canonical identifier of one machine-held sign-in store on a paired computer. */
+export type HarnessMachineSignInStoreId = "default" | "file" | "desktop";
+
+/** Isolation classification of a machine-held sign-in store. */
+export type HarnessMachineSignInStoreKind = "default-posix" | "isolated-file" | "desktop-shared";
+
+/** Canon spec of one sign-in store on a paired computer (no secrets, env toggles only). */
+export type HarnessMachineSignInStoreSpec = {
+  readonly storeId: HarnessMachineSignInStoreId;
+  readonly storeKind: HarnessMachineSignInStoreKind;
+  readonly isolated: boolean;
+  /** Whether Arc may trigger interactive re-auth on this store (false for shared desktop app stores). */
+  readonly reauthAllowed: boolean;
+  readonly label: string;
+  readonly env: Readonly<Record<string, string>>;
+};
+
+/** Read-only status probe and interactive re-auth metadata for an own-sign-in harness. */
+export type HarnessMachineSignInProbeSpec = {
+  readonly statusArgs: readonly string[];
+  readonly reauthArgs: readonly string[];
+  readonly stores: {
+    readonly posix: readonly HarnessMachineSignInStoreSpec[];
+    readonly windows: readonly HarnessMachineSignInStoreSpec[];
+  };
+};
+
 export type HarnessDefinition = {
   /** Its routing name: the session key's agent segment, its `harness:<id>` scope, its folder in the state dir. */
   id: HarnessId;
@@ -584,6 +611,8 @@ export type HarnessDefinition = {
    * servers), and the documented way to stop it, applied when "Load my <maker> connectors" is off.
    */
   connectors?: { service: string; off: { env: Readonly<Record<string, string>> }; source: string };
+  /** Read-only sign-in status probe & interactive re-auth metadata for machine-signed-in harnesses. */
+  signInProbe?: HarnessMachineSignInProbeSpec;
   /**
    * Fields believed but not yet seen through its ACP adapter, or absent because its way is not yet known (decision 23).
    */
