@@ -357,6 +357,7 @@ const ADVERTISED = [
   "operator.inboxList",
   "operator.inboxListAll",
   "operator.inboxThread",
+  "operator.inboxThreadAll",
   "operator.listRequests",
   // Notices read or dismissed in the bell (#880).
   "operator.markNoticesRead",
@@ -617,6 +618,7 @@ const ADVERTISED = [
   "workspace.files.rename",
   "workspace.files.search",
   "workspace.files.signUrl",
+  "workspace.files.signUrlAll",
   "workspace.files.upload",
   "workspace.get",
   "workspace.getDefault",

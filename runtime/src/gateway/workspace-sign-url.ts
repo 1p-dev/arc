@@ -22,8 +22,10 @@
 
 import { getAppCredentialStore, type AppCredentialStore } from "../apps/app-credential.js";
 import { appConnectionOf } from "../apps/permissions/index.js";
+import { getOperatorRequest, type OperatorRequest } from "../channels/operator/registry.js";
 import { getPairedDevice } from "../infra/device-pairing.js";
-import { getProject, getProjectLink } from "../projects/store.js";
+import { projectIdForOperatorRequest } from "../projects/notification-projects.js";
+import { DEFAULT_PROJECT_ID, getProject, getProjectLink } from "../projects/store.js";
 import { signWorkspaceFileQuery, WORKSPACE_FILE_ROUTE } from "../ui-cards/media.js";
 import { assertWorkspacePathPhysicallyContained } from "../workspaces/files.js";
 import { workspaceGet } from "../workspaces/manager.js";
@@ -38,6 +40,7 @@ export type WorkspaceSignUrlDeps = {
   workspaceBelongsToProject?: (workspaceId: string, projectId: string) => boolean;
   assertPhysicalContainment?: (localPath: string, relPath: string) => Promise<void>;
   getDeviceOperatorToken?: (deviceId: string) => Promise<{ deviceId: string; token: string } | null>;
+  getOperatorRequest?: (requestId: string) => OperatorRequest | null | undefined;
   nowSeconds?: () => number;
 };
 
@@ -152,14 +155,52 @@ async function defaultGetDeviceOperatorToken(deviceId: string): Promise<{ device
 }
 
 /**
- * Core handler for `workspace.files.signUrl`.
+ * Resolve the reader's paired signing device id for a gateway client (used by
+ * operator handlers resolving `ui_show` card media without reading the app mark
+ * directly, per `permissions.guard.test.ts`).
+ */
+export function resolveReaderDeviceIdForClient(
+  client: GatewayClient | null | undefined,
+  appCredentials?: () => AppCredentialStore,
+): string | undefined {
+  const direct = client?.connect?.device?.id?.trim();
+  if (direct) {
+    return direct;
+  }
+  const app = appConnectionOf(client);
+  if (!app) {
+    return undefined;
+  }
+  const store = (appCredentials ?? getAppCredentialStore)();
+  return store.get(app.credential)?.mintedByDeviceId?.trim() || undefined;
+}
+
+function resolveRequestProjectId(request: OperatorRequest): string {
+  const actionProjectId = request.action?.kind === "open_chat" ? request.action.projectId : undefined;
+  const fromSource = actionProjectId ?? projectIdForOperatorRequest(request.source);
+  if (fromSource && fromSource !== DEFAULT_PROJECT_ID) {
+    return fromSource;
+  }
+  const tagged = request.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
+  return tagged || fromSource || DEFAULT_PROJECT_ID;
+}
+
+/**
+ * Core handler for `workspace.files.signUrl` (`scope: "project"`) and
+ * `workspace.files.signUrlAll` (`scope: "all"`).
+ *
+ * In `scope: "all"` (instance-wide, refused to downloaded and pretend-project apps
+ * by the existing fences), `requestId` is required and the entry's own projectId is
+ * resolved server-side from the non-pretend `operator_requests` row; client-supplied
+ * `projectId` is ignored.
  */
 export async function signWorkspaceFileUrlForClient(params: {
   rawParams: unknown;
   client: GatewayClient | null | undefined;
+  scope?: "project" | "all";
   deps?: WorkspaceSignUrlDeps;
 }): Promise<WorkspaceSignUrlResult> {
-  const { rawParams, client, deps } = params;
+  const { rawParams, client, scope = "project", deps } = params;
   if (!isOperatorDismissCaller(client)) {
     return {
       ok: false,
@@ -186,20 +227,38 @@ export async function signWorkspaceFileUrlForClient(params: {
   }
 
   const app = appConnectionOf(client);
-  const projectId =
-    typeof input.projectId === "string" && input.projectId.trim()
-      ? input.projectId.trim()
-      : app
-        ? (app.currentProjectId ?? app.scopeProjectId)
-        : undefined;
+  let projectId: string | undefined;
 
-  // App connections MUST always be held to their project's workspaces (fail closed if project missing).
-  if (app && !projectId) {
-    return {
-      ok: false,
-      error: "outside_project",
-      message: "An app connection must be scoped to a project to sign workspace files.",
-    };
+  if (scope === "all") {
+    const requestId = typeof input.requestId === "string" ? input.requestId.trim() : "";
+    if (!requestId) {
+      return { ok: false, error: "missing_param", message: "requestId is required for cross-project URL signing." };
+    }
+    const readReq = deps?.getOperatorRequest ?? getOperatorRequest;
+    const req = readReq(requestId);
+    if (!req || req.pretend === true) {
+      return { ok: false, error: "not_found", message: "Inbox entry not found." };
+    }
+    projectId = resolveRequestProjectId(req);
+    if (!projectId) {
+      return { ok: false, error: "outside_project", message: "Entry project could not be verified." };
+    }
+  } else {
+    projectId =
+      typeof input.projectId === "string" && input.projectId.trim()
+        ? input.projectId.trim()
+        : app
+          ? (app.currentProjectId ?? app.scopeProjectId)
+          : undefined;
+
+    // App connections MUST always be held to their project's workspaces (fail closed if project missing).
+    if (app && !projectId) {
+      return {
+        ok: false,
+        error: "outside_project",
+        message: "An app connection must be scoped to a project to sign workspace files.",
+      };
+    }
   }
 
   const checkMembership = deps?.workspaceBelongsToProject ?? defaultWorkspaceBelongsToProject;

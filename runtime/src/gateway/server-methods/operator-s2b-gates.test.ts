@@ -707,4 +707,145 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
       expect(res, `signUrl refused ${label}`).toMatchObject({ ok: false, error: "operator_only" });
     }
   });
+
+  it("enforces All-projects twins: operator.inboxThreadAll and workspace.files.signUrlAll refuse pretend & downloaded apps and check entry projectId server-side", async () => {
+    const betaReq = await askOperator({
+      question: "Cross-project question in Beta?",
+      context: "Body text in project Beta.",
+      body: { markdown: "Body markdown in project Beta." },
+      options: ["Approve", "Hold"],
+      source: { kind: "agent", agentId: "main", sessionKey: "agent:main:beta-all-1" },
+      tags: [`project:${betaProject.id}`],
+      channels: [],
+    });
+    const pretendReq = await askOperator({
+      question: "Pretend entry?",
+      source: { kind: "agent", agentId: "main", sessionKey: "agent:main:pretend-all-1" },
+      tags: [`project:${PRETEND_PROJECT}`],
+      pretend: true,
+      channels: [],
+    });
+
+    const alphaApp = makeOwnAppClient(alphaProject.id);
+    const pretendApp = makeOwnAppClient(PRETEND_PROJECT);
+
+    // 1. Arc's own non-pretend app may read another real project's entry via operator.inboxThreadAll,
+    //    getting back `request` decorated with projectId & projectName.
+    const allRes = await callOperatorRpc("operator.inboxThreadAll" as never, { id: betaReq.requestId }, alphaApp);
+    expect(allRes.ok).toBe(true);
+    expect(allRes.payload).toMatchObject({
+      id: betaReq.requestId,
+      body: { markdown: "Body markdown in project Beta." },
+      request: {
+        id: betaReq.requestId,
+        projectId: betaProject.id,
+        projectName: "Beta",
+      },
+    });
+
+    // 2. operator.inboxThreadAll NEVER returns pretend rows (even to a real non-pretend app or operator).
+    const pretendReadByAlpha = await callOperatorRpc("operator.inboxThreadAll" as never, { id: pretendReq.requestId }, alphaApp);
+    expect(pretendReadByAlpha).toMatchObject({ ok: false, payload: { error: "not_found" } });
+    const pretendReadByUi = await callOperatorRpc("operator.inboxThreadAll" as never, { id: pretendReq.requestId }, WEB_UI_CLIENT);
+    expect(pretendReadByUi).toMatchObject({ ok: false, payload: { error: "not_found" } });
+
+    // 3. Pretend-project app is REFUSED both operator.inboxThreadAll and workspace.files.signUrlAll at pretend-fence.
+    const pretendLookup: AppProjectLookup = {
+      ...appProjectLookup,
+      isProject: (id) => id === alphaProject.id || id === betaProject.id || id === PRETEND_PROJECT,
+      isPretendProject: (id) => id === PRETEND_PROJECT,
+    };
+    expect(
+      appProjectScope("operator.inboxThreadAll", { id: betaReq.requestId }, pretendApp as never, pretendLookup, {
+        project: PRETEND_PROJECT,
+      }),
+    ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
+    expect(
+      appProjectScope(
+        "workspace.files.signUrlAll",
+        { requestId: betaReq.requestId, workspaceId: "ws-beta", path: "img.png" },
+        pretendApp as never,
+        pretendLookup,
+        { project: PRETEND_PROJECT },
+      ),
+    ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
+
+    // 4. Downloaded app is REFUSED both twins at method-fence.
+    const credStore = createAppCredentialStore();
+    const dlCred = credStore.mint({
+      appKey: "downloaded:demo",
+      title: "Demo",
+      projectId: alphaProject.id,
+      scopes: ["operator.read"],
+      mintedByDeviceId: "dev-live",
+      installed: false,
+    });
+    const dlApp = { ...DOWNLOADED_APP_CLIENT.internal.app, credential: dlCred.credential }; // secret-scan-ok -- synthetic test fixture
+    expect(appMethodRefusal("operator.inboxThreadAll", dlApp, credStore)).not.toBeNull();
+    expect(appMethodRefusal("workspace.files.signUrlAll", dlApp, credStore)).not.toBeNull();
+
+    // 5. workspace.files.signUrlAll signs a workspace belonging to the entry's own project (Beta),
+    //    ignoring any client-supplied projectId, and refuses workspaces outside Beta or pretend entries.
+    const liveCred = credStore.mint({
+      appKey: "arc/arc-live",
+      title: "Live arc",
+      projectId: alphaProject.id,
+      scopes: ["operator.read", "operator.write"],
+      mintedByDeviceId: "dev-live",
+      installed: true,
+    });
+    const alphaSigningApp = makeOwnAppClient(alphaProject.id, liveCred.credential);
+    const wsBetaRoot = path.join(tmpDir, "ws-beta-all");
+    fs.mkdirSync(wsBetaRoot, { recursive: true });
+    fs.writeFileSync(path.join(wsBetaRoot, "preview.png"), "png");
+    const signDeps: WorkspaceSignUrlDeps = {
+      appCredentials: () => credStore,
+      getWorkspace: async (id) => (id === "ws-beta" ? { id: "ws-beta", localPath: wsBetaRoot } : null),
+      workspaceBelongsToProject: (wsId, projId) => wsId === "ws-beta" && projId === betaProject.id,
+      getDeviceOperatorToken: async (deviceId) =>
+        deviceId === "dev-live" ? { deviceId, token: "fixture-value" } : null, // secret-scan-ok -- synthetic test fixture
+      nowSeconds: () => 1_765_760_000,
+    };
+
+    const okCross = await signWorkspaceFileUrlForClient({
+      rawParams: { requestId: betaReq.requestId, workspaceId: "ws-beta", path: "preview.png", projectId: alphaProject.id },
+      client: alphaSigningApp,
+      scope: "all",
+      deps: signDeps,
+    });
+    expect(okCross.ok).toBe(true);
+    if (okCross.ok) {
+      expect(okCross.url).toMatch(/^\/__jobs__\/workspace-file\?/);
+    }
+
+    // Missing requestId -> refused
+    expect(
+      await signWorkspaceFileUrlForClient({
+        rawParams: { workspaceId: "ws-beta", path: "preview.png" },
+        client: alphaSigningApp,
+        scope: "all",
+        deps: signDeps,
+      }),
+    ).toMatchObject({ ok: false, error: "missing_param" });
+
+    // Workspace not in the entry's own project -> refused
+    expect(
+      await signWorkspaceFileUrlForClient({
+        rawParams: { requestId: betaReq.requestId, workspaceId: "ws-alpha", path: "preview.png" },
+        client: alphaSigningApp,
+        scope: "all",
+        deps: signDeps,
+      }),
+    ).toMatchObject({ ok: false, error: "outside_project" });
+
+    // Pretend entry -> refused (not_found)
+    expect(
+      await signWorkspaceFileUrlForClient({
+        rawParams: { requestId: pretendReq.requestId, workspaceId: "ws-beta", path: "preview.png" },
+        client: alphaSigningApp,
+        scope: "all",
+        deps: signDeps,
+      }),
+    ).toMatchObject({ ok: false, error: "not_found" });
+  });
 });

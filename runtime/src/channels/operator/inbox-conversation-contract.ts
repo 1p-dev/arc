@@ -132,6 +132,10 @@ export type OperatorInboxThreadResult = {
   messages: InboxThreadMessage[];
   conversationState?: InboxConversationState;
   replyTarget?: InboxThreadReplyTarget;
+  /** Decorated inbox row (same shape as `operator.inboxList` / `inboxListAll`), for deep links (`?entry=<id>`). */
+  request?: Record<string, unknown>;
+  /** Resolved `ui_show` card records keyed by `uiId`, with media signed for the calling device. */
+  cardsById?: Record<string, Record<string, unknown>>;
 };
 
 export type OperatorReplyAttachmentRef = {
@@ -170,6 +174,13 @@ export type WorkspaceFilesSignUrlParams = {
   workspaceId: string;
   path: string;
   projectId?: string;
+};
+
+/** Cross-project signing params for All-projects inbox entries: entry's project is resolved server-side from `requestId`. */
+export type WorkspaceFilesSignUrlAllParams = {
+  requestId: string;
+  workspaceId: string;
+  path: string;
 };
 
 export type WorkspaceFilesSignUrlResult = {
