@@ -415,7 +415,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 2130,
+            "line": 2181,
             "path": "src/plugins/types.ts"
           }
         },
@@ -433,7 +433,7 @@
           "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
-            "line": 2559,
+            "line": 2610,
             "path": "src/plugins/types.ts"
           }
         },
@@ -541,7 +541,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 2100,
+            "line": 2151,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3441,7 +3441,7 @@
           "exportName": "ConnectionClientAccessTokenInput",
           "kind": "type",
           "source": {
-            "line": 1976,
+            "line": 2027,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3450,7 +3450,7 @@
           "exportName": "ConnectionClientAccessTokenResult",
           "kind": "type",
           "source": {
-            "line": 1984,
+            "line": 2035,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3459,7 +3459,7 @@
           "exportName": "ConnectionClientAccount",
           "kind": "type",
           "source": {
-            "line": 1957,
+            "line": 2008,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3468,7 +3468,7 @@
           "exportName": "ConnectionClientAdapterId",
           "kind": "type",
           "source": {
-            "line": 1916,
+            "line": 1967,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3477,7 +3477,7 @@
           "exportName": "ConnectionClientCapability",
           "kind": "type",
           "source": {
-            "line": 1919,
+            "line": 1970,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3486,7 +3486,7 @@
           "exportName": "ConnectionClientCollectInput",
           "kind": "type",
           "source": {
-            "line": 1948,
+            "line": 1999,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3495,7 +3495,7 @@
           "exportName": "ConnectionClientCollectResult",
           "kind": "type",
           "source": {
-            "line": 1962,
+            "line": 2013,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3504,7 +3504,7 @@
           "exportName": "ConnectionClientErrorCode",
           "kind": "type",
           "source": {
-            "line": 2004,
+            "line": 2055,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3513,7 +3513,7 @@
           "exportName": "ConnectionClientMayOfferInput",
           "kind": "type",
           "source": {
-            "line": 1923,
+            "line": 1974,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3522,7 +3522,7 @@
           "exportName": "ConnectionClientOfferResult",
           "kind": "type",
           "source": {
-            "line": 1921,
+            "line": 1972,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3531,7 +3531,7 @@
           "exportName": "ConnectionClientRegistration",
           "kind": "type",
           "source": {
-            "line": 2021,
+            "line": 2072,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3540,7 +3540,7 @@
           "exportName": "ConnectionClientRevokeInput",
           "kind": "type",
           "source": {
-            "line": 1993,
+            "line": 2044,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3549,7 +3549,7 @@
           "exportName": "ConnectionClientStartInput",
           "kind": "type",
           "source": {
-            "line": 1929,
+            "line": 1980,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3558,7 +3558,7 @@
           "exportName": "ConnectionClientStartResult",
           "kind": "type",
           "source": {
-            "line": 1942,
+            "line": 1993,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3585,7 +3585,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 2130,
+            "line": 2181,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3603,7 +3603,7 @@
           "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
-            "line": 2559,
+            "line": 2610,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3612,7 +3612,7 @@
           "exportName": "PlayerOnePluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 2245,
+            "line": 2296,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3630,7 +3630,7 @@
           "exportName": "PlayerOnePluginDefinition",
           "kind": "type",
           "source": {
-            "line": 2543,
+            "line": 2594,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3639,7 +3639,7 @@
           "exportName": "PlayerOnePluginService",
           "kind": "type",
           "source": {
-            "line": 2500,
+            "line": 2551,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3648,7 +3648,7 @@
           "exportName": "PlayerOnePluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 2492,
+            "line": 2543,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3675,7 +3675,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 2145,
+            "line": 2196,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3684,7 +3684,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 2274,
+            "line": 2325,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3810,7 +3810,7 @@
           "exportName": "ProviderConnectionAttachment",
           "kind": "type",
           "source": {
-            "line": 1880,
+            "line": 1931,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3900,7 +3900,7 @@
           "exportName": "ProviderRegistrationOptions",
           "kind": "type",
           "source": {
-            "line": 1863,
+            "line": 1914,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4026,7 +4026,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 2100,
+            "line": 2151,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4599,7 +4599,7 @@
           "exportName": "ConnectionClientAccessTokenInput",
           "kind": "type",
           "source": {
-            "line": 1976,
+            "line": 2027,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4608,7 +4608,7 @@
           "exportName": "ConnectionClientAccessTokenResult",
           "kind": "type",
           "source": {
-            "line": 1984,
+            "line": 2035,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4617,7 +4617,7 @@
           "exportName": "ConnectionClientAccount",
           "kind": "type",
           "source": {
-            "line": 1957,
+            "line": 2008,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4626,7 +4626,7 @@
           "exportName": "ConnectionClientAdapterId",
           "kind": "type",
           "source": {
-            "line": 1916,
+            "line": 1967,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4635,7 +4635,7 @@
           "exportName": "ConnectionClientCapability",
           "kind": "type",
           "source": {
-            "line": 1919,
+            "line": 1970,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4644,7 +4644,7 @@
           "exportName": "ConnectionClientCollectInput",
           "kind": "type",
           "source": {
-            "line": 1948,
+            "line": 1999,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4653,7 +4653,7 @@
           "exportName": "ConnectionClientCollectResult",
           "kind": "type",
           "source": {
-            "line": 1962,
+            "line": 2013,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4662,7 +4662,7 @@
           "exportName": "ConnectionClientErrorCode",
           "kind": "type",
           "source": {
-            "line": 2004,
+            "line": 2055,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4671,7 +4671,7 @@
           "exportName": "ConnectionClientMayOfferInput",
           "kind": "type",
           "source": {
-            "line": 1923,
+            "line": 1974,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4680,7 +4680,7 @@
           "exportName": "ConnectionClientOfferResult",
           "kind": "type",
           "source": {
-            "line": 1921,
+            "line": 1972,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4689,7 +4689,7 @@
           "exportName": "ConnectionClientRegistration",
           "kind": "type",
           "source": {
-            "line": 2021,
+            "line": 2072,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4698,7 +4698,7 @@
           "exportName": "ConnectionClientRevokeInput",
           "kind": "type",
           "source": {
-            "line": 1993,
+            "line": 2044,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4707,7 +4707,7 @@
           "exportName": "ConnectionClientStartInput",
           "kind": "type",
           "source": {
-            "line": 1929,
+            "line": 1980,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4716,7 +4716,7 @@
           "exportName": "ConnectionClientStartResult",
           "kind": "type",
           "source": {
-            "line": 1942,
+            "line": 1993,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4725,7 +4725,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 2130,
+            "line": 2181,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4743,7 +4743,7 @@
           "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
-            "line": 2559,
+            "line": 2610,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4752,7 +4752,7 @@
           "exportName": "PlayerOnePluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 2245,
+            "line": 2296,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4770,7 +4770,7 @@
           "exportName": "PlayerOnePluginDefinition",
           "kind": "type",
           "source": {
-            "line": 2543,
+            "line": 2594,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4779,7 +4779,7 @@
           "exportName": "PlayerOnePluginPreListenContext",
           "kind": "type",
           "source": {
-            "line": 2507,
+            "line": 2558,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4788,7 +4788,7 @@
           "exportName": "PlayerOnePluginPreListenTask",
           "kind": "type",
           "source": {
-            "line": 2520,
+            "line": 2571,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4797,7 +4797,7 @@
           "exportName": "PlayerOnePluginService",
           "kind": "type",
           "source": {
-            "line": 2500,
+            "line": 2551,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4806,7 +4806,7 @@
           "exportName": "PlayerOnePluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 2492,
+            "line": 2543,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4815,7 +4815,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 2145,
+            "line": 2196,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4824,7 +4824,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 2274,
+            "line": 2325,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4941,7 +4941,7 @@
           "exportName": "ProviderConnectionAttachment",
           "kind": "type",
           "source": {
-            "line": 1880,
+            "line": 1931,
             "path": "src/plugins/types.ts"
           }
         },
@@ -5094,7 +5094,7 @@
           "exportName": "ProviderRegistrationOptions",
           "kind": "type",
           "source": {
-            "line": 1863,
+            "line": 1914,
             "path": "src/plugins/types.ts"
           }
         },
@@ -5193,7 +5193,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 2100,
+            "line": 2151,
             "path": "src/plugins/types.ts"
           }
         }
