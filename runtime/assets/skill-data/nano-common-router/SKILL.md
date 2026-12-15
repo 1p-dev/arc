@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Shared by every agent here; use them, and ask others to:
 
-- Journal (`journal`): sessions note where their work stands. Write yours; read below you, your tree or a team.
+- Journal (`journal`): sessions note where their work stands. Write yours; read below you, your tree or a team. Headline: what happened, in plain words; ids, hashes, paths and your own process go in the note.
 - Tree (`oc_subagents`): the sessions above, beside and below you, and what each is doing.
 - Teammates (`teammate`): start a helper or message another agent; the reply comes back here.
 - Pins (`pins`): what stays with you, or with a session you started, through compaction.

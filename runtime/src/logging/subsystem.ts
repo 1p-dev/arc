@@ -379,23 +379,30 @@ function splitServiceLogArgs(obj: unknown, msg?: string): { message: string; met
  * console -- and so the journal. Takes tslog's `(meta, message)` argument
  * order, which is what the services calling it already write.
  */
-export function createServiceLogger(bindings: Record<string, unknown>, opts?: { level?: LogLevel }): ServiceLogger {
-  const subsystem = resolveServiceSubsystem(bindings);
+function createCachedChildLogger(build: () => TsLogger<LogObj>): () => TsLogger<LogObj> {
   let fileLogger: TsLogger<LogObj> | null = null;
-  const getFileLogger = () => {
-    if (!fileLogger) {
-      fileLogger = getChildLogger(bindings, opts);
+  let fileBaseLogger: unknown = null;
+  return () => {
+    const currentBase = loggingState.cachedLogger;
+    if (!fileLogger || (currentBase && fileBaseLogger !== currentBase)) {
+      fileLogger = build();
+      fileBaseLogger = loggingState.cachedLogger;
     }
     return fileLogger;
   };
+}
+
+export function createServiceLogger(bindings: Record<string, unknown>, opts?: { level?: LogLevel }): ServiceLogger {
+  const subsystem = resolveServiceSubsystem(bindings);
+  const getFileLogger = createCachedChildLogger(() => getChildLogger(bindings, opts));
   const write = (level: LogLevel, obj: unknown, msg?: string) => {
     const target = getFileLogger() as unknown as Record<string, ((...args: unknown[]) => void) | undefined>;
     const method = target[level];
     if (typeof method === "function") {
       if (msg === undefined) {
-        method.call(fileLogger, obj);
+        method.call(target, obj);
       } else {
-        method.call(fileLogger, obj, msg);
+        method.call(target, obj, msg);
       }
     }
     if (level !== "warn" && level !== "error" && level !== "fatal") {
@@ -427,13 +434,7 @@ export function createServiceLogger(bindings: Record<string, unknown>, opts?: { 
 }
 
 export function createSubsystemLogger(subsystem: string): SubsystemLogger {
-  let fileLogger: TsLogger<LogObj> | null = null;
-  const getFileLogger = () => {
-    if (!fileLogger) {
-      fileLogger = getChildLogger({ subsystem });
-    }
-    return fileLogger;
-  };
+  const getFileLogger = createCachedChildLogger(() => getChildLogger({ subsystem }));
   const emit = (level: LogLevel, message: string, meta?: Record<string, unknown>) => {
     const consoleSettings = getConsoleSettings();
     const consoleEnabled =
