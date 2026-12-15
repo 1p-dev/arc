@@ -85,7 +85,7 @@ describe("player-one-vault packaging contract", () => {
 
   it("keeps broker and gateway identities and lifecycles separate", () => {
     const dockerfile = read("Dockerfile");
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
     const nativeApp = read("services/vault/internal/app/run.go");
 
     expect(dockerfile).toContain("groupadd --system player-one-vault-control");
@@ -111,7 +111,7 @@ describe("player-one-vault packaging contract", () => {
   // stays: sandboxed oc-* agents are reached over it.
   it("ships no runtime principal helper, and still supervises local SSH", () => {
     const dockerfile = read("Dockerfile");
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
 
     expect(existsSync(resolve(repoRoot, "runtime/scripts/runtime-principal.sh"))).toBe(false);
     for (const text of [dockerfile, start]) {
@@ -141,7 +141,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("does not reclaim broker or sandbox files", () => {
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
 
     expect(start).toContain('PLAYER_ONE_VAULT_UID="$(id -u player-one-vault');
     // uid >= 20000 is excluded, which covers the sandbox users and the files
@@ -186,7 +186,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("forwards container shutdown signals directly to the gateway", () => {
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
 
     // The contract is that `su` runs the runtime via `exec`, so util-linux su
     // forwards TERM to the runtime itself instead of an intermediary shell that
@@ -239,7 +239,7 @@ describe("player-one-vault packaging contract", () => {
   });
 
   it("keeps compatibility ports while allowing a pinned local artefact", () => {
-    const start = read("ops/deploy/start.sh");
+    const start = read("deploy/start.sh");
     const compose = read("deploy/docker-compose.yml");
 
     expect(start).toContain("SIDECAR_PUBLIC_PORT:-8080");

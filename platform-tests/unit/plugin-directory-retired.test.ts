@@ -50,7 +50,7 @@ const OPERATIVE_FILES = [
   "platform-tests/vitest.config.ts",
   "platform-tests/tsconfig.json",
   "runtime/package.json",
-  "ops/deploy/start.sh",
+  "deploy/start.sh",
 ];
 
 /**

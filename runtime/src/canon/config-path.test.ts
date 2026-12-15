@@ -151,7 +151,7 @@ describe("canon config-path: container preflight source pin", () => {
     // platform-tests/unit/docker-setup-seed-config.test.ts).
     const withoutSeed = source.replace(/^const SEED_CONFIG = "[^"]*";$/mu, "");
     expect(withoutSeed).not.toContain(`"${PLAYER_ONE_CONFIG_FILENAME}"`);
-    expect(readRepoFile("ops/deploy/start.sh")).toContain("docker-setup.mjs");
+    expect(readRepoFile("deploy/start.sh")).toContain("docker-setup.mjs");
   });
 
   it('PINNED DIVERGENCE: defaults the state dir to "/data/state" (the gateway default is home-derived)', () => {
