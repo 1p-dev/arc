@@ -378,7 +378,7 @@
 .ch-hit { flex: none; font-size: 11px; font-weight: 500; color: hsl(var(--tone-info-fg)); }
 .ch-more-page { justify-self: center; height: 32px; padding: 0 14px; border: 1px solid hsl(var(--border)); border-radius: 999px; corner-shape: round; font-size: 12px; font-weight: 500; color: hsl(var(--muted-foreground)); background: hsl(var(--card)); transition: color 0.12s var(--ease), background 0.12s var(--ease); }
 .ch-more-page:hover:not(:disabled) { color: hsl(var(--foreground)); background: hsl(var(--muted)); }
-.ch-more-page:disabled { opacity: 0.6; cursor: default; }
+.ch-more-page:disabled { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); cursor: default; }
 .ch-line { grid-area: line; margin-top: 2px; font-size: 13px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 /* The chevron is the rows' own (`.xr-more`): 24px, 44px to a finger, turning as the row opens. */
 .ch-more { grid-area: more; }

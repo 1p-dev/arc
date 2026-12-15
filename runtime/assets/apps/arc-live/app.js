@@ -141,8 +141,18 @@
   function applyHasArc(flag) {
     hasArc = !!flag;
     if (tabs && typeof tabs.setHasArc === "function") tabs.setHasArc(hasArc);
-    if (lanes && lanes.el) lanes.el.hidden = !hasArc;
-    if (message && message.el) message.el.hidden = !hasArc;
+    if (lanes && lanes.el) {
+      lanes.el.hidden = !hasArc;
+      if (lanes.el.parentElement && lanes.el.parentElement.classList.contains("a-lanes")) {
+        lanes.el.parentElement.hidden = !hasArc;
+      }
+    }
+    if (message && message.el) {
+      message.el.hidden = !hasArc;
+      if (message.el.parentElement && message.el.parentElement.classList.contains("a-message")) {
+        message.el.parentElement.hidden = !hasArc;
+      }
+    }
     if (!hasArc) {
       var chooseBox = byId("choose");
       if (chooseBox) chooseBox.hidden = true;
@@ -340,7 +350,7 @@
     message.update(null);
     needs.update([], false, now, now);
     running.update([], RUNNING_LENGTH, now);
-    holds.update([], now);
+    holds.update({ blocked: [], onHold: [] }, now);
     done.update([], now);
     byId("truncated").hidden = true;
     liveText(now);

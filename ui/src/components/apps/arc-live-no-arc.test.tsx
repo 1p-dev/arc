@@ -171,7 +171,7 @@ describe("Live arc without an arc and shell project scope (T-1215 step 6a)", () 
 
     // Now's arc-only controls (timeline and arc write box) are hidden in no-arc mode.
     expect((document.querySelector(".a-lanes") as HTMLElement).hidden).toBe(true);
-    expect((document.querySelector(".a-msg") as HTMLElement).hidden).toBe(true);
+    expect((document.querySelector(".a-message") as HTMLElement).hidden).toBe(true);
 
     // ArrowRight from Now skips hidden Organization and lands on Activity.
     const tabNow = document.getElementById("tab-now") as HTMLButtonElement;
@@ -253,7 +253,7 @@ describe("Live arc without an arc and shell project scope (T-1215 step 6a)", () 
     await flush();
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".a-lanes") as HTMLElement).hidden).toBe(false);
-    expect((document.querySelector(".a-msg") as HTMLElement).hidden).toBe(false);
+    expect((document.querySelector(".a-message") as HTMLElement).hidden).toBe(false);
   });
 
   it("in All projects mode, shows 'All projects' header, loads Chats via sessions.list with cursor paging and per-row project pills", async () => {
