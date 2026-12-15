@@ -1,0 +1,178 @@
+/** @vitest-environment jsdom */
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AgentSlider } from "@/components/chat/AgentSlider";
+import { ShowHelpersButton } from "@/components/chat/ShowHelpersButton";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { GatewayContext } from "@/gateway/store";
+import type { SessionTeam } from "@/hooks/useSessionTeam";
+import { ADA, DIVISIONS, ENTRIES, HAWK, LUMI, MAI, NOW, SESSIONS, WREN, session } from "./org-popup-fixtures";
+
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [
+    { id: "main", name: "Mai" },
+    { id: "arc-ui-manager", name: "Lumi" },
+    { id: "arc-runtime-manager", name: "Wren" },
+    { id: "coder", name: "Ada" },
+    { id: "reviewer", name: "Hawk" },
+  ],
+}));
+vi.mock("@/components/sharing/useChatShares", () => ({
+  useChatShares: () => ({ members: [] }),
+}));
+vi.mock("@/gateway/useOrchestrationEvents", () => ({
+  useOrchestrationEvents: () => {},
+}));
+
+function makeTeam(helperCount: number, depthMax = 3): SessionTeam {
+  const helpers = Array.from({ length: helperCount }, (_, i) => ({
+    key: `agent:coder:subagent:h-${i}`,
+    parentKey: MAI,
+    rootKey: MAI,
+    agentId: "coder",
+    displayName: `Helper ${i + 1}`,
+    depth: 1,
+    childKeys: [],
+    role: "child" as const,
+    status: i < 2 ? "running" : "done",
+    startedAt: NOW - (i + 1) * 60_000,
+    endedAt: i < 2 ? undefined : NOW - (i + 5) * 60_000,
+    lastActiveAt: new Date(NOW - (i + 1) * 60_000).toISOString(),
+    messageCount: 4,
+    count: 4,
+  }));
+  return {
+    rootKey: MAI,
+    depthMax,
+    leads: [],
+    current: {
+      key: MAI,
+      parentKey: undefined,
+      rootKey: MAI,
+      agentId: "main",
+      displayName: "ARC 1p",
+      depth: 0,
+      childKeys: helpers.map((h) => h.key),
+      role: "root",
+      status: "done",
+      startedAt: NOW - 60 * 60_000,
+      lastActiveAt: new Date(NOW - 60_000).toISOString(),
+      messageCount: 10,
+      count: 10,
+    },
+    helpers: { active: helpers, moreCount: 0 },
+    totalHelpers: helpers.length,
+  };
+}
+
+function makeGateway(sessions = SESSIONS, entries = ENTRIES, team = makeTeam(12, 3)) {
+  return {
+    status: "connected" as const,
+    request: vi.fn(async (method: string) => {
+      if (method === "session_team.get") return { ok: true, payload: { team } };
+      if (method === "arc.tree") return { ok: true, payload: { ok: true, rootKey: MAI, sessions, divisions: DIVISIONS, truncated: false } };
+      if (method === "journal.query") return { ok: true, payload: { ok: true, entries, nextCursor: null } };
+      return { ok: true, payload: {} };
+    }),
+    on: () => () => {},
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(NOW);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("organisation icon working-now count, stuck amber flag, and +N replacement", () => {
+  it("shows the live working-now count in a neutral colour when nothing is stuck", async () => {
+    const healthySessions = [
+      ...SESSIONS.filter((s) => s.key !== HAWK),
+      session(HAWK, {
+        parentKey: WREN,
+        depth: 2,
+        agentId: "reviewer",
+        title: "Session compaction checks",
+        role: "worker",
+        divisionId: "arc-runtime",
+        divisionName: "Arc Runtime",
+        state: "running",
+        statusLine: "Running compaction tests",
+        lastActiveAt: new Date(NOW - 60_000).toISOString(),
+        latestEntry: null,
+      }),
+    ];
+    const gw = makeGateway(healthySessions, ENTRIES);
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gw as unknown as React.ContextType<typeof GatewayContext>}>
+          <TooltipProvider>
+            <ShowHelpersButton
+              team={makeTeam(12, 3)}
+              popup={{ open: false, onOpenChange: () => {}, sessionKey: LUMI }}
+            />
+          </TooltipProvider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    const btn = await screen.findByTestId("show-helpers-button");
+    await waitFor(() => expect(btn.textContent).toBe("2"));
+    expect(btn.getAttribute("data-working-count")).toBe("2");
+    expect(btn.getAttribute("data-stuck-count")).toBe("0");
+    expect(btn.className).toContain("text-foreground");
+    expect(btn.className).not.toContain("--tone-warning-fg");
+    expect(btn.querySelector('[class*="--status-warn"]')).toBeNull();
+  });
+
+  it("shows an amber count and amber dot when a working chat is stuck or waiting too long", async () => {
+    const gw = makeGateway(SESSIONS, ENTRIES);
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gw as unknown as React.ContextType<typeof GatewayContext>}>
+          <TooltipProvider>
+            <ShowHelpersButton
+              team={makeTeam(12, 3)}
+              popup={{ open: false, onOpenChange: () => {}, sessionKey: LUMI }}
+            />
+          </TooltipProvider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    const btn = await screen.findByTestId("show-helpers-button");
+    await waitFor(() => expect(btn.getAttribute("data-working-count")).toBe("2"));
+    expect(btn.textContent).toBe("2");
+    expect(btn.getAttribute("data-stuck-count")).toBe("1");
+    expect(btn.className).toContain("--tone-warning-fg");
+    expect(btn.querySelector('[class*="--status-warn"]')).not.toBeNull();
+  });
+
+  it("replaces the +N overflow button on multi-level teams in AgentSlider", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const team = makeTeam(12, 3);
+    const gw = makeGateway(SESSIONS, ENTRIES, team);
+
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <GatewayContext.Provider value={gw as unknown as React.ContextType<typeof GatewayContext>}>
+            <AgentSlider sessionKey={MAI} />
+          </GatewayContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    const btn = await screen.findByTestId("show-helpers-button");
+    await waitFor(() => expect(btn.textContent).toBe("2"));
+    expect(screen.queryByRole("button", { name: /more agent/i })).toBeNull();
+    expect(screen.queryByText(/^\+\d+$/)).toBeNull();
+    expect(ADA).toBeTruthy();
+  });
+});
