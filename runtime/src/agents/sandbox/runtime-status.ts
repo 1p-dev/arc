@@ -1,3 +1,4 @@
+import { isActiveSandboxModeValue } from "../../canon/agent-local-resource-principal.js";
 import { formatCliCommand } from "../../cli/command-format.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { canonicalizeMainSessionAlias, resolveAgentMainSessionKey } from "../../config/sessions/main-session.js";
@@ -8,7 +9,7 @@ import { resolveSandboxToolPolicyForAgent } from "./tool-policy.js";
 import type { SandboxConfig, SandboxToolPolicyResolved } from "./types.js";
 
 function shouldSandboxSession(cfg: SandboxConfig, sessionKey: string, mainSessionKey: string) {
-  if (cfg.mode === "off") {
+  if (!isActiveSandboxModeValue(cfg.mode)) {
     return false;
   }
   if (cfg.mode === "all") {

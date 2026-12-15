@@ -23,6 +23,7 @@ vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
     sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
 }));
 
+import { registerChannelChatOwnerCheck } from "../agents/tools/policy/inside-session.js";
 import { resolveInboundSessionEnvelopeContext } from "../channels/session-envelope.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../infra/operator-card-facts.js";
@@ -48,9 +49,11 @@ beforeEach(() => {
   resetOperatorCardFactsForTests();
   resetOperatorTimeZoneForTests();
   registerOperatorCardFacts(() => ({ timezone: "Pacific/Auckland" }));
+  registerChannelChatOwnerCheck((chat) => chat.peerId === "42");
 });
 
 afterEach(() => {
+  registerChannelChatOwnerCheck(() => false);
   resetOperatorCardFactsForTests();
   resetOperatorTimeZoneForTests();
   resetSystemEventsForTest();
@@ -79,9 +82,15 @@ describe("an incoming message's envelope timestamp", () => {
     expect(body).toBe(`[Telegram Alice ${AUCKLAND}] hi`);
   });
 
-  it("stays UTC for a sandboxed agent and in a chat another instance started", () => {
+  it("stays UTC for a sandboxed agent, a hosted chat, a contact DM, and a group chat", () => {
     expect(envelopeFor({}, JAILED)).toBe(`[Telegram Alice ${UTC}] hi`);
     expect(envelopeFor({}, HOSTED)).toBe(`[Telegram Alice ${UTC}] hi`);
+    expect(envelopeFor({}, { agentId: "main", sessionKey: "agent:main:telegram:direct:999" })).toBe(
+      `[Telegram Alice ${UTC}] hi`,
+    );
+    expect(envelopeFor({}, { agentId: "main", sessionKey: "agent:main:telegram:group:-100" })).toBe(
+      `[Telegram Alice ${UTC}] hi`,
+    );
   });
 
   it("is UTC when the caller names no turn, and with no operator zone at all", () => {

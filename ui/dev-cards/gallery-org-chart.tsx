@@ -7,7 +7,7 @@
  * Query parameters:
  * - `tree=platform` (default): sixteen nodes six levels deep under Morgan, a chart wider and taller than its box.
  * - `tree=arc`: an arc, three divisions and the roles under them, a small tree.
- * - `tree=real`: an arc as the live arc app draws it: long names (`arc-000000000000`, `Unnamed chat`), a role and an age under
+ * - `tree=real`: an arc as the live arc app draws it: long names (`arc-abcdef012345`, `Unnamed chat`), a role and an age under
  *   each, and two groups of leaves (the trays). `wide=1` gives the box 60rem by 34rem, room for all of it.
  * - `view=box` (default): the chart fills a 22rem by 28rem box, which stands where the Teams page panel did.
  * - `view=inline`: the chart in a chat-like column, in the box the chat gives it (`INLINE_HEIGHT_CLASS`), between two
@@ -56,12 +56,12 @@ const PLATFORM: Array<[string, string, string, string?]> = [
 /** An arc as the live arc app draws it: long machine-looking names, a role and an age in the line under each, and groups of leaves. */
 const REAL: Array<[string, string, string, string?]> = [
   ["main", "Mai", "Main · 1 min ago"],
-  ["lead", "arc-000000000000", "Manager · 2 min ago", "main"],
+  ["lead", "arc-abcdef012345", "Manager · 2 min ago", "main"],
   ["a1", "Ada 09c5c458", "Worker · 1 min ago", "lead"],
   ["a2", "Ada 7729766c", "Worker · 4 min ago", "lead"],
   ["a3", "Unnamed chat", "Worker · 1 min ago", "lead"],
   ["a4", "Hawk", "Reviewer · 3 min ago", "lead"],
-  ["a5", "arc-000000000000-review", "Worker · 12 min ago", "lead"],
+  ["a5", "arc-abcdef012345-review", "Worker · 12 min ago", "lead"],
   ["a6", "Planner", "Specialist · 1 hour ago", "lead"],
   ["u", "UI manager", "Manager · 6 min ago", "main"],
   ["u1", "Designer", "Worker · 10 min ago", "u"],

@@ -87,6 +87,8 @@ export type {
   PlayerOnePluginToolFactory,
   PlayerOnePluginCommandDefinition,
   PlayerOnePluginDefinition,
+  PlayerOnePluginGatewayMethodOptions,
+  PluginGatewayMethodScope,
   PluginCommandContext,
   PluginLogger,
   PluginInteractiveTelegramHandlerContext,

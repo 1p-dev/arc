@@ -33,8 +33,18 @@
 import type { SessionSystemInput } from "../../agents/session-input/types.js";
 import { ARC_APP_SOURCE_CHANNEL } from "../../apps/permissions/index.js";
 import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
+import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import type { SystemSeverity } from "../../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import type { InboxBodyCardSnapshot } from "./card-lifting.js";
+import type {
+  InboxOptionFromCard,
+  InboxThreadMessage,
+  InboxThreadPointer,
+  InboxThreadReplyTarget,
+  OperatorReplyAttachmentRef,
+} from "./inbox-conversation-contract.js";
 import type { OperatorAnswerMeta, OperatorAnswerSender, OperatorRequest, OperatorRequestSource } from "./registry.js";
 
 export const OPERATOR_REQUEST_ENTRY_TYPE = "operator-request";
@@ -46,7 +56,16 @@ const MAX_EXCERPT = 280;
 const MAX_QUESTION = 2000;
 const MAX_ANSWER = 4000;
 
-export type OperatorRequestEntryEvent = "sent" | "answered" | "reply" | "routed" | "expired" | "explain";
+export type OperatorRequestEntryEvent =
+  | "sent"
+  | "answered"
+  | "dismissed"
+  | "closed"
+  | "withdrawn"
+  | "reply"
+  | "routed"
+  | "expired"
+  | "explain";
 
 export type OperatorRequestEntryData = {
   source: "operator-request";
@@ -62,7 +81,54 @@ export type OperatorRequestEntryData = {
   via?: string;
   /** What the UI shows; the model reads the entry text instead. */
   uiMessage: string;
+  /** Entry deadline carried on reply turns so the agent sees time remaining. */
+  deadline?: string;
+  /** Operator's message text on `reply` turns so `operator.inboxThread` can read it back cleanly. */
+  replyText?: string;
+  /** Workspace attachment refs carried on `reply` turns. */
+  attachments?: OperatorReplyAttachmentRef[];
+  /** Lifted body-card choice that was pressed alongside answering this entry. */
+  fromCard?: InboxOptionFromCard;
 };
+
+export type OperatorReplyTurnDeliveryParams = {
+  sessionKey: string;
+  idempotencyKey: string;
+  /** Always `"defer"`: follow-up turn only, never steered into an active run. */
+  steerMode: "defer";
+  /** Clean operator message text (may be empty if attachments are present). */
+  operatorText: string;
+  /** Structured entry + recent thread context carried so busy/compacted/restarted agents stay in context. */
+  entryContextText: string;
+  /** Optional workspace attachment references prepared by the session-input queue. */
+  attachments?: OperatorReplyAttachmentRef[];
+  /** Explicit origin (`"operator"` for direct operator/own-app to asking chat, `"api"` otherwise). */
+  origin?: MessageOrigin;
+  /** Metadata stamped onto the entry record when written as a system entry. */
+  data: OperatorRequestEntryData;
+};
+
+export type OperatorReplyTurnDeliveryResult = {
+  delivered: boolean;
+  /** The agent run's dispatch/run id (matches `chat` events and `onChatReplyFinal.runId`). */
+  runId?: string;
+  /** The session's active transcript `sessionId` at dispatch time. */
+  sessionId?: string;
+  /** The `clientMessageId` / `idempotencyKey` written onto the operator turn in the transcript. */
+  userMessageId?: string;
+};
+
+export type OperatorReplySessionResolution =
+  | {
+      ok: true;
+      sessionKey: string;
+      sessionId: string;
+      /** True when a fallback session (another live one or a newly created one) replaced the prior target. */
+      changed: boolean;
+      /** True when a fresh session was created and must be seeded with the entry + thread. */
+      createdFresh: boolean;
+    }
+  | { ok: false; error: string; message: string };
 
 export type OperatorChatBridge = {
   appendPassive: (params: {
@@ -78,7 +144,7 @@ export type OperatorChatBridge = {
   deliverTurn: (params: {
     sessionKey: string;
     idempotencyKey: string;
-    steerMode: "interrupt";
+    steerMode: "interrupt" | "defer";
     input: {
       kind: "system";
       type: string;
@@ -88,20 +154,61 @@ export type OperatorChatBridge = {
       modelContextLimit: number;
       data: Record<string, unknown>;
       /**
-       * The operator's origin, for an answer that came over the operator's own connection (`answeredAsOperator`):
-       * the turn it starts is the operator's (`sessions/message-origin.ts`). Absent otherwise: the entry continues
-       * the chat's last turn, as every runtime entry with no origin does.
+       * The turn's explicit origin (`sessions/message-origin.ts`): `"operator"`
+       * when answered or dismissed directly over the operator's own connection
+       * for the asking chat itself, or an explicit outside origin (`"api"`,
+       * `"contact"`, etc.) for non-operator answers, cross-session `replyTo`
+       * turns, CLI dismissals, and agent-initiated `closed`/`withdrawn` notices
+       * so they never inherit the target chat's last turn.
        */
-      origin?: "operator";
+      origin?: MessageOrigin;
     };
   }) => Promise<unknown>;
+  /**
+   * Dedicated follow-up-only (`steerMode: "defer"`) reply delivery for
+   * `operator.replyToRequest`, supporting workspace attachments and returning
+   * the queued run's real `runId` + `sessionId` + `userMessageId`.
+   */
+  deliverReplyTurn?: (params: OperatorReplyTurnDeliveryParams) => Promise<OperatorReplyTurnDeliveryResult>;
+  /**
+   * Resolve a live target session for an inbox reply, strictly enforcing same-agent:
+   * - If `preferredSessionKey` is live (and belongs to `agentId`), reuse it.
+   * - Else (unless `preferFresh` is true for a flow owner's first reply), find
+   *   another live session of the exact same `agentId` in `projectId` and in
+   *   `askingSessionKey`'s tree.
+   * - Else create a fresh session of that exact `agentId` filed in `projectId`.
+   * Never returns a session belonging to a different agent.
+   */
+  resolveReplySession?: (params: {
+    agentId: string;
+    preferredSessionKey?: string;
+    askingSessionKey?: string;
+    projectId?: string;
+    label?: string;
+    preferFresh?: boolean;
+  }) => Promise<OperatorReplySessionResolution>;
+  /** Read-only inspection of the entry's reply target for `operator.inboxThread` (never creates a session). */
+  inspectReplyTarget?: (params: { agentId: string; sessionKey?: string }) => InboxThreadReplyTarget | null;
+  /** Read one pointed turn from `(sessionKey, sessionId)` transcript, stripping non-card tool steps. */
+  readThreadTurn?: (pointer: InboxThreadPointer) => Promise<InboxThreadMessage[]>;
+  /** Read a `ui_show` card snapshot from `ui_instances` for body-card choice lifting and revision capture. */
+  getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
+  /** Record a lifted body-card choice press in `ui_instances` (`open -> answered`). */
+  recordCardResponse?: (params: {
+    uiId: string;
+    action: string;
+    requestId: string;
+    expectRevision?: number;
+  }) => boolean;
   /** The chat's title, when it has one. Synchronous, so a caller can enqueue without yielding. */
   chatTitle: (sessionKey: string) => string | undefined;
   /**
-   * Replace the text of a message already delivered on a channel, dropping any
-   * buttons it carried. Resolves false where the channel cannot edit, which is
-   * a normal outcome rather than an error.
+   * Whether `askingSessionKey` may set `replyTo` to `replyToSessionKey`: true
+   * only when `replyToSessionKey` sits on `askingSessionKey`'s lead chain or is
+   * one of its own descendants (`isSessionAncestor` over the stored session
+   * rows) AND belongs to the same agent. Absent or throwing fails closed.
    */
+  canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
   /** Whether a channel (and account) renders buttons. Absent: none do. */
   channelHasButtons?: (channel: string, accountId?: string) => boolean;
   /**
@@ -137,7 +244,7 @@ export function operatorRequestTurnInput(
     rollupKey: input.rollupKey,
     modelContextLimit: input.modelContextLimit,
     data: input.data,
-    ...(input.origin === "operator" ? { origin: "operator" as const } : {}),
+    ...(input.origin ? { origin: input.origin } : {}),
   };
 }
 
@@ -203,9 +310,245 @@ function rollupKey(requestId: string): string {
   return `${OPERATOR_REQUEST_ENTRY_TYPE}:${requestId}`;
 }
 
+/** Non-conversational / internal agent ids that can never receive an inbox reply. */
+const DISALLOWED_REPLY_AGENT_IDS = new Set(["passthrough", "engram", "system", "ui"]);
+
+function normalizeReplyAgentId(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim().toLowerCase();
+  if (!trimmed || DISALLOWED_REPLY_AGENT_IDS.has(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 /** The asking chat, when the request came from an agent working in one. */
 export function operatorRequestSourceChat(source: OperatorRequestSource): string | undefined {
   return source.kind === "agent" && source.sessionKey?.trim() ? source.sessionKey.trim() : undefined;
+}
+
+/**
+ * The declared owner agent of a flow entry, when `askHuman` explicitly recorded
+ * `ownerAgentId` on the source. Never falls back to `flow_runs.agentId` or `"main"`,
+ * and excludes passthrough/engram.
+ */
+export function operatorRequestFlowOwnerAgent(source: OperatorRequestSource): string | undefined {
+  if (source.kind !== "flow") {
+    return undefined;
+  }
+  return normalizeReplyAgentId(source.ownerAgentId);
+}
+
+/**
+ * The single agent that owns replies for this entry, or undefined when the entry
+ * is buttons-only (flows with no declared owner agent, jobs, cron, webhooks,
+ * Arc notices, harness rows, or agent requests with no chat).
+ */
+export function operatorRequestAgentId(request: Pick<OperatorRequest, "source" | "replyTo">): string | undefined {
+  if (request.source.kind === "agent") {
+    // Always derive the owning agent from the entry's asker (`source.sessionKey`
+    // or `source.agentId`), never from a legacy step-1 cross-agent `replyTo`.
+    const askerChat = operatorRequestSourceChat(request.source);
+    const fromAsker = askerChat ? parseAgentSessionKey(askerChat)?.agentId : undefined;
+    return normalizeReplyAgentId(fromAsker ?? request.source.agentId);
+  }
+  if (request.source.kind === "flow") {
+    return operatorRequestFlowOwnerAgent(request.source);
+  }
+  return undefined;
+}
+
+/** True when the entry supports conversational replies (agent chat or flow with declared owner agent). */
+export function operatorRequestCanReply(request: Pick<OperatorRequest, "source" | "replyTo">): boolean {
+  return operatorRequestAgentId(request) !== undefined;
+}
+
+/**
+ * The session key an entry's outcomes route to: explicit `replyTo` when set,
+ * otherwise the creating agent chat (`source.sessionKey`).
+ */
+export function operatorRequestReplyTarget(request: Pick<OperatorRequest, "source" | "replyTo">): string | undefined {
+  const explicit = request.replyTo?.trim();
+  return explicit || operatorRequestSourceChat(request.source);
+}
+
+/**
+ * The preferred session key for conversational inbox replies (`operator.replyToRequest`
+ * / `operator.inboxThread`). Enforces same-agent-only even on legacy step-1 rows that
+ * recorded a cross-agent `replyTo`: if `replyTo` belongs to a different agent than
+ * `operatorRequestAgentId(request)`, it is ignored so replies fall back to the asker's
+ * own agent (same session, another live same-agent session, or a fresh session).
+ */
+export function operatorRequestSameAgentReplyTarget(
+  request: Pick<OperatorRequest, "source" | "replyTo">,
+): string | undefined {
+  const ownerAgentId = operatorRequestAgentId(request);
+  if (!ownerAgentId) {
+    return undefined;
+  }
+  const explicit = request.replyTo?.trim();
+  if (explicit) {
+    const parsedReplyAgent = parseAgentSessionKey(explicit)?.agentId;
+    if (parsedReplyAgent === ownerAgentId) {
+      return explicit;
+    }
+    // Legacy cross-agent replyTo: treat as ended so fallback routes to `ownerAgentId`.
+    return undefined;
+  }
+  const askerChat = operatorRequestSourceChat(request.source);
+  if (askerChat) {
+    const parsedAskerAgent = parseAgentSessionKey(askerChat)?.agentId;
+    if (!parsedAskerAgent || parsedAskerAgent === ownerAgentId) {
+      return askerChat;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * True when two session keys belong to the exact same agent (`agent:<id>:...`).
+ * Fails closed if either key does not name an agent.
+ */
+export function isSameAgentSessionKey(a: string, b: string): boolean {
+  const agentA = parseAgentSessionKey(a)?.agentId;
+  const agentB = parseAgentSessionKey(b)?.agentId;
+  return Boolean(agentA && agentB && agentA === agentB);
+}
+
+/**
+ * Whether `creatingChat` may route an inbox entry's outcomes (`replyTo`) to
+ * `replyTo`:
+ * - the creating chat itself is always allowed;
+ * - any other session is allowed ONLY when it belongs to the EXACT SAME AGENT
+ *   as `creatingChat` AND the gateway bridge's tree checker (`canReplyToSession`,
+ *   backed by `isSessionAncestor` over the stored session rows) proves `replyTo`
+ *   sits on `creatingChat`'s lead chain or is one of its own descendants.
+ *   Never allows routing to a different agent, even under the same lead.
+ *   Fails closed when no checker is installed or it throws.
+ */
+export function isAllowedInboxReplyTo(
+  creatingChat: string,
+  replyTo: string,
+  checker?: (askingSessionKey: string, replyToSessionKey: string) => boolean,
+): boolean {
+  const creator = creatingChat.trim();
+  const target = replyTo.trim();
+  if (!creator || !target) {
+    return false;
+  }
+  if (sameChat(creator, target)) {
+    return true;
+  }
+  if (!isSameAgentSessionKey(creator, target)) {
+    return false;
+  }
+  const check = checker ?? bridgeSlot.current?.canReplyToSession;
+  if (!check) {
+    return false;
+  }
+  try {
+    return check(creator, target) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Read one `ui_show` card snapshot through the installed gateway bridge, or null. */
+export function getInboxBodyCard(uiId: string): InboxBodyCardSnapshot | null {
+  try {
+    return bridgeSlot.current?.getBodyCard?.(uiId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Record a lifted body-card choice press through the installed gateway bridge. */
+export function recordInboxBodyCardResponse(params: {
+  uiId: string;
+  action: string;
+  requestId: string;
+  expectRevision?: number;
+}): boolean {
+  try {
+    return bridgeSlot.current?.recordCardResponse?.(params) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Read-only inspection of the entry's reply target for `operator.inboxThread` (never creates a session). */
+export function inspectInboxReplyTarget(
+  request: Pick<OperatorRequest, "source" | "replyTo">,
+): InboxThreadReplyTarget | undefined {
+  const agentId = operatorRequestAgentId(request);
+  if (!agentId) {
+    return undefined;
+  }
+  const sessionKey = operatorRequestSameAgentReplyTarget(request);
+  const bridge = bridgeSlot.current;
+  if (bridge?.inspectReplyTarget) {
+    try {
+      const inspected = bridge.inspectReplyTarget({ agentId, ...(sessionKey ? { sessionKey } : {}) });
+      if (inspected) {
+        return inspected;
+      }
+    } catch {
+      // Fall through to safe default below.
+    }
+  }
+  return {
+    agentId,
+    agentName: agentId,
+    live: Boolean(sessionKey),
+  };
+}
+
+/** Read one pointed turn's filtered messages via the installed gateway bridge. */
+export async function readInboxThreadTurn(pointer: InboxThreadPointer): Promise<InboxThreadMessage[]> {
+  const bridge = bridgeSlot.current;
+  if (!bridge?.readThreadTurn) {
+    return [];
+  }
+  try {
+    return await bridge.readThreadTurn(pointer);
+  } catch (err) {
+    bridge.warn?.(`inbox thread read failed for ${pointer.runId}: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
+
+/** Resolve (or create on fallback) the live target session for an operator reply. */
+export async function resolveInboxReplySession(params: {
+  agentId: string;
+  preferredSessionKey?: string;
+  askingSessionKey?: string;
+  projectId?: string;
+  label?: string;
+  preferFresh?: boolean;
+}): Promise<OperatorReplySessionResolution> {
+  const bridge = bridgeSlot.current;
+  if (bridge?.resolveReplySession) {
+    return await bridge.resolveReplySession(params);
+  }
+  // When no resolver is installed (e.g., isolated unit tests with minimal bridge),
+  // accept the existing preferred session only if it belongs to the same agent.
+  const preferred = params.preferredSessionKey?.trim();
+  if (preferred && !params.preferFresh) {
+    const parsedAgent = parseAgentSessionKey(preferred)?.agentId;
+    if (!parsedAgent || parsedAgent === params.agentId.toLowerCase()) {
+      return {
+        ok: true,
+        sessionKey: preferred,
+        sessionId: "",
+        changed: false,
+        createdFresh: false,
+      };
+    }
+  }
+  return {
+    ok: false,
+    error: "session_resolver_unavailable",
+    message: "Could not resolve or start a session for this agent.",
+  };
 }
 
 /** Who a request is from, as the entries name it. */
@@ -275,6 +618,9 @@ function viaLabel(via: string | undefined, from?: OperatorAnswerSender): string 
   }
   if (via === MCP_CHANNEL_ID) {
     return "over MCP";
+  }
+  if (via === "chat") {
+    return "in chat";
   }
   return `on ${via}`;
 }
@@ -375,12 +721,26 @@ export function noteOperatorRequestSent(params: {
  * in the chat would be (T-7c41d2e9a8b3). Joining a running turn, it never widens that run's origin. Any other answer
  * carries none and continues the chat's last turn, as before.
  */
+function nonOperatorAnswerOrigin(via: string | undefined): MessageOrigin {
+  const normalized = via?.trim().toLowerCase();
+  if (
+    !normalized ||
+    normalized === "mcp" ||
+    normalized === "in-app" ||
+    normalized === "arc-app" ||
+    normalized === "chat"
+  ) {
+    return "api";
+  }
+  return "contact";
+}
+
 export async function returnOperatorAnswerToChat(
   source: OperatorRequestSource,
   request: OperatorRequest,
   meta?: Partial<OperatorAnswerMeta>,
 ): Promise<{ handled: boolean; error?: string }> {
-  const chat = operatorRequestSourceChat(source);
+  const chat = operatorRequestReplyTarget({ source, replyTo: request.replyTo });
   if (!chat) {
     return { handled: false };
   }
@@ -392,13 +752,25 @@ export async function returnOperatorAnswerToChat(
     return { handled: false };
   }
   const who = answerer(request);
+  const matchedCard = request.answer && request.optionFromCard ? request.optionFromCard[request.answer] : undefined;
   const text = [
     `${who.model} answered your question (operator request ${request.id}) ${viaLabel(request.answeredVia, request.answeredFrom)}.`,
     `Question: ${bounded(request.question, MAX_QUESTION)}`,
     `Answer: ${bounded(request.answer, MAX_ANSWER)}`,
+    ...(matchedCard ? [`Card response recorded: uiId=${matchedCard.uiId} action=${matchedCard.action}.`] : []),
     "Carry on with the work that was waiting for this answer, then tell the operator the outcome. This answer settles request " +
       `${request.id}; do not ask it again.`,
   ].join("\n");
+  const sameAsAsker = sameChat(chat, operatorRequestSourceChat(source));
+  // Never stamp `"operator"` onto a different session than the one that asked;
+  // non-operator answers and cross-session `replyTo` deliveries always carry an
+  // explicit outside origin so they never elevate or inherit the target chat's last turn.
+  const answerOrigin: MessageOrigin =
+    sameAsAsker && meta?.answeredAsOperator === true
+      ? "operator"
+      : meta?.answerOrigin && meta.answerOrigin !== "operator"
+        ? meta.answerOrigin
+        : nonOperatorAnswerOrigin(request.answeredVia);
   const delivered = await guarded(bridge, `answer delivery for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -411,7 +783,7 @@ export async function returnOperatorAnswerToChat(
         severity: "info",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
-        ...(meta?.answeredAsOperator === true ? { origin: "operator" as const } : {}),
+        origin: answerOrigin,
         data: entryData({
           event: "answered",
           request,
@@ -443,7 +815,7 @@ export async function requestOperatorExplanation(params: {
   from?: OperatorAnswerSender;
 }): Promise<boolean> {
   const { request } = params;
-  const chat = operatorRequestSourceChat(request.source);
+  const chat = operatorRequestReplyTarget(request);
   const bridge = bridgeSlot.current;
   if (!chat || !bridge) {
     return false;
@@ -453,8 +825,11 @@ export async function requestOperatorExplanation(params: {
   const text = [
     `The operator pressed "Explain more" on your question (operator request ${request.id}) ${where}.`,
     `Question: ${bounded(request.question, MAX_QUESTION)}`,
-    '"Explain more" is not an answer. Explain the question in plain words in this chat, and leave the question open; update or replace it if that makes it clearer.',
+    '"Explain more" is not an answer and settles nothing — leave the entry open.',
+    "Give the fuller picture by rewriting the entry with the full information through `update`, using proper markdown in the body (headings, lists, links).",
+    "Answer in a line or two in this chat as well, since what you write here shows in the entry's conversation.",
   ].join("\n");
+  const crossSession = !sameChat(chat, operatorRequestSourceChat(request.source));
   return await guarded(bridge, `explain request for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -469,6 +844,7 @@ export async function requestOperatorExplanation(params: {
         // answer that settles the question later does not hide it.
         rollupKey: `${rollupKey(request.id)}:explain`,
         modelContextLimit: 1,
+        ...(crossSession ? { origin: "api" as const } : {}),
         data: entryData({
           event: "explain",
           request,
@@ -500,7 +876,7 @@ export function markOperatorReplyRouted(params: {
 }): void {
   const bridge = bridgeSlot.current;
   const replySessionKey = params.replySessionKey?.trim();
-  const chat = operatorRequestSourceChat(params.request.source);
+  const chat = operatorRequestReplyTarget(params.request);
   if (!bridge || !replySessionKey || !chat || sameChat(replySessionKey, chat)) {
     return;
   }
@@ -536,6 +912,163 @@ export function markOperatorReplyRouted(params: {
 }
 
 /**
+ * Deliver an in-entry conversational reply (`operator.replyToRequest`) as a
+ * dedicated queued follow-up turn (`steerMode: "defer"`, NEVER a steer), carrying
+ * the bounded entry context (id, title, ask, options, deadline, recent thread)
+ * and optional workspace attachments. Does NOT settle the entry.
+ */
+export async function deliverInboxReplyTurn(params: {
+  request: OperatorRequest;
+  targetSessionKey: string;
+  text: string;
+  attachments?: OperatorReplyAttachmentRef[];
+  recentThreadLines?: readonly string[];
+  via: string;
+  from?: OperatorAnswerSender;
+  idempotencyKey?: string;
+  /** True only for operator chat UI or owner-minted Arc app connections (`isOperatorChatConnection`). */
+  repliedAsOperator?: true;
+  /** Force explicit `"api"` when `repliedAsOperator` is absent (for RPC callers like CLI). */
+  explicitOutsideOrigin?: true;
+  /** True when the reply started a fresh session (ended-session or flow-owner fallback). */
+  seededFreshSession?: boolean;
+}): Promise<OperatorReplyTurnDeliveryResult> {
+  const { request } = params;
+  const chat = params.targetSessionKey.trim();
+  const bridge = bridgeSlot.current;
+  const text = params.text.trim();
+  const attachments = params.attachments && params.attachments.length > 0 ? params.attachments : undefined;
+  if (!chat || !bridge || (!text && !attachments)) {
+    return { delivered: false };
+  }
+  const where = viaLabel(params.via, params.from);
+  const contextLines: string[] = [
+    `[Inbox Entry ${request.id}]`,
+    `Title: ${bounded(request.question, MAX_EXCERPT)}`,
+    ...(request.tagline ? [`Summary: ${bounded(request.tagline, MAX_EXCERPT)}`] : []),
+    ...(request.context ? [`Ask: ${bounded(request.context, 600)}`] : []),
+    ...(request.options && request.options.length > 0 ? [`Options: ${request.options.join(" | ")}`] : []),
+    ...(request.deadline ? [`Deadline: ${request.deadline}`] : []),
+  ];
+  if (params.recentThreadLines && params.recentThreadLines.length > 0) {
+    contextLines.push("Recent inbox thread:");
+    for (const line of params.recentThreadLines) {
+      contextLines.push(`- ${line}`);
+    }
+  }
+  if (params.seededFreshSession) {
+    contextLines.push(
+      "This is a fresh session opened for the operator's reply to this inbox entry. Answer directly about this entry; do not assume earlier session context exists.",
+    );
+  } else {
+    contextLines.push(
+      `The operator replied ${where} inside inbox entry ${request.id} (not settling it). Answer directly about this entry.`,
+    );
+  }
+  const entryContextText = contextLines.join("\n");
+  const replyKey = params.idempotencyKey?.trim() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const userMessageId =
+    params.idempotencyKey?.trim() || `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:reply:${chat}:${replyKey}`;
+  const sameAsAsker = sameChat(chat, operatorRequestSourceChat(request.source));
+  const origin: MessageOrigin | undefined =
+    params.repliedAsOperator === true
+      ? sameAsAsker
+        ? "operator"
+        : "api"
+      : params.explicitOutsideOrigin === true || !sameAsAsker
+        ? "api"
+        : undefined;
+
+  const data: OperatorRequestEntryData = {
+    ...entryData({
+      event: "reply",
+      request,
+      kind: request.expectReply === false ? "notice" : "ask",
+      bridge,
+      via: params.via,
+      uiMessage: text
+        ? `The operator replied ${where}: “${bounded(text, 160)}”`
+        : `The operator sent ${attachments?.length ?? 1} attachment(s) ${where}`,
+    }),
+    ...(text ? { replyText: bounded(text, MAX_ANSWER) } : {}),
+    ...(attachments ? { attachments } : {}),
+    ...(request.deadline ? { deadline: request.deadline } : {}),
+  };
+
+  if (bridge.deliverReplyTurn) {
+    try {
+      const res = await bridge.deliverReplyTurn({
+        sessionKey: chat,
+        idempotencyKey: userMessageId,
+        steerMode: "defer",
+        operatorText: bounded(text, MAX_ANSWER),
+        entryContextText,
+        ...(attachments ? { attachments } : {}),
+        ...(origin ? { origin } : {}),
+        data,
+      });
+      if (!res.delivered) {
+        return { delivered: false };
+      }
+      return {
+        delivered: true,
+        runId: res.runId || userMessageId,
+        ...(res.sessionId ? { sessionId: res.sessionId } : {}),
+        userMessageId: res.userMessageId || userMessageId,
+      };
+    } catch (err) {
+      bridge.warn?.(
+        `operator-request reply delivery for ${request.id} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return { delivered: false };
+    }
+  }
+
+  // Fallback for minimal bridges (e.g. unit tests) that only implement `deliverTurn`:
+  // still forces `steerMode: "defer"` (never steers) and carries the full entry context.
+  const modelText = [entryContextText, ...(text ? [`Operator reply: ${bounded(text, MAX_ANSWER)}`] : [])].join("\n");
+  let capturedRunId: string | undefined;
+  let capturedSessionId: string | undefined;
+  const delivered = await guarded(bridge, `reply delivery for ${request.id}`, async () => {
+    const res = await bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: userMessageId,
+      steerMode: "defer",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text: modelText,
+        severity: "info",
+        rollupKey: `${rollupKey(request.id)}:reply:${replyKey}`,
+        modelContextLimit: 1,
+        ...(origin ? { origin } : {}),
+        data,
+      },
+    });
+    if (res && typeof res === "object") {
+      const obj = res as { runId?: unknown; deliveryId?: unknown; sessionId?: unknown };
+      if (typeof obj.runId === "string" && obj.runId.trim()) {
+        capturedRunId = obj.runId.trim();
+      } else if (typeof obj.deliveryId === "string" && obj.deliveryId.trim()) {
+        capturedRunId = obj.deliveryId.trim();
+      }
+      if (typeof obj.sessionId === "string" && obj.sessionId.trim()) {
+        capturedSessionId = obj.sessionId.trim();
+      }
+    }
+    return res;
+  });
+  return delivered
+    ? {
+        delivered: true,
+        runId: capturedRunId ?? userMessageId,
+        ...(capturedSessionId ? { sessionId: capturedSessionId } : {}),
+        userMessageId,
+      }
+    : { delivered: false };
+}
+
+/**
  * Pass a native reply to where its message came from, when the message was
  * not an open question: a notice, a bell, or a question already answered or
  * closed. Nothing is answered; the chat that sent the message hears what the
@@ -552,7 +1085,7 @@ export async function relayOperatorReplyToChat(params: {
   replyMessageId?: string;
 }): Promise<boolean> {
   const { request } = params;
-  const chat = operatorRequestSourceChat(request.source);
+  const chat = operatorRequestReplyTarget(request);
   const bridge = bridgeSlot.current;
   const text = params.text.trim();
   if (!chat || !bridge || !text || sameChat(params.replySessionKey, chat)) {
@@ -564,6 +1097,7 @@ export async function relayOperatorReplyToChat(params: {
     "Take it as the operator talking to you here, and carry on in this chat.",
   ].join("\n");
   const replyKey = params.replyMessageId?.trim() || `${Date.now()}`;
+  const crossSession = !sameChat(chat, operatorRequestSourceChat(request.source));
   return await guarded(bridge, `reply relay for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -576,6 +1110,7 @@ export async function relayOperatorReplyToChat(params: {
         severity: "info",
         rollupKey: `${rollupKey(request.id)}:reply:${replyKey}`,
         modelContextLimit: 1,
+        ...(crossSession ? { origin: "api" as const } : {}),
         data: entryData({
           event: "reply",
           request,
@@ -600,15 +1135,16 @@ export async function tellChatOperatorRequestExpired(params: {
   answeredInline?: boolean;
 }): Promise<boolean> {
   const { request } = params;
-  const chat = operatorRequestSourceChat(request.source);
+  const chat = operatorRequestReplyTarget(request);
   const bridge = bridgeSlot.current;
   if (!chat || !bridge || params.answeredInline) {
     return false;
   }
   const text = [
-    `Nobody answered your question (operator request ${request.id}) before it expired: "${bounded(request.question, MAX_EXCERPT)}".`,
+    `Nobody answered your inbox entry (operator request ${request.id}) in the inbox before it expired: "${bounded(request.question, MAX_EXCERPT)}".`,
     "It no longer takes answers. Carry on without the answer if you can; if you still need it, ask again, and tell the operator what is waiting on it.",
   ].join("\n");
+  const crossSession = !sameChat(chat, operatorRequestSourceChat(request.source));
   return await guarded(bridge, `expiry notice for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -621,12 +1157,177 @@ export async function tellChatOperatorRequestExpired(params: {
         severity: "warn",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
+        ...(crossSession ? { origin: "api" as const } : {}),
         data: entryData({
           event: "expired",
           request,
-          kind: "ask",
+          kind: request.expectReply === false ? "notice" : "ask",
           bridge,
-          uiMessage: "Your question to the operator expired unanswered",
+          via: "in-app",
+          uiMessage: "Your inbox entry expired unanswered in the inbox",
+        }),
+      },
+    }),
+  );
+}
+
+/**
+ * Tell the reply target that the operator dismissed this inbox entry.
+ * Delivered as an `operator-request` turn stating plainly it was dismissed and
+ * where it happened. Carries `"operator"` only when dismissed over the
+ * operator's own chat connection (`isOperatorChatConnection`) AND delivered to
+ * the asking chat itself; otherwise carries explicit `"api"` so it never
+ * inherits the target chat's last turn or elevates across sessions.
+ */
+export async function tellChatOperatorRequestDismissed(params: {
+  request: OperatorRequest;
+  via: string;
+  from?: OperatorAnswerSender;
+  reason?: string;
+  dismissedAsOperator?: true;
+}): Promise<boolean> {
+  const { request } = params;
+  const chat = operatorRequestReplyTarget(request);
+  const bridge = bridgeSlot.current;
+  if (!chat || !bridge) {
+    return false;
+  }
+  const where = viaLabel(params.via, params.from);
+  const trimmedReason = params.reason?.trim();
+  const lines = [
+    `The operator dismissed your inbox entry (operator request ${request.id}) ${where}.`,
+    `Entry: ${bounded(request.question, MAX_QUESTION)}`,
+    ...(trimmedReason ? [`Reason: ${bounded(trimmedReason, MAX_EXCERPT)}`] : []),
+    `This entry was dismissed and is now closed; do not re-ask request ${request.id}.`,
+  ];
+  const sameAsAsker = sameChat(chat, operatorRequestSourceChat(request.source));
+  const origin: MessageOrigin = params.dismissedAsOperator === true && sameAsAsker ? "operator" : "api";
+  return await guarded(bridge, `dismissal notice for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:dismissed:${chat}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text: lines.join("\n"),
+        severity: "info",
+        rollupKey: rollupKey(request.id),
+        modelContextLimit: 1,
+        origin,
+        data: entryData({
+          event: "dismissed",
+          request,
+          kind: request.expectReply === false ? "notice" : "ask",
+          bridge,
+          via: params.via,
+          uiMessage: `The operator dismissed this entry ${where}`,
+        }),
+      },
+    }),
+  );
+}
+
+/**
+ * Tell the reply target that this inbox entry was closed by an agent with an
+ * outcome line. Skipped when the chat closing the entry is the reply target
+ * itself (no self-echo), matching `answered_here`. Always carries an explicit
+ * outside origin (`"api"`) so it never inherits the target chat's last turn.
+ */
+export async function tellChatOperatorRequestClosed(params: {
+  request: OperatorRequest;
+  outcome: string;
+  via?: string;
+  from?: OperatorAnswerSender;
+  closedBySessionKey?: string;
+}): Promise<boolean> {
+  const { request } = params;
+  const chat = operatorRequestReplyTarget(request);
+  const bridge = bridgeSlot.current;
+  if (!chat || !bridge || sameChat(params.closedBySessionKey, chat)) {
+    return false;
+  }
+  const where = viaLabel(params.via ?? "chat", params.from);
+  const text = [
+    `Inbox entry ${request.id} was closed ${where}.`,
+    `Entry: ${bounded(request.question, MAX_QUESTION)}`,
+    `Outcome: ${bounded(params.outcome, MAX_ANSWER)}`,
+    `This entry is now closed; no operator answer is pending for request ${request.id}.`,
+  ].join("\n");
+  return await guarded(bridge, `closed notice for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:closed:${chat}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text,
+        severity: "info",
+        rollupKey: rollupKey(request.id),
+        modelContextLimit: 1,
+        origin: "api",
+        data: entryData({
+          event: "closed",
+          request,
+          kind: request.expectReply === false ? "notice" : "ask",
+          bridge,
+          via: params.via ?? "chat",
+          uiMessage: `Inbox entry closed ${where}`,
+        }),
+      },
+    }),
+  );
+}
+
+/**
+ * Tell the reply target that this inbox entry was withdrawn/cancelled. Skipped
+ * when the chat withdrawing the entry is the reply target itself (no self-echo);
+ * always delivered when `replyTo` is a different session or when cancelled from
+ * outside. Always carries an explicit outside origin (`"api"`) so it never
+ * inherits the target chat's last turn.
+ */
+export async function tellChatOperatorRequestWithdrawn(params: {
+  request: OperatorRequest;
+  reason?: string;
+  via?: string;
+  from?: OperatorAnswerSender;
+  withdrawnBySessionKey?: string;
+}): Promise<boolean> {
+  const { request } = params;
+  const chat = operatorRequestReplyTarget(request);
+  const bridge = bridgeSlot.current;
+  if (!chat || !bridge || sameChat(params.withdrawnBySessionKey, chat)) {
+    return false;
+  }
+  const where = params.via ? viaLabel(params.via, params.from) : "in the Arc app";
+  const trimmedReason = params.reason?.trim();
+  const lines = [
+    `Inbox entry ${request.id} was withdrawn ${where}.`,
+    `Entry: ${bounded(request.question, MAX_QUESTION)}`,
+    ...(trimmedReason ? [`Reason: ${bounded(trimmedReason, MAX_EXCERPT)}`] : []),
+    `This entry is no longer waiting for an answer.`,
+  ];
+  return await guarded(bridge, `withdrawn notice for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:withdrawn:${chat}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text: lines.join("\n"),
+        severity: "info",
+        rollupKey: rollupKey(request.id),
+        modelContextLimit: 1,
+        origin: "api",
+        data: entryData({
+          event: "withdrawn",
+          request,
+          kind: request.expectReply === false ? "notice" : "ask",
+          bridge,
+          via: params.via ?? "in-app",
+          uiMessage: `Inbox entry withdrawn ${where}`,
         }),
       },
     }),
@@ -686,6 +1387,39 @@ export function settleOperatorRequestMessages(params: {
 }
 
 /**
+ * Edit previously delivered channel messages after an in-place entry update or
+ * replace. Fire-and-forget: an edit failure is logged and never fails the update.
+ */
+export function editOperatorRequestMessages(params: {
+  request: OperatorRequest;
+  deliveries: Array<{
+    channel: string;
+    accountId?: string;
+    conversationId: string;
+    messageId: string;
+  }>;
+  textFor: (channel: string) => string;
+}): void {
+  const bridge = bridgeSlot.current;
+  const edit = bridge?.editMessage;
+  if (!bridge || !edit) {
+    return;
+  }
+  for (const delivery of params.deliveries) {
+    const text = params.textFor(delivery.channel);
+    void guarded(bridge, `update edit of ${delivery.channel} message ${delivery.messageId}`, () =>
+      edit({
+        channel: delivery.channel,
+        ...(delivery.accountId ? { accountId: delivery.accountId } : {}),
+        conversationId: delivery.conversationId,
+        messageId: delivery.messageId,
+        text,
+      }),
+    );
+  }
+}
+
+/**
  * A settled question's message, as `settleOperatorRequestMessages` writes it:
  * the question as it was sent on the channel, then how it ended. For a channel
  * whose edit keeps the buttons, so that a press can rewrite its own message.
@@ -709,7 +1443,7 @@ function settledMark(
   }
   // Where an answer went, when it went to a chat: the channel's own
   // acknowledgement, in symbols and the chat's title rather than in words.
-  const chat = operatorRequestSourceChat(request.source);
+  const chat = operatorRequestReplyTarget(request);
   const title = chat ? bridge?.chatTitle(chat)?.trim() : undefined;
   const destination = title ? `\n↪ “${bounded(title, 80)}”` : "";
   return `${operatorRequestClosedMark(request)}${destination}`;

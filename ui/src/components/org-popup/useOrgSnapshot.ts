@@ -6,7 +6,7 @@ import type { OrgSnapshot } from "./org-types";
 
 /**
  * The pop-up's data: the last snapshot of a chat is kept per gateway, so the
- * pop-up opens from it with no spinner and refreshes behind it. While open it
+ * pop-up opens from it with no spinner and refreshes behind it. While active it
  * follows `arc.changed`, read again at most once per window (a leading and a
  * trailing edge, as `useSessionTeam` does), so a burst of journal writes costs
  * two reads.
@@ -45,9 +45,8 @@ export function touchesSnapshot(payload: unknown, snapshot: OrgSnapshot | null):
   const change = payload as { what?: string; rootKey?: string; sessionKey?: string } | null;
   if (!snapshot || !change || typeof change !== "object") return true;
   if (change.what === "journal" && change.rootKey) return change.rootKey === snapshot.rootKey;
-  // A question's asking chat may sit past the rows the tree read holds (the server reads more): it still counts.
   if (change.sessionKey) {
-    return snapshot.sessions.some((session) => session.key === change.sessionKey) || snapshot.needs.some((item) => item.sessionKey === change.sessionKey);
+    return snapshot.sessions.some((session) => session.key === change.sessionKey);
   }
   return true;
 }
@@ -117,9 +116,16 @@ export function useOrgSnapshot(sessionKey: string, active: boolean): OrgSnapshot
     const off = gw.on("arc.changed", (payload) => {
       if (touchesSnapshot(payload, snapshotRef.current)) schedule();
     });
+    const offStatus =
+      typeof gw.onStatus === "function"
+        ? gw.onStatus((nextStatus) => {
+            if (nextStatus === "connected") schedule();
+          })
+        : () => {};
     return () => {
       live = false;
       off();
+      offStatus();
       if (timer) clearTimeout(timer);
     };
   }, [gw, sessionKey, active, retryTick]);

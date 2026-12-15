@@ -264,6 +264,51 @@ describe("runEmbeddedAttempt when the tools phase throws", () => {
       }),
     ).toEqual([]);
   });
+
+  it("builds a jailed agent's non-A2A channel turn with no tool when the tools phase throws", async () => {
+    expect(
+      await toolsBuiltFor(`agent:${harness.agentId}:telegram:direct:42`, {
+        inputProvenance: { kind: "external_user", sourceChannel: "telegram" },
+        senderIsOwner: false,
+        ownerAuthoritySource: "none",
+      }),
+    ).toEqual([]);
+  });
+
+  it("builds an unjailed agent's outside channel turn with no tool when the tools phase throws", async () => {
+    expect(
+      await toolsBuiltFor("agent:main:telegram:direct:42", {
+        inputProvenance: { kind: "external_user", sourceChannel: "telegram" },
+        senderIsOwner: false,
+        ownerAuthoritySource: "none",
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe("runEmbeddedAttempt when jail status is unknown", () => {
+  it("withholds resident bundle MCP/LSP tools when readAgentJailStatus returns unknown even with sandbox disabled", async () => {
+    const { JAIL_STATUS_UNREADABLE_ALLOW } = await import("../../tools/policy/turn-allow-list.js");
+    await startWithToolsPhase(((event: { phase?: string }) =>
+      event?.phase === "tools" ? { tools: { allow: [...JAIL_STATUS_UNREADABLE_ALLOW] } } : undefined) as () => unknown);
+    hoisted.createBundleMcpToolRuntimeMock.mockResolvedValue({
+      tools: [{ name: BUNDLE_TOOL }],
+      residentToolNames: new Set([BUNDLE_TOOL]),
+      dispose: async () => {},
+    } as never);
+    // Corrupt 1p.json in the test state dir and clear the principal cache so
+    // readAgentJailStatus("unknown-agent") resolves to "unknown".
+    const { resolvePlayerOneConfigPath } = await import("../../../canon/paths.js");
+    const { invalidateAgentLocalResourcePrincipalCache } = await import("../../policy/local-resource-principal.js");
+    await fs.writeFile(resolvePlayerOneConfigPath(), "{invalid json", "utf8");
+    invalidateAgentLocalResourcePrincipalCache();
+    try {
+      expect(await toolsBuiltFor("agent:unknown-agent:main", OPERATOR)).toEqual([]);
+      expect(hoisted.createBundleMcpToolRuntimeMock).not.toHaveBeenCalled();
+    } finally {
+      invalidateAgentLocalResourcePrincipalCache();
+    }
+  });
 });
 
 /**

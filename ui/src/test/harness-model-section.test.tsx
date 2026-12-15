@@ -150,7 +150,7 @@ describe("Settings > Model on a harness agent", () => {
     expect(await screen.findByText("Automatic now means Claude Sonnet 5")).toBeInTheDocument();
     expect(await screen.findByText("Any model Arc offers it: 2 models.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
-    // None chosen means any, so the header counts what is offered and never says "0 models it may use" (seen on host.example.com).
+    // None chosen means any, so the header counts what is offered and never says "0 models it may use" (seen on a dev instance).
     const count = document.querySelector("[data-section-count]");
     expect(count).toHaveTextContent("2 models offered");
     expect(count).not.toHaveTextContent("0 models it may use");
@@ -401,7 +401,7 @@ describe("Settings > Model on an agent whose harness has its own sign-in", () =>
       harness: {
         id: "antigravity",
         displayName: "Antigravity CLI",
-        machine: "host.example.com (2)",
+        machine: "workstation-1 (2)",
         builtInRoutingProfile: "antigravity",
         ownSignIn: true,
       },
@@ -409,7 +409,7 @@ describe("Settings > Model on an agent whose harness has its own sign-in", () =>
     });
 
     expect(
-      await screen.findByText(/None: Antigravity CLI runs on the sign-in made on host.example.com \(2\), so Arc routes none of its models\./u),
+      await screen.findByText(/None: Antigravity CLI runs on the sign-in made on workstation-1 \(2\), so Arc routes none of its models\./u),
     ).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Routing profile" })).toBeNull();
     expect(screen.queryByText(/no longer there/u)).toBeNull();

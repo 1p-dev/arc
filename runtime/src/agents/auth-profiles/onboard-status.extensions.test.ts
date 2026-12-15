@@ -224,6 +224,35 @@ describe("onboard.status: manifest-driven extension status & UI metadata (Step 4
     const codexRow = status.providers.find((row) => row.id === "openai-codex:default");
     expect(codexRow?.extensionStatus).toBe("extension_not_installed");
     expect(codexRow?.missingExtensionHint).toBe("ChatGPT subscription extension is not installed.");
+    expect(codexRow?.extensionRetired).toBeUndefined();
+  });
+
+  it("ignores a stored google-gemini-cli OAuth profile on upgrade with a plain retired notice (D-1215)", async () => {
+    const { formatMissingExtensionError, isCredentialExtensionInstalled, isOAuthExtensionInstalled } =
+      await import("./extension-ready.js");
+    const cred = {
+      type: "oauth" as const,
+      provider: "google-gemini-cli",
+      access: TEST_TOKEN,
+      refresh: "inert-refresh",
+      expires: Date.now() + 3600_000,
+    };
+    writeProfiles({ "google-gemini-cli:default": cred });
+
+    const status = checkOnboardStatus(stateDir, {
+      activePlugins: [],
+    });
+    const row = status.providers.find((entry) => entry.id === "google-gemini-cli:default");
+    expect(row?.extensionStatus).toBe("extension_not_installed");
+    expect(row?.extensionRetired).toBe(true);
+    expect(row?.missingExtensionHint).toBe(
+      "Gemini CLI sign-in is no longer supported. Use Antigravity or a Google Gemini API key instead.",
+    );
+    expect(isOAuthExtensionInstalled("google-gemini-cli", () => false)).toBe(false);
+    expect(isCredentialExtensionInstalled(cred, { isExtensionInstalled: () => false })).toBe(false);
+    expect(formatMissingExtensionError(cred, "google-gemini-cli:default")).toBe(
+      "Gemini CLI sign-in is no longer supported. Use Antigravity or a Google Gemini API key instead.",
+    );
   });
 
   it("derives keyless config providers from manifest providerCatalogWithoutAuth and skips keyless curated entries without a hardcoded list", () => {

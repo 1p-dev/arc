@@ -201,7 +201,7 @@ describe("the authored form", () => {
   it("asks grades of every row that dispatches and can chat, current or disabled, when the catalogue ships", () => {
     const file = shippedFile();
     expect(checkSourceProviderFile(PROVIDER, file, { requireGrades: true })).toEqual([
-      `${PROVIDER}.models[1] (ungraded) dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Provider grades")`,
+      `${PROVIDER}.models[1] (ungraded) dispatches but carries no grades: add its power and speed (docs/technical/subsystems/models.md)`,
     ]);
     // A test fixture is not held to it: its rows carry grades only where a test needs them.
     expect(checkSourceProviderFile(PROVIDER, providerFile())).toEqual([]);
@@ -222,7 +222,7 @@ describe("the authored form", () => {
         { requireGrades: true },
       ),
     ).toEqual([
-      `${PROVIDER}.disabled[0] (paused-ungraded) dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Provider grades")`,
+      `${PROVIDER}.disabled[0] (paused-ungraded) dispatches but carries no grades: add its power and speed (docs/technical/subsystems/models.md)`,
     ]);
   });
 
@@ -233,9 +233,9 @@ describe("the authored form", () => {
       disabled: [chatRow("paused", { grades: { power: 2, speed: 8 } })],
     });
     expect(checkSourceProviderFile(PROVIDER, unnamed, { requireGrades: true })).toEqual([
-      `${PROVIDER}.disabled[0] (paused) carries grades but no family: name the model's family from index.jsonc (dev-skills/models-runbook, "Global grades")`,
-      `${PROVIDER} serves chat models but has no billing: say how it bills, per token, by plan or both, as its account block does (dev-skills/models-runbook, "Billing")`,
-      `${PROVIDER} serves chat models but has no speedSource: say where its rows' speeds come from (dev-skills/models-runbook, "Speed")`,
+      `${PROVIDER}.disabled[0] (paused) carries grades but no family: name the model's family from index.jsonc (docs/technical/subsystems/models.md)`,
+      `${PROVIDER} serves chat models but has no billing: say how it bills, per token, by plan or both, as its account block does (docs/technical/subsystems/models.md)`,
+      `${PROVIDER} serves chat models but has no speedSource: say where its rows' speeds come from (docs/technical/subsystems/models.md)`,
     ]);
     expect(checkSourceProviderFile(PROVIDER, shippedFile(), { requireGrades: false })).toEqual([]);
     expect(checkSourceProviderFile(PROVIDER, unnamed)).toEqual([]);

@@ -21,7 +21,7 @@ import { isAgentJailed } from "../../policy/local-resource-principal.js";
 import { askForAccess } from "../../tools/permission-request-tool.js";
 import type { OperatorDeviceTurn } from "../../tools/policy/operator-devices.js";
 import { assertOwnerOrThrow } from "../ownership.js";
-import { isActiveSandboxMode } from "../sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../sandboxed-agents.js";
 
 type AgentEntry = {
   id: string;
@@ -30,7 +30,9 @@ type AgentEntry = {
   };
 };
 
-async function readAgentEntry(agentId: string): Promise<AgentEntry | null> {
+async function readAgentEntryWithDefaults(
+  agentId: string,
+): Promise<{ entry: AgentEntry; defaultSandbox: unknown } | null> {
   try {
     const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw));
@@ -38,7 +40,8 @@ async function readAgentEntry(agentId: string): Promise<AgentEntry | null> {
     if (!Array.isArray(list)) {
       return null;
     }
-    return list.find((a: AgentEntry) => a.id === agentId) ?? null;
+    const entry = list.find((a: AgentEntry) => a.id === agentId) ?? null;
+    return entry ? { entry, defaultSandbox: config?.agents?.defaults?.sandbox } : null;
   } catch {
     return null;
   }
@@ -106,16 +109,16 @@ export function createSandboxWorkspaceShareTool(
         return err("not_owner", e instanceof Error ? e.message : String(e));
       }
 
-      const entry = await readAgentEntry(agentId);
-      if (!entry) {
+      const loaded = await readAgentEntryWithDefaults(agentId);
+      if (!loaded) {
         return err("agent_not_found", `agent '${agentId}' not found in 1p.json`);
       }
-      // The block's value, not its presence. An agent that opted out with
-      // `{mode: "off"}` is not sandboxed, so it is refused here exactly as an
-      // agent with no sandbox key is: a share is only ever read back through
-      // the jail's proxy tool, so granting one to a non-jailed agent serves
+      // The block's effective value (entry + defaults), not its presence. An agent
+      // that opted out with `{mode: "off"}` is not sandboxed, so it is refused here
+      // exactly as an agent with no active mode is: a share is only ever read back
+      // through the jail's proxy tool, so granting one to a non-jailed agent serves
       // nothing (#649, the permissive face of the same confusion).
-      if (!isActiveSandboxMode(entry.sandbox)) {
+      if (!isEffectiveSandboxActive(loaded.entry, loaded.defaultSandbox)) {
         return err("not_sandboxed", `agent '${agentId}' is not sandboxed`);
       }
 

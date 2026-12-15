@@ -49,6 +49,8 @@ export const ARC_LIVE_GLOBALS = [
   "ArcLiveLanes",
   "ArcLiveLists",
   "ArcLiveLayout",
+  "ArcLiveInboxModel",
+  "ArcLiveInbox",
   "ArcLiveTabs",
   "ArcLiveOrgTree",
   "ArcLiveOrg",

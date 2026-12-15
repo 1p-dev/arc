@@ -1,4 +1,4 @@
-// A write's patch lands on the key the file actually holds (engram/inbox/2026-11-05-config-write-half-renames-legacy-keys.md).
+// A write's patch lands on the key the file actually holds (prevents config writes from half-renaming legacy keys).
 //
 // `writeConfigFile` diffs against the config as this build reads it, with old
 // spellings renamed (ruling 45), and applies the patch to the file as written.

@@ -89,6 +89,7 @@ import {
 } from "../../workspaces/sync.js";
 import { revalidateWorkspaceCommit } from "../../workspaces/tools/shared.js";
 import { buildZipFromDir, summarizeDirForZip } from "../../workspaces/zip-builder.js";
+import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 /**
@@ -531,6 +532,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
+  },
+  "workspace.files.signUrl": async ({ params, respond, client }) => {
+    const result = await signWorkspaceFileUrlForClient({ rawParams: params, client });
+    if (!result.ok) {
+      respond(false, { error: result.error, message: result.message });
+      return;
+    }
+    respond(true, { url: result.url });
   },
   "workspace.files.download": async ({ params, respond }) => {
     const { workspaceId, path } = params as { workspaceId: string; path: string };

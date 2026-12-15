@@ -39,10 +39,9 @@ import type { FlowEvent } from "./types.js";
  *
  * The emitter was already stashed on globalThis under a string key for the
  * same reason one level down: Player One evaluates the plugin entry more than
- * once during boot (engram/concepts/problems/player-one-plugin-double-
- * evaluation.md). The symbol key is that trick, collision-proof, and it now
- * carries the bound api with the emitter instead of leaving it at module scope
- * where the two graphs would each keep their own.
+ * once during boot (plugin double-evaluation). The symbol key is that trick,
+ * collision-proof, and it now carries the bound api with the emitter instead of
+ * leaving it at module scope where the two graphs would each keep their own.
  */
 type InternalBusState = { bus: EventEmitter; api: PlayerOnePluginApi | null };
 

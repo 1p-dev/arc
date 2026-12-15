@@ -6,7 +6,7 @@
  * shares them; their callers are ordinary modules, so a second evaluation of a
  * caller registers again. They used to be bare pushes: every tool from the
  * second graph was served twice (a name conflict logged on every turn) and
- * every service was started twice. `engram/concepts/problems/plugin-double-evaluation.md`.
+ * every service was started twice (plugin double-evaluation).
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";

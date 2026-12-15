@@ -20,6 +20,7 @@
 
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
+import { readRunTurnOrigin } from "../../../agents/turn-origin.js";
 import { getLatestSuccessfulFlowBuild, isDeletedFlow } from "../../../flowdown/builds/registry.js";
 // The one Entry Point rule, shared with the artifact runtime and the UI (#584).
 import { checkEntryPointInput } from "../../../flowdown/entry-point-schema.mjs";
@@ -39,6 +40,7 @@ import {
   type UnreadableRun,
 } from "../../../flowdown/store/runs.js";
 import { getSessionProjectId } from "../../../projects/store.js";
+import { turnIsInside } from "../../../sessions/message-origin.js";
 
 type ToolResult = { status: "ok"; [k: string]: unknown } | { status: "error"; error: string; message: string };
 
@@ -116,7 +118,7 @@ const PLACEHOLDER_RUN_IDS = new Set([
   "{runid}",
 ]);
 
-export function createFlowRunsStartTool(driverSessionKey?: string) {
+export function createFlowRunsStartTool(driverSessionKey?: string, callerRunId?: string) {
   return {
     name: "flow_runs_start",
     label: "Start Flow Run",
@@ -269,6 +271,12 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
         );
       }
 
+      const callerTurn = readRunTurnOrigin(callerRunId);
+      // An owner agent's inside turn running an explicit artifact has no build row;
+      // stamp starterOrigin "operator" so its grant stays unrestricted on start and resume.
+      const ownerExplicitArtifact =
+        explicitArtifact !== null && callerTurn.sessionRefused !== true && turnIsInside(callerTurn);
+
       try {
         const run = await startArtifactRun({
           workspaceId,
@@ -281,6 +289,8 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
           flowPath: optString(params.flowPath) || build?.flowPath,
           buildId: build?.id,
           sourceHash: build?.sourceHash,
+          starterOrigin: ownerExplicitArtifact ? "operator" : undefined,
+          ...(ownerExplicitArtifact ? { runtimeGrant: { enforceAskAgentGrant: false } } : {}),
           triggeredBy: { kind: "manual", ref: "agent.flow_runs_start" },
           invocationReason: invocation.reason,
         });
