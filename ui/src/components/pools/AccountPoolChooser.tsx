@@ -48,6 +48,10 @@ export type AccountPoolChooserProps = {
   onChange?: (poolId: string | null) => void;
   /** Offer "Inherit", always naming where it lands so clearing is never blind. */
   allowInherit?: boolean;
+  /** Custom label and detail for the unset (`null`) option when `allowInherit` is true (e.g. API keys). */
+  unsetOption?: { label: string; detail: string; chip?: string };
+  /** Custom trigger label when `danglingPoolId` is set and the pool no longer exists. */
+  danglingLabel?: string;
   /** What Inherit lands on now. */
   inheritTarget?: PoolFallback | null;
   /** The pool in force and why, where the setting is a chat's: drives the summary and the "In force" mark. */
@@ -219,6 +223,7 @@ function PoolList({
   rows,
   value,
   allowInherit,
+  unsetOption,
   inheritTarget,
   disabled,
   onChange,
@@ -230,6 +235,7 @@ function PoolList({
   rows: PoolRow[];
   value: string | null;
   allowInherit: boolean;
+  unsetOption?: { label: string; detail: string; chip?: string };
   inheritTarget: PoolFallback | null | undefined;
   disabled: boolean;
   onChange: (poolId: string | null) => void;
@@ -250,21 +256,29 @@ function PoolList({
           <OptionRow
             selected={value === null}
             disabled={disabled}
-            dim={inheritChatOff && value !== null}
+            dim={!unsetOption && inheritChatOff && value !== null}
             tabbable={tabStop === "__inherit__"}
             testId="inherit"
             onPick={() => onChange(null)}
           >
-            <RowText
-              name="Inherit"
-              chips={<Chip tone="neutral">{inheritTargetName(inheritTarget)}</Chip>}
-              detail={
-                inheritChatOff
-                  ? `${inheritTargetName(inheritTarget)} · Chat is off in it`
-                  : `Follow the agent's and project's default · ${inheritTargetName(inheritTarget)}`
-              }
-              detailWarn={inheritChatOff}
-            />
+            {unsetOption ? (
+              <RowText
+                name={unsetOption.label}
+                chips={unsetOption.chip ? <Chip tone="neutral">{unsetOption.chip}</Chip> : null}
+                detail={unsetOption.detail}
+              />
+            ) : (
+              <RowText
+                name="Inherit"
+                chips={<Chip tone="neutral">{inheritTargetName(inheritTarget)}</Chip>}
+                detail={
+                  inheritChatOff
+                    ? `${inheritTargetName(inheritTarget)} · Chat is off in it`
+                    : `Follow the agent's and project's default · ${inheritTargetName(inheritTarget)}`
+                }
+                detailWarn={inheritChatOff}
+              />
+            )}
           </OptionRow>
         ) : null}
         {rows.map((row) => (
@@ -367,6 +381,8 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
     value,
     onChange = NO_PICK,
     allowInherit = false,
+    unsetOption,
+    danglingLabel,
     inheritTarget,
     active,
     policy,
@@ -425,6 +441,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
       rows={rows}
       value={value}
       allowInherit={allowInherit}
+      unsetOption={unsetOption}
       inheritTarget={inheritTarget}
       disabled={disabled}
       onChange={onChange}
@@ -446,6 +463,8 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
         rows={rows}
         value={value}
         allowInherit={allowInherit}
+        unsetOption={unsetOption}
+        danglingLabel={danglingLabel}
         inheritTarget={inheritTarget}
         dangling={dangling}
         list={(close) => (
@@ -453,6 +472,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
             rows={rows}
             value={value}
             allowInherit={allowInherit}
+            unsetOption={unsetOption}
             inheritTarget={inheritTarget}
             disabled={disabled}
             onChange={(next) => {
@@ -533,6 +553,8 @@ function DropdownChooser({
   rows,
   value,
   allowInherit,
+  unsetOption,
+  danglingLabel,
   inheritTarget,
   dangling,
   list,
@@ -547,6 +569,8 @@ function DropdownChooser({
   rows: PoolRow[];
   value: string | null;
   allowInherit: boolean;
+  unsetOption?: { label: string; detail: string; chip?: string };
+  danglingLabel?: string;
   inheritTarget: PoolFallback | null | undefined;
   dangling: string | null;
   list: (close: () => void) => ReactNode;
@@ -555,10 +579,17 @@ function DropdownChooser({
 }) {
   const [open, setOpen] = useState(false);
   const row = value === null ? undefined : rows.find((entry) => entry.id === value);
-  const shownName = value === null ? (allowInherit ? "Inherit" : "Choose a pool…") : (row?.name ?? (dangling ? "Choose a pool…" : value));
+  const shownName =
+    value === null
+      ? allowInherit
+        ? (unsetOption?.label ?? "Inherit")
+        : "Choose a pool…"
+      : (row?.name ?? (dangling ? (danglingLabel ?? "Choose a pool…") : value));
   const chip =
     value === null && allowInherit
-      ? inheritTargetName(inheritTarget)
+      ? unsetOption
+        ? (unsetOption.chip ?? null)
+        : inheritTargetName(inheritTarget)
       : row
         ? row.chatOff
           ? "Chat off"
