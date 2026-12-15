@@ -410,6 +410,8 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "engram.coordinator.status": REFUSE_READ,
   "engram.queue.list": REFUSE_READ,
   "engram.runs.list": REFUSE_READ,
+  "harnesses.overview.get": REFUSE_READ,
+  "harnesses.pool.effective": REFUSE_READ,
   "inbox.read": REFUSE_READ,
   "instructions.get": REFUSE_READ,
   "journal.query": REFUSE_READ,

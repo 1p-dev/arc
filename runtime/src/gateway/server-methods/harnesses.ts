@@ -410,7 +410,10 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
       return;
     }
     const rawNodeId = params.nodeId;
-    if (rawNodeId !== undefined && (typeof rawNodeId !== "string" || !rawNodeId.trim() || rawNodeId.trim().length > 200)) {
+    if (
+      rawNodeId !== undefined &&
+      (typeof rawNodeId !== "string" || !rawNodeId.trim() || rawNodeId.trim().length > 200)
+    ) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `harnesses.quota.${mode}: invalid nodeId`));
       return;
     }
@@ -436,7 +439,10 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
       respond(
         false,
         undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `harnesses.quota.${mode}: invalid storeId (expected 'default' or 'file')`),
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `harnesses.quota.${mode}: invalid storeId (expected 'default' or 'file')`,
+        ),
       );
       return;
     }

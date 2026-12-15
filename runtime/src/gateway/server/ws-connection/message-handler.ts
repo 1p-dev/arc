@@ -42,7 +42,6 @@ import { resolveRuntimeServiceVersion } from "../../../version.js";
 import { AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN, type AuthRateLimiter } from "../../auth-rate-limit.js";
 import type { GatewayAuthResult, ResolvedGatewayAuth } from "../../auth.js";
 import { isLocalDirectRequest } from "../../auth.js";
-import { notifyMachineQuotaNodeConnected } from "../../harness-pool/machine-quota.js";
 import {
   buildCanvasScopedHostUrl,
   CANVAS_CAPABILITY_TTL_MS,
@@ -52,6 +51,7 @@ import { signInPlatformTokenUser } from "../../connection-user.js";
 import { normalizeDeviceMetadataForAuth } from "../../device-auth.js";
 import { revokeAuthSessionForRemovedDevice, revokeCompanionKeysForRemovedDevice } from "../../device-companion-keys.js";
 import { normalizeDeviceHardware, normalizeDeviceMachineId } from "../../device-metadata-normalization.js";
+import { notifyMachineQuotaNodeConnected } from "../../harness-pool/machine-quota.js";
 import {
   authenticateLocalRuntimeGatewayCapability,
   type LocalRuntimeGatewayCapabilityMetadata,

@@ -255,9 +255,15 @@ describe("parseAgyUsageJson (agy 1.5.30+ read-only usage --json)", () => {
   it("returns undefined for older agy output, failed status, non-usage commands, or malformed JSON", () => {
     expect(parseAgyUsageJson("")).toBeUndefined();
     expect(parseAgyUsageJson("unknown command: usage")).toBeUndefined();
-    expect(parseAgyUsageJson(JSON.stringify({ status: "ERROR", command: { name: "usage", data: { groups: [] } } }))).toBeUndefined();
-    expect(parseAgyUsageJson(JSON.stringify({ status: "SUCCESS", command: { name: "other", data: { groups: [] } } }))).toBeUndefined();
-    expect(parseAgyUsageJson(JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [] } } }))).toBeUndefined();
+    expect(
+      parseAgyUsageJson(JSON.stringify({ status: "ERROR", command: { name: "usage", data: { groups: [] } } })),
+    ).toBeUndefined();
+    expect(
+      parseAgyUsageJson(JSON.stringify({ status: "SUCCESS", command: { name: "other", data: { groups: [] } } })),
+    ).toBeUndefined();
+    expect(
+      parseAgyUsageJson(JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [] } } })),
+    ).toBeUndefined();
   });
 
   it("maps Gemini and unpinned starts to Gemini Models, and Claude/GPT models to Claude and GPT models", () => {

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageSummary } from "../../infra/provider-usage.types.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/store.js";
 import { ADMIN_SCOPE, READ_SCOPE } from "../method-scopes.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
-import { DEFAULT_PROJECT_ID } from "../../projects/store.js";
 import type { GatewayClient } from "./types.js";
 import { usageHandlers } from "./usage.js";
 
@@ -123,10 +123,7 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
       true,
       {
         ...SUMMARY,
-        providers: [
-          ...SUMMARY.providers,
-          { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: ["project-1p"] } },
-        ],
+        providers: [...SUMMARY.providers, { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: ["project-1p"] } }],
       },
       undefined,
     );

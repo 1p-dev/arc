@@ -122,18 +122,11 @@ export function normalizeQuotaHoldPercent(value: unknown): number | undefined {
   return value;
 }
 
-export function getCachedMachineQuotaEntry(
-  harness: string,
-  nodeId: string,
-): MachineQuotaCacheEntry | undefined {
+export function getCachedMachineQuotaEntry(harness: string, nodeId: string): MachineQuotaCacheEntry | undefined {
   return cache.get(cacheKey(harness, nodeId));
 }
 
-export function setCachedMachineQuotaEntry(
-  harness: string,
-  nodeId: string,
-  entry: MachineQuotaCacheEntry,
-): void {
+export function setCachedMachineQuotaEntry(harness: string, nodeId: string, entry: MachineQuotaCacheEntry): void {
   cache.set(cacheKey(harness, nodeId), entry);
 }
 
@@ -182,17 +175,12 @@ function activeBucketsOf(group: ProviderHarnessQuotaGroup, now: number): Provide
   return group.buckets.filter((bucket) => isBucketActive(bucket, now));
 }
 
-function lowestActiveBucket(
-  group: ProviderHarnessQuotaGroup,
-  now: number,
-): ProviderHarnessQuotaBucket | undefined {
+function lowestActiveBucket(group: ProviderHarnessQuotaGroup, now: number): ProviderHarnessQuotaBucket | undefined {
   const active = activeBucketsOf(group, now);
   if (active.length === 0) {
     return undefined;
   }
-  return active.reduce((lowest, bucket) =>
-    bucket.remainingPercent < lowest.remainingPercent ? bucket : lowest,
-  );
+  return active.reduce((lowest, bucket) => (bucket.remainingPercent < lowest.remainingPercent ? bucket : lowest));
 }
 
 /**
@@ -348,8 +336,7 @@ export function evaluateMachineQuotaStartHold(params: {
   }
   const windowLabel = formatWindowWords(lowest.window);
   const shortGroup = formatShortGroupName(group.name);
-  const resetPart =
-    lowest.resetAt !== undefined ? `, resets at ${new Date(lowest.resetAt).toISOString()}` : "";
+  const resetPart = lowest.resetAt !== undefined ? `, resets at ${new Date(lowest.resetAt).toISOString()}` : "";
   const ageText = formatReadAge(entry.readAt, now);
   const message =
     `${displayName} was not started: ${shortGroup} ${windowLabel} quota is at ${lowest.remainingPercent}% on ${computerName}${resetPart}; ` +

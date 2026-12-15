@@ -366,8 +366,7 @@ export function agyQuotaWindows(
     for (const bucket of group.buckets) {
       const lower = bucket.window.toLowerCase();
       const span = lower === "weekly" ? "Week" : lower === "5h" ? "5h" : bucket.window;
-      const activeEmpty =
-        bucket.remainingPercent <= 0 && (bucket.resetAt === undefined || bucket.resetAt > now);
+      const activeEmpty = bucket.remainingPercent <= 0 && (bucket.resetAt === undefined || bucket.resetAt > now);
       windows.push({
         label: `${group.name} · ${span}`,
         usedPercent: bucket.usedPercent,
