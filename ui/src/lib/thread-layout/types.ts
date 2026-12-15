@@ -34,11 +34,6 @@ export type LayoutContext = {
   ownAgentId?: string | null;
   /** The runs of messages between agents the operator has opened, by `TeamTally.runId`. */
   open?: ReadonlySet<string>;
-  /**
-   * Names have shown in this chat before (the caller remembers): they stay. The rows are only what the chat has loaded,
-   * and the runtime does not say who else takes part, so a name that came with an older page must not go again.
-   */
-  namesSticky?: boolean;
 };
 
 /** One row of a turn, by what it is to the turn. */
@@ -149,8 +144,6 @@ export type RowPlan = {
 export type ThreadLayout = {
   /** The mode the rows were laid out in: `show` for an exempt chat. */
   mode: TeamChatDisplayMode;
-  /** Whether names show over the operator's words and the chat's own agent's: someone else takes part, or they showed before. */
-  namesNeeded: boolean;
   blocks: ThreadBlock[];
   /** The runs of messages between agents, in thread order; none in `show`. */
   runs: TeamTally[];

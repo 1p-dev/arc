@@ -269,6 +269,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/auth-profiles/onboard-status.ts": { mentions: 3, does: "its own Accounts row" },
   "src/agents/auth-profiles/owner-billing-read.ts": { mentions: 1, does: "no owner billing" },
   "src/agents/auth-profiles/paid-extra.ts": { mentions: 1, does: "skipped" },
+  "src/agents/auth-profiles/pool-members.ts": {
+    mentions: 2,
+    does: "excluded from pool candidates and collected for one-time pool cleanup",
+  },
   "src/agents/auth-profiles/routability.ts": { mentions: 2, does: "serves no kind" },
   "src/agents/auth-profiles/store.ts": { mentions: 2, does: "parsed and saved as is" },
   "src/agents/availability/evaluate.ts": { mentions: 1, does: "skipped from candidates" },
@@ -297,7 +301,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/gateway/harness-pool/view.ts": { mentions: 2, does: "served only by these; skipped" },
   "src/gateway/server-methods/cooldowns.ts": { mentions: 1, does: "left out of a provider-wide clear" },
   "src/gateway/server-methods/onboard.ts": { mentions: 2, does: "training reads its provider's subscription entry" },
-  "src/gateway/server-methods/pools.ts": { mentions: 2, does: "filtered out" },
+  "src/gateway/server-methods/pools.ts": {
+    mentions: 1,
+    does: "filtered out of pool lists, writes and orphan checks",
+  },
   "src/gateway/server-methods/provider-health.ts": { mentions: 4, does: "skipped" },
   "src/gateway/server-methods/providers-places.ts": { mentions: 1, does: "no Used for rows" },
   "src/plugins/provider-auth-helpers.ts": { mentions: 2, does: "refused before anything is stored" },

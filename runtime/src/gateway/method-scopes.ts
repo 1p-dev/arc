@@ -170,6 +170,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness's pool for the Admin Harnesses page: its routing rule, its accounts' standing
     // (resting, can bill) and its sessions' accounts. No credential, no write.
     "harnesses.pool.get",
+    // Bounded overview of coding agents (projects, effective pools, live sessions, seats)
+    // and single-chat effective pool read for the composer pool chip. No credential, no write.
+    "harnesses.overview.get",
+    "harnesses.pool.effective",
     // Unified account pools list: no credentials, read-only summary with ready/account counts.
     "pools.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ
@@ -1275,6 +1279,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Breaking a lock releases another session's claim on a shared resource:
     // the operator's call alone (the agent tool refuses it to any other turn).
     "locks.break",
+    // Setting or clearing a machine's optional concurrent seat ceiling: operator admin only.
+    "machines.seatLimit.set",
     "engram.coordinator.settings.update",
     "engram.coordinator.cooldown.clear",
     "engram.coordinator.reenable",

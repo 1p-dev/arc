@@ -39,10 +39,16 @@ export const MACHINE_HARNESSES = ["antigravity"] as const;
 
 export const HARNESSES_ROUTE = "/admin/harnesses";
 
+/** Top-level tabs on Admin > Harnesses (Coders first, then Machines, Harnesses, LLM Endpoints). */
+export type HarnessesTopTab = "coders" | "machines" | "harnesses" | "endpoints";
+
 /** The shared Profiles tab's canonical address under Routing & Models (P5-1). */
 export const PROFILES_PATH = "/admin/routing/profiles";
 
-/** The LLM Endpoints tab's address inside Harnesses. */
+/** Top-level tab paths inside Admin > Harnesses. */
+export const CODERS_TAB_PATH = HARNESSES_ROUTE;
+export const MACHINES_TAB_PATH = `${HARNESSES_ROUTE}?tab=machines`;
+export const HARNESSES_TAB_PATH = `${HARNESSES_ROUTE}?tab=harnesses`;
 export const ENDPOINTS_TAB_PATH = `${HARNESSES_ROUTE}?tab=endpoints`;
 
 export function isProfilesPath(pathname: string): boolean {
@@ -58,15 +64,40 @@ export function isEndpointsTab(search: string): boolean {
   }
 }
 
-/** The harness `/admin/harnesses[/<name>]` names: the default at the bare path. */
-export function harnessFromPath(pathname: string): string {
+/** The explicit harness named in `/admin/harnesses/<name>`, or `null` at the bare `/admin/harnesses` route. */
+export function explicitHarnessFromPath(pathname: string): string | null {
   const segment = pathname.replace(/^\/admin\/harnesses\/?/, "").split("/").filter(Boolean)[0]?.toLowerCase() ?? "";
-  return HARNESS_NAME.test(segment) ? segment : DEFAULT_HARNESS;
+  return HARNESS_NAME.test(segment) ? segment : null;
 }
 
-/** A harness's deep-link address: the default at the bare path, never a query. */
+/** The harness `/admin/harnesses[/<name>]` names: the default at the bare path. */
+export function harnessFromPath(pathname: string): string {
+  return explicitHarnessFromPath(pathname) ?? DEFAULT_HARNESS;
+}
+
+/** Resolve which top tab and optional per-harness configure view `/admin/harnesses*` opens. */
+export function resolveHarnessesRoute(
+  pathname: string,
+  search: string,
+): { tab: HarnessesTopTab; detailHarness: string | null } {
+  const detailHarness = explicitHarnessFromPath(pathname);
+  if (detailHarness) {
+    return { tab: "harnesses", detailHarness };
+  }
+  try {
+    const raw = new URLSearchParams(search).get("tab")?.trim().toLowerCase();
+    if (raw === "endpoints") return { tab: "endpoints", detailHarness: null };
+    if (raw === "machines") return { tab: "machines", detailHarness: null };
+    if (raw === "harnesses") return { tab: "harnesses", detailHarness: null };
+  } catch {
+    /* ignore malformed query */
+  }
+  return { tab: "coders", detailHarness: null };
+}
+
+/** A harness's deep-link configure address (`/admin/harnesses/<name>`). */
 export function harnessPath(harness: string): string {
-  return harness === DEFAULT_HARNESS ? HARNESSES_ROUTE : `${HARNESSES_ROUTE}/${harness}`;
+  return `${HARNESSES_ROUTE}/${harness}`;
 }
 
 /** Resolve technical transport mode for a harness (wire answer wins; falls back to canon lists). */
