@@ -33,7 +33,7 @@ Where the registered root *is* the content root, the contract and setup files we
 3. **Create the modern directories** by writing `memory/inbox/.keep` and `memory/library/.keep` with `workspace_write_file`, which creates parent directories as it goes. This is the step that makes the platform resolve the Space's indexed root to `memory/`, and the whole conversion depends on it happening before any content moves. A `.keep` dotfile is invisible to the inbox count. Give it a single newline as its content: the writer rejects an empty body.
 4. **`memory_system_rescan` the slug** so the watcher picks up the new indexed root immediately. Its cache otherwise holds the old root for up to a minute, and anything that moves inside that window is reported to Fold as a deletion.
 5. **`fold_relocate`** with the **unchanged** `system_root`. It resolves the indexed root itself, finds `memory/`, and re-points the project as metadata. Leave `reindex` off.
-6. **Move the content**, one file at a time with `workspace_move_file`, keeping every path under the content root unchanged: `engram/concepts/x.md` becomes `memory/concepts/x.md`.
+6. **Move the content**, one file at a time with `workspace_move_file`, keeping every path under the content root unchanged: `engram/concepts/<topic>.md` becomes `memory/concepts/<topic>.md`.
 7. **Delete the two `.keep` files**, verify, and switch sleep back on. Turning it on schedules a fresh baseline check, which re-reads the converted layout.
 
 ### Why the order is the whole procedure
