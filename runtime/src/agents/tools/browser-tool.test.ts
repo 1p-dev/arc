@@ -1122,8 +1122,41 @@ describe("browser tool snapshot maxChars", () => {
       "node.invoke",
       { timeoutMs: 70_000 },
       expect.objectContaining({
+        timeoutMs: 67_500,
         params: expect.objectContaining({
           timeoutMs: 65_000,
+        }),
+      }),
+    );
+  });
+
+  it("forwards a matching timeoutMs on node.invoke so navigate is not cut off at the 30s registry default", async () => {
+    mockSingleBrowserProxyNode();
+    gatewayMocks.callGatewayTool.mockResolvedValueOnce({
+      ok: true,
+      payload: {
+        result: { ok: true, running: true },
+      },
+    });
+    const tool = createBrowserTool();
+    await tool.execute?.("call-1", {
+      action: "navigate",
+      node: "Browser Node",
+      targetUrl: "https://example.test/settings",
+      timeoutMs: 90_000,
+    });
+
+    expect(gatewayMocks.callGatewayTool).toHaveBeenCalledWith(
+      "node.invoke",
+      { timeoutMs: 100_000 },
+      expect.objectContaining({
+        nodeId: "node-1",
+        command: "browser.proxy",
+        timeoutMs: 97_500,
+        params: expect.objectContaining({
+          method: "POST",
+          path: "/navigate",
+          timeoutMs: 95_000,
         }),
       }),
     );
