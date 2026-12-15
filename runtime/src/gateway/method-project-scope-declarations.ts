@@ -48,6 +48,8 @@ export const PROJECT_SCOPED_METHODS: Readonly<Record<string, ProjectScope>> = {
   "journal.query": pin("project", "keys"),
   // Project-scoped inbox read for Live arc and the operator UI (`waiting` and `history`).
   "operator.inboxList": pin("projectId"),
+  // Project-scoped entry thread read (body + pointed conversation messages only).
+  "operator.inboxThread": pin("projectId"),
   "panels.close": chat(["sessionKey"]),
   "panels.fileSaved": chat(["sessionKey"]),
   "panels.focus": chat(["sessionKey"]),
@@ -85,6 +87,8 @@ export const PROJECT_SCOPED_METHODS: Readonly<Record<string, ProjectScope>> = {
   "sessions.title.set": chat(["key", "sessionKey", "keys"]),
   "sessions.unsubscribe": chat(["key", "sessionKey", "keys"]),
   "sidebar.chats.list": pin("projectId"),
+  // Project-scoped relative file URL signing for app frames (own project's workspaces only).
+  "workspace.files.signUrl": pin("projectId"),
 };
 
 /** Instance-wide methods named exactly: the ones in a family that also has project-scoped methods, and the unprefixed. */
@@ -143,6 +147,7 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
   "operator.markNoticesRead",
   "operator.notify",
   "operator.releaseAction",
+  "operator.replyToRequest",
   "operator.respondToRequest",
   "operator.setConfig",
   "operator.testChannel",
@@ -204,6 +209,46 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
   "system-event",
   "system-presence",
   "wake",
+  "workspace.cloudDrive.connect",
+  "workspace.create",
+  "workspace.delete",
+  "workspace.files.copy",
+  "workspace.files.crossMove",
+  "workspace.files.delete",
+  "workspace.files.dirSummary",
+  "workspace.files.download",
+  "workspace.files.downloadDir",
+  "workspace.files.list",
+  "workspace.files.mkdir",
+  "workspace.files.move",
+  "workspace.files.rename",
+  "workspace.files.search",
+  "workspace.files.upload",
+  "workspace.get",
+  "workspace.getDefault",
+  "workspace.list",
+  "workspace.mount.add",
+  "workspace.mount.history",
+  "workspace.mount.list",
+  "workspace.mount.preflight",
+  "workspace.mount.progress",
+  "workspace.mount.remove",
+  "workspace.mount.resync",
+  "workspace.pin",
+  "workspace.providers.list",
+  "workspace.rclone.status",
+  "workspace.remote.connectForm",
+  "workspace.remote.listDir",
+  "workspace.remote.mkdir",
+  "workspace.remotes.disconnect",
+  "workspace.remotes.list",
+  "workspace.setDefault",
+  "workspace.sharepoint.attach",
+  "workspace.sharepoint.sites.list",
+  "workspace.sync",
+  "workspace.sync.status",
+  "workspace.syncAll",
+  "workspace.touch",
 ]);
 
 /** Families that are wholly instance-wide, by prefix. */
@@ -294,5 +339,4 @@ export const INSTANCE_WIDE_FAMILIES: readonly string[] = [
   "voicewake.",
   "web.",
   "webhook.",
-  "workspace.",
 ];

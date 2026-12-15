@@ -479,6 +479,19 @@ async function askHuman(
     ensureFlowOperatorCallbackRegistered();
     const plainQuestion = renderQuestionMessage({ goal, schema });
     let posted: Awaited<ReturnType<typeof askOperatorRegistry>>;
+    const rawOwnerAgent =
+      typeof params.ownerAgentId === "string"
+        ? params.ownerAgentId.trim().toLowerCase()
+        : typeof (metadata as { ownerAgentId?: unknown } | null)?.ownerAgentId === "string"
+          ? ((metadata as { ownerAgentId: string }).ownerAgentId).trim().toLowerCase()
+          : "";
+    const declaredOwnerAgentId =
+      rawOwnerAgent &&
+      rawOwnerAgent !== "passthrough" &&
+      rawOwnerAgent !== "engram" &&
+      /^[a-z0-9][a-z0-9_-]{0,63}$/.test(rawOwnerAgent)
+        ? rawOwnerAgent
+        : undefined;
     try {
       const registryParams: AskOperatorParams = {
         question: plainQuestion,
@@ -487,6 +500,7 @@ async function askHuman(
           runId: ownerRunId,
           dispatchId: correlationId,
           stepName: ownerStep ?? "ask_human",
+          ...(declaredOwnerAgentId ? { ownerAgentId: declaredOwnerAgentId } : {}),
         },
         urgency,
         ...(urgentReason ? { reason: urgentReason } : {}),

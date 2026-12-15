@@ -776,6 +776,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       replyTo       TEXT,
       people        TEXT,
       optionEffects TEXT,
+      optionFromCard TEXT,
       dismissedAt   TEXT,
       dismissedVia  TEXT,
       dismissedFrom TEXT,
@@ -785,6 +786,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       revisions     TEXT,
       updatedAt     TEXT,
       updatedMark   INTEGER,
+      replyTurnAt   TEXT,
+      replyTurnRunId TEXT,
+      agentRepliedAt TEXT,
+      thread        TEXT,
       pendingDismissAt TEXT,
       pendingDismissMeta TEXT
     );
@@ -808,6 +813,17 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_operator_request_tags_requestId
       ON operator_request_tags(requestId);
+
+    -- Indexed lookup from a body card's uiId to open inbox entries referencing it,
+    -- so ui_update marks those entries updated in O(log N) without scanning operator_requests.
+    CREATE TABLE IF NOT EXISTS operator_request_cards (
+      uiId      TEXT NOT NULL,
+      requestId TEXT NOT NULL,
+      PRIMARY KEY (uiId, requestId)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_operator_request_cards_requestId
+      ON operator_request_cards(requestId);
 
     -- Provider message ids correlate native Reply actions to the exact ask.
     -- The request itself remains the lifecycle authority; delivery rows are
@@ -1475,6 +1491,17 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_operator_request_tags_requestId
       ON operator_request_tags(requestId);
+
+    -- Indexed lookup from a body card's uiId to open inbox entries referencing it,
+    -- so ui_update marks those entries updated in O(log N) without scanning operator_requests.
+    CREATE TABLE IF NOT EXISTS operator_request_cards (
+      uiId      TEXT NOT NULL,
+      requestId TEXT NOT NULL,
+      PRIMARY KEY (uiId, requestId)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_operator_request_cards_requestId
+      ON operator_request_cards(requestId);
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status_createdAt
       ON operator_requests(status, createdAt DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_operator_requests_createdAt
@@ -1947,11 +1974,15 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumnChecked(db, "operator_requests", "dismissedFrom", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "closedAt", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "outcome", "TEXT");
-  // Unified inbox revision history and dismiss-undo fields:
+  // Unified inbox revision history, conversation state, thread pointers, and dismiss-undo fields:
   migrateAddColumnChecked(db, "operator_requests", "revision", "INTEGER");
   migrateAddColumnChecked(db, "operator_requests", "revisions", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "updatedAt", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "updatedMark", "INTEGER");
+  migrateAddColumnChecked(db, "operator_requests", "replyTurnAt", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "replyTurnRunId", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "agentRepliedAt", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "thread", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "pendingDismissAt", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "pendingDismissMeta", "TEXT");
   // Backfill updatedAt from createdAt once for legacy rows so status+updatedAt indexes
@@ -1970,6 +2001,20 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       ON operator_requests(updatedAt DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_operator_requests_pending_dismiss
       ON operator_requests(pendingDismissAt) WHERE pendingDismissAt IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_reply_waiting
+      ON operator_requests(replyTurnAt) WHERE replyTurnAt IS NOT NULL AND agentRepliedAt IS NULL;
+    CREATE TABLE IF NOT EXISTS operator_request_cards (
+      uiId      TEXT NOT NULL,
+      requestId TEXT NOT NULL,
+      PRIMARY KEY (uiId, requestId)
+    );
+    CREATE INDEX IF NOT EXISTS idx_operator_request_cards_requestId
+      ON operator_request_cards(requestId);
+    CREATE TRIGGER IF NOT EXISTS operator_requests_cards_after_delete
+    AFTER DELETE ON operator_requests
+    BEGIN
+      DELETE FROM operator_request_cards WHERE requestId = OLD.id;
+    END;
   `);
   backfillOperatorRequestRecipients(db);
 

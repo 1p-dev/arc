@@ -1071,6 +1071,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "leave" },
     "Indexed tag lookup table for operator requests.",
   ),
+  table(
+    "orchestration.db",
+    "operator_request_cards",
+    { owner: "leave" },
+    "Indexed body-card lookup table for operator requests.",
+  ),
   table("orchestration.db", "pending_asks", { owner: "leave" }, "Questions in flight."),
   table("orchestration.db", "session_nudge_state", { owner: "leave" }, "Live session nudge state."),
   table("orchestration.db", "meta", { owner: "keepTarget" }, "Schema markers of this instance."),

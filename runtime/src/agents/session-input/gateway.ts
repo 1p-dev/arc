@@ -1156,6 +1156,10 @@ export function createGatewaySessionInputDeliveryService(params: {
     deliverWithOwnerTurnAuthorization(delivery: DeliverSessionInputParams, modelOverrideAuthorized?: true) {
       return deliver(delivery, undefined, modelOverrideAuthorized, true);
     },
+    /** Gateway-internal lookup of the store-generated agent run dispatch id for a queued delivery. */
+    readRunDispatchIdForGateway(deliveryId: string): string | undefined {
+      return store.get(deliveryId)?.payload.runDispatchId;
+    },
   };
 
   function deliver(

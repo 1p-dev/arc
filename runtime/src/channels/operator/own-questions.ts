@@ -1,5 +1,10 @@
 import { extractNotificationKindFromTags, parseFreeFormNotificationTags } from "../../notifications/index.js";
 import {
+  mergeLiftedCardChoicesIntoOptions,
+  resolveAndLiftBodyCards,
+  type InboxBodyCardSnapshot,
+} from "./card-lifting.js";
+import {
   normaliseOperatorOptionsWithEffects,
   recommendationTooLong,
   resolveOperatorChoiceAnswer,
@@ -19,7 +24,7 @@ import {
   updateOperatorQuestionText,
   type OperatorRequest,
 } from "./registry.js";
-import { isAllowedInboxReplyTo, operatorRequestSourceChat } from "./request-entries.js";
+import { getInboxBodyCard, isAllowedInboxReplyTo, operatorRequestSourceChat } from "./request-entries.js";
 
 /**
  * A chat manages the questions it asked the operator: list them, change one,
@@ -260,6 +265,8 @@ export function updateOwnQuestion(params: {
   tags?: readonly string[];
   /** Test seam for `replyTo` session-tree authority checks. */
   canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
+  /** Test seam for looking up `ui_show` body cards for choice lifting. */
+  getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
 }): OwnQuestionResult<{ revision?: number }> {
   const request = getOwnQuestion(params.requestId, params.sessionKey);
   if (!request) {
@@ -320,15 +327,40 @@ export function updateOwnQuestion(params: {
       return {
         ok: false,
         error: "invalid_reply_to",
-        message: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+        message: "replyTo must be a session of this same agent in this chat's tree.",
       };
+    }
+  }
+  const effectiveBody = params.body !== undefined ? fields.body : request.body;
+  let nextOptions = options;
+  let nextOptionFromCard = params.body !== undefined || options !== undefined ? null : undefined;
+  if (params.body !== undefined || options !== undefined) {
+    const lifted = resolveAndLiftBodyCards({
+      body: effectiveBody,
+      allowedSessionKeys: [
+        params.sessionKey.trim(),
+        ...(operatorRequestSourceChat(request.source) ? [operatorRequestSourceChat(request.source)!] : []),
+        ...(fields.replyTo ? [fields.replyTo] : request.replyTo ? [request.replyTo] : []),
+      ],
+      getCard: params.getBodyCard ?? getInboxBodyCard,
+    });
+    if (!lifted.ok) {
+      return { ok: false, error: lifted.error, message: lifted.message };
+    }
+    if (lifted.liftedChoices.length > 0 || options !== undefined) {
+      const merged = mergeLiftedCardChoicesIntoOptions({
+        explicitOptions: options !== undefined ? options : request.options,
+        liftedChoices: lifted.liftedChoices,
+      });
+      nextOptions = merged.options ?? [];
+      nextOptionFromCard = merged.optionFromCard ?? null;
     }
   }
   const result = updateOperatorQuestionText({
     requestId: request.id,
     ...(question ? { question } : {}),
     ...(params.context !== undefined ? { context: params.context.trim() || null } : {}),
-    ...(options !== undefined ? { options } : {}),
+    ...(nextOptions !== undefined ? { options: nextOptions } : {}),
     ...(params.recommendation !== undefined ? { recommendation: params.recommendation.trim() || null } : {}),
     ...(params.tagline !== undefined ? { tagline: fields.tagline ?? null } : {}),
     ...(params.body !== undefined ? { body: fields.body ?? null } : {}),
@@ -336,6 +368,7 @@ export function updateOwnQuestion(params: {
     ...(params.replyTo !== undefined ? { replyTo: fields.replyTo ?? null } : {}),
     ...(params.people !== undefined ? { people: fields.people ?? null } : {}),
     ...(mergedOptionEffects !== undefined ? { optionEffects: fields.optionEffects ?? null } : {}),
+    ...(nextOptionFromCard !== undefined ? { optionFromCard: nextOptionFromCard } : {}),
     ...(validatedTags !== undefined ? { tags: validatedTags } : {}),
   });
   return result.ok

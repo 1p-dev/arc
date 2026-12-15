@@ -36,6 +36,7 @@ import type { FormProvider, SyncDirection, Workspace } from "../../orchestration
 import { getGatewayConnectionsRuntime, getGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import { listGlobalLinks } from "../../projects/store.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
+import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
 import { connectCloudDriveForWorkspace } from "../../workspaces/cloud-drive-connect.js";
 import { configureWorkspaceConnectionRuntime } from "../../workspaces/connection-runtime-store.js";
 import {
@@ -531,6 +532,14 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     } catch (error) {
       respond(false, { error: "workspace_error", message: workspaceErrorMessage(error) });
     }
+  },
+  "workspace.files.signUrl": async ({ params, respond, client }) => {
+    const result = await signWorkspaceFileUrlForClient({ rawParams: params, client });
+    if (!result.ok) {
+      respond(false, { error: result.error, message: result.message });
+      return;
+    }
+    respond(true, { url: result.url });
   },
   "workspace.files.download": async ({ params, respond }) => {
     const { workspaceId, path } = params as { workspaceId: string; path: string };

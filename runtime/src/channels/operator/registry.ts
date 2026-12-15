@@ -81,6 +81,10 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
 import {
+  markOperatorEntriesUpdatedForCard,
+  syncOperatorRequestCardIndex,
+} from "./card-lifting.js";
+import {
   normaliseOperatorOptionsWithEffects,
   normaliseOperatorRecommendation,
   numberedOperatorOptions,
@@ -89,15 +93,25 @@ import {
   resolveOperatorChoiceAnswer,
   type OperatorOptionInput,
 } from "./choices.js";
+import {
+  computeOperatorConversationState,
+  forgetOperatorReplyTurn,
+  loadOpenOperatorReplyTurns,
+  noteOperatorReplyTurnStarted,
+} from "./conversation-state.js";
 import { createDeadlineTimer } from "./deadline-timer.js";
 import {
   DEFAULT_DISMISS_UNDO_WINDOW_MS,
+  extractInboxBodyUiIds,
   hydrateInboxEntryFields,
   INBOX_ENTRY_FIELD_SPECS,
   MAX_DISMISS_UNDO_WINDOW_MS,
   MAX_INBOX_ENTRY_REVISIONS,
   MAX_INBOX_OUTCOME_LENGTH,
+  MAX_INBOX_THREAD_POINTERS,
+  normalizeInboxBodyForWire,
   parseInboxEntryRevisions,
+  parseInboxThreadPointers,
   serializeInboxEntryColumns,
   validateInboxEntryFields,
   type InboxEntryBody,
@@ -105,20 +119,35 @@ import {
   type InboxEntryFields,
   type InboxEntryPriority,
   type InboxEntryRevision,
+  type InboxOptionFromCard,
+  type InboxThreadPointer,
 } from "./entry-fields.js";
 import { channelCanAnswerAsOperator } from "./inbound-authority.js";
+import type {
+  InboxThreadMessage,
+  OperatorInboxThreadResult,
+  OperatorReplyAttachmentRef,
+} from "./inbox-conversation-contract.js";
+import { summarizeRecentThreadForPrompt } from "./inbox-thread.js";
 import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
+  deliverInboxReplyTurn,
   describeOperatorRequestSource,
   editOperatorRequestMessages,
+  getInboxBodyCard,
+  inspectInboxReplyTarget,
   noteOperatorRequestSent,
   operatorChannelFormatting,
   operatorChannelHasButtons,
+  operatorRequestAgentId,
   operatorRequestReplyTarget,
   operatorRequestSettledText,
   operatorRequestSourceChat,
+  readInboxThreadTurn,
+  recordInboxBodyCardResponse,
   requestOperatorExplanation,
+  resolveInboxReplySession,
   returnOperatorAnswerToChat,
   settleOperatorRequestMessages,
   tellChatOperatorRequestClosed,
@@ -139,7 +168,7 @@ export type UrgencyInput = AcceptedNotificationLevel;
 export type OperatorRequestStatus = "pending" | "answered" | "dismissed" | "closed" | "timed_out" | "cancelled";
 
 export type OperatorRequestSource =
-  | { kind: "flow"; runId: string; dispatchId: string; stepName: string }
+  | { kind: "flow"; runId: string; dispatchId: string; stepName: string; ownerAgentId?: string }
   | { kind: "agent"; agentId: string; sessionKey?: string }
   | { kind: "job"; jobId: string; runId?: string }
   | { kind: "cron"; cronId: string }
@@ -369,6 +398,8 @@ export type OperatorRequest = {
   replyTo?: string;
   people?: string[];
   optionEffects?: Record<string, string>;
+  /** Lifted body-card choice origins keyed by normalized option label. */
+  optionFromCard?: Record<string, InboxOptionFromCard>;
   /** Set when the operator dismissed this entry (`operator.dismissRequest`). */
   dismissedAt?: string;
   dismissedVia?: string;
@@ -384,6 +415,14 @@ export type OperatorRequest = {
   updatedAt: string;
   /** True when the entry was revised in place and the operator has not yet read it. */
   updated?: true;
+  /** When the operator last wrote in the entry's reply field. */
+  replyTurnAt?: string;
+  /** Run id of the queued follow-up turn started by the operator's reply field. */
+  replyTurnRunId?: string;
+  /** When the agent's session first emitted visible assistant output for that reply turn. */
+  agentRepliedAt?: string;
+  /** Capped list of pointers to the entry's reply turns in the agent's transcript(s). */
+  thread?: InboxThreadPointer[];
   /** While a dismissal is inside its Undo window, the ISO timestamp when it becomes final. */
   dismissUndoUntil?: string;
 };
@@ -622,6 +661,7 @@ const log = createSubsystemLogger("operator-channel");
 
 /** Start timing requests out at their own deadlines (the gateway's start, `setup.ts`). */
 export function startOperatorDeadlineTimer(): void {
+  loadOpenOperatorReplyTurns();
   deadlineTimer.start();
   // Finalise any pending dismissals whose Undo window elapsed across a gateway restart immediately on boot.
   void finalizeDuePendingDismissals().catch((err) => {
@@ -1280,6 +1320,10 @@ type Row = {
   revisions?: string | null;
   updatedAt?: string | null;
   updatedMark?: number | null;
+  replyTurnAt?: string | null;
+  replyTurnRunId?: string | null;
+  agentRepliedAt?: string | null;
+  thread?: string | null;
   pendingDismissAt?: string | null;
   pendingDismissMeta?: string | null;
 } & InboxEntryColumnsRow;
@@ -1530,6 +1574,10 @@ function rowToRequest(row: Row, contactNames?: ReadonlyMap<string, string>): Ope
     ...(parseInboxEntryRevisions(row.revisions) ? { revisions: parseInboxEntryRevisions(row.revisions) } : {}),
     updatedAt: typeof row.updatedAt === "string" && row.updatedAt ? row.updatedAt : row.createdAt,
     ...(row.updatedMark === 1 ? { updated: true as const } : {}),
+    ...(row.replyTurnAt ? { replyTurnAt: row.replyTurnAt } : {}),
+    ...(row.replyTurnRunId ? { replyTurnRunId: row.replyTurnRunId } : {}),
+    ...(row.agentRepliedAt ? { agentRepliedAt: row.agentRepliedAt } : {}),
+    ...(parseInboxThreadPointers(row.thread) ? { thread: parseInboxThreadPointers(row.thread) } : {}),
     ...(row.pendingDismissAt ? { dismissUndoUntil: row.pendingDismissAt } : {}),
   };
 }
@@ -1736,7 +1784,22 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   if (!parsedOptions.ok) {
     throw new Error(`${parsedOptions.error}: ${parsedOptions.message}`);
   }
-  const options = parsedOptions.options;
+  // Lifted body-card choices may legitimately have a single final action (e.g. pick-one).
+  let options = parsedOptions.options;
+  if (
+    expectReply &&
+    !options &&
+    params.optionFromCard &&
+    Object.keys(params.optionFromCard).length > 0 &&
+    Array.isArray(params.options) &&
+    params.options.length === 1
+  ) {
+    const first = params.options[0];
+    const label = typeof first === "string" ? first.trim() : typeof first?.label === "string" ? first.label.trim() : "";
+    if (label) {
+      options = [label.slice(0, 60)];
+    }
+  }
   const mergedOptionEffects =
     parsedOptions.optionEffects || params.optionEffects
       ? { ...parsedOptions.optionEffects, ...params.optionEffects }
@@ -1748,6 +1811,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     replyTo: params.replyTo ?? operatorRequestSourceChat(params.source),
     people: params.people,
     optionEffects: expectReply ? mergedOptionEffects : undefined,
+    optionFromCard: expectReply ? params.optionFromCard : undefined,
   });
   if (!entryFieldsCheck.ok) {
     throw new Error(`${entryFieldsCheck.error}: ${entryFieldsCheck.message}`);
@@ -1829,6 +1893,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       );
     if (Number(res.changes) > 0) {
       syncOperatorRequestTags(db, id, initialTags);
+      syncOperatorRequestCardIndex(db, id, entryFields.body);
     }
     return res;
   });
@@ -2628,6 +2693,15 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
       request: current,
     };
   }
+  forgetOperatorReplyTurn(existing.id);
+  const matchedCard = existing.optionFromCard?.[params.answer];
+  if (matchedCard) {
+    recordInboxBodyCardResponse({
+      uiId: matchedCard.uiId,
+      action: matchedCard.action,
+      requestId: existing.id,
+    });
+  }
   announceQuestionChange(existing);
   // Read in the same synchronous step as the write. An `operator_ask` still
   // waiting now is certain to read this answer (its next poll or its final
@@ -2814,6 +2888,7 @@ export async function cancelOperatorRequest(params: {
      WHERE id = ?`,
   ).run(...sqlParams(cancelledAt, params.reason, cancelledAt, params.requestId));
 
+  forgetOperatorReplyTurn(params.requestId);
   const request = {
     ...rowToRequest(row),
     status: "cancelled" as const,
@@ -3027,6 +3102,7 @@ export async function dismissOperatorRequest(params: DismissParams): Promise<Dis
     return { ok: false, error: `already_${current.status}`, request: current };
   }
 
+  forgetOperatorReplyTurn(existing.id);
   const updated: OperatorRequest = {
     ...existing,
     status: "dismissed",
@@ -3039,6 +3115,15 @@ export async function dismissOperatorRequest(params: DismissParams): Promise<Dis
     ...(reason ? { cancelReason: reason } : {}),
     ...(pendingDismissAt ? { dismissUndoUntil: pendingDismissAt } : {}),
   };
+  forgetOperatorReplyTurn(existing.id);
+  const matchedCard = existing.optionFromCard?.[params.answer];
+  if (matchedCard) {
+    recordInboxBodyCardResponse({
+      uiId: matchedCard.uiId,
+      action: matchedCard.action,
+      requestId: existing.id,
+    });
+  }
   announceQuestionChange(existing);
   if (pendingDismissAt) {
     deadlineTimer.arm();
@@ -3125,6 +3210,16 @@ export async function undoDismissOperatorRequest(params: { requestId: string }):
   }
   const current = getOperatorRequest(existing.id);
   if (current) {
+    if (current.replyTurnAt && !current.agentRepliedAt) {
+      const target = operatorRequestReplyTarget(current);
+      if (target) {
+        noteOperatorReplyTurnStarted({
+          requestId: current.id,
+          sessionKey: target,
+          runId: current.replyTurnRunId,
+        });
+      }
+    }
     announceQuestionChange(current);
   }
   deadlineTimer.arm();
@@ -3171,6 +3266,335 @@ export async function finalizeDuePendingDismissals(nowIso: string = new Date().t
     deadlineTimer.arm();
   }
   return { finalized };
+}
+
+// ---------------------------------------------------------------------------
+// replyToOperatorRequest & getOperatorInboxThread (in-entry conversation)
+// ---------------------------------------------------------------------------
+
+const MAX_REPLY_MESSAGE_CHARS = 4_000;
+const MAX_REPLY_ATTACHMENTS = 10;
+const MAX_REPLY_ATTACHMENT_PATH_CHARS = 512;
+
+export type ReplyToRequestParams = {
+  requestId: string;
+  message?: string;
+  attachments?: OperatorReplyAttachmentRef[];
+  via: string;
+  from?: OperatorAnswerSender;
+  idempotencyKey?: string;
+  /** True only for operator chat UI or owner-minted Arc app connections (`isOperatorChatConnection`). */
+  repliedAsOperator?: true;
+};
+
+export type ReplyToRequestResult = {
+  ok: boolean;
+  error?: string;
+  message?: string;
+  requestId?: string;
+  runId?: string;
+  userMessageId?: string;
+  sessionKey?: string;
+  replyTurnAt?: string;
+  request?: OperatorRequest;
+};
+
+/** Validate optional workspace attachment refs on `operator.replyToRequest`. */
+export function validateReplyAttachments(
+  raw: unknown,
+): { ok: true; attachments?: OperatorReplyAttachmentRef[] } | { ok: false; error: string; message: string } {
+  if (raw === undefined) {
+    return { ok: true };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: "invalid_attachments", message: "attachments must be an array of workspace file refs." };
+  }
+  if (raw.length > MAX_REPLY_ATTACHMENTS) {
+    return {
+      ok: false,
+      error: "too_many_attachments",
+      message: `attachments accepts at most ${MAX_REPLY_ATTACHMENTS} files per reply.`,
+    };
+  }
+  const out: OperatorReplyAttachmentRef[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return { ok: false, error: "invalid_attachments", message: "each attachment must be an object." };
+    }
+    const obj = item as Record<string, unknown>;
+    const workspaceId = typeof obj.workspaceId === "string" ? obj.workspaceId.trim() : "";
+    const filePath = typeof obj.path === "string" ? obj.path.trim() : "";
+    const fileName = typeof obj.fileName === "string" ? obj.fileName.trim() : "";
+    const mimeType = typeof obj.mimeType === "string" ? obj.mimeType.trim() : "";
+    const size = typeof obj.size === "number" && Number.isFinite(obj.size) && obj.size >= 0 ? obj.size : -1;
+    if (
+      !workspaceId ||
+      workspaceId.length > 128 ||
+      /[\s\0\\/]/.test(workspaceId) ||
+      !filePath ||
+      filePath.length > MAX_REPLY_ATTACHMENT_PATH_CHARS ||
+      filePath.startsWith("/") ||
+      filePath.includes("\\") ||
+      filePath.includes("\0") ||
+      filePath.split("/").some((seg) => !seg || seg === "." || seg === "..") ||
+      !fileName ||
+      fileName.length > 255 ||
+      /[\r\n\0]/.test(fileName) ||
+      !mimeType ||
+      mimeType.length > 128 ||
+      size < 0
+    ) {
+      return {
+        ok: false,
+        error: "invalid_attachments",
+        message: "each attachment requires valid workspaceId, relative path, fileName, mimeType, and non-negative size.",
+      };
+    }
+    const origin = obj.origin === "voice-recorder" ? ("voice-recorder" as const) : undefined;
+    out.push({
+      workspaceId,
+      path: filePath,
+      fileName,
+      mimeType,
+      size,
+      ...(origin ? { origin } : {}),
+    });
+  }
+  return { ok: true, ...(out.length > 0 ? { attachments: out } : {}) };
+}
+
+/**
+ * Deliver an operator reply written in an entry's reply field to the entry's
+ * agent session without settling the entry:
+ * - Always queues a follow-up turn (`steerMode: "defer"`), never a steer.
+ * - Carries the entry (id, title, ask, options, deadline) and bounded recent
+ *   thread messages, plus any workspace attachments.
+ * - Same agent only: if the original session has ended, moves to another live
+ *   session of that exact agent in the entry's project and asker's tree, or
+ *   starts a fresh session of that same agent and records it as `replyTo`
+ *   BEFORE delivering.
+ * - Flow entries with an explicitly declared `ownerAgentId` start a fresh
+ *   session of that owner agent on the first typed reply; flows without one,
+ *   jobs, cron, webhooks, Arc notices and harness rows are refused (`no_chat`).
+ */
+export async function replyToOperatorRequest(params: ReplyToRequestParams): Promise<ReplyToRequestResult> {
+  const requestId = params.requestId.trim();
+  if (!requestId) {
+    return { ok: false, error: "missing_identifier", message: "requestId is required." };
+  }
+  const text = (params.message ?? "").trim();
+  const attachmentsCheck = validateReplyAttachments(params.attachments);
+  if (!attachmentsCheck.ok) {
+    return { ok: false, error: attachmentsCheck.error, message: attachmentsCheck.message };
+  }
+  const attachments = attachmentsCheck.attachments;
+  if (!text && (!attachments || attachments.length === 0)) {
+    return { ok: false, error: "missing_message", message: "message or attachments is required." };
+  }
+  if (text.length > MAX_REPLY_MESSAGE_CHARS) {
+    return {
+      ok: false,
+      error: "message_too_long",
+      message: `message must be at most ${MAX_REPLY_MESSAGE_CHARS} characters.`,
+    };
+  }
+
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(requestId)) as
+    | Row
+    | undefined;
+  if (!row) {
+    return { ok: false, error: "not_found" };
+  }
+  const existing = hydrateRow(db, row);
+  if (existing.status === "pending" && !stillWaiting(existing)) {
+    await timeoutPastDeadline();
+    const expired = getOperatorRequest(existing.id) ?? { ...existing, status: "timed_out" as const };
+    return { ok: false, error: `already_${expired.status}`, request: expired };
+  }
+  const isUnreadInfoOrNotice = existing.unread === true;
+  if (existing.status !== "pending" && !isUnreadInfoOrNotice) {
+    return { ok: false, error: `already_${existing.status}`, request: existing };
+  }
+
+  const ownerAgentId = operatorRequestAgentId(existing);
+  if (!ownerAgentId) {
+    return {
+      ok: false,
+      error: "no_chat",
+      message: "This entry has no agent session to reply to.",
+      request: existing,
+    };
+  }
+
+  const preferredSessionKey = operatorRequestReplyTarget(existing);
+  const askingSessionKey = operatorRequestSourceChat(existing.source);
+  const projectId = deriveRequestProjectId(existing.source, existing.action);
+  const preferFresh = existing.source.kind === "flow" && !existing.replyTo?.trim();
+
+  const resolved = await resolveInboxReplySession({
+    agentId: ownerAgentId,
+    ...(preferredSessionKey ? { preferredSessionKey } : {}),
+    ...(askingSessionKey ? { askingSessionKey } : {}),
+    ...(projectId ? { projectId } : {}),
+    label: `Inbox: ${existing.question.slice(0, 60)}`,
+    ...(preferFresh ? { preferFresh: true } : {}),
+  });
+  if (!resolved.ok) {
+    return {
+      ok: false,
+      error: resolved.error,
+      message: resolved.message,
+      request: existing,
+    };
+  }
+
+  // Record the new session as `replyTo` BEFORE delivering so outcomes and any
+  // concurrent reads immediately see the target session.
+  let entryForDelivery = existing;
+  if (resolved.changed || existing.replyTo?.trim() !== resolved.sessionKey) {
+    const updatedTarget = db
+      .prepare(
+        `UPDATE operator_requests
+         SET replyTo = ?
+         WHERE id = ? AND (status = 'pending' OR noticeUnread = 1) AND pendingDismissAt IS NULL`,
+      )
+      .run(...sqlParams(resolved.sessionKey, existing.id)).changes;
+    if (updatedTarget === 0) {
+      const current = getOperatorRequest(existing.id) ?? existing;
+      return { ok: false, error: `already_${current.status}`, request: current };
+    }
+    entryForDelivery = { ...existing, replyTo: resolved.sessionKey };
+  }
+
+  // Collect bounded recent thread lines so a busy, compacted, or fresh session
+  // always receives the entry and recent conversation in its queued turn.
+  const priorMessages: InboxThreadMessage[] = [];
+  for (const ptr of (entryForDelivery.thread ?? []).slice(-6)) {
+    const msgs = await readInboxThreadTurn(ptr);
+    priorMessages.push(...msgs);
+  }
+  const recentThreadLines = summarizeRecentThreadForPrompt(priorMessages);
+
+  const replyTurnAt = new Date().toISOString();
+  const delivered = await deliverInboxReplyTurn({
+    request: entryForDelivery,
+    targetSessionKey: resolved.sessionKey,
+    text,
+    ...(attachments ? { attachments } : {}),
+    ...(recentThreadLines.length > 0 ? { recentThreadLines } : {}),
+    via: params.via,
+    from: params.from,
+    ...(params.idempotencyKey?.trim() ? { idempotencyKey: params.idempotencyKey.trim() } : {}),
+    ...(params.repliedAsOperator === true ? { repliedAsOperator: true as const } : {}),
+    explicitOutsideOrigin: true,
+    ...(resolved.createdFresh ? { seededFreshSession: true } : {}),
+  });
+  if (!delivered.delivered || !delivered.runId || !delivered.userMessageId) {
+    return {
+      ok: false,
+      error: "reply_delivery_failed",
+      message: "Could not deliver reply to the entry's agent session.",
+    };
+  }
+
+  const pointer: InboxThreadPointer = {
+    sessionKey: resolved.sessionKey,
+    sessionId: delivered.sessionId || resolved.sessionId,
+    runId: delivered.runId,
+    userMessageId: delivered.userMessageId,
+    at: replyTurnAt,
+  };
+  const existingThread = entryForDelivery.thread ?? [];
+  const nextThread = [
+    ...existingThread.filter((p) => p.userMessageId !== pointer.userMessageId),
+    pointer,
+  ].slice(-MAX_INBOX_THREAD_POINTERS);
+
+  const written = db
+    .prepare(
+      `UPDATE operator_requests
+       SET replyTurnAt = ?, replyTurnRunId = ?, agentRepliedAt = NULL, thread = ?
+       WHERE id = ? AND (status = 'pending' OR noticeUnread = 1) AND pendingDismissAt IS NULL`,
+    )
+    .run(...sqlParams(replyTurnAt, delivered.runId, JSON.stringify(nextThread), existing.id)).changes;
+  if (written === 0) {
+    const current = getOperatorRequest(existing.id) ?? entryForDelivery;
+    return { ok: false, error: `already_${current.status}`, request: current };
+  }
+
+  noteOperatorReplyTurnStarted({
+    requestId: existing.id,
+    sessionKey: resolved.sessionKey,
+    runId: delivered.runId,
+  });
+  const updated: OperatorRequest = {
+    ...entryForDelivery,
+    replyTurnAt,
+    replyTurnRunId: delivered.runId,
+    agentRepliedAt: undefined,
+    thread: nextThread,
+  };
+  announceQuestionChange(updated);
+  return {
+    ok: true,
+    requestId: existing.id,
+    runId: delivered.runId,
+    userMessageId: delivered.userMessageId,
+    sessionKey: resolved.sessionKey,
+    replyTurnAt,
+    request: updated,
+  };
+}
+
+/**
+ * Read-only thread view for `operator.inboxThread({ id })`.
+ * Never creates a session. Returns the entry's opening chat-message body,
+ * only the messages pointed to by `entry.thread` (operator replies + each run's
+ * filtered assistant output, no non-card tool steps), `conversationState`, and
+ * read-only `replyTarget` (`{ agentId, agentName, live }`, absent when buttons-only).
+ */
+export async function getOperatorInboxThread(
+  requestId: string,
+): Promise<{ ok: true; request: OperatorRequest; thread: OperatorInboxThreadResult } | { ok: false; error: string }> {
+  const id = requestId.trim();
+  if (!id) {
+    return { ok: false, error: "missing_identifier" };
+  }
+  const request = getOperatorRequest(id);
+  if (!request) {
+    return { ok: false, error: "not_found" };
+  }
+  const messages: InboxThreadMessage[] = [];
+  for (const pointer of request.thread ?? []) {
+    const turnMessages = await readInboxThreadTurn(pointer);
+    messages.push(...turnMessages);
+  }
+  const conversationState = computeOperatorConversationState(request);
+  const replyTarget = inspectInboxReplyTarget(request);
+  const thread: OperatorInboxThreadResult = {
+    id: request.id,
+    revision: request.revision,
+    body: normalizeInboxBodyForWire(request.body),
+    messages,
+    ...(conversationState ? { conversationState } : {}),
+    ...(replyTarget ? { replyTarget } : {}),
+  };
+  return { ok: true, request, thread };
+}
+
+/**
+ * Called when `ui_update` updates a card in `ui_instances`: marks any open
+ * inbox entry referencing that `uiId` with `updatedMark = 1` WITHOUT bumping
+ * `updatedAt` (no re-sort), and notifies open inbox views.
+ */
+export function noteOperatorBodyCardUpdated(uiId: string): string[] {
+  return markOperatorEntriesUpdatedForCard(uiId, (requestId) => {
+    const req = getOperatorRequest(requestId);
+    if (req) {
+      announceQuestionChange(req);
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3249,6 +3673,7 @@ export async function closeOperatorRequest(params: CloseParams): Promise<CloseRe
     return { ok: false, error: `already_${current.status}`, request: current };
   }
 
+  forgetOperatorReplyTurn(existing.id);
   const updated: OperatorRequest = {
     ...existing,
     status: "closed",
@@ -3258,6 +3683,15 @@ export async function closeOperatorRequest(params: CloseParams): Promise<CloseRe
     updatedAt: closedAt,
     outcome,
   };
+  forgetOperatorReplyTurn(existing.id);
+  const matchedCard = existing.optionFromCard?.[params.answer];
+  if (matchedCard) {
+    recordInboxBodyCardResponse({
+      uiId: matchedCard.uiId,
+      action: matchedCard.action,
+      requestId: existing.id,
+    });
+  }
   announceQuestionChange(existing);
   await runCancelAdapters(updated, "cancelled");
   settleDeliveredMessages(updated, "expired");
@@ -3295,6 +3729,7 @@ export function updateOperatorQuestionText(params: {
   replyTo?: string | null;
   people?: string[] | null;
   optionEffects?: Record<string, string> | null;
+  optionFromCard?: Record<string, InboxOptionFromCard> | null;
   /** Optional updated notification urgency (`replace` or `update`). */
   urgency?: Urgency;
   /** Optional updated Urgent reason (`null` clears). */
@@ -3432,6 +3867,14 @@ export function updateOperatorQuestionText(params: {
       : params.optionEffects !== undefined
         ? validatedFields?.optionEffects
         : existing.optionEffects;
+  const nextOptionFromCard =
+    params.optionFromCard === null
+      ? undefined
+      : params.optionFromCard !== undefined
+        ? validatedFields?.optionFromCard
+        : existing.optionFromCard;
+  const nextBody =
+    params.body === null ? undefined : params.body !== undefined ? validatedFields?.body : existing.body;
 
   const askChanged =
     nextQuestion !== existing.question ||
@@ -3443,7 +3886,17 @@ export function updateOperatorQuestionText(params: {
     nextReason !== existing.reason ||
     nextDeadline !== existing.deadline ||
     JSON.stringify(nextOptions ?? null) !== JSON.stringify(existing.options ?? null) ||
-    JSON.stringify(nextOptionEffects ?? null) !== JSON.stringify(existing.optionEffects ?? null);
+    JSON.stringify(nextOptionEffects ?? null) !== JSON.stringify(existing.optionEffects ?? null) ||
+    JSON.stringify(nextOptionFromCard ?? null) !== JSON.stringify(existing.optionFromCard ?? null);
+
+  const existingCardUiIds = extractInboxBodyUiIds(existing.body);
+  const cardRevisions: Record<string, number> = {};
+  for (const uiId of existingCardUiIds) {
+    const card = getInboxBodyCard(uiId);
+    if (card && Number.isInteger(card.revision) && card.revision >= 1) {
+      cardRevisions[uiId] = card.revision;
+    }
+  }
 
   const nowIso = new Date().toISOString();
   const snapshot: InboxEntryRevision = {
@@ -3454,8 +3907,10 @@ export function updateOperatorQuestionText(params: {
     ...(existing.context ? { context: existing.context } : {}),
     ...(existing.options && existing.options.length > 0 ? { options: existing.options } : {}),
     ...(existing.optionEffects ? { optionEffects: existing.optionEffects } : {}),
+    ...(existing.optionFromCard ? { optionFromCard: existing.optionFromCard } : {}),
     ...(existing.recommendation ? { recommendation: existing.recommendation } : {}),
     ...(existing.body !== undefined ? { body: existing.body } : {}),
+    ...(Object.keys(cardRevisions).length > 0 ? { cardRevisions } : {}),
     ...(existing.priority ? { priority: existing.priority } : {}),
     ...(existing.deadline ? { deadline: existing.deadline } : {}),
   };
@@ -3475,8 +3930,13 @@ export function updateOperatorQuestionText(params: {
         `UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND status = 'pending' AND pendingDismissAt IS NULL`,
       )
       .run(...sqlParams(...values, params.requestId)).changes;
-    if (Number(count) > 0 && nextTags) {
-      syncOperatorRequestTags(db, params.requestId, nextTags);
+    if (Number(count) > 0) {
+      if (nextTags) {
+        syncOperatorRequestTags(db, params.requestId, nextTags);
+      }
+      if (params.body !== undefined) {
+        syncOperatorRequestCardIndex(db, params.requestId, nextBody);
+      }
     }
     return count;
   });
@@ -4254,6 +4714,7 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
       .run(...sqlParams(now, now, row.id)).changes;
     if (changes > 0) {
       count++;
+      forgetOperatorReplyTurn(row.id);
       const expiredReq = { ...rowToRequest(row), status: "timed_out" as const, timedOutAt: now, updatedAt: now };
       timedOut.push(expiredReq);
       announceQuestionChange(expiredReq);

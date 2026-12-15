@@ -1,0 +1,504 @@
+/**
+ * Transcript reader and message projector for `operator.inboxThread`.
+ *
+ * Reads only the turns pointed to by an entry's `thread` list
+ * (`{ sessionKey, sessionId, runId, userMessageId, at }`), so a huge main chat
+ * is never loaded in full and the thread survives compaction and `/reset`
+ * (the pointer names the exact `sessionId` transcript).
+ *
+ * Emits `InboxThreadContentPart[]` in the exact `ChatContentBlock` shape
+ * `ui/src/lib/message-converter.ts` already consumes: text, images, audio,
+ * files, and `ui_show` card `toolCall`+`tool_result` pairs, with all other
+ * tool steps and thinking blocks stripped.
+ */
+
+import type {
+  InboxThreadContentPart,
+  InboxThreadMessage,
+  InboxThreadPointer,
+  OperatorReplyAttachmentRef,
+} from "./inbox-conversation-contract.js";
+import { OPERATOR_REQUEST_ENTRY_TYPE } from "./request-entries.js";
+
+/** Raw transcript message shape returned by `readSessionMessagesAsync` / `readSessionMessages`. */
+export type RawTranscriptMessage = {
+  role?: string;
+  content?: unknown;
+  timestamp?: number | string;
+  toolCallId?: string;
+  toolName?: string;
+  isError?: boolean;
+  idempotencyKey?: string;
+  clientMessageId?: string;
+  playerOneSystem?: {
+    type?: string;
+    data?: Record<string, unknown>;
+  };
+  __playerOne?: {
+    id?: string;
+    seq?: number;
+    kind?: string;
+    clientMessageId?: string;
+    system?: {
+      type?: string;
+      data?: Record<string, unknown>;
+    };
+  };
+  [key: string]: unknown;
+};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function toIsoTimestamp(raw: unknown, fallbackIso: string): string {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return new Date(raw).toISOString();
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) {
+      return new Date(parsed).toISOString();
+    }
+  }
+  return fallbackIso;
+}
+
+function readMessageClientId(msg: RawTranscriptMessage): string | undefined {
+  const candidates = [msg.__playerOne?.clientMessageId, msg.clientMessageId, msg.idempotencyKey];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return undefined;
+}
+
+function isDividerOrMetaRecord(msg: RawTranscriptMessage): boolean {
+  const kind = msg.__playerOne?.kind;
+  return kind === "compaction" || kind === "model_change" || kind === "thinking_level_change";
+}
+
+function isNextTurnBoundary(msg: RawTranscriptMessage): boolean {
+  if (isDividerOrMetaRecord(msg)) {
+    return false;
+  }
+  if (msg.role === "user") {
+    return true;
+  }
+  if (msg.role === "system" && msg.__playerOne?.kind === "system") {
+    return true;
+  }
+  return false;
+}
+
+function readSystemData(msg: RawTranscriptMessage): Record<string, unknown> | undefined {
+  const sys = msg.__playerOne?.system ?? msg.playerOneSystem;
+  return isPlainObject(sys?.data) ? sys.data : undefined;
+}
+
+function readReplyTextFromMessage(msg: RawTranscriptMessage): string | undefined {
+  const sys = msg.__playerOne?.system ?? msg.playerOneSystem;
+  if (sys?.type === OPERATOR_REQUEST_ENTRY_TYPE && isPlainObject(sys.data) && typeof sys.data.replyText === "string") {
+    const trimmed = sys.data.replyText.trim();
+    if (trimmed) {
+      return trimmed;
+    }
+  }
+  if (typeof msg.content === "string") {
+    return msg.content.trim() || undefined;
+  }
+  if (Array.isArray(msg.content)) {
+    const texts: string[] = [];
+    for (const block of msg.content) {
+      if (isPlainObject(block) && block.type === "text" && typeof block.text === "string" && block.text.trim()) {
+        texts.push(block.text.trim());
+      }
+    }
+    if (texts.length > 0) {
+      return texts.join("\n");
+    }
+  }
+  return undefined;
+}
+
+function attachmentRefToPart(ref: OperatorReplyAttachmentRef): InboxThreadContentPart {
+  const mimeType = ref.mimeType || "application/octet-stream";
+  if (mimeType.startsWith("image/")) {
+    return {
+      type: "image",
+      fileName: ref.fileName,
+      mimeType,
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+    };
+  }
+  if (mimeType.startsWith("audio/")) {
+    return {
+      type: "audio",
+      url: "",
+      fileName: ref.fileName,
+      mimeType,
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+      size: ref.size,
+      ...(ref.origin ? { origin: ref.origin } : {}),
+    };
+  }
+  return {
+    type: "file",
+    url: "",
+    fileName: ref.fileName,
+    mimeType,
+    workspaceId: ref.workspaceId,
+    path: ref.path,
+    size: ref.size,
+  };
+}
+
+function extractAttachmentsFromSystemData(data: Record<string, unknown> | undefined): InboxThreadContentPart[] {
+  if (!data || !Array.isArray(data.attachments)) {
+    return [];
+  }
+  const parts: InboxThreadContentPart[] = [];
+  for (const item of data.attachments) {
+    if (!isPlainObject(item)) {
+      continue;
+    }
+    const workspaceId = typeof item.workspaceId === "string" ? item.workspaceId.trim() : "";
+    const filePath = typeof item.path === "string" ? item.path.trim() : "";
+    const fileName = typeof item.fileName === "string" ? item.fileName.trim() : "";
+    const mimeType = typeof item.mimeType === "string" ? item.mimeType.trim() : "application/octet-stream";
+    const size = typeof item.size === "number" && Number.isFinite(item.size) ? item.size : 0;
+    if (!workspaceId || !filePath || !fileName) {
+      continue;
+    }
+    parts.push(
+      attachmentRefToPart({
+        workspaceId,
+        path: filePath,
+        fileName,
+        mimeType,
+        size,
+        ...(item.origin === "voice-recorder" ? { origin: "voice-recorder" } : {}),
+      }),
+    );
+  }
+  return parts;
+}
+
+function extractUserContentParts(msg: RawTranscriptMessage): InboxThreadContentPart[] {
+  const parts: InboxThreadContentPart[] = [];
+  const data = readSystemData(msg);
+  const sys = msg.__playerOne?.system ?? msg.playerOneSystem;
+  if (sys?.type === OPERATOR_REQUEST_ENTRY_TYPE && data) {
+    if (typeof data.replyText === "string" && data.replyText.trim()) {
+      parts.push({ type: "text", text: data.replyText.trim() });
+    }
+    parts.push(...extractAttachmentsFromSystemData(data));
+    return parts;
+  }
+
+  if (typeof msg.content === "string") {
+    const trimmed = msg.content.trim();
+    if (trimmed) {
+      parts.push({ type: "text", text: trimmed });
+    }
+    return parts;
+  }
+
+  if (!Array.isArray(msg.content)) {
+    return parts;
+  }
+
+  for (const block of msg.content) {
+    if (!isPlainObject(block) || typeof block.type !== "string") {
+      continue;
+    }
+    const part = projectMediaOrTextBlock(block, true);
+    if (part) {
+      parts.push(part);
+    }
+  }
+  return parts;
+}
+
+function projectMediaOrTextBlock(block: Record<string, unknown>, isUser: boolean): InboxThreadContentPart | null {
+  switch (block.type) {
+    case "text": {
+      const text = typeof block.text === "string" ? block.text : "";
+      return text.trim() ? { type: "text", text } : null;
+    }
+    case "image": {
+      const source = isPlainObject(block.source) ? block.source : undefined;
+      const imageUrl = isPlainObject(block.image_url) ? block.image_url : undefined;
+      const part: InboxThreadContentPart = {
+        type: "image",
+        ...(source?.type === "url" && typeof source.url === "string"
+          ? { source: { type: "url" as const, url: source.url } }
+          : source?.type === "base64" && typeof source.data === "string"
+            ? {
+                source: {
+                  type: "base64" as const,
+                  ...(typeof source.media_type === "string" ? { media_type: source.media_type } : {}),
+                  data: source.data,
+                },
+              }
+            : {}),
+        ...(typeof block.data === "string" ? { data: block.data } : {}),
+        ...(imageUrl && typeof imageUrl.url === "string" ? { image_url: { url: imageUrl.url } } : {}),
+        ...(typeof block.fileName === "string" ? { fileName: block.fileName } : {}),
+        ...(typeof block.mimeType === "string" ? { mimeType: block.mimeType } : {}),
+        ...(typeof block.workspaceId === "string" ? { workspaceId: block.workspaceId } : {}),
+        ...(typeof block.path === "string" ? { path: block.path } : {}),
+      };
+      return part;
+    }
+    case "audio": {
+      const source = isPlainObject(block.source) ? block.source : undefined;
+      return {
+        type: "audio",
+        ...(typeof block.url === "string" ? { url: block.url } : {}),
+        ...(source?.type === "url" && typeof source.url === "string"
+          ? { source: { type: "url" as const, url: source.url } }
+          : {}),
+        ...(typeof block.fileName === "string" ? { fileName: block.fileName } : {}),
+        ...(typeof block.mimeType === "string" ? { mimeType: block.mimeType } : {}),
+        ...(typeof block.workspaceId === "string" ? { workspaceId: block.workspaceId } : {}),
+        ...(typeof block.path === "string" ? { path: block.path } : {}),
+        ...(typeof block.size === "number" ? { size: block.size } : {}),
+        ...(isUser && block.origin === "voice-recorder" ? { origin: "voice-recorder" as const } : {}),
+      };
+    }
+    case "file": {
+      const source = isPlainObject(block.source) ? block.source : undefined;
+      return {
+        type: "file",
+        ...(typeof block.url === "string" ? { url: block.url } : {}),
+        ...(source?.type === "url" && typeof source.url === "string"
+          ? { source: { type: "url" as const, url: source.url } }
+          : {}),
+        ...(typeof block.fileName === "string" ? { fileName: block.fileName } : {}),
+        ...(typeof block.mimeType === "string" ? { mimeType: block.mimeType } : {}),
+        ...(typeof block.workspaceId === "string" ? { workspaceId: block.workspaceId } : {}),
+        ...(typeof block.path === "string" ? { path: block.path } : {}),
+        ...(typeof block.size === "number" ? { size: block.size } : {}),
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+function readToolResultText(content: unknown): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return content
+      .filter((b): b is { type: string; text: string } => isPlainObject(b) && b.type === "text" && typeof b.text === "string")
+      .map((b) => b.text)
+      .join("\n");
+  }
+  return "";
+}
+
+function parseToolCallArgs(block: Record<string, unknown>): Record<string, unknown> {
+  const raw = block.arguments ?? block.input;
+  if (isPlainObject(raw)) {
+    return raw;
+  }
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (isPlainObject(parsed)) {
+        return parsed;
+      }
+    } catch {
+      // Fall through to empty object.
+    }
+  }
+  return {};
+}
+
+/**
+ * Pure. Extract one pointed turn (the operator's tagged reply + the agent's
+ * visible assistant output from that turn: text, images, audio, files, and
+ * `ui_show` cards — NO ordinary tool calls, tool results, or thinking blocks).
+ */
+export function extractPointedTurnMessages(params: {
+  pointer: InboxThreadPointer;
+  transcriptMessages: readonly RawTranscriptMessage[];
+}): InboxThreadMessage[] {
+  const { pointer, transcriptMessages } = params;
+  const userIdx = transcriptMessages.findIndex((msg) => readMessageClientId(msg) === pointer.userMessageId);
+  if (userIdx === -1) {
+    return [];
+  }
+
+  const out: InboxThreadMessage[] = [];
+  const userMsg = transcriptMessages[userIdx]!;
+  const userParts = extractUserContentParts(userMsg);
+  if (userParts.length > 0) {
+    out.push({
+      id: pointer.userMessageId,
+      role: "operator",
+      at: toIsoTimestamp(userMsg.timestamp, pointer.at),
+      runId: pointer.runId,
+      parts: userParts,
+    });
+  }
+
+  // Collect all assistant output belonging to this queued follow-up turn up to
+  // the next user/system turn boundary. Because reply turns always queue with
+  // `steerMode: "defer"`, this slice belongs wholly to `pointer.runId`.
+  const agentParts: InboxThreadContentPart[] = [];
+  const uiShowCallIds = new Set<string>();
+  let agentAt: string | undefined;
+  let agentMsgId: string | undefined;
+
+  for (let i = userIdx + 1; i < transcriptMessages.length; i += 1) {
+    const msg = transcriptMessages[i]!;
+    if (isNextTurnBoundary(msg)) {
+      break;
+    }
+    if (isDividerOrMetaRecord(msg)) {
+      continue;
+    }
+    if (msg.role === "toolResult") {
+      const callId = typeof msg.toolCallId === "string" ? msg.toolCallId.trim() : "";
+      if (callId && uiShowCallIds.has(callId)) {
+        agentParts.push({
+          type: "tool_result",
+          tool_use_id: callId,
+          content: readToolResultText(msg.content),
+          ...(msg.isError === true ? { is_error: true } : {}),
+        });
+      }
+      continue;
+    }
+    if (msg.role !== "assistant") {
+      continue;
+    }
+    // Skip failed/aborted partial attempts when a later attempt succeeded; keep visible output otherwise.
+    const stopReason = typeof msg.stopReason === "string" ? msg.stopReason : undefined;
+    if (stopReason === "error" || stopReason === "aborted") {
+      continue;
+    }
+    if (!agentAt) {
+      agentAt = toIsoTimestamp(msg.timestamp, pointer.at);
+    }
+    if (!agentMsgId) {
+      agentMsgId = msg.__playerOne?.id || `${pointer.runId}:agent`;
+    }
+    if (typeof msg.content === "string") {
+      if (msg.content.trim()) {
+        agentParts.push({ type: "text", text: msg.content });
+      }
+      continue;
+    }
+    if (!Array.isArray(msg.content)) {
+      continue;
+    }
+    for (const block of msg.content) {
+      if (!isPlainObject(block) || typeof block.type !== "string") {
+        continue;
+      }
+      if (block.type === "thinking") {
+        continue;
+      }
+      if (block.type === "toolCall" || block.type === "tool_use") {
+        const name = typeof block.name === "string" ? block.name.trim() : "";
+        if (name === "ui_show") {
+          const callId = typeof block.id === "string" && block.id.trim() ? block.id.trim() : `ui_show_${agentParts.length}`;
+          uiShowCallIds.add(callId);
+          agentParts.push({
+            type: "toolCall",
+            id: callId,
+            name: "ui_show",
+            arguments: parseToolCallArgs(block),
+          });
+        }
+        continue;
+      }
+      if (block.type === "tool_result") {
+        const useId = typeof block.tool_use_id === "string" ? block.tool_use_id.trim() : "";
+        if (useId && uiShowCallIds.has(useId)) {
+          agentParts.push({
+            type: "tool_result",
+            tool_use_id: useId,
+            content: readToolResultText(block.content),
+            ...(block.is_error === true ? { is_error: true } : {}),
+          });
+        }
+        continue;
+      }
+      const projected = projectMediaOrTextBlock(block, false);
+      if (projected) {
+        agentParts.push(projected);
+      }
+    }
+  }
+
+  if (agentParts.length > 0) {
+    out.push({
+      id: agentMsgId ?? `${pointer.runId}:agent`,
+      role: "agent",
+      at: agentAt ?? pointer.at,
+      runId: pointer.runId,
+      parts: agentParts,
+    });
+  }
+
+  return out;
+}
+
+/**
+ * Extract plain text snippets of the last few thread messages (bounded) for
+ * seeding a queued reply turn or a fresh-session fallback.
+ */
+export function summarizeRecentThreadForPrompt(
+  messages: readonly InboxThreadMessage[],
+  opts: { maxMessages?: number; maxCharsPerMessage?: number; maxTotalChars?: number } = {},
+): string[] {
+  const maxMessages = opts.maxMessages ?? 6;
+  const maxCharsPerMessage = opts.maxCharsPerMessage ?? 400;
+  const maxTotalChars = opts.maxTotalChars ?? 2_000;
+  const recent = messages.slice(-maxMessages);
+  const lines: string[] = [];
+  let total = 0;
+  for (const msg of recent) {
+    const text = msg.parts
+      .filter((p): p is { type: "text"; text: string } => p.type === "text")
+      .map((p) => p.text.trim())
+      .filter(Boolean)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const cardCount = msg.parts.filter((p) => p.type === "toolCall" && p.name === "ui_show").length;
+    const attachmentCount = msg.parts.filter((p) => p.type === "image" || p.type === "audio" || p.type === "file").length;
+    const pieces: string[] = [];
+    if (text) {
+      pieces.push(text.length > maxCharsPerMessage ? `${text.slice(0, maxCharsPerMessage - 1)}…` : text);
+    }
+    if (cardCount > 0) {
+      pieces.push(`[${cardCount} card${cardCount === 1 ? "" : "s"}]`);
+    }
+    if (attachmentCount > 0) {
+      pieces.push(`[${attachmentCount} attachment${attachmentCount === 1 ? "" : "s"}]`);
+    }
+    if (pieces.length === 0) {
+      continue;
+    }
+    const speaker = msg.role === "operator" ? "Operator" : "Agent";
+    const line = `${speaker}: ${pieces.join(" ")}`;
+    if (total + line.length > maxTotalChars) {
+      break;
+    }
+    lines.push(line);
+    total += line.length;
+  }
+  return lines;
+}
+
+export { readReplyTextFromMessage };

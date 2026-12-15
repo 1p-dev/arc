@@ -402,6 +402,46 @@ export function uiCardsTools(): UiCardsRuntime["tools"] | null {
   return current?.tools ?? null;
 }
 
+/** Read one stored card record from `ui_instances`, or null when unavailable or absent. */
+export function getUiCardById(uiId: string): CardRecord | null {
+  try {
+    return current?.store.get(uiId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Record an inbox entry press that matched a choice lifted from a body card
+ * (`option.fromCard: { uiId, action }`). Moves the card `open -> answered`
+ * in `ui_instances` (which publishes `ui.cards.changed` to any open UI).
+ */
+export function recordInboxCardResponse(params: {
+  uiId: string;
+  action: string;
+  requestId: string;
+}): boolean {
+  try {
+    const store = current?.store;
+    if (!store) {
+      return false;
+    }
+    const card = store.get(params.uiId);
+    if (!card || card.state !== "open") {
+      return false;
+    }
+    const moved = store.transition(card.uiId, "open", "answered", {
+      expectRevision: card.revision,
+      answeredEntryId: `inbox:${params.requestId}:${params.action}`,
+      pressKey: null,
+      pendingSince: null,
+    });
+    return moved !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A shown card into a tab beside its chat (private-repo/1p/plans/panels/ phase 3, ruling 45): a new card tab, or, given the id of a
  * card tab this chat has open, that tab showing the new card and brought forward (the next question of a quiz). An
