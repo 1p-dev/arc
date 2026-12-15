@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { toast } from "sonner";
-import { Layers, Plus, Settings2, Zap } from "lucide-react";
+import { Layers, Plus, Settings2, TriangleAlert, Zap } from "lucide-react";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
@@ -302,6 +303,8 @@ type ProviderInfo = {
   extensionStatus?: ProviderExtensionStatus;
   /** Human-readable explanation when `extensionStatus === "extension_not_installed"`. */
   missingExtensionHint?: string;
+  /** True when the provider itself has been retired (D-1215), so the row shows "No longer supported" and only Remove. */
+  extensionRetired?: boolean;
   /** Header chip display mode declared by the provider extension manifest. */
   headerChipMode?: ProviderHeaderChipMode;
   /** Display hints declared by the provider extension manifest. */
@@ -634,20 +637,32 @@ export function ProvidersSection({
     () => new Set(providers.filter((row) => isMachineSignIn(row)).map((row) => row.id)),
     [providers],
   );
-  // Computers' own sign-ins (`type: "machine"`) are managed in Admin > Harnesses > Machines, never in pools.
+  const retiredAccountIds = useMemo(
+    () => new Set(providers.filter((row) => row.extensionRetired === true).map((row) => row.id)),
+    [providers],
+  );
+  // Computers' own sign-ins (`type: "machine"`) are managed in Admin > Harnesses > Machines, never in pools;
+  // retired accounts stay visible so the operator can remove them, but never count toward a pool's active count.
   const displayPools = useMemo(() => {
-    if (machineSignInIds.size === 0) return pools;
+    if (machineSignInIds.size === 0 && retiredAccountIds.size === 0) return pools;
     return pools.map((pool) => {
-      const filteredOrder = pool.accountOrder.filter((id) => !machineSignInIds.has(id));
-      const removed = pool.accountOrder.length - filteredOrder.length;
-      if (removed === 0) return pool;
+      const filteredOrder =
+        machineSignInIds.size === 0
+          ? pool.accountOrder
+          : pool.accountOrder.filter((id) => !machineSignInIds.has(id));
+      const removedMachines = pool.accountOrder.length - filteredOrder.length;
+      const retiredInPool =
+        retiredAccountIds.size === 0
+          ? 0
+          : filteredOrder.filter((id) => retiredAccountIds.has(id)).length;
+      if (removedMachines === 0 && retiredInPool === 0) return pool;
       return {
         ...pool,
         accountOrder: filteredOrder,
-        accountCount: Math.max(0, pool.accountCount - removed),
+        accountCount: Math.max(0, pool.accountCount - removedMachines - retiredInPool),
       };
     });
-  }, [pools, machineSignInIds]);
+  }, [pools, machineSignInIds, retiredAccountIds]);
 
   // Active pool falls back to defaultPoolId if a deleted or unknown id was selected.
   const activePool = useMemo(
@@ -728,6 +743,7 @@ export function ProvidersSection({
           billingPhrase: rawBillingPhrase,
           extensionStatus: rawExtensionStatus,
           missingExtensionHint: rawMissingHint,
+          extensionRetired: rawExtensionRetired,
           headerChipMode: rawHeaderChipMode,
           providerDisplay: rawProviderDisplay,
           ...rest
@@ -746,6 +762,7 @@ export function ProvidersSection({
         const extensionStatus = extensionStatusFromWire(rawExtensionStatus);
         const missingExtensionHint =
           typeof rawMissingHint === "string" && rawMissingHint.trim() ? rawMissingHint.trim() : undefined;
+        const extensionRetired = rawExtensionRetired === true;
         const headerChipMode = headerChipModeFromWire(rawHeaderChipMode);
         const providerDisplay = parseProviderUiMeta(rawProviderDisplay);
         // The card's kind comes from its own credential: two accounts of one
@@ -769,6 +786,7 @@ export function ProvidersSection({
           ...(billingPhrase ? { billingPhrase } : {}),
           ...(extensionStatus ? { extensionStatus } : {}),
           ...(missingExtensionHint ? { missingExtensionHint } : {}),
+          ...(extensionRetired ? { extensionRetired: true } : {}),
           ...(headerChipMode ? { headerChipMode } : {}),
           ...(providerDisplay ? { providerDisplay } : {}),
         };
@@ -822,7 +840,7 @@ export function ProvidersSection({
       // billing overrides. A failed read leaves that account's panel out rather
       // than drawing a guess.
       const profileIds = deduped
-        .filter((row) => row.source === "profile" && !isMachineSignIn(row))
+        .filter((row) => row.source === "profile" && !isMachineSignIn(row) && row.extensionRetired !== true)
         .map((row) => row.id);
       const usedForTask = Promise.all(profileIds.map((id) => readUsedFor(gw, id).catch(() => undefined))).then((answers) => {
         if (gen !== fetchGenRef.current) return;
@@ -1336,24 +1354,36 @@ export function ProvidersSection({
     [gw],
   );
 
-  // The top line reads every account's rows; the kinds nothing is used for
-  // automatically are the runtime's lists (models.purposes), and chat's is the
-  // accounts' own answer for chat.
+  const activeAccountCount = useMemo(
+    () => accountEntries.filter((row) => row.extensionRetired !== true).length,
+    [accountEntries],
+  );
+
+  // The top line reads every active account's rows (never retired or absent-extension
+  // accounts, which cannot route or bill); the kinds nothing is used for automatically
+  // are the runtime's lists (models.purposes), and chat's is the accounts' own answer for chat.
   const billLineAccounts = orderedProviders.flatMap((row) => {
+    if (row.extensionRetired === true || row.extensionStatus === "extension_not_installed") return [];
     const answer = usedFor[row.id];
     return answer ? [{ profileId: row.id, name: disambiguatedAccountNames[row.id] ?? accountName(row), rows: answer.rows }] : [];
   });
-  // Every account on the page has the runtime's answer: a legacy key or a
+  // Every active account on the page has the runtime's answer: a legacy key or a
   // failed read is no evidence that nothing bills, nor that chat has nothing.
-  const usedForComplete = providers.every((row) => row.keyless === true || usedFor[row.id] !== undefined);
+  const usedForComplete = providers.every(
+    (row) => row.keyless === true || isMachineSignIn(row) || row.extensionRetired === true || usedFor[row.id] !== undefined,
+  );
+  const activeUsedForAnswers = providers
+    .filter((row) => !isMachineSignIn(row) && row.extensionRetired !== true && row.extensionStatus !== "extension_not_installed")
+    .map((row) => usedFor[row.id])
+    .filter((answer): answer is UsedForAnswer => answer !== undefined);
   const quietKinds = kindsWithNothingAutomatic({
     purposes: purposes.purposes,
     served: billLineAccounts.flatMap((account) => account.rows.map((row) => row.kind)),
     // Chat's answer is the accounts' own; a keyless endpoint has no account and serves chat by itself.
     chatHasAutomaticAccount:
       !usedForComplete ||
-      providers.some((row) => row.keyless === true) ||
-      Object.values(usedFor).some((answer) => answer.rows.some((row) => row.kind === "chat" && row.routable)),
+      providers.some((row) => row.keyless === true && row.extensionRetired !== true) ||
+      activeUsedForAnswers.some((answer) => answer.rows.some((row) => row.kind === "chat" && row.routable)),
   });
 
   const openDetail = useCallback((profileId: string, focus?: "used-for") => {
@@ -1971,7 +2001,7 @@ export function ProvidersSection({
   );
   useRegisterProviderAddTrigger(addProviderTrigger);
   useRegisterNewPoolTrigger(newPoolTrigger);
-  useRegisterAccountCount(embedded || loading || accountEntries.length === 0 ? null : accountEntries.length);
+  useRegisterAccountCount(embedded || loading || activeAccountCount === 0 ? null : activeAccountCount);
 
   // The row of an account whose last step was closed early offers it again, in the same dialog.
   const openStep = useCallback((p: ProviderInfo) => {
@@ -2454,6 +2484,7 @@ export function ProvidersSection({
     const notUsedInArc = isAccountNotUsedInArc(p.uses);
     const operatorDisabled = standingOperatorDisable(p);
     const extensionNotInstalled = p.extensionStatus === "extension_not_installed";
+    const extensionRetired = extensionNotInstalled && p.extensionRetired === true;
     const routerPaused = p.routerPaused === true;
     const routerSwitchedOff = !operatorDisabled && !extensionNotInstalled && (routerPaused || p.disabledInRouter === true);
     const suspendedByProvider = !operatorDisabled && !extensionNotInstalled ? (p.suspendedByProvider ?? null) : null;
@@ -2516,6 +2547,7 @@ export function ProvidersSection({
       notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
+      extensionRetired,
       suspendedByProvider,
       routerPaused,
       routerSwitchedOff,
@@ -2541,6 +2573,7 @@ export function ProvidersSection({
       notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
+      extensionRetired,
       suspendedByProvider,
       routerPaused,
       routerSwitchedOff,
@@ -2551,7 +2584,7 @@ export function ProvidersSection({
       accountIssue,
       stepOffered,
     } = accountStatusOf(p);
-    const ownBilling = billingPhraseForAccount(p);
+    const ownBilling = extensionRetired ? undefined : billingPhraseForAccount(p);
 
     const machine = p.machineSignIn;
     const machineUsage = machine
@@ -2576,6 +2609,7 @@ export function ProvidersSection({
           notUsedInArc={notUsedInArc}
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
+          extensionRetired={extensionRetired}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
@@ -2656,7 +2690,34 @@ export function ProvidersSection({
       </div>
     );
 
-    return { controls };
+    const footer = extensionRetired ? (
+      <div
+        data-retired-account-footer={p.id}
+        className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-2.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Notice tone="warning" compact className="min-w-0 flex-1" data-extension-retired-notice={p.id}>
+          <TriangleAlert aria-hidden="true" />
+          <NoticeText>{p.missingExtensionHint?.trim() || `${providerName} is no longer supported.`}</NoticeText>
+        </Notice>
+        {!isViaAccount(p) ? (
+          <button
+            type="button"
+            disabled={removing === p.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              openDisconnectAsk(p.id);
+            }}
+            data-retired-account-remove={p.id}
+            className="inline-flex h-8 shrink-0 items-center rounded-full border border-destructive/30 bg-card px-3.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          >
+            {removing === p.id ? "Removing…" : "Remove"}
+          </button>
+        ) : null}
+      </div>
+    ) : undefined;
+
+    return { controls, ...(footer ? { footer } : {}) };
   };
 
   const rowParts = new Map(visibleProviders.map((row) => [row.id, accountRowParts(row)]));
@@ -2679,6 +2740,7 @@ export function ProvidersSection({
             notUsedInArc: st.notUsedInArc,
             operatorDisabled: st.operatorDisabled,
             extensionNotInstalled: st.extensionNotInstalled,
+            extensionRetired: st.extensionRetired,
             missingExtensionHint: row.missingExtensionHint,
             suspendedByProvider: st.suspendedByProvider,
             providerName: providerDisplayName(row.provider),
@@ -2788,6 +2850,7 @@ export function ProvidersSection({
       notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
+      extensionRetired,
       suspendedByProvider,
       routerPaused,
       routerSwitchedOff,
@@ -2831,6 +2894,7 @@ export function ProvidersSection({
           notUsedInArc={notUsedInArc}
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
+          extensionRetired={extensionRetired}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
@@ -2867,6 +2931,7 @@ export function ProvidersSection({
       isOAuth: p.type === "oauth",
       notUsedInArc,
       extensionNotInstalled,
+      extensionRetired,
       missingExtensionHint: p.missingExtensionHint,
       managedInLabel: p.via?.label,
       providerSwitchedOff,
@@ -3151,6 +3216,7 @@ export function ProvidersSection({
             onChange={(_next, move) => void handleListMove(move)}
             disabled={movingAccount}
             renderControls={(row) => rowParts.get(row.id)?.controls}
+            renderFooter={(row) => rowParts.get(row.id)?.footer}
             onOpen={(row) => openDetail(row.id)}
           />
         </div>
