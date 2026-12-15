@@ -18,7 +18,7 @@
   /** What a tab's number counts, in words, for its hover and its name read aloud. */
   var COUNTED = {
     inbox: function (n) {
-      return n + " waiting on you";
+      return n + " unread";
     },
     tasks: function (n) {
       return n + " under way: running, waiting or blocked";
