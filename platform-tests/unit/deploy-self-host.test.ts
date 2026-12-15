@@ -49,9 +49,11 @@ describe("top-level self-host deploy directory (T-31f364023e09)", () => {
   it("uses public ghcr.io/1p-dev/arc/* images, named volumes, optional profiles, and no insecure dashboard", () => {
     const compose = read("deploy/docker-compose.yml");
 
-    // Never point the public compose file at private hosted or legacy org images.
+    // Never point the public compose file at private hosted or non-public ghcr.io images.
     expect(compose).not.toContain("ghcr.io/1p-dev/1p/");
-    expect(compose).not.toContain("host.example.com/");
+    for (const match of compose.matchAll(/ghcr\.io\/[^\s"'}]+/gu)) {
+      expect(match[0]).toMatch(/^ghcr\.io\/1p-dev\/(?:arc\/|fold-community:)/u);
+    }
 
     expect(compose).not.toContain("${ARC_VERSION:-latest}");
     for (const svc of ["gateway", "ui", "search-indexer", "voice-bot"]) {
