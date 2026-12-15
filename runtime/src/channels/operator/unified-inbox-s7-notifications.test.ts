@@ -94,7 +94,9 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
       checkWorkspaceLink: async () => ({ ok: true }),
     });
     expect(defaultInfo.ok).toBe(true);
-    if (!defaultInfo.ok) return;
+    if (!defaultInfo.ok) {
+      return;
+    }
     expect(defaultInfo.urgency).toBe("low");
     expect(defaultInfo.notifiedChannels).toEqual(["in-app"]);
     expect(phoneDeliveries).toHaveLength(0);
@@ -117,12 +119,14 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
       checkWorkspaceLink: async () => ({ ok: true }),
     });
     expect(normalInfo.ok).toBe(true);
-    if (!normalInfo.ok) return;
+    if (!normalInfo.ok) {
+      return;
+    }
     expect(normalInfo.urgency).toBe("normal");
     expect(normalInfo.notifiedChannels).toEqual(["in-app", "push"]);
     expect(phoneDeliveries).toHaveLength(1);
-    expect(phoneDeliveries[0]?.text).toBe("API quota at 85% for the current billing cycle");
-    const mapped = buildPhoneOperatorPushRequest(phoneDeliveries[0]!, () => "Ready");
+    expect(phoneDeliveries[0].text).toBe("API quota at 85% for the current billing cycle");
+    const mapped = buildPhoneOperatorPushRequest(phoneDeliveries[0], () => "Ready");
     expect(mapped.webPath).toBe(`/dashboard?entry=${encodeURIComponent(normalInfo.requestId)}`);
   });
 
@@ -169,8 +173,8 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
     const mode = createContactMode({
       name: "Escalation test",
       routing: {
-        urgent: { channels: ["in-app", "push", "pager"], strategy: "one-after-another", waitMinutes: 5 },
-        normal: { channels: ["in-app", "push"], strategy: "one-after-another", waitMinutes: 5 },
+        urgent: { channels: ["in-app", "push", "pager"], strategy: "one-after-another", stepWaitMs: 5 * 60_000 },
+        normal: { channels: ["in-app", "push"], strategy: "one-after-another", stepWaitMs: 5 * 60_000 },
         low: { channels: ["in-app"], strategy: "all-at-once" },
       },
     });
@@ -212,7 +216,7 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
     });
 
     const apns = buildApnsPushMessage(
-      phoneRequests[0]!,
+      phoneRequests[0],
       { preview: true, refKey: REF_KEY },
       { instanceOrigin: "https://arc.example.com", allowPreviews: true, nowMs: Date.now() },
     );
@@ -223,7 +227,7 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
     );
 
     const fcm = buildFcmPushMessage(
-      phoneRequests[0]!,
+      phoneRequests[0],
       { preview: true, token: "tok", refKey: REF_KEY },
       { instanceOrigin: "https://arc.example.com", allowPreviews: true, nowMs: Date.now() },
     );
@@ -236,9 +240,9 @@ describe("unified inbox step 7: notification text, info default urgency, and ent
     const step3 = await escalateDueReminders();
     expect(step3.escalated).toBe(1);
     expect(customDeliveries).toHaveLength(1);
-    expect(customDeliveries[0]?.text).toBe("Failover cutover ready for staging-checked replica");
+    expect(customDeliveries[0].text).toBe("Failover cutover ready for staging-checked replica");
     expect(
-      formatTextWithUrgentReason(customDeliveries[0]!.text, customDeliveries[0]!.level, customDeliveries[0]!.reason),
+      formatTextWithUrgentReason(customDeliveries[0].text, customDeliveries[0].level, customDeliveries[0].reason),
     ).toBe("Urgent: Primary database read latency crossed 2s\n\nFailover cutover ready for staging-checked replica");
   });
 });

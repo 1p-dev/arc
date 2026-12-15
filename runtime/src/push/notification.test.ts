@@ -447,6 +447,7 @@ describe("the FCM message", () => {
       chatRef: CHAT_REF,
       requestId: "op_123",
       itemId: "op_123",
+      webPath: "/dashboard?entry=op_123",
       kind: "question",
       level: "normal",
     });

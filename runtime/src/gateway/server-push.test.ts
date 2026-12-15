@@ -232,7 +232,11 @@ describe("mapping a notification delivery to a phone push request", () => {
         chatId: CHAT,
         previewSource: "Backup finished with 0 warnings",
       });
-      const apns = buildApnsPushMessage(mapped, { preview: false, refKey: REF_KEY }, { allowPreviews: false, nowMs: 1 });
+      const apns = buildApnsPushMessage(
+        mapped,
+        { preview: false, refKey: REF_KEY },
+        { allowPreviews: false, nowMs: 1 },
+      );
       expect(apns.payload).toMatchObject({
         requestId: `op_${kind}`,
         itemId: `op_${kind}`,
@@ -315,6 +319,7 @@ describe("mapping a notification delivery to a phone push request", () => {
     expect(mapped).toEqual({
       requestId: "op_43",
       itemId: "op_43",
+      webPath: "/dashboard?entry=op_43",
       kind: "notice",
       level: "urgent",
       title: PRODUCT_NAME,

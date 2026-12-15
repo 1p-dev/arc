@@ -1,11 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { PushRegistration } from "../infra/push-registrations.js";
-import {
-  inboxEntryWebPath,
-  isInboxEntryNotificationKind,
-  type NotificationKind,
-  type NotificationLevel,
-} from "../notifications/contract.js";
+import type { NotificationKind, NotificationLevel } from "../notifications/contract.js";
 import { stripMarkdown } from "../shared/text/strip-markdown.js";
 
 /**
@@ -43,10 +38,8 @@ export type PushNotification = {
   chatId?: string;
   /** The operator request a tap opens. */
   requestId?: string;
-  /** Inbox item id (same value as `requestId` on `question`, `approval`, `notice`, `info`; absent on `reply` and `test`). */
+  /** Inbox item id (same value as `requestId` on `question`, `approval`, `notice`; absent on `reply` and `test`). */
   itemId?: string;
-  /** Web path that opens this inbox entry in Live arc (`/dashboard?entry=<itemId>`). Absent on `reply` and `test`. */
-  webPath?: string;
   /** Priority level (`urgent`, `normal`, `low`). */
   level?: NotificationLevel;
   /** One-line Urgent reason; privacy-gated identically to `previewSource` and `options`. */
@@ -281,18 +274,11 @@ function customFields(
   const allowPreview = optionsAllowed(registration, facts);
   const reasonLine =
     notification.level === "urgent" && notification.reason && allowPreview ? previewLine(notification.reason) : "";
-  const entryItemId = isInboxEntryNotificationKind(notification.kind)
-    ? (notification.itemId ?? notification.requestId)?.trim() || undefined
-    : undefined;
-  const webPath =
-    (isInboxEntryNotificationKind(notification.kind) ? notification.webPath?.trim() : undefined) ||
-    (entryItemId ? inboxEntryWebPath(entryItemId) : undefined);
   return {
     ...(facts.instanceOrigin ? { instance: facts.instanceOrigin } : {}),
     ...(notification.chatId ? { chatRef: pushChatRef(registration.refKey, notification.chatId) } : {}),
     ...(notification.requestId ? { requestId: notification.requestId } : {}),
     ...(notification.itemId ? { itemId: notification.itemId } : {}),
-    ...(webPath ? { webPath } : {}),
     kind: notification.kind,
     ...(notification.level ? { level: notification.level } : {}),
     ...(reasonLine ? { reason: reasonLine } : {}),
