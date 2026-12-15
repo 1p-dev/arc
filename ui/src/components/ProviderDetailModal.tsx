@@ -309,7 +309,7 @@ export function ProviderDetailModal({
   const resolvedCustomName = customName ?? account?.customName;
   const resolvedViaLabel = viaLabel?.trim() || account?.via?.label?.trim() || undefined;
   const isVia = Boolean(resolvedViaLabel);
-  const extensionNotInstalled = actions?.extensionNotInstalled === true;
+  const extensionNotInstalled = actions?.extensionNotInstalled === true || actions?.extensionRetired === true;
   // Player One Trial is managed centrally (T-1207): the window shows no key, address, plan switch or API chip,
   // titled "Player One AI", only that Player One manages it. Player One Provider keeps its normal window.
   const managedByPlayerOne = isPlayerOneTrialProvider(providerId);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Layers, Plus, Settings2, Zap } from "lucide-react";
+import { Layers, Plus, Settings2, TriangleAlert, Zap } from "lucide-react";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
@@ -293,6 +294,8 @@ type ProviderInfo = {
   extensionStatus?: ProviderExtensionStatus;
   /** Human-readable explanation when `extensionStatus === "extension_not_installed"`. */
   missingExtensionHint?: string;
+  /** True when the provider itself has been retired (D-1215), so the row shows "No longer supported" and only Remove. */
+  extensionRetired?: boolean;
   /** Header chip display mode declared by the provider extension manifest. */
   headerChipMode?: ProviderHeaderChipMode;
   /** Display hints declared by the provider extension manifest. */
@@ -692,6 +695,7 @@ export function ProvidersSection({
           billingPhrase: rawBillingPhrase,
           extensionStatus: rawExtensionStatus,
           missingExtensionHint: rawMissingHint,
+          extensionRetired: rawExtensionRetired,
           headerChipMode: rawHeaderChipMode,
           providerDisplay: rawProviderDisplay,
           ...rest
@@ -710,6 +714,7 @@ export function ProvidersSection({
         const extensionStatus = extensionStatusFromWire(rawExtensionStatus);
         const missingExtensionHint =
           typeof rawMissingHint === "string" && rawMissingHint.trim() ? rawMissingHint.trim() : undefined;
+        const extensionRetired = rawExtensionRetired === true;
         const headerChipMode = headerChipModeFromWire(rawHeaderChipMode);
         const providerDisplay = parseProviderUiMeta(rawProviderDisplay);
         // The card's kind comes from its own credential: two accounts of one
@@ -733,6 +738,7 @@ export function ProvidersSection({
           ...(billingPhrase ? { billingPhrase } : {}),
           ...(extensionStatus ? { extensionStatus } : {}),
           ...(missingExtensionHint ? { missingExtensionHint } : {}),
+          ...(extensionRetired ? { extensionRetired: true } : {}),
           ...(headerChipMode ? { headerChipMode } : {}),
           ...(providerDisplay ? { providerDisplay } : {}),
         };
@@ -2414,6 +2420,7 @@ export function ProvidersSection({
     const notUsedInArc = isAccountNotUsedInArc(p.uses);
     const operatorDisabled = standingOperatorDisable(p);
     const extensionNotInstalled = p.extensionStatus === "extension_not_installed";
+    const extensionRetired = extensionNotInstalled && p.extensionRetired === true;
     const routerPaused = p.routerPaused === true;
     const routerSwitchedOff = !operatorDisabled && !extensionNotInstalled && (routerPaused || p.disabledInRouter === true);
     const suspendedByProvider = !operatorDisabled && !extensionNotInstalled ? (p.suspendedByProvider ?? null) : null;
@@ -2476,6 +2483,7 @@ export function ProvidersSection({
       notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
+      extensionRetired,
       suspendedByProvider,
       routerPaused,
       routerSwitchedOff,
@@ -2501,6 +2509,7 @@ export function ProvidersSection({
       notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
+      extensionRetired,
       suspendedByProvider,
       routerPaused,
       routerSwitchedOff,
@@ -2511,7 +2520,7 @@ export function ProvidersSection({
       accountIssue,
       stepOffered,
     } = accountStatusOf(p);
-    const ownBilling = billingPhraseForAccount(p);
+    const ownBilling = extensionRetired ? undefined : billingPhraseForAccount(p);
 
     const machine = p.machineSignIn;
     const machineUsage = machine
@@ -2536,6 +2545,7 @@ export function ProvidersSection({
           notUsedInArc={notUsedInArc}
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
+          extensionRetired={extensionRetired}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
@@ -2616,7 +2626,34 @@ export function ProvidersSection({
       </div>
     );
 
-    return { controls };
+    const footer = extensionRetired ? (
+      <div
+        data-retired-account-footer={p.id}
+        className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-2.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Notice tone="warning" compact className="min-w-0 flex-1" data-extension-retired-notice={p.id}>
+          <TriangleAlert aria-hidden="true" />
+          <NoticeText>{p.missingExtensionHint?.trim() || `${providerName} is no longer supported.`}</NoticeText>
+        </Notice>
+        {!isViaAccount(p) ? (
+          <button
+            type="button"
+            disabled={removing === p.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              openDisconnectAsk(p.id);
+            }}
+            data-retired-account-remove={p.id}
+            className="inline-flex h-8 shrink-0 items-center rounded-full border border-destructive/30 bg-card px-3.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          >
+            {removing === p.id ? "Removing…" : "Remove"}
+          </button>
+        ) : null}
+      </div>
+    ) : undefined;
+
+    return { controls, ...(footer ? { footer } : {}) };
   };
 
   const rowParts = new Map(visibleProviders.map((row) => [row.id, accountRowParts(row)]));
@@ -2639,6 +2676,7 @@ export function ProvidersSection({
             notUsedInArc: st.notUsedInArc,
             operatorDisabled: st.operatorDisabled,
             extensionNotInstalled: st.extensionNotInstalled,
+            extensionRetired: st.extensionRetired,
             missingExtensionHint: row.missingExtensionHint,
             suspendedByProvider: st.suspendedByProvider,
             providerName: providerDisplayName(row.provider),
@@ -2748,6 +2786,7 @@ export function ProvidersSection({
       notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
+      extensionRetired,
       suspendedByProvider,
       routerPaused,
       routerSwitchedOff,
@@ -2791,6 +2830,7 @@ export function ProvidersSection({
           notUsedInArc={notUsedInArc}
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
+          extensionRetired={extensionRetired}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
@@ -2827,6 +2867,7 @@ export function ProvidersSection({
       isOAuth: p.type === "oauth",
       notUsedInArc,
       extensionNotInstalled,
+      extensionRetired,
       missingExtensionHint: p.missingExtensionHint,
       managedInLabel: p.via?.label,
       providerSwitchedOff,
@@ -3111,6 +3152,7 @@ export function ProvidersSection({
             onChange={(_next, move) => void handleListMove(move)}
             disabled={movingAccount}
             renderControls={(row) => rowParts.get(row.id)?.controls}
+            renderFooter={(row) => rowParts.get(row.id)?.footer}
             onOpen={(row) => openDetail(row.id)}
           />
         </div>
