@@ -88,8 +88,11 @@ import {
   numberedOperatorOptions,
   operatorChoiceAnswers,
   operatorOptionButtons,
+  parseStoredOperatorOptions,
   resolveOperatorChoiceAnswer,
+  serializeStoredOperatorOptions,
   type OperatorOptionInput,
+  type OperatorOptionMeta,
 } from "./choices.js";
 import {
   computeOperatorConversationState,
@@ -326,6 +329,8 @@ export type OperatorRequest = {
   action?: OperatorRequestAction;
   /** The choices a question offers; the answer is one of them, or free text. */
   options?: string[];
+  /** Optional per-option icon and colour metadata stored inside the `options` JSON column. */
+  optionMeta?: Record<string, OperatorOptionMeta>;
   /**
    * The asker's recommended answer: one of `options` (its exact text) or a
    * short line of its own. Shown first and marked; choosing it answers with it.
@@ -972,12 +977,14 @@ function createLegacyFallbackSender(params: {
   const hasChoices = orderedOptions.length > 0;
   const numbered = numberedOperatorOptions(request.options, request.recommendation);
   const explain = expectReply && operatorRequestExplainable(request);
-  const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, {
-    explain,
-  });
   const text = operatorRequestChannelText(request);
 
   return async ({ channelId, targets, step }): Promise<NotificationDeliveryResult> => {
+    const interactive = operatorOptionButtons(request.id, request.options, request.recommendation, {
+      explain,
+      ...(request.optionMeta ? { optionMeta: request.optionMeta } : {}),
+      channel: channelId,
+    });
     if (channelId === WEB_UI_NOTIFICATION_CHANNEL_ID && !getNotificationChannel(WEB_UI_NOTIFICATION_CHANNEL_ID)) {
       return { ok: true };
     }
@@ -1521,6 +1528,7 @@ function rowToRequest(row: Row, contactNames?: ReadonlyMap<string, string>): Ope
   const liveDisplayName = recipientContactId ? contactNames?.get(recipientContactId) : undefined;
   const recipientDisplayName = liveDisplayName || row.recipientDisplayName?.trim() || undefined;
   const storedTags = parseStoredTags(row.tags);
+  const parsedStoredOptions = parseStoredOperatorOptions(row.options);
   const tags =
     storedTags ??
     buildNotificationTags({
@@ -1541,7 +1549,8 @@ function rowToRequest(row: Row, contactNames?: ReadonlyMap<string, string>): Ope
     channels,
     status: row.status as OperatorRequestStatus,
     action,
-    ...(row.options ? { options: JSON.parse(row.options) as string[] } : {}),
+    ...(parsedStoredOptions.options ? { options: parsedStoredOptions.options } : {}),
+    ...(parsedStoredOptions.optionMeta ? { optionMeta: parsedStoredOptions.optionMeta } : {}),
     ...(row.recommendation ? { recommendation: row.recommendation } : {}),
     ...(expectReply !== undefined ? { expectReply } : {}),
     ...(row.noticeUnread === 1 ? { unread: true } : {}),
@@ -1710,11 +1719,13 @@ export type AskOperatorParams = {
   dedupeKey?: string;
   /**
    * Choices for a question: buttons where the channel has them, a numbered
-   * list elsewhere. Accepts plain labels or `{ label, effect? }` objects.
+   * list elsewhere. Accepts plain labels or `{ label, effect?, icon?, colour? }` objects.
    * The answer is the chosen option's text, or the operator's own words if
    * they write something else. See `choices.ts`.
    */
   options?: OperatorOptionInput[];
+  /** Optional pre-merged per-option icon/colour metadata (e.g. from lifted body cards). */
+  optionMeta?: Record<string, OperatorOptionMeta>;
   /**
    * The asker's recommended answer: one of `options` or a short line of its
    * own (the caller refuses one too long). Filed as the option's own text when
@@ -1807,6 +1818,21 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     parsedOptions.optionEffects || params.optionEffects
       ? { ...parsedOptions.optionEffects, ...params.optionEffects }
       : undefined;
+  let mergedOptionMeta: Record<string, OperatorOptionMeta> | undefined;
+  if (expectReply && options && options.length > 0 && (parsedOptions.optionMeta || params.optionMeta)) {
+    const combined: Record<string, OperatorOptionMeta> = {};
+    for (const label of options) {
+      const fromParsed = parsedOptions.optionMeta?.[label];
+      const fromParam = params.optionMeta?.[label];
+      const merged = fromParsed || fromParam ? { ...fromParsed, ...fromParam } : undefined;
+      if (merged && (merged.icon || merged.colour)) {
+        combined[label] = merged;
+      }
+    }
+    if (Object.keys(combined).length > 0) {
+      mergedOptionMeta = combined;
+    }
+  }
   const entryFieldsCheck = validateInboxEntryFields({
     tagline: params.tagline,
     body: params.body,
@@ -1860,14 +1886,19 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   if (params.dedupeKey) {
     await timeoutPastDeadline();
   }
+  // Every new entry for the primary operator starts unread (questions included);
+  // entries for other contacts never set the primary operator's unread flag.
+  // One-way notices (`expectReply === false`) set `noticeUnread` inside `notifyOperator`
+  // after checking `showInBell`.
+  const initialUnread = expectReply && recipient.isPrimaryOperator ? 1 : null;
   // D5: always record the inbox item FIRST, before mode lookup or outbound
   // routing, so empty rules or corrupt config/mode lookups never lose an item.
   const insert = runInSavepoint(db, "op_req_insert_tags", () => {
     const res = db
       .prepare(
         `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, updatedAt, revision, deadline, expectsReply, options, remindAt, escalationStep, recommendation, pretend, tags, reason, recipientContactId, recipientDisplayName, ${entryFieldColumns.join(", ")})
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, 1, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ${entryFieldColumns.map(() => "?").join(", ")})`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, updatedAt, revision, deadline, expectsReply, noticeUnread, options, remindAt, escalationStep, recommendation, pretend, tags, reason, recipientContactId, recipientDisplayName, ${entryFieldColumns.join(", ")})
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, 1, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ${entryFieldColumns.map(() => "?").join(", ")})`,
       )
       .run(
         ...sqlParams(
@@ -1884,7 +1915,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
           createdAt,
           deadline,
           expectReply ? 1 : 0,
-          options ? JSON.stringify(options) : null,
+          initialUnread,
+          serializeStoredOperatorOptions(options, mergedOptionMeta),
           recommendation ?? null,
           pretend ? 1 : null,
           JSON.stringify(initialTags),
@@ -1950,7 +1982,9 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     status: "pending",
     action: params.action,
     ...(options ? { options } : {}),
+    ...(mergedOptionMeta ? { optionMeta: mergedOptionMeta } : {}),
     ...(recommendation ? { recommendation } : {}),
+    ...(initialUnread === 1 ? { unread: true } : {}),
     createdAt,
     updatedAt: createdAt,
     revision: 1,
@@ -1994,6 +2028,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         ...(sourceChat ? { chatId: sourceChat } : {}),
         expectReply,
         ...(request.options?.length ? { options: request.options } : {}),
+        ...(request.optionMeta ? { optionMeta: request.optionMeta } : {}),
         ...(request.recommendation ? { recommendation: request.recommendation } : {}),
         ...(explain ? { explainable: true } : {}),
         ...(request.action ? { action: request.action } : {}),
@@ -2178,19 +2213,74 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
 }
 
 /**
- * Mark notices and/or revised entries read:
- * - For unread notices (`noticeUnread = 1`), clears `noticeUnread` and stamps `readAt`.
- * - For entries revised in place (`updatedMark = 1`), clears `updatedMark` so the
- *   "Updated" mark clears when the operator opens the entry.
- * Returns how many rows changed.
+ * Mark inbox entries read (default) or unread (`options.unread === true`):
+ * - Default (read): clears `noticeUnread` (stamping `readAt` on first read) and
+ *   clears `updatedMark`.
+ * - `unread: true`: sets `noticeUnread = 1` ONLY on primary-operator entries still
+ *   in Waiting (pending questions, or unread information entries not yet read or
+ *   dismissed), leaving settled History rows and other contacts' entries untouched
+ *   and reporting skipped ids in `skipped`.
  */
-export function markOperatorNoticesRead(requestIds: readonly string[]): { marked: number } {
+export function markOperatorNoticesRead(
+  requestIds: readonly string[],
+  options?: { unread?: boolean },
+): { marked: number; skipped?: string[] } {
   const ids = [...new Set(requestIds.map((id) => (typeof id === "string" ? id.trim() : "")).filter(Boolean))];
   if (ids.length === 0) {
-    return { marked: 0 };
+    return options?.unread ? { marked: 0, skipped: [] } : { marked: 0 };
+  }
+  const db = getDb();
+  if (options?.unread === true) {
+    const nowIso = new Date().toISOString();
+    const selectStmt = db.prepare(
+      `SELECT id, status, deadline, noticeUnread, pendingDismissAt, recipientContactId, recipientDisplayName
+       FROM operator_requests
+       WHERE id = ?`,
+    );
+    const markUnreadStmt = db.prepare(
+      `UPDATE operator_requests
+       SET noticeUnread = 1
+       WHERE id = ? AND status = 'pending' AND pendingDismissAt IS NULL AND COALESCE(noticeUnread, 0) != 1`,
+    );
+    let marked = 0;
+    const skipped: string[] = [];
+    for (const id of ids.slice(0, 200)) {
+      const row = selectStmt.get(...sqlParams(id)) as
+        | {
+            id: string;
+            status: string;
+            deadline: string | null;
+            noticeUnread: number | null;
+            pendingDismissAt: string | null;
+            recipientContactId: string | null;
+            recipientDisplayName: string | null;
+          }
+        | undefined;
+      if (!row) {
+        skipped.push(id);
+        continue;
+      }
+      const recipient = resolveAskRecipient({
+        recipientContactId: row.recipientContactId ?? undefined,
+        recipientDisplayName: row.recipientDisplayName ?? undefined,
+      });
+      // Only primary-operator entries currently in Waiting (non-expired pending question or
+      // still-unread notice) may be marked unread; settled History rows and non-operator
+      // entries are skipped.
+      const isActivePending = row.status === "pending" && (!row.deadline || row.deadline > nowIso);
+      const stillInWaiting = row.pendingDismissAt == null && (isActivePending || row.noticeUnread === 1);
+      if (!recipient.isPrimaryOperator || !stillInWaiting) {
+        skipped.push(id);
+        continue;
+      }
+      if (row.noticeUnread !== 1) {
+        marked += Number(markUnreadStmt.run(...sqlParams(id)).changes);
+      }
+    }
+    return { marked, skipped };
   }
   const readAt = new Date().toISOString();
-  const statement = getDb().prepare(
+  const statement = db.prepare(
     `UPDATE operator_requests
      SET noticeUnread = CASE WHEN noticeUnread = 1 THEN 0 ELSE noticeUnread END,
          readAt = CASE WHEN noticeUnread = 1 THEN COALESCE(readAt, ?) ELSE readAt END,
@@ -2484,7 +2574,7 @@ export async function finaliseOperatorRequestAction(params: {
   const changed = db
     .prepare(
       `UPDATE operator_requests
-     SET status = 'cancelled', cancelledAt = ?, cancelReason = 'action_opened'
+     SET status = 'cancelled', cancelledAt = ?, cancelReason = 'action_opened', noticeUnread = 0
      WHERE id = ?
        AND status = 'pending'
        AND actionClaimToken = ?
@@ -2687,7 +2777,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   const written = db
     .prepare(
       `UPDATE operator_requests
-     SET status = 'answered', answer = ?, answeredAt = ?, answeredVia = ?, answeredFrom = ?, updatedAt = ?
+     SET status = 'answered', answer = ?, answeredAt = ?, answeredVia = ?, answeredFrom = ?, updatedAt = ?, noticeUnread = 0
      WHERE id = ? AND status = 'pending' AND pendingDismissAt IS NULL
        AND (? IS NULL OR COALESCE(revision, 1) = ?)`,
     )
@@ -2742,6 +2832,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   const updated: OperatorRequest = {
     ...existing,
     status: "answered",
+    unread: undefined,
     answer: params.answer,
     answeredAt,
     updatedAt: answeredAt,
@@ -2916,7 +3007,7 @@ export async function cancelOperatorRequest(params: {
   const cancelledAt = new Date().toISOString();
   db.prepare(
     `UPDATE operator_requests
-     SET status = 'cancelled', cancelledAt = ?, cancelReason = ?, updatedAt = ?
+     SET status = 'cancelled', cancelledAt = ?, cancelReason = ?, updatedAt = ?, noticeUnread = 0
      WHERE id = ?`,
   ).run(...sqlParams(cancelledAt, params.reason, cancelledAt, params.requestId));
 
@@ -2924,6 +3015,7 @@ export async function cancelOperatorRequest(params: {
   const request = {
     ...rowToRequest(row),
     status: "cancelled" as const,
+    unread: undefined,
     cancelledAt,
     updatedAt: cancelledAt,
     cancelReason: params.reason,
@@ -3601,6 +3693,7 @@ export async function getOperatorInboxThread(
   const thread: OperatorInboxThreadResult = {
     id: request.id,
     revision: request.revision,
+    unread: request.unread === true,
     body: normalizeInboxBodyForWire(request.body),
     messages,
     ...(conversationState ? { conversationState } : {}),
@@ -3746,6 +3839,7 @@ export function updateOperatorQuestionText(params: {
   replyTo?: string | null;
   people?: string[] | null;
   optionEffects?: Record<string, string> | null;
+  optionMeta?: Record<string, OperatorOptionMeta> | null;
   optionFromCard?: Record<string, InboxOptionFromCard> | null;
   /** Optional updated notification urgency (`replace` or `update`). */
   urgency?: Urgency;
@@ -3777,9 +3871,32 @@ export function updateOperatorQuestionText(params: {
     sets.push("context = ?");
     values.push(filedText(params.context));
   }
-  if (params.options !== undefined) {
+  const nextOptionsForStorage =
+    params.options !== undefined
+      ? params.options && params.options.length > 0
+        ? params.options
+        : undefined
+      : existing.options;
+  const nextOptionMetaForStorage = (() => {
+    if (params.optionMeta === null) {
+      return undefined;
+    }
+    const candidate = params.optionMeta !== undefined ? params.optionMeta : existing.optionMeta;
+    if (!candidate || !nextOptionsForStorage || nextOptionsForStorage.length === 0) {
+      return undefined;
+    }
+    const filtered: Record<string, OperatorOptionMeta> = {};
+    for (const label of nextOptionsForStorage) {
+      const meta = candidate[label];
+      if (meta && (meta.icon || meta.colour)) {
+        filtered[label] = meta;
+      }
+    }
+    return Object.keys(filtered).length > 0 ? filtered : undefined;
+  })();
+  if (params.options !== undefined || params.optionMeta !== undefined) {
     sets.push("options = ?");
-    values.push(params.options && params.options.length > 0 ? JSON.stringify(params.options) : null);
+    values.push(serializeStoredOperatorOptions(nextOptionsForStorage, nextOptionMetaForStorage));
   }
   if (params.recommendation !== undefined) {
     const options = params.options === undefined ? existing.options : (params.options ?? undefined);
@@ -3884,6 +4001,7 @@ export function updateOperatorQuestionText(params: {
       : params.optionEffects !== undefined
         ? validatedFields?.optionEffects
         : existing.optionEffects;
+  const nextOptionMeta = nextOptionMetaForStorage;
   const nextOptionFromCard =
     params.optionFromCard === null
       ? undefined
@@ -3903,6 +4021,7 @@ export function updateOperatorQuestionText(params: {
     nextDeadline !== existing.deadline ||
     JSON.stringify(nextOptions ?? null) !== JSON.stringify(existing.options ?? null) ||
     JSON.stringify(nextOptionEffects ?? null) !== JSON.stringify(existing.optionEffects ?? null) ||
+    JSON.stringify(nextOptionMeta ?? null) !== JSON.stringify(existing.optionMeta ?? null) ||
     JSON.stringify(nextOptionFromCard ?? null) !== JSON.stringify(existing.optionFromCard ?? null);
 
   const existingCardUiIds = extractInboxBodyUiIds(existing.body);
@@ -3923,6 +4042,7 @@ export function updateOperatorQuestionText(params: {
     ...(existing.context ? { context: existing.context } : {}),
     ...(existing.options && existing.options.length > 0 ? { options: existing.options } : {}),
     ...(existing.optionEffects ? { optionEffects: existing.optionEffects } : {}),
+    ...(existing.optionMeta ? { optionMeta: existing.optionMeta } : {}),
     ...(existing.optionFromCard ? { optionFromCard: existing.optionFromCard } : {}),
     ...(existing.recommendation ? { recommendation: existing.recommendation } : {}),
     ...(existing.body !== undefined ? { body: existing.body } : {}),
@@ -3933,7 +4053,18 @@ export function updateOperatorQuestionText(params: {
   const nextRevisions = [snapshot, ...(existing.revisions ?? [])].slice(0, MAX_INBOX_ENTRY_REVISIONS);
   const nextRevision = existing.revision + 1;
   if (askChanged) {
-    sets.push("revision = ?", "revisions = ?", "updatedAt = ?", "updatedMark = 1", "explainRequestedAt = NULL");
+    const recipientForUnread = resolveAskRecipient({
+      recipientContactId: existing.recipientContactId,
+      recipientDisplayName: existing.recipientDisplayName,
+    });
+    sets.push(
+      "revision = ?",
+      "revisions = ?",
+      "updatedAt = ?",
+      "updatedMark = 1",
+      ...(recipientForUnread.isPrimaryOperator ? ["noticeUnread = 1"] : []),
+      "explainRequestedAt = NULL",
+    );
     values.push(nextRevision, JSON.stringify(nextRevisions), nowIso);
   } else {
     sets.push("revision = ?", "revisions = ?", "updatedMark = 1", "explainRequestedAt = NULL");
@@ -4043,7 +4174,7 @@ export async function cancelPromptsForFlowRun(runId: string, reason: string): Pr
     }
     db.prepare(
       `UPDATE operator_requests
-       SET status = 'cancelled', cancelledAt = ?, cancelReason = ?
+       SET status = 'cancelled', cancelledAt = ?, cancelReason = ?, noticeUnread = 0
        WHERE id = ? AND status = 'pending'`,
     ).run(...sqlParams(cancelledAt, reason, row.id));
     count++;
@@ -4300,7 +4431,7 @@ export function buildListOperatorRequestsQuery(
   );
 
   const recipientFilter = buildOperatorRequestRecipientFilterSql(params.recipient, {
-    hasLeadingTagIn,
+    hasLeadingTagIn: hasLeadingTagIn || Boolean(params.unreadNotices),
     primaryOperatorContactId,
   });
   const recipientClause = recipientFilter.clause;
@@ -4308,7 +4439,7 @@ export function buildListOperatorRequestsQuery(
 
   if (params.unreadNotices) {
     return {
-      sql: `SELECT * FROM operator_requests WHERE noticeUnread = 1${own}${recipientClause}${tagFilter.clause} ORDER BY createdAt DESC, id DESC LIMIT ?`,
+      sql: `SELECT * FROM operator_requests WHERE noticeUnread = 1 AND status != 'pending'${own}${recipientClause}${tagFilter.clause} ORDER BY createdAt DESC, +id DESC LIMIT ?`,
       params: [...recipientParams, ...tagFilter.params, limit],
     };
   }
@@ -4725,13 +4856,19 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
   for (const row of rows) {
     const changes = db
       .prepare(
-        "UPDATE operator_requests SET status = 'timed_out', timedOutAt = ?, updatedAt = ? WHERE id = ? AND status = 'pending'",
+        "UPDATE operator_requests SET status = 'timed_out', timedOutAt = ?, updatedAt = ?, noticeUnread = 0 WHERE id = ? AND status = 'pending'",
       )
       .run(...sqlParams(now, now, row.id)).changes;
     if (changes > 0) {
       count++;
       forgetOperatorReplyTurn(row.id);
-      const expiredReq = { ...rowToRequest(row), status: "timed_out" as const, timedOutAt: now, updatedAt: now };
+      const expiredReq = {
+        ...rowToRequest(row),
+        status: "timed_out" as const,
+        unread: undefined,
+        timedOutAt: now,
+        updatedAt: now,
+      };
       timedOut.push(expiredReq);
       announceQuestionChange(expiredReq);
     }
