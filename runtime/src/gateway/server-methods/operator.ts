@@ -1,4 +1,4 @@
-import { appAnswerer, appConnectionOf, appIsThisInstallations } from "../../apps/permissions/index.js";
+import { appAnswerer } from "../../apps/permissions/index.js";
 import { isPretendProject } from "../../arc-live/pretend.js";
 import {
   classifyInboxItem,
@@ -98,23 +98,6 @@ const MAX_DISMISS_VIA_CHARS = 64;
 const MAX_DISMISS_FROM_FIELD_CHARS = 200;
 const INBOX_LIST_VIEWS = new Set(["waiting", "history"]);
 
-function isOperatorInboxListCaller(client: GatewayRequestHandlerOptions["client"]): boolean {
-  if (
-    !client?.connect?.client ||
-    client.connect.role !== "operator" ||
-    client.internal?.apiKeyCaller ||
-    client.internal?.localRuntimeCapability ||
-    client.internal?.platformCaller
-  ) {
-    return false;
-  }
-  const app = appConnectionOf(client);
-  if (app !== undefined) {
-    return appIsThisInstallations(app);
-  }
-  return isOperatorDismissCaller(client);
-}
-
 function safeIsPretendProject(projectId: string): boolean {
   try {
     return isPretendProject(projectId);
@@ -150,10 +133,10 @@ async function handleInboxList(params: {
   scope: "project" | "all";
 }): Promise<void> {
   const { raw, respond, client, scope } = params;
-  if (!isOperatorInboxListCaller(client)) {
+  if (!isOperatorDismissCaller(client)) {
     return respond(false, {
       error: "operator_only",
-      message: "Only the operator or this installation's Arc apps may read the inbox.",
+      message: "Only the operator or an owner-minted Arc app may read the inbox.",
     });
   }
   const input = readParams(raw);

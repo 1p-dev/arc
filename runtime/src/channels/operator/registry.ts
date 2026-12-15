@@ -580,6 +580,18 @@ function stillWaiting(request: Pick<OperatorRequest, "status" | "deadline">, now
  * gateway's sweep. A question's deadline and its reminder are the two times a
  * pending request comes due.
  */
+/**
+ * SQL for `deadlineTimer.nextDue`'s pending-dismissal branch and
+ * `finalizeDuePendingDismissals`. Unary `+status` keeps SQLite on the partial
+ * index `idx_operator_requests_pending_dismiss` instead of scanning every
+ * historical dismissed row via `idx_operator_requests_status_updatedAt`.
+ */
+export const PENDING_DISMISS_NEXT_DUE_SQL =
+  "SELECT pendingDismissAt AS due FROM operator_requests WHERE +status = 'dismissed' AND pendingDismissAt IS NOT NULL";
+
+export const PENDING_DISMISS_DUE_ROWS_SQL =
+  "SELECT * FROM operator_requests WHERE +status = 'dismissed' AND pendingDismissAt IS NOT NULL AND pendingDismissAt <= ?";
+
 const deadlineTimer = resolveGlobalSingleton(Symbol.for("player-one.operator-channel.deadline-timer"), () =>
   createDeadlineTimer({
     nextDue: () =>
@@ -592,8 +604,7 @@ const deadlineTimer = resolveGlobalSingleton(Symbol.for("player-one.operator-cha
                SELECT remindAt AS due FROM operator_requests
                 WHERE status = 'pending' AND remindAt IS NOT NULL AND escalatedAt IS NULL
                UNION ALL
-               SELECT pendingDismissAt AS due FROM operator_requests
-                WHERE status = 'dismissed' AND pendingDismissAt IS NOT NULL
+               ${PENDING_DISMISS_NEXT_DUE_SQL}
              )`,
           )
           .get() as { next: string | null } | undefined
@@ -3130,14 +3141,7 @@ export async function finalizeDuePendingDismissals(nowIso: string = new Date().t
   finalized: number;
 }> {
   const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT * FROM operator_requests
-       WHERE status = 'dismissed'
-         AND pendingDismissAt IS NOT NULL
-         AND pendingDismissAt <= ?`,
-    )
-    .all(...sqlParams(nowIso)) as Row[];
+  const rows = db.prepare(PENDING_DISMISS_DUE_ROWS_SQL).all(...sqlParams(nowIso)) as Row[];
   let finalized = 0;
   for (const row of rows) {
     const claimed = db
@@ -3769,6 +3773,10 @@ export function buildOperatorRequestRecipientFilterSql(
       params: ["recipient:other"],
     };
   }
+  // When a leading positive tag (`project:<id>`, etc.) drives the read, unary
+  // `+` keeps SQLite from picking `idx_operator_requests_recipient_*` as the
+  // outer loop and scanning every operator row instead of the tag's subset.
+  const recipientCol = options.hasLeadingTagIn ? `+${prefix}recipientContactId` : `${prefix}recipientContactId`;
   if (recipient === "mine") {
     const resolvedPrimaryId =
       options.primaryOperatorContactId !== undefined
@@ -3782,17 +3790,17 @@ export function buildOperatorRequestRecipientFilterSql(
           })();
     if (resolvedPrimaryId) {
       return {
-        clause: ` AND (${prefix}recipientContactId = ? OR ${prefix}recipientContactId IS NULL)`,
+        clause: ` AND (${recipientCol} = ? OR ${recipientCol} IS NULL)`,
         params: [resolvedPrimaryId],
       };
     }
     return {
-      clause: ` AND ${prefix}recipientContactId IS NULL`,
+      clause: ` AND ${recipientCol} IS NULL`,
       params: [],
     };
   }
   return {
-    clause: ` AND ${prefix}recipientContactId = ?`,
+    clause: ` AND ${recipientCol} = ?`,
     params: [recipient],
   };
 }

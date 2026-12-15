@@ -495,6 +495,7 @@ describe("operator.inboxList & operator.inboxListAll scoping, pretend isolation,
     }
 
     for (const client of [
+      NON_OWNER_APP_CLIENT,
       DOWNLOADED_APP_CLIENT,
       AGENT_TOOL_CLIENT,
       LOOPBACK_BACKEND_CLIENT,
