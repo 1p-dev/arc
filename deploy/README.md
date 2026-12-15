@@ -36,7 +36,7 @@ cd ~/arc
 ./upgrade.sh v4.2.0
 ```
 
-The upgrade script shows the release notes, offers a full backup of Arc and Fold Community first, pulls the new images, updates your pinned versions, restarts the stack, and runs `./smoke-check.sh`.
+The upgrade script shows the release notes, offers a full backup of Arc and Fold Community first, pulls the new images, updates your pinned versions (keeping any versions you set yourself in `.env`), restarts the stack, and runs `./smoke-check.sh`.
 
 - **Database changes only go forward; going back needs this backup.**
 - Pass `--backup` to back up without prompting, or `--no-backup` to skip the backup.

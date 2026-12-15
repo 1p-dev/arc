@@ -1120,6 +1120,165 @@ PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_AP
   "${OVR_DIR_D}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
 assert_contains "$(cat "${OVR_DIR_D}/.env")" "TRAEFIK_IMAGE=traefik:v3.6-pinned" "8d: explicit TRAEFIK_IMAGE survives even when versions.env is absent"
 
+# 8d2. Missing versions.env with values equal to compose defaults moves to target defaults
+TGZ_OVR_430="${WORK_ROOT}/v4.3.0-ovr.tar.gz"
+make_release_tarball "4.3.0" "$TGZ_OVR_430" "0.6.5" "traefik:v3.6.30" "qdrant/qdrant:v1.13.9"
+OVR_DIR_D2="${WORK_ROOT}/ovr-d2"
+setup_ovr_install "$OVR_DIR_D2"
+rm -f "${OVR_DIR_D2}/versions.env"
+# Match deploy/docker-compose.yml defaults exactly
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6.25|' "${OVR_DIR_D2}/.env"
+sed -i 's|^QDRANT_IMAGE=.*|QDRANT_IMAGE=qdrant/qdrant:v1.13.6|' "${OVR_DIR_D2}/.env"
+sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION=0.6.3|' "${OVR_DIR_D2}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_D2}/upgrade.sh" v4.3.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_430}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_D2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.30" "8d2: no versions.env + compose-default TRAEFIK_IMAGE moves to target"
+assert_contains "$(cat "${OVR_DIR_D2}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.9" "8d2: no versions.env + compose-default QDRANT_IMAGE moves to target"
+assert_contains "$(cat "${OVR_DIR_D2}/.env")" "FOLD_VERSION=0.6.5" "8d2: no versions.env + compose-default FOLD_VERSION moves to target"
+assert_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.30" "8d2: pre-pull env uses moved TRAEFIK_IMAGE"
+
+# 8e. P2-1: An appended override survives (last line wins, matching compose-go);
+#     when the effective (last) line equals the old default, ALL lines for that key rewrite.
+OVR_DIR_E="${WORK_ROOT}/ovr-e"
+setup_ovr_install "$OVR_DIR_E"
+printf 'TRAEFIK_IMAGE=traefik:v3.6\n' >> "${OVR_DIR_E}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_E}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_eq "$(grep '^TRAEFIK_IMAGE=' "${OVR_DIR_E}/.env" | tail -n 1)" "TRAEFIK_IMAGE=traefik:v3.6" "8e: appended TRAEFIK_IMAGE override survives upgrade"
+assert_eq "$(grep -c '^TRAEFIK_IMAGE=' "${OVR_DIR_E}/.env")" "2" "8e: appended override leaves existing lines untouched"
+assert_not_contains "$(cat "${OVR_DIR_E}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8e: appended override is not overwritten by target pin"
+assert_not_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8e: pre-pull keeps appended override"
+
+OVR_DIR_E2="${WORK_ROOT}/ovr-e2"
+setup_ovr_install "$OVR_DIR_E2"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6-old-temp|' "${OVR_DIR_E2}/.env"
+printf 'TRAEFIK_IMAGE=traefik:v3.6.20\n' >> "${OVR_DIR_E2}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_E2}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_not_contains "$(cat "${OVR_DIR_E2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6-old-temp" "8e2: when effective last line equals old default, earlier lines rewrite too"
+assert_not_contains "$(cat "${OVR_DIR_E2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.20" "8e2: when effective last line equals old default, last line rewrites too"
+assert_eq "$(grep -c '^TRAEFIK_IMAGE=traefik:v3.6.25$' "${OVR_DIR_E2}/.env")" "2" "8e2: all lines for the key rewritten to new default"
+
+# 8f. P2-1: An `export KEY=` override survives with no new line appended;
+#     an `export KEY=` equal to the old default rewrites cleanly with no duplicate.
+OVR_DIR_F="${WORK_ROOT}/ovr-f"
+setup_ovr_install "$OVR_DIR_F"
+sed -i 's|^TRAEFIK_IMAGE=.*|export TRAEFIK_IMAGE=traefik:v3.6|' "${OVR_DIR_F}/.env"
+sed -i 's|^QDRANT_IMAGE=.*|  export   QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0|' "${OVR_DIR_F}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_F}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_F}/.env")" "export TRAEFIK_IMAGE=traefik:v3.6" "8f: export TRAEFIK_IMAGE override survives upgrade"
+assert_eq "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?TRAEFIK_IMAGE=' "${OVR_DIR_F}/.env")" "1" "8f: no duplicate TRAEFIK_IMAGE line appended"
+assert_not_contains "$(cat "${OVR_DIR_F}/.env")" "traefik:v3.6.25" "8f: export TRAEFIK_IMAGE not overwritten by target pin"
+assert_contains "$(cat "${OVR_DIR_F}/.env")" "  export   QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0" "8f: spaced export QDRANT_IMAGE override survives upgrade"
+assert_eq "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?QDRANT_IMAGE=' "${OVR_DIR_F}/.env")" "1" "8f: no duplicate QDRANT_IMAGE line appended"
+
+OVR_DIR_F2="${WORK_ROOT}/ovr-f2"
+setup_ovr_install "$OVR_DIR_F2"
+sed -i 's|^TRAEFIK_IMAGE=.*|export TRAEFIK_IMAGE=traefik:v3.6.20|' "${OVR_DIR_F2}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_F2}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_F2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8f2: export TRAEFIK_IMAGE equal to old default moves to new default"
+assert_eq "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?TRAEFIK_IMAGE=' "${OVR_DIR_F2}/.env")" "1" "8f2: export default rewritten in place with no duplicate"
+
+# 8g. Inline comments stripped on unquoted values when reading (as compose-go does)
+OVR_DIR_G="${WORK_ROOT}/ovr-g"
+setup_ovr_install "$OVR_DIR_G"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6.20 # default pin|' "${OVR_DIR_G}/.env"
+sed -i 's|^QDRANT_IMAGE=.*|QDRANT_IMAGE=registry.example.com/qdrant:v1.99.0 # custom override|' "${OVR_DIR_G}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_G}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_G}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8g: unquoted default with inline comment classifies as default and moves"
+assert_contains "$(cat "${OVR_DIR_G}/.env")" "QDRANT_IMAGE=registry.example.com/qdrant:v1.99.0 # custom override" "8g: unquoted override with inline comment survives untouched"
+
+# 8h. Pre-pull honours docker-compose.override.yml when present
+OVR_DIR_H="${WORK_ROOT}/ovr-h"
+setup_ovr_install "$OVR_DIR_H"
+cat > "${OVR_DIR_H}/docker-compose.override.yml" <<'OVR'
+services:
+  gateway:
+    labels:
+      - "example.custom=true"
+OVR
+: > "${OVR_STATE}/docker.log"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_H}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(grep 'pull' "${OVR_STATE}/docker.log")" "-f ${OVR_DIR_H}/docker-compose.override.yml" "8h: pre-pull passes -f docker-compose.override.yml when present"
+
+# 8i. P2-2: Forced write failure in apply step leaves .env byte-identical, removes .env.new.*,
+#     keeps .env.pre-upgrade.* (0600), and prints the restore hint and .env.pre-upgrade path.
+OVR_DIR_I="${WORK_ROOT}/ovr-i"
+setup_ovr_install "$OVR_DIR_I"
+for v in arc_player-one-home arc_player-one-state arc_fold-data arc_qdrant-data; do
+  mkdir -p "${OVR_STATE}/volumes/${v}"
+  printf 'fixture-%s\n' "$v" > "${OVR_STATE}/volumes/${v}/data.txt"
+done
+env_sha_before="$(sha256sum "${OVR_DIR_I}/.env" | awk '{print $1}')"
+FAIL_CP_BIN="${WORK_ROOT}/fail-cp-bin"
+mkdir -p "$FAIL_CP_BIN"
+REAL_CP="$(command -v cp)"
+cat > "${FAIL_CP_BIN}/cp" <<EOF
+#!/usr/bin/env bash
+last_arg="\${@: -1}"
+if [[ "\$last_arg" == "${OVR_DIR_I}/.env" || "\$last_arg" == "${OVR_DIR_I}/.env.new."* ]]; then
+  printf 'PART' > "\$last_arg" 2>/dev/null || true
+  echo "cp: error writing '\$last_arg': No space left on device" >&2
+  exit 1
+fi
+exec "${REAL_CP}" "\$@"
+EOF
+chmod +x "${FAIL_CP_BIN}/cp"
+FAIL_BKP_PARENT="${WORK_ROOT}/bkp-apply-fail"
+set +e
+out="$(PATH="${FAIL_CP_BIN}:${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_I}/upgrade.sh" v4.2.0 --backup --backup-dir "$FAIL_BKP_PARENT" --skip-smoke --tarball-url "file://${TGZ_OVR_420}" 2>&1)"
+rc=$?
+set -e
+env_sha_after="$(sha256sum "${OVR_DIR_I}/.env" | awk '{print $1}')"
+assert_eq "$rc" "1" "8i: forced apply write failure exits 1"
+assert_eq "$env_sha_after" "$env_sha_before" "8i: forced apply write failure leaves .env byte-identical"
+assert_contains "$out" "./restore.sh" "8i: forced apply write failure prints restore hint"
+assert_contains "$out" ".env.pre-upgrade." "8i: forced apply write failure prints .env.pre-upgrade path"
+pre_upg_file="$(find "$OVR_DIR_I" -maxdepth 1 -name '.env.pre-upgrade.*' | head -n 1)"
+if [[ -n "$pre_upg_file" ]]; then
+  assert_eq "$(stat -c '%a' "$pre_upg_file")" "600" "8i: .env.pre-upgrade.* has mode 600"
+else
+  fail "8i: .env.pre-upgrade.* file was not created"
+fi
+leftover_tmp="$(find "$OVR_DIR_I" -maxdepth 1 -name '.env.new.*' | head -n 1)"
+assert_eq "$leftover_tmp" "" "8i: failed apply cleans up temporary .env.new.* file"
+
+# 8j. P2-2: Forced tar extraction failure in apply step also leaves .env byte-identical and prints restore hint
+OVR_DIR_J="${WORK_ROOT}/ovr-j"
+setup_ovr_install "$OVR_DIR_J"
+env_sha_j_before="$(sha256sum "${OVR_DIR_J}/.env" | awk '{print $1}')"
+FAIL_TAR_BIN="${WORK_ROOT}/fail-tar-bin"
+mkdir -p "$FAIL_TAR_BIN"
+REAL_TAR="$(command -v tar)"
+cat > "${FAIL_TAR_BIN}/tar" <<EOF
+#!/usr/bin/env bash
+if [[ "\$PWD" == "${OVR_DIR_J}" && "\${1:-}" == "-xf" && "\${2:-}" == "-" ]]; then
+  echo "tar: write error: No space left on device" >&2
+  exit 2
+fi
+exec "${REAL_TAR}" "\$@"
+EOF
+chmod +x "${FAIL_TAR_BIN}/tar"
+FAIL_TAR_BKP="${WORK_ROOT}/bkp-tar-fail"
+set +e
+out="$(PATH="${FAIL_TAR_BIN}:${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_J}/upgrade.sh" v4.2.0 --backup --backup-dir "$FAIL_TAR_BKP" --skip-smoke --tarball-url "file://${TGZ_OVR_420}" 2>&1)"
+rc=$?
+set -e
+env_sha_j_after="$(sha256sum "${OVR_DIR_J}/.env" | awk '{print $1}')"
+assert_eq "$rc" "1" "8j: forced tar apply failure exits 1"
+assert_eq "$env_sha_j_after" "$env_sha_j_before" "8j: forced tar apply failure leaves .env byte-identical"
+assert_contains "$out" "./restore.sh" "8j: forced tar apply failure prints restore hint"
+assert_contains "$out" ".env.pre-upgrade." "8j: forced tar apply failure prints .env.pre-upgrade path"
+
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
 if (( FAIL > 0 )); then

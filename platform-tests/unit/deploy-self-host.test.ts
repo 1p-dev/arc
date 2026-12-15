@@ -145,6 +145,51 @@ describe("one-line installer, upgrade, and restore scripts", () => {
     expect(versions).toMatch(/^BACKUP_HELPER_IMAGE=alpine:\d+\.\d+@sha256:[0-9a-f]{64}$/mu);
   });
 
+  it("keeps companion image defaults identical across docker-compose.yml, versions.env, and install.sh", () => {
+    const compose = read("deploy/docker-compose.yml");
+    const versions = read("deploy/versions.env");
+    const installSh = read("deploy/install.sh");
+
+    const composeTraefik = compose.match(/\$\{TRAEFIK_IMAGE:-([^}]+)\}/u)?.[1];
+    const versionsTraefik = versions.match(/^TRAEFIK_IMAGE=(.+)$/mu)?.[1]?.trim();
+    const installTraefik = installSh.match(/^DEFAULT_TRAEFIK_IMAGE="([^"]+)"$/mu)?.[1];
+    expect(composeTraefik).toBeTruthy();
+    expect(composeTraefik).toBe(versionsTraefik);
+    expect(installTraefik).toBe(versionsTraefik);
+
+    const composeQdrant = compose.match(/\$\{QDRANT_IMAGE:-([^}]+)\}/u)?.[1];
+    const versionsQdrant = versions.match(/^QDRANT_IMAGE=(.+)$/mu)?.[1]?.trim();
+    const installQdrant = installSh.match(/^DEFAULT_QDRANT_IMAGE="([^"]+)"$/mu)?.[1];
+    expect(composeQdrant).toBeTruthy();
+    expect(composeQdrant).toBe(versionsQdrant);
+    expect(installQdrant).toBe(versionsQdrant);
+
+    const composeFold = compose.match(
+      /\$\{FOLD_IMAGE:-ghcr\.io\/1p-dev\/fold-community:\$\{FOLD_VERSION:-([^}]+)\}\}/u,
+    )?.[1];
+    const versionsFold = versions.match(/^FOLD_VERSION=(.+)$/mu)?.[1]?.trim();
+    const installFold = installSh.match(/^DEFAULT_FOLD_VERSION="([^"]+)"$/mu)?.[1];
+    expect(composeFold).toBeTruthy();
+    expect(composeFold).toBe(versionsFold);
+    expect(installFold).toBe(versionsFold);
+
+    // Pin Traefik v3.6 encodedCharacters flags so /__files__/<token>/<encodeURIComponent(filename)> passes.
+    const dindHarness = read("deploy/test/dind-harness.sh");
+    for (const flag of [
+      "allowEncodedSlash",
+      "allowEncodedBackSlash",
+      "allowEncodedNullCharacter",
+      "allowEncodedSemicolon",
+      "allowEncodedPercent",
+      "allowEncodedQuestionMark",
+      "allowEncodedHash",
+    ]) {
+      const cliArg = `--entrypoints.web.http.encodedCharacters.${flag}=true`;
+      expect(compose, cliArg).toContain(cliArg);
+      expect(dindHarness, cliArg).toContain(cliArg);
+    }
+  });
+
   it("leads root README with the one-line installer and keeps manual steps in deploy/README.md", () => {
     const rootReadme = read("README.md");
     expect(rootReadme).toContain("curl -fsSL https://1p.dev/install | bash");

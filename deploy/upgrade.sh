@@ -96,6 +96,8 @@ Inspect the logs to fix the installation forward:
   docker compose logs --tail 100 gateway
   ./smoke-check.sh'
 
+MSG_UPGRADE_FAIL_ENV_BACKUP_FMT='Your previous .env was saved at: %s'
+
 # ============================================================================
 # DEFAULTS AND STATE
 # ============================================================================
@@ -116,8 +118,12 @@ OPT_FORCE=0
 OPT_DRY_RUN=0
 
 TMP_WORK_DIR=""
+TMP_ENV_NEW=""
 
 cleanup() {
+  if [[ -n "${TMP_ENV_NEW:-}" && -e "$TMP_ENV_NEW" ]]; then
+    rm -f "$TMP_ENV_NEW"
+  fi
   if [[ -n "${TMP_WORK_DIR:-}" && -d "$TMP_WORK_DIR" ]]; then
     rm -rf "$TMP_WORK_DIR"
   fi
@@ -151,21 +157,32 @@ die() {
   exit "${2:-1}"
 }
 
+# Extract the normalized key name from an env line (accepts optional leading "export ").
+parse_env_key() {
+  local raw_key="$1"
+  raw_key="${raw_key#"${raw_key%%[![:space:]]*}"}"
+  if [[ "$raw_key" =~ ^export[[:space:]]+(.+)$ ]]; then
+    raw_key="${BASH_REMATCH[1]}"
+  fi
+  raw_key="${raw_key#"${raw_key%%[![:space:]]*}"}"
+  raw_key="${raw_key%"${raw_key##*[![:space:]]}"}"
+  printf '%s' "$raw_key"
+}
+
 read_env_value() {
   local file="$1"
   local target_key="$2"
-  local line key val
+  local line trimmed_line key val last_val="" found=0
   [[ -f "$file" ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
-    case "$line" in
+    trimmed_line="${line#"${line%%[![:space:]]*}"}"
+    case "$trimmed_line" in
       ''|\#*) continue ;;
     esac
-    if [[ "$line" == *=* ]]; then
-      key="${line%%=*}"
-      val="${line#*=}"
-      key="${key#"${key%%[![:space:]]*}"}"
-      key="${key%"${key##*[![:space:]]}"}"
+    if [[ "$trimmed_line" == *=* ]]; then
+      key="$(parse_env_key "${trimmed_line%%=*}")"
+      val="${trimmed_line#*=}"
       if [[ "$key" == "$target_key" ]]; then
         if [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
           val="${val:1:${#val}-2}"
@@ -175,12 +192,26 @@ read_env_value() {
           val="${val//\\\"/\"}"
           val="${val//\\\$/\$}"
           val="${val//\\\\/\\}"
+        else
+          # Unquoted value: strip inline comment (# preceded by whitespace, or leading #)
+          # and trailing whitespace, matching compose-go's dotenv parser.
+          local val_trimmed="${val#"${val%%[![:space:]]*}"}"
+          if [[ "$val_trimmed" == \#* ]]; then
+            val=""
+          else
+            val="${val%%[[:space:]]#*}"
+            val="${val%"${val##*[![:space:]]}"}"
+          fi
         fi
-        printf '%s' "$val"
-        return 0
+        last_val="$val"
+        found=1
       fi
     fi
   done < "$file"
+  if (( found == 1 )); then
+    printf '%s' "$last_val"
+    return 0
+  fi
   return 1
 }
 
@@ -198,6 +229,7 @@ format_env_value() {
 }
 
 # Update or append KEY=VALUE in an env file while preserving other lines and mode 600.
+# Matches both KEY=... and `export KEY=...` (with optional spaces) and rewrites all matching lines.
 set_env_value() {
   local file="$1"
   local target_key="$2"
@@ -207,15 +239,14 @@ set_env_value() {
   local tmp_file
   tmp_file="$(mktemp)"
   local found=0
-  local line key
+  local line trimmed_line key
   (
     umask 077
     while IFS= read -r line || [[ -n "$line" ]]; do
       line="${line%$'\r'}"
-      if [[ "$line" == *=* && "$line" != \#* ]]; then
-        key="${line%%=*}"
-        key="${key#"${key%%[![:space:]]*}"}"
-        key="${key%"${key##*[![:space:]]}"}"
+      trimmed_line="${line#"${line%%[![:space:]]*}"}"
+      if [[ "$trimmed_line" == *=* && "$trimmed_line" != \#* ]]; then
+        key="$(parse_env_key "${trimmed_line%%=*}")"
         if [[ "$key" == "$target_key" ]]; then
           printf '%s=%s\n' "$target_key" "$formatted"
           found=1
@@ -347,7 +378,7 @@ extract_image_tag() {
 }
 
 # Extract the default value from `${KEY:-default}` in a docker-compose.yml file
-# (fallback when versions.env and manifest.env are absent).
+# (fallback when versions.env is absent).
 read_compose_default() {
   local compose_file="$1"
   local key="$2"
@@ -355,7 +386,7 @@ read_compose_default() {
   local line val
   line="$(grep -m1 -E "\\\$\{${key}:-" "$compose_file" 2>/dev/null || true)"
   [[ -n "$line" ]] || return 1
-  val="${line#*\$\{${key}:-}"
+  val="${line#*\$\{"${key}":-}"
   val="${val%%\}*}"
   val="${val%\"}"
   val="${val%\'}"
@@ -363,10 +394,8 @@ read_compose_default() {
   printf '%s' "$val"
 }
 
-# Read the installed release's default pin for KEY from versions.env, manifest.env,
-# or docker-compose.yml (in that order). Only trust versions.env / manifest.env when
-# their ARC_VERSION matches current_ver (after a restore, live versions.env is kept
-# untouched for security and may describe a newer release).
+# Read the installed release's default pin for KEY from versions.env (when its
+# ARC_VERSION matches current_ver) or docker-compose.yml (fallback).
 read_old_default_pin() {
   local install_dir="$1"
   local key="$2"
@@ -377,13 +406,6 @@ read_old_default_pin() {
     file_ver="${file_ver#v}"
     if [[ -z "$current_ver" || -z "$file_ver" || "$file_ver" == "$current_ver" ]]; then
       val="$(read_env_value "${install_dir}/versions.env" "$key" || true)"
-    fi
-  fi
-  if [[ -z "$val" && -f "${install_dir}/manifest.env" ]]; then
-    file_ver="$(read_env_value "${install_dir}/manifest.env" "ARC_VERSION" || true)"
-    file_ver="${file_ver#v}"
-    if [[ -z "$current_ver" || -z "$file_ver" || "$file_ver" == "$current_ver" ]]; then
-      val="$(read_env_value "${install_dir}/manifest.env" "$key" || true)"
     fi
   fi
   if [[ -z "$val" && -f "${install_dir}/docker-compose.yml" ]]; then
@@ -1030,7 +1052,11 @@ main() {
   fi
 
   # 5. Pre-pull target images while the live stack stays running.
-  if ! docker compose -f "${stage_dir}/docker-compose.yml" --env-file "$staged_env" pull; then
+  local pull_compose_args=(-f "${stage_dir}/docker-compose.yml")
+  if [[ -f "${install_dir}/docker-compose.override.yml" ]]; then
+    pull_compose_args+=(-f "${install_dir}/docker-compose.override.yml")
+  fi
+  if ! docker compose "${pull_compose_args[@]}" --env-file "$staged_env" pull; then
     # shellcheck disable=SC2059
     die "$(printf "$MSG_PULL_FAILED_FMT" "$target_ver" "$current_ver")" 1
   fi
@@ -1049,32 +1075,72 @@ main() {
   fi
 
   # 7. Apply staged deploy files (never touching .env or docker-compose.override.yml) and updated pins.
-  (
-    cd "$stage_dir"
-    tar -cf - --exclude='./.env' --exclude='.env' --exclude='./docker-compose.override.yml' --exclude='docker-compose.override.yml' .
-  ) | (
-    cd "$install_dir"
-    tar -xf -
-  )
-  for script in install.sh upgrade.sh restore.sh smoke-check.sh; do
-    if [[ -f "${install_dir}/${script}" ]]; then
-      chmod +x "${install_dir}/${script}"
-    fi
-  done
+  # Back up .env to .env.pre-upgrade.<ts> (0600) first, write .env.new.$$ under umask 077, and
+  # mv -f atomically onto .env so a mid-write failure never truncates .env.
+  local upgrade_ok=1
+  local apply_ts pre_upgrade_env=""
+  apply_ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  local pre_upgrade_candidate="${install_dir}/.env.pre-upgrade.${apply_ts}"
+  TMP_ENV_NEW="${install_dir}/.env.new.$$"
 
-  (
-    umask 077
-    cp "$staged_env" "$env_file"
-    chmod 600 "$env_file"
-  )
+  if (
+    umask 077 &&
+      cp -p "$env_file" "$pre_upgrade_candidate" &&
+      chmod 600 "$pre_upgrade_candidate"
+  ); then
+    pre_upgrade_env="$pre_upgrade_candidate"
+  else
+    rm -f "$pre_upgrade_candidate"
+    upgrade_ok=0
+  fi
+
+  if (( upgrade_ok == 1 )); then
+    if ! (
+      (
+        cd "$stage_dir" &&
+          tar -cf - --exclude='./.env' --exclude='.env' --exclude='./docker-compose.override.yml' --exclude='docker-compose.override.yml' .
+      ) | (
+        cd "$install_dir" &&
+          tar -xf -
+      )
+    ); then
+      upgrade_ok=0
+    fi
+  fi
+
+  if (( upgrade_ok == 1 )); then
+    local script
+    for script in install.sh upgrade.sh restore.sh smoke-check.sh; do
+      if [[ -f "${install_dir}/${script}" ]]; then
+        if ! chmod +x "${install_dir}/${script}"; then
+          upgrade_ok=0
+          break
+        fi
+      fi
+    done
+  fi
+
+  if (( upgrade_ok == 1 )); then
+    if ! (
+      umask 077 &&
+        cp "$staged_env" "$TMP_ENV_NEW" &&
+        chmod 600 "$TMP_ENV_NEW" &&
+        mv -f "$TMP_ENV_NEW" "$env_file"
+    ); then
+      rm -f "$TMP_ENV_NEW"
+      upgrade_ok=0
+    fi
+  fi
+  TMP_ENV_NEW=""
 
   # 8. Recreate containers and smoke-check.
-  local upgrade_ok=1
-  if ! (
-    cd "$install_dir"
-    docker compose up -d
-  ); then
-    upgrade_ok=0
+  if (( upgrade_ok == 1 )); then
+    if ! (
+      cd "$install_dir"
+      docker compose up -d
+    ); then
+      upgrade_ok=0
+    fi
   fi
 
   if (( upgrade_ok == 1 && OPT_SKIP_SMOKE == 0 )); then
@@ -1087,13 +1153,19 @@ main() {
   fi
 
   if (( upgrade_ok == 0 )); then
+    local fail_msg
     if [[ -n "$backup_dir" ]]; then
       # shellcheck disable=SC2059
-      die "$(printf "$MSG_UPGRADE_FAIL_WITH_BACKUP_FMT" "$target_ver" "$install_dir" "$current_ver" "$install_dir" "$backup_dir")" 1
+      fail_msg="$(printf "$MSG_UPGRADE_FAIL_WITH_BACKUP_FMT" "$target_ver" "$install_dir" "$current_ver" "$install_dir" "$backup_dir")"
     else
       # shellcheck disable=SC2059
-      die "$(printf "$MSG_UPGRADE_FAIL_NO_BACKUP_FMT" "$target_ver" "$current_ver" "$install_dir")" 1
+      fail_msg="$(printf "$MSG_UPGRADE_FAIL_NO_BACKUP_FMT" "$target_ver" "$current_ver" "$install_dir")"
     fi
+    if [[ -n "$pre_upgrade_env" && -f "$pre_upgrade_env" ]]; then
+      # shellcheck disable=SC2059
+      fail_msg="${fail_msg}"$'\n\n'"$(printf "$MSG_UPGRADE_FAIL_ENV_BACKUP_FMT" "$pre_upgrade_env")"
+    fi
+    die "$fail_msg" 1
   fi
 
   # shellcheck disable=SC2059

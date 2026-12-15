@@ -193,6 +193,13 @@ services:
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
       - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedSlash=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedBackSlash=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedNullCharacter=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedSemicolon=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedPercent=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedQuestionMark=true"
+      - "--entrypoints.web.http.encodedCharacters.allowEncodedHash=true"
       - "--global.checkNewVersion=false"
       - "--global.sendAnonymousUsage=false"
     ports:
@@ -543,8 +550,9 @@ EOF
   [[ "$parsed_pw" == "p'w\$x #1" ]] || { echo "FATAL: Compose misparsed password (got: $parsed_pw)" >&2; exit 1; }
 
   # Verify real Traefik v3.6.25 routed /health, /__jobs__/workspace-file (with %2F in query),
-  # and /__files__/ to gateway (not ui) over Docker 29's socket API >= 1.40.
-  local health_json qs_json files_json
+  # and /__files__/ (including percent-encoded filename segments %25 and %23) to gateway
+  # over Docker 29's socket API >= 1.40.
+  local health_json qs_json files_json encoded_files_json
   health_json="$(curl -fsS 'http://127.0.0.1:18080/health')"
   grep -Fq '"role": "gateway"' <<< "$health_json" || { echo "FATAL: /health did not reach gateway through Traefik (${health_json})" >&2; exit 1; }
   qs_json="$(curl -fsS 'http://127.0.0.1:18080/__jobs__/workspace-file?workspaceId=ws-1&path=dir%2Ffile.txt')"
@@ -552,7 +560,10 @@ EOF
   grep -Fq 'path=dir%2Ffile.txt' <<< "$qs_json" || { echo "FATAL: Traefik altered %2F query string (${qs_json})" >&2; exit 1; }
   files_json="$(curl -fsS 'http://127.0.0.1:18080/__files__/abc/page.html')"
   grep -Fq '"role": "gateway"' <<< "$files_json" || { echo "FATAL: /__files__/ did not reach gateway (${files_json})" >&2; exit 1; }
-  echo "Verified real ${TRAEFIK_IMAGE_REAL} on Docker ${srv_ver}: /health, /__jobs__/workspace-file?path=dir%2Ffile.txt, and /__files__/ routed to gateway."
+  encoded_files_json="$(curl -fsS 'http://127.0.0.1:18080/__files__/tok/a%25b%23c.html')"
+  grep -Fq '"role": "gateway"' <<< "$encoded_files_json" || { echo "FATAL: /__files__/tok/a%25b%23c.html did not reach gateway (${encoded_files_json})" >&2; exit 1; }
+  grep -Fq '/__files__/tok/a%25b%23c.html' <<< "$encoded_files_json" || { echo "FATAL: Traefik altered encoded path segment (${encoded_files_json})" >&2; exit 1; }
+  echo "Verified real ${TRAEFIK_IMAGE_REAL} on Docker ${srv_ver}: /health, /__jobs__/workspace-file?path=dir%2Ffile.txt, /__files__/abc/page.html, and /__files__/tok/a%25b%23c.html routed to gateway."
 
   echo "=== [DinD 4/6] Re-run piped install.sh with Docker present (idempotency check) ==="
   local env_hash_before env_hash_after
@@ -573,19 +584,23 @@ EOF
   m_before="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
   [[ "$m_before" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected migrated-to:4.1.0, got $m_before" >&2; exit 1; }
 
-  echo "=== [DinD 5/6] Upgrade v4.1.0 -> v4.2.0 with real backup and explicit TRAEFIK_IMAGE override on Docker 29 ==="
-  # Set an explicit TRAEFIK_IMAGE override in .env (like a user pinning traefik:v3.6) before upgrading.
-  sed -i "s|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=${user_traefik_override}|" "${install_dir}/.env"
+  echo "=== [DinD 5/6] Upgrade v4.1.0 -> v4.2.0 with real backup and appended TRAEFIK_IMAGE override on Docker 29 ==="
+  # Append an explicit TRAEFIK_IMAGE override to .env (leaving install.sh's original default line above it,
+  # matching `echo TRAEFIK_IMAGE=... >> .env` where compose-go uses the last line).
+  printf 'TRAEFIK_IMAGE=%s\n' "$user_traefik_override" >> "${install_dir}/.env"
   PATH="${wrap_bin}:$PATH" ARC_UPGRADE_SKIP_NOTES_API=1 \
     "${install_dir}/upgrade.sh" v4.2.0 --backup --tarball-url "file://${work}/v4.2.0.tar.gz"
 
-  # Verify the explicit TRAEFIK_IMAGE override survived in .env and on the running traefik container.
-  local env_traefik running_traefik
-  env_traefik="$(grep '^TRAEFIK_IMAGE=' "${install_dir}/.env" || true)"
+  # Verify the appended TRAEFIK_IMAGE override survived untouched in .env and on the running traefik container.
+  local env_traefik_last env_traefik_count running_traefik
+  env_traefik_last="$(grep '^TRAEFIK_IMAGE=' "${install_dir}/.env" | tail -n 1 || true)"
+  env_traefik_count="$(grep -c '^TRAEFIK_IMAGE=' "${install_dir}/.env" || true)"
   running_traefik="$(docker inspect --format '{{.Config.Image}}' arc-traefik-1)"
-  [[ "$env_traefik" == "TRAEFIK_IMAGE=${user_traefik_override}" ]] || { echo "FATAL: TRAEFIK_IMAGE override lost in .env (got: ${env_traefik})" >&2; exit 1; }
+  [[ "$env_traefik_last" == "TRAEFIK_IMAGE=${user_traefik_override}" ]] || { echo "FATAL: appended TRAEFIK_IMAGE override lost in .env (got: ${env_traefik_last})" >&2; exit 1; }
+  [[ "$env_traefik_count" == "2" ]] || { echo "FATAL: expected both TRAEFIK_IMAGE lines untouched (got count: ${env_traefik_count})" >&2; exit 1; }
+  ! grep -Fq 'traefik:v3.6.99-target-default' "${install_dir}/.env" || { echo "FATAL: target TRAEFIK_IMAGE default overwrote appended override" >&2; exit 1; }
   [[ "$running_traefik" == "$user_traefik_override" ]] || { echo "FATAL: running traefik image mismatch (got: ${running_traefik}, want: ${user_traefik_override})" >&2; exit 1; }
-  echo "Verified TRAEFIK_IMAGE override (${user_traefik_override}) survived upgrade on Docker ${srv_ver} and passed smoke-check."
+  echo "Verified appended TRAEFIK_IMAGE override (${user_traefik_override}) survived upgrade on Docker ${srv_ver} and passed smoke-check."
 
   # Wait briefly for v4.2.0 container boot to update migration.marker
   sleep 2
