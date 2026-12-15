@@ -70,16 +70,10 @@ function makeTool(
 ) {
   const sessionKey = opts.sessionKey ?? CHAT;
   const agentId = opts.agentId ?? "main";
-  return createQuestionsTool(
-    agentId,
-    sessionKey,
-    { agentId, sessionKey },
-    async () => ({ ok: true }),
-    {
-      runId: opts.runId ?? "run-1",
-      readSkillWindow: opts.row ?? (() => undefined),
-    },
-  );
+  return createQuestionsTool(agentId, sessionKey, { agentId, sessionKey }, async () => ({ ok: true }), {
+    runId: opts.runId ?? "run-1",
+    readSkillWindow: opts.row ?? (() => undefined),
+  });
 }
 
 async function call(tool: ReturnType<typeof createQuestionsTool>, params: Record<string, unknown>): Promise<Reply> {
