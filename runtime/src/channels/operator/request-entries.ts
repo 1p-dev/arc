@@ -542,7 +542,9 @@ export async function requestOperatorExplanation(params: {
   const text = [
     `The operator pressed "Explain more" on your question (operator request ${request.id}) ${where}.`,
     `Question: ${bounded(request.question, MAX_QUESTION)}`,
-    '"Explain more" is not an answer. Explain the question in plain words in this chat, and leave the question open; update or replace it if that makes it clearer.',
+    '"Explain more" is not an answer and settles nothing — leave the entry open.',
+    "Give the fuller picture by rewriting the entry with the full information through `update`, using proper markdown in the body (headings, lists, links).",
+    "Answer in a line or two in this chat as well, since what you write here shows in the entry's conversation.",
   ].join("\n");
   const crossSession = !sameChat(chat, operatorRequestSourceChat(request.source));
   return await guarded(bridge, `explain request for ${request.id}`, () =>

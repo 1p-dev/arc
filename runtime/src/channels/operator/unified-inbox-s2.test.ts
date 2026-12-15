@@ -697,3 +697,38 @@ describe("unified inbox step 2: indexed history view & EXPLAIN QUERY PLAN", () =
     }
   });
 });
+
+describe("unified inbox step 2: Explain more turn text", () => {
+  it("tells the agent to rewrite the entry via update in markdown, keep it open, and reply briefly in chat", async () => {
+    const asked = await askOperator({
+      question: "Approve rollout to eu-west?",
+      source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
+    });
+
+    const explained = await registry.explainOperatorRequest({
+      requestId: asked.requestId,
+      via: "in-app",
+    });
+    expect(explained).toEqual({ ok: true, explained: true });
+    expect(deliveredTurns).toHaveLength(1);
+    const turn = deliveredTurns[0];
+    expect(turn.sessionKey).toBe(CREATOR_CHAT);
+    expect(turn.input.text).toContain(asked.requestId);
+    expect(turn.input.text).toContain("in the Arc app");
+    expect(turn.input.text).toMatch(/not an answer/i);
+    expect(turn.input.text).toMatch(/leave the entry open/i);
+    expect(turn.input.text).toMatch(/`update`/);
+    expect(turn.input.text).toMatch(/markdown/i);
+    expect(turn.input.text).toMatch(/headings, lists, links/i);
+    expect(turn.input.text).toMatch(/line or two in this chat/i);
+
+    // Entry stays pending and the once-a-minute throttle remains intact.
+    expect(getOperatorRequest(asked.requestId)?.status).toBe("pending");
+    const throttled = await registry.explainOperatorRequest({
+      requestId: asked.requestId,
+      via: "in-app",
+    });
+    expect(throttled).toEqual({ ok: true, explained: false });
+    expect(deliveredTurns).toHaveLength(1);
+  });
+});

@@ -29,7 +29,6 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "connections.bindCustomOAuthClient",
   "connections.vaultClients",
   "operator.setConfig",
-  "operator.inboxList",
   "job.approvePlan",
   "job.rejectPlan",
   "flow.providers.setState",
@@ -58,6 +57,14 @@ export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
   "operator.finaliseAction",
   "operator.releaseAction",
 ]);
+
+/**
+ * Project-scoped reads of the operator's inbox. This installation's own apps
+ * (such as Live arc) reach them pinned to their project; downloaded apps are
+ * refused here just like `APP_ANSWER_METHODS` while keeping `PROJECT_SCOPED_METHODS`
+ * disjoint from `APP_REFUSED_METHODS`.
+ */
+export const APP_INBOX_READ_METHODS: ReadonlySet<string> = new Set(["operator.inboxList"]);
 
 /**
  * Minting or renewing an app credential: no app's connection does either, this installation's included. Only the
@@ -102,6 +109,7 @@ export function appMethodRefusal(
     !isProjectScopedMethod(method) ||
     consentGroup ||
     APP_ANSWER_METHODS.has(method) ||
+    APP_INBOX_READ_METHODS.has(method) ||
     APP_REFUSED_METHODS.has(method) ||
     APP_REFUSED_PREFIXES.some((prefix) => method.startsWith(prefix))
   ) {

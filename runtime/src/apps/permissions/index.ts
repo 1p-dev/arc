@@ -107,6 +107,7 @@ export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
   APP_ANSWER_METHODS,
+  APP_INBOX_READ_METHODS,
   APP_SESSION_METHODS,
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,
