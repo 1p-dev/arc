@@ -21,6 +21,10 @@ vi.mock("../../agents/model-fallback.js", () => ({
   }),
 }));
 
+vi.mock("../../agents/context.js", () => ({
+  resolveContextTokensForModel: () => 200_000,
+}));
+
 vi.mock("../../agents/pi-embedded.js", () => ({
   abortEmbeddedPiRun: vi.fn(() => false),
   compactEmbeddedPiSession: vi.fn(),
@@ -52,7 +56,7 @@ describe("follow-up primaryOperatorTurn forwarding", () => {
       opts: { onBlockReply: vi.fn(async () => {}) },
       typing: createMockTypingController(),
       typingMode: "instant",
-      defaultModel: "anthropic/claude-opus-4-5",
+      defaultModel: "player-one-dev-fake/echo-32k",
     });
 
     state.runEmbeddedPiAgentMock.mockResolvedValueOnce({
@@ -61,7 +65,13 @@ describe("follow-up primaryOperatorTurn forwarding", () => {
     });
     await runner(
       createMockFollowupRun({
-        run: { senderIsOwner: true, ownerAuthoritySource: "connection", primaryOperatorTurn: true },
+        run: {
+          provider: "player-one-dev-fake",
+          model: "echo-32k",
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+          primaryOperatorTurn: true,
+        },
       }),
     );
     const withFlagCall = state.runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0] as { primaryOperatorTurn?: boolean };
@@ -73,7 +83,12 @@ describe("follow-up primaryOperatorTurn forwarding", () => {
     });
     await runner(
       createMockFollowupRun({
-        run: { senderIsOwner: true, ownerAuthoritySource: "connection" },
+        run: {
+          provider: "player-one-dev-fake",
+          model: "echo-32k",
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        },
       }),
     );
     const withoutFlagCall = state.runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0] as { primaryOperatorTurn?: boolean };
