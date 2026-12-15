@@ -62,6 +62,7 @@ import { workspaceMarkdownLink } from "../media-reference-grammar.js";
 import { mountShadowConflict } from "../mount-shadow.js";
 import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
 import { sourcePathNotFoundMessage, workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
+import { resolveMemorySpaceToolTarget } from "./memory-space-target.js";
 import { refuseReadFileRange } from "./read-file-arguments.js";
 import {
   callerIsJailed,
@@ -182,15 +183,34 @@ export function createWorkspaceReadFileTool(baseContext: WorkspaceCallerContext 
       const context = withCallConfirm(baseContext, "workspace_read_file", params);
       const {
         workspaceId,
+        memorySpace,
         basePath,
         path: relPath,
-      } = params as { workspaceId?: string; basePath?: string; path: string };
-      const chosen = resolveToolWorkspaceId(workspaceId, context);
-      if (!chosen.ok) {
-        return err(chosen.code, chosen.message);
+      } = params as { workspaceId?: string; memorySpace?: string; basePath?: string; path: string };
+      let effectiveWsId: string;
+      let effectiveBasePath = basePath;
+      if (memorySpace !== undefined) {
+        const memoryTarget = await resolveMemorySpaceToolTarget({
+          memorySpace,
+          workspaceId,
+          basePath,
+          context,
+          requirement: "use",
+        });
+        if (!memoryTarget.ok) {
+          return refuse(memoryTarget.code, memoryTarget.message);
+        }
+        effectiveWsId = memoryTarget.workspaceId;
+        effectiveBasePath = memoryTarget.basePath;
+      } else {
+        const chosen = resolveToolWorkspaceId(workspaceId, context);
+        if (!chosen.ok) {
+          return err(chosen.code, chosen.message);
+        }
+        effectiveWsId = chosen.workspaceId;
       }
       try {
-        const resolved = await resolveAccessibleRef(chosen.workspaceId, basePath, context, "use", relPath);
+        const resolved = await resolveAccessibleRef(effectiveWsId, effectiveBasePath, context, "use", relPath);
         const ref = resolved.ref;
         const result = await readWorkspaceFileBounded(ref, relPath, { enforcePhysicalContainment: true });
 
@@ -356,6 +376,7 @@ export function createWorkspaceWriteFileTool(baseContext: WorkspaceCallerContext
       const context = withCallConfirm(baseContext, "workspace_write_file", params);
       const {
         workspaceId: rawWsId,
+        memorySpace,
         basePath: rawBasePath,
         path: relPath,
         content,
@@ -363,6 +384,7 @@ export function createWorkspaceWriteFileTool(baseContext: WorkspaceCallerContext
         temp,
       } = params as {
         workspaceId?: string;
+        memorySpace?: string;
         basePath?: string;
         path: string;
         content?: string;
@@ -423,7 +445,21 @@ export function createWorkspaceWriteFileTool(baseContext: WorkspaceCallerContext
         // Set when the agent's own workspace was the default: the result says so (shared.ts).
         let defaultNote: string | null = null;
 
-        if (temp) {
+        if (memorySpace !== undefined) {
+          const memoryTarget = await resolveMemorySpaceToolTarget({
+            memorySpace,
+            workspaceId: rawWsId,
+            basePath: rawBasePath,
+            temp,
+            context,
+            requirement: "manage",
+          });
+          if (!memoryTarget.ok) {
+            return refuse(memoryTarget.code, memoryTarget.message);
+          }
+          effectiveWsId = memoryTarget.workspaceId;
+          effectiveBasePath = memoryTarget.basePath;
+        } else if (temp) {
           // Scratch files go in the tmp/ folder of the workspace this chat
           // works in: the project's, else the agent's own. The Default
           // workspace belongs to the Default Project, so a chat in any other
@@ -636,6 +672,7 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
       const context = withCallConfirm(baseContext, "workspace_edit_file", params);
       const {
         workspaceId: rawWsId,
+        memorySpace,
         basePath: rawBasePath,
         path: relPath,
         old_string: oldString,
@@ -643,6 +680,7 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
         replace_all: replaceAll,
       } = params as {
         workspaceId?: string;
+        memorySpace?: string;
         basePath?: string;
         path: string;
         old_string: string;
@@ -653,11 +691,28 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
       // Same rule as workspace_write_file: the file an agent just wrote into
       // its project workspace must be editable without it having to go and
       // find an id, or it will reach for the one it knows -- its own (#615).
-      const chosen = resolveToolWorkspaceId(rawWsId, context);
-      if (!chosen.ok) {
-        return err(chosen.code, chosen.message);
+      let chosenWsId: string;
+      let chosenBasePath = rawBasePath;
+      if (memorySpace !== undefined) {
+        const memoryTarget = await resolveMemorySpaceToolTarget({
+          memorySpace,
+          workspaceId: rawWsId,
+          basePath: rawBasePath,
+          context,
+          requirement: "manage",
+        });
+        if (!memoryTarget.ok) {
+          return refuse(memoryTarget.code, memoryTarget.message);
+        }
+        chosenWsId = memoryTarget.workspaceId;
+        chosenBasePath = memoryTarget.basePath;
+      } else {
+        const chosen = resolveToolWorkspaceId(rawWsId, context);
+        if (!chosen.ok) {
+          return err(chosen.code, chosen.message);
+        }
+        chosenWsId = chosen.workspaceId;
       }
-      const chosenWsId = chosen.workspaceId;
       if (!relPath) {
         return err("missing_path", "path is required.");
       }
@@ -681,7 +736,7 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
       let effectiveWorkspaceId: string;
       let effectiveBasePath: string | undefined;
       try {
-        const resolved = await resolveAccessibleRef(chosenWsId, rawBasePath, context, "manage", relPath);
+        const resolved = await resolveAccessibleRef(chosenWsId, chosenBasePath, context, "manage", relPath);
         access = resolved;
         ref = resolved.ref;
         effectiveWorkspaceId = resolved.workspaceId;
