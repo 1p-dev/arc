@@ -44,12 +44,14 @@ import { inWriteTransaction } from "../../journal/write-entry.js";
 import { getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { OPEN_WAIT_MAX_AGE_MS, OPEN_WAIT_SCAN } from "../open-wait-check.js";
 import { STALE_WAIT_AGE_MS, STALE_WAIT_MAX_AGE_MS, STALE_WAIT_SCAN_LIMIT } from "../stale-wait-check.js";
-import { createSessionInputQueueStore } from "./store.js";
+import { countWaitingSessionInputsForSession, createSessionInputQueueStore } from "./store.js";
+
+const sessionRows = vi.hoisted(() => new Map<string, Record<string, unknown>>());
 
 const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn((sessionKey: string) => ({
     cfg: { agents: { list: [{ id: "main", default: true }] } },
-    entry: { sessionId: `sid:${sessionKey}` },
+    entry: { sessionId: `sid:${sessionKey}`, ...sessionRows.get(sessionKey) },
     canonicalKey: sessionKey,
     storePath: "missing-sessions.db",
   })),
@@ -114,13 +116,17 @@ function createService(overrides?: {
     overrides?.waitForRun ?? (async () => ({ status: "ok" as const })),
   );
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() };
-  const service = createGatewaySessionInputDeliveryService({
+  let service!: ReturnType<typeof createGatewaySessionInputDeliveryService>;
+  service = createGatewaySessionInputDeliveryService({
     store,
     now: () => now,
     logger,
     subagent: { waitForRun },
     runFromStoredAuthority,
     filterStillOpenWaits: overrides?.filterStillOpenWaits,
+    recheckOpenWaits: async (recheckParams) => {
+      await checkOpenWaitsAtRunEnd(recheckParams, makeOpenWaitDeps(service));
+    },
   });
   services.push(service);
   return { service, store, runFromStoredAuthority, waitForRun, logger };
@@ -164,7 +170,13 @@ function makeOpenWaitDeps(service: ReturnType<typeof createGatewaySessionInputDe
       runJournalDbWrite(() =>
         inWriteTransaction(getJournalDb(), (db) => markOpenWaitsEscalated(db, { sessionKey, entryIds, at })),
       ),
-    pendingWork: async () => [],
+    pendingWork: async (sessionKey, row) => {
+      const queued = countWaitingSessionInputsForSession(getPlayerOneDb(), sessionKey, {
+        runStartedAt: row.startedAt ?? now,
+        now,
+      });
+      return queued > 0 ? ["queued input"] : [];
+    },
     readRow: (key) => (key === LEAD ? {} : undefined),
     deliver: async (params) => {
       await service.deliver(params);
@@ -213,6 +225,8 @@ beforeEach(() => {
   setJournalDbPathForTests(path.join(scratch, "journal.db"));
   now = START;
   services = [];
+  sessionRows.clear();
+  sessionRows.set(WORKER, { spawnedBy: LEAD, label: "worker-one" });
   mocks.loadSessionEntry.mockClear();
   mocks.steerSystemEntryIntoActiveRun.mockReset().mockReturnValue(false);
   mocks.steerIntoActiveRun.mockReset().mockReturnValue(false);
@@ -278,44 +292,35 @@ describe("open-wait and 4h stale-wait pre-delivery superseding guard", () => {
     },
   );
 
-  it("drops a queued run-end open-wait for A when newer stale waiting row B commits, and next check fires only for B (to self, not escalated)", async () => {
-    const { service, runFromStoredAuthority } = createService();
+  it("drops N1 for A when run 2 writes newer stale wait B and ends with N1 still queued, then tells B automatically with no further run end", async () => {
+    const { service, store, runFromStoredAuthority, logger } = createService();
 
+    // Run 1 ends with stale wait A -> N1 is queued in session_input_queue.
     const rowA = await writeJournal(() => now - 60_000, { taskId: "T-race-wait-b", note: "old wait A" });
     const checkDeps = makeOpenWaitDeps(service);
-    await checkOpenWaitsAtRunEnd(
+    const run1 = await checkOpenWaitsAtRunEnd(
       { sessionKey: WORKER, row: { spawnedBy: LEAD, label: "worker-one" }, runStartedAt: now - 2_000 },
       checkDeps,
     );
+    expect(run1.tell.map((wait) => wait.entryId)).toEqual([rowA]);
+    expect(store.countQueued()).toBe(1);
 
-    // Newer unnamed waiting row B commits before A's queued notice is delivered.
-    const rowB = await writeJournal(() => now + 5_000, { taskId: "T-race-wait-b", note: "newer wait B" });
+    // Run 2 runs ahead of N1, writes newer unnamed waiting row B for the same task, and ends while N1 is still queued.
+    now += 5_000;
+    const rowB = await writeJournal(() => now, { taskId: "T-race-wait-b", note: "newer wait B" });
+    const run2 = await checkOpenWaitsAtRunEnd(
+      { sessionKey: WORKER, row: { spawnedBy: LEAD, label: "worker-one" }, runStartedAt: now - 1_000 },
+      checkDeps,
+    );
+    // Run 2's end saw N1 queued as pending work, so it told nothing.
+    expect(run2).toEqual({ tell: [], escalate: [] });
 
+    // No Run 3 follows: draining drops N1, clears A's undelivered mark, and re-checks automatically so B is told to self (not escalated).
     service.start();
     await service.drainNow();
     await service.waitForIdle();
-    // Stale notice for A was dropped.
-    expect(runFromStoredAuthority).not.toHaveBeenCalled();
 
-    // Wait for async unmark of dropped A so B gets its own first self-tell rather than a false manager escalation.
-    await vi.waitFor(() => {
-      expect(
-        readOpenWaitMarks(getJournalDb(), WORKER, [{ entryId: rowA, taskId: "T-race-wait-b", project: "proj-build" }])
-          .size,
-      ).toBe(0);
-    });
-
-    // Next run end checks B and delivers a self-notice citing ONLY B.
-    now += 60_000;
-    const second = await checkOpenWaitsAtRunEnd(
-      { sessionKey: WORKER, row: { spawnedBy: LEAD, label: "worker-one" }, runStartedAt: now - 10_000 },
-      checkDeps,
-    );
-    expect(second.tell.map((wait) => wait.entryId)).toEqual([rowB]);
-    expect(second.escalate).toEqual([]);
-
-    await service.drainNow();
-    await service.waitForIdle();
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("reason=superseded-open-wait"));
     expect(runFromStoredAuthority).toHaveBeenCalledTimes(1);
     expect(runFromStoredAuthority).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -328,6 +333,77 @@ describe("open-wait and 4h stale-wait pre-delivery superseding guard", () => {
       expect.any(Number),
     );
     expect(runFromStoredAuthority.mock.calls[0]?.[0]?.message).not.toContain("old wait A");
+    expect(
+      readOpenWaitMarks(getJournalDb(), WORKER, [
+        { entryId: rowB, taskId: "T-race-wait-b", project: "proj-build" },
+      ]).get(rowB),
+    ).toMatchObject({ escalatedAt: null });
+  });
+
+  it("drops a partial two-wait notice [X, Y] when run 2 closes X while Y stays open, then tells Y only with no further run end", async () => {
+    const { service, runFromStoredAuthority } = createService();
+
+    // Run 1 ends with two stale waits X and Y -> N1 ([X, Y]) is queued.
+    await writeJournal(() => now - 60_000, { taskId: "T-partial-x", note: "wait X" });
+    await writeJournal(() => now - 50_000, { taskId: "T-partial-y", note: "wait Y" });
+    const checkDeps = makeOpenWaitDeps(service);
+    const run1 = await checkOpenWaitsAtRunEnd(
+      { sessionKey: WORKER, row: { spawnedBy: LEAD, label: "worker-one" }, runStartedAt: now - 2_000 },
+      checkDeps,
+    );
+    expect(run1.tell.map((wait) => wait.taskId)).toEqual(["T-partial-y", "T-partial-x"]);
+
+    // Run 2 closes X while Y stays open, and ends while N1 is still queued -> tells nothing.
+    now += 5_000;
+    await writeJournal(() => now, { taskId: "T-partial-x", status: "completed", note: "closed X" });
+    const run2 = await checkOpenWaitsAtRunEnd(
+      { sessionKey: WORKER, row: { spawnedBy: LEAD, label: "worker-one" }, runStartedAt: now - 1_000 },
+      checkDeps,
+    );
+    expect(run2).toEqual({ tell: [], escalate: [] });
+
+    // Draining drops N1 ([X, Y]) and automatically re-tells Y only, with no mention of X.
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(runFromStoredAuthority).toHaveBeenCalledTimes(1);
+    expect(runFromStoredAuthority.mock.calls[0]?.[0]?.sessionKey).toBe(WORKER);
+    expect(runFromStoredAuthority.mock.calls[0]?.[0]?.message).toContain("T-partial-y");
+    expect(runFromStoredAuthority.mock.calls[0]?.[0]?.message).not.toContain("T-partial-x");
+  });
+
+  it("drops a partial manager escalation [X, Y] when X closes while Y stays open, then re-escalates Y only", async () => {
+    const { service, runFromStoredAuthority } = createService();
+
+    const rowX = await writeJournal(() => now - 120_000, { taskId: "T-esc-x", note: "wait X" });
+    const rowY = await writeJournal(() => now - 110_000, { taskId: "T-esc-y", note: "wait Y" });
+    // Pretend both were already told before the worker's previous run began.
+    await runJournalDbWrite(() =>
+      inWriteTransaction(getJournalDb(), (db) =>
+        markOpenWaitsTold(db, { sessionKey: WORKER, entryIds: [rowX, rowY], at: now - 60_000 }),
+      ),
+    );
+    sessionRows.set(WORKER, { spawnedBy: LEAD, label: "worker-one", startedAt: now - 10_000 });
+    const checkDeps = makeOpenWaitDeps(service);
+    const esc = await checkOpenWaitsAtRunEnd(
+      { sessionKey: WORKER, row: { spawnedBy: LEAD, label: "worker-one" }, runStartedAt: now - 10_000 },
+      checkDeps,
+    );
+    expect(esc.escalate.map((wait) => wait.taskId)).toEqual(["T-esc-y", "T-esc-x"]);
+
+    // Close X before the manager's queued escalation dispatches.
+    now += 5_000;
+    await writeJournal(() => now, { taskId: "T-esc-x", status: "completed", note: "closed X" });
+
+    service.start();
+    await service.drainNow();
+    await service.waitForIdle();
+
+    expect(runFromStoredAuthority).toHaveBeenCalledTimes(1);
+    expect(runFromStoredAuthority.mock.calls[0]?.[0]?.sessionKey).toBe(LEAD);
+    expect(runFromStoredAuthority.mock.calls[0]?.[0]?.message).toContain("T-esc-y");
+    expect(runFromStoredAuthority.mock.calls[0]?.[0]?.message).not.toContain("T-esc-x");
   });
 
   it.each([

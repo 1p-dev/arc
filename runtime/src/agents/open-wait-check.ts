@@ -98,6 +98,7 @@ export type OpenWaitNoticeMeta = {
   entryIds: number[];
   staleWait: boolean;
   to: "self" | "manager" | "lead" | "operator" | null;
+  sourceSessionKey: string | null;
 };
 
 /** Extracts journal entry IDs and routing metadata from a queued `open-wait` system input, or null if absent. */
@@ -122,10 +123,13 @@ export function openWaitNoticeMeta(input: DeliverSessionInputParams["input"]): O
   }
   const rawTo = input.data?.to;
   const to = rawTo === "self" || rawTo === "manager" || rawTo === "lead" || rawTo === "operator" ? rawTo : null;
+  const rawSession = input.data?.sessionKey;
+  const sourceSessionKey = typeof rawSession === "string" && rawSession.trim() ? rawSession.trim() : null;
   return {
     entryIds,
     staleWait: input.data?.staleWait === true,
     to,
+    sourceSessionKey,
   };
 }
 
