@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { accountUsableInArc, routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { getApiKeyForModel } from "../model-auth.js";
@@ -38,7 +39,9 @@ const routerCopy = (prefix: string) => ({
   },
 });
 
-function store(arcUse?: Record<string, unknown>): AuthProfileStore {
+function store(
+  overrides?: Partial<Pick<AuthProfileStore, "arcUse" | "unattendedUse" | "othersUse">>,
+): AuthProfileStore {
   return {
     version: 1,
     profiles: {
@@ -47,11 +50,11 @@ function store(arcUse?: Record<string, unknown>): AuthProfileStore {
       "anthropic:via:cliproxy:a2": routerCopy("a2"),
       "openai:key": { type: "api_key", provider: "openai", key: "fixture-openai-key" }, // secret-scan-ok: inert fixture
     },
-    ...(arcUse ? { arcUse } : {}),
+    ...overrides,
   } as unknown as AuthProfileStore;
 }
 
-const a2Off = { "anthropic:via:cliproxy:a2": { allowed: false, by: "operator", at: AT } };
+const a2Off = { arcUse: { "anthropic:via:cliproxy:a2": { allowed: false, by: "operator", at: AT } } };
 
 describe("the router's plain pool while an account behind it is off in Arc", () => {
   it("reaches an account off in Arc, while the connection itself keeps its own switch (its key still reads /v1/models)", () => {
@@ -88,6 +91,8 @@ describe("the router's plain pool across account pools", () => {
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "outbound-transport-router-pool-"));
     closeRoutingStore();
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(path.join(tmpDir, "1p.db"));
     setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
     resetRoutingDbDegradedWarnForTests();
   });
@@ -95,6 +100,8 @@ describe("the router's plain pool across account pools", () => {
   afterEach(() => {
     closeRoutingStore();
     setRoutingDbPathForTests(null);
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
     resetRoutingDbDegradedWarnForTests();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
@@ -356,5 +363,85 @@ describe("the router's plain pool across account pools", () => {
         poolId: UNREADABLE_ACCOUNT_POOL_ID,
       }),
     ).rejects.toThrow();
+  });
+
+  it("refuses cliproxy:default on unattended or outside turns when any router copy has that switch off, while allowing attended operator turns", async () => {
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+
+    // Unattended work off on a2: unattended turns refused (order and explicit), attended operator turn resolves.
+    const unattendedOffStore = store({
+      unattendedUse: { "anthropic:via:cliproxy:a2": { allowed: false, by: "operator", at: AT } },
+    });
+    await expect(
+      getApiKeyForModel({
+        model: cliproxyModel,
+        store: unattendedOffStore,
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        routableFor: "chat",
+        turnContext: { unattended: true },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      getApiKeyForModel({
+        model: cliproxyModel,
+        store: unattendedOffStore,
+        profileId: "cliproxy:default",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        routableFor: "chat",
+        turnContext: { unattended: true },
+      }),
+    ).rejects.toThrow();
+    expect(
+      (
+        await getApiKeyForModel({
+          model: cliproxyModel,
+          store: unattendedOffStore,
+          poolId: DEFAULT_ACCOUNT_POOL_ID,
+          routableFor: "chat",
+          turnContext: { unattended: false, outside: false },
+        })
+      ).profileId,
+    ).toBe("cliproxy:default");
+
+    // Other people's use off on a2: outside turns refused (order and explicit), attended operator turn resolves.
+    const othersOffStore = store({
+      othersUse: { "anthropic:via:cliproxy:a2": { allowed: false, by: "operator", at: AT } },
+    });
+    await expect(
+      getApiKeyForModel({
+        model: cliproxyModel,
+        store: othersOffStore,
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        routableFor: "chat",
+        turnContext: { outside: true },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      getApiKeyForModel({
+        model: cliproxyModel,
+        store: othersOffStore,
+        profileId: "cliproxy:default",
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+        routableFor: "chat",
+        turnContext: { outside: true },
+      }),
+    ).rejects.toThrow();
+    expect(
+      (
+        await getApiKeyForModel({
+          model: cliproxyModel,
+          store: othersOffStore,
+          poolId: DEFAULT_ACCOUNT_POOL_ID,
+          routableFor: "chat",
+          turnContext: { unattended: false, outside: false },
+        })
+      ).profileId,
+    ).toBe("cliproxy:default");
   });
 });

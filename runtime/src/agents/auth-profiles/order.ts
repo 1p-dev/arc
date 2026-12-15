@@ -16,8 +16,8 @@ import {
 import {
   accountUseRefusal,
   isRouterConnectionAccount,
-  routerPoolReachesAccountOffInArc,
   routerPoolReachesAccountOutsideMembers,
+  routerPoolReachesRefusedAccount,
 } from "./account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
@@ -403,15 +403,20 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       if (!cred || normalizeProviderIdForAuth(cred.provider) !== providerAuthKey) {
         return false;
       }
-      // A router connection left in a pool row cannot serve if its router reaches an account outside this pool.
-      if (isRouterConnectionAccount(store, id) && routerPoolReachesAccountOutsideMembers(store, id, poolMemberSet)) {
+      // A router connection left in a pool row cannot serve if its router reaches an account outside this pool or
+      // refused for this turn (Use in Arc, Unattended work, Other people's use).
+      if (
+        isRouterConnectionAccount(store, id) &&
+        (routerPoolReachesAccountOutsideMembers(store, id, poolMemberSet) ||
+          routerPoolReachesRefusedAccount(store, id, params.turnContext))
+      ) {
         return false;
       }
       return true;
     });
     // A router connection is never placed in a pool once its copies exist (`pool-members.ts`), but when every virtual
-    // account behind it belongs to this pool (e.g. a single-pool install where Default holds every router copy) an
-    // unprefixed call cannot cross pools, so admit it here to match `outbound-transport.ts`.
+    // account behind it belongs to this pool and is allowed for this turn (e.g. a single-pool install where Default
+    // holds every router copy), an unprefixed call cannot cross pools or bypass copy switches, so admit it here.
     const inPoolSet = new Set(inPool);
     for (const [id, cred] of Object.entries(store.profiles ?? {})) {
       if (
@@ -423,7 +428,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
         continue;
       }
       if (
-        !routerPoolReachesAccountOffInArc(store, id) &&
+        !routerPoolReachesRefusedAccount(store, id, params.turnContext) &&
         !routerPoolReachesAccountOutsideMembers(store, id, poolMemberSet)
       ) {
         inPool.push(id);

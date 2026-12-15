@@ -160,6 +160,27 @@ export function routerPoolReachesAccountOutsideMembers(
 }
 
 /**
+ * Whether a router connection's plain pool (`cliproxy:default`, unprefixed calls) could reach an account refused for
+ * this turn by any of its use switches ("Use in Arc", "Unattended work", "Other people's use").
+ */
+export function routerPoolReachesRefusedAccount(
+  store: AccountUseStore,
+  connectionProfileId: string,
+  context?: AvailabilityContext,
+): boolean {
+  for (const [id, entry] of Object.entries(store.profiles)) {
+    if (
+      isVirtualAccountCredential(entry) &&
+      entry.via.connectionProfileId === connectionProfileId &&
+      accountUseRefusal(store, id, context) !== undefined
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Whether Arc may use this account at all: what its "Use in Arc" switch says, and yes for an account with no switch (a
  * sign-in held on a computer, which Arc never sends a call with anyway, or one not in the store).
  */
