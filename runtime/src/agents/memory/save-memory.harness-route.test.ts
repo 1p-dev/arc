@@ -37,6 +37,7 @@ const HARNESS = "agy-local";
 const WORKER = "worker-a";
 const JAILED = "front-desk";
 const IMPORTED = "remote-peer";
+const NO_PRINCIPAL = "future-remote";
 
 let env: A2aTestEnvironment;
 
@@ -122,6 +123,7 @@ beforeEach(async () => {
     { id: WORKER },
     { id: JAILED, sandbox: { mode: "all" } },
     { id: IMPORTED, runtime: { type: "a2a" } },
+    { id: NO_PRINCIPAL, runtime: { type: "unknown-future-kind" } },
   ]);
   invalidateAgentLocalResourcePrincipalCache();
   setSystemAgentIds([]);
@@ -426,6 +428,7 @@ describe("save_memory and workspace_write_file for harness agents (T-1214)", () 
       agents: {
         "*": { r: false, w: false, s: false },
         [IMPORTED]: { r: true, w: true, s: true },
+        [NO_PRINCIPAL]: { r: true, w: true, s: true },
       },
     });
     setProjectMemoryAccess({ projectId: project.id, memoryId: "shared-space", linkPolicy: "manage" });
@@ -475,6 +478,22 @@ describe("save_memory and workspace_write_file for harness agents (T-1214)", () 
       expect(JSON.stringify(answer)).not.toContain(container.id);
     }
     expect(importedReal).toEqual(importedFake);
+
+    // 3b. Unrecognised/future execution kind (`principal === "none"`): fails closed identically.
+    const noPrincipalTool = createSaveMemoryTool(undefined, { agentId: NO_PRINCIPAL, projectId: project.id });
+    const noPrincipalList = await noPrincipalTool.execute("n1", {});
+    const noPrincipalReal = await noPrincipalTool.execute("n2", { target_slug: "shared-space" });
+    const noPrincipalFake = await noPrincipalTool.execute("n3", { target_slug: "no-such-space" });
+    const noPrincipalSkill = await noPrincipalTool.execute("n4", { skill: "demo-skill", lesson: "always verify" });
+
+    for (const answer of [noPrincipalList, noPrincipalReal, noPrincipalFake, noPrincipalSkill]) {
+      expect(answer).toMatchObject({
+        status: "error",
+        error: "imported_agent_no_local_resources",
+      });
+      expect(JSON.stringify(answer)).not.toContain(container.id);
+    }
+    expect(noPrincipalReal).toEqual(noPrincipalFake);
 
     // 4. Unreadable agent registry: main and workers fail closed truthfully
     // without calling themselves sandboxed.

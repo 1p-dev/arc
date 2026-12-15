@@ -62,8 +62,11 @@ import {
 import { getSessionProjectId } from "../../projects/store.js";
 import { WorkspaceCallerContext } from "../../workspaces/access.js";
 import { agentProfileForceLoadsSkill } from "../agent-profiles/resolve.js";
-import { isImportedAgentId } from "../policy/imported-agents.js";
-import { readAgentJailStatus, type AgentJailStatus } from "../policy/local-resource-principal.js";
+import {
+  readAgentJailStatus,
+  resolveAgentLocalResourcePrincipal,
+  type AgentJailStatus,
+} from "../policy/local-resource-principal.js";
 import {
   appendSkillNote,
   readSkillNoteSources,
@@ -210,7 +213,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         // cannot write skill notes either; refuse both plainly (before any
         // space lookup, so nothing leaks whether a space exists) rather than
         // handing out an unreachable route.
-        if (agentId && isImportedAgentId(agentId)) {
+        if (agentId && resolveAgentLocalResourcePrincipal(agentId) === "none") {
           return err(
             "imported_agent_no_local_resources",
             `Agent "${agentId}" runs on another instance and cannot write local Memory Spaces or skill notes through workspace_write_file.`,
