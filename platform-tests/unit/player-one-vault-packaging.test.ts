@@ -61,6 +61,7 @@ describe("player-one-vault packaging contract", () => {
     expect(dockerfile).not.toMatch(/readelf -l \/player-one-vault\s*\|/u);
     expect(dockerfile).toContain("sha256sum player-one-vault > /player-one-vault.sha256");
     expect(dockerfile).not.toContain("FROM ghcr.io/1p-dev/1p/vault-bin:");
+    expect(dockerfile).not.toContain("PLAYER_ONE_VAULT_SHA");
     expect(finalStage).toContain(
       "COPY --from=player-one-vault-bin /player-one-vault /usr/local/bin/player-one-vault",
     );

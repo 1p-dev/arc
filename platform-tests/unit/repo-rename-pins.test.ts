@@ -15,5 +15,6 @@ describe("Dockerfile vault-bin reference", () => {
     const dockerfile = read("Dockerfile");
     expect(dockerfile).toContain("FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS player-one-vault-bin");
     expect(dockerfile).not.toContain("FROM ghcr.io/1p-dev/1p/vault-bin:");
+    expect(dockerfile).not.toContain("PLAYER_ONE_VAULT_SHA");
   });
 });
