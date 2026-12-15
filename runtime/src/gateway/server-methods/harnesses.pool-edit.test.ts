@@ -7,10 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { HarnessPoolEditDeps } from "../harness-pool/edits.js";
 import type { HarnessPoolRecord } from "../harness-pool/list.js";
-import {
-  resetMachineQuotaCacheForTests,
-  setCachedMachineQuotaEntry,
-} from "../harness-pool/machine-quota-store.js";
+import { resetMachineQuotaCacheForTests, setCachedMachineQuotaEntry } from "../harness-pool/machine-quota-store.js";
 import type { GatewayClient } from "./types.js";
 
 const NOW = 1_800_000_000_000;
@@ -257,13 +254,15 @@ describe("harnesses.settings.set", () => {
     expect(okReset).toBe(true);
     expect(resetPayload).toMatchObject({ ok: true, harness: "antigravity", quotaHoldPercent: 10 });
 
-    expect((await send("harnesses.settings.set", operatorUi, { harness: "claude", quotaHoldPercent: 5 }))[0]).toBe(false);
-    expect((await send("harnesses.settings.set", operatorUi, { harness: "antigravity", quotaHoldPercent: 99 }))[0]).toBe(
+    expect((await send("harnesses.settings.set", operatorUi, { harness: "claude", quotaHoldPercent: 5 }))[0]).toBe(
       false,
     );
-    expect((await send("harnesses.settings.set", operatorUi, { harness: "antigravity", quotaHoldPercent: -1 }))[0]).toBe(
-      false,
-    );
+    expect(
+      (await send("harnesses.settings.set", operatorUi, { harness: "antigravity", quotaHoldPercent: 99 }))[0],
+    ).toBe(false);
+    expect(
+      (await send("harnesses.settings.set", operatorUi, { harness: "antigravity", quotaHoldPercent: -1 }))[0],
+    ).toBe(false);
   });
 });
 

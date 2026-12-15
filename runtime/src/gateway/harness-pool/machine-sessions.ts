@@ -365,10 +365,7 @@ export function buildHarnessMachinesSummary(params: {
         const minRemaining = Math.min(...quota.groups.map((g) => g.minRemainingPercent));
         if (minRemaining <= 0) {
           quotaState = "exhausted";
-        } else if (
-          quota.groups.some((g) => g.holdingStarts) ||
-          minRemaining <= Math.max(thresholdPercent, 15)
-        ) {
+        } else if (quota.groups.some((g) => g.holdingStarts) || minRemaining <= Math.max(thresholdPercent, 15)) {
           quotaState = "low";
         } else {
           quotaState = "ready";
