@@ -42,10 +42,13 @@ function calledMethods(): { methods: string[]; unreadable: string[] } {
  * refused them by `pretend-fence.ts` / `project-fence.ts`, and Live arc never calls them in a pretend project.
  */
 const INSTANCE_WIDE_ALL_PROJECTS_READS: ReadonlySet<string> = new Set([
-  // All-projects Inbox list: `operator.inboxList` is pinned to one project; `operator.inboxListAll` is instance-wide.
+  // All-projects Inbox list & entry thread: pinned single-project twins are `operator.inboxList` / `inboxThread`.
   "operator.inboxListAll",
+  "operator.inboxThreadAll",
   // All-projects Chats list: `session_index.list` is pinned to one project; `sessions.list` is instance-wide and paged.
   "sessions.list",
+  // All-projects media URL signing for another project's entry (entry's own non-pretend projectId checked server-side).
+  "workspace.files.signUrlAll",
 ]);
 
 describe("the Live arc app's gateway methods", () => {
@@ -61,12 +64,17 @@ describe("the Live arc app's gateway methods", () => {
       "operator.explainRequest",
       "operator.inboxList",
       "operator.inboxListAll",
+      "operator.inboxThread",
+      "operator.inboxThreadAll",
       "operator.markNoticesRead",
+      "operator.replyToRequest",
       "operator.respondToRequest",
       "operator.undoDismiss",
       "session_index.list",
       "session_index.search",
       "sessions.list",
+      "workspace.files.signUrl",
+      "workspace.files.signUrlAll",
     ]);
   });
 
@@ -88,13 +96,17 @@ describe("the Live arc app's gateway methods", () => {
     // The app files no record and writes no journal entry: it reads records and the inbox, and its writes are a
     // message to a chat (held to the project) and inbox actions (held to the project's own asking chats).
     const writes = calledMethods().methods.filter(
-      (method) => !/^(arc\.|journal\.query|session_index\.(?:list|search)|sessions\.list|operator\.inboxList(?:All)?$)/u.test(method),
+      (method) =>
+        !/^(arc\.|journal\.query|session_index\.(?:list|search)|sessions\.list|operator\.inbox(?:List|Thread)(?:All)?$|workspace\.files\.signUrl(?:All)?$)/u.test(
+          method,
+        ),
     );
     expect(writes).toEqual([
       "chat.send",
       "operator.dismissRequest",
       "operator.explainRequest",
       "operator.markNoticesRead",
+      "operator.replyToRequest",
       "operator.respondToRequest",
       "operator.undoDismiss",
     ]);
