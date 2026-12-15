@@ -8,11 +8,17 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { customApiWire } from "../custom-api-wire.js";
-import { isPoolListFenced } from "../routing/pools-store.js";
+import { isRoutingStoreAvailable } from "../routing/pool-fence-seen.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  isHardPoolFenceId,
+  readAccountPool,
+  type AccountPool,
+} from "../routing/pools-store.js";
 import { recordVirtualAccountFailureTrace, sanitizeFailureTraceText } from "./outbound-transport-trace.js";
 import { bindRouterCredentialOfProfile, resolveConnectionBaseUrl } from "./router-credential-binding.js";
 import { resolveRouterKeyState, swapRetiredRouterKey } from "./router-key-rotation.js";
-import { readStreamAuthProfileId } from "./served-model-capture.js";
+import { readStreamAuthProfileId, readStreamPoolId } from "./served-model-capture.js";
 import { getProvider } from "./store.js";
 import {
   getVirtualAccountAdapter,
@@ -125,6 +131,8 @@ export type ResolveOutboundTransportOptions = {
   /** Explicit parent connection base URL override (defaults to providers store / known providers / cfg). */
   baseUrl?: string;
   cfg?: PlayerOneConfig;
+  /** Active account pool id for this turn (defaults to Default Pool when omitted). */
+  poolId?: string;
   fetchFn?: typeof fetch;
   now?: () => number;
   affinityKey?: string;
@@ -456,15 +464,61 @@ function routerPoolOffInArc(store: AuthProfileStore, profileId: string): Outboun
 }
 
 /**
- * An unprefixed call to a router connection (`cliproxy:default`) on an install with account pools:
- * the router would pick among every account behind it across pools, and a router connection is never
- * a pool member (`pool-members.ts`). Pool-less installs keep pre-pool behaviour.
+ * Whether a router connection's plain pool (`cliproxy:default`, unprefixed calls) could reach an account outside
+ * the turn's active pool (including an unplaced copy), or the active pool cannot be read (fail closed).
+ *
+ * Returns false when `connectionProfileId` is not a router connection, when the install has no account pools at all
+ * (readable `routing.db` with no Default Pool row and no named `poolId`), or when every virtual account behind
+ * `connectionProfileId` belongs to the turn's active pool (e.g., a single-pool install where Default holds every
+ * router copy).
+ */
+export function routerPoolReachesAccountOutsidePool(
+  store: AuthProfileStore,
+  connectionProfileId: string,
+  poolId?: string,
+): boolean {
+  if (!isRouterConnectionAccount(store, connectionProfileId)) {
+    return false;
+  }
+  const requestedPoolId = poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
+  const isNamedOrUnreadable = isHardPoolFenceId(requestedPoolId);
+  if (!isRoutingStoreAvailable()) {
+    return true;
+  }
+  let pool: AccountPool | undefined;
+  try {
+    pool = readAccountPool(requestedPoolId);
+  } catch {
+    return true;
+  }
+  if (!pool) {
+    return isNamedOrUnreadable;
+  }
+  const members = new Set(pool.accountOrder);
+  for (const [id, entry] of Object.entries(store.profiles)) {
+    if (
+      isVirtualAccountCredential(entry) &&
+      entry.via.connectionProfileId === connectionProfileId &&
+      !members.has(id)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * An unprefixed call to a router connection (`cliproxy:default`) when the router holds an account outside
+ * the turn's active pool (or when the active pool cannot be read): the router would pick among every account
+ * behind it, crossing pool boundaries or reaching an unplaced copy. Single-pool installs whose Default Pool
+ * holds every one of the router's accounts, and pool-less installs, stay allowed.
  */
 function routerPoolRefusedWithPools(
   store: AuthProfileStore,
   profileId: string,
+  poolId?: string,
 ): OutboundTransportResolution | undefined {
-  if (!isPoolListFenced(undefined) || !isRouterConnectionAccount(store, profileId)) {
+  if (!routerPoolReachesAccountOutsidePool(store, profileId, poolId)) {
     return undefined;
   }
   const adapter = store.profiles[profileId]?.provider ?? profileId.split(":")[0] ?? profileId;
@@ -496,7 +550,7 @@ export function resolveOutboundTransport(
     return (
       missing ??
       routerPoolOffInArc(store, trimmedProfileId) ??
-      routerPoolRefusedWithPools(store, trimmedProfileId) ?? { ok: true, mode: "direct" }
+      routerPoolRefusedWithPools(store, trimmedProfileId, options?.poolId) ?? { ok: true, mode: "direct" }
     );
   }
   const via = profile.via;
@@ -772,6 +826,7 @@ export type StreamOutboundTransportContext = {
   store?: AuthProfileStore;
   agentDir?: string;
   profileId?: string;
+  poolId?: string;
   kind?: RoutableKind;
   cfg?: PlayerOneConfig;
   baseUrl?: string;
@@ -841,6 +896,7 @@ export function prepareOutboundStreamCall<
     clientToken: options?.apiKey, // secret-scan-ok: runtime credential passed through
     baseUrl: ctx.baseUrl,
     cfg: ctx.cfg,
+    poolId: ctx.poolId ?? readStreamPoolId(options),
     now: ctx.now,
     onTrace: ctx.onTrace,
     onFailureTrace: ctx.onFailureTrace,

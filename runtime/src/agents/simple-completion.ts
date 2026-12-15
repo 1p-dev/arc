@@ -39,7 +39,7 @@ import {
 import { completeSimple } from "./pi-api-registry.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
-import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
+import { withStreamAuthProfileId, withStreamPoolId } from "./providers/served-model-capture.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
 export type SimpleCompletionParams = {
@@ -203,15 +203,18 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
           },
         ],
       },
-      withStreamAuthProfileId(
-        {
-          apiKey,
-          maxTokens,
-          ...(temperature !== undefined ? { temperature } : {}),
-          ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
-          signal: controller.signal,
-        },
-        resolvedAuth.profileId,
+      withStreamPoolId(
+        withStreamAuthProfileId(
+          {
+            apiKey,
+            maxTokens,
+            ...(temperature !== undefined ? { temperature } : {}),
+            ...(simpleReasoning(thinking) ? { reasoning: simpleReasoning(thinking) } : {}),
+            signal: controller.signal,
+          },
+          resolvedAuth.profileId,
+        ),
+        params.poolId,
       ),
     );
   } catch (err) {

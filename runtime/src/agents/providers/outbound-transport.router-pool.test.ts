@@ -1,7 +1,19 @@
-import { describe, expect, it } from "vitest";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountUsableInArc, routerPoolReachesAccountOffInArc } from "../auth-profiles/account-use-refusal.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
-import { resolveOutboundTransport } from "./outbound-transport.js";
+import { resetRoutingDbDegradedWarnForTests } from "../routing/pool-fence-seen.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+  UNREADABLE_ACCOUNT_POOL_ID,
+  writeAccountPool,
+} from "../routing/pools-store.js";
+import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
+import { OutboundTransportError, prepareOutboundStreamCall, resolveOutboundTransport } from "./outbound-transport.js";
+import { withStreamAuthProfileId, withStreamPoolId } from "./served-model-capture.js";
 
 // The router connection's plain pool (Use in Arc 03 row 7): an unprefixed call to `cliproxy:default` lets the router
 // choose among every account it holds. While one of them is off in Arc, the connection is off in Arc too and an
@@ -66,6 +78,190 @@ describe("the router's plain pool while an account behind it is off in Arc", () 
     expect(resolveOutboundTransport(store(), "cliproxy:default", "cliproxy/claude-opus-5-5", "chat")).toEqual({
       ok: true,
       mode: "direct",
+    });
+  });
+});
+
+describe("the router's plain pool across account pools", () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "outbound-transport-router-pool-"));
+    closeRoutingStore();
+    setRoutingDbPathForTests(path.join(tmpDir, "routing.db"));
+    resetRoutingDbDegradedWarnForTests();
+  });
+
+  afterEach(() => {
+    closeRoutingStore();
+    setRoutingDbPathForTests(null);
+    resetRoutingDbDegradedWarnForTests();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const cliproxyModel = {
+    id: "claude-opus-5-5",
+    provider: "cliproxy",
+    api: "openai-completions",
+    baseUrl: "http://127.0.0.1:8317/v1",
+  } as never;
+
+  it("allows a bare router-connection call on a single-pool install when Default holds every router account", () => {
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+
+    const s = store();
+    expect(resolveOutboundTransport(s, "cliproxy:default", "cliproxy/claude-opus-5-5", "chat")).toEqual({
+      ok: true,
+      mode: "direct",
+    });
+    expect(
+      resolveOutboundTransport(s, "cliproxy:default", "cliproxy/claude-opus-5-5", "chat", {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+      }),
+    ).toEqual({
+      ok: true,
+      mode: "direct",
+    });
+    expect(
+      prepareOutboundStreamCall(cliproxyModel, { apiKey: ROUTER_KEY }, { store: s, profileId: "cliproxy:default" }),
+    ).toEqual({ handled: false });
+  });
+
+  it("refuses a bare router-connection call when the router holds an account in another pool, while respecting the turn's poolId", () => {
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a1"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+
+    const s = store();
+    expect(resolveOutboundTransport(s, "cliproxy:default", "cliproxy/claude-opus-5-5", "chat")).toMatchObject({
+      ok: false,
+      reason: "router_connection_with_pools",
+      profileId: "cliproxy:default",
+    });
+    expect(
+      resolveOutboundTransport(s, "cliproxy:default", "cliproxy/claude-opus-5-5", "chat", {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+      }),
+    ).toMatchObject({
+      ok: false,
+      reason: "router_connection_with_pools",
+    });
+
+    // When Default holds all router copies and G1 holds only a direct key: allowed from Default, refused from G1.
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["openai:key"],
+      strategy: { kind: "inherit" },
+    });
+
+    expect(
+      resolveOutboundTransport(s, "cliproxy:default", "cliproxy/claude-opus-5-5", "chat", {
+        poolId: DEFAULT_ACCOUNT_POOL_ID,
+      }),
+    ).toEqual({ ok: true, mode: "direct" });
+    expect(
+      resolveOutboundTransport(s, "cliproxy:default", "cliproxy/claude-opus-5-5", "chat", {
+        poolId: "g1",
+      }),
+    ).toMatchObject({
+      ok: false,
+      reason: "router_connection_with_pools",
+    });
+    expect(() =>
+      prepareOutboundStreamCall(
+        cliproxyModel,
+        { apiKey: ROUTER_KEY },
+        { store: s, profileId: "cliproxy:default", poolId: "g1" },
+      ),
+    ).toThrow(OutboundTransportError);
+    expect(() =>
+      prepareOutboundStreamCall(
+        cliproxyModel,
+        withStreamPoolId(withStreamAuthProfileId({ apiKey: ROUTER_KEY }, "cliproxy:default"), "g1"),
+        { store: s },
+      ),
+    ).toThrow(OutboundTransportError);
+  });
+
+  it("refuses a bare router-connection call when the router holds an unplaced copy", () => {
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a1"],
+      strategy: { kind: "inherit" },
+    });
+
+    // a2 is on cliproxy:default but placed in no pool.
+    expect(resolveOutboundTransport(store(), "cliproxy:default", "cliproxy/claude-opus-5-5", "chat")).toMatchObject({
+      ok: false,
+      reason: "router_connection_with_pools",
+      profileId: "cliproxy:default",
+    });
+  });
+
+  it("fails closed when the active pool cannot be read", () => {
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+
+    const s = store();
+    // Explicit __unreadable__ or missing named pool fails closed.
+    expect(
+      resolveOutboundTransport(s, "cliproxy:default", "cliproxy/claude-opus-5-5", "chat", {
+        poolId: UNREADABLE_ACCOUNT_POOL_ID,
+      }),
+    ).toMatchObject({
+      ok: false,
+      reason: "router_connection_with_pools",
+    });
+    expect(
+      resolveOutboundTransport(s, "cliproxy:default", "cliproxy/claude-opus-5-5", "chat", {
+        poolId: "missing-pool",
+      }),
+    ).toMatchObject({
+      ok: false,
+      reason: "router_connection_with_pools",
+    });
+
+    // Unopenable routing.db fails closed even when poolId is omitted.
+    closeRoutingStore();
+    const blockingFile = path.join(tmpDir, "not-a-dir");
+    fs.writeFileSync(blockingFile, "x", "utf8");
+    setRoutingDbPathForTests(path.join(blockingFile, "routing.db"));
+    expect(resolveOutboundTransport(s, "cliproxy:default", "cliproxy/claude-opus-5-5", "chat")).toMatchObject({
+      ok: false,
+      reason: "router_connection_with_pools",
     });
   });
 });

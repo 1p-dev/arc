@@ -113,7 +113,7 @@ import { isPlayerOneManagedCompactionMode } from "../pi-settings.js";
 import { installToolResultErrorAlignment } from "../pi-tool-result-error.js";
 import { createPlayerOneCodingTools } from "../pi-tools.js";
 import { selectDuePreCompactionPinsForCompletedNotice } from "../pins/pre-compaction-pins-format.js";
-import { withStreamAuthProfileId } from "../providers/served-model-capture.js";
+import { withStreamAuthProfileId, withStreamPoolId } from "../providers/served-model-capture.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { resolveSandboxContext } from "../sandbox.js";
 import { repairSessionFileIfNeeded } from "../session-file-repair.js";
@@ -1491,7 +1491,11 @@ export async function compactEmbeddedPiSessionDirect(
       if (compactionAuthProfileId) {
         const innerCompactionStreamFn = session.agent.streamFunction;
         session.agent.streamFunction = (streamModel, context, options) =>
-          innerCompactionStreamFn(streamModel, context, withStreamAuthProfileId(options, compactionAuthProfileId));
+          innerCompactionStreamFn(
+            streamModel,
+            context,
+            withStreamPoolId(withStreamAuthProfileId(options, compactionAuthProfileId), params.poolId),
+          );
       }
       // The isolated compactor is a separate provider call, so it must carry
       // the same out-of-band test identity as the ordinary embedded run.

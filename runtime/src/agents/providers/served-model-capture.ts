@@ -50,6 +50,7 @@ const DEFAULT_PEEK_SETTLE_TIMEOUT_MS = 250;
  * the adapter runs.
  */
 export const ARC_STREAM_AUTH_PROFILE_ID = Symbol.for("player-one.streamAuthProfileId");
+export const ARC_STREAM_POOL_ID = Symbol.for("player-one.streamPoolId");
 
 export function withStreamAuthProfileId<T extends object | undefined>(
   options: T,
@@ -62,6 +63,14 @@ export function withStreamAuthProfileId<T extends object | undefined>(
   return { ...options, [ARC_STREAM_AUTH_PROFILE_ID]: trimmed } as T;
 }
 
+export function withStreamPoolId<T extends object | undefined>(options: T, poolId: string | undefined | null): T {
+  const trimmed = poolId?.trim();
+  if (!trimmed) {
+    return options;
+  }
+  return { ...options, [ARC_STREAM_POOL_ID]: trimmed } as T;
+}
+
 export function readStreamAuthProfileId(options: unknown): string | undefined {
   if (!options || typeof options !== "object") {
     return undefined;
@@ -70,12 +79,25 @@ export function readStreamAuthProfileId(options: unknown): string | undefined {
   return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : undefined;
 }
 
+export function readStreamPoolId(options: unknown): string | undefined {
+  if (!options || typeof options !== "object") {
+    return undefined;
+  }
+  const raw = (options as Record<symbol, unknown>)[ARC_STREAM_POOL_ID];
+  return typeof raw === "string" && raw.trim().length > 0 ? raw.trim() : undefined;
+}
+
 export function stripStreamAuthProfileId<T>(options: T): T {
-  if (!options || typeof options !== "object" || !(ARC_STREAM_AUTH_PROFILE_ID in options)) {
+  if (
+    !options ||
+    typeof options !== "object" ||
+    (!(ARC_STREAM_AUTH_PROFILE_ID in options) && !(ARC_STREAM_POOL_ID in options))
+  ) {
     return options;
   }
   const copy = { ...(options as Record<PropertyKey, unknown>) };
   delete copy[ARC_STREAM_AUTH_PROFILE_ID];
+  delete copy[ARC_STREAM_POOL_ID];
   return copy as T;
 }
 
