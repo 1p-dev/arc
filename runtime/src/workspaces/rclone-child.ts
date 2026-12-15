@@ -434,6 +434,8 @@ export type RunRcloneChildInput = {
   ceilingBytes: number;
   goMemLimitBytes: number;
   env?: NodeJS.ProcessEnv;
+  /** Additional environment variables merged onto `env` without mutating process.env. */
+  extraEnv?: Readonly<Record<string, string>>;
   cwd?: string;
   binary?: string;
   /** Injected in tests; defaults to node:child_process.spawn. */
@@ -454,7 +456,7 @@ const STDOUT_CAP_BYTES = 8 * 1024 * 1024;
  * which is what makes the two paths indistinguishable to the UI.
  */
 export async function runRcloneChild(input: RunRcloneChildInput): Promise<RcloneChildOutcome> {
-  const env = { ...(input.env ?? process.env) };
+  const env: NodeJS.ProcessEnv = { ...(input.env ?? process.env), ...input.extraEnv };
   const paths = resolveRcloneChildPaths(env);
   env.GOMEMLIMIT = `${Math.max(1, Math.floor(input.goMemLimitBytes / MIB))}MiB`;
   // bisync derives its workdir from $HOME/.cache when --workdir is not given,

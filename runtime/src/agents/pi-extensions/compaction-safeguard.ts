@@ -1268,6 +1268,8 @@ async function resolveConnectionAuth(
   cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
   agentDir: string | undefined,
   runId: string | undefined,
+  poolId: string | undefined,
+  allowedProfileIds: readonly string[] | undefined,
 ): Promise<Awaited<ReturnType<typeof resolveApiKeyForProvider>> | undefined> {
   try {
     // The account is chosen for the turn this compaction is part of, unattended or from outside (T-1206).
@@ -1277,6 +1279,8 @@ async function resolveConnectionAuth(
       cfg,
       agentDir,
       routableFor: "chat",
+      ...(poolId ? { poolId } : {}),
+      ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
       ...(turnContext ? { turnContext } : {}),
     });
   } catch {
@@ -1428,7 +1432,14 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       authSource === "models_json_command" ||
       isProviderKeyFromEnvironment(registryKey)
     ) {
-      const connection = await resolveConnectionAuth(model.provider, runtime?.cfg, runtime?.agentDir, runtime?.runId);
+      const connection = await resolveConnectionAuth(
+        model.provider,
+        runtime?.cfg,
+        runtime?.agentDir,
+        runtime?.runId,
+        runtime?.poolId,
+        runtime?.allowedProfileIds,
+      );
       if (!connection) {
         log.warn("Compaction safeguard: the compaction model's provider is not connected; cancelling compaction.");
         recordCompactionRefusal({
@@ -1555,8 +1566,16 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         agentDir: runtime?.agentDir,
         workspaceDir: runtime?.workspaceDir,
         preferredProfileId: runtime?.authProfileId,
+        ...(runtime?.poolId ? { poolId: runtime.poolId } : {}),
+        ...(runtime?.allowedProfileIds !== undefined ? { allowedProfiles: runtime.allowedProfileIds } : {}),
         chooseMove: (available: readonly string[], store: AuthProfileStore) =>
-          placeMovingSession({ cfg: runtime?.cfg, store, provider: model.provider, among: available }),
+          placeMovingSession({
+            cfg: runtime?.cfg,
+            store,
+            provider: model.provider,
+            among: available,
+            ...(runtime?.poolId ? { poolId: runtime.poolId } : {}),
+          }),
         // The turn's key carries its account when that account is a router's, so a store with no account for the
         // provider sends it through the router or refuses it, never untagged to the provider's own host (T-1206).
         fallback: {

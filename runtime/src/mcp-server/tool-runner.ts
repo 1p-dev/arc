@@ -10,6 +10,7 @@ import type { McpSessionActor } from "./session-actor.js";
 import {
   type McpConnection,
   type McpSessionToolDefinition,
+  type McpToolContentBlock,
   type McpToolContext,
   type McpToolDefinition,
   McpToolError,
@@ -30,7 +31,7 @@ export type McpGatewayDispatch = (
 
 /** What a tool call answers with, in the MCP `CallToolResult` shape. */
 export type McpCallToolResult = {
-  content: Array<{ type: "text"; text: string }>;
+  content: McpToolContentBlock[];
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
 };
@@ -175,8 +176,10 @@ async function answerToolCall(
 ): Promise<McpCallToolResult> {
   try {
     const result = await run();
+    const content: McpToolContentBlock[] =
+      result.content && result.content.length > 0 ? result.content : [{ type: "text", text: result.text }];
     return {
-      content: [{ type: "text", text: result.text }],
+      content,
       ...(result.structured ? { structuredContent: stripStructuredSymbolKeys(result.structured) } : {}),
     };
   } catch (error) {

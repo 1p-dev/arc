@@ -33,6 +33,7 @@ import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isAcpSessionKey } from "../sessions/session-key-utils.js";
 import { deriveChatKind } from "../sessions/session-kind.js";
 import { hasDynamicSurface } from "../sessions/surface-presence.js";
+import { resolvePrimaryOwnerOperatorId } from "../sidebar/operator-participation.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient } from "../utils/message-channel.js";
 import { resolvePublicOrigin } from "./public-url.js";
 import {
@@ -121,10 +122,16 @@ export function phoneTakesNormalAlerts(
   }
 }
 
-/** How many of the person's own chats hold an unread reply, as the sidebar counts them. */
-function unreadChatCount(): number | undefined {
+/** How many of the person's own chats hold an unread reply, matching the sidebar's "My chats" unread scope. */
+export function unreadChatCount(): number | undefined {
   try {
-    return sessionIndexCount({ unread: true, isArchived: false, kinds: ["chat"] });
+    return sessionIndexCount({
+      unread: true,
+      isArchived: false,
+      kinds: ["chat"],
+      participatedByOperatorId: resolvePrimaryOwnerOperatorId(),
+      excludeWorkerSessions: true,
+    });
   } catch {
     return undefined;
   }

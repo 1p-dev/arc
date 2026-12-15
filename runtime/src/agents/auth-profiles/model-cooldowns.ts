@@ -160,8 +160,13 @@ export function applyModelCooldownUpdate(
     ...(traceId ? { traceId } : {}),
     ...(upstreamError ? { upstreamError } : {}),
   };
+  const nextLastFailureAt =
+    typeof existing?.lastFailureAt === "number" && Number.isFinite(existing.lastFailureAt)
+      ? Math.max(existing.lastFailureAt, params.now)
+      : params.now;
   return {
     ...existing,
+    lastFailureAt: nextLastFailureAt,
     modelCooldowns: pruneModelCooldowns(pruned, params.now),
   };
 }

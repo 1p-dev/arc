@@ -7,6 +7,8 @@ import JSON5 from "json5";
 import { ensureOwnerDisplaySecret } from "../agents/owner-display.js";
 import { applyProvidersOverlay } from "../agents/providers/overlay.js";
 import { findIntroducedSandboxProblems } from "../agents/sandbox/config-problems.js";
+import { isKnownCoreToolId } from "../agents/tool-catalog.js";
+import { expandToolGroups, normalizeToolList } from "../agents/tool-policy-shared.js";
 import { isSamePath } from "../canon/paths.js";
 import { loadDotEnv } from "../infra/dotenv.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
@@ -1080,6 +1082,66 @@ function warnIfConfigFromFuture(cfg: PlayerOneConfig, logger: Pick<typeof consol
   }
 }
 
+const warnedPluginOnlyAllowlists = new Set<string>();
+
+export function resetPluginOnlyAllowlistWarningsForTests(): void {
+  warnedPluginOnlyAllowlists.clear();
+}
+
+function isNonCoreOnlyAllowlist(allow: readonly string[] | undefined): string[] | null {
+  if (!Array.isArray(allow) || allow.length === 0) {
+    return null;
+  }
+  const normalized = normalizeToolList(allow);
+  if (normalized.length === 0) {
+    return null;
+  }
+  for (const entry of normalized) {
+    if (entry === "*") {
+      return null;
+    }
+    if (expandToolGroups([entry]).some((tool) => isKnownCoreToolId(tool))) {
+      return null;
+    }
+  }
+  return normalized;
+}
+
+function warnOnceOnPluginOnlyToolAllowlists(cfg: PlayerOneConfig, logger: Pick<typeof console, "warn">): void {
+  const check = (scope: string, allow: readonly string[] | undefined) => {
+    const entries = isNonCoreOnlyAllowlist(allow);
+    if (!entries) {
+      return;
+    }
+    const key = `${scope}:${entries.join(",")}`;
+    if (warnedPluginOnlyAllowlists.has(key)) {
+      return;
+    }
+    warnedPluginOnlyAllowlists.add(key);
+    logger.warn(
+      `Config "${scope}" names no core tools (${entries.join(", ")}). Allowlists without core tools are now enforced strictly instead of falling open to all core tools; use "alsoAllow" (or include the core tools you need) to keep core tools alongside plugin tools.`,
+    );
+  };
+
+  check("tools.allow", cfg.tools?.allow);
+  if (cfg.tools?.byProvider) {
+    for (const [provider, policy] of Object.entries(cfg.tools.byProvider)) {
+      check(`tools.byProvider.${provider}.allow`, policy?.allow);
+    }
+  }
+  for (const agent of cfg.agents?.list ?? []) {
+    if (!agent?.id) {
+      continue;
+    }
+    check(`agents.${agent.id}.tools.allow`, agent.tools?.allow);
+    if (agent.tools?.byProvider) {
+      for (const [provider, policy] of Object.entries(agent.tools.byProvider)) {
+        check(`agents.${agent.id}.tools.byProvider.${provider}.allow`, policy?.allow);
+      }
+    }
+  }
+}
+
 function resolveConfigPathForDeps(deps: Required<ConfigIoDeps>): string {
   if (deps.configPath) {
     return deps.configPath;
@@ -1469,6 +1531,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         env: deps.env,
         logger: deps.logger,
       });
+      warnOnceOnPluginOnlyToolAllowlists(composedConfig, deps.logger);
       const cfg = applyTalkConfigNormalization(
         applyModelDefaults(
           applyCompactionDefaults(

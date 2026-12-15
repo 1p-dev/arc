@@ -103,6 +103,7 @@ export function applyMachineUpdate(
     setup,
     ...(input.room ? { room: mergeRoom(current.room, input.room, stamp) } : current.room ? { room: current.room } : {}),
     notes: input.notes ?? current.notes,
+    ...(current.seatLimit !== undefined ? { seatLimit: current.seatLimit } : {}),
     provenance: {
       createdBy: current.provenance?.createdBy ?? stamp.by,
       createdAt: current.provenance?.createdAt ?? stamp.at,
@@ -116,6 +117,36 @@ export function applyMachineUpdate(
   return current.kind === "sidekick"
     ? { ...common, kind: "sidekick", nodeId: input.nodeId ?? current.nodeId }
     : { ...common, kind: "ssh", address: { ...current.address, ...input.address } };
+}
+
+/** Apply an optional seat ceiling change (`null` clears back to unset / None). */
+export function applyMachineSeatLimit(
+  current: MachineRecord,
+  limit: number | null,
+  stamp: Stamp,
+): MachineRecord | MachineRefusal {
+  if (current.kind === "damaged") {
+    return { error: `${current.name}: ${current.damage}` };
+  }
+  const common = {
+    name: current.name,
+    setup: current.setup,
+    ...(current.room ? { room: current.room } : {}),
+    notes: current.notes,
+    ...(limit !== null ? { seatLimit: limit } : {}),
+    provenance: {
+      createdBy: current.provenance?.createdBy ?? stamp.by,
+      createdAt: current.provenance?.createdAt ?? stamp.at,
+      updatedBy: stamp.by,
+      updatedAt: stamp.at,
+    },
+  };
+  if (current.kind === "local") {
+    return { ...common, kind: "local" };
+  }
+  return current.kind === "sidekick"
+    ? { ...common, kind: "sidekick", nodeId: current.nodeId }
+    : { ...common, kind: "ssh", address: current.address };
 }
 
 /** Which parts of the record an update changed, by name: what the log says, never the values. */

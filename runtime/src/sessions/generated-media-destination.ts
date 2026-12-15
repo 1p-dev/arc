@@ -22,11 +22,11 @@ export { INBOUND_MEDIA_RELATIVE_DIR };
  * They used to disagree by construction: the tool wrote into the media store and
  * the hook moved the file out from under the caller when the assistant message
  * carrying its next tool call was written, so the path the tool returned was
- * dead by the time anything used it. The move is not the bug -- the design
- * record (`engram/concepts/problems/assistant-media-rendering.md`) requires the
- * file to be under the workspace before the assistant message is persisted, or
- * the manifest names a file the UI cannot rebuild a URL for. Writing it there to
- * begin with satisfies that and leaves nothing to move.
+ * dead by the time anything used it. The move is not the bug -- assistant
+ * media rendering requires the file to be under the workspace before the
+ * assistant message is persisted, or the manifest names a file the UI cannot
+ * rebuild a URL for. Writing it there to begin with satisfies that and leaves
+ * nothing to move.
  *
  * `null` means no workspace id resolves, which is the hook's own bail: nothing
  * is moved, no manifest is stamped, and the file stays where the media store put

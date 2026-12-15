@@ -20,6 +20,7 @@ import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js"
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { resolveEffectiveHarnessPool } from "./harness-pool/effective-pool.js";
 import { proxyRequestTurnUseContext } from "./harness-pool/key-turn-context.js";
 import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { openHarnessPool, type HarnessPool } from "./harness-pool/pool.js";
@@ -685,15 +686,40 @@ function callerStalled(error: unknown, signal: AbortSignal, res: ServerResponse)
   return error instanceof StreamStalledError || (signal.aborted && !res.destroyed && res.writableNeedDrain === true);
 }
 
+function resolveCallerPoolId(
+  caller: ReturnType<typeof resolveHarnessCaller>,
+  cfg: PlayerOneConfig | undefined,
+): string | undefined {
+  if (!caller?.harness) {
+    return undefined;
+  }
+  const effective = resolveEffectiveHarnessPool({
+    harness: caller.harness,
+    scope: {
+      ...(caller.sessionPoolId ? { sessionPoolId: caller.sessionPoolId } : {}),
+      ...(caller.sessionPoolAssignedBy ? { sessionPoolAssignedBy: caller.sessionPoolAssignedBy } : {}),
+      ...(caller.projectId ? { projectId: caller.projectId } : {}),
+      ...(caller.agentId ? { agentId: caller.agentId } : {}),
+    },
+    ...(cfg ? { cfg } : {}),
+  });
+  if (effective.unreadable) {
+    return effective.poolId ?? "__unreadable__";
+  }
+  return effective.source === "legacy" ? undefined : effective.poolId;
+}
+
 export async function handleProtocolProxyModelsRequest(
   res: ServerResponse,
   opts: Pick<RawOpenAiOptions, "cfg"> & { apiKey?: { id?: string } },
 ): Promise<void> {
   // A harness session's key is listed the providers kept to harnesses (GitHub Copilot) too; any other key is not.
   const caller = resolveHarnessCaller(opts.apiKey?.id);
+  const callerPoolId = resolveCallerPoolId(caller, opts.cfg);
   const models = await listProtocolProxyModels(opts.cfg, {
     harness: caller?.harness !== undefined,
     turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+    ...(callerPoolId ? { poolId: callerPoolId } : {}),
   });
   sendJson(res, 200, {
     object: "list",
@@ -726,6 +752,7 @@ export async function handleProtocolProxyChatRequest(
     // A harness's key names its model as on the Responses route: a bare id is read in its harness's pool, and one the
     // endpoint does not serve is served as its session's model (`harness-pool/request-model.ts`).
     const caller = resolveHarnessCaller(opts.apiKey?.id);
+    const callerPoolId = resolveCallerPoolId(caller, opts.cfg);
     if (isObject(body) && typeof body.model === "string") {
       body.model = qualifyHarnessModel(body.model, caller, opts.cfg);
     }
@@ -738,6 +765,7 @@ export async function handleProtocolProxyChatRequest(
         await resolveRequestModel(request, opts.cfg, undefined, {
           harness: caller?.harness !== undefined,
           turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+          ...(callerPoolId ? { poolId: callerPoolId } : {}),
         }),
     });
     // A harness's key is served from its harness's own list of accounts, holding its session/conversation pin, and falls
@@ -756,6 +784,7 @@ export async function handleProtocolProxyChatRequest(
         await resolveRequestModel({ model: ref }, opts.cfg, undefined, {
           harness: caller?.harness !== undefined,
           turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+          ...(callerPoolId ? { poolId: callerPoolId } : {}),
         }),
     });
     assertRequestOpen(abort.signal);
@@ -1043,6 +1072,7 @@ export async function handleProtocolProxyResponsesRequest(
     const keeps = pool?.caller
       ? pool.walkOptions.preferredProfile
       : pinnedProfileFor(pinKey(requested?.provider, session));
+    const callerPoolId = pool?.walkOptions.poolId ?? resolveCallerPoolId(caller, opts.cfg);
     // A harness's key naming a model the endpoint does not serve is served the model its session was started on
     // (`harness-pool/request-model.ts`); any other key's 404 stands.
     resolved = await resolveHarnessRequestModel({
@@ -1054,6 +1084,7 @@ export async function handleProtocolProxyResponsesRequest(
         await resolveRequestModel(request, opts.cfg, keeps, {
           harness: caller?.harness !== undefined,
           turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+          ...(callerPoolId ? { poolId: callerPoolId } : {}),
         }),
     });
     assertRequestOpen(abort.signal);
@@ -1110,6 +1141,7 @@ export async function handleProtocolProxyResponsesRequest(
         await resolveRequestModel({ model: ref }, opts.cfg, undefined, {
           harness: caller?.harness !== undefined,
           turnContext: proxyRequestTurnUseContext(opts.apiKey?.id, caller),
+          ...(callerPoolId ? { poolId: callerPoolId } : {}),
         }),
     });
     const parsed = parseResponsesRequest(body, resolved);

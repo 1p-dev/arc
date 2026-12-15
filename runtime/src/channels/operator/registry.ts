@@ -76,6 +76,7 @@ import {
 } from "../../notifications/index.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../player-one-db/orchestration-store.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { deriveSessionChatType } from "../../sessions/session-key-utils.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -539,7 +540,11 @@ export type OperatorSourceCallback = (
  * the operator's own connection (`gateway/server-methods/operator-answer-origin.ts`), so the turn it starts carries
  * the operator's origin. Never stored: the delivery the callback makes carries it.
  */
-export type OperatorAnswerMeta = { answeredInline: boolean; answeredAsOperator?: true };
+export type OperatorAnswerMeta = {
+  answeredInline: boolean;
+  answeredAsOperator?: true;
+  answerOrigin?: MessageOrigin;
+};
 
 // ---------------------------------------------------------------------------
 // Injected state, held per PROCESS rather than per module
@@ -2652,6 +2657,11 @@ export type RespondParams = {
    * (`operatorAnswerOrigin`). Every other caller leaves it off, and its answer carries no origin of its own.
    */
   answeredAsOperator?: true;
+  /**
+   * Explicit non-operator origin for answers that did not come over the operator's own connection
+   * (`operatorAnswerOrigin`). Never widens to `"operator"` without `answeredAsOperator: true`.
+   */
+  answerOrigin?: MessageOrigin;
 };
 
 export type RespondResult = {
@@ -2845,6 +2855,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
       const result = await cb(updated.source, updated, {
         answeredInline,
         ...(params.answeredAsOperator === true ? { answeredAsOperator: true as const } : {}),
+        ...(params.answerOrigin ? { answerOrigin: params.answerOrigin } : {}),
       });
       sourceHandled = result.handled;
     } catch (err) {
@@ -2863,6 +2874,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
     const delivered = await returnOperatorAnswerToChat(updated.source, updated, {
       answeredInline,
       ...(params.answeredAsOperator === true ? { answeredAsOperator: true as const } : {}),
+      ...(params.answerOrigin ? { answerOrigin: params.answerOrigin } : {}),
     });
     sourceHandled = sourceHandled || delivered.handled;
   }

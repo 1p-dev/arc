@@ -99,10 +99,10 @@ describe("routingPlaceOf", () => {
       label: "Codex coding harness accounts",
       href: "/admin/harnesses/codex",
     });
-    // The default harness opens at the bare path.
+    // Every harness opens at its explicit configure path under Harnesses.
     expect(routingPlaceOf("routing setting harnessPool:claude")).toEqual({
       label: "Claude Code coding harness accounts",
-      href: "/admin/harnesses",
+      href: "/admin/harnesses/claude",
     });
     expect(routingPlaceOf("routing list fast")).toEqual({ label: "Model list “fast”", href: "/admin/routing?section=rules" });
     expect(routingPlaceOf("routing rule night")).toEqual({ label: "Routing rule “night”", href: "/admin/routing?section=rules" });

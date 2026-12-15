@@ -85,8 +85,6 @@ Three things make S.7 readable:
 - **Read the set from `No matches:`.** Give a `raw: true` search a future `after` filter and pin every non-Fold provider to 0: every source then runs, returns nothing, and the tool names the whole searched set on one line in fan-out order. A nonsense query does not do this -- Fold has no default relevance floor and returns scored rows for gibberish.
 - **Take the control.** An absent Space proves ownership scoping only once its owner's own search finds it; unbound, unindexed and off-project Spaces are absent from everybody and read exactly like a pass.
 
-Developer-side the same four readings are one script, `probe-memory-scope-two-agents.mjs` under the repository's `scripts/probes/`, with its verdicts and the pairing rules in that directory's README.
-
 ## Reading a red result
 
 - **Recall works in-session but fails in a fresh one** means the write never reached the store; check M.2's acknowledgement and F.1's document count before touching the index.

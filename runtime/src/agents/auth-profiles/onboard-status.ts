@@ -62,6 +62,7 @@ import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { getKnownProvider, isUserAddressProvider } from "../providers/known-providers.js";
 import { getVirtualAccountAdapter, type VirtualAccountVia } from "../providers/virtual-account-adapter.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import { retiredProviderNotice } from "./extension-ready.js";
 import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
 import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
 import { accountOwnerBillingView } from "./owner-billing-read.js";
@@ -617,6 +618,8 @@ export type ProviderInfo = {
   extensionStatus?: ProviderExtensionStatus;
   /** Plain-word hint shown when `extensionStatus === "extension_not_installed"`. Never contains internal IDs. */
   missingExtensionHint?: string;
+  /** True when the provider itself has been retired (not merely uninstalled), so the UI does not advise reinstalling. */
+  extensionRetired?: true;
   /** Header status tile rendering mode derived from the active provider extension manifest. */
   headerChipMode?: ProviderHeaderChipMode;
   /** Display name, logo token, and service family derived from the active provider extension manifest. */
@@ -1133,6 +1136,10 @@ function isKnownCatalogOrPluginProvider(providerId: string): boolean {
 
 /** The `missingExtensionHint` sentence: the UI shows it on its own or ahead of a further sentence, so it ends in a full stop. */
 function missingHintForProvider(providerId: string, opts?: { subscription?: boolean; label?: string }): string {
+  const retired = retiredProviderNotice(providerId);
+  if (retired) {
+    return retired;
+  }
   const label = opts?.label?.trim() || providerConsumerLabel(providerId);
   if (opts?.subscription) {
     if (label.toLowerCase().includes("subscription")) {
@@ -1146,7 +1153,10 @@ function missingHintForProvider(providerId: string, opts?: { subscription?: bool
 function resolveRowExtensionMetadata(
   row: ProviderInfo,
   manifestSnapshot: ActiveProviderManifestSnapshot,
-): Pick<ProviderInfo, "extensionStatus" | "missingExtensionHint" | "headerChipMode" | "providerDisplay"> {
+): Pick<
+  ProviderInfo,
+  "extensionStatus" | "missingExtensionHint" | "extensionRetired" | "headerChipMode" | "providerDisplay"
+> {
   const normalized = normalizeProviderIdForAuth(row.canonicalProvider ?? row.provider);
   const facts = manifestSnapshot.providers.get(normalized);
 
@@ -1250,9 +1260,13 @@ function resolveRowExtensionMetadata(
     headerChipMode = "none";
   }
 
+  const extensionRetired =
+    extensionStatus === "extension_not_installed" && !row.via && Boolean(retiredProviderNotice(normalized));
+
   return {
     extensionStatus,
     ...(missingExtensionHint ? { missingExtensionHint } : {}),
+    ...(extensionRetired ? { extensionRetired: true as const } : {}),
     headerChipMode,
     ...(providerDisplay ? { providerDisplay } : {}),
   };

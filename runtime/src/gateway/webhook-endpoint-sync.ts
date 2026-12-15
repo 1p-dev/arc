@@ -13,6 +13,7 @@
 import type { PlayerOneConfig } from "../config/config.js";
 import {
   deriveEndpointId,
+  getEndpointById,
   listActiveEndpointsBySource,
   reconcileEndpoints,
   setEndpointEnabled,
@@ -43,7 +44,7 @@ export function reconcileWebhookEndpointsFromConfig(cfg: PlayerOneConfig): void 
     try {
       for (const row of listActiveEndpointsBySource("config")) {
         if (row.enabled) {
-          setEndpointEnabled(row.id, false);
+          setEndpointEnabled(row.id, false, { reason: "hooks_disabled" });
         }
       }
     } catch (err) {
@@ -115,10 +116,15 @@ export function reconcileWebhookEndpointsFromConfig(cfg: PlayerOneConfig): void 
     }
 
     reconcileEndpoints("config", specs, { revokeMissing: true });
-    // upsert deliberately leaves `enabled` alone, so rows switched off by an
-    // earlier hooks-off pass have to be switched back on here by hand.
+    // upsert deliberately leaves `enabled` alone. Only restore rows that were
+    // switched off by an earlier hooks-off pass so an explicit operator disable
+    // survives boots, reloads, and hooks subsystem toggles.
     for (const spec of specs) {
-      setEndpointEnabled(deriveEndpointId("config", spec.key), true);
+      const id = deriveEndpointId("config", spec.key);
+      const existing = getEndpointById(id);
+      if (existing && !existing.enabled && existing.disabledReason === "hooks_disabled") {
+        setEndpointEnabled(id, true);
+      }
     }
   } catch (err) {
     log().warn({ err: String(err) }, "webhook config reconcile failed (continuing)");

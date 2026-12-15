@@ -502,4 +502,106 @@ describe("a connected drive's access token at the broker", () => {
     );
     expect(project).not.toHaveBeenCalled();
   });
+
+  it("refuses a provider binding that omits or weakens required tokenFreeLinks rules", async () => {
+    const project = vi.fn(async () => Buffer.from("short-lived-token")); // secret-scan-ok: a test fixture
+    registerByoBroker("onedrive", {
+      apiTargets: [
+        {
+          capability: "graph",
+          label: "Microsoft Graph files API",
+          host: "graph.microsoft.com",
+          pathPrefixes: ["/v1.0/me/drive", "/v1.0/drives/"],
+          tokenFreeLinks: [
+            { keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl", "thumbnails"] },
+            { keys: ["url"], onPathsWith: "/thumbnails" },
+          ],
+        },
+      ],
+      project,
+    });
+    const oneDriveBundle = () =>
+      serializeByoOAuthBundle({
+        provider: "onedrive",
+        clientId: "client-id",
+        clientSecret: "client-secret-value", // secret-scan-ok: a test fixture
+        refreshToken: "refresh-token-value", // secret-scan-ok: a test fixture
+        scopes: ["Files.ReadWrite.All"],
+        options: { tenant: "common" },
+      });
+    const baseOneDriveInput = () => {
+      const made = projectionInput(oneDriveBundle(), "onedrive");
+      Object.assign(httpPolicy(made), {
+        scheme: "https",
+        host: "graph.microsoft.com",
+        port: 443,
+        pathPrefixes: ["/v1.0/me/drive"],
+        allowPrivateNetwork: false,
+        tokenFreeLinks: [
+          { keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl", "thumbnails"] },
+          { keys: ["url"], onPathsWith: "/thumbnails" },
+        ],
+      });
+      return made;
+    };
+
+    await expect(projectConnectionBrokerMaterial(baseOneDriveInput())).resolves.toBeInstanceOf(Buffer);
+    expect(project).toHaveBeenCalledTimes(1);
+
+    const missingAll = baseOneDriveInput();
+    delete httpPolicy(missingAll).tokenFreeLinks;
+    await expect(projectConnectionBrokerMaterial(missingAll)).rejects.toThrow(
+      /onedrive vault binding is invalid.*connections use/,
+    );
+
+    const missingOneKey = baseOneDriveInput();
+    httpPolicy(missingOneKey).tokenFreeLinks = [
+      { keys: ["@content.downloadUrl", "thumbnails"] },
+      { keys: ["url"], onPathsWith: "/thumbnails" },
+    ];
+    await expect(projectConnectionBrokerMaterial(missingOneKey)).rejects.toThrow(
+      /onedrive vault binding is invalid.*connections use/,
+    );
+
+    const narrowedScope = baseOneDriveInput();
+    httpPolicy(narrowedScope).tokenFreeLinks = [
+      { keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl", "thumbnails"], onPathsWith: "/other" },
+      { keys: ["url"], onPathsWith: "/thumbnails" },
+    ];
+    await expect(projectConnectionBrokerMaterial(narrowedScope)).rejects.toThrow(
+      /onedrive vault binding is invalid.*connections use/,
+    );
+
+    registerByoBroker("box", {
+      apiTargets: [
+        {
+          capability: "api",
+          label: "Box API",
+          host: "api.box.com",
+          pathPrefixes: ["/2.0/"],
+          tokenFreeLinks: [{ keys: ["expiring_embed_link", "download_url"] }],
+        },
+      ],
+      project,
+    });
+    const boxBundle = serializeByoOAuthBundle({
+      provider: "box",
+      clientId: "client-id",
+      clientSecret: "client-secret-value", // secret-scan-ok: a test fixture
+      refreshToken: "refresh-token-value", // secret-scan-ok: a test fixture
+      scopes: [],
+      options: {},
+    });
+    const handWrittenBox = projectionInput(boxBundle, "box");
+    Object.assign(httpPolicy(handWrittenBox), {
+      scheme: "https",
+      host: "api.box.com",
+      port: 443,
+      pathPrefixes: ["/2.0/"],
+      allowPrivateNetwork: false,
+    });
+    await expect(projectConnectionBrokerMaterial(handWrittenBox)).rejects.toThrow(
+      /box vault binding is invalid.*connections use/,
+    );
+  });
 });

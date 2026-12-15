@@ -328,6 +328,7 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
         profileId: pinnedProfileId,
         provider: model.provider,
         modelId: model.id,
+        ...(activePoolId ? { poolId: activePoolId } : {}),
         includeSameConnectionSiblings: true,
       });
     } catch {

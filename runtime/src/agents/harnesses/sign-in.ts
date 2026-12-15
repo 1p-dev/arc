@@ -9,6 +9,7 @@
  */
 
 import type { PlayerOneConfig } from "../../config/config.js";
+import { readMachineQuotaReading } from "../../gateway/harness-pool/machine-quota-store.js";
 import {
   resolveAllProviderHarnessSignInsWithPlugin,
   resolveProviderHarnessSignInWithPlugin,
@@ -40,6 +41,7 @@ function createRuntimeContext(provider: string, harness: string): ProviderHarnes
     writeAccount: async (params) => await recordMachineSignIn({ provider, ...params }),
     listHarnessComputers: () => listHarnessSidekickComputers(harness),
     buildUsageEntry: (params) => buildOwnSignInUsageEntry({ provider, ...params }),
+    readMachineQuota: (nodeId, now) => readMachineQuotaReading(harness, nodeId, now),
     turnUsageFromPromptResult: harnessTurnUsageFromPromptResult,
     formatToldEmail: ownSignInEmailWords,
   };
@@ -87,6 +89,8 @@ export function bindProviderHarnessSignIn(provider: string, hook: ProviderHarnes
       accountCheck: (harness, row, read) => hook.checkAccount({ harness, row, read }, ctx),
     },
     ...(hook.formatAccountLine ? { formatAccountLine: hook.formatAccountLine } : {}),
+    ...(hook.parseUsageOutput ? { parseUsageOutput: hook.parseUsageOutput } : {}),
+    ...(hook.quotaGroupForModel ? { quotaGroupForModel: hook.quotaGroupForModel } : {}),
   };
   if (!byProvider) {
     byProvider = new Map();
