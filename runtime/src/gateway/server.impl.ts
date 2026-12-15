@@ -2510,7 +2510,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       if (!sessionInputService) {
         throw new Error("session input service unavailable");
       }
-      return sessionInputService.deliverWithRunAuthority(params, "owner");
+      // Never grant owner run authority to inbox replies (P1-1/P1-2): deliver
+      // through the plain queue path like step 1's operator-request turns, so
+      // replies never mint a sticky owner stamp and user-attachment replies work.
+      return sessionInputService.deliver(params);
     },
     readRunDispatchId: (deliveryId) => sessionInputService?.readRunDispatchIdForGateway(deliveryId),
     loadGatewayModelCatalog,

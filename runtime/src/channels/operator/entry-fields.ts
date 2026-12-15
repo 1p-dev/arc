@@ -651,7 +651,11 @@ function parseInboxOptionFromCardObject(raw: unknown): Record<string, InboxOptio
     const uiId = typeof value.uiId === "string" ? value.uiId.trim() : "";
     const action = typeof value.action === "string" ? value.action.trim() : "";
     if (UI_CARD_ID_RE.test(uiId) && action && action.length <= 80) {
-      out[key] = { uiId, action };
+      const cardRevision =
+        typeof value.cardRevision === "number" && Number.isInteger(value.cardRevision) && value.cardRevision >= 1
+          ? value.cardRevision
+          : undefined;
+      out[key] = { uiId, action, ...(cardRevision !== undefined ? { cardRevision } : {}) };
     }
   }
   return Object.keys(out).length > 0 ? out : undefined;
@@ -692,7 +696,11 @@ export function validateInboxOptionFromCard(
         message: `optionFromCard entry for "${key}" requires a valid uiId and action.`,
       };
     }
-    out[key] = { uiId, action };
+    const cardRevision =
+      typeof value.cardRevision === "number" && Number.isInteger(value.cardRevision) && value.cardRevision >= 1
+        ? value.cardRevision
+        : undefined;
+    out[key] = { uiId, action, ...(cardRevision !== undefined ? { cardRevision } : {}) };
   }
   return { ok: true, value: Object.keys(out).length > 0 ? out : undefined };
 }

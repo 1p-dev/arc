@@ -16,9 +16,11 @@ import {
 } from "../../player-one-db/orchestration-store.js";
 import { OPERATOR_REQUEST_CARDS_BY_UI_ID_SQL, type InboxBodyCardSnapshot } from "./card-lifting.js";
 import {
+  MAX_TRACKED_OPEN_REPLY_TURNS,
   OPEN_REPLY_TURNS_SQL,
   computeOperatorConversationState,
   loadOpenOperatorReplyTurns,
+  noteOperatorReplyTurnStarted,
   observeOperatorReplyAssistantOutput,
   observeOperatorReplyRunProgress,
   operatorConversationObserverStats,
@@ -53,6 +55,8 @@ import {
 import {
   installOperatorChatBridge,
   isSameAgentSessionKey,
+  operatorRequestAgentId,
+  operatorRequestSameAgentReplyTarget,
   type OperatorChatBridge,
   type OperatorReplySessionResolution,
   type OperatorReplyTurnDeliveryParams,
@@ -75,7 +79,12 @@ type DeliveredTurn = Parameters<OperatorChatBridge["deliverTurn"]>[0];
 let tempDir: string;
 let deliveredTurns: DeliveredTurn[];
 let deliveredReplies: Array<OperatorReplyTurnDeliveryParams & { observedReplyToInDb?: string }>;
-let recordedCardResponses: Array<{ uiId: string; action: string; requestId: string }>;
+let recordedCardResponses: Array<{
+  uiId: string;
+  action: string;
+  requestId: string;
+  expectRevision?: number;
+}>;
 let resolveSessionCalls: Array<{
   agentId: string;
   preferredSessionKey?: string;
@@ -298,8 +307,8 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
     // Explicitly authored options kept + lifted card finalActions merged without duplicates
     expect(row.options).toEqual(["Ask legal first", "Defer", "Approve release", "Hold release"]);
     expect(row.optionFromCard).toEqual({
-      "Approve release": { uiId: CARD_APPROVAL_ID, action: "approve" },
-      "Hold release": { uiId: CARD_APPROVAL_ID, action: "hold" },
+      "Approve release": { uiId: CARD_APPROVAL_ID, action: "approve", cardRevision: 1 },
+      "Hold release": { uiId: CARD_APPROVAL_ID, action: "hold", cardRevision: 1 },
     });
 
     // Rejects unknown card and cross-session card on write
@@ -335,11 +344,27 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
     expect(afterCardUpdate.updatedAt).toBe(initialUpdatedAt);
     expect(listOperatorRequests({ status: "pending" }).map((r) => r.id)).toEqual([newerId, requestId]);
 
-    // Updating the entry snapshots cardRevisions in previous revision history
+    // P2-4: pressing a lifted choice AFTER ui_update changed the card (revision 1 -> 2)
+    // is refused as stale_card until the entry re-lifts at the card's new revision
+    const staleCardPress = await respondToOperatorRequest({
+      requestId,
+      answer: "Approve release",
+      revision: 1,
+      via: "in-app",
+    });
+    expect(staleCardPress).toMatchObject({ ok: false, error: "stale_card" });
+    expect(recordedCardResponses).toHaveLength(0);
+
+    // Updating the entry with its body re-lifts at card revision 2 and snapshots cardRevisions
     const updated = updateOwnQuestion({
       requestId,
       sessionKey: ALPHA_CHILD,
       tagline: "Refreshed tagline",
+      body: {
+        markdown: "Review the release card below.",
+        uiIds: [CARD_APPROVAL_ID, CARD_INFO_ID],
+      },
+      options: ["Ask legal first", "Defer"],
     });
     expect(updated).toEqual({ ok: true, revision: 2 });
     expect(getOperatorRequest(requestId)!.revisions?.[0]?.cardRevisions).toEqual({
@@ -347,7 +372,20 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
       [CARD_INFO_ID]: 1,
     });
 
-    // Stale-press guard still rejects old revision on lifted choice
+    // If the card drops the action from finalActions even at revision 2, press is also refused stale_card
+    cardsById.set(CARD_APPROVAL_ID, makeConfirmCard({ revision: 2, finalActions: ["hold"] }));
+    const droppedActionPress = await respondToOperatorRequest({
+      requestId,
+      answer: "Approve release",
+      revision: 2,
+      via: "in-app",
+    });
+    expect(droppedActionPress).toMatchObject({ ok: false, error: "stale_card" });
+    expect(recordedCardResponses).toHaveLength(0);
+    // Restore finalActions at revision 2
+    cardsById.set(CARD_APPROVAL_ID, makeConfirmCard({ revision: 2 }));
+
+    // Stale-press guard still rejects old entry revision on lifted choice
     const stale = await respondToOperatorRequest({
       requestId,
       answer: "Approve release",
@@ -357,7 +395,7 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
     expect(stale).toMatchObject({ ok: false, error: "stale_revision" });
     expect(recordedCardResponses).toHaveLength(0);
 
-    // Pressing the lifted choice with current revision answers entry AND records card response in ui_instances
+    // Pressing the lifted choice with current entry + card revision answers entry AND records card response with expectRevision
     const answered = await respondToOperatorRequest({
       requestId,
       answer: "Approve release",
@@ -371,6 +409,7 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
         uiId: CARD_APPROVAL_ID,
         action: "approve",
         requestId,
+        expectRevision: 2,
       },
     ]);
     // Outcome turn mentions the lifted card action
@@ -557,6 +596,20 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
         text: "Earlier turn output",
       }),
     ).toBe(0);
+    // P2-3: missing or blank runId MUST fail closed (never settle waiting entries)
+    expect(
+      observeOperatorReplyAssistantOutput({
+        sessionKey: ALPHA_CHILD,
+        text: "Event with no runId",
+      }),
+    ).toBe(0);
+    expect(
+      observeOperatorReplyAssistantOutput({
+        sessionKey: ALPHA_CHILD,
+        runId: "   ",
+        text: "Event with blank runId",
+      }),
+    ).toBe(0);
     expect(getOperatorRequest(requestId)!.agentRepliedAt).toBeUndefined();
     expect(computeOperatorConversationState(getOperatorRequest(requestId)!)).toBe("answering");
 
@@ -637,6 +690,38 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
       expect(secondReply.sessionKey).not.toBe(ALPHA_ALT);
       expect(deliveredReplies.at(-1)?.observedReplyToInDb).toBe(secondReply.sessionKey);
       expect(getOperatorRequest(requestId)!.replyTo).toBe(secondReply.sessionKey);
+    }
+  });
+
+  it("P2-1: derives owning agent from asker (not legacy cross-agent replyTo) and falls back to asker's own agent", async () => {
+    const legacy = await askOperator({
+      question: "Legacy step-1 row with cross-agent replyTo?",
+      source: { kind: "agent", agentId: "alpha", sessionKey: ALPHA_CHILD },
+      replyTo: BETA_CHILD,
+    });
+    const row = getOperatorRequest(legacy.requestId)!;
+    // Owning agent is `alpha` (asker), NEVER `beta` (legacy cross-agent replyTo)
+    expect(operatorRequestAgentId(row)).toBe("alpha");
+    expect(operatorRequestSameAgentReplyTarget(row)).toBeUndefined();
+
+    const thread = await getOperatorInboxThread(legacy.requestId);
+    expect(thread.ok).toBe(true);
+    if (thread.ok) {
+      expect(thread.thread.replyTarget?.agentId).toBe("alpha");
+      expect(thread.thread.replyTarget?.live).toBe(false);
+    }
+
+    // Replying ignores BETA_CHILD and routes to an `alpha` session (never `beta`)
+    const reply = await replyToOperatorRequest({
+      requestId: legacy.requestId,
+      message: "Reply must stay with alpha",
+      via: "in-app",
+    });
+    expect(reply.ok).toBe(true);
+    if (reply.ok) {
+      expect(reply.sessionKey).toBe(ALPHA_ALT);
+      expect(deliveredReplies.at(-1)?.observedReplyToInDb).toBe(ALPHA_ALT);
+      expect(getOperatorRequest(legacy.requestId)!.replyTo).toBe(ALPHA_ALT);
     }
   });
 
@@ -893,11 +978,25 @@ describe("unified inbox step 2b: operator.inboxThread extraction & EXPLAIN QUERY
   it("EXPLAIN QUERY PLAN proves every new step-2b DB read uses its declared index with zero table scans", () => {
     const db = getOrchestrationDb();
 
-    // 1. Boot hydration query uses partial index idx_operator_requests_reply_waiting
+    // 1. Boot hydration query uses partial index idx_operator_requests_reply_waiting with LIMIT cap
+    expect(OPEN_REPLY_TURNS_SQL).toContain(`LIMIT ${MAX_TRACKED_OPEN_REPLY_TURNS}`);
     const replyPlan = db.prepare(`EXPLAIN QUERY PLAN ${OPEN_REPLY_TURNS_SQL}`).all() as Array<{ detail: string }>;
     const replyText = replyPlan.map((r) => r.detail).join(" | ");
     expect(replyText).toContain("idx_operator_requests_reply_waiting");
     expect(replyText).not.toMatch(/\bSCAN\b/i);
+    expect(replyText).not.toMatch(/TEMP B-TREE/i);
+
+    // P3-2: In-memory observer map stays strictly capped at MAX_TRACKED_OPEN_REPLY_TURNS
+    resetOperatorConversationStateForTests();
+    for (let i = 0; i < MAX_TRACKED_OPEN_REPLY_TURNS + 10; i += 1) {
+      noteOperatorReplyTurnStarted({
+        requestId: `req-cap-${i}`,
+        sessionKey: ALPHA_CHILD,
+        runId: `run-cap-${i}`,
+      });
+    }
+    expect(operatorConversationObserverStats().trackedEntries).toBe(MAX_TRACKED_OPEN_REPLY_TURNS);
+    resetOperatorConversationStateForTests();
 
     // 2. Body-card reverse lookup uses operator_request_cards primary key index
     const cardPlan = db

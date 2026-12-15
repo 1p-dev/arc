@@ -1158,7 +1158,8 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     /** Gateway-internal lookup of the store-generated agent run dispatch id for a queued delivery. */
     readRunDispatchIdForGateway(deliveryId: string): string | undefined {
-      return store.get(deliveryId)?.payload.runDispatchId;
+      const row = store.get(deliveryId);
+      return row ? resolveSessionInputRunDispatchId(row) : undefined;
     },
   };
 

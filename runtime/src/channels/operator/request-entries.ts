@@ -194,7 +194,12 @@ export type OperatorChatBridge = {
   /** Read a `ui_show` card snapshot from `ui_instances` for body-card choice lifting and revision capture. */
   getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
   /** Record a lifted body-card choice press in `ui_instances` (`open -> answered`). */
-  recordCardResponse?: (params: { uiId: string; action: string; requestId: string }) => boolean;
+  recordCardResponse?: (params: {
+    uiId: string;
+    action: string;
+    requestId: string;
+    expectRevision?: number;
+  }) => boolean;
   /** The chat's title, when it has one. Synchronous, so a caller can enqueue without yielding. */
   chatTitle: (sessionKey: string) => string | undefined;
   /**
@@ -340,12 +345,11 @@ export function operatorRequestFlowOwnerAgent(source: OperatorRequestSource): st
  */
 export function operatorRequestAgentId(request: Pick<OperatorRequest, "source" | "replyTo">): string | undefined {
   if (request.source.kind === "agent") {
-    const chat = request.replyTo?.trim() || operatorRequestSourceChat(request.source);
-    if (!chat) {
-      return undefined;
-    }
-    const fromKey = parseAgentSessionKey(chat)?.agentId;
-    return normalizeReplyAgentId(fromKey ?? request.source.agentId);
+    // Always derive the owning agent from the entry's asker (`source.sessionKey`
+    // or `source.agentId`), never from a legacy step-1 cross-agent `replyTo`.
+    const askerChat = operatorRequestSourceChat(request.source);
+    const fromAsker = askerChat ? parseAgentSessionKey(askerChat)?.agentId : undefined;
+    return normalizeReplyAgentId(fromAsker ?? request.source.agentId);
   }
   if (request.source.kind === "flow") {
     return operatorRequestFlowOwnerAgent(request.source);
@@ -359,12 +363,45 @@ export function operatorRequestCanReply(request: Pick<OperatorRequest, "source" 
 }
 
 /**
- * The session key an entry's outcomes and follow-up turns route to: explicit
- * `replyTo` when set, otherwise the creating agent chat (`source.sessionKey`).
+ * The session key an entry's outcomes route to: explicit `replyTo` when set,
+ * otherwise the creating agent chat (`source.sessionKey`).
  */
 export function operatorRequestReplyTarget(request: Pick<OperatorRequest, "source" | "replyTo">): string | undefined {
   const explicit = request.replyTo?.trim();
   return explicit || operatorRequestSourceChat(request.source);
+}
+
+/**
+ * The preferred session key for conversational inbox replies (`operator.replyToRequest`
+ * / `operator.inboxThread`). Enforces same-agent-only even on legacy step-1 rows that
+ * recorded a cross-agent `replyTo`: if `replyTo` belongs to a different agent than
+ * `operatorRequestAgentId(request)`, it is ignored so replies fall back to the asker's
+ * own agent (same session, another live same-agent session, or a fresh session).
+ */
+export function operatorRequestSameAgentReplyTarget(
+  request: Pick<OperatorRequest, "source" | "replyTo">,
+): string | undefined {
+  const ownerAgentId = operatorRequestAgentId(request);
+  if (!ownerAgentId) {
+    return undefined;
+  }
+  const explicit = request.replyTo?.trim();
+  if (explicit) {
+    const parsedReplyAgent = parseAgentSessionKey(explicit)?.agentId;
+    if (parsedReplyAgent === ownerAgentId) {
+      return explicit;
+    }
+    // Legacy cross-agent replyTo: treat as ended so fallback routes to `ownerAgentId`.
+    return undefined;
+  }
+  const askerChat = operatorRequestSourceChat(request.source);
+  if (askerChat) {
+    const parsedAskerAgent = parseAgentSessionKey(askerChat)?.agentId;
+    if (!parsedAskerAgent || parsedAskerAgent === ownerAgentId) {
+      return askerChat;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -425,7 +462,12 @@ export function getInboxBodyCard(uiId: string): InboxBodyCardSnapshot | null {
 }
 
 /** Record a lifted body-card choice press through the installed gateway bridge. */
-export function recordInboxBodyCardResponse(params: { uiId: string; action: string; requestId: string }): boolean {
+export function recordInboxBodyCardResponse(params: {
+  uiId: string;
+  action: string;
+  requestId: string;
+  expectRevision?: number;
+}): boolean {
   try {
     return bridgeSlot.current?.recordCardResponse?.(params) === true;
   } catch {
@@ -441,7 +483,7 @@ export function inspectInboxReplyTarget(
   if (!agentId) {
     return undefined;
   }
-  const sessionKey = operatorRequestReplyTarget(request);
+  const sessionKey = operatorRequestSameAgentReplyTarget(request);
   const bridge = bridgeSlot.current;
   if (bridge?.inspectReplyTarget) {
     try {
