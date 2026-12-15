@@ -186,6 +186,70 @@ describe("subagent run relationship index", () => {
       "other-process",
     ]);
   });
+
+  it("repoints persisted disk runs not in memory and preserves unrelated disk runs", () => {
+    delete process.env.VITEST;
+    process.env.NODE_ENV = "production";
+    const movedChild = "agent:main:subagent:disk-moved";
+    const otherChild = "agent:main:subagent:disk-other";
+    const leadA = "agent:main:disk-lead-a";
+    const leadB = "agent:main:disk-lead-b";
+    const persisted = new Map<string, SubagentRunRecord>([
+      [
+        "disk-moved-run",
+        {
+          runId: "disk-moved-run",
+          childSessionKey: movedChild,
+          controllerSessionKey: leadA,
+          requesterSessionKey: leadA,
+          requesterDisplayKey: leadA,
+          requesterOrigin: { channel: "webchat", accountId: "acct-a" },
+          task: "moved task",
+          cleanup: "keep",
+          createdAt: 1,
+        },
+      ],
+      [
+        "disk-other-run",
+        {
+          runId: "disk-other-run",
+          childSessionKey: otherChild,
+          controllerSessionKey: leadA,
+          requesterSessionKey: leadA,
+          requesterDisplayKey: leadA,
+          task: "unrelated task",
+          cleanup: "keep",
+          createdAt: 2,
+        },
+      ],
+    ]);
+    saveSubagentRegistryToDisk(persisted);
+
+    expect(repointSubagentRunsToManager(movedChild, leadB)).toBe(1);
+    expect(listSubagentRunsForController(leadA).map((r) => r.runId)).toEqual(["disk-other-run"]);
+    expect(listSubagentRunsForController(leadB)).toEqual([
+      expect.objectContaining({
+        runId: "disk-moved-run",
+        childSessionKey: movedChild,
+        controllerSessionKey: leadB,
+        requesterSessionKey: leadB,
+        requesterDisplayKey: leadB,
+        requesterOrigin: undefined,
+      }),
+    ]);
+
+    const onDisk = loadSubagentRegistryFromDisk();
+    expect(onDisk.get("disk-moved-run")).toMatchObject({
+      controllerSessionKey: leadB,
+      requesterSessionKey: leadB,
+      requesterDisplayKey: leadB,
+      requesterOrigin: undefined,
+    });
+    expect(onDisk.get("disk-other-run")).toMatchObject({
+      controllerSessionKey: leadA,
+      requesterSessionKey: leadA,
+    });
+  });
 });
 
 describe("runs.json cache across a save", () => {
