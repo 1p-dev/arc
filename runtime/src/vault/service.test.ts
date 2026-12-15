@@ -1314,4 +1314,78 @@ describe("vault service", () => {
     });
     expect(store.getGrant(harnessGrant.id)).toBeDefined();
   });
+
+  it("refuses requester self-revoke on approved project or trusted-agents grants so sibling agents keep access", async () => {
+    const operator = operatorContext("project-ops");
+    const projectItem = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: metadata("Shared project key"),
+      material: Buffer.from("shared-project-secret"),
+    });
+    const requester = workerContext({
+      principalId: "local-ops",
+      agentId: "local-ops",
+      projectId: "project-local",
+    });
+    const sibling = workerContext({
+      principalId: "worker-other",
+      agentId: "worker-other",
+      projectId: "project-local",
+    });
+
+    const projectReq = await service.requestAccess(requester, {
+      itemId: projectItem.id,
+      target: { principalType: "project", principalId: "project-local", projectId: "project-local" },
+      actions: ["discover", "use"],
+      reason: "project-wide access",
+    });
+    if (projectReq.status !== "pending") {
+      throw new Error("Expected pending project access request");
+    }
+    const approvedProject = await service.decideAccessRequest(operator, projectReq.request.id, {
+      decision: "approve",
+    });
+    const projectGrantId = approvedProject.grantId!;
+
+    await expect(service.revokeGrant(requester, projectGrantId)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    expect(store.getGrant(projectGrantId)).toBeDefined();
+    await expect(service.checkItemAccess(sibling, { itemId: projectItem.id, mode: "use" })).resolves.toMatchObject({
+      allowed: true,
+    });
+
+    // Same for a trusted-agents grant requested by main: revoking it would strip every other agent.
+    const trustedItem = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: metadata("Trusted agents key"),
+      material: Buffer.from("trusted-agents-secret"),
+    });
+    const main = mainContext();
+    const trustedReq = await service.requestAccess(main, {
+      itemId: trustedItem.id,
+      target: { principalType: "trusted-agents", projectId: "project-local" },
+      actions: ["discover", "use"],
+      reason: "all trusted agents in project-local",
+    });
+    if (trustedReq.status !== "pending") {
+      throw new Error("Expected pending trusted-agents access request");
+    }
+    const approvedTrusted = await service.decideAccessRequest(operator, trustedReq.request.id, {
+      decision: "approve",
+    });
+    const trustedGrantId = approvedTrusted.grantId!;
+
+    await expect(service.revokeGrant(main, trustedGrantId)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    expect(store.getGrant(trustedGrantId)).toBeDefined();
+    await expect(service.checkItemAccess(sibling, { itemId: trustedItem.id, mode: "use" })).resolves.toMatchObject({
+      allowed: true,
+    });
+  });
 });

@@ -1101,15 +1101,15 @@ export class VaultService {
 
   /**
    * An agent may revoke an allow grant made to it (as its sole recipient) or
-   * produced by its own approved access request. Revoking an allow grant only
-   * narrows access, so it needs neither `share` authority nor operator
-   * confirmation even on operator-managed or cross-project items.
+   * a single-agent allow grant produced by its own approved access request.
+   * Revoking a single-agent allow grant only narrows access, so it needs
+   * neither `share` authority nor operator confirmation even on
+   * operator-managed or cross-project items.
    *
    * Deny grants are excluded because revoking a deny widens access. Broad
-   * grants (`project`, `trusted-agents`) never match as a single-agent
-   * recipient; only the agent whose approved request produced the grant may
-   * revoke it through the requester check. Sandboxed, passthrough, harness and
-   * integration contexts are excluded.
+   * grants (`project`, `trusted-agents`) are excluded on both paths so one
+   * agent cannot strip access from sibling agents. Sandboxed, passthrough,
+   * harness and integration contexts are excluded.
    */
   #canSelfRevokeAllowGrant(context: VaultAuthorizationContext, grant: VaultGrant): boolean {
     if (grant.effect !== "allow") {
@@ -1131,6 +1131,9 @@ export class VaultService {
     if (isOwnRecipient) {
       return true;
     }
+    if (grant.principalType !== "agent" || !grant.principalId) {
+      return false;
+    }
     return this.#store
       .listApprovedAccessRequestsForGrant(grant.id)
       .some(
@@ -1141,7 +1144,10 @@ export class VaultService {
           Boolean(request.requester.principalId) &&
           request.requester.principalId === agentId &&
           Boolean(request.requester.projectId) &&
-          request.requester.projectId === context.projectId,
+          request.requester.projectId === context.projectId &&
+          request.target.principalType === grant.principalType &&
+          request.target.principalId === grant.principalId &&
+          request.target.projectId === grant.projectId,
       );
   }
 
