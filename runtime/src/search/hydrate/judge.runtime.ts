@@ -9,19 +9,24 @@
  * deps, themselves loaded lazily.
  */
 
-import { answerWithin, reasonOf, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
+import { answerWithin, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
 import { judgementPin, type HelperChoice } from "../../agents/routing/helper-model.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
 import { judge, prepareJudgeTarget, type PreparedJudgeTarget } from "../../judge/service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { RankedSearchDeps, RankerRun } from "../context-search-ranked.js";
-import type { RankedSearchRuntimeContext } from "../context-search-ranker.runtime.js";
+import {
+  isFallbackEligibleJudgementError,
+  plainJudgementFailureReason,
+  type RankedSearchRuntimeContext,
+} from "../context-search-ranker.runtime.js";
 import {
   CHAT_RANKER_NEXT_ENTRY_RESERVE_MS,
   chatRankerMaxTokens,
   parseRankingScores,
   RANKER_DEADLINE_MS,
   scoresFromJudgement,
+  type KeyedCandidate,
 } from "../context-search-rankers.js";
 import type { JudgeGroup } from "./groups.js";
 import {
@@ -56,6 +61,8 @@ function yieldEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
+type JudgePartRun = RankerRun & { fallbackEligible?: boolean };
+
 async function judgePart(
   ctx: RankedSearchRuntimeContext,
   choice: HelperChoice,
@@ -63,7 +70,7 @@ async function judgePart(
   part: JudgePart,
   situation?: JudgeSituation,
   prepared?: PreparedJudgeTarget,
-): Promise<RankerRun> {
+): Promise<JudgePartRun> {
   const now = ctx.now ?? Date.now;
   const started = now();
   const deadlineMs = RANKER_DEADLINE_MS.judgement;
@@ -90,7 +97,12 @@ async function judgePart(
       ...(result.usage ? { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens } : {}), // secret-scan-ok: token counts
     };
   } catch (error) {
-    return { ok: false, reason: reasonOf(error, "the judge failed"), latencyMs: now() - started };
+    return {
+      ok: false,
+      reason: plainJudgementFailureReason(error, "the judge failed"),
+      latencyMs: now() - started,
+      fallbackEligible: isFallbackEligibleJudgementError(error),
+    };
   }
 }
 
@@ -114,7 +126,7 @@ async function chatGroup(
     return run;
   }
   const { ok, value, ...rest } = run;
-  return { ok, scores: value, ...rest };
+  return { ok, kind: "chat", step: choice.step, scores: value, ...rest };
 }
 
 /**
@@ -125,7 +137,7 @@ async function chatGroup(
  */
 export function createHydratedJudge(
   ctx: RankedSearchRuntimeContext,
-  ranker: Pick<RankedSearchDeps, "chooseRanker" | "noRankerReason">,
+  ranker: Pick<RankedSearchDeps, "chooseRanker" | "noRankerReason" | "chooseChatFallback">,
   options: HydratedJudgeOptions = {},
 ): JudgeGroup {
   const { situation } = options;
@@ -136,6 +148,28 @@ export function createHydratedJudge(
     });
   let chosen: HelperChoice | null | undefined;
   let preparedPromise: Promise<PreparedJudgeTarget> | undefined;
+  const fallbackToChat = async (
+    brief: string,
+    keyed: readonly KeyedCandidate[],
+    judgementReason: string,
+    startedAt: number,
+  ) => {
+    const chatChoice = ranker.chooseChatFallback?.();
+    if (!chatChoice) {
+      return null;
+    }
+    const now = ctx.now ?? Date.now;
+    const part = toJudgePart(keyed);
+    const chatRun = await chatGroup(ctx, chatChoice, brief, part, situation);
+    if (chatRun.ok) {
+      return mergePartRuns([{ part, run: { ...chatRun, latencyMs: now() - startedAt } }]);
+    }
+    return {
+      ok: false as const,
+      reason: `${judgementReason}; fallback ranker failed: ${chatRun.reason}`,
+      latencyMs: now() - startedAt,
+    };
+  };
   return async (group, brief, keyed) => {
     if (chosen === undefined) {
       chosen = ranker.chooseRanker();
@@ -170,12 +204,19 @@ export function createHydratedJudge(
     try {
       prepared = await preparedPromise;
     } catch (error) {
-      return { ok: false, reason: reasonOf(error, "the judge failed"), latencyMs: now() - prepareStarted };
+      const reason = plainJudgementFailureReason(error, "the judge failed");
+      if (choice.step === "judgement" && isFallbackEligibleJudgementError(error)) {
+        const chatFallback = await fallbackToChat(brief, keyed, reason, prepareStarted);
+        if (chatFallback) {
+          return chatFallback;
+        }
+      }
+      return { ok: false, reason, latencyMs: now() - prepareStarted };
     }
     // Dispatch parts concurrently, yielding a turn between dispatches so
     // per-part request building, validation, and JSON serialization never
     // coalesce into a single long synchronous block across 8+ parts.
-    const pending: Array<Promise<{ part: JudgePart; run: RankerRun }>> = [];
+    const pending: Array<Promise<{ part: JudgePart; run: JudgePartRun }>> = [];
     for (let index = 0; index < parts.length; index += 1) {
       if (index > 0) {
         await yieldEventLoop();
@@ -185,6 +226,21 @@ export function createHydratedJudge(
     }
     const runs = await Promise.all(pending);
     const failed = runs.filter(({ run }) => !run.ok);
+    // When every part of an automatic judgement group fails with a fallback-eligible
+    // error (all decision models failed or timed out), fail over to the chat ranker.
+    if (
+      failed.length === runs.length &&
+      choice.step === "judgement" &&
+      failed.some(({ run }) => !run.ok && run.fallbackEligible)
+    ) {
+      const mergedFailure = mergePartRuns(runs);
+      const failureReason = mergedFailure.ok ? "the judge failed" : mergedFailure.reason;
+      const chatFallback = await fallbackToChat(brief, keyed, failureReason, prepareStarted);
+      if (chatFallback) {
+        return chatFallback;
+      }
+      return mergedFailure;
+    }
     // A group that failed whole is the search's to report (`failedGroups`);
     // a part lost while others answered is logged here, where it is dropped.
     if (failed.length > 0 && failed.length < runs.length) {

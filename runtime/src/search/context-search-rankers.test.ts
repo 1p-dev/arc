@@ -981,6 +981,16 @@ describe("what the agent reads", () => {
         "To search without ranking: the same call with raw: true.",
       ].join("\n"),
     );
+    expect(
+      renderRankingFailure(
+        "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+      ),
+    ).toBe(
+      [
+        "context_search: ranking failed (the decision model's account is out of credits). Nothing ranked.",
+        "To search without ranking: the same call with raw: true.",
+      ].join("\n"),
+    );
   });
 });
 

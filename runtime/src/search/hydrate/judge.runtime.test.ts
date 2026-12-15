@@ -21,6 +21,7 @@ import { useFixtureCatalogue } from "../../../test/helpers/models.js";
 import type { HelperChoice } from "../../agents/routing/helper-model.js";
 import type { JudgementQuestions } from "../../canon/judgement-contract.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { JudgementError } from "../../judge/types.js";
 import type { Candidate, CandidateKind } from "../context-search-candidates.js";
 import { assignCandidateKeys, type KeyedCandidate } from "../context-search-rankers.js";
 import { HYDRATE_READER } from "./judge.js";
@@ -157,6 +158,58 @@ describe("the hydrated judge on Jev", () => {
     const run = await createHydratedJudge(ctx, chooser(JEV), { log })("tools", "b", keyed);
     expect(run).toMatchObject({ ok: false, reason: "not connected" });
     expect(log).not.toHaveBeenCalled();
+  });
+
+  it("fails over from an out-of-credits automatic decision model to the chat ranker", async () => {
+    doubles.judge.mockRejectedValue(
+      new JudgementError(
+        "account",
+        "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+        402,
+        { billing: true },
+      ),
+    );
+    doubles.completeSimpleText.mockResolvedValue('{"c01": 0.92}');
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    const run = await createHydratedJudge(ctx, {
+      ...chooser(JEV),
+      chooseChatFallback: () => CHAT,
+    })("skills", "the brief", keyed);
+    expect(doubles.completeSimpleText).toHaveBeenCalledTimes(1);
+    expect(run).toMatchObject({
+      ok: true,
+      kind: "chat",
+      model: "claude-cheap",
+      scores: new Map([["skills-c01", 0.92]]),
+    });
+  });
+
+  it("does not fail over a rule-pinned decision model to the chat ranker, and names out-of-credits in plain words", async () => {
+    doubles.judge.mockRejectedValue(
+      new JudgementError(
+        "account",
+        "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+        402,
+        { billing: true },
+      ),
+    );
+    const ruleChoice: HelperChoice = {
+      kind: "judgement",
+      provider: "typesafe",
+      model: "jev-1.13.0",
+      step: "rule",
+      ruleId: "pin-jev",
+    };
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    const run = await createHydratedJudge(ctx, {
+      ...chooser(ruleChoice),
+      chooseChatFallback: () => CHAT,
+    })("skills", "the brief", keyed);
+    expect(doubles.completeSimpleText).not.toHaveBeenCalled();
+    expect(run).toMatchObject({
+      ok: false,
+      reason: "the decision model's account is out of credits",
+    });
   });
 });
 

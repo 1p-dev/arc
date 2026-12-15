@@ -9,14 +9,16 @@
  * context-search.ts (runtime/AGENTS.md, lazy loading).
  */
 
+import { isBillingErrorMessage } from "../agents/pi-embedded-helpers/failover-matches.js";
 import { getPromptConfigCached } from "../agents/prompt-config/config.js";
 import { resolveRoleHint } from "../agents/prompt-config/roles.js";
 import { answerWithin, reasonOf, runHelperChatChain } from "../agents/routing/helper-chat.runtime.js";
-import { judgementPin, type HelperChoice } from "../agents/routing/helper-model.js";
+import { judgementPin, type HelperAttempt, type HelperChoice } from "../agents/routing/helper-model.js";
 import { createHelperModelChooser, type HelperModelContext } from "../agents/routing/helper-model.runtime.js";
 import { SEARCH_RANKING_ROUTING_SCOPE } from "../agents/routing/needs.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
 import { judge } from "../judge/service.js";
+import { JudgementError } from "../judge/types.js";
 import { listMemorySystems } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { loadSessionMetaPoint } from "../sessions/session-files.js";
@@ -41,22 +43,47 @@ const log = createSubsystemLogger("context-search");
 /** The calling agent and its turn, as every helper job reads them. */
 export type RankedSearchRuntimeContext = HelperModelContext & { workspaceDir?: string };
 
+/** Plain-words cause for a decision-model failure so "Nothing ranked." explains what broke. */
+export function plainJudgementFailureReason(error: unknown, fallback: string): string {
+  const raw = reasonOf(error, fallback);
+  if (
+    (error instanceof JudgementError && error.kind === "account" && (error.billing || error.status === 402)) ||
+    isBillingErrorMessage(raw)
+  ) {
+    return "the decision model's account is out of credits";
+  }
+  if (error instanceof JudgementError && error.kind === "auth") {
+    return "the decision model's credentials were rejected";
+  }
+  return raw;
+}
+
+/** Whether a decision-model error may fail over to the chat ranker (anything except a caller request bug). */
+export function isFallbackEligibleJudgementError(error: unknown): boolean {
+  return !(error instanceof JudgementError) || error.kind !== "invalid_request";
+}
+
 async function runJudgementRanker(
   ctx: RankedSearchRuntimeContext,
   choice: HelperChoice,
   brief: string,
   keyed: readonly KeyedCandidate[],
+  chooseChatFallback?: () => HelperChoice | null,
 ): Promise<RankerRun> {
   const now = ctx.now ?? Date.now;
   const started = now();
   const deadlineMs = RANKER_DEADLINE_MS.judgement;
+  // Automatic picks from the Decision Models list run unpinned so `judge()`
+  // fails over across connected decision models; explicit operator routing
+  // rules (`step: "rule"`) stay pinned and never fail over.
+  const pin = choice.step === "rule" ? judgementPin(choice) : {};
   try {
     const { state, questions } = buildJudgeRequest(brief, keyed);
     const result = await answerWithin(
       judge({
         state,
         questions,
-        ...judgementPin(choice),
+        ...pin,
         cfg: ctx.config,
         agentDir: ctx.agentDir,
         deadlineMs,
@@ -68,11 +95,35 @@ async function runJudgementRanker(
       ok: true,
       scores: scoresFromJudgement(result),
       model: result.model,
+      ...(result.provider && result.provider !== choice.provider ? { provider: result.provider } : {}),
       latencyMs: result.latencyMs,
       ...(result.usage ? { inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens } : {}),
     };
   } catch (error) {
-    return { ok: false, reason: reasonOf(error, "the ranker failed"), latencyMs: now() - started };
+    const reason = plainJudgementFailureReason(error, "the ranker failed");
+    if (choice.step === "judgement" && isFallbackEligibleJudgementError(error) && chooseChatFallback) {
+      const chatChoice = chooseChatFallback();
+      if (chatChoice) {
+        const chatRun = await runChatRanker(ctx, chatChoice, brief, keyed);
+        const attempt: HelperAttempt = { provider: choice.provider, model: choice.model, reason };
+        if (chatRun.ok) {
+          return {
+            ...chatRun,
+            kind: "chat",
+            step: chatChoice.step,
+            latencyMs: now() - started,
+            attempts: [attempt, ...(chatRun.attempts ?? [])],
+          };
+        }
+        return {
+          ok: false,
+          reason: `${reason}; fallback ranker failed: ${chatRun.reason}`,
+          latencyMs: now() - started,
+          attempts: [attempt, ...(chatRun.attempts ?? [])],
+        };
+      }
+    }
+    return { ok: false, reason, latencyMs: now() - started };
   }
 }
 
@@ -162,10 +213,11 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
   const chooser = createHelperModelChooser(ctx, { scope: SEARCH_RANKING_ROUTING_SCOPE, label: "search ranking" });
   return {
     chooseRanker: chooser.choose,
+    chooseChatFallback: chooser.chooseChatFallback,
     noRankerReason: chooser.noModelReason,
     runRanker: (choice, brief, keyed) =>
       choice.kind === "judgement"
-        ? runJudgementRanker(ctx, choice, brief, keyed)
+        ? runJudgementRanker(ctx, choice, brief, keyed, chooser.chooseChatFallback)
         : runChatRanker(ctx, choice, brief, keyed),
     attachedToolNames: () => attachedToolNames(ctx),
     workspaces: indexedWorkspaces,

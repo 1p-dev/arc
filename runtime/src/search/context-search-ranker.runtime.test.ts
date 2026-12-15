@@ -75,7 +75,7 @@ beforeEach(() => {
 });
 
 describe("the judgement ranker", () => {
-  it("asks the pinned model with a three-second deadline and reads the probabilities", async () => {
+  it("runs an automatic list pick unpinned with a three-second deadline so judge() can fail over across decision models", async () => {
     doubles.judge.mockResolvedValue({
       provider: "typesafe",
       model: "jev-1.13.0",
@@ -99,14 +99,102 @@ describe("the judgement ranker", () => {
     const call = doubles.judge.mock.calls[0]?.[0];
     expect(call).toMatchObject({
       state: { brief: "the brief" },
-      model: "typesafe/jev-1.13.0",
-      // The list's own pick: its account is chosen as an automatic call's, never a key kept out of decisions.
-      automatic: true,
       cfg: CONFIG,
       agentDir: "/agents/main",
       deadlineMs: 3000,
     });
+    expect(call).not.toHaveProperty("model");
+    expect(call).not.toHaveProperty("automatic");
     expect(Object.keys(call.questions)).toEqual(["c01"]);
+  });
+
+  it("keeps an explicit routing rule pinned and does not fail over when it runs out of credits", async () => {
+    doubles.judge.mockRejectedValue(
+      new JudgementError(
+        "account",
+        "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+        402,
+        { billing: true },
+      ),
+    );
+    const run = await createRankedSearchDeps({
+      ...ctx,
+      modelProvider: "anthropic",
+      modelId: "claude-cheap",
+    }).runRanker(
+      { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "rule", ruleId: "pin-jev" },
+      "the brief",
+      KEYED,
+    );
+    expect(doubles.judge.mock.calls[0]?.[0]).toMatchObject({
+      model: "typesafe/jev-1.13.0",
+      automatic: false,
+    });
+    expect(doubles.completeSimpleText).not.toHaveBeenCalled();
+    expect(run).toMatchObject({
+      ok: false,
+      reason: "the decision model's account is out of credits",
+    });
+  });
+
+  it("fails over from an out-of-credits automatic decision model to the chat ranker", async () => {
+    doubles.judge.mockImplementation(async () => {
+      clock.now += 250;
+      throw new JudgementError(
+        "account",
+        "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+        402,
+        { billing: true },
+      );
+    });
+    doubles.completeSimpleText.mockImplementation(async () => {
+      clock.now += 600;
+      return '{"c01": 0.85}';
+    });
+    const run = await createRankedSearchDeps({
+      ...ctx,
+      modelProvider: "anthropic",
+      modelId: "claude-cheap",
+    }).runRanker(
+      { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" },
+      "the brief",
+      KEYED,
+    );
+    expect(doubles.completeSimpleText).toHaveBeenCalledTimes(1);
+    expect(run).toMatchObject({
+      ok: true,
+      kind: "chat",
+      model: "claude-cheap",
+      scores: new Map([["c01", 0.85]]),
+      latencyMs: 850,
+      attempts: [
+        {
+          provider: "typesafe",
+          model: "jev-1.13.0",
+          reason: "the decision model's account is out of credits",
+        },
+      ],
+    });
+  });
+
+  it("names out-of-credits in plain words when the automatic decision model fails and no chat fallback exists", async () => {
+    doubles.judge.mockRejectedValue(
+      new JudgementError(
+        "account",
+        "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
+        402,
+        { billing: true },
+      ),
+    );
+    const run = await createRankedSearchDeps(ctx).runRanker(
+      { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" },
+      "b",
+      KEYED,
+    );
+    expect(run).toMatchObject({
+      ok: false,
+      reason: "the decision model's account is out of credits",
+    });
   });
 
   it("turns a judgement error into a reason", async () => {
