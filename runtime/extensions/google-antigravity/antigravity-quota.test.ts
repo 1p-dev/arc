@@ -7,9 +7,12 @@ import {
   type AgySignInEvent,
   agyLimitResetMs,
   agyPlanNameOf,
+  agyQuotaGroupForModel,
+  agyQuotaWindows,
   agySignInFailureOf,
   agySignInFailureOfError,
   isAgyLimitFailure,
+  parseAgyUsageJson,
 } from "./antigravity-quota.js";
 
 /**
@@ -172,5 +175,113 @@ describe("a failure of the sign-in itself", () => {
     ).toBe("needs-verifying");
     expect(agySignInFailureOfError({ message: "failed", rpcCode: 429 })).toBeUndefined();
     expect(agySignInFailureOfError(undefined)).toBeUndefined();
+  });
+});
+
+describe("parseAgyUsageJson (agy 1.5.30+ read-only usage --json)", () => {
+  const WSL_SAMPLE = JSON.stringify({
+    conversation_id: "",
+    status: "SUCCESS",
+    duration_seconds: 0,
+    num_turns: 0,
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            description: "Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen",
+            buckets: [
+              {
+                id: "gemini-weekly",
+                name: "Weekly Limit Remaining",
+                window: "weekly",
+                remaining_fraction: 0.5541871190071106,
+                reset_time: "2026-12-20T08:39:45Z",
+              },
+              {
+                id: "gemini-5h",
+                name: "Five Hour Limit Remaining",
+                window: "5h",
+                remaining_fraction: 0.8320414423942566,
+                reset_time: "2026-12-15T00:45:16Z",
+              },
+            ],
+          },
+          {
+            name: "Claude and GPT models",
+            description: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+            buckets: [
+              { id: "3p-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 1 },
+              { id: "3p-5h", name: "Five Hour Limit Remaining", window: "5h", remaining_fraction: 1 },
+            ],
+          },
+        ],
+      },
+    },
+  });
+
+  it("parses real agy 1.5.30 usage JSON, sorts 5h before weekly, and handles omitted reset_time", () => {
+    const groups = parseAgyUsageJson(WSL_SAMPLE);
+    expect(groups).toHaveLength(2);
+    expect(groups?.[0]).toMatchObject({
+      id: "gemini",
+      name: "Gemini Models",
+      buckets: [
+        {
+          id: "gemini-5h",
+          window: "5h",
+          remainingPercent: 83,
+          usedPercent: 17,
+          resetAt: Date.parse("2026-12-15T00:45:16Z"),
+        },
+        {
+          id: "gemini-weekly",
+          window: "weekly",
+          remainingPercent: 55,
+          usedPercent: 45,
+          resetAt: Date.parse("2026-12-20T08:39:45Z"),
+        },
+      ],
+    });
+    expect(groups?.[1]?.buckets[0]).toMatchObject({
+      id: "3p-5h",
+      remainingPercent: 100,
+      usedPercent: 0,
+    });
+    expect(groups?.[1]?.buckets[0]?.resetAt).toBeUndefined();
+  });
+
+  it("returns undefined for older agy output, failed status, non-usage commands, or malformed JSON", () => {
+    expect(parseAgyUsageJson("")).toBeUndefined();
+    expect(parseAgyUsageJson("unknown command: usage")).toBeUndefined();
+    expect(
+      parseAgyUsageJson(JSON.stringify({ status: "ERROR", command: { name: "usage", data: { groups: [] } } })),
+    ).toBeUndefined();
+    expect(
+      parseAgyUsageJson(JSON.stringify({ status: "SUCCESS", command: { name: "other", data: { groups: [] } } })),
+    ).toBeUndefined();
+    expect(
+      parseAgyUsageJson(JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: { groups: [] } } })),
+    ).toBeUndefined();
+  });
+
+  it("maps Gemini and unpinned starts to Gemini Models, and Claude/GPT models to Claude and GPT models", () => {
+    const groups = parseAgyUsageJson(WSL_SAMPLE)!;
+    expect(agyQuotaGroupForModel(undefined, groups)?.id).toBe("gemini");
+    expect(agyQuotaGroupForModel("antigravity/gemini-4-neon[high]", groups)?.id).toBe("gemini");
+    expect(agyQuotaGroupForModel("antigravity/claude-opus-5-5", groups)?.id).toBe("claude-gpt");
+    expect(agyQuotaGroupForModel("gpt-oss-120b-medium", groups)?.id).toBe("claude-gpt");
+  });
+
+  it("formats UsageWindow labels matching ui/src/lib/machineSignIn.ts", () => {
+    const groups = parseAgyUsageJson(WSL_SAMPLE)!;
+    const windows = agyQuotaWindows(groups, Date.parse("2026-12-14T22:00:00Z"));
+    expect(windows.map((w) => [w.label, w.usedPercent, w.accountWide])).toEqual([
+      ["Gemini Models · 5h", 17, false],
+      ["Gemini Models · Week", 45, false],
+      ["Claude and GPT models · 5h", 0, false],
+      ["Claude and GPT models · Week", 0, false],
+    ]);
   });
 });

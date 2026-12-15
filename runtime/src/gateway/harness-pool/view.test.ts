@@ -320,6 +320,7 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
 
     expect(view.transportMode).toBe("machine-signed-in");
     expect(view.defaultMachineId).toBe("node-pc");
+    expect(view.quotaHold).toEqual({ thresholdPercent: 10 });
     expect(view.machines).toEqual([
       {
         nodeId: "node-pc",
@@ -327,6 +328,11 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
         online: true,
         signedIn: true,
         quotaState: "ready",
+        quota: {
+          status: "not_reported",
+          reason: "not_read_yet",
+          groups: [],
+        },
         activeSessions: 1,
         staleSessions: 1,
       },

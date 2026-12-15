@@ -244,6 +244,8 @@ const ADVERTISED = [
   "harnesses.pool.get",
   "harnesses.pool.order",
   "harnesses.pool.remove",
+  "harnesses.quota.get",
+  "harnesses.quota.refresh",
   "harnesses.settings.set",
   "health",
   "health.ready",
