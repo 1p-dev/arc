@@ -8,7 +8,6 @@ import { OUTPUT_SPENT_ON_THINKING } from "../agents/output-spent-on-thinking.js"
 import type { SessionEntry } from "../config/sessions/types.js";
 import { turnCutOf, type TurnCutWhy } from "../infra/agent-events.js";
 import { logWarn } from "../logger.js";
-import { redactSensitiveText } from "../logging/redact.js";
 import type { JournalStatus } from "./fields.js";
 import { JOURNAL_RUNTIME_NOTES as NOTES } from "./runtime-notes.js";
 import { appendRuntimeTaskEvent, type JournalServiceDeps } from "./service.js";
@@ -85,14 +84,10 @@ function cleanFailureDetail(raw: string): string | undefined {
   if (!stripped) {
     return undefined;
   }
-  const redacted = redactSensitiveText(stripped).trim();
-  if (!redacted) {
-    return undefined;
+  if (stripped.length <= MAX_FAILURE_DETAIL_CHARS) {
+    return stripped;
   }
-  if (redacted.length <= MAX_FAILURE_DETAIL_CHARS) {
-    return redacted;
-  }
-  return `${redacted.slice(0, MAX_FAILURE_DETAIL_CHARS - 1).trimEnd()}…`;
+  return `${stripped.slice(0, MAX_FAILURE_DETAIL_CHARS - 1).trimEnd()}…`;
 }
 
 function isDisplayableResetAt(until: unknown, referenceAt: number): until is number {
@@ -107,8 +102,6 @@ function isDisplayableResetAt(until: unknown, referenceAt: number): until is num
 
 type SerializedModelFailureLike = {
   reason?: unknown;
-  title?: unknown;
-  message?: unknown;
   why?: unknown;
   attempts?: unknown;
 };
@@ -121,10 +114,11 @@ type SerializedAttemptLike = {
 };
 
 /**
- * Summarize why a run failed from a lifecycle `phase: "error"` payload so the
- * starter's end notice names cooldowns and reset times (or the model failure)
- * instead of a bare "its run failed". Returns `{}` when the event
- * carries no failure detail.
+ * Summarize why a run failed from a structured `modelFailure` payload on a
+ * lifecycle `phase: "error"` event so the starter's end notice names cooling
+ * model refs, reset times, and canon `why` instead of a bare "its run failed".
+ * Deliberately never falls back to raw `data.error` strings, which may carry
+ * paths, identifiers, emails, or untrusted upstream text.
  */
 export function extractLifecycleFailureDetail(data: LifecycleEventLike["data"]): {
   detail?: string;
@@ -133,92 +127,72 @@ export function extractLifecycleFailureDetail(data: LifecycleEventLike["data"]):
   if (!data) {
     return {};
   }
+  const rawFailure = data.modelFailure;
+  if (!rawFailure || typeof rawFailure !== "object") {
+    return {};
+  }
   const referenceAt =
     typeof data.endedAt === "number" && Number.isFinite(data.endedAt) && data.endedAt > 0 ? data.endedAt : Date.now();
   const explicitReset = readCooldownResetAt({ data });
-  const rawFailure = data.modelFailure;
-  if (rawFailure && typeof rawFailure === "object") {
-    const failure = rawFailure as SerializedModelFailureLike;
-    const reason = typeof failure.reason === "string" ? failure.reason : undefined;
-    const attempts = Array.isArray(failure.attempts) ? (failure.attempts as SerializedAttemptLike[]) : [];
-    const coolingRefs: string[] = [];
-    let earliestUntil: number | undefined;
-    let sawRateLimitAttempt = false;
-    let sawOtherAttempt = false;
-    for (const attempt of attempts) {
-      if (!attempt || typeof attempt !== "object") {
-        continue;
-      }
-      const attemptReason = typeof attempt.reason === "string" ? attempt.reason : undefined;
-      const until = isDisplayableResetAt(attempt.until, referenceAt) ? attempt.until : undefined;
-      if (attemptReason === "rate_limit" || until !== undefined) {
-        sawRateLimitAttempt = true;
-        if (until !== undefined) {
-          earliestUntil = earliestUntil === undefined ? until : Math.min(earliestUntil, until);
-        }
-        const provider = typeof attempt.provider === "string" ? attempt.provider.trim() : "";
-        const model = typeof attempt.model === "string" ? attempt.model.trim() : "";
-        const ref = provider && model ? `${provider}/${model}` : model || provider;
-        if (ref && !coolingRefs.includes(ref) && coolingRefs.length < 3) {
-          coolingRefs.push(ref);
-        }
-      } else {
-        sawOtherAttempt = true;
-      }
+  const failure = rawFailure as SerializedModelFailureLike;
+  const reason = typeof failure.reason === "string" ? failure.reason : undefined;
+  const attempts = Array.isArray(failure.attempts) ? (failure.attempts as SerializedAttemptLike[]) : [];
+  const coolingRefs: string[] = [];
+  let earliestUntil: number | undefined;
+  let sawRateLimitAttempt = false;
+  let sawOtherAttempt = false;
+  for (const attempt of attempts) {
+    if (!attempt || typeof attempt !== "object") {
+      continue;
     }
-    const cooldownUntil =
-      earliestUntil ??
-      (explicitReset !== undefined && isDisplayableResetAt(explicitReset, referenceAt) ? explicitReset : undefined);
-    if (sawRateLimitAttempt || reason === "rate_limit") {
-      const untilIso = cooldownUntil !== undefined ? new Date(cooldownUntil).toISOString() : undefined;
-      let summary: string;
-      if (coolingRefs.length === 1) {
-        summary = untilIso
-          ? `${coolingRefs[0]}'s account is cooling until ${untilIso}`
-          : `${coolingRefs[0]}'s account is cooling down`;
-      } else if (coolingRefs.length > 1) {
-        summary = untilIso
-          ? `accounts for ${coolingRefs.join(", ")} are cooling until ${untilIso}`
-          : `accounts for ${coolingRefs.join(", ")} are cooling down`;
-      } else if (untilIso) {
-        summary = `account is cooling until ${untilIso}`;
-      } else {
-        const title = typeof failure.title === "string" ? failure.title.trim() : "";
-        const message = typeof failure.message === "string" ? failure.message.trim() : "";
-        summary = title && message ? `${title}: ${message}` : title || message || "account is cooling down";
+    const attemptReason = typeof attempt.reason === "string" ? attempt.reason : undefined;
+    const until = isDisplayableResetAt(attempt.until, referenceAt) ? attempt.until : undefined;
+    if (attemptReason === "rate_limit" || until !== undefined) {
+      sawRateLimitAttempt = true;
+      if (until !== undefined) {
+        earliestUntil = earliestUntil === undefined ? until : Math.min(earliestUntil, until);
       }
-      if (sawOtherAttempt) {
-        const why = typeof failure.why === "string" ? failure.why.trim() : "";
-        if (why) {
-          summary = `${summary}; ${why}`;
-        }
+      const provider = typeof attempt.provider === "string" ? attempt.provider.trim() : "";
+      const model = typeof attempt.model === "string" ? attempt.model.trim() : "";
+      const ref = provider && model ? `${provider}/${model}` : model || provider;
+      if (ref && !coolingRefs.includes(ref) && coolingRefs.length < 3) {
+        coolingRefs.push(ref);
       }
-      const detail = cleanFailureDetail(summary);
-      return {
-        ...(detail ? { detail } : {}),
-        ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
-      };
-    }
-    const why = typeof failure.why === "string" ? failure.why.trim() : "";
-    const title = typeof failure.title === "string" ? failure.title.trim() : "";
-    const message = typeof failure.message === "string" ? failure.message.trim() : "";
-    const detail = cleanFailureDetail(why || (title && message ? `${title}: ${message}` : title || message));
-    if (detail) {
-      return { detail };
+    } else {
+      sawOtherAttempt = true;
     }
   }
-  if (typeof data.error === "string") {
-    const detail = cleanFailureDetail(data.error);
-    if (detail) {
-      return {
-        detail,
-        ...(explicitReset !== undefined && isDisplayableResetAt(explicitReset, referenceAt)
-          ? { cooldownUntil: explicitReset }
-          : {}),
-      };
+  const cooldownUntil =
+    earliestUntil ??
+    (explicitReset !== undefined && isDisplayableResetAt(explicitReset, referenceAt) ? explicitReset : undefined);
+  const canonWhy = typeof failure.why === "string" ? failure.why.trim() : "";
+  if (sawRateLimitAttempt || reason === "rate_limit") {
+    const untilIso = cooldownUntil !== undefined ? new Date(cooldownUntil).toISOString() : undefined;
+    let summary: string;
+    if (coolingRefs.length === 1) {
+      summary = untilIso
+        ? `${coolingRefs[0]}'s account is cooling until ${untilIso}`
+        : `${coolingRefs[0]}'s account is cooling down`;
+    } else if (coolingRefs.length > 1) {
+      summary = untilIso
+        ? `accounts for ${coolingRefs.join(", ")} are cooling until ${untilIso}`
+        : `accounts for ${coolingRefs.join(", ")} are cooling down`;
+    } else if (untilIso) {
+      summary = `account is cooling until ${untilIso}`;
+    } else {
+      summary = canonWhy || "account is cooling down";
     }
+    if (sawOtherAttempt && canonWhy) {
+      summary = `${summary}; ${canonWhy}`;
+    }
+    const detail = cleanFailureDetail(summary);
+    return {
+      ...(detail ? { detail } : {}),
+      ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+    };
   }
-  return {};
+  const detail = cleanFailureDetail(canonWhy);
+  return detail ? { detail } : {};
 }
 
 /** What a run's start, end or error means for the task, or null when it is not one to record. */

@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
   teammate: vi.fn(() => true),
   journals: vi.fn(() => true),
   harness: vi.fn(() => false),
-  notice: vi.fn(async (_facts: { outcome: string; stoppedBy?: string; died?: string }) => undefined),
+  notice: vi.fn(
+    async (_facts: { outcome: string; stoppedBy?: string; died?: string; detail?: string; cooldownUntil?: number }) =>
+      undefined,
+  ),
   openWaits: vi.fn(async () => ({ tell: [], escalate: [] })),
   workerOverload: vi.fn(async () => ({ nudged: false, reasons: [] })),
 }));
@@ -248,5 +251,32 @@ describe("a run's end and the session's open waits", () => {
 
     expect(mocks.openWaits).not.toHaveBeenCalled();
     expect(mocks.workerOverload).not.toHaveBeenCalled();
+  });
+
+  it("preserves cooldown reset detail when a cooling error is downgraded from waiting to died", async () => {
+    const resetAt = Date.parse("2026-12-15T19:30:00.000Z");
+    const row = { ...ENTRY, startedAt: resetAt - 60_000 };
+    // Non-lead session (`agent:main:main`, no reportsTo/spawnedBy) does not enter `waiting`;
+    // `mocks.teammate` stays true so the downgraded `died` notice is emitted to verify it keeps the reset detail.
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:main", entry: row });
+
+    await persistGatewaySessionLifecycleEvent({
+      sessionKey: "agent:main:main",
+      event: {
+        ts: resetAt - 10_000,
+        runId: "run-downgraded-cooldown",
+        data: { phase: "error", endedAt: resetAt - 10_000, cooldownResetAt: resetAt },
+      },
+    });
+
+    expect(mocks.notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:main",
+        outcome: "died",
+        died: "run-failed",
+        cooldownUntil: resetAt,
+        detail: "every eligible account is cooling until 2026-12-15T19:30:00.000Z",
+      }),
+    );
   });
 });
