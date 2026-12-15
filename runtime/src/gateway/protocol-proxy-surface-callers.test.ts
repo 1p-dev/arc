@@ -52,9 +52,9 @@ describe("who may call an own-harness surface", () => {
     expect(
       keyMayCallSurface(OWN_HARNESS_ANTHROPIC, "key-1", reading(seat("claude", { endedAt: 5, endReason: "released" }))),
     ).toBe(false);
-    expect(keyMayCallSurface(OWN_HARNESS_ANTHROPIC, "key-1", reading(seat("claude", { resource: "machine:box" })))).toBe(
-      false,
-    );
+    expect(
+      keyMayCallSurface(OWN_HARNESS_ANTHROPIC, "key-1", reading(seat("claude", { resource: "machine:box" }))),
+    ).toBe(false);
   });
 
   it("refuses when the seat store cannot be read", () => {

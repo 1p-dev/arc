@@ -50,7 +50,9 @@ describe("a registration's execution kind with its harness row", () => {
     expect(readHarnessAgentIds().has("pip")).toBe(false);
     expect(readHarnessAgentIds().has("gemini-code")).toBe(false);
     const notices = readUnavailableHarnessNotices();
-    expect(notices.get("pip")).toBe("This agent uses a coding harness that is no longer supported, so it no longer runs.");
+    expect(notices.get("pip")).toBe(
+      "This agent uses a coding harness that is no longer supported, so it no longer runs.",
+    );
     expect(notices.get("gemini-code")).toBe("Gemini CLI has been replaced by Antigravity. This agent no longer runs.");
     const listed = {
       defaultId: "main",

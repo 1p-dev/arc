@@ -235,7 +235,11 @@ describe("an agent's own harness homes, here and on its paired computer", () => 
     ).rejects.toThrow("left on runner-host: runner-host is not connected; removed copilot");
     expect(fs.existsSync(homeOf("ada"))).toBe(false);
     await expect(
-      removeAgentHomes("ada", { removeLocal: async () => "no entry", computerOf: () => computer, foldersOf: folderFor }),
+      removeAgentHomes("ada", {
+        removeLocal: async () => "no entry",
+        computerOf: () => computer,
+        foldersOf: folderFor,
+      }),
     ).rejects.toThrow(/left on runner-host: this installation's harness backend reaches no paired computer/u);
   });
 });
