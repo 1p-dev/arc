@@ -366,7 +366,7 @@ describe("unified inbox step 1: schema migration & entry fields", () => {
       },
       { sessionKey: REPLY_TARGET_CHAT },
     );
-    expect(updated).toEqual({ ok: true, requestId });
+    expect(updated).toEqual({ ok: true, requestId, revision: 2 });
     expect(getOperatorRequest(requestId)).toMatchObject({
       tagline: "Updated by reply target",
       priority: "high",
@@ -413,7 +413,7 @@ describe("unified inbox step 1: inform, close, pretend & bell/history views", ()
     expect(bellBefore.requests.some((r) => r.id === requestId)).toBe(true);
 
     // Dismissing transitions to dismissed, removes from bell, places in alerts-history, and notifies replyTo
-    const dismissed = await dismissOperatorRequest({ requestId, via: "in-app" });
+    const dismissed = await dismissOperatorRequest({ requestId, via: "in-app", undoWindowMs: 0 });
     expect(dismissed.ok).toBe(true);
     expect(dismissed.request?.status).toBe("dismissed");
 
@@ -512,9 +512,14 @@ describe("unified inbox step 1: every outcome delivered to replyTo with where it
     const q1 = await callQuestions({ action: "ask", question: "Q1?", replyTo: REPLY_TARGET_CHAT });
     await respondToOperatorRequest({ requestId: String(q1.requestId), answer: "Go ahead", via: "telegram" });
 
-    // 2. Dismissed
+    // 2. Dismissed (immediate via undoWindowMs: 0; default 10 s Undo window is covered in step 2)
     const q2 = await callQuestions({ action: "ask", question: "Q2?", replyTo: REPLY_TARGET_CHAT });
-    await dismissOperatorRequest({ requestId: String(q2.requestId), via: "in-app", reason: "Not needed" });
+    await dismissOperatorRequest({
+      requestId: String(q2.requestId),
+      via: "in-app",
+      reason: "Not needed",
+      undoWindowMs: 0,
+    });
 
     // 3. Closed by creator (different from replyTo -> replyTo is notified)
     const q3 = await callQuestions({ action: "ask", question: "Q3?", replyTo: REPLY_TARGET_CHAT });

@@ -144,6 +144,27 @@ describe("the answers an app in a pretend project may give", () => {
     expectRefused("operator.cancelRequest", { requestId: "req-real", session: PRETEND_CHAT });
   });
 
+  it("never lets a pretend requestIds array smuggle a real requestId or token past the fence", () => {
+    for (const method of APP_ANSWER_METHODS) {
+      expect(
+        expectRefused(method, { requestId: "req-real", requestIds: ["req-pretend"], answer: "yes" }),
+        method,
+      ).toContain("another project");
+    }
+    expectRefused("operator.respondToRequest", {
+      token: "real-request-token", // secret-scan-ok -- made-up test token
+      requestIds: ["req-pretend"],
+      answer: "yes",
+    });
+    expect(expectRefused("operator.markNoticesRead", { requestIds: ["req-pretend", "req-real"] })).toContain(
+      "another project",
+    );
+    expect(scope("operator.markNoticesRead", { requestIds: ["req-pretend"] })).toMatchObject({
+      ok: true,
+      project: PRETEND,
+    });
+  });
+
   it("refuses a question that cannot be placed: none, unknown, a flow's, or named in a form that is no id", () => {
     for (const requestId of ["req-flow", "req-nobody", "", "   "]) {
       expectRefused("operator.respondToRequest", { requestId, answer: "yes" });

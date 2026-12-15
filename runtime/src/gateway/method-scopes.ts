@@ -743,8 +743,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `operator.read` is a separate decision with its own evidence.
     "operator.ask",
     "operator.respondToRequest",
-    // Operator-only dismissal of any pending or unread info inbox entry.
+    // Operator-only dismissal (with Undo) and unified inbox reads (per-project and all-projects).
     "operator.dismissRequest",
+    "operator.undoDismiss",
+    "operator.inboxList",
+    "operator.inboxListAll",
     // "Explain more" on a question: not an answer, but a press on the same
     // card, so the same scope as answering it.
     "operator.explainRequest",

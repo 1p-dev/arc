@@ -52,7 +52,15 @@ export function classifyInboxItem(request: Pick<OperatorRequest, "expectReply" |
   return asksForAnswer(request) ? "question" : "notice";
 }
 
-export const INBOX_VIEWS = ["bell", "needs-you", "org-popup", "alerts-waiting", "alerts-history"] as const;
+export const INBOX_VIEWS = [
+  "bell",
+  "needs-you",
+  "org-popup",
+  "alerts-waiting",
+  "alerts-history",
+  "waiting",
+  "history",
+] as const;
 export type InboxView = (typeof INBOX_VIEWS)[number];
 
 const INBOX_VIEW_SET: ReadonlySet<string> = new Set(INBOX_VIEWS);
@@ -151,12 +159,14 @@ export type ClassifiedOperatorRequest = OperatorRequest & {
 export type QueryInboxViewParams = {
   view: InboxView;
   preset?: InboxListPresetId;
+  /** Optional project scope (translates to indexed `project:<id>` tag filter). */
+  projectId?: string;
   tags?: NotificationTagFilter;
   /** Recipient scope filter (N-13): defaults to `"mine"` so other contacts' items stay out of the operator's inbox. */
   recipient?: OperatorRequestRecipientFilter;
   limit?: number;
-  /** Newest-first backward pagination cursor (`createdAt < before.createdAt` or tie-break `id < before.id`). */
-  before?: OperatorRequestCursor;
+  /** Newest-first backward pagination cursor (`createdAt` or `updatedAt` + tie-break `id`). */
+  before?: OperatorRequestCursor & { updatedAt?: string };
   includePretend?: boolean;
   includeCounts?: boolean;
   /** Optional additional tags to include in `counts.tags` (e.g. Step 5's `recipient:other`). */
@@ -166,48 +176,67 @@ export type QueryInboxViewParams = {
 export type QueryInboxViewResult = {
   requests: ClassifiedOperatorRequest[];
   hasMore: boolean;
-  nextCursor: OperatorRequestCursor | null;
+  nextCursor: (OperatorRequestCursor & { updatedAt?: string }) | null;
   counts?: InboxFacetCounts;
 };
 
 const SETTLED_STATUS_SQL = "('answered', 'dismissed', 'closed', 'timed_out', 'cancelled')";
 
+function isUpdatedAtSortedView(view: InboxView): boolean {
+  return view === "waiting" || view === "history";
+}
+
+function projectTagFilter(projectId: string | undefined): NotificationTagFilter | undefined {
+  const trimmed = typeof projectId === "string" ? projectId.trim() : "";
+  return trimmed ? { all: [`project:${trimmed}`] } : undefined;
+}
+
 function viewScopePredicate(
-  view: Exclude<InboxView, "bell">,
+  view: Exclude<InboxView, "bell" | "waiting">,
   alias: string,
   includePretend: boolean,
   nowIso: string,
+  hasLeadingPositiveTag = false,
 ): { sql: string; params: unknown[] } {
   const own = includePretend ? "" : ` AND ${alias}.pretend IS NULL`;
+  const statusCol = hasLeadingPositiveTag ? `+${alias}.status` : `${alias}.status`;
   if (view === "alerts-history") {
     return {
-      sql: `${alias}.status IN ${SETTLED_STATUS_SQL}${own}`,
+      sql: `${statusCol} IN ${SETTLED_STATUS_SQL}${own}`,
+      params: [],
+    };
+  }
+  if (view === "history") {
+    return {
+      sql: `${statusCol} IN ${SETTLED_STATUS_SQL} AND COALESCE(${alias}.noticeUnread, 0) = 0${own}`,
       params: [],
     };
   }
   if (view === "needs-you" || view === "org-popup") {
     return {
-      sql: `${alias}.status = 'pending' AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?) AND COALESCE(${alias}.expectsReply, 1) = 1 AND ${alias}.action IS NULL${own}`,
+      sql: `${statusCol} = 'pending' AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?) AND COALESCE(${alias}.expectsReply, 1) = 1 AND ${alias}.action IS NULL${own}`,
       params: [nowIso],
     };
   }
   // alerts-waiting
   return {
-    sql: `${alias}.status = 'pending' AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?)${own}`,
+    sql: `${statusCol} = 'pending' AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?)${own}`,
     params: [nowIso],
   };
 }
 
 function buildBeforeClause(
-  before: OperatorRequestCursor | undefined,
+  before: (OperatorRequestCursor & { updatedAt?: string }) | undefined,
   alias: string,
+  orderColumn: "createdAt" | "updatedAt",
 ): { sql: string; params: unknown[] } {
   if (!before) {
     return { sql: "", params: [] };
   }
+  const cursorTs = orderColumn === "updatedAt" ? (before.updatedAt ?? before.createdAt) : before.createdAt;
   return {
-    sql: ` AND (${alias}.createdAt < ? OR (${alias}.createdAt = ? AND ${alias}.id < ?))`,
-    params: [before.createdAt, before.createdAt, before.id],
+    sql: ` AND (${alias}.${orderColumn} < ? OR (${alias}.${orderColumn} = ? AND ${alias}.id < ?))`,
+    params: [cursorTs, cursorTs, before.id],
   };
 }
 
@@ -222,7 +251,11 @@ export function buildInboxViewQuery(
   const pageLimit = Math.max(1, Math.min(Math.floor(params.limit ?? 50), 500));
   const fetchLimit = pageLimit + 1;
   const includePretend = params.includePretend === true;
-  const mergedFilter = mergeNotificationTagFilters(resolveInboxPresetTagFilter(params.preset), params.tags);
+  const orderCol: "createdAt" | "updatedAt" = isUpdatedAtSortedView(params.view) ? "updatedAt" : "createdAt";
+  const mergedFilter = mergeNotificationTagFilters(
+    mergeNotificationTagFilters(resolveInboxPresetTagFilter(params.preset), projectTagFilter(params.projectId)),
+    params.tags,
+  );
   const tagFilter = buildOperatorRequestTagFilterSql(mergedFilter, "operator_requests");
   const hasLeadingPositiveTag =
     Boolean(mergedFilter?.all && mergedFilter.all.length > 0) ||
@@ -231,24 +264,26 @@ export function buildInboxViewQuery(
     tableAlias: "operator_requests",
     hasLeadingTagIn: hasLeadingPositiveTag,
   });
-  const before = buildBeforeClause(params.before, "operator_requests");
+  const before = buildBeforeClause(params.before, "operator_requests", orderCol);
 
-  if (params.view === "bell") {
+  if (params.view === "bell" || params.view === "waiting") {
     const own = includePretend ? "" : " AND operator_requests.pretend IS NULL";
     if (hasLeadingPositiveTag) {
       // Tag filter drives via `SEARCH operator_request_tags` + PK lookup into `operator_requests`.
+      // Unary `+` on status/noticeUnread prevents SQLite from choosing a status/recipient index
+      // over the selective leading tag (e.g. `project:<id>`).
       return {
         sql: `SELECT * FROM operator_requests
-          WHERE ((operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
-                 OR operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
-          ORDER BY operator_requests.createdAt DESC, operator_requests.id DESC
+          WHERE ((+operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
+                 OR +operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
+          ORDER BY operator_requests.${orderCol} DESC, operator_requests.id DESC
           LIMIT ?`,
         params: [nowIso, ...recipientFilter.params, ...before.params, ...tagFilter.params, fetchLimit],
         pageLimit,
       };
     }
     // Without a leading positive tag, UNION keeps both branches indexed
-    // (`idx_operator_requests_status_createdAt` + partial `idx_operator_requests_unread_notices`).
+    // (`idx_operator_requests_status_createdAt`/`_updatedAt` + partial `idx_operator_requests_unread_notices`).
     return {
       sql: `SELECT * FROM (
         SELECT * FROM operator_requests
@@ -257,7 +292,7 @@ export function buildInboxViewQuery(
         UNION
         SELECT * FROM operator_requests
         WHERE operator_requests.noticeUnread = 1${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
-      ) ORDER BY createdAt DESC, id DESC LIMIT ?`,
+      ) ORDER BY ${orderCol} DESC, id DESC LIMIT ?`,
       params: [
         nowIso,
         ...recipientFilter.params,
@@ -272,11 +307,11 @@ export function buildInboxViewQuery(
     };
   }
 
-  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso);
+  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso, hasLeadingPositiveTag);
   return {
     sql: `SELECT * FROM operator_requests
       WHERE ${scope.sql}${recipientFilter.clause}${before.sql}${tagFilter.clause}
-      ORDER BY operator_requests.createdAt DESC, operator_requests.id DESC
+      ORDER BY operator_requests.${orderCol} DESC, operator_requests.id DESC
       LIMIT ?`,
     params: [...scope.params, ...recipientFilter.params, ...before.params, ...tagFilter.params, fetchLimit],
     pageLimit,
@@ -290,6 +325,7 @@ export function buildInboxViewQuery(
 export function buildInboxFacetCountQuery(params: {
   view: InboxView;
   facetTags: readonly string[];
+  projectId?: string;
   recipient?: OperatorRequestRecipientFilter;
   includePretend?: boolean;
   nowIso?: string;
@@ -301,12 +337,30 @@ export function buildInboxFacetCountQuery(params: {
     return { sql: "SELECT '' AS tag, 0 AS cnt WHERE 0", params: [] };
   }
   const placeholders = tags.map(() => "?").join(", ");
+  const projectFilter = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId), "operator_requests");
+  const projectFilterR = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId), "r");
 
-  if (params.view === "bell") {
-    const own = includePretend ? "" : " AND pretend IS NULL";
+  if (params.view === "bell" || params.view === "waiting") {
+    const own = includePretend ? "" : " AND operator_requests.pretend IS NULL";
     const recipientFilter = buildOperatorRequestRecipientFilterSql(params.recipient, {
       tableAlias: "operator_requests",
+      hasLeadingTagIn: Boolean(params.projectId?.trim()),
     });
+    if (params.projectId?.trim()) {
+      return {
+        sql: `WITH view_ids AS (
+          SELECT id FROM operator_requests
+          WHERE ((+operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
+                 OR +operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${projectFilter.clause}
+        )
+        SELECT t.tag AS tag, COUNT(*) AS cnt
+        FROM view_ids b
+        JOIN operator_request_tags t ON t.requestId = b.id
+        WHERE t.tag IN (${placeholders})
+        GROUP BY t.tag`,
+        params: [nowIso, ...recipientFilter.params, ...projectFilter.params, ...tags],
+      };
+    }
     return {
       sql: `WITH bell_ids AS (
         SELECT id FROM operator_requests
@@ -334,14 +388,15 @@ export function buildInboxFacetCountQuery(params: {
       FROM operator_request_tags t
       CROSS JOIN operator_requests r ON r.id = t.requestId
       WHERE t.tag IN (${placeholders})
-        AND ${scope.sql}${recipientFilter.clause}
+        AND ${scope.sql}${recipientFilter.clause}${projectFilterR.clause}
       GROUP BY t.tag`,
-    params: [...tags, ...scope.params, ...recipientFilter.params],
+    params: [...tags, ...scope.params, ...recipientFilter.params, ...projectFilterR.params],
   };
 }
 
 function buildInboxTotalCountQuery(params: {
   view: InboxView;
+  projectId?: string;
   recipient?: OperatorRequestRecipientFilter;
   includePretend?: boolean;
   nowIso?: string;
@@ -351,11 +406,22 @@ function buildInboxTotalCountQuery(params: {
 } {
   const nowIso = params.nowIso ?? new Date().toISOString();
   const includePretend = params.includePretend === true;
+  const hasProject = Boolean(params.projectId?.trim());
+  const projectFilter = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId), "operator_requests");
   const recipientFilter = buildOperatorRequestRecipientFilterSql(params.recipient, {
     tableAlias: "operator_requests",
+    hasLeadingTagIn: hasProject,
   });
-  if (params.view === "bell") {
-    const own = includePretend ? "" : " AND pretend IS NULL";
+  if (params.view === "bell" || params.view === "waiting") {
+    const own = includePretend ? "" : " AND operator_requests.pretend IS NULL";
+    if (hasProject) {
+      return {
+        sql: `SELECT COUNT(*) AS cnt FROM operator_requests
+          WHERE ((+operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
+                 OR +operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${projectFilter.clause}`,
+        params: [nowIso, ...recipientFilter.params, ...projectFilter.params],
+      };
+    }
     return {
       sql: `SELECT COUNT(*) AS cnt FROM (
         SELECT id FROM operator_requests
@@ -367,10 +433,10 @@ function buildInboxTotalCountQuery(params: {
       params: [nowIso, ...recipientFilter.params, ...recipientFilter.params],
     };
   }
-  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso);
+  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso, hasProject);
   return {
-    sql: `SELECT COUNT(*) AS cnt FROM operator_requests WHERE ${scope.sql}${recipientFilter.clause}`,
-    params: [...scope.params, ...recipientFilter.params],
+    sql: `SELECT COUNT(*) AS cnt FROM operator_requests WHERE ${scope.sql}${recipientFilter.clause}${projectFilter.clause}`,
+    params: [...scope.params, ...recipientFilter.params, ...projectFilter.params],
   };
 }
 
@@ -380,6 +446,7 @@ function buildInboxTotalCountQuery(params: {
  */
 export function countInboxFacets(params: {
   view: InboxView;
+  projectId?: string;
   recipient?: OperatorRequestRecipientFilter;
   includePretend?: boolean;
   extraFacetTags?: readonly string[];
@@ -390,6 +457,7 @@ export function countInboxFacets(params: {
 
   const totalQuery = buildInboxTotalCountQuery({
     view: params.view,
+    projectId: params.projectId,
     recipient: params.recipient,
     includePretend: params.includePretend,
     nowIso,
@@ -403,6 +471,7 @@ export function countInboxFacets(params: {
   const facetQuery = buildInboxFacetCountQuery({
     view: params.view,
     facetTags: allFacetTags,
+    projectId: params.projectId,
     recipient: params.recipient,
     includePretend: params.includePretend,
     nowIso,
@@ -432,9 +501,9 @@ export function countInboxFacets(params: {
 }
 
 /**
- * Query one unified inbox view with optional preset/tag filters, backward cursor
- * pagination (`before` / `hasMore` / `nextCursor`), canonical `inboxKind`
- * classification, and optional indexed facet counts.
+ * Query one unified inbox view with optional preset/project/tag filters,
+ * backward cursor pagination (`before` / `hasMore` / `nextCursor`), canonical
+ * `inboxKind` classification, and optional indexed facet counts.
  */
 export function queryInboxView(params: QueryInboxViewParams): QueryInboxViewResult {
   const db = getOrchestrationDb();
@@ -450,11 +519,17 @@ export function queryInboxView(params: QueryInboxViewParams): QueryInboxViewResu
     }),
   );
   const last = mapped[mapped.length - 1];
-  const nextCursor: OperatorRequestCursor | null = hasMore && last ? { createdAt: last.createdAt, id: last.id } : null;
+  const nextCursor: (OperatorRequestCursor & { updatedAt?: string }) | null =
+    hasMore && last
+      ? isUpdatedAtSortedView(params.view)
+        ? { createdAt: last.updatedAt, updatedAt: last.updatedAt, id: last.id }
+        : { createdAt: last.createdAt, id: last.id }
+      : null;
 
   const counts = params.includeCounts
     ? countInboxFacets({
         view: params.view,
+        projectId: params.projectId,
         recipient: params.recipient,
         includePretend: params.includePretend,
         extraFacetTags: params.extraFacetTags,

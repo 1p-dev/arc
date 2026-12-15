@@ -238,8 +238,10 @@ export async function answerOwnQuestionHere(params: {
 }
 
 /**
- * Change what a question says, before it has reached a channel: a copy that is
- * already out cannot be edited here, so that question is replaced instead.
+ * Revise an open question in place, keeping its entry id and recording the
+ * previous wording, options, tagline and body in `revisions`. Allowed even
+ * after copies have reached channels: delivered copies are edited in place
+ * where the channel supports `canUpdate` and left as-is elsewhere.
  */
 export function updateOwnQuestion(params: {
   requestId: string;
@@ -258,7 +260,7 @@ export function updateOwnQuestion(params: {
   tags?: readonly string[];
   /** Test seam for `replyTo` session-tree authority checks. */
   canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
-}): OwnQuestionResult {
+}): OwnQuestionResult<{ revision?: number }> {
   const request = getOwnQuestion(params.requestId, params.sessionKey);
   if (!request) {
     return NOT_FOUND;
@@ -266,9 +268,6 @@ export function updateOwnQuestion(params: {
   const closed = closedFailure(request);
   if (closed) {
     return closed;
-  }
-  if (questionReachedAChannel(request)) {
-    return { ok: false, error: "already_sent_to_channels" };
   }
   const question = params.question?.trim();
   if (params.question !== undefined && !question) {
@@ -340,7 +339,7 @@ export function updateOwnQuestion(params: {
     ...(validatedTags !== undefined ? { tags: validatedTags } : {}),
   });
   return result.ok
-    ? { ok: true }
+    ? { ok: true, ...(result.revision !== undefined ? { revision: result.revision } : {}) }
     : { ok: false, error: result.error ?? "not_updated", ...(result.message ? { message: result.message } : {}) };
 }
 

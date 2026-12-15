@@ -26,12 +26,11 @@ import {
   listOwnQuestions,
   MAX_OPEN_QUESTIONS_PER_CHAT,
   NOT_FOUND,
-  withdrawOwnQuestion,
   type OwnQuestionFailure,
   type OwnQuestionResult,
 } from "./own-questions.js";
-import { askOperator, getOperatorRequest, notifyOperator } from "./registry.js";
-import { isAllowedInboxReplyTo } from "./request-entries.js";
+import { askOperator, getOperatorRequest, notifyOperator, updateOperatorQuestionText } from "./registry.js";
+import { isAllowedInboxReplyTo, operatorRequestSourceChat } from "./request-entries.js";
 
 /**
  * Asking a question as a chat, and replacing one with a new one (the `ask` and
@@ -316,30 +315,140 @@ export async function informOwnEntry(params: InformOwnEntryParams): Promise<OwnQ
 }
 
 /**
- * Ask a new question in place of an open one of this chat's. The new one is
- * asked first, so there is never a moment with no card and a failed ask leaves
- * the old one, and then the old one is withdrawn as out of date. If the old one
- * was answered in the meantime it stays answered, and the result says so.
+ * Replace an open entry's ask in place, keeping the same entry id so History
+ * never holds twin rows. The prior wording, options, tagline and body are kept
+ * in `revisions`, `revision` and `updatedAt` bump, and channel copies are
+ * edited where the channel supports `canUpdate`.
  */
 export async function replaceOwnQuestion(
   params: AskOwnQuestionParams & { requestId: string },
-): Promise<OwnQuestionResult<AskedQuestion & { replaced?: string; old?: OwnQuestionFailure }>> {
+): Promise<OwnQuestionResult<AskedQuestion & { revision?: number; replaced?: string; old?: OwnQuestionFailure }>> {
   const old = getOwnQuestion(params.requestId, params.sessionKey);
   if (!old) {
     return NOT_FOUND;
   }
+  const sessionKey = params.sessionKey.trim();
   const closed = closedFailure(old);
   if (closed) {
     return closed;
   }
-  const asked = await askOwnQuestion({ ...params, replacing: old.id });
-  if (!asked.ok) {
-    return asked;
+  const question = params.question.trim();
+  if (!question) {
+    return { ok: false, error: "missing_question" };
   }
-  const withdrawn = await withdrawOwnQuestion({
-    requestId: old.id,
-    sessionKey: params.sessionKey,
-    reason: "out_of_date",
+  const rawUrgency = params.urgency ?? old.urgency;
+  if (!isAcceptedNotificationLevel(rawUrgency)) {
+    return { ok: false, error: "bad_urgency" };
+  }
+  const level = normalizeNotificationLevel(rawUrgency);
+  const reasonCheck = validateUrgentReason(level, params.reason ?? (level === "urgent" ? old.reason : undefined));
+  if (!reasonCheck.ok) {
+    return { ok: false, error: reasonCheck.error, message: reasonCheck.message };
+  }
+  if (params.expiresInMs !== undefined && !(params.expiresInMs > 0 && params.expiresInMs <= MAX_EXPIRY_MS)) {
+    return { ok: false, error: "bad_expiry" };
+  }
+  if (recommendationTooLong(params.recommendation)) {
+    return { ok: false, error: "recommendation_too_long" };
+  }
+  let validatedTags: string[] | undefined;
+  if (params.tags !== undefined) {
+    const parsedTags = parseFreeFormNotificationTags(params.tags);
+    if (!parsedTags.ok) {
+      return { ok: false, error: "invalid_tags", message: `Invalid tags: ${parsedTags.error}` };
+    }
+    validatedTags = parsedTags.tags;
+  }
+  const parsedOptions = normaliseOperatorOptionsWithEffects(params.options);
+  if (!parsedOptions.ok) {
+    return { ok: false, error: parsedOptions.error, message: parsedOptions.message };
+  }
+  const mergedOptionEffects =
+    parsedOptions.optionEffects || params.optionEffects
+      ? { ...parsedOptions.optionEffects, ...params.optionEffects }
+      : undefined;
+  const entryCheck = validateInboxEntryFields({
+    tagline: params.tagline,
+    body: params.body,
+    priority: params.priority,
+    replyTo: params.replyTo,
+    people: params.people,
+    optionEffects: mergedOptionEffects,
   });
-  return withdrawn.ok ? { ...asked, replaced: old.id } : { ...asked, old: withdrawn };
+  if (!entryCheck.ok) {
+    return { ok: false, error: entryCheck.error, message: entryCheck.message };
+  }
+  const entryFields = entryCheck.value;
+  if (entryFields.replyTo !== undefined) {
+    const creatingChat = operatorRequestSourceChat(old.source) ?? sessionKey;
+    const allowedForCreator = isAllowedInboxReplyTo(creatingChat, entryFields.replyTo, params.canReplyToSession);
+    const allowedForCaller =
+      creatingChat === sessionKey || isAllowedInboxReplyTo(sessionKey, entryFields.replyTo, params.canReplyToSession);
+    if (!allowedForCreator || !allowedForCaller) {
+      return {
+        ok: false,
+        error: "invalid_reply_to",
+        message: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+      };
+    }
+  }
+  const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
+  const workspaceCheck = await checkOperatorTextWorkspaceLinksAccess(
+    [
+      question,
+      params.context,
+      reasonCheck.reason,
+      entryFields.tagline,
+      ...extractInboxBodyWorkspaceHrefs(entryFields.body),
+    ],
+    caller,
+    params.checkWorkspaceLink,
+  );
+  if (!workspaceCheck.ok) {
+    return { ok: false, error: "workspace_access_denied", message: workspaceCheck.message };
+  }
+
+  const nextDeadline =
+    params.expiresInMs !== undefined ? new Date(Date.now() + params.expiresInMs).toISOString() : undefined;
+
+  const updated = updateOperatorQuestionText({
+    requestId: old.id,
+    question,
+    context: params.context?.trim() || null,
+    options: parsedOptions.options ?? null,
+    recommendation: params.recommendation?.trim() || null,
+    tagline: entryFields.tagline ?? null,
+    body: entryFields.body ?? null,
+    priority: entryFields.priority ?? null,
+    ...(params.replyTo !== undefined ? { replyTo: entryFields.replyTo ?? null } : {}),
+    people: entryFields.people ?? null,
+    optionEffects: entryFields.optionEffects ?? null,
+    urgency: level,
+    reason: reasonCheck.reason ?? null,
+    ...(nextDeadline !== undefined ? { deadline: nextDeadline } : {}),
+    ...(validatedTags !== undefined ? { tags: validatedTags } : {}),
+  });
+  if (!updated.ok) {
+    const current = getOperatorRequest(old.id);
+    if (current && current.status !== "pending") {
+      return closedFailure(current) ?? { ok: false, error: `already_${current.status}` };
+    }
+    return {
+      ok: false,
+      error: updated.error ?? "not_updated",
+      ...(updated.message ? { message: updated.message } : {}),
+    };
+  }
+  const current = updated.request ?? getOperatorRequest(old.id) ?? old;
+  return {
+    ok: true,
+    requestId: old.id,
+    ...(updated.revision !== undefined ? { revision: updated.revision } : {}),
+    urgency: level,
+    ...(reasonCheck.reason ? { reason: reasonCheck.reason } : {}),
+    notifiedChannels: current.channels,
+    failedChannels: [],
+    replaced: old.id,
+    ...(current.remindAt ? { remindAt: current.remindAt } : {}),
+  };
 }

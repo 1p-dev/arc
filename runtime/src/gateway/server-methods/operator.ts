@@ -1,4 +1,5 @@
 import { appAnswerer } from "../../apps/permissions/index.js";
+import { isPretendProject } from "../../arc-live/pretend.js";
 import {
   classifyInboxItem,
   isInboxListPresetId,
@@ -24,6 +25,7 @@ import {
   operatorRequestExplainable,
   releaseOperatorRequestAction,
   respondToOperatorRequest,
+  undoDismissOperatorRequest,
   type OperatorAnswerSender,
   type OperatorRequest,
   type OperatorRequestAction,
@@ -48,6 +50,7 @@ import {
   validateUrgentReason,
 } from "../../notifications/index.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
+import { DEFAULT_PROJECT_ID, getProject } from "../../projects/store.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 /**
  * `operator.*` -- the operator inbox's whole API surface: the bell, the reply
@@ -93,6 +96,129 @@ import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./typ
 const EXPLAIN_REQUEST_PARAMS: ReadonlySet<string> = new Set(["requestId"]);
 const MAX_DISMISS_VIA_CHARS = 64;
 const MAX_DISMISS_FROM_FIELD_CHARS = 200;
+const INBOX_LIST_VIEWS = new Set(["waiting", "history"]);
+
+function safeIsPretendProject(projectId: string): boolean {
+  try {
+    return isPretendProject(projectId);
+  } catch {
+    return false;
+  }
+}
+
+function safeProjectName(projectId: string | undefined, cache?: Map<string, string | undefined>): string | undefined {
+  if (!projectId) {
+    return undefined;
+  }
+  if (cache?.has(projectId)) {
+    return cache.get(projectId);
+  }
+  let name: string | undefined;
+  try {
+    const found = getProject(projectId)?.name?.trim();
+    if (found) {
+      name = found;
+    }
+  } catch {
+    name = undefined;
+  }
+  cache?.set(projectId, name);
+  return name;
+}
+
+async function handleInboxList(params: {
+  raw: unknown;
+  respond: GatewayRequestHandlerOptions["respond"];
+  client: GatewayRequestHandlerOptions["client"];
+  scope: "project" | "all";
+}): Promise<void> {
+  const { raw, respond, client, scope } = params;
+  if (!isOperatorDismissCaller(client)) {
+    return respond(false, {
+      error: "operator_only",
+      message: "Only the operator or an owner-minted Arc app may read the inbox.",
+    });
+  }
+  const input = readParams(raw);
+  const projectId =
+    scope === "project" ? (typeof input?.projectId === "string" ? input.projectId.trim() : "") : undefined;
+  if (scope === "project" && !projectId) {
+    return respond(false, { error: "missing_param", message: "projectId is required" });
+  }
+  const rawView = input?.view === undefined ? "waiting" : input.view;
+  if (typeof rawView !== "string" || !INBOX_LIST_VIEWS.has(rawView)) {
+    return respond(false, {
+      error: "invalid_view",
+      message: "view must be 'waiting' or 'history'.",
+    });
+  }
+  const before = readRequestCursor(input?.before);
+  if (before === null) {
+    return respond(false, {
+      error: "invalid_before",
+      message: "before must be { createdAt, id } or { updatedAt, id } from a request this method returned.",
+    });
+  }
+  if (input?.preset !== undefined && !isInboxListPresetId(input.preset)) {
+    return respond(false, {
+      error: "invalid_preset",
+      message: "preset must be one of 'all', 'questions', 'notices', 'flows', or 'agents'.",
+    });
+  }
+  const parsedTagFilter = normalizeNotificationTagFilter(input?.tags ?? input?.tag);
+  if (!parsedTagFilter.ok) {
+    return respond(false, {
+      error: "invalid_tags",
+      message: "tags must be a tag string or { all?, any?, exclude? }.",
+    });
+  }
+  const parsedRecipient = normalizeOperatorRequestRecipientFilter(input?.recipient);
+  if (!parsedRecipient.ok) {
+    return respond(false, {
+      error: "invalid_recipient",
+      message: "recipient must be 'mine', 'others', 'all', or a contact id.",
+    });
+  }
+  try {
+    const result = queryInboxView({
+      view: rawView as "waiting" | "history",
+      ...(projectId ? { projectId } : {}),
+      preset: input.preset,
+      ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
+      recipient: parsedRecipient.recipient,
+      limit: typeof input?.limit === "number" ? input.limit : undefined,
+      ...(before ? { before } : {}),
+      includePretend: scope === "project" && projectId ? safeIsPretendProject(projectId) : false,
+      includeCounts: input?.includeCounts === true,
+    });
+    const nameCache = new Map<string, string | undefined>();
+    const requests = result.requests.map((req) => {
+      const decorated = forTheInbox(req);
+      const taggedProjectId = req.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
+      const rowProjectId =
+        decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
+          ? decorated.projectId
+          : (taggedProjectId ?? decorated.projectId);
+      const projectName = safeProjectName(rowProjectId, nameCache);
+      return {
+        ...decorated,
+        ...(rowProjectId ? { projectId: rowProjectId } : {}),
+        ...(projectName ? { projectName } : {}),
+      };
+    });
+    respond(true, {
+      requests,
+      hasMore: result.hasMore,
+      nextCursor: result.nextCursor,
+      ...(result.counts ? { counts: result.counts } : {}),
+    });
+  } catch (e: unknown) {
+    respond(false, {
+      error: "inbox_list_failed",
+      message: e instanceof Error ? e.message : String(e),
+    });
+  }
+}
 
 function sanitizeDismissFrom(raw: unknown): OperatorAnswerSender | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -122,15 +248,28 @@ function sanitizeDismissFrom(raw: unknown): OperatorAnswerSender | undefined {
 }
 
 /** Absent is `undefined`; present but not a cursor is `null`, a refusal. */
-function readRequestCursor(value: unknown): OperatorRequestCursor | undefined | null {
+function readRequestCursor(value: unknown): (OperatorRequestCursor & { updatedAt?: string }) | undefined | null {
   if (value === undefined) {
     return undefined;
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return null;
   }
-  const { createdAt, id } = value as Record<string, unknown>;
-  return typeof createdAt === "string" && createdAt && typeof id === "string" && id ? { createdAt, id } : null;
+  const { createdAt, updatedAt, id } = value as Record<string, unknown>;
+  const ts =
+    typeof updatedAt === "string" && updatedAt
+      ? updatedAt
+      : typeof createdAt === "string" && createdAt
+        ? createdAt
+        : "";
+  if (!ts || typeof id !== "string" || !id) {
+    return null;
+  }
+  return {
+    createdAt: typeof createdAt === "string" && createdAt ? createdAt : ts,
+    ...(typeof updatedAt === "string" && updatedAt ? { updatedAt } : {}),
+    id,
+  };
 }
 
 function withProjectId<
@@ -279,16 +418,32 @@ export const operatorHandlers: GatewayRequestHandlers = {
 
   "operator.respondToRequest": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
+    let revision: number | undefined;
+    if (params?.revision !== undefined) {
+      if (typeof params.revision !== "number" || !Number.isInteger(params.revision) || params.revision < 1) {
+        return respond(false, {
+          ok: false,
+          sourceHandled: false,
+          error: "invalid_revision",
+          message: "revision must be a positive integer.",
+        });
+      }
+      revision = params.revision;
+    }
     try {
       const result = await respondToOperatorRequest({
         requestId: params?.requestId,
         token: params?.token,
         answer: String(params?.answer ?? ""),
+        ...(revision !== undefined ? { revision } : {}),
         ...resolveAnswerer(client, params),
         // The operator's own answer carries the operator's origin into the asking chat; read from the connection only.
         ...operatorAnswerOrigin(client),
       });
-      respond(result.ok, result);
+      respond(result.ok, {
+        ...result,
+        ...(result.request ? { request: forTheInbox(result.request) } : {}),
+      });
     } catch (e: any) {
       respond(false, { error: "respond_failed", message: e?.message ?? String(e) });
     }
@@ -333,6 +488,12 @@ export const operatorHandlers: GatewayRequestHandlers = {
     if (!requestId) {
       return respond(false, { error: "missing_param", message: "requestId is required" });
     }
+    if (params?.undoWindowMs !== undefined && typeof params.undoWindowMs !== "number") {
+      return respond(false, {
+        error: "invalid_undo_window",
+        message: "undoWindowMs must be a number between 0 and 30000.",
+      });
+    }
     const reason = typeof params?.reason === "string" ? params.reason.trim().slice(0, 500) : undefined;
     const sanitizedVia =
       typeof params?.via === "string" && params.via.trim()
@@ -345,11 +506,43 @@ export const operatorHandlers: GatewayRequestHandlers = {
         ...resolveAnswerer(client, { via: sanitizedVia, from: sanitizedFrom }),
         ...operatorDismissOrigin(client),
         ...(reason ? { reason } : {}),
+        ...(typeof params?.undoWindowMs === "number" ? { undoWindowMs: params.undoWindowMs } : {}),
       });
       respond(result.ok, result.ok && result.request ? { ok: true, request: forTheInbox(result.request) } : result);
     } catch (e: unknown) {
       respond(false, {
         error: "dismiss_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  },
+
+  "operator.undoDismiss": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may undo a dismissal.",
+      });
+    }
+    const params = readParams(raw);
+    const requestId = typeof params?.requestId === "string" ? params.requestId.trim() : "";
+    if (!requestId) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    try {
+      const result = await undoDismissOperatorRequest({ requestId });
+      respond(
+        result.ok,
+        result.ok && result.request
+          ? { ok: true, request: forTheInbox(result.request) }
+          : {
+              ...result,
+              ...(result.request ? { request: forTheInbox(result.request) } : {}),
+            },
+      );
+    } catch (e: unknown) {
+      respond(false, {
+        error: "undo_dismiss_failed",
         message: e instanceof Error ? e.message : String(e),
       });
     }
@@ -432,7 +625,8 @@ export const operatorHandlers: GatewayRequestHandlers = {
     if (params?.view !== undefined && !isInboxView(params.view)) {
       return respond(false, {
         error: "invalid_view",
-        message: "view must be one of 'bell', 'needs-you', 'org-popup', 'alerts-waiting', or 'alerts-history'.",
+        message:
+          "view must be one of 'bell', 'needs-you', 'org-popup', 'alerts-waiting', 'alerts-history', 'waiting', or 'history'.",
       });
     }
     if (params?.preset !== undefined && !isInboxListPresetId(params.preset)) {
@@ -441,6 +635,8 @@ export const operatorHandlers: GatewayRequestHandlers = {
         message: "preset must be one of 'all', 'questions', 'notices', 'flows', or 'agents'.",
       });
     }
+    const projectId =
+      typeof params?.projectId === "string" && params.projectId.trim() ? params.projectId.trim() : undefined;
     const parsedTagFilter = normalizeNotificationTagFilter(params?.tags ?? params?.tag);
     if (!parsedTagFilter.ok) {
       return respond(false, {
@@ -460,6 +656,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         const result = queryInboxView({
           view: params.view,
           preset: params.preset,
+          ...(projectId ? { projectId } : {}),
           ...(parsedTagFilter.filter ? { tags: parsedTagFilter.filter } : {}),
           recipient: parsedRecipient.recipient,
           limit: typeof params?.limit === "number" ? params.limit : undefined,
@@ -493,13 +690,37 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  // The operator read or dismissed notices in the bell (#880). They leave the
-  // bell and stay in the Alerts history.
-  "operator.markNoticesRead": async ({ params: raw, respond }) => {
+  // Project-scoped inbox list for Live arc and the operator UI: waiting or
+  // history, filtered strictly to one project via indexed `project:<id>` tag.
+  // Pretend rows appear only when querying a pretend project, never in a real
+  // project's list. Downloaded apps are refused at the app method fence.
+  "operator.inboxList": async ({ params: raw, respond, client }) => {
+    await handleInboxList({ raw, respond, client, scope: "project" });
+  },
+
+  // Instance-wide all-projects inbox list for the operator UI and this
+  // installation's own apps (outside pretend projects). Returns every project's
+  // rows with `projectId` and `projectName`, and never returns pretend rows.
+  // Downloaded apps and pretend-project apps are refused by the existing fences.
+  "operator.inboxListAll": async ({ params: raw, respond, client }) => {
+    await handleInboxList({ raw, respond, client, scope: "all" });
+  },
+
+  // The operator read notices in the bell (#880) or opened a revised inbox
+  // entry (clearing `updatedMark`). Operator-only caller gate (same as dismiss).
+  "operator.markNoticesRead": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may mark inbox entries read.",
+      });
+    }
     const params = readParams(raw);
     const requestIds = Array.isArray(params?.requestIds)
-      ? params.requestIds.filter((id: unknown): id is string => typeof id === "string")
-      : [];
+      ? params.requestIds.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
+      : typeof params?.requestId === "string" && params.requestId.trim()
+        ? [params.requestId.trim()]
+        : [];
     if (requestIds.length === 0) {
       return respond(false, { error: "missing_param", message: "requestIds is required" });
     }
