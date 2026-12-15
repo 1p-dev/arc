@@ -309,7 +309,8 @@ export function ProviderDetailModal({
   const resolvedCustomName = customName ?? account?.customName;
   const resolvedViaLabel = viaLabel?.trim() || account?.via?.label?.trim() || undefined;
   const isVia = Boolean(resolvedViaLabel);
-  const extensionNotInstalled = actions?.extensionNotInstalled === true || actions?.extensionRetired === true;
+  const extensionRetired = actions?.extensionRetired === true;
+  const extensionNotInstalled = actions?.extensionNotInstalled === true || extensionRetired;
   // Player One Trial is managed centrally (T-1207): the window shows no key, address, plan switch or API chip,
   // titled "Player One AI", only that Player One manages it. Player One Provider keeps its normal window.
   const managedByPlayerOne = isPlayerOneTrialProvider(providerId);
@@ -318,19 +319,21 @@ export function ProviderDetailModal({
   const effectiveAccountKind = managedByPlayerOne && accountKind === "api" ? undefined : accountKind;
   const effectiveCredential = isVia || managedByPlayerOne ? undefined : credential;
   const effectiveAddress = isVia || managedByPlayerOne ? undefined : address;
-  const effectiveOwnerBilling = isVia ? undefined : ownerBilling;
-  const effectiveUsedFor = usedFor
-    ? extensionNotInstalled
-      ? { ...usedFor, onSwitch: undefined }
-      : usedFor
-    : undefined;
+  const effectiveOwnerBilling = extensionRetired || isVia ? undefined : ownerBilling;
+  const effectiveUsedFor = extensionRetired
+    ? undefined
+    : usedFor
+      ? extensionNotInstalled
+        ? { ...usedFor, onSwitch: undefined }
+        : usedFor
+      : undefined;
   const effectiveOnSetAgentUse = extensionNotInstalled
     ? undefined
     : accountUses?.agents && onSetAccountUse
       ? (allowed: boolean) => onSetAccountUse("agents", allowed)
       : onSetAgentUse ?? (onSetAccountUse ? (allowed: boolean) => onSetAccountUse("agents", allowed) : undefined);
   const effectiveOnSetAccountUse = extensionNotInstalled ? undefined : onSetAccountUse;
-  const effectiveAgentUse = accountUses?.agents ?? agentUse;
+  const effectiveAgentUse = extensionRetired ? undefined : (accountUses?.agents ?? agentUse);
   const agentShortWarning = shortWarningText(
     accountUses?.agents?.warning ??
       (accountUses?.arc?.default === "on" ? accountUses.arc.warning : undefined),
@@ -341,17 +344,18 @@ export function ProviderDetailModal({
     isRouterConnection && !accountUses?.arc
       ? "This is the router connection. Each account it brings in has its own Use in Arc switch."
       : undefined;
-  const hasUseInArcSection = Boolean((profileId && (accountUses?.arc || machineOnlyLine)) || routerConnectionLine);
+  const hasUseInArcSection =
+    !extensionRetired && Boolean((profileId && (accountUses?.arc || machineOnlyLine)) || routerConnectionLine);
   const fallbackDataPageUrl =
     safeExternalUrl(accountKind === "subscription" ? catalogueLinks?.subscriptionDataUse ?? catalogueLinks?.dataUse : catalogueLinks?.dataUse);
-  const hasTrainingSection = Boolean(training || fallbackDataPageUrl);
+  const hasTrainingSection = !extensionRetired && Boolean(training || fallbackDataPageUrl);
   const effectiveOnSetOwnerBilling = extensionNotInstalled ? undefined : onSetOwnerBilling;
   const effectiveOnSetModelOwnerBilling = extensionNotInstalled ? undefined : onSetModelOwnerBilling;
   const effectiveOnClearModelOwnerBilling = extensionNotInstalled ? undefined : onClearModelOwnerBilling;
   const facts = managedByPlayerOne
     ? withManagedConnection(accountWindowFacts(account, undefined, undefined, resolvedViaLabel))
     : accountWindowFacts(account, effectiveCredential, effectiveAddress, resolvedViaLabel, routerManagementHeldUntil);
-  const effectiveUses = uses ?? effectiveUsedFor?.answer.rows;
+  const effectiveUses = extensionRetired ? undefined : (uses ?? effectiveUsedFor?.answer.rows);
   const lines = billingLines(effectiveUses);
   const syncedAt = account
     ? Math.max(account.fetchedAt || 0, planObservedAt || 0) || undefined
@@ -363,15 +367,16 @@ export function ProviderDetailModal({
     return href ? [{ key, label, href }] : [];
   });
   const planAnswer =
-    !managedByPlayerOne && accountKind !== "included" && catalogueAccount?.accountPlan && onPlan !== undefined
+    !extensionRetired && !managedByPlayerOne && accountKind !== "included" && catalogueAccount?.accountPlan && onPlan !== undefined
       ? onPlan
       : undefined;
   const hasBilling =
-    managedByPlayerOne ||
-    lines.length > 0 ||
-    Boolean(catalogueAccount?.billingNote) ||
-    planAnswer !== undefined ||
-    facts.billing.length > 0;
+    !extensionRetired &&
+    (managedByPlayerOne ||
+      lines.length > 0 ||
+      Boolean(catalogueAccount?.billingNote) ||
+      planAnswer !== undefined ||
+      facts.billing.length > 0);
   const hasInteractiveUsedFor = Boolean(
     effectiveUsedFor && (effectiveUsedFor.answer.rows.length > 0 || Boolean(effectiveUsedFor.machineContent)),
   );
@@ -398,7 +403,7 @@ export function ProviderDetailModal({
       ? undefined
       : effectiveCredential?.keyPreview || undefined;
   const displayName = stripInternalViaIds(resolvedCustomName ?? effectiveDefaultName) ?? effectiveTitle;
-  const hasAbout = Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote);
+  const hasAbout = !extensionRetired && (Boolean(statusUrl) || pageLinks.length > 0 || Boolean(catalogueAccount?.termsNote));
   const nothingToSay = facts.groups.length === 0 && !hasAbout;
   const subtitle = [
     titleIsName || titleIsEmail ? effectiveTitle : undefined,
@@ -437,15 +442,16 @@ export function ProviderDetailModal({
       : undefined;
     const badge = planBadge(effectiveAccountForFacts, resolvedPlanTier);
     const hasLeftColumn =
-      hasUseInArcSection ||
-      hasInteractiveUsedFor ||
-      Boolean(effectiveAgentUse && profileId) ||
-      Boolean((accountUses?.unattended || accountUses?.others) && profileId && !notUsedInArc) ||
-      hasTrainingSection ||
-      Boolean(effectiveOwnerBilling && profileId) ||
-      (!hasInteractiveUsedFor && hasBilling);
+      !extensionRetired &&
+      (hasUseInArcSection ||
+        hasInteractiveUsedFor ||
+        Boolean(effectiveAgentUse && profileId) ||
+        Boolean((accountUses?.unattended || accountUses?.others) && profileId && !notUsedInArc) ||
+        hasTrainingSection ||
+        Boolean(effectiveOwnerBilling && profileId) ||
+        (!hasInteractiveUsedFor && hasBilling));
     const twoColumns = hasLeftColumn;
-    const usageNode = notUsedInArc ? (
+    const usageNode = extensionRetired ? null : notUsedInArc ? (
       <DetailSection title="Usage" description={null}>
         <div className={cn(DETAIL_CARD, "px-4 py-3")} data-usage-not-used-in-arc>
           <p className="text-xs text-muted-foreground">Usage not read: not used in Arc</p>
@@ -457,7 +463,7 @@ export function ProviderDetailModal({
     const noDetails = nothingToSay && !twoColumns && !hasBilling && !usageNode;
     const routerPanelEligible =
       Boolean(showRouterPanelControls) && !isVia && (isCliProxyRouterProviderId(providerId) || routerType === "cliproxy");
-    const billingNode = (
+    const billingNode = hasBilling ? (
       <BillingSection
         lines={lines}
         note={managedByPlayerOne ? MANAGED_BILLING_MEANING : catalogueAccount?.billingNote}
@@ -465,7 +471,7 @@ export function ProviderDetailModal({
         onPlan={planAnswer}
         facts={liveFacts.billing}
       />
-    );
+    ) : null;
     const factsColumn =
       Boolean(usageNode) ||
       liveFacts.groups.length > 0 ||

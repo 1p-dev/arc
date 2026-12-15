@@ -791,7 +791,9 @@ export function ProvidersSection({
       // What each stored account is used for, plus listed models for per-model
       // billing overrides. A failed read leaves that account's panel out rather
       // than drawing a guess.
-      const profileIds = deduped.filter((row) => row.source === "profile").map((row) => row.id);
+      const profileIds = deduped
+        .filter((row) => row.source === "profile" && row.extensionRetired !== true)
+        .map((row) => row.id);
       const usedForTask = Promise.all(profileIds.map((id) => readUsedFor(gw, id).catch(() => undefined))).then((answers) => {
         if (gen !== fetchGenRef.current) return;
         const nextUsedFor: Record<string, UsedForAnswer> = {};
@@ -1302,24 +1304,50 @@ export function ProvidersSection({
     [gw],
   );
 
-  // The top line reads every account's rows; the kinds nothing is used for
-  // automatically are the runtime's lists (models.purposes), and chat's is the
-  // accounts' own answer for chat.
+  const retiredAccountIds = useMemo(
+    () => new Set(providers.filter((row) => row.extensionRetired === true).map((row) => row.id)),
+    [providers],
+  );
+  const activeAccountCount = useMemo(
+    () => accountEntries.filter((row) => row.extensionRetired !== true).length,
+    [accountEntries],
+  );
+  const displayPools = useMemo(
+    () =>
+      retiredAccountIds.size === 0
+        ? pools
+        : pools.map((pool) => ({
+            ...pool,
+            accountCount: pool.accountOrder.filter((id) => !retiredAccountIds.has(id)).length,
+          })),
+    [pools, retiredAccountIds],
+  );
+
+  // The top line reads every active account's rows (never retired or absent-extension
+  // accounts, which cannot route or bill); the kinds nothing is used for automatically
+  // are the runtime's lists (models.purposes), and chat's is the accounts' own answer for chat.
   const billLineAccounts = orderedProviders.flatMap((row) => {
+    if (row.extensionRetired === true || row.extensionStatus === "extension_not_installed") return [];
     const answer = usedFor[row.id];
     return answer ? [{ profileId: row.id, name: disambiguatedAccountNames[row.id] ?? accountName(row), rows: answer.rows }] : [];
   });
-  // Every account on the page has the runtime's answer: a legacy key or a
+  // Every active account on the page has the runtime's answer: a legacy key or a
   // failed read is no evidence that nothing bills, nor that chat has nothing.
-  const usedForComplete = providers.every((row) => row.keyless === true || usedFor[row.id] !== undefined);
+  const usedForComplete = providers.every(
+    (row) => row.keyless === true || row.extensionRetired === true || usedFor[row.id] !== undefined,
+  );
+  const activeUsedForAnswers = providers
+    .filter((row) => row.extensionRetired !== true && row.extensionStatus !== "extension_not_installed")
+    .map((row) => usedFor[row.id])
+    .filter((answer): answer is UsedForAnswer => answer !== undefined);
   const quietKinds = kindsWithNothingAutomatic({
     purposes: purposes.purposes,
     served: billLineAccounts.flatMap((account) => account.rows.map((row) => row.kind)),
     // Chat's answer is the accounts' own; a keyless endpoint has no account and serves chat by itself.
     chatHasAutomaticAccount:
       !usedForComplete ||
-      providers.some((row) => row.keyless === true) ||
-      Object.values(usedFor).some((answer) => answer.rows.some((row) => row.kind === "chat" && row.routable)),
+      providers.some((row) => row.keyless === true && row.extensionRetired !== true) ||
+      activeUsedForAnswers.some((answer) => answer.rows.some((row) => row.kind === "chat" && row.routable)),
   });
 
   const openDetail = useCallback((profileId: string, focus?: "used-for") => {
@@ -1937,7 +1965,7 @@ export function ProvidersSection({
   );
   useRegisterProviderAddTrigger(addProviderTrigger);
   useRegisterNewPoolTrigger(newPoolTrigger);
-  useRegisterAccountCount(embedded || loading || accountEntries.length === 0 ? null : accountEntries.length);
+  useRegisterAccountCount(embedded || loading || activeAccountCount === 0 ? null : activeAccountCount);
 
   // The row of an account whose last step was closed early offers it again, in the same dialog.
   const openStep = useCallback((p: ProviderInfo) => {
@@ -3043,7 +3071,7 @@ export function ProvidersSection({
       {/* Pool selector tabs (hidden when only Default Pool exists — zero pool clutter) */}
       {!loading && !embedded && providers.length > 0 ? (
         <PoolHeaderStrip
-          pools={pools}
+          pools={displayPools}
           activePoolId={activePool?.id ?? defaultPoolId}
           profiles={routingProfiles ?? []}
           onSelectPool={selectPool}

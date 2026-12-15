@@ -3,12 +3,19 @@
 /**
  * Retired Gemini CLI OAuth accounts (D-1215 / T-1215): an existing install with a stored
  * `google-gemini-cli` profile renders "No longer supported", the one plain notice line,
- * and only a Remove action on both the Accounts row and the detail window — with plain
- * words and no raw provider id.
+ * and only a Remove action on both the Accounts row and the detail window — hiding
+ * "Used automatically for" and "Billing", excluding the retired account from the
+ * "N uses can add to a bill" banner and pool/account counts, and keeping raw provider ids
+ * out of the UI.
  */
 
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ProviderDetailModal } from "@/components/ProviderDetailModal";
+import {
+  ProviderAddTriggerProvider,
+  useAccountCount,
+} from "@/components/settings/provider-add-trigger";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
 import type { GatewayClient } from "@/gateway/client";
@@ -54,7 +61,13 @@ vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true }));
 
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 
+function CountProbe() {
+  const count = useAccountCount();
+  return <div data-test-account-count>{count ?? "none"}</div>;
+}
+
 beforeEach(() => {
+  window.localStorage.clear();
   state.request.mockReset();
   clearSessionIndexReadCache(state.gateway as unknown as GatewayClient);
   state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
@@ -126,6 +139,16 @@ beforeEach(() => {
               name: "Default Pool",
               isDefault: true,
               accountOrder: ["google-gemini-cli:default", "google:default"],
+              accountCount: 2,
+              strategy: { kind: "inherit" },
+            },
+            {
+              id: "work",
+              name: "Work Pool",
+              isDefault: false,
+              accountOrder: ["google:default"],
+              accountCount: 1,
+              strategy: { kind: "inherit" },
             },
           ],
         },
@@ -158,7 +181,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe("Retired Gemini CLI OAuth account row and modal (T-1215)", () => {
+describe("Retired Gemini CLI OAuth account row, modal, and counts (T-1215)", () => {
   it("shows No longer supported, the plain notice line, and Remove on the row without leaking provider ids", async () => {
     const { container } = render(
       <TooltipProvider>
@@ -177,7 +200,7 @@ describe("Retired Gemini CLI OAuth account row and modal (T-1215)", () => {
     expect(container.textContent).not.toContain("google-gemini-cli");
   });
 
-  it("opens the account detail window with No longer supported, the one plain line, and only a Remove button", async () => {
+  it("opens the account detail window with only header, retired notice, Remove, and Account facts (hiding Used for and Billing)", async () => {
     render(
       <TooltipProvider>
         <ProvidersSection />
@@ -190,12 +213,120 @@ describe("Retired Gemini CLI OAuth account row and modal (T-1215)", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("No longer supported")).toBeTruthy();
     expect(within(dialog).getByText(RETIRED_NOTICE)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Remove" })).toBeTruthy();
+    expect(within(dialog).getByText("Account")).toBeTruthy();
+    expect(within(dialog).getByText("Email")).toBeTruthy();
+    expect(within(dialog).getByText("Sign-in")).toBeTruthy();
+    expect(within(dialog).getByText("OAuth")).toBeTruthy();
+
+    expect(within(dialog).queryByText("Used automatically for")).toBeNull();
+    expect(within(dialog).queryByText("Billing")).toBeNull();
+    expect(within(dialog).queryByText("Pay per use")).toBeNull();
+    expect(within(dialog).queryByText(/An API key serves it/i)).toBeNull();
     expect(within(dialog).queryByText(/reinstall the extension/i)).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Test" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Refresh" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Sign in again" })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: /Remove from/i })).toBeNull();
-    expect(within(dialog).getByRole("button", { name: "Remove" })).toBeTruthy();
     expect(dialog.textContent).not.toContain("google-gemini-cli");
+  });
+
+  it("ProviderDetailModal hides Used automatically for, Billing, Use in Arc, and Usage for retired accounts even if stale props are supplied", () => {
+    render(
+      <TooltipProvider>
+        <ProviderDetailModal
+          open
+          onOpenChange={() => {}}
+          providerId="google-gemini-cli"
+          profileId="google-gemini-cli:default"
+          title="Gemini CLI OAuth"
+          accountKind="subscription"
+          account={{
+            provider: "google-gemini-cli",
+            profileSource: "oauth",
+            email: "person@example.com",
+            fetchedAt: 0,
+          }}
+          actions={{
+            profileId: "google-gemini-cli:default",
+            providerName: "Gemini CLI OAuth",
+            accountName: "person@example.com",
+            isOAuth: true,
+            extensionNotInstalled: true,
+            extensionRetired: true,
+            missingExtensionHint: RETIRED_NOTICE,
+            onDisconnectClick: vi.fn(),
+          }}
+          usedFor={{
+            answer: {
+              profileId: "google-gemini-cli:default",
+              stepOpen: false,
+              rows: [
+                {
+                  kind: "chat",
+                  place: "routable",
+                  routable: true,
+                  phrase: "pay_per_use",
+                  canBill: true,
+                  decidedBy: "nothing",
+                },
+              ],
+            },
+            accountName: "person@example.com",
+            biller: "Gemini CLI OAuth",
+            nameOf: () => "person@example.com",
+          }}
+          uses={[
+            {
+              kind: "chat",
+              phrase: "pay_per_use",
+            },
+          ]}
+        />
+      </TooltipProvider>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(RETIRED_NOTICE)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Remove" })).toBeTruthy();
+    expect(within(dialog).getByText("Account")).toBeTruthy();
+    expect(within(dialog).getByText("OAuth")).toBeTruthy();
+    expect(within(dialog).queryByText("Used automatically for")).toBeNull();
+    expect(within(dialog).queryByText("Billing")).toBeNull();
+    expect(within(dialog).queryByText("Pay per use")).toBeNull();
+    expect(within(dialog).queryByText(/An API key serves it/i)).toBeNull();
+    expect(within(dialog).queryByText("Use in Arc")).toBeNull();
+  });
+
+  it("excludes retired accounts from the 'N uses can add to a bill' banner, pool counts, and account count", async () => {
+    render(
+      <TooltipProvider>
+        <ProviderAddTriggerProvider>
+          <CountProbe />
+          <ProvidersSection />
+        </ProviderAddTriggerProvider>
+      </TooltipProvider>,
+    );
+
+    const billLine = await screen.findByText("1 use can add to a bill");
+    expect(billLine).toBeTruthy();
+    expect(screen.queryByText(/2 uses can add to a bill/)).toBeNull();
+
+    // Expand the bill line and confirm only the active Google API key is listed.
+    fireEvent.click(billLine);
+    expect(await screen.findByText(/Chat, on Google\./)).toBeTruthy();
+    expect(screen.queryByText(/person@example\.com\./)).toBeNull();
+
+    // Pool tab count for Default Pool excludes the retired account (1, not 2).
+    const defaultPoolTab = screen.getByRole("tab", { name: /Default Pool/ });
+    expect(within(defaultPoolTab).getByText("1")).toBeTruthy();
+    expect(within(defaultPoolTab).queryByText("2")).toBeNull();
+
+    // Published Accounts (N) count also excludes the retired account.
+    expect(document.querySelector("[data-test-account-count]")?.textContent).toBe("1");
+
+    // Never wastes a providers.usedFor RPC on the retired profile.
+    const usedForCalls = state.request.mock.calls.filter(([method]) => method === "providers.usedFor");
+    expect(usedForCalls.map(([, params]) => (params as { profileId?: string })?.profileId)).toEqual(["google:default"]);
   });
 });
