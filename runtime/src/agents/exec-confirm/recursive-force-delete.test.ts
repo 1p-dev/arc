@@ -133,6 +133,14 @@ const MUST_NOT_FLAG = [
   'rm -f "/tmp/x-${T}.sh"',
   'rm "/tmp/x-$T.sh"',
   'rm -f "/tmp/boh-$$.sh"',
+  // Plain non-recursive `rm -f` on a home-relative literal path (T-1210).
+  "rm -f ~/run-logs/hold-check.marker",
+  "rm -f ~/x",
+  "bash -c 'rm -f ~/run-logs/hold-check.marker'",
+  "(rm -f ~/run-logs/hold-check.marker)",
+  'rm -f ~/"my file.txt"',
+  "id=check; rm -f ~/run-logs/hold-$id.marker",
+  "rm -f ~/run-logs/hold-check.marker /tmp/.sk-*.md",
 ];
 
 /** Every hidden form of a recursive forced rm the permission modes have caught. */
@@ -231,6 +239,20 @@ const MUST_FLAG = [
   "eval 'I''FS=0123456789'; rm -f /tmp/$$-r zz",
   "rm -rf /tmp/boh-$$.sh",
   'rm -rf "/tmp/x-$T.sh"',
+  // Recursive deletes and unsafe expansions under `~/` stay held (T-1210).
+  "rm -rf ~/run-logs/hold-check.marker",
+  "rm -fr ~/run-logs/hold-check.marker",
+  "rm -r -f ~/run-logs/hold-check.marker",
+  "rm -f ~/run-logs/hold-check.marker -r",
+  "rm -f ~/run-logs/hold-check.marker --recursive",
+  "rm -f ~/$X",
+  "rm -f ~/foo$X",
+  'rm -f ~/"$X"',
+  "rm -f ~/$(echo -r)",
+  "rm -f ~/{a,-r}",
+  "rm -f ~/*",
+  "rm -f ~/run-logs/*.marker",
+  "shopt -s expand_aliases\nalias rm='rm -r'\nrm -f ~/run-logs/hold-check.marker",
 ];
 
 /**
@@ -547,8 +569,10 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
     expect(judged(command)).toEqual({ parsed: true, refused: true });
   });
 
-  it("keeps `rm -f ~/x` held on the refused path as before (T-1202)", () => {
-    expect(judged("rm -f ~/x")).toEqual({ parsed: false, refused: true });
+  it("keeps bare `~` and `~user/` held on the refused path (T-1210)", () => {
+    expect(judged("rm -f ~ zz")).toEqual({ parsed: false, refused: true });
+    expect(judged("HOME=-r; rm -f ~ zz")).toEqual({ parsed: false, refused: true });
+    expect(judged("rm -f ~other/x")).toEqual({ parsed: false, refused: true });
   });
 });
 

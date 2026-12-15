@@ -257,4 +257,13 @@ describe.skipIf(process.platform === "win32")("the agent-confirm token", () => {
 
     expect(await confirmed.run.stillAsConfirmed()).toBe(false);
   });
+
+  it("lets plain non-recursive rm -f ~/path pass while keeping recursive variants held (T-1210)", async () => {
+    expect((await gate("rm -f ~/run-logs/hold-check.marker")).kind).toBe("pass");
+    expect((await gate("id=check; rm -f ~/run-logs/hold-$id.marker")).kind).toBe("pass");
+    expect((await gate("bash -c 'rm -f ~/run-logs/hold-check.marker'")).kind).toBe("pass");
+    expect((await gate("rm -rf ~/run-logs/hold-check.marker")).kind).toBe("required");
+    expect((await gate("rm -fr ~/run-logs/hold-check.marker")).kind).toBe("required");
+    expect((await gate("rm -r -f ~/run-logs/hold-check.marker")).kind).toBe("required");
+  });
 });
