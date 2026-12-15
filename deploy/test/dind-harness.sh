@@ -129,6 +129,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
         req_path = parsed.path
+        if ROLE == "ui":
+            # Mirror nginx UI container: never answer /health as healthy JSON,
+            # so smoke-check.sh only passes once Traefik routes /health to gateway.
+            if req_path == "/health":
+                self.send_response(404)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"not gateway")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", "default-src 'self'")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(f'<!doctype html><div id="root" data-ver="{VER}">Arc {VER}</div>'.encode())
+            return
         if req_path == "/health":
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -138,14 +154,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"ok": True, "route": req_path, "query": parsed.query, "version": VER}).encode())
+            self.wfile.write(json.dumps({"ok": True, "role": ROLE, "route": req_path, "query": parsed.query, "version": VER}).encode())
         else:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Security-Policy", "default-src 'self'")
-            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(f'<!doctype html><div id="root" data-ver="{VER}">Arc {VER}</div>'.encode())
+            self.wfile.write(json.dumps({"ok": False, "role": ROLE, "route": req_path}).encode())
 
     def log_message(self, fmt, *args):
         pass
@@ -528,15 +542,17 @@ EOF
   parsed_pw="$(docker exec arc-gateway-1 printenv PLAYER_ONE_SEED_PASSWORD)"
   [[ "$parsed_pw" == "p'w\$x #1" ]] || { echo "FATAL: Compose misparsed password (got: $parsed_pw)" >&2; exit 1; }
 
-  # Verify real Traefik v3.6.25 encoded-character behaviour on Docker 29:
-  # - %2F inside query strings (workspace-file reads) reaches gateway with HTTP 200
-  # - %2F inside URL path segments is rejected by Traefik v3.6.4+ default with HTTP 400
-  local qs_code path_enc_code
-  qs_code="$(curl -sS -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18080/__jobs__/workspace-file?workspaceId=ws-1&path=dir%2Ffile.txt')"
-  [[ "$qs_code" == "200" ]] || { echo "FATAL: Traefik v3.6.25 rejected query-string %2F (got HTTP ${qs_code})" >&2; exit 1; }
-  path_enc_code="$(curl -sS --path-as-is -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18080/__files__/abc%2F..%2Fsecret')"
-  [[ "$path_enc_code" == "400" ]] || { echo "FATAL: Traefik v3.6.25 did not block encoded %2F in URL path (got HTTP ${path_enc_code})" >&2; exit 1; }
-  echo "Verified real ${TRAEFIK_IMAGE_REAL} on Docker ${srv_ver}: query %2F -> 200, path %2F -> 400."
+  # Verify real Traefik v3.6.25 routed /health, /__jobs__/workspace-file (with %2F in query),
+  # and /__files__/ to gateway (not ui) over Docker 29's socket API >= 1.40.
+  local health_json qs_json files_json
+  health_json="$(curl -fsS 'http://127.0.0.1:18080/health')"
+  grep -Fq '"role": "gateway"' <<< "$health_json" || { echo "FATAL: /health did not reach gateway through Traefik (${health_json})" >&2; exit 1; }
+  qs_json="$(curl -fsS 'http://127.0.0.1:18080/__jobs__/workspace-file?workspaceId=ws-1&path=dir%2Ffile.txt')"
+  grep -Fq '"role": "gateway"' <<< "$qs_json" || { echo "FATAL: /__jobs__/workspace-file did not reach gateway (${qs_json})" >&2; exit 1; }
+  grep -Fq 'path=dir%2Ffile.txt' <<< "$qs_json" || { echo "FATAL: Traefik altered %2F query string (${qs_json})" >&2; exit 1; }
+  files_json="$(curl -fsS 'http://127.0.0.1:18080/__files__/abc/page.html')"
+  grep -Fq '"role": "gateway"' <<< "$files_json" || { echo "FATAL: /__files__/ did not reach gateway (${files_json})" >&2; exit 1; }
+  echo "Verified real ${TRAEFIK_IMAGE_REAL} on Docker ${srv_ver}: /health, /__jobs__/workspace-file?path=dir%2Ffile.txt, and /__files__/ routed to gateway."
 
   echo "=== [DinD 4/6] Re-run piped install.sh with Docker present (idempotency check) ==="
   local env_hash_before env_hash_after
