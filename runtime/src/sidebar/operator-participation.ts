@@ -320,35 +320,80 @@ export function shouldRecordHostedChatAppendParticipation(input: {
   return connect?.role === "operator" && Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
 }
 
+const NON_OPERATOR_INBOUND_PARTICIPATION_CHANNELS = new Set([
+  "email",
+  "gmail",
+  // TODO(#1339): after D-1213 spoken-PIN verification lands, admit telephony calls
+  // only once that call carries the verified spoken-PIN owner flag.
+  "telephony",
+  "phone",
+  "cron-event",
+  "exec-event",
+  "heartbeat",
+  "cron",
+  "sentry",
+]);
+
+function isExcludedInboundParticipationChannel(raw?: string): boolean {
+  const normalized = raw?.trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  return isInternalMessageChannel(normalized) || NON_OPERATOR_INBOUND_PARTICIPATION_CHANNELS.has(normalized);
+}
+
 /**
- * Gate for inbound external messaging channels in `get-reply-run.ts`
- * (Telegram, WhatsApp, etc.). Webchat is handled with per-person identity in
- * `chat.send`; email (D-1211) and telephony (unauthenticated caller ID) never
- * count as the operator; inter-session, internal-system and remote-peer turns
- * never count.
+ * Resolve the inbound ingress channel for operator-participation gating strictly
+ * from ingress fields (`Provider` / `Surface`), never from the outbound delivery
+ * route (`OriginatingChannel`).
+ */
+export function resolveInboundParticipationChannel(
+  ctx: { Provider?: string; Surface?: string },
+  sessionCtx?: { Provider?: string; Surface?: string },
+): string | undefined {
+  const raw = ctx.Provider ?? ctx.Surface ?? sessionCtx?.Provider ?? sessionCtx?.Surface;
+  const normalized = raw?.trim().toLowerCase();
+  return normalized || undefined;
+}
+
+/**
+ * Gate for inbound external messaging channels (`get-reply-run.ts`, `get-reply.ts`,
+ * `dispatch-acp.ts` — Telegram, WhatsApp, etc.). Webchat is handled with per-person
+ * identity in `chat.send`; email (D-1211), telephony (D-1213), cron/sentry/exec
+ * events, apps/software, and inter-session/internal-system/remote-peer turns never
+ * count as the operator.
  */
 export function shouldRecordInboundChannelParticipation(input: {
   sessionKey?: string;
   senderIsOwner?: boolean;
   ownerAuthoritySource?: string;
+  /** Inbound ingress channel (`Provider` / `Surface`), never `OriginatingChannel`. */
   channel?: string;
+  /** Secondary ingress surface (`Surface`) checked against excluded channels. */
+  surface?: string;
   provenanceKind?: string;
+  isSentry?: boolean;
+  trustedRunAuthority?: string;
+  senderIsApp?: boolean;
+  senderIsSoftware?: boolean;
 }): boolean {
   const sessionKey = input.sessionKey?.trim();
   const channel = input.channel?.trim().toLowerCase();
   if (!sessionKey || !channel) {
     return false;
   }
+  if (
+    input.isSentry === true ||
+    Boolean(input.trustedRunAuthority?.trim()) ||
+    input.senderIsApp === true ||
+    input.senderIsSoftware === true
+  ) {
+    return false;
+  }
   if (input.senderIsOwner !== true || input.ownerAuthoritySource !== "connection") {
     return false;
   }
-  if (
-    isInternalMessageChannel(channel) ||
-    channel === "email" ||
-    channel === "gmail" ||
-    channel === "telephony" ||
-    channel === "phone"
-  ) {
+  if (isExcludedInboundParticipationChannel(channel) || isExcludedInboundParticipationChannel(input.surface)) {
     return false;
   }
   if (
@@ -364,13 +409,46 @@ export function shouldRecordInboundChannelParticipation(input: {
 /**
  * Gate for fast-voice (remote live voice) transcript lines: only user lines on
  * a non-telephony call started by the operator.
+ * TODO(#1339): after D-1213 spoken-PIN verification lands, admit telephony calls
+ * only once that call carries the verified spoken-PIN owner flag.
  */
 export function shouldRecordFastVoiceParticipation(input: {
   role?: string;
   transport?: string;
   startedByOrigin?: string;
 }): boolean {
-  return input.role === "user" && input.transport !== "telephony" && input.startedByOrigin === "operator";
+  return (
+    input.role === "user" &&
+    input.transport?.trim().toLowerCase() !== "telephony" &&
+    input.startedByOrigin === "operator"
+  );
+}
+
+/**
+ * Gate for standard (non-fast-voice) voice turns arriving via the OpenAI-compatible
+ * HTTP ingress (`gateway/openai-http.ts`): only live non-telephony calls started by
+ * the operator, never telephony calls, software callers, proxy requests, or resumes.
+ * TODO(#1339): after D-1213 spoken-PIN verification lands, admit telephony calls
+ * only once that call carries the verified spoken-PIN owner flag.
+ */
+export function shouldRecordStandardVoiceParticipation(input: {
+  hasLiveVoiceCall?: boolean;
+  transport?: string;
+  startedByOrigin?: string;
+  isTelephony?: boolean;
+  isVoiceResume?: boolean;
+  isSoftwareCaller?: boolean;
+  proxyMode?: boolean;
+}): boolean {
+  return (
+    input.hasLiveVoiceCall === true &&
+    input.isTelephony !== true &&
+    input.isVoiceResume !== true &&
+    input.isSoftwareCaller !== true &&
+    input.proxyMode !== true &&
+    input.transport?.trim().toLowerCase() !== "telephony" &&
+    input.startedByOrigin === "operator"
+  );
 }
 
 export type RecordOperatorParticipationInput = {
