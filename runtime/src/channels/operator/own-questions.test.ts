@@ -540,23 +540,26 @@ describe("a chat changes a question before it reaches a channel", () => {
     });
   });
 
-  it("refuses once a copy has reached a channel, whether escalated or sent at once under an all-at-once mode", async () => {
+  it("allows updating in place after a copy has reached a channel and preserves the prior revision", async () => {
     const escalated = await askQuiet();
     await pushNow(escalated);
     setMode("current-test");
     const normal = await ask();
     for (const requestId of [escalated, (normal as { requestId: string }).requestId]) {
-      expect(updateOwnQuestion({ requestId, sessionKey: CHAT, question: "Changed?" })).toEqual({
-        ok: false,
-        error: "already_sent_to_channels",
-      });
-      expect(getOperatorRequest(requestId)?.question).toBe("Ship it?");
+      const res = updateOwnQuestion({ requestId, sessionKey: CHAT, question: "Changed?" });
+      expect(res).toEqual({ ok: true, revision: 2 });
+      const updated = getOperatorRequest(requestId)!;
+      expect(updated.question).toBe("Changed?");
+      expect(updated.revision).toBe(2);
+      expect(updated.updated).toBe(true);
+      expect(updated.revisions).toHaveLength(1);
+      expect(updated.revisions?.[0]?.question).toBe("Ship it?");
     }
   });
 });
 
-describe("a chat replaces a question with a new one", () => {
-  it("asks the new one first, then takes the old one off as out of date", async () => {
+describe("a chat replaces a question in place under the same identity", () => {
+  it("revises the same entry id in place, keeping the previous ask in revisions with no twin row", async () => {
     const old = await askQuiet();
     const replaced = await replaceOwnQuestion({
       agentId: "main",
@@ -566,14 +569,15 @@ describe("a chat replaces a question with a new one", () => {
       urgency: "quiet",
     });
 
-    expect(replaced).toMatchObject({ ok: true, replaced: old, urgency: "normal" });
-    const fresh = (replaced as { requestId: string }).requestId;
-    expect(fresh).not.toBe(old);
-    expect(getOperatorRequest(old)).toMatchObject({
-      status: "cancelled",
-      cancelReason: "withdrawn by the asking chat: out of date",
-    });
-    expect(listOperatorRequests({ status: "pending" }).map((request) => request.id)).toEqual([fresh]);
+    expect(replaced).toMatchObject({ ok: true, requestId: old, replaced: old, revision: 2, urgency: "normal" });
+    const row = getOperatorRequest(old)!;
+    expect(row.status).toBe("pending");
+    expect(row.question).toBe("Ship 4.0.39?");
+    expect(row.revision).toBe(2);
+    expect(row.updated).toBe(true);
+    expect(row.revisions?.[0]?.question).toBe("Ship it?");
+    expect(listOperatorRequests({ status: "pending" }).map((request) => request.id)).toEqual([old]);
+    expect(listOperatorRequests()).toHaveLength(1);
   });
 
   it("can replace a question when the chat is at its limit", async () => {

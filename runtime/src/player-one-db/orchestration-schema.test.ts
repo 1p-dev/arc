@@ -501,6 +501,45 @@ describe("orchestration schema: upgrading an older store", () => {
     };
     expect(JSON.parse(rowAfterThird.tags)).toEqual(customTags);
   });
+
+  it("adds step-2 unified inbox columns and backfills updatedAt from createdAt idempotently", () => {
+    const raw: DatabaseSync = new Sqlite(dbFile);
+    raw.exec(`
+      CREATE TABLE operator_requests (
+        id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, question TEXT NOT NULL,
+        source TEXT NOT NULL, urgency TEXT NOT NULL DEFAULT 'normal',
+        channels TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending',
+        createdAt TEXT NOT NULL
+      );
+      INSERT INTO operator_requests (id, token, question, source, createdAt)
+        VALUES ('r-legacy', 'tok-l', 'Legacy?', '{"kind":"agent","agentId":"main"}', '2026-12-01T10:00:00.000Z');
+    `);
+    raw.close();
+
+    let db = getOrchestrationDb();
+    expect(columns(db, "operator_requests")).toEqual(
+      expect.arrayContaining([
+        "revision",
+        "revisions",
+        "updatedAt",
+        "updatedMark",
+        "pendingDismissAt",
+        "pendingDismissMeta",
+      ]),
+    );
+    expect(db.prepare("SELECT id, updatedAt FROM operator_requests WHERE id = 'r-legacy'").get()).toEqual({
+      id: "r-legacy",
+      updatedAt: "2026-12-01T10:00:00.000Z",
+    });
+
+    // A later explicit updatedAt survives subsequent opens untouched.
+    db.prepare("UPDATE operator_requests SET updatedAt = '2026-12-15T00:00:00.000Z' WHERE id = 'r-legacy'").run();
+    db = reopen();
+    expect(db.prepare("SELECT id, updatedAt FROM operator_requests WHERE id = 'r-legacy'").get()).toEqual({
+      id: "r-legacy",
+      updatedAt: "2026-12-15T00:00:00.000Z",
+    });
+  });
 });
 
 describe("orchestration schema: repairs at every open", () => {

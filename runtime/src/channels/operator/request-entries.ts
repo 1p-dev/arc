@@ -930,6 +930,39 @@ export function settleOperatorRequestMessages(params: {
 }
 
 /**
+ * Edit previously delivered channel messages after an in-place entry update or
+ * replace. Fire-and-forget: an edit failure is logged and never fails the update.
+ */
+export function editOperatorRequestMessages(params: {
+  request: OperatorRequest;
+  deliveries: Array<{
+    channel: string;
+    accountId?: string;
+    conversationId: string;
+    messageId: string;
+  }>;
+  textFor: (channel: string) => string;
+}): void {
+  const bridge = bridgeSlot.current;
+  const edit = bridge?.editMessage;
+  if (!bridge || !edit) {
+    return;
+  }
+  for (const delivery of params.deliveries) {
+    const text = params.textFor(delivery.channel);
+    void guarded(bridge, `update edit of ${delivery.channel} message ${delivery.messageId}`, () =>
+      edit({
+        channel: delivery.channel,
+        ...(delivery.accountId ? { accountId: delivery.accountId } : {}),
+        conversationId: delivery.conversationId,
+        messageId: delivery.messageId,
+        text,
+      }),
+    );
+  }
+}
+
+/**
  * A settled question's message, as `settleOperatorRequestMessages` writes it:
  * the question as it was sent on the channel, then how it ended. For a channel
  * whose edit keeps the buttons, so that a press can rewrite its own message.

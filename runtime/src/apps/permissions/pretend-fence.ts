@@ -42,21 +42,28 @@ export function pretendRefusal(call: PretendFenceCall): string | null {
   if (!APP_ANSWER_METHODS.has(call.method)) {
     return `${call.method} is not one an app in a pretend project may call`;
   }
-  const requestId = typeof call.sent.requestId === "string" ? call.sent.requestId.trim() : "";
-  if (!requestId || !call.sessionOfRequest) {
+  const rawIds = Array.isArray(call.sent.requestIds)
+    ? call.sent.requestIds
+    : typeof call.sent.requestId === "string"
+      ? [call.sent.requestId]
+      : [];
+  const requestIds = rawIds.map((id) => (typeof id === "string" ? id.trim() : ""));
+  if (requestIds.length === 0 || requestIds.some((id) => !id) || !call.sessionOfRequest) {
     return `${call.method} names the question it acts on (requestId), and the fence must be able to place it`;
   }
-  const placed = call.sessionOfRequest(requestId);
-  const sessions = Array.isArray(placed) ? placed : placed ? [placed] : [];
-  if (sessions.length === 0) {
-    return "the question has no chat the fence can place in the project";
-  }
-  for (const key of sessions) {
-    if (typeof key !== "string" || !key.trim()) {
-      return "the question has a target chat the fence cannot place in the project";
+  for (const requestId of requestIds) {
+    const placed = call.sessionOfRequest(requestId);
+    const sessions = Array.isArray(placed) ? placed : placed ? [placed] : [];
+    if (sessions.length === 0) {
+      return "the question has no chat the fence can place in the project";
     }
-    if (!call.sessionInProject(key)) {
-      return "the question reaches a chat of another project";
+    for (const key of sessions) {
+      if (typeof key !== "string" || !key.trim()) {
+        return "the question has a target chat the fence cannot place in the project";
+      }
+      if (!call.sessionInProject(key)) {
+        return "the question reaches a chat of another project";
+      }
     }
   }
   return null;

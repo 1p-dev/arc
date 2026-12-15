@@ -49,6 +49,9 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
 export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
   "operator.respondToRequest",
   "operator.dismissRequest",
+  "operator.undoDismiss",
+  "operator.markNoticesRead",
+  "operator.inboxList",
   "operator.explainRequest",
   "operator.cancelRequest",
   "operator.claimAction",

@@ -354,6 +354,8 @@ const ADVERTISED = [
   "operator.finaliseAction",
   "operator.getConfig",
   "operator.getRequest",
+  "operator.inboxList",
+  "operator.inboxListAll",
   "operator.listRequests",
   // Notices read or dismissed in the bell (#880).
   "operator.markNoticesRead",
@@ -363,6 +365,7 @@ const ADVERTISED = [
   "operator.respondToRequest",
   "operator.setConfig",
   "operator.testChannel",
+  "operator.undoDismiss",
   // A chat's tabs (private-repo/1p/plans/panels/): read, and the person's own changes.
   "panels.close",
   "panels.focus",

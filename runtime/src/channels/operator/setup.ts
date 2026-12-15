@@ -53,6 +53,7 @@ import { channelCanAnswerAsOperator } from "./inbound-authority.js";
 import { pretendOriginOf } from "./pretend-origin.js";
 import {
   explainOperatorRequest as opExplainRequest,
+  finalizeDuePendingDismissals as opFinalizeDuePendingDismissals,
   getOperatorChannelAdapter as opGetAdapter,
   getOperatorChannelConfig as opGetConfig,
   getOperatorRequest as opGetRequest,
@@ -514,6 +515,7 @@ export function startOperatorTimeoutSweep(): void {
       "Times out requests to the operator that have passed their deadline, deletes their old deliveries, and pushes a quiet question nobody answered to the operator's channels.",
     intervalMs: OPERATOR_TIMEOUT_SWEEP_INTERVAL_MS,
     run: async () => {
+      await opFinalizeDuePendingDismissals();
       await opTimeoutPastDeadline();
       await opEscalateDueReminders();
     },

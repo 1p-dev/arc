@@ -29,6 +29,101 @@ export const MAX_INBOX_BODY_TITLE_LENGTH = 200;
 export const MAX_INBOX_BODY_RECIPE_LENGTH = 128;
 export const MAX_INBOX_BODY_WORKSPACE_PATH_LENGTH = 512;
 export const MAX_INBOX_OUTCOME_LENGTH = 4_000;
+/** Maximum number of prior revisions kept on an entry (newest first; older ones dropped). */
+export const MAX_INBOX_ENTRY_REVISIONS = 5;
+/** Default undo window for `operator.dismissRequest` (10 seconds). */
+export const DEFAULT_DISMISS_UNDO_WINDOW_MS = 10_000;
+/** Maximum undo window accepted by `operator.dismissRequest` (30 seconds). */
+export const MAX_DISMISS_UNDO_WINDOW_MS = 30_000;
+
+/**
+ * Snapshot of an entry before an in-place `update` or `replace`.
+ * Stored newest-first in `operator_requests.revisions` (capped at `MAX_INBOX_ENTRY_REVISIONS`).
+ */
+export type InboxEntryRevision = {
+  revision: number;
+  updatedAt: string;
+  question: string;
+  tagline?: string;
+  context?: string;
+  options?: string[];
+  optionEffects?: Record<string, string>;
+  recommendation?: string;
+  body?: InboxEntryBody;
+  priority?: InboxEntryPriority;
+  deadline?: string;
+};
+
+/** Parse stored `operator_requests.revisions` JSON safely, returning undefined when absent/empty. */
+export function parseInboxEntryRevisions(raw: string | null | undefined): InboxEntryRevision[] | undefined {
+  if (typeof raw !== "string" || !raw) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return undefined;
+    }
+    const out: InboxEntryRevision[] = [];
+    for (const item of parsed) {
+      if (!isPlainObject(item)) {
+        continue;
+      }
+      const revision =
+        typeof item.revision === "number" && Number.isInteger(item.revision) && item.revision >= 1
+          ? item.revision
+          : undefined;
+      const updatedAt = typeof item.updatedAt === "string" && item.updatedAt ? item.updatedAt : undefined;
+      const question = typeof item.question === "string" && item.question ? item.question : undefined;
+      if (!revision || !updatedAt || !question) {
+        continue;
+      }
+      const entry: InboxEntryRevision = { revision, updatedAt, question };
+      if (typeof item.tagline === "string" && item.tagline) {
+        entry.tagline = item.tagline;
+      }
+      if (typeof item.context === "string" && item.context) {
+        entry.context = item.context;
+      }
+      if (Array.isArray(item.options)) {
+        const opts = item.options.filter((v): v is string => typeof v === "string" && v.length > 0);
+        if (opts.length > 0) {
+          entry.options = opts;
+        }
+      }
+      if (isPlainObject(item.optionEffects)) {
+        const effects: Record<string, string> = {};
+        for (const [k, v] of Object.entries(item.optionEffects)) {
+          if (typeof v === "string" && v) {
+            effects[k] = v;
+          }
+        }
+        if (Object.keys(effects).length > 0) {
+          entry.optionEffects = effects;
+        }
+      }
+      if (typeof item.recommendation === "string" && item.recommendation) {
+        entry.recommendation = item.recommendation;
+      }
+      if (item.body !== undefined && item.body !== null) {
+        entry.body = item.body as InboxEntryBody;
+      }
+      if (typeof item.priority === "string" && PRIORITY_SET.has(item.priority)) {
+        entry.priority = item.priority as InboxEntryPriority;
+      }
+      if (typeof item.deadline === "string" && item.deadline) {
+        entry.deadline = item.deadline;
+      }
+      out.push(entry);
+      if (out.length >= MAX_INBOX_ENTRY_REVISIONS) {
+        break;
+      }
+    }
+    return out.length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export type InboxEntryCardsBodyBlock = {
   kind: "cards";
