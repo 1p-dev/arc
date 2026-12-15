@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 import {
   extractTemplateTokens,
@@ -36,7 +35,10 @@ function base(overrides: Record<string, unknown> = {}): Record<string, unknown> 
   };
 }
 
-const issuePaths = (input: unknown) => validateDefinition(input).issues.map((i) => i.path).sort();
+const issuePaths = (input: unknown) =>
+  validateDefinition(input)
+    .issues.map((i) => i.path)
+    .sort();
 const issueFor = (input: unknown, path: string) =>
   validateDefinition(input).issues.find((i) => i.path === path)?.message ?? "";
 
@@ -47,9 +49,13 @@ describe("a well-formed http definition", () => {
 
   it("accepts every allowed method and both schemes", () => {
     for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
-      expect(validateDefinition(base({ impl: { kind: "http", method, url: "https://api.acme.test/x" } })).valid).toBe(true);
+      expect(validateDefinition(base({ impl: { kind: "http", method, url: "https://api.acme.test/x" } })).valid).toBe(
+        true,
+      );
     }
-    expect(validateDefinition(base({ impl: { kind: "http", method: "GET", url: "http://api.acme.test/x" } })).valid).toBe(true);
+    expect(
+      validateDefinition(base({ impl: { kind: "http", method: "GET", url: "http://api.acme.test/x" } })).valid,
+    ).toBe(true);
   });
 });
 
@@ -127,9 +133,9 @@ describe("the http implementation", () => {
   });
 
   it("refuses a method outside the allowed set", () => {
-    expect(issueFor(base({ impl: { kind: "http", method: "TRACE", url: "https://a.test/x" } }), "impl.method")).toContain(
-      "GET, POST, PUT, PATCH, DELETE",
-    );
+    expect(
+      issueFor(base({ impl: { kind: "http", method: "TRACE", url: "https://a.test/x" } }), "impl.method"),
+    ).toContain("GET, POST, PUT, PATCH, DELETE");
   });
 
   it("requires a non-empty URL", () => {
@@ -158,7 +164,10 @@ describe("the http implementation", () => {
     // The guard must not have turned the secret-in-URL check off for the
     // definitions that do carry a URL.
     expect(
-      issueFor(base({ impl: { kind: "http", method: "GET", url: "https://a.test/x?k={{secret:acme_key}}" } }), "impl.url"),
+      issueFor(
+        base({ impl: { kind: "http", method: "GET", url: "https://a.test/x?k={{secret:acme_key}}" } }),
+        "impl.url",
+      ),
     ).toContain("not allowed in URL");
   });
 
@@ -188,6 +197,16 @@ describe("the http implementation", () => {
     expect(issuePaths(withIdem({}))).toEqual(["impl.idempotency.key_from"]);
     expect(validateDefinition(withIdem({ key_from: ["input.ref"] })).valid).toBe(true);
   });
+
+  it("validates allowPrivateNetwork as an optional boolean", () => {
+    const withPrivate = (allowPrivateNetwork: unknown) =>
+      base({ impl: { kind: "http", method: "GET", url: "http://127.0.0.1:8807/x", allowPrivateNetwork } });
+    expect(issuePaths(withPrivate("true"))).toEqual(["impl.allowPrivateNetwork"]);
+    expect(issuePaths(withPrivate(1))).toEqual(["impl.allowPrivateNetwork"]);
+    expect(validateDefinition(withPrivate(true)).valid).toBe(true);
+    expect(validateDefinition(withPrivate(false)).valid).toBe(true);
+    expect(validateDefinition(withPrivate(undefined)).valid).toBe(true);
+  });
 });
 
 describe("secrets never go in the URL", () => {
@@ -201,9 +220,10 @@ describe("secrets never go in the URL", () => {
   });
 
   it("allows a caller-input placeholder in the same position", () => {
-    expect(validateDefinition(base({ impl: { kind: "http", method: "GET", url: "https://a.test/x?q={{input.ref}}" } })).valid).toBe(
-      true,
-    );
+    expect(
+      validateDefinition(base({ impl: { kind: "http", method: "GET", url: "https://a.test/x?q={{input.ref}}" } }))
+        .valid,
+    ).toBe(true);
   });
 });
 
@@ -247,8 +267,7 @@ describe("resolveFixedOrigin", () => {
 });
 
 describe("referencedSecretNames", () => {
-  const def = (impl: Record<string, unknown>) =>
-    ({ ...base({ impl }), impl } as unknown as DynamicToolDefinition);
+  const def = (impl: Record<string, unknown>) => ({ ...base({ impl }), impl }) as unknown as DynamicToolDefinition;
 
   it("collects names from the URL, headers and body, sorted and de-duplicated", () => {
     expect(

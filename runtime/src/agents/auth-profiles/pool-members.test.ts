@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
-import { reconcileAccountPoolMembership } from "./pool-members.js";
+import { isPoolMembershipCandidate, reconcileAccountPoolMembership } from "./pool-members.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 
 let stateDir = "";
@@ -109,6 +109,49 @@ describe("reconcileAccountPoolMembership: temporarily absent accounts keep their
     reconcileAccountPoolMembership({ stateDir });
 
     expect(readAccountPool("g1")?.accountOrder).toEqual(["t-local:config"]);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+  });
+
+  it("excludes type: machine sign-ins from candidates, strips pre-existing rows once, and never adds new ones", () => {
+    const apiKey = { type: "api_key", provider: "anthropic", key: "test-a" }; // secret-scan-ok -- inert test fixture
+    const existingMachine = {
+      type: "machine",
+      provider: "google-antigravity",
+      nodeId: "node-win",
+      status: "signed-in",
+      statusAt: Date.now(),
+    };
+    const newMachine = {
+      type: "machine",
+      provider: "google-antigravity",
+      nodeId: "node-wsl",
+      status: "signed-in",
+      statusAt: Date.now(),
+    };
+    expect(
+      isPoolMembershipCandidate(
+        { version: 1, profiles: { "google-antigravity:node-win": existingMachine as never } },
+        "google-antigravity:node-win",
+      ),
+    ).toBe(false);
+
+    writeAuthProfiles({ "anthropic:a": apiKey, "google-antigravity:node-win": existingMachine });
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a", "google-antigravity:node-win"],
+      strategy: { kind: "inherit" },
+    });
+    reconcileAccountPoolMembership({ stateDir });
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+
+    writeAuthProfiles({
+      "anthropic:a": apiKey,
+      "google-antigravity:node-win": existingMachine,
+      "google-antigravity:node-wsl": newMachine,
+    });
+    reconcileAccountPoolMembership({ stateDir });
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
   });
 });

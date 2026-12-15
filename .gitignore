@@ -89,6 +89,3 @@ application_default_credentials.json
 # Package-manager store and editor backups that must never be staged
 .pnpm-store/
 *.local-backup
-
-# dev-skills/build is a skill directory, not build output
-!dev-skills/build/
