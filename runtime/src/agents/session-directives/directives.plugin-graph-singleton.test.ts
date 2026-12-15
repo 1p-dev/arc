@@ -43,8 +43,8 @@ describe("session directive flags across plugin loader module graphs", () => {
       tryNative: false,
     });
     const here = dirname(modulePath);
-    const forge = (await jiti.import(join(here, "forge.ts"))) as ForgeModule;
-    const flowEditor = (await jiti.import(join(here, "flow-editor.ts"))) as FlowEditorModule;
+    const forge = await jiti.import<ForgeModule>(join(here, "forge.ts"));
+    const flowEditor = await jiti.import<FlowEditorModule>(join(here, "flow-editor.ts"));
     pluginGraph = { ...forge, ...flowEditor };
   }, 120_000);
 
