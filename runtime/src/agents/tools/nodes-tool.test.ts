@@ -90,6 +90,7 @@ vi.mock("../../cli/nodes-screen.js", () => ({
   writeScreenRecordToFile: screenMocks.writeScreenRecordToFile,
 }));
 
+import { extractToolResultMediaPaths, filterToolResultMediaUrls } from "../pi-embedded-subscribe.tools.js";
 import { createNodesTool } from "./nodes-tool.js";
 
 describe("createNodesTool screen_record duration guardrails", () => {
@@ -127,7 +128,7 @@ describe("createNodesTool screen_record duration guardrails", () => {
     gatewayMocks.callGatewayTool.mockResolvedValue({ payload: { ok: true } });
     const tool = createNodesTool();
 
-    await tool.execute("call-1", {
+    const result = await tool.execute("call-1", {
       action: "screen_record",
       node: "macbook",
       durationMs: 900_000,
@@ -142,6 +143,8 @@ describe("createNodesTool screen_record duration guardrails", () => {
         }),
       }),
     );
+    expect(result?.details).not.toHaveProperty("media");
+    expect(filterToolResultMediaUrls("nodes", extractToolResultMediaPaths(result), result)).toEqual([]);
   });
 
   it("writes a recording to a path the agent names, but never over a gateway store", async () => {
@@ -226,7 +229,7 @@ describe("createNodesTool screen_record duration guardrails", () => {
     });
     expect(prepareCall?.params).not.toHaveProperty("rawCommand");
   });
-  it("returns camera snaps via details.media.mediaUrls", async () => {
+  it("returns camera snaps in details.snaps without self-attaching details.media", async () => {
     gatewayMocks.callGatewayTool.mockResolvedValue({ payload: { ok: true } });
     const tool = createNodesTool();
 
@@ -245,11 +248,9 @@ describe("createNodesTool screen_record duration guardrails", () => {
           height: 600,
         },
       ],
-      media: {
-        mediaUrls: ["/tmp/camera-front.jpg"],
-      },
     });
     expect(result?.content).toEqual([{ type: "text", text: "MEDIA:/tmp/camera-front.jpg" }]);
+    expect(filterToolResultMediaUrls("nodes", extractToolResultMediaPaths(result), result)).toEqual([]);
   });
 
   it("returns latest photos via details.media.mediaUrls", async () => {
@@ -386,8 +387,9 @@ describe("createNodesTool Sidekick observe actions", () => {
       capturedAtMs: 1_757_000_000_000,
       downscaledFrom: { width: 3840, height: 2160 },
       format: "png",
-      media: { mediaUrls: ["/tmp/player-one-screen-capture-1.png"] },
     });
+    expect(result?.details).not.toHaveProperty("media");
+    expect(filterToolResultMediaUrls("nodes", extractToolResultMediaPaths(result), result)).toEqual([]);
   });
 
   it("still names the capture for a model with no vision, and sends it no image", async () => {

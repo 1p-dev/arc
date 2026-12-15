@@ -256,8 +256,22 @@ describe("extractToolResultMediaPaths", () => {
     expect(extractToolResultMediaPaths(result)).toEqual(["/tmp/page1.png", "/tmp/page2.png"]);
   });
 
-  it("trusts image_generate local MEDIA paths", () => {
+  it("trusts image_generate and tts local MEDIA paths", () => {
     expect(isToolResultMediaTrusted("image_generate")).toBe(true);
+    expect(isToolResultMediaTrusted("tts")).toBe(true);
+  });
+
+  it("does not trust nodes local MEDIA paths so captures never self-attach", () => {
+    expect(isToolResultMediaTrusted("nodes")).toBe(false);
+    expect(isToolResultMediaTrusted("oc_nodes")).toBe(false);
+    expect(
+      filterToolResultMediaUrls("nodes", [
+        "/tmp/player-one/managed/1p-screen-capture-1.jpg",
+        "/tmp/player-one/managed/1p-camera-snap-1.jpg",
+        "/tmp/player-one/managed/1p-screen-record-1.mp4",
+      ]),
+    ).toEqual([]);
+    expect(filterToolResultMediaUrls("oc_nodes", ["/tmp/player-one/managed/1p-screen-capture-1.jpg"])).toEqual([]);
   });
 
   it("does not trust local MEDIA paths for MCP-provenance results", () => {
@@ -284,7 +298,7 @@ describe("extractToolResultMediaPaths", () => {
 
   it("lets a trusted tool's local file through only when it is a picture, a sound or a video (A-1125-50)", () => {
     expect(
-      filterToolResultMediaUrls("nodes", [
+      filterToolResultMediaUrls("image_generate", [
         "/tmp/a.png",
         "/tmp/b.JPG",
         "/tmp/c.webp",
