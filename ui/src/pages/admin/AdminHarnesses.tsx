@@ -9,7 +9,7 @@ import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
-import { useCodersOverview, useHarnessesSummary } from "@/gateway/harnessManager";
+import { useCodersOverview, useHarnessesSummary, useMachinesOverview } from "@/gateway/harnessManager";
 import {
   harnessesInTable,
   setHarnessSetting,
@@ -36,7 +36,8 @@ import { HarnessSessionsSection } from "./harnesses/HarnessSessionsSection";
 import { countHarnessWarnings, HarnessesOverviewTab } from "./harnesses/HarnessesOverviewTab";
 import { HarnessesSkeleton } from "./harnesses/HarnessesSkeleton";
 import { TabWarningBadge } from "./harnesses/HarnessVisualParts";
-import { MachinesTabBridge } from "./harnesses/MachinesTabBridge";
+import { countMachineWarnings } from "./harnesses/machines-model";
+import { MachinesTab } from "./harnesses/MachinesTab";
 import {
   CODERS_TAB_PATH,
   endpointHarnessTabs,
@@ -315,9 +316,18 @@ function CodersRouteView() {
 }
 
 function MachinesRouteView() {
+  const { data, loading, error, reload } = useMachinesOverview();
+  const machineWarnings = countMachineWarnings(data);
+
   return (
     <PageShell
-      stickyHeader={<HarnessesTopTabs activeTab="machines" />}
+      stickyHeader={
+        <HarnessesTopTabs
+          activeTab="machines"
+          warnings={{ machines: machineWarnings }}
+          onRefresh={() => void reload({ forceProbe: true })}
+        />
+      }
       fullBleedHeader
       pageHeader={
         <PageHeader
@@ -334,7 +344,7 @@ function MachinesRouteView() {
       }
     >
       <div className="max-w-5xl pb-4" data-admin-harnesses-page>
-        <MachinesTabBridge />
+        <MachinesTab data={data} loading={loading} error={error} reload={reload} />
       </div>
     </PageShell>
   );

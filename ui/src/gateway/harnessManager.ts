@@ -63,6 +63,7 @@ export type MachineListItem = {
   hardware?: string;
   memoryGb?: number;
   cpu?: string;
+  runsCommands?: boolean;
   address?: { host: string; port: number; user: string; keyRef: string };
   damage?: string;
   setup: MachineSetupItem[];
@@ -710,4 +711,143 @@ export function useHarnessesSummary(harnessIds: readonly string[]): {
   useVisiblePolling(() => void reload(), connected, HARNESS_POOL_POLL_MS);
 
   return { views, loading, error, now, reload };
+}
+
+// ── Machines tab hook (machines.list + signIns + quota + coder names) ───────
+
+export type MachinesViewData = {
+  now: number;
+  machinesSupported: boolean;
+  signInsSupported: boolean;
+  quotaSupported: boolean;
+  machines: MachineListItem[];
+  signIns: MachineSignInRecord[];
+  /** Lookup keyed by `${nodeId}:${storeId}` (when storeId present) and fallback `nodeId`. */
+  quotaByKey: Record<string, MachineQuotaSnapshot>;
+  coderNames: Record<string, string>;
+  endpointCodersByMachine: Record<string, Array<{ agentId: string; name: string }>>;
+  antigravityPoolView: HarnessPoolView | null;
+};
+
+export function lookupSignInQuota(
+  quotaByKey: Readonly<Record<string, MachineQuotaSnapshot>>,
+  signIn: Pick<MachineSignInRecord, "nodeId" | "storeId">,
+): MachineQuotaSnapshot | null {
+  return quotaByKey[`${signIn.nodeId}:${signIn.storeId}`] ?? quotaByKey[signIn.nodeId] ?? null;
+}
+
+export function useMachinesOverview(): {
+  data: MachinesViewData | null;
+  loading: boolean;
+  error: string | null;
+  reload: (opts?: { forceProbe?: boolean }) => Promise<void>;
+} {
+  const gw = useGateway();
+  const source = useHarnessManagerSource();
+  const { status } = useGatewayStatus();
+  const connected = status === "connected";
+  const [data, setData] = useState<MachinesViewData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const seq = useRef(0);
+
+  const reload = useCallback(
+    async (opts?: { forceProbe?: boolean }) => {
+      if (!connected) return;
+      const id = ++seq.current;
+      const forceProbe = opts?.forceProbe === true;
+      try {
+        const [machinesRes, signInsRes, quotaRes, overviewRes, agyView] = await Promise.all([
+          source.getMachines(),
+          forceProbe
+            ? source.refreshSignIns({ harness: "antigravity" })
+            : source.listSignIns({ harness: "antigravity" }),
+          forceProbe ? source.refreshQuota("antigravity") : source.getQuota("antigravity"),
+          source.getOverview(),
+          readSingleHarnessPool(gw, "antigravity"),
+        ]);
+        if (id !== seq.current) return;
+
+        const coderNames: Record<string, string> = {};
+        const endpointCodersByMachine: Record<string, Array<{ agentId: string; name: string }>> = {};
+
+        if (overviewRes.supported) {
+          for (const coder of overviewRes.data.coders) {
+            coderNames[coder.agentId] = coder.name;
+            if (coder.transportMode === "endpoint-routed") {
+              const machineKey = coder.machine ?? "local";
+              const list = endpointCodersByMachine[machineKey] ?? [];
+              list.push({ agentId: coder.agentId, name: coder.name });
+              endpointCodersByMachine[machineKey] = list;
+            }
+          }
+        } else {
+          try {
+            const agentsRes = await gw.request("agents.list", {});
+            if (id !== seq.current) return;
+            const rawAgents = Array.isArray((agentsRes?.payload as { agents?: unknown } | undefined)?.agents)
+              ? ((agentsRes.payload as { agents: RawAgentListRow[] }).agents)
+              : [];
+            for (const raw of rawAgents) {
+              const agentId = typeof raw.id === "string" ? raw.id.trim() : "";
+              if (!agentId) continue;
+              const harness = readAgentHarness(raw.harness);
+              if (!harness) continue;
+              const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : agentId;
+              coderNames[agentId] = name;
+              if (!harness.ownSignIn) {
+                const machineKey = harness.machine ?? "local";
+                const list = endpointCodersByMachine[machineKey] ?? [];
+                list.push({ agentId, name });
+                endpointCodersByMachine[machineKey] = list;
+              }
+            }
+          } catch {
+            /* best effort coder name map */
+          }
+        }
+
+        const quotaByKey: Record<string, MachineQuotaSnapshot> = {};
+        if (quotaRes.supported) {
+          for (const entry of quotaRes.data.machines ?? []) {
+            if (entry.storeId) {
+              quotaByKey[`${entry.nodeId}:${entry.storeId}`] = entry.quota;
+            }
+            if (!quotaByKey[entry.nodeId]) {
+              quotaByKey[entry.nodeId] = entry.quota;
+            }
+          }
+        }
+
+        setData({
+          now: machinesRes.supported ? machinesRes.data.now : Date.now(),
+          machinesSupported: machinesRes.supported,
+          signInsSupported: signInsRes.supported,
+          quotaSupported: quotaRes.supported,
+          machines: machinesRes.supported ? machinesRes.data.machines : [],
+          signIns: signInsRes.supported ? signInsRes.data.signIns : [],
+          quotaByKey,
+          coderNames,
+          endpointCodersByMachine,
+          antigravityPoolView: agyView,
+        });
+        setError(null);
+      } catch (err) {
+        if (id !== seq.current) return;
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (id === seq.current) setLoading(false);
+      }
+    },
+    [connected, gw, source],
+  );
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  useEffect(() => gw.on("cooldowns.changed", () => void reload()), [gw, reload]);
+  useVisiblePolling(() => void reload(), connected, HARNESS_POOL_POLL_MS);
+
+  return { data, loading, error, reload };
 }
