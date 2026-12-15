@@ -341,9 +341,7 @@ async function handleInboxThread(params: {
       return respond(false, { error: result.error });
     }
     const decorated = forTheInbox(result.request);
-    const taggedProjectId = result.request.tags
-      ?.find((tag) => tag.startsWith("project:"))
-      ?.slice("project:".length);
+    const taggedProjectId = result.request.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
     const entryProjectId =
       decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
         ? decorated.projectId

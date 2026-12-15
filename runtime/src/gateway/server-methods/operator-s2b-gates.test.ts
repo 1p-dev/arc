@@ -708,7 +708,7 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     }
   });
 
-  it("enforces All-projects twins: operator.inboxThreadAll and workspace.files.signUrlAll refuse pretend & downloaded apps and check entry projectId server-side", async () => {
+  it("enforces All-projects twins: inboxThreadAll and signUrlAll refuse pretend & downloaded apps and check projectId server-side", async () => {
     const betaReq = await askOperator({
       question: "Cross-project question in Beta?",
       context: "Body text in project Beta.",
@@ -744,9 +744,17 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     });
 
     // 2. operator.inboxThreadAll NEVER returns pretend rows (even to a real non-pretend app or operator).
-    const pretendReadByAlpha = await callOperatorRpc("operator.inboxThreadAll" as never, { id: pretendReq.requestId }, alphaApp);
+    const pretendReadByAlpha = await callOperatorRpc(
+      "operator.inboxThreadAll" as never,
+      { id: pretendReq.requestId },
+      alphaApp,
+    );
     expect(pretendReadByAlpha).toMatchObject({ ok: false, payload: { error: "not_found" } });
-    const pretendReadByUi = await callOperatorRpc("operator.inboxThreadAll" as never, { id: pretendReq.requestId }, WEB_UI_CLIENT);
+    const pretendReadByUi = await callOperatorRpc(
+      "operator.inboxThreadAll" as never,
+      { id: pretendReq.requestId },
+      WEB_UI_CLIENT,
+    );
     expect(pretendReadByUi).toMatchObject({ ok: false, payload: { error: "not_found" } });
 
     // 3. Pretend-project app is REFUSED both operator.inboxThreadAll and workspace.files.signUrlAll at pretend-fence.
@@ -780,7 +788,10 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
       mintedByDeviceId: "dev-live",
       installed: false,
     });
-    const dlApp = { ...DOWNLOADED_APP_CLIENT.internal.app, credential: dlCred.credential }; // secret-scan-ok -- synthetic test fixture
+    const dlApp = {
+      ...DOWNLOADED_APP_CLIENT.internal.app,
+      credential: dlCred.credential, // secret-scan-ok -- synthetic test fixture
+    };
     expect(appMethodRefusal("operator.inboxThreadAll", dlApp, credStore)).not.toBeNull();
     expect(appMethodRefusal("workspace.files.signUrlAll", dlApp, credStore)).not.toBeNull();
 
@@ -803,12 +814,19 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
       getWorkspace: async (id) => (id === "ws-beta" ? { id: "ws-beta", localPath: wsBetaRoot } : null),
       workspaceBelongsToProject: (wsId, projId) => wsId === "ws-beta" && projId === betaProject.id,
       getDeviceOperatorToken: async (deviceId) =>
-        deviceId === "dev-live" ? { deviceId, token: "fixture-value" } : null, // secret-scan-ok -- synthetic test fixture
+        deviceId === "dev-live"
+          ? { deviceId, token: "fixture-value" } // secret-scan-ok -- synthetic test fixture
+          : null,
       nowSeconds: () => 1_765_760_000,
     };
 
     const okCross = await signWorkspaceFileUrlForClient({
-      rawParams: { requestId: betaReq.requestId, workspaceId: "ws-beta", path: "preview.png", projectId: alphaProject.id },
+      rawParams: {
+        requestId: betaReq.requestId,
+        workspaceId: "ws-beta",
+        path: "preview.png",
+        projectId: alphaProject.id,
+      },
       client: alphaSigningApp,
       scope: "all",
       deps: signDeps,
