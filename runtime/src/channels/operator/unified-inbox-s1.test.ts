@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { systemInputProvenance } from "../../agents/session-input/system-input-provenance.js";
+import {
+  markInboxWritingSkillConfirmedForTests,
+  resetInboxWritingGateForTests,
+} from "../../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
 import type { AppConnectionMark } from "../../apps/app-credential.js";
 import { appProjectScope, type AppProjectLookup } from "../../apps/permissions/index.js";
@@ -104,6 +108,19 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.parse("2026-12-15T00:00:00.000Z"));
   setOrchestrationDbPathForTests(":memory:");
+  resetInboxWritingGateForTests();
+  for (const session of [
+    REPLY_TARGET_CHAT,
+    CREATOR_CHAT,
+    CHILD_CHAT,
+    SIBLING_CHAT,
+    STRANGER_CHAT,
+    OPERATOR_MAIN_CHAT,
+    OTHER_AGENT_CHAT,
+    PRETEND_CHAT,
+  ]) {
+    markInboxWritingSkillConfirmedForTests(session);
+  }
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
   deliveredTurns = [];
@@ -134,6 +151,7 @@ afterEach(() => {
   uninstallBridge = undefined;
   stopOperatorDeadlineTimer();
   vi.useRealTimers();
+  resetInboxWritingGateForTests();
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   setOperatorConfigReader(null);

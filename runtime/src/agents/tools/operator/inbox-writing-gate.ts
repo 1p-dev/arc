@@ -1,6 +1,5 @@
 /**
- * Per-session skill gate for writes through the `questions` inbox tool
- * (T-1215 step 3, D-1214-unified-inbox-writing-skill-and-gate, D-1126).
+ * Per-session skill gate for writes through the `questions` inbox tool.
  *
  * Gated writes (`ask`, `inform`, `update`, `replace`) pass once per session
  * and again after each compaction when any of these holds:

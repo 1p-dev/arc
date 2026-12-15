@@ -20,7 +20,9 @@ import {
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../player-one-db/orchestration-store.js";
 import { forgetHydratedRecord, recordHydrated } from "../../../search/hydrate/record.runtime.js";
 import { loadSkill } from "../../../sessions/session-skill-state.js";
+import { recordCompactionEdge } from "../../compaction-service.js";
 import { clearConfirmTokensForTest, CONFIRM_TOKEN_TTL_MS } from "../../confirm/tokens.js";
+import { handleAutoCompactionEnd } from "../../pi-embedded-subscribe.handlers.compaction.js";
 import {
   forgetInboxWritingGate,
   INBOX_WRITING_SKILL_NAME,
@@ -29,7 +31,7 @@ import {
 import { createQuestionsTool } from "./questions.js";
 
 /**
- * Tests for the `inbox-writing` skill gate on `questions` (T-1215 step 3).
+ * Tests for the `inbox-writing` skill gate on `questions`.
  *
  * All assertions go through `createQuestionsTool` so reverting the wiring in
  * `questions.ts` turns every gate test red on real behaviour assertions rather
@@ -58,15 +60,17 @@ function extractConfirmToken(message: string | undefined): string {
   return match[1];
 }
 
-function makeTool(opts: {
-  sessionKey?: string;
-  agentId?: string;
-  runId?: string;
-  row?: () => SkillWindowRow | undefined;
-} = {}) {
+function makeTool(
+  opts: {
+    sessionKey?: string;
+    agentId?: string;
+    runId?: string;
+    row?: () => SkillWindowRow | undefined;
+  } = {},
+) {
   const sessionKey = opts.sessionKey ?? CHAT;
   const agentId = opts.agentId ?? "main";
-  return (createQuestionsTool as (...args: unknown[]) => ReturnType<typeof createQuestionsTool>)(
+  return createQuestionsTool(
     agentId,
     sessionKey,
     { agentId, sessionKey },
@@ -499,5 +503,53 @@ describe("inbox-writing skill gate on questions", () => {
       setSessionsDbPathForTests(null);
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("re-arms via compaction-service completed edge and Pi auto-compaction end (not aborted)", async () => {
+    const tool = makeTool();
+
+    const confirmOnce = async (question: string) => {
+      const first = await call(tool, { action: "ask", question });
+      expect(first).toMatchObject({ ok: false, error: "confirm_required" });
+      const token = extractConfirmToken(first.message);
+      expect(
+        await call(tool, { action: "ask", question, confirm: token, reason: "Loaded inbox-writing skill" }),
+      ).toMatchObject({ ok: true });
+    };
+
+    await confirmOnce("Before compaction-service edge?");
+
+    // Non-completed states must NOT reset the gate.
+    for (const state of ["requested", "running", "failed", "cancelled", "skipped"] as const) {
+      recordCompactionEdge({ sessionKey: CHAT, operationId: "op-1", state });
+    }
+    expect(await call(tool, { action: "inform", question: "Still confirmed" })).toMatchObject({ ok: true });
+
+    // Completed edge resets the gate immediately.
+    recordCompactionEdge({ sessionKey: CHAT, operationId: "op-1", state: "completed" });
+    await confirmOnce("After compaction-service completed?");
+
+    const piContext = () => ({
+      params: { agentId: "main", runId: "run-1", sessionKey: CHAT, session: { messages: [] } },
+      state: { compactionInFlight: true, activeCompactionOperationId: undefined },
+      incrementCompactionCount: vi.fn(),
+      noteCompactionRetry: vi.fn(),
+      resetForCompactionRetry: vi.fn(),
+      maybeResolveCompactionWait: vi.fn(),
+      getCompactionCount: vi.fn(() => 1),
+      hookRunner: { hasHooks: () => false },
+      log: { debug: vi.fn(), warn: vi.fn() },
+    });
+
+    // Aborted Pi auto-compaction must NOT reset the gate.
+    handleAutoCompactionEnd(piContext() as never, { type: "agent_end", aborted: true, result: {} } as never);
+    expect(await call(tool, { action: "inform", question: "Still confirmed after abort" })).toMatchObject({ ok: true });
+
+    // Completed Pi auto-compaction resets the gate immediately.
+    handleAutoCompactionEnd(piContext() as never, { type: "agent_end", result: { summary: "done" } } as never);
+    expect(await call(tool, { action: "ask", question: "After Pi auto-compaction?" })).toMatchObject({
+      ok: false,
+      error: "confirm_required",
+    });
   });
 });
