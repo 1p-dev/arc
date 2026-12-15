@@ -108,7 +108,7 @@ const PREFERRED = record("ui_polish_preferred", "Where to stay in Gozo", "One ha
   { id: "link", component: "Link", href: HOTEL.href, label: HOTEL.link, icon: "external-link" },
 ]);
 
-const MOKA = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a6/Bialetti_moka_express-made-in-italy.jpg/1280px-Bialetti_moka_express-made-in-italy.jpg";
+const MOKA = "https://upload.wikimedia.org/wikipedia/commons/thumb/7/72/Cardamom_buns.jpg/960px-Cardamom_buns.jpg";
 
 /** A product as its own site shows it: the picture, the name and a badge, the maker, the price, the description, the features, the link. */
 const PRODUCT = record("ui_polish_product", "A stovetop espresso maker", "The classic, in the six-cup size", [
@@ -136,8 +136,12 @@ const PRODUCT = record("ui_polish_product", "A stovetop espresso maker", "The cl
   { id: "link", component: "Link", href: "https://www.bialetti.com/", label: "View at Bialetti", icon: "external-link" },
 ]);
 
-const PINU = (n: number) =>
-  `https://upload.wikimedia.org/wikipedia/commons/thumb/${["d/d5", "4/48", "8/86"][n]}/Santuario_Nacional_de_la_Virgen_de_Ta_%27Pinu%2C_G%C4%A7arb%2C_isla_de_Gozo%2C_Malta%2C_2021-08-22%2C_DD_3${n + 1}.jpg/1280px-Santuario_Nacional_de_la_Virgen_de_Ta_%27Pinu%2C_G%C4%A7arb%2C_isla_de_Gozo%2C_Malta%2C_2021-08-22%2C_DD_3${n + 1}.jpg`;
+const PLACE_PICS = [
+  "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d5/A_View_of_the_Grand_Harbour_from_Valletta_%28south_coast%29.jpg/960px-A_View_of_the_Grand_Harbour_from_Valletta_%28south_coast%29.jpg",
+  "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/Hotel_La_Rose%2C_Santa_Rosa%2C_CA_Sept_6_2025.jpg/960px-Hotel_La_Rose%2C_Santa_Rosa%2C_CA_Sept_6_2025.jpg",
+  "https://upload.wikimedia.org/wikipedia/commons/thumb/2/28/Hotel_bedroom_windows_%28Unsplash%29.jpg/960px-Hotel_bedroom_windows_%28Unsplash%29.jpg",
+];
+const PINU = (n: number) => PLACE_PICS[n];
 
 /** A place with a strip of three pictures: the name and its line, the pictures side by side, the words, the facts, the link. */
 const PLACE = record("ui_polish_place", "Worth the detour", "A basilica in open country above Għarb", [
