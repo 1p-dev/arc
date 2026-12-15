@@ -93,7 +93,44 @@
     "more-horizontal": "M12 12h.01M19 12h.01M5 12h.01",
     "mail": "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6",
     "history": "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2",
+    "triangle-alert": "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01",
+    "arrow-up": "m5 12 7-7 7 7M12 19V5",
+    "arrow-down": "M12 5v14m7-7-7 7-7-7",
+    "minus": "M5 12h14",
+    "eye-off": "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20",
+    "ban": "M4.929 4.929 19.07 19.071M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0",
+    "trash-2": "M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6",
+    "play": "M6 3l14 9-14 9V3z",
+    "send": "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11zM21.854 2.147l-10.94 10.939",
+    "shield-alert": "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM12 8v4M12 16h.01",
+    "refresh-cw": "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5",
+    "flag": "M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7",
+    "thumbs-up": "M7 10v12M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z",
+    "thumbs-down": "M17 14V2M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z",
+    "circle-check": "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M9 12l2 2 4-4",
+    "circle-x": "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M15 9l-6 6M9 9l6 6",
+    "lock": "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 10 0v4",
+    "unlock": "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 9.9-1",
+    "bell-off": "M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20",
   };
+
+  function normalizeIconName(name) {
+    if (typeof name !== "string") return "";
+    var trimmed = name.trim();
+    if (!trimmed) return "";
+    if (PATHS[trimmed]) return trimmed;
+    var kebab = trimmed
+      .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+      .replace(/[_\s]+/g, "-")
+      .toLowerCase();
+    if (kebab === "alert-triangle") return "triangle-alert";
+    return kebab;
+  }
+
+  function hasIcon(name) {
+    var key = normalizeIconName(name);
+    return Boolean(key && PATHS[key]);
+  }
 
   function icon(name, size, stroke) {
     var svg = document.createElementNS(SVG, "svg");
@@ -108,9 +145,64 @@
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("class", "ic");
     var path = document.createElementNS(SVG, "path");
-    path.setAttribute("d", PATHS[name] || PATHS.chat);
+    var key = normalizeIconName(name);
+    path.setAttribute("d", PATHS[key] || PATHS.chat);
     svg.appendChild(path);
     return svg;
+  }
+
+  /**
+   * Shared Inbox priority marker parity with `ui/src/components/operator/InboxPriorityMarker.tsx`.
+   * Precedence: Info (empty compact slot) -> Urgent (TriangleAlert) -> High (ArrowUp) -> Low (ArrowDown) -> Normal (Minus).
+   */
+  var PRIORITY_SPECS = {
+    urgent: { icon: "triangle-alert", label: "Urgent", ariaLabel: "Urgent priority", boxed: true },
+    high: { icon: "arrow-up", label: "High", ariaLabel: "High priority", boxed: true },
+    normal: { icon: "minus", label: "Normal", ariaLabel: "Normal priority", boxed: false },
+    low: { icon: "arrow-down", label: "Low", ariaLabel: "Low priority", boxed: false },
+    info: { icon: "info", label: "Info", ariaLabel: "Info entry", boxed: false },
+  };
+
+  function priorityLevel(input) {
+    if (!input) return "normal";
+    if (input.isInfo || input.state === "info") return "info";
+    var urgency = typeof input.urgency === "string" ? input.urgency.trim().toLowerCase() : "";
+    if (urgency === "urgent" || urgency === "critical") return "urgent";
+    var priority = typeof input.priority === "string" ? input.priority.trim().toLowerCase() : "";
+    if (priority === "urgent" || priority === "critical") return "urgent";
+    if (priority === "high") return "high";
+    if (priority === "low" || urgency === "low" || urgency === "fyi" || urgency === "quiet") return "low";
+    return "normal";
+  }
+
+  function priorityMarker(input, opts) {
+    var level = priorityLevel(input);
+    var spec = PRIORITY_SPECS[level] || PRIORITY_SPECS.normal;
+    var variant = opts && opts.variant === "chip" ? "chip" : "icon";
+    if (variant === "icon") {
+      if (level === "info") return null;
+      return h(
+        "span",
+        {
+          class: "inb-pm inb-pm-" + level,
+          "data-inbox-priority": level,
+          title: spec.ariaLabel,
+          "aria-label": spec.ariaLabel,
+        },
+        icon(spec.icon, 13, spec.boxed ? 2.1 : 2),
+      );
+    }
+    return h(
+      "span",
+      {
+        class: "inb-pm-chip inb-pm-" + level,
+        "data-inbox-priority": level,
+        title: spec.ariaLabel,
+        "aria-label": spec.ariaLabel,
+      },
+      icon(spec.icon, 12, 2.1),
+      h("span", null, spec.label),
+    );
   }
 
   /** A name's hue, the same every time: the avatar pastels. */
@@ -517,6 +609,9 @@
     keepFocus: keepFocus,
     h: h,
     icon: icon,
+    hasIcon: hasIcon,
+    priorityLevel: priorityLevel,
+    priorityMarker: priorityMarker,
     avatar: avatar,
     face: face,
     faceSrc: faceSrc,
