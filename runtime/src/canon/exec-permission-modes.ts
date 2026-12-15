@@ -446,9 +446,10 @@ function stripParameterDefaults(text: string): string {
 
 export function mentionsRecursiveForceDelete(command: string): boolean {
   // `&` and `|` end a command unless they belong to a redirection (`2>&1`, `&>`, `>|`).
-  const commands = stripParameterDefaults(command.replace(/\\\r?\n/gu, "").replace(/['"`\\]/gu, "")).split(
-    /(?<![<>])[&|](?!>)|[;()\n]/u,
-  );
+  // Pad `<<<` so an attached here-string (`bash <<<"rm -rf …"`) does not glue `<<<` onto `rm`.
+  const commands = stripParameterDefaults(command.replace(/\\\r?\n/gu, "").replace(/['"`\\]/gu, ""))
+    .replace(/<<</gu, " <<< ")
+    .split(/(?<![<>])[&|](?!>)|[;()\n]/u);
   return commands.some((text) => commandMentionsRecursiveForceDelete(text.split(/\s+/u).filter(Boolean)));
 }
 
@@ -460,22 +461,21 @@ function commandMentionsRecursiveForceDelete(pieces: readonly string[]): boolean
     }
     // GNU getopt permutes: a flag can follow an operand (`rm dir -rf`), so
     // every following token is scanned, not only the leading run, up to `--`.
-    // A redirection and its target (`> -rf`, where `-rf` is a filename, not a
-    // flag) are stepped over.
+    // A redirection and its target (`> -rf`, `<<< -f`) are stepped over.
     const flags: string[] = [];
     for (let at = index + 1; at < pieces.length; at += 1) {
       const next = pieces[at] ?? "";
       if (next === "--") {
         break;
       }
-      // `2>/dev/null` is one token; a bare `>` or `<` takes the next token as its target.
-      const attachedRedirect = /^\d*(?:>>?|<|>\|)./u.test(next);
-      const bareRedirect = /^\d*(?:>>?|<|>\|)$/u.test(next);
-      if (attachedRedirect) {
-        continue;
-      }
+      // A bare `>`, `<`, `<<` or `<<<` takes the next token as its target; `2>/dev/null` is one token.
+      const bareRedirect = /^\d*(?:>>?|<<?<?|>\|)$/u.test(next);
       if (bareRedirect) {
         at += 1;
+        continue;
+      }
+      const attachedRedirect = /^\d*(?:>>?|<|>\|)./u.test(next);
+      if (attachedRedirect) {
         continue;
       }
       if (next.startsWith("-")) {
@@ -654,6 +654,209 @@ function isLookupInvocation(name: string, next: string): boolean {
   return name === "type" || ((name === "command" || name === "builtin") && /^-[pvV]*[vV][pvV]*$/u.test(next));
 }
 
+const CONTAINER_GLOBAL_VALUED = [
+  "-H",
+  "--host",
+  "-c",
+  "--context",
+  "--config",
+  "-l",
+  "--log-level",
+  "--tlscacert",
+  "--tlscert",
+  "--tlskey",
+  "--connection",
+  "--identity",
+  "--root",
+  "--runroot",
+  "--runtime",
+  "--storage-driver",
+  "--storage-opt",
+  "--tmpdir",
+  "--url",
+] as const;
+
+const DOCKER_COMPOSE_VALUED = [
+  "-f",
+  "--file",
+  "-p",
+  "--project-name",
+  "--env-file",
+  "--profile",
+  "--project-directory",
+  "--ansi",
+  "--parallel",
+] as const;
+
+const CONTAINER_EXEC_VALUED = [
+  "-e",
+  "--env",
+  "--env-file",
+  "-u",
+  "--user",
+  "-w",
+  "--workdir",
+  "--detach-keys",
+  "--index",
+  "--preserve-fd",
+  "--preserve-fds",
+  "--cidfile",
+] as const;
+
+const KUBECTL_VALUED = [
+  "-n",
+  "--namespace",
+  "--context",
+  "--kubeconfig",
+  "--cluster",
+  "--user",
+  "-s",
+  "--server",
+  "--token",
+  "--as",
+  "--as-group",
+  "--as-uid",
+  "--certificate-authority",
+  "--client-certificate",
+  "--client-key",
+  "--cache-dir",
+  "--request-timeout",
+  "--tls-server-name",
+  "-v",
+  "--v",
+  "--vmodule",
+  "-c",
+  "--container",
+  "-f",
+  "--filename",
+  "--pod-running-timeout",
+] as const;
+
+const RUNUSER_VALUED = [
+  "-u",
+  "--user",
+  "-g",
+  "--group",
+  "-G",
+  "--supp-group",
+  "-w",
+  "--whitelist-environment",
+] as const;
+
+function isFlockCommandOption(option: string): boolean {
+  const longName = option.split("=")[0] ?? option;
+  return (
+    option === "-c" || /^-[^-]*c/u.test(option) || (longName.startsWith("--com") && "--command".startsWith(longName))
+  );
+}
+
+/** Step past `docker [global] (exec | compose [opts] exec) [exec-opts] CONTAINER` or `podman [global] exec [exec-opts] CONTAINER`. */
+function unwrapContainerExec(argv: readonly string[], start: number, name: string): number | null {
+  let j = start + 1;
+  while (j < argv.length) {
+    const option = argv[j] ?? "";
+    if (!option.startsWith("-") || option === "-") {
+      break;
+    }
+    j += launcherOptionWords(option, CONTAINER_GLOBAL_VALUED);
+  }
+  let sub = argv[j];
+  if (name === "docker" && sub === "compose") {
+    j += 1;
+    while (j < argv.length) {
+      const option = argv[j] ?? "";
+      if (!option.startsWith("-") || option === "-") {
+        break;
+      }
+      j += launcherOptionWords(option, DOCKER_COMPOSE_VALUED);
+    }
+    sub = argv[j];
+  }
+  if (sub !== "exec") {
+    return null;
+  }
+  j += 1;
+  while (j < argv.length) {
+    const option = argv[j] ?? "";
+    if (option === "--") {
+      j += 1;
+      break;
+    }
+    if (!option.startsWith("-") || option === "-") {
+      break;
+    }
+    j += launcherOptionWords(option, CONTAINER_EXEC_VALUED);
+  }
+  // Skip the container or service positional argument.
+  j += 1;
+  return j < argv.length ? j : null;
+}
+
+/** Step past `kubectl [global] exec [opts] [POD] [opts] [--]`. */
+function unwrapKubectlExec(argv: readonly string[], start: number): number | null {
+  let j = start + 1;
+  while (j < argv.length) {
+    const option = argv[j] ?? "";
+    if (!option.startsWith("-") || option === "-") {
+      break;
+    }
+    j += launcherOptionWords(option, KUBECTL_VALUED);
+  }
+  if (argv[j] !== "exec") {
+    return null;
+  }
+  j += 1;
+  let seenTarget = false;
+  while (j < argv.length) {
+    const token = argv[j] ?? "";
+    if (token === "--") {
+      j += 1;
+      break;
+    }
+    if (token.startsWith("-") && token !== "-") {
+      j += launcherOptionWords(token, KUBECTL_VALUED);
+      continue;
+    }
+    if (!seenTarget) {
+      seenTarget = true;
+      j += 1;
+      continue;
+    }
+    break;
+  }
+  return j < argv.length ? j : null;
+}
+
+/** Step past `runuser [opts] -u <user> [--]` to its inner command; leave `-c`/`--command` forms on `runuser`. */
+function unwrapRunuser(argv: readonly string[], start: number): number | null {
+  let j = start + 1;
+  let hasUserFlag = false;
+  while (j < argv.length) {
+    const option = argv[j] ?? "";
+    if (option === "--") {
+      j += 1;
+      break;
+    }
+    if (!option.startsWith("-") || option === "-") {
+      break;
+    }
+    const longName = option.split("=")[0] ?? option;
+    if (
+      option === "-c" ||
+      /^-[^-]*c/u.test(option) ||
+      (longName.startsWith("--com") && "--command".startsWith(longName)) ||
+      (longName.startsWith("--session") && "--session-command".startsWith(longName))
+    ) {
+      return null;
+    }
+    if (option === "-u" || /^-[^-]*u/u.test(option) || (longName.startsWith("--u") && "--user".startsWith(longName))) {
+      hasUserFlag = true;
+    }
+    j += launcherOptionWords(option, RUNUSER_VALUED);
+  }
+  return hasUserFlag && j < argv.length ? j : null;
+}
+
 /**
  * Where the program word an effective argv runs sits, past the launcher wrappers
  * above and their options; -1 if it names none (a bare assignment, or a lookup
@@ -669,6 +872,7 @@ export function effectiveProgramIndex(argv: readonly string[]): number {
     }
     const wrapper = Object.hasOwn(LAUNCHER_WRAPPERS, name) ? LAUNCHER_WRAPPERS[name] : undefined;
     if (wrapper) {
+      const wrapperStart = i;
       i += 1;
       while (i < argv.length) {
         const option = argv[i] ?? "";
@@ -680,6 +884,9 @@ export function effectiveProgramIndex(argv: readonly string[]): number {
         if (!option.startsWith("-") || (option === "-" && name !== "env")) {
           break;
         }
+        if (name === "flock" && isFlockCommandOption(option)) {
+          return wrapperStart;
+        }
         i += launcherOptionWords(option, wrapper.valued);
       }
       if (name === "env") {
@@ -689,7 +896,29 @@ export function effectiveProgramIndex(argv: readonly string[]): number {
         }
       }
       i += wrapper.count ?? 0;
+      if (name === "flock" && isFlockCommandOption(argv[i] ?? "")) {
+        return wrapperStart;
+      }
       continue;
+    }
+    if (name === "docker" || name === "podman") {
+      const next = unwrapContainerExec(argv, i, name);
+      if (next !== null) {
+        i = next;
+        continue;
+      }
+    } else if (name === "kubectl") {
+      const next = unwrapKubectlExec(argv, i);
+      if (next !== null) {
+        i = next;
+        continue;
+      }
+    } else if (name === "runuser") {
+      const next = unwrapRunuser(argv, i);
+      if (next !== null) {
+        i = next;
+        continue;
+      }
     }
     if (/^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(raw) || /^\d+$/u.test(raw)) {
       i += 1;

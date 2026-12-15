@@ -420,17 +420,27 @@ describe("mentionsRecursiveForceDelete", () => {
     // A redirection's `&` is no end of the command.
     "rm -r 2>&1 -f build",
     "rm -r &>/dev/null -f build",
+    // Attached here-strings do not glue `<<<` onto `rm` (T-1214-exec-guard-wrapper-gaps).
+    'bash <<<"rm -rf build"',
+    "sh <<<'rm -rf build'",
+    'bash<<<"rm -rf build"',
+    'cat <<<"rm -rf build" | sh',
   ])("finds it in %j", (command) => {
     expect(mentionsRecursiveForceDelete(command)).toBe(true);
   });
 
   // `> -rf` sends output to a file named -rf; the rm deletes one file.
-  it.each(["rm -r build", "rm notes.txt", "git rm -r --cached x", "npm run clean", "find . -delete", "rm > -rf build"])(
-    "does not find it in %s",
-    (command) => {
-      expect(mentionsRecursiveForceDelete(command)).toBe(false);
-    },
-  );
+  it.each([
+    "rm -r build",
+    "rm notes.txt",
+    "git rm -r --cached x",
+    "npm run clean",
+    "find . -delete",
+    "rm > -rf build",
+    'rm -r <<<"-f" build',
+  ])("does not find it in %s", (command) => {
+    expect(mentionsRecursiveForceDelete(command)).toBe(false);
+  });
 
   // mai, 2026-10-20: only rm's own words are its flags. Until then every flag
   // after an rm on the line counted, another program's included.
@@ -572,7 +582,11 @@ describe("Object.prototype names in LAUNCHER_WRAPPERS and PROGRAM_LABELS (T-1213
       const desc = describeProgram(prog);
       const expectedName = programNameOf(prog);
       expect(typeof desc.label, prog).toBe("string");
-      expect(desc, prog).toEqual({ name: expectedName, label: expectedName, icon: "SquareTerminal" });
+      expect(desc, prog).toEqual({
+        name: expectedName,
+        label: expectedName,
+        icon: "SquareTerminal",
+      });
     }
   });
 
@@ -610,5 +624,39 @@ describe("Object.prototype names in LAUNCHER_WRAPPERS and PROGRAM_LABELS (T-1213
     expect(segmentHasDynamicProgramWord(["nohup", "$c", "-rf", "zz"])).toBe(true);
     expect(segmentHasDynamicProgramWord(["rm", "-rf", "$x"])).toBe(false);
     expect(segmentHasDynamicProgramWord(["bash", "-c", "echo hi"])).toBe(false);
+  });
+
+  it("unwraps docker/podman/kubectl exec, runuser -u, and keeps flock/runuser -c on the wrapper (T-1214-exec-guard-wrapper-gaps)", () => {
+    const unwrapCases: Array<[string[], number]> = [
+      [["docker", "exec", "c", "sh", "-c", "rm -rf /tmp/x"], 3],
+      [["docker", "exec", "-i", "c", "bash", "-lc", "rm -rf /tmp/x"], 4],
+      [["docker", "exec", "-itu", "root", "-w", "/app", "c", "sh", "-c", "rm -rf /tmp/x"], 7],
+      [["docker", "-H", "tcp://h", "exec", "c", "echo", "rm -rf"], 5],
+      [["docker", "compose", "-f", "compose.yml", "exec", "-T", "web", "sh", "-c", "rm -rf /tmp/x"], 7],
+      [["podman", "exec", "-it", "c", "sh", "-c", "rm -rf /tmp/x"], 4],
+      [["docker", "ps", "--filter", "name=rm -rf"], 0],
+      [["docker", "exec", "c"], 0],
+      [["kubectl", "exec", "pod", "--", "sh", "-c", "rm -rf /tmp/x"], 4],
+      [["kubectl", "-n", "prod", "exec", "-it", "pod", "-c", "app", "--", "bash", "-lc", "rm -rf /tmp/x"], 9],
+      [["kubectl", "exec", "-f", "pod.yaml", "--", "sh", "-c", "rm -rf /tmp/x"], 5],
+      [["kubectl", "exec", "-it", "pod", "sh", "-c", "rm -rf /tmp/x"], 4],
+      [["kubectl", "exec", "pod", "--", "echo", "rm -rf"], 4],
+      [["kubectl", "get", "pods"], 0],
+      [["kubectl", "exec", "pod", "--"], 0],
+      [["runuser", "-u", "x", "--", "sh", "-c", "rm -rf /tmp/x"], 4],
+      [["runuser", "-u", "x", "rm", "-rf", "/tmp/x"], 3],
+      [["runuser", "--user=x", "--", "echo", "rm -rf"], 3],
+      [["runuser", "-l", "root", "-c", "rm -rf /tmp/x"], 0],
+      [["runuser", "root", "-c", "rm -rf /tmp/x"], 0],
+      [["runuser", "-u", "x", "-c", "rm -rf /tmp/x"], 0],
+      [["flock", "/tmp/l", "-c", "rm -rf /tmp/x"], 0],
+      [["flock", "-n", "/tmp/l", "--command", "rm -rf /tmp/x"], 0],
+      [["flock", "-c", "rm -rf /tmp/x", "/tmp/l"], 0],
+      [["flock", "--conflict-exit-code", "1", "/tmp/l", "echo", "rm -rf"], 4],
+      [["flock", "/tmp/l", "sh", "-c", "rm -rf /tmp/x"], 2],
+    ];
+    for (const [args, expectedIndex] of unwrapCases) {
+      expect(effectiveProgramIndex(args), args.join(" ")).toBe(expectedIndex);
+    }
   });
 });

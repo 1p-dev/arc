@@ -43,7 +43,7 @@ import { lexShellPieces, scanBacktick, scanBalanced, scanSingle, type ShellPiece
 
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=(.*)$/su;
 const DECLARATIONS = new Set(["export", "local", "declare", "typeset", "readonly"]);
-const CODE_ARG_PROGRAMS = new Set(["eval", "ssh"]);
+const CODE_ARG_PROGRAMS = new Set(["eval", "flock", "runuser", "ssh", "su"]);
 const REDIRECT = /^\d*(?:>>?|<<?<?|>\||&>>?|>&|<&)/u;
 const VARIABLE = /\$\{([A-Za-z_]\w*)(?::?[-=+?]([^{}]*))?\}|\$([A-Za-z_]\w*)/gu;
 /** Bounds the combinations one word can expand to. */
@@ -290,7 +290,7 @@ function pieceRunsCodeOrShell(words: readonly string[], places: readonly number[
       return false;
     }
     const name = programNameOf(bare(word));
-    return SHELL_PROGRAMS.has(name) || name === "pwsh" || name === "powershell" || CODE_ARG_PROGRAMS.has(name);
+    return SHELL_PROGRAMS.has(name) || name === "pwsh" || name === "powershell" || name === "eval" || name === "ssh";
   });
 }
 
@@ -349,6 +349,18 @@ function pieceStarts(text: string, pieces: readonly (readonly string[])[]): numb
   });
 }
 
+/** The inner code string of a quoted argument (`'...'`, `"..."`, `--command='...'`, `-c'...'`), or null. */
+function quotedCodeBody(word: string): string | null {
+  if (/^\$?['"]/u.test(word)) {
+    return /\s/u.test(word) ? word.replace(/^\$?['"]|['"]$/gu, "") : null;
+  }
+  const attached = /^(?:--[a-z-]+=|-[a-zA-Z]*c)(\$?['"][\s\S]*['"])$/u.exec(word);
+  if (attached && /\s/u.test(attached[1] ?? "")) {
+    return (attached[1] ?? "").replace(/^\$?['"]|['"]$/gu, "");
+  }
+  return null;
+}
+
 function scan(text: string, outer: Values, depth: number, outputRunsAsCode = false): boolean {
   const joined = text.replace(/\\\r?\n/gu, "");
   const shellPieces = lexShellPieces(joined);
@@ -379,16 +391,16 @@ function scan(text: string, outer: Values, depth: number, outputRunsAsCode = fal
       const rescanQuotedArgs =
         outputRunsAsCode || pieceRunsCodeOrShell(words, places) || pipedToCodeRunner(shellPieces, index);
       for (const [wordIndex, word] of words.entries()) {
-        const quoted = /^\$?['"]/u.test(word) && /\s/u.test(word);
+        const quotedBody = quotedCodeBody(word);
         const atProgramPlace = places.includes(wordIndex);
-        const scanWordAsCode = quoted && (rescanQuotedArgs || atProgramPlace);
+        const scanWordAsCode = quotedBody !== null && (rescanQuotedArgs || atProgramPlace);
         // When a `$(...)` or backtick feeds a code runner, dynamic program, or program position,
         // its stdout runs as code (like `echo '...' | sh`), so quoted args inside it are rescanned.
         const subOutputRunsAsCode = rescanQuotedArgs || atProgramPlace;
         if (substitutions(word).some((inner) => scan(inner, known, depth + 1, subOutputRunsAsCode))) {
           return true;
         }
-        if (scanWordAsCode && scan(word.replace(/^\$?['"]|['"]$/gu, ""), known, depth + 1, false)) {
+        if (scanWordAsCode && scan(quotedBody, known, depth + 1, false)) {
           return true;
         }
       }

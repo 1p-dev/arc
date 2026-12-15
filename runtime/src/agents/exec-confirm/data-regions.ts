@@ -25,11 +25,14 @@ const KEEP_QUOTED_ARGS = new Set([
   "declare",
   "eval",
   "export",
+  "flock",
   "local",
   "read",
   "readonly",
   "rm",
+  "runuser",
   "ssh",
+  "su",
   "typeset",
 ]);
 
@@ -622,7 +625,7 @@ function pieceRunsShell(piece: Piece): boolean {
   if (
     pieceProgramWords(piece).words.some((word) => {
       const name = programNameOf(bare(word));
-      return isShellProgram(name) || name === "eval" || name === "ssh";
+      return isShellProgram(name) || name === "eval" || name === "ssh" || name === "su" || name === "runuser";
     })
   ) {
     return true;

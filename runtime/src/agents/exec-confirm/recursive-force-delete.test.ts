@@ -563,8 +563,80 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
     expect(looselyDeletesRecursively("(echo 'rm -f $X /tmp/victim') 2>&1 | sh")).toBe(true);
     expect(looselyDeletesRecursively("{ echo 'rm -f $X /tmp/victim'; } | sh")).toBe(true);
     expect(looselyDeletesRecursively("for d in a; do echo 'rm -f $X /tmp/victim'; done | sh")).toBe(true);
-    // Direct loose-scan check only: the full gate does not route parsed `docker exec ... sh -c` into the loose scan (pre-existing).
+    // Full gate now routes `docker exec ... sh -c` into the loose scan too (T-1214-exec-guard-wrapper-gaps).
     expect(looselyDeletesRecursively("docker exec -i c sh -c 'rm -f $X /tmp/victim'")).toBe(true);
+    expect(judged("docker exec -i c sh -c 'rm -f $X /tmp/victim'")).toEqual({
+      parsed: true,
+      refused: true,
+    });
+  });
+
+  it("holds common container, su/runuser, flock -c, and attached here-string wrappers without false holds (T-1214-exec-guard-wrapper-gaps)", () => {
+    const heldWrappers = [
+      "docker exec c sh -c 'rm -rf /tmp/victim'",
+      'docker exec -i c bash -lc "cd /x && rm -rf build"',
+      "docker exec c \"sh\" -c 'rm -rf /tmp/victim'",
+      "docker exec c sh -c 'r=rm; $r -rf /tmp/victim'",
+      "docker exec -u root -w /app c sh -c 'rm -rf /tmp/victim'",
+      'for d in a b; do docker exec c sh -c "rm -rf $d"; done',
+      "docker compose -f compose.yml exec -T web sh -c 'rm -rf /tmp/victim'",
+      "podman exec -it c bash -c 'rm -rf /tmp/victim'",
+      "kubectl exec pod -- sh -c 'rm -rf /tmp/victim'",
+      "kubectl -n prod exec -it pod -c app -- bash -lc 'rm -rf /tmp/victim'",
+      "kubectl exec -f pod.yaml -- sh -c 'rm -rf /tmp/victim'",
+      "kubectl exec -it pod sh -c 'rm -rf /tmp/victim'",
+      "kubectl exec pod -- sh -c 'r=rm; $r -rf /tmp/victim'",
+      "su -c 'rm -rf /tmp/victim'",
+      "su - root -c 'rm -rf /tmp/victim'",
+      "su --command='rm -rf /tmp/victim' root",
+      "su -c 'r=rm; $r -rf /tmp/victim'",
+      "echo 'rm -rf /tmp/victim' | su root",
+      "runuser -u x -- sh -c 'rm -rf /tmp/victim'",
+      "runuser -u x rm -rf /tmp/victim",
+      "runuser -l root -c 'rm -rf /tmp/victim'",
+      "runuser -u x -c 'r=rm; $r -rf /tmp/victim'",
+      "runuser --command='rm -rf /tmp/victim' root",
+      "flock /tmp/l -c 'rm -rf /tmp/victim'",
+      "flock -n /tmp/l --command 'rm -rf /tmp/victim'",
+      "flock /tmp/l --command='rm -rf /tmp/victim'",
+      "flock -c 'rm -rf /tmp/victim' /tmp/l",
+      "flock /tmp/l -c 'r=rm; $r -rf /tmp/victim'",
+      'bash <<<"rm -rf /tmp/victim"',
+      "sh <<<'rm -rf /tmp/victim'",
+      'bash<<<"rm -rf /tmp/victim"',
+      'cat <<<"rm -rf /tmp/victim" | sh',
+      'bash <<<"r=rm; \\$r -rf /tmp/victim"',
+      "read -r c <<<'rm -rf /tmp/victim'; $c",
+    ];
+    for (const command of heldWrappers) {
+      expect(judged(command), command).toEqual({ parsed: true, refused: true });
+      expect(looselyDeletesRecursively(command), `loose: ${command}`).toBe(true);
+    }
+
+    const safeWrappers = [
+      "docker exec c echo 'rm -rf is dangerous'",
+      "docker exec c find /x -type f -printf '%s\\n'",
+      "docker ps --filter 'name=rm -rf'",
+      'docker commit -m "avoid rm -rf" c img',
+      "kubectl exec pod -- echo 'rm -rf is dangerous'",
+      "kubectl exec -n prod pod -c app -- ls -la",
+      "kubectl get pods -l app=foo",
+      "su -c 'ls -la /tmp'",
+      "su --command='ls -la /tmp' root",
+      "su - postgres -c 'psql -c \"SELECT 1\"'",
+      "runuser -u x -- echo 'rm -rf is dangerous'",
+      "runuser -l root -c 'ls -la'",
+      "echo 'rm -rf safe' | runuser -u x -- cat",
+      "flock /tmp/l echo 'rm -rf is dangerous'",
+      "flock -n /tmp/l -c 'echo ok'",
+      "flock --conflict-exit-code 1 /tmp/l echo 'rm -rf safe'",
+      'bash <<<"ls -la /tmp"',
+      'rm -r <<<"-f" build',
+    ];
+    for (const command of safeWrappers) {
+      expect(judged(command), command).toEqual({ parsed: false, refused: false });
+      expect(looselyDeletesRecursively(command), `loose: ${command}`).toBe(false);
+    }
   });
 
   it.each(MUST_NOT_FLAG)("does not flag %j, however it is read", (command) => {
