@@ -297,7 +297,7 @@ function privateRepoDormancyProblems(name: string, workflow: Workflow): string[]
       !parts.or &&
       parts.and.some((term) => {
         const match = /^needs\.([A-Za-z0-9_-]+)\.result\s*==\s*'success'$/.exec(term);
-        return Boolean(match && needSet.has(match[1]!));
+        return Boolean(match && needSet.has(match[1]));
       });
     if (!requiresUpstreamSuccess) {
       problems.push(
