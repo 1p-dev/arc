@@ -80,10 +80,7 @@ import { deriveSessionChatType } from "../../sessions/session-key-utils.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
-import {
-  markOperatorEntriesUpdatedForCard,
-  syncOperatorRequestCardIndex,
-} from "./card-lifting.js";
+import { markOperatorEntriesUpdatedForCard, syncOperatorRequestCardIndex } from "./card-lifting.js";
 import {
   normaliseOperatorOptionsWithEffects,
   normaliseOperatorRecommendation,
@@ -3116,14 +3113,6 @@ export async function dismissOperatorRequest(params: DismissParams): Promise<Dis
     ...(pendingDismissAt ? { dismissUndoUntil: pendingDismissAt } : {}),
   };
   forgetOperatorReplyTurn(existing.id);
-  const matchedCard = existing.optionFromCard?.[params.answer];
-  if (matchedCard) {
-    recordInboxBodyCardResponse({
-      uiId: matchedCard.uiId,
-      action: matchedCard.action,
-      requestId: existing.id,
-    });
-  }
   announceQuestionChange(existing);
   if (pendingDismissAt) {
     deadlineTimer.arm();
@@ -3330,7 +3319,8 @@ export function validateReplyAttachments(
     if (
       !workspaceId ||
       workspaceId.length > 128 ||
-      /[\s\0\\/]/.test(workspaceId) ||
+      workspaceId.includes("\0") ||
+      /[\s\\/]/.test(workspaceId) ||
       !filePath ||
       filePath.length > MAX_REPLY_ATTACHMENT_PATH_CHARS ||
       filePath.startsWith("/") ||
@@ -3339,7 +3329,8 @@ export function validateReplyAttachments(
       filePath.split("/").some((seg) => !seg || seg === "." || seg === "..") ||
       !fileName ||
       fileName.length > 255 ||
-      /[\r\n\0]/.test(fileName) ||
+      fileName.includes("\0") ||
+      /[\r\n]/.test(fileName) ||
       !mimeType ||
       mimeType.length > 128 ||
       size < 0
@@ -3347,7 +3338,8 @@ export function validateReplyAttachments(
       return {
         ok: false,
         error: "invalid_attachments",
-        message: "each attachment requires valid workspaceId, relative path, fileName, mimeType, and non-negative size.",
+        message:
+          "each attachment requires valid workspaceId, relative path, fileName, mimeType, and non-negative size.",
       };
     }
     const origin = obj.origin === "voice-recorder" ? ("voice-recorder" as const) : undefined;
@@ -3506,10 +3498,9 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     at: replyTurnAt,
   };
   const existingThread = entryForDelivery.thread ?? [];
-  const nextThread = [
-    ...existingThread.filter((p) => p.userMessageId !== pointer.userMessageId),
-    pointer,
-  ].slice(-MAX_INBOX_THREAD_POINTERS);
+  const nextThread = [...existingThread.filter((p) => p.userMessageId !== pointer.userMessageId), pointer].slice(
+    -MAX_INBOX_THREAD_POINTERS,
+  );
 
   const written = db
     .prepare(
@@ -3683,15 +3674,6 @@ export async function closeOperatorRequest(params: CloseParams): Promise<CloseRe
     updatedAt: closedAt,
     outcome,
   };
-  forgetOperatorReplyTurn(existing.id);
-  const matchedCard = existing.optionFromCard?.[params.answer];
-  if (matchedCard) {
-    recordInboxBodyCardResponse({
-      uiId: matchedCard.uiId,
-      action: matchedCard.action,
-      requestId: existing.id,
-    });
-  }
   announceQuestionChange(existing);
   await runCancelAdapters(updated, "cancelled");
   settleDeliveredMessages(updated, "expired");
@@ -3873,8 +3855,7 @@ export function updateOperatorQuestionText(params: {
       : params.optionFromCard !== undefined
         ? validatedFields?.optionFromCard
         : existing.optionFromCard;
-  const nextBody =
-    params.body === null ? undefined : params.body !== undefined ? validatedFields?.body : existing.body;
+  const nextBody = params.body === null ? undefined : params.body !== undefined ? validatedFields?.body : existing.body;
 
   const askChanged =
     nextQuestion !== existing.question ||

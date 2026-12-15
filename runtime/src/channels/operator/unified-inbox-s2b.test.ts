@@ -14,10 +14,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import {
-  OPERATOR_REQUEST_CARDS_BY_UI_ID_SQL,
-  type InboxBodyCardSnapshot,
-} from "./card-lifting.js";
+import { OPERATOR_REQUEST_CARDS_BY_UI_ID_SQL, type InboxBodyCardSnapshot } from "./card-lifting.js";
 import {
   OPEN_REPLY_TURNS_SQL,
   computeOperatorConversationState,
@@ -107,7 +104,6 @@ function makeConfirmCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxB
     sessionKey: ALPHA_CHILD,
     state: "open",
     revision: 1,
-    recipe: "confirm",
     finalActions: ["approve", "hold"],
     title: "Release sign-off",
     components: [
@@ -126,7 +122,6 @@ function makeInfoCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxBody
     sessionKey: ALPHA_CHILD,
     state: "open",
     revision: 1,
-    recipe: "summary",
     finalActions: [],
     title: "Build metrics",
     components: [{ id: "t1", component: "Text", text: "All green" }],
@@ -140,12 +135,9 @@ async function callQuestions(
 ): Promise<Record<string, unknown>> {
   const sessionKey = opts.sessionKey ?? ALPHA_CHILD;
   const agentId = opts.agentId ?? "alpha";
-  const tool = createQuestionsTool({
-    agentId,
-    sessionKey,
-  });
+  const tool = createQuestionsTool(agentId, sessionKey, { agentId, sessionKey }, async () => ({ ok: true }));
   const res = await tool.execute("call-1", params);
-  return (res.details ?? {}) as Record<string, unknown>;
+  return JSON.parse(res.content[0].text) as Record<string, unknown>;
 }
 
 beforeEach(() => {
@@ -174,9 +166,17 @@ beforeEach(() => {
   replyCounter = 0;
 
   clearNotificationChannelsForTests();
-  registerNotificationChannel(createWebUiNotificationChannel({ emit: () => {} }));
-  setOperatorConfigReader(() => ({ channels: [], defaultUrgency: "normal" }));
-  setOperatorOutboundSender(async () => ({ delivered: ["in-app"], failed: [] }));
+  registerNotificationChannel(
+    createWebUiNotificationChannel({
+      emitAlert: () => undefined,
+      hasConnectedBrowser: () => false,
+    }),
+  );
+  setOperatorConfigReader(() => ({
+    channels: {},
+    routing: { default: ["in-app"], normal: ["in-app"], urgent: ["in-app"], low: ["in-app"] },
+  }));
+  setOperatorOutboundSender(async () => ({ ok: true }));
 
   const inSameTree = (a: string, b: string) => {
     const tree = new Set([ALPHA_MAIN, ALPHA_CHILD, ALPHA_ALT, BETA_CHILD]);
@@ -251,6 +251,7 @@ beforeEach(() => {
       return true;
     },
     canReplyToSession: (asking, target) => isSameAgentSessionKey(asking, target) && inSameTree(asking, target),
+    chatTitle: () => "Alpha Chat",
   });
 });
 
@@ -363,7 +364,7 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
       answer: "Approve release",
       revision: 2,
       via: "in-app",
-      from: "operator",
+      from: { displayName: "Operator" },
     });
     expect(answered.ok).toBe(true);
     expect(recordedCardResponses).toEqual([
@@ -471,9 +472,17 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     const reply = await replyToOperatorRequest({
       requestId,
       message: "Can we cap the overage clause?",
-      attachments: [{ workspaceId: "ws-legal", path: "contracts/redline.pdf", name: "redline.pdf" }],
+      attachments: [
+        {
+          workspaceId: "ws-legal",
+          path: "contracts/redline.pdf",
+          fileName: "redline.pdf",
+          mimeType: "application/pdf",
+          size: 2048,
+        },
+      ],
       via: "in-app",
-      from: "operator",
+      from: { displayName: "Operator" },
     });
     expect(reply.ok).toBe(true);
     if (!reply.ok) {
@@ -501,7 +510,13 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     expect(deliveredReplies[0].sessionKey).toBe(ALPHA_CHILD);
     expect(deliveredReplies[0].operatorText).toBe("Can we cap the overage clause?");
     expect(deliveredReplies[0].attachments).toEqual([
-      { workspaceId: "ws-legal", path: "contracts/redline.pdf", name: "redline.pdf" },
+      {
+        workspaceId: "ws-legal",
+        path: "contracts/redline.pdf",
+        fileName: "redline.pdf",
+        mimeType: "application/pdf",
+        size: 2048,
+      },
     ]);
     expect(deliveredReplies[0].entryContextText).toContain(requestId);
     expect(deliveredReplies[0].entryContextText).toContain("Approve vendor contract?");
@@ -562,7 +577,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
 
     // Thread pointers cap at MAX_INBOX_THREAD_POINTERS (50)
     for (let i = 0; i < MAX_INBOX_THREAD_POINTERS + 5; i += 1) {
-      await replyToOperatorRequest({ requestId, message: `Follow-up ${i}` });
+      await replyToOperatorRequest({ requestId, message: `Follow-up ${i}`, via: "in-app" });
     }
     expect(getOperatorRequest(requestId)!.thread).toHaveLength(MAX_INBOX_THREAD_POINTERS);
 
@@ -573,7 +588,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     expect(operatorConversationObserverStats().trackedEntries).toBe(1);
 
     // Closing drops from observer
-    await closeOperatorRequest({ requestId, outcome: "Resolved", sessionKey: ALPHA_CHILD });
+    await closeOperatorRequest({ requestId, outcome: "Resolved" });
     expect(operatorConversationObserverStats().trackedEntries).toBe(0);
   });
 
@@ -589,6 +604,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     const firstReply = await replyToOperatorRequest({
       requestId,
       message: "Still waiting on numbers?",
+      via: "in-app",
     });
     expect(firstReply.ok).toBe(true);
     if (firstReply.ok) {
@@ -603,6 +619,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     const secondReply = await replyToOperatorRequest({
       requestId,
       message: "Checking in again",
+      via: "in-app",
     });
     expect(secondReply.ok).toBe(true);
     if (secondReply.ok && secondReply.sessionKey) {
@@ -649,6 +666,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     const flowReply = await replyToOperatorRequest({
       requestId: ownedFlow.requestId,
       message: "Does this include VAT?",
+      via: "in-app",
     });
     expect(flowReply.ok).toBe(true);
     if (flowReply.ok) {
@@ -673,7 +691,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
       { kind: "job" as const, jobId: "j1", runId: "jr1", taskId: "t1" },
       { kind: "cron" as const, cronId: "c1" },
       { kind: "webhook" as const, webhookId: "w1" },
-      { kind: "harness" as const, harnessId: "h1", label: "Codex" },
+      { kind: "harness" as const, contactId: "c-h1", displayName: "Codex" },
     ];
     for (const source of buttonsOnlySources) {
       const req = await askOperator({ question: `Buttons only (${source.kind})?`, source });
@@ -683,7 +701,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
         expect(thread.thread.replyTarget).toBeUndefined();
         expect(thread.thread.conversationState).toBeUndefined();
       }
-      const refused = await replyToOperatorRequest({ requestId: req.requestId, message: "Hello?" });
+      const refused = await replyToOperatorRequest({ requestId: req.requestId, message: "Hello?", via: "in-app" });
       expect(refused).toMatchObject({ ok: false, error: "no_chat" });
     }
 
@@ -692,7 +710,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
       message: "System disk space low",
       source: { kind: "cron", cronId: "disk-check" },
     });
-    expect(await replyToOperatorRequest({ requestId: notice.requestId, message: "Ack" })).toMatchObject({
+    expect(await replyToOperatorRequest({ requestId: notice.requestId, message: "Ack", via: "in-app" })).toMatchObject({
       ok: false,
       error: "no_chat",
     });
@@ -759,7 +777,13 @@ describe("unified inbox step 2b: operator.inboxThread extraction & EXPLAIN QUERY
         content: [
           { type: "text", text: "Here is the chart and voice summary." },
           { type: "image", workspaceId: "ws-1", path: "diagrams/chart.png", mimeType: "image/png" },
-          { type: "audio", workspaceId: "ws-1", path: "notes/summary.mp3", mimeType: "audio/mpeg", durationSeconds: 14 },
+          {
+            type: "audio",
+            workspaceId: "ws-1",
+            path: "notes/summary.mp3",
+            mimeType: "audio/mpeg",
+            durationSeconds: 14,
+          },
           { type: "file", workspaceId: "ws-1", path: "docs/spec.pdf", name: "spec.pdf", mimeType: "application/pdf" },
         ],
       },
@@ -785,7 +809,7 @@ describe("unified inbox step 2b: operator.inboxThread extraction & EXPLAIN QUERY
       at: "2026-12-15T10:01:00.000Z",
     };
 
-    const messages = extractPointedTurnMessages({ pointer, transcript });
+    const messages = extractPointedTurnMessages({ pointer, transcriptMessages: transcript });
     expect(messages).toHaveLength(2);
     expect(messages[0]).toMatchObject({
       id: "m-op-1",
@@ -818,19 +842,31 @@ describe("unified inbox step 2b: operator.inboxThread extraction & EXPLAIN QUERY
     const asked = await callQuestions({ action: "ask", question: "Multi-turn thread?" });
     const requestId = String(asked.requestId);
 
-    const r1 = await replyToOperatorRequest({ requestId, message: "Turn one" });
+    const r1 = await replyToOperatorRequest({ requestId, message: "Turn one", via: "in-app" });
     expect(r1.ok).toBe(true);
-    const r2 = await replyToOperatorRequest({ requestId, message: "Turn two" });
+    const r2 = await replyToOperatorRequest({ requestId, message: "Turn two", via: "in-app" });
     expect(r2.ok).toBe(true);
 
     const row = getOperatorRequest(requestId)!;
     const [p1, p2] = row.thread!;
     transcriptsByPointer.set(`${p1.sessionKey}:${p1.sessionId}:${p1.runId}`, [
-      { id: p1.userMessageId, role: "operator", at: p1.at, runId: p1.runId, parts: [{ type: "text", text: "Turn one" }] },
+      {
+        id: p1.userMessageId,
+        role: "operator",
+        at: p1.at,
+        runId: p1.runId,
+        parts: [{ type: "text", text: "Turn one" }],
+      },
       { id: "a1", role: "agent", at: p1.at, runId: p1.runId, parts: [{ type: "text", text: "Answer one" }] },
     ]);
     transcriptsByPointer.set(`${p2.sessionKey}:${p2.sessionId}:${p2.runId}`, [
-      { id: p2.userMessageId, role: "operator", at: p2.at, runId: p2.runId, parts: [{ type: "text", text: "Turn two" }] },
+      {
+        id: p2.userMessageId,
+        role: "operator",
+        at: p2.at,
+        runId: p2.runId,
+        parts: [{ type: "text", text: "Turn two" }],
+      },
       { id: "a2", role: "agent", at: p2.at, runId: p2.runId, parts: [{ type: "text", text: "Answer two" }] },
     ]);
 

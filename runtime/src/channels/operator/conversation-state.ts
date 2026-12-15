@@ -134,11 +134,7 @@ export function loadOpenOperatorReplyTurns(): number {
 }
 
 /** Record in memory that an entry now has an open operator reply turn awaiting assistant output. */
-export function noteOperatorReplyTurnStarted(params: {
-  requestId: string;
-  sessionKey: string;
-  runId?: string;
-}): void {
+export function noteOperatorReplyTurnStarted(params: { requestId: string; sessionKey: string; runId?: string }): void {
   const key = normalizeKey(params.sessionKey);
   if (!key) {
     return;
@@ -170,11 +166,7 @@ export function forgetOperatorReplyTurn(requestId: string): void {
  * O(1) run-progress hook wired into `createAgentEventHandler.onRunProgress`.
  * Never touches SQLite. Non-tracked sessions return on a single `Map.get` miss.
  */
-export function observeOperatorReplyRunProgress(event: {
-  type: string;
-  chatId: string;
-  runId: string;
-}): void {
+export function observeOperatorReplyRunProgress(event: { type: string; chatId: string; runId: string }): void {
   const key = normalizeKey(event.chatId);
   if (!key) {
     return;

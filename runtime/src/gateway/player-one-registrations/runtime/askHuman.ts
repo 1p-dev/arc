@@ -483,7 +483,7 @@ async function askHuman(
       typeof params.ownerAgentId === "string"
         ? params.ownerAgentId.trim().toLowerCase()
         : typeof (metadata as { ownerAgentId?: unknown } | null)?.ownerAgentId === "string"
-          ? ((metadata as { ownerAgentId: string }).ownerAgentId).trim().toLowerCase()
+          ? (metadata as { ownerAgentId: string }).ownerAgentId.trim().toLowerCase()
           : "";
     const declaredOwnerAgentId =
       rawOwnerAgent &&

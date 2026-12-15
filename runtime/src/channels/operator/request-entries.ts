@@ -188,10 +188,7 @@ export type OperatorChatBridge = {
     preferFresh?: boolean;
   }) => Promise<OperatorReplySessionResolution>;
   /** Read-only inspection of the entry's reply target for `operator.inboxThread` (never creates a session). */
-  inspectReplyTarget?: (params: {
-    agentId: string;
-    sessionKey?: string;
-  }) => InboxThreadReplyTarget | null;
+  inspectReplyTarget?: (params: { agentId: string; sessionKey?: string }) => InboxThreadReplyTarget | null;
   /** Read one pointed turn from `(sessionKey, sessionId)` transcript, stripping non-card tool steps. */
   readThreadTurn?: (pointer: InboxThreadPointer) => Promise<InboxThreadMessage[]>;
   /** Read a `ui_show` card snapshot from `ui_instances` for body-card choice lifting and revision capture. */
@@ -699,15 +696,12 @@ export async function returnOperatorAnswerToChat(
     return { handled: false };
   }
   const who = answerer(request);
-  const matchedCard =
-    request.answer && request.optionFromCard ? request.optionFromCard[request.answer] : undefined;
+  const matchedCard = request.answer && request.optionFromCard ? request.optionFromCard[request.answer] : undefined;
   const text = [
     `${who.model} answered your question (operator request ${request.id}) ${viaLabel(request.answeredVia, request.answeredFrom)}.`,
     `Question: ${bounded(request.question, MAX_QUESTION)}`,
     `Answer: ${bounded(request.answer, MAX_ANSWER)}`,
-    ...(matchedCard
-      ? [`Card response recorded: uiId=${matchedCard.uiId} action=${matchedCard.action}.`]
-      : []),
+    ...(matchedCard ? [`Card response recorded: uiId=${matchedCard.uiId} action=${matchedCard.action}.`] : []),
     "Carry on with the work that was waiting for this answer, then tell the operator the outcome. This answer settles request " +
       `${request.id}; do not ask it again.`,
   ].join("\n");

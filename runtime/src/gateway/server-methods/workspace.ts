@@ -36,7 +36,6 @@ import type { FormProvider, SyncDirection, Workspace } from "../../orchestration
 import { getGatewayConnectionsRuntime, getGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
 import { listGlobalLinks } from "../../projects/store.js";
 import { assignInitialSessionProject } from "../../sessions/session-project-change.js";
-import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
 import { connectCloudDriveForWorkspace } from "../../workspaces/cloud-drive-connect.js";
 import { configureWorkspaceConnectionRuntime } from "../../workspaces/connection-runtime-store.js";
 import {
@@ -90,6 +89,7 @@ import {
 } from "../../workspaces/sync.js";
 import { revalidateWorkspaceCommit } from "../../workspaces/tools/shared.js";
 import { buildZipFromDir, summarizeDirForZip } from "../../workspaces/zip-builder.js";
+import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 /**

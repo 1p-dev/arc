@@ -10,7 +10,12 @@ import {
   resolveOperatorChoiceAnswer,
   type OperatorOptionInput,
 } from "./choices.js";
-import { validateInboxEntryFields, type InboxEntryBody, type InboxEntryPriority } from "./entry-fields.js";
+import {
+  validateInboxEntryFields,
+  type InboxEntryBody,
+  type InboxEntryPriority,
+  type InboxOptionFromCard,
+} from "./entry-fields.js";
 import { asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
   cancelOperatorRequest,
@@ -333,7 +338,8 @@ export function updateOwnQuestion(params: {
   }
   const effectiveBody = params.body !== undefined ? fields.body : request.body;
   let nextOptions = options;
-  let nextOptionFromCard = params.body !== undefined || options !== undefined ? null : undefined;
+  let nextOptionFromCard: Record<string, InboxOptionFromCard> | null | undefined =
+    params.body !== undefined || options !== undefined ? null : undefined;
   if (params.body !== undefined || options !== undefined) {
     const lifted = resolveAndLiftBodyCards({
       body: effectiveBody,

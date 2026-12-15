@@ -416,11 +416,7 @@ export function getUiCardById(uiId: string): CardRecord | null {
  * (`option.fromCard: { uiId, action }`). Moves the card `open -> answered`
  * in `ui_instances` (which publishes `ui.cards.changed` to any open UI).
  */
-export function recordInboxCardResponse(params: {
-  uiId: string;
-  action: string;
-  requestId: string;
-}): boolean {
+export function recordInboxCardResponse(params: { uiId: string; action: string; requestId: string }): boolean {
   try {
     const store = current?.store;
     if (!store) {

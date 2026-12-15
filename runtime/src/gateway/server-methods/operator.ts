@@ -1,9 +1,5 @@
 import { appAnswerer } from "../../apps/permissions/index.js";
 import { isPretendProject } from "../../arc-live/pretend.js";
-import {
-  assertReplyAttachmentsAllowedForClient,
-  resolveScopedProjectIdForClient,
-} from "../workspace-sign-url.js";
 import { computeOperatorConversationState } from "../../channels/operator/conversation-state.js";
 import type { InboxConversationState, InboxEntryOption } from "../../channels/operator/inbox-conversation-contract.js";
 import {
@@ -98,6 +94,7 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
+import { assertReplyAttachmentsAllowedForClient, resolveScopedProjectIdForClient } from "../workspace-sign-url.js";
 import { isOperatorDismissCaller, operatorAnswerOrigin, operatorDismissOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";

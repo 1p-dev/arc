@@ -26,8 +26,7 @@ const MAX_TOTAL_OPTIONS = 10;
  * Indexed lookup SQL used by `markOperatorEntriesUpdatedForCard`.
  * Exported so the `EXPLAIN QUERY PLAN` test verifies it uses `PRIMARY KEY (uiId, requestId)`.
  */
-export const OPERATOR_REQUEST_CARDS_BY_UI_ID_SQL =
-  "SELECT requestId FROM operator_request_cards WHERE uiId = ?";
+export const OPERATOR_REQUEST_CARDS_BY_UI_ID_SQL = "SELECT requestId FROM operator_request_cards WHERE uiId = ?";
 
 /** Minimal read-only snapshot of a `ui_instances` card needed for lifting and revision capture. */
 export type InboxBodyCardSnapshot = {
@@ -81,9 +80,7 @@ function extractActionName(actionProp: unknown): string | undefined {
  */
 export function extractLiftedChoicesFromCard(card: InboxBodyCardSnapshot): LiftedCardChoice[] {
   const finalSet = new Set(
-    (card.finalActions ?? [])
-      .map((a) => (typeof a === "string" ? a.trim() : ""))
-      .filter((a) => a.length > 0),
+    (card.finalActions ?? []).map((a) => (typeof a === "string" ? a.trim() : "")).filter((a) => a.length > 0),
   );
   if (finalSet.size === 0) {
     return [];
@@ -160,7 +157,7 @@ export function mergeLiftedCardChoicesIntoOptions(params: {
 } {
   const out: string[] = [];
   const seenLower = new Map<string, string>();
-  const fromCard: Record<string, InboxOptionFromCard> = { ...(params.explicitOptionFromCard ?? {}) };
+  const fromCard: Record<string, InboxOptionFromCard> = { ...params.explicitOptionFromCard };
 
   for (const raw of params.explicitOptions ?? []) {
     const trimmed = raw.trim().slice(0, MAX_LIFTED_OPTION_LENGTH);
@@ -284,10 +281,7 @@ export function syncOperatorRequestCardIndex(
  *
  * Returns the list of updated request ids (so callers/hooks can emit change events).
  */
-export function markOperatorEntriesUpdatedForCard(
-  uiId: string,
-  onMarked?: (requestId: string) => void,
-): string[] {
+export function markOperatorEntriesUpdatedForCard(uiId: string, onMarked?: (requestId: string) => void): string[] {
   const id = uiId.trim();
   if (!id) {
     return [];

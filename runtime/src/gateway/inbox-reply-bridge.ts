@@ -51,9 +51,11 @@ import {
 import { applySessionsPatchToStore } from "./sessions-patch.js";
 
 export type InboxReplyBridgeDeps = {
-  deliverSessionInput: (params: DeliverSessionInputParams) => DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
+  deliverSessionInput: (
+    params: DeliverSessionInputParams,
+  ) => DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
   readRunDispatchId?: (deliveryId: string) => string | undefined;
-  loadGatewayModelCatalog?: () => Promise<Array<{ id: string; name?: string; provider: string }>>;
+  loadGatewayModelCatalog?: () => Promise<Array<{ id: string; name: string; provider: string }>>;
   emitSessionsChanged?: (sessionKey: string) => void;
   warn?: (message: string) => void;
 };

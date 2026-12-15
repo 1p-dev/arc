@@ -52,9 +52,7 @@ export type InboxThreadTextPart = {
 
 export type InboxThreadImagePart = {
   type: "image";
-  source?:
-    | { type: "url"; url: string }
-    | { type: "base64"; media_type?: string; data: string };
+  source?: { type: "url"; url: string } | { type: "base64"; media_type?: string; data: string };
   data?: string;
   image_url?: { url: string };
   fileName?: string;

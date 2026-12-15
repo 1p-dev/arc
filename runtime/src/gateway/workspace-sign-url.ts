@@ -41,9 +41,7 @@ export type WorkspaceSignUrlDeps = {
   nowSeconds?: () => number;
 };
 
-export type WorkspaceSignUrlResult =
-  | { ok: true; url: string }
-  | { ok: false; error: string; message: string };
+export type WorkspaceSignUrlResult = { ok: true; url: string } | { ok: false; error: string; message: string };
 
 function hasControlChar(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {

@@ -296,7 +296,9 @@ function readToolResultText(content: unknown): string {
   }
   if (Array.isArray(content)) {
     return content
-      .filter((b): b is { type: string; text: string } => isPlainObject(b) && b.type === "text" && typeof b.text === "string")
+      .filter(
+        (b): b is { type: string; text: string } => isPlainObject(b) && b.type === "text" && typeof b.text === "string",
+      )
       .map((b) => b.text)
       .join("\n");
   }
@@ -337,7 +339,7 @@ export function extractPointedTurnMessages(params: {
   }
 
   const out: InboxThreadMessage[] = [];
-  const userMsg = transcriptMessages[userIdx]!;
+  const userMsg = transcriptMessages[userIdx];
   const userParts = extractUserContentParts(userMsg);
   if (userParts.length > 0) {
     out.push({
@@ -358,7 +360,7 @@ export function extractPointedTurnMessages(params: {
   let agentMsgId: string | undefined;
 
   for (let i = userIdx + 1; i < transcriptMessages.length; i += 1) {
-    const msg = transcriptMessages[i]!;
+    const msg = transcriptMessages[i];
     if (isNextTurnBoundary(msg)) {
       break;
     }
@@ -410,7 +412,8 @@ export function extractPointedTurnMessages(params: {
       if (block.type === "toolCall" || block.type === "tool_use") {
         const name = typeof block.name === "string" ? block.name.trim() : "";
         if (name === "ui_show") {
-          const callId = typeof block.id === "string" && block.id.trim() ? block.id.trim() : `ui_show_${agentParts.length}`;
+          const callId =
+            typeof block.id === "string" && block.id.trim() ? block.id.trim() : `ui_show_${agentParts.length}`;
           uiShowCallIds.add(callId);
           agentParts.push({
             type: "toolCall",
@@ -476,7 +479,9 @@ export function summarizeRecentThreadForPrompt(
       .replace(/\s+/g, " ")
       .trim();
     const cardCount = msg.parts.filter((p) => p.type === "toolCall" && p.name === "ui_show").length;
-    const attachmentCount = msg.parts.filter((p) => p.type === "image" || p.type === "audio" || p.type === "file").length;
+    const attachmentCount = msg.parts.filter(
+      (p) => p.type === "image" || p.type === "audio" || p.type === "file",
+    ).length;
     const pieces: string[] = [];
     if (text) {
       pieces.push(text.length > maxCharsPerMessage ? `${text.slice(0, maxCharsPerMessage - 1)}…` : text);

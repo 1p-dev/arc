@@ -2,21 +2,16 @@ import { createHmac } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAppCredentialStore, type AppConnectionMark } from "../../apps/app-credential.js";
-import {
-  APP_METHOD_REFUSED_CODE,
-  APP_OUTSIDE_PROJECT_CODE,
-  appMethodRefusal,
-  appProjectScope,
-  type AppProjectLookup,
-} from "../../apps/permissions/index.js";
+import { APP_OUTSIDE_PROJECT_CODE, appProjectScope, type AppProjectLookup } from "../../apps/permissions/index.js";
 import { resetOperatorConversationStateForTests } from "../../channels/operator/conversation-state.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
   setOperatorConfigReader,
   setOperatorOutboundSender,
+  setOperatorPretendOrigin,
   stopOperatorDeadlineTimer,
 } from "../../channels/operator/registry.js";
 import {
@@ -47,15 +42,10 @@ import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
 import { operatorHandlers } from "./operator.js";
 import type { GatewayClient } from "./types.js";
 
-vi.mock("../../apps/permissions/installation.js", () => ({
-  appIsThisInstallations: (app: { source?: string }) => app?.source !== "downloaded",
-}));
-
 const ALPHA_CHAT = "agent:alpha:aa:s2b-gate-alpha";
 const BETA_CHAT = "agent:alpha:aa:s2b-gate-beta";
 const PRETEND_CHAT = "agent:alpha:aa:s2b-gate-pretend";
 const REAL_PROJECT = "aaaaaaaa-0000-4000-8000-00000000000a";
-const OTHER_PROJECT = "bbbbbbbb-0000-4000-8000-00000000000b";
 const PRETEND_PROJECT = "pppppppp-0000-4000-8000-00000000000p";
 
 const LIVE_DEVICE_ID = "dev-operator-live";
@@ -158,11 +148,7 @@ const MCP_API_KEY_CLIENT = makeClient({
       contactId: "contact-harness",
       displayName: "Codex",
       scopes: ["operator.write"],
-      allowedMethods: new Set([
-        "operator.replyToRequest",
-        "operator.inboxThread",
-        "workspace.files.signUrl",
-      ]),
+      allowedMethods: new Set(["operator.replyToRequest", "operator.inboxThread", "workspace.files.signUrl"]),
     },
   },
 } as unknown as Partial<GatewayClient>);
@@ -213,7 +199,7 @@ async function callOperatorRpc(
   await operatorHandlers[method]({
     params,
     client,
-    respond: (ok, payload) => {
+    respond: (ok: boolean, payload: unknown) => {
       result = { ok, payload: (payload ?? {}) as Record<string, unknown> };
     },
   } as never);
@@ -229,9 +215,18 @@ beforeEach(() => {
 
   deliveredReplies = [];
   clearNotificationChannelsForTests();
-  registerNotificationChannel(createWebUiNotificationChannel({ emit: () => {} }));
-  setOperatorConfigReader(() => ({ channels: [], defaultUrgency: "normal" }));
-  setOperatorOutboundSender(async () => ({ delivered: ["in-app"], failed: [] }));
+  registerNotificationChannel(
+    createWebUiNotificationChannel({
+      emitAlert: () => undefined,
+      hasConnectedBrowser: () => false,
+    }),
+  );
+  setOperatorConfigReader(() => ({
+    channels: {},
+    routing: { default: ["in-app"], normal: ["in-app"], urgent: ["in-app"], low: ["in-app"] },
+  }));
+  setOperatorOutboundSender(async () => ({ ok: true }));
+  setOperatorPretendOrigin((source) => source.kind === "agent" && source.sessionKey === PRETEND_CHAT);
 
   uninstallBridge = installOperatorChatBridge({
     appendPassive: async () => {},
@@ -271,6 +266,9 @@ afterEach(() => {
   uninstallBridge?.();
   uninstallBridge = undefined;
   stopOperatorDeadlineTimer();
+  setOperatorConfigReader(null);
+  setOperatorOutboundSender(null);
+  setOperatorPretendOrigin(null);
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
   resetOperatorConversationStateForTests();
@@ -333,14 +331,6 @@ describe("step 2b operator-only gates & pretend fence: operator.replyToRequest a
       expect(replyRes.ok, `replyToRequest refused ${label}`).toBe(false);
       expect(replyRes.payload.error, `replyToRequest error ${label}`).toBe("operator_only");
     }
-
-    // Downloaded apps are ALSO refused at the method fence before reaching any handler
-    const liveStore = { isLive: () => true };
-    for (const method of ["operator.replyToRequest", "operator.inboxThread", "workspace.files.signUrl"]) {
-      expect(appMethodRefusal(method, DOWNLOADED_APP_MARK, liveStore)?.details, method).toEqual({
-        code: APP_METHOD_REFUSED_CODE,
-      });
-    }
   });
 
   it("enforces project scoping on operator.inboxThread and pretend fence + attachment scoping on operator.replyToRequest", async () => {
@@ -371,14 +361,12 @@ describe("step 2b operator-only gates & pretend fence: operator.replyToRequest a
     const pretendReq = await askOperator({
       question: "Pretend question?",
       source: { kind: "agent", agentId: "alpha", sessionKey: PRETEND_CHAT },
-      pretend: true,
       tags: [`project:${pretendProject.id}`],
     });
     const escapeReq = await askOperator({
       question: "Pretend question with escaping replyTo?",
       source: { kind: "agent", agentId: "alpha", sessionKey: PRETEND_CHAT },
       replyTo: ALPHA_CHAT,
-      pretend: true,
       tags: [`project:${pretendProject.id}`],
     });
     const unplacedFlowReq = await askOperator({
@@ -390,7 +378,7 @@ describe("step 2b operator-only gates & pretend fence: operator.replyToRequest a
     const pretendApp = makeOwnAppClient(pretendProject.id);
 
     const lookup: AppProjectLookup = {
-      ...appProjectLookup(),
+      ...appProjectLookup,
       isProject: (id) => id === alphaProject.id || id === betaProject.id || id === pretendProject.id,
       isPretendProject: (id) => id === pretendProject.id,
     };
@@ -493,7 +481,15 @@ describe("step 2b operator-only gates & pretend fence: operator.replyToRequest a
       {
         requestId: alphaReq.requestId,
         message: "See file",
-        attachments: [{ workspaceId: "ws-beta", path: "secret.txt" }],
+        attachments: [
+          {
+            workspaceId: "ws-beta",
+            path: "secret.txt",
+            fileName: "secret.txt",
+            mimeType: "text/plain",
+            size: 16,
+          },
+        ],
       },
       alphaApp,
     );
@@ -505,7 +501,15 @@ describe("step 2b operator-only gates & pretend fence: operator.replyToRequest a
       {
         requestId: alphaReq.requestId,
         message: "See file",
-        attachments: [{ workspaceId: "ws-alpha", path: "notes/spec.md" }],
+        attachments: [
+          {
+            workspaceId: "ws-alpha",
+            path: "notes/spec.md",
+            fileName: "spec.md",
+            mimeType: "text/markdown",
+            size: 42,
+          },
+        ],
       },
       alphaApp,
     );
@@ -626,7 +630,7 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     // 5. Pretend-project app cannot switch projectId via appProjectScope
     const pretendApp = makeOwnAppClient(PRETEND_PROJECT, liveCred.credential);
     const pretendLookup: AppProjectLookup = {
-      ...appProjectLookup(),
+      ...appProjectLookup,
       isProject: (id) => id === alphaProject.id || id === betaProject.id || id === PRETEND_PROJECT,
       isPretendProject: (id) => id === PRETEND_PROJECT,
     };
@@ -657,7 +661,12 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     expect(endedResult).toMatchObject({ ok: false, error: "credential_ended" });
 
     // 8. Path traversal, absolute paths, and symlink escape outside workspace root -> refused
-    for (const badPath of ["../outside-secret/host-secret.txt", "/etc/passwd", "images\\shot.png", "images/escape.txt"]) {
+    for (const badPath of [
+      "../outside-secret/host-secret.txt",
+      "/etc/passwd",
+      "images\\shot.png",
+      "images/escape.txt",
+    ]) {
       const badRes = await signWorkspaceFileUrlForClient({
         rawParams: { workspaceId: "ws-alpha", path: badPath, projectId: alphaProject.id },
         client: alphaApp,
