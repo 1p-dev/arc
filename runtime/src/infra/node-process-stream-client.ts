@@ -23,13 +23,16 @@ import {
 } from "./node-process-streams.js";
 import type { RelayServer } from "./relay-connection.js";
 import {
+  SIDEKICK_PROCESS_STREAM_KEY_ENV_PATTERN,
   SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN,
   SIDEKICK_PROCESS_STREAM_KEY_PUT_VERB,
   SIDEKICK_PROCESS_STREAM_KEY_REMOVE_VERB,
   SIDEKICK_PROCESS_STREAM_KILL_VERB,
   SIDEKICK_PROCESS_STREAM_MAX_KEY_BYTES,
+  SIDEKICK_PROCESS_STREAM_MAX_KEYS,
   SIDEKICK_PROCESS_STREAM_OPEN_VERB,
   SIDEKICK_PROCESS_STREAM_RENEW_MS,
+  SIDEKICK_STREAM_KEY_FAILED,
   SIDEKICK_STREAM_LIMIT,
   SIDEKICK_STREAM_UNKNOWN,
 } from "./sidekick-process-stream.js";
@@ -73,6 +76,12 @@ export type NodeProcessStreamDeps = {
 
 export type NodeProcessRelayKind = "unix" | "pipe";
 
+export type NodeProcessLaunchKey = {
+  name: string;
+  env: string;
+  data: Uint8Array;
+};
+
 export type NodeProcessLaunch = {
   command: string;
   args: string[];
@@ -88,6 +97,11 @@ export type NodeProcessLaunch = {
     /** Which endpoint shape Sidekick answers: a POSIX Unix socket (`unix`, default) or a Windows named pipe (`pipe`). */
     kind?: NodeProcessRelayKind;
   };
+  /**
+   * Optional pre-spawn Vault key files staged by Sidekick before the process starts (`sidekick.process:open-keys`).
+   * Source `data` buffers are zeroed in `finally` across all paths, including stream-limit retries and failures.
+   */
+  keys?: readonly NodeProcessLaunchKey[];
   /**
    * Who holds the stream's slot on the computer (`node-process-streams.ts`): named when the cap refuses an open, and
    * reclaimed, when idle, for an open that hit the cap. Never sent to the computer.
@@ -123,6 +137,8 @@ export type NodeProcessStream = {
   removeKey: (name: string) => Promise<boolean>;
   /** The relay socket's path on the computer, when the launch asked for one. */
   relayPath?: string;
+  /** Paths answered by Sidekick for pre-spawn `launch.keys`, keyed by each key's `name`. */
+  openKeyPaths?: Readonly<Record<string, string>>;
 };
 
 const OPEN_TIMEOUT_MS = 30_000;
@@ -319,6 +335,8 @@ export async function openNodeProcessStream(
     onBroken: (why) => finish("broken", null, new Error(`the process stream broke: ${why}`), true),
   });
 
+  let encodedKeys: Array<{ name: string; env: string; data: string }> | undefined;
+  let requestedKeyNames: string[] = [];
   const openParams: Record<string, unknown> = {
     streamId,
     command: launch.command,
@@ -335,54 +353,81 @@ export async function openNodeProcessStream(
         }
       : {}),
   };
-  const limitWaitMs = Math.max(0, deps.streamLimitWaitMs ?? DEFAULT_STREAM_LIMIT_WAIT_MS);
-  const basePollMs = Math.max(1, deps.streamLimitPollMs ?? DEFAULT_STREAM_LIMIT_POLL_MS);
-  const limitGiveUpAt = Date.now() + limitWaitMs;
+  const zeroOpenKeys = () => {
+    if (encodedKeys) {
+      for (const entry of encodedKeys) {
+        entry.data = "";
+      }
+      encodedKeys.length = 0;
+    }
+    delete openParams.keys;
+    if (launch.keys) {
+      for (const entry of launch.keys) {
+        entry.data.fill(0);
+      }
+    }
+  };
+  let opened: Awaited<ReturnType<typeof call>>;
   let waitedForSlot = false;
-  let reclaimed = false;
-  let pollMs = basePollMs;
-  let genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
-  let opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
-  // Only `process.stream.open` waits out Sidekick's per-connection stream cap (`SIDEKICK_STREAM_LIMIT`): after a roll
-  // old streams drain and short-lived setup streams exit within seconds, so waiting for a slot lets resuming sessions
-  // proceed instead of failing immediately. Every other `SIDEKICK_*` refusal stays final, and a lost computer gives up.
-  while (
-    !opened.ok &&
-    opened.error.code === SIDEKICK_STREAM_LIMIT &&
-    endReason === undefined &&
-    deps.connected(nodeId) &&
-    Date.now() < limitGiveUpAt
-  ) {
-    if (!waitedForSlot) {
-      waitedForSlot = true;
-      const gatewayTrackedStreams = Math.max(0, nodeProcessStreamCountForNode(nodeId) - 1);
-      log.info(
-        `evt=process-stream-wait-slot node=${nodeId} stream=${tag} gatewayTrackedStreams=${gatewayTrackedStreams}`,
-      );
+  try {
+    if (launch.keys && launch.keys.length > 0) {
+      encodedKeys = prepareOpenKeys(launch.keys, launch.env, launch.relay?.env);
+      requestedKeyNames = encodedKeys.map((entry) => entry.name);
+      openParams.keys = encodedKeys;
     }
-    // The cap is full: the stream of the holder idle longest is let go for this one, never one in use. Its owner
-    // starts it again at its next use, as after a restart. One per open: a slot still ending on the computer is
-    // waited for below, rather than letting go of every idle session in turn.
-    if (!reclaimed && (await reclaimSlot(nodeId, streamId, launch.holder?.owner))) {
-      reclaimed = true;
-      genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
-      opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
-      continue;
-    }
-    if (nodeProcessStreamSlotGeneration(nodeId) === genBeforeOpen) {
-      const remaining = limitGiveUpAt - Date.now();
-      if (remaining <= 0) {
+    const limitWaitMs = Math.max(0, deps.streamLimitWaitMs ?? DEFAULT_STREAM_LIMIT_WAIT_MS);
+    const basePollMs = Math.max(1, deps.streamLimitPollMs ?? DEFAULT_STREAM_LIMIT_POLL_MS);
+    const limitGiveUpAt = Date.now() + limitWaitMs;
+    let reclaimed = false;
+    let pollMs = basePollMs;
+    let genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
+    opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+    // Only `process.stream.open` waits out Sidekick's per-connection stream cap (`SIDEKICK_STREAM_LIMIT`): after a roll
+    // old streams drain and short-lived setup streams exit within seconds, so waiting for a slot lets resuming sessions
+    // proceed instead of failing immediately. Every other `SIDEKICK_*` refusal stays final, and a lost computer gives up.
+    while (
+      !opened.ok &&
+      opened.error.code === SIDEKICK_STREAM_LIMIT &&
+      endReason === undefined &&
+      deps.connected(nodeId) &&
+      Date.now() < limitGiveUpAt
+    ) {
+      if (!waitedForSlot) {
+        waitedForSlot = true;
+        const gatewayTrackedStreams = Math.max(0, nodeProcessStreamCountForNode(nodeId) - 1);
+        log.info(
+          `evt=process-stream-wait-slot node=${nodeId} stream=${tag} gatewayTrackedStreams=${gatewayTrackedStreams}`,
+        );
+      }
+      // The cap is full: the stream of the holder idle longest is let go for this one, never one in use. Its owner
+      // starts it again at its next use, as after a restart. One per open: a slot still ending on the computer is
+      // waited for below, rather than letting go of every idle session in turn.
+      if (!reclaimed && (await reclaimSlot(nodeId, streamId, launch.holder?.owner))) {
+        reclaimed = true;
+        genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
+        opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+        continue;
+      }
+      if (nodeProcessStreamSlotGeneration(nodeId) === genBeforeOpen) {
+        const remaining = limitGiveUpAt - Date.now();
+        if (remaining <= 0) {
+          break;
+        }
+        const delayMs = Math.min(remaining, Math.max(1, Math.round(pollMs * (0.75 + Math.random() * 0.5))));
+        await waitForStreamSlot(nodeId, delayMs, genBeforeOpen);
+        pollMs = Math.min(Math.max(basePollMs, MAX_STREAM_LIMIT_POLL_MS), pollMs * 2);
+      }
+      if (endReason !== undefined || !deps.connected(nodeId) || Date.now() >= limitGiveUpAt) {
         break;
       }
-      const delayMs = Math.min(remaining, Math.max(1, Math.round(pollMs * (0.75 + Math.random() * 0.5))));
-      await waitForStreamSlot(nodeId, delayMs, genBeforeOpen);
-      pollMs = Math.min(Math.max(basePollMs, MAX_STREAM_LIMIT_POLL_MS), pollMs * 2);
+      genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
+      opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
     }
-    if (endReason !== undefined || !deps.connected(nodeId) || Date.now() >= limitGiveUpAt) {
-      break;
-    }
-    genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
-    opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+  } catch (error) {
+    finish("refused", null);
+    throw error;
+  } finally {
+    zeroOpenKeys();
   }
   if (!opened.ok) {
     finish("refused", null, undefined, false, opened.error.code);
@@ -410,6 +455,12 @@ export async function openNodeProcessStream(
     // Started there without a socket its bridge can reach: ended there too, rather than run without Arc's MCP.
     finish("broken", null, undefined, true);
     throw new NodeProcessStreamError("SIDEKICK_STREAM_RELAY_FAILED", "the computer answered no relay socket");
+  }
+  const openKeyPaths =
+    requestedKeyNames.length > 0 ? readOpenKeyPaths(opened.payload.keyPaths, requestedKeyNames) : undefined;
+  if (requestedKeyNames.length > 0 && !openKeyPaths) {
+    finish("broken", null, undefined, true);
+    throw new NodeProcessStreamError(SIDEKICK_STREAM_KEY_FAILED, "the computer answered missing or invalid key paths");
   }
   log.info(`process stream opened node=${nodeId} stream=${tag}`);
 
@@ -486,7 +537,76 @@ export async function openNodeProcessStream(
     putKey,
     removeKey,
     ...(relayPath ? { relayPath } : {}),
+    ...(openKeyPaths ? { openKeyPaths } : {}),
   };
+}
+
+/**
+ * Validates and base64-encodes pre-spawn `launch.keys` against Sidekick's `process.stream.open` contract
+ * (`SIDEKICK_INVALID_PARAMS` on any refusal, naming only the rule or bound and never key data or names).
+ */
+function prepareOpenKeys(
+  keys: readonly NodeProcessLaunchKey[],
+  launchEnv: Readonly<Record<string, string>>,
+  relayEnv: string | undefined,
+): Array<{ name: string; env: string; data: string }> {
+  if (keys.length > SIDEKICK_PROCESS_STREAM_MAX_KEYS) {
+    throw new NodeProcessStreamError(
+      "SIDEKICK_INVALID_PARAMS",
+      `at most ${SIDEKICK_PROCESS_STREAM_MAX_KEYS} keys may be opened with a stream`,
+    );
+  }
+  const seenNames = new Set<string>();
+  const seenEnvs = new Set<string>(Object.keys(launchEnv).map((key) => key.toUpperCase()));
+  if (relayEnv) {
+    seenEnvs.add(relayEnv.toUpperCase());
+  }
+  const encoded: Array<{ name: string; env: string; data: string }> = [];
+  for (const key of keys) {
+    if (!SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN.test(key.name)) {
+      throw new NodeProcessStreamError("SIDEKICK_INVALID_PARAMS", "a key name is 1 to 64 letters, digits, ., - and _");
+    }
+    if (!SIDEKICK_PROCESS_STREAM_KEY_ENV_PATTERN.test(key.env)) {
+      throw new NodeProcessStreamError("SIDEKICK_INVALID_PARAMS", "a key env name must be a valid variable name");
+    }
+    if (key.data.byteLength > SIDEKICK_PROCESS_STREAM_MAX_KEY_BYTES) {
+      throw new NodeProcessStreamError("SIDEKICK_INVALID_PARAMS", "a key is at most 64 KiB");
+    }
+    if (seenNames.has(key.name)) {
+      throw new NodeProcessStreamError("SIDEKICK_INVALID_PARAMS", "duplicate key name in open keys");
+    }
+    const envUpper = key.env.toUpperCase();
+    if (seenEnvs.has(envUpper)) {
+      throw new NodeProcessStreamError("SIDEKICK_INVALID_PARAMS", "key env collides with another variable");
+    }
+    seenNames.add(key.name);
+    seenEnvs.add(envUpper);
+    encoded.push({ name: key.name, env: key.env, data: Buffer.from(key.data).toString("base64") });
+  }
+  return encoded;
+}
+
+/**
+ * Reads `keyPaths` from `process.stream.open`'s answer: every requested `name` must carry a non-empty string path with
+ * no NUL, CR or LF bytes. Any missing or malformed entry fails closed.
+ */
+export function readOpenKeyPaths(
+  value: unknown,
+  expectedNames: readonly string[],
+): Readonly<Record<string, string>> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const paths: Record<string, string> = {};
+  for (const name of expectedNames) {
+    const raw = record[name];
+    if (typeof raw !== "string" || raw.length === 0 || raw.includes("\u0000") || /[\r\n]/u.test(raw)) {
+      return undefined;
+    }
+    paths[name] = raw;
+  }
+  return paths;
 }
 
 /**

@@ -260,6 +260,11 @@ export class HarnessConnection {
     return this.channel.relayPath;
   }
 
+  /** Pre-spawn key file paths answered by Sidekick when `AcpLaunch.keys` was sent. */
+  get openKeyPaths(): Readonly<Record<string, string>> | undefined {
+    return this.channel.openKeyPaths;
+  }
+
   /** The adapter's `agentCapabilities`, as it stated them. */
   get capabilities(): Fields {
     const capabilities = this.initialize.agentCapabilities;
