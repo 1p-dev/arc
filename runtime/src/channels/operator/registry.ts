@@ -139,6 +139,7 @@ import {
   operatorChannelHasButtons,
   operatorRequestAgentId,
   operatorRequestReplyTarget,
+  operatorRequestSameAgentReplyTarget,
   operatorRequestSettledText,
   operatorRequestSourceChat,
   readInboxThreadTurn,
@@ -2648,6 +2649,28 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
       request: existing,
     };
   }
+  // If the pressed choice was lifted from a body card, verify that the card is
+  // still open, at the revision from which the choice was lifted, and still
+  // declares that final action (prevents acting on a choice a `ui_update` changed).
+  const matchedCard = existing.optionFromCard?.[params.answer];
+  if (matchedCard) {
+    const liveCard = getInboxBodyCard(matchedCard.uiId);
+    if (
+      liveCard &&
+      (liveCard.state !== "open" ||
+        (matchedCard.cardRevision !== undefined && liveCard.revision !== matchedCard.cardRevision) ||
+        !liveCard.finalActions.includes(matchedCard.action))
+    ) {
+      return {
+        ok: false,
+        sourceHandled: false,
+        error: "stale_card",
+        message: "The card backing this choice changed; reload the entry and try again.",
+        revision: existing.revision,
+        request: existing,
+      };
+    }
+  }
 
   const answeredAt = new Date().toISOString();
   const expectedRevision = params.revision ?? null;
@@ -2691,12 +2714,12 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
     };
   }
   forgetOperatorReplyTurn(existing.id);
-  const matchedCard = existing.optionFromCard?.[params.answer];
   if (matchedCard) {
     recordInboxBodyCardResponse({
       uiId: matchedCard.uiId,
       action: matchedCard.action,
       requestId: existing.id,
+      ...(matchedCard.cardRevision !== undefined ? { expectRevision: matchedCard.cardRevision } : {}),
     });
   }
   announceQuestionChange(existing);
@@ -3419,7 +3442,7 @@ export async function replyToOperatorRequest(params: ReplyToRequestParams): Prom
     };
   }
 
-  const preferredSessionKey = operatorRequestReplyTarget(existing);
+  const preferredSessionKey = operatorRequestSameAgentReplyTarget(existing);
   const askingSessionKey = operatorRequestSourceChat(existing.source);
   const projectId = deriveRequestProjectId(existing.source, existing.action);
   const preferFresh = existing.source.kind === "flow" && !existing.replyTo?.trim();

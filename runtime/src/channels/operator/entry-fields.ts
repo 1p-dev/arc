@@ -692,7 +692,11 @@ export function validateInboxOptionFromCard(
         message: `optionFromCard entry for "${key}" requires a valid uiId and action.`,
       };
     }
-    out[key] = { uiId, action };
+    const cardRevision =
+      typeof value.cardRevision === "number" && Number.isInteger(value.cardRevision) && value.cardRevision >= 1
+        ? value.cardRevision
+        : undefined;
+    out[key] = { uiId, action, ...(cardRevision !== undefined ? { cardRevision } : {}) };
   }
   return { ok: true, value: Object.keys(out).length > 0 ? out : undefined };
 }

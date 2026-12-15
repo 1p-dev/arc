@@ -20,6 +20,8 @@ export type InboxEntryChatBody = {
 export type InboxOptionFromCard = {
   uiId: string;
   action: string;
+  /** Card revision at the time this choice was lifted (used for stale-card guard on press). */
+  cardRevision?: number;
 };
 
 /** Structured option shape with optional effect line and card origin. */

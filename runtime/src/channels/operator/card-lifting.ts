@@ -137,7 +137,7 @@ export function extractLiftedChoicesFromCard(card: InboxBodyCardSnapshot): Lifte
     seenLabels.add(key);
     out.push({
       label,
-      fromCard: { uiId: card.uiId, action },
+      fromCard: { uiId: card.uiId, action, cardRevision: card.revision },
     });
   }
   return out;

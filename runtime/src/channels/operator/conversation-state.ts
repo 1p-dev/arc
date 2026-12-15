@@ -24,19 +24,26 @@ import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { INBOX_NO_REPLY_YET_MS, type InboxConversationState } from "./entry-fields.js";
 import type { OperatorRequestSource } from "./registry.js";
-import { operatorRequestCanReply, operatorRequestReplyTarget } from "./request-entries.js";
+import { operatorRequestCanReply, operatorRequestSameAgentReplyTarget } from "./request-entries.js";
+
+/** Maximum number of open reply turns held in the in-memory observer map (and loaded at boot). */
+export const MAX_TRACKED_OPEN_REPLY_TURNS = 500;
 
 /**
  * Boot-hydration SQL for open reply turns. Uses unary `+status` and `+noticeUnread`
  * so SQLite always seeks the partial index `idx_operator_requests_reply_waiting`
- * (`WHERE replyTurnAt IS NOT NULL AND agentRepliedAt IS NULL`) instead of scanning
- * historical rows. Exported so the `EXPLAIN QUERY PLAN` test pins the exact query.
+ * (`WHERE replyTurnAt IS NOT NULL AND agentRepliedAt IS NULL`) in reverse order
+ * with a hard cap (`LIMIT 500`) instead of scanning historical rows. Exported so
+ * the `EXPLAIN QUERY PLAN` test pins the exact query.
  */
 export const OPEN_REPLY_TURNS_SQL = `SELECT id, source, replyTo, replyTurnRunId
   FROM operator_requests
   WHERE replyTurnAt IS NOT NULL
     AND agentRepliedAt IS NULL
-    AND (+status = 'pending' OR +noticeUnread = 1)`;
+    AND replyTurnRunId IS NOT NULL
+    AND (+status = 'pending' OR +noticeUnread = 1)
+  ORDER BY replyTurnAt DESC
+  LIMIT ${MAX_TRACKED_OPEN_REPLY_TURNS}`;
 
 type ConversationObserverState = {
   /** Normalized reply-target sessionKey -> Set of open requestIds awaiting an agent reply. */
@@ -68,8 +75,19 @@ function normalizeKey(sessionKey: string | undefined): string {
 
 function trackWaitingEntry(requestId: string, sessionKey: string, runId?: string): void {
   const key = normalizeKey(sessionKey);
-  if (!requestId || !key) {
+  const trimmedRunId = runId?.trim();
+  if (!requestId || !key || !trimmedRunId) {
     return;
+  }
+  // Evict oldest tracked entries if at capacity so the map stays strictly bounded.
+  if (!observerState.sessionByRequestId.has(requestId)) {
+    while (observerState.sessionByRequestId.size >= MAX_TRACKED_OPEN_REPLY_TURNS) {
+      const oldestId = observerState.sessionByRequestId.keys().next().value;
+      if (!oldestId) {
+        break;
+      }
+      forgetOperatorReplyTurn(oldestId);
+    }
   }
   const previous = observerState.sessionByRequestId.get(requestId);
   if (previous && previous !== key) {
@@ -87,13 +105,10 @@ function trackWaitingEntry(requestId: string, sessionKey: string, runId?: string
     observerState.waitingBySession.set(key, set);
   }
   set.add(requestId);
+  // Refresh insertion order so recently updated entries stay newest.
+  observerState.sessionByRequestId.delete(requestId);
   observerState.sessionByRequestId.set(requestId, key);
-  const trimmedRunId = runId?.trim();
-  if (trimmedRunId) {
-    observerState.runIdByRequestId.set(requestId, trimmedRunId);
-  } else {
-    observerState.runIdByRequestId.delete(requestId);
-  }
+  observerState.runIdByRequestId.set(requestId, trimmedRunId);
 }
 
 /**
@@ -120,9 +135,9 @@ export function loadOpenOperatorReplyTurns(): number {
       } catch {
         continue;
       }
-      const target = operatorRequestReplyTarget({ source, replyTo: row.replyTo ?? undefined });
-      if (target) {
-        trackWaitingEntry(row.id, target, row.replyTurnRunId ?? undefined);
+      const target = operatorRequestSameAgentReplyTarget({ source, replyTo: row.replyTo ?? undefined });
+      if (target && row.replyTurnRunId?.trim()) {
+        trackWaitingEntry(row.id, target, row.replyTurnRunId.trim());
       }
     }
     observerState.hydrated = true;
@@ -211,11 +226,16 @@ export function observeOperatorReplyAssistantOutput(params: {
   if (!waiting || waiting.size === 0) {
     return 0;
   }
+  // Fail closed on runId: both the incoming chat event and the waiting entry
+  // MUST carry a non-empty runId and they MUST match exactly.
   const eventRunId = params.runId?.trim();
+  if (!eventRunId) {
+    return 0;
+  }
   const matchingIds: string[] = [];
   for (const id of waiting) {
     const expectedRunId = observerState.runIdByRequestId.get(id);
-    if (expectedRunId && eventRunId && expectedRunId !== eventRunId) {
+    if (!expectedRunId || expectedRunId !== eventRunId) {
       continue;
     }
     matchingIds.push(id);

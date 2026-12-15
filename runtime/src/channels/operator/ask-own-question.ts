@@ -35,7 +35,12 @@ import {
   type OwnQuestionResult,
 } from "./own-questions.js";
 import { askOperator, getOperatorRequest, notifyOperator, updateOperatorQuestionText } from "./registry.js";
-import { getInboxBodyCard, isAllowedInboxReplyTo, operatorRequestSourceChat } from "./request-entries.js";
+import {
+  getInboxBodyCard,
+  isAllowedInboxReplyTo,
+  isSameAgentSessionKey,
+  operatorRequestSourceChat,
+} from "./request-entries.js";
 
 /**
  * Asking a question as a chat, and replacing one with a new one (the `ask` and
@@ -423,12 +428,13 @@ export async function replaceOwnQuestion(
       };
     }
   }
+  const legacyReplyToAllowed = old.replyTo && isSameAgentSessionKey(sessionKey, old.replyTo) ? [old.replyTo] : [];
   const liftedReplace = resolveAndLiftBodyCards({
     body: entryFields.body,
     allowedSessionKeys: [
       sessionKey,
       ...(operatorRequestSourceChat(old.source) ? [operatorRequestSourceChat(old.source)!] : []),
-      ...(entryFields.replyTo ? [entryFields.replyTo] : old.replyTo ? [old.replyTo] : []),
+      ...(entryFields.replyTo ? [entryFields.replyTo] : legacyReplyToAllowed),
     ],
     getCard: params.getBodyCard ?? getInboxBodyCard,
   });

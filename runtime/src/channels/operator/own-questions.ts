@@ -29,7 +29,12 @@ import {
   updateOperatorQuestionText,
   type OperatorRequest,
 } from "./registry.js";
-import { getInboxBodyCard, isAllowedInboxReplyTo, operatorRequestSourceChat } from "./request-entries.js";
+import {
+  getInboxBodyCard,
+  isAllowedInboxReplyTo,
+  isSameAgentSessionKey,
+  operatorRequestSourceChat,
+} from "./request-entries.js";
 
 /**
  * A chat manages the questions it asked the operator: list them, change one,
@@ -341,12 +346,14 @@ export function updateOwnQuestion(params: {
   let nextOptionFromCard: Record<string, InboxOptionFromCard> | null | undefined =
     params.body !== undefined || options !== undefined ? null : undefined;
   if (params.body !== undefined || options !== undefined) {
+    const legacyReplyToAllowed =
+      request.replyTo && isSameAgentSessionKey(params.sessionKey.trim(), request.replyTo) ? [request.replyTo] : [];
     const lifted = resolveAndLiftBodyCards({
       body: effectiveBody,
       allowedSessionKeys: [
         params.sessionKey.trim(),
         ...(operatorRequestSourceChat(request.source) ? [operatorRequestSourceChat(request.source)!] : []),
-        ...(fields.replyTo ? [fields.replyTo] : request.replyTo ? [request.replyTo] : []),
+        ...(fields.replyTo ? [fields.replyTo] : legacyReplyToAllowed),
       ],
       getCard: params.getBodyCard ?? getInboxBodyCard,
     });

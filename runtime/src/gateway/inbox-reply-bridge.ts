@@ -36,6 +36,7 @@ import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { getProject } from "../projects/store.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import { buildDashboardSessionKey } from "../sessions/dashboard-session-key.js";
+import { turnProvenanceStamp } from "../sessions/message-origin.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
 import { projectSessionLineage } from "../sessions/session-lineage-stamp.js";
 import { assignInitialSessionProject } from "../sessions/session-project-change.js";
@@ -144,7 +145,14 @@ async function createFreshAgentSessionForInbox(params: {
   }
 
   const projectId = params.projectId?.trim();
-  const validProjectId = projectId && getProject(projectId) ? projectId : undefined;
+  if (projectId && !getProject(projectId)) {
+    return {
+      ok: false,
+      error: "session_create_failed",
+      message: `Unknown project "${projectId}" for fresh inbox reply session.`,
+    };
+  }
+  const validProjectId = projectId || undefined;
   const label = params.label?.trim().slice(0, 80) || undefined;
   const requireCatalogueRow = getChat(target.canonicalKey) !== null;
 
@@ -203,8 +211,13 @@ async function createFreshAgentSessionForInbox(params: {
   if (validProjectId) {
     try {
       await assignInitialSessionProject(target.canonicalKey, validProjectId);
-    } catch {
-      // Best-effort project binding; session exists and stays valid.
+    } catch (error) {
+      await SessionStore.deleteIfSessionId(target.storePath, target.canonicalKey, created.entry.sessionId);
+      return {
+        ok: false,
+        error: "session_create_failed",
+        message: `Failed to bind fresh session to project ${validProjectId}: ${error instanceof Error ? error.message : String(error)}`,
+      };
     }
   }
   params.emitSessionsChanged?.(target.canonicalKey);
@@ -239,10 +252,12 @@ export function createInboxReplyBridge(
       const hasAttachments = Boolean(params.attachments && params.attachments.length > 0);
 
       // Always force `steerMode: "defer"` (follow-up turn only, NEVER steer).
-      // When attachments are present, deliver as `kind: "user"` so the session-input
-      // queue runs `prepareWorkspaceAttachmentInput`, carrying the entry context in
-      // `extraSystemPrompt`. Without attachments, deliver as a typed `operator-request`
-      // system turn carrying `replyText`, `deadline`, and explicit `origin`.
+      // Delivered via plain `deliver` (no run authority / no owner-turn auth) so
+      // inbox replies never mint a sticky owner stamp.
+      // When attachments are present, deliver as `kind: "user"` with explicit
+      // `inputProvenance` so `prepareWorkspaceAttachmentInput` runs while an
+      // app-originated or outside reply never reads as an owner-typed chat turn.
+      const userAttachmentOrigin = params.data.via === "arc-app" ? "api" : (params.origin ?? "api");
       const deliveryParams: DeliverSessionInputParams = hasAttachments
         ? {
             sessionKey: params.sessionKey,
@@ -253,15 +268,14 @@ export function createInboxReplyBridge(
               text: params.operatorText || "[Attachment]",
               attachments: params.attachments,
               extraSystemPrompt: params.entryContextText,
-              ...(params.origin === "api"
-                ? {
-                    inputProvenance: {
-                      kind: "external_user",
-                      sourceChannel: "api",
-                      origin: "api",
-                    },
-                  }
-                : {}),
+              inputProvenance: {
+                kind: "external_user",
+                sourceChannel: params.data.via === "arc-app" ? "arc-app" : "in-app",
+                ...turnProvenanceStamp({
+                  origin: userAttachmentOrigin,
+                  passedOn: true,
+                }),
+              },
             },
           }
         : {
@@ -284,10 +298,12 @@ export function createInboxReplyBridge(
       if (receipt.status === "dropped") {
         return { delivered: false };
       }
-      const runId = deps.readRunDispatchId?.(receipt.deliveryId) || receipt.deliveryId;
+      // Never fall back to `receipt.deliveryId` (which differs from `runDispatchId`
+      // and would never match `onChatReplyFinal.runId`).
+      const runId = deps.readRunDispatchId?.(receipt.deliveryId)?.trim() || undefined;
       return {
         delivered: true,
-        runId,
+        ...(runId ? { runId } : {}),
         ...(sessionId ? { sessionId } : {}),
         userMessageId: params.idempotencyKey,
       };
