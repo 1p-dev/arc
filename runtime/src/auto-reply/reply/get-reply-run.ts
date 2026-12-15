@@ -634,9 +634,9 @@ export async function runPreparedReply(
   // Record owner participation for inbound external messaging channels (Telegram,
   // WhatsApp, etc.). Use strictly inbound Provider/Surface (never OriginatingChannel,
   // which carries the outbound delivery target on cron-event/exec-event turns).
-  // Webchat is recorded with exact per-person identity in `chat.send`; email (D-1211)
-  // and telephony (unauthenticated caller ID) never count as the operator;
-  // inter-session/system/remote_peer turns never count.
+  // Webchat is recorded with exact per-person identity in `chat.send`; email
+  // (spoofable sender identity) and telephony (unauthenticated caller ID) never
+  // count as the operator; inter-session/system/remote_peer turns never count.
   const inboundOriginFacts = messageOriginFacts(ctx, sessionCtx);
   const rawIngressProvider = (ctx.Provider ?? ctx.Surface ?? sessionCtx.Provider)?.trim().toLowerCase();
   const inboundProvenanceKind = inboundOriginFacts.inputProvenance?.kind;
