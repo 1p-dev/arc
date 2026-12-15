@@ -114,6 +114,7 @@ function makeConfirmCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxB
         { id: "lbl-hold", component: "Text", text: "Hold release" },
       ],
     },
+    data: {},
     ...overrides,
   };
 }
@@ -129,6 +130,7 @@ function makeInfoCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxBody
     spec: {
       components: [{ id: "t1", component: "Text", text: "All green" }],
     },
+    data: {},
     ...overrides,
   };
 }
