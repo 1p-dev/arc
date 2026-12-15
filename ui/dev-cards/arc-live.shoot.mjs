@@ -100,6 +100,7 @@ async function open({ width, height, theme, calm, query = "", init = null }) {
   page.on("console", (message) => {
     // The address a failed load asked for, which the message itself does not name.
     const where = message.location()?.url ? ` (${message.location().url})` : "";
+    if (!avatarsFrom && /\/__avatars__\//.test(where) && /status of 404/.test(message.text())) return;
     if (message.type() === "error" || /Content Security Policy/.test(message.text())) errors.push(`${width}/${theme}: ${message.text().slice(0, 300)}${where}`);
   });
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -233,11 +234,16 @@ if (process.env.ACTIVITY_FEED_ONLY === "1") {
       d.setDate(d.getDate() - back);
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     };
+    const hmAgo = (mins) => {
+      const d = new Date(Date.now() - mins * 60000);
+      return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    };
     const filedDecisions = data.filedDecisions || [
-      { id: "D-1215-control-centre", kind: "decision", title: "Live arc is the control centre", status: "decided", owner: "Alex (00:12, through Lead)", division: "ui-0f868447db37", date: day(0), summary: "Inbox and activity live together in Live arc.", file: "ui/decisions/D-1215.md", url: "", replaces: [], replacedBy: [] },
+      { id: "D-1215-control-centre", kind: "decision", title: "Live arc is the control centre", status: "decided", owner: `Alex (${hmAgo(3)}, through Lead)`, division: "ui-0f868447db37", date: day(0), summary: "Inbox and activity live together in Live arc.", file: "ui/decisions/D-1215.md", url: "", replaces: [], replacedBy: [] },
       { id: "D-1214-voice-guard", kind: "decision", title: "Voice request origin preserved through dispatch", status: "decided", owner: "Ops lead (23:45)", division: "platform-7a3b91c2", date: day(1), summary: "Subagent turns keep their live voice origin.", file: "platform/decisions/D-1214.md", url: "", replaces: [], replacedBy: [] },
     ];
     const filedTasks = data.filedTasks || [
+      { id: "cache", kind: "task", title: "Dev host build cache cleanup", status: "open", owner: "Daedalus", division: "platform-7a3b91c2", date: day(0), summary: "Trim build cache before the dev build.", file: "platform/tasks/cache.md", section: "running" },
       { id: "restore", kind: "task", title: "Docker live-restore verification", status: "done", owner: "Daedalus", division: "platform-7a3b91c2", date: day(0), summary: "Verify container survival across reloads.", file: "platform/tasks/restore.md", section: "done" },
     ];
     gw.request = (method, params) => {
