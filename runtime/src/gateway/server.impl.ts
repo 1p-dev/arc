@@ -212,8 +212,8 @@ import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from ".
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
-import { startMachineQuotaMonitor } from "./harness-pool/machine-quota.js";
 import { recordHarnessOwnTurn } from "./harness-own-turn.js";
+import { startMachineQuotaMonitor } from "./harness-pool/machine-quota.js";
 import { recordHarnessSubagentSession } from "./harness-subagent-session.js";
 import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agyQuotaGroupForModel, parseAgyUsageJson } from "../../../extensions/google-antigravity/antigravity-quota.js";
-import type { AcpChannel, AcpLaunch, AcpTransport } from "../../acp/harness-client/transport.js";
 import { resetComputerCliForTests } from "../../acp/harness-client/computer-cli.js";
 import { resetWindowsCliForTests } from "../../acp/harness-client/place/sidekick-windows-place.js";
+import type { AcpChannel, AcpLaunch, AcpTransport } from "../../acp/harness-client/transport.js";
 import { ANTIGRAVITY_HARNESS } from "../../canon/harnesses/antigravity.js";
 import { SIDEKICK_PROCESS_STREAM_CAP, SIDEKICK_PROCESS_STREAM_VERBS } from "../../infra/sidekick-process-stream.js";
 import {
@@ -380,9 +380,7 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
         now: clock,
       });
       expect(first.shouldNotifyAssigner).toBe(true);
-      await vi.waitFor(() =>
-        expect(launches.filter((l) => l.command === "/home/test/.local/bin/agy")).toHaveLength(1),
-      );
+      await vi.waitFor(() => expect(launches.filter((l) => l.command === "/home/test/.local/bin/agy")).toHaveLength(1));
 
       // Duplicate limit error in the same outage window does not re-trigger.
       const dup = recordMachineQuotaExhausted({
@@ -500,7 +498,13 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
 
     // Sequential call with a third storeId within 60s is throttled by the per-(harness, nodeId) floor.
     clock = NOW + 20_000;
-    const third = await refreshMachineQuota({ harness: "antigravity", nodeId: "node-p1", storeId: "c", force: true, deps });
+    const third = await refreshMachineQuota({
+      harness: "antigravity",
+      nodeId: "node-p1",
+      storeId: "c",
+      force: true,
+      deps,
+    });
     expect(third.refreshed).toBe(false);
     expect(third.throttled).toBe(true);
     expect(usageRuns).toBe(1);
@@ -561,9 +565,9 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
     expect(usageRuns).toBe(1);
 
     // Reading is still fresh at 5m + 5s (grace covers command time + timer jitter).
-    expect(readMachineQuotaReading("antigravity", "node-cadence", NOW + MACHINE_QUOTA_POLL_INTERVAL_MS + 5_000)?.stale).toBe(
-      false,
-    );
+    expect(
+      readMachineQuotaReading("antigravity", "node-cadence", NOW + MACHINE_QUOTA_POLL_INTERVAL_MS + 5_000)?.stale,
+    ).toBe(false);
 
     // Next 5-minute tick runs cleanly (not skipped to 10 minutes).
     clock = NOW + MACHINE_QUOTA_POLL_INTERVAL_MS;
@@ -592,7 +596,9 @@ describe("refreshMachineQuota over Sidekick places (T-1214)", () => {
         },
       },
     };
-    const nodes = [{ nodeId: "node-cadence", displayName: "cadence-box", connected: true, caps: ["sidekick.mode:full-access"] }];
+    const nodes = [
+      { nodeId: "node-cadence", displayName: "cadence-box", connected: true, caps: ["sidekick.mode:full-access"] },
+    ];
     const at10m = buildHarnessMachinesSummary({
       harness: "antigravity",
       store: baseStore,

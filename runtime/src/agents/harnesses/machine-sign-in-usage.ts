@@ -11,13 +11,13 @@ import {
   type MachineSignInProvider,
   machineSignInProfileId,
 } from "../../canon/machine-sign-in.js";
+import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import { readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { listAgentHarnesses, type AgentHarnessRow } from "../agent-harness/store.js";
 import { isMachineSignInCredential } from "../auth-profiles/machine-sign-in-credential.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
-import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import type { HarnessSignInComputer, HarnessSignInRest, OwnSignInUsageEntry } from "./types.js";
 
 /** The account of `provider`'s sign-in on `nodeId` in `store`, with its rest when resting now. */

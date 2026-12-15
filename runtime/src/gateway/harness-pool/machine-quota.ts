@@ -18,7 +18,12 @@ import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { machineSignInAccountOf } from "../../agents/harnesses/machine-sign-in-account.js";
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
-import { HARNESS_IDS, harnessDefinitionOf, ownSignInProviderOf, type HarnessDefinition } from "../../canon/harnesses/index.js";
+import {
+  HARNESS_IDS,
+  harnessDefinitionOf,
+  ownSignInProviderOf,
+  type HarnessDefinition,
+} from "../../canon/harnesses/index.js";
 import {
   isMachineSignInProvider,
   MACHINE_SIGN_IN_METADATA,
@@ -54,8 +59,12 @@ const COMMAND_MAX_ANSWER_BYTES = 64 * 1024;
 
 export type MachineQuotaRunnerDeps = {
   computer: HarnessComputerDeps;
-  getNode: (nodeId: string) => Pick<NodeSession, "nodeId" | "connId" | "displayName" | "label" | "platform" | "caps" | "commands"> | undefined;
-  listConnectedNodes: () => Array<Pick<NodeSession, "nodeId" | "connId" | "displayName" | "label" | "platform" | "caps" | "commands">>;
+  getNode: (
+    nodeId: string,
+  ) => Pick<NodeSession, "nodeId" | "connId" | "displayName" | "label" | "platform" | "caps" | "commands"> | undefined;
+  listConnectedNodes: () => Array<
+    Pick<NodeSession, "nodeId" | "connId" | "displayName" | "label" | "platform" | "caps" | "commands">
+  >;
   agents?: () => Array<Pick<AgentHarnessRow, "agentId" | "harness" | "machine">>;
   machines?: () => MachineRecord[];
   store?: () => AuthProfileStore;
@@ -78,9 +87,7 @@ function flightKey(harness: string, nodeId: string): string {
   return `${harness.trim().toLowerCase()}:${nodeId.trim()}`;
 }
 
-function isNodeEligibleForStream(
-  node: Pick<NodeSession, "caps" | "commands"> | undefined,
-): boolean {
+function isNodeEligibleForStream(node: Pick<NodeSession, "caps" | "commands"> | undefined): boolean {
   if (!node) {
     return false;
   }
@@ -316,8 +323,7 @@ export async function refreshMachineQuota(params: {
         );
         return recordFailureEntry({ harness, nodeId, reason, now: finishedNow, connectionId });
       }
-      const parseOutput =
-        deps.parseOutput ?? ((h, stdout) => harnessSignIn(h)?.parseUsageOutput?.(stdout));
+      const parseOutput = deps.parseOutput ?? ((h, stdout) => harnessSignIn(h)?.parseUsageOutput?.(stdout));
       const groups = parseOutput(harness, result.answer);
       if (!groups || groups.length === 0) {
         log.debug(`evt=machine-quota-parse-empty harness=${harness} node=${nodeId}`);
@@ -405,11 +411,13 @@ export async function refreshHarnessMachineQuotas(params: {
  * Refreshes cached quotas for every harness whose canon definition declares a read-only `usage` command.
  * Bounded by `timeoutMs` so callers like `usage.status({ force: true })` never block on a slow remote node.
  */
-export async function refreshAllOwnSignInMachineQuotas(params: {
-  force?: boolean;
-  timeoutMs?: number;
-  deps?: MachineQuotaRunnerDeps;
-} = {}): Promise<void> {
+export async function refreshAllOwnSignInMachineQuotas(
+  params: {
+    force?: boolean;
+    timeoutMs?: number;
+    deps?: MachineQuotaRunnerDeps;
+  } = {},
+): Promise<void> {
   const deps = params.deps ?? monitorState?.deps;
   if (!deps) {
     return;

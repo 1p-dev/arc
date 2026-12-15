@@ -116,7 +116,8 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
       return computers.map((signIn) => {
         const state = ctx.accountState(signIn.computer.nodeId, now);
         const quota = ctx.readMachineQuota?.(signIn.computer.nodeId, now);
-        const windows = quota?.status === "ok" && quota.groups.length > 0 ? agyQuotaWindows(quota.groups, now) : undefined;
+        const windows =
+          quota?.status === "ok" && quota.groups.length > 0 ? agyQuotaWindows(quota.groups, now) : undefined;
         return ctx.buildUsageEntry({
           harness: signIn.harness,
           computer: signIn.computer,
