@@ -141,7 +141,7 @@ describe("device.pair.list rows", () => {
     mocks.listDevicePairing.mockResolvedValue({
       pending: [],
       paired: [
-        pairedRow({ deviceId: "live-device", displayName: "host.example.com", lastConnectedAtMs: now - 60_000 }),
+        pairedRow({ deviceId: "live-device", displayName: "WORKSTATION1", lastConnectedAtMs: now - 60_000 }),
         pairedRow({ deviceId: "twin-device", displayName: "WORKSTATION2", lastConnectedAtMs: now - DAY_MS }),
         pairedRow({
           deviceId: "old-device",
@@ -166,7 +166,7 @@ describe("device.pair.list rows", () => {
       paired: [
         pairedRow({
           deviceId: "sidekick-device",
-          displayName: "host.example.com",
+          displayName: "WORKSTATION1",
           label: "Studio PC",
           machineId: "a".repeat(64),
           lastConnectedAtMs: 1_000,
@@ -178,7 +178,7 @@ describe("device.pair.list rows", () => {
     const { respond } = await callDeviceHandler("device.pair.list", {});
     expect((respondedPayload(respond).paired as Array<Record<string, unknown>>)[0]).toMatchObject({
       deviceId: "sidekick-device",
-      displayName: "host.example.com",
+      displayName: "WORKSTATION1",
       label: "Studio PC",
       machineId: "a".repeat(64),
       lastConnectedAtMs: 1_000,
@@ -208,7 +208,7 @@ describe("device.pair.list rows", () => {
         { requestId: "req-1", deviceId: "new-device", publicKey: "k", sameMachineAs: ["old-device", "gone"], ts: 1 },
         { requestId: "req-2", deviceId: "other-device", publicKey: "k2", ts: 2 },
       ],
-      paired: [pairedRow({ deviceId: "old-device", displayName: "host.example.com", label: "Studio PC" })],
+      paired: [pairedRow({ deviceId: "old-device", displayName: "WORKSTATION1", label: "Studio PC" })],
     });
 
     const { respond } = await callDeviceHandler("device.pair.list", {});

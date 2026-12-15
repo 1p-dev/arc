@@ -136,7 +136,7 @@ describe("a harness's plan account", () => {
   });
 });
 
-// host.example.com, 21 Nov: an agent with no model on a harness with no family and no rule, and a Claude sign-in in its list,
+// instance.example.com, 21 Nov: an agent with no model on a harness with no family and no rule, and a Claude sign-in in its list,
 // was not routed, so it started on the harness's own login and was told to sign it in.
 describe("the provider a harness with no family routes to", () => {
   const signedIn = store({ "anthropic:work": signIn });

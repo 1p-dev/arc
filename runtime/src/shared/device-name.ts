@@ -9,7 +9,7 @@ export const DEVICE_LABEL_MAX_CHARS = 64;
  * The one answer to "what is this computer called?".
  *
  * A paired device carries two names. `displayName` is the machine's own -- the
- * hostname a companion reports, which is `host.example.com` on both of the
+ * hostname a companion reports, which is `WORKSTATION1` on both of the
  * operator's PCs, or `Brave on Windows` on every Brave the extension pairs.
  * `label` is what the device is called on this instance, and it wins: the
  * operator's own name for it, or the numbered name the pairing store gave a

@@ -1,6 +1,6 @@
 // T-1208: the Retry-After a chain-level failure hands its transport is the EARLIEST any candidate can be tried again.
 //
-// Live on host.example.com, 7 Dec 2026 21:58: "All models failed (2): anthropic/claude-haiku-5-5: API rate limit reached |
+// Live on server1, 7 Dec 2026 21:58: "All models failed (2): anthropic/claude-haiku-5-5: API rate limit reached |
 // openai-codex/gpt-6-luna: ... hit its weekly usage limit" answered 429 retryAfter=86400s. Haiku had only a short rate
 // limit, but the hint came from the one account with a recorded window (the Codex weekly cap), so Fold stopped
 // indexing for a day. The hint must be short, or absent, whenever any candidate is.

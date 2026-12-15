@@ -274,19 +274,26 @@ function rcloneMemoryOnlyArgs(
 async function rcloneMemoryOnlyCommand(input: {
   command: string;
   arg: string[];
+  childArg?: string[];
+  childEnv?: Readonly<Record<string, string>>;
   opt?: Record<string, RcloneCommandOption>;
   redactions?: readonly string[];
   keepLowLevelRetries?: boolean;
 }): Promise<string> {
   if ((await resolveRcloneRunnerMode()) === "child") {
-    // The same argv the daemon would have run, in a process of our own. These
-    // are one-shot reads (lsjson, size, mkdir) whose payload is stdout; they
-    // carry the same ceiling as a transfer, which no listing of one directory
-    // has any business reaching.
+    // The same command the daemon would have run, in a process of our own, with
+    // backend credentials passed via environment variables rather than argv.
+    // These are one-shot reads (lsjson, size, mkdir) whose payload is stdout;
+    // they carry the same ceiling as a transfer, which no listing of one
+    // directory has any business reaching.
     const plan = resolveRcloneMemoryPlan();
     const outcome = await runRcloneChild({
       operationId: `cmd:${randomUUID()}`,
-      args: [input.command, ...rcloneMemoryOnlyArgs(input.arg, input.opt ?? {}, input.keepLowLevelRetries)],
+      args: [
+        input.command,
+        ...rcloneMemoryOnlyArgs(input.childArg ?? input.arg, input.opt ?? {}, input.keepLowLevelRetries),
+      ],
+      extraEnv: input.childEnv,
       ceilingBytes: plan.ceilingBytes,
       goMemLimitBytes: plan.goMemLimitBytes,
       sampleIntervalMs: rcloneSampleIntervalMs(),
@@ -872,7 +879,7 @@ export type RcloneRunnerMode = "daemon" | "child";
  *
  * A configured, reachable daemon keeps precedence so this release is safe on
  * the pods that still carry the rclone-rcd sidecar; everywhere else -- a pod
- * whose sidecar has been removed, a dev box, host.example.com -- the gateway runs rclone
+ * whose sidecar has been removed, a dev box or bare-metal host -- the gateway runs rclone
  * itself. "Not reachable" is answered once, at first use rather than at boot,
  * so a tenant with no cloud folders does nothing at all.
  */
@@ -1108,6 +1115,7 @@ type ChildTransferInput = {
   direction: SyncDirection;
   localPath: string;
   remotePath: string;
+  childEnv?: Readonly<Record<string, string>>;
   resync: boolean;
   memoryOnlyConfig: boolean;
   keepLowLevelRetries: boolean;
@@ -1159,6 +1167,7 @@ async function runChildTransfer(input: ChildTransferInput): Promise<void> {
     outcome = await runRcloneChild({
       operationId: input.operationId,
       args,
+      extraEnv: input.childEnv,
       ceilingBytes: plan.ceilingBytes,
       goMemLimitBytes: plan.goMemLimitBytes,
       sampleIntervalMs: rcloneSampleIntervalMs(),
@@ -1358,7 +1367,8 @@ export async function workspaceSync(params: {
             remoteId: params.remoteId,
             direction: params.direction,
             localPath,
-            remotePath,
+            remotePath: resolvedRemote.childFs,
+            childEnv: resolvedRemote.childEnv,
             resync: effectiveResync,
             memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
             keepLowLevelRetries: resolvedRemote.keepLowLevelRetries,
@@ -1533,7 +1543,8 @@ async function submitMountTransfer(input: {
       mountId: params.mountId ?? null,
       direction: params.direction,
       localPath,
-      remotePath: remoteFsPath,
+      remotePath: resolvedRemote.childFs,
+      childEnv: resolvedRemote.childEnv,
       resync,
       memoryOnlyConfig: resolvedRemote.memoryOnlyConfig,
       keepLowLevelRetries: resolvedRemote.keepLowLevelRetries,
@@ -1993,6 +2004,8 @@ async function sizeOf(remote: WorkspaceRemote, resolved: ResolvedRemoteFs): Prom
     const output = await rcloneMemoryOnlyCommand({
       command: "size",
       arg: [resolved.fs],
+      childArg: [resolved.childFs],
+      childEnv: resolved.childEnv,
       opt: { json: true, "log-level": "OFF" },
       redactions: resolved.redactions,
       keepLowLevelRetries: resolved.keepLowLevelRetries,
@@ -2044,6 +2057,8 @@ async function listEntries(
     const output = await rcloneMemoryOnlyCommand({
       command: "lsjson",
       arg: [resolved.fs],
+      childArg: [resolved.childFs],
+      childEnv: resolved.childEnv,
       opt: {
         "dirs-only": true,
         "log-level": "OFF",
@@ -2132,6 +2147,8 @@ export async function workspaceRemoteMkdir(params: {
       await rcloneMemoryOnlyCommand({
         command: "mkdir",
         arg: [resolved.fs],
+        childArg: [resolved.childFs],
+        childEnv: resolved.childEnv,
         redactions: resolved.redactions,
         keepLowLevelRetries: resolved.keepLowLevelRetries,
       });

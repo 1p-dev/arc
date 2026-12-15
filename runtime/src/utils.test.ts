@@ -201,12 +201,12 @@ describe("resolveJidToE164", () => {
 
 describe("resolveUserPath", () => {
   it("expands ~ to home dir", () => {
-    expect(resolveUserPath("~", {}, () => "/Users/thoffman")).toBe(path.resolve("/Users/thoffman"));
+    expect(resolveUserPath("~", {}, () => "/Users/operator")).toBe(path.resolve("/Users/operator"));
   });
 
   it("expands ~/ to home dir", () => {
-    expect(resolveUserPath("~/player-one", {}, () => "/Users/thoffman")).toBe(
-      path.resolve("/Users/thoffman", "player-one"),
+    expect(resolveUserPath("~/player-one", {}, () => "/Users/operator")).toBe(
+      path.resolve("/Users/operator", "player-one"),
     );
   });
 

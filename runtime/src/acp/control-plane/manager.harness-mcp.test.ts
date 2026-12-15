@@ -404,7 +404,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
   });
 
   // Roll 118 on mai: a harness moved to the Trash kept its key file and its launcher, since nothing let them go there.
-  // Live check on host.example.com (21 Nov 2026): Arc's client keeps a harness's adapter process open between turns, so a
+  // Live check on instance.example.com (21 Nov 2026): Arc's client keeps a harness's adapter process open between turns, so a
   // deleted agent's process, and its credential file, outlived the work while the manager kept the handle.
   it("ends a session whose chat is gone between turns: its key files and credential go, its runtime closes, and its next message resumes it", async () => {
     const { runtime } = createRuntime();
@@ -890,7 +890,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(steps).toEqual(["key", "runtime-ensure", "end:released"]);
   });
 
-  // host.example.com, 21 Nov: a harness agent that could not go through Arc started on its harness's own login, and its failure
+  // instance.example.com, 21 Nov: a harness agent that could not go through Arc started on its harness's own login, and its failure
   // said to sign the harness in. Every harness runs only through Arc now (Frank, 22 Nov 2026).
   it("fails the start of a harness session that cannot go through Arc, before its harness starts", async () => {
     const { manager } = await routedManager({ planAccount: false });
@@ -907,7 +907,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(readHarnessSessionMcpAccess(sessionKey)).toBeUndefined();
   });
 
-  // host.example.com, 21 Nov: every new chat on Arc's account failed its start, as its key was refused for a session whose row
+  // instance.example.com, 21 Nov: every new chat on Arc's account failed its start, as its key was refused for a session whose row
   // its first message had not written yet.
   it("starts a new chat whose key cannot be made yet, and makes the key at its first turn", async () => {
     const { manager, harnessEndpoint } = await routedManager();

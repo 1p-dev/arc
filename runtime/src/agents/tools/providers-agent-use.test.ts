@@ -29,6 +29,7 @@ const { clearConfirmTokensForTest } = await import("../confirm/tokens.js");
 const { clearTakeOnCardsForTest } = await import("./policy/take-on-card.js");
 const { executeAgentUse } = await import("./providers-agent-use.js");
 
+const OFF_ROW = { allowed: false, by: "operator", at: "2026-12-01T09:00:00.000Z" };
 const STORE: AuthProfileStore = {
   version: 1,
   profiles: {
@@ -41,6 +42,7 @@ const STORE: AuthProfileStore = {
     },
     "anthropic:key": { type: "api_key", provider: "anthropic" },
   },
+  agentUse: { "google-antigravity:node-1": OFF_ROW },
 };
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 
@@ -98,7 +100,7 @@ describe("providers agent_use", () => {
       profileId: "google-antigravity:node-1",
       allowed: true,
       by: "agent:main:main: approved by the operator on the card",
-      asAsked: { allowed: false, row: null },
+      asAsked: { allowed: false, row: OFF_ROW },
     });
     expect(recorded.logs).toContain(
       "evt=agent-use-set-by-agent agent=main session=agent:main:main origin=operator passedOn=false scheduledJobs=0 profile=google-antigravity:node-1 allowed=true",

@@ -201,7 +201,7 @@ describe("the agent config-home paths migration", () => {
     setUp({ stateUnderConfigHome: true });
     writeAgent({ id: "main", name: "Main", workspace: path.join(oldHome(), "workspaces", "main") });
     writeAgent({ id: "elsewhere", name: "Elsewhere", workspace: "/srv/projects/.openclaw/notes" });
-    writeAgent({ id: "other-home", name: "Other", workspace: "/home/someone-else/.openclaw/workspaces/x" });
+    writeAgent({ id: "other-home", name: "Other", workspace: "/home/someone/.openclaw/workspaces/x" });
     writeAgent({ id: "lookalike", name: "Lookalike", workspace: path.join(home, ".openclawx", "w") });
     writeAgent({ id: "plain", name: "Plain" });
     const untouched = ["elsewhere", "other-home", "lookalike", "plain"].map(

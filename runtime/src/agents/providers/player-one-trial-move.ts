@@ -1,6 +1,6 @@
 /**
  * The once-only move of trial plan accounts from Player One Provider to Player One Trial (D-1207, two Player One
- * extensions; arc-arc `arc-000000000000/plans/two-player-one-extensions/03-trial.md`, step 2).
+ * extensions; the two-player-one-extensions trial spec, step 2).
  *
  * Before Player One Trial was its own provider, every plan account was `player-one-provider:plan-<id>`. A trial plan's
  * account (a plan the marker does not list as `tier: "paid"`) now belongs to Player One Trial, `player-one-trial:
