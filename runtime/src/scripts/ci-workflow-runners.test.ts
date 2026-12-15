@@ -758,8 +758,6 @@ describe("the workflow and runner files have a code owner", () => {
     for (const path of [
       "/.github/",
       "/scripts/ci/",
-      "/scripts/runners/",
-      "/ops/ci-runner/",
       "/runtime/src/scripts/ci-workflow-runners.test.ts",
       "/platform-tests/unit/ci-*.test.ts",
     ]) {

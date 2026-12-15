@@ -67,26 +67,24 @@ import sys
 # Paths that are prose and nothing reads at run time. They never make a lane
 # full. A graph lane still applies the reference and walker rules to them, so
 # a test that reads a skill or a README by name is still selected.
-DOC_GLOBS = ["engram/**", "build-chat/**", "TODO.md", "*.md", "dev-skills/**"]
+DOC_GLOBS = ["engram/**", "build-chat/**", "TODO.md", "*.md"]
 # Prose paths that hold something a test runs. None today: the A2A peer
 # fixture lives in fixtures/a2a-peer/, outside every doc glob.
 NOT_DOC_GLOBS = []
 
 # A change to any of these changes WHAT RUNS INSIDE A LANE JOB, so every lane
-# is full. Only those (2026-10-31: the old `scripts/ci/**` and
-# `ops/ci-runner/**` reset every lane on almost every day's CI change, which
-# decided how often anything was skipped): the lane runner and what it installs
-# and checks, the matrix that sets each lane's timeout scale, slices and pool,
-# the graph stage that picks a candidate lane's tests, and the lane runners'
-# image. Not here, because they cannot change a lane's result: the summary
-# (battery-summary.sh), how a battery finds its bases (battery-bases.py,
-# battery-changes.sh), the image smoke the UI build runs
-# (ui-image-framing-smoke.sh, in ui-build.yml, never in a lane), the boot
-# rehearsal's VM (ops/ci-runner/vm/**: the boot matrix always runs whole) and
-# the NAS host's service and firewall scripts. The workflow file is not here
-# either: the copy that runs comes from the default branch, not from the tested
-# sha, so scripts/ci/battery-changes.sh compares its lane job and top-level
-# `env:` with the base's and writes `#force-all:` when they differ.
+# is full. Only those (2026-10-31: the old `scripts/ci/**` glob reset every
+# lane on almost every day's CI change, which decided how often anything was
+# skipped): the lane runner and what it installs and checks, the matrix that
+# sets each lane's timeout scale, slices and pool, and the graph stage that
+# picks a candidate lane's tests. Not here, because they cannot change a lane's
+# result: the summary (battery-summary.sh), how a battery finds its bases
+# (battery-bases.py, battery-changes.sh), and the image smoke the UI build runs
+# (ui-image-framing-smoke.sh, in ui-build.yml, never in a lane). The workflow
+# file is not here either: the copy that runs comes from the default branch,
+# not from the tested sha, so scripts/ci/battery-changes.sh compares its lane
+# job and top-level `env:` with the base's and writes `#force-all:` when they
+# differ.
 GLOBAL_TRIGGERS = [
     "scripts/test-all.sh",
     "scripts/lane-scope.py",
@@ -97,8 +95,6 @@ GLOBAL_TRIGGERS = [
     "scripts/ci/battery-matrix.sh",
     "scripts/ci/affected-tests.mjs",
     "scripts/ci/opaque-edges.json",
-    "ops/ci-runner/Dockerfile",
-    "ops/ci-runner/entrypoint.sh",
     ".node-version",
     ".nvmrc",
 ]

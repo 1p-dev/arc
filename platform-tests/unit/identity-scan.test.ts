@@ -329,6 +329,21 @@ describe("identity-scan --public-only, --range, and --history", () => {
     expect(parsed.summary.uniqueFiles).toBe(2);
   });
 
+  it("scans public scripts/lane-scope.py and google-antigravity under --public-only while skipping nested .claude/", () => {
+    const leak = "path = " + "/home/" + "jdoe/work\n";
+    commitFile(repo, "scripts/lane-scope.py", `# ${leak}`, "public ci script");
+    commitFile(repo, "runtime/extensions/google-antigravity/note.ts", `// ${leak}`, "public ext");
+    commitFile(repo, "ui/.claude/agents/engram.md", leak, "nested private claude dir");
+
+    const pubOnly = runScan(repo, ["--all", "--public-only", "--json"]);
+    expect(pubOnly.status, pubOnly.out).toBe(1);
+    const parsed = JSON.parse(pubOnly.stdout) as { findings: Array<{ rel: string }> };
+    expect(parsed.findings.map((f) => f.rel).toSorted()).toEqual([
+      "runtime/extensions/google-antigravity/note.ts",
+      "scripts/lane-scope.py",
+    ]);
+  });
+
   it("catches leaks in --range diffs and commit messages, and rejects unreadable ranges", () => {
     const base = commitFile(repo, "notes.txt", "clean base\n", "base commit");
     const adds = commitFile(repo, "config.txt", "path = " + "/home/" + "jdoe/app\n", "add host path");
