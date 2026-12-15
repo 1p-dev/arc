@@ -8,7 +8,6 @@ import {
   LogIn,
   RefreshCw,
   Server,
-  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
 } from "lucide-react";
@@ -46,7 +45,7 @@ import {
   machineConnectionKind,
   machineOsLabel,
   machineSupportsHarnesses,
-  quotaReasonLabel,
+  quotaNotReportedText,
   shortQuotaGroupName,
   signInHasWarning,
   signInIsolationLabel,
@@ -71,9 +70,9 @@ function QuotaBar({ pct, low }: { pct: number; low?: boolean }) {
  * Machines tab on Admin > Harnesses (`/admin/harnesses?tab=machines`):
  * - Every computer from `machines.list` (local, Sidekick paired computers, SSH servers)
  * - Live running count and optional ceiling (`Limit (optional): None` by default) with Set/Change dialog
- * - Multiple Antigravity sign-ins per machine (`Isolated store` vs `Shared with desktop app`),
+ * - Antigravity coder sign-ins per machine (`Isolated store`; Arc never reads desktop app sign-ins),
  *   per-sign-in quota from `harnesses.quota.get` (`agy usage --json`), limit hits today,
- *   and `Sign in again` (hidden for read-only desktop stores where `reauthAllowed === false`)
+ *   and `Sign in again`
  * - Coder links back to the Coders tab (no duplicated coder settings here).
  */
 export function MachinesTab({
@@ -191,10 +190,7 @@ export function MachinesTab({
         data-assist-surface="Admin › Harnesses › Machines"
       >
         <Notice role="status" tone="neutral" data-machines-fallback-notice>
-          <NoticeText>
-            Full machine list, optional seat limits, multi-store Antigravity sign-ins, and per-sign-in quota are not
-            available yet.
-          </NoticeText>
+          <NoticeText>Machine details, optional limits, and sign-ins are not available yet.</NoticeText>
         </Notice>
         {agyView ? (
           <HarnessMachinesSection
@@ -372,41 +368,17 @@ export function MachinesTab({
                     const quota = data.quotaSupported ? lookupSignInQuota(data.quotaByKey, signIn) : null;
                     const isoLabel = signInIsolationLabel(signIn);
                     const warning = signInHasWarning(signIn, quota);
-                    const isReadOnlyDesktop = signIn.storeKind === "desktop-shared" && signIn.agentIds.length === 0;
-                    const showReauth = signIn.reauthAllowed !== false;
                     const isReauthing = signIn.reauthInProgress === true || reauthingId === signIn.id;
                     const displayLabel =
                       signIn.email ??
-                      (isReadOnlyDesktop
-                        ? "Desktop app (not used by coders)"
-                        : signIn.probeStatus === "offline"
-                          ? "Offline"
-                          : signIn.signedIn
-                            ? "Signed in"
-                            : "Not signed in");
+                      (signIn.probeStatus === "offline"
+                        ? "Offline"
+                        : signIn.signedIn
+                          ? "Signed in"
+                          : "Not signed in");
                     const limitHitsText = `${signIn.limitHitsToday} ${
                       signIn.limitHitsToday === 1 ? "limit hit" : "limit hits"
                     } today`;
-
-                    if (isReadOnlyDesktop && (!quota || quota.status !== "ok")) {
-                      return (
-                        <div
-                          key={signIn.id}
-                          data-machine-signin={signIn.id}
-                          className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2"
-                        >
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <HarnessLogo id={signIn.harness} name="Antigravity CLI" />
-                            <span className="font-semibold text-foreground">{displayLabel}</span>
-                            <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_MUTED_CLASS, "text-[10px]")}>
-                              <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              {isoLabel}
-                            </span>
-                            <span className="text-muted-foreground">No coders assigned · quota not probed</span>
-                          </div>
-                        </div>
-                      );
-                    }
 
                     return (
                       <div
@@ -427,49 +399,31 @@ export function MachinesTab({
                                 {signIn.plan}
                               </span>
                             ) : null}
-                            {signIn.isolated ? (
-                              <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_OK_CLASS, "text-[10px]")}>
-                                <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                {isoLabel}
-                              </span>
-                            ) : (
-                              <span
-                                className={cn(
-                                  HARNESS_PILL_BASE,
-                                  signIn.agentIds.length > 0
-                                    ? availabilityToneClasses("automatic")
-                                    : HARNESS_STATUS_MUTED_CLASS,
-                                  "text-[10px]",
-                                )}
-                              >
-                                <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
-                                {isoLabel}
-                              </span>
-                            )}
+                            <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_OK_CLASS, "text-[10px]")}>
+                              <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              {isoLabel}
+                            </span>
                           </div>
 
-                          {showReauth ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={isReauthing}
-                              data-signin-reauth={signIn.id}
-                              onClick={() => void handleReauth(signIn)}
-                              className="h-7 gap-1 px-2 text-xs [@media(pointer:coarse)]:min-h-11"
-                            >
-                              <LogIn className="h-3 w-3" aria-hidden="true" />
-                              {isReauthing ? "Signing in…" : "Sign in again"}
-                            </Button>
-                          ) : null}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isReauthing}
+                            data-signin-reauth={signIn.id}
+                            onClick={() => void handleReauth(signIn)}
+                            className="h-7 gap-1 px-2 text-xs [@media(pointer:coarse)]:min-h-11"
+                          >
+                            <LogIn className="h-3 w-3" aria-hidden="true" />
+                            {isReauthing ? "Signing in…" : "Sign in again"}
+                          </Button>
                         </div>
 
                         {/* Quota from harnesses.quota.get (agy usage --json) */}
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                           {!data.quotaSupported ? (
                             <span className="text-muted-foreground">
-                              <span className="font-medium text-foreground">Quota:</span>{" "}
-                              <NotAvailableYet title="Antigravity quota read has not landed yet" />
+                              <span className="font-medium text-foreground">Quota:</span> <NotAvailableYet />
                               {" · "}
                               {limitHitsText}
                             </span>
@@ -520,8 +474,7 @@ export function MachinesTab({
                             </>
                           ) : (
                             <span className="text-muted-foreground">
-                              <span className="font-medium text-foreground">Quota:</span> Not reported (
-                              {quotaReasonLabel(quota?.reason)}) · {limitHitsText}
+                              {quotaNotReportedText(quota?.reason)} · {limitHitsText}
                             </span>
                           )}
                         </div>
@@ -551,15 +504,14 @@ export function MachinesTab({
                 </div>
               ) : machine.kind === "sidekick" && !data.signInsSupported ? (
                 <div className="rounded-xl bg-background px-3.5 py-2 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">Antigravity sign-ins:</span>{" "}
-                  <NotAvailableYet title="Sidekick sign-in probe has not landed yet" />
+                  <span className="font-medium text-foreground">Antigravity sign-ins:</span> <NotAvailableYet />
                 </div>
               ) : null}
 
-              {/* Endpoint coders running on this machine (names linking to Coders) */}
+              {/* Other coders running on this machine (names linking to Coders) */}
               {endpointCoders.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  <span>Endpoint coders:</span>
+                  <span>Also runs:</span>
                   {endpointCoders.map((coder, idx) => (
                     <span key={coder.agentId} className="inline-flex items-center gap-1">
                       {idx > 0 ? <span aria-hidden="true">·</span> : null}

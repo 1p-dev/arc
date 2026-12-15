@@ -480,7 +480,7 @@ export function CodersTab({
                 const signInProvenance = coder.machineSignIn
                   ? warning
                     ? `${machineLabel} sign-in · pays for all projects`
-                    : `${machineLabel} · ${coder.machineSignIn.isolated ? "Isolated store" : "Shared with desktop app"}`
+                    : `${machineLabel} · Isolated store`
                   : `${machineLabel} sign-in`;
 
                 const machineBusy = busyMachineAgent === coder.agentId;
@@ -569,7 +569,7 @@ export function CodersTab({
                             </span>
                           </>
                         ) : (
-                          <NotAvailableYet title="Sign-in probe for paired machines has not landed yet" />
+                          <NotAvailableYet />
                         )}
                       </div>
                       <span className="tabular-nums text-muted-foreground">
@@ -691,10 +691,7 @@ export function CodersTab({
                               {coder.machineSignIn.email}
                             </span>
                           ) : (
-                            <NotAvailableYet
-                              className="block"
-                              title="Sign-in probe for paired machines has not landed yet"
-                            />
+                            <NotAvailableYet className="block" />
                           )}
                           <p
                             className={cn(
@@ -718,7 +715,7 @@ export function CodersTab({
                           ) : null}
                         </>
                       ) : (
-                        <NotAvailableYet title="Machine seat readout has not landed yet" />
+                        <NotAvailableYet />
                       )}
                     </div>
 

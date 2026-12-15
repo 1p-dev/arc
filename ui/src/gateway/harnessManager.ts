@@ -51,6 +51,32 @@ export type MachineRoom = {
 
 export type MachineConnectionState = "online" | "offline" | "unprobed" | "damaged";
 
+export type MachineSeatSummary = {
+  claimId?: string;
+  sessionKey?: string;
+  sessionLabel?: string;
+  agentId?: string;
+  division?: string;
+  task?: string;
+  reason?: string;
+  kind?: "exclusive" | "shared";
+  expiresAt?: number;
+  since?: number;
+};
+
+export type UnlistedPairedComputer = {
+  nodeId: string;
+  displayName?: string;
+  connected?: boolean;
+  online?: boolean;
+  platform?: string;
+  hardware?: string;
+  memoryGb?: number;
+  cpu?: string;
+  access?: string;
+  runsCommands?: boolean;
+};
+
 export type MachineListItem = {
   name: string;
   kind: "local" | "ssh" | "sidekick" | "damaged";
@@ -71,7 +97,7 @@ export type MachineListItem = {
   notes: string;
   runningCount: number;
   queuedCount?: number;
-  seats?: Array<{ sessionKey?: string; agentId?: string; task?: string; since?: number }>;
+  seats?: MachineSeatSummary[];
   /** Optional ceiling per machine (`null` = None by default). */
   seatLimit: number | null;
 };
@@ -79,7 +105,7 @@ export type MachineListItem = {
 export type MachinesListResponse = {
   now: number;
   machines: MachineListItem[];
-  unlistedComputers?: Array<{ nodeId: string; displayName?: string; online: boolean }>;
+  unlistedComputers?: UnlistedPairedComputer[];
 };
 
 // ── Item 2: harnesses.overview.get ──────────────────────────────────────────
@@ -119,13 +145,13 @@ export type CoderRunningSessionRef = {
   lastActivityAt: number;
 };
 
-export type SignInStoreId = "default" | "file" | "desktop";
+export type SignInStoreId = "default" | "file";
 
 export type CoderMachineSignInSummary = {
   storeId: SignInStoreId | string;
   email: string | null;
   plan?: string;
-  /** `true` renders as "Isolated store"; `false` renders as "Shared with desktop app". */
+  /** Coders always run on an isolated store ("Isolated store"); Arc never reads a desktop app sign-in (D-1215). */
   isolated: boolean;
 };
 
@@ -154,6 +180,8 @@ export type AvailableMachineOption = {
   name: string;
   kind: "local" | "sidekick";
   online: boolean;
+  displayName?: string;
+  nodeId?: string;
 };
 
 export type HarnessesOverviewResponse = {
@@ -165,21 +193,23 @@ export type HarnessesOverviewResponse = {
 
 // ── Item 4: harnesses.signIns.list / harnesses.signIns.reauth ───────────────
 
+export type MachineSignInStoreKind = "default" | "file" | "isolated-file" | "default-posix";
+
 export type MachineSignInRecord = {
   id: string;
   storeId: SignInStoreId | string;
   harness: string;
   machine: string;
   nodeId: string;
-  storeKind: "isolated-file" | "desktop-shared" | "default-posix";
+  storeKind: MachineSignInStoreKind;
   isolated: boolean;
+  label?: string;
   signedIn: boolean;
   email: string | null;
   plan?: string;
   checkedAt?: number;
   probeStatus: "ok" | "offline" | "not_installed" | "error" | "not_checked";
   probeError?: string;
-  reauthAllowed?: boolean;
   reauthInProgress?: boolean;
   agentIds: string[];
   limitHitsToday: number;
@@ -269,12 +299,23 @@ export interface HarnessManagerDataSource {
     harness: string;
   }): Promise<SupportedResult<EffectiveHarnessPoolResponse>>;
   setMachineSeatLimit(name: string, limit: number | null): Promise<{ name: string; seatLimit: number | null }>;
-  listSignIns(params?: { harness?: string; machine?: string }): Promise<SupportedResult<HarnessesSignInsListResponse>>;
+  listSignIns(params?: {
+    harness?: string;
+    machine?: string;
+    nodeId?: string;
+  }): Promise<SupportedResult<HarnessesSignInsListResponse>>;
   refreshSignIns(params?: {
     harness?: string;
     machine?: string;
+    nodeId?: string;
+    storeId?: string;
   }): Promise<SupportedResult<HarnessesSignInsListResponse>>;
-  reauthSignIn(params: { harness: string; machine: string; storeId: string }): Promise<SignInReauthResponse>;
+  reauthSignIn(params: {
+    harness: string;
+    machine: string;
+    nodeId?: string;
+    storeId: string;
+  }): Promise<SignInReauthResponse>;
   getQuota(
     harness: string,
     opts?: { nodeId?: string; storeId?: string },
@@ -337,11 +378,14 @@ export function createGatewayHarnessManagerSource(gw: RequestGateway): HarnessMa
       requestOptional<HarnessesSignInsListResponse>(gw, "harnesses.signIns.list", {
         ...(params?.harness ? { harness: params.harness } : {}),
         ...(params?.machine ? { machine: params.machine } : {}),
+        ...(params?.nodeId ? { nodeId: params.nodeId } : {}),
       }),
     refreshSignIns: (params) =>
       requestOptional<HarnessesSignInsListResponse>(gw, "harnesses.signIns.refresh", {
         ...(params?.harness ? { harness: params.harness } : {}),
         ...(params?.machine ? { machine: params.machine } : {}),
+        ...(params?.nodeId ? { nodeId: params.nodeId } : {}),
+        ...(params?.storeId ? { storeId: params.storeId } : {}),
       }),
     async reauthSignIn(params) {
       const res = await gw.request("harnesses.signIns.reauth", params);
@@ -850,4 +894,113 @@ export function useMachinesOverview(): {
   useVisiblePolling(() => void reload(), connected, HARNESS_POOL_POLL_MS);
 
   return { data, loading, error, reload };
+}
+
+// ── Effective harness pool hook (O(1) harnesses.pool.effective for composer) ──
+
+const MAX_EFFECTIVE_POOL_CACHE = 100;
+const effectivePoolCache = new Map<string, EffectiveHarnessPoolResponse>();
+
+function effectivePoolCacheKey(sessionKey: string, harness: string): string {
+  return `${sessionKey}\0${harness}`;
+}
+
+function setEffectivePoolCache(key: string, value: EffectiveHarnessPoolResponse): void {
+  if (effectivePoolCache.size >= MAX_EFFECTIVE_POOL_CACHE && !effectivePoolCache.has(key)) {
+    const oldest = effectivePoolCache.keys().next().value;
+    if (oldest !== undefined) effectivePoolCache.delete(oldest);
+  }
+  effectivePoolCache.set(key, value);
+}
+
+/** Clears cached `harnesses.pool.effective` reads (used in tests). */
+export function clearEffectiveHarnessPoolCache(): void {
+  effectivePoolCache.clear();
+}
+
+export function useEffectiveHarnessPool(
+  harness: string,
+  sessionKey?: string | null,
+): {
+  effective: EffectiveHarnessPoolResponse | null;
+  supported: boolean;
+  loading: boolean;
+} {
+  const gw = useGateway();
+  const source = useHarnessManagerSource();
+  const { status } = useGatewayStatus();
+  const connected = status === "connected";
+  const trimmedSession = sessionKey?.trim() ?? "";
+  const trimmedHarness = harness.trim().toLowerCase();
+  const cacheKey = trimmedSession && trimmedHarness ? effectivePoolCacheKey(trimmedSession, trimmedHarness) : "";
+  const cached = cacheKey ? (effectivePoolCache.get(cacheKey) ?? null) : null;
+
+  const [state, setState] = useState<{
+    key: string;
+    effective: EffectiveHarnessPoolResponse | null;
+    supported: boolean;
+    loading: boolean;
+  }>(() => ({
+    key: cacheKey,
+    effective: cached,
+    supported: cached !== null,
+    loading: Boolean(cacheKey && connected && !cached),
+  }));
+  const seq = useRef(0);
+
+  const reload = useCallback(async () => {
+    if (!connected || !trimmedSession || !trimmedHarness) {
+      setState({ key: cacheKey, effective: null, supported: false, loading: false });
+      return;
+    }
+    const id = ++seq.current;
+    try {
+      const res = await source.getEffectivePool({ sessionKey: trimmedSession, harness: trimmedHarness });
+      if (id !== seq.current) return;
+      if (res.supported) {
+        setEffectivePoolCache(cacheKey, res.data);
+        setState({ key: cacheKey, effective: res.data, supported: true, loading: false });
+      } else {
+        setState({ key: cacheKey, effective: null, supported: false, loading: false });
+      }
+    } catch {
+      if (id !== seq.current) return;
+      const fallbackCached = effectivePoolCache.get(cacheKey) ?? null;
+      setState({
+        key: cacheKey,
+        effective: fallbackCached,
+        supported: fallbackCached !== null,
+        loading: false,
+      });
+    }
+  }, [cacheKey, connected, source, trimmedHarness, trimmedSession]);
+
+  useEffect(() => {
+    if (!cacheKey || !connected) {
+      setState({ key: cacheKey, effective: null, supported: false, loading: false });
+      return;
+    }
+    const nextCached = effectivePoolCache.get(cacheKey) ?? null;
+    setState({
+      key: cacheKey,
+      effective: nextCached,
+      supported: nextCached !== null,
+      loading: nextCached === null,
+    });
+    void reload();
+  }, [cacheKey, connected, reload]);
+
+  useEffect(() => {
+    if (!cacheKey || !connected) return;
+    return gw.on("cooldowns.changed", () => void reload());
+  }, [cacheKey, connected, gw, reload]);
+
+  if (state.key !== cacheKey) {
+    return {
+      effective: cached,
+      supported: cached !== null,
+      loading: Boolean(cacheKey && connected && !cached),
+    };
+  }
+  return { effective: state.effective, supported: state.supported, loading: state.loading };
 }

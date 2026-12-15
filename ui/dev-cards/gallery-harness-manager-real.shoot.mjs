@@ -30,6 +30,24 @@ const CASES = [
   { file: "machines-phone-light.png", query: "route=/admin/harnesses?tab=machines&mode=full&theme=light", width: 390, height: 844, phone: true },
   { file: "machines-phone-dark.png", query: "route=/admin/harnesses?tab=machines&mode=full&theme=dark", width: 390, height: 844, phone: true },
   { file: "claude-detail-desktop-light.png", query: "route=/admin/harnesses/claude&theme=light", width: 1280, height: 800, phone: false },
+  {
+    file: "pool-chip-before-desktop-light.png",
+    cropFile: "pool-chip-before-crop-light.png",
+    query: "view=pool-chip-before&theme=light",
+    width: 1280,
+    height: 800,
+    phone: false,
+    hoverPoolChip: true,
+  },
+  {
+    file: "pool-chip-after-desktop-light.png",
+    cropFile: "pool-chip-after-crop-light.png",
+    query: "view=pool-chip-after&theme=light",
+    width: 1280,
+    height: 800,
+    phone: false,
+    hoverPoolChip: true,
+  },
 ];
 
 const desktopBrowser = await chromium.launch({
@@ -77,6 +95,14 @@ for (const c of CASES) {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(300);
 
+  if (c.hoverPoolChip) {
+    const trigger = page.locator("[data-composer-pool-trigger]");
+    await trigger.waitFor({ state: "visible" });
+    await trigger.hover();
+    await page.waitForSelector('[role="tooltip"]', { state: "visible", timeout: 3000 });
+    await page.waitForTimeout(150);
+  }
+
   const check = await page.evaluate((isPhone) => {
     const visible = (el) => {
       const r = el.getBoundingClientRect();
@@ -119,6 +145,21 @@ for (const c of CASES) {
   if (check.overflow > 1) failures.push(`${c.file}: horizontal overflow ${check.overflow}px`);
 
   await page.screenshot({ path: path.join(out, c.file), fullPage: false });
+  if (c.cropFile) {
+    const clip = await page.evaluate(() => {
+      const composer = document.querySelector("[data-pool-chip-composer]")?.getBoundingClientRect();
+      const tooltip = document.querySelector("[data-radix-popper-content-wrapper]")?.getBoundingClientRect();
+      if (!composer) return null;
+      const x1 = Math.max(0, Math.floor(Math.min(composer.left, tooltip ? tooltip.left : composer.left) - 24));
+      const y1 = Math.max(0, Math.floor(Math.min(composer.top, tooltip ? tooltip.top : composer.top) - 24));
+      const x2 = Math.min(window.innerWidth, Math.ceil(Math.max(composer.right, tooltip ? tooltip.right : composer.right) + 24));
+      const y2 = Math.min(window.innerHeight, Math.ceil(Math.max(composer.bottom, tooltip ? tooltip.bottom : composer.bottom) + 24));
+      return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+    });
+    if (clip && clip.width > 0 && clip.height > 0) {
+      await page.screenshot({ path: path.join(out, c.cropFile), clip });
+    }
+  }
   await context.close();
 }
 
