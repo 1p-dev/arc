@@ -326,6 +326,50 @@ describe("the page's own word on an ask", () => {
     await expect(pageOpenCheck(async () => frame(false, { job: { id: "job_1" } }), "proj-a")({ kind: "job", ref: "job_1" })).resolves.toBe(false);
     await expect(pageOpenCheck(async () => frame(true, { job: { id: "job_2" } }), "proj-a")({ kind: "job", ref: "job_1" })).resolves.toBe(false);
   });
+
+  describe("cross-project opens when the host holds allProjects (T-1215 step 6a, trust boundary)", () => {
+    it("allows non-trashed chats, sessions and jobs in another project ONLY when allowAllProjects returns true", async () => {
+      let allow = true;
+      const uiRequest = vi.fn(async (method: string, params: Record<string, unknown>) => {
+        if (method === "session_index.get") return frame(true, { session: { sessionKey: params.sessionKey, projectId: "proj-b", trashed: false } });
+        if (method === "job.get") return frame(true, { job: { id: params.jobId } });
+        if (method === "project.links.list") return frame(true, { links: [] });
+        return frame(false, undefined);
+      });
+      const check = pageOpenCheck(uiRequest, "proj-a", { allowAllProjects: () => allow });
+      await expect(check({ kind: "chat", ref: "agent:main:b-chat" })).resolves.toBe(true);
+      await expect(check({ kind: "session", ref: "agent:main:b-chat" })).resolves.toBe(true);
+      await expect(check({ kind: "job", ref: "job_b" })).resolves.toBe(true);
+
+      // The moment allowAllProjects flips false (concrete project, pinned project app, or pretend project), all three are refused.
+      allow = false;
+      await expect(check({ kind: "chat", ref: "agent:main:b-chat" })).resolves.toBe(false);
+      await expect(check({ kind: "session", ref: "agent:main:b-chat" })).resolves.toBe(false);
+      await expect(check({ kind: "job", ref: "job_b" })).resolves.toBe(false);
+    });
+
+    it("still refuses trashed chats, chats without a project, mismatched keys, missing jobs and other-project workspaces even with allowAllProjects", async () => {
+      const uiRequest = vi.fn(async (method: string, params: Record<string, unknown>) => {
+        if (method === "session_index.get") {
+          if (params.sessionKey === "agent:main:trashed") return frame(true, { session: { sessionKey: "agent:main:trashed", projectId: "proj-b", trashed: true } });
+          if (params.sessionKey === "agent:main:noproj") return frame(true, { session: { sessionKey: "agent:main:noproj", trashed: false } });
+          return frame(true, { session: { sessionKey: "agent:main:other", projectId: "proj-b", trashed: false } });
+        }
+        if (method === "job.get") return frame(true, { job: null });
+        if (method === "workspace.get") return frame(true, { workspace: { id: "ws-b", isDefault: false } });
+        if (method === "project.get") return frame(true, { project: { id: "proj-a", defaultWorkspaceId: "ws-a" } });
+        if (method === "project.links.list") return frame(true, { links: [] });
+        if (method === "workspace.list") return frame(true, []);
+        return frame(false, undefined);
+      });
+      const check = pageOpenCheck(uiRequest, "proj-a", { allowAllProjects: () => true });
+      await expect(check({ kind: "chat", ref: "agent:main:trashed" })).resolves.toBe(false);
+      await expect(check({ kind: "chat", ref: "agent:main:noproj" })).resolves.toBe(false);
+      await expect(check({ kind: "chat", ref: "agent:main:mismatch" })).resolves.toBe(false);
+      await expect(check({ kind: "job", ref: "job_missing" })).resolves.toBe(false);
+      await expect(check({ kind: "workspace", ref: "workspace://ws-b/notes.md" })).resolves.toBe(false);
+    });
+  });
 });
 
 /** A person's hand on the page, one second apart for each ask: what the opener needs to take an ask at all. */

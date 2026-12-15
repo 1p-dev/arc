@@ -152,10 +152,10 @@ describe("the page under the status bar", () => {
     expect(phoneCss).toMatch(
       /\.phone-frame\.page-backdrop:not\(:has\(\[data-phone-page\] \.page-backdrop\)\)\s*\{\s*background-image:\s*none;\s*\}/,
     );
-    // Non-chat pages still wear the shared wash.
+    // Non-chat pages still wear the shared wash (Dashboard opens Live arc's full-bleed frame under D-1215).
     expect(read("src/components/PageShell.tsx")).toContain("page-backdrop");
     expect(read("src/pages/Search.tsx")).toContain("page-backdrop");
-    expect(read("src/pages/Dashboard.tsx")).toContain("page-backdrop");
+    expect(read("src/pages/Dashboard.tsx")).toContain("LiveArcPage");
   });
 
   it("starts side sheets below the strip", () => {

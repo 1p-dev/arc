@@ -15,6 +15,8 @@
   var JOURNAL_PAGES = 3;
   var JOURNAL_REACH_MS = 60 * 60000;
   var CHOICES_MAX = 10;
+  /** Page size for project-scoped and All-projects Chats reads (T-1215 step 6a). */
+  var CHATS_PAGE_LIMIT = 200;
 
   function answer(res) {
     if (!res || !res.ok) return { ok: false, message: (res && res.error && res.error.message) || "No answer." };
@@ -176,5 +178,67 @@
     };
   }
 
-  window.ArcLiveReads = Object.freeze({ answer: answer, arc: arc, arcMap: arcMap, trees: trees, loadChoices: loadChoices, drawChoices: drawChoices });
+  /**
+   * Chats in the current project (no-arc mode): `session_index.list` is pinned to the app's project by the runtime
+   * fence, so it works for every concrete project including pretend projects. Paged in 200-row slices via `offset`.
+   */
+  function projectChats(gw, opts) {
+    var limit = (opts && opts.limit) || CHATS_PAGE_LIMIT;
+    var offset = (opts && opts.offset) || 0;
+    return gw
+      .request("session_index.list", {
+        limit: limit,
+        offset: offset,
+        orderBy: "updatedAt",
+        order: "desc",
+        isArchived: false,
+      })
+      .then(function (res) {
+        var read = answer(res);
+        if (!read.ok) return { ok: false, message: read.message, sessions: [], hasMore: false, nextOffset: offset };
+        var sessions = Array.isArray(read.payload.sessions) ? read.payload.sessions : [];
+        return {
+          ok: true,
+          sessions: sessions,
+          hasMore: sessions.length >= limit,
+          nextOffset: offset + sessions.length,
+        };
+      });
+  }
+
+  /**
+   * Chats across every project (All-projects mode): `sessions.list` is instance-wide (refused to pretend projects by
+   * `pretend-fence.ts`), attaches each row's `projectId`/`projectName` in one batched lookup, and pages via `nextCursor`.
+   */
+  function allChats(gw, opts) {
+    var limit = (opts && opts.limit) || CHATS_PAGE_LIMIT;
+    var params = { limit: limit, includeDerivedTitles: true, includeLastMessage: true };
+    if (opts && opts.cursor) params.cursor = opts.cursor;
+    return gw.request("sessions.list", params).then(function (res) {
+      var read = answer(res);
+      if (!read.ok) return { ok: false, message: read.message, sessions: [], hasMore: false, nextCursor: null, total: null };
+      var sessions = Array.isArray(read.payload.sessions) ? read.payload.sessions : [];
+      var nextCursor = typeof read.payload.nextCursor === "string" && read.payload.nextCursor ? read.payload.nextCursor : null;
+      var total = typeof read.payload.total === "number" ? read.payload.total : null;
+      return {
+        ok: true,
+        sessions: sessions,
+        hasMore: nextCursor !== null,
+        nextCursor: nextCursor,
+        total: total,
+      };
+    });
+  }
+
+  window.ArcLiveReads = Object.freeze({
+    answer: answer,
+    arc: arc,
+    arcMap: arcMap,
+    trees: trees,
+    loadChoices: loadChoices,
+    drawChoices: drawChoices,
+    projectChats: projectChats,
+    allChats: allChats,
+    CHATS_PAGE_LIMIT: CHATS_PAGE_LIMIT,
+  });
 })();

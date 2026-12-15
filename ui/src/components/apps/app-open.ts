@@ -128,17 +128,33 @@ export function appOpenPath(ask: { kind: AppPlaceKind; ref: string }): string {
 /** Whether the page may open what an ask names: the page's own connection decides. */
 export type AppOpenCheck = (ask: AppOpenAsk) => Promise<boolean>;
 
+export type PageOpenCheckOptions = {
+  /**
+   * Host-side permission to open non-trashed chats, sessions and jobs across projects (T-1215 step 6a):
+   * true ONLY for Arc's own unpinned app while the host itself holds `allProjects: true`, and never for a pretend
+   * project or a project's own app. Never read from the frame.
+   */
+  allowAllProjects?: () => boolean;
+};
+
 /**
  * The checks on the page's own connection. A chat or session must be the catalogue's row for exactly that key, out of
  * the Trash and in `projectId`, the project the host holds now (a getter follows the project picker); an agent must be on
- * the agents list; a job must be there for `job.get` and linked to `projectId`. A row for any other key than the one asked is no answer.
+ * the agents list; a job must be there for `job.get` and linked to `projectId`. When `options.allowAllProjects?.()` is
+ * true (Arc's own unpinned app while the shell is on All projects, never pretend), non-trashed chats/sessions with a
+ * project and existing jobs may open across projects. A row for any other key than the one asked is no answer.
  * A link asks nothing: `readAppOpen` has already held it to `https:`, and it is in no project.
  */
-export function pageOpenCheck(uiRequest: UiRequest, project: string | (() => string)): AppOpenCheck {
+export function pageOpenCheck(
+  uiRequest: UiRequest,
+  project: string | (() => string),
+  options?: PageOpenCheckOptions,
+): AppOpenCheck {
   return async (ask) => {
     if (ask.kind === "link") return true;
     // The project the host holds when the ask is checked: after a switch it is the new one, not the one the app opened in.
     const projectId = typeof project === "function" ? project() : project;
+    const crossProject = options?.allowAllProjects?.() === true;
     if (ask.kind === "workspace") {
       // Viewer's own access AND app project fence: workspace.get must succeed for that exact id AND
       // the workspace must belong to this app's project (project defaultWorkspaceId, linked workspace, instance default,
@@ -176,7 +192,9 @@ export function pageOpenCheck(uiRequest: UiRequest, project: string | (() => str
       const row = res.ok ? (res.payload as { session?: unknown } | undefined)?.session : null;
       if (!row || typeof row !== "object") return false;
       const { sessionKey, trashed, projectId: rowProject } = row as { sessionKey?: unknown; trashed?: unknown; projectId?: unknown };
-      return sessionKey === ask.ref && trashed !== true && rowProject === projectId;
+      if (sessionKey !== ask.ref || trashed === true) return false;
+      if (rowProject === projectId) return true;
+      return crossProject && typeof rowProject === "string" && rowProject.length > 0;
     }
     if (ask.kind === "agent") {
       const res = await uiRequest("agents.list", {});
@@ -186,6 +204,7 @@ export function pageOpenCheck(uiRequest: UiRequest, project: string | (() => str
     const res = await uiRequest("job.get", { jobId: ask.ref });
     const job = res.ok ? (res.payload as { job?: unknown } | undefined)?.job : null;
     if (!job || (job as { id?: unknown }).id !== ask.ref) return false;
+    if (crossProject) return true;
     // A job's project is a link, not a field of the job: the project's own list of jobs must hold it.
     const linked = await uiRequest("project.links.list", { projectId, entityType: "job" });
     const links = linked.ok ? (linked.payload as { links?: unknown } | undefined)?.links : null;
