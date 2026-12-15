@@ -226,6 +226,7 @@ export function useSidebarSessions(
         allProjects,
         allProjectFolders,
         folder: null,
+        includePinned: true,
         ...filterRequest,
         limit: SIDEBAR_PAGE,
         ...(projectOrganisation
@@ -392,6 +393,7 @@ export function useSidebarSessions(
       allProjects,
       allProjectFolders,
       folder: null,
+      includePinned: true,
       ...filterRequest,
       limit: SIDEBAR_PAGE,
       cursor,
@@ -559,20 +561,20 @@ export function useSidebarSessions(
     maybeNewRead.request();
   }, [maybeNewRead]);
 
-  const applyFreshRow = useCallback((fresh: SidebarSession) => {
+  const applyFreshRow = useCallback((fresh: SidebarSession, insertIntoRecent = false) => {
     const drop = unreadOnly && !fresh.unread;
     const heldInFolder = Object.values(prefetchedFolderPagesRef.current)
       .flatMap((page) => page.sessions)
       .find((row) => row.key === fresh.key);
     const folderUnreadMoved = heldInFolder !== undefined && heldInFolder.unread !== fresh.unread;
-    setSessions((rows) => placeSidebarRow(rows, fresh, drop));
+    setSessions((rows) => placeSidebarRow(rows, fresh, drop, insertIntoRecent));
     setPinned((rows) => raisePinnedRow(rows, fresh));
     setPrefetchedFolderPages((pages) => placeSidebarFolderRow(pages, fresh).pages);
     const cached = SIDEBAR_SCOPE_CACHE.get(scopeKey);
     if (cached) {
       SIDEBAR_SCOPE_CACHE.set(scopeKey, {
         ...cached,
-        sessions: placeSidebarRow(cached.sessions, fresh, drop),
+        sessions: placeSidebarRow(cached.sessions, fresh, drop, insertIntoRecent),
         pinned: raisePinnedRow(cached.pinned, fresh),
         folderPages: placeSidebarFolderRow(cached.folderPages, fresh).pages,
       });
@@ -603,12 +605,26 @@ export function useSidebarSessions(
             scheduleStructural();
             return;
           }
-          applyFreshRow(rowToSidebarSession(row, { sortByOperator: filterParticipatedRef.current }));
+          const matchesKinds =
+            !filterKindsRef.current?.length
+            || (typeof row.chatKind === "string" && filterKindsRef.current.includes(row.chatKind));
+          const insertPinnedIntoRecent =
+            row.isPinned === true
+            && !sessionsRef.current.some((held) => held.key === row.sessionKey)
+            && (allProjects || row.projectId === projectId)
+            && (!filterAgentId || row.agentId === filterAgentId)
+            && rowVisible(row.sessionKey, row.agentId, row.chatKind)
+            && matchesKinds
+            && (!filterParticipatedRef.current || Boolean(row.lastOperatorAt));
+          applyFreshRow(
+            rowToSidebarSession(row, { sortByOperator: filterParticipatedRef.current }),
+            insertPinnedIntoRecent,
+          );
         },
         () => scheduleStructural(),
       );
     }
-  }, [applyFreshRow, gw, scheduleStructural, scopeKey]);
+  }, [allProjects, applyFreshRow, filterAgentId, gw, projectId, rowVisible, scheduleStructural, scopeKey]);
   latestFlushRef.current = flushRowPatches;
 
   const queueRowPatch = useCallback((sessionKey: string) => {

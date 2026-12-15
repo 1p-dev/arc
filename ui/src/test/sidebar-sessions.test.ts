@@ -18,6 +18,7 @@ import { GatewayContext } from "@/gateway/store";
 import {
   SIDEBAR_SCOPE_CACHE,
   partitionOrganisedSidebarSessions,
+  recentDropCandidateKeys,
   markSidebarRowsReadInScope,
   rowToSidebarSession,
   sessionRowActions,
@@ -974,5 +975,270 @@ describe("a message updates its own row, not the whole list (whole-scan audit ro
     await settle();
     expect(listCalls()).toBe(before + 1);
   }, 10_000);
+});
+
+describe("hidden pinned chats in Recent (T-1215)", () => {
+  it("Show mode: drops only the 6 visible pins and keeps hidden pins (even with a live folder) in Recent by activity", () => {
+    const pins = Array.from({ length: 8 }, (_, index) =>
+      rowToSidebarSession({
+        ...row(`agent:main:aa:pin-${index + 1}`, "project-a"),
+        isPinned: true,
+        lastTextAt: `2026-12-15T10:${String(10 + index).padStart(2, "0")}:00.000Z`,
+        updatedAt: `2026-12-15T10:${String(10 + index).padStart(2, "0")}:00.000Z`,
+      }),
+    );
+    const recent = rowToSidebarSession({
+      ...row("agent:main:aa:recent", "project-a"),
+      lastTextAt: "2026-12-15T10:16:30.000Z",
+      updatedAt: "2026-12-15T10:16:30.000Z",
+    });
+    const foldered = rowToSidebarSession({
+      ...row("agent:main:aa:foldered", "project-a"),
+      lastTextAt: "2026-12-15T10:15:30.000Z",
+      updatedAt: "2026-12-15T10:15:30.000Z",
+    });
+
+    const allPinnedKeys = new Set(pins.map((p) => p.key));
+    const visiblePinKeys = new Set(pins.slice(0, 6).map((p) => p.key));
+    // Server returns qualifying rows newest-first, including pinned rows and a pinned row filed in a live folder.
+    const serverRows = [pins[7], recent, pins[6], foldered, ...pins.slice(0, 6)];
+    const folderOf = (sessionKey: string) =>
+      sessionKey === pins[7].key || sessionKey === foldered.key ? "folder-work" : null;
+
+    const result = partitionOrganisedSidebarSessions(
+      serverRows,
+      allPinnedKeys,
+      folderOf,
+      true,
+      visiblePinKeys,
+    );
+
+    // Pins 1..6 are visible in Pinned so they never repeat in Recent or folders.
+    // Pin 8 (hidden, even though filed in a live folder) and pin 7 (hidden) land in Recent in server activity order.
+    expect(result.recent.map((s) => s.key)).toEqual([
+      pins[7].key,
+      recent.key,
+      pins[6].key,
+    ]);
+    expect(result.rowsByFolder.get("folder-work")?.map((s) => s.key)).toEqual([foldered.key]);
+  });
+
+  it("All mode: drops every pin from Recent so nothing repeats", () => {
+    const pin1 = rowToSidebarSession({ ...row("agent:main:aa:pin-1"), isPinned: true });
+    const pin7 = rowToSidebarSession({ ...row("agent:main:aa:pin-7"), isPinned: true });
+    const recent = rowToSidebarSession(row("agent:main:aa:recent"));
+    const allPinnedKeys = new Set([pin1.key, pin7.key]);
+
+    const result = partitionOrganisedSidebarSessions(
+      [pin7, recent, pin1],
+      allPinnedKeys,
+      () => null,
+      true,
+      allPinnedKeys,
+    );
+
+    expect(result.recent.map((s) => s.key)).toEqual([recent.key]);
+  });
+
+  it("Hidden mode: every qualifying pin lands in Recent by activity and bypasses folders", () => {
+    const pin1 = rowToSidebarSession({ ...row("agent:main:aa:pin-1"), isPinned: true });
+    const pin2 = rowToSidebarSession({ ...row("agent:main:aa:pin-2"), isPinned: true });
+    const recent = rowToSidebarSession(row("agent:main:aa:recent"));
+    const allPinnedKeys = new Set([pin1.key, pin2.key]);
+
+    const result = partitionOrganisedSidebarSessions(
+      [pin2, recent, pin1],
+      allPinnedKeys,
+      (key) => (key === pin1.key ? "folder-work" : null),
+      true,
+      new Set(),
+    );
+
+    expect(result.recent.map((s) => s.key)).toEqual([pin2.key, recent.key, pin1.key]);
+    expect(result.rowsByFolder.size).toBe(0);
+  });
+
+  it("My chats mode: maps hidden pins using lastOperatorAt and keeps only server-qualified rows", () => {
+    const accounts = rowToSidebarSession(
+      {
+        ...row("agent:main:aa:accounts"),
+        isPinned: true,
+        lastTextAt: "2026-12-15T08:00:00.000Z",
+        updatedAt: "2026-12-15T08:00:00.000Z",
+        lastOperatorAt: "2026-12-15T10:46:32.000Z",
+      },
+      { sortByOperator: true },
+    );
+    const weekly = rowToSidebarSession(
+      {
+        ...row("agent:main:aa:weekly"),
+        lastTextAt: "2026-12-15T10:30:00.000Z",
+        updatedAt: "2026-12-15T10:30:00.000Z",
+        lastOperatorAt: "2026-12-15T10:30:00.000Z",
+      },
+      { sortByOperator: true },
+    );
+    const visiblePin = rowToSidebarSession(
+      {
+        ...row("agent:main:aa:pin-1"),
+        isPinned: true,
+        lastOperatorAt: "2026-12-15T10:50:00.000Z",
+      },
+      { sortByOperator: true },
+    );
+
+    expect(accounts.updatedAt).toBe(Date.parse("2026-12-15T10:46:32.000Z"));
+    const result = partitionOrganisedSidebarSessions(
+      [visiblePin, accounts, weekly],
+      new Set([visiblePin.key, accounts.key, "agent:main:aa:pin-unwritten"]),
+      () => null,
+      true,
+      new Set([visiblePin.key]),
+    );
+    expect(result.recent.map((s) => s.key)).toEqual([accounts.key, weekly.key]);
+  });
+
+  it("drag-and-drop guard: rejects hidden pins in Recent while keeping visible pins and foldered unpinned chats droppable", () => {
+    const visiblePinKeys = new Set(["agent:main:aa:pin-1"]);
+    const effectivePinnedKeys = new Set(["agent:main:aa:pin-1", "agent:main:aa:pin-7"]);
+    const folderedKeys = new Set(["agent:main:aa:foldered", "agent:main:aa:pin-7"]);
+    const opts = {
+      visiblePinKeys,
+      effectivePinnedKeys,
+      isFoldered: (key: string) => folderedKeys.has(key),
+    };
+
+    // A hidden pin already in Recent cannot be dropped onto Recent / itself (even with a stale folder).
+    expect(recentDropCandidateKeys(["agent:main:aa:pin-7"], opts)).toEqual([]);
+    // A visible pin dragged out of Pinned is accepted (to unpin).
+    expect(recentDropCandidateKeys(["agent:main:aa:pin-1"], opts)).toEqual(["agent:main:aa:pin-1"]);
+    // An unpinned foldered chat is accepted (to unfile).
+    expect(recentDropCandidateKeys(["agent:main:aa:foldered"], opts)).toEqual(["agent:main:aa:foldered"]);
+    // An ordinary unpinned Recent chat is not accepted onto itself.
+    expect(recentDropCandidateKeys(["agent:main:aa:recent"], opts)).toEqual([]);
+    // Mixed drag keeps only valid targets.
+    expect(
+      recentDropCandidateKeys(
+        ["agent:main:aa:pin-7", "agent:main:aa:pin-1", "agent:main:aa:foldered", "agent:main:aa:recent"],
+        opts,
+      ),
+    ).toEqual(["agent:main:aa:pin-1", "agent:main:aa:foldered"]);
+  });
+
+  it("requests includePinned: true and keeps cursor loadMore working even when dropping 6 visible pins leaves a short page", async () => {
+    const page1Pins = Array.from({ length: 6 }, (_, i) => ({
+      ...row(`agent:main:aa:pin-${i + 1}`, "project-a"),
+      isPinned: true,
+      lastOperatorAt: `2026-12-15T10:${String(50 - i).padStart(2, "0")}:00.000Z`,
+    }));
+    const page2Rows = [
+      {
+        ...row("agent:main:aa:pin-7", "project-a"),
+        isPinned: true,
+        lastOperatorAt: "2026-12-15T10:40:00.000Z",
+      },
+      {
+        ...row("agent:main:aa:recent-1", "project-a"),
+        lastOperatorAt: "2026-12-15T10:35:00.000Z",
+      },
+    ];
+    const cursor1 = { sortAt: "2026-12-15T10:45:00.000Z", sessionKey: "agent:main:aa:pin-6" };
+
+    request.mockImplementation((method: string, params: Record<string, unknown>) => {
+      if (method === "sidebar.chats.list") {
+        if (!params.cursor) {
+          return Promise.resolve({
+            ok: true,
+            payload: { sessions: page1Pins, nextCursor: cursor1, folderStats: [], folderPages: [] },
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          payload: { sessions: page2Rows, nextCursor: null },
+        });
+      }
+      return Promise.resolve({ ok: true, payload: { sessions: page1Pins } });
+    });
+
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.sessions).toHaveLength(6));
+
+    expect(request).toHaveBeenCalledWith(
+      "sidebar.chats.list",
+      expect.objectContaining({ includePinned: true, folder: null }),
+    );
+    // Dropping all 6 visible pins leaves 0 Recent rows on page 1, yet hasMore stays true from the cursor.
+    const visiblePinKeys = new Set(page1Pins.map((p) => p.sessionKey));
+    const afterPage1 = partitionOrganisedSidebarSessions(
+      result.current.sessions,
+      visiblePinKeys,
+      () => null,
+      true,
+      visiblePinKeys,
+    );
+    expect(afterPage1.recent).toEqual([]);
+    expect(result.current.hasMore).toBe(true);
+
+    // Loading more sends cursor + includePinned: true and brings in page 2 cleanly.
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.sessions).toHaveLength(8));
+    expect(request).toHaveBeenCalledWith(
+      "sidebar.chats.list",
+      expect.objectContaining({ includePinned: true, cursor: cursor1 }),
+    );
+    expect(result.current.hasMore).toBe(false);
+
+    const afterPage2 = partitionOrganisedSidebarSessions(
+      result.current.sessions,
+      new Set([...visiblePinKeys, "agent:main:aa:pin-7"]),
+      () => null,
+      true,
+      visiblePinKeys,
+    );
+    expect(afterPage2.recent.map((s) => s.key)).toEqual(["agent:main:aa:pin-7", "agent:main:aa:recent-1"]);
+  });
+
+  it("inserts an older pinned chat into Recent in place when an operator_message patch lands", async () => {
+    const existingRecent = {
+      ...row("agent:main:aa:recent", "project-a"),
+      lastOperatorAt: "2026-12-15T10:00:00.000Z",
+    };
+    const hiddenPin = {
+      ...row("agent:main:aa:accounts", "project-a"),
+      isPinned: true,
+      lastTextAt: "2026-12-15T10:46:00.000Z",
+      updatedAt: "2026-12-15T10:46:00.000Z",
+      lastOperatorAt: "2026-12-15T10:46:00.000Z",
+    };
+
+    request.mockImplementation((method: string, params: Record<string, unknown>) => {
+      if (method === "sidebar.chats.list") {
+        return Promise.resolve({
+          ok: true,
+          payload: { sessions: [existingRecent], nextCursor: null, folderStats: [], folderPages: [] },
+        });
+      }
+      if (method === "session_index.get" && params.sessionKey === hiddenPin.sessionKey) {
+        return Promise.resolve({ ok: true, payload: { session: hiddenPin } });
+      }
+      return Promise.resolve({ ok: true, payload: { sessions: [hiddenPin] } });
+    });
+
+    const { result } = renderHook(() => useScope(projectScope), { wrapper });
+    await waitFor(() => expect(result.current.sessions.map((s) => s.key)).toEqual([existingRecent.sessionKey]));
+
+    act(() => {
+      orchestration.handler?.({
+        type: "session_index.updated",
+        entityId: hiddenPin.sessionKey,
+        payload: { action: "operator_message", agentId: "main", operatorMessage: true },
+      });
+    });
+
+    await waitFor(() =>
+      expect(result.current.sessions.map((s) => s.key)).toEqual([hiddenPin.sessionKey, existingRecent.sessionKey]),
+    );
+    expect(result.current.sessions[0].updatedAt).toBe(Date.parse("2026-12-15T10:46:00.000Z"));
+  });
 });
 
