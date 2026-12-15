@@ -172,8 +172,8 @@ describe("check-landing", () => {
   }, 240_000);
 
   // T-1211 (11 Dec 2026): stripping every platform-tests `ci-*` basename dropped
-  // unit/ci-pr-check-workflow.test.ts and unit/ci-release-tag-on-main.test.ts on
-  // workflow changes even though CI_TESTS only manages the three whole-repo CI suites.
+  // unit/ci-release-tag-on-main.test.ts on workflow changes even though CI_TESTS
+  // only manages the three whole-repo CI suites.
   it("selects every workflow-reading test (runtime and platform) for a workflow-only change", async () => {
     const out = await plan(".github/workflows/pr-check-public.yml");
     for (const test of [
