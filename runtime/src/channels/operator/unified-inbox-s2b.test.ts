@@ -103,6 +103,7 @@ function makeConfirmCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxB
     uiId: CARD_APPROVAL_ID,
     sessionKey: ALPHA_CHILD,
     state: "open",
+    round: 1,
     revision: 1,
     finalActions: ["approve", "hold"],
     spec: {
@@ -122,6 +123,7 @@ function makeInfoCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxBody
     uiId: CARD_INFO_ID,
     sessionKey: ALPHA_CHILD,
     state: "open",
+    round: 1,
     revision: 1,
     finalActions: [],
     spec: {
@@ -298,28 +300,21 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
       "Hold release": { uiId: CARD_APPROVAL_ID, action: "hold" },
     });
 
-    // Rejects unknown card, cross-session card, and non-open card on write
+    // Rejects unknown card and cross-session card on write
     expect(
       await callQuestions({
         action: "ask",
         question: "Bad card?",
         body: { uiIds: ["ui_eeeeeeeeeeeeeeeeeeee"] },
       }),
-    ).toMatchObject({ ok: false, error: "body_card_not_found" });
+    ).toMatchObject({ ok: false, error: "unknown_body_card" });
     expect(
       await callQuestions({
         action: "ask",
         question: "Other chat card?",
         body: { uiIds: [CARD_OTHER_CHAT_ID] },
       }),
-    ).toMatchObject({ ok: false, error: "body_card_not_owned" });
-    expect(
-      await callQuestions({
-        action: "ask",
-        question: "Closed card?",
-        body: { uiIds: [CARD_CLOSED_ID] },
-      }),
-    ).toMatchObject({ ok: false, error: "body_card_not_open" });
+    ).toMatchObject({ ok: false, error: "body_card_wrong_session" });
 
     // Create a newer entry so we can prove ui_update does NOT bump updatedAt / sort order
     vi.advanceTimersByTime(10_000);
@@ -381,6 +376,17 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
     expect(deliveredTurns.at(-1)?.input.text).toContain("approve");
     // Button press NEVER created a session
     expect(resolveSessionCalls).toHaveLength(0);
+
+    // An already-answered card in body.uiIds displays without lifting its finalActions into options
+    const withClosedCard = await callQuestions({
+      action: "ask",
+      question: "Review settled receipt card?",
+      body: { uiIds: [CARD_CLOSED_ID] },
+    });
+    expect(withClosedCard.ok).toBe(true);
+    const closedCardRow = getOperatorRequest(String(withClosedCard.requestId))!;
+    expect(closedCardRow.optionFromCard).toBeUndefined();
+    expect(closedCardRow.options).toBeUndefined();
   });
 
   it("reads legacy step-1 {kind} body rows cleanly on hydration and inboxThread while refusing new {kind} writes", async () => {
