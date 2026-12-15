@@ -25,8 +25,6 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
-import { isPoolFenceSeen, isRoutingStoreAvailable } from "../routing/pool-fence-seen.js";
-import { DEFAULT_ACCOUNT_POOL_ID, isHardPoolFenceId, readAccountPool } from "../routing/pools-store.js";
 import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
@@ -174,7 +172,7 @@ export type ProviderAccessUse = {
   allowed?: boolean;
   /** Optional model id on `provider` so per-model owner billing overrides are resolved accurately. */
   modelId?: string;
-  /** Optional active Account Pool id fencing which accounts of `provider` may serve this call. */
+  /** Optional active Account Pool id forwarded to account selection and key lookup when the caller scopes by pool. */
   poolId?: string;
   /**
    * The turn the key is for (`agents/turn-use-scope.ts`): an account its switches keep from the turn is passed over.
@@ -306,65 +304,18 @@ export function providerEndpoint(
  * candidate and the part answered `unavailable`. The connection is the
  * credential store and the providers row, and nothing else.
  */
-/**
- * The provider's accounts reachable in the active Account Pool, matching the
- * pool-fence semantics of `order.ts` and `model-auth.ts`:
- * - Operator probes outside any turn (`OUTSIDE_ANY_TURN`) with no `poolId` and
- *   no `kind` inspect all accounts so unplaced/named-pool accounts can be tested.
- * - Any named pool (and Default once its row exists) fences strictly to its
- *   `accountOrder`, failing closed on missing/unreadable named pools or when
- *   `pool.disabledKinds[kind]` is set.
- * - Pre-pool installs (no Default Pool row in `routing.db`) keep all accounts.
- */
-function poolAccountsForProvider(
-  store: AuthProfileStore,
-  provider: string,
-  params: Pick<ProviderAccessUse, "poolId" | "kind" | "turnContext">,
-): { accounts: string[]; disabledKind?: true } {
-  const allAccounts = listProfilesForProvider(store, provider);
-  const explicitPoolId = params.poolId?.trim();
-  if (!explicitPoolId && params.turnContext === OUTSIDE_ANY_TURN && !params.kind) {
-    return { accounts: allAccounts };
-  }
-  const requestedPoolId = explicitPoolId?.toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
-  const isNonDefault = isHardPoolFenceId(requestedPoolId);
-  let pool: ReturnType<typeof readAccountPool>;
-  try {
-    pool = readAccountPool(requestedPoolId);
-  } catch {
-    if (isNonDefault || isPoolFenceSeen()) {
-      return { accounts: [] };
-    }
-    return { accounts: allAccounts };
-  }
-  if (!pool) {
-    if (isNonDefault || (!isRoutingStoreAvailable() && isPoolFenceSeen())) {
-      return { accounts: [] };
-    }
-    return { accounts: allAccounts };
-  }
-  if (params.kind && pool.disabledKinds?.[params.kind] === true) {
-    return { accounts: [], disabledKind: true };
-  }
-  const inPool = new Set(pool.accountOrder);
-  return { accounts: allAccounts.filter((profileId) => inPool.has(profileId)) };
-}
-
 function accountFromStore(
   store: AuthProfileStore,
   provider: string,
-  params: {
-    accounts: readonly string[];
-    exclude?: ReadonlySet<string>;
-    preferredProfile?: string;
-    now: number;
-    turn: TurnUseContext;
-  } & Omit<ProviderAccessUse, "turnContext">,
+  params: { exclude?: ReadonlySet<string>; preferredProfile?: string; now: number; turn: TurnUseContext } & Omit<
+    ProviderAccessUse,
+    "turnContext"
+  >,
 ): ProviderAccount {
   // An account its switches refuse this turn is never chosen, named on purpose or not, for any kind: off in Arc
   // (T-1206), or off for unattended work or other people's use when the turn is one (T-1207).
   const refusals = new Map<string, AccountUseRefusal>();
-  for (const profileId of params.accounts) {
+  for (const profileId of listProfilesForProvider(store, provider)) {
     const refusal = accountUseRefusal(store, profileId, params.turn);
     if (refusal) {
       refusals.set(profileId, refusal);
@@ -396,9 +347,7 @@ function accountFromStore(
     });
   // The kind's place, judged among the accounts this call can be handed (API keys): one kept out of the kind is
   // passed over while another may serve it, and a sign-in that serves the kind never hides a key the call can use.
-  const keptOut = params.kind
-    ? keptOutOfKind(store, params.accounts, params.kind, params.exclude, params.modelId)
-    : undefined;
+  const keptOut = params.kind ? keptOutOfKind(store, provider, params.kind, params.exclude, params.modelId) : undefined;
   // An account a call names on purpose is its own: it stays a candidate whatever its place.
   if (keptOut && params.onPurpose && params.preferredProfile) {
     keptOut.delete(params.preferredProfile);
@@ -459,13 +408,13 @@ function accountFromStore(
 /** The provider's accounts, outside `exclude`, whose place for `kind` keeps them out of automatic use (canon rule). */
 function keptOutOfKind(
   store: AuthProfileStore,
-  accounts: readonly string[],
+  provider: string,
   kind: RoutableKind,
   exclude: ReadonlySet<string> | undefined,
   modelId?: string,
 ): Set<string> {
   return new Set(
-    accounts.filter(
+    listProfilesForProvider(store, provider).filter(
       (profileId) =>
         !exclude?.has(profileId) &&
         !resolveAccountRoutability({ kind, place: readAccountPlace(store, profileId, kind, modelId) }).routable,
@@ -537,11 +486,7 @@ function accessStatusForTurn(
     log.warn(`evt=provider_access_store_unreadable provider=${provider} error=${formatErrorMessage(err)}`);
     return refuse("unavailable");
   }
-  const scoped = poolAccountsForProvider(store, provider, params);
-  if (scoped.disabledKind) {
-    return refuse("unavailable");
-  }
-  const accounts = scoped.accounts;
+  const accounts = listProfilesForProvider(store, provider);
   if (accounts.length === 0) {
     return refuse("not-connected");
   }
@@ -586,7 +531,6 @@ function accessStatusForTurn(
     }
   }
   const account = accountFromStore(store, provider, {
-    accounts,
     exclude: excluded,
     preferredProfile: params.preferredProfile?.trim() || undefined,
     now: deps.now(),
