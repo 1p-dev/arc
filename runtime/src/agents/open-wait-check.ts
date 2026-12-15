@@ -1,6 +1,7 @@
 import type { JournalWait } from "../journal/fields.js";
 import type { OpenWait, OpenWaitMark } from "../journal/open-waits.js";
 import { quoteSessionName } from "./session-branch-halt.js";
+import type { DeliverSessionInputParams } from "./session-input/types.js";
 import type { PendingReason } from "./session-pending-work.js";
 
 /**
@@ -90,6 +91,42 @@ export function decideOpenWaitCheck(input: {
           .slice(0, OPEN_WAIT_LIMIT)
       : [];
   return { tell, escalate };
+}
+
+/** Metadata carried by a runtime `open-wait` notice (run-end or 4h stale-wait), or null for any other input. */
+export type OpenWaitNoticeMeta = {
+  entryIds: number[];
+  staleWait: boolean;
+  to: "self" | "manager" | "lead" | "operator" | null;
+};
+
+/** Extracts journal entry IDs and routing metadata from a queued `open-wait` system input, or null if absent. */
+export function openWaitNoticeMeta(input: DeliverSessionInputParams["input"]): OpenWaitNoticeMeta | null {
+  if (input.kind !== "system" || input.type !== "open-wait") {
+    return null;
+  }
+  const rawIds = input.data?.entryIds;
+  if (!Array.isArray(rawIds) || rawIds.length === 0) {
+    return null;
+  }
+  const entryIds: number[] = [];
+  const seen = new Set<number>();
+  for (const id of rawIds) {
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
+      return null;
+    }
+    if (!seen.has(id)) {
+      seen.add(id);
+      entryIds.push(id);
+    }
+  }
+  const rawTo = input.data?.to;
+  const to = rawTo === "self" || rawTo === "manager" || rawTo === "lead" || rawTo === "operator" ? rawTo : null;
+  return {
+    entryIds,
+    staleWait: input.data?.staleWait === true,
+    to,
+  };
 }
 
 /** Pure. A wait that needs no other store read: one naming nothing, a time, or a report. Null for the rest. */

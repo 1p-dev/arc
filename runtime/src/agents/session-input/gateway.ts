@@ -26,6 +26,14 @@ import {
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { holdLoopForMethods, recordLoopHolderAround } from "../../infra/loop-holders.js";
+import { getJournalDb, runJournalDbWrite } from "../../journal/database.js";
+import {
+  clearOpenWaitEscalatedMarks,
+  clearOpenWaitToldMarks,
+  clearStaleWaitFlags,
+  filterStillLatestOpenWaitEntryIds,
+} from "../../journal/open-waits.js";
+import { inWriteTransaction } from "../../journal/write-entry.js";
 import { lockGrantClaimId } from "../../locks/notice.js";
 import { isLockClaimHeld } from "../../locks/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -47,6 +55,7 @@ import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
 import { onHaltFenceLifted } from "../halt-fence.js";
+import { openWaitNoticeMeta, type OpenWaitNoticeMeta } from "../open-wait-check.js";
 import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
@@ -626,6 +635,10 @@ export function createGatewaySessionInputDeliveryService(params: {
   failAttachmentPreparation?: typeof failWorkspaceAttachmentPreparation;
   /** Test seam for checking whether a queued `lock` `granted` notice's claim is still held. */
   isLockClaimHeld?: (claimId: string, nowMs: number) => boolean;
+  /** Test seam for checking which queued `open-wait` notice entry IDs are still their task's latest open wait. */
+  filterStillOpenWaits?: (entryIds: readonly number[]) => readonly number[];
+  /** Test seam for clearing journal marks after a queued `open-wait` notice is dropped before delivery. */
+  clearDroppedOpenWaitMarks?: (meta: OpenWaitNoticeMeta, stillOpenIds: readonly number[]) => void;
 }) {
   const now = params.now ?? Date.now;
   const processStartedAt = params.processStartedAt ?? PROCESS_STARTED_AT;
@@ -674,10 +687,41 @@ export function createGatewaySessionInputDeliveryService(params: {
     preHalt: createGatewayPreHaltGuard(),
     shouldDropBeforeDelivery: (item) => {
       const claimId = lockGrantClaimId(item.payload.input);
-      if (!claimId) {
+      if (claimId) {
+        return (params.isLockClaimHeld ?? isLockClaimHeld)(claimId, now()) ? null : "stale-lock-grant";
+      }
+      const openWait = openWaitNoticeMeta(item.payload.input);
+      if (!openWait) {
         return null;
       }
-      return (params.isLockClaimHeld ?? isLockClaimHeld)(claimId, now()) ? null : "stale-lock-grant";
+      const stillOpen = (
+        params.filterStillOpenWaits ?? ((entryIds) => filterStillLatestOpenWaitEntryIds(getJournalDb(), entryIds))
+      )(openWait.entryIds);
+      const stillSet = new Set(stillOpen);
+      if (openWait.entryIds.every((id) => stillSet.has(id))) {
+        return null;
+      }
+      const clearMarks =
+        params.clearDroppedOpenWaitMarks ??
+        ((meta: OpenWaitNoticeMeta, remaining: readonly number[]) => {
+          void runJournalDbWrite(() =>
+            inWriteTransaction(getJournalDb(), (db) => {
+              if (meta.staleWait) {
+                if (remaining.length > 0) {
+                  clearStaleWaitFlags(db, remaining);
+                }
+                return;
+              }
+              if (meta.to === "self") {
+                clearOpenWaitToldMarks(db, meta.entryIds);
+              } else if (meta.to === "manager") {
+                clearOpenWaitEscalatedMarks(db, meta.entryIds);
+              }
+            }),
+          ).catch(() => undefined);
+        });
+      clearMarks(openWait, stillOpen);
+      return "superseded-open-wait";
     },
     hasPersisted: async (item) => {
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
