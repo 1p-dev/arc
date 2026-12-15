@@ -131,6 +131,7 @@ describe("an Arc app's connection at the method gate", () => {
       "operator.finaliseAction",
       "operator.markNoticesRead",
       "operator.releaseAction",
+      "operator.replyToRequest",
       "operator.respondToRequest",
       "operator.undoDismiss",
     ]);

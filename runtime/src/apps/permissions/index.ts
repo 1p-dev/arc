@@ -65,6 +65,11 @@
  *   for live browser presence or web alert fan-out.
  * - `backup/reauth.ts`: `isAppClient`, so an Arc app's connection is refused by `verifySignedInAdminBrowser`
  *   when revealing a minted backup code (`backup.export.revealCode` is browser-operator only).
+ * - `gateway/workspace-sign-url.ts`: `appConnectionOf`, so `workspace.files.signUrl` and `operator.replyToRequest` /
+ *   `operator.inboxThread` enforce project workspace scoping and resolve the app credential's `mintedByDeviceId`
+ *   for HMAC signing (failing closed on a revoked or ended device).
+ * - `ui-cards/rpc.ts`: `appConnectionOf`, so `ui.cards.get` resolves `readerDeviceId` from the minting device when
+ *   an Arc app reads an inbox body card containing signed workspace media.
  *
  * The operator-only judgements, each the existing central answer for its kind of consent, ask `appIsTheOperator`
  * first: yes for an app that acts as the owner, which then passes as the operator's own page does, and no for any
@@ -107,7 +112,7 @@ export { appHearsEvent } from "./event-fence.js";
 export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
 export {
   APP_ANSWER_METHODS,
-  APP_INBOX_READ_METHODS,
+  APP_OPERATOR_PROJECT_METHODS,
   APP_SESSION_METHODS,
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,

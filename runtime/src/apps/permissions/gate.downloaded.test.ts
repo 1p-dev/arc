@@ -14,7 +14,7 @@ vi.mock("../../gateway/app-project-lookup.js", () => ({
 }));
 
 const { getAppCredentialStore } = await import("../app-credential.js");
-const { APP_INBOX_READ_METHODS, APP_METHOD_REFUSED_CODE, APP_REFUSED_METHODS, APP_REFUSED_PARAMS } =
+const { APP_METHOD_REFUSED_CODE, APP_OPERATOR_PROJECT_METHODS, APP_REFUSED_METHODS, APP_REFUSED_PARAMS } =
   await import("./index.js");
 const { DEFAULT_PROJECT_ID } = await import("../../projects/types.js");
 const { createGatewayBroadcaster } = await import("../../gateway/server-broadcast.js");
@@ -72,7 +72,7 @@ describe("a downloaded app's connection at the gate", () => {
     const client = appClient();
     for (const method of [
       ...APP_REFUSED_METHODS,
-      ...APP_INBOX_READ_METHODS,
+      ...APP_OPERATOR_PROJECT_METHODS,
       "operator.inboxListAll",
       "operator.undoDismiss",
       "operator.markNoticesRead",

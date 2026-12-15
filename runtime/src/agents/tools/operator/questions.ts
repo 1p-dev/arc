@@ -22,9 +22,9 @@ import {
 import { MAX_RECOMMENDATION_LENGTH, type OperatorOptionInput } from "../../../channels/operator/choices.js";
 import {
   extractInboxBodyWorkspaceHrefs,
-  INBOX_ENTRY_BODY_KINDS,
   INBOX_ENTRY_PRIORITIES,
   MAX_INBOX_ENTRY_BODY_BYTES,
+  MAX_INBOX_ENTRY_BODY_CARDS,
   MAX_INBOX_ENTRY_TAGLINE_LENGTH,
   validateInboxBody,
   type InboxEntryBody,
@@ -95,7 +95,19 @@ const QuestionsInput = {
         "What the operator needs to answer, in one to three short lines: what it is about, and what happens if nobody answers. Your recommendation goes in recommendation, not here. A link goes on its own line; no internal ids. It shows under the question on their Now page. The communication skill has an example.",
     },
     body: {
-      description: `Optional structured body: one block or a list of blocks (max ${MAX_INBOX_ENTRY_BODY_BYTES} bytes JSON). Kinds: ${INBOX_ENTRY_BODY_KINDS.join(", ")}. cards takes { kind: "cards", recipe, data }; url takes { kind: "url", href }; html and mockup take { kind: "html"|"mockup", workspacePath } (never inline HTML).`,
+      type: "object",
+      properties: {
+        markdown: {
+          type: "string",
+          description: "Opening message markdown (text, images, workspace links, embeds).",
+        },
+        uiIds: {
+          type: "array",
+          items: { type: "string" },
+          description: `Optional ui_show card ids (max ${MAX_INBOX_ENTRY_BODY_CARDS}) belonging to this chat. Final choice actions on body cards are lifted into entry options.`,
+        },
+      },
+      description: `Optional chat-message body: { markdown?, uiIds? } (max ${MAX_INBOX_ENTRY_BODY_BYTES} bytes JSON).`,
     },
     options: {
       type: "array",
@@ -125,7 +137,7 @@ const QuestionsInput = {
     replyTo: {
       type: "string",
       description:
-        "Optional session key where outcomes (answered, dismissed, closed, expired, withdrawn) are delivered. Defaults to this chat.",
+        "Optional session key of this same agent in this chat's tree where outcomes and operator replies are delivered. Defaults to this chat.",
     },
     people: {
       type: "array",
@@ -213,14 +225,17 @@ const MESSAGES: Record<string, string> = {
   invalid_tagline: "tagline must be a single-line string.",
   tagline_too_long: `tagline must be at most ${MAX_INBOX_ENTRY_TAGLINE_LENGTH} characters.`,
   invalid_priority: `priority must be one of: ${INBOX_ENTRY_PRIORITIES.join(", ")}.`,
-  invalid_reply_to: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+  invalid_reply_to:
+    "replyTo must be a session of this same agent in this chat's tree (this chat, its lead chain, or one of its own child sessions).",
   invalid_people: "people must be an array of non-empty contact id strings.",
   too_many_people: "people contains too many contact ids.",
-  invalid_body: `body must be a valid ${INBOX_ENTRY_BODY_KINDS.join("/")} block or non-empty list of blocks.`,
+  invalid_body: "body must be a chat message ({ markdown?, uiIds? }).",
   body_too_large: `body exceeds the ${MAX_INBOX_ENTRY_BODY_BYTES} byte (64 KB) JSON limit.`,
-  invalid_body_url: "url body blocks require an http:// or https:// href.",
-  inline_html_not_allowed: "html and mockup body blocks must reference a workspacePath, never inline HTML.",
-  invalid_workspace_path: "workspacePath must name a workspace and relative file path without traversal.",
+  invalid_body_card: "body.uiIds entries must be valid ui_show card ids.",
+  body_card_not_found: "referenced body card was not found.",
+  body_card_not_owned: "referenced body card does not belong to this chat or replyTo.",
+  body_card_not_open: "referenced body card is not open.",
+  inline_html_not_allowed: "body must be a chat message ({ markdown?, uiIds? }), never inline HTML.",
   invalid_option_effect: "option effect must be a one-line string.",
   option_effect_too_long: "option effect is too long.",
 };

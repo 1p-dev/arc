@@ -1,5 +1,7 @@
 import { appAnswerer } from "../../apps/permissions/index.js";
 import { isPretendProject } from "../../arc-live/pretend.js";
+import { computeOperatorConversationState } from "../../channels/operator/conversation-state.js";
+import type { InboxConversationState, InboxEntryOption } from "../../channels/operator/inbox-conversation-contract.js";
 import {
   classifyInboxItem,
   isInboxListPresetId,
@@ -16,6 +18,7 @@ import {
   dismissOperatorRequest,
   explainOperatorRequest,
   finaliseOperatorRequestAction,
+  getOperatorInboxThread,
   getOperatorRequest,
   listOperatorRequests,
   markOperatorNoticesRead,
@@ -24,8 +27,10 @@ import {
   notifyOperator,
   operatorRequestExplainable,
   releaseOperatorRequestAction,
+  replyToOperatorRequest,
   respondToOperatorRequest,
   undoDismissOperatorRequest,
+  validateReplyAttachments,
   type OperatorAnswerSender,
   type OperatorRequest,
   type OperatorRequestAction,
@@ -50,7 +55,7 @@ import {
   validateUrgentReason,
 } from "../../notifications/index.js";
 import { projectIdForOperatorRequest } from "../../projects/notification-projects.js";
-import { DEFAULT_PROJECT_ID, getProject } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID, getProject, getProjectLink } from "../../projects/store.js";
 import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 /**
  * `operator.*` -- the operator inbox's whole API surface: the bell, the reply
@@ -89,6 +94,7 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
+import { assertReplyAttachmentsAllowedForClient, resolveScopedProjectIdForClient } from "../workspace-sign-url.js";
 import { isOperatorDismissCaller, operatorAnswerOrigin, operatorDismissOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
@@ -285,18 +291,56 @@ function withProjectId<
   };
 }
 
+function buildOptionDetails(request: OperatorRequest): InboxEntryOption[] | undefined {
+  if (!request.options || request.options.length === 0) {
+    return undefined;
+  }
+  if (!request.optionEffects && !request.optionFromCard) {
+    return undefined;
+  }
+  return request.options.map((label) => ({
+    label,
+    ...(request.optionEffects?.[label] ? { effect: request.optionEffects[label] } : {}),
+    ...(request.optionFromCard?.[label] ? { fromCard: request.optionFromCard[label] } : {}),
+  }));
+}
+
+function workspaceBelongsToProject(workspaceId: string, projectId: string): boolean {
+  try {
+    const project = getProject(projectId);
+    if (!project) {
+      return false;
+    }
+    if (project.defaultWorkspaceId === workspaceId) {
+      return true;
+    }
+    return getProjectLink(projectId, "workspace", workspaceId) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * A request as the inbox reads it: its canonical `inboxKind`, its project, and
+ * A request as the inbox reads it: its canonical `inboxKind`, its project,
  * `explainable: true` when "Explain more" can reach a chat (`operatorRequestExplainable`),
- * worked out here on every read and never stored.
+ * `conversationState` when an operator reply turn has been sent, and structured
+ * `optionDetails` when options carry effects or lifted card origins.
  */
-function forTheInbox(
-  request: OperatorRequest,
-): OperatorRequest & { inboxKind: InboxItemKind; projectId?: string; explainable?: true } {
+function forTheInbox(request: OperatorRequest): OperatorRequest & {
+  inboxKind: InboxItemKind;
+  projectId?: string;
+  explainable?: true;
+  conversationState?: InboxConversationState;
+  optionDetails?: InboxEntryOption[];
+} {
+  const conversationState = computeOperatorConversationState(request);
+  const optionDetails = buildOptionDetails(request);
   return {
     ...withProjectId(request),
     inboxKind: classifyInboxItem(request),
     ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}),
+    ...(conversationState ? { conversationState } : {}),
+    ...(optionDetails ? { optionDetails } : {}),
   };
 }
 
@@ -548,6 +592,81 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
+  // In-entry conversational reply: queues a follow-up turn (never a steer) to
+  // the entry's same-agent reply target without settling the entry. Operator
+  // and this installation's owner-minted Arc apps only (`isOperatorDismissCaller`).
+  "operator.replyToRequest": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may reply to an inbox entry.",
+      });
+    }
+    const params = readParams(raw);
+    const requestId = typeof params?.requestId === "string" ? params.requestId.trim() : "";
+    if (!requestId) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    const message = typeof params?.message === "string" ? params.message : "";
+    const attachmentsCheck = validateReplyAttachments(params?.attachments);
+    if (!attachmentsCheck.ok) {
+      return respond(false, { error: attachmentsCheck.error, message: attachmentsCheck.message });
+    }
+    const attachments = attachmentsCheck.attachments;
+    if (!message.trim() && (!attachments || attachments.length === 0)) {
+      return respond(false, { error: "missing_param", message: "message or attachments is required" });
+    }
+    const attachmentScope = assertReplyAttachmentsAllowedForClient(client, attachments, workspaceBelongsToProject);
+    if (!attachmentScope.ok) {
+      return respond(false, {
+        error: attachmentScope.error,
+        message: attachmentScope.message,
+      });
+    }
+    const sanitizedVia =
+      typeof params?.via === "string" && params.via.trim()
+        ? params.via.trim().slice(0, MAX_DISMISS_VIA_CHARS)
+        : "in-app";
+    const sanitizedFrom = sanitizeDismissFrom(params?.from);
+    const idempotencyKey =
+      typeof params?.idempotencyKey === "string" && params.idempotencyKey.trim()
+        ? params.idempotencyKey.trim().slice(0, 128)
+        : undefined;
+    const origin = operatorDismissOrigin(client);
+    try {
+      const result = await replyToOperatorRequest({
+        requestId,
+        message,
+        ...(attachments ? { attachments } : {}),
+        ...resolveAnswerer(client, { via: sanitizedVia, from: sanitizedFrom }),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(origin.dismissedAsOperator ? { repliedAsOperator: true as const } : {}),
+      });
+      respond(
+        result.ok,
+        result.ok && result.request
+          ? {
+              ok: true,
+              requestId: result.requestId,
+              runId: result.runId,
+              userMessageId: result.userMessageId,
+              sessionKey: result.sessionKey,
+              replyTurnAt: result.replyTurnAt,
+              request: forTheInbox(result.request),
+            }
+          : {
+              ...result,
+              ...(result.request ? { request: forTheInbox(result.request) } : {}),
+            },
+      );
+    } catch (e: unknown) {
+      respond(false, {
+        error: "reply_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  },
+
   "operator.cancelRequest": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     // An app's cancel is the operator's from that app, its reason the gateway's own, never what the app sent.
@@ -704,6 +823,64 @@ export const operatorHandlers: GatewayRequestHandlers = {
   // Downloaded apps and pretend-project apps are refused by the existing fences.
   "operator.inboxListAll": async ({ params: raw, respond, client }) => {
     await handleInboxList({ raw, respond, client, scope: "all" });
+  },
+
+  // Project-scoped thread read for an inbox entry: returns only this entry's
+  // opening body, pointed operator replies, and each pointed run's filtered
+  // assistant output (text, cards, images, files; no tool steps). Read-only:
+  // never creates a session.
+  "operator.inboxThread": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an owner-minted Arc app may read an inbox thread.",
+      });
+    }
+    const params = readParams(raw);
+    const id =
+      typeof params?.id === "string" && params.id.trim()
+        ? params.id.trim()
+        : typeof params?.requestId === "string" && params.requestId.trim()
+          ? params.requestId.trim()
+          : "";
+    if (!id) {
+      return respond(false, { error: "missing_param", message: "id is required" });
+    }
+    const scoped = resolveScopedProjectIdForClient(
+      client,
+      typeof params?.projectId === "string" ? params.projectId : undefined,
+    );
+    const projectId = scoped.projectId;
+    if (scoped.isApp && !projectId) {
+      return respond(false, { error: "missing_param", message: "projectId is required" });
+    }
+    try {
+      const result = await getOperatorInboxThread(id);
+      if (!result.ok) {
+        return respond(false, { error: result.error });
+      }
+      if (projectId) {
+        const decorated = withProjectId(result.request);
+        const taggedProjectId = result.request.tags
+          ?.find((tag) => tag.startsWith("project:"))
+          ?.slice("project:".length);
+        const entryProjectId =
+          decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
+            ? decorated.projectId
+            : (taggedProjectId ?? decorated.projectId ?? DEFAULT_PROJECT_ID);
+        const callerIsPretend = safeIsPretendProject(projectId);
+        const entryIsPretend = result.request.pretend === true;
+        if (entryProjectId !== projectId || callerIsPretend !== entryIsPretend) {
+          return respond(false, { error: "not_found" });
+        }
+      }
+      respond(true, result.thread);
+    } catch (e: unknown) {
+      respond(false, {
+        error: "inbox_thread_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
   },
 
   // The operator read notices in the bell (#880) or opened a revised inbox

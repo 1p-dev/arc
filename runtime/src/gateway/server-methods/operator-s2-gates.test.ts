@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppConnectionMark } from "../../apps/app-credential.js";
 import {
   APP_ANSWER_METHODS,
-  APP_INBOX_READ_METHODS,
+  APP_OPERATOR_PROJECT_METHODS,
   appMethodRefusal,
   appProjectScope,
   type AppProjectLookup,
@@ -486,7 +486,7 @@ describe("operator.inboxList & operator.inboxListAll scoping, pretend isolation,
     // `method-fence.downloaded.test.ts`, and `gate.downloaded.test.ts` because
     // `permissions.guard.test.ts` forbids mocking `apps/permissions/installation.js`
     // from outside `apps/permissions/`).
-    expect(APP_INBOX_READ_METHODS.has("operator.inboxList")).toBe(true);
+    expect(APP_OPERATOR_PROJECT_METHODS.has("operator.inboxList")).toBe(true);
     expect(projectScopeOf("operator.inboxListAll")?.scope).toBe("instance");
     expect(APP_ANSWER_METHODS.has("operator.undoDismiss")).toBe(true);
     expect(APP_ANSWER_METHODS.has("operator.markNoticesRead")).toBe(true);

@@ -41,7 +41,13 @@ import {
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import {
+  observeOperatorReplyAssistantOutput,
+  observeOperatorReplyRunProgress,
+} from "../channels/operator/conversation-state.js";
+import { noteOperatorBodyCardUpdated } from "../channels/operator/registry.js";
+import {
   installOperatorChatBridge,
+  isSameAgentSessionKey,
   OPERATOR_REQUEST_ENTRY_TYPE,
   operatorRequestTurnInput,
 } from "../channels/operator/request-entries.js";
@@ -187,6 +193,7 @@ import { isSessionAncestor } from "../sessions/session-subtree.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { registerTeamProjectEntityPresenceCheck } from "../teams/project-links.js";
 import { configureCardChannelHost } from "../ui-cards/channels/channels.js";
+import { onUiCardsChanged } from "../ui-cards/events.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
 import { registerVaultApprovalEmitters, VAULT_APPROVAL_ENTRY_TYPE } from "../vault/approval-entries.js";
 import { reconcileConfigVaultGrants } from "../vault/config-grants.js";
@@ -222,6 +229,7 @@ import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
+import { createInboxReplyBridge } from "./inbox-reply-bridge.js";
 import { registerJournalWaitWakeHandler } from "./journal-wait-wake.js";
 import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
@@ -1709,8 +1717,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : onAgentEvent(
         createAgentEventHandler({
-          onChatReplyFinal: (reply) => replyAlertService?.replyFinished(reply),
-          onRunProgress: (event) => push?.runs.progress(event),
+          onChatReplyFinal: (reply) => {
+            replyAlertService?.replyFinished(reply);
+            observeOperatorReplyAssistantOutput(reply);
+          },
+          onRunProgress: (event) => {
+            push?.runs.progress(event);
+            observeOperatorReplyRunProgress(event);
+          },
           broadcast,
           broadcastToConnIds,
           nodeSendToSession,
@@ -2140,6 +2154,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
       });
 
+  // A body card updated via ui_update marks referencing inbox entries as updated without bumping updatedAt.
+  const inboxBodyCardsUnsub = minimalTestGateway
+    ? null
+    : onUiCardsChanged((change) => {
+        if (change.revision > 1 && change.state === "open") {
+          noteOperatorBodyCardUpdated(change.uiId);
+        }
+      });
+
   // A chat's tabs changed: its revision, to the chat's own subscribers (see the module).
   const panelsUnsub = minimalTestGateway
     ? null
@@ -2507,6 +2530,29 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // channel conversation the question was copied into learns where it came
   // from. The registry is reached from the plugin graph, so it holds these
   // writers rather than importing the session stack.
+  const inboxReplyBridge = createInboxReplyBridge({
+    deliverSessionInput: (params) => {
+      if (!sessionInputService) {
+        throw new Error("session input service unavailable");
+      }
+      // Never grant owner run authority to inbox replies (P1-1/P1-2): deliver
+      // through the plain queue path like step 1's operator-request turns, so
+      // replies never mint a sticky owner stamp and user-attachment replies work.
+      return sessionInputService.deliver(params);
+    },
+    readRunDispatchId: (deliveryId) => sessionInputService?.readRunDispatchIdForGateway(deliveryId),
+    loadGatewayModelCatalog,
+    emitSessionsChanged: (sessionKey) => {
+      const connIds = sessionEventSubscribers.getAll();
+      if (connIds.size > 0) {
+        broadcastToConnIds("sessions.changed", { sessionKey, phase: "created", ts: Date.now() }, connIds, {
+          dropIfSlow: true,
+        });
+      }
+    },
+    warn: (message) => log.warn(message),
+  });
+
   installOperatorChatBridge({
     appendPassive: (params) =>
       appendSystemEntryInSessionLane({
@@ -2526,13 +2572,20 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         steerMode: params.steerMode,
         input: operatorRequestTurnInput(params.input),
       }),
+    deliverReplyTurn: inboxReplyBridge.deliverReplyTurn,
+    resolveReplySession: inboxReplyBridge.resolveReplySession,
+    inspectReplyTarget: inboxReplyBridge.inspectReplyTarget,
+    readThreadTurn: inboxReplyBridge.readThreadTurn,
+    getBodyCard: inboxReplyBridge.getBodyCard,
+    recordCardResponse: inboxReplyBridge.recordCardResponse,
     chatTitle: (sessionKey) => {
       const { entry } = loadSessionEntry(sessionKey);
       return entry?.title?.trim() || entry?.displayName?.trim() || undefined;
     },
     canReplyToSession: (askingSessionKey, replyToSessionKey) =>
-      isSessionAncestor({ ancestorKey: replyToSessionKey, sessionKey: askingSessionKey }) ||
-      isSessionAncestor({ ancestorKey: askingSessionKey, sessionKey: replyToSessionKey }),
+      isSameAgentSessionKey(askingSessionKey, replyToSessionKey) &&
+      (isSessionAncestor({ ancestorKey: replyToSessionKey, sessionKey: askingSessionKey }) ||
+        isSessionAncestor({ ancestorKey: askingSessionKey, sessionKey: replyToSessionKey })),
     // What the channel plugin declares: markdown where its outbound sends
     // markdown, the reply mark where a native reply reaches the message.
     channelFormatting: (channel) => {
@@ -3362,6 +3415,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       arcUnsub?.();
       voiceConfigUnsub?.();
       uiCardsUnsub?.();
+      inboxBodyCardsUnsub?.();
       panelsUnsub?.();
       composerQueueUnsub?.();
       projectsChangeUnsub();

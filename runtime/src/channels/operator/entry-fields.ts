@@ -11,30 +11,88 @@
  * share it without cycles.
  */
 
+import type {
+  InboxConversationState,
+  InboxEntryChatBody,
+  InboxOptionFromCard,
+  InboxThreadPointer,
+} from "./inbox-conversation-contract.js";
+
+export type { InboxConversationState, InboxEntryChatBody, InboxOptionFromCard, InboxThreadPointer };
+
 export const INBOX_ENTRY_PRIORITIES = ["high", "normal", "low"] as const;
 export type InboxEntryPriority = (typeof INBOX_ENTRY_PRIORITIES)[number];
 
+/** Legacy step 1 body union kinds (kept readable for old rows; refused on new writes). */
 export const INBOX_ENTRY_BODY_KINDS = ["cards", "html", "url", "mockup"] as const;
 export type InboxEntryBodyKind = (typeof INBOX_ENTRY_BODY_KINDS)[number];
 
 /** Maximum serialized UTF-8 JSON size for `operator_requests.body` (64 KB). */
 export const MAX_INBOX_ENTRY_BODY_BYTES = 64 * 1024;
-export const MAX_INBOX_ENTRY_BODY_BLOCKS = 20;
+/** Maximum number of `ui_show` cards attached to one entry body. */
+export const MAX_INBOX_ENTRY_BODY_CARDS = 10;
 export const MAX_INBOX_ENTRY_TAGLINE_LENGTH = 280;
 export const MAX_INBOX_ENTRY_PEOPLE = 50;
 export const MAX_INBOX_ENTRY_PERSON_ID_LENGTH = 128;
 export const MAX_INBOX_ENTRY_REPLY_TO_LENGTH = 256;
 export const MAX_INBOX_OPTION_EFFECT_LENGTH = 200;
-export const MAX_INBOX_BODY_TITLE_LENGTH = 200;
-export const MAX_INBOX_BODY_RECIPE_LENGTH = 128;
-export const MAX_INBOX_BODY_WORKSPACE_PATH_LENGTH = 512;
 export const MAX_INBOX_OUTCOME_LENGTH = 4_000;
 /** Maximum number of prior revisions kept on an entry (newest first; older ones dropped). */
 export const MAX_INBOX_ENTRY_REVISIONS = 5;
+/** Maximum number of thread reply pointers kept on one entry (oldest dropped past cap). */
+export const MAX_INBOX_THREAD_POINTERS = 50;
 /** Default undo window for `operator.dismissRequest` (10 seconds). */
 export const DEFAULT_DISMISS_UNDO_WINDOW_MS = 10_000;
 /** Maximum undo window accepted by `operator.dismissRequest` (30 seconds). */
 export const MAX_DISMISS_UNDO_WINDOW_MS = 30_000;
+/** Time after an operator reply turn with no assistant output before state becomes `no_reply_yet` (10 minutes). */
+export const INBOX_NO_REPLY_YET_MS = 10 * 60_000;
+
+/** Canonical `ui_show` card id format (`ui-cards/ids.ts`). */
+const UI_CARD_ID_RE = /^ui_[a-z2-7]{20}$/;
+
+/**
+ * Legacy step 1 body block shapes, retained only so rows written before step 2b
+ * continue to hydrate and render cleanly without breaking list or thread reads.
+ */
+export type InboxEntryLegacyCardsBodyBlock = {
+  kind: "cards";
+  recipe: string;
+  data: Record<string, unknown>;
+  title?: string;
+};
+
+export type InboxEntryLegacyHtmlBodyBlock = {
+  kind: "html";
+  workspacePath: string;
+  title?: string;
+};
+
+export type InboxEntryLegacyUrlBodyBlock = {
+  kind: "url";
+  href: string;
+  title?: string;
+};
+
+export type InboxEntryLegacyMockupBodyBlock = {
+  kind: "mockup";
+  workspacePath: string;
+  title?: string;
+};
+
+export type InboxEntryBodyBlock =
+  | InboxEntryLegacyCardsBodyBlock
+  | InboxEntryLegacyHtmlBodyBlock
+  | InboxEntryLegacyUrlBodyBlock
+  | InboxEntryLegacyMockupBodyBlock;
+
+export type InboxEntryLegacyBody = InboxEntryBodyBlock | InboxEntryBodyBlock[];
+
+/**
+ * Entry body as stored/read: new rows use `InboxEntryChatBody` (`{ markdown?, uiIds? }`);
+ * legacy pre-2b rows may still hold `InboxEntryLegacyBody` and remain readable.
+ */
+export type InboxEntryBody = InboxEntryChatBody | InboxEntryLegacyBody;
 
 /**
  * Snapshot of an entry before an in-place `update` or `replace`.
@@ -48,11 +106,84 @@ export type InboxEntryRevision = {
   context?: string;
   options?: string[];
   optionEffects?: Record<string, string>;
+  optionFromCard?: Record<string, InboxOptionFromCard>;
   recommendation?: string;
   body?: InboxEntryBody;
+  /** Card revisions shown at this entry revision, keyed by `uiId`. */
+  cardRevisions?: Record<string, number>;
   priority?: InboxEntryPriority;
   deadline?: string;
 };
+
+export function isInboxChatBody(body: unknown): body is InboxEntryChatBody {
+  if (!isPlainObject(body) || "kind" in body) {
+    return false;
+  }
+  const hasMarkdown = typeof body.markdown === "string" && body.markdown.trim().length > 0;
+  const hasUiIds = Array.isArray(body.uiIds) && body.uiIds.some((id) => typeof id === "string" && id.trim().length > 0);
+  return hasMarkdown || hasUiIds;
+}
+
+/** Return the `ui_show` card ids referenced by an entry body, or empty when none. */
+export function extractInboxBodyUiIds(body: InboxEntryBody | undefined): string[] {
+  if (!body || !isInboxChatBody(body) || !Array.isArray(body.uiIds)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of body.uiIds) {
+    if (typeof raw !== "string") {
+      continue;
+    }
+    const id = raw.trim();
+    if (UI_CARD_ID_RE.test(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+/**
+ * Normalise any stored body (current chat-message shape or legacy `{kind}` row)
+ * to `InboxEntryChatBody | null` for `operator.inboxThread`.
+ */
+export function normalizeInboxBodyForWire(body: InboxEntryBody | undefined): InboxEntryChatBody | null {
+  if (!body) {
+    return null;
+  }
+  if (isInboxChatBody(body)) {
+    const markdown = typeof body.markdown === "string" && body.markdown.trim() ? body.markdown : undefined;
+    const uiIds = extractInboxBodyUiIds(body);
+    if (!markdown && uiIds.length === 0) {
+      return null;
+    }
+    return {
+      ...(markdown ? { markdown } : {}),
+      ...(uiIds.length > 0 ? { uiIds } : {}),
+    };
+  }
+  // Legacy pre-2b `{kind}` union fallback: project into readable markdown so old rows still display.
+  const blocks = Array.isArray(body) ? body : [body];
+  const lines: string[] = [];
+  for (const block of blocks) {
+    if (!isPlainObject(block) || typeof block.kind !== "string") {
+      continue;
+    }
+    const title = typeof block.title === "string" && block.title.trim() ? block.title.trim() : undefined;
+    if (block.kind === "url" && typeof block.href === "string" && block.href.trim()) {
+      lines.push(title ? `[${title}](${block.href.trim()})` : block.href.trim());
+    } else if ((block.kind === "html" || block.kind === "mockup") && typeof block.workspacePath === "string") {
+      const rawPath = block.workspacePath.trim();
+      const href = rawPath.startsWith("workspace://") ? rawPath : `workspace://${rawPath}`;
+      lines.push(title ? `[${title}](${href})` : href);
+    } else if (block.kind === "cards" && typeof block.recipe === "string") {
+      lines.push(title ? `${title} (${block.recipe})` : `Card: ${block.recipe}`);
+    }
+  }
+  const markdown = lines.join("\n\n").trim();
+  return markdown ? { markdown } : null;
+}
 
 /** Parse stored `operator_requests.revisions` JSON safely, returning undefined when absent/empty. */
 export function parseInboxEntryRevisions(raw: string | null | undefined): InboxEntryRevision[] | undefined {
@@ -102,11 +233,26 @@ export function parseInboxEntryRevisions(raw: string | null | undefined): InboxE
           entry.optionEffects = effects;
         }
       }
+      const fromCard = parseInboxOptionFromCardObject(item.optionFromCard);
+      if (fromCard) {
+        entry.optionFromCard = fromCard;
+      }
       if (typeof item.recommendation === "string" && item.recommendation) {
         entry.recommendation = item.recommendation;
       }
       if (item.body !== undefined && item.body !== null) {
         entry.body = item.body as InboxEntryBody;
+      }
+      if (isPlainObject(item.cardRevisions)) {
+        const revs: Record<string, number> = {};
+        for (const [uiId, rev] of Object.entries(item.cardRevisions)) {
+          if (UI_CARD_ID_RE.test(uiId) && typeof rev === "number" && Number.isInteger(rev) && rev >= 1) {
+            revs[uiId] = rev;
+          }
+        }
+        if (Object.keys(revs).length > 0) {
+          entry.cardRevisions = revs;
+        }
       }
       if (typeof item.priority === "string" && PRIORITY_SET.has(item.priority)) {
         entry.priority = item.priority as InboxEntryPriority;
@@ -125,38 +271,39 @@ export function parseInboxEntryRevisions(raw: string | null | undefined): InboxE
   }
 }
 
-export type InboxEntryCardsBodyBlock = {
-  kind: "cards";
-  recipe: string;
-  data: Record<string, unknown>;
-  title?: string;
-};
-
-export type InboxEntryHtmlBodyBlock = {
-  kind: "html";
-  workspacePath: string;
-  title?: string;
-};
-
-export type InboxEntryUrlBodyBlock = {
-  kind: "url";
-  href: string;
-  title?: string;
-};
-
-export type InboxEntryMockupBodyBlock = {
-  kind: "mockup";
-  workspacePath: string;
-  title?: string;
-};
-
-export type InboxEntryBodyBlock =
-  | InboxEntryCardsBodyBlock
-  | InboxEntryHtmlBodyBlock
-  | InboxEntryUrlBodyBlock
-  | InboxEntryMockupBodyBlock;
-
-export type InboxEntryBody = InboxEntryBodyBlock | InboxEntryBodyBlock[];
+/** Parse stored `operator_requests.thread` JSON safely, returning undefined when absent/empty. */
+export function parseInboxThreadPointers(raw: string | null | undefined): InboxThreadPointer[] | undefined {
+  if (typeof raw !== "string" || !raw) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return undefined;
+    }
+    const out: InboxThreadPointer[] = [];
+    for (const item of parsed) {
+      if (!isPlainObject(item)) {
+        continue;
+      }
+      const sessionKey = typeof item.sessionKey === "string" ? item.sessionKey.trim() : "";
+      const sessionId = typeof item.sessionId === "string" ? item.sessionId.trim() : "";
+      const runId = typeof item.runId === "string" ? item.runId.trim() : "";
+      const userMessageId = typeof item.userMessageId === "string" ? item.userMessageId.trim() : "";
+      const at = typeof item.at === "string" ? item.at.trim() : "";
+      if (!sessionKey || !runId || !userMessageId || !at) {
+        continue;
+      }
+      out.push({ sessionKey, sessionId, runId, userMessageId, at });
+    }
+    if (out.length === 0) {
+      return undefined;
+    }
+    return out.slice(-MAX_INBOX_THREAD_POINTERS);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Optional unified inbox fields stored alongside the existing `operator_requests`
@@ -166,7 +313,7 @@ export type InboxEntryBody = InboxEntryBodyBlock | InboxEntryBodyBlock[];
 export type InboxEntryFields = {
   /** One-liner shown in the inbox list and used as notification text; falls back to `question`. */
   tagline?: string;
-  /** Structured body: cards recipe, workspace-backed html/mockup, url, or a list of them (<= 64 KB JSON). */
+  /** Opening chat message: markdown plus `ui_show` card ids (`{ markdown?, uiIds? }`). Legacy `{kind}` rows stay readable. */
   body?: InboxEntryBody;
   /** Short fixed priority list (`high`, `normal`, `low`), distinct from notification urgency. */
   priority?: InboxEntryPriority;
@@ -176,6 +323,8 @@ export type InboxEntryFields = {
   people?: string[];
   /** Optional one-line effect ("what it will do") keyed by normalized option label. */
   optionEffects?: Record<string, string>;
+  /** Lifted body-card choice origins keyed by normalized option label. */
+  optionFromCard?: Record<string, InboxOptionFromCard>;
 };
 
 export type InboxEntryFieldKey = keyof InboxEntryFields;
@@ -199,6 +348,7 @@ export const INBOX_ENTRY_FIELD_SPECS: readonly InboxEntryColumnSpec[] = [
   { key: "replyTo", column: "replyTo", sqlType: "TEXT", json: false },
   { key: "people", column: "people", sqlType: "TEXT", json: true },
   { key: "optionEffects", column: "optionEffects", sqlType: "TEXT", json: true },
+  { key: "optionFromCard", column: "optionFromCard", sqlType: "TEXT", json: true },
 ] as const;
 
 export type InboxEntryColumnsRow = {
@@ -208,11 +358,13 @@ export type InboxEntryColumnsRow = {
   replyTo?: string | null;
   people?: string | null;
   optionEffects?: string | null;
+  optionFromCard?: string | null;
 };
 
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string; message: string };
 
 const PRIORITY_SET: ReadonlySet<string> = new Set(INBOX_ENTRY_PRIORITIES);
+const ALLOWED_CHAT_BODY_KEYS: ReadonlySet<string> = new Set(["markdown", "uiIds"]);
 const FORBIDDEN_INLINE_HTML_KEYS: ReadonlySet<string> = new Set([
   "html",
   "content",
@@ -221,7 +373,6 @@ const FORBIDDEN_INLINE_HTML_KEYS: ReadonlySet<string> = new Set([
   "inlineHtml",
   "rawHtml",
 ]);
-const ALLOWED_URL_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -338,222 +489,99 @@ export function validateInboxPeople(raw: unknown): ValidationResult<string[] | u
   return { ok: true, value: out.length > 0 ? out : undefined };
 }
 
-function validateOptionalTitle(raw: unknown): ValidationResult<string | undefined> {
+/**
+ * Validate `body` as a chat message: `{ markdown?: string, uiIds?: string[] }`.
+ * Replaces step 1's `{ kind: cards | html | url | mockup }` union on writes while
+ * keeping legacy rows readable on hydration.
+ */
+export function validateInboxBody(raw: unknown): ValidationResult<InboxEntryChatBody | undefined> {
   if (raw === undefined) {
     return { ok: true, value: undefined };
   }
-  if (typeof raw !== "string") {
-    return { ok: false, error: "invalid_body", message: "body block title must be a string." };
-  }
-  const trimmed = collapseSingleLine(raw);
-  if (!trimmed) {
-    return { ok: true, value: undefined };
-  }
-  if (trimmed.length > MAX_INBOX_BODY_TITLE_LENGTH) {
-    return {
-      ok: false,
-      error: "invalid_body",
-      message: `body block title must be at most ${MAX_INBOX_BODY_TITLE_LENGTH} characters.`,
-    };
-  }
-  return { ok: true, value: trimmed };
-}
-
-function validateBodyWorkspacePath(raw: unknown): ValidationResult<string> {
-  if (typeof raw !== "string") {
-    return {
-      ok: false,
-      error: "invalid_workspace_path",
-      message: "html and mockup body blocks require a workspacePath string (inline HTML is not allowed).",
-    };
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return {
-      ok: false,
-      error: "invalid_workspace_path",
-      message: "workspacePath must be a non-empty workspace file path.",
-    };
-  }
-  // Reject inline HTML or data/javascript URIs smuggled into workspacePath.
-  if (/[<>\r\n]/.test(trimmed) || trimmed.includes("\0") || /^(?:data|javascript|vbscript):/i.test(trimmed)) {
-    return {
-      ok: false,
-      error: "inline_html_not_allowed",
-      message: "html and mockup body blocks must reference a workspacePath, never inline HTML.",
-    };
-  }
-  if (trimmed.length > MAX_INBOX_BODY_WORKSPACE_PATH_LENGTH) {
-    return {
-      ok: false,
-      error: "invalid_workspace_path",
-      message: `workspacePath must be at most ${MAX_INBOX_BODY_WORKSPACE_PATH_LENGTH} characters.`,
-    };
-  }
-  const withoutScheme = trimmed.startsWith("workspace://") ? trimmed.slice("workspace://".length) : trimmed;
-  if (
-    !withoutScheme ||
-    withoutScheme.startsWith("/") ||
-    withoutScheme.includes("\\") ||
-    /^[a-zA-Z]:/.test(withoutScheme)
-  ) {
-    return {
-      ok: false,
-      error: "invalid_workspace_path",
-      message:
-        "workspacePath must be a relative workspace path (<workspaceId>/<path> or workspace://<workspaceId>/<path>).",
-    };
-  }
-  const queryAt = withoutScheme.indexOf("?");
-  const pathPart = queryAt === -1 ? withoutScheme : withoutScheme.slice(0, queryAt);
-  const segments = pathPart.split("/");
-  if (segments.length < 2 || segments.some((seg) => !seg || seg === "." || seg === "..")) {
-    return {
-      ok: false,
-      error: "invalid_workspace_path",
-      message: "workspacePath must name a workspace and file path without empty or traversal segments.",
-    };
-  }
-  return { ok: true, value: trimmed };
-}
-
-function validateBodyBlock(raw: unknown): ValidationResult<InboxEntryBodyBlock> {
   if (!isPlainObject(raw)) {
-    return { ok: false, error: "invalid_body", message: "body must be a block object or a non-empty list of blocks." };
-  }
-  const kind = raw.kind;
-  if (typeof kind !== "string") {
     return {
       ok: false,
       error: "invalid_body",
-      message: `each body block requires kind (${INBOX_ENTRY_BODY_KINDS.join(", ")}).`,
+      message: "body must be an object with markdown and/or uiIds.",
     };
   }
-  const titleCheck = validateOptionalTitle(raw.title);
-  if (!titleCheck.ok) {
-    return titleCheck;
-  }
-  const title = titleCheck.value;
-
-  switch (kind) {
-    case "cards": {
-      const recipe = typeof raw.recipe === "string" ? raw.recipe.trim() : "";
-      if (!recipe || recipe.length > MAX_INBOX_BODY_RECIPE_LENGTH) {
-        return {
-          ok: false,
-          error: "invalid_body",
-          message: "cards body block requires a non-empty recipe string.",
-        };
-      }
-      if (!isPlainObject(raw.data)) {
-        return {
-          ok: false,
-          error: "invalid_body",
-          message: "cards body block requires a data object.",
-        };
-      }
+  for (const key of Object.keys(raw)) {
+    if (FORBIDDEN_INLINE_HTML_KEYS.has(key)) {
       return {
-        ok: true,
-        value: {
-          kind: "cards",
-          recipe,
-          data: raw.data,
-          ...(title ? { title } : {}),
-        },
+        ok: false,
+        error: "inline_html_not_allowed",
+        message: `body must be a chat message ({ markdown?, uiIds? }), never inline HTML (${key} is not allowed).`,
       };
     }
-    case "html":
-    case "mockup": {
-      for (const key of Object.keys(raw)) {
-        if (FORBIDDEN_INLINE_HTML_KEYS.has(key)) {
+  }
+  for (const key of Object.keys(raw)) {
+    if (!ALLOWED_CHAT_BODY_KEYS.has(key)) {
+      return {
+        ok: false,
+        error: "invalid_body",
+        message: `unsupported body field "${key}". body accepts only markdown and uiIds.`,
+      };
+    }
+  }
+  let markdown: string | undefined;
+  if (raw.markdown !== undefined) {
+    if (typeof raw.markdown !== "string") {
+      return { ok: false, error: "invalid_body", message: "body.markdown must be a string." };
+    }
+    if (raw.markdown.includes("\0")) {
+      return { ok: false, error: "invalid_body", message: "body.markdown must not contain NUL bytes." };
+    }
+    const trimmed = raw.markdown.trim();
+    if (trimmed) {
+      markdown = trimmed;
+    }
+  }
+  let uiIds: string[] | undefined;
+  if (raw.uiIds !== undefined) {
+    if (!Array.isArray(raw.uiIds)) {
+      return { ok: false, error: "invalid_body", message: "body.uiIds must be an array of ui_show card ids." };
+    }
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of raw.uiIds) {
+      if (typeof item !== "string") {
+        return { ok: false, error: "invalid_body", message: "each entry in body.uiIds must be a ui_show card id." };
+      }
+      const id = item.trim();
+      if (!UI_CARD_ID_RE.test(id)) {
+        return {
+          ok: false,
+          error: "invalid_body_card",
+          message: `body.uiIds entry "${id}" is not a valid ui_show card id (expected ui_<20 base32 chars>).`,
+        };
+      }
+      if (!seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+        if (out.length > MAX_INBOX_ENTRY_BODY_CARDS) {
           return {
             ok: false,
-            error: "inline_html_not_allowed",
-            message: `${kind} body blocks must reference a workspacePath, never inline HTML (${key} is not allowed).`,
+            error: "invalid_body",
+            message: `body.uiIds accepts at most ${MAX_INBOX_ENTRY_BODY_CARDS} card ids.`,
           };
         }
       }
-      const pathCheck = validateBodyWorkspacePath(raw.workspacePath);
-      if (!pathCheck.ok) {
-        return pathCheck;
-      }
-      return {
-        ok: true,
-        value: {
-          kind,
-          workspacePath: pathCheck.value,
-          ...(title ? { title } : {}),
-        },
-      };
     }
-    case "url": {
-      const href = typeof raw.href === "string" ? raw.href.trim() : "";
-      if (!href) {
-        return { ok: false, error: "invalid_body_url", message: "url body block requires a valid http(s) href." };
-      }
-      let parsed: URL;
-      try {
-        parsed = new URL(href);
-      } catch {
-        return { ok: false, error: "invalid_body_url", message: "url body block requires a valid http(s) href." };
-      }
-      if (!ALLOWED_URL_PROTOCOLS.has(parsed.protocol)) {
-        return {
-          ok: false,
-          error: "invalid_body_url",
-          message: "url body block href must use http:// or https://.",
-        };
-      }
-      return {
-        ok: true,
-        value: {
-          kind: "url",
-          href,
-          ...(title ? { title } : {}),
-        },
-      };
+    if (out.length > 0) {
+      uiIds = out;
     }
-    default:
-      return {
-        ok: false,
-        error: "invalid_body",
-        message: `unsupported body kind "${kind}". Expected one of: ${INBOX_ENTRY_BODY_KINDS.join(", ")}.`,
-      };
   }
-}
-
-export function validateInboxBody(raw: unknown): ValidationResult<InboxEntryBody | undefined> {
-  if (raw === undefined) {
-    return { ok: true, value: undefined };
+  if (!markdown && !uiIds) {
+    return {
+      ok: false,
+      error: "invalid_body",
+      message: "body must provide non-empty markdown, uiIds, or both.",
+    };
   }
-  let normalized: InboxEntryBody;
-  if (Array.isArray(raw)) {
-    if (raw.length === 0) {
-      return { ok: false, error: "invalid_body", message: "body array must contain at least one block." };
-    }
-    if (raw.length > MAX_INBOX_ENTRY_BODY_BLOCKS) {
-      return {
-        ok: false,
-        error: "invalid_body",
-        message: `body array accepts at most ${MAX_INBOX_ENTRY_BODY_BLOCKS} blocks.`,
-      };
-    }
-    const blocks: InboxEntryBodyBlock[] = [];
-    for (const item of raw) {
-      const check = validateBodyBlock(item);
-      if (!check.ok) {
-        return check;
-      }
-      blocks.push(check.value);
-    }
-    normalized = blocks;
-  } else {
-    const check = validateBodyBlock(raw);
-    if (!check.ok) {
-      return check;
-    }
-    normalized = check.value;
-  }
+  const normalized: InboxEntryChatBody = {
+    ...(markdown ? { markdown } : {}),
+    ...(uiIds ? { uiIds } : {}),
+  };
   let serialized: string;
   try {
     serialized = JSON.stringify(normalized);
@@ -610,6 +638,73 @@ export function validateInboxOptionEffects(raw: unknown): ValidationResult<Recor
   return { ok: true, value: Object.keys(out).length > 0 ? out : undefined };
 }
 
+function parseInboxOptionFromCardObject(raw: unknown): Record<string, InboxOptionFromCard> | undefined {
+  if (!isPlainObject(raw)) {
+    return undefined;
+  }
+  const out: Record<string, InboxOptionFromCard> = {};
+  for (const [label, value] of Object.entries(raw)) {
+    const key = label.trim();
+    if (!key || !isPlainObject(value)) {
+      continue;
+    }
+    const uiId = typeof value.uiId === "string" ? value.uiId.trim() : "";
+    const action = typeof value.action === "string" ? value.action.trim() : "";
+    if (UI_CARD_ID_RE.test(uiId) && action && action.length <= 80) {
+      const cardRevision =
+        typeof value.cardRevision === "number" && Number.isInteger(value.cardRevision) && value.cardRevision >= 1
+          ? value.cardRevision
+          : undefined;
+      out[key] = { uiId, action, ...(cardRevision !== undefined ? { cardRevision } : {}) };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function validateInboxOptionFromCard(
+  raw: unknown,
+): ValidationResult<Record<string, InboxOptionFromCard> | undefined> {
+  if (raw === undefined) {
+    return { ok: true, value: undefined };
+  }
+  if (!isPlainObject(raw)) {
+    return {
+      ok: false,
+      error: "invalid_option_from_card",
+      message: "optionFromCard must be an object mapping option label to { uiId, action }.",
+    };
+  }
+  const out: Record<string, InboxOptionFromCard> = {};
+  for (const [label, value] of Object.entries(raw)) {
+    const key = label.trim();
+    if (!key) {
+      continue;
+    }
+    if (!isPlainObject(value)) {
+      return {
+        ok: false,
+        error: "invalid_option_from_card",
+        message: `optionFromCard entry for "${key}" must be { uiId, action }.`,
+      };
+    }
+    const uiId = typeof value.uiId === "string" ? value.uiId.trim() : "";
+    const action = typeof value.action === "string" ? value.action.trim() : "";
+    if (!UI_CARD_ID_RE.test(uiId) || !action || action.length > 80) {
+      return {
+        ok: false,
+        error: "invalid_option_from_card",
+        message: `optionFromCard entry for "${key}" requires a valid uiId and action.`,
+      };
+    }
+    const cardRevision =
+      typeof value.cardRevision === "number" && Number.isInteger(value.cardRevision) && value.cardRevision >= 1
+        ? value.cardRevision
+        : undefined;
+    out[key] = { uiId, action, ...(cardRevision !== undefined ? { cardRevision } : {}) };
+  }
+  return { ok: true, value: Object.keys(out).length > 0 ? out : undefined };
+}
+
 export function validateInboxEntryFields(input: {
   tagline?: unknown;
   body?: unknown;
@@ -617,6 +712,7 @@ export function validateInboxEntryFields(input: {
   replyTo?: unknown;
   people?: unknown;
   optionEffects?: unknown;
+  optionFromCard?: unknown;
 }): ValidationResult<InboxEntryFields> {
   const tagline = validateInboxTagline(input.tagline);
   if (!tagline.ok) {
@@ -642,6 +738,10 @@ export function validateInboxEntryFields(input: {
   if (!optionEffects.ok) {
     return optionEffects;
   }
+  const optionFromCard = validateInboxOptionFromCard(input.optionFromCard);
+  if (!optionFromCard.ok) {
+    return optionFromCard;
+  }
   return {
     ok: true,
     value: {
@@ -651,21 +751,22 @@ export function validateInboxEntryFields(input: {
       ...(replyTo.value !== undefined ? { replyTo: replyTo.value } : {}),
       ...(people.value !== undefined ? { people: people.value } : {}),
       ...(optionEffects.value !== undefined ? { optionEffects: optionEffects.value } : {}),
+      ...(optionFromCard.value !== undefined ? { optionFromCard: optionFromCard.value } : {}),
     },
   };
 }
 
 /**
- * Extract all `workspace://...` hrefs referenced by a validated `body`:
- * - every `html` and `mockup` block's `workspacePath` (normalized to `workspace://...`),
- * - any `workspace://` string embedded inside a `cards` block's `data` object.
- *
- * Callers feed these into `checkOperatorTextWorkspaceLinksAccess` so agents
- * cannot reference files in workspaces they cannot reach.
+ * Extract all `workspace://...` hrefs referenced by a body (either chat-message
+ * `markdown` or legacy `{kind}` blocks) so `checkOperatorTextWorkspaceLinksAccess`
+ * prevents referencing files in workspaces the agent cannot reach.
  */
 export function extractInboxBodyWorkspaceHrefs(body: InboxEntryBody | undefined): string[] {
   if (!body) {
     return [];
+  }
+  if (isInboxChatBody(body)) {
+    return body.markdown && /workspace:\/\//i.test(body.markdown) ? [body.markdown] : [];
   }
   const blocks = Array.isArray(body) ? body : [body];
   const texts: string[] = [];
@@ -764,6 +865,17 @@ export function hydrateInboxEntryFields(row: InboxEntryColumnsRow): InboxEntryFi
         if (Object.keys(effects).length > 0) {
           out.optionEffects = effects;
         }
+      }
+    } catch {
+      // Ignore corrupt JSON on read.
+    }
+  }
+  if (typeof row.optionFromCard === "string" && row.optionFromCard) {
+    try {
+      const parsed = JSON.parse(row.optionFromCard) as unknown;
+      const fromCard = parseInboxOptionFromCardObject(parsed);
+      if (fromCard) {
+        out.optionFromCard = fromCard;
       }
     } catch {
       // Ignore corrupt JSON on read.
