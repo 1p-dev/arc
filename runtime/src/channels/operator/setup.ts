@@ -62,6 +62,8 @@ import {
   normaliseChannelTargets as opNormaliseChannelTargets,
   operatorTargetAddress,
   registerOperatorChannelAdapter as opRegisterAdapter,
+  releaseDueHeldRequests as opReleaseDueHeldRequests,
+  releaseHeldOperatorRequestsForSession as opReleaseHeldForSession,
   respondToOperatorRequest as opRespondToRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
@@ -490,6 +492,21 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
     { priority: 100 },
   );
 
+  // Release any held live questions immediately when an auto-reply session rolls over.
+  api.on("session_end", async (_event: unknown, ctx?: { sessionKey?: string }) => {
+    const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey.trim() : "";
+    if (!sessionKey) {
+      return;
+    }
+    try {
+      await opReleaseHeldForSession(sessionKey);
+    } catch (err) {
+      api.logger.warn(
+        `[operator-channel] failed to release held questions on session_end for ${sessionKey}: ${(err as Error).message}`,
+      );
+    }
+  });
+
   // -- timeout sweep ------------------------------------------------------
   // Registration installs hooks and must not fail on the sweep: a refusal costs
   // the sweep's cadence and is logged.
@@ -544,6 +561,7 @@ export function startOperatorTimeoutSweep(): void {
     run: async () => {
       await opFinalizeDuePendingDismissals();
       await opTimeoutPastDeadline();
+      await opReleaseDueHeldRequests();
       await opEscalateDueReminders();
     },
   });

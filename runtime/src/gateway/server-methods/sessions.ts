@@ -17,6 +17,7 @@ import { appIsTheOperator } from "../../apps/permissions/index.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { isSamePath } from "../../canon/paths.js";
+import { releaseHeldOperatorRequestsForSession } from "../../channels/operator/registry.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
 import { createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
@@ -2758,6 +2759,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       await endSeatKeysOfSession(target.canonicalKey ?? key, "session-gone");
       for (const sessionKey of new Set([target.canonicalKey, key].filter((k): k is string => Boolean(k)))) {
         cancelSessionRunNotices(sessionKey, "run_terminated");
+        await releaseHeldOperatorRequestsForSession(sessionKey, undefined, { onlyIfStoreOpen: true }).catch((error) => {
+          sessionDeleteLog.warn(
+            `failed to release held operator requests for deleted session ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
       }
     }
     if (deleted && internalDeleteKind === "ephemeral") {
