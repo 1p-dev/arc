@@ -5,6 +5,7 @@ import {
   programNameOf,
   runsCode,
   segmentMayRecursivelyForceDelete,
+  SHELL_PROGRAMS,
 } from "../../canon/exec-permission-modes.js";
 import type { ExecCommandSegment } from "../../infra/exec-approvals-analysis.js";
 import { blankShellData } from "./data-regions.js";
@@ -93,7 +94,28 @@ function matchesRecursiveForceDelete(line: ConfirmLine): boolean {
         return runsCode(name) || name === "ssh" || name === "su" || name === "runuser";
       }),
   );
-  if ((line.segments === null || programDynamic || heredocToRunner) && looselyDeletesRecursively(text)) {
+  // A pipeline whose output feeds a shell (`echo "rm -f ~/\$X zz" | bash`, `cat <<EOF | sh`)
+  // executes earlier segments' output as code; the loose scan reads the blanked line whole.
+  const pipedToShell =
+    segments.length > 1 &&
+    /(?<!\|)\|(?!\|)/u.test(text) &&
+    segments.slice(1).some((segment) =>
+      runsProgram(segment, (word) => {
+        const name = programNameOf(word);
+        return (
+          SHELL_PROGRAMS.has(name) ||
+          name === "pwsh" ||
+          name === "powershell" ||
+          name === "ssh" ||
+          name === "su" ||
+          name === "runuser"
+        );
+      }),
+    );
+  if (
+    (line.segments === null || programDynamic || heredocToRunner || pipedToShell) &&
+    looselyDeletesRecursively(text)
+  ) {
     return true;
   }
   // Code handed to a shell, an interpreter, `eval`, or `ssh` (`bash -c "rm -f $X zz"`)
