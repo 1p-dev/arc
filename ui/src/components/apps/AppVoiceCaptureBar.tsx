@@ -16,6 +16,7 @@ import { uploadProjectVoiceBlob, type AppVoiceCaptureMode } from "./app-voice-ca
 export type AppVoiceCaptureBarProps = {
   projectId: string;
   initialMode?: AppVoiceCaptureMode;
+  /** Optional agentId sourced strictly from the host's own context (never from the app frame). */
   agentId?: string;
   onComplete: (result: AppVoiceCaptureResult | null) => void;
   onError: (message: string) => void;
@@ -45,6 +46,7 @@ export function AppVoiceCaptureBar({
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   const [mode, setMode] = useState<AppVoiceCaptureMode>(initialMode);
+  const [armed, setArmed] = useState(true);
   const [recording, setRecording] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -186,27 +188,33 @@ export function AppVoiceCaptureBar({
     }
   }, [fail, finish, gateway, projectId]);
 
-  // Start the selected mode on mount / mode switch.
+  // Never open the microphone on mount: wait for an explicit press on this host-origin bar so a
+  // sandboxed frame cannot start `getUserMedia` via focus cycling while the operator clicks elsewhere.
   useEffect(() => {
+    return () => {
+      cleanupRecorder();
+      void dictation.cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount cleanup only
+  }, []);
+
+  const handleStart = () => {
+    if (!armed || uploading) return;
+    setArmed(false);
+    setLocalError(null);
     if (mode === "record") {
       void startVoiceNote();
-      return () => {
-        cleanupRecorder();
-      };
+      return;
     }
-    setLocalError(null);
     setDictatedText("");
     dictatedTextRef.current = "";
     void dictation.start().then((started) => {
       if (!started && !settledRef.current) {
+        setArmed(true);
         setLocalError("Live dictation is unavailable; switch to Voice note to record audio.");
       }
     });
-    return () => {
-      void dictation.cancel();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- run strictly on mode change
-  }, [mode]);
+  };
 
   // Cancel on Escape key.
   useEffect(() => {
@@ -246,8 +254,12 @@ export function AppVoiceCaptureBar({
 
   const switchMode = (next: AppVoiceCaptureMode) => {
     if (next === mode || uploading) return;
-    if (mode === "record") cleanupRecorder();
-    else void dictation.cancel();
+    if (!armed) {
+      if (mode === "record") cleanupRecorder();
+      else void dictation.cancel();
+      setArmed(true);
+    }
+    setLocalError(null);
     setMode(next);
   };
 
@@ -262,18 +274,22 @@ export function AppVoiceCaptureBar({
         <span
           className={cn(
             "inline-flex h-2.5 w-2.5 shrink-0 rounded-full",
-            uploading ? "bg-muted-foreground" : "animate-pulse bg-destructive",
+            uploading || armed ? "bg-muted-foreground" : "animate-pulse bg-destructive",
           )}
           aria-hidden="true"
         />
         <span className="font-medium text-foreground">
           {uploading
             ? "Uploading voice note…"
-            : mode === "record"
-              ? "Recording voice note"
-              : dictation.state.phase === "connecting"
-                ? "Connecting dictation…"
-                : "Dictating…"}
+            : armed
+              ? mode === "record"
+                ? "Ready to record voice note"
+                : "Ready to dictate"
+              : mode === "record"
+                ? "Recording voice note"
+                : dictation.state.phase === "connecting"
+                  ? "Connecting dictation…"
+                  : "Dictating…"}
         </span>
         {mode === "record" && recording ? (
           <span className="font-mono text-xs tabular-nums text-muted-foreground">{formatDuration(seconds)}</span>
@@ -311,28 +327,41 @@ export function AppVoiceCaptureBar({
             type="button"
             disabled={uploading}
             onClick={handleCancel}
-            aria-label="Discard voice capture"
+            aria-label={armed ? "Cancel voice capture" : "Discard voice capture"}
             className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Discard</span>
+            <span>{armed ? "Cancel" : "Discard"}</span>
           </button>
 
-          <button
-            type="button"
-            disabled={uploading || (mode === "record" && !recording) || (mode === "dictate" && !dictatedText.trim())}
-            onClick={handleAttach}
-            className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
-            {uploading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : mode === "record" ? (
-              <Square className="h-3 w-3 fill-current" aria-hidden="true" />
-            ) : (
+          {armed ? (
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={handleStart}
+              data-voice-start=""
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+            >
               <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            <span>{mode === "record" ? "Attach" : "Insert"}</span>
-          </button>
+              <span>{mode === "record" ? "Start recording" : "Start dictation"}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={uploading || (mode === "record" && !recording) || (mode === "dictate" && !dictatedText.trim())}
+              onClick={handleAttach}
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+            >
+              {uploading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : mode === "record" ? (
+                <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+              ) : (
+                <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{mode === "record" ? "Attach" : "Insert"}</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -292,7 +292,6 @@
           pendingVoice[id] = { resolve: resolve, reject: reject, timer: timer };
           var msg = { t: "voiceCapture", id: id };
           if (options && (options.mode === "record" || options.mode === "dictate")) msg.mode = options.mode;
-          if (options && typeof options.agentId === "string" && options.agentId) msg.agentId = options.agentId;
           port.postMessage(msg);
         });
       },

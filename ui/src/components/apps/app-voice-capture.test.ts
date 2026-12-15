@@ -13,11 +13,11 @@ describe("host-delegated voice capture protocol & security gate", () => {
     expect(readVoiceCaptureRequest({ t: APP_PORT_KINDS.voiceCapture, id: "vc_1" })).toEqual({
       ask: { id: "vc_1", mode: "record" },
     });
-    expect(readVoiceCaptureRequest({ t: APP_PORT_KINDS.voiceCapture, id: 7, mode: "dictate", agentId: "planner" })).toEqual({
-      ask: { id: 7, mode: "dictate", agentId: "planner" },
+    expect(readVoiceCaptureRequest({ t: APP_PORT_KINDS.voiceCapture, id: 7, mode: "dictate" })).toEqual({
+      ask: { id: 7, mode: "dictate" },
     });
 
-    // Reject frame-supplied workspaceId so uploads are always held to the host's context project.
+    // Reject frame-supplied workspaceId or agentId so uploads & dictation stay held to host context.
     expect(
       readVoiceCaptureRequest({
         t: APP_PORT_KINDS.voiceCapture,
@@ -25,13 +25,17 @@ describe("host-delegated voice capture protocol & security gate", () => {
         workspaceId: "ws-other-project",
       }),
     ).toMatchObject({ refuse: { id: "vc_2" } });
+    expect(
+      readVoiceCaptureRequest({
+        t: APP_PORT_KINDS.voiceCapture,
+        id: "vc_2b",
+        agentId: "planner",
+      }),
+    ).toMatchObject({ refuse: { id: "vc_2b" } });
 
-    // Reject invalid modes, bad agentId, or missing id.
+    // Reject invalid modes or missing id.
     expect(readVoiceCaptureRequest({ t: APP_PORT_KINDS.voiceCapture, id: "vc_3", mode: "stream" })).toMatchObject({
       refuse: { id: "vc_3" },
-    });
-    expect(readVoiceCaptureRequest({ t: APP_PORT_KINDS.voiceCapture, id: "vc_4", agentId: "../bad" })).toMatchObject({
-      refuse: { id: "vc_4" },
     });
     expect(readVoiceCaptureRequest({ t: APP_PORT_KINDS.voiceCapture })).toMatchObject({
       refuse: { message: expect.any(String) },
@@ -66,10 +70,20 @@ describe("host-delegated voice capture protocol & security gate", () => {
       error: { code: "not_active" },
     });
 
-    // Allowed when both active and focused; concurrent second ask is refused immediately.
+    // Allowed when both active and focused; concurrent second ask (same OR another app view gate) is refused immediately.
     focused = true;
+    const otherGate = createAppVoiceCaptureGate({
+      inFrame: () => true,
+      active: () => true,
+      now: () => clock,
+      capture: async () => null,
+    });
     const first = gate({ id: "3", mode: "dictate" });
     await expect(gate({ id: "4", mode: "record" })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "already_capturing" },
+    });
+    await expect(otherGate({ id: "4b", mode: "record" })).resolves.toMatchObject({
       ok: false,
       error: { code: "already_capturing" },
     });

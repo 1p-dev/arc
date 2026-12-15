@@ -77,7 +77,7 @@ export interface AppGateway {
    * Ask the host page to record a voice note or dictate on its own origin (the frame never gets the microphone).
    * Resolves to a workspace attachment ref, dictated text string, or null when cancelled.
    */
-  captureVoice(options?: { mode?: "record" | "dictate"; agentId?: string }): Promise<VoiceAttachmentRef | string | null>;
+  captureVoice(options?: { mode?: "record" | "dictate" }): Promise<VoiceAttachmentRef | string | null>;
   /** Hear host-pushed entry navigation targets (`?entry=<id>` while the frame is already open). Returns an unsubscribe. */
   onNavigate(fn: (target: NavigateTarget) => void): () => void;
 }

@@ -384,9 +384,10 @@ describe("the frame SDK's page context", () => {
     expect(navigated).toEqual([{ entryId: "entry-42" }]);
     expect(Object.isFrozen(navigated[0])).toBe(true);
 
-    const textPromise = gw.captureVoice({ mode: "dictate", agentId: "planner" });
-    const req1 = sdk.port.postMessage.mock.calls.at(-1)?.[0] as { t: string; id: string; mode: string; agentId: string };
-    expect(req1).toMatchObject({ t: APP_PORT_KINDS.voiceCapture, mode: "dictate", agentId: "planner" });
+    const textPromise = gw.captureVoice({ mode: "dictate" });
+    const req1 = sdk.port.postMessage.mock.calls.at(-1)?.[0] as { t: string; id: string; mode: string };
+    expect(req1).toMatchObject({ t: APP_PORT_KINDS.voiceCapture, mode: "dictate" });
+    expect("agentId" in req1).toBe(false);
     sdk.port.onmessage?.({
       data: { t: APP_PORT_KINDS.voiceCaptureRes, id: req1.id, ok: true, result: { kind: "text", text: "Looks good" } },
     });

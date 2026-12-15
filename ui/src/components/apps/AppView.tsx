@@ -225,7 +225,7 @@ export function AppView({
           <AppVoiceCaptureBar
             projectId={voiceSession.projectId}
             initialMode={voiceSession.ask.mode}
-            agentId={voiceSession.ask.agentId}
+            agentId={context.agentId ?? undefined}
             onComplete={(result) => {
               const current = voiceSession;
               setVoiceSession(null);

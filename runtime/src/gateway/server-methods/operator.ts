@@ -38,6 +38,7 @@ import {
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
+import { operatorRequestSourceChat } from "../../channels/operator/request-entries.js";
 import {
   listUnverifiedOperatorChannelRows,
   readOperatorChannelConfig,
@@ -232,14 +233,31 @@ async function handleInboxList(params: {
   }
 }
 
-/** Collect all `ui_show` card ids referenced in an entry thread's body or messages and resolve them for the caller. */
+/**
+ * Collect `ui_show` card ids referenced in an entry thread's validated `body.uiIds` or `ui_show` tool_result
+ * outputs (never model-written toolCall arguments) and resolve only cards belonging to the entry's own chats.
+ */
 async function resolveThreadCardsForClient(
   thread: {
     body: { uiIds?: string[] } | null;
     messages: ReadonlyArray<{ parts: ReadonlyArray<Record<string, unknown>> }>;
   },
+  request: Pick<OperatorRequest, "source" | "replyTo">,
   client: GatewayRequestHandlerOptions["client"],
 ): Promise<Record<string, Record<string, unknown>> | undefined> {
+  const allowedSessions = new Set<string>();
+  const askingChat = operatorRequestSourceChat(request.source)?.trim();
+  if (askingChat) {
+    allowedSessions.add(askingChat);
+  }
+  const replyChat = request.replyTo?.trim();
+  if (replyChat) {
+    allowedSessions.add(replyChat);
+  }
+  if (allowedSessions.size === 0) {
+    return undefined;
+  }
+
   const ids = new Set<string>();
   if (Array.isArray(thread.body?.uiIds)) {
     for (const id of thread.body.uiIds) {
@@ -248,22 +266,36 @@ async function resolveThreadCardsForClient(
       }
     }
   }
+  const uiShowCallIds = new Set<string>();
   for (const msg of thread.messages) {
     for (const part of msg.parts) {
-      if (part.type === "toolCall" && part.name === "ui_show" && part.arguments && typeof part.arguments === "object") {
-        const uiId = (part.arguments as { uiId?: unknown }).uiId;
-        if (typeof uiId === "string" && uiId.trim()) {
-          ids.add(uiId.trim());
+      if (part.type === "toolCall" && part.name === "ui_show" && typeof part.id === "string" && part.id.trim()) {
+        uiShowCallIds.add(part.id.trim());
+      }
+    }
+  }
+  for (const msg of thread.messages) {
+    for (const part of msg.parts) {
+      if (part.type !== "tool_result" || typeof part.content !== "string") {
+        continue;
+      }
+      const partName =
+        typeof part.name === "string" ? part.name : typeof part.toolName === "string" ? part.toolName : "";
+      const callId = typeof part.toolCallId === "string" ? part.toolCallId.trim() : "";
+      const isUiShowResult =
+        partName === "ui_show" ||
+        (callId !== "" && uiShowCallIds.has(callId)) ||
+        (partName === "" && callId === "");
+      if (!isUiShowResult) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(part.content) as { uiId?: unknown };
+        if (typeof parsed?.uiId === "string" && parsed.uiId.trim()) {
+          ids.add(parsed.uiId.trim());
         }
-      } else if (part.type === "tool_result" && typeof part.content === "string") {
-        try {
-          const parsed = JSON.parse(part.content) as { uiId?: unknown };
-          if (typeof parsed?.uiId === "string" && parsed.uiId.trim()) {
-            ids.add(parsed.uiId.trim());
-          }
-        } catch {
-          /* ignore non-JSON tool result */
-        }
+      } catch {
+        /* ignore non-JSON tool result */
       }
     }
   }
@@ -273,7 +305,7 @@ async function resolveThreadCardsForClient(
   const found: CardRecord[] = [];
   for (const id of ids) {
     const card = getUiCardById(id);
-    if (card) {
+    if (card && allowedSessions.has(card.sessionKey)) {
       found.push(card);
     }
   }
@@ -360,7 +392,7 @@ async function handleInboxThread(params: {
       }
     }
     const projectName = safeProjectName(entryProjectId);
-    const cardsById = await resolveThreadCardsForClient(result.thread, client);
+    const cardsById = await resolveThreadCardsForClient(result.thread, result.request, client);
     respond(true, {
       ...result.thread,
       request: {

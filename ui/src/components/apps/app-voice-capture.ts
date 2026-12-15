@@ -14,45 +14,49 @@ import type { UiRequest } from "./app-session";
  *
  * A sandboxed app frame has an opaque origin (`sandbox="allow-scripts allow-downloads"`) and NEVER
  * receives `allow="microphone"` or `allow-same-origin`. When the operator presses the mic button inside
- * an app's composer, the frame sends `{ t: "voiceCapture", id, mode?, agentId? }` over its MessagePort.
+ * an app's composer, the frame sends `{ t: "voiceCapture", id, mode? }` over its MessagePort.
  *
  * Security invariants enforced here on the host page:
  * 1. User activation + frame focus: refused unless `pageHasUserActivation()` AND `frameHasFocus()`.
- * 2. One capture at a time: concurrent requests are refused immediately with `already_capturing`.
+ *    The host capture bar (`AppVoiceCaptureBar`) also waits for an explicit click on the parent origin
+ *    before opening `getUserMedia` or starting live dictation.
+ * 2. One capture at a time (page-wide): a shared module-level lock refuses concurrent requests across
+ *    every open app view immediately with `already_capturing`.
  * 3. Short cooldown between completed/refused captures (`APP_VOICE_MIN_GAP_MS`) to prevent modal spam.
- * 4. Strict payload parsing: unknown keys (including any frame-supplied `workspaceId`) are rejected.
+ * 4. Strict payload parsing: unknown keys (including frame-supplied `workspaceId` or `agentId`) are rejected.
  * 5. Project-scoped uploads: recorded audio is uploaded strictly into a workspace belonging to the
  *    host's `context.projectId` (resolved via `project.get` / `project.links.list` on the page's own
  *    connection), never a workspace id supplied by the frame.
  */
 
 const MAX_ID_CHARS = 128;
-const AGENT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const ALLOWED_MODES = new Set(["record", "dictate"]);
-const ALLOWED_KEYS = new Set(["t", "id", "mode", "agentId"]);
+const ALLOWED_KEYS = new Set(["t", "id", "mode"]);
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"] as const;
 
 export const APP_VOICE_MIN_GAP_MS = 500;
+
+/** Page-wide busy flag so two open app views cannot open the microphone simultaneously. */
+let pageCaptureBusy = false;
 
 export type AppVoiceCaptureMode = "record" | "dictate";
 
 export type AppVoiceCaptureAsk = {
   id: string | number;
   mode: AppVoiceCaptureMode;
-  agentId?: string;
 };
 
 export type AppVoiceCaptureOutcome =
   | { ok: true; result: AppVoiceCaptureResult | null }
   | { ok: false; error: AppPortError };
 
-/** Parse a `{ t: "voiceCapture", id, mode?, agentId? }` port message strictly. */
+/** Parse a `{ t: "voiceCapture", id, mode? }` port message strictly. */
 export function readVoiceCaptureRequest(data: unknown): { ask: AppVoiceCaptureAsk } | { refuse: { id?: string | number; message: string } } | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const msg = data as Record<string, unknown>;
   if (msg.t !== APP_PORT_KINDS.voiceCapture) return null;
 
-  const { id, mode, agentId } = msg;
+  const { id, mode } = msg;
   const idOk =
     (typeof id === "string" && id.length > 0 && id.length <= MAX_ID_CHARS) ||
     (typeof id === "number" && Number.isFinite(id));
@@ -75,19 +79,10 @@ export function readVoiceCaptureRequest(data: unknown): { ask: AppVoiceCaptureAs
     parsedMode = mode as AppVoiceCaptureMode;
   }
 
-  let parsedAgentId: string | undefined;
-  if (agentId !== undefined && agentId !== null && agentId !== "") {
-    if (typeof agentId !== "string" || !AGENT_ID_RE.test(agentId)) {
-      return { refuse: { id: answerId, message: "Invalid agentId on voiceCapture." } };
-    }
-    parsedAgentId = agentId;
-  }
-
   return {
     ask: {
       id: answerId,
       mode: parsedMode,
-      ...(parsedAgentId ? { agentId: parsedAgentId } : {}),
     },
   };
 }
@@ -104,18 +99,17 @@ export type AppVoiceCaptureGateDeps = {
 
 /**
  * Gate host-delegated voice capture calls: requires user activation and frame focus on arrival,
- * permits at most one in-flight capture per app, and applies a short cooldown between starts.
+ * permits at most one in-flight capture across the page, and applies a short cooldown between starts.
  */
 export function createAppVoiceCaptureGate(
   deps: AppVoiceCaptureGateDeps,
 ): (ask: AppVoiceCaptureAsk) => Promise<AppVoiceCaptureOutcome> {
   const active = deps.active ?? pageHasUserActivation;
   const now = deps.now ?? Date.now;
-  let busy = false;
   let lastEndedAt = Number.NEGATIVE_INFINITY;
 
   return async (ask) => {
-    if (busy) {
+    if (pageCaptureBusy) {
       return { ok: false, error: { code: "already_capturing", message: "A voice capture is already active." } };
     }
     if (!active() || !deps.inFrame()) {
@@ -127,7 +121,7 @@ export function createAppVoiceCaptureGate(
     if (now() - lastEndedAt < APP_VOICE_MIN_GAP_MS) {
       return { ok: false, error: { code: "too_soon", message: "Wait a moment before starting voice capture again." } };
     }
-    busy = true;
+    pageCaptureBusy = true;
     try {
       const result = await deps.capture(ask);
       return { ok: true, result };
@@ -137,7 +131,7 @@ export function createAppVoiceCaptureGate(
         error: { code: "voice_failed", message: err instanceof Error ? err.message : "Voice capture failed." },
       };
     } finally {
-      busy = false;
+      pageCaptureBusy = false;
       lastEndedAt = now();
     }
   };
