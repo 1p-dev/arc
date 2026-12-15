@@ -4,7 +4,7 @@ import {
   FlowdownVaultClient,
   FlowStopRequestedError,
   CliGatewayTransport,
-} from "../../flowdown/runtime/js/flowdown-runtime.mjs";
+} from "../../runtime/assets/flowdown/runtime/js/flowdown-runtime.mjs";
 
 const ORIGINAL_ENV = { ...process.env };
 

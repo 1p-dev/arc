@@ -28,6 +28,13 @@ export type DynamicToolImpl =
       timeout_ms?: number;
       /** Retry-safe writes: build an idempotency-key header from input fields. */
       idempotency?: { key_from: string[]; header_name?: string };
+      /**
+       * Explicit owner opt-in allowing this tool to reach a private, loopback,
+       * or local-network host written in `url`. Applies only to the author-fixed
+       * scheme, host, and port; callers cannot set or widen it, and redirects
+       * to other private hosts or ports remain blocked.
+       */
+      allowPrivateNetwork?: boolean;
     }
   | {
       /**
@@ -213,6 +220,9 @@ export function validateDefinition(input: unknown): ValidationResult {
       if (!h.idempotency.key_from || !Array.isArray(h.idempotency.key_from) || h.idempotency.key_from.length === 0) {
         add("impl.idempotency.key_from", "must be a non-empty array of input field paths");
       }
+    }
+    if (h.allowPrivateNetwork !== undefined && typeof h.allowPrivateNetwork !== "boolean") {
+      add("impl.allowPrivateNetwork", "must be a boolean");
     }
     // Input values may not flow into the URL origin or be used as full headers --
     // only specific substitution points (path, body). We check templating paths.

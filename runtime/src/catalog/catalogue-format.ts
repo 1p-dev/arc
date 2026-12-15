@@ -2557,7 +2557,7 @@ export function checkSourceProviderFile(
         row.thinkingOff === undefined
       ) {
         errors.push(
-          `${label} can switch thinking off but has no thinkingOff: say how, "disabled" or "between_tools" (dev-skills/models-runbook, "Request shape")`,
+          `${label} can switch thinking off but has no thinkingOff: say how, "disabled" or "between_tools" (docs/technical/subsystems/models.md)`,
         );
       }
       if (row.signInClientVersion !== undefined && !signInProvider) {
@@ -2588,12 +2588,12 @@ export function checkSourceProviderFile(
       }
       if (chats && row.grades === undefined) {
         errors.push(
-          `${label} dispatches but carries no grades: add its power and speed (dev-skills/models-runbook, "Provider grades")`,
+          `${label} dispatches but carries no grades: add its power and speed (docs/technical/subsystems/models.md)`,
         );
       }
       if (row.grades !== undefined && row.family === undefined) {
         errors.push(
-          `${label} carries grades but no family: name the model's family from index.jsonc (dev-skills/models-runbook, "Global grades")`,
+          `${label} carries grades but no family: name the model's family from index.jsonc (docs/technical/subsystems/models.md)`,
         );
       }
     });
@@ -2601,12 +2601,12 @@ export function checkSourceProviderFile(
   if (options.requireGrades && chatProvider) {
     if (raw.billing === undefined) {
       errors.push(
-        `${provider} serves chat models but has no billing: say how it bills, per token, by plan or both, as its account block does (dev-skills/models-runbook, "Billing")`,
+        `${provider} serves chat models but has no billing: say how it bills, per token, by plan or both, as its account block does (docs/technical/subsystems/models.md)`,
       );
     }
     if (raw.speedSource === undefined) {
       errors.push(
-        `${provider} serves chat models but has no speedSource: say where its rows' speeds come from (dev-skills/models-runbook, "Speed")`,
+        `${provider} serves chat models but has no speedSource: say where its rows' speeds come from (docs/technical/subsystems/models.md)`,
       );
     }
   }
@@ -3922,7 +3922,7 @@ export function readIndexSource(raw: unknown): FormatResult<IndexSource> {
   checkIndexHead(raw, errors);
   if (Array.isArray(raw.newsHistory) && raw.newsHistory.length > NEWS_HISTORY_KEEP) {
     errors.push(
-      `index: newsHistory keeps at most ${NEWS_HISTORY_KEEP} items, not ${raw.newsHistory.length}; trim the oldest (dev-skills/models-runbook, "News")`,
+      `index: newsHistory keeps at most ${NEWS_HISTORY_KEEP} items, not ${raw.newsHistory.length}; trim the oldest (docs/technical/subsystems/models.md)`,
     );
   }
   if (!Array.isArray(raw.providers)) {

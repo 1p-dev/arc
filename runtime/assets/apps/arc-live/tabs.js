@@ -41,7 +41,7 @@
    * is present, Inbox is tab 0 and Now follows as tab 1; otherwise Now stays tab 0. `onSelect(id)` hears each change of
    * tab. `opts.single` hides the row for good: one page alone, as a panel of its own. Returns the row (hidden when fewer
    * than two tabs are visible), the extra panels (excluding `nowPanel`), `counts({ inbox, tasks, decisions, chats })`,
-   * `setHasArc(flag)`, `hasArc()`, `show(id)`, `current()` and `defaultId`.
+   * `setHasArc(flag)`, `hasArc()`, `show(id)`, `current()`, `defaultId` and `single`.
    */
   function mount(nowPanel, onSelect, built, opts) {
     var shown = TABS.filter(function (tab) {

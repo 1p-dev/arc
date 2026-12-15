@@ -216,9 +216,8 @@ describe("captureCacheKey", () => {
 describe("the in-memory cache", () => {
   it("is one Map, on the documented globalThis key", () => {
     // The hook path (agent runner) and the RPC path (server context) are
-    // separate closures in Player One's plugin double-evaluation, so this Map has
-    // to be reachable from both. The key is named in
-    // engram/concepts/problems/player-one-plugin-double-evaluation.md.
+    // separate closures under plugin double-evaluation, so this Map lives on
+    // globalThis under a shared key so both evaluations reach the same instance.
     expect(getLlmInputCache()).toBe(getLlmInputCache());
     expect((globalThis as Record<string, unknown>).__llmInputCache).toBe(getLlmInputCache());
   });

@@ -6,13 +6,38 @@ import {
 } from "./matrix/actions/verification.js";
 import { ensureMatrixCryptoRuntime } from "./matrix/deps.js";
 
+const ADMIN_SCOPE = "operator.admin";
+
+function hasAdminScope(client: GatewayRequestHandlerOptions["client"]): boolean {
+  const scopes = client?.connect?.scopes;
+  return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}
+
+function requireAdminScope(
+  client: GatewayRequestHandlerOptions["client"],
+  respond: GatewayRequestHandlerOptions["respond"],
+): boolean {
+  if (hasAdminScope(client)) {
+    return true;
+  }
+  respond(false, { error: "missing scope: operator.admin" });
+  return false;
+}
+
 function sendError(respond: (ok: boolean, payload?: unknown) => void, err: unknown) {
   respond(false, { error: err instanceof Error ? err.message : String(err) });
 }
 
 export { ensureMatrixCryptoRuntime };
 
-export async function handleVerifyRecoveryKey({ params, respond }: GatewayRequestHandlerOptions): Promise<void> {
+export async function handleVerifyRecoveryKey({
+  params,
+  respond,
+  client,
+}: GatewayRequestHandlerOptions): Promise<void> {
+  if (!requireAdminScope(client, respond)) {
+    return;
+  }
   try {
     const key = typeof params?.key === "string" ? params.key : "";
     if (!key.trim()) {
@@ -27,7 +52,14 @@ export async function handleVerifyRecoveryKey({ params, respond }: GatewayReques
   }
 }
 
-export async function handleVerificationBootstrap({ params, respond }: GatewayRequestHandlerOptions): Promise<void> {
+export async function handleVerificationBootstrap({
+  params,
+  respond,
+  client,
+}: GatewayRequestHandlerOptions): Promise<void> {
+  if (!requireAdminScope(client, respond)) {
+    return;
+  }
   try {
     const accountId = typeof params?.accountId === "string" ? params.accountId.trim() || undefined : undefined;
     const recoveryKey = typeof params?.recoveryKey === "string" ? params.recoveryKey : undefined;
@@ -43,7 +75,14 @@ export async function handleVerificationBootstrap({ params, respond }: GatewayRe
   }
 }
 
-export async function handleVerificationStatus({ params, respond }: GatewayRequestHandlerOptions): Promise<void> {
+export async function handleVerificationStatus({
+  params,
+  respond,
+  client,
+}: GatewayRequestHandlerOptions): Promise<void> {
+  if (!requireAdminScope(client, respond)) {
+    return;
+  }
   try {
     const accountId = typeof params?.accountId === "string" ? params.accountId.trim() || undefined : undefined;
     const includeRecoveryKey = params?.includeRecoveryKey === true;

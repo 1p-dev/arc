@@ -15,7 +15,9 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { resolveBindingPath } from "../../canon/a2ui-chat-catalogue.mjs";
+import { isAllowedChoiceIcon, normaliseChoiceColour, type ChoiceColour } from "../../canon/lucide-icons.js";
 import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
+import type { OperatorOptionMeta } from "./choices.js";
 import type { InboxEntryBody, InboxOptionFromCard } from "./entry-fields.js";
 import { extractInboxBodyUiIds } from "./entry-fields.js";
 
@@ -45,6 +47,8 @@ export type InboxBodyCardSnapshot = {
 export type LiftedCardChoice = {
   label: string;
   fromCard: InboxOptionFromCard;
+  icon?: string;
+  colour?: ChoiceColour;
 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -94,6 +98,7 @@ export function extractLiftedChoicesFromCard(card: InboxBodyCardSnapshot): Lifte
   }
 
   const labelByAction = new Map<string, string>();
+  const metaByAction = new Map<string, OperatorOptionMeta>();
   const actionOrder: string[] = [];
 
   for (const comp of components) {
@@ -105,11 +110,44 @@ export function extractLiftedChoicesFromCard(card: InboxBodyCardSnapshot): Lifte
       continue;
     }
     let label = resolveTextProp(comp.label, card.data);
-    if (!label && typeof comp.child === "string") {
+    let rawIcon: string | undefined = typeof comp.icon === "string" ? comp.icon.trim().toLowerCase() : undefined;
+    if (typeof comp.child === "string") {
       const child = byId.get(comp.child);
       if (child) {
-        label = resolveTextProp(child.text ?? child.label, card.data);
+        if (!label) {
+          label = resolveTextProp(child.text ?? child.label, card.data);
+        }
+        if (!rawIcon && child.component === "Icon" && typeof child.name === "string") {
+          rawIcon = child.name.trim().toLowerCase();
+        }
+        // Compiled Button shorthand places an Icon and Text inside a Row child.
+        if (child.component === "Row" && Array.isArray(child.children)) {
+          for (const nestedId of child.children) {
+            if (typeof nestedId !== "string") {
+              continue;
+            }
+            const nested = byId.get(nestedId);
+            if (!nested) {
+              continue;
+            }
+            if (!rawIcon && nested.component === "Icon" && typeof nested.name === "string") {
+              rawIcon = nested.name.trim().toLowerCase();
+            }
+            if (!label && nested.component === "Text") {
+              label = resolveTextProp(nested.text ?? nested.label, card.data);
+            }
+          }
+        }
       }
+    }
+    const icon = rawIcon && isAllowedChoiceIcon(rawIcon) ? rawIcon : undefined;
+    const toneCheck = comp.tone !== undefined ? normaliseChoiceColour(comp.tone) : {};
+    const colour = toneCheck.warning ? undefined : toneCheck.colour;
+    if (icon || colour) {
+      metaByAction.set(actionName, {
+        ...(icon ? { icon } : {}),
+        ...(colour ? { colour } : {}),
+      });
     }
     labelByAction.set(actionName, (label ?? actionName).slice(0, MAX_LIFTED_OPTION_LENGTH).trim());
     actionOrder.push(actionName);
@@ -135,9 +173,12 @@ export function extractLiftedChoicesFromCard(card: InboxBodyCardSnapshot): Lifte
       continue;
     }
     seenLabels.add(key);
+    const meta = metaByAction.get(action);
     out.push({
       label,
       fromCard: { uiId: card.uiId, action, cardRevision: card.revision },
+      ...(meta?.icon ? { icon: meta.icon } : {}),
+      ...(meta?.colour ? { colour: meta.colour } : {}),
     });
   }
   return out;
@@ -145,19 +186,30 @@ export function extractLiftedChoicesFromCard(card: InboxBodyCardSnapshot): Lifte
 
 /**
  * Pure. Merge explicit entry options with lifted body-card choices, keeping
- * explicit option order first and attaching `fromCard` mappings by option label.
+ * explicit option order first and attaching `fromCard` and lifted `icon`/`colour`
+ * metadata by option label (explicit icon/colour takes precedence over lifted).
  */
 export function mergeLiftedCardChoicesIntoOptions(params: {
   explicitOptions?: readonly string[];
   explicitOptionFromCard?: Record<string, InboxOptionFromCard>;
+  explicitOptionMeta?: Record<string, OperatorOptionMeta>;
   liftedChoices: readonly LiftedCardChoice[];
 }): {
   options?: string[];
   optionFromCard?: Record<string, InboxOptionFromCard>;
+  optionMeta?: Record<string, OperatorOptionMeta>;
 } {
   const out: string[] = [];
   const seenLower = new Map<string, string>();
   const fromCard: Record<string, InboxOptionFromCard> = { ...params.explicitOptionFromCard };
+  const optionMeta: Record<string, OperatorOptionMeta> = {};
+  if (params.explicitOptionMeta) {
+    for (const [label, meta] of Object.entries(params.explicitOptionMeta)) {
+      if (meta.icon || meta.colour) {
+        optionMeta[label] = { ...meta };
+      }
+    }
+  }
 
   for (const raw of params.explicitOptions ?? []) {
     const trimmed = raw.trim().slice(0, MAX_LIFTED_OPTION_LENGTH);
@@ -183,6 +235,17 @@ export function mergeLiftedCardChoicesIntoOptions(params: {
       if (!fromCard[existingLabel]) {
         fromCard[existingLabel] = choice.fromCard;
       }
+      if (choice.icon || choice.colour) {
+        const current = optionMeta[existingLabel] ?? {};
+        const merged: OperatorOptionMeta = {
+          ...(choice.icon ? { icon: choice.icon } : {}),
+          ...(choice.colour ? { colour: choice.colour } : {}),
+          ...current,
+        };
+        if (merged.icon || merged.colour) {
+          optionMeta[existingLabel] = merged;
+        }
+      }
       continue;
     }
     if (out.length >= MAX_TOTAL_OPTIONS) {
@@ -191,6 +254,12 @@ export function mergeLiftedCardChoicesIntoOptions(params: {
     seenLower.set(key, trimmed);
     out.push(trimmed);
     fromCard[trimmed] = choice.fromCard;
+    if (choice.icon || choice.colour) {
+      optionMeta[trimmed] = {
+        ...(choice.icon ? { icon: choice.icon } : {}),
+        ...(choice.colour ? { colour: choice.colour } : {}),
+      };
+    }
   }
 
   const hasFromCard = Object.keys(fromCard).length > 0;
@@ -199,9 +268,18 @@ export function mergeLiftedCardChoicesIntoOptions(params: {
   if (out.length === 0 || (!hasFromCard && out.length < 2)) {
     return {};
   }
+  // Keep optionMeta scoped to labels present in `out`.
+  const keptLabels = new Set(out);
+  const finalMeta: Record<string, OperatorOptionMeta> = {};
+  for (const [label, meta] of Object.entries(optionMeta)) {
+    if (keptLabels.has(label) && (meta.icon || meta.colour)) {
+      finalMeta[label] = meta;
+    }
+  }
   return {
     options: out,
     ...(hasFromCard ? { optionFromCard: fromCard } : {}),
+    ...(Object.keys(finalMeta).length > 0 ? { optionMeta: finalMeta } : {}),
   };
 }
 

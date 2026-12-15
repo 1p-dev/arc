@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { DAMAGED_SENTENCE, fromRow, type Row, values } from "./row.js";
+import { COLUMNS, DAMAGED_SENTENCE, fromRow, type Row, values } from "./row.js";
 
 // Built from parts so this file holds no private key block for the secret scan to flag.
 const PEM_BEGIN = ["-----BEGIN", "OPENSSH", "PRIVATE", "KEY-----"].join(" ");
@@ -193,9 +193,13 @@ describe("a paired computer's row", () => {
 
   it("is a paired computer with its node id when it passes, and is written back with it", () => {
     const record = fromRow(row(PAIRED));
+    const nodeCol = COLUMNS.indexOf("node_id");
+    const seatLimitCol = COLUMNS.indexOf("seat_limit");
     expect(record).toMatchObject({ kind: "sidekick", name: "studio", nodeId: NODE });
-    expect(values(record).at(-1)).toBe(NODE);
-    expect(values(fromRow(GOOD)).at(-1)).toBeNull();
+    expect(values(record)[nodeCol]).toBe(NODE);
+    expect(values(record)[seatLimitCol]).toBeNull();
+    expect(values(fromRow(GOOD))[nodeCol]).toBeNull();
+    expect(values(fromRow(GOOD))[seatLimitCol]).toBeNull();
   });
 
   const damagedRows: Array<[string, Partial<Row>]> = [

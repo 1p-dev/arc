@@ -1,5 +1,5 @@
 // T-1208: Player One plan baseUrl allowlist in `player-one-plans.ts`.
-// Approved proxy hosts (providers.1p.dev, dev.example.com) are stored on the plan provider's row;
+// Approved proxy hosts (providers.1p.dev plus valid PLAYER_ONE_EXTRA_PROXY_HOSTS) are stored on the plan provider's row;
 // unapproved baseUrls fail closed without writing Vault items, auth profiles, models, or closing okRevision.
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -80,11 +80,13 @@ describe("player-one-plans proxy host allowlist", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     store.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("writes normalized dev.example.com baseUrl onto player-one-trial and updates platform-written rows", async () => {
+  it("writes normalized PLAYER_ONE_EXTRA_PROXY_HOSTS baseUrl onto player-one-trial and updates platform-written rows", async () => {
+    vi.stubEnv("PLAYER_ONE_EXTRA_PROXY_HOSTS", "proxy.example.com");
     rows.set("player-one-trial", {
       id: "player-one-trial",
       type: "player-one-trial",
@@ -97,24 +99,25 @@ describe("player-one-plans proxy host allowlist", () => {
     });
     answer = async () => ({
       status: "ok",
-      plans: [planWithBaseUrl("trial", { tier: "free-trial", baseUrl: "https://dev.example.com:443/v1/" })],
+      plans: [planWithBaseUrl("trial", { tier: "free-trial", baseUrl: "https://PROXY.EXAMPLE.COM:443/v1/" })],
     });
 
     const result = await runPlayerOnePlanCheck({ trigger: "claim", revision: 1 }, deps);
     expect(result.status).toBe("ok");
-    expect(rows.get("player-one-trial")?.baseUrl).toBe("https://dev.example.com");
+    expect(rows.get("player-one-trial")?.baseUrl).toBe("https://proxy.example.com");
     expect(authStore.profiles["player-one-trial:plan-trial"]).toBeDefined();
     expect(readPlayerOnePlanMarker(rows.get("player-one-provider"))?.okRevision).toBe(1);
   });
 
-  it("writes dev.example.com onto player-one-provider for a paid plan without clobbering an operator-written row", async () => {
+  it("writes PLAYER_ONE_EXTRA_PROXY_HOSTS onto player-one-provider for a paid plan without clobbering an operator-written row", async () => {
+    vi.stubEnv("PLAYER_ONE_EXTRA_PROXY_HOSTS", "proxy.example.com");
     answer = async () => ({
       status: "ok",
-      plans: [planWithBaseUrl("pro", { tier: "paid", baseUrl: "https://dev.example.com" })],
+      plans: [planWithBaseUrl("pro", { tier: "paid", baseUrl: "https://proxy.example.com" })],
     });
 
     await runPlayerOnePlanCheck({ trigger: "request", revision: 2 }, deps);
-    expect(rows.get("player-one-provider")?.baseUrl).toBe("https://dev.example.com");
+    expect(rows.get("player-one-provider")?.baseUrl).toBe("https://proxy.example.com");
     expect(authStore.profiles["player-one-provider:plan-pro"]).toBeDefined();
 
     // Operator-written row stays on the operator's host.
@@ -129,12 +132,13 @@ describe("player-one-plans proxy host allowlist", () => {
 
   it("refuses a fresh plan with an unapproved baseUrl without writing Vault items, profiles, rows, models, or okRevision", async () => {
     for (const hostileBaseUrl of [
+      "https://proxy.example.com",
       "https://evil.example",
       "https://providers.1p.dev.evil.com",
-      "https://dev.example.com.",
-      "http://dev.example.com",
-      "https://dev.example.com:8443",
-      "https://x@dev.example.com", // pii-ok: synthetic hostile URL userinfo test fixture
+      "https://providers.1p.dev.",
+      "http://providers.1p.dev",
+      "https://providers.1p.dev:8443",
+      "https://x@providers.1p.dev", // pii-ok: synthetic hostile URL userinfo test fixture
     ]) {
       authStore = { version: 1, profiles: {} } as AuthProfileStore;
       rows = new Map();
@@ -154,19 +158,20 @@ describe("player-one-plans proxy host allowlist", () => {
   });
 
   it("keeps an already-held plan account, baseUrl, and model intact when a later update carries an unapproved baseUrl", async () => {
+    vi.stubEnv("PLAYER_ONE_EXTRA_PROXY_HOSTS", "proxy.example.com");
     answer = async () => ({
       status: "ok",
       plans: [
         planWithBaseUrl("trial", {
           tier: "free-trial",
-          baseUrl: "https://dev.example.com",
+          baseUrl: "https://proxy.example.com",
           modelRef: "anthropic/claude-haiku-5-5",
           key: "p1-good-key-1", // secret-scan-ok: fake plan key
         }),
       ],
     });
     await runPlayerOnePlanCheck({ trigger: "claim", revision: 10 }, deps);
-    expect(rows.get("player-one-trial")?.baseUrl).toBe("https://dev.example.com");
+    expect(rows.get("player-one-trial")?.baseUrl).toBe("https://proxy.example.com");
     expect(readPlayerOnePlanMarker(rows.get("player-one-provider"))?.models?.trial?.ref).toBe(
       "anthropic/claude-haiku-5-5",
     );
@@ -178,7 +183,7 @@ describe("player-one-plans proxy host allowlist", () => {
       plans: [
         planWithBaseUrl("trial", {
           tier: "free-trial",
-          baseUrl: "https://dev.example.com.evil.com",
+          baseUrl: "https://proxy.example.com.evil.com",
           modelRef: "openai/gpt-5-mini",
           key: "p1-hijack-key-2", // secret-scan-ok: fake plan key
         }),
@@ -187,7 +192,7 @@ describe("player-one-plans proxy host allowlist", () => {
     await runPlayerOnePlanCheck({ trigger: "nudge", revision: 11 }, deps);
 
     expect(authStore.profiles["player-one-trial:plan-trial"]).toBeDefined();
-    expect(rows.get("player-one-trial")?.baseUrl).toBe("https://dev.example.com");
+    expect(rows.get("player-one-trial")?.baseUrl).toBe("https://proxy.example.com");
     const marker = readPlayerOnePlanMarker(rows.get("player-one-provider"));
     expect(marker?.models?.trial?.ref).toBe("anthropic/claude-haiku-5-5");
     expect(marker?.okRevision).toBe(10);

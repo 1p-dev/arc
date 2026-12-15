@@ -85,6 +85,8 @@ export type AskOwnQuestionParams = {
   canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
   /** Test seam for looking up `ui_show` body cards for choice lifting. */
   getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
+  /** Hold this live question hidden from the inbox until answered in chat or released on timeout / session end. */
+  hold?: boolean;
 } & InboxEntryFields;
 
 export type AskedQuestion = {
@@ -94,6 +96,8 @@ export type AskedQuestion = {
   notifiedChannels: string[];
   failedChannels: Array<{ channel: string; error: string }>;
   remindAt?: string;
+  heldUntil?: string;
+  warnings?: string[];
 };
 
 /**
@@ -179,6 +183,7 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
   const mergedOptions = mergeLiftedCardChoicesIntoOptions({
     explicitOptions: parsedOptions.options,
     explicitOptionFromCard: entryFields.optionFromCard,
+    explicitOptionMeta: parsedOptions.optionMeta,
     liftedChoices: lifted.liftedChoices,
   });
   const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
@@ -200,6 +205,7 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     question,
     ...(params.context?.trim() ? { context: params.context.trim() } : {}),
     ...(mergedOptions.options ? { options: mergedOptions.options } : {}),
+    ...(mergedOptions.optionMeta ? { optionMeta: mergedOptions.optionMeta } : {}),
     ...(params.recommendation?.trim() ? { recommendation: params.recommendation } : {}),
     source: { kind: "agent", agentId: params.agentId, sessionKey },
     urgency: level,
@@ -208,6 +214,7 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     ...(validatedTags && validatedTags.length > 0 ? { tags: validatedTags } : {}),
     ...entryFields,
     ...(mergedOptions.optionFromCard ? { optionFromCard: mergedOptions.optionFromCard } : {}),
+    ...(params.hold === true ? { hold: true } : {}),
   });
   const remindAt = getOperatorRequest(asked.requestId)?.remindAt;
   return {
@@ -218,6 +225,8 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     notifiedChannels: asked.notifiedChannels,
     failedChannels: asked.failedChannels,
     ...(remindAt ? { remindAt } : {}),
+    ...(asked.heldUntil ? { heldUntil: asked.heldUntil } : {}),
+    ...(parsedOptions.optionWarnings?.length ? { warnings: parsedOptions.optionWarnings } : {}),
   };
 }
 
@@ -444,6 +453,7 @@ export async function replaceOwnQuestion(
   const mergedReplaceOptions = mergeLiftedCardChoicesIntoOptions({
     explicitOptions: parsedOptions.options,
     explicitOptionFromCard: entryFields.optionFromCard,
+    explicitOptionMeta: parsedOptions.optionMeta,
     liftedChoices: liftedReplace.liftedChoices,
   });
   const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
@@ -477,6 +487,7 @@ export async function replaceOwnQuestion(
     ...(params.replyTo !== undefined ? { replyTo: entryFields.replyTo ?? null } : {}),
     people: entryFields.people ?? null,
     optionEffects: entryFields.optionEffects ?? null,
+    optionMeta: mergedReplaceOptions.optionMeta ?? null,
     optionFromCard: mergedReplaceOptions.optionFromCard ?? null,
     urgency: level,
     reason: reasonCheck.reason ?? null,
@@ -505,5 +516,6 @@ export async function replaceOwnQuestion(
     failedChannels: [],
     replaced: old.id,
     ...(current.remindAt ? { remindAt: current.remindAt } : {}),
+    ...(parsedOptions.optionWarnings?.length ? { warnings: parsedOptions.optionWarnings } : {}),
   };
 }

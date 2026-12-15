@@ -29,7 +29,6 @@ export type BuiltInAuthChoice =
   | "codex-cli"
   | "apiKey"
   | "gemini-api-key"
-  | "google-gemini-cli"
   | "zai-api-key"
   | "zai-coding-global"
   | "zai-coding-cn"

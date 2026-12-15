@@ -17,7 +17,8 @@
  */
 
 import { operatorChoiceLabels } from "./choices.js";
-import { listOpenOperatorQuestionsDeliveredTo } from "./registry.js";
+import { formatHeldOperatorQuestionsSection } from "./held-questions.js";
+import { listOpenOperatorQuestionsDeliveredTo, listOwnHeldOperatorRequests } from "./registry.js";
 import { describeOperatorRequestSource } from "./request-entries.js";
 
 const MAX_QUESTION = 200;
@@ -49,4 +50,22 @@ export function renderOpenOperatorQuestionsSection(sessionKey: string): string {
     ...lines,
     "If the operator's latest message answers one of these, pass it on with operator_answer (requestId and their answer; load it with tools_load if you do not have it). If you cannot tell which question it answers, ask the operator which one they mean. Never guess, and do not do the asking chat's work here.",
   ].join("\n");
+}
+
+/**
+ * Per-turn trailing reminder of this chat's own live questions currently held
+ * hidden from the inbox. Uses partial index `idx_operator_requests_held` so it
+ * is bounded and free when nothing is held.
+ */
+export function renderHeldOperatorQuestionsSection(sessionKey: string): string {
+  let held;
+  try {
+    held = listOwnHeldOperatorRequests(sessionKey);
+  } catch {
+    return "";
+  }
+  if (held.length === 0) {
+    return "";
+  }
+  return formatHeldOperatorQuestionsSection(held);
 }

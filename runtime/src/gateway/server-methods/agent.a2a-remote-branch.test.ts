@@ -7,7 +7,7 @@ import type { GatewayRequestContext } from "./types.js";
  * This is the widest door in the runtime: channels, flows, cron, webhooks and
  * both HTTP surfaces arrive here. `isRegisteredAgentId` answers TRUE for an
  * imported agent -- registration and dispatch eligibility are separate claims
- * (`engram/concepts/decisions/agent-registration-authority.md`) -- so the id was
+ * (`docs/technical/subsystems/agents.md`) -- so the id was
  * accepted and the refusal came late, out of `prepareAgentCommandExecution`,
  * after session loading, owner-authority inheritance, spawn admission and
  * delivery-plan resolution, as "Session agent is not registered or its ACP

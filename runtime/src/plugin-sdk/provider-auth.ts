@@ -11,7 +11,7 @@ export type {
   ResolvedOAuthCredential,
 } from "../agents/auth-profiles/types.js";
 export type { StoredProviderAccount } from "../agents/auth-profiles/accounts.js";
-export type { AuthProfileStoreLoadMode } from "../agents/auth-profiles/store.js";
+export type { AuthProfileStoreLoadMode, AuthStoreLoadError } from "../agents/auth-profiles/store.js";
 export type { EnsureProviderApiKeyProfileResult } from "../agents/auth-profiles/ensure-provider-api-key.js";
 
 export { CLAUDE_CLI_PROFILE_ID, CODEX_CLI_PROFILE_ID } from "../agents/auth-profiles/constants.js";
@@ -24,6 +24,7 @@ export {
 } from "../agents/auth-profiles/paths.js";
 export {
   ensureAuthProfileStore,
+  getAuthStoreLoadError,
   loadAuthProfileStore,
   repairAuthProfileStoreReferences,
   withAuthProfileStoreLock,

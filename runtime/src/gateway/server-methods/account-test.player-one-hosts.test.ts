@@ -1,7 +1,7 @@
 // T-1208 (P1-1): account-test.ts routerProbe must anchor same-origin wire filtering to the
-// validated approved proxy baseUrl (e.g. dev.example.com) instead of known.baseUrl,
+// validated approved proxy baseUrl (e.g. a host in PLAYER_ONE_EXTRA_PROXY_HOSTS) instead of known.baseUrl,
 // and fail closed on any unapproved host without invoking probeProviderRouterCapabilities.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { accountTestHandlers } from "./account-test.js";
 
@@ -89,17 +89,22 @@ describe("account-test routerProbe for approved Player One proxy hosts", () => {
     });
   });
 
-  it("anchors wire filtering to dev.example.com and invokes probeProviderRouterCapabilities with d1 wires", async () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("anchors wire filtering to PLAYER_ONE_EXTRA_PROXY_HOSTS and invokes probeProviderRouterCapabilities with extra-host wires", async () => {
+    vi.stubEnv("PLAYER_ONE_EXTRA_PROXY_HOSTS", "proxy.example.com");
     mocks.resolveAccountConnection.mockResolvedValue({
       ok: true,
-      apiKey: "sk-synth-d1-key", // secret-scan-ok: inert test fixture
-      baseUrl: "https://dev.example.com",
+      apiKey: "sk-synth-extra-key", // secret-scan-ok: inert test fixture
+      baseUrl: "https://proxy.example.com",
     });
     mocks.resolveProviderWireBaseUrls.mockReturnValue({
-      "anthropic-messages": "https://dev.example.com",
-      "openai-responses": "https://dev.example.com/v1",
-      "openai-completions": "https://dev.example.com/v1",
-      "google-generative-ai": "https://dev.example.com/v1beta",
+      "anthropic-messages": "https://proxy.example.com",
+      "openai-responses": "https://proxy.example.com/v1",
+      "openai-completions": "https://proxy.example.com/v1",
+      "google-generative-ai": "https://proxy.example.com/v1beta",
     });
     mocks.probeProviderRouterCapabilities.mockResolvedValue({
       checkedAt: 1,
@@ -122,12 +127,12 @@ describe("account-test routerProbe for approved Player One proxy hosts", () => {
       expect.objectContaining({
         provider: "player-one-provider",
         context: expect.objectContaining({
-          baseUrl: "https://dev.example.com",
+          baseUrl: "https://proxy.example.com",
           wireBaseUrls: {
-            "anthropic-messages": "https://dev.example.com",
-            "openai-responses": "https://dev.example.com/v1",
-            "openai-completions": "https://dev.example.com/v1",
-            "google-generative-ai": "https://dev.example.com/v1beta",
+            "anthropic-messages": "https://proxy.example.com",
+            "openai-responses": "https://proxy.example.com/v1",
+            "openai-completions": "https://proxy.example.com/v1",
+            "google-generative-ai": "https://proxy.example.com/v1beta",
           },
         }),
       }),
@@ -138,7 +143,7 @@ describe("account-test routerProbe for approved Player One proxy hosts", () => {
     mocks.resolveAccountConnection.mockResolvedValue({
       ok: true,
       apiKey: "sk-synth-never-sent", // secret-scan-ok: inert test fixture
-      baseUrl: "https://dev.example.com.evil.com",
+      baseUrl: "https://proxy.example.com",
     });
 
     await runAccountTestRpc({

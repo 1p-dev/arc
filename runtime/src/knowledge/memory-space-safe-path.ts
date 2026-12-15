@@ -112,18 +112,90 @@ function containedPhysical(
   return physicalCandidate;
 }
 
+export type AncestorWalk = {
+  lexicalAnchor: string;
+  /** Segments from `lexicalAnchor` down to `lexicalRoot` (non-empty). */
+  segments: string[];
+  /** Each path from `lexicalAnchor` down to `lexicalRoot`, to `lstat` in order. */
+  steps: string[];
+};
+
+/**
+ * When a Space's root sits deeper inside its workspace (for example
+ * `<ws>/memories/<slug>` or `<ws>/fold/engram`), every segment between the
+ * workspace root and the Space root is agent-writable and must be opened
+ * without following links too. Links at or above `anchorRoot` (a home alias
+ * or symlinked config home) remain followed.
+ */
+export function workspaceAncestorWalk(boundaryRoot: string, anchorRoot?: string | null): AncestorWalk | null {
+  if (!anchorRoot) {
+    return null;
+  }
+  const lexicalAnchor = resolve(anchorRoot);
+  const lexicalRoot = resolve(boundaryRoot);
+  if (lexicalAnchor === lexicalRoot || !isContainedPath(lexicalAnchor, lexicalRoot)) {
+    return null;
+  }
+  const relativePath = relative(lexicalAnchor, lexicalRoot);
+  const segments = relativePath ? relativePath.split(sep).filter(Boolean) : [];
+  if (segments.length === 0) {
+    return null;
+  }
+  const steps: string[] = [];
+  let current = lexicalAnchor;
+  for (const segment of segments) {
+    current = join(current, segment);
+    steps.push(current);
+  }
+  return { lexicalAnchor, segments, steps };
+}
+
+/**
+ * Whether `systemRoot` itself — or any ancestor directory strictly between
+ * `anchorRoot` (the Space's workspace root) and `systemRoot` — is a symlink.
+ */
+export function hasRootOrAncestorLink(systemRoot: string, anchorRoot?: string | null): boolean {
+  const ancestors = workspaceAncestorWalk(systemRoot, anchorRoot);
+  if (ancestors) {
+    for (const step of ancestors.steps) {
+      try {
+        if (lstatSync(step).isSymbolicLink()) {
+          return true;
+        }
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+  try {
+    return lstatSync(resolve(systemRoot)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 export function resolveSafeExistingPath(
   boundaryRoot: string,
   candidatePath: string,
   expectedType: SafePathKind,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): string | null {
   const walk = planWalk(boundaryRoot, candidatePath, unsafeCode);
+  const ancestors = workspaceAncestorWalk(walk.lexicalRoot, anchorRoot);
   let finalStat: Stats | undefined;
   try {
-    finalStat = lstatSync(walk.lexicalRoot);
-    refuseLink(finalStat, unsafeCode);
+    if (ancestors) {
+      for (const step of ancestors.steps) {
+        finalStat = lstatSync(step);
+        refuseLink(finalStat, unsafeCode);
+      }
+    } else {
+      finalStat = lstatSync(walk.lexicalRoot);
+      refuseLink(finalStat, unsafeCode);
+    }
     for (const step of walk.steps) {
       finalStat = lstatSync(step);
       refuseLink(finalStat, unsafeCode);
@@ -134,6 +206,12 @@ export function resolveSafeExistingPath(
   assertKind(finalStat, expectedType, unsafeCode);
   try {
     const physicalRoot = realpathSync(walk.lexicalRoot);
+    if (ancestors) {
+      const physicalAnchor = realpathSync(ancestors.lexicalAnchor);
+      if (!isContainedPath(physicalAnchor, physicalRoot)) {
+        throw new Error(unsafeCode);
+      }
+    }
     const physicalCandidate = realpathSync(walk.lexicalCandidate);
     return containedPhysical(physicalRoot, statSync(physicalRoot), physicalCandidate, unsafeCode);
   } catch (error) {
@@ -148,12 +226,21 @@ export async function resolveSafeExistingPathAsync(
   expectedType: SafePathKind,
   unsafeCode: string,
   unreadableCode: string,
+  anchorRoot?: string | null,
 ): Promise<string | null> {
   const walk = planWalk(boundaryRoot, candidatePath, unsafeCode);
+  const ancestors = workspaceAncestorWalk(walk.lexicalRoot, anchorRoot);
   let finalStat: Stats | undefined;
   try {
-    finalStat = await lstat(walk.lexicalRoot);
-    refuseLink(finalStat, unsafeCode);
+    if (ancestors) {
+      for (const step of ancestors.steps) {
+        finalStat = await lstat(step);
+        refuseLink(finalStat, unsafeCode);
+      }
+    } else {
+      finalStat = await lstat(walk.lexicalRoot);
+      refuseLink(finalStat, unsafeCode);
+    }
     for (const step of walk.steps) {
       finalStat = await lstat(step);
       refuseLink(finalStat, unsafeCode);
@@ -164,6 +251,12 @@ export async function resolveSafeExistingPathAsync(
   assertKind(finalStat, expectedType, unsafeCode);
   try {
     const physicalRoot = await realpath(walk.lexicalRoot);
+    if (ancestors) {
+      const physicalAnchor = await realpath(ancestors.lexicalAnchor);
+      if (!isContainedPath(physicalAnchor, physicalRoot)) {
+        throw new Error(unsafeCode);
+      }
+    }
     const physicalCandidate = await realpath(walk.lexicalCandidate);
     return containedPhysical(physicalRoot, await stat(physicalRoot), physicalCandidate, unsafeCode);
   } catch (error) {

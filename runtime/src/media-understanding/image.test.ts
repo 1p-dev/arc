@@ -216,4 +216,46 @@ describe("describeImageWithModel", () => {
     );
     expect(setRuntimeApiKeyMock).toHaveBeenCalledWith("google", "oauth-test");
   });
+
+  it("reports a clear timeout message when the image request aborts on timeoutMs", async () => {
+    discoverModelsMock.mockReturnValue({
+      find: vi.fn(() => ({
+        provider: "google",
+        id: "gemini-3-flash-preview",
+        input: ["text", "image"],
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      })),
+    });
+    completeMock.mockImplementation(
+      (_model: unknown, _context: unknown, options: { signal?: AbortSignal }) =>
+        new Promise((resolve) => {
+          options.signal?.addEventListener("abort", () => {
+            resolve({
+              role: "assistant",
+              api: "google-generative-ai",
+              provider: "google",
+              model: "gemini-3-flash-preview",
+              stopReason: "aborted",
+              errorMessage: "Request was aborted.",
+              timestamp: Date.now(),
+              content: [],
+            });
+          });
+        }),
+    );
+
+    await expect(
+      describeImageWithModel({
+        cfg: {},
+        agentDir: "/tmp/player-one-agent",
+        provider: "google",
+        model: "gemini-3-flash-preview",
+        buffer: Buffer.from("png-bytes"),
+        fileName: "image.png",
+        mime: "image/png",
+        prompt: "Describe the image.",
+        timeoutMs: 25,
+      }),
+    ).rejects.toThrow(/timed out after/i);
+  });
 });
