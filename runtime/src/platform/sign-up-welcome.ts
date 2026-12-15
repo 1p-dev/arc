@@ -27,6 +27,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { sanitizeForPromptLiteral } from "../agents/sanitize-for-prompt.js";
 import { appendToNotes } from "../agents/tools/operator-notes.js";
 import { resolveStateDir } from "../canon/config-path.js";
 import { readOperatorCardNotes, updateContact } from "../flowdown/runtime/contacts.js";
@@ -84,50 +85,26 @@ const TEAM_SIZES: ReadonlyMap<string, string> = new Map([
   ["large", "in a large organization (more than 50 people)"],
 ]);
 
-const MARKDOWN_SYNTAX = new Set(["`", "~", "<", ">", "#", "*", "_", "\\", "[", "]", "|", '"']);
-
-function isStrippedControlOrBidi(code: number): boolean {
-  return (
-    (code >= 0x0000 && code <= 0x001f) ||
-    (code >= 0x007f && code <= 0x009f) ||
-    code === 0x061c ||
-    (code >= 0x200b && code <= 0x200f) ||
-    (code >= 0x202a && code <= 0x202e) ||
-    code === 0x2060 ||
-    (code >= 0x2066 && code <= 0x2069) ||
-    code === 0xfeff
-  );
-}
+const MARKDOWN_SYNTAX = /[`~<>#*_\\[\]|"]/gu;
+const LINE_OR_TAB = /[\r\n\t\u2028\u2029]+/gu;
 
 /**
  * Normalise a person's free-text welcome field (`callMe`, `teamName`, `cardName`):
- * single line, ASCII/C1 control and Unicode bidi characters stripped, Markdown and
- * quote syntax neutralised, and bounded to `maxChars` code points.
+ * single line, all Unicode control/format characters (`\p{Cc}`, `\p{Cf}`, including
+ * bidi marks and U+E0020–U+E007F tag characters) stripped via `sanitizeForPromptLiteral`,
+ * Markdown and quote syntax neutralised, and bounded to `maxChars` code points.
  */
 export function sanitizeWelcomeText(value: string, maxChars: number): string | undefined {
-  let out = "";
-  for (const ch of value) {
-    const code = ch.codePointAt(0)!;
-    if (ch === "\r" || ch === "\n" || ch === "\t" || code === 0x2028 || code === 0x2029) {
-      out += " ";
-      continue;
-    }
-    if (isStrippedControlOrBidi(code)) {
-      continue;
-    }
-    if (MARKDOWN_SYNTAX.has(ch)) {
-      out += " ";
-      continue;
-    }
-    out += ch;
-  }
-  const collapsed = out.replace(/\s+/gu, " ").trim();
-  if (!collapsed) {
+  const cleaned = sanitizeForPromptLiteral(value.replace(LINE_OR_TAB, " "))
+    .replace(MARKDOWN_SYNTAX, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (!cleaned) {
     return undefined;
   }
   let bounded = "";
   let count = 0;
-  for (const ch of collapsed) {
+  for (const ch of cleaned) {
     if (count >= maxChars) {
       break;
     }
