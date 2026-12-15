@@ -42,10 +42,13 @@ function calledMethods(): { methods: string[]; unreadable: string[] } {
  * refused them by `pretend-fence.ts` / `project-fence.ts`, and Live arc never calls them in a pretend project.
  */
 const ALL_PROJECTS_READS: ReadonlySet<string> = new Set([
-  // All-projects Inbox list: called only when the shell selects All projects; refused to pretend projects.
+  // All-projects Inbox list & entry thread: pinned single-project twins are `operator.inboxList` / `inboxThread`.
   "operator.inboxListAll",
+  "operator.inboxThreadAll",
   // All-projects Chats list: `session_index.list` is pinned to one project; `sessions.list` is instance-wide and paged.
   "sessions.list",
+  // All-projects media URL signing for another project's entry (entry's own non-pretend projectId checked server-side).
+  "workspace.files.signUrlAll",
 ]);
 
 describe("the Live arc app's gateway methods", () => {
@@ -61,12 +64,17 @@ describe("the Live arc app's gateway methods", () => {
       "operator.explainRequest",
       "operator.inboxList",
       "operator.inboxListAll",
+      "operator.inboxThread",
+      "operator.inboxThreadAll",
       "operator.markNoticesRead",
+      "operator.replyToRequest",
       "operator.respondToRequest",
       "operator.undoDismiss",
       "session_index.list",
       "session_index.search",
       "sessions.list",
+      "workspace.files.signUrl",
+      "workspace.files.signUrlAll",
     ]);
   });
 
@@ -86,7 +94,7 @@ describe("the Live arc app's gateway methods", () => {
     // message to a chat (held to the project) and inbox actions (held to the project's own asking chats).
     const writes = calledMethods().methods.filter(
       (method) =>
-        !/^(arc\.|journal\.query|session_index\.(?:list|search)|sessions\.list|operator\.inboxList(?:All)?$)/u.test(
+        !/^(arc\.|journal\.query|session_index\.(?:list|search)|sessions\.list|operator\.inbox(?:List|Thread)(?:All)?$|workspace\.files\.signUrl(?:All)?$)/u.test(
           method,
         ),
     );
@@ -95,6 +103,7 @@ describe("the Live arc app's gateway methods", () => {
       "operator.dismissRequest",
       "operator.explainRequest",
       "operator.markNoticesRead",
+      "operator.replyToRequest",
       "operator.respondToRequest",
       "operator.undoDismiss",
     ]);

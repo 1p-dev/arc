@@ -108,6 +108,14 @@
     hasArc: function () {
       return hasArc;
     },
+    /** Whether Live arc is opened in single-tab mode (`single=1`, e.g. entry in a tab beside a chat). */
+    single: function () {
+      return tabs ? tabs.single : opened.get("single") === "1";
+    },
+    /** Called by the Inbox page when an entry opens or closes so `saveView()` persists `?entry=<id>`. */
+    onEntryViewChange: function () {
+      saveView();
+    },
   };
   /** The pages beside Now, by tab, and the global each one's file sets. A page whose file is not loaded has no tab. */
   var PAGES = { inbox: "ArcLiveInbox", organization: "ArcLiveOrg", activity: "ArcLiveActivity", tasks: "ArcLiveTasks", decisions: "ArcLiveDecisions", chats: "ArcLiveChats" };
@@ -140,7 +148,9 @@
   var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
   document.body.appendChild(jump);
   // The page it was opened at shows from the first paint, before the arc is read.
-  if (opened.get("tab")) tabs.show(opened.get("tab"));
+  var initialEntryId = (opened.get("entry") || "").trim();
+  if (initialEntryId && pages.inbox) tabs.show("inbox");
+  else if (opened.get("tab")) tabs.show(opened.get("tab"));
 
   var gw = null;
   var chat = null;
@@ -203,13 +213,15 @@
     });
   }
 
-  /** The view this app shows, as its address would carry it: the arc's chat and the tab. Its place keeps it. */
+  /** The view this app shows, as its address would carry it: the arc's chat, tab and open entry. Its place keeps it. */
   function saveView() {
     if (!gw || typeof gw.setView !== "function") return;
     var query = new URLSearchParams();
     if (chat) query.set("chat", chat);
     if (tabs.current() !== tabs.defaultId) query.set("tab", tabs.current());
     if (tabs.single) query.set("single", "1");
+    var entryId = pages.inbox && typeof pages.inbox.currentEntryId === "function" ? pages.inbox.currentEntryId() : null;
+    if (entryId && tabs.current() === "inbox") query.set("entry", entryId);
     gw.setView(query.toString());
   }
 
@@ -423,6 +435,12 @@
     // Every time the connection comes up, the first time included: what changed while it was down was missed.
     if (next !== "connected") return;
     if (pages.inbox && typeof pages.inbox.refresh === "function") pages.inbox.refresh(true);
+    if (initialEntryId && pages.inbox && typeof pages.inbox.openEntryById === "function") {
+      var targetEntryId = initialEntryId;
+      initialEntryId = "";
+      tabs.show("inbox");
+      pages.inbox.openEntryById(targetEntryId);
+    }
     if (tabs.current() === "activity" && pages.activity && pages.activity.shown) pages.activity.shown();
     load();
   }
@@ -532,6 +550,14 @@
       syncContext(context);
       byId("arc-title").textContent = headerTitle();
       if (typeof window.PlayerOne.onContextChange === "function") window.PlayerOne.onContextChange(onContext);
+      if (typeof gw.onNavigate === "function") {
+        gw.onNavigate(function (target) {
+          if (!target || typeof target.entryId !== "string" || !target.entryId) return;
+          if (!pages.inbox || typeof pages.inbox.openEntryById !== "function") return;
+          tabs.show("inbox");
+          pages.inbox.openEntryById(target.entryId);
+        });
+      }
       gw.on("arc.changed", onChanged);
       gw.onStatus(onStatus);
       onStatus(gw.status);

@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
 import { AppFrame, type AppFrameFault } from "./AppFrame";
 import { useCornerPageSlot } from "@/components/shell/corner-page-slot";
 import { AppPlaceMenu, type AppPlaceMenuProps } from "./AppPlaceMenu";
+import { AppVoiceCaptureBar } from "./AppVoiceCaptureBar";
+import type { AppVoiceCaptureResult } from "./app-frame-protocol";
+import type { AppVoiceCaptureAsk } from "./app-voice-capture";
 import { useAppSession, type AppSessionOptions, type AppSessionState } from "./useAppSession";
 import type { AppProject } from "./useAppProject";
 
@@ -64,6 +67,11 @@ export function Notice({ role, message, onReopen }: { role: "status" | "alert"; 
 export type AppViewProps = AppSessionOptions & {
   /** The query the frame opens with (`?chat=<key>`), read once. */
   initialQuery: string;
+  /**
+   * Host-parsed inbox entry id (`?entry=<id>`) pushed to an already-open frame via `{ t: "navigate", entryId }`
+   * without remounting the iframe. Ignored on initial mount (where `initialQuery` carries it).
+   */
+  navigateEntryId?: string | null;
   className?: string;
   /** Hears the app's state, for a place that shows the app's title around it. */
   onState?: (state: AppSessionState) => void;
@@ -102,7 +110,16 @@ export function AppInProject({ project, children }: { project: AppProject; child
   return project.status === "refused" ? <Notice role="alert" message={project.message} /> : null;
 }
 
-export function AppView({ initialQuery, className, onState, onLeave, menuInCorner = false, pane, ...options }: AppViewProps) {
+export function AppView({
+  initialQuery,
+  navigateEntryId,
+  className,
+  onState,
+  onLeave,
+  menuInCorner = false,
+  pane,
+  ...options
+}: AppViewProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const fullScreen = useFullScreen(root);
   // In full screen the bar hides until the pointer reaches the top edge. The frame takes the pointer's moves for
@@ -119,14 +136,45 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
   const lastView = useRef<string | null>(null);
   // The app's iframe: an open it asks for is taken only while the person's focus is in it (5d06abdb's review of #404).
   const frameElement = useRef<HTMLIFrameElement | null>(null);
+  const [voiceSession, setVoiceSession] = useState<{
+    ask: AppVoiceCaptureAsk;
+    projectId: string;
+    agentId?: string;
+    resolve: (result: AppVoiceCaptureResult | null) => void;
+    reject: (error: Error) => void;
+  } | null>(null);
+  const voiceSessionRef = useRef(voiceSession);
+  voiceSessionRef.current = voiceSession;
+  useEffect(() => {
+    return () => {
+      voiceSessionRef.current?.resolve(null);
+    };
+  }, []);
+  const handleHostVoiceCapture = useCallback(
+    (ask: AppVoiceCaptureAsk, context: { projectId: string; agentId?: string | null }) =>
+      new Promise<AppVoiceCaptureResult | null>((resolve, reject) => {
+        setVoiceSession({ ask, projectId: context.projectId, agentId: context.agentId ?? undefined, resolve, reject });
+      }),
+    [],
+  );
   const { state, reopen: reopenSession, reconnecting } = useAppSession({
     ...options,
     frameHasFocus: () => frameElement.current !== null && document.activeElement === frameElement.current,
+    onVoiceCapture: options.onVoiceCapture ?? handleHostVoiceCapture,
     onView: (viewed) => {
       lastView.current = viewed;
       options.onView?.(viewed);
     },
   });
+  const readyHost = state.status === "ready" ? state.host : null;
+  const lastPushedEntryRef = useRef<string | null | undefined>(navigateEntryId);
+  useEffect(() => {
+    if (lastPushedEntryRef.current === navigateEntryId) return;
+    lastPushedEntryRef.current = navigateEntryId;
+    if (readyHost && navigateEntryId) {
+      readyHost.navigateEntry(navigateEntryId);
+    }
+  }, [navigateEntryId, readyHost]);
   useEffect(() => {
     onState?.(state);
   }, [onState, state]);
@@ -167,11 +215,30 @@ export function AppView({ initialQuery, className, onState, onLeave, menuInCorne
           title={state.app.title}
           onPort={(port) => host?.attachPort(port)}
           onFault={(kind) => {
+            voiceSessionRef.current?.resolve(null);
+            setVoiceSession(null);
             host?.dispose();
             setFault({ instanceId: frameSession.instanceId, message: FAULT_WORDS[kind] });
           }}
           className="h-full w-full border-0 bg-card"
         />
+        {voiceSession ? (
+          <AppVoiceCaptureBar
+            projectId={voiceSession.projectId}
+            initialMode={voiceSession.ask.mode}
+            agentId={voiceSession.agentId}
+            onComplete={(result) => {
+              const current = voiceSession;
+              setVoiceSession(null);
+              current.resolve(result);
+            }}
+            onError={(message) => {
+              const current = voiceSession;
+              setVoiceSession(null);
+              current.reject(new Error(message));
+            }}
+          />
+        ) : null}
       </div>
     );
   }

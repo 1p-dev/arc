@@ -36,6 +36,20 @@ export interface AppResponse<T = unknown> {
 /** A place in Arc, `link` (outside https page in a new tab), or `workspace` (`workspace://` file/folder in a tab). */
 export type OpenKind = "chat" | "session" | "agent" | "job" | "link" | "workspace";
 
+/** Uploaded voice-note attachment returned by host-delegated `captureVoice`. */
+export interface VoiceAttachmentRef {
+  workspaceId: string;
+  path: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  origin?: "voice-recorder";
+}
+
+export interface NavigateTarget {
+  entryId: string;
+}
+
 export interface AppGateway {
   readonly instanceId: string;
   readonly status: AppStatus;
@@ -59,6 +73,13 @@ export interface AppGateway {
   setView(query: string): void;
   /** From a side panel tab, move this app to a window of its own. */
   popout(): void;
+  /**
+   * Ask the host page to record a voice note or dictate on its own origin (the frame never gets the microphone).
+   * Resolves to a workspace attachment ref, dictated text string, or null when cancelled.
+   */
+  captureVoice(options?: { mode?: "record" | "dictate" }): Promise<VoiceAttachmentRef | string | null>;
+  /** Hear host-pushed entry navigation targets (`?entry=<id>` while the frame is already open). Returns an unsubscribe. */
+  onNavigate(fn: (target: NavigateTarget) => void): () => void;
 }
 
 export interface PlayerOneSdk {

@@ -50,6 +50,8 @@
   var INSTANCE_META = "player-one-app-instance";
   // The host answers every request (its own deadline is 30 seconds); this only frees a request it never answers.
   var REQUEST_TIMEOUT_MS = 60000;
+  // Voice notes can run for several minutes on the host page before finishing.
+  var VOICE_CAPTURE_TIMEOUT_MS = 600000;
 
   var meta = document.querySelector('meta[name="' + INSTANCE_META + '"]');
   var instanceId = meta ? meta.getAttribute("content") || "" : "";
@@ -112,9 +114,11 @@
     var nextId = 1;
     var pending = {};
     var pendingCanOpen = {};
+    var pendingVoice = {};
     var events = {};
     var statusListeners = [];
     var themeListeners = [];
+    var navigateListeners = [];
     var status = "connecting";
     var theme = null;
 
@@ -145,6 +149,25 @@
         delete pendingCanOpen[msg.id];
         window.clearTimeout(checkEntry.timer);
         checkEntry.resolve(msg.allowed === true);
+      } else if (msg.t === "voiceCaptureRes") {
+        var voiceEntry = pendingVoice[msg.id];
+        if (!voiceEntry) return;
+        delete pendingVoice[msg.id];
+        window.clearTimeout(voiceEntry.timer);
+        if (msg.ok === true) {
+          var res = msg.result;
+          if (res && res.kind === "text" && typeof res.text === "string") {
+            voiceEntry.resolve(res.text);
+          } else if (res && res.kind === "attachment" && res.attachment && typeof res.attachment === "object") {
+            voiceEntry.resolve(res.attachment);
+          } else {
+            voiceEntry.resolve(null);
+          }
+        } else {
+          voiceEntry.reject(new Error((msg.error && msg.error.message) || "Voice capture failed."));
+        }
+      } else if (msg.t === "navigate" && typeof msg.entryId === "string" && msg.entryId) {
+        call(navigateListeners.slice(), Object.freeze({ entryId: msg.entryId }));
       } else if (msg.t === "evt" && typeof msg.event === "string") {
         call((events[msg.event] || []).slice(), msg.payload);
       } else if (msg.t === "status" && typeof msg.status === "string") {
@@ -253,6 +276,32 @@
       /** From a side panel tab, move this app to a window of its own, at its view. Elsewhere nothing happens. */
       popout: function () {
         port.postMessage({ t: "popout" });
+      },
+      /**
+       * Ask the host page to capture a voice note or dictation on its own origin (the frame never receives
+       * microphone permission). Must be called from a click/key inside the frame. Resolves to an attachment ref,
+       * dictated text string, or null if cancelled.
+       */
+      captureVoice: function (options) {
+        return new Promise(function (resolve, reject) {
+          var id = "vc_" + String(nextId++);
+          var timer = window.setTimeout(function () {
+            delete pendingVoice[id];
+            reject(new Error("Voice capture timed out."));
+          }, VOICE_CAPTURE_TIMEOUT_MS);
+          pendingVoice[id] = { resolve: resolve, reject: reject, timer: timer };
+          var msg = { t: "voiceCapture", id: id };
+          if (options && (options.mode === "record" || options.mode === "dictate")) msg.mode = options.mode;
+          port.postMessage(msg);
+        });
+      },
+      /** Hear host-pushed navigation targets (e.g. `{ entryId }` from `?entry=<id>` without reloading the frame). */
+      onNavigate: function (fn) {
+        if (typeof fn !== "function") return function () {};
+        navigateListeners.push(fn);
+        return function () {
+          remove(navigateListeners, fn);
+        };
       },
     });
   }

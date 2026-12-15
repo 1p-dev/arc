@@ -38,17 +38,25 @@ import {
 import { signedFileLinkMessage } from "../../workspaces/signed-file-link.js";
 import { appProjectLookup } from "../app-project-lookup.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
-import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
+import { signWorkspaceFileUrlForClient, type WorkspaceSignUrlDeps } from "../workspace-sign-url.js";
 import { operatorHandlers } from "./operator.js";
 import type { GatewayClient } from "./types.js";
 
 const pretendProjectIds = new Set<string>();
+const testUiCards = new Map<string, Record<string, unknown>>();
 vi.mock("../../arc-live/pretend.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../arc-live/pretend.js")>();
   return {
     ...actual,
     isPretendProject: (projectId: string | null | undefined) =>
       typeof projectId === "string" && pretendProjectIds.has(projectId),
+  };
+});
+vi.mock("../../ui-cards/index.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../ui-cards/index.js")>();
+  return {
+    ...actual,
+    getUiCardById: (uiId: string) => (testUiCards.get(uiId) as never) ?? actual.getUiCardById(uiId),
   };
 });
 
@@ -225,6 +233,7 @@ beforeEach(() => {
 
   deliveredReplies = [];
   pretendProjectIds.clear();
+  testUiCards.clear();
   clearNotificationChannelsForTests();
   registerNotificationChannel(
     createWebUiNotificationChannel({
@@ -706,5 +715,303 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
       });
       expect(res, `signUrl refused ${label}`).toMatchObject({ ok: false, error: "operator_only" });
     }
+  });
+
+  it("enforces All-projects twins (inboxThreadAll, signUrlAll) against pretend & downloaded apps", async () => {
+    const alphaProject = createProject({ name: "Alpha" });
+    const betaProject = createProject({ name: "Beta" });
+    const pretendProject = createProject({ name: "Pretend" });
+    setSessionProjectId(ALPHA_CHAT, alphaProject.id);
+    setSessionProjectId(BETA_CHAT, betaProject.id);
+    setSessionProjectId(PRETEND_CHAT, pretendProject.id);
+    pretendProjectIds.add(pretendProject.id);
+    setOperatorPretendOrigin((source) => source.kind === "agent" && source.sessionKey === PRETEND_CHAT);
+
+    const betaReq = await askOperator({
+      question: "Cross-project question in Beta?",
+      context: "Body text in project Beta.",
+      body: { markdown: "Body markdown in project Beta." },
+      options: ["Approve", "Hold"],
+      source: { kind: "agent", agentId: "main", sessionKey: BETA_CHAT },
+      tags: [`project:${betaProject.id}`],
+      channels: [],
+    });
+    const pretendReq = await askOperator({
+      question: "Pretend entry?",
+      source: { kind: "agent", agentId: "main", sessionKey: PRETEND_CHAT },
+      tags: [`project:${pretendProject.id}`],
+      channels: [],
+    });
+
+    const alphaApp = makeOwnAppClient(alphaProject.id);
+    const pretendApp = makeOwnAppClient(pretendProject.id);
+
+    // 1. Arc's own non-pretend app may read another real project's entry via operator.inboxThreadAll,
+    //    getting back `request` decorated with projectId & projectName.
+    const allRes = await callOperatorRpc("operator.inboxThreadAll" as never, { id: betaReq.requestId }, alphaApp);
+    expect(allRes.ok).toBe(true);
+    expect(allRes.payload).toMatchObject({
+      id: betaReq.requestId,
+      body: { markdown: "Body markdown in project Beta." },
+      request: {
+        id: betaReq.requestId,
+        projectId: betaProject.id,
+        projectName: "Beta",
+      },
+    });
+
+    // 2. operator.inboxThreadAll NEVER returns pretend rows (even to a real non-pretend app or operator).
+    const pretendReadByAlpha = await callOperatorRpc(
+      "operator.inboxThreadAll" as never,
+      { id: pretendReq.requestId },
+      alphaApp,
+    );
+    expect(pretendReadByAlpha).toMatchObject({ ok: false, payload: { error: "not_found" } });
+    const pretendReadByUi = await callOperatorRpc(
+      "operator.inboxThreadAll" as never,
+      { id: pretendReq.requestId },
+      WEB_UI_CLIENT,
+    );
+    expect(pretendReadByUi).toMatchObject({ ok: false, payload: { error: "not_found" } });
+
+    // 3. Pretend-project app is REFUSED both operator.inboxThreadAll and workspace.files.signUrlAll at pretend-fence.
+    const pretendLookup: AppProjectLookup = {
+      ...appProjectLookup,
+      isProject: (id) => id === alphaProject.id || id === betaProject.id || id === pretendProject.id,
+      isPretendProject: (id) => id === pretendProject.id,
+    };
+    expect(
+      appProjectScope("operator.inboxThreadAll", { id: betaReq.requestId }, pretendApp as never, pretendLookup, {
+        project: pretendProject.id,
+      }),
+    ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
+    expect(
+      appProjectScope(
+        "workspace.files.signUrlAll",
+        { requestId: betaReq.requestId, workspaceId: "ws-beta", path: "img.png" },
+        pretendApp as never,
+        pretendLookup,
+        { project: pretendProject.id },
+      ),
+    ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
+
+    // 4. Downloaded app is REFUSED both twins at the operator gate (method-fence refusal under
+    //    appIsThisInstallations=false is pinned in method-fence.downloaded.test.ts).
+    const dlThreadRes = await callOperatorRpc(
+      "operator.inboxThreadAll" as never,
+      { id: betaReq.requestId },
+      DOWNLOADED_APP_CLIENT,
+    );
+    expect(dlThreadRes).toMatchObject({ ok: false, payload: { error: "operator_only" } });
+
+    // 5. workspace.files.signUrlAll signs a workspace belonging to the entry's own project (Beta),
+    //    ignoring any client-supplied projectId, and refuses workspaces outside Beta, pretend entries,
+    //    and downloaded apps.
+    const credStore = createAppCredentialStore();
+    const liveCred = credStore.mint({
+      ref: { source: "arc", name: "arc-live" },
+      title: "Live arc",
+      scopeProjectId: alphaProject.id,
+      scopes: ["operator.read", "operator.write"],
+      mintedByOwner: true,
+      mintedByDeviceId: LIVE_DEVICE_ID,
+    });
+    const alphaSigningApp = makeOwnAppClient(alphaProject.id, liveCred.credential);
+    const wsBetaRoot = join(tempDir, "ws-beta-all");
+    mkdirSync(wsBetaRoot, { recursive: true });
+    writeFileSync(join(wsBetaRoot, "preview.png"), "png");
+    const signDeps: WorkspaceSignUrlDeps = {
+      appCredentials: () => credStore,
+      getWorkspace: async (id: string) => (id === "ws-beta" ? { id: "ws-beta", localPath: wsBetaRoot } : null),
+      workspaceBelongsToProject: (wsId: string, projId: string) => wsId === "ws-beta" && projId === betaProject.id,
+      getDeviceOperatorToken: async (deviceId: string) =>
+        deviceId === LIVE_DEVICE_ID ? { deviceId, token: LIVE_DEVICE_TOKEN } : null,
+      nowSeconds: () => 1_765_760_000,
+    };
+
+    const okCross = await signWorkspaceFileUrlForClient({
+      rawParams: {
+        requestId: betaReq.requestId,
+        workspaceId: "ws-beta",
+        path: "preview.png",
+        projectId: alphaProject.id,
+      },
+      client: alphaSigningApp,
+      scope: "all",
+      deps: signDeps,
+    });
+    expect(okCross.ok).toBe(true);
+    if (okCross.ok) {
+      expect(okCross.url).toMatch(/^\/__jobs__\/workspace-file\?/);
+    }
+
+    // Missing requestId -> refused
+    expect(
+      await signWorkspaceFileUrlForClient({
+        rawParams: { workspaceId: "ws-beta", path: "preview.png" },
+        client: alphaSigningApp,
+        scope: "all",
+        deps: signDeps,
+      }),
+    ).toMatchObject({ ok: false, error: "missing_param" });
+
+    // Workspace not in the entry's own project -> refused
+    expect(
+      await signWorkspaceFileUrlForClient({
+        rawParams: { requestId: betaReq.requestId, workspaceId: "ws-alpha", path: "preview.png" },
+        client: alphaSigningApp,
+        scope: "all",
+        deps: signDeps,
+      }),
+    ).toMatchObject({ ok: false, error: "outside_project" });
+
+    // Pretend entry -> refused (not_found)
+    expect(
+      await signWorkspaceFileUrlForClient({
+        rawParams: { requestId: pretendReq.requestId, workspaceId: "ws-beta", path: "preview.png" },
+        client: alphaSigningApp,
+        scope: "all",
+        deps: signDeps,
+      }),
+    ).toMatchObject({ ok: false, error: "not_found" });
+
+    // Downloaded app -> refused (operator_only)
+    expect(
+      await signWorkspaceFileUrlForClient({
+        rawParams: { requestId: betaReq.requestId, workspaceId: "ws-beta", path: "preview.png" },
+        client: DOWNLOADED_APP_CLIENT,
+        scope: "all",
+        deps: signDeps,
+      }),
+    ).toMatchObject({ ok: false, error: "operator_only" });
+  });
+
+  it("never leaks a real project's ui_show card when a pretend entry's transcript names its uiId", async () => {
+    const alphaProject = createProject({ name: "Alpha Cards" });
+    const pretendProject = createProject({ name: "Pretend Cards" });
+    setSessionProjectId(ALPHA_CHAT, alphaProject.id);
+    setSessionProjectId(PRETEND_CHAT, pretendProject.id);
+    pretendProjectIds.add(pretendProject.id);
+    setOperatorPretendOrigin((source) => source.kind === "agent" && source.sessionKey === PRETEND_CHAT);
+
+    const realCardId = "ui_real_alpha_card_01";
+    const pretendCardId = "ui_pretend_own_card_01";
+    testUiCards.set(realCardId, {
+      version: "0.9.1",
+      catalogue: "player-one:standard@1",
+      uiId: realCardId,
+      sessionKey: ALPHA_CHAT,
+      projectId: alphaProject.id,
+      title: "Secret Real Card",
+      spec: { root: "root", components: [{ id: "root", component: "Column", children: [] }] },
+      data: {},
+      finalActions: [],
+      wait: false,
+      round: 1,
+      revision: 1,
+      state: "open",
+      allowedSenders: null,
+      chatPending: false,
+      ownerAgentId: "alpha",
+      notes: null,
+      createdAt: "2026-12-15T00:00:00Z",
+      updatedAt: "2026-12-15T00:00:00Z",
+      answeredEntryId: null,
+    });
+    testUiCards.set(pretendCardId, {
+      version: "0.9.1",
+      catalogue: "player-one:standard@1",
+      uiId: pretendCardId,
+      sessionKey: PRETEND_CHAT,
+      projectId: pretendProject.id,
+      title: "Pretend Own Card",
+      spec: { root: "root", components: [{ id: "root", component: "Column", children: [] }] },
+      data: {},
+      finalActions: [],
+      wait: false,
+      round: 1,
+      revision: 1,
+      state: "open",
+      allowedSenders: null,
+      chatPending: false,
+      ownerAgentId: "alpha",
+      notes: null,
+      createdAt: "2026-12-15T00:00:00Z",
+      updatedAt: "2026-12-15T00:00:00Z",
+      answeredEntryId: null,
+    });
+
+    uninstallBridge?.();
+    uninstallBridge = installOperatorChatBridge({
+      appendPassive: async () => {},
+      deliverTurn: async () => {},
+      deliverReplyTurn: async (params) => {
+        deliveredReplies.push(params);
+        return {
+          delivered: true,
+          runId: `run-${deliveredReplies.length}`,
+          sessionId: "sid-pretend",
+          userMessageId: `msg-${deliveredReplies.length}`,
+        };
+      },
+      resolveReplySession: async ({ preferredSessionKey }) => ({
+        ok: true,
+        sessionKey: preferredSessionKey ?? PRETEND_CHAT,
+        sessionId: "sid-pretend",
+        changed: false,
+        createdFresh: false,
+      }),
+      inspectReplyTarget: ({ agentId }) => ({ agentId, agentName: "Alpha", live: true }),
+      readThreadTurn: async (pointer) => [
+        {
+          id: pointer.userMessageId,
+          role: "agent",
+          at: pointer.at,
+          runId: pointer.runId,
+          parts: [
+            { type: "toolCall", id: "tc-arg", name: "ui_show", arguments: { uiId: realCardId } },
+            { type: "toolCall", id: "tc-real", name: "ui_show", arguments: {} },
+            { type: "toolCall", id: "tc-own", name: "ui_show", arguments: {} },
+            {
+              type: "tool_result",
+              tool_use_id: "tc-real",
+              content: JSON.stringify({ uiId: realCardId }),
+            },
+            {
+              type: "tool_result",
+              tool_use_id: "tc-own",
+              content: JSON.stringify({ uiId: pretendCardId }),
+            },
+          ],
+        },
+      ],
+      chatTitle: () => "Pretend Chat",
+      canReplyToSession: () => true,
+    });
+
+    const pretendReq = await askOperator({
+      question: "Pretend card isolation?",
+      source: { kind: "agent", agentId: "alpha", sessionKey: PRETEND_CHAT },
+      tags: [`project:${pretendProject.id}`],
+      channels: [],
+    });
+    const pretendApp = makeOwnAppClient(pretendProject.id);
+
+    const replyRes = await callOperatorRpc(
+      "operator.replyToRequest",
+      { requestId: pretendReq.requestId, message: "Check cards" },
+      pretendApp,
+    );
+    expect(replyRes.ok).toBe(true);
+
+    const threadRes = await callOperatorRpc(
+      "operator.inboxThread",
+      { id: pretendReq.requestId, projectId: pretendProject.id },
+      pretendApp,
+    );
+    expect(threadRes.ok).toBe(true);
+    const cardsById = (threadRes.payload as { cardsById?: Record<string, unknown> }).cardsById ?? {};
+    expect(cardsById[pretendCardId]).toBeDefined();
+    expect(cardsById[realCardId]).toBeUndefined();
   });
 });

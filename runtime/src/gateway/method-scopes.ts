@@ -423,6 +423,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "workspace.files.rename",
     "workspace.files.search",
     "workspace.files.signUrl",
+    "workspace.files.signUrlAll",
     "workspace.files.upload",
     "workspace.get",
     "workspace.getDefault",
@@ -752,6 +753,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "operator.inboxList",
     "operator.inboxListAll",
     "operator.inboxThread",
+    "operator.inboxThreadAll",
     // "Explain more" on a question: not an answer, but a press on the same
     // card, so the same scope as answering it.
     "operator.explainRequest",
