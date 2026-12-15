@@ -890,6 +890,7 @@ export function installCoreAgentTools(): void {
         to: ctx.messageTo,
         threadId: ctx.messageThreadId,
         teamChat: ctx.teamChat,
+        config: ctx.config,
       },
       {
         // A tool's guide skill arrives with it (agents/skills/pairings/).

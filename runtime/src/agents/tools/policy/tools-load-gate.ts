@@ -76,6 +76,13 @@ export type ToolLoadGateInput = {
    * signed server's tools (`./mcp-tools.ts`).
    */
   isOwnerOnly?: (name: string) => boolean;
+  /**
+   * Optional session-level subagent policy check (`./subagent-policy.ts`).
+   * Returns true when `createPlayerOneCodingTools` strips `name` under the
+   * session's subagent tool policy, so the loader refuses it up-front instead
+   * of persisting a name that can never attach.
+   */
+  isSubagentDenied?: (name: string) => boolean;
 };
 
 export type ToolLoadGate = {
@@ -94,11 +101,13 @@ export type ToolLoadGate = {
   afterAllowlist: string[];
   /** Owner-only names, blocked because the run holds no owner authority. */
   ownerOnly: string[];
+  /** Names stripped by this session's subagent tool policy (e.g. leaf deny or subagent deny list). */
+  subagentDenied: string[];
   /** What may be loaded: the names that cleared every stage. */
   permitted: string[];
 };
 
-/** Stages 2 to 4, each handing the next what is left. */
+/** Stages 2 to 5, each handing the next what is left. */
 export function gateToolLoad(input: ToolLoadGateInput): ToolLoadGate {
   const { names, agentId, allowlist, isOwner } = input;
   const excluded = names.flatMap((name) => {
@@ -121,11 +130,19 @@ export function gateToolLoad(input: ToolLoadGateInput): ToolLoadGate {
   const afterAllowlist = allowlist ? afterExclusion.filter((name) => allowlist.has(name)) : afterExclusion;
   const ownerOnly = isOwner ? [] : afterAllowlist.filter(input.isOwnerOnly ?? isOwnerOnlyToolName);
   const blocked = new Set(ownerOnly);
-  const permitted = afterAllowlist.filter((name) => !blocked.has(name));
-  return { excluded, afterExclusion, unavailable, heldInPlace, afterAllowlist, ownerOnly, permitted };
+  const afterOwnerOnly = afterAllowlist.filter((name) => !blocked.has(name));
+  const subagentDenied = input.isSubagentDenied ? afterOwnerOnly.filter(input.isSubagentDenied) : [];
+  const subagentBlocked = new Set(subagentDenied);
+  const permitted = afterOwnerOnly.filter((name) => !subagentBlocked.has(name));
+  return { excluded, afterExclusion, unavailable, heldInPlace, afterAllowlist, ownerOnly, subagentDenied, permitted };
 }
 
-export type ToolLoadRefusalCode = "unknown_tool" | "excluded_by_design" | "unavailable_for_agent" | "owner_only";
+export type ToolLoadRefusalCode =
+  | "unknown_tool"
+  | "excluded_by_design"
+  | "unavailable_for_agent"
+  | "owner_only"
+  | "subagent_policy_denied";
 
 export type ToolLoadRefusal = {
   name: string;
@@ -145,7 +162,7 @@ export type ToolLoadRefusal = {
 export function toolLoadRefusals(
   unknown: readonly string[],
   gate: ToolLoadGate,
-  options: { forAnotherSession?: boolean } = {},
+  options: { forAnotherSession?: boolean; subagentDenialReason?: (name: string) => string } = {},
 ): ToolLoadRefusal[] {
   return [
     ...unknown.map((name) => ({
@@ -175,6 +192,13 @@ export function toolLoadRefusals(
       reason: options.forAnotherSession
         ? "it is an owner-only tool, and that session's runs do not carry the operator's authority, so it would answer not found there."
         : "it is an owner-only tool, dispatchable only with owner authority, which this run does not have, so loading it would attach a name that answers not found. Do not retry; hand the work to the owner or operator agent.",
+    })),
+    ...gate.subagentDenied.map((name) => ({
+      name,
+      code: "subagent_policy_denied" as const,
+      reason:
+        options.subagentDenialReason?.(name) ??
+        "it is denied by this subagent session's tool policy and will not attach on this turn or the next turn. Do not retry.",
     })),
   ];
 }

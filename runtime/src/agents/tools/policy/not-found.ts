@@ -15,6 +15,7 @@
 import { getTool } from "../registry/catalog.js";
 import { readAgentToolAllowlistSync } from "./allowlist.js";
 import { isOwnerOnlyToolName } from "./owner-only.js";
+import { resolveSubagentToolDenial } from "./subagent-policy.js";
 import { heldInPlaceRemedy } from "./teammate-tools.js";
 
 /**
@@ -65,9 +66,11 @@ export function classifyNotFoundFromAllowlist(params: {
   /** The NAME is owner-only (dispatchable only in an owner session), per the
    *  runtime's one owner-only source. */
   ownerOnly?: boolean;
+  /** The session's subagent tool policy denies this tool (`./subagent-policy.ts`). */
+  subagentDenied?: boolean;
 }): NotFoundClassification {
-  const { allowlist, toolName, registryHasTool, ownerOnly } = params;
-  if (allowlist && !allowlist.has(toolName)) {
+  const { allowlist, toolName, registryHasTool, ownerOnly, subagentDenied } = params;
+  if ((allowlist && !allowlist.has(toolName)) || subagentDenied) {
     return { notFoundCase: "policy_denied" };
   }
   // Owner-only: in the role, but Player One strips it for a non-owner sender,
@@ -81,12 +84,18 @@ export function classifyNotFoundFromAllowlist(params: {
   return { notFoundCase: registryHasTool ? "not_loaded" : "unknown" };
 }
 
-export function classifyNotFound(params: { agentId: string; toolName: string }): NotFoundClassification {
+export function classifyNotFound(params: {
+  agentId: string;
+  toolName: string;
+  sessionKey?: string;
+}): NotFoundClassification {
+  const subagentDenied = resolveSubagentToolDenial(params.sessionKey)?.isDenied(params.toolName) ?? false;
   return classifyNotFoundFromAllowlist({
     allowlist: readAgentToolAllowlistSync(params.agentId),
     toolName: params.toolName,
     registryHasTool: !!getTool(params.toolName),
     ownerOnly: isOwnerOnlyToolName(params.toolName),
+    subagentDenied,
   });
 }
 

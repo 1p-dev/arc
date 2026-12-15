@@ -132,7 +132,7 @@ describe("createLiveToolAttach", () => {
 });
 
 describe("createLiveToolAttach unresolved annotation", () => {
-  it("annotates the result when a loaded name cannot attach to this run", async () => {
+  it("reports honestly when a loaded name has no definition in this run instead of promising next turn", async () => {
     const attach = createLiveToolAttach<TestTool>({
       resolveDefs: () => [],
       allowedToolNames: new Set(["tools_load"]),
@@ -153,7 +153,38 @@ describe("createLiveToolAttach unresolved annotation", () => {
     const note = result.content.find((block) => block.text?.includes("could not attach"));
     expect(note).toBeDefined();
     expect(note?.text).toContain("ghost_tool");
-    expect(note?.text).toContain("next turn");
+    expect(note?.text).not.toContain("will be available next turn");
+    expect(note?.text).toContain("will not become available on the next turn");
+  });
+
+  it("promises next turn only when attachment was deferred rather than missing from the run universe", async () => {
+    const attach = createLiveToolAttach<TestTool>({
+      resolveDefs: (names) => names.map((name) => makeTool(name)),
+      allowedToolNames: new Set(["tools_load"]),
+      loadableToolNames: new Set(["web_search"]),
+      toolPlan: createRunToolPlan({
+        kernel: ["tools_load"],
+        deferred: ["web_search"],
+        enabled: true,
+        fingerprint: "fp-deferred",
+      }),
+    });
+    const loadResult = {
+      status: "ok",
+      addedToolNames: ["web_search"],
+      content: [{ type: "text", text: "{}" }],
+    };
+    const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
+    attach.setAgent({ state: { tools: [makeTool("tools_load")] } });
+
+    const result = (await (wrapped[0].execute as () => Promise<unknown>)()) as {
+      content: Array<{ type: string; text?: string }>;
+    };
+
+    const note = result.content.find((block) => block.text?.includes("could not attach"));
+    expect(note).toBeDefined();
+    expect(note?.text).toContain("web_search");
+    expect(note?.text).toContain("will be available next turn");
   });
 });
 
