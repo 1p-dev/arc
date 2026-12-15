@@ -753,7 +753,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
   });
 
   it("renders a real player-one-trial account without crashing even if usage.status omits displayName (T-1208)", async () => {
-    // Exact host.example.com onboard.status row for player-one-trial:plan-free-trial.
+    // Exact trial-instance onboard.status row for player-one-trial:plan-free-trial.
     const accounts = await accountsFromOnboard([
       {
         id: "player-one-trial:plan-free-trial",
@@ -776,7 +776,7 @@ describe("Player One usage card (cpa-key-billing)", () => {
       },
     ]);
 
-    // Exact host.example.com usage.status entry at 666a71ce1b where displayName was missing.
+    // Exact trial-instance usage.status entry at 666a71ce1b where displayName was missing.
     const missingDisplayNameSnap = {
       provider: "player-one-trial",
       windows: [{ label: "Trial allowance", usedPercent: 2.37 }],

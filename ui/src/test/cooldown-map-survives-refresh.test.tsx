@@ -3,7 +3,7 @@
 /**
  * The cooldown map must not empty itself while it refetches.
  *
- * Operator, on host.example.com: refreshing a COOLING Claude account flashed a red "usage
+ * Operator, on a bare-metal host: refreshing a COOLING Claude account flashed a red "usage
  * limit reached" label for a frame, on a row whose "Cooling 22h 24m" tag stayed
  * put. That label is suppressed while a cooldown row covers the same rate limit
  * -- and the suppression was not missing. It was being fed a momentary lie:
