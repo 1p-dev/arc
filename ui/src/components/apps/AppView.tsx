@@ -72,6 +72,11 @@ export type AppViewProps = AppSessionOptions & {
    * without remounting the iframe. Ignored on initial mount (where `initialQuery` carries it).
    */
   navigateEntryId?: string | null;
+  /**
+   * Router history entry key paired with `navigateEntryId`, so a fresh navigation to the same `?entry=<id>`
+   * (e.g. clicking an alert again after closing the entry inside Live arc) still pushes `{ t: "navigate", entryId }`.
+   */
+  navigateKey?: string;
   className?: string;
   /** Hears the app's state, for a place that shows the app's title around it. */
   onState?: (state: AppSessionState) => void;
@@ -113,6 +118,7 @@ export function AppInProject({ project, children }: { project: AppProject; child
 export function AppView({
   initialQuery,
   navigateEntryId,
+  navigateKey,
   className,
   onState,
   onLeave,
@@ -167,14 +173,22 @@ export function AppView({
     },
   });
   const readyHost = state.status === "ready" ? state.host : null;
-  const lastPushedEntryRef = useRef<string | null | undefined>(navigateEntryId);
+  const lastPushedEntryRef = useRef<{ entryId: string | null; key: string | undefined }>({
+    entryId: navigateEntryId ?? null,
+    key: navigateKey,
+  });
   useEffect(() => {
-    if (lastPushedEntryRef.current === navigateEntryId) return;
-    lastPushedEntryRef.current = navigateEntryId;
-    if (readyHost && navigateEntryId) {
-      readyHost.navigateEntry(navigateEntryId);
+    const nextEntryId = navigateEntryId ?? null;
+    const prev = lastPushedEntryRef.current;
+    if (prev.entryId === nextEntryId && prev.key === navigateKey) return;
+    if (!nextEntryId) {
+      lastPushedEntryRef.current = { entryId: null, key: navigateKey };
+      return;
     }
-  }, [navigateEntryId, readyHost]);
+    if (!readyHost) return;
+    lastPushedEntryRef.current = { entryId: nextEntryId, key: navigateKey };
+    readyHost.navigateEntry(nextEntryId);
+  }, [navigateEntryId, navigateKey, readyHost]);
   useEffect(() => {
     onState?.(state);
   }, [onState, state]);
