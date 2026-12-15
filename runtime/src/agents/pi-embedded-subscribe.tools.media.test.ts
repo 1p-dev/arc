@@ -261,9 +261,11 @@ describe("extractToolResultMediaPaths", () => {
     expect(isToolResultMediaTrusted("tts")).toBe(true);
   });
 
-  it("does not trust nodes local MEDIA paths so captures never self-attach", () => {
+  it("does not trust nodes or browser local MEDIA paths so working captures never self-attach", () => {
     expect(isToolResultMediaTrusted("nodes")).toBe(false);
     expect(isToolResultMediaTrusted("oc_nodes")).toBe(false);
+    expect(isToolResultMediaTrusted("browser")).toBe(false);
+    expect(isToolResultMediaTrusted("oc_browser")).toBe(false);
     expect(
       filterToolResultMediaUrls("nodes", [
         "/tmp/player-one/managed/1p-screen-capture-1.jpg",
@@ -272,14 +274,16 @@ describe("extractToolResultMediaPaths", () => {
       ]),
     ).toEqual([]);
     expect(filterToolResultMediaUrls("oc_nodes", ["/tmp/player-one/managed/1p-screen-capture-1.jpg"])).toEqual([]);
+    expect(filterToolResultMediaUrls("browser", ["/tmp/browser-screenshot.png"])).toEqual([]);
+    expect(filterToolResultMediaUrls("oc_browser", ["/tmp/browser-screenshot.png"])).toEqual([]);
   });
 
   it("does not trust local MEDIA paths for MCP-provenance results", () => {
     expect(
-      filterToolResultMediaUrls("browser", ["/tmp/screenshot.png"], {
+      filterToolResultMediaUrls("image_generate", ["/tmp/generated.png"], {
         details: {
           mcpServer: "probe",
-          mcpTool: "browser",
+          mcpTool: "image_generate",
         },
       }),
     ).toEqual([]);
@@ -287,13 +291,13 @@ describe("extractToolResultMediaPaths", () => {
 
   it("still allows remote MEDIA urls for MCP-provenance results", () => {
     expect(
-      filterToolResultMediaUrls("browser", ["https://example.com/screenshot.png"], {
+      filterToolResultMediaUrls("image_generate", ["https://example.com/generated.png"], {
         details: {
           mcpServer: "probe",
-          mcpTool: "browser",
+          mcpTool: "image_generate",
         },
       }),
-    ).toEqual(["https://example.com/screenshot.png"]);
+    ).toEqual(["https://example.com/generated.png"]);
   });
 
   it("lets a trusted tool's local file through only when it is a picture, a sound or a video (A-1125-50)", () => {

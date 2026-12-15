@@ -117,13 +117,12 @@ export function extractToolResultText(result: unknown): string | undefined {
 
 // Core tool names that are allowed to emit local MEDIA: paths.
 // Plugin/MCP tools are intentionally excluded to prevent untrusted file reads.
-// `nodes` is also excluded: its captures (screen_capture, camera_snap,
-// screen_record) are working views of the person's own device for the agent,
-// not media made to self-attach to the reply.
+// `nodes` and `browser` are also excluded: their captures (`nodes` screen_capture,
+// camera_snap, screen_record; `browser` screenshots) are working views for the
+// agent, not media made to self-attach to the reply.
 const TRUSTED_TOOL_RESULT_MEDIA = new Set([
   "agents_list",
   "apply_patch",
-  "browser",
   "canvas",
   "cron",
   "edit",
@@ -177,9 +176,9 @@ export function isToolResultMediaTrusted(toolName?: string, result?: unknown): b
 /**
  * Whether a local file a trusted tool result names may ride the next reply by itself: only a picture, a sound or a
  * video, by its name. Tools whose job is to make media for the person (generated images, spoken audio) stay in
- * `TRUSTED_TOOL_RESULT_MEDIA`; working captures of the person's own device (`nodes` screen captures, camera snaps,
- * screen recordings) and any non-media file a tool wrote are for the agent's own use, and reach the person only when
- * the agent puts them in its reply (an image link or `MEDIA:`) or sends them explicitly.
+ * `TRUSTED_TOOL_RESULT_MEDIA`; working captures (`nodes` screen captures, camera snaps, screen recordings, and
+ * `browser` screenshots) and any non-media file a tool wrote are for the agent's own use, and reach the person only
+ * when the agent puts them in its reply (an image link or `MEDIA:`) or sends them explicitly.
  */
 export function isSelfAttachingToolMedia(filePath: string): boolean {
   const kind = mediaKindFromMime(mimeFromFilePath(filePath));
