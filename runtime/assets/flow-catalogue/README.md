@@ -33,7 +33,7 @@ Between them the flows cover the trigger and integration surfaces worth testing:
 Each `FLOW.md` passes the local structural linter cleanly:
 
 ```bash
-node flowdown/runtime/cli/flowdown.mjs lint plugin/flow-catalogue/<flow-name>/FLOW.md
+node runtime/assets/flowdown/runtime/cli/flowdown.mjs lint runtime/assets/flow-catalogue/<flow-name>/FLOW.md
 ```
 
 The local CLI runs pass 1 (structure, references, error coverage, logic, style). The semantic pass 2 (an LLM check for description fidelity, contact usage, ambiguity, and extractable instructional content) runs in the gateway at compile time; these flows are written to satisfy it as well.
