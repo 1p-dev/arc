@@ -514,10 +514,126 @@ const QUOTA_DATA: HarnessesQuotaResponse = {
   ],
 };
 
+/**
+ * `data=many`: the shape of a real install. Two endpoint coders linked to all ten projects, one machine
+ * sign-in linked to two, and two coders that each belong to one project.
+ */
+const MANY_PROJECTS = [
+  { id: "proj-website", name: "Website", defaultPoolId: "web", defaultPoolName: "Web Pool" },
+  { id: "proj-mobile", name: "Mobile App", defaultPoolId: null, defaultPoolName: null },
+  { id: "proj-billing", name: "Billing", defaultPoolId: "billing", defaultPoolName: "Billing Pool" },
+  { id: "proj-docs", name: "Docs", defaultPoolId: null, defaultPoolName: null },
+  { id: "proj-support", name: "Support Desk", defaultPoolId: null, defaultPoolName: null },
+  { id: "proj-data", name: "Data Pipeline", defaultPoolId: null, defaultPoolName: null },
+  { id: "proj-design", name: "Design System", defaultPoolId: null, defaultPoolName: null },
+  { id: "proj-marketing", name: "Marketing Site", defaultPoolId: null, defaultPoolName: null },
+  { id: "proj-tools", name: "Internal Tools", defaultPoolId: null, defaultPoolName: null },
+  { id: "proj-research", name: "Research", defaultPoolId: null, defaultPoolName: null },
+];
+const manyRef = (id: string) => {
+  const p = MANY_PROJECTS.find((x) => x.id === id)!;
+  return { id: p.id, name: p.name, defaultPoolId: p.defaultPoolId, defaultPoolName: p.defaultPoolName ?? undefined };
+};
+
+const MANY_OVERVIEW_DATA: HarnessesOverviewResponse = {
+  now: NOW,
+  projects: MANY_PROJECTS,
+  availableMachines: OVERVIEW_DATA.availableMachines,
+  coders: [
+    {
+      agentId: "claude",
+      name: "Claude Code",
+      harnessId: "claude",
+      harnessName: "Claude Code",
+      transportMode: "endpoint-routed",
+      machine: null,
+      machineKind: "local",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: MANY_PROJECTS.map((p) => manyRef(p.id)),
+      agentPoolId: null,
+      effectivePool: { poolId: "default", poolName: "Claude Code Pool", source: "harness", unreadable: false },
+      seat: { running: 4, limit: 12 },
+      runningCount: 3,
+      runningSessions: [{ sessionKey: "agent:claude:acp:run-1", label: "Fix the billing export", lastActivityAt: NOW - 30_000 }],
+    },
+    {
+      agentId: "codex",
+      name: "Codex",
+      harnessId: "codex",
+      harnessName: "Codex",
+      transportMode: "endpoint-routed",
+      machine: null,
+      machineKind: "local",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: MANY_PROJECTS.map((p) => manyRef(p.id)),
+      agentPoolId: null,
+      effectivePool: { poolId: "codex-pool", poolName: "Codex Pool", source: "harness", unreadable: false },
+      seat: { running: 1, limit: 12 },
+      runningCount: 1,
+      runningSessions: [{ sessionKey: "agent:codex:acp:run-2", lastActivityAt: NOW - 90_000 }],
+    },
+    {
+      agentId: "agy-workstation",
+      name: "Antigravity",
+      harnessId: "antigravity",
+      harnessName: "Antigravity CLI",
+      transportMode: "machine-signed-in",
+      machine: "workstation-linux",
+      machineKind: "sidekick",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: [manyRef("proj-website"), manyRef("proj-billing")],
+      agentPoolId: null,
+      machineSignIn: { storeId: "default", email: "team-a@example.com", plan: "Google AI Ultra", isolated: true },
+      seat: { running: 2, limit: 12 },
+      runningCount: 2,
+      runningSessions: [{ sessionKey: "agent:agy-workstation:acp:run-3", lastActivityAt: NOW - 15_000 }],
+    },
+    {
+      agentId: "web-coder",
+      name: "Web coder",
+      harnessId: "claude",
+      harnessName: "Claude Code",
+      transportMode: "endpoint-routed",
+      machine: "workstation-linux",
+      machineKind: "sidekick",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: [manyRef("proj-website")],
+      agentPoolId: null,
+      effectivePool: { poolId: "web", poolName: "Web Pool", source: "project", sourceProjectName: "Website", unreadable: false },
+      seat: { running: 1, limit: null },
+      runningCount: 1,
+      runningSessions: [{ sessionKey: "agent:web-coder:acp:run-4", lastActivityAt: NOW - 60_000 }],
+    },
+    {
+      agentId: "billing-reviewer",
+      name: "Billing reviewer",
+      harnessId: "codex",
+      harnessName: "Codex",
+      transportMode: "endpoint-routed",
+      machine: null,
+      machineKind: "local",
+      machineOnline: true,
+      mayChange: "folder",
+      projects: [manyRef("proj-billing")],
+      agentPoolId: null,
+      effectivePool: { poolId: "billing", poolName: "Billing Pool", source: "project", sourceProjectName: "Billing", unreadable: false },
+      seat: { running: 0, limit: null },
+      runningCount: 0,
+      runningSessions: [],
+    },
+  ],
+};
+
+const overviewData = params.get("data") === "many" ? MANY_OVERVIEW_DATA : OVERVIEW_DATA;
+
 const fakeSource: HarnessManagerDataSource = {
   getMachines: async () => (mode === "full" ? { supported: true, data: MACHINES_LIST_DATA } : { supported: false }),
   getMachine: async () => ({ supported: false }),
-  getOverview: async () => (mode === "full" ? { supported: true, data: OVERVIEW_DATA } : { supported: false }),
+  getOverview: async () => (mode === "full" ? { supported: true, data: overviewData } : { supported: false }),
   getEffectivePool: async ({ sessionKey, harness }) =>
     viewMode === "pool-chip-after"
       ? {

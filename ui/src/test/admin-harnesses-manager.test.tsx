@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   HarnessManagerSourceProvider,
+  type CodersViewData,
   type HarnessManagerDataSource,
   type HarnessesOverviewResponse,
 } from "@/gateway/harnessManager";
@@ -50,6 +51,7 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 
 import AdminHarnesses from "@/pages/admin/AdminHarnesses";
+import { buildCoderGroups } from "@/pages/admin/harnesses/CodersTab";
 
 const NOW = Date.UTC(2026, 11, 14, 21, 0, 0);
 
@@ -284,7 +286,7 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     );
   });
 
-  it("renders project groups, Isolated store wording, optional seat readouts, and warns for ANY coder shared across multiple projects (D-1214)", async () => {
+  it("renders project groups, Isolated store wording, optional seat readouts, and warns only for a machine sign-in shared across projects, grouping shared endpoint coders by reach", async () => {
     const overview: HarnessesOverviewResponse = {
       now: NOW,
       projects: [
@@ -371,11 +373,22 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     );
 
     await screen.findByText("Antigravity Shared");
-    // Per D-1214 (1p and Local don't share coders): ANY coder in multiple projects warns (both endpoint and machine-signed-in).
-    expect(container.querySelector('[data-tab-warning-count="2"]')).not.toBeNull();
+    // A machine sign-in pays from one account whatever the project, so sharing it warns. An endpoint coder takes each
+    // chat's project pool, so sharing it does not.
+    expect(container.querySelector('[data-tab-warning-count="1"]')).not.toBeNull();
     expect(container.querySelector('[data-coder-warning="agy-shared"]')).not.toBeNull();
-    expect(container.querySelector('[data-coder-warning="coder-shared-ep"]')).not.toBeNull();
+    expect(container.querySelector('[data-coder-warning="coder-shared-ep"]')).toBeNull();
     expect(container.querySelector('[data-coder-warning="agy-beta"]')).toBeNull();
+    const signInGroup = container.querySelector('[data-coder-group="shared-sign-in"]');
+    expect(signInGroup?.querySelector('[data-coder-row="agy-shared"]')).not.toBeNull();
+    expect(signInGroup?.textContent).toContain("One sign-in, several projects");
+    expect(signInGroup?.textContent).toContain("every project it's in pays from that account");
+    const everyGroup = container.querySelector('[data-coder-group="in-every-project"]');
+    expect(everyGroup?.querySelector('[data-coder-row="coder-shared-ep"]')).not.toBeNull();
+    expect(everyGroup?.textContent).toContain("In every project");
+    expect(everyGroup?.textContent).toContain("Each project's chats use that project's pool.");
+    expect(container.textContent).not.toContain("Shared across projects");
+    expect(container.textContent).not.toContain("should belong to one project only");
 
     // Exact wording: "Isolated store" (never "Isolated file store") and "optional limit" / "no limit".
     expect(container.textContent).toContain("Isolated store");
@@ -383,6 +396,39 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     expect(container.textContent).toContain("2 / 12");
     expect(container.textContent).toContain("optional limit");
     expect(container.textContent).toContain("1 · no limit");
+  });
+
+  it("buildCoderGroups names a shared endpoint coder's group by how many projects it is in", () => {
+    const project = (id: string) => ({ id, name: id.toUpperCase(), defaultPoolId: null });
+    const endpoint = (agentId: string, ids: string[]) =>
+      ({
+        agentId,
+        name: agentId,
+        harnessId: "claude",
+        harnessName: "Claude Code",
+        transportMode: "endpoint-routed",
+        machine: null,
+        machineKind: "local",
+        machineOnline: true,
+        mayChange: "folder",
+        projects: ids.map(project),
+        agentPoolId: null,
+        seat: null,
+        runningCount: 0,
+        runningSessions: [],
+      }) as CodersViewData["coders"][number];
+    const groups = buildCoderGroups({
+      overviewSupported: true,
+      projects: ["a", "b", "c"].map(project),
+      availableMachines: [],
+      coders: [endpoint("everywhere", ["a", "b", "c"]), endpoint("two", ["a", "c"]), endpoint("one", ["b"])],
+    } as CodersViewData);
+    expect(groups.map((g) => [g.id, g.name, g.coders.map((c) => c.agentId)])).toEqual([
+      ["b", "B", ["one"]],
+      ["in-every-project", "In every project", ["everywhere"]],
+      ["in-2-projects", "In 2 projects", ["two"]],
+    ]);
+    expect(groups.some((g) => g.warn)).toBe(false);
   });
 
   it("renders Harnesses overview at /admin/harnesses?tab=harnesses with Antigravity link to Machines, endpoint defaults, and working At a limit toggle", async () => {

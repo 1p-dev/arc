@@ -59,12 +59,25 @@ export type CoderProjectGroupView = {
   name: string;
   poolNote: string;
   coders: HarnessCoderOverviewRow[];
+  /** A group whose coders pay from one account whatever the project: drawn as a warning. */
+  warn?: boolean;
 };
 
+const SHARED_SIGN_IN_NOTE =
+  "This coder uses its computer's sign-in, so every project it's in pays from that account.";
+const SHARED_ENDPOINT_NOTE = "Each project's chats use that project's pool.";
+
+/**
+ * A machine-signed-in coder pays from its computer's account whatever the chat's project, so being in more than one
+ * project mixes who pays. An endpoint coder takes each chat's project pool, so sharing it is fine.
+ */
+function sharesOneSignIn(coder: HarnessCoderOverviewRow): boolean {
+  return coder.transportMode === "machine-signed-in" && coder.projects.length > 1;
+}
+
 export function coderWarningText(coder: HarnessCoderOverviewRow): string | null {
-  if (coder.projects.length > 1) {
-    const names = coder.projects.map((p) => p.name).join(" + ");
-    return `Shared across projects · ${names}`;
+  if (sharesOneSignIn(coder)) {
+    return `One sign-in pays for ${coder.projects.length} projects`;
   }
   if (coder.transportMode === "endpoint-routed" && coder.effectivePool?.unreadable) {
     return "Pool unavailable";
@@ -103,12 +116,17 @@ export function buildCoderGroups(data: CodersViewData): CoderProjectGroupView[] 
   }
 
   const byProject = new Map<string, HarnessCoderOverviewRow[]>();
-  const shared: HarnessCoderOverviewRow[] = [];
+  const sharedSignIn: HarnessCoderOverviewRow[] = [];
+  const byReach = new Map<number, HarnessCoderOverviewRow[]>();
   const unassigned: HarnessCoderOverviewRow[] = [];
 
   for (const coder of data.coders) {
-    if (coder.projects.length > 1) {
-      shared.push(coder);
+    if (sharesOneSignIn(coder)) {
+      sharedSignIn.push(coder);
+    } else if (coder.projects.length > 1) {
+      const list = byReach.get(coder.projects.length) ?? [];
+      list.push(coder);
+      byReach.set(coder.projects.length, list);
     } else if (coder.projects.length === 1) {
       const pid = coder.projects[0].id;
       const list = byProject.get(pid) ?? [];
@@ -139,12 +157,24 @@ export function buildCoderGroups(data: CodersViewData): CoderProjectGroupView[] 
     });
   }
 
-  if (shared.length > 0) {
+  if (sharedSignIn.length > 0) {
     groups.push({
-      id: "shared",
-      name: "Shared across projects",
-      poolNote: "Warning: each coding agent should belong to one project only",
-      coders: shared,
+      id: "shared-sign-in",
+      name: "One sign-in, several projects",
+      poolNote: SHARED_SIGN_IN_NOTE,
+      coders: sharedSignIn,
+      warn: true,
+    });
+  }
+
+  const projectCount = projectById.size;
+  for (const reach of [...byReach.keys()].sort((a, b) => b - a)) {
+    const everywhere = reach >= projectCount;
+    groups.push({
+      id: everywhere ? "in-every-project" : `in-${reach}-projects`,
+      name: everywhere ? "In every project" : `In ${reach} projects`,
+      poolNote: SHARED_ENDPOINT_NOTE,
+      coders: byReach.get(reach) ?? [],
     });
   }
 
@@ -433,13 +463,13 @@ export function CodersTab({
             <div
               className={cn(
                 "flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-4 py-1.5 text-xs",
-                group.id === "shared"
+                group.warn
                   ? "bg-[color-mix(in_srgb,hsl(var(--tone-warning))_10%,hsl(var(--card)))]"
                   : "bg-muted/40",
               )}
             >
               <div className="flex items-center gap-2">
-                {group.id === "shared" ? (
+                {group.warn ? (
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--tone-warning-fg))]" aria-hidden="true" />
                 ) : null}
                 <h2 id={`coder-group-${group.id}`} className="font-semibold text-foreground">
@@ -449,7 +479,7 @@ export function CodersTab({
               </div>
               <span
                 className={cn(
-                  group.id === "shared" ? "font-medium text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground",
+                  group.warn ? "font-medium text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground",
                 )}
               >
                 {group.poolNote}
@@ -463,8 +493,10 @@ export function CodersTab({
                 const seatLines = formatSeatLines(coder.seat);
                 const machineLabel = formatMachineLabel(coder.machine);
                 const machineOptions = machineOptionsForCoder(data.availableMachines, coder.machine);
-                const projectsNote =
+                const projectNames =
                   coder.projects.length > 1 ? coder.projects.map((p) => p.name).join(", ") : undefined;
+                const projectsNote =
+                  group.id === "in-every-project" ? `all ${coder.projects.length} projects` : projectNames;
                 const firstSessionKey = coder.runningSessions[0]?.sessionKey;
 
                 const inheritTarget: PoolFallback = {
@@ -522,7 +554,7 @@ export function CodersTab({
                               </span>
                             ) : null}
                           </div>
-                          <p className="truncate text-xs text-muted-foreground">
+                          <p className="truncate text-xs text-muted-foreground" title={projectNames}>
                             {coder.harnessName}
                             {projectsNote ? ` · ${projectsNote}` : ""}
                           </p>
