@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { buildThreadLayout, MODE_RULES, planOf, SHOW_PLAN, type LayoutContext, type LayoutRow } from "@/lib/thread-layout";
-import { card, ctx, EXCHANGE, harnessReport, noReply, operator, reply, stamp, stepsOnly, teammateStep, text, usage, withNotice, withSystemEntry } from "./thread-layout-fixtures";
+import { card, ctx, EXCHANGE, harnessReport, noReply, operator, reply, stamp, stepsOnly, teammateStep, text, usage, withAgentTimer, withNotice, withPersonTimer, withSystemEntry } from "./thread-layout-fixtures";
 
 const turns = (rows: LayoutRow[], mode: LayoutContext["mode"], extra: Partial<LayoutContext> = {}) =>
   buildThreadLayout(rows, ctx(mode, extra)).blocks.flatMap((block) => (block.kind === "turn" ? [block] : []));
@@ -21,12 +21,12 @@ const footerRows = (rows: LayoutRow[], mode: LayoutContext["mode"]) => {
 };
 
 describe("show", () => {
-  it("lays every row out on its own, each reply with its own footer, and plans nothing", () => {
+  it("keeps every team-chat card and every name, while folding silent turns where nothing visible sits between them", () => {
     const layout = buildThreadLayout(EXCHANGE, ctx("show"));
+    // s0 sits right before a1 with nothing visible between them, so s0 folds into a1; visible team cards t1..t3 keep s1, s2, a2 apart.
     expect(layout.blocks.map((block) => (block.kind === "turn" ? `turn:${block.id}` : `${block.kind}:${block.rowId}`))).toEqual([
       "user:u1",
       "turn:s0",
-      "turn:a1",
       "card:t1",
       "turn:s1",
       "card:t2",
@@ -34,24 +34,45 @@ describe("show", () => {
       "card:t3",
       "turn:a2",
     ]);
-    for (const block of layout.blocks) {
-      if (block.kind === "turn") {
-        expect(block.pieces).toHaveLength(1);
-        expect(block.footers.map((footer) => footer.pieceIds)).toEqual([[block.id]]);
-      }
-    }
+    expect(footers(EXCHANGE, "show")).toEqual({ a1: ["s0", "a1"], s1: ["s1"], s2: ["s2"], a2: ["a2"] });
     expect(layout.runs).toEqual([]);
-    expect(layout.plans.size).toBe(0);
-    for (const row of EXCHANGE) expect(planOf(layout, row.id)).toBe(SHOW_PLAN);
+    expect(planOf(layout, "s0")).toEqual({ draw: "none", footer: "none" });
+    expect(planOf(layout, "a1")).toMatchObject({ draw: "row", footer: "turn", turn: { rowId: "a1", pieceIds: ["s0", "a1"] } });
+    for (const id of ["u1", "t1", "s1", "t2", "s2", "t3", "a2"]) expect(planOf(layout, id)).toBe(SHOW_PLAN);
     expect(SHOW_PLAN).toEqual({ draw: "row", footer: "own" });
+  });
+
+  it("collapses consecutive silent turns and agent-set timers into one line in show mode too, while keeping person-set timers and replies with words", () => {
+    const rows = [
+      operator("u1"),
+      stepsOnly("s1", { model: "sonnet-4.5", usage: usage(100, 50, 400, 1) }, { stepCount: 2, createdAt: 1000 }),
+      withAgentTimer(stepsOnly("s2", { model: "opus-4.6", usage: usage(200, 80, 800, 2) }, { stepCount: 3, createdAt: 2000 }), "Coder check: repo search and seats", "agent", 2500),
+      withSystemEntry(stepsOnly("s3", { model: "opus-4.6", usage: usage(300, 90, 900, 1) }, { stepCount: 4, createdAt: 3000 }), "wait-ended"),
+      withPersonTimer(stepsOnly("s4", { model: "opus-4.6", usage: usage(400, 100, 1000, 1) }, { stepCount: 1, createdAt: 4000 }), "Remind me at 17:00"),
+      reply("a1", { model: "opus-4.6", usage: usage(500, 120, 1200, 1) }, { stepCount: 2, createdAt: 5000 }),
+      reply("a2", { model: "opus-4.6", usage: usage(600, 140, 1400, 1) }, { stepCount: 1, createdAt: 6000 }),
+    ];
+    expect(footers(rows, "show")).toEqual({ s1: ["s1", "s2", "s3", "s4"], a1: ["a1"], a2: ["a2"] });
+    expect(footerRows(rows, "show")).toEqual(["s1", "a1", "a2"]);
+    const plan = buildThreadLayout(rows, ctx("show")).plans.get("s1");
+    expect(plan?.turn).toMatchObject({
+      rowId: "s1",
+      pieceIds: ["s1", "s2", "s3", "s4"],
+      firstAt: 1000,
+      lastAt: 4000,
+      steps: 10,
+      models: ["sonnet-4.5", "opus-4.6"],
+      reminders: [{ id: "s-s2", label: "Coder check: repo search and seats", at: 2500, beforeRowId: "s3" }],
+    });
   });
 
   it("is what an exempt chat gets, whatever its mode says", () => {
     for (const mode of ["compact", "hide"] as const) {
       const layout = buildThreadLayout(EXCHANGE, ctx(mode, { exempt: true }));
       expect(layout.mode).toBe("show");
-      expect(layout.plans.size).toBe(0);
-      expect(layout.blocks).toHaveLength(EXCHANGE.length);
+      expect(layout.runs).toEqual([]);
+      expect(layout.blocks.filter((block) => block.kind === "card")).toHaveLength(3);
+      for (const id of ["t1", "t2", "t3"]) expect(planOf(layout, id)).toBe(SHOW_PLAN);
     }
   });
 
@@ -86,9 +107,9 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
   // line for all.
   it("draws a footer for each reply with something to read, never one for the whole turn", () => {
     expect(footerRows(EXCHANGE, mode)).toEqual(["a1", "a2"]);
-    const plans = buildThreadLayout(EXCHANGE, ctx(mode)).plans;
-    expect(plans.get("a2")).toMatchObject({ draw: "row", footer: "own" });
-    expect(plans.get("a1")).toMatchObject({ draw: "row", footer: "turn", turn: { rowId: "a1" } });
+    const layout = buildThreadLayout(EXCHANGE, ctx(mode));
+    expect(planOf(layout, "a2")).toMatchObject({ draw: "row", footer: "own" });
+    expect(planOf(layout, "a1")).toMatchObject({ draw: "row", footer: "turn", turn: { rowId: "a1" } });
   });
 
   it("folds a reply with nothing to read into the footer above it, else into the next reply that draws one", () => {
@@ -105,13 +126,14 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     for (const id of ["s0", "s1", "s2"]) expect(open.get(id)?.draw).toBe("none");
   });
 
-  it("puts the replies with nothing to read that have no footer to join on one row, drawn by the last of them", () => {
+  it("puts the replies with nothing to read that have no footer to join on one row, drawn by the first of them", () => {
     // Quiet rows (a bare NO_REPLY) and folded messages between agents stand between nothing.
+    // Owning by the first silent reply keeps all team-chat cards across the run below the collapsed line.
     const rows = [operator("u"), stepsOnly("s1"), noReply("q"), stepsOnly("s2"), card("t1", "outgoing"), stepsOnly("s3")];
-    expect(footers(rows, mode)).toEqual({ s3: ["s1", "s2", "s3"] });
+    expect(footers(rows, mode)).toEqual({ s1: ["s1", "s2", "s3"] });
     const plans = buildThreadLayout(rows, ctx(mode)).plans;
-    expect(plans.get("s3")).toMatchObject({ draw: "row", footer: "turn" });
-    for (const id of ["s1", "s2", "q"]) expect(plans.get(id)).toEqual({ draw: "none", footer: "none" });
+    expect(plans.get("s1")).toMatchObject({ draw: "row", footer: "turn", chip: { runId: "t1", count: 1 } });
+    for (const id of ["s2", "s3", "q"]) expect(plans.get(id)).toEqual({ draw: "none", footer: "none" });
   });
 
   it("does not fold across a notice drawn between two replies", () => {
@@ -141,22 +163,122 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
   // which the chat draws nothing for, and the layout took it for a notice between them.
   it("folds across a notice the chat draws nothing for, and one footer stands for the two empty replies", () => {
     const rows = [operator("u"), stepsOnly("s1"), withSystemEntry(card("t1"), "team-chat-guidance"), stepsOnly("s2")];
-    expect(footers(rows, mode)).toEqual({ s2: ["s1", "s2"] });
-    expect(footerRows(rows, mode)).toEqual(["s2"]);
-    // The chip stands on the operator's footer, just above the message it reveals; the one footer row is below it.
+    expect(footers(rows, mode)).toEqual({ s1: ["s1", "s2"] });
+    expect(footerRows(rows, mode)).toEqual(["s1"]);
+    // The chip stands on the collapsed silent-turn row just above the message it reveals.
     const plans = buildThreadLayout(rows, ctx(mode)).plans;
-    expect(plans.get("u")?.chip?.count).toBe(1);
-    expect(plans.get("s2")?.chip).toBeUndefined();
+    expect(plans.get("s1")?.chip?.count).toBe(1);
+    expect(plans.get("u")?.chip).toBeUndefined();
     // The same with the unseen entry on the empty reply itself, and with a surface's presence line (a deliberate hide).
-    expect(footers([operator("u"), withSystemEntry(stepsOnly("s1"), "team-chat-guidance"), stepsOnly("s2")], mode)).toEqual({ s2: ["s1", "s2"] });
+    expect(footers([operator("u"), withSystemEntry(stepsOnly("s1"), "team-chat-guidance"), stepsOnly("s2")], mode)).toEqual({ s1: ["s1", "s2"] });
     const presence: LayoutRow = { ...stepsOnly("s1"), metadata: { custom: { timelineAfter: [{ id: "p", content: "", custom: { system: { type: "system-notice", data: { source: "surface" } } } }] } } };
-    expect(footers([operator("u"), presence, stepsOnly("s2")], mode)).toEqual({ s2: ["s1", "s2"] });
+    expect(footers([operator("u"), presence, stepsOnly("s2")], mode)).toEqual({ s1: ["s1", "s2"] });
   });
 
-  it("still stops at a notice the chat draws, a timer's wake or a divider", () => {
-    expect(footers([operator("u"), reply("a1"), withSystemEntry(card("t1"), "timer-callback"), stepsOnly("s2")], mode)).toEqual({ a1: ["a1"], s2: ["s2"] });
+  it("still stops at a notice the chat draws (a person-set timer or a divider), while folding across agent-set timers and invisible entries", () => {
+    expect(footers([operator("u"), reply("a1"), withPersonTimer(card("t1")), stepsOnly("s2")], mode)).toEqual({ a1: ["a1"], s2: ["s2"] });
     // A divider (a model switch) carries no system facts and is drawn.
     expect(footers([operator("u"), withNotice(reply("a1")), stepsOnly("s2")], mode)).toEqual({ a1: ["a1"], s2: ["s2"] });
+    // An agent-set timer (explicit or missing setBy) and newer invisible entries do not break folding.
+    expect(footers([operator("u"), stepsOnly("s1"), withAgentTimer(card("t1"), "Coder check", "agent"), stepsOnly("s2")], mode)).toEqual({ s1: ["s1", "s2"] });
+    expect(footers([operator("u"), stepsOnly("s1"), withAgentTimer(card("t1"), "Coder check"), stepsOnly("s2")], mode)).toEqual({ s1: ["s1", "s2"] });
+    for (const type of ["wait-ended", "session-end", "run-result", "open-wait", "worker-overload"]) {
+      expect(footers([operator("u"), stepsOnly("s1"), withSystemEntry(card("t1"), type), stepsOnly("s2")], mode), type).toEqual({ s1: ["s1", "s2"] });
+    }
+    expect(footers([operator("u"), stepsOnly("s1"), withSystemEntry(card("t1"), "system-notice", "after", { source: "memory-reminder" }), stepsOnly("s2")], mode)).toEqual({ s1: ["s1", "s2"] });
+  });
+
+  // Frank, 14 Dec 16:59: 8 consecutive silent turns with 21 team-chat cards, 2 agent-set "Coder check" timers and
+  // invisible runtime notices between them collapse into one line with one summed chip and expandable reminders,
+  // while a person-set timer and a reply with words stay separate.
+  it("collapses a frank-1659 silent-turn stack into one line with one summed chip and reminders", () => {
+    const cards = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => card(`${prefix}-${i + 1}`, "incoming"));
+    const c1 = cards("c1", 5);
+    c1[4] = withAgentTimer(c1[4], "Coder check: repo search and seats", "agent", 1200);
+    const c2 = [withSystemEntry(card("c2-1", "incoming"), "wait-ended")];
+    const c3 = cards("c3", 2);
+    c3[1] = withSystemEntry(c3[1], "session-end");
+    const c4 = cards("c4", 7);
+    c4[6] = withSystemEntry(c4[6], "run-result");
+    const c5 = cards("c5", 4);
+    c5[3] = withSystemEntry(c5[3], "wait-ended");
+    const c6 = cards("c6", 2);
+    c6[1] = withPersonTimer(c6[1], "Reminder: check the release notes at 17:00");
+    const rows: LayoutRow[] = [
+      operator("u1"),
+      stepsOnly("s1", { model: "opus-4.6", usage: usage(9500, 4400, 940000, 6) }, { stepCount: 12, createdAt: 1000 }),
+      ...c1,
+      stepsOnly("s2", { model: "opus-4.6", usage: usage(3900, 1900, 390000, 4) }, { stepCount: 8, createdAt: 2000 }),
+      ...c2,
+      stepsOnly("s3", { model: "opus-4.6", usage: usage(493, 461, 49000, 1) }, { stepCount: 2, createdAt: 3000 }),
+      ...c3,
+      stepsOnly("s4", { model: "opus-4.6", usage: usage(1300, 1300, 130000, 2) }, { stepCount: 4, createdAt: 4000 }),
+      ...c4,
+      stepsOnly("s5", { model: "opus-4.6", usage: usage(3900, 3200, 390000, 5) }, { stepCount: 11, createdAt: 5000 }),
+      ...c5,
+      withAgentTimer(stepsOnly("s6", { model: "opus-4.6", usage: usage(4200, 2900, 420000, 4) }, { stepCount: 7, createdAt: 6000 }), "Coder check: repo search and seats", undefined, 6500),
+      withSystemEntry(stepsOnly("s7", { model: "opus-4.6", usage: usage(2300, 682, 230000, 2) }, { stepCount: 4, createdAt: 7000 }), "session-end"),
+      stepsOnly("s8", { model: "opus-4.6", usage: usage(286, 233, 28600, 1) }, { stepCount: 1, createdAt: 8000 }),
+      ...c6,
+      reply("a9", { model: "opus-4.6", usage: usage(640, 180, 64000, 1) }, { stepCount: 2, createdAt: 9000 }),
+    ];
+    const layout = buildThreadLayout(rows, ctx(mode));
+    expect(footerRows(rows, mode)).toEqual(["s1", "a9"]);
+    expect(footers(rows, mode)).toEqual({ s1: ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"], a9: ["a9"] });
+    const collapsed = planOf(layout, "s1");
+    expect(collapsed.chip).toMatchObject({ runId: "c1-1", count: 21 });
+    expect(collapsed.turn).toMatchObject({
+      rowId: "s1",
+      firstAt: 1000,
+      lastAt: 8000,
+      steps: 49,
+      models: ["opus-4.6"],
+      usage: { input: 25879, output: 15076, calls: 25 },
+      reminders: [
+        { id: "s-c1-5", label: "Coder check: repo search and seats", at: 1200, beforeRowId: "s2" },
+        { id: "s-s6", label: "Coder check: repo search and seats", at: 6500, beforeRowId: "s7" },
+      ],
+    });
+    expect(planOf(layout, "a9")).toMatchObject({ draw: "row", footer: "own" });
+    expect(planOf(layout, "a9").reminders).toBeUndefined();
+    expect(planOf(layout, "u1").chip).toBeUndefined();
+  });
+
+  it("collects agent reminders from standalone system rows, ordered timelines, single replies, and trailing wakes", () => {
+    // Standalone role:"system" agent timer at top of loaded window classifies as quiet and attaches to the reply it woke.
+    const standalone: LayoutRow = {
+      id: "sys-t1",
+      role: "system",
+      content: "internal",
+      createdAt: 500,
+      metadata: { custom: { system: { type: "timer-callback", data: { setBy: "agent", uiMessage: "Top check" } } } },
+    };
+    const topLayout = buildThreadLayout([standalone, stepsOnly("s1", {}, { createdAt: 600 })], ctx(mode));
+    expect(planOf(topLayout, "s1")).toMatchObject({
+      draw: "row",
+      footer: "own",
+      reminders: [{ id: "sys-t1", label: "Top check", at: 500, beforeRowId: "s1" }],
+    });
+
+    // Ordered timelineAfter: [personTimer, agentTimer] cuts before agentTimer so agentTimer wakes s1, not a1.
+    const ordered: LayoutRow = {
+      ...reply("a1"),
+      metadata: {
+        custom: {
+          timelineAfter: [
+            { id: "p1", content: "", custom: { system: { type: "timer-callback", data: { setBy: "person", uiMessage: "Human reminder" } } } },
+            { id: "ag1", content: "", createdAt: 700, custom: { system: { type: "timer-callback", data: { setBy: "agent", uiMessage: "Agent follow-up" } } } },
+          ],
+        },
+      },
+    };
+    const orderedLayout = buildThreadLayout([operator("u"), ordered, stepsOnly("s1")], ctx(mode));
+    expect(planOf(orderedLayout, "a1").reminders).toBeUndefined();
+    expect(planOf(orderedLayout, "s1").reminders).toEqual([{ id: "ag1", label: "Agent follow-up", at: 700, beforeRowId: "s1" }]);
+
+    // Trailing agent timer after the last silent turn attaches without a beforeRowId.
+    const trailingLayout = buildThreadLayout([operator("u"), withAgentTimer(stepsOnly("s1"), "Trailing check", "agent", 900)], ctx(mode));
+    expect(planOf(trailingLayout, "s1").reminders).toEqual([{ id: "s-s1", label: "Trailing check", at: 900 }]);
   });
 
   it("does not fold across the operator's words, a user row from anyone else, or another author's reply", () => {
@@ -221,8 +343,8 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
     // With words, the same reply draws the same footer.
     const talking = [...rows.slice(0, 3), reply("r", {}, { isRunning: true })];
     expect(footers(talking, mode)).toEqual({ r: ["s1", "r"] });
-    // Settled with nothing to read and nothing above to join, the two share one row, where the last stands.
-    expect(footers([...rows.slice(0, 3), stepsOnly("r")], mode)).toEqual({ r: ["s1", "r"] });
+      // Settled with nothing to read and nothing above to join, the two share one row, where the first stands.
+      expect(footers([...rows.slice(0, 3), stepsOnly("r")], mode)).toEqual({ s1: ["s1", "r"] });
   });
 
   it("folds a reply that ended with nothing to read into the footer above it", () => {
@@ -319,9 +441,9 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
       // A teammate writes unasked, an hour after the answer, and the agent replies in a turn of its own.
       const rows = [ask(), reply("a1"), incoming("t1", 9), reply("a2")];
       expect(ids(rows)).toEqual([["a1"], ["a2"]]);
-      const plans = buildThreadLayout(rows, ctx(mode)).plans;
-      expect(plans.get("a1")?.footer).toBe("own");
-      expect(plans.get("a2")?.footer).toBe("own");
+      const layout = buildThreadLayout(rows, ctx(mode));
+      expect(planOf(layout, "a1").footer).toBe("own");
+      expect(planOf(layout, "a2").footer).toBe("own");
     });
 
     // The turn splits, but the message that splits it is folded behind a chip: nothing is drawn between the turns, so
@@ -455,7 +577,7 @@ describe.each(["compact", "hide"] as const)("the operator's messages that follow
 
 describe("the modes are rows of one table", () => {
   it("says what each draws for the messages between agents, for names and for the operator's messages", () => {
-    expect(MODE_RULES.show).toEqual({ aggregate: false, teamPieces: "card", tally: "none", quietTally: false, hideObviousNames: false, mergeSender: false });
+    expect(MODE_RULES.show).toEqual({ aggregate: true, teamPieces: "card", tally: "none", quietTally: false, hideObviousNames: false, mergeSender: false });
     expect(MODE_RULES.compact).toEqual({ aggregate: true, teamPieces: "fold", tally: "chip", quietTally: false, hideObviousNames: true, mergeSender: true });
     // Hide keeps the chip, muted: an answer never comes from nowhere.
     expect(MODE_RULES.hide).toEqual({ aggregate: true, teamPieces: "fold", tally: "chip", quietTally: true, hideObviousNames: true, mergeSender: true });
