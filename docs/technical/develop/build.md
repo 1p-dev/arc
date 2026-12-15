@@ -89,7 +89,7 @@ Run both from the repository root, which is the build context for each.
 
 1. Runtime image: `docker build -t player-one-runtime:local --build-arg BUILD_COMMIT=$(git rev-parse --short HEAD) .`. There is no `.git` in the build context, so the commit has to be passed in.
 2. UI image: `docker build -f Dockerfile.ui -t player-one-ui:local .`. The context is the repository root, not `ui/`, because the UI build stage also copies `runtime/src/flowdown/lib` and `runtime/assets/flowdown/runtime/js/entry-point-schema.mjs` to the paths its aliases name.
-3. The runtime build pulls one prebuilt artefact image, the credential broker, resolved by the `PLAYER_ONE_VAULT_SHA` build argument. Without access to it, build it locally and tag it exactly as the `Dockerfile` names it; Docker then uses the local tag instead of pulling.
+3. The runtime build compiles the static `player-one-vault` credential broker directly from `services/vault/` in an in-tree Go build stage (`player-one-vault-bin`, using the digest-pinned `GO_IMAGE`), so local builds need no prebuilt artefact image or private registry access.
 
 ## What is in each image
 
@@ -106,7 +106,7 @@ Build arguments:
 
 | Argument | Where | Meaning |
 |---|---|---|
-| `PLAYER_ONE_VAULT_SHA` | `Dockerfile` | The immutable tag of the credential-broker artefact image. Release CI overrides the local default with the tag the vault workflow emitted |
+| `GO_IMAGE` | `Dockerfile` | The Go toolchain base image used to compile `services/vault/` in the `player-one-vault-bin` stage, pinned by digest |
 | `BUILD_COMMIT`, `BUILD_VERSION` | `Dockerfile`, `Dockerfile.ui` | Stamped into the image. With a real `BUILD_VERSION` the staged `package.json` takes it as-is; otherwise the build stamps `0.0.0-dev.<utc>+<commit>`, and the UI passes it through as `VITE_APP_VERSION` |
 | `PLAYER_ONE_EXTENSIONS` | `Dockerfile` | Space-separated directory names of opt-in runtime extensions whose dependencies are installed |
 | `RUNTIME_NODE_IMAGE` | `Dockerfile` | The Node base image, pinned by digest |
@@ -127,7 +127,7 @@ Every image build is triggered by a tag push or run by hand. A plain `v*` tag re
 | Player One Vault (Build) | `.github/workflows/player-one-vault-build.yml` | The static credential broker from `services/vault` | Pushes and pull requests touching `services/vault/**`, manual, and as a called job of the runtime build |
 | Checks (on demand) | `.github/workflows/checks.yml` | Nothing. Typecheck, runtime suite, UI lint and tests, cross-project unit suite | Manual only |
 
-The runtime build depends on the vault workflow. It runs it as a job and passes the immutable tag that job outputs as `PLAYER_ONE_VAULT_SHA`. The vault workflow gates on `go vet`, unit tests, a vulnerability scan, a licence check and a static-linking check, then publishes a scratch image with an SBOM and a provenance attestation, tagged with the first twelve characters of the last commit that touched `services/vault`.
+The runtime build compiles `services/vault/` in-tree inside its `player-one-vault-bin` stage (`go vet`, static linking check, and SHA-256 checksum). The standalone vault workflow still gates `services/vault/**` changes on `go vet`, unit tests, a vulnerability scan, a licence check and a static-linking check.
 
 Each image workflow produces the same tag set from `docker/metadata-action`: the full version, the major and minor series, the major series, and `latest` only when the version carries no pre-release suffix. The component prefix is stripped before the version is resolved, so `ui-v0.0.103` yields exactly the tags a plain `v0.0.103` build would.
 
