@@ -361,7 +361,7 @@ describe("the live arc's Activity feed (T-1215)", () => {
       entry(3, 1, WORKER, "active", "Still running checks.", { taskId: "same-status", headline: "Running second pass" }),
       entry(2, 20, WORKER, "active", "Started work.", { taskId: "same-status", headline: "Router load checks" }),
       // Something in between (10 min ago) stays ABOVE "same-status" because the re-write didn't bump it!
-      entry(1, 10, OPS_LEAD, "started" === "started" ? "active" : "active", "Lead task.", { taskId: "lead-mid", headline: "Staging deploy prep" }),
+      entry(1, 10, OPS_LEAD, "active", "Lead task.", { taskId: "lead-mid", headline: "Staging deploy prep" }),
     ];
     await shown(fakeSdk({ entries, filedTasks: [] }));
     expect(feedRows().map(feedSummary)).toEqual([
