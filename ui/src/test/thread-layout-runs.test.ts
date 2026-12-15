@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { buildThreadLayout, planOf, type LayoutContext, type LayoutRow, type RowPlan } from "@/lib/thread-layout";
-import { card, ctx, EXCHANGE, harnessReport, noReply, operator, reply, stamp, stepsOnly, teammateStep, withNotice } from "./thread-layout-fixtures";
+import { card, ctx, EXCHANGE, harnessReport, noReply, operator, reply, stamp, stepsOnly, teammateStep, withAgentTimer, withNotice } from "./thread-layout-fixtures";
 
 type Mode = LayoutContext["mode"];
 const layOut = (rows: LayoutRow[], mode: Mode, extra: Partial<LayoutContext> = {}) => buildThreadLayout(rows, ctx(mode, extra));
@@ -34,7 +34,9 @@ describe("show", () => {
   it("has no runs: every message between agents is its own card", () => {
     const layout = layOut(EXCHANGE, "show");
     expect(layout.runs).toEqual([]);
-    expect(layout.plans.size).toBe(0);
+    for (const id of ["t1", "t2", "t3"]) expect(planOf(layout, id).draw).toBe("row");
+    expect(chips(EXCHANGE, "show")).toEqual([]);
+    expect(lines(EXCHANGE, "show")).toEqual([]);
   });
 });
 
@@ -115,9 +117,25 @@ describe.each(["compact", "hide"] as const)("%s", (mode) => {
   });
 
   it("stands it on a row of replies with nothing to read, where that row is just above the run", () => {
-    // A notice ends what a reply's footer sums: the reply after it draws a row of its own.
+    // A notice ends what a reply's footer sums: the silent replies after it share one row owned by the first, and a run
+    // after them stands on that row.
     const rows = [operator("u"), withNotice(reply("a1")), stepsOnly("s1"), withNotice(stepsOnly("s2")), card("t1", "outgoing"), reply("a2")];
-    expect(chips(rows, mode)).toEqual(["s2: t1×1"]);
+    expect(chips(rows, mode)).toEqual(["s1: t1×1"]);
+  });
+
+  it("sums every team-chat card across a collapsed silent-turn run into one chip on the collapsed line", () => {
+    const rows = [
+      operator("u"),
+      stepsOnly("s1"),
+      card("t1", "outgoing"),
+      withAgentTimer(card("t2", "incoming"), "Coder check", "agent"),
+      stepsOnly("s2"),
+      card("t3", "incoming"),
+      stepsOnly("s3"),
+      card("t4", "outgoing"),
+    ];
+    expect(chips(rows, mode)).toEqual(["s1: t1×4"]);
+    expect(lines(rows, mode)).toEqual([]);
   });
 
   it("never stands it beside a reply still running: its footer's place holds its progress line", () => {

@@ -193,6 +193,8 @@ export function buildHarnessMachinesSummary(params: {
   nodes: readonly NodeListNode[];
   sessions: ReadonlyArray<{ sessionKey: string; entry: SessionEntry; acp: SessionAcpMeta }>;
   now: number;
+  /** Optional fallback mapping an ACP session key to its agent's paired computer `nodeId`. */
+  sessionNodeIdResolver?: (sessionKey: string) => string | undefined;
 }): HarnessMachineSummary[] {
   const provider = ownSignInProviderOf(params.harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
   const byNode = new Map<string, { displayName: string; online: boolean }>();
@@ -223,8 +225,8 @@ export function buildHarnessMachinesSummary(params: {
   }
 
   const sessionCounts = new Map<string, { active: number; stale: number }>();
-  for (const { entry, acp } of params.sessions) {
-    const nodeId = sessionNodeId(entry, acp);
+  for (const { sessionKey, entry, acp } of params.sessions) {
+    const nodeId = sessionNodeId(entry, acp) ?? params.sessionNodeIdResolver?.(sessionKey);
     if (!nodeId) {
       continue;
     }

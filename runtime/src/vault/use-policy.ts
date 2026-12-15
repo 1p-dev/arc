@@ -7,6 +7,7 @@ import {
   type VaultCommandUsePolicy,
   type VaultHttpInjection,
   type VaultHttpPublicTarget,
+  type VaultHttpTokenFreeLinkRule,
   type VaultHttpUsePolicy,
   type VaultSshSignUsePolicy,
   type VaultUseLimits,
@@ -30,6 +31,10 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const MAX_PUBLIC_TARGETS = 8;
 const MAX_PUBLIC_TARGET_PATH_PREFIXES = 32;
 const PUBLIC_TARGET_METHODS = ["GET", "HEAD"] as const;
+const MAX_TOKEN_FREE_LINK_RULES = 16;
+const MAX_TOKEN_FREE_LINK_KEYS = 32;
+const MAX_TOKEN_FREE_LINK_KEY_LENGTH = 128;
+const MAX_TOKEN_FREE_LINK_PATH_LENGTH = 256;
 
 export const DEFAULT_VAULT_USE_LIMITS: VaultUseLimits = {
   maxConcurrentRequests: 1,
@@ -189,6 +194,38 @@ function normalizePublicTarget(target: VaultHttpPublicTarget): VaultHttpPublicTa
   };
 }
 
+function normalizeTokenFreeLinkRule(rule: VaultHttpTokenFreeLinkRule): VaultHttpTokenFreeLinkRule {
+  if (!rule || typeof rule !== "object") {
+    throw new Error("Vault use policy tokenFreeLinks rule is invalid");
+  }
+  const keys = uniqueStrings(rule.keys, "tokenFreeLinks keys", MAX_TOKEN_FREE_LINK_KEY_LENGTH);
+  if (
+    keys.length === 0 ||
+    keys.length > MAX_TOKEN_FREE_LINK_KEYS ||
+    // oxlint-disable-next-line no-control-regex -- control chars in JSON key names are refused.
+    keys.some((key) => /[\x00-\x1f\x7f]/u.test(key))
+  ) {
+    throw new Error("Vault use policy tokenFreeLinks keys are invalid");
+  }
+  if (rule.onPathsWith !== undefined && typeof rule.onPathsWith !== "string") {
+    throw new Error("Vault use policy tokenFreeLinks path filter is invalid");
+  }
+  const onPathsWith = rule.onPathsWith?.trim();
+  if (onPathsWith !== undefined && onPathsWith.length > 0) {
+    if (
+      !onPathsWith.startsWith("/") ||
+      onPathsWith.length > MAX_TOKEN_FREE_LINK_PATH_LENGTH ||
+      // oxlint-disable-next-line no-control-regex -- control chars and whitespace in path filters are refused.
+      /[\x00-\x1f\x7f\s\\]/u.test(onPathsWith) ||
+      onPathsWith.split("/").some((segment) => segment === "." || segment === "..")
+    ) {
+      throw new Error("Vault use policy tokenFreeLinks path filter is invalid");
+    }
+    return { keys, onPathsWith };
+  }
+  return { keys };
+}
+
 function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
   if (!VAULT_HTTP_TRANSPORTS.includes(policy.transport)) {
     throw new Error("Vault use policy HTTP transport is invalid");
@@ -215,6 +252,10 @@ function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
   if (publicTargets.length > MAX_PUBLIC_TARGETS) {
     throw new Error("Vault use policy public targets are invalid");
   }
+  const tokenFreeLinks = (policy.tokenFreeLinks ?? []).map(normalizeTokenFreeLinkRule);
+  if (tokenFreeLinks.length > MAX_TOKEN_FREE_LINK_RULES) {
+    throw new Error("Vault use policy tokenFreeLinks are invalid");
+  }
   return {
     protocol: "http",
     transport: policy.transport,
@@ -226,6 +267,7 @@ function normalizeHttpPolicy(policy: VaultHttpUsePolicy): VaultHttpUsePolicy {
     // Omitted entirely when empty: older brokers reject unknown policy fields,
     // so only policies that genuinely need the public lane carry the field.
     ...(publicTargets.length > 0 ? { publicTargets } : {}),
+    ...(tokenFreeLinks.length > 0 ? { tokenFreeLinks } : {}),
     injection: normalizeInjection(policy.injection),
     envAliases,
     allowPrivateNetwork: policy.allowPrivateNetwork === true,

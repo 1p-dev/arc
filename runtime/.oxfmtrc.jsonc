@@ -14,13 +14,11 @@
     // Anchored: a bare "apps/" also matched src/apps/, which then went unformatted (A-1125-31).
     "/apps/",
     "assets/",
-    "CLAUDE.md",
     "dist/",
     "docs/_layouts/",
     "node_modules/",
     "patches/",
     "pnpm-lock.yaml/",
-    "src/gateway/server-methods/CLAUDE.md",
     "src/auto-reply/reply/export-html/",
     // Vendored A2UI v0.9.1 schemas: SOURCE.md records their bytes, and a2ui-chat-catalogue.test.ts checks them.
     "src/canon/a2ui/",
