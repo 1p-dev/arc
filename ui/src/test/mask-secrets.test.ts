@@ -137,7 +137,10 @@ describe("maskSecrets", () => {
     const readableIdentifiers = [
       "fold_memory_tool",
       "fold_memory_search_tool",
+      "fold_oauth_state",
+      "fold_oauth_state_cookie",
       "FOLD_TOKEN_G1",
+      "FOLD_OAUTH_STATE",
       "re_render_tree()",
       "re_render_component_tree()",
       "def re_compile_patterns_cache",
@@ -145,10 +148,51 @@ describe("maskSecrets", () => {
       "pk-example-component-name",
       "xwfp-example-only-alpha",
       "gsk_widget_render_helper",
+      "gsk_api_key_placeholder",
+      "GSK_TOKEN_V2_PLACEHOLDER",
+      "pplx-example-model-description",
+      "pplx-70b-online",
+      "pplx-llama-3-70b-chat",
       "wrapStreamFnSanitizeMalformedToolCalls",
     ];
     for (const ident of readableIdentifiers) {
       expect(maskSecrets(`See ${ident} for details.`), ident).toBe(`See ${ident} for details.`);
+    }
+  });
+
+  it("masks real fold_<8>_<32> tokens and gsk_/pplx- tokens with underscores or hyphens while keeping plain words readable", () => {
+    const foldReal = join("fold", "_", "aB3dE5fG", "_", rep("hI9jK1lM", 4));
+    const foldWithNanoidPunct = join("fold", "_", "aB3d-5fG", "_", "hI9j_1lM", rep("3nO5pQ7r", 3));
+    const gskUnderscore = join("gsk", "_", rep("A1b2", 3), "_", rep("C3d4", 3));
+    const gskHyphen = join("gsk", "_", rep("A1b2", 3), "-", rep("C3d4", 3));
+    const pplxUnderscore = join("pplx", "-", rep("E5f6", 3), "_", rep("G7h8", 3));
+    const pplxHyphen = join("pplx", "-", rep("E5f6", 3), "-", rep("G7h8", 3));
+
+    expect(foldReal.slice("fold_".length)).toHaveLength(41);
+    expect(foldWithNanoidPunct.slice("fold_".length)).toHaveLength(41);
+
+    for (const [label, secret] of [
+      ["Fold token fold_<8>_<32>", foldReal],
+      ["Fold token fold_<8>_<32> with nanoid _ and -", foldWithNanoidPunct],
+      ["gsk_ token with underscore in body", gskUnderscore],
+      ["gsk_ token with hyphen in body", gskHyphen],
+      ["pplx- token with underscore in body", pplxUnderscore],
+      ["pplx- token with hyphen in body", pplxHyphen],
+    ] as const) {
+      const output = maskSecrets(`Token: ${secret} done`);
+      expect(output, label).toBe("Token: ****** done");
+      expect(maskSecrets(output), `${label} idempotence`).toBe(output);
+    }
+
+    for (const plain of [
+      "fold_oauth_state_cookie",
+      "FOLD_OAUTH_STATE_V2",
+      "gsk_widget_render_helper",
+      "GSK_API_KEY_V2_PLACEHOLDER",
+      "pplx-example-model-description",
+      "pplx-llama-3-70b-chat",
+    ]) {
+      expect(maskSecrets(`See ${plain} here`), plain).toBe(`See ${plain} here`);
     }
   });
 
