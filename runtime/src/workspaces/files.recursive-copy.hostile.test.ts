@@ -199,7 +199,7 @@ for (const [label, byRealPath] of walks) {
       expect(refused).toMatchObject({ message: COPY_SHARED_FILE, entryPath: "nest/tree/child/hard.json" });
     });
 
-    it("removes the destination folder it made, and keeps one that was there (host.example.com, 2026-11-20)", async () => {
+    it("removes the destination folder it made, and keeps one that was there (instance.example.com, 2026-11-20)", async () => {
       await expect(copyWorkspacePath(refFor(root), "nest/tree", refFor(other), "t151-copy")).rejects.toThrow(
         COPY_SHARED_FILE,
       );

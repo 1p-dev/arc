@@ -78,7 +78,7 @@ function runResult(overrides: Record<string, unknown> = {}) {
       totalBytes: { stdout: 6, stderr: 0 },
       computer: { name: "Frank's PC", platform: "windows", osVersion: "11" },
       shell: { name: "pwsh", version: "7.4.2" },
-      session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "<home>" },
+      session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "C:\\Users\\operator" },
       substitutedRefs: [],
       ...overrides,
     },
@@ -547,7 +547,7 @@ describe("a run that ends before the chat is told", () => {
       totalBytes: { stdout: 6, stderr: 0 },
       computer: { name: "Frank's PC", platform: "windows", osVersion: "11" },
       shell: { name: "pwsh", version: "7.4.2" },
-      session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "<home>" },
+      session: { state: "new", idleTimeoutMs: 1_800_000, cwd: "C:\\Users\\operator" },
       substitutedRefs: [],
       ...overrides,
     };

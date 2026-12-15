@@ -13,8 +13,8 @@ import { fakeSources, makeCheckout, PROJECT, scpOrigin, tempDir, write } from ".
 
 const decision = (title: string, day: string, status?: string) =>
   `# ${title}\n\n**Date:** ${day}\n**Decided by:** Frank\n${status ? `**Status:** ${status}\n` : ""}`;
-const OWN = "arc-000000000000";
-const OTHER = "arc-000000000000";
+const OWN = "arc-abcdef012345";
+const OTHER = "arc-ui-abcdef012345";
 
 let workspace = "";
 
@@ -37,7 +37,10 @@ const okOf = (answer: RecordsAnswer) => {
 const ask = (extra: Partial<Parameters<typeof listRecords>[0]> = {}) =>
   listRecords(
     { projectId: PROJECT, kind: "decision", limit: 1000, offset: 0, ...extra },
-    fakeSources({ workspaces: { [PROJECT]: [workspace] } }),
+    fakeSources({
+      workspaces: { [PROJECT]: [workspace] },
+      repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] },
+    }),
   );
 
 describe("whether a decision is open", () => {
@@ -64,6 +67,7 @@ describe("whether a decision is open", () => {
 describe("arc.records.list's open decisions and plain newest first, one repo", () => {
   beforeEach(() => {
     makeCheckout(path.join(workspace, "arc-arc"), {
+      url: scpOrigin("example-org/arc-records.git"),
       files: {
         [`${OTHER}/decisions/D-aaaa00000001-newest-settled.md`]: decision("Newest settled", "2026-11-26"),
         [`${OTHER}/decisions/D-aaaa00000002-asked.md`]: decision("Asked", "2026-11-25", "Proposed"),
@@ -114,7 +118,7 @@ describe("arc.records.list's open decisions and plain newest first, one repo", (
   });
 
   it("stamps no task, and keeps no task when asked for open or settled decisions", async () => {
-    makeCheckout(path.join(workspace, "arc-arc"));
+    makeCheckout(path.join(workspace, "arc-arc"), { url: scpOrigin("example-org/arc-records.git") });
     const tasks = okOf(await ask({ kind: "task" }));
     expect(tasks.items.length).toBeGreaterThan(0);
     expect(tasks.items.every((item) => !("open" in item))).toBe(true);
@@ -126,9 +130,15 @@ describe("arc.records.list's open decisions over several repos", () => {
   it("counts each repo's kept decisions in totals, and a repo tab reads its own settled a page at a time", async () => {
     write(
       path.join(workspace, "arc", "ARC.md"),
-      ["<!-- records-repos -->", "- Arc: `example-org/private-repo`", "- Company: `example-org/private-repo`", ""].join("\n"),
+      [
+        "<!-- records-repos -->",
+        "- Arc: `example-org/arc-records`",
+        "- Company: `example-org/company-records`",
+        "",
+      ].join("\n"),
     );
     makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), {
+      url: scpOrigin("example-org/arc-records.git"),
       files: {
         [`${OWN}/decisions/D-bbbb00000001-arc-a.md`]: decision("Arc A", "2026-11-26"),
         [`${OWN}/decisions/D-bbbb00000002-arc-b.md`]: decision("Arc B", "2026-11-24"),
@@ -136,16 +146,16 @@ describe("arc.records.list's open decisions over several repos", () => {
       },
     });
     makeCheckout(path.join(workspace, "arc", "arc-repos", "1p-arc"), {
-      url: scpOrigin("example-org/private-repo.git"),
+      url: scpOrigin("example-org/company-records.git"),
       files: { ["decisions/D-cccc00000001-co.md"]: decision("Company", "2026-11-25") },
     });
     const settled = okOf(await ask({ open: false, newest: true, limit: 2 }));
     expect([settled.items.map((item) => item.title), settled.total, settled.totals]).toEqual([
       ["Arc A", "Company"],
       3,
-      { "example-org/private-repo": 2, "example-org/private-repo": 1 },
+      { "example-org/arc-records": 2, "example-org/company-records": 1 },
     ]);
-    const tab = okOf(await ask({ open: false, newest: true, limit: 1, offset: 1, repo: "example-org/private-repo" }));
+    const tab = okOf(await ask({ open: false, newest: true, limit: 1, offset: 1, repo: "example-org/arc-records" }));
     expect([tab.items.map((item) => item.title), tab.total]).toEqual([["Arc B"], 2]);
     const open = okOf(await ask({ open: true, newest: true }));
     expect(open.items.map((item) => [item.title, item.open, item.source.name])).toEqual([

@@ -38,8 +38,8 @@ export async function listMergedNodes(
           platform: live.platform,
           hardware: live.hardware,
           machineId: live.machineId,
-          caps: live.caps,
-          commands: live.commands,
+          caps: live.caps ?? [],
+          commands: live.commands ?? [],
           paired: false,
           connected: true,
         });

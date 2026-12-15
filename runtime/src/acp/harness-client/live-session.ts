@@ -3,7 +3,7 @@
  * ACP session id the manager stored), how it keeps current, and how it ends.
  *
  * A new session opens at its first turn, not when the manager ensures it: by then the turn has settled the session's
- * endpoint key, model and key files, so it opens once with all of them (host.example.com, 21 Nov: a session opened at the
+ * endpoint key, model and key files, so it opens once with all of them (live check, 21 Nov: a session opened at the
  * ensure was opened again at its first turn for the key made meanwhile, and that reopen resumed a session nobody had
  * prompted, which Claude Code and Codex refuse). A session the manager resumes by its stored id opens at once, so a
  * resume that fails reaches the manager, which falls back to a fresh session and sends the hand-over again.

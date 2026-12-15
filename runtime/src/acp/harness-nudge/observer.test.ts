@@ -175,7 +175,7 @@ describe("what the observer sees", () => {
 
     // Already searched repo (via -R, -C, or worktree path) is not flagged.
     observer.heard(call("gh pr diff 1265 -R 1p-dev/arc", "execute"));
-    observer.heard(call("git -C ~/workspace/.worktrees/T-1212-r2 diff", "execute"));
+    observer.heard(call("git -C ~/workspace/arc/.worktrees/T-1212-r2 diff", "execute"));
     expect(observer.view.unsearchedRepos).toBeUndefined();
 
     // Non-git and metadata-only commands are untouched.
@@ -220,7 +220,7 @@ describe("what the observer sees", () => {
       }),
     });
     expect(observer.view.searchedInGeneration).toBe(true);
-    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    observer.heard(call("git -C ~/workspace/arc/.worktrees/T-1212 diff", "execute"));
     expect(observer.view.unsearchedRepos).toBeUndefined();
 
     // Usage drop to under half signals compaction, forgets the searched set, and resets searchedInGeneration, while
@@ -228,7 +228,7 @@ describe("what the observer sees", () => {
     observer.heard(usage(120_000));
     expect(observer.view.generation).toBe(1);
     expect(observer.view.searchedInGeneration).toBeUndefined();
-    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    observer.heard(call("git -C ~/workspace/arc/.worktrees/T-1212 diff", "execute"));
     expect(observer.view.unsearchedRepos).toEqual([{ display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" }]);
 
     // Listing named_sources does not mark searchedInGeneration; a plain search does.
@@ -263,7 +263,7 @@ describe("what the observer sees", () => {
 
     // Absorbing connected repos never marks anything searched, but upgrades bare paths to canonical owner/repo.
     observer.absorbKnownRepos(["1p-dev/arc", "Acme-Org/Acme.Shops.Coop"]);
-    observer.heard(call("git -C ~/workspace/.worktrees/T-1212 diff", "execute"));
+    observer.heard(call("git -C ~/workspace/arc/.worktrees/T-1212 diff", "execute"));
     observer.heard(call("gh pr diff 1274 -R 1p-dev/arc", "execute"));
     expect(observer.view.unsearchedRepos).toEqual([{ display: "1p-dev/arc", full: "1p-dev/arc", bare: "arc" }]);
 

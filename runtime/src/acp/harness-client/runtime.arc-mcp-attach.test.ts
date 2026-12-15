@@ -25,7 +25,7 @@ useBundledProviderPlugins([googleAntigravityPlugin]);
  * still does not attach, ends the process and fails the turn with a clear message before session/prompt is ever sent.
  */
 
-const COMPUTER: AcpRuntimeComputer = { name: "host.example.com-wsl", nodeId: "node-agy-mcp", reach: "computer" };
+const COMPUTER: AcpRuntimeComputer = { name: "workstation1-wsl", nodeId: "node-agy-mcp", reach: "computer" };
 const HOME = "/home/sam/.player-one/agents/agy-pc";
 const CLI_PATH = "/home/sam/.local/bin/agy";
 const ATTACHED_NOTIFICATION = JSON.stringify({ jsonrpc: "2.0", method: "notifications/arc_mcp_attached" });
@@ -267,7 +267,7 @@ describe("Antigravity CLI Player One MCP attach verification (T-137011162840)", 
     activeRuntime = makeRuntime(computer, 30);
 
     await expect(runPrompt(activeRuntime, sessionKey, "do work")).rejects.toThrow(
-      /Player One's MCP did not attach to Antigravity CLI on host.example.com-wsl after retrying once.*journal, context_search, manager_respond, teammate.*Send the message again/u,
+      /Player One's MCP did not attach to Antigravity CLI on workstation1-wsl after retrying once.*journal, context_search, manager_respond, teammate.*Send the message again/u,
     );
 
     expect(computer.agyLaunches).toBe(2);

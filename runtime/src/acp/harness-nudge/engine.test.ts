@@ -712,10 +712,10 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
   });
 
   it("nudges once with canonical owner/name on real bdeada9b PC clone-root grep and stays silent on metadata-only check (T-1213)", async () => {
-    const readConnectedRepos = vi.fn(async () => ["1p-dev/arc", "example-org/private-repo"]);
+    const readConnectedRepos = vi.fn(async () => ["1p-dev/arc", "example-org/sample-repo"]);
     const { nudges, sent } = r2Engine({ harness: "antigravity", readConnectedRepos });
 
-    // Coder searched 1p-dev/arc at job start, but NOT example-org/private-repo.
+    // Coder searched 1p-dev/arc at job start, but NOT example-org/sample-repo.
     nudges.heard({
       sessionUpdate: "tool_call",
       toolCallId: "s-arc",
@@ -728,14 +728,14 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       }),
     });
 
-    // Metadata-only existence check under ~/workspace fires nothing.
+    // Metadata-only existence check under .../git/1p/sample-repo fires nothing.
     nudges.heard({
       sessionUpdate: "tool_call",
       toolCallId: "meta-fe",
-      title: "if [ -f ~/workspace/scripts/nas-cargo ]; then echo present; fi",
+      title: "if [ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]; then echo present; fi",
       kind: "execute",
       rawInput: JSON.stringify({
-        CommandLine: "if [ -f ~/workspace/scripts/nas-cargo ]; then echo present; fi",
+        CommandLine: "if [ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]; then echo present; fi",
       }),
     });
     await nudges.atSeam();
@@ -743,17 +743,17 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
 
     // Exact bdeada9b L134 tool call (title truncated at 200 chars, full script in rawInput.CommandLine).
     const realCommand = [
-      "WT=~/workspace/.worktrees/T-5e1c0a7b3d92",
+      "WT=~/dev/git/1p/arc/.worktrees/T-5e1c0a7b3d92",
       'cd "$WT"',
       'echo "=== scripts/runners/ internal & external path refs ==="',
       "grep -rnE '(scripts/|ops/|lock\\.sh|hosts\\.conf|notify-result|remote-run|repo-name|battery|ARC_REPO|\\.local)' scripts/runners/ --exclude-dir=test",
       'echo "=== scripts/deploy/ internal & external path refs ==="',
       "grep -rnE '(scripts/|ops/|lock\\.sh|remote-hosts|deploy-profiles|\\.local|a2a-dev|build-on-host|front-door|backup-state|prune-config)' scripts/deploy/ --exclude-dir=test | head -n 80",
-      'echo "=== fold-enterprise/scripts/nas-cargo refs (if present) ==="',
-      "if [ -f ~/workspace/scripts/nas-cargo ]; then",
-      "  grep -nE '(repos/1p|scripts/|lock\\.sh|hosts\\.conf|arc-build)' ~/workspace/scripts/nas-cargo || true",
+      'echo "=== sample-repo/scripts/nas-cargo refs (if present) ==="',
+      "if [ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]; then",
+      "  grep -nE '(repos/1p|scripts/|lock\\.sh|hosts\\.conf|arc-build)' ~/dev/git/1p/sample-repo/scripts/nas-cargo || true",
       "else",
-      '  echo "(not found at ~/workspace/scripts/nas-cargo)"',
+      '  echo "(not found at ~/dev/git/1p/sample-repo/scripts/nas-cargo)"',
       "fi",
     ].join("\n");
     nudges.heard({
@@ -770,16 +770,16 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.rule).toBe("R2");
     expect(sent[0]?.chatText).toBe(
-      "You're working in example-org/private-repo but haven't searched its memory in this context. Search it first: context_search with repos: [\"example-org/private-repo\"].",
+      "You're working in example-org/sample-repo but haven't searched its memory in this context. Search it first: context_search with repos: [\"example-org/sample-repo\"].",
     );
 
-    // Subsequent read in ~/workspace in the same context generation does not re-fire R2.
+    // Subsequent read in .../git/1p/sample-repo in the same context generation does not re-fire R2.
     nudges.heard({
       sessionUpdate: "tool_call",
       toolCallId: "cat-fe-2",
-      title: "cat ~/workspace/scripts/nas-cargo",
+      title: "cat ~/dev/git/1p/sample-repo/scripts/nas-cargo",
       kind: "execute",
-      rawInput: JSON.stringify({ CommandLine: "cat ~/workspace/scripts/nas-cargo" }),
+      rawInput: JSON.stringify({ CommandLine: "cat ~/dev/git/1p/sample-repo/scripts/nas-cargo" }),
     });
     await nudges.atSeam();
     expect(sent).toHaveLength(1);

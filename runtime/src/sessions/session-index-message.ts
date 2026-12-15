@@ -34,6 +34,7 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 import { previewTextWithoutForgedMarkers } from "../ui-cards/compose.js";
 import { setAuthoritativeSessionTitle } from "./session-title-authority.js";
 import { hasReadingSurface } from "./surface-presence.js";
+import { isUnreadEligibleSession } from "./unread-eligibility.js";
 
 export type SessionIndexMessageLogger = { warn: (message: string) => void };
 
@@ -84,10 +85,12 @@ export function indexTranscriptMessage(params: {
   // not conversation, so they must not drive titles or previews.
   const internal = msg.provenance?.kind === "internal_system";
   try {
-    // An assistant reply makes an unattended thread unread. Presence is an
-    // in-memory point lookup; the decision is folded into the existing
-    // session-index UPDATE, so this adds no database call to the turn path.
-    const unread = role === "assistant" ? !hasReadingSurface(sessionKey) : undefined;
+    // An assistant reply makes an unattended operator chat unread; worker and
+    // non-chat sessions stay read. Presence is an in-memory point lookup; the
+    // decision is folded into the existing session-index UPDATE, so this adds
+    // no database call to the turn path.
+    const unread =
+      role === "assistant" && isUnreadEligibleSession({ sessionKey }) ? !hasReadingSurface(sessionKey) : undefined;
     const { titleCandidate, leadKey, rootKey } = sessionIndexOnMessage({
       sessionKey,
       text,

@@ -9,11 +9,18 @@ import { resolveModelRefFromString } from "../../agents/model-selection.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../../agents/workspace.js";
+import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import { resolveChannelModelOverride } from "../../channels/model-overrides.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { announceInboundAccepted, settleInboundAccepted } from "../../gateway/accept-pending.js";
+import { logVerbose } from "../../globals.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
+import {
+  recordOperatorParticipation,
+  resolveInboundParticipationChannel,
+  shouldRecordInboundChannelParticipation,
+} from "../../sidebar/operator-participation.js";
 import { resolveCommandAuthorization } from "../command-auth.js";
 import type { MsgContext } from "../templating.js";
 import { SILENT_REPLY_TOKEN } from "../tokens.js";
@@ -253,7 +260,7 @@ async function replyToAcceptedMessage(
   });
 
   const commandAuthorized = finalized.CommandAuthorized;
-  resolveCommandAuthorization({
+  const inboundAuth = resolveCommandAuthorization({
     ctx: finalized,
     cfg,
     commandAuthorized,
@@ -393,7 +400,31 @@ async function replyToAcceptedMessage(
       skillFilter: mergedSkillFilter,
     }),
   );
+  const recordEarlyExitParticipation = (auth: { senderIsOwner?: boolean; ownerAuthoritySource?: string }) => {
+    if (
+      shouldRecordInboundChannelParticipation({
+        sessionKey,
+        senderIsOwner: auth.senderIsOwner,
+        ownerAuthoritySource: auth.ownerAuthoritySource,
+        channel: resolveInboundParticipationChannel(finalized, sessionCtx),
+        surface: finalized.Surface ?? sessionCtx.Surface,
+        provenanceKind: finalized.InputProvenance?.kind ?? sessionCtx.InputProvenance?.kind,
+        isSentry: resolvedOpts?.isSentry,
+        trustedRunAuthority: finalized.TrustedRunAuthority,
+        senderIsApp: appMessageIsOutside(finalized),
+        senderIsSoftware: finalized.SenderIsSoftware,
+      })
+    ) {
+      void recordOperatorParticipation({ sessionKey, agentId }).catch((error: unknown) => {
+        logVerbose(
+          `operator participation index failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    }
+  };
+
   if (directiveResult.kind === "reply") {
+    recordEarlyExitParticipation(inboundAuth);
     return directiveResult.reply;
   }
 
@@ -471,6 +502,7 @@ async function replyToAcceptedMessage(
     }),
   );
   if (inlineActionResult.kind === "reply") {
+    recordEarlyExitParticipation(command);
     return inlineActionResult.reply;
   }
   directives = inlineActionResult.directives;

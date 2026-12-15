@@ -18,13 +18,13 @@ const ARC_MD = [
   "**Decisions on Live arc (Frank, 26 Nov 01:33):** the Decisions page reads every records repo with decisions.",
   "",
   "<!-- records-repos -->",
-  "- Arc: `example-org/private-repo`",
-  "- Company: `example-org/private-repo` `arc-000000000000`",
+  "- Arc: `example-org/arc-records`",
+  "- Company: `example-org/company-records` `acme-abcdef012345`",
   "",
   "## Workers",
 ].join("\n");
 
-const COMPANY = "arc-000000000000";
+const COMPANY = "acme-abcdef012345";
 const decision = (title: string, day: string) => `# ${title}\n\n**Date:** ${day}\n**Decided by:** Frank\n`;
 
 let workspace = "";
@@ -35,12 +35,12 @@ function arcMd(text: string) {
 
 function companyCheckout() {
   makeCheckout(path.join(workspace, "arc", "arc-repos", "1p-arc"), {
-    url: scpOrigin("example-org/private-repo.git"),
+    url: scpOrigin("example-org/company-records.git"),
     files: {
       [`${COMPANY}/decisions/D-1126-company-newest.md`]: decision("The company's newest", "2026-11-26"),
       [`${COMPANY}/decisions/D-aaaaaaaaaaaa-company-older.md`]: decision("The company's older", "2026-10-01"),
       // A folder the list does not name for this repo: not read.
-      ["arc-000000000000/decisions/D-bbbbbbbbbbbb-not-listed.md"]: decision("Not listed", "2026-11-26"),
+      ["media-0000aaaa1111/decisions/D-bbbbbbbbbbbb-not-listed.md"]: decision("Not listed", "2026-11-26"),
       // The repo's own top decisions/: read with the line's folders.
       ["decisions/D-cccccccccccc-company-wide.md"]: decision("Company-wide", "2026-11-25"),
     },
@@ -50,7 +50,7 @@ function companyCheckout() {
 beforeEach(() => {
   listTesting.clearCache();
   workspace = tempDir("arc-records-repos-");
-  makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"));
+  makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), { url: scpOrigin("example-org/arc-records.git") });
   companyCheckout();
 });
 
@@ -61,7 +61,11 @@ afterEach(() => {
 const ask = (extra: Partial<Parameters<typeof listRecords>[0]> = {}, sourcesOptions = {}) =>
   listRecords(
     { projectId: PROJECT, kind: "decision", limit: 1000, offset: 0, ...extra },
-    fakeSources({ workspaces: { [PROJECT]: [workspace] }, ...sourcesOptions }),
+    fakeSources({
+      workspaces: { [PROJECT]: [workspace] },
+      repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] },
+      ...sourcesOptions,
+    }),
   );
 
 const okOf = (answer: RecordsAnswer) => {
@@ -76,22 +80,26 @@ describe("arc.records.list over every records repo the arc names", () => {
     arcMd(ARC_MD);
     const answer = okOf(await ask());
     expect(answer.items.map((item) => [item.id, item.source])).toEqual([
-      ["D-1126-company-newest", { repo: "example-org/private-repo", name: "Company" }],
-      ["D-cccccccccccc", { repo: "example-org/private-repo", name: "Company" }],
-      ["D-004d51d6b7c2", { repo: "example-org/private-repo", name: "Arc" }],
-      ["D-aaaaaaaaaaaa", { repo: "example-org/private-repo", name: "Company" }],
+      ["D-1126-company-newest", { repo: "example-org/company-records", name: "Company" }],
+      ["D-cccccccccccc", { repo: "example-org/company-records", name: "Company" }],
+      ["D-004d51d6b7c2", { repo: "example-org/arc-records", name: "Arc" }],
+      ["D-aaaaaaaaaaaa", { repo: "example-org/company-records", name: "Company" }],
     ]);
-    expect(answer.items[0]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/1p-arc\/blob\//);
-    expect(answer.items[2]?.url).toMatch(/^https:\/\/github\.com\/1p-dev\/arc-arc\/blob\//);
-    expect(answer).toMatchObject({ total: 4, totals: { "example-org/private-repo": 1, "example-org/private-repo": 3 }, truncated: false });
+    expect(answer.items[0]?.url).toMatch(/^https:\/\/github\.com\/example-org\/company-records\/blob\//);
+    expect(answer.items[2]?.url).toMatch(/^https:\/\/github\.com\/example-org\/arc-records\/blob\//);
+    expect(answer).toMatchObject({
+      total: 4,
+      totals: { "example-org/arc-records": 1, "example-org/company-records": 3 },
+      truncated: false,
+    });
     expect(answer).not.toHaveProperty("missing");
   });
 
   it("answers one repo alone when asked, with its own total, so a page can read past the newest of all", async () => {
     arcMd(ARC_MD);
-    const company = okOf(await ask({ repo: "example-org/private-repo", limit: 1 }));
+    const company = okOf(await ask({ repo: "example-org/company-records", limit: 1 }));
     expect(company.items.map((item) => item.id)).toEqual(["D-1126-company-newest"]);
-    expect(company).toMatchObject({ total: 3, totals: { "example-org/private-repo": 3 }, truncated: true });
+    expect(company).toMatchObject({ total: 3, totals: { "example-org/company-records": 3 }, truncated: true });
     // A repo the map does not name is no repo of this arc's: nothing, never another repo's records.
     expect(okOf(await ask({ repo: "example-org/private-arc" }))).toMatchObject({ items: [], total: 0 });
   });
@@ -132,7 +140,7 @@ describe("arc.records.list over every records repo the arc names", () => {
 
   it("answers the others and names a repo it cannot find, never failing for it", async () => {
     arcMd(
-      "<!-- records-repos -->\n- Arc: `example-org/private-repo`\n- Gone: `example-org/private-arc`\n- Company: `example-org/private-repo` `arc-000000000000`\n",
+      "<!-- records-repos -->\n- Arc: `example-org/arc-records`\n- Gone: `example-org/private-arc`\n- Company: `example-org/company-records` `acme-abcdef012345`\n",
     );
     const answer = okOf(await ask());
     expect(answer.missing).toEqual([{ repo: "example-org/private-arc", name: "Gone", code: "not_found" }]);
@@ -142,7 +150,7 @@ describe("arc.records.list over every records repo the arc names", () => {
   it("names a repo whose checkout is in a protected path as missing, and answers the rest", async () => {
     arcMd(ARC_MD);
     const answer = okOf(await ask({}, { protectedPaths: [path.join(workspace, "arc", "arc-repos", "1p-arc")] }));
-    expect(answer.missing).toEqual([{ repo: "example-org/private-repo", name: "Company", code: "protected_path" }]);
+    expect(answer.missing).toEqual([{ repo: "example-org/company-records", name: "Company", code: "protected_path" }]);
     expect(answer.items.map((item) => item.id)).toEqual(["D-004d51d6b7c2"]);
   });
 
@@ -154,9 +162,9 @@ describe("arc.records.list over every records repo the arc names", () => {
   it("reads as before without a list: the project's memory's repo, its items saying so", async () => {
     const answer = okOf(await ask());
     expect(answer.items.map((item) => [item.id, item.source])).toEqual([
-      ["D-004d51d6b7c2", { repo: "example-org/private-repo", name: "arc-arc" }],
+      ["D-004d51d6b7c2", { repo: "example-org/arc-records", name: "arc-records" }],
     ]);
-    expect(answer.totals).toEqual({ "example-org/private-repo": 1 });
+    expect(answer.totals).toEqual({ "example-org/arc-records": 1 });
   });
 
   // The map is a file an agent can write: read as a record file is, or not at all.
@@ -164,11 +172,11 @@ describe("arc.records.list over every records repo the arc names", () => {
     const elsewhere = tempDir("arc-records-map-");
     write(path.join(elsewhere, "ARC.md"), ARC_MD);
     fs.symlinkSync(path.join(elsewhere, "ARC.md"), path.join(workspace, "arc", "ARC.md"));
-    expect(okOf(await ask()).totals).toEqual({ "example-org/private-repo": 1 });
+    expect(okOf(await ask()).totals).toEqual({ "example-org/arc-records": 1 });
     fs.rmSync(path.join(workspace, "arc", "ARC.md"));
     arcMd(`${ARC_MD}\n${"x".repeat(ARC_FILE_MAX_BYTES)}`);
     listTesting.clearCache();
-    expect(okOf(await ask()).totals).toEqual({ "example-org/private-repo": 1 });
+    expect(okOf(await ask()).totals).toEqual({ "example-org/arc-records": 1 });
     fs.rmSync(elsewhere, { recursive: true, force: true });
   });
 });
@@ -179,26 +187,31 @@ describe("the marked list in an arc's map", () => {
       parseArcRecordRepos(
         [
           "<!-- records-repos -->",
-          "- Arc: `example-org/private-repo`",
-          "- Company: `example-org/private-repo` `arc-000000000000` `brand-0000aaaa1111`",
-          "- Again: `example-org/private-repo`",
-          "- `example-org/private-repo`",
+          "- Arc: `example-org/arc-records`",
+          "- Company: `example-org/company-records` `acme-abcdef012345` `brand-0000aaaa1111`",
+          "- Again: `example-org/arc-records`",
+          "- `example-org/media-records`",
         ].join("\n"),
       ),
     ).toEqual([
-      { name: "Arc", owner: "1p-dev", repo: "arc-arc", divisions: null },
-      { name: "Company", owner: "1p-dev", repo: "1p-arc", divisions: ["arc-000000000000", "brand-0000aaaa1111"] },
-      { name: "meme-arc", owner: "1p-dev", repo: "meme-arc", divisions: null },
+      { name: "Arc", owner: "example-org", repo: "arc-records", divisions: null },
+      {
+        name: "Company",
+        owner: "example-org",
+        repo: "company-records",
+        divisions: ["acme-abcdef012345", "brand-0000aaaa1111"],
+      },
+      { name: "media-records", owner: "example-org", repo: "media-records", divisions: null },
     ]);
   });
 
   it("is none without its mark, and ends at the first line that is not a list line", () => {
-    expect(parseArcRecordRepos("- Arc: `example-org/private-repo`")).toBeNull();
+    expect(parseArcRecordRepos("- Arc: `example-org/arc-records`")).toBeNull();
     expect(
-      parseArcRecordRepos("<!-- records-repos -->\n- Arc: `example-org/private-repo`\n\n- Later: `example-org/private-repo`")?.map(
-        (repo) => repo.repo,
-      ),
-    ).toEqual(["arc-arc"]);
+      parseArcRecordRepos(
+        "<!-- records-repos -->\n- Arc: `example-org/arc-records`\n\n- Later: `example-org/company-records`",
+      )?.map((repo) => repo.repo),
+    ).toEqual(["arc-records"]);
   });
 
   it("names no repo that could step out of its owner or name, and no folder that is not a division's", () => {
@@ -208,18 +221,22 @@ describe("the marked list in an arc's map", () => {
         "- Up: `../etc`",
         "- Deep: `1p-dev/arc/arc`",
         "- Bare: `arc-arc`",
-        "- Open: `example-org/private-repo",
+        "- Open: `example-org/arc-records",
         "- Dots: `1p-dev/..`",
         "- Dot: `1p-dev/.`",
-        "- Folders: `example-org/private-repo` `../x` `a/b` `__proto__` `ok-division`",
+        "- Folders: `example-org/company-records` `../x` `a/b` `__proto__` `ok-division`",
       ].join("\n"),
     );
-    expect(parsed).toEqual([{ name: "Folders", owner: "1p-dev", repo: "1p-arc", divisions: ["ok-division"] }]);
+    expect(parsed).toEqual([
+      { name: "Folders", owner: "example-org", repo: "company-records", divisions: ["ok-division"] },
+    ]);
   });
 
   it("keeps a shown name printable and short, and reads at most its cap of repos", () => {
     const [one] =
-      parseArcRecordRepos(`<!-- records-repos -->\n- Co\u0007mp‮any ${"x".repeat(100)}: \`example-org/private-repo\``) ?? [];
+      parseArcRecordRepos(
+        `<!-- records-repos -->\n- Co\u0007mp‮any ${"x".repeat(100)}: \`example-org/company-records\``,
+      ) ?? [];
     let printable = true;
     for (const ch of one?.name ?? "") {
       printable &&= (ch.codePointAt(0) ?? 0) >= 0x20 && ch !== "\u202e";

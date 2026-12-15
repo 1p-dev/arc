@@ -1044,7 +1044,7 @@ describe("hosted sites in the staged registry", () => {
           permanent: true,
           app: {
             argv: ["node", "server.js"],
-            cwd: "/srv/player-one/home/workspaces/w1",
+            cwd: "/srv/player-one/home/workspaces/w1", // identity-scan-ok: backup source home directory path, not a Linux user home
             autostart: true,
             respawn: { maxRetries: 5, windowMs: 1 },
             port: 5173,

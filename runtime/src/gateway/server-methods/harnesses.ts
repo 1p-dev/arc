@@ -9,6 +9,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEdit } from "../harness-pool/edits.js";
+import { readEffectiveHarnessPoolForSession, readHarnessOverview } from "../harness-pool/overview.js";
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
@@ -302,6 +303,59 @@ export const harnessesHandlers: GatewayRequestHandlers = {
   "harnesses.pool.add": editHandler("harnesses.pool.add"),
   "harnesses.pool.remove": editHandler("harnesses.pool.remove"),
   "harnesses.pool.order": editHandler("harnesses.pool.order"),
+  "harnesses.overview.get": async ({ params, respond, context }) => {
+    const rawAgentId = params.agentId;
+    if (rawAgentId !== undefined && typeof rawAgentId !== "string") {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.overview.get: agentId must be a string"),
+      );
+      return;
+    }
+    const agentId = typeof rawAgentId === "string" && rawAgentId.trim() ? rawAgentId.trim() : undefined;
+    try {
+      const cfg = loadConfig();
+      const overview = await readHarnessOverview(agentId ? { agentId } : {}, {
+        cfg,
+        listNodes: () => listMergedNodes(context?.nodeRegistry),
+        sessions: async () =>
+          (await listAcpSessionEntries({ cfg })).flatMap(({ sessionKey, entry, acp }) =>
+            entry && acp && !isTrashed(sessionKey, entry.sessionId) ? [{ sessionKey, entry, acp }] : [],
+          ),
+        hasLiveTurn: (sessionKey) => getAcpSessionManager().hasLiveTurn(sessionKey),
+      });
+      respond(true, overview, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+  "harnesses.pool.effective": async ({ params, respond }) => {
+    const sessionKey = typeof params.sessionKey === "string" ? params.sessionKey.trim() : "";
+    const harness = harnessOf(params);
+    if (!sessionKey) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.pool.effective needs a sessionKey"));
+      return;
+    }
+    if (!harness) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "harnesses.pool.effective needs a harness name, such as claude or codex",
+        ),
+      );
+      return;
+    }
+    try {
+      const cfg = loadConfig();
+      const result = readEffectiveHarnessPoolForSession({ sessionKey, harness, cfg });
+      respond(true, result, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
   "harnesses.pool.get": async ({ params, respond, context }) => {
     const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
     if (!HARNESS_NAME_PATTERN.test(harness)) {

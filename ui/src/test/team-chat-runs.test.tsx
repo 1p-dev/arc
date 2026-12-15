@@ -496,54 +496,59 @@ describe("the chip", () => {
 
 describe("names", () => {
   const names = () => Object.fromEntries(screen.queryAllByTestId(/^row-/).map((el) => [el.getAttribute("data-testid")!.slice(4), el.getAttribute("data-name")]));
+  const otherAgentReply = (id: string, label: string): Row => ({
+    id,
+    role: "assistant",
+    content: [{ type: "text", text: label }],
+    status: { type: "complete" },
+    metadata: { custom: { agentId: "researcher" } },
+    label,
+  });
 
-  it("are left out over the operator's words and the chat's own agent while nobody else takes part, in compact and hide", async () => {
+  it("are left out over the operator's words and the chat's own agent in compact and hide, solo or with teammates", async () => {
     for (const mode of ["compact", "hide"]) {
       h.mode = mode;
       await act(async () => {
-        renderChat([operator("u1", "hello"), answer("a1", "Hi.")]);
+        renderChat([operator("u1", "hello"), answer("a1", "Hi."), otherAgentReply("w1", "Teammate reply")]);
       });
-      await waitFor(() => expect(names()).toEqual({ u1: "left-out", a1: "left-out" }));
+      await waitFor(() => expect(names()).toEqual({ u1: "left-out", a1: "left-out", w1: "shown" }));
       cleanup();
     }
   });
 
-  it("stay once they have shown in a chat, though the teammate's page is no longer loaded, and are decided afresh in another chat", async () => {
+  it("keep the operator's and own agent's names hidden when a teammate arrives live, folded or opened", async () => {
     h.mode = "compact";
+    const start = [operator("u1", "hello"), answer("a1", "Hi.")];
     let view!: ReturnType<typeof renderChat>;
     await act(async () => {
-      view = renderChat();
+      view = renderChat(start);
     });
+    await waitFor(() => expect(names()).toEqual({ u1: "left-out", a1: "left-out" }));
+    // A teammate exchange lands live: own names never flip back on, so existing rows above do not shift.
+    h.messages = CHAT;
+    view.rerender(<Thread rows={CHAT} />);
     await screen.findByRole("button", { name: /team messages/ });
-    expect(names()).toMatchObject({ u1: "shown", a1: "shown" });
-    // The window slides past the page that held the teammate: the chat is as it was, and so are its names.
-    const later = [operator("u9", "and now?"), answer("a9", "Fine.")];
-    h.messages = later;
-    view.rerender(<Thread rows={later} />);
-    expect(names()).toEqual({ u9: "shown", a9: "shown" });
-    // Another chat starts from what it holds.
-    view.rerender(<Thread rows={later} sessionKey="agent:main:other" />);
-    await waitFor(() => expect(names()).toEqual({ u9: "left-out", a9: "left-out" }));
-  });
-
-  it("all show once a teammate takes part, folded or opened, and in show", async () => {
-    h.mode = "compact";
-    await act(async () => {
-      renderChat();
-    });
-    await screen.findByRole("button", { name: /team messages/ });
-    expect(names()).toMatchObject({ u1: "shown", a1: "shown", a2: "shown" });
-    // Opened, the same: a teammate exchange counts as someone else in the chat (Frank, 23 Nov 21:27).
+    expect(names()).toEqual({ u1: "left-out", a1: "left-out", a2: "left-out" });
+    // Opened, the teammate cards show their names while the operator's and own agent's stay hidden.
     fireEvent.click(screen.getByRole("button", { name: /team messages/ }));
     expect(shown()).toContain("t1");
-    expect(names()).toMatchObject({ u1: "shown", a1: "shown", a2: "shown" });
-    cleanup();
-    h.mode = undefined;
+    expect(names()).toMatchObject({ u1: "left-out", a1: "left-out", t1: "shown", t2: "shown", t3: "shown", a2: "left-out" });
+  });
+
+  it("keeps every name in show mode, and updates immediately when switching between compact and show", async () => {
+    h.mode = "compact";
     await act(async () => {
-      renderChat([operator("u1", "hello"), answer("a1", "Hi.")]);
+      renderChat([operator("u1", "hello"), answer("a1", "Hi."), otherAgentReply("w1", "Teammate reply")]);
     });
-    await settled(undefined);
-    expect(names()).toEqual({ u1: "shown", a1: "shown" });
+    await waitFor(() => expect(names()).toEqual({ u1: "left-out", a1: "left-out", w1: "shown" }));
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-choose="show"]')!);
+    });
+    expect(names()).toEqual({ u1: "shown", a1: "shown", w1: "shown" });
+    await act(async () => {
+      fireEvent.click(document.querySelector('[data-choose="compact"]')!);
+    });
+    expect(names()).toEqual({ u1: "left-out", a1: "left-out", w1: "shown" });
   });
 });
 
@@ -620,7 +625,8 @@ describe("a coding harness's reports", () => {
       renderChat(HARNESS_CHAT);
     });
     await settled(undefined);
-    expect(shown()).toEqual(["u1", "a1", "s1", "h1", "h2", "a2"]);
+    // Silent step s1 right after a1 folds into a1 in show mode too, while harness reports h1/h2 draw in full.
+    expect(shown()).toEqual(["u1", "a1", "h1", "h2", "a2"]);
     expect(document.querySelector("[data-team-chat-run]")).toBeNull();
   });
 });
