@@ -3,8 +3,13 @@ import { IncomingMessage, type ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recheckAuthSingleStoreEnabled } from "../agents/auth-profiles/paths.js";
+
+vi.mock("../plugins/providers.runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/providers.runtime.js")>()),
+  resolvePluginProviders: () => [],
+}));
 import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore, VirtualAccountCredential } from "../agents/auth-profiles/types.js";
 import {
@@ -316,30 +321,73 @@ afterEach(() => {
 });
 
 describe("API key pool binding and model allowlist policy", () => {
-  it("fails closed when the key store or routing.db throws", () => {
-    seedPools([DEFAULT_ANTHROPIC], [POOL_ANTHROPIC]);
+  it("fails closed when the real api_keys or routing.db read faults (never falling open to Default Pool)", async () => {
+    seedDirectStore();
+    seedPools([DEFAULT_ANTHROPIC, DEFAULT_OPENAI], [POOL_ANTHROPIC]);
     const bound = createApiKey({ name: "fold", poolId: "1p-only" }).record;
 
-    const keyReadError = resolveApiKeyPolicy(bound.id, {
-      caller: null,
-      resolveLiveKey: () => {
-        throw new Error("sqlite busy");
-      },
-    });
-    expect(keyReadError).toEqual({ ok: false, reason: "unreadable" });
+    // 1. Real routing.db read failure (corrupt / unreadable DB handle): `readAccountPool` returns undefined and
+    //    `isRoutingStoreAvailable()` is false -> must report `status: "unreadable"` and 503 (never "missing" or Default).
+    const corruptRoutingPath = join(tempDir, "corrupt-routing.db");
+    writeFileSync(corruptRoutingPath, "not-a-sqlite-database");
+    setRoutingDbPathForTests(corruptRoutingPath);
 
-    const poolReadError = resolveApiKeyPolicy(bound.id, {
-      caller: null,
-      readPool: () => {
-        throw new Error("routing.db unreadable");
-      },
-    });
-    expect(poolReadError).toEqual({
+    expect(resolveApiKeyPolicy(bound.id)).toEqual({
       ok: true,
       isHarness: false,
       pool: { bound: true, status: "unreadable", poolId: "1p-only" },
       allowedModels: null,
     });
+    const unreadableModels = makeRes();
+    await handleProtocolProxyModelsRequest(unreadableModels.res, { apiKey: { id: bound.id } });
+    expect(unreadableModels.status()).toBe(503);
+    expect((unreadableModels.json().error as { type: string }).type).toBe("overloaded_error");
+
+    const unreadableChat = makeRes();
+    await handleProtocolProxyChatRequest(
+      makeReq("POST", "/proxy/openai/v1/chat/completions", {
+        model: `anthropic/${HAIKU_ID}`,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      unreadableChat.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(unreadableChat.status()).toBe(503);
+    expect((unreadableChat.json().error as { message: string }).message).toContain("temporarily unavailable");
+
+    // Restore healthy routing.db before probing real api_keys read fault.
+    setRoutingDbPathForTests(join(tempDir, "routing.db"));
+
+    // 2. Real api_keys SQLite read error (rename pool_id column so SELECT throws): MUST fail closed across policy,
+    //    openHarnessPool, /models, and all inference handlers — NEVER falling open to Default Pool a1.
+    const db = getPlayerOneDb();
+    db.exec(`ALTER TABLE api_keys RENAME COLUMN pool_id TO broken_pool_id`);
+
+    expect(resolveApiKeyPolicy(bound.id)).toEqual({ ok: false, reason: "unreadable" });
+    const policyOnFault = resolveProxyCallerPolicy({ apiKeyId: bound.id, cfg: undefined });
+    expect(policyOnFault.unreadable).toBe(true);
+    expect(policyOnFault.poolId).toBe(UNREADABLE_ACCOUNT_POOL_ID);
+
+    const poolOnFault = openHarnessPool({ apiKeyId: bound.id, provider: "anthropic" });
+    expect(poolOnFault.walkOptions.poolId).toBe(UNREADABLE_ACCOUNT_POOL_ID);
+    expect(poolOnFault.walkOptions.listed).toEqual([]);
+
+    const faultModels = makeRes();
+    await handleProtocolProxyModelsRequest(faultModels.res, { apiKey: { id: bound.id } });
+    expect(faultModels.status()).toBe(503);
+
+    const faultStrict = makeRes();
+    await handleProtocolProxyAnthropicForwardRequest(
+      makeReq("POST", "/proxy/anthropic/v1/messages", {
+        model: HAIKU_ID,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+      faultStrict.res,
+      { apiKey: { id: bound.id, name: bound.name } },
+    );
+    expect(faultStrict.status()).toBe(503);
+    expect((faultStrict.json().error as { type: string }).type).toBe("overloaded_error");
   });
 
   it("keeps unbound keys on Default Pool while confining a pool-bound key strictly to its pool", async () => {

@@ -21,7 +21,7 @@ import {
 } from "../../agents/routing/pools-store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { type ApiKeyRecord, resolveLiveApiKeyById } from "../api-keys-store.js";
+import { type ApiKeyRecord, type StrictApiKeyReadResult, readLiveApiKeyByIdStrict } from "../api-keys-store.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { resolveEffectiveHarnessPool } from "./effective-pool.js";
 
@@ -47,7 +47,7 @@ export type ResolvedApiKeyPolicy =
 
 export type ApiKeyPolicyDeps = {
   caller?: HarnessCaller | null;
-  resolveLiveKey?: (id: string) => ApiKeyRecord | null;
+  readLiveKeyStrict?: (id: string) => StrictApiKeyReadResult;
   readPool?: (poolId: string) => AccountPool | undefined;
   isPoolFenceSeen?: () => boolean;
   isRoutingStoreAvailable?: () => boolean;
@@ -56,8 +56,10 @@ export type ApiKeyPolicyDeps = {
 /**
  * Resolve a plain API key's pool binding and optional model allowlist.
  *
- * Read faults on `api_keys` or `routing.db` fail closed (`unreadable`), and a missing or
- * chat-disabled bound pool never falls through to Default Pool.
+ * Read faults on `api_keys` or `routing.db` (including an unreadable handle where
+ * `isRoutingStoreAvailable()` is false) and keys revoked/expired after auth all fail
+ * closed (`unreadable`), and a missing or chat-disabled bound pool never falls through
+ * to Default Pool.
  */
 export function resolveApiKeyPolicy(apiKeyId: string | undefined, deps: ApiKeyPolicyDeps = {}): ResolvedApiKeyPolicy {
   const keyId = apiKeyId?.trim();
@@ -69,16 +71,20 @@ export function resolveApiKeyPolicy(apiKeyId: string | undefined, deps: ApiKeyPo
     return { ok: true, isHarness: true };
   }
 
-  let record: ApiKeyRecord | null;
+  let keyRead: StrictApiKeyReadResult;
   try {
-    record = (deps.resolveLiveKey ?? resolveLiveApiKeyById)(keyId);
+    keyRead = (deps.readLiveKeyStrict ?? readLiveApiKeyByIdStrict)(keyId);
   } catch (error) {
     log.warn(`evt=api-key-policy-key-unread key=${keyId} error=${String(error)}`);
     return { ok: false, reason: "unreadable" };
   }
-  if (!record) {
+  if (keyRead.status === "inactive") {
+    return { ok: false, reason: "unreadable" };
+  }
+  if (keyRead.status === "absent") {
     return { ok: true, isHarness: false, pool: { bound: false }, allowedModels: null };
   }
+  const record: ApiKeyRecord = keyRead.record;
 
   const allowedModels = record.allowedModels === null ? null : new Set(record.allowedModels);
   const rawPoolId = record.poolId?.trim().toLowerCase() || null;
@@ -117,9 +123,11 @@ export function resolveApiKeyPolicy(apiKeyId: string | undefined, deps: ApiKeyPo
     };
   }
 
-  if (rawPoolId === DEFAULT_ACCOUNT_POOL_ID) {
-    const storeAvailable = (deps.isRoutingStoreAvailable ?? isRoutingStoreAvailable)();
-    if (!storeAvailable && (deps.isPoolFenceSeen ?? isPoolFenceSeen)()) {
+  // `readAccountPool` returns `undefined` when `routing.db` cannot be opened (no handle),
+  // so check store availability before treating an absent pool as deleted.
+  const storeAvailable = (deps.isRoutingStoreAvailable ?? isRoutingStoreAvailable)();
+  if (!storeAvailable) {
+    if (rawPoolId !== DEFAULT_ACCOUNT_POOL_ID || (deps.isPoolFenceSeen ?? isPoolFenceSeen)()) {
       return {
         ok: true,
         isHarness: false,
@@ -127,6 +135,9 @@ export function resolveApiKeyPolicy(apiKeyId: string | undefined, deps: ApiKeyPo
         allowedModels,
       };
     }
+  }
+
+  if (rawPoolId === DEFAULT_ACCOUNT_POOL_ID) {
     return {
       ok: true,
       isHarness: false,
