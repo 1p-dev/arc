@@ -56,9 +56,17 @@ type MachineFreshnessState = {
   renewedAt?: number;
 };
 
+type MachineLimitHitState = {
+  /** UTC day (`YYYY-MM-DD`) for `count`. */
+  day: string;
+  count: number;
+  lastHitAt: number;
+};
+
 type MachineQuotaExhaustedListener = (event: { provider: string; nodeId: string; until: number }) => void;
 
 const machineFreshness = new Map<string, MachineFreshnessState>();
+const machineLimitHits = new Map<string, MachineLimitHitState>();
 const quotaExhaustedListeners = new Set<MachineQuotaExhaustedListener>();
 
 /** Subscribe to new machine quota exhaustion events (fires at most once per outage window). */
@@ -73,6 +81,26 @@ function machineKey(provider: string, nodeId: string): string {
   return `${provider.trim().toLowerCase()}:${nodeId.trim()}`;
 }
 
+function limitHitKey(provider: string, nodeId: string, storeId?: string): string {
+  const base = machineKey(provider, nodeId);
+  const store = storeId?.trim().toLowerCase();
+  return store ? `${base}:${store}` : base;
+}
+
+function utcDayOf(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function bumpLimitHit(key: string, now: number): void {
+  const day = utcDayOf(now);
+  const current = machineLimitHits.get(key);
+  if (current && current.day === day) {
+    machineLimitHits.set(key, { day, count: current.count + 1, lastHitAt: now });
+  } else {
+    machineLimitHits.set(key, { day, count: 1, lastHitAt: now });
+  }
+}
+
 /**
  * Record a machine quota exhaustion event. Returns `shouldNotifyAssigner: true`
  * at most once per outage window (`until`) so the assigner is notified once.
@@ -80,6 +108,7 @@ function machineKey(provider: string, nodeId: string): string {
 export function recordMachineQuotaExhausted(params: {
   provider?: string;
   nodeId: string;
+  storeId?: string;
   until: number;
   now?: number;
 }): { shouldNotifyAssigner: boolean } {
@@ -95,6 +124,10 @@ export function recordMachineQuotaExhausted(params: {
     lastOutageAt: now,
   });
   if (!alreadyReported) {
+    bumpLimitHit(limitHitKey(provider, params.nodeId), now);
+    if (params.storeId?.trim()) {
+      bumpLimitHit(limitHitKey(provider, params.nodeId, params.storeId), now);
+    }
     for (const listener of quotaExhaustedListeners) {
       try {
         listener({ provider, nodeId: params.nodeId, until: params.until });
@@ -104,6 +137,33 @@ export function recordMachineQuotaExhausted(params: {
     }
   }
   return { shouldNotifyAssigner: !alreadyReported };
+}
+
+/**
+ * Read today's (UTC) quota outage-window count and last outage timestamp for a machine sign-in store.
+ * Counts once per distinct outage window (matching `shouldNotifyAssigner`, so multiple coders hitting
+ * the same outage do not multiply the count). Held in memory only — resets when the gateway restarts.
+ * Falls back to the node-wide counter when no store-specific hit has been recorded (except for
+ * shared desktop stores, which coders do not run on).
+ */
+export function getMachineLimitHits(
+  provider: string,
+  nodeId: string,
+  storeId?: string,
+  now: number = Date.now(),
+): { limitHitsToday: number; lastLimitHitAt?: number } {
+  const day = utcDayOf(now);
+  const normalizedStore = storeId?.trim().toLowerCase();
+  const storeEntry = normalizedStore ? machineLimitHits.get(limitHitKey(provider, nodeId, normalizedStore)) : undefined;
+  const fallbackEntry = normalizedStore === "desktop" ? undefined : machineLimitHits.get(limitHitKey(provider, nodeId));
+  const entry = storeEntry ?? fallbackEntry;
+  if (!entry) {
+    return { limitHitsToday: 0 };
+  }
+  return {
+    limitHitsToday: entry.day === day ? entry.count : 0,
+    lastLimitHitAt: entry.lastHitAt,
+  };
 }
 
 /**
@@ -145,6 +205,7 @@ export function isSessionStaleOnMachine(params: {
 /** Reset in-memory machine freshness tracking (unit tests only). */
 export function resetMachineFreshnessForTests(): void {
   machineFreshness.clear();
+  machineLimitHits.clear();
 }
 
 /** Read the explicit default Sidekick machine `nodeId` configured for a Mode 2 harness, if any. */
