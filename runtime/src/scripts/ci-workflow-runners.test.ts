@@ -101,7 +101,9 @@ function actionPinProblems(name: string, workflow: Workflow): string[] {
   for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
     const key = `${name}:${id}`;
     if (job.uses !== undefined && !isPinnedOrLocal(job.uses)) {
-      problems.push(`${key}: job uses ${JSON.stringify(job.uses)} must be local ./.github/workflows/ or pinned by 40-hex SHA`);
+      problems.push(
+        `${key}: job uses ${JSON.stringify(job.uses)} must be local ./.github/workflows/ or pinned by 40-hex SHA`,
+      );
     }
     for (const step of job.steps ?? []) {
       if (step.uses !== undefined && !isPinnedOrLocal(step.uses)) {
@@ -271,7 +273,9 @@ function privateRepoDormancyProblems(name: string, workflow: Workflow): string[]
       if (!cond || !wholeExpression(cond) || !/!\s*github\.event\.repository\.private\b/.test(cond)) {
         problems.push(`${name}:${id}: entry job must gate automatic runs on !github.event.repository.private`);
       } else if (usesStatusOverride) {
-        problems.push(`${name}:${id}: entry job cannot use always()/cancelled()/failure() in an automatic-trigger workflow`);
+        problems.push(
+          `${name}:${id}: entry job cannot use always()/cancelled()/failure() in an automatic-trigger workflow`,
+        );
       }
       continue;
     }
