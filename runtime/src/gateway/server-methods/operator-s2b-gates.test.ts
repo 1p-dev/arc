@@ -970,16 +970,16 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
           runId: pointer.runId,
           parts: [
             { type: "toolCall", id: "tc-arg", name: "ui_show", arguments: { uiId: realCardId } },
+            { type: "toolCall", id: "tc-real", name: "ui_show", arguments: {} },
+            { type: "toolCall", id: "tc-own", name: "ui_show", arguments: {} },
             {
               type: "tool_result",
-              toolCallId: "tc-real",
-              name: "ui_show",
+              tool_use_id: "tc-real",
               content: JSON.stringify({ uiId: realCardId }),
             },
             {
               type: "tool_result",
-              toolCallId: "tc-own",
-              name: "ui_show",
+              tool_use_id: "tc-own",
               content: JSON.stringify({ uiId: pretendCardId }),
             },
           ],
@@ -999,7 +999,7 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
 
     const replyRes = await callOperatorRpc(
       "operator.replyToRequest",
-      { requestId: pretendReq.requestId, text: "Check cards" },
+      { requestId: pretendReq.requestId, message: "Check cards" },
       pretendApp,
     );
     expect(replyRes.ok).toBe(true);

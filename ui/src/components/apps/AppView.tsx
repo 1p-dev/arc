@@ -139,6 +139,7 @@ export function AppView({
   const [voiceSession, setVoiceSession] = useState<{
     ask: AppVoiceCaptureAsk;
     projectId: string;
+    agentId?: string;
     resolve: (result: AppVoiceCaptureResult | null) => void;
     reject: (error: Error) => void;
   } | null>(null);
@@ -150,9 +151,9 @@ export function AppView({
     };
   }, []);
   const handleHostVoiceCapture = useCallback(
-    (ask: AppVoiceCaptureAsk, context: { projectId: string }) =>
+    (ask: AppVoiceCaptureAsk, context: { projectId: string; agentId?: string | null }) =>
       new Promise<AppVoiceCaptureResult | null>((resolve, reject) => {
-        setVoiceSession({ ask, projectId: context.projectId, resolve, reject });
+        setVoiceSession({ ask, projectId: context.projectId, agentId: context.agentId ?? undefined, resolve, reject });
       }),
     [],
   );
@@ -225,7 +226,7 @@ export function AppView({
           <AppVoiceCaptureBar
             projectId={voiceSession.projectId}
             initialMode={voiceSession.ask.mode}
-            agentId={context.agentId ?? undefined}
+            agentId={voiceSession.agentId}
             onComplete={(result) => {
               const current = voiceSession;
               setVoiceSession(null);

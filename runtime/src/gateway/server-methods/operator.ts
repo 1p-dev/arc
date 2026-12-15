@@ -281,11 +281,14 @@ async function resolveThreadCardsForClient(
       }
       const partName =
         typeof part.name === "string" ? part.name : typeof part.toolName === "string" ? part.toolName : "";
-      const callId = typeof part.toolCallId === "string" ? part.toolCallId.trim() : "";
+      const callId =
+        typeof part.tool_use_id === "string"
+          ? part.tool_use_id.trim()
+          : typeof part.toolCallId === "string"
+            ? part.toolCallId.trim()
+            : "";
       const isUiShowResult =
-        partName === "ui_show" ||
-        (callId !== "" && uiShowCallIds.has(callId)) ||
-        (partName === "" && callId === "");
+        partName === "ui_show" || (callId !== "" && uiShowCallIds.has(callId)) || (partName === "" && callId === "");
       if (!isUiShowResult) {
         continue;
       }
