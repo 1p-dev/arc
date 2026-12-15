@@ -10,6 +10,7 @@ import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-work
 import { extractSections } from "../../auto-reply/reply/post-compaction-context.js";
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
+import { isOperatorDeviceEntry } from "../../infra/sidekick-session-lines.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { redactRunNoticeUrlInText } from "../../run-notice/redact.js";
 import { extractKeywords, isQueryStopWordToken } from "../../search/query-expansion.js";
@@ -179,26 +180,40 @@ type MarkedCompactionSourceResult =
     };
 
 /**
+ * Is this message excluded from compaction summaries?
+ *
+ * - Redelivered runtime context (`agent-turn-context`, `pinned-files`,
+ *   `context-notice`): rewritten afresh after compaction rather than
+ *   summarised (#888).
+ * - Operator-device entries (`sidekick-mode-changed`, Sidekick surface
+ *   attach/detach): live device lines are rewritten on the next eligible owner
+ *   turn, and summarising them would carry paired-computer details into a
+ *   compaction summary readable by later non-owner turns.
+ */
+function isExcludedFromCompactionSummary(message: AgentMessage): boolean {
+  return isRedeliveredContextMessage(message) || isOperatorDeviceEntry(message);
+}
+
+/**
  * The message a discarded entry contributes to the summariser's source, or
  * undefined for an entry that is only cited. A trailing-context copy is cited
  * and never summarised: it is the runtime's own context rather than anything
  * said, it would reach the summariser as `[User]: ...`, and the first call
  * after the compaction writes the current context afresh (#888). A
- * pinned-files copy is the same: the first call after the compaction reads the
- * files again and writes them in full after the checkpoint, so a summary of
- * them would only be a second, staler copy.
+ * pinned-files copy and an operator-device entry are the same: excluded from
+ * the summary while their entry ids remain in the covered range.
  */
 function messageFromDiscardedEntry(entry: SessionEntry): AgentMessage | undefined {
   if (entry.type === "compaction") {
     return undefined;
   }
   const message = sessionEntryToContextMessages(entry)[0];
-  return message && isRedeliveredContextMessage(message) ? undefined : message;
+  return message && isExcludedFromCompactionSummary(message) ? undefined : message;
 }
 
-/** The messages the summariser reads: everything but trailing-context and pinned-files copies. */
-function withoutRedeliveredContext(messages: readonly AgentMessage[]): AgentMessage[] {
-  return messages.filter((message) => !isRedeliveredContextMessage(message));
+/** The messages the summariser reads: everything except redelivered context and operator-device entries. */
+function withoutExcludedCompactionMessages(messages: readonly AgentMessage[]): AgentMessage[] {
+  return messages.filter((message) => !isExcludedFromCompactionSummary(message));
 }
 
 /** The range a compaction replaces: its first and last entries, with their turn numbers and times. */
@@ -301,7 +316,7 @@ function buildMarkedCompactionSource(params: {
   }
   let retainedTrailMessages: AgentMessage[];
   try {
-    retainedTrailMessages = withoutRedeliveredContext(
+    retainedTrailMessages = withoutExcludedCompactionMessages(
       params.branchEntries.slice(firstKeptEntryIndex).flatMap((entry) => sessionEntryToContextMessages(entry)),
     );
   } catch {
@@ -342,8 +357,11 @@ function buildMarkedCompactionSource(params: {
     sources.at(-1)?.markerEntries.push(...pendingMarkerEntries);
   }
 
-  const historyMessages = withoutRedeliveredContext(params.preparation.messagesToSummarize);
-  const expectedMessages = [...historyMessages, ...withoutRedeliveredContext(params.preparation.turnPrefixMessages)];
+  const historyMessages = withoutExcludedCompactionMessages(params.preparation.messagesToSummarize);
+  const expectedMessages = [
+    ...historyMessages,
+    ...withoutExcludedCompactionMessages(params.preparation.turnPrefixMessages),
+  ];
   if (sources.length !== expectedMessages.length) {
     return { ok: false, reason: "preparation_entry_count_mismatch" };
   }
@@ -1316,11 +1334,11 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
           `operationId=${runtime.activeOperationId}`,
       );
     }
-    const hasRealSummarizable = preparation.messagesToSummarize.some((message, index, messages) =>
-      isRealConversationMessage(message, messages, index),
+    const hasRealSummarizable = withoutExcludedCompactionMessages(preparation.messagesToSummarize).some(
+      (message, index, messages) => isRealConversationMessage(message, messages, index),
     );
-    const hasRealTurnPrefix = preparation.turnPrefixMessages.some((message, index, messages) =>
-      isRealConversationMessage(message, messages, index),
+    const hasRealTurnPrefix = withoutExcludedCompactionMessages(preparation.turnPrefixMessages).some(
+      (message, index, messages) => isRealConversationMessage(message, messages, index),
     );
     if (!hasRealSummarizable && !hasRealTurnPrefix) {
       // When there are no summarizable messages AND no real turn-prefix content,
@@ -1462,9 +1480,9 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         recordCompactionRefusal({ outcome: "skipped", reason: "missing active operation id" });
         return { cancel: true };
       }
-      // Trailing-context copies are not the conversation: the latest ask and
-      // the identifiers are read from what was said.
-      const originalMessages = withoutRedeliveredContext([
+      // Trailing-context, pinned-files, and operator-device entries are not
+      // conversation content: the latest ask and identifiers come from what was said.
+      const originalMessages = withoutExcludedCompactionMessages([
         ...preparation.messagesToSummarize,
         ...preparation.turnPrefixMessages,
       ]);

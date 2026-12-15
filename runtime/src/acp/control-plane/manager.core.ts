@@ -303,7 +303,7 @@ export class AcpSessionManager {
    * where idle eviction is off (roll 118 on mai). A turn waiting behind it, or starting, does not run
    * (`runTurn`). Once the turn has gone, the session's runtime closes and its handle goes: Arc's client keeps a
    * harness's adapter process open between turns, so a deleted agent's or a trashed chat's process, and its
-   * credential file, outlived the work until the gateway stopped (live check on host.example.com, 21 Nov 2026). A chat restored
+   * credential file, outlived the work until the gateway stopped (live check, 21 Nov 2026). A chat restored
    * from the Trash resumes the harness's session with its next message, from the session id its metadata keeps, which
    * writes the key files and mints the credential again. Undefined when this process held nothing for it.
    */
@@ -1860,6 +1860,7 @@ export class AcpSessionManager {
     sessionKey: string;
     text: string;
     row: Record<string, unknown>;
+    doNotCutToolCalls?: boolean;
   }): Promise<AcpSteerOutcome> {
     const sessionKey = canonicalizeAcpSessionKey({ cfg: params.cfg, sessionKey: params.sessionKey });
     const activeTurn = sessionKey ? this.activeTurnBySession.get(normalizeActorKey(sessionKey)) : undefined;
@@ -1869,7 +1870,11 @@ export class AcpSessionManager {
     if (!activeTurn.runtime.steer) {
       return "unsupported";
     }
-    const outcome = await activeTurn.runtime.steer({ handle: activeTurn.handle, text: params.text });
+    const outcome = await activeTurn.runtime.steer({
+      handle: activeTurn.handle,
+      text: params.text,
+      ...(params.doNotCutToolCalls ? { doNotCutToolCalls: true } : {}),
+    });
     log.info(`evt=acp-steer session=${sessionKey} outcome=${outcome}`);
     if (outcome === "injected") {
       try {

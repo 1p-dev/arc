@@ -8,10 +8,10 @@ import {
 
 describe("arcMcpMissingMessage", () => {
   it("names the harness, computer, missing tools, and next step", () => {
-    const text = arcMcpMissingMessage({ harnessDisplayName: "Antigravity CLI", computerName: "host.example.com-wsl" });
+    const text = arcMcpMissingMessage({ harnessDisplayName: "Antigravity CLI", computerName: "workstation1-wsl" });
     expect(text.startsWith(ARC_MCP_MISSING_LEAD)).toBe(true);
     expect(isArcMcpMissingMessage(text)).toBe(true);
-    expect(text).toContain("Antigravity CLI on host.example.com-wsl");
+    expect(text).toContain("Antigravity CLI on workstation1-wsl");
     expect(text).toContain("journal, context_search, manager_respond, teammate");
     expect(text).toContain("Sidekick");
     expect(text).toContain("Send the message again");
@@ -25,7 +25,7 @@ describe("arcMcpMissingMessage", () => {
   });
 
   it("builds an ACP_SESSION_INIT_FAILED error carrying the message", () => {
-    const err = arcMcpMissingError({ harnessDisplayName: "Antigravity CLI", computerName: "host.example.com-wsl" });
+    const err = arcMcpMissingError({ harnessDisplayName: "Antigravity CLI", computerName: "workstation1-wsl" });
     expect(err.code).toBe("ACP_SESSION_INIT_FAILED");
     expect(isArcMcpMissingMessage(err.message)).toBe(true);
     expect(isArcMcpMissingMessage("some other error")).toBe(false);

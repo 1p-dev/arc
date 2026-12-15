@@ -65,7 +65,7 @@ const CO_MGR = "agent:local-lead:subagent:platform-co";
 const WORKER = "agent:coder:subagent:w1";
 const SIBLING_MGR = "agent:ops-manager:subagent:ops-lead";
 const DIVISION = "example-division-0a1b2c3d4e5f";
-const OTHER_DIV = "arc-000000000000";
+const OTHER_DIV = "ops-abcdef012345";
 
 let tempDir = "";
 
@@ -76,14 +76,14 @@ function seedArc(): void {
   mockTree.rows.set(ABOVE_MGR, {
     spawnedBy: ROOT,
     role: "manager",
-    arcTeam: "arc-000000000000",
-    arcTeamsLed: ["arc-000000000000"],
+    arcTeam: "arc-abcdef012345",
+    arcTeamsLed: ["arc-abcdef012345"],
   });
   mockTree.rows.set(LEAD, { spawnedBy: ABOVE_MGR, role: "manager", arcTeam: DIVISION, arcTeamsLed: [DIVISION] });
   mockTree.rows.set(CO_MGR, { spawnedBy: ABOVE_MGR, role: "manager", arcTeam: DIVISION });
   mockTree.rows.set(WORKER, { spawnedBy: LEAD, role: "worker", arcTeam: DIVISION });
   mockTree.rows.set(SIBLING_MGR, { spawnedBy: ROOT, role: "manager", arcTeam: OTHER_DIV, arcTeamsLed: [OTHER_DIV] });
-  mockTree.leads.set("arc-000000000000", ABOVE_MGR);
+  mockTree.leads.set("arc-abcdef012345", ABOVE_MGR);
   mockTree.leads.set(DIVISION, LEAD);
   mockTree.leads.set(OTHER_DIV, SIBLING_MGR);
 }
@@ -236,7 +236,7 @@ describe("division_rename tool", () => {
 
   it("asks for a one-time confirm before naming a division id that no live session in the arc holds yet", async () => {
     const tool = insideTool(ROOT, "run-confirm");
-    const unplaced = "arc-000000000000";
+    const unplaced = "acme-abcdef012345";
 
     const first = detailsOf(await tool.execute("u1", { arcDivision: unplaced, name: "Company" }));
     expect(first.status).toBe("confirm_required");

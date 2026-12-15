@@ -502,9 +502,9 @@ describe("teammate action=move", () => {
     });
   });
 
-  // Frank, 2026-11-25: `under: "arc-000000000000:lead"`, a lead's position
+  // Frank, 2026-11-25: `under: "arc-abcdef012345:lead"`, a lead's position
   // label, was taken for a session key because it has a colon, and refused
-  // with "No session arc-000000000000:lead is here to move it under".
+  // with "No session arc-abcdef012345:lead is here to move it under".
   describe("a position label with a colon", () => {
     const LEAD_LABEL = "div-b:lead";
     beforeEach(async () => {

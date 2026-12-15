@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
+import { isScheduledTaskPostMessage } from "../../sessions/scheduled-task-post.js";
 import { isRedeliveredContextMessage, TEAM_CHAT_GUIDANCE_WIRE_STAMP } from "../system-message-context.js";
 
 type AnthropicContentBlock = {
@@ -337,7 +338,8 @@ export type UserTurnMergeOptions = {
 /**
  * Merges consecutive user messages into one, the user-turn half of
  * `validateAnthropicTurns`, except across a team-chat-guidance entry, a
- * trailing-context or pinned-files copy, or a message `keepApart` names.
+ * trailing-context or pinned-files copy, a projected scheduled-task post, or a
+ * message `keepApart` names.
  * Returns the input itself when nothing merges.
  *
  * A trailing-context copy (`agent-turn-context`), and for the same reasons a
@@ -373,6 +375,8 @@ export function mergeConsecutiveUserMessages(
       !isTeamChatGuidanceBoundary(current) &&
       !isRedeliveredContextMessage(previous) &&
       !isRedeliveredContextMessage(current) &&
+      !isScheduledTaskPostMessage(previous) &&
+      !isScheduledTaskPostMessage(current) &&
       !keepApart?.(previous) &&
       !keepApart?.(current),
   });

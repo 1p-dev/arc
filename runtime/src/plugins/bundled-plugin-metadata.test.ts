@@ -40,7 +40,7 @@ describe("bundled plugin metadata", () => {
     // setup catalogue entry, so the Messaging page can only list it while the
     // plugin is registered. Without the startup opt-in the gateway keeps it
     // lazy until an account exists, and the only place to create that account
-    // is the card that never appears: nostr on host.example.com, 2026-09-04, enabled and
+    // is the card that never appears: nostr on server1, 2026-09-04, enabled and
     // allow-listed, loaded by nothing and absent from Messaging with no log
     // line. Email carried the flag alone; every sibling gets it here.
     const lazyOutsideCatalogue = BUNDLED_PLUGIN_METADATA.filter((entry) => {

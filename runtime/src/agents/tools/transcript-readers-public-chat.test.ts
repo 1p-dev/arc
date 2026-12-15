@@ -165,6 +165,39 @@ describe("a caller-named transcript path is confined to agent session folders (T
     fs.copyFileSync(mainFile, deleted);
     expect(text(await debugRead({ transcriptFile: deleted }))).toContain("hello main");
   });
+
+  it("rejects traversal agent folders from sessionKey when searching deleted transcripts (T-1208 P3 gap 1)", async () => {
+    const escapedDir = path.join(stateDir, "sessions");
+    fs.mkdirSync(escapedDir, { recursive: true });
+    const escapedFile = path.join(escapedDir, "s1.jsonl.deleted.2026");
+    fs.writeFileSync(
+      escapedFile,
+      JSON.stringify({ type: "message", message: { role: "user", content: "ESCAPED_SECRET" } }),
+    );
+
+    const refused = text(await debugRead({ sessionKey: "agent:..:x", sessionId: "s1" }));
+    expect(JSON.parse(refused)).toMatchObject({ error: "session_not_found" });
+    expect(refused).not.toContain("ESCAPED_SECRET");
+
+    const legitimateDeleted = path.join(stateDir, "agents", "main", "sessions", "s1.jsonl.deleted.2026");
+    fs.writeFileSync(
+      legitimateDeleted,
+      JSON.stringify({ type: "message", message: { role: "user", content: "VALID_DELETED" } }),
+    );
+    const allowed = text(await debugRead({ sessionKey: "agent:main:x", sessionId: "s1" }));
+    expect(allowed).toContain("VALID_DELETED");
+  });
+
+  it("opens the resolved realpath rather than the caller-supplied symlink (T-1208 P3 gap 3)", async () => {
+    const alias = path.join(stateDir, "agents", "main", "sessions", "alias.jsonl");
+    fs.symlinkSync(mainFile, alias);
+    const out = JSON.parse(text(await debugRead({ transcriptFile: alias }))) as {
+      transcriptFile: string;
+      messages: Array<{ content?: unknown }>;
+    };
+    expect(out.transcriptFile).toBe(fs.realpathSync(mainFile));
+    expect(JSON.stringify(out.messages)).toContain("hello main");
+  });
 });
 
 describe("debug_session_read and public chats", () => {
@@ -250,8 +283,38 @@ describe("debug_session_read and public chats", () => {
     it("names a deleted public agent by its store folder, from its mark", async () => {
       useStore(path.join(stateDir, "stores", "agent-{agentId}", "sessions.json"));
       markPublicAgent({ agentId: "gone" });
-      const out = text(await read({ transcriptFile: placed("stores", "agent-gone", "nested", "sid-9.jsonl") }));
+      const out = text(await read({ transcriptFile: placed("stores", "agent-gone", "sid-9.jsonl") }));
       expect(JSON.parse(out)).toMatchObject({ error: "public_chat" });
+      // Nested files below a configured store folder are refused (T-1208 P3 gap 2).
+      const nested = text(await read({ transcriptFile: placed("stores", "agent-gone", "nested", "sid-9.jsonl") }));
+      expect(JSON.parse(nested)).toMatchObject({ error: "transcript_file_not_accepted" });
+    });
+
+    it("refuses unknown agent folders and nested paths under a configured session.store (T-1208 P3 gap 2)", async () => {
+      useStore(path.join(stateDir, "stores", "{agentId}", "sessions.json"));
+      for (const bad of [
+        placed("stores", "notanagent", "z.jsonl"),
+        placed("stores", "support", "deep", "er", "z.jsonl"),
+      ]) {
+        expect(JSON.parse(text(await read({ transcriptFile: bad })))).toMatchObject({
+          error: "transcript_file_not_accepted",
+        });
+        expect(
+          JSON.parse(text(await createSessionDigestTool(undefined, "main").execute("c", { transcriptFile: bad }))),
+        ).toMatchObject({ error: "transcript_file_not_accepted" });
+      }
+
+      // With `<stateDir>/{agentId}.json`, subdirectories under stateDir must be refused.
+      useStore(path.join(stateDir, "{agentId}.json"));
+      const deepUnderState = placed("sub", "z.jsonl");
+      expect(JSON.parse(text(await read({ transcriptFile: deepUnderState })))).toMatchObject({
+        error: "transcript_file_not_accepted",
+      });
+      // A transcript directly in the shared store folder is still recognized and gated.
+      const directInState = placed("sid-direct.jsonl");
+      expect(JSON.parse(text(await read({ transcriptFile: directInState })))).toMatchObject({
+        error: "public_chat",
+      });
     });
 
     it("in a store folder agents share, is refused while any of them is public", async () => {

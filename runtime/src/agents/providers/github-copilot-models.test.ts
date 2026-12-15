@@ -14,7 +14,7 @@ import {
 } from "./github-copilot-models.js";
 
 /**
- * Frank's live bug on host.example.com (22 Nov 2026): main on a Copilot Free account was sent Claude Sonnet 5.5, then Gemini 4
+ * Frank's live bug on instance.example.com (22 Nov 2026): main on a Copilot Free account was sent Claude Sonnet 5.5, then Gemini 4
  * Argon, and GitHub refused both. The fixture is GitHub's model list for that Copilot Free account, read the same day
  * with the account's token and the Copilot SDK's integration (`GET {api}/models`), cut to the fields Arc reads. On that
  * account the API answered GPT-4.1 alone, though seven models were `enabled`: the others draw AI credits, which Free
@@ -124,7 +124,7 @@ describe("the models GitHub serves a Copilot account", () => {
   });
 });
 
-// Live on host.example.com, 22 Nov 2026: GitHub's list without an API version carries no billing block, every model read as
+// Live on instance.example.com, 22 Nov 2026: GitHub's list without an API version carries no billing block, every model read as
 // priced, and Copilot Free stored an empty answer that offered it nothing. A list the plan's rule cannot read stores no
 // answer at all, so every row is offered, as for an account connected before Arc read one.
 describe("a model list the plan's rule cannot read", () => {
@@ -208,7 +208,7 @@ describe("reading GitHub's model list", () => {
     expect(url).toBe("https://api.individual.githubcopilot.com/models");
     expect((init.headers as Record<string, string>)["Copilot-Integration-Id"]).toBe("copilot-sdk");
     // Without a version GitHub's list carries no billing, and every model read as priced served Free nothing (live on
-    // host.example.com, 22 Nov 2026).
+    // instance.example.com, 22 Nov 2026).
     expect((init.headers as Record<string, string>)["X-GitHub-Api-Version"]).toBe("2026-06-01");
     expect(init.redirect).toBe("error");
     const failing = vi.fn(async () => {

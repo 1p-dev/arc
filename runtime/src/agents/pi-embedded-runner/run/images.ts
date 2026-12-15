@@ -156,7 +156,7 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
   // - /absolute/path/to/file.ext (including paths with special chars like Messages/Attachments)
   // - ./relative/path.ext
   // - ../parent/path.ext
-  // - ~/home/path.ext
+  // - ~/path/to/file.ext
   while ((match = pathPattern.exec(prompt)) !== null) {
     // Use capture group 1 (the path without delimiter prefix); skip if undefined
     if (match[1]) {

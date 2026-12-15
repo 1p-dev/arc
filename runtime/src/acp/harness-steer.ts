@@ -17,7 +17,11 @@
  */
 
 import { buildAgentRequestTimeContext } from "../agents/current-time.js";
-import { harnessAgentUseRefusal, harnessTurnOutsideRefusal } from "../agents/harness-permissions/index.js";
+import {
+  harnessAgentUseRefusal,
+  harnessTurnOutsideRefusal,
+  scheduledHarnessTurnRefusal,
+} from "../agents/harness-permissions/index.js";
 import { hasPendingSessionTurn } from "../agents/pi-embedded-runner/runs.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
@@ -26,11 +30,13 @@ import { isGatewayDraining } from "../process/command-queue.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { applyInputProvenanceToUserMessage, type InputProvenance } from "../sessions/input-provenance.js";
 import type { TurnOrigin } from "../sessions/message-origin.js";
+import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import { advanceTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../sessions/team-chat.js";
 import { readHarnessTurnOrigin } from "./control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "./control-plane/manager.js";
 import { buildHarnessInputText } from "./harness-input-text.js";
+import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "./harness-system-notice.js";
 import { readAcpSessionEntry } from "./runtime/session-meta.js";
 import type { AcpSteerOutcome } from "./runtime/types.js";
 
@@ -54,6 +60,8 @@ export type HarnessSteerInput = {
   /** What else the message's own turn would be judged by (`readTurnOrigin`): set by a door that has them. */
   ownerAuthoritySource?: string;
   messageChannel?: string;
+  /** A typed system notice (such as `run-result`) joining the running turn under Arc's notice tag (T-1201). */
+  systemEntry?: InputSystemEntry;
 };
 
 /** Whether two turn origins are judged alike: the same origin, from the same scheduled jobs. */
@@ -77,6 +85,7 @@ function ownTurnOf(input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "
   return readTurnOrigin({
     sessionKey,
     ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+    ...(input.systemEntry ? { inputSystemEntries: [input.systemEntry] } : {}),
     trigger: "user",
     ...(input.senderIsOwner !== undefined ? { senderIsOwner: input.senderIsOwner } : {}),
     ...(input.ownerAuthoritySource ? { ownerAuthoritySource: input.ownerAuthoritySource } : {}),
@@ -94,10 +103,14 @@ async function agentUseRefusalOf(
     sessionKey,
     origin: own,
     ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+    ...(input.systemEntry ? { systemEntries: [input.systemEntry] } : {}),
   });
 }
 
 function gateHarnessSteer(input: Omit<HarnessSteerInput, "text" | "clientMessageId" | "teamChat">): SteerGate {
+  if (input.systemEntry && harnessSystemEntryRefusal([input.systemEntry])) {
+    return { ok: false, result: "unsupported" };
+  }
   const manager = getAcpSessionManager();
   const resolution = manager.resolveSession({ cfg: input.cfg, sessionKey: input.sessionKey });
   if (resolution.kind !== "ready") {
@@ -172,6 +185,18 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
     return gate.result;
   }
   const { sessionKey, agentId } = gate;
+  if (input.systemEntry) {
+    const scheduledRefusal = await scheduledHarnessTurnRefusal({
+      sessionKey,
+      origin: gate.own,
+      ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+      systemEntries: [input.systemEntry],
+      cfg: input.cfg,
+    });
+    if (scheduledRefusal) {
+      return "origin-differs";
+    }
+  }
   // The agent-use switch on the steer's own turn, as its delivery door would ask it: a controller's steer into a
   // person's own running turn is no person's own chat (A-1127-11).
   if (await agentUseRefusalOf(input, sessionKey, gate.own)) {
@@ -181,30 +206,51 @@ export async function steerIntoHarnessTurn(input: HarnessSteerInput): Promise<Ha
   const sessionEntry = readAcpSessionEntry({ cfg: input.cfg, sessionKey })?.entry;
   // Dated as a turn's prompt is (`commands/agent.ts`), so the harness reads when it was sent.
   const timeLine = buildAgentRequestTimeContext(Date.now(), operatorTimeZoneForTurn({ agentId, sessionKey }));
-  const harnessText = `${timeLine}\n\n${buildHarnessInputText({
-    body: input.text,
-    sessionEntry,
-    sessionAgentId: agentId,
+  const harnessText = input.systemEntry
+    ? `${timeLine}\n\n${buildHarnessSystemNoticeText([input.systemEntry])}`
+    : `${timeLine}\n\n${buildHarnessInputText({
+        body: input.text,
+        sessionEntry,
+        sessionAgentId: agentId,
+        sessionKey,
+        ...(input.teamChat ? { teamChat: input.teamChat } : {}),
+        ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+      })}`;
+  const row = input.systemEntry
+    ? (buildSystemEntryMessage({
+        type: input.systemEntry.type,
+        text: input.systemEntry.text,
+        severity: input.systemEntry.severity,
+        ...(input.systemEntry.rollupKey ? { rollupKey: input.systemEntry.rollupKey } : {}),
+        ...(input.systemEntry.modelContextLimit !== undefined
+          ? { modelContextLimit: input.systemEntry.modelContextLimit }
+          : {}),
+        ...(input.systemEntry.data ? { data: input.systemEntry.data } : {}),
+        ...(input.clientMessageId ? { idempotencyKey: input.clientMessageId } : {}),
+        now: Date.now(),
+      }) as unknown as Record<string, unknown>)
+    : (applyTeamChatToPersistedMessage(
+        applyInputProvenanceToUserMessage(
+          applyClientMessageIdToUserMessage(
+            {
+              role: "user",
+              content: input.text,
+              timestamp: Date.now(),
+              ...(input.clientMessageId ? { idempotencyKey: input.clientMessageId } : {}),
+            } as never,
+            input.clientMessageId,
+          ),
+          input.inputProvenance,
+        ),
+        input.teamChat,
+      ) as unknown as Record<string, unknown>);
+  const outcome = await manager.steerTurn({
+    cfg: input.cfg,
     sessionKey,
-    ...(input.teamChat ? { teamChat: input.teamChat } : {}),
-    ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
-  })}`;
-  const row = applyTeamChatToPersistedMessage(
-    applyInputProvenanceToUserMessage(
-      applyClientMessageIdToUserMessage(
-        {
-          role: "user",
-          content: input.text,
-          timestamp: Date.now(),
-          ...(input.clientMessageId ? { idempotencyKey: input.clientMessageId } : {}),
-        } as never,
-        input.clientMessageId,
-      ),
-      input.inputProvenance,
-    ),
-    input.teamChat,
-  ) as unknown as Record<string, unknown>;
-  const outcome = await manager.steerTurn({ cfg: input.cfg, sessionKey, text: harnessText, row });
+    text: harnessText,
+    row,
+    ...(input.systemEntry ? { doNotCutToolCalls: true } : {}),
+  });
   if (outcome === "injected") {
     // A teammate's message the turn read counts on its chain, as a steer into an embedded run does (`steering.ts`).
     const chain =

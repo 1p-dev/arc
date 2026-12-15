@@ -19,7 +19,7 @@ import { armShareJoinWakeRow, takeShareJoinWake } from "./wake-cards.js";
 /**
  * The join wake starts a turn only while a first copy is still to make, and
  * never queued behind a turn that may make it (the sharing log, 2026-10-27:
- * on host.example.com a join wake queued behind the turn that already took the files
+ * on instance.example.com a join wake queued behind the turn that already took the files
  * in started a turn that answered NO_REPLY).
  */
 

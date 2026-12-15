@@ -16,6 +16,7 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { readProviderPlacementProfileWithPlugin } from "../../plugins/provider-runtime.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { readStoredAccounts } from "./accounts.js";
+import { isProfileModelInCooldown } from "./model-cooldowns.js";
 import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "./order.js";
 import { heldReadingOf, type PlacementReading, requestUsageRead } from "./placement-reading.js";
 import { type RecentPlacements, sessionPlacements } from "./placement-recent.js";
@@ -306,6 +307,8 @@ export function placedAccountMovedAtLimit(params: {
   unavailableThisRun?: ReadonlySet<string>;
   /** Provider id fallback when `startedOn` has already been removed from `store.profiles`. */
   provider?: string;
+  /** Optional model id so per-model cooldowns on virtual/router accounts count as a real limit move. */
+  modelId?: string;
   now?: number;
 }): string | undefined {
   const { store, startedOn, servedOn } = params;
@@ -313,9 +316,12 @@ export function placedAccountMovedAtLimit(params: {
     return undefined;
   }
   const unavailable = params.unavailableThisRun?.has(startedOn) === true || !store.profiles[startedOn];
-  // A real limit or an unavailable/removed account only: a short throttle or transient error moves nothing for good.
+  const modelCooled = Boolean(params.modelId && isProfileModelInCooldown(store, startedOn, params.modelId, params.now));
+  // A real limit (account usage cooldown or per-model cooldown) or an unavailable/removed account only:
+  // a short throttle or transient error moves nothing for good.
   if (
     !unavailable &&
+    !modelCooled &&
     params.limitedThisRun?.has(startedOn) !== true &&
     !isProfileInUsageCooldown(store, startedOn, params.now)
   ) {

@@ -358,7 +358,7 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
     expect(readModelsJsonProviders()).toEqual({});
   });
 
-  it("host.example.com live case: providers.delete t-route confirms and removes 1p.json models.providers.t-route, models.json, and models.list; direct config.patch removal still prunes models.json", async () => {
+  it("instance.example.com live case: providers.delete t-route confirms and removes 1p.json models.providers.t-route, models.json, and models.list; direct config.patch removal still prunes models.json", async () => {
     const tRouteConfigBlock = customProviderBlock({ modelId: "route-probe" });
     const tRouteModelsJsonBlock = customProviderBlock({
       modelId: "route-probe",
@@ -468,8 +468,12 @@ describe("T-1208: disconnected custom endpoints are removed from models.json", (
       expect(delOk).toBe(false);
       expect(readModelsJsonProviders().cliproxy).toBeDefined();
 
-      const [remOk] = await callOnboardAuthRemove({ profileId: "cliproxy:default" }, makeNonAuthoritativeClient());
-      expect(remOk).toBe(true);
+      const [remOk, , remErr] = await callOnboardAuthRemove(
+        { profileId: "cliproxy:default" },
+        makeNonAuthoritativeClient(),
+      );
+      expect(remOk).toBe(false);
+      expect(remErr).toMatchObject({ details: { code: "owner_only" } });
       expect(getProvider("cliproxy")).toBeDefined();
       expect(readModelsJsonProviders().cliproxy).toBeDefined();
     });

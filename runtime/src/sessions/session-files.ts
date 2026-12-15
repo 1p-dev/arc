@@ -160,6 +160,15 @@ export async function loadSessionMeta(sessionKey: string): Promise<SessionMeta |
 }
 
 /**
+ * An agent folder name from a session key, or null when it could leave the
+ * agents folder (shared between `debug.session.read` RPC and the transcript
+ * reader tools, T-1208).
+ */
+export function safeAgentDir(agentDir: string | null | undefined): string | null {
+  return agentDir && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(agentDir) && !agentDir.includes("..") ? agentDir : null;
+}
+
+/**
  * Parse the agent ID from a session key.
  *
  * Common patterns:
@@ -282,7 +291,11 @@ export async function indexDeletedSessions(agentDir: string): Promise<DeletedSes
  * Find a deleted transcript file by sessionId.
  */
 export async function findDeletedTranscriptById(agentDir: string, sessionId: string): Promise<string | null> {
-  const sessionsDir = path.join(agentsDir(), agentDir, "sessions");
+  const safeDir = safeAgentDir(agentDir);
+  if (!safeDir) {
+    return null;
+  }
+  const sessionsDir = path.join(agentsDir(), safeDir, "sessions");
   try {
     const files = await fs.readdir(sessionsDir);
     const match = files.find((f) => f.startsWith(sessionId) && f.includes(".deleted."));

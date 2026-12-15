@@ -169,10 +169,10 @@ describe("ui.cards.list", () => {
 
 describe("the wire", () => {
   // The migration froze a card shown before recipes and left the old reference beside its recipe
-  // (`2026-10-09-ui-cards-recipes`), on mai and host.example.com until the column is dropped by hand; the old reference is never
+  // (`2026-10-09-ui-cards-recipes`), on mai and server1 until the column is dropped by hand; the old reference is never
   // read (DECISIONS 76). A card goes out as the store reads it, its recipe with it.
   const OLD_REFERENCE = '{"name":"confirm","version":1,"args":{"title":"Send it?"}}';
-  /** The table as mai and host.example.com still have it: the store's own, with the old column beside it. */
+  /** The table as mai and server1 still have it: the store's own, with the old column beside it. */
   const withOldColumn = () => db.exec("ALTER TABLE ui_instances ADD COLUMN template_json TEXT");
 
   it("sends a migrated card's recipe and no other field for it, from get and list", async () => {

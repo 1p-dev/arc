@@ -187,7 +187,7 @@ export const SEARCH_ALREADY_RUNNING_LINE =
 export const ACTION_LOOKUP = "Yes also when the brief asks for this item, or asks which one to use.";
 
 /** A knowledge kind is not needed for a passing mention: "tell me about
- *  generation one" showed a file whose only mention was host.example.com. */
+ *  generation one" showed a file whose only mention was fold.example.com. */
 export const PASSING_MENTION =
   "it only mentions the subject in passing, for example in a URL, a domain name, a file path or a code identifier";
 

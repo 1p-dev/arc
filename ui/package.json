@@ -72,6 +72,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^3.6.0",
+    "dompurify": "3.5.1",
     "draco3d": "1.5.7",
     "embla-carousel-react": "^8.6.0",
     "fflate": "0.8.3",
@@ -110,7 +111,7 @@
     "tailwindcss-animate": "^1.0.7",
     "vaul": "^0.9.9",
     "wavesurfer.js": "^7.12.1",
-    "xlsx": "^0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.29",
     "zod": "^3.25.76"

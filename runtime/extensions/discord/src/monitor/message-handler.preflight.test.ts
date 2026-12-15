@@ -306,7 +306,7 @@ describe("preflightDiscordMessage", () => {
               metadata: {
                 pluginBindingOwner: "plugin",
                 pluginId: "player-one-codex-app-server",
-                pluginRoot: "/Users/huntharo/github/player-one-app-server",
+                pluginRoot: "/Users/operator/github/player-one-app-server",
               },
             })
           : null,

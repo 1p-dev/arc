@@ -2,7 +2,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { performance } from "node:perf_hooks";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { takeBusiestLoopHolderSinceLastRead } from "../infra/loop-holders.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
@@ -88,32 +88,85 @@ function writeLargeTranscript(filePath: string, messageCount: number, payloadByt
   return nodeFs.statSync(filePath).size;
 }
 
-async function measureMaxEventLoopHoldMs<T>(
-  work: () => Promise<T>,
-): Promise<{ result: T; maxGapMs: number; ticks: number }> {
-  let lastTick = performance.now();
-  let maxGapMs = 0;
+/**
+ * Measures event-loop cooperation during an async index operation without
+ * relying on wall-clock interval gaps (which include OS descheduling under
+ * runner-host load):
+ * - `yields`: exact `setImmediate` yields scheduled by the operation.
+ * - `ticks`: 10 ms timer callbacks that actually ran interleaved with it.
+ * - `maxSliceCpuMs`: worst thread CPU time (user + system) burned between two
+ *   timer ticks (or before completion); immune to host CPU contention, while
+ *   catching any unchunked synchronous scan/hash/SQLite regression.
+ * - `maxSliceEluMs`: worst active event-loop utilization delta between ticks
+ *   (ignores idle poll time, catches synchronous sleeps/blocking waits).
+ */
+type CooperationMeasurement<T> = {
+  result: T;
+  maxSliceCpuMs: number;
+  totalCpuMs: number;
+  maxSliceEluMs: number;
+  ticks: number;
+  yields: number;
+};
+
+async function measureEventLoopCooperation<T>(work: () => Promise<T>): Promise<CooperationMeasurement<T>> {
+  const immediateSpy = vi.spyOn(globalThis, "setImmediate");
+
+  let lastCpu = process.threadCpuUsage();
+  let lastElu = performance.eventLoopUtilization();
+  let maxSliceCpuMs = 0;
+  let totalCpuMs = 0;
+  let maxSliceEluMs = 0;
   let ticks = 0;
-  const interval = setInterval(() => {
-    const now = performance.now();
-    const gap = now - lastTick;
-    if (gap > maxGapMs) {
-      maxGapMs = gap;
+
+  const sample = () => {
+    const cpu = process.threadCpuUsage();
+    const cpuMs = (cpu.user - lastCpu.user + (cpu.system - lastCpu.system)) / 1_000;
+    lastCpu = cpu;
+    totalCpuMs += cpuMs;
+    if (cpuMs > maxSliceCpuMs) {
+      maxSliceCpuMs = cpuMs;
     }
-    lastTick = now;
+
+    const elu = performance.eventLoopUtilization();
+    const eluMs = performance.eventLoopUtilization(elu, lastElu).active;
+    lastElu = elu;
+    if (eluMs > maxSliceEluMs) {
+      maxSliceEluMs = eluMs;
+    }
+  };
+
+  const interval = setInterval(() => {
+    sample();
     ticks += 1;
   }, 10);
+
   try {
     const result = await work();
-    const finalGap = performance.now() - lastTick;
-    if (finalGap > maxGapMs) {
-      maxGapMs = finalGap;
-    }
-    return { result, maxGapMs, ticks };
+    sample();
+    return { result, maxSliceCpuMs, totalCpuMs, maxSliceEluMs, ticks, yields: immediateSpy.mock.calls.length };
   } finally {
     clearInterval(interval);
+    immediateSpy.mockRestore();
   }
 }
+
+/** Thread CPU time (user + system, ms) consumed by a synchronous call. */
+function measureSyncCpuMs<T>(work: () => T): { result: T; cpuMs: number } {
+  const before = process.threadCpuUsage();
+  const result = work();
+  const after = process.threadCpuUsage();
+  return { result, cpuMs: (after.user - before.user + (after.system - before.system)) / 1_000 };
+}
+
+// Per-slice thread-CPU ceiling: each yielded slice targets ~12 ms / 500 rows,
+// whereas an unchunked 100+ MB rebuild or prefix hash burns hundreds to >1,000 ms
+// of CPU in one event-loop turn. Thread CPU ignores OS descheduling under load.
+const MAX_SLICE_CPU_MS = 200;
+// Generous event-loop active-time backstop: catches multi-second synchronous
+// waits (such as a blocking SQLite lock/sleep) that thread CPU does not count,
+// while leaving headroom for runner-host CFS throttling mid-slice.
+const MAX_SLICE_ELU_BACKSTOP_MS = 2_000;
 
 describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209)", () => {
   it("rebuilds a 100+ MB transcript and proves its cold-restart prefix without holding the event loop >200 ms, matching sync page output identically", async () => {
@@ -125,25 +178,33 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
     const asyncSession = "sess-100mb-async";
     const syncSession = "sess-100mb-sync";
 
-    // 1. Cold async rebuild on 100+ MB transcript: no single hold over 200 ms.
+    // 1. Cold async rebuild on 100+ MB transcript: yields across bounded slices
+    //    with no single turn burning >= 200 ms of thread CPU.
     takeBusiestLoopHolderSinceLastRead();
-    const coldRun = await measureMaxEventLoopHoldMs(() =>
+    const coldRun = await measureEventLoopCooperation(() =>
       readHistoryPageAsync(asyncSession, transcriptPath, { limit: 50 }),
     );
     const coldHolder = takeBusiestLoopHolderSinceLastRead();
 
+    // 50,000 rows in 500-row batches yields at least twice per batch (~200 yields).
+    expect(coldRun.yields).toBeGreaterThanOrEqual(50);
     expect(coldRun.ticks).toBeGreaterThan(1);
-    expect(coldRun.maxGapMs).toBeLessThan(200);
+    expect(coldRun.maxSliceCpuMs).toBeLessThan(MAX_SLICE_CPU_MS);
+    expect(coldRun.maxSliceEluMs).toBeLessThan(MAX_SLICE_ELU_BACKSTOP_MS);
     expect(coldRun.result.totalCount).toBe(messageCount);
     expect(coldRun.result.messages).toHaveLength(50);
     expect(coldHolder?.name).toBe("chat-history-index:build-full-slice");
 
     // 2. Compare against sync `readHistoryPage`: identical page output and stats,
-    //    and sync buildFull also attributes its hold via recordLoopHolder.
+    //    sync buildFull attributes its hold via recordLoopHolder, and each async
+    //    slice burns only a fraction of the synchronous rebuild's CPU cost.
     takeBusiestLoopHolderSinceLastRead();
-    const syncPage = readHistoryPage(syncSession, transcriptPath, { limit: 50 });
+    const { result: syncPage, cpuMs: syncCpuMs } = measureSyncCpuMs(() =>
+      readHistoryPage(syncSession, transcriptPath, { limit: 50 }),
+    );
     const syncHolder = takeBusiestLoopHolderSinceLastRead();
     expect(syncHolder?.name).toBe("chat-history-index:build-full");
+    expect(coldRun.maxSliceCpuMs).toBeLessThan(Math.max(syncCpuMs / 3, 25));
     expect(coldRun.result.messages).toEqual(syncPage.messages);
     expect(coldRun.result.totalCount).toBe(syncPage.totalCount);
     expect(coldRun.result.latestSeq).toBe(syncPage.latestSeq);
@@ -196,7 +257,7 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
 
     const prefixBytesBefore = getMessageOffsetIndexCacheStatsForTests().fallbackPrefixBytesHashed;
     takeBusiestLoopHolderSinceLastRead();
-    const extendRun = await measureMaxEventLoopHoldMs(() =>
+    const extendRun = await measureEventLoopCooperation(() =>
       readHistoryPageAsync(asyncSession, transcriptPath, { limit: 5 }),
     );
     const prefixBytesAfter = getMessageOffsetIndexCacheStatsForTests().fallbackPrefixBytesHashed;
@@ -204,26 +265,29 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
     expect(extendRun.result.lineage).toBe(initialLineage);
     expect(extendRun.result.totalCount).toBe(messageCount + 1);
     expect(prefixBytesAfter - prefixBytesBefore).toBe(fileSize);
-    expect(extendRun.maxGapMs).toBeLessThan(200);
+    expect(extendRun.maxSliceCpuMs).toBeLessThan(MAX_SLICE_CPU_MS);
+    expect(extendRun.maxSliceEluMs).toBeLessThan(MAX_SLICE_ELU_BACKSTOP_MS);
     expect(extendRun.ticks).toBeGreaterThan(0);
 
-    // 4. Rebuilding over an existing 26,000-row index (chunked DELETE + INSERT)
-    //    also stays below 200 ms per slice.
+    // 4. Rebuilding over an existing 50,001-row index (chunked DELETE + INSERT)
+    //    yields across delete and insert batches and stays under the CPU slice cap.
     dropIndex(syncSession);
     const staleRebuildSession = asyncSession;
     // Rewrite last byte so prefix proof fails and forces buildFullAsync over
-    // the existing 26,001 rows in chat_history_offsets.
+    // the existing 50,001 rows in chat_history_offsets.
     const fh = nodeFs.openSync(transcriptPath, "r+");
     try {
       nodeFs.writeSync(fh, Buffer.from(" "), 0, 1, fileSize - 2);
     } finally {
       nodeFs.closeSync(fh);
     }
-    const rebuildOverExisting = await measureMaxEventLoopHoldMs(() =>
+    const rebuildOverExisting = await measureEventLoopCooperation(() =>
       readHistoryPageAsync(staleRebuildSession, transcriptPath, { limit: 10 }),
     );
     expect(rebuildOverExisting.result.lineage).not.toBe(initialLineage);
-    expect(rebuildOverExisting.maxGapMs).toBeLessThan(200);
+    expect(rebuildOverExisting.yields).toBeGreaterThanOrEqual(50);
+    expect(rebuildOverExisting.maxSliceCpuMs).toBeLessThan(MAX_SLICE_CPU_MS);
+    expect(rebuildOverExisting.maxSliceEluMs).toBeLessThan(MAX_SLICE_ELU_BACKSTOP_MS);
     expect(rebuildOverExisting.ticks).toBeGreaterThan(1);
   }, 60_000);
 
@@ -292,16 +356,28 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
     // Initial post-restart line that triggers appendExtendAsync's cold prefix proof.
     appendOne();
 
+    const prefixBytesBefore = getMessageOffsetIndexCacheStatsForTests().fallbackPrefixBytesHashed;
     let appendedDuringProof = 0;
     const appender = setInterval(() => {
+      // Append strictly mid-prefix-proof (bounded to 3 appends, like the
+      // buildFullAsync catch-up test below) so post-commit appends cannot race
+      // readHistoryPageWithHeader under load and trigger a second prefix proof.
+      const hashed = getMessageOffsetIndexCacheStatsForTests().fallbackPrefixBytesHashed - prefixBytesBefore;
+      if (appendedDuringProof >= 3 || hashed === 0 || hashed >= initialFileSize) {
+        if (appendedDuringProof >= 3 || hashed >= initialFileSize) {
+          clearInterval(appender);
+        }
+        return;
+      }
       appendOne();
       appendedDuringProof += 1;
-    }, 50);
+    }, 5);
 
-    const prefixBytesBefore = getMessageOffsetIndexCacheStatsForTests().fallbackPrefixBytesHashed;
-    let extendRun: { result: Awaited<ReturnType<typeof readHistoryPageAsync>>; maxGapMs: number; ticks: number };
+    let extendRun: CooperationMeasurement<Awaited<ReturnType<typeof readHistoryPageAsync>>>;
     try {
-      extendRun = await measureMaxEventLoopHoldMs(() => readHistoryPageAsync(sessionId, transcriptPath, { limit: 10 }));
+      extendRun = await measureEventLoopCooperation(() =>
+        readHistoryPageAsync(sessionId, transcriptPath, { limit: 10 }),
+      );
     } finally {
       clearInterval(appender);
     }
@@ -311,7 +387,8 @@ describe("chat-history-index non-blocking async rebuild and prefix proof (T-1209
     expect(extendRun.result.lineage).toBe(initialLineage);
     expect(extendRun.result.totalCount).toBeGreaterThan(messageCount + 1);
     expect(prefixBytesAfter - prefixBytesBefore).toBe(initialFileSize);
-    expect(extendRun.maxGapMs).toBeLessThan(200);
+    expect(extendRun.maxSliceCpuMs).toBeLessThan(MAX_SLICE_CPU_MS);
+    expect(extendRun.maxSliceEluMs).toBeLessThan(MAX_SLICE_ELU_BACKSTOP_MS);
   }, 60_000);
 
   it("catches up cleanly when an active chat appends while buildFullAsync is yielding", async () => {

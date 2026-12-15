@@ -49,7 +49,7 @@ export type DevicePairingPendingRequest = {
    *
    * The duplicate this answers is routine. A clean reinstall or a credential
    * wipe gives a companion a fresh keypair, and the same PC joins the list a
-   * second time: two rows called `host.example.com` with nothing on screen to say
+   * second time: two rows called `WORKSTATION1` with nothing on screen to say
    * they are one computer (mai, 2026-09-11). This says it.
    *
    * Computed by the store when the request is created or refreshed, never sent
@@ -141,7 +141,7 @@ export type PairedDevice = {
    * What this device is called here, when that is not the machine's own name.
    *
    * `displayName` is the machine's own answer -- the hostname a companion
-   * reports, which is `host.example.com` on two different PCs and `MacBook Air` on
+   * reports, which is `WORKSTATION1` on two different PCs and `MacBook Air` on
    * half the Macs in the world, or `Brave on Windows` on every Brave the
    * extension pairs. The label wins everywhere a name is shown to a person or to
    * the agent, and it is what `node` resolves (operator ruling 2026-09-12). It

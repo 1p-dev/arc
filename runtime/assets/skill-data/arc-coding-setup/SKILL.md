@@ -19,6 +19,7 @@ Arc does not do autonomous coding on a repo until it is ready: a pass on every l
 - The owner confirms before anything changes. Keep reports to them short, like a normal chat: no walls of text.
 - A repo passes on evidence, a link or result per line. A session that did not do the setup checks it and confirms the pass.
 - A repo not ready gets no coding division; the operator may still work on it.
+- **Creating a repo:** ask whoever owns indexing (usually Ops) to index it and connect its memory space before any code goes in.
 - When every repo passes, the worker writes the readiness report (checklists with evidence, agreed rules, memory lists) and saves its lessons; setup ends. Training starts from that report. Only then, if its context is 70% full or more, the worker compacts: an Arc session with `subagents` `compact`; a harness, which cannot compact itself on demand, by its own automatic compaction.
 
 ## What's missing
