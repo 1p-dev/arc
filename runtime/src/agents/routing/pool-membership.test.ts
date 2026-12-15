@@ -169,7 +169,8 @@ describe("placing new accounts after the seed", () => {
     expect(order("g1")).toEqual([]);
   });
 
-  it("honours the Add target for a matching router copy, and leaves unmatched router copies unrouted on multi-pool installs (T-1215)", () => {
+  it("honours a router-scoped Add target (cliproxy) for router copies without letting them steal direct targets (T-1215)", () => {
+    // Direct upstream target (`anthropic`) must never be consumed by a router copy.
     writeAccountAddTarget("g1", NOW, "anthropic");
     reconcilePoolMembership({
       candidates: [
@@ -180,24 +181,40 @@ describe("placing new accounts after the seed", () => {
       ],
       now: NOW + 1,
     });
+    expect(order("g1")).toEqual([]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "openai:mine"]);
+    expect(readAccountAddTarget(NOW + 2)?.providerId).toBe("anthropic");
+
+    // Router-scoped target (`cliproxy`) places matching newly synced router copies into G1 and consumes the target.
+    writeAccountAddTarget("g1", NOW + 10, "cliproxy", { excludeIds: ["openai-codex:via:cliproxy:a2"] });
+    reconcilePoolMembership({
+      candidates: [
+        { id: "anthropic:a", provider: "anthropic" },
+        { id: "openai:mine", provider: "openai" },
+        { id: "anthropic:via:cliproxy:a9", provider: "anthropic", routerCopy: true, routerAdapter: "cliproxy" },
+        { id: "openai-codex:via:cliproxy:a2", provider: "openai-codex", routerCopy: true, routerAdapter: "cliproxy" },
+      ],
+      now: NOW + 11,
+    });
     expect(order("g1")).toEqual(["anthropic:via:cliproxy:a9"]);
     expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "openai:mine"]);
-    // Unmatched router copy stays unrouted (neither Default nor G1).
+    // Excluded pre-existing router copy stays unrouted (neither Default nor G1).
     expect(order(DEFAULT_ACCOUNT_POOL_ID)).not.toContain("openai-codex:via:cliproxy:a2");
     expect(order("g1")).not.toContain("openai-codex:via:cliproxy:a2");
+    expect(readAccountAddTarget(NOW + 12)).toBeUndefined();
   });
 
-  it("keeps a pre-existing unrouted router copy excluded from a later Add target via excludeIds (T-1215)", () => {
-    writeAccountAddTarget("g1", NOW, "anthropic", { excludeIds: ["anthropic:via:cliproxy:a7"] });
+  it("keeps a pre-existing unrouted router copy excluded from a later router Add target via excludeIds (T-1215)", () => {
+    writeAccountAddTarget("g1", NOW, "cliproxy", { excludeIds: ["anthropic:via:cliproxy:a7"] });
     reconcilePoolMembership({
       candidates: [
         { id: "anthropic:a", provider: "anthropic" },
         { id: "anthropic:via:cliproxy:a7", provider: "anthropic", routerCopy: true, routerAdapter: "cliproxy" },
-        { id: "anthropic:g1-new", provider: "anthropic" },
+        { id: "anthropic:via:cliproxy:a8", provider: "anthropic", routerCopy: true, routerAdapter: "cliproxy" },
       ],
       now: NOW + 1,
     });
-    expect(order("g1")).toEqual(["anthropic:g1-new"]);
+    expect(order("g1")).toEqual(["anthropic:via:cliproxy:a8"]);
     expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a"]);
   });
 

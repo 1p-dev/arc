@@ -64,6 +64,7 @@ import {
   type VanishedRouterCopyRef,
 } from "../routing/pool-membership.js";
 import {
+  listAccountPools,
   readDefaultAccountPool,
   removeProfilesFromAccountPools,
   rewriteProfilesInAccountPools,
@@ -1428,9 +1429,12 @@ export async function syncAdapterAccounts(
     try {
       const existingModelRefs = readMigratedModelRefs();
       const existingProfileRefs = readMigratedProfiles();
+      const allPools = listAccountPools();
+      const pooledProfileIds = allPools.length > 0 ? new Set(allPools.flatMap((pool) => pool.accountOrder)) : undefined;
       const plan = buildMigratedModelRefPlan({
         store: storeForRefs,
         defaultPoolAccountOrder: readDefaultAccountPool()?.accountOrder,
+        ...(pooledProfileIds ? { pooledProfileIds } : {}),
         ...(connectionProfileId ? { connectionProfileIds: [connectionProfileId] } : {}),
         existingModelRefs,
         now,
