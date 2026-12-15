@@ -105,13 +105,14 @@ function makeConfirmCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxB
     state: "open",
     revision: 1,
     finalActions: ["approve", "hold"],
-    title: "Release sign-off",
-    components: [
-      { id: "btn-approve", component: "Button", action: { event: { name: "approve" } }, child: "lbl-approve" },
-      { id: "lbl-approve", component: "Text", text: "Approve release" },
-      { id: "btn-hold", component: "Button", action: { event: { name: "hold" } }, child: "lbl-hold" },
-      { id: "lbl-hold", component: "Text", text: "Hold release" },
-    ],
+    spec: {
+      components: [
+        { id: "btn-approve", component: "Button", action: { event: { name: "approve" } }, child: "lbl-approve" },
+        { id: "lbl-approve", component: "Text", text: "Approve release" },
+        { id: "btn-hold", component: "Button", action: { event: { name: "hold" } }, child: "lbl-hold" },
+        { id: "lbl-hold", component: "Text", text: "Hold release" },
+      ],
+    },
     ...overrides,
   };
 }
@@ -123,8 +124,9 @@ function makeInfoCard(overrides: Partial<InboxBodyCardSnapshot> = {}): InboxBody
     state: "open",
     revision: 1,
     finalActions: [],
-    title: "Build metrics",
-    components: [{ id: "t1", component: "Text", text: "All green" }],
+    spec: {
+      components: [{ id: "t1", component: "Text", text: "All green" }],
+    },
     ...overrides,
   };
 }
@@ -279,7 +281,7 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
         markdown: "Review the release card below.",
         uiIds: [CARD_APPROVAL_ID, CARD_INFO_ID],
       },
-      options: ["Ask legal first"],
+      options: ["Ask legal first", "Defer"],
     });
     expect(asked.ok).toBe(true);
     const requestId = String(asked.requestId);
@@ -289,8 +291,8 @@ describe("unified inbox step 2b: body as chat message & body-card choice lifting
       markdown: "Review the release card below.",
       uiIds: [CARD_APPROVAL_ID, CARD_INFO_ID],
     });
-    // Explicitly authored option kept + lifted card finalActions merged without duplicates
-    expect(row.options).toEqual(["Ask legal first", "Approve release", "Hold release"]);
+    // Explicitly authored options kept + lifted card finalActions merged without duplicates
+    expect(row.options).toEqual(["Ask legal first", "Defer", "Approve release", "Hold release"]);
     expect(row.optionFromCard).toEqual({
       "Approve release": { uiId: CARD_APPROVAL_ID, action: "approve" },
       "Hold release": { uiId: CARD_APPROVAL_ID, action: "hold" },
@@ -450,7 +452,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
       question: "Approve vendor contract?",
       tagline: "Annual renewal for $12k",
       options: ["Approve", "Renegotiate"],
-      deadline: "2026-12-20T12:00:00.000Z",
+      expiresInMinutes: 60,
     });
     const requestId = String(asked.requestId);
 
@@ -521,7 +523,7 @@ describe("unified inbox step 2b: same-agent replyTo, queued replies, observer st
     expect(deliveredReplies[0].entryContextText).toContain(requestId);
     expect(deliveredReplies[0].entryContextText).toContain("Approve vendor contract?");
     expect(deliveredReplies[0].entryContextText).toContain("Approve");
-    expect(deliveredReplies[0].entryContextText).toContain("2026-12-20T12:00:00.000Z");
+    expect(deliveredReplies[0].entryContextText).toContain("2026-12-15T11:00:00.000Z");
 
     // Observer map tracks 1 session / 1 entry
     expect(operatorConversationObserverStats()).toMatchObject({
@@ -734,6 +736,7 @@ describe("unified inbox step 2b: operator.inboxThread extraction & EXPLAIN QUERY
       },
       {
         id: "m-op-1",
+        clientMessageId: "m-op-1",
         role: "user",
         timestamp: 2000,
         content: [

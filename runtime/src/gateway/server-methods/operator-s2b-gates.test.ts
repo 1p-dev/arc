@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAppCredentialStore, type AppConnectionMark } from "../../apps/app-credential.js";
 import { APP_OUTSIDE_PROJECT_CODE, appProjectScope, type AppProjectLookup } from "../../apps/permissions/index.js";
 import { resetOperatorConversationStateForTests } from "../../channels/operator/conversation-state.js";
@@ -41,6 +41,16 @@ import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/
 import { signWorkspaceFileUrlForClient } from "../workspace-sign-url.js";
 import { operatorHandlers } from "./operator.js";
 import type { GatewayClient } from "./types.js";
+
+const pretendProjectIds = new Set<string>();
+vi.mock("../../arc-live/pretend.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../arc-live/pretend.js")>();
+  return {
+    ...actual,
+    isPretendProject: (projectId: string | null | undefined) =>
+      typeof projectId === "string" && pretendProjectIds.has(projectId),
+  };
+});
 
 const ALPHA_CHAT = "agent:alpha:aa:s2b-gate-alpha";
 const BETA_CHAT = "agent:alpha:aa:s2b-gate-beta";
@@ -214,6 +224,7 @@ beforeEach(() => {
   resetOperatorConversationStateForTests();
 
   deliveredReplies = [];
+  pretendProjectIds.clear();
   clearNotificationChannelsForTests();
   registerNotificationChannel(
     createWebUiNotificationChannel({
@@ -337,6 +348,7 @@ describe("step 2b operator-only gates & pretend fence: operator.replyToRequest a
     const alphaProject = createProject({ name: "Alpha" });
     const betaProject = createProject({ name: "Beta" });
     const pretendProject = createProject({ name: "Pretend" });
+    pretendProjectIds.add(pretendProject.id);
     setProjectLink({ projectId: alphaProject.id, entityType: "workspace", entityId: "ws-alpha", access: "manage" });
     setProjectDefaultWorkspace(alphaProject.id, "ws-alpha");
     setProjectLink({ projectId: betaProject.id, entityType: "workspace", entityId: "ws-beta", access: "manage" });
