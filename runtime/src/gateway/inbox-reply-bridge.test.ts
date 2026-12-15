@@ -40,12 +40,16 @@ const mocks = vi.hoisted(() => ({
   appendInlineUserTurnRejectionSystemEntry: vi.fn(async () => ({ ok: true })),
 }));
 
-vi.mock("./session-utils.js", () => ({
-  loadSessionEntry: mocks.loadSessionEntry,
-  readSessionMessagesAsync: vi.fn(async () => []),
-  resolveGatewaySessionStoreTarget: mocks.resolveGatewaySessionStoreTarget,
-  resolveSessionTranscriptCandidates: vi.fn(() => []),
-}));
+vi.mock("./session-utils.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./session-utils.js")>();
+  return {
+    ...actual,
+    loadSessionEntry: mocks.loadSessionEntry,
+    readSessionMessagesAsync: vi.fn(async () => []),
+    resolveGatewaySessionStoreTarget: mocks.resolveGatewaySessionStoreTarget,
+    resolveSessionTranscriptCandidates: vi.fn(() => []),
+  };
+});
 
 vi.mock("../config/sessions.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/sessions.js")>();
@@ -56,14 +60,22 @@ vi.mock("../config/sessions.js", async (importOriginal) => {
   };
 });
 
-vi.mock("./session-generation-identity.js", () => ({
-  ensureAndBindSessionGeneration: mocks.ensureAndBindSessionGeneration,
-  resolveSessionGenerationIdentity: mocks.resolveSessionGenerationIdentity,
-}));
+vi.mock("./session-generation-identity.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./session-generation-identity.js")>();
+  return {
+    ...actual,
+    ensureAndBindSessionGeneration: mocks.ensureAndBindSessionGeneration,
+    resolveSessionGenerationIdentity: mocks.resolveSessionGenerationIdentity,
+  };
+});
 
-vi.mock("../sessions/session-lineage-stamp.js", () => ({
-  projectSessionLineage: mocks.projectSessionLineage,
-}));
+vi.mock("../sessions/session-lineage-stamp.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../sessions/session-lineage-stamp.js")>();
+  return {
+    ...actual,
+    projectSessionLineage: mocks.projectSessionLineage,
+  };
+});
 
 vi.mock("../projects/store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../projects/store.js")>();
@@ -73,9 +85,13 @@ vi.mock("../projects/store.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../sessions/session-project-change.js", () => ({
-  assignInitialSessionProject: mocks.assignInitialSessionProject,
-}));
+vi.mock("../sessions/session-project-change.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../sessions/session-project-change.js")>();
+  return {
+    ...actual,
+    assignInitialSessionProject: mocks.assignInitialSessionProject,
+  };
+});
 
 vi.mock("../chat-catalog/store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../chat-catalog/store.js")>();
@@ -86,18 +102,30 @@ vi.mock("../chat-catalog/store.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../config/config.js", () => ({
-  loadConfig: mocks.loadConfig,
-}));
+vi.mock("../config/config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/config.js")>();
+  return {
+    ...actual,
+    loadConfig: mocks.loadConfig,
+  };
+});
 
-vi.mock("../agents/session-agent-authority.js", () => ({
-  isAuthorizedSessionAgent: mocks.isAuthorizedSessionAgent,
-}));
+vi.mock("../agents/session-agent-authority.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/session-agent-authority.js")>();
+  return {
+    ...actual,
+    isAuthorizedSessionAgent: mocks.isAuthorizedSessionAgent,
+  };
+});
 
-vi.mock("../agents/steering.js", () => ({
-  steerSystemEntryIntoActiveRun: mocks.steerSystemEntryIntoActiveRun,
-  steerIntoActiveRun: mocks.steerIntoActiveRun,
-}));
+vi.mock("../agents/steering.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/steering.js")>();
+  return {
+    ...actual,
+    steerSystemEntryIntoActiveRun: mocks.steerSystemEntryIntoActiveRun,
+    steerIntoActiveRun: mocks.steerIntoActiveRun,
+  };
+});
 
 vi.mock("./system-entry.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("./system-entry.js")>();
@@ -161,6 +189,10 @@ function makeBaseReplyParams(
     entryContextText: "[Inbox Entry req-1]\nTitle: Approve invoice?",
     origin: "operator",
     data: {
+      source: "operator-request",
+      kind: "ask",
+      fromLabel: "Alpha Chat",
+      uiMessage: "Operator replied",
       requestId: "req-1",
       event: "reply",
       via: "in-app",
@@ -216,6 +248,10 @@ describe("inbox-reply-bridge through real session-input delivery service (P1-1, 
           },
         ],
         data: {
+          source: "operator-request",
+          kind: "ask",
+          fromLabel: "Alpha Chat",
+          uiMessage: "Operator replied",
           requestId: "req-1",
           event: "reply",
           via: "arc-app",
