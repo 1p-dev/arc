@@ -1962,6 +1962,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_operator_requests_recipient_status_created
       ON operator_requests(recipientContactId, status, createdAt DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_operator_requests_recipient_status_updated
+      ON operator_requests(recipientContactId, status, updatedAt DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status_updatedAt
       ON operator_requests(status, updatedAt DESC, id DESC);
     CREATE INDEX IF NOT EXISTS idx_operator_requests_updatedAt

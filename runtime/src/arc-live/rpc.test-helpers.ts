@@ -71,6 +71,7 @@ let requestCount = 0;
 /** A question in the operator inbox, asked from a chat in the arc and still waiting. */
 export function inboxRequest(fields: Partial<OperatorRequest> = {}): OperatorRequest {
   requestCount += 1;
+  const createdAt = new Date(Date.UTC(2026, 10, 24, 10, 0, requestCount)).toISOString();
   return {
     id: `req-${requestCount}`,
     token: "token-for-tests", // secret-scan-ok -- a made-up value
@@ -79,7 +80,9 @@ export function inboxRequest(fields: Partial<OperatorRequest> = {}): OperatorReq
     urgency: "normal",
     channels: ["in-app"],
     status: "pending",
-    createdAt: new Date(Date.UTC(2026, 10, 24, 10, 0, requestCount)).toISOString(),
+    revision: 1,
+    createdAt,
+    updatedAt: createdAt,
     ...fields,
   };
 }

@@ -323,14 +323,11 @@ export async function informOwnEntry(params: InformOwnEntryParams): Promise<OwnQ
 export async function replaceOwnQuestion(
   params: AskOwnQuestionParams & { requestId: string },
 ): Promise<OwnQuestionResult<AskedQuestion & { revision?: number; replaced?: string; old?: OwnQuestionFailure }>> {
-  const sessionKey = params.sessionKey.trim();
-  if (!sessionKey) {
-    return { ok: false, error: "no_chat" };
-  }
-  const old = getOwnQuestion(params.requestId, sessionKey);
+  const old = getOwnQuestion(params.requestId, params.sessionKey);
   if (!old) {
     return NOT_FOUND;
   }
+  const sessionKey = params.sessionKey.trim();
   const closed = closedFailure(old);
   if (closed) {
     return closed;

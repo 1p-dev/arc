@@ -2882,7 +2882,7 @@ function parsePendingDismissMeta(raw: string | null | undefined): PendingDismiss
       ...(parsed.from ? { from: parsed.from } : {}),
       ...(typeof parsed.reason === "string" ? { reason: parsed.reason } : {}),
       ...(parsed.dismissedAsOperator === true ? { dismissedAsOperator: true as const } : {}),
-      prevStatus: (parsed.prevStatus ?? "pending") as OperatorRequestStatus,
+      prevStatus: parsed.prevStatus ?? "pending",
       prevNoticeUnread: parsed.prevNoticeUnread === 1 ? 1 : 0,
       prevReadAt: typeof parsed.prevReadAt === "string" ? parsed.prevReadAt : null,
       prevCancelReason: typeof parsed.prevCancelReason === "string" ? parsed.prevCancelReason : null,
@@ -3100,8 +3100,9 @@ export async function undoDismissOperatorRequest(params: { requestId: string }):
            pendingDismissMeta = NULL
        WHERE id = ? AND status = 'dismissed' AND pendingDismissAt IS NOT NULL AND pendingDismissAt > ?`,
     )
-    .run(...sqlParams(prevStatus, prevNoticeUnread, prevReadAt, prevCancelReason, prevUpdatedAt, existing.id, nowIso))
-    .changes;
+    .run(
+      ...sqlParams(prevStatus, prevNoticeUnread, prevReadAt, prevCancelReason, prevUpdatedAt, existing.id, nowIso),
+    ).changes;
   if (restored === 0) {
     await finalizeDuePendingDismissals();
     return {
@@ -3271,8 +3272,8 @@ export async function closeOperatorRequest(params: CloseParams): Promise<CloseRe
  * `replace`), keeping the same entry id:
  * - Snapshots the prior wording, options, tagline, body, priority and deadline
  *   into `revisions` (JSON, newest first, capped at `MAX_INBOX_ENTRY_REVISIONS`).
- * - Increments `revision`, bumps `updatedAt`, sets `updatedMark = 1`, and
- *   clears `explainRequestedAt`.
+ * - Increments `revision`, bumps `updatedAt` when the ask itself changes,
+ *   sets `updatedMark = 1`, and clears `explainRequestedAt`.
  * - Edits delivered channel copies where the channel `canUpdate`, leaving
  *   non-editable copies untouched.
  * - Refused for anything no longer pending.

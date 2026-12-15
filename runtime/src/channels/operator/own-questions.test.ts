@@ -508,7 +508,7 @@ describe("a chat changes a question before it reaches a channel", () => {
         context: "Now it is green",
         options: ["Yes", "No"],
       }),
-    ).toEqual({ ok: true });
+    ).toEqual({ ok: true, revision: 2 });
 
     expect(getOperatorRequest(requestId)).toMatchObject({
       id: requestId,

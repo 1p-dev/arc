@@ -366,7 +366,7 @@ describe("unified inbox step 1: schema migration & entry fields", () => {
       },
       { sessionKey: REPLY_TARGET_CHAT },
     );
-    expect(updated).toEqual({ ok: true, requestId });
+    expect(updated).toEqual({ ok: true, requestId, revision: 2 });
     expect(getOperatorRequest(requestId)).toMatchObject({
       tagline: "Updated by reply target",
       priority: "high",
@@ -413,7 +413,7 @@ describe("unified inbox step 1: inform, close, pretend & bell/history views", ()
     expect(bellBefore.requests.some((r) => r.id === requestId)).toBe(true);
 
     // Dismissing transitions to dismissed, removes from bell, places in alerts-history, and notifies replyTo
-    const dismissed = await dismissOperatorRequest({ requestId, via: "in-app" });
+    const dismissed = await dismissOperatorRequest({ requestId, via: "in-app", undoWindowMs: 0 });
     expect(dismissed.ok).toBe(true);
     expect(dismissed.request?.status).toBe("dismissed");
 

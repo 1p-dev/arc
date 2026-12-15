@@ -137,8 +137,7 @@ beforeEach(() => {
       return { deliveryId: `del-${deliveredTurns.length}`, status: "queued" };
     },
     chatTitle: () => "Test Chat",
-    canReplyToSession: (asker, target) =>
-      asker === target || (asker === CREATOR_CHAT && target === REPLY_TARGET_CHAT),
+    canReplyToSession: (asker, target) => asker === target || (asker === CREATOR_CHAT && target === REPLY_TARGET_CHAT),
   });
 });
 
@@ -501,7 +500,9 @@ describe("unified inbox step 2: dismiss with 10-second Undo surviving restarts",
     expect((await callRpc("operator.dismissRequest", { requestId: asked2.requestId, undoWindowMs: 30_001 })).ok).toBe(
       false,
     );
-    expect((await callRpc("operator.dismissRequest", { requestId: asked2.requestId, undoWindowMs: -1 })).ok).toBe(false);
+    expect((await callRpc("operator.dismissRequest", { requestId: asked2.requestId, undoWindowMs: -1 })).ok).toBe(
+      false,
+    );
   });
 });
 

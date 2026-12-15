@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppConnectionMark } from "../../apps/app-credential.js";
 import {
   APP_METHOD_REFUSED_CODE,
   appMethodRefusal,
   appProjectScope,
-  type AppConnectionMark,
   type AppProjectLookup,
 } from "../../apps/permissions/index.js";
 import { updateOwnQuestion } from "../../channels/operator/own-questions.js";
@@ -33,6 +33,10 @@ import { appProjectLookup } from "../app-project-lookup.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { operatorHandlers } from "./operator.js";
 import type { GatewayClient } from "./types.js";
+
+vi.mock("../../apps/permissions/installation.js", () => ({
+  appIsThisInstallations: (app: { source?: string }) => app?.source !== "downloaded",
+}));
 
 const CREATOR_CHAT = "agent:main:aa:s2-gate-creator";
 const REPLY_TARGET_CHAT = "agent:main:aa:s2-gate-reply";
@@ -553,13 +557,9 @@ describe("operator.inboxList & operator.inboxListAll scoping, pretend isolation,
     ).toBe(false);
     // markNoticesRead with only pure pretend entries succeeds
     expect(
-      appProjectScope(
-        "operator.markNoticesRead",
-        { requestIds: [purePretendRow.requestId] },
-        pretendApp,
-        lookup,
-        { project: PRETEND_PROJECT },
-      ).ok,
+      appProjectScope("operator.markNoticesRead", { requestIds: [purePretendRow.requestId] }, pretendApp, lookup, {
+        project: PRETEND_PROJECT,
+      }).ok,
     ).toBe(true);
   });
 });

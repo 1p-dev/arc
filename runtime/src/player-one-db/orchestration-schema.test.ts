@@ -509,7 +509,7 @@ describe("orchestration schema: upgrading an older store", () => {
         id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, question TEXT NOT NULL,
         source TEXT NOT NULL, urgency TEXT NOT NULL DEFAULT 'normal',
         channels TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending',
-        createdAt TEXT NOT NULL
+        deadline TEXT, createdAt TEXT NOT NULL
       );
       INSERT INTO operator_requests (id, token, question, source, createdAt)
         VALUES ('r-legacy', 'tok-l', 'Legacy?', '{"kind":"agent","agentId":"main"}', '2026-12-01T10:00:00.000Z');

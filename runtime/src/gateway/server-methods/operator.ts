@@ -265,9 +265,7 @@ function sanitizeDismissFrom(raw: unknown): OperatorAnswerSender | undefined {
 }
 
 /** Absent is `undefined`; present but not a cursor is `null`, a refusal. */
-function readRequestCursor(
-  value: unknown,
-): (OperatorRequestCursor & { updatedAt?: string }) | undefined | null {
+function readRequestCursor(value: unknown): (OperatorRequestCursor & { updatedAt?: string }) | undefined | null {
   if (value === undefined) {
     return undefined;
   }
