@@ -182,5 +182,34 @@ describe("tryDispatchAcpReply channel operator participation (T-1214)", () => {
       markIdle: vi.fn(),
     });
     expect(mocks.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    const outsideAppCtx = buildTestCtx({
+      Provider: "telegram",
+      Surface: "telegram",
+      OriginatingChannel: "telegram",
+      SenderId: "100001",
+      From: "telegram:100001",
+      BodyForAgent: "outside app message",
+      CommandAuthorized: false,
+      SenderIsApp: true,
+    });
+    await tryDispatchAcpReply({
+      ctx: outsideAppCtx,
+      cfg,
+      dispatcher: createDispatcher(),
+      runId: "run-4",
+      sessionKey,
+      inboundAudio: false,
+      sessionTtsAuto: "off",
+      ttsChannel: undefined,
+      shouldRouteToOriginating: false,
+      originatingChannel: undefined,
+      originatingTo: undefined,
+      shouldSendToolSummaries: false,
+      bypassForCommand: false,
+      recordProcessed: vi.fn(),
+      markIdle: vi.fn(),
+    });
+    expect(mocks.recordOperatorParticipation).not.toHaveBeenCalled();
   });
 });

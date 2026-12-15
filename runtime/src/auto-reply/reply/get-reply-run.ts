@@ -8,6 +8,7 @@ import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js"
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { checkReplyPipelineUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
+import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import { routeDroppedTraceSteps } from "../../canon/displacement.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
@@ -647,7 +648,7 @@ export async function runPreparedReply(
       provenanceKind: inboundProvenanceKind,
       isSentry: opts?.isSentry,
       trustedRunAuthority: ctx.TrustedRunAuthority,
-      senderIsApp: ctx.SenderIsApp,
+      senderIsApp: appMessageIsOutside(ctx),
       senderIsSoftware: ctx.SenderIsSoftware,
     })
   ) {

@@ -117,6 +117,14 @@ export function appTurnIsOutside(client: AppMarkedClient): boolean {
 }
 
 /**
+ * Whether a reply-pipeline message context carries the outside-app mark (`SenderIsApp`, set by `appSenderFields`
+ * only for an app that does not act as the owner).
+ */
+export function appMessageIsOutside(ctx: { SenderIsApp?: boolean } | null | undefined): boolean {
+  return ctx?.SenderIsApp === true;
+}
+
+/**
  * Who answered an operator request an app answered or cancelled (`operator.respondToRequest`, `cancelRequest`): the
  * operator, from that app. The request records it as `via` the app's own channel and `from` the app's key and title
  * (the title its credential was minted with, `AppConnectionMark.title`), so the asking agent and the Alerts history

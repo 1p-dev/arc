@@ -9,6 +9,7 @@ import { resolveModelRefFromString } from "../../agents/model-selection.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../../agents/workspace.js";
+import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import { resolveChannelModelOverride } from "../../channels/model-overrides.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { announceInboundAccepted, settleInboundAccepted } from "../../gateway/accept-pending.js";
@@ -410,7 +411,7 @@ async function replyToAcceptedMessage(
         provenanceKind: finalized.InputProvenance?.kind ?? sessionCtx.InputProvenance?.kind,
         isSentry: resolvedOpts?.isSentry,
         trustedRunAuthority: finalized.TrustedRunAuthority,
-        senderIsApp: finalized.SenderIsApp,
+        senderIsApp: appMessageIsOutside(finalized),
         senderIsSoftware: finalized.SenderIsSoftware,
       })
     ) {

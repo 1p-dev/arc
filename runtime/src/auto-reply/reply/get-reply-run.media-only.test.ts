@@ -662,5 +662,35 @@ describe("runPreparedReply media-only handling", () => {
       }),
     );
     expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    // Outside app turn (`SenderIsApp: true`) -> NOT recorded even on a non-excluded channel.
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:direct:owner-1",
+        agentId: "main",
+        ctx: {
+          Body: "from outside app",
+          RawBody: "from outside app",
+          Provider: "telegram",
+          Surface: "telegram",
+          SenderIsApp: true,
+        },
+        sessionCtx: {
+          Body: "from outside app",
+          BodyStripped: "from outside app",
+          Provider: "telegram",
+        },
+        command: {
+          isAuthorizedSender: false,
+          commandBodyNormalized: "from outside app",
+          abortKey: "agent:main:telegram:direct:owner-1",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
   });
 });
