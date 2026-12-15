@@ -397,8 +397,10 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       return Boolean(cred && normalizeProviderIdForAuth(cred.provider) === providerAuthKey);
     });
     // Every pool, Default included, offers only its own accounts (D-1207: Default is an ordinary pool; D-1205: no
-    // isDefault bypass). Only the payer fence differs: Default keeps the managed-infrastructure and env fallbacks
-    // (`isHardPoolFenceId`), which reach providers with no stored profile and never a stored account outside its list.
+    // isDefault bypass): any `allowedProfiles` / affinity list is intersected with `inPool`, never unioned. Only the
+    // payer fallback policy differs: when `allowedProfiles` is omitted, Default keeps managed-infrastructure and env
+    // fallbacks (`isHardPoolFenceId`), which reach providers with no stored profile and never a stored account outside
+    // its list.
     return { order: inPool, hardFence: isNonDefaultPool };
   })();
   const hardPoolFence = poolInfo?.hardFence === true;
@@ -408,20 +410,16 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   const configuredOrder = findNormalizedProviderValue(cfg?.auth?.order, providerKey);
   const explicitOrder = params.listed
     ? [...params.listed]
-    : hardPoolFence
+    : poolOrderForProvider !== undefined
       ? allowedSet !== undefined
-        ? poolInfo.order.filter((id) => allowedSet.has(id))
-        : poolInfo.order
-      : storeUnavailableFenced
-        ? poolInfo.order
-        : allowedList !== undefined
-          ? dedupeProfileIds([
-              ...(poolOrderForProvider ?? storedOrder ?? configuredOrder ?? []).filter((id) => allowedSet!.has(id)),
-              ...allowedList,
-            ])
-          : poolOrderForProvider !== undefined
-            ? poolOrderForProvider
-            : (storedOrder ?? configuredOrder);
+        ? poolOrderForProvider.filter((id) => allowedSet.has(id))
+        : poolOrderForProvider
+      : allowedList !== undefined
+        ? dedupeProfileIds([
+            ...(storedOrder ?? configuredOrder ?? []).filter((id) => allowedSet!.has(id)),
+            ...allowedList,
+          ])
+        : (storedOrder ?? configuredOrder);
   const explicitProfiles = cfg?.auth?.profiles
     ? Object.entries(cfg.auth.profiles)
         .filter(([, profile]) => normalizeProviderIdForAuth(profile.provider) === providerAuthKey)

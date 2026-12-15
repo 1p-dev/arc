@@ -147,6 +147,7 @@ export const PROVIDER_USAGE_POLICIES: Record<UsageProviderId, ProviderUsagePolic
     normalIntervalMs: 5 * MINUTE_MS,
     rateLimitBackoffMs: 5 * MINUTE_MS,
   },
+  // Retired provider (D-1215): keep explicitly disabled so leftover profiles never trigger a usage read.
   "google-gemini-cli": {
     enabled: false,
     scheduled: false,

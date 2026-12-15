@@ -29,6 +29,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import {
   type HarnessPoolScope,
   readEffectiveHarnessListedAccounts,
+  resolveEffectiveHarnessPool,
   resolveHarnessScopeForSession,
 } from "./effective-pool.js";
 import { pluginFamilyReader } from "./list-store.js";
@@ -146,6 +147,19 @@ export function harnessPoolRoutingAccount(params: {
         ...(params.cfg ? { cfg: params.cfg } : {}),
         familyHarnessesOf,
       });
+  const effectivePoolId = (() => {
+    try {
+      const resolved = resolveEffectiveHarnessPool({
+        harness: params.harness,
+        ...(scope ? { scope } : {}),
+        store,
+        ...(params.cfg ? { cfg: params.cfg } : {}),
+      });
+      return !resolved.unreadable && resolved.source !== "legacy" ? resolved.poolId : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   const pinnedForProvider = (provider: string): HarnessListedAccount[] => {
     const relevantModels = candidates.pinned
       ? [candidates.pinned]
@@ -158,6 +172,7 @@ export function harnessPoolRoutingAccount(params: {
         store,
         profileIds: relevantModels.map((candidate) => candidate.profileId!),
         provider,
+        ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
         includeSameConnectionSiblings: true,
       }),
     );
