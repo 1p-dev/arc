@@ -33,6 +33,7 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import type { NodeProcessStreamHolder } from "../../infra/node-process-streams.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { hasHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
 import { type HarnessNudgeDeliver, HarnessNudges } from "../harness-nudge/engine.js";
 import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -187,7 +188,9 @@ export class HarnessLiveSession {
   /** Arc's MCP inside the ACP connection, for a harness that takes it so, here and on a computer. */
   private readonly arcMcp: ArcMcpOverAcp | undefined;
   /** A connection opened for a key written before the session opened, which its open then takes. */
-  private pending: { connection: HarnessConnection; poolKey: string | undefined; installed?: boolean } | undefined;
+  private pending:
+    | { connection: HarnessConnection; poolKey: string | undefined; installed?: boolean; openedConnId?: string }
+    | undefined;
   /** The key files a turn was last told of, for a harness on a computer that cannot take them in its environment. */
   private toldKeyFiles = "";
   /** The connection currently serving `arcMcp`, so detaching a stale connection never drops a newer one. */
@@ -728,6 +731,7 @@ export class HarnessLiveSession {
     if (this.opened?.connection.alive || this.pending?.connection.alive) {
       return null;
     }
+    const openedConnId = this.computerSide.connectionId();
     const first = await this.prepare();
     await first.install?.();
     const { prepared, connection } = await this.connectPrepared(first, keys);
@@ -739,7 +743,12 @@ export class HarnessLiveSession {
       }
       throw new Error("the computer answered missing key paths at stream open");
     }
-    this.pending = { connection, poolKey: prepared.poolKey, installed: true };
+    this.pending = {
+      connection,
+      poolKey: prepared.poolKey,
+      installed: true,
+      ...(openedConnId !== undefined ? { openedConnId } : {}),
+    };
     this.joinConnection(connection);
     return { openKeyPaths: paths };
   }
@@ -775,24 +784,32 @@ export class HarnessLiveSession {
 
   /** The connection a session opens on: one opened for its keys a moment ago, or a new one. */
   private async connectFor(prepared: { poolKey: string | undefined; launch: AcpLaunch }): Promise<HarnessConnection> {
-    const pending = this.pending;
-    this.pending = undefined;
-    if (pending?.connection.alive && pending.poolKey === prepared.poolKey) {
-      return pending.connection;
-    }
-    if (pending) {
-      this.leaveConnection(pending.connection, { streamEnded: !pending.poolKey });
-      this.deps.release(pending.connection, pending.poolKey);
-      if (!pending.poolKey) {
-        await pending.connection.stop().catch(() => {});
+    try {
+      const pending = this.pending;
+      this.pending = undefined;
+      if (pending?.connection.alive && pending.poolKey === prepared.poolKey) {
+        return pending.connection;
+      }
+      if (pending) {
+        this.leaveConnection(pending.connection, { streamEnded: !pending.poolKey });
+        this.deps.release(pending.connection, pending.poolKey);
+        if (!pending.poolKey) {
+          await pending.connection.stop().catch(() => {});
+        }
+      }
+      return await this.deps.connect({
+        definition: this.plan.definition,
+        poolKey: prepared.poolKey,
+        launch: { ...prepared.launch, holder: this.streamHolder(prepared.poolKey) },
+        ...(this.computerSide ? { transport: this.computerSide.transport } : {}),
+      });
+    } finally {
+      if (prepared.launch.keys) {
+        for (const key of prepared.launch.keys) {
+          key.data.fill(0);
+        }
       }
     }
-    return await this.deps.connect({
-      definition: this.plan.definition,
-      poolKey: prepared.poolKey,
-      launch: { ...prepared.launch, holder: this.streamHolder(prepared.poolKey) },
-      ...(this.computerSide ? { transport: this.computerSide.transport } : {}),
-    });
   }
 
   /**
@@ -845,6 +862,12 @@ export class HarnessLiveSession {
       harnessNeedsOwnProcess(this.plan.definition) &&
       this.deps.ensureKeyFiles
     ) {
+      if (!hasHarnessKeyFileSink(this.plan.sessionKey)) {
+        throw new AcpRuntimeError(
+          "ACP_TURN_FAILED",
+          "This session's remote key-file sink was released, so it was not reopened.",
+        );
+      }
       try {
         await this.deps.ensureKeyFiles({
           sessionKey: this.plan.sessionKey,
@@ -902,6 +925,38 @@ export class HarnessLiveSession {
   }
 
   private async openOnConnectionNow(params: { resume: boolean }): Promise<void> {
+    if (
+      this.pending?.openedConnId !== undefined &&
+      this.computerSide &&
+      this.pending.openedConnId !== this.computerSide.connectionId()
+    ) {
+      // Sidekick reconnected between pre-spawn key staging and session open: the pending stream's keys were swept.
+      const stale = this.pending;
+      this.pending = undefined;
+      this.leaveConnection(stale.connection, { streamEnded: !stale.poolKey });
+      this.deps.release(stale.connection, stale.poolKey);
+      if (!stale.poolKey) {
+        await stale.connection.stop().catch(() => {});
+      }
+      if (
+        this.computerSide.supportsOpenKeys() &&
+        harnessNeedsOwnProcess(this.plan.definition) &&
+        this.deps.ensureKeyFiles
+      ) {
+        if (!hasHarnessKeyFileSink(this.plan.sessionKey)) {
+          throw new AcpRuntimeError(
+            "ACP_TURN_FAILED",
+            "This session's remote key-file sink was released, so it was not reopened.",
+          );
+        }
+        await this.deps.ensureKeyFiles({
+          sessionKey: this.plan.sessionKey,
+          harness: this.plan.definition.id,
+          workdir: this.workingFolder,
+        });
+        this.markRemoteKeyFilesReprovisioned();
+      }
+    }
     const first = await this.prepare();
     const { definition } = this.plan;
     // A session that is not routed is given no login: no harness has one of its own (Frank, 22 Nov 2026). The

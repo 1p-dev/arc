@@ -13,14 +13,29 @@
  * Every harness of that account can read them all, as on this installation (plan "Known limits").
  */
 
+import { createHash } from "node:crypto";
 import { registerHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
 import type { AcpChannelKeyFiles, AcpLaunchKey } from "./transport.js";
 
 const HARNESS_KEY_ENV_PATTERN = /^P1_KEY_FILE_[A-Z0-9_]+$/u;
+const MAX_REMOTE_KEY_NAME_CHARS = 64;
+const TRUNCATED_KEY_HASH_CHARS = 8;
 
-/** At most 64 characters, as a stream's key name is. */
+/**
+ * At most 64 characters, as a stream's key name is. Long env names that would otherwise truncate to the same 64-char
+ * prefix keep a deterministic 8-hex SHA-256 suffix of the full env name so two distinct keys (or `_2` dedupe suffixes)
+ * never collide in `process.stream.open` or overwrite each other in `key.put`.
+ */
 function remoteKeyName(tag: string, env: string): string {
-  return `${tag.slice(0, 12)}.${env.toLowerCase().replace(/[^a-z0-9_-]/gu, "_")}`.slice(0, 64);
+  const prefix = tag.slice(0, 12);
+  const body = env.toLowerCase().replace(/[^a-z0-9_-]/gu, "_");
+  const plain = `${prefix}.${body}`;
+  if (plain.length <= MAX_REMOTE_KEY_NAME_CHARS) {
+    return plain;
+  }
+  const hash = createHash("sha256").update(env).digest("hex").slice(0, TRUNCATED_KEY_HASH_CHARS);
+  const maxBody = MAX_REMOTE_KEY_NAME_CHARS - prefix.length - 1 - 1 - hash.length;
+  return `${prefix}.${body.slice(0, maxBody)}_${hash}`;
 }
 
 export type RemoteKeyFileSink = {

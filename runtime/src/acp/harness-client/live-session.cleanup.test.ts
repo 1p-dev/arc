@@ -588,4 +588,58 @@ describe("HarnessLiveSession stream cleanup defects", () => {
     await session.close();
     await pool.stopAll();
   });
+
+  it("replaces a pending open-keys stream if Sidekick reconnects between staging and session open, and fails closed if sink was released before reopen", async () => {
+    const { transport, channels } = createFakeTransport();
+    const pool = new HarnessConnectionPool({ transport, idleMs: 60_000 });
+    const sessionKey = "agent:robin:acp:codex-reconnect-race";
+    holdKey(sessionKey, "codex");
+    let connId = "conn-1";
+    const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_GH", label: "GitHub" }];
+    const ensure = () =>
+      ensureRemoteHarnessKeyFiles({
+        sessionKey,
+        keys,
+        context: { actorId: "robin", role: "agent" } as never,
+        service: {
+          harnessHoldsUse: async () => true,
+          resolveForRemoteHarnessKeyFile: async () => Buffer.from("secret-race"),
+        } as never,
+      });
+
+    const session = await HarnessLiveSession.open({
+      plan: {
+        sessionKey,
+        definition: perSessionHarness(),
+        mode: "persistent",
+        cwd: "",
+        additionalDirectories: [],
+        readOnly: false,
+        mcpServers: [],
+        computer: COMPUTER,
+      },
+      deps: makeDeps(transport, pool, {
+        facts: () => ({ ...FACTS, openKeys: true, connection: connId }),
+        ensureKeyFiles: ensure,
+      }),
+    });
+
+    // Stage keys on conn-1, then simulate Sidekick reconnecting to conn-2 before ensureCurrent opens the session.
+    await ensure();
+    expect(channels).toHaveLength(1);
+    connId = "conn-2";
+    await session.ensureCurrent();
+    expect(channels).toHaveLength(2);
+    expect(channels[0]?.stops).toBe(1);
+    expect(channels[1]?.openKeys.map((k) => k.env)).toEqual(["P1_KEY_FILE_GH"]);
+
+    // If the session is closed (releasing its remote sink), a subsequent reopen must fail closed rather than calling
+    // ensureKeyFiles onto the gateway's local launcher path.
+    const ensureSpy = vi.fn(ensure);
+    (session as unknown as { deps: { ensureKeyFiles?: typeof ensure } }).deps.ensureKeyFiles = ensureSpy;
+    await session.close();
+    await expect(session.ensureCurrent()).rejects.toThrow(/remote key-file sink was released/u);
+    expect(ensureSpy).not.toHaveBeenCalled();
+    await pool.stopAll();
+  });
 });

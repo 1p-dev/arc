@@ -506,7 +506,11 @@ export async function openNodeProcessStream(
     }
     const put = await call(
       SIDEKICK_PROCESS_STREAM_KEY_PUT_VERB,
-      { streamId, name: keyName(name), data: Buffer.from(data).toString("base64") },
+      {
+        streamId,
+        name: keyName(name),
+        data: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString("base64"),
+      },
       OPEN_TIMEOUT_MS,
     );
     if (!put.ok) {
@@ -581,7 +585,11 @@ function prepareOpenKeys(
     }
     seenNames.add(key.name);
     seenEnvs.add(envUpper);
-    encoded.push({ name: key.name, env: key.env, data: Buffer.from(key.data).toString("base64") });
+    encoded.push({
+      name: key.name,
+      env: key.env,
+      data: Buffer.from(key.data.buffer, key.data.byteOffset, key.data.byteLength).toString("base64"),
+    });
   }
   return encoded;
 }

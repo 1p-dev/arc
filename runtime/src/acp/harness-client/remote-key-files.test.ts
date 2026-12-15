@@ -291,4 +291,117 @@ describe("a harness session's key files on its paired computer", () => {
       }),
     ).rejects.toThrow(/P1_KEY_FILE_/u);
   });
+
+  it("keeps distinct <=64-char key names when two long env names share their first 50+ characters", async () => {
+    const first = stream("s-long");
+    const openCalls: Array<Array<{ name: string; env: string }>> = [];
+    const sink = registerRemoteKeyFileSink({
+      sessionKey: "agent:robin:acp:open-keys-long-names",
+      recipient: "robin",
+      tag: "a1b2c3d4e5f6000011112222",
+      open: async () => first.keyFiles,
+      openWithKeys: async (keys) => {
+        openCalls.push(keys.map((k) => ({ name: k.name, env: k.env })));
+        const openKeyPaths: Record<string, string> = {};
+        for (const k of keys) {
+          first.files.set(k.name, Buffer.from(k.data).toString("utf8"));
+          openKeyPaths[k.name] = `/home/sam/.sidekick/keys/s-long/${k.name}`;
+        }
+        sink.use(first.keyFiles);
+        return { openKeyPaths };
+      },
+      supportsOpenKeys: () => true,
+    });
+
+    const longKeys: HarnessKeyRef[] = [
+      {
+        itemId: "item-a",
+        env: "P1_KEY_FILE_PRODUCTION_GITHUB_DEPLOY_TOKEN_FOR_ARC_A",
+        label: "Production GitHub deploy token for arc A",
+      },
+      {
+        itemId: "item-b",
+        env: "P1_KEY_FILE_PRODUCTION_GITHUB_DEPLOY_TOKEN_FOR_ARC_B",
+        label: "Production GitHub deploy token for arc B",
+      },
+      {
+        itemId: "item-b2",
+        env: "P1_KEY_FILE_PRODUCTION_GITHUB_DEPLOY_TOKEN_FOR_ARC_A_2",
+        label: "Production GitHub deploy token for arc A (2)",
+      },
+    ];
+    const written = await ensureRemoteHarnessKeyFiles({
+      sessionKey: "agent:robin:acp:open-keys-long-names",
+      keys: longKeys,
+      context: {} as never,
+      service: {
+        harnessHoldsUse: async () => true,
+        resolveForRemoteHarnessKeyFile: async (_ctx: unknown, itemId: string) => Buffer.from(`secret-${itemId}`),
+      } as never,
+    });
+    expect(openCalls).toHaveLength(1);
+    const names = openCalls[0]?.map((k) => k.name) ?? [];
+    expect(names).toHaveLength(3);
+    expect(new Set(names).size).toBe(3);
+    for (const name of names) {
+      expect(name.length).toBeLessThanOrEqual(64);
+      expect(name).toMatch(/^[a-z0-9._-]+$/u);
+    }
+    expect(Object.keys(written.environment)).toHaveLength(3);
+
+    // Withdrawing one key removes only that key's file, never its sibling.
+    await ensureRemoteHarnessKeyFiles({
+      sessionKey: "agent:robin:acp:open-keys-long-names",
+      keys: longKeys,
+      context: {} as never,
+      service: {
+        harnessHoldsUse: async (_ctx: unknown, itemId: string) => itemId !== "item-a",
+        resolveForRemoteHarnessKeyFile: async () => Buffer.from(""),
+      } as never,
+    });
+    expect(first.files.size).toBe(2);
+    expect(first.files.has(names[0])).toBe(false);
+    expect(first.files.has(names[1])).toBe(true);
+    expect(first.files.has(names[2])).toBe(true);
+
+    // Same collision-free behavior on the post-spawn key.put path (older Sidekick / shared adapter).
+    const putStream = stream("s-long-put");
+    const putSink = registerRemoteKeyFileSink({
+      sessionKey: "agent:robin:acp:put-long-names",
+      recipient: "robin",
+      tag: "a1b2c3d4e5f6000011112222",
+      open: async () => putStream.keyFiles,
+      supportsOpenKeys: () => false,
+    });
+    putSink.use(putStream.keyFiles);
+    const putWritten = await ensureRemoteHarnessKeyFiles({
+      sessionKey: "agent:robin:acp:put-long-names",
+      keys: longKeys,
+      context: {} as never,
+      service: {
+        harnessHoldsUse: async () => true,
+        resolveForRemoteHarnessKeyFile: async (_ctx: unknown, itemId: string) => Buffer.from(`secret-${itemId}`),
+      } as never,
+    });
+    expect(putStream.files.size).toBe(3);
+    expect(new Set(Object.values(putWritten.environment)).size).toBe(3);
+    expect(putStream.files.get(names[0])).toBe("secret-item-a");
+    expect(putStream.files.get(names[1])).toBe("secret-item-b");
+    expect(putStream.files.get(names[2])).toBe("secret-item-b2");
+
+    // Withdrawing item-a on key.put removes only item-a's file and leaves item-b and item-b2 intact.
+    await ensureRemoteHarnessKeyFiles({
+      sessionKey: "agent:robin:acp:put-long-names",
+      keys: longKeys,
+      context: {} as never,
+      service: {
+        harnessHoldsUse: async (_ctx: unknown, itemId: string) => itemId !== "item-a",
+        resolveForRemoteHarnessKeyFile: async () => Buffer.from(""),
+      } as never,
+    });
+    expect(putStream.files.size).toBe(2);
+    expect(putStream.files.has(names[0])).toBe(false);
+    expect(putStream.files.has(names[1])).toBe(true);
+    expect(putStream.files.has(names[2])).toBe(true);
+  });
 });
