@@ -61,7 +61,10 @@ jobs:
     # (gated by GitHub's first-time contributor approval setting).
     if: (!github.event.repository.private || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Whole-tree check-landing (e.g. lockfile or shared-config changes) was
+    # measured at ~45-60 min on loaded 16 GiB machines, and 4-core hosted
+    # runners are smaller, so allow 90 min headroom.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

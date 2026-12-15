@@ -86,7 +86,7 @@ describe("public GitHub-hosted CI workflow (pr-check-public.yml)", () => {
     expect(jobs.length).toBeGreaterThan(0);
     for (const [id, job] of jobs) {
       expect(job["runs-on"], id).toBe("ubuntu-24.04");
-      expect(job["timeout-minutes"], id).toBeGreaterThan(0);
+      expect(job["timeout-minutes"], id).toBeGreaterThanOrEqual(90);
     }
     expect(operativeText).not.toMatch(/self-hosted|runner-host/);
     expect(serializedWorkflow).not.toMatch(/self-hosted|runner-host/);
