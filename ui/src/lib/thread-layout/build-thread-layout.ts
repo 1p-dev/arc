@@ -18,7 +18,7 @@
  */
 import { classifyRow, hasNoticeAfter, hasNoticeBefore, turnNumbersOf, type RowClass } from "./classify-row";
 import { MODE_RULES } from "./mode-rules";
-import { isOperatorBubble, threadHasOtherParticipant } from "./names";
+import { isOperatorBubble, isOutsider } from "./names";
 import { layOutRuns, runStandOf } from "./team-runs";
 import { drawTurn, slotOf, type DraftPiece } from "./turn-block";
 import { footerOwners, footerReminders, type FooterPiece } from "./turn-footer-owners";
@@ -67,8 +67,8 @@ function continues(draft: Draft, row: LayoutRow, cls: RowClass): boolean {
 
 /**
  * Whether the operator's bubble continues the one just above it (`MODE_RULES.mergeSender`): both are the operator's own
- * words with a footer, and no notice is drawn between them. The name and the avatar stand on the first of a group, the
- * footer under the last.
+ * words with a footer, and no notice is drawn between them. The avatar stands on the first of a group, the footer under
+ * the last.
  */
 function continuesBubble(rows: readonly LayoutRow[], classes: readonly RowClass[], index: number): boolean {
   if (index === 0) return false;
@@ -101,15 +101,13 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   const rule = MODE_RULES[mode];
   const classes = rows.map((row) => classifyRow(row, ctx.ownAgentId));
   if (!rule.aggregate) {
-    return { mode, namesNeeded: true, blocks: rows.map((row, index) => showBlock(row, classes[index])), runs: [], plans: NO_PLANS };
+    return { mode, blocks: rows.map((row, index) => showBlock(row, classes[index])), runs: [], plans: NO_PLANS };
   }
 
   const foldTeam = rule.teamPieces === "fold";
   const blocks: ThreadBlock[] = [];
   const plans = new Map<string, RowPlan>();
-  // Names: counted over every row, so they do not come and go as the thread scrolls, and kept once they have shown.
-  const namesNeeded =
-    !rule.hideObviousNames || ctx.namesSticky === true || threadHasOtherParticipant(rows, classes, ctx.ownAgentId);
+  const hideOwnNames = rule.hideObviousNames;
   const merge = rule.mergeSender;
   const continued = rows.map((_, index) => merge && continuesBubble(rows, classes, index));
   const pieces = footerPieces(rows, classes, foldTeam);
@@ -120,7 +118,7 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   let opening: readonly number[] = [];
   const close = () => {
     if (!draft) return;
-    const done = drawTurn(draft.pieces, draft.authorKey ?? `agent:${ctx.ownAgentId ?? ""}`, ctx.ownAgentId, namesNeeded, owners, remindersByOwner);
+    const done = drawTurn(draft.pieces, draft.authorKey ?? `agent:${ctx.ownAgentId ?? ""}`, ctx.ownAgentId, hideOwnNames, owners, remindersByOwner);
     blocks.push(done.block);
     for (const [rowId, plan] of done.plans) plans.set(rowId, plan);
     draft = null;
@@ -138,7 +136,8 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
       close();
       if (cls.kind === "user") {
         const follows = continued[index];
-        const showName = namesNeeded && !follows;
+        // In compact and hide, the operator's name never shows; other participants keep theirs.
+        const showName = (!hideOwnNames || isOutsider(row)) && !follows;
         // The footer stands under the last bubble of a group only.
         const footerless = continued[index + 1] === true;
         blocks.push({ kind: "user", rowId: row.id, showName });
@@ -169,7 +168,7 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   close();
 
   if (rule.tally === "none") {
-    return { mode, namesNeeded, blocks, runs: [], plans };
+    return { mode, blocks, runs: [], plans };
   }
 
   // The messages between agents, by where they arrived, once every row's own plan is known.
@@ -177,7 +176,7 @@ export function buildThreadLayout(rows: readonly LayoutRow[], ctx: LayoutContext
   const laid = layOutRuns(rows, classes, stands, ctx.ownAgentId, ctx.open);
   for (const [rowId, plan] of laid.cards) plans.set(rowId, plan);
   for (const [rowId, chip] of laid.chips) plans.set(rowId, { ...(plans.get(rowId) ?? SHOW_PLAN), chip });
-  return { mode, namesNeeded, blocks, runs: laid.runs, plans };
+  return { mode, blocks, runs: laid.runs, plans };
 }
 
 export function planOf(layout: ThreadLayout, rowId: string): RowPlan {
