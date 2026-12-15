@@ -100,10 +100,10 @@ export type OperatorChatBridge = {
       /**
        * The turn's explicit origin (`sessions/message-origin.ts`): `"operator"`
        * when answered or dismissed directly over the operator's own connection
-       * for the asking chat itself, or an explicit outside origin (such as
-       * `"api"`) for cross-session `replyTo` turns, CLI dismissals, and
-       * agent-initiated `closed`/`withdrawn` notices so they never inherit the
-       * target chat's last turn.
+       * for the asking chat itself, or an explicit outside origin (`"api"`,
+       * `"contact"`, etc.) for non-operator answers, cross-session `replyTo`
+       * turns, CLI dismissals, and agent-initiated `closed`/`withdrawn` notices
+       * so they never inherit the target chat's last turn.
        */
       origin?: MessageOrigin;
     };
@@ -440,6 +440,20 @@ export function noteOperatorRequestSent(params: {
  * in the chat would be (T-7c41d2e9a8b3). Joining a running turn, it never widens that run's origin. Any other answer
  * carries none and continues the chat's last turn, as before.
  */
+function nonOperatorAnswerOrigin(via: string | undefined): MessageOrigin {
+  const normalized = via?.trim().toLowerCase();
+  if (
+    !normalized ||
+    normalized === "mcp" ||
+    normalized === "in-app" ||
+    normalized === "arc-app" ||
+    normalized === "chat"
+  ) {
+    return "api";
+  }
+  return "contact";
+}
+
 export async function returnOperatorAnswerToChat(
   source: OperatorRequestSource,
   request: OperatorRequest,
@@ -464,17 +478,18 @@ export async function returnOperatorAnswerToChat(
     "Carry on with the work that was waiting for this answer, then tell the operator the outcome. This answer settles request " +
       `${request.id}; do not ask it again.`,
   ].join("\n");
-  const delivered = await guarded(bridge, `answer delivery for ${request.id}`, () => {
-    const sameAsAsker = sameChat(chat, operatorRequestSourceChat(source));
-    // Never stamp `"operator"` onto a different session than the one that asked;
-    // cross-session `replyTo` deliveries carry an explicit outside origin (`"api"`)
-    // so they never elevate or inherit the target chat's last turn.
-    const origin: MessageOrigin | undefined = sameAsAsker
-      ? meta?.answeredAsOperator === true
-        ? "operator"
-        : undefined
-      : "api";
-    return bridge.deliverTurn({
+  const sameAsAsker = sameChat(chat, operatorRequestSourceChat(source));
+  // Never stamp `"operator"` onto a different session than the one that asked;
+  // non-operator answers and cross-session `replyTo` deliveries always carry an
+  // explicit outside origin so they never elevate or inherit the target chat's last turn.
+  const answerOrigin: MessageOrigin =
+    sameAsAsker && meta?.answeredAsOperator === true
+      ? "operator"
+      : meta?.answerOrigin && meta.answerOrigin !== "operator"
+        ? meta.answerOrigin
+        : nonOperatorAnswerOrigin(request.answeredVia);
+  const delivered = await guarded(bridge, `answer delivery for ${request.id}`, () =>
+    bridge.deliverTurn({
       sessionKey: chat,
       idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:answered:${chat}`,
       steerMode: "interrupt",
@@ -485,7 +500,7 @@ export async function returnOperatorAnswerToChat(
         severity: "info",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
-        ...(origin ? { origin } : {}),
+        origin: answerOrigin,
         data: entryData({
           event: "answered",
           request,
@@ -495,8 +510,8 @@ export async function returnOperatorAnswerToChat(
           uiMessage: `${who.ui} answered ${viaLabel(request.answeredVia, request.answeredFrom)}`,
         }),
       },
-    });
-  });
+    }),
+  );
   return delivered ? { handled: true } : { handled: false, error: "answer_delivery_failed" };
 }
 

@@ -176,7 +176,6 @@ export type KnownUsageProviderId =
   | "anthropic"
   | "cliproxy"
   | "github-copilot"
-  | "google-gemini-cli"
   | "kimi"
   | "minimax"
   | "moonshot"

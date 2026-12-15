@@ -19,7 +19,6 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     resumeQueue: vi.fn(),
     editingQueuedId: null,
     startEditingQueued: vi.fn(),
-    sendNowFromQueue: vi.fn(),
   }),
 }));
 vi.mock("@/contexts/ChatModelContext", () => ({

@@ -10,17 +10,14 @@
 /** A picture of the set, and the img the card draws it in (`thumb`): the viewer never shows it smaller than that (DECISIONS 80). */
 export type LightboxPicture = { src: string; alt: string; caption?: string; thumb?: Element };
 
-/** The room the picture is fitted into: the screen less the bar above and the caption line below. */
-const MARGIN = { top: 64, bottom: 72, side: 16 };
-
 /**
- * The picture's rect fitted into the viewport at its own aspect ratio, in whole pixels: its own size, or the size the
- * card drew the whole picture at (`shown`) when that is larger, so a small picture drawn large never opens smaller
- * than it was shown (DECISIONS 80); never larger than the room.
+ * The picture's rect fitted into the full viewport at its own aspect ratio, in whole pixels: its own size, or the
+ * size the card drew the whole picture at (`shown`) when that is larger, so a small picture drawn large never opens
+ * smaller than it was shown (DECISIONS 80); capped by the full viewport with no inner margins (controls float over).
  */
 export function fitRect(natural: Size, viewport: Size, shown?: Size | null) {
-  const roomW = Math.max(1, viewport.width - 2 * MARGIN.side);
-  const roomH = Math.max(1, viewport.height - MARGIN.top - MARGIN.bottom);
+  const roomW = Math.max(1, viewport.width);
+  const roomH = Math.max(1, viewport.height);
   const known = natural.width > 0 && natural.height > 0;
   const ratio = known ? natural.width / natural.height : 16 / 9;
   // As the card scaled it; the larger scale where the card stretched it (`fill`).
@@ -33,7 +30,35 @@ export function fitRect(natural: Size, viewport: Size, shown?: Size | null) {
   }
   width = Math.round(width);
   height = Math.round(height);
-  return { left: Math.round((viewport.width - width) / 2), top: Math.round(MARGIN.top + (roomH - height) / 2), width, height };
+  return { left: Math.round((viewport.width - width) / 2), top: Math.round((roomH - height) / 2), width, height };
+}
+
+/**
+ * The picture's rect fitted edge-to-edge to the viewport's width at its own aspect ratio, in whole pixels: its own
+ * width (or the width the card drew the whole picture at, DECISIONS 80), capped by the full viewport width, with its
+ * height unconstrained so a very tall picture fills the full screen width and scrolls vertically.
+ */
+export function fitWidthRect(natural: Size, viewport: Size, shown?: Size | null): Rect {
+  const roomW = Math.max(1, viewport.width);
+  const known = natural.width > 0 && natural.height > 0;
+  const ratio = known ? natural.width / natural.height : 16 / 9;
+  const k = known && shown ? Math.max(1, shown.width / natural.width, shown.height / natural.height) : 1;
+  const width = Math.round(Math.min(roomW, natural.width > 0 ? natural.width * k : roomW));
+  const height = Math.round(width / ratio);
+  return { left: Math.round((viewport.width - width) / 2), top: 0, width, height };
+}
+
+/**
+ * Whether a picture should open filled edge-to-edge to the viewer's width and scrolling vertically: at least 1.8×
+ * taller than wide (excluding ordinary landscape, square, 3:4, 2:3 and 9:16 pictures) and overflowing the viewport
+ * height by more than 15% once filled to width (so small tall pictures or ones that already fit on a phone stay
+ * fit-to-screen).
+ */
+export function isTallPicture(natural: Size, viewport: Size, shown?: Size | null): boolean {
+  if (natural.width <= 0 || natural.height <= 0) return false;
+  if (natural.height / natural.width < 1.8) return false;
+  const roomH = Math.max(1, viewport.height);
+  return fitWidthRect(natural, viewport, shown).height > roomH * 1.15;
 }
 
 export type Rect = { left: number; top: number; width: number; height: number };
@@ -49,8 +74,8 @@ const NO_CORNERS: Corners = [
   { h: 0, v: 0 },
   { h: 0, v: 0 },
 ];
-/** The viewer's own corners on the fitted picture (`--uc-radius-sm`, the figure's border radius at rest). */
-const FITTED_RADIUS = 12;
+/** The viewer's own corners on the fitted picture: 0 so a fullscreen picture sits edge to edge without a card frame. */
+const FITTED_RADIUS = 0;
 
 /** One `object-position` value along an axis: a percentage of the room left over, or a length; anything else centres. */
 function offset(value: string | undefined, room: number): number {

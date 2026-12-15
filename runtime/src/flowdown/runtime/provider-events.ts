@@ -1,3 +1,11 @@
+import type { PlayerOneConfig } from "../../config/config.js";
+import {
+  checkChannelTriggerFireRate,
+  isBotChannelMessage,
+  isSelfEchoChannelMessage,
+  resolveChannelTriggerRateLimits,
+  subscriptionAllowsBotMessages,
+} from "../ingress/channel-trigger-guards.js";
 import { getAllFlowTriggerSubscriptions } from "../list.js";
 /**
  * Emitting a provider event: validate it against the manifest, sanitise the
@@ -37,6 +45,7 @@ export async function emitProviderEvent(params: {
   dedupeKey?: string | null;
   occurredAt?: string | null;
   agentId?: string;
+  cfg?: PlayerOneConfig;
 }) {
   await discoverFlowProviders();
   const provider = getFlowProvider(params.providerId);
@@ -82,6 +91,19 @@ export async function emitProviderEvent(params: {
     });
   }
 
+  const channelMsg =
+    params.type === "channel.message" && isPlainObject(payload) && isPlainObject(payload.message)
+      ? payload.message
+      : null;
+  if (channelMsg && isSelfEchoChannelMessage(channelMsg)) {
+    return updateFlowProviderEventDispatch({
+      eventId: event.id,
+      matchedFlowNames: [],
+      startedRunIds: [],
+      droppedReason: "self_echo",
+    });
+  }
+
   const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId: provider.workspaceId }))
     .filter((subscription) => subscription.state === "active")
     .filter((subscription) => subscriptionMatchesProviderEvent(subscription, provider, params.type, payload));
@@ -91,6 +113,32 @@ export async function emitProviderEvent(params: {
   let lastDropReason: string | null = subscriptions.length === 0 ? "no_matching_flow_trigger" : null;
 
   for (const subscription of subscriptions) {
+    if (channelMsg && isBotChannelMessage(channelMsg) && !subscriptionAllowsBotMessages(subscription.declaration)) {
+      lastDropReason = "bot_message";
+      continue;
+    }
+    if (channelMsg) {
+      const limits = resolveChannelTriggerRateLimits({
+        cfg: params.cfg,
+        declaration: subscription.declaration,
+      });
+      const rateCheck = checkChannelTriggerFireRate({
+        subscriptionId: subscription.id,
+        channel: typeof channelMsg.channel === "string" ? channelMsg.channel : "",
+        accountId: typeof channelMsg.accountId === "string" ? channelMsg.accountId : null,
+        conversationId:
+          typeof channelMsg.chatId === "string"
+            ? channelMsg.chatId
+            : typeof channelMsg.conversationId === "string"
+              ? channelMsg.conversationId
+              : null,
+        limits,
+      });
+      if (!rateCheck.allowed) {
+        lastDropReason = rateCheck.reason;
+        continue;
+      }
+    }
     matchedFlowNames.push(subscription.flowName);
     const flowPayload = providerPayloadForFlowInput(payload);
     const outcome = await fireCompiledTrigger(subscription, {

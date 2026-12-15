@@ -220,6 +220,33 @@ describe("sidebar.chats.list reads by index, not by scanning every chat", () => 
       },
       /^SEARCH assignment USING COVERING INDEX idx_chat_folder_assignments_folder/,
     ],
+    [
+      "All projects with includePinned",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        allProjects: true,
+        allProjectFolders: true,
+        includePinned: true,
+        includeFolderStats: true,
+        prefetchFolders: folderRefs,
+      },
+      /^SCAN chat USING INDEX idx_session_index_sort_recency/,
+    ],
+    [
+      "My chats: All projects, All agents, includePinned",
+      {
+        projectId: DEFAULT_PROJECT_ID,
+        folder: null,
+        allProjects: true,
+        allProjectFolders: true,
+        participatedByOperatorId: "op-1",
+        includePinned: true,
+        includeFolderStats: true,
+        prefetchFolders: folderRefs,
+      },
+      /^SEARCH participation USING COVERING INDEX idx_session_operator_last_recency \(operator_id=\?\)/,
+    ],
   ] as Array<[string, SidebarChatListOptions, RegExp]>)("%s", (_name, options, pageAccess) => {
     for (const analyze of [false, true]) {
       closePlayerOneDb();

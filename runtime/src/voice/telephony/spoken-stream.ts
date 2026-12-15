@@ -46,11 +46,14 @@ const SAY_CLOSE_SINGLE = "[/e:say]";
 const SAY_OPENS = [SAY_OPEN, SAY_OPEN_SINGLE] as const;
 const SAY_CLOSES = [SAY_CLOSE, SAY_CLOSE_SINGLE] as const;
 const HANGUP_TAG = "[hangup]";
+const PIN_TAG = "[pin]";
 const SPEED_TAG_RE = /^\[speed:\s*([0-9]+(?:\.[0-9]+)?)\s*\]/;
 
 export type SpokenStreamState = {
   /** The agent asked to hang up after this reply. */
   hangup: boolean;
+  /** The agent asked for the operator's phone PIN and armed the next turn for PIN verification. */
+  pin: boolean;
   /** The last speed the agent set, if any. */
   speed?: number;
   /** What the provider speaks, markers, tags and flush tokens out; the barge-in check compares the provider's copy against it. */
@@ -128,6 +131,7 @@ function isMarkerPrefix(text: string, markers: readonly string[]): boolean {
 export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): SpokenStreamFilter {
   const state: SpokenStreamState = {
     hangup: false,
+    pin: false,
     spokenText: "",
     spokenChars: 0,
     chatOnlyChars: 0,
@@ -173,6 +177,10 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
     if (text.startsWith(HANGUP_TAG)) {
       state.hangup = true;
       return HANGUP_TAG.length;
+    }
+    if (text.startsWith(PIN_TAG)) {
+      state.pin = true;
+      return PIN_TAG.length;
     }
     const speed = SPEED_TAG_RE.exec(text);
     if (speed) {
@@ -253,7 +261,7 @@ export function createSpokenStreamFilter(options: SpokenStreamOptions = {}): Spo
         cursor = open + marker.length;
         continue;
       }
-      if (!flush && isMarkerPrefix(candidate, [...markers, HANGUP_TAG])) {
+      if (!flush && isMarkerPrefix(candidate, [...markers, HANGUP_TAG, PIN_TAG])) {
         // Might be a marker or tag cut by the chunk boundary: hold it.
         return { wire, spoken, rest: candidate };
       }
@@ -303,4 +311,63 @@ export function filterSpokenText(
   const filter = createSpokenStreamFilter(options);
   const out = filter.push(text) + filter.finish();
   return { text: out, state: filter.state };
+}
+
+/**
+ * Strip `[pin]` control tags from an assistant reply before it is stored or
+ * shown in chat, while leaving `[pin]` inside inline backtick spans or fenced
+ * code blocks untouched (so documentation or code about the tag stays intact).
+ */
+export function stripTelephonyPinTag(text: string): string {
+  if (!text.includes(PIN_TAG)) {
+    return text;
+  }
+  let out = "";
+  let i = 0;
+  let codeRun = "";
+  while (i < text.length) {
+    if (codeRun) {
+      const char = codeRun[0];
+      const inline = char === "`" && codeRun.length < 3;
+      if (text[i] === "\n" && inline) {
+        out += "\n";
+        codeRun = "";
+        i += 1;
+        continue;
+      }
+      if (text[i] === char) {
+        const end = runEnd(text, i);
+        out += text.slice(i, end);
+        if (end - i === codeRun.length) {
+          codeRun = "";
+        }
+        i = end;
+        continue;
+      }
+      out += text[i];
+      i += 1;
+      continue;
+    }
+    if (text[i] === "`" || text[i] === "~") {
+      const end = runEnd(text, i);
+      const run = text.slice(i, end);
+      if (text[i] === "`" || end - i >= 3) {
+        codeRun = run;
+      }
+      out += run;
+      i = end;
+      continue;
+    }
+    if (text.startsWith(PIN_TAG, i)) {
+      // Collapse a single leading space right before `[pin]` when it sits at the end of a sentence/block.
+      if (out.endsWith(" ") && (i + PIN_TAG.length === text.length || /^[\s\n\r\]]/.test(text[i + PIN_TAG.length]))) {
+        out = out.slice(0, -1);
+      }
+      i += PIN_TAG.length;
+      continue;
+    }
+    out += text[i];
+    i += 1;
+  }
+  return out;
 }

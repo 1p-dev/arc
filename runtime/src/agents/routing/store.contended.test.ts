@@ -1,12 +1,12 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { performance } from "node:perf_hooks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import {
   holdWriteLockFromAnotherProcess,
   reportMeasurement,
-  startLoopHoldProbe,
   type WriteLockHolder,
 } from "../../player-one-db/contended-write.test-helpers.js";
 import {
@@ -37,14 +37,88 @@ import {
  * lock while the thread sat inside the wait.
  */
 
-const HOLD_MS = 1_500;
+// Longer than `MAX_SLICE_ELU_BACKSTOP_MS` so a synchronous SQLite `busy_timeout`
+// sleep across the full lock still trips the ELU backstop, while staying well
+// below `ROUTING_DB_BUSY_TIMEOUT_MS` (5 000 ms) so neither CONTROL nor
+// cooperative waits time out under shared box load.
+const HOLD_MS = 2_500;
+const PROBE_INTERVAL_MS = 25;
+
+// Per-slice thread-CPU ceiling: each cooperative retry attempt takes < 1 ms of
+// thread CPU, whereas a synchronous CPU spin burns >= 200 ms in one slice.
+// `process.threadCpuUsage()` ignores OS preemption under shared runner-host load.
+const MAX_SLICE_CPU_MS = 200;
+
+// Generous active event-loop utilization backstop (matching #1356 and #1384):
+// catches sleeping synchronous holds (SQLite `busy_timeout`, `Atomics.wait`)
+// that thread CPU does not count, while leaving wide headroom for CFS
+// throttling mid-callback on loaded build boxes (replacing the 400 ms limit
+// that flaked at 678 ms under box load).
+const MAX_SLICE_ELU_BACKSTOP_MS = 2_000;
+
+// Minimum independent 25 ms timer ticks observed while a contended async write
+// waits out `HOLD_MS`: a cooperative wait yields repeatedly and runs dozens of
+// ticks, while a synchronous lock hold before yielding gets 0 ticks.
+const MIN_COOPERATIVE_TICKS = 3;
+
+type LoopCooperationMeasurement<T> = {
+  result: T;
+  spentMs: number;
+  maxSliceCpuMs: number;
+  maxSliceEluMs: number;
+  ticks: number;
+};
 
 /**
- * The longest the loop may be held while a write waits. Well under `HOLD_MS`,
- * so a wait inside the C call cannot pass, and far over the few milliseconds a
- * cooperative wait holds it for.
+ * Measures event-loop cooperation during a routing-store operation without a
+ * tight wall-clock / ELU ceiling that flakes under shared runner-host load:
+ * - `maxSliceCpuMs`: worst thread CPU (user + system) burned between 25 ms
+ *   ticks (or over the whole call if none ran); immune to OS descheduling.
+ * - `maxSliceEluMs`: worst active `performance.eventLoopUtilization()` delta
+ *   between samples; catches sleeping waits (SQLite `busy_timeout`,
+ *   `Atomics.wait`) that thread CPU misses.
+ * - `ticks`: independent 25 ms interval callbacks that ran while `work` was
+ *   in flight; cleared immediately on resolution so post-call sleeps are never
+ *   counted as cooperation.
  */
-const BLOCK_CEILING_MS = 400;
+async function measureLoopCooperation<T>(work: () => T | Promise<T>): Promise<LoopCooperationMeasurement<T>> {
+  let lastCpu = process.threadCpuUsage();
+  let lastElu = performance.eventLoopUtilization();
+  let maxSliceCpuMs = 0;
+  let maxSliceEluMs = 0;
+  let ticks = 0;
+
+  const sample = () => {
+    const cpu = process.threadCpuUsage();
+    const cpuMs = (cpu.user - lastCpu.user + (cpu.system - lastCpu.system)) / 1_000;
+    lastCpu = cpu;
+    if (cpuMs > maxSliceCpuMs) {
+      maxSliceCpuMs = cpuMs;
+    }
+
+    const elu = performance.eventLoopUtilization();
+    const eluMs = performance.eventLoopUtilization(elu, lastElu).active;
+    lastElu = elu;
+    if (eluMs > maxSliceEluMs) {
+      maxSliceEluMs = eluMs;
+    }
+  };
+
+  const interval = setInterval(() => {
+    sample();
+    ticks += 1;
+  }, PROBE_INTERVAL_MS);
+
+  const started = Date.now();
+  try {
+    const result = await work();
+    const spentMs = Date.now() - started;
+    sample();
+    return { result, spentMs, maxSliceCpuMs, maxSliceEluMs, ticks };
+  } finally {
+    clearInterval(interval);
+  }
+}
 
 describe("routing.db writes under cross-process contention", () => {
   let root: string;
@@ -83,73 +157,90 @@ describe("routing.db writes under cross-process contention", () => {
     // into one asynchronous export and the RED arm became the statement
     // itself.
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopHoldProbe();
-    const started = Date.now();
     let threw: unknown;
-    try {
-      // A second connection to the same file, opened exactly as `open()`
-      // opens the store's: WAL, and the same busy timeout. The store exports
-      // no database handle, and it should not grow one just to be measured.
-      const sqlite = requireNodeSqlite();
-      const control = new sqlite.DatabaseSync(dbFile);
+    const measured = await measureLoopCooperation(() => {
       try {
-        control.exec(`PRAGMA busy_timeout = ${ROUTING_DB_BUSY_TIMEOUT_MS};`);
-        control.exec("PRAGMA journal_mode = WAL;");
-        control
-          .prepare(
-            `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
-             ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
-          )
-          .run("agent:main:control", JSON.stringify({ list: "fast" }), Date.now());
-      } finally {
-        control.close();
+        // A second connection to the same file, opened exactly as `open()`
+        // opens the store's: WAL, and the same busy timeout. The store exports
+        // no database handle, and it should not grow one just to be measured.
+        const sqlite = requireNodeSqlite();
+        const control = new sqlite.DatabaseSync(dbFile);
+        try {
+          control.exec(`PRAGMA busy_timeout = ${ROUTING_DB_BUSY_TIMEOUT_MS};`);
+          control.exec("PRAGMA journal_mode = WAL;");
+          control
+            .prepare(
+              `INSERT INTO routing_sessions (session_key, use_json, updated_at) VALUES (?, ?, ?)
+               ON CONFLICT(session_key) DO UPDATE SET use_json = excluded.use_json, updated_at = excluded.updated_at`,
+            )
+            .run("agent:main:control", JSON.stringify({ list: "fast" }), Date.now());
+        } finally {
+          control.close();
+        }
+      } catch (error) {
+        threw = error;
       }
-    } catch (error) {
-      threw = error;
-    }
-    const spent = Date.now() - started;
-    await probe.settle();
+    });
 
     reportMeasurement("the raw route upsert on the pragma CONTROL", {
-      spent,
-      held: probe.worstHoldMs(),
-      lag: probe.worstLagMs(),
+      spent: measured.spentMs,
+      cpu: Math.round(measured.maxSliceCpuMs),
+      elu: Math.round(measured.maxSliceEluMs),
+      ticks: measured.ticks,
       threw: threw ? "yes" : "no",
     });
 
-    expect(spent).toBeGreaterThan(HOLD_MS / 2);
-    // SQLite sleeps through the wait rather than spinning, and the probe still
-    // counts it as held: the instrument sees the defect this file is for.
-    expect(probe.worstHoldMs()).toBeGreaterThan(HOLD_MS / 2);
+    expect(measured.spentMs).toBeGreaterThan(HOLD_MS / 2);
+    // SQLite sleeps through the wait rather than spinning, so thread CPU stays
+    // low, while the ELU backstop and zero ticks still see the held loop.
+    expect(measured.maxSliceEluMs, `maxSliceEluMs=${measured.maxSliceEluMs.toFixed(1)}ms`).toBeGreaterThan(HOLD_MS / 2);
+    expect(measured.ticks).toBe(0);
   });
 
   it("setSessionRoute waits it out without stopping the loop", { timeout: 60_000 }, async () => {
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopHoldProbe();
-    const started = Date.now();
-    await setSessionRoute("agent:main:contended", { list: "fast" });
-    const spent = Date.now() - started;
-    await probe.settle();
+    const measured = await measureLoopCooperation(() => setSessionRoute("agent:main:contended", { list: "fast" }));
 
-    reportMeasurement("setSessionRoute", { spent, held: probe.worstHoldMs(), lag: probe.worstLagMs() });
+    reportMeasurement("setSessionRoute", {
+      spent: measured.spentMs,
+      cpu: Math.round(measured.maxSliceCpuMs),
+      elu: Math.round(measured.maxSliceEluMs),
+      ticks: measured.ticks,
+    });
 
     // The route still lands: the tolerance for contention is unchanged.
     expect(getSessionRoute("agent:main:contended")).toBeTruthy();
-    expect(spent).toBeGreaterThan(HOLD_MS / 2);
-    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
+    expect(measured.spentMs).toBeGreaterThan(HOLD_MS / 2);
+    expect(measured.ticks, `ticks=${measured.ticks}`).toBeGreaterThanOrEqual(MIN_COOPERATIVE_TICKS);
+    expect(measured.maxSliceCpuMs, `maxSliceCpuMs=${measured.maxSliceCpuMs.toFixed(1)}ms`).toBeLessThan(
+      MAX_SLICE_CPU_MS,
+    );
+    expect(measured.maxSliceEluMs, `maxSliceEluMs=${measured.maxSliceEluMs.toFixed(1)}ms`).toBeLessThan(
+      MAX_SLICE_ELU_BACKSTOP_MS,
+    );
   });
 
   it("deleteSessionRoutingRows waits it out without stopping the loop", { timeout: 60_000 }, async () => {
     await setSessionRoute("agent:main:doomed", { list: "fast" });
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopHoldProbe();
-    await deleteSessionRoutingRows("agent:main:doomed");
-    await probe.settle();
+    const measured = await measureLoopCooperation(() => deleteSessionRoutingRows("agent:main:doomed"));
 
-    reportMeasurement("deleteSessionRoutingRows", { held: probe.worstHoldMs(), lag: probe.worstLagMs() });
+    reportMeasurement("deleteSessionRoutingRows", {
+      spent: measured.spentMs,
+      cpu: Math.round(measured.maxSliceCpuMs),
+      elu: Math.round(measured.maxSliceEluMs),
+      ticks: measured.ticks,
+    });
 
     expect(getSessionRoute("agent:main:doomed")).toBeUndefined();
-    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
+    expect(measured.spentMs).toBeGreaterThan(HOLD_MS / 2);
+    expect(measured.ticks, `ticks=${measured.ticks}`).toBeGreaterThanOrEqual(MIN_COOPERATIVE_TICKS);
+    expect(measured.maxSliceCpuMs, `maxSliceCpuMs=${measured.maxSliceCpuMs.toFixed(1)}ms`).toBeLessThan(
+      MAX_SLICE_CPU_MS,
+    );
+    expect(measured.maxSliceEluMs, `maxSliceEluMs=${measured.maxSliceEluMs.toFixed(1)}ms`).toBeLessThan(
+      MAX_SLICE_ELU_BACKSTOP_MS,
+    );
   });
 
   it("CONTROL: the maintenance pass on the pragma stops the loop on its checkpoint", { timeout: 60_000 }, async () => {
@@ -158,36 +249,44 @@ describe("routing.db writes under cross-process contention", () => {
     // blocker in this store: a timer callback nothing is waiting for, able to
     // stop the runtime for the whole of the pragma's tolerance.
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopHoldProbe();
-    const started = Date.now();
-    maintainRoutingStore();
-    const spent = Date.now() - started;
-    await probe.settle();
+    const measured = await measureLoopCooperation(() => maintainRoutingStore());
 
     reportMeasurement("maintainRoutingStore CONTROL", {
-      spent,
-      held: probe.worstHoldMs(),
-      lag: probe.worstLagMs(),
+      spent: measured.spentMs,
+      cpu: Math.round(measured.maxSliceCpuMs),
+      elu: Math.round(measured.maxSliceEluMs),
+      ticks: measured.ticks,
     });
 
-    expect(probe.worstHoldMs()).toBeGreaterThan(HOLD_MS / 2);
+    expect(measured.maxSliceEluMs, `maxSliceEluMs=${measured.maxSliceEluMs.toFixed(1)}ms`).toBeGreaterThan(HOLD_MS / 2);
+    expect(measured.ticks).toBe(0);
   });
 
   it("maintainRoutingStoreAsync keeps the loop alive through the same pass", { timeout: 60_000 }, async () => {
     holder = await holdWriteLockFromAnotherProcess(dbFile, HOLD_MS);
-    const probe = startLoopHoldProbe();
-    const result = await maintainRoutingStoreAsync();
-    await probe.settle();
+    const measured = await measureLoopCooperation(() => maintainRoutingStoreAsync());
 
-    reportMeasurement("maintainRoutingStoreAsync", { held: probe.worstHoldMs(), lag: probe.worstLagMs() });
+    reportMeasurement("maintainRoutingStoreAsync", {
+      spent: measured.spentMs,
+      cpu: Math.round(measured.maxSliceCpuMs),
+      elu: Math.round(measured.maxSliceEluMs),
+      ticks: measured.ticks,
+    });
 
     // The pass still reports its counts: the shape of the answer is unchanged.
-    expect(result).toEqual({
+    expect(measured.result).toEqual({
       expiredActivations: expect.any(Number),
       sweptSessionRows: expect.any(Number),
       agedUnavailable: expect.any(Number),
     });
-    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
+    expect(measured.spentMs).toBeGreaterThan(HOLD_MS / 2);
+    expect(measured.ticks, `ticks=${measured.ticks}`).toBeGreaterThanOrEqual(MIN_COOPERATIVE_TICKS);
+    expect(measured.maxSliceCpuMs, `maxSliceCpuMs=${measured.maxSliceCpuMs.toFixed(1)}ms`).toBeLessThan(
+      MAX_SLICE_CPU_MS,
+    );
+    expect(measured.maxSliceEluMs, `maxSliceEluMs=${measured.maxSliceEluMs.toFixed(1)}ms`).toBeLessThan(
+      MAX_SLICE_ELU_BACKSTOP_MS,
+    );
   });
 
   it("an unavailable store still refuses rather than reporting success", { timeout: 30_000 }, async () => {
@@ -207,11 +306,16 @@ describe("routing.db writes under cross-process contention", () => {
   });
 
   it("uncontended writes are unchanged", { timeout: 30_000 }, async () => {
-    const probe = startLoopHoldProbe();
-    await setSessionRoute("agent:main:quiet", { list: "fast" });
-    await maintainRoutingStoreAsync();
-    await probe.settle();
+    const measured = await measureLoopCooperation(async () => {
+      await setSessionRoute("agent:main:quiet", { list: "fast" });
+      await maintainRoutingStoreAsync();
+    });
     expect(getSessionRoute("agent:main:quiet")).toBeTruthy();
-    expect(probe.worstHoldMs()).toBeLessThan(BLOCK_CEILING_MS);
+    expect(measured.maxSliceCpuMs, `maxSliceCpuMs=${measured.maxSliceCpuMs.toFixed(1)}ms`).toBeLessThan(
+      MAX_SLICE_CPU_MS,
+    );
+    expect(measured.maxSliceEluMs, `maxSliceEluMs=${measured.maxSliceEluMs.toFixed(1)}ms`).toBeLessThan(
+      MAX_SLICE_ELU_BACKSTOP_MS,
+    );
   });
 });

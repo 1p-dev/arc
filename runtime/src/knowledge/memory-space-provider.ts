@@ -117,7 +117,7 @@ function projectAssociations(row: MemorySystemRow): Array<{ id: string; name: st
 function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["legacySleep"]> {
   let settings;
   try {
-    settings = readSettingsForSleep(row.system_root);
+    settings = readSettingsForSleep(row.system_root, row.workspace_path);
   } catch (error) {
     return {
       enabled: false,
@@ -182,9 +182,10 @@ function permanentTargetFaultDetails(
       remediation: "Restore or re-register the Memory Space root, then re-enable Sleep.",
     };
   }
-  // Its readers refuse a root that is itself a link, each under its own code
-  // (`memory-space-safe-open.ts`); say what is wrong once, whichever ran first.
-  if (memorySystemRootIsLink(row.system_root)) {
+  // Its readers refuse a root that is itself a link (or has a linked ancestor
+  // under its workspace), each under its own code (`memory-space-safe-open.ts`);
+  // say what is wrong once, whichever ran first.
+  if (memorySystemRootIsLink(row.system_root, row.workspace_path)) {
     return {
       category: "target_access",
       code: "memory_space_root_link",
@@ -379,7 +380,7 @@ function indexedRoot(row: MemorySystemRow): string {
 }
 
 async function snapshot(row: MemorySystemRow, options: MemorySpacePendingOptions = {}): Promise<MemorySpaceSnapshot> {
-  const settings = readSettingsForSleep(row.system_root);
+  const settings = readSettingsForSleep(row.system_root, row.workspace_path);
   const nestedRoots = resolveNestedMemorySystemRoots(row);
   const pending = pendingInputs(
     row,
@@ -412,11 +413,11 @@ async function snapshot(row: MemorySystemRow, options: MemorySpacePendingOptions
     identity: {
       id: row.memory_id,
       bindingVersion: row.binding_version,
-      rootFingerprint: memorySpaceRootFingerprint(row.system_root),
+      rootFingerprint: memorySpaceRootFingerprint(row.system_root, row.workspace_path),
     },
     workspace: {
       ...address,
-      canonicalRoot: canonicalMemorySpaceRoot(row.system_root),
+      canonicalRoot: canonicalMemorySpaceRoot(row.system_root, row.workspace_path),
     },
     layout: row.is_legacy_engram ? "legacy" : "two-zone",
     indexedRoot: indexedRootPath,
@@ -428,12 +429,12 @@ async function snapshot(row: MemorySystemRow, options: MemorySpacePendingOptions
       mount: zone.mount ?? null,
     })),
     contracts: {
-      readme: readMemorySystemSleepContract(row.system_root, "README.md"),
-      summary: readOptionalMemorySystemSleepSummary(row.system_root),
-      recall: readOptionalMemorySystemSleepRecall(row.system_root),
-      read: readMemorySystemSleepContract(row.system_root, "READ.md"),
-      write: readMemorySystemSleepContract(row.system_root, "WRITE.md"),
-      notes: readOptionalMemorySystemSleepNotes(row.system_root),
+      readme: readMemorySystemSleepContract(row.system_root, "README.md", row.workspace_path),
+      summary: readOptionalMemorySystemSleepSummary(row.system_root, row.workspace_path),
+      recall: readOptionalMemorySystemSleepRecall(row.system_root, row.workspace_path),
+      read: readMemorySystemSleepContract(row.system_root, "READ.md", row.workspace_path),
+      write: readMemorySystemSleepContract(row.system_root, "WRITE.md", row.workspace_path),
+      notes: readOptionalMemorySystemSleepNotes(row.system_root, row.workspace_path),
       // Retained on the SDK shape for deployment compatibility. Legacy
       // memory_write_skill settings are inert and are never injected.
       writeSkill: null,

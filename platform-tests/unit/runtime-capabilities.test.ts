@@ -102,8 +102,9 @@ describe("runtime capabilities", () => {
       const caps = getRuntimeCapabilities();
       expect(caps.webhooks.available).toBe(false);
       expect(caps.webhooks.reason).toMatch(/PLAYER_ONE_PUBLIC_URL/);
-      // Remediation doc moved from OPERATIONS.md into the dev-skills tree.
-      expect(caps.webhooks.reason).toMatch(/dev-skills\/operations\/SKILL\.md/);
+      // The remediation names the setting itself; it points at no internal doc.
+      expect(caps.webhooks.reason).toMatch(/externally-reachable base URL/);
+      expect(caps.webhooks.reason).not.toMatch(/dev-skills\//);
     });
 
     it("reports webhooks available with no reason when env set", () => {

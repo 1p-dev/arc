@@ -119,4 +119,46 @@ describe("Feishu dynamic-agent config transaction", () => {
       );
     });
   });
+
+  it("settles the newly registered agent record, clearing stale predecessor tool overrides", async () => {
+    await withTempDynamicConfig(async (root) => {
+      const agentId = "feishu-ou_reused";
+      const pluginStatePath = path.join(root, "plugin-state.json");
+      await fs.writeFile(
+        pluginStatePath,
+        JSON.stringify({
+          toolConfig: {
+            [agentId]: { group: "worker", deny: ["exec"], alsoAllow: [] },
+            other: { group: "worker", deny: [], alsoAllow: [] },
+          },
+        }),
+        "utf8",
+      );
+
+      const sourceConfig = loadConfig();
+      const result = await maybeCreateDynamicAgent({
+        cfg: sourceConfig,
+        runtime: {
+          config: {
+            writeConfigFile: async (config: Parameters<typeof writeConfigFile>[0], options: object) => {
+              await writeConfigFile(config, options);
+            },
+          },
+        } as never,
+        senderOpenId: "ou_reused",
+        dynamicCfg: {
+          workspaceTemplate: path.join(root, "workspaces", "{agentId}"),
+          agentDirTemplate: path.join(root, "agent-dirs", "{agentId}"),
+        },
+        log: () => {},
+      });
+
+      expect(result).toMatchObject({ created: true, agentId });
+      const settledState = JSON.parse(await fs.readFile(pluginStatePath, "utf8")) as {
+        toolConfig?: Record<string, unknown>;
+      };
+      expect(settledState.toolConfig?.[agentId]).toBeUndefined();
+      expect(settledState.toolConfig?.other).toBeDefined();
+    });
+  });
 });

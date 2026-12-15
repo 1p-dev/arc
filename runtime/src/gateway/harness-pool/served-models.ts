@@ -33,6 +33,7 @@ import { surfaceForModel } from "../protocol-proxy-endpoints.js";
 import {
   type HarnessPoolScope,
   readEffectiveHarnessListedAccounts,
+  resolveEffectiveHarnessPool,
   resolveHarnessScopeForSession,
 } from "./effective-pool.js";
 import { pluginFamilyReader } from "./list-store.js";
@@ -307,6 +308,19 @@ export async function readHarnessEndpointModels(params: {
     candidates.pinned || !reachable.includes(main)
       ? []
       : reachable.map((candidate) => `${candidate.provider}/${candidate.id}`);
+  const effectivePoolId = (() => {
+    try {
+      const resolved = resolveEffectiveHarnessPool({
+        harness: params.harness,
+        ...(poolScope ? { scope: poolScope } : {}),
+        ...(params.store ? { store: params.store } : {}),
+        ...(params.cfg ? { cfg: params.cfg } : {}),
+      });
+      return !resolved.unreadable && resolved.source !== "legacy" ? resolved.poolId : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   const profilePins = (() => {
     const out: Record<string, string[]> = {};
     const storeForPins =
@@ -331,6 +345,7 @@ export async function readHarnessEndpointModels(params: {
         store: storeForPins,
         profileIds: relevant.map((candidate) => candidate.profileId!),
         provider,
+        ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
         includeSameConnectionSiblings: true,
       });
       if (allowed.length > 0) {

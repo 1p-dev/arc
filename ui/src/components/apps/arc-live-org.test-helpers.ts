@@ -106,14 +106,14 @@ export const readWith = (key: string, change: Record<string, unknown>) => ({
  * An arc whose names are all machine-made but the arc's own: a lead known by its division's id and role, a team chat
  * whose label carries a generated id, and agents whose ids are a path, a slash and nothing at all.
  */
-export const OPS = "arc-000000000000";
+export const OPS = "ops-abcdef012345";
 export const OPS_ROOT = "agent:main:launch";
 export const OPS_LEAD = "agent:ops:lead";
 export const OPS_TEAM = "agent:ops:team";
 export const DOTS = "agent:main:dots";
 export const SLASH = "agent:main:slash";
 export const WRITER = "agent:writer:draft";
-export const IDS = ["2b7e1a1a8558", "89d554ad", "agent:"];
+export const IDS = ["abcdef012345", "89d554ad", "agent:"];
 export const OPS_READ = {
   ...READ,
   entries: [],
@@ -195,17 +195,17 @@ export function fakeResizeObserver() {
  * The arc's map as `arc.records.list` answers it on mai (27 Nov 2026): Company's line names its one folder, Arc's names
  * none, and Ops serves every division.
  */
-export const COMPANY = "arc-000000000000";
+export const COMPANY = "org-abcdef012345";
 export const MAP_ANSWER = {
   ok: true,
   items: [],
   total: 2,
-  totals: { "example-org/private-repo": 0, "example-org/private-repo": 2 },
+  totals: { "example-org/arc-records": 0, "example-org/company-records": 2 },
   truncated: false,
-  divisions: { [COMPANY]: 2, "arc-000000000000": 88 },
+  divisions: { [COMPANY]: 2, "arc-ui-1a2b3c4d5e6f": 88 },
   repos: [
-    { name: "Arc", repo: "example-org/private-repo", divisions: null },
-    { name: "Company", repo: "example-org/private-repo", divisions: [COMPANY] },
+    { name: "Arc", repo: "example-org/arc-records", divisions: null },
+    { name: "Company", repo: "example-org/company-records", divisions: [COMPANY] },
   ],
   serves: [{ division: BRAND, serves: ["*"] }],
 };

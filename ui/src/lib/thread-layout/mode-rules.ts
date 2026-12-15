@@ -12,10 +12,10 @@ import type { TeamChatDisplayMode } from "@/lib/team-chat-display";
  *   (compact) or a marker (hide) in the flow instead (`quietTally`).
  * - `quietTally`: the chip, line or marker is muted: the count is there so an answer never comes from nowhere, and no
  *   more.
- * - `hideObviousNames`: no name over the operator's own words or the chat's own agent's replies while nobody else
- *   takes part in the thread (`names.ts`).
+ * - `hideObviousNames`: no name over the operator's own words or the chat's own agent's replies, whoever else takes
+ *   part (`names.ts`); only other participants' names show, on their own messages.
  * - `mergeSender`: the operator's own messages that follow each other, with nothing drawn between, read as one: the
- *   name and avatar on the first, the footer on the last, a tighter gap (`build-thread-layout.ts`). An agent's replies
+ *   avatar on the first, the footer on the last, a tighter gap (`build-thread-layout.ts`). An agent's replies
  *   keep a footer each (`aggregate`).
  */
 export type ModeRule = {
@@ -28,7 +28,7 @@ export type ModeRule = {
 };
 
 export const MODE_RULES: Record<TeamChatDisplayMode, ModeRule> = {
-  show: { aggregate: false, teamPieces: "card", tally: "none", quietTally: false, hideObviousNames: false, mergeSender: false },
+  show: { aggregate: true, teamPieces: "card", tally: "none", quietTally: false, hideObviousNames: false, mergeSender: false },
   compact: { aggregate: true, teamPieces: "fold", tally: "chip", quietTally: false, hideObviousNames: true, mergeSender: true },
   hide: { aggregate: true, teamPieces: "fold", tally: "chip", quietTally: true, hideObviousNames: true, mergeSender: true },
 };

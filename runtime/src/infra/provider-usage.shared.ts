@@ -8,7 +8,6 @@ export const usageProviders: UsageProviderId[] = [
   "anthropic",
   "cliproxy",
   "github-copilot",
-  "google-gemini-cli",
   "kimi",
   "minimax",
   "moonshot",

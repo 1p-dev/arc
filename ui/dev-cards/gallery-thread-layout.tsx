@@ -17,11 +17,11 @@
  * with a mouse (`gallery-thread-layout.scroll.mjs`).
  */
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ThreadMessageLike } from "@assistant-ui/react";
+import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
 import "../src/index.css";
 import Thread from "../src/components/assistant-ui/thread";
 import { TooltipProvider } from "../src/components/ui/tooltip";
@@ -36,9 +36,9 @@ import { TrashActionProvider } from "../src/contexts/TrashActionContext";
 import { ChatModelProvider } from "../src/contexts/ChatModelContext";
 import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import { SidebarCollapseProvider } from "../src/contexts/SidebarCollapseContext";
+import { AudioRecordingProvider } from "../src/contexts/AudioRecordingContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { createShellGateway } from "./gallery-shell-gateway";
-import { GalleryChat } from "./gallery-shell-thread";
 import type { GatewayClient } from "../src/gateway/client";
 
 const params = new URLSearchParams(window.location.search);
@@ -56,7 +56,17 @@ const baseRequest = base.request.bind(base);
   }
   if (method === "agents.list") {
     const agents = (res.payload.agents as unknown[]) ?? [];
-    return { ...res, payload: { ...res.payload, agents: [...agents, { id: "reviewer", name: "Reviewer", identity: { name: "Reviewer" } }] } };
+    return {
+      ...res,
+      payload: {
+        ...res.payload,
+        agents: [
+          ...agents,
+          { id: "reviewer", name: "Reviewer", identity: { name: "Reviewer" } },
+          { id: "lumi", name: "Lumi", identity: { name: "Lumi" } },
+        ],
+      },
+    };
   }
   return res;
 };
@@ -68,7 +78,7 @@ const ACCOUNTING = { version: 1 as const, epoch: 1, sinceCompaction: { input: 9_
 const t0 = Date.now() - 5 * 60_000;
 let seq = 0;
 /** The reply's usage: what one model call of it cost, so a turn's sum is the sum of its replies'. */
-const usage = (input: number, output: number, cacheRead: number) => ({ input, output, cacheRead, cacheWrite: 120, calls: 1, last: { input, cacheRead } });
+const usage = (input: number, output: number, cacheRead: number, calls = 1) => ({ input, output, cacheRead, cacheWrite: 120, calls, last: { input, cacheRead } });
 /**
  * The transcript's own coordinates. The runtime stamps a turn on the operator's row and on a message that comes in
  * (it wakes the agent, so the answer to a message the agent sent is a turn of its own), and on no reply.
@@ -84,6 +94,15 @@ const loadStep = (id: string) => [
   { type: "reasoning" as const, text: "Load the teammate tool first." },
   { type: "tool-call" as const, toolCallId: `${id}-tl`, toolName: "tools_load", args: { name: "teammate" }, argsText: "{}", result: "ok" },
 ];
+const stepTools = (id: string, count: number) =>
+  Array.from({ length: count }, (_, idx) => ({
+    type: "tool-call" as const,
+    toolCallId: `${id}-step-${idx + 1}`,
+    toolName: idx === 0 ? "journal" : "context_search",
+    args: idx === 0 ? { action: "read" } : { query: `check ${idx + 1}` },
+    argsText: "{}",
+    result: "ok",
+  }));
 const assistant = (i: number, id: string, content: ThreadMessageLike["content"], cost: ReturnType<typeof usage>, extra: Record<string, unknown> = {}): ThreadMessageLike => ({
   id, role: "assistant", content, createdAt: at(i), status: { type: "complete", reason: "stop" }, metadata: meta(id, undefined, { ...reply(cost), ...extra }),
 });
@@ -119,7 +138,7 @@ const said = (i: number, id: string, text: string, cost: ReturnType<typeof usage
       id: `${id}-notice`,
       content: [{ type: "text", text: notice }],
       createdAt: at(i + 0.5),
-      custom: { system: { type: "timer-callback", data: { uiMessage: notice } } },
+      custom: { system: { type: "timer-callback", data: { uiMessage: notice, setBy: "person" } } },
     }],
   } : {});
 /** A reply still being produced: its words so far, and a step still running. */
@@ -178,6 +197,155 @@ const GUIDED: ThreadMessageLike[] = [
   assistant(3, "a2", loadStep("a2"), usage(320, 30, 13_000)),
 ];
 
+/**
+ * Frank's 14 Dec 16:59 shot (T-1214): 8 consecutive silent turns spanning ~1h, carrying 21 team-chat messages across
+ * them, two agent-set "Coder check: repo search and seats" timer callbacks (one with explicit `setBy: "agent"`, one
+ * omitting `setBy` to verify the defensive default), and invisible runtime notices (`wait-ended`, `session-end`,
+ * `run-result`) between middle turns — followed by a person-set timer and a reply with words.
+ */
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+const silentTurn = (
+  minsAgo: number,
+  id: string,
+  steps: number,
+  cost: ReturnType<typeof usage>,
+  extra: Record<string, unknown> = {},
+): ThreadMessageLike => ({
+  id,
+  role: "assistant",
+  content: stepTools(id, steps),
+  createdAt: ago(minsAgo),
+  status: { type: "complete", reason: "stop" },
+  metadata: meta(id, undefined, { ...reply(cost), ...extra }),
+});
+const teamCardAt = (
+  minsAgo: number,
+  turnNo: number,
+  id: string,
+  text: string,
+  timelineAfter?: Array<{ id: string; content: ThreadMessageLike["content"]; createdAt: Date; custom: Record<string, unknown> }>,
+): ThreadMessageLike => ({
+  id,
+  role: "user",
+  content: [{ type: "text", text }],
+  createdAt: ago(minsAgo),
+  metadata: meta(id, turnNo, { teamChat: record(false), ...(timelineAfter ? { timelineAfter } : {}) }),
+});
+const timerEntry = (id: string, minsAgo: number, uiMessage: string, setBy?: "person" | "agent") => ({
+  id,
+  content: [{ type: "text" as const, text: `Internal callback instructions: ${uiMessage}` }],
+  createdAt: ago(minsAgo),
+  custom: { system: { type: "timer-callback", severity: "info", data: { uiMessage, ...(setBy ? { setBy } : {}) } } },
+});
+const hiddenEntry = (id: string, minsAgo: number, type: string) => ({
+  id,
+  content: [{ type: "text" as const, text: `Internal ${type} notice` }],
+  createdAt: ago(minsAgo),
+  custom: { system: { type, severity: "info", data: {} } },
+});
+const teamRun = (
+  minsAgo: number,
+  startTurnNo: number,
+  prefix: string,
+  count: number,
+  lastTimelineAfter?: Array<{ id: string; content: ThreadMessageLike["content"]; createdAt: Date; custom: Record<string, unknown> }>,
+): ThreadMessageLike[] =>
+  Array.from({ length: count }, (_, idx) =>
+    teamCardAt(
+      minsAgo,
+      startTurnNo + idx,
+      `${prefix}-${idx + 1}`,
+      `Worker update ${prefix}-${idx + 1}: repo search and build queue check.`,
+      idx === count - 1 ? lastTimelineAfter : undefined,
+    ),
+  );
+
+const SILENT_STACK: ThreadMessageLike[] = [
+  {
+    id: "ss-u1",
+    role: "user",
+    content: [{ type: "text", text: "Keep checking the repo search and build seats, tell me when it's ready." }],
+    createdAt: ago(110),
+    metadata: meta("ss-u1", 1),
+  },
+  silentTurn(105, "ss-s1", 12, usage(9_500, 4_400, 940_000, 6)),
+  ...teamRun(104, 2, "ss-c1", 5, [timerEntry("ss-timer-1", 90, "Coder check: repo search and seats", "agent")]),
+  silentTurn(87, "ss-s2", 8, usage(3_900, 1_900, 390_000, 4)),
+  ...teamRun(86, 7, "ss-c2", 1, [hiddenEntry("ss-wait-1", 84, "wait-ended")]),
+  silentTurn(82, "ss-s3", 2, usage(493, 461, 49_000, 1)),
+  ...teamRun(82, 8, "ss-c3", 2, [hiddenEntry("ss-end-1", 82, "session-end")]),
+  silentTurn(82, "ss-s4", 4, usage(1_300, 1_300, 130_000, 2)),
+  ...teamRun(80, 10, "ss-c4", 7, [hiddenEntry("ss-run-1", 60, "run-result")]),
+  silentTurn(57, "ss-s5", 11, usage(3_900, 3_200, 390_000, 5)),
+  ...teamRun(57, 17, "ss-c5", 4, [hiddenEntry("ss-wait-2", 56, "wait-ended")]),
+  silentTurn(56, "ss-s6", 7, usage(4_200, 2_900, 420_000, 4), {
+    timelineAfter: [timerEntry("ss-timer-2", 52, "Coder check: repo search and seats")],
+  }),
+  silentTurn(51, "ss-s7", 4, usage(2_300, 682, 230_000, 2), {
+    timelineAfter: [hiddenEntry("ss-end-2", 50, "session-end")],
+  }),
+  silentTurn(49, "ss-s8", 1, usage(286, 233, 28_600, 1)),
+  ...teamRun(49, 21, "ss-c6", 2, [timerEntry("ss-timer-person", 46, "Reminder: check the release notes at 17:00", "person")]),
+  {
+    id: "ss-a9",
+    role: "assistant",
+    content: [
+      ...stepTools("ss-a9", 2),
+      { type: "text", text: "Repo search is back and the runner is free — ready to run the checks." },
+    ],
+    createdAt: ago(45),
+    status: { type: "complete", reason: "stop" },
+    metadata: meta("ss-a9", undefined, reply(usage(640, 180, 64_000, 1))),
+  },
+];
+
+/**
+ * T-d6b0946e8efd item (d) / D-f4ec315b9104: compact-mode chat with the operator, the chat's own agent (Mai), a folded
+ * teammate exchange (chip on operator's footer), another agent's own message (Lumi — whose name stays shown), and
+ * consecutive merged operator bubbles. Own names never show in compact/hide; show mode is unchanged.
+ */
+const SK_LUMI = "agent:lumi:team-main";
+const lumiRecord = {
+  threadId: "tc-names",
+  fromAgentId: "lumi",
+  fromSessionKey: SK_LUMI,
+  toAgentId: "main",
+  toSessionKey: SK_MAIN,
+  deliveryMode: "wake" as const,
+  direction: "incoming" as const,
+};
+const COMPACT_NAMES: ThreadMessageLike[] = [
+  operator(0, 1, "cn-u1", "Are we ready for tonight's 01:00 roll? Can you check with Lumi on the UI queue?"),
+  {
+    id: "cn-c1",
+    role: "user",
+    content: [{ type: "text", text: "Footer spacing and mobile checks are all green on the build." }],
+    createdAt: at(1),
+    metadata: meta("cn-c1", 2, { teamChat: lumiRecord }),
+  },
+  assistant(
+    2,
+    "cn-lumi",
+    [{ type: "text", text: "Footer spacing and mobile checks are all green. Everything from UI is ready to go whenever you give the word." }],
+    usage(340, 55, 11_000),
+    { agentId: "lumi" },
+  ),
+  said(
+    3,
+    "cn-a1",
+    "Checked with Lumi — all UI checks are green and nothing is holding up tonight's roll. Ready to ship at 01:00 unless you want to hold anything back.",
+    usage(480, 84, 18_500),
+  ),
+  operator(4, 3, "cn-u2", "Sounds good — go ahead with the 01:00 roll."),
+  operator(5, 4, "cn-u3", "Send me a quick summary once it's live."),
+  said(
+    6,
+    "cn-a2",
+    "Will do. I'll kick off the roll at 01:00 and leave a short summary in your inbox once it's live.",
+    usage(420, 36, 14_200),
+  ),
+];
+
 /** Thirty exchanges of a few lines each: many screens of chat, so the stream scrolls a long way. */
 const LONG: ThreadMessageLike[] = Array.from({ length: 30 }, (_, n) => [
   operator(n * 2, n + 1, `l${n}u`, `Question ${n + 1}: how does part ${n + 1} of the build fit with the rest?`),
@@ -187,7 +355,11 @@ const LONG: ThreadMessageLike[] = Array.from({ length: 30 }, (_, n) => [
 const thread = params.get("thread") ?? "steps";
 const running = thread === "running" || thread === "starting";
 const MESSAGES: ThreadMessageLike[] =
-  thread === "long"
+  thread === "compact-names"
+    ? COMPACT_NAMES
+    : thread === "silent-stack"
+    ? SILENT_STACK
+    : thread === "long"
     ? LONG
     : thread === "guided"
     ? GUIDED
@@ -252,6 +424,58 @@ function Providers({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Local external-store wrapper for the thread-layout gallery, exposing `window.__galleryPushTeammate` so browser
+ * checks can deliver a live teammate message while the operator types in the composer (D-bfd604cdaa2b).
+ */
+function LiveGalleryChat({
+  messages: initial,
+  running = false,
+  children,
+}: {
+  messages: ThreadMessageLike[];
+  running?: boolean;
+  children: ReactNode;
+}) {
+  const [messages, setMessages] = useState<ThreadMessageLike[]>(initial);
+  useEffect(() => {
+    const win = window as unknown as { __galleryPushTeammate?: (text?: string) => void };
+    let pushed = 0;
+    win.__galleryPushTeammate = (body = "Live update from Lumi: roll checklist confirmed.") => {
+      pushed += 1;
+      const id = `live-tc-${pushed}`;
+      setMessages((current) => [
+        ...current,
+        {
+          id,
+          role: "user",
+          content: [{ type: "text", text: body }],
+          createdAt: new Date(),
+          metadata: meta(id, 100 + pushed, { teamChat: lumiRecord }),
+        },
+      ]);
+    };
+    return () => {
+      delete win.__galleryPushTeammate;
+    };
+  }, []);
+  const runtime = useExternalStoreRuntime({
+    messages,
+    isRunning: running,
+    convertMessage: (m: ThreadMessageLike) => m,
+    onNew: async (message) => {
+      setMessages((current) => [...current, { ...message, id: `u${current.length + 1}`, createdAt: new Date() } as ThreadMessageLike]);
+    },
+  });
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <AudioRecordingProvider onSendAudio={async () => {}} onSendAudioChunk={async () => {}}>
+        {children}
+      </AudioRecordingProvider>
+    </AssistantRuntimeProvider>
+  );
+}
+
 agentsMonitor.start(gateway);
 const noop = () => {};
 createRoot(document.getElementById("root") as HTMLElement).render(
@@ -260,14 +484,14 @@ createRoot(document.getElementById("root") as HTMLElement).render(
       <div className="bg-background text-foreground" style={{ height: "100dvh" }}>
         <VoiceSettingsProvider>
           <ChatModelProvider agentId="main">
-            <GalleryChat messages={MESSAGES} running={running}>
+            <LiveGalleryChat messages={MESSAGES} running={running}>
               {/* Beside the tabs the chat is a narrow column at the page's left (an inline width: Tailwind does not scan dev-cards). */}
               <div className="relative h-full min-h-0 overflow-hidden" style={{ width: squeezed ? 480 : "100%" }}>
                 <div className="flex h-full min-h-0 flex-col">
                   <Thread placeholder="Write to Mai..." agentName="main" squeezed={squeezed} onForkAtMessage={noop} onDeleteMessage={noop} onRewindToMessage={noop} />
                 </div>
               </div>
-            </GalleryChat>
+            </LiveGalleryChat>
           </ChatModelProvider>
         </VoiceSettingsProvider>
       </div>

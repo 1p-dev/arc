@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
+import { reconcileAccountPoolMembership } from "../../agents/auth-profiles/pool-members.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
@@ -25,6 +26,8 @@ import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
 } from "../../agents/providers/virtual-account-adapter.js";
+import { closeRoutingStore } from "../../agents/routing/store.js";
+import { OUTSIDE_ANY_TURN } from "../../agents/turn-use-scope.js";
 import { resetBoundCredentialsForTests } from "../../infra/net/bound-credential-guard.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
@@ -186,6 +189,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
     resetBoundCredentialsForTests();
     closeProvidersStore();
     setProvidersDbPathForTests(null);
+    closeRoutingStore();
     vaultStore.close();
     mocks.vaultService = null;
     for (const [key, value] of Object.entries(prevEnv)) {
@@ -409,6 +413,9 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
         return true;
       },
     });
+    // Place the seeded router copy into Default Pool just as the gateway's pool membership reconciler does on a
+    // single-pool install; an unplaced account is fenced out of Default turns (D-1207 / D-1214).
+    reconcileAccountPoolMembership();
 
     async function probeDirectAndVirtual(): Promise<{
       directAuth: string | undefined;
@@ -417,13 +424,14 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
       const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
       routerA.seenAuthHeaders.length = 0;
 
-      // 1. Direct call on cliproxy:default
+      // 1. Direct call on cliproxy:default (gateway management/discovery check outside any turn)
       const directResolved = await resolveApiKeyForProvider({
         provider: "cliproxy",
         profileId: "cliproxy:default",
         store,
         agentDir,
         cfg: {},
+        turnContext: OUTSIDE_ANY_TURN,
       });
       const directRes = await fetch(`${getProvider("cliproxy")!.baseUrl}/models`, {
         headers: { Authorization: `Bearer ${directResolved.apiKey}` },
@@ -555,6 +563,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
           return true;
         },
       });
+      reconcileAccountPoolMembership();
       const preReplaceStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
       const inFlightResolved = await resolveApiKeyForProvider({
         provider: "anthropic",
@@ -693,6 +702,7 @@ describe("providers.connect cliproxy replace confirmation & wire key cutover (T-
           return true;
         },
       });
+      reconcileAccountPoolMembership();
 
       const sendVirtualCall = async () => {
         const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });

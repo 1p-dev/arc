@@ -101,8 +101,8 @@ describe("the disconnect a conversation is told about", () => {
   it("announces nothing when a superseded connection closes late", () => {
     // The registry answers null for a connection that no longer owns its node
     // id, and undefined for its session. Telling a chat the computer had gone
-    // while it was sitting there connected is the same defect as the standing
-    // line disappearing (engram/inbox/2026-09-07-node-reconnect-race-and-sidekick-tool-names.md).
+    // while it was sitting there connected is the same reconnect-race defect as
+    // the standing line disappearing.
     const nodeRegistry = {
       sessionForConnection: vi.fn().mockReturnValue(undefined),
       unregister: vi.fn().mockReturnValue(null),
