@@ -538,4 +538,79 @@ describe("runPreparedReply media-only handling", () => {
     );
     expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
   });
+
+  it("sets followupRun.run.primaryOperatorTurn for owner Telegram DM and leaves it unset for cron-event routed to Telegram", async () => {
+    vi.mocked(drainSystemEventsEntry).mockResolvedValue(undefined);
+
+    // Owner cron-event routed to Telegram: OriginatingChannel is telegram and
+    // TrustedRunAuthority is owner, so primaryOperatorTurn must stay unset and
+    // participation must not be recorded.
+    vi.mocked(runReplyAgent).mockClear();
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:direct:owner-1",
+        agentId: "main",
+        ctx: {
+          Body: "scheduled check",
+          RawBody: "scheduled check",
+          Provider: "cron-event",
+          OriginatingChannel: "telegram",
+          TrustedRunAuthority: "owner",
+          InputProvenance: { kind: "internal_system" },
+        },
+        sessionCtx: {
+          Body: "scheduled check",
+          BodyStripped: "scheduled check",
+          Provider: "cron-event",
+          OriginatingChannel: "telegram",
+          InputProvenance: { kind: "internal_system" },
+        },
+        command: {
+          isAuthorizedSender: true,
+          commandBodyNormalized: "scheduled check",
+          abortKey: "agent:main:telegram:direct:owner-1",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    const cronCall = vi.mocked(runReplyAgent).mock.calls.at(-1)?.[0];
+    expect(cronCall?.followupRun.run.primaryOperatorTurn).toBeUndefined();
+    expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    // Real owner Telegram DM: sets primaryOperatorTurn = true and records participation.
+    vi.mocked(runReplyAgent).mockClear();
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:direct:owner-1",
+        agentId: "main",
+        ctx: {
+          Body: "yes, ship it",
+          RawBody: "yes, ship it",
+          Provider: "telegram",
+          OriginatingChannel: "telegram",
+        },
+        sessionCtx: {
+          Body: "yes, ship it",
+          BodyStripped: "yes, ship it",
+          Provider: "telegram",
+          OriginatingChannel: "telegram",
+        },
+        command: {
+          isAuthorizedSender: true,
+          commandBodyNormalized: "yes, ship it",
+          abortKey: "agent:main:telegram:direct:owner-1",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    const ownerDmCall = vi.mocked(runReplyAgent).mock.calls.at(-1)?.[0];
+    expect(ownerDmCall?.followupRun.run.primaryOperatorTurn).toBe(true);
+    expect(participationMock.recordOperatorParticipation).toHaveBeenCalledTimes(1);
+  });
 });
