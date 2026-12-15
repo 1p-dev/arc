@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useInRouterContext } from "react-router-dom";
 import { toast } from "sonner";
-import { Layers, Plus, Settings2, Zap } from "lucide-react";
+import { Layers, Plus, Settings2, TriangleAlert, Zap } from "lucide-react";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
@@ -155,7 +157,15 @@ import { accountCooldownDescription } from "@/lib/cooldown-copy";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
-import { computerOf, machineSignInUsage, machineWeekWindow, onlyHarnessLabel, parseMachineSignInRow, type MachineSignInRow } from "@/lib/machineSignIn";
+import {
+  computerOf,
+  isMachineSignInAccountRow,
+  machineSignInUsage,
+  machineWeekWindow,
+  onlyHarnessLabel,
+  parseMachineSignInRow,
+  type MachineSignInRow,
+} from "@/lib/machineSignIn";
 import { accountRowUsageWindow } from "@/lib/accountRowUsageWindow";
 import {
   MachineSignInIdentity,
@@ -293,11 +303,17 @@ type ProviderInfo = {
   extensionStatus?: ProviderExtensionStatus;
   /** Human-readable explanation when `extensionStatus === "extension_not_installed"`. */
   missingExtensionHint?: string;
+  /** True when the provider itself has been retired (D-1215), so the row shows "No longer supported" and only Remove. */
+  extensionRetired?: boolean;
   /** Header chip display mode declared by the provider extension manifest. */
   headerChipMode?: ProviderHeaderChipMode;
   /** Display hints declared by the provider extension manifest. */
   providerDisplay?: ProviderUiMeta;
 };
+
+function isMachineSignIn(row: Pick<ProviderInfo, "type" | "machineSignIn">): boolean {
+  return isMachineSignInAccountRow(row) || row.type === "machine";
+}
 
 function usagePlanObservationForRow(
   row: Pick<ProviderInfo, "id" | "via" | "accountKind">,
@@ -616,10 +632,45 @@ export function ProvidersSection({
   const [membershipNote, setMembershipNote] = useState<string | null>(null);
   const pendingPoolSaveRef = useRef<PoolSettingsPayload | null>(null);
 
+  const inRouter = useInRouterContext();
+  const machineSignInIds = useMemo(
+    () => new Set(providers.filter((row) => isMachineSignIn(row)).map((row) => row.id)),
+    [providers],
+  );
+  const retiredAccountIds = useMemo(
+    () => new Set(providers.filter((row) => row.extensionRetired === true).map((row) => row.id)),
+    [providers],
+  );
+  // Computers' own sign-ins (`type: "machine"`) are managed in Admin > Harnesses > Machines, never in pools;
+  // retired accounts stay visible so the operator can remove them, but never count toward a pool's active count.
+  const displayPools = useMemo(() => {
+    if (machineSignInIds.size === 0 && retiredAccountIds.size === 0) return pools;
+    return pools.map((pool) => {
+      const filteredOrder =
+        machineSignInIds.size === 0
+          ? pool.accountOrder
+          : pool.accountOrder.filter((id) => !machineSignInIds.has(id));
+      const removedMachines = pool.accountOrder.length - filteredOrder.length;
+      const retiredInPool =
+        retiredAccountIds.size === 0
+          ? 0
+          : filteredOrder.filter((id) => retiredAccountIds.has(id)).length;
+      if (removedMachines === 0 && retiredInPool === 0) return pool;
+      return {
+        ...pool,
+        accountOrder: filteredOrder,
+        accountCount: Math.max(0, pool.accountCount - removedMachines - retiredInPool),
+      };
+    });
+  }, [pools, machineSignInIds, retiredAccountIds]);
+
   // Active pool falls back to defaultPoolId if a deleted or unknown id was selected.
   const activePool = useMemo(
-    () => pools.find((pool) => pool.id === activePoolId) ?? pools.find((pool) => pool.id === defaultPoolId) ?? pools[0],
-    [pools, activePoolId, defaultPoolId],
+    () =>
+      displayPools.find((pool) => pool.id === activePoolId) ??
+      displayPools.find((pool) => pool.id === defaultPoolId) ??
+      displayPools[0],
+    [displayPools, activePoolId, defaultPoolId],
   );
 
   // Reset filter when switching pools so the user never lands on an empty filtered slice.
@@ -692,6 +743,7 @@ export function ProvidersSection({
           billingPhrase: rawBillingPhrase,
           extensionStatus: rawExtensionStatus,
           missingExtensionHint: rawMissingHint,
+          extensionRetired: rawExtensionRetired,
           headerChipMode: rawHeaderChipMode,
           providerDisplay: rawProviderDisplay,
           ...rest
@@ -710,6 +762,7 @@ export function ProvidersSection({
         const extensionStatus = extensionStatusFromWire(rawExtensionStatus);
         const missingExtensionHint =
           typeof rawMissingHint === "string" && rawMissingHint.trim() ? rawMissingHint.trim() : undefined;
+        const extensionRetired = rawExtensionRetired === true;
         const headerChipMode = headerChipModeFromWire(rawHeaderChipMode);
         const providerDisplay = parseProviderUiMeta(rawProviderDisplay);
         // The card's kind comes from its own credential: two accounts of one
@@ -733,6 +786,7 @@ export function ProvidersSection({
           ...(billingPhrase ? { billingPhrase } : {}),
           ...(extensionStatus ? { extensionStatus } : {}),
           ...(missingExtensionHint ? { missingExtensionHint } : {}),
+          ...(extensionRetired ? { extensionRetired: true } : {}),
           ...(headerChipMode ? { headerChipMode } : {}),
           ...(providerDisplay ? { providerDisplay } : {}),
         };
@@ -785,7 +839,9 @@ export function ProvidersSection({
       // What each stored account is used for, plus listed models for per-model
       // billing overrides. A failed read leaves that account's panel out rather
       // than drawing a guess.
-      const profileIds = deduped.filter((row) => row.source === "profile").map((row) => row.id);
+      const profileIds = deduped
+        .filter((row) => row.source === "profile" && !isMachineSignIn(row) && row.extensionRetired !== true)
+        .map((row) => row.id);
       const usedForTask = Promise.all(profileIds.map((id) => readUsedFor(gw, id).catch(() => undefined))).then((answers) => {
         if (gen !== fetchGenRef.current) return;
         const nextUsedFor: Record<string, UsedForAnswer> = {};
@@ -852,15 +908,17 @@ export function ProvidersSection({
   }, [fetchProviders]);
 
   // Split connected router infrastructure rows (`cliproxy:default`, shown in the
-  // compact Routers block at the top) from actual routable accounts in pools.
+  // compact Routers block at the top) from actual routable accounts in pools, and
+  // keep computers' own sign-ins (`type: "machine"`) out of Accounts & Pools.
   const routerConnections = useMemo(
     () => providers.filter((row) => isRouterConnectionRow(row)),
     [providers],
   );
   const accountEntries = useMemo(
-    () => providers.filter((row) => !isRouterConnectionRow(row)),
+    () => providers.filter((row) => !isRouterConnectionRow(row) && !isMachineSignIn(row)),
     [providers],
   );
+  const hasManagedProviders = accountEntries.length > 0 || routerConnections.length > 0;
 
   // Flat draggable priority list for the active pool: direct and `via CLIProxyAPI`
   // accounts freely interleaved, with zero forced provider/router group locks.
@@ -1296,24 +1354,36 @@ export function ProvidersSection({
     [gw],
   );
 
-  // The top line reads every account's rows; the kinds nothing is used for
-  // automatically are the runtime's lists (models.purposes), and chat's is the
-  // accounts' own answer for chat.
+  const activeAccountCount = useMemo(
+    () => accountEntries.filter((row) => row.extensionRetired !== true).length,
+    [accountEntries],
+  );
+
+  // The top line reads every active account's rows (never retired or absent-extension
+  // accounts, which cannot route or bill); the kinds nothing is used for automatically
+  // are the runtime's lists (models.purposes), and chat's is the accounts' own answer for chat.
   const billLineAccounts = orderedProviders.flatMap((row) => {
+    if (row.extensionRetired === true || row.extensionStatus === "extension_not_installed") return [];
     const answer = usedFor[row.id];
     return answer ? [{ profileId: row.id, name: disambiguatedAccountNames[row.id] ?? accountName(row), rows: answer.rows }] : [];
   });
-  // Every account on the page has the runtime's answer: a legacy key or a
+  // Every active account on the page has the runtime's answer: a legacy key or a
   // failed read is no evidence that nothing bills, nor that chat has nothing.
-  const usedForComplete = providers.every((row) => row.keyless === true || usedFor[row.id] !== undefined);
+  const usedForComplete = providers.every(
+    (row) => row.keyless === true || isMachineSignIn(row) || row.extensionRetired === true || usedFor[row.id] !== undefined,
+  );
+  const activeUsedForAnswers = providers
+    .filter((row) => !isMachineSignIn(row) && row.extensionRetired !== true && row.extensionStatus !== "extension_not_installed")
+    .map((row) => usedFor[row.id])
+    .filter((answer): answer is UsedForAnswer => answer !== undefined);
   const quietKinds = kindsWithNothingAutomatic({
     purposes: purposes.purposes,
     served: billLineAccounts.flatMap((account) => account.rows.map((row) => row.kind)),
     // Chat's answer is the accounts' own; a keyless endpoint has no account and serves chat by itself.
     chatHasAutomaticAccount:
       !usedForComplete ||
-      providers.some((row) => row.keyless === true) ||
-      Object.values(usedFor).some((answer) => answer.rows.some((row) => row.kind === "chat" && row.routable)),
+      providers.some((row) => row.keyless === true && row.extensionRetired !== true) ||
+      activeUsedForAnswers.some((answer) => answer.rows.some((row) => row.kind === "chat" && row.routable)),
   });
 
   const openDetail = useCallback((profileId: string, focus?: "used-for") => {
@@ -1917,7 +1987,7 @@ export function ProvidersSection({
   // the empty state carries its own quick-add CTA. Memoized: the registered
   // function's identity must stay stable across renders, or re-registering
   // it on every render loops with the provider's own state update.
-  const providersPresent = providers.length > 0;
+  const providersPresent = hasManagedProviders;
   const addProviderTrigger = useMemo(
     () => (providersPresent ? () => openModal() : null),
     [providersPresent, openModal],
@@ -1931,7 +2001,7 @@ export function ProvidersSection({
   );
   useRegisterProviderAddTrigger(addProviderTrigger);
   useRegisterNewPoolTrigger(newPoolTrigger);
-  useRegisterAccountCount(embedded || loading || accountEntries.length === 0 ? null : accountEntries.length);
+  useRegisterAccountCount(embedded || loading || activeAccountCount === 0 ? null : activeAccountCount);
 
   // The row of an account whose last step was closed early offers it again, in the same dialog.
   const openStep = useCallback((p: ProviderInfo) => {
@@ -2414,6 +2484,7 @@ export function ProvidersSection({
     const notUsedInArc = isAccountNotUsedInArc(p.uses);
     const operatorDisabled = standingOperatorDisable(p);
     const extensionNotInstalled = p.extensionStatus === "extension_not_installed";
+    const extensionRetired = extensionNotInstalled && p.extensionRetired === true;
     const routerPaused = p.routerPaused === true;
     const routerSwitchedOff = !operatorDisabled && !extensionNotInstalled && (routerPaused || p.disabledInRouter === true);
     const suspendedByProvider = !operatorDisabled && !extensionNotInstalled ? (p.suspendedByProvider ?? null) : null;
@@ -2476,6 +2547,7 @@ export function ProvidersSection({
       notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
+      extensionRetired,
       suspendedByProvider,
       routerPaused,
       routerSwitchedOff,
@@ -2501,6 +2573,7 @@ export function ProvidersSection({
       notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
+      extensionRetired,
       suspendedByProvider,
       routerPaused,
       routerSwitchedOff,
@@ -2511,7 +2584,7 @@ export function ProvidersSection({
       accountIssue,
       stepOffered,
     } = accountStatusOf(p);
-    const ownBilling = billingPhraseForAccount(p);
+    const ownBilling = extensionRetired ? undefined : billingPhraseForAccount(p);
 
     const machine = p.machineSignIn;
     const machineUsage = machine
@@ -2536,6 +2609,7 @@ export function ProvidersSection({
           notUsedInArc={notUsedInArc}
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
+          extensionRetired={extensionRetired}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
@@ -2616,7 +2690,34 @@ export function ProvidersSection({
       </div>
     );
 
-    return { controls };
+    const footer = extensionRetired ? (
+      <div
+        data-retired-account-footer={p.id}
+        className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-2.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Notice tone="warning" compact className="min-w-0 flex-1" data-extension-retired-notice={p.id}>
+          <TriangleAlert aria-hidden="true" />
+          <NoticeText>{p.missingExtensionHint?.trim() || `${providerName} is no longer supported.`}</NoticeText>
+        </Notice>
+        {!isViaAccount(p) ? (
+          <button
+            type="button"
+            disabled={removing === p.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              openDisconnectAsk(p.id);
+            }}
+            data-retired-account-remove={p.id}
+            className="inline-flex h-8 shrink-0 items-center rounded-full border border-destructive/30 bg-card px-3.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          >
+            {removing === p.id ? "Removing…" : "Remove"}
+          </button>
+        ) : null}
+      </div>
+    ) : undefined;
+
+    return { controls, ...(footer ? { footer } : {}) };
   };
 
   const rowParts = new Map(visibleProviders.map((row) => [row.id, accountRowParts(row)]));
@@ -2639,6 +2740,7 @@ export function ProvidersSection({
             notUsedInArc: st.notUsedInArc,
             operatorDisabled: st.operatorDisabled,
             extensionNotInstalled: st.extensionNotInstalled,
+            extensionRetired: st.extensionRetired,
             missingExtensionHint: row.missingExtensionHint,
             suspendedByProvider: st.suspendedByProvider,
             providerName: providerDisplayName(row.provider),
@@ -2748,6 +2850,7 @@ export function ProvidersSection({
       notUsedInArc,
       operatorDisabled,
       extensionNotInstalled,
+      extensionRetired,
       suspendedByProvider,
       routerPaused,
       routerSwitchedOff,
@@ -2791,6 +2894,7 @@ export function ProvidersSection({
           notUsedInArc={notUsedInArc}
           operatorDisabled={operatorDisabled}
           extensionNotInstalled={extensionNotInstalled}
+          extensionRetired={extensionRetired}
           missingExtensionHint={p.missingExtensionHint}
           suspendedByProvider={suspendedByProvider}
           providerName={providerName}
@@ -2827,6 +2931,7 @@ export function ProvidersSection({
       isOAuth: p.type === "oauth",
       notUsedInArc,
       extensionNotInstalled,
+      extensionRetired,
       missingExtensionHint: p.missingExtensionHint,
       managedInLabel: p.via?.label,
       providerSwitchedOff,
@@ -2974,7 +3079,7 @@ export function ProvidersSection({
     <div className="space-y-4">
       {/* The top line: what can add to a bill, and any kind nothing is used
           for automatically (routing experience, section 05). */}
-      {!loading && providers.length > 0 ? (
+      {!loading && hasManagedProviders ? (
         <ProvidersBillLine
           accounts={billLineAccounts}
           quietKinds={quietKinds}
@@ -3000,9 +3105,9 @@ export function ProvidersSection({
       ) : null}
 
       {/* Pool selector tabs (hidden when only Default Pool exists — zero pool clutter) */}
-      {!loading && !embedded && providers.length > 0 ? (
+      {!loading && !embedded && hasManagedProviders ? (
         <PoolHeaderStrip
-          pools={pools}
+          pools={displayPools}
           activePoolId={activePool?.id ?? defaultPoolId}
           profiles={routingProfiles ?? []}
           onSelectPool={selectPool}
@@ -3025,7 +3130,7 @@ export function ProvidersSection({
         // The lists' own loader: the space is held and the skeleton joins after
         // 300 ms, so a fast load never flashes one.
         <RoutingList rows={[]} line={false} loading onChange={() => {}} />
-      ) : providers.length === 0 ? (
+      ) : !hasManagedProviders ? (
         <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
             <Zap className="h-7 w-7 text-primary" />
@@ -3111,17 +3216,40 @@ export function ProvidersSection({
             onChange={(_next, move) => void handleListMove(move)}
             disabled={movingAccount}
             renderControls={(row) => rowParts.get(row.id)?.controls}
+            renderFooter={(row) => rowParts.get(row.id)?.footer}
             onOpen={(row) => openDetail(row.id)}
           />
         </div>
       )}
+
+      {!loading && !embedded ? (
+        <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
+          Computers&apos; own sign-ins are managed in{" "}
+          {inRouter ? (
+            <Link
+              to="/admin/harnesses?tab=machines"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Admin › Harnesses › Machines
+            </Link>
+          ) : (
+            <a
+              href="/admin/harnesses?tab=machines"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Admin › Harnesses › Machines
+            </a>
+          )}
+          .
+        </p>
+      ) : null}
 
       {/* Pool create / settings modal */}
       <PoolSettingsModal
         open={poolModal !== null}
         mode={poolModal?.mode ?? "create"}
         pool={poolModal?.pool ?? null}
-        defaultName={nextDefaultPoolName(pools)}
+        defaultName={nextDefaultPoolName(displayPools)}
         accounts={selectablePoolAccounts}
         profiles={routingProfiles ?? []}
         busy={savingPool}
@@ -3135,7 +3263,7 @@ export function ProvidersSection({
       {/* Embedded (the first-run and update gates) has no page header to carry
           the top-right "Add an account" action, so it keeps its own button here;
           the real Settings page gets it from the title row instead. */}
-      {embedded && providers.length > 0 && (
+      {embedded && hasManagedProviders && (
         <button
           onClick={() => openModal()}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"

@@ -66,6 +66,7 @@ import {
   groupByDay,
   mergeUniqueSidebarSessions,
   partitionOrganisedSidebarSessions,
+  recentDropCandidateKeys,
 } from "./session-rows";
 import { useSidebarFolderPages } from "./useSidebarFolderPages";
 import { useSidebarSessions } from "./useSidebarSessions";
@@ -572,7 +573,22 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     setBusyKeys,
   });
 
-  // Pinned wins over folder placement, and a folder wins over Recent. The pure
+  const visiblePins = useMemo(
+    () => !projectOrganisation || folders.pinnedMode === "minimized"
+      ? []
+      : folders.pinnedMode === "expanded"
+        ? pinnedSessions
+        : pinnedSessions.slice(0, PINS_DEFAULT),
+    [folders.pinnedMode, pinnedSessions, projectOrganisation],
+  );
+  const visiblePinKeys = useMemo(
+    () => new Set(visiblePins.map((session) => session.key)),
+    [visiblePins],
+  );
+
+  // Visible pins stay in Pinned only; pinned chats hidden by the 6-row cutoff
+  // (or while Pinned is Hidden) remain in Recent by latest activity, with
+  // their pin icon, and Pinned still wins over folder placement. The pure
   // partition also deduplicates rows returned by overlapping prefetch pages.
   const organisedSessions = useMemo(
     () => partitionOrganisedSidebarSessions(
@@ -580,8 +596,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       effectivePinnedKeys,
       folders.folderOf,
       projectOrganisation,
+      visiblePinKeys,
     ),
-    [effectivePinnedKeys, folders.folderOf, projectOrganisation, sessions],
+    [effectivePinnedKeys, folders.folderOf, projectOrganisation, sessions, visiblePinKeys],
   );
   const rowsByFolder = organisedSessions.rowsByFolder;
   // Where the open chat's team slides open (sidebarTeamAnchor): the root's
@@ -656,14 +673,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       : null;
   }, [activeKey, folders, pinnedSessions, sessions]);
 
-  const visiblePins = useMemo(
-    () => !projectOrganisation || folders.pinnedMode === "minimized"
-      ? []
-      : folders.pinnedMode === "expanded"
-        ? pinnedSessions
-        : pinnedSessions.slice(0, PINS_DEFAULT),
-    [folders.pinnedMode, pinnedSessions, projectOrganisation],
-  );
   const nextPinnedMode = nextPinnedDisplayMode(
     folders.pinnedMode,
     pinnedSessions.length > PINS_DEFAULT,
@@ -1761,14 +1770,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           flight the list is legitimately empty -- keep the area blank rather
           than flashing "No chats yet" before the rows land. */}
       <SidebarChatDropZone
-        draggedChatKeys={draggedChatKeys.filter(
-          (chatKey) => {
+        draggedChatKeys={recentDropCandidateKeys(draggedChatKeys, {
+          visiblePinKeys,
+          effectivePinnedKeys,
+          isFoldered: (chatKey) => {
             const session = availableSessionsByKey.get(chatKey);
-            return (
-              !!session && folders.folderOf(session.key, session.projectId) !== null
-            ) || effectivePinnedKeys.has(chatKey);
+            return !!session && folders.folderOf(session.key, session.projectId) !== null;
           },
-        )}
+        })}
         disabled={!projectOrganisation || selectionBusyAction !== null}
         onDropChats={(chatKeys) => {
           if (allProjectOrganisation) {
