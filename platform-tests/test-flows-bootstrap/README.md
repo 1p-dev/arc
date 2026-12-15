@@ -14,7 +14,7 @@ node platform-tests/test-flows-bootstrap/install.mjs --workspace-path /path/to/w
 
 # Remote install over SSH (workspace path is interpreted on the remote host):
 node platform-tests/test-flows-bootstrap/install.mjs \
-  --ssh-host <operator-email> \
+  --ssh-host operator@host.example.com \
   --workspace-path /home/operator/.1p/workspaces/main
 
 # On Git Bash for Windows, MSYS converts /home/... to C:/Program Files/Git/...

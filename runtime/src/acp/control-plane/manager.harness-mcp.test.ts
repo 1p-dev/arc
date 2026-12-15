@@ -9,6 +9,7 @@ import {
   resetHarnessSessionCredentialsForTests,
   resolveHarnessSessionToken,
 } from "../../mcp-server/harness-session/credential.js";
+import { registerHarnessKeyFileSink, resetHarnessKeyFileSinksForTests } from "../../vault/harness-key-files-remote.js";
 import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 
 /**
@@ -355,6 +356,38 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     );
   });
 
+  it("uses prompt-header key wording in the first-prompt fallback when an own-process session has a remote key sink", async () => {
+    const codexKey = "agent:codex:acp:55555555-5555-4555-8555-555555555556";
+    hoisted.store.set(codexKey, {
+      spawnedBy: STARTER,
+      harnessKeys: [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }],
+    });
+    const unregister = registerHarnessKeyFileSink({
+      sessionKey: codexKey,
+      recipient: "codex",
+      sink: { putKey: async () => "/tmp/k", removeKey: async () => true },
+    });
+    try {
+      const { sent } = createRuntime();
+      const manager = new AcpSessionManager();
+      await manager.initializeSession({ cfg, sessionKey: codexKey, agent: "codex", mode: "persistent" });
+      await manager.runTurn({
+        cfg,
+        sessionKey: codexKey,
+        text: "fix the test",
+        mode: "prompt",
+        requestId: "req-remote",
+      });
+
+      expect(sent[0]).toContain("No environment variable is set for it in your shell");
+      expect(sent[0]).toContain('latest "Arc: your key files on this computer" line');
+      expect(sent[0]).not.toContain("The environment variable below holds the path of each file");
+    } finally {
+      unregister();
+      resetHarnessKeyFileSinksForTests();
+    }
+  });
+
   it("asks for the session's key files before every turn, and adds what the gateway says about a withdrawn key to that turn only", async () => {
     keyFiles.ensure.mockResolvedValueOnce({
       notice: "Arc: there is no file now for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token): the operator has withdrawn it.",
@@ -404,7 +437,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
   });
 
   // Roll 118 on mai: a harness moved to the Trash kept its key file and its launcher, since nothing let them go there.
-  // Live check on host.example.com (21 Nov 2026): Arc's client keeps a harness's adapter process open between turns, so a
+  // Live check on instance.example.com (21 Nov 2026): Arc's client keeps a harness's adapter process open between turns, so a
   // deleted agent's process, and its credential file, outlived the work while the manager kept the handle.
   it("ends a session whose chat is gone between turns: its key files and credential go, its runtime closes, and its next message resumes it", async () => {
     const { runtime } = createRuntime();
@@ -890,7 +923,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(steps).toEqual(["key", "runtime-ensure", "end:released"]);
   });
 
-  // host.example.com, 21 Nov: a harness agent that could not go through Arc started on its harness's own login, and its failure
+  // instance.example.com, 21 Nov: a harness agent that could not go through Arc started on its harness's own login, and its failure
   // said to sign the harness in. Every harness runs only through Arc now (Frank, 22 Nov 2026).
   it("fails the start of a harness session that cannot go through Arc, before its harness starts", async () => {
     const { manager } = await routedManager({ planAccount: false });
@@ -907,7 +940,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(readHarnessSessionMcpAccess(sessionKey)).toBeUndefined();
   });
 
-  // host.example.com, 21 Nov: every new chat on Arc's account failed its start, as its key was refused for a session whose row
+  // instance.example.com, 21 Nov: every new chat on Arc's account failed its start, as its key was refused for a session whose row
   // its first message had not written yet.
   it("starts a new chat whose key cannot be made yet, and makes the key at its first turn", async () => {
     const { manager, harnessEndpoint } = await routedManager();

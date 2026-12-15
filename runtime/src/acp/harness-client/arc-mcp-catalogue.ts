@@ -4,7 +4,7 @@
  * harness's `initialize` and first `tools/list` at once and relays everything else to the gateway.
  *
  * Why. Kimi Code 2.7.2 fixes the tool list it gives its model as a session opens: a server whose tools arrive later
- * reaches the harness and never its model (live check on host.example.com, 21 Nov 2026: 107 tools discovered, 24 given to the
+ * reaches the harness and never its model (live check, 21 Nov 2026: 107 tools discovered, 24 given to the
  * model; with a stand-in, an HTTP server that answers in 60 ms is left out and one that answers at once is not). Arc's
  * route builds the agent's tool set per listing, which is slower than that window, so the list is built here first.
  *

@@ -524,7 +524,7 @@ export function validateEntryInvocation(params: { flowPath: string; artifactCwd?
       "Flowdown build acceptance failed: artifact.mjs never invokes main() at module load. " +
         "It is spawned as `node artifact.mjs`, so it must end with `runArtifact(main)` " +
         "(optionally guarded by `import.meta.url`), or it loads and exits 0 without doing anything. " +
-        "See flowdown/runtime/js/lib/examples/approval-request/artifact.mjs.",
+        "See runtime/assets/flowdown/runtime/js/lib/examples/approval-request/artifact.mjs.",
     );
   }
 }

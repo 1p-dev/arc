@@ -4,6 +4,7 @@ import { getAppCredentialStore } from "../apps/app-credential.js";
 import { type CanvasHostHandler, createCanvasHostHandler } from "../canvas-host/server.js";
 import { CANVAS_HOST_PATH } from "../canvas-host/surface.js";
 import type { CliDeps } from "../cli/deps.js";
+import { resolveCanonicalGatewayDeviceIdentity } from "../infra/canonical-gateway-device.js";
 import { rotateDeviceToken } from "../infra/device-pairing.js";
 import { retireAllPlatformDeviceTokens } from "../infra/platform-device-binding.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
@@ -29,6 +30,7 @@ import { setProcessPlatformTokenVerifier } from "./platform-token-process.js";
 import { createPlayerOneAuthHttpHandler } from "./player-one-auth-http.js";
 import {
   LOGIN_THROTTLE_MODE_ENV,
+  createDeviceExchangeThrottle,
   createLoginThrottle,
   parseLoginThrottleMode,
   resolveLoginClient,
@@ -255,13 +257,24 @@ export async function createGatewayRuntimeState(params: {
     const platformSessionRefresh = playerOneOidc
       ? playerOneAuthService.startPlatformSessionRefresh({ refresh: (token) => playerOneOidc.refresh(token) })
       : null;
+    const loginThrottleMode = parseLoginThrottleMode(firstEnvironmentValue(LOGIN_THROTTLE_MODE_ENV));
+    let loginAccountHashSecret: string | undefined;
+    try {
+      loginAccountHashSecret = resolveCanonicalGatewayDeviceIdentity().privateKeyPem;
+    } catch {
+      // Fall back to a per-process random key inside createLoginThrottle.
+    }
     const handlePlayerOnePublicRequest = createPlayerOneAuthHttpHandler({
       service: playerOneAuthService,
       // The sign-in throttle counts per visitor, so it reads the address the
       // same way the hooks do: through the gateway's trusted proxies.
       resolveLoginClient: (req) => resolveLoginClient(req, params.getHookClientIpConfig()),
       loginThrottle: createLoginThrottle({
-        mode: parseLoginThrottleMode(firstEnvironmentValue(LOGIN_THROTTLE_MODE_ENV)),
+        mode: loginThrottleMode,
+        accountHashSecret: loginAccountHashSecret,
+      }),
+      deviceExchangeThrottle: createDeviceExchangeThrottle({
+        mode: loginThrottleMode,
       }),
       oidc: playerOneOidc,
       platformDeviceSignIn: platformDeviceSignIn.enabled,

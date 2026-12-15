@@ -10,6 +10,7 @@ import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { agentPagePathForSelection, newChatPathForSelection, resolveSidebarAgentScope, sidebarAgentIdForPath, sidebarAgentRouteIntent } from "@/lib/sidebar-agent-scope";
+import { resolveSidebarAllProjects, useSidebarProjectScope } from "@/lib/sidebar-project-scope";
 import { canChatWithAgent, filterSessionBrowsableAgents } from "@/lib/agent-detail-policy";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
@@ -47,23 +48,16 @@ import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarAgentPicker } from "./SidebarAgentPicker";
 import { useAgentPickerOpen } from "./useAgentPickerOpen";
 import { latestNestedActivity, nestedHarnessKeys, withoutNestedHarnessRows } from "./nested-harness";
-import { SidebarTeamRows } from "./SidebarTeamRows";
+import { SIDEBAR_DEFAULT_HELPER_LIMIT, SidebarTeamRows } from "./SidebarTeamRows";
 import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
 import { useSessionTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
-
-/**
- * The sidebar's helper list under a lead shows at least this many helpers,
- * the active ones first and then the most recent older ones, unlike the avatar
- * strip above the composer, which shows the active window alone (operator,
- * 2026-09-16: "at least 10 items always, even if they're old").
- */
-const SIDEBAR_MIN_HELPERS = 10;
 import {
-  DEFAULT_SIDEBAR_FILTER,
+  readPersistedSidebarFilter,
   sidebarEmptyStateText,
   sidebarFilterRequest,
   sidebarFilterScopeKey,
   sidebarFilterSummary,
+  writePersistedSidebarFilter,
   type SidebarFilter,
 } from "@/lib/sidebarFilter";
 import {
@@ -72,6 +66,7 @@ import {
   groupByDay,
   mergeUniqueSidebarSessions,
   partitionOrganisedSidebarSessions,
+  recentDropCandidateKeys,
 } from "./session-rows";
 import { useSidebarFolderPages } from "./useSidebarFolderPages";
 import { useSidebarSessions } from "./useSidebarSessions";
@@ -129,6 +124,15 @@ export interface SidebarRecentChatsProps {
  * chat below it in the chain) and the root's team (which names every sibling).
  * Null when neither names the chat, and unused once the real answer is there.
  */
+/**
+ * The sidebar's team read: at most SIDEBAR_DEFAULT_HELPER_LIMIT (4) helpers by
+ * default, most recent first, under its own cache key separate from the avatar
+ * strip's 64-helper read; clicking "More helpers (N)" reveals the whole list.
+ */
+export function sidebarTeamQueryOptions(revealed: boolean): { allHelpers: true; helperLimit?: number } {
+  return revealed ? { allHelpers: true } : { allHelpers: true, helperLimit: SIDEBAR_DEFAULT_HELPER_LIMIT };
+}
+
 /** How long after a chat change the list's scroll stays where it was. */
 const SCROLL_LOCK_MS = 800;
 
@@ -224,9 +228,15 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     lastProjectId,
     ready: projectScopeReady,
   } = useProject();
-  const sidebarAllProjects = !projectsEnabled || allProjects;
+  const sidebarProjectScope = useSidebarProjectScope();
+  const sidebarAllProjects = resolveSidebarAllProjects({
+    projectsEnabled,
+    contextAllProjects: allProjects,
+    sidebarScopeMode: sidebarProjectScope,
+    isSidekick: Boolean(sidekick),
+  });
   const projectOrganisation = projectScopeReady;
-  const allProjectOrganisation = projectScopeReady && projectsEnabled && allProjects;
+  const allProjectOrganisation = projectScopeReady && projectsEnabled && sidebarAllProjects;
   const concreteProjectOrganisation = projectScopeReady && !allProjectOrganisation;
   const concreteFolders = useChatFolders(
     chatFolderOwner,
@@ -256,9 +266,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     folders.setFoldersHidden(false);
     requestAnimationFrame(() => folderTreeRef.current?.beginNew());
   };
-  // The sidebar's whole filter, not a boolean: helper chats are out of the
-  // default view, which a boolean cannot say.
-  const [chatFilter, setChatFilter] = useState<SidebarFilter>(DEFAULT_SIDEBAR_FILTER);
+  // The sidebar's whole filter, persisted per browser so a user's saved choice
+  // survives reload while new browsers default to "My chats" (T-1212).
+  const [chatFilter, setChatFilterState] = useState<SidebarFilter>(() => readPersistedSidebarFilter());
+  const setChatFilter = useCallback((next: SidebarFilter) => {
+    writePersistedSidebarFilter(next);
+    setChatFilterState(next);
+  }, []);
   // Non-null while the mark-all-read confirmation is open; the number is the
   // count the dry run reported for the current scope.
   const [markAllReadCount, setMarkAllReadCount] = useState<number | null>(null);
@@ -279,11 +293,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     : onChatSurface && !isNewChatPath(location.pathname)
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key)?.toLowerCase()
       : undefined;
-  // The open chat's team, slid open around its row: the lead chain above it,
-  // its helpers below. Built in f04596c99 and first mounted on 2026-09-15:
-  // the wiring commit left it on the shelf. Its own read, not the strip's:
-  // the sidebar's list shows at least SIDEBAR_MIN_HELPERS even when they are
-  // old (operator, 2026-09-16), the strip keeps the active window.
+  // The open chat's team, slid open around its row: its helpers below, capped
+  // at SIDEBAR_DEFAULT_HELPER_LIMIT until "More helpers (N)" is clicked. Its
+  // own cache key, separate from the avatar strip's 64-helper read.
   const activeTeamKey = sidekick
     ? sidekick.activeKey ?? ""
     : onChatSurface && !isNewChatPath(location.pathname)
@@ -291,12 +303,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       : "";
   // The fold and the reveal of the open lead's helper list (see
   // lead-helper-collapse.ts). Read here because the reveal decides how much
-  // of the team the two queries below ask for.
+  // of the team the queries below ask for.
   const helperCollapse = useLeadHelperCollapse(activeKey);
-  const { team: fetchedTeam } = useSessionTeam(activeTeamKey || null, {
-    allHelpers: helperCollapse.isRevealed(activeTeamKey),
-    minHelpers: SIDEBAR_MIN_HELPERS,
-  });
+  const { team: fetchedTeam } = useSessionTeam(
+    activeTeamKey || null,
+    sidebarTeamQueryOptions(helperCollapse.isRevealed(activeTeamKey)),
+  );
   // A freshly opened helper has no team until its answer lands, but the team
   // shown a moment ago (its root's) already names it as a helper. Until the
   // answer arrives, that names the root and the helper, so the stand-in row
@@ -316,10 +328,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // nothing then; for a helper it is usually the team fetched a moment ago
   // when the root was open, served from the cache.
   const activeRootKey = activeTeam && activeTeam.leads.length > 0 ? activeTeam.rootKey : "";
-  const { team: activeRootTeam } = useSessionTeam(activeRootKey || null, {
-    allHelpers: helperCollapse.isRevealed(activeRootKey),
-    minHelpers: SIDEBAR_MIN_HELPERS,
-  });
+  const { team: activeRootTeam } = useSessionTeam(
+    activeRootKey || null,
+    sidebarTeamQueryOptions(helperCollapse.isRevealed(activeRootKey)),
+  );
   if (activeRootTeam) lastRootTeamRef.current = activeRootTeam;
   // And, for a chat deeper than level one, its immediate lead's team: that
   // lead's helper list is the open chat's own level, which stays open around
@@ -330,10 +342,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const activeLeadKey = activeTeam && activeTeam.leads.length > 1
     ? activeTeam.leads[activeTeam.leads.length - 1]?.key ?? ""
     : "";
-  const { team: activeLeadTeam } = useSessionTeam(activeLeadKey || null, {
-    allHelpers: helperCollapse.isRevealed(activeLeadKey),
-    minHelpers: SIDEBAR_MIN_HELPERS,
-  });
+  const { team: activeLeadTeam } = useSessionTeam(
+    activeLeadKey || null,
+    sidebarTeamQueryOptions(helperCollapse.isRevealed(activeLeadKey)),
+  );
   if (activeLeadTeam) lastLeadTeamRef.current = activeLeadTeam;
 
   const [selectionMode, setSelectionMode] = useState(false);
@@ -561,7 +573,22 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     setBusyKeys,
   });
 
-  // Pinned wins over folder placement, and a folder wins over Recent. The pure
+  const visiblePins = useMemo(
+    () => !projectOrganisation || folders.pinnedMode === "minimized"
+      ? []
+      : folders.pinnedMode === "expanded"
+        ? pinnedSessions
+        : pinnedSessions.slice(0, PINS_DEFAULT),
+    [folders.pinnedMode, pinnedSessions, projectOrganisation],
+  );
+  const visiblePinKeys = useMemo(
+    () => new Set(visiblePins.map((session) => session.key)),
+    [visiblePins],
+  );
+
+  // Visible pins stay in Pinned only; pinned chats hidden by the 6-row cutoff
+  // (or while Pinned is Hidden) remain in Recent by latest activity, with
+  // their pin icon, and Pinned still wins over folder placement. The pure
   // partition also deduplicates rows returned by overlapping prefetch pages.
   const organisedSessions = useMemo(
     () => partitionOrganisedSidebarSessions(
@@ -569,8 +596,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       effectivePinnedKeys,
       folders.folderOf,
       projectOrganisation,
+      visiblePinKeys,
     ),
-    [effectivePinnedKeys, folders.folderOf, projectOrganisation, sessions],
+    [effectivePinnedKeys, folders.folderOf, projectOrganisation, sessions, visiblePinKeys],
   );
   const rowsByFolder = organisedSessions.rowsByFolder;
   // Where the open chat's team slides open (sidebarTeamAnchor): the root's
@@ -645,14 +673,6 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       : null;
   }, [activeKey, folders, pinnedSessions, sessions]);
 
-  const visiblePins = useMemo(
-    () => !projectOrganisation || folders.pinnedMode === "minimized"
-      ? []
-      : folders.pinnedMode === "expanded"
-        ? pinnedSessions
-        : pinnedSessions.slice(0, PINS_DEFAULT),
-    [folders.pinnedMode, pinnedSessions, projectOrganisation],
-  );
   const nextPinnedMode = nextPinnedDisplayMode(
     folders.pinnedMode,
     pinnedSessions.length > PINS_DEFAULT,
@@ -1225,11 +1245,12 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // return with every other hook: below it they would be skipped on the first
   // render and change the hook order.
   const markAllReadScope = useMemo(() => {
-    const { kinds } = sidebarFilterRequest(chatFilter);
+    const { kinds, participated } = sidebarFilterRequest(chatFilter);
     return {
       projectId: sidebarAllProjects ? undefined : (lastProjectId ?? undefined),
       agentId: projectSelectedAgentId ?? undefined,
       ...(kinds ? { kinds } : {}),
+      ...(participated ? { participated: true } : {}),
     };
   }, [sidebarAllProjects, lastProjectId, projectSelectedAgentId, chatFilter]);
   const markAllReadFilterLabel = sidebarFilterSummary({ ...chatFilter, status: "any" });
@@ -1509,6 +1530,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         leadTeam={teamParentKey ? activeLeadTeam : undefined}
         currentKey={teamParentKey ? activeKey ?? undefined : undefined}
         helpersFolded={helpersCollapsed}
+        helpersRevealed={helperCollapse.isRevealed(teamAnchorKey)}
         agents={sidebarAgents}
         onOpen={openSession}
         onNavigate={onNavigate}
@@ -1748,14 +1770,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           flight the list is legitimately empty -- keep the area blank rather
           than flashing "No chats yet" before the rows land. */}
       <SidebarChatDropZone
-        draggedChatKeys={draggedChatKeys.filter(
-          (chatKey) => {
+        draggedChatKeys={recentDropCandidateKeys(draggedChatKeys, {
+          visiblePinKeys,
+          effectivePinnedKeys,
+          isFoldered: (chatKey) => {
             const session = availableSessionsByKey.get(chatKey);
-            return (
-              !!session && folders.folderOf(session.key, session.projectId) !== null
-            ) || effectivePinnedKeys.has(chatKey);
+            return !!session && folders.folderOf(session.key, session.projectId) !== null;
           },
-        )}
+        })}
         disabled={!projectOrganisation || selectionBusyAction !== null}
         onDropChats={(chatKeys) => {
           if (allProjectOrganisation) {

@@ -67,7 +67,7 @@ function journal(overrides: Partial<PendingRestoreJournal> = {}): PendingRestore
     targetRuntimeVersion: RUNTIME,
     steps: [
       { kind: "moveFile", root: "state", from: `${base}/files/state/branding/logo.txt`, to: "branding/logo.txt" },
-      { kind: "moveFile", root: "home", from: `${base}/files/home/exec-approvals.json`, to: "exec-approvals.json" },
+      { kind: "moveFile", root: "home", from: `${base}/files/home/exec-approvals.json`, to: "exec-approvals.json" }, // identity-scan-ok: backup archive root path, not a Linux user home
       { kind: "replaceDatabase", root: "state", from: `${base}/databases/state/usage.db`, to: "usage.db" },
       // The staged config also holds `gateway`, which the bundle never lists and the merge never writes.
       { kind: "mergeConfig", from: `${base}/config.json`, keys: ["ui", "agents", "models"] },
@@ -91,7 +91,7 @@ function journal(overrides: Partial<PendingRestoreJournal> = {}): PendingRestore
 
 function stage(j: PendingRestoreJournal = journal()): void {
   write(staged("state", "files/state/branding/logo.txt"), "restored logo");
-  write(staged("home", "files/home/exec-approvals.json"), '{"restored":true}');
+  write(staged("home", "files/home/exec-approvals.json"), '{"restored":true}'); // identity-scan-ok: backup archive root path, not a Linux user home
   mkdirSync(dirname(staged("state", "databases/state/usage.db")), { recursive: true });
   const snapshot = new DatabaseSync(staged("state", "databases/state/usage.db"));
   snapshot.exec(

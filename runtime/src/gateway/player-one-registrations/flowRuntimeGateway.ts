@@ -2,7 +2,12 @@ import { randomUUID } from "crypto";
 import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
 import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
 import { createWorkerListTool } from "../../agents/tools/jobs/workers.js";
-import { type AppMarkedClient, appTurnIsOutside } from "../../apps/permissions/index.js";
+import {
+  appCallProject,
+  appConnectionOf,
+  type AppMarkedClient,
+  appTurnIsOutside,
+} from "../../apps/permissions/index.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -68,7 +73,8 @@ import {
   validateUrgentReason,
 } from "../../notifications/index.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
-import { projectMembershipSet } from "../../projects/store.js";
+import { flowProjectEntityId, listProjectsForEntity, projectMembershipSet } from "../../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import { isMailApiUrl, wrapExternalContent } from "../../security/external-content.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 /**
@@ -456,16 +462,47 @@ export function createFlowRuntimeHandlers(api: PlayerOnePluginApi): Map<string, 
     if (!invocation.ok) {
       throw new Error(`${invocation.code}: ${invocation.message}`);
     }
+    const isOwner = params.__artifactAllowed === true;
+    const requestedProjectId =
+      typeof params.projectId === "string" && params.projectId.trim() ? params.projectId.trim() : undefined;
+    const requestedAgentId =
+      typeof params.agentId === "string" && params.agentId.trim() ? params.agentId.trim() : undefined;
+    const appProjectId =
+      typeof params.__appProjectId === "string" && params.__appProjectId.trim()
+        ? params.__appProjectId.trim()
+        : undefined;
+
+    // On a sealed build, a non-owner cannot redirect `flowPath` to another folder's
+    // bindings, nor claim an arbitrary `projectId` or `agentId` outside what the
+    // build and caller may use (T-1208).
+    const resolvedProjectId = isOwner
+      ? requestedProjectId
+      : resolveNonOwnerFlowProjectId({
+          build,
+          workspaceId,
+          flowName,
+          requestedProjectId,
+          appProjectId,
+        });
+    const resolvedAgentId = isOwner
+      ? requestedAgentId
+      : resolveNonOwnerFlowAgentId({
+          build,
+          requestedAgentId,
+          scopeProjectId: resolvedProjectId ?? appProjectId,
+        });
+    const resolvedFlowPath = isOwner && typeof params.flowPath === "string" ? params.flowPath : build?.flowPath;
+
     const run = await startArtifactRun({
       workspaceId,
       flowName,
-      projectId: typeof params.projectId === "string" ? params.projectId : undefined,
+      projectId: resolvedProjectId,
       artifact: (params.artifact ?? build?.artifact) as any,
       shape: build?.shape,
       input,
       invocationReason: invocation.reason,
-      agentId: typeof params.agentId === "string" ? params.agentId : undefined,
-      flowPath: typeof params.flowPath === "string" ? params.flowPath : build?.flowPath,
+      agentId: resolvedAgentId,
+      flowPath: resolvedFlowPath,
       parentRunId: typeof params.parentRunId === "string" ? params.parentRunId : null,
       callerStep: typeof params.callerStep === "string" ? params.callerStep : null,
       gatewayUrl: typeof params.gatewayUrl === "string" ? params.gatewayUrl : undefined,
@@ -1357,6 +1394,65 @@ function callerMayStartOwnArtifact(client?: FlowGatewayClient | null): boolean {
   );
 }
 
+function resolveNonOwnerFlowProjectId(params: {
+  build: ReturnType<typeof getFlowBuild>;
+  workspaceId: string;
+  flowName: string;
+  requestedProjectId?: string;
+  appProjectId?: string;
+}): string | undefined {
+  const { build, workspaceId, flowName, requestedProjectId, appProjectId } = params;
+  if (requestedProjectId && appProjectId && requestedProjectId !== appProjectId) {
+    throw new Error("flow_project_not_allowed: caller may not start this flow in another project.");
+  }
+  if (build?.executionProjectId) {
+    if (requestedProjectId && requestedProjectId !== build.executionProjectId) {
+      throw new Error("flow_project_not_allowed: projectId does not match the build's sealed project.");
+    }
+    if (appProjectId && appProjectId !== build.executionProjectId) {
+      throw new Error("flow_project_not_allowed: caller may not start a build sealed to another project.");
+    }
+    return build.executionProjectId;
+  }
+  const memberships = listProjectsForEntity("flow", flowProjectEntityId(workspaceId, flowName));
+  const allowedProjects = memberships.length > 0 ? memberships.map((m) => m.id) : [DEFAULT_PROJECT_ID];
+  if (requestedProjectId) {
+    if (!allowedProjects.includes(requestedProjectId)) {
+      throw new Error("flow_project_not_allowed: projectId is not allowed for this flow.");
+    }
+    return requestedProjectId;
+  }
+  if (appProjectId) {
+    if (!allowedProjects.includes(appProjectId)) {
+      throw new Error("flow_project_not_allowed: caller may not start a flow outside its project.");
+    }
+    return appProjectId;
+  }
+  return undefined;
+}
+
+function resolveNonOwnerFlowAgentId(params: {
+  build: ReturnType<typeof getFlowBuild>;
+  requestedAgentId?: string;
+  scopeProjectId?: string;
+}): string | undefined {
+  const { build, requestedAgentId, scopeProjectId } = params;
+  if (!requestedAgentId) {
+    return undefined;
+  }
+  const allowedByBuild = new Set(["main", DEFAULT_RAW_LLM_AGENT_ID, ...(build?.artifact?.runtimeAgents ?? [])]);
+  if (!allowedByBuild.has(requestedAgentId)) {
+    throw new Error("flow_agent_not_allowed: agentId is not declared by this build.");
+  }
+  if (scopeProjectId && requestedAgentId !== DEFAULT_RAW_LLM_AGENT_ID) {
+    const agentProjects = listProjectsForEntity("agent", requestedAgentId);
+    if (agentProjects.length > 0 && !agentProjects.some((p) => p.id === scopeProjectId)) {
+      throw new Error("flow_agent_not_allowed: agentId is not available in this project.");
+    }
+  }
+  return requestedAgentId;
+}
+
 /**
  * A gateway caller's params, without what only the local bridge may say: `__grantValidated` marks a call whose runtime
  * grant the bridge checked against the run (`flowdown/runtime/local-bridge.ts`), and it earns that run's maker stamp
@@ -1371,12 +1467,18 @@ export function gatewayRuntimeParams(
     __startedByApp: _runtimeOnly,
     __starterOrigin: _starterOnly,
     __artifactAllowed: _artifactOnly,
+    __appProjectId: _appProjectOnly,
     ...rest
   } = params ?? {};
   // An app whose turns are outside (`appTurnIsOutside`), as the connect handler marked it (`client.internal.app`), never
   // as the caller says. This installation's own apps act as the owner, so their runs start as the operator's do.
   if (appTurnIsOutside(client)) {
-    return { ...rest, __startedByApp: true };
+    const app = appConnectionOf(client);
+    return {
+      ...rest,
+      __startedByApp: true,
+      ...(app ? { __appProjectId: appCallProject(app) } : {}),
+    };
   }
   // A non-owner API key (without `mcp.owner`) or software platform caller starting a flow run cannot borrow an
   // operator-built flow's owner flag.
@@ -1452,8 +1554,7 @@ export async function callAgent(
   // Optional: auto-prepend skill bodies. The artifact passes config.skills
   // through as options.skills; we resolve to text and inline. This replaces
   // the older "tell the LLM to call skills_load" pattern that leaked
-  // <skills_load> tags into agent responses (see flowdown-compiler-credentials
-  // § 6 and engram/inbox/2026-05-18-skills-as-runtime-injection.md).
+  // <skills_load> tags into agent responses (see `runtime/skills-injection.ts`).
   const skillNames = Array.isArray(params.skills) ? parseSkillNames(params.skills) : [];
   const resolvedSkills = skillNames.length > 0 ? await resolveSkillsForRun(run, skillNames) : [];
   const prompt =

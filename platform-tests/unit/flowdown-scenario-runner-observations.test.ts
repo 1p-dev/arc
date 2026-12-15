@@ -14,8 +14,8 @@ import { describe, expect, it } from "vitest";
 
 process.env.FLOWDOWN_TEST_MODE = "1";
 
-const { ScenarioRunner } = await import("../../flowdown/runtime/js/lib/scenario-runner.mjs");
-const { AgentConversation, HumanConversation } = await import("../../flowdown/runtime/js/lib/conversation.mjs");
+const { ScenarioRunner } = await import("../../runtime/assets/flowdown/runtime/js/lib/scenario-runner.mjs");
+const { AgentConversation, HumanConversation } = await import("../../runtime/assets/flowdown/runtime/js/lib/conversation.mjs");
 
 type Observation = { conversationKind: string; kind: string };
 type Assertions = {

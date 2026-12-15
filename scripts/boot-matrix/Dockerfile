@@ -139,10 +139,8 @@ RUN ln -s /app/dist/extensions /app/extensions \
 
 ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
-# The flowdown runtime CLI. (No /app/team-orchestration: the plugin directory
-# is retired. The pre-flight ships with the deploy files below and resolves
-# `player-one/plugin-sdk/...` by self-reference through /app/package.json.)
-COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
+# The flowdown runtime CLI ships inside /app/assets/flowdown (copied above
+# with the runtime assets; no separate COPY).
 
 # Deploy files (pre-flight setup + start script; ops/deploy/start.sh moves into
 # deploy/ once flowdown T-293f6d0c476b merges).
@@ -178,7 +176,7 @@ ENV NPM_CONFIG_PREFIX=${PLAYER_ONE_TOOLS}/npm
 ENV NPM_CONFIG_CACHE=${PLAYER_ONE_TOOLS}/npm-cache
 ENV PNPM_HOME=${PLAYER_ONE_TOOLS}/pnpm
 ENV PATH="${PLAYER_ONE_TOOLS}/bin:${PLAYER_ONE_TOOLS}/npm/bin:${PNPM_HOME}/bin:${PNPM_HOME}:${PATH}"
-ENV FLOWDOWN_CLI_PATH=/app/flowdown/runtime/cli/flowdown.mjs
+ENV FLOWDOWN_CLI_PATH=/app/assets/flowdown/runtime/cli/flowdown.mjs
 
 RUN mkdir -p /app/node_modules/.cache/jiti \
     && chown -R node:node /app/node_modules/.cache

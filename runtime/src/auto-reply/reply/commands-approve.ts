@@ -4,7 +4,7 @@ import {
 } from "../../../extensions/telegram/api.js";
 import { callGateway } from "../../gateway/call.js";
 import { logVerbose } from "../../globals.js";
-import { isOperatorChannelConfigSender } from "../../infra/exec-approval-chat-approver.js";
+import { isChannelOperatorIdentity } from "../../infra/exec-approval-chat-approver.js";
 import { resolveChannelExecApprovalsEnabled } from "../../infra/exec-approval-chat.js";
 import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE } from "../../infra/exec-approval-reply.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES, isInternalMessageChannel } from "../../utils/message-channel.js";
@@ -97,27 +97,14 @@ export const NOT_OPERATOR_REPLY = "❌ Only the operator can answer approval car
  * could not verify matches neither.
  */
 function isApprovalOperator(params: Parameters<CommandHandler>[0]): boolean {
-  // Inbound email never counts as the operator (D-1211). Decide from ingress
-  // (`Provider`/`Surface`), never `OriginatingChannel`, so a webchat/CLI turn
-  // delivering into an email-scoped chat still carries operator authority.
-  if (
-    params.ctx.Provider?.trim().toLowerCase() === "email" ||
-    params.ctx.Surface?.trim().toLowerCase() === "email" ||
-    (!params.ctx.Provider && !params.ctx.Surface && params.command.channel.trim().toLowerCase() === "email")
-  ) {
-    return false;
-  }
-  if (params.command.senderIsOwner) {
-    return true;
-  }
-  const senderId = params.ctx.SenderId?.trim();
-  if (!senderId || params.ctx.SenderIdentityUnverified === true) {
-    return false;
-  }
-  return isOperatorChannelConfigSender({
+  return isChannelOperatorIdentity({
     channel: params.command.channel,
+    provider: params.ctx.Provider,
+    surface: params.ctx.Surface,
     accountId: params.ctx.AccountId,
-    senderId,
+    senderId: params.ctx.SenderId,
+    senderIsOwner: params.command.senderIsOwner,
+    senderIdentityUnverified: params.ctx.SenderIdentityUnverified === true,
   });
 }
 

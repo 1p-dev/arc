@@ -591,7 +591,7 @@ describe("Arc's ACP client as the arc backend", () => {
     expect(logged("session/resume").map((entry) => entry.params.sessionId)).toEqual([handle.backendSessionId]);
   });
 
-  // host.example.com, 21 Nov: a new chat's session opened at the ensure, its endpoint key was made at the first turn, and the
+  // instance.example.com, 21 Nov: a new chat's session opened at the ensure, its endpoint key was made at the first turn, and the
   // reopen for it resumed a session nobody had prompted, on a new adapter: "Resource not found" (Claude Code) and
   // "Internal error" (Codex), and the chat never answered.
   it("opens a new session at its first turn, after the turn made its endpoint key, and opens it once", async () => {
@@ -920,7 +920,7 @@ describe("what the gateway keeps as it stops", () => {
 });
 
 describe("the id a turn's session opened on", () => {
-  type Told = { sessionId: string; promptsBefore: number };
+  type Told = { sessionId: string; currentModel?: string; promptsBefore: number };
 
   async function turnTelling(handle: AcpRuntimeHandle, text: string, told: Told[]): Promise<AcpRuntimeEvent[]> {
     return await collect(
@@ -929,8 +929,12 @@ describe("the id a turn's session opened on", () => {
         text,
         mode: "prompt",
         requestId: "r",
-        onSessionOpened: async ({ sessionId }) => {
-          told.push({ sessionId, promptsBefore: logged("session/prompt").length });
+        onSessionOpened: async ({ sessionId, currentModel }) => {
+          told.push({
+            sessionId,
+            ...(currentModel ? { currentModel } : {}),
+            promptsBefore: logged("session/prompt").length,
+          });
         },
       }),
     );
@@ -947,7 +951,7 @@ describe("the id a turn's session opened on", () => {
 
     const created = logged("session/new");
     expect(created).toHaveLength(1);
-    expect(told).toEqual([{ sessionId: `s-${created[0]?.pid}-1`, promptsBefore: 0 }]);
+    expect(told).toEqual([{ sessionId: `s-${created[0]?.pid}-1`, currentModel: "default", promptsBefore: 0 }]);
     expect((await runtime.getStatus({ handle })).backendSessionId).toBe(told[0]?.sessionId);
   });
 
@@ -967,7 +971,7 @@ describe("the id a turn's session opened on", () => {
 
     const [first] = logged("session/new");
     expect(logged("session/new")).toHaveLength(1);
-    expect(told).toEqual([{ sessionId: `s-${first?.pid}-1`, promptsBefore: 1 }]);
+    expect(told).toEqual([{ sessionId: `s-${first?.pid}-1`, currentModel: "default", promptsBefore: 1 }]);
   });
 
   it("is never an id the harness claims, in its own session's updates or on another's", async () => {

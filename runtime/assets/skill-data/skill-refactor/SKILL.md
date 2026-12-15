@@ -33,7 +33,7 @@ Read the target SKILL.md and answer these:
 4. **Repetition.** Are large blocks (procedure tables, API contracts, validation rules) that only apply to one branch sitting in the main body? They belong in a sub-skill.
 5. **Cross-cutting rules.** Are there invariants (naming, security, format constraints) that apply to *every* branch? Those stay -- they are the reason the parent exists.
 6. **Existing supporting files.** Does the skill already use progressive disclosure (e.g. `REFERENCE.md`, `CREATING.md`)? If yes, splitting further may just shuffle the same problem.
-7. **Inbound references.** `grep` other SKILL.md files (and `plugin/docs/`, `engram/concepts/`, `nano-loop`, the routers) for the skill name. Note who points at it -- the refactor must preserve those entry points or fix them up.
+7. **Inbound references.** Search other `SKILL.md` files (routers, sibling skills) and your Memory Spaces for the skill name. Note who points at it -- the refactor must preserve those entry points or fix them up.
 
 ## Decide -- split or trim?
 

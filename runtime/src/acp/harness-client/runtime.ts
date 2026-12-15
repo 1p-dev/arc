@@ -473,11 +473,20 @@ export class ArcHarnessRuntime implements AcpRuntime {
         ...(keyFilesNotice ? [{ type: "text", text: keyFilesNotice }] : []),
         ...basePrompt,
       ];
-      // The manager stores the id the session opened on before the prompt goes, from this client's own answer at
-      // `session/new` or a resume (`acpSessionId`), and again when a reopen left it on another.
+      // The manager stores the id and current model the session opened on before the prompt goes, from this client's
+      // own answer at `session/new` or a resume (`acpSessionId` and `sessionState`), and again when a reopen left it
+      // on another.
       if (input.onSessionOpened && session.acpSessionId && session.acpSessionId !== reported) {
         reported = session.acpSessionId;
-        await input.onSessionOpened({ sessionId: reported });
+        const rawModel = sessionModels(session.sessionState).current;
+        const access = readHarnessSessionEndpointAccess(session.plan.sessionKey);
+        const currentModel = rawModel
+          ? harnessEndpointArcModelName(session.plan.definition.id, access, rawModel)
+          : undefined;
+        await input.onSessionOpened({
+          sessionId: reported,
+          ...(currentModel ? { currentModel } : {}),
+        });
       }
       // A mark left by an earlier attempt (a second try that failed as gone) is not this one's: it would read the next
       // failure of any kind as the session gone.
@@ -779,7 +788,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
    * when the harness declares `acp.steering.via === "session-prompt"`, or via `_session/steering` where its adapter
    * advertises `_meta.steering.supported`.
    */
-  async steer(input: { handle: AcpRuntimeHandle; text: string }): Promise<AcpSteerOutcome> {
+  async steer(input: {
+    handle: AcpRuntimeHandle;
+    text: string;
+    doNotCutToolCalls?: boolean;
+  }): Promise<AcpSteerOutcome> {
     const session = this.sessions.get(input.handle.sessionKey);
     // The manager asks only while it holds a running turn, which it registers before the session has opened and sent
     // its prompt: a steer in that window waits for the prompt to go rather than finding no turn, which would send the
@@ -797,6 +810,19 @@ export class ArcHarnessRuntime implements AcpRuntime {
     if (session.nudgeRefusedNow(input.text)) {
       log.info(`evt=harness-nudge-held session=${input.handle.sessionKey} calls=${session.toolCallsInFlight.length}`);
       return "no-turn";
+    }
+    // A non-urgent system notice (such as `run-result`) never cuts an in-flight tool call on a harness whose steer
+    // interrupts running calls (`acp.steerCutsToolCalls`, e.g. Claude Code; T-1201 review P2-1): return `unsupported`
+    // so the notice waits for the turn to end instead of inviting a duplicate tool re-run.
+    if (
+      input.doNotCutToolCalls &&
+      session.plan.definition.acp.steerCutsToolCalls &&
+      session.toolCallsInFlight.length > 0
+    ) {
+      log.info(
+        `evt=harness-steer-deferred-for-tool-call session=${input.handle.sessionKey} calls=${session.toolCallsInFlight.length}`,
+      );
+      return "unsupported";
     }
     const text = steerTextWithCutNote({
       definition: session.plan.definition,

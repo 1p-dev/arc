@@ -45,8 +45,12 @@ import {
 // The two param types describe the executor contract, so they live with it.
 // Re-exported because the call sites and every artifact test name them here.
 export type { ResumeArtifactRunParams, StartArtifactRunParams };
+import {
+  resolvePlayerOneFlowdownCliPath,
+  resolvePlayerOneFlowdownRuntimeJsDir,
+} from "../../canon/bundled-content-dir.js";
 import { LEGACY_FLOW_ARTIFACT_ENV_NAMES, normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
-import { playerOneStatePath as statePath } from "../../canon/paths.js";
+import { isWithin, playerOneStatePath as statePath } from "../../canon/paths.js";
 // Static import is safe: runWaits imports only db + types (no back-edge to this
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
 import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
@@ -2016,6 +2020,7 @@ function resolveFlowdownCliPath(): string {
   const cwd = process.cwd();
   return (
     flowdownCliCandidates({
+      fromCanon: resolvePlayerOneFlowdownCliPath(),
       moduleDir: artifactRunnerModuleDir(),
       home: process.env.HOME ?? "",
       cwd,
@@ -2060,6 +2065,7 @@ export function resolveFlowdownRuntimeJsDir(): string | null {
   }
   return (
     flowdownRuntimeJsCandidates({
+      fromCanon: resolvePlayerOneFlowdownRuntimeJsDir(),
       moduleDir: artifactRunnerModuleDir(),
       home: process.env.HOME ?? "",
       cwd: process.cwd(),
@@ -2321,12 +2327,28 @@ function resolveFlowConfigPath(workspaceId: string, flowPath: string, smokeMode:
     ? normalisedFlowPath.slice(0, normalisedFlowPath.lastIndexOf("/"))
     : "";
 
+  const workspaceRoot = nodePath.resolve(workspaceLocalPath);
+  let realWorkspaceRoot: string;
+  try {
+    realWorkspaceRoot = nodeFs.realpathSync(workspaceRoot);
+  } catch {
+    return null;
+  }
   const candidates = smokeMode ? ["bindings.smoke.json", "bindings.json"] : ["bindings.json"];
   for (const filename of candidates) {
-    const absolute = nodePath.resolve(workspaceLocalPath, flowDir, filename);
+    const absolute = nodePath.resolve(workspaceRoot, flowDir, filename);
+    // Confine bindings lookup within the workspace root so `../`, an absolute
+    // flowPath outside the workspace, or a symlink cannot read another folder's bindings (T-1208).
+    if (!isWithin(workspaceRoot, absolute)) {
+      continue;
+    }
     try {
       if (nodeFs.existsSync(absolute)) {
-        return absolute;
+        const realCandidate = nodeFs.realpathSync(absolute);
+        if (!isWithin(realWorkspaceRoot, realCandidate)) {
+          continue;
+        }
+        return realCandidate;
       }
     } catch {
       // fall through to next candidate

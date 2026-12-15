@@ -827,7 +827,7 @@ describe("useChatSync", () => {
   it("puts the runtime's refusal of a send on the row word for word and waits for the person (T-5c0e7f3a91d2)", async () => {
     const gateway = new MockGatewayClient();
     const refusal =
-      "Antigravity CLI could not be started for this chat: agy-pc may change only its folder, and Antigravity CLI has no sandbox on host.example.com (2) that could hold it to its folder, so it was not started there.";
+      "Antigravity CLI could not be started for this chat: agy-pc may change only its folder, and Antigravity CLI has no sandbox on workstation-1 (2) that could hold it to its folder, so it was not started there.";
     gateway.agentResponse = { ok: false, error: { code: "INVALID_REQUEST", message: refusal } };
     const sessionKey = "agent:agy-pc:aa:harness-refused";
     const { result } = renderHook(

@@ -24,6 +24,7 @@ FROM node:22-bookworm-slim AS builder
 WORKDIR /build/ui
 
 COPY ui/package.json ui/package-lock.json ui/.npmrc ./
+COPY vendor/sheetjs/xlsx-0.20.3.tgz /build/vendor/sheetjs/xlsx-0.20.3.tgz
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --legacy-peer-deps
 
@@ -42,17 +43,17 @@ COPY ui/ ./
 COPY runtime/src/flowdown/lib /build/runtime/src/flowdown/lib
 
 # And the shared Entry Point rule, which is NOT under flowdown/lib. #584 made
-# `flowdown/runtime/js/entry-point-schema.mjs` the one validator the RPC gate,
-# the artifact runtime and the UI's Run prompt all call, and
+# `runtime/assets/flowdown/runtime/js/entry-point-schema.mjs` the one validator
+# the RPC gate, the artifact runtime and the UI's Run prompt all call, and
 # `ui/src/pages/flows/entry-point-input.ts` reaches it by a relative path out
 # of `ui/`. That path resolves in a checkout -- tsc, vitest, `vite build` and
 # the gate's own ui-build lane were all green -- and not in this image, where
-# only the two directories named here exist. The v0.3.169 tag build failed on
+# only the directories named here exist. The v0.3.169 tag build failed on
 # exactly that with TS2307.
 #
 # The file is self-contained (it imports nothing), so one file is enough; if it
 # ever gains an import, this must become the directory.
-COPY flowdown/runtime/js/entry-point-schema.mjs /build/flowdown/runtime/js/
+COPY runtime/assets/flowdown/runtime/js/entry-point-schema.mjs runtime/assets/flowdown/runtime/js/entry-point-schema.d.mts /build/runtime/assets/flowdown/runtime/js/
 
 # And the A2UI chat catalogue, which the cards host imports as
 # `@canon/a2ui-chat-catalogue.mjs` (ui/vite.config.ts and tsconfig.app.json map
@@ -70,6 +71,11 @@ COPY runtime/src/canon/legacy-names.ts /build/runtime/src/canon/
 # imports by a relative path out of ui/ so the chat draws the tool the runtime ran.
 # It imports nothing, so the one file is enough.
 COPY runtime/src/canon/tools-load-call.ts /build/runtime/src/canon/
+
+# And the shared token-shape credential dictionary, which
+# ui/src/components/assistant-ui/thread/utils.ts imports by a relative path out
+# of ui/ so UI secret masking stays aligned with runtime redaction. Zero imports.
+COPY runtime/src/canon/token-shapes.ts /build/runtime/src/canon/
 
 # And the headline helpers (normalizeHeadline, fallbackHeadline), which the UI
 # imports by a relative path out of ui/ for a journal entry or teammate message
@@ -100,6 +106,7 @@ RUN npm run build && chmod -R a+rX dist
 # NGINX_TAG / NGX_BROTLI_SHA are global ARGs (see top of file).
 # ============================================
 FROM nginx:${NGINX_TAG} AS nginx-brotli-builder
+ARG TARGETARCH
 ARG NGX_BROTLI_SHA
 RUN set -eux; \
     apk add --no-cache --virtual .brotli-build-deps \
@@ -117,9 +124,14 @@ RUN set -eux; \
     # links cleanly. (ngx_brotli's build path expects these to exist.) \
     cd deps/brotli; \
     mkdir out && cd out; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) BROTLI_ARCH_FLAGS="-m64 -march=x86-64 -mtune=generic" ;; \
+      arm64) BROTLI_ARCH_FLAGS="-march=armv8-a -mtune=generic" ;; \
+      *) BROTLI_ARCH_FLAGS="" ;; \
+    esac; \
     cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-          -DCMAKE_C_FLAGS="-Ofast -m64 -march=x86-64 -mtune=generic -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
-          -DCMAKE_CXX_FLAGS="-Ofast -m64 -march=x86-64 -mtune=generic -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
+          -DCMAKE_C_FLAGS="-Ofast ${BROTLI_ARCH_FLAGS} -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
+          -DCMAKE_CXX_FLAGS="-Ofast ${BROTLI_ARCH_FLAGS} -funroll-loops -ffunction-sections -fdata-sections -Wl,--gc-sections -fPIC" \
           ..; \
     cmake --build . --config Release --target brotlienc brotlidec brotlicommon -j"$(nproc)"; \
     # Now configure nginx with the SAME args its upstream Dockerfile used \

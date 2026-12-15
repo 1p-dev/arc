@@ -13,7 +13,6 @@ node_modules
 dist/
 build/
 build-info.json
-flowdown/runtime/lib/lint.mjs
 
 # IDE
 .vscode/
@@ -80,7 +79,6 @@ credentials.enc
 .encryption_key
 *.token.json
 application_default_credentials.json
-.local.backup/.deploy.log
 
 /services/vault/.gocache
 /services/vault/.gocache-final
@@ -89,6 +87,3 @@ application_default_credentials.json
 # Package-manager store and editor backups that must never be staged
 .pnpm-store/
 *.local-backup
-
-# dev-skills/build is a skill directory, not build output
-!dev-skills/build/

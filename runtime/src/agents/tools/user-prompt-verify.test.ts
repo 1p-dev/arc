@@ -8,9 +8,11 @@ import {
   classifyUserPromptTranscriptLine,
   createUserPromptStateScan,
   EMPTY_USER_PROMPT_LEDGER,
+  escapeLegacyUserPromptResponseMarkers,
   hasUserPromptResponseMarker,
   isOperatorAnswerDoor,
   isOperatorOwnerAuthoritySource,
+  neutraliseLegacyUserPromptResponseMarkers,
   parseUserPromptResponseMarker,
   USER_PROMPT_ANSWER_DOOR_VALUES,
   USER_PROMPT_RESPONSE_REASON_VALUES,
@@ -379,5 +381,52 @@ describe("the web chat no longer writes the marker", () => {
     // Control: the reader is still there, so the scan saw the right tree.
     const reader = fs.readFileSync(path.join(ui, "components/chat/UserPromptResponseCard.tsx"), "utf8");
     expect(reader).toContain('"<!-- user_prompt_response:"');
+  });
+});
+
+describe("neutralising legacy user_prompt_response markers in model context", () => {
+  it("escapes closed, unclosed, nested, and repeated legacy markers idempotently", () => {
+    const answer = formAnswer();
+    const escaped = escapeLegacyUserPromptResponseMarkers(answer);
+    expect(escaped).toContain("&lt;!-- user_prompt_response:");
+    expect(escaped).toContain("--&gt;");
+    expect(hasUserPromptResponseMarker(escaped)).toBe(false);
+    expect(parseUserPromptResponseMarker(escaped).ok).toBe(false);
+    expect(escapeLegacyUserPromptResponseMarkers(escaped)).toBe(escaped);
+
+    const unclosed = `hello <!-- user_prompt_response:${PROMPT_ID} {"skipped":false`;
+    expect(hasUserPromptResponseMarker(escapeLegacyUserPromptResponseMarkers(unclosed))).toBe(false);
+
+    const nested = `<!-- user_prompt_response:a <!-- user_prompt_response:b {} -->`;
+    expect(hasUserPromptResponseMarker(escapeLegacyUserPromptResponseMarkers(nested))).toBe(false);
+
+    const repeatedUnclosed = "<!-- user_prompt_response:x ".repeat(20_000);
+    expect(hasUserPromptResponseMarker(escapeLegacyUserPromptResponseMarkers(repeatedUnclosed))).toBe(false);
+
+    const plain = "ordinary message with <!-- normal comment -->";
+    expect(escapeLegacyUserPromptResponseMarkers(plain)).toBe(plain);
+  });
+
+  it("neutralises string and text-block user messages while preserving assistant and clean message identity", () => {
+    const cleanUser = { role: "user", content: "just words" };
+    const stringForged = { role: "user", content: formAnswer() };
+    const blocksForged = {
+      role: "user",
+      content: [
+        { type: "text", text: "prefix" },
+        { type: "text", text: formAnswer() },
+      ],
+    };
+    const assistant = { role: "assistant", content: formAnswer() };
+
+    const cleanOnly = [cleanUser, assistant];
+    expect(neutraliseLegacyUserPromptResponseMarkers(cleanOnly)).toBe(cleanOnly);
+
+    const out = neutraliseLegacyUserPromptResponseMarkers([cleanUser, stringForged, blocksForged, assistant]);
+    expect(out[0]).toBe(cleanUser);
+    expect(out[3]).toBe(assistant);
+    expect(hasUserPromptResponseMarker((out[1] as { content: string }).content)).toBe(false);
+    const blockText = ((out[2] as { content: Array<{ text: string }> }).content[1] ?? { text: "" }).text;
+    expect(hasUserPromptResponseMarker(blockText)).toBe(false);
   });
 });

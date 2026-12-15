@@ -5,8 +5,12 @@ import { ShowHelpersButton, hasTeamLevels } from "@/components/chat/ShowHelpersB
 import { teamMembers } from "@/components/chat/AgentSlider";
 import { layoutTeam } from "@/components/chat/TeamTreeModal";
 import { SidebarFilterMenu } from "@/components/sidebar/recent-chats/SidebarFilterMenu";
-import { SidebarTeamRows, rootAnchoredRows } from "@/components/sidebar/recent-chats/SidebarTeamRows";
-import { inheritTeam } from "@/components/sidebar/recent-chats/SidebarRecentChats";
+import {
+  SIDEBAR_DEFAULT_HELPER_LIMIT,
+  SidebarTeamRows,
+  rootAnchoredRows,
+} from "@/components/sidebar/recent-chats/SidebarTeamRows";
+import { inheritTeam, sidebarTeamQueryOptions } from "@/components/sidebar/recent-chats/SidebarRecentChats";
 import { hasTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -369,6 +373,139 @@ describe("the sidebar slide-open", () => {
     );
     expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
   });
+
+  describe("four-helper default limit (T-1214)", () => {
+    const ROOT = row();
+    const SIX = [1, 2, 3, 4, 5, 6].map((n) =>
+      row({
+        key: `agent:main:subagent:h-${n}`,
+        displayName: `Helper ${n}`,
+        depth: 1,
+        role: "child",
+        parentKey: ROOT.key,
+        lastActiveAt: `2026-12-14T1${6 - n}:00:00.000Z`,
+      }),
+    );
+
+    it("requests at most 4 helpers by default and all helpers once revealed", () => {
+      expect(SIDEBAR_DEFAULT_HELPER_LIMIT).toBe(4);
+      expect(sidebarTeamQueryOptions(false)).toEqual({ allHelpers: true, helperLimit: 4 });
+      expect(sidebarTeamQueryOptions(true)).toEqual({ allHelpers: true });
+    });
+
+    it("caps at 4 helpers by default and counts active overflow plus moreCount behind More helpers", () => {
+      const onShowAllHelpers = vi.fn();
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows
+            team={team({ helpers: { active: SIX, moreCount: 2 }, totalHelpers: 8 })}
+            onShowAllHelpers={onShowAllHelpers}
+          />
+        </MemoryRouter>,
+      );
+      const rendered = screen.getAllByTestId("team-row-helper").map((el) => el.textContent);
+      expect(rendered).toEqual(["Helper 1", "Helper 2", "Helper 3", "Helper 4"]);
+      const more = screen.getByTestId("sidebar-team-more-helpers");
+      expect(more.textContent).toBe("More helpers (4)");
+      fireEvent.click(more);
+      expect(onShowAllHelpers).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows all helpers in place once revealed", () => {
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows
+            team={team({ helpers: { active: SIX, moreCount: 0 }, totalHelpers: 6 })}
+            helpersRevealed
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.getAllByTestId("team-row-helper").map((el) => el.textContent)).toEqual([
+        "Helper 1",
+        "Helper 2",
+        "Helper 3",
+        "Helper 4",
+        "Helper 5",
+        "Helper 6",
+      ]);
+      expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+    });
+
+    it("shows no More helpers row for fewer than 4 or exactly 4 helpers", () => {
+      for (const count of [3, 4]) {
+        const { unmount } = render(
+          <MemoryRouter>
+            <SidebarTeamRows
+              team={team({ helpers: { active: SIX.slice(0, count), moreCount: 0 }, totalHelpers: count })}
+            />
+          </MemoryRouter>,
+        );
+        expect(screen.getAllByTestId("team-row-helper")).toHaveLength(count);
+        expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+        unmount();
+      }
+    });
+
+    it("keeps a selected helper beyond the top 4 visible and drops More helpers by one", () => {
+      const rootTeam = team({ depthMax: 1, helpers: { active: SIX, moreCount: 0 }, totalHelpers: 6 });
+      const selected = SIX[4]!;
+      const selectedTeam = team({ leads: [ROOT], current: selected, helpers: { active: [], moreCount: 0 } });
+      const { rows, moreCount } = rootAnchoredRows(selectedTeam, rootTeam, selected.key);
+      expect(rows.map((r) => [r.row.key, r.current])).toEqual([
+        [SIX[0]!.key, false],
+        [SIX[1]!.key, false],
+        [SIX[2]!.key, false],
+        [SIX[3]!.key, false],
+        [selected.key, true],
+      ]);
+      expect(moreCount).toBe(1);
+
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows team={selectedTeam} rootTeam={rootTeam} currentKey={selected.key} />
+        </MemoryRouter>,
+      );
+      const current = screen.getAllByTestId("team-row-helper").filter((el) => el.getAttribute("aria-current") === "page");
+      expect(current.map((el) => el.textContent)).toEqual(["Helper 5"]);
+      expect(screen.getByTestId("sidebar-team-more-helpers").textContent).toBe("More helpers (1)");
+    });
+
+    it("keeps a deeper selected helper and its ancestor outside the top 4 visible, dropping More by one", () => {
+      const rootTeam = team({ depthMax: 2, helpers: { active: SIX.slice(0, 4), moreCount: 2 }, totalHelpers: 6 });
+      const parentOutsideTop4 = SIX[4]!;
+      const child = row({
+        key: "agent:main:subagent:h-5:deep",
+        displayName: "Deep child",
+        depth: 2,
+        role: "child",
+        parentKey: parentOutsideTop4.key,
+      });
+      const deepTeam = team({ leads: [ROOT, parentOutsideTop4], current: child, depthMax: 2 });
+      const { rows, moreCount } = rootAnchoredRows(deepTeam, rootTeam, child.key);
+      expect(rows.map((r) => [r.row.key, r.current])).toEqual([
+        [SIX[0]!.key, false],
+        [SIX[1]!.key, false],
+        [SIX[2]!.key, false],
+        [SIX[3]!.key, false],
+        [parentOutsideTop4.key, false],
+        [child.key, true],
+      ]);
+      expect(moreCount).toBe(1);
+    });
+
+    it("keeps fold behaviour unchanged when a lead with more than 4 helpers is folded", () => {
+      render(
+        <MemoryRouter>
+          <SidebarTeamRows
+            team={team({ helpers: { active: SIX, moreCount: 2 }, totalHelpers: 8 })}
+            helpersFolded
+          />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByTestId("sidebar-team-helpers")).toBeNull();
+      expect(screen.queryByTestId("sidebar-team-more-helpers")).toBeNull();
+    });
+  });
 });
 
 describe("the tree modal layout", () => {
@@ -459,7 +596,7 @@ describe("the sidebar cog menu", () => {
     fireEvent.click(screen.getByLabelText(/^Filter chats/));
     await screen.findByRole("radio", { name: "Lead" });
 
-    for (const label of ["Lead", "Helpers", "Scheduled runs", "Flow runs", "API chats", "All"]) {
+    for (const label of ["My chats", "Lead", "Helpers", "Scheduled runs", "Flow runs", "API chats", "All"]) {
       expect(screen.getByRole("radio", { name: label })).toBeTruthy();
     }
     // All means no filtering at all, so the Status axis is inert, not hidden.
@@ -588,7 +725,7 @@ describe("the sidebar cog menu", () => {
     fireEvent.click(screen.getByLabelText(/^Filter chats/));
     const chats = await screen.findByRole("radiogroup", { name: "Chats" });
     const radios = Array.from(chats.querySelectorAll<HTMLElement>('[role="radio"]'));
-    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, -1, 0, -1, -1, -1]);
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, -1, -1, 0, -1, -1, -1]);
 
     const scheduled = screen.getByRole("radio", { name: "Scheduled runs" });
     scheduled.focus();
@@ -597,11 +734,11 @@ describe("the sidebar cog menu", () => {
     fireEvent.keyDown(document.activeElement!, { key: "End" });
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: "All" }));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Lead" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "My chats" }));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: "All" }));
     fireEvent.keyDown(document.activeElement!, { key: "Home" });
-    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Lead" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "My chats" }));
     expect(onChange).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("radio", { name: "Unread" }));

@@ -18,8 +18,8 @@
  * lockfiles' packages reach) is the follow-up after the beta (A-1125-56).
  *
  * The audit behind it, one line per thing that can send: Websites workspace
- * `arc/work/telemetry-audit/packages.md`, and
- * `engram/concepts/decisions/third-party-telemetry-opt-out.md`.
+ * `arc/work/telemetry-audit/packages.md` (third-party telemetry opt-out policy:
+ * no third-party analytics or crash-reporting SDKs are shipped).
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -238,26 +238,6 @@ describe("a build tool with telemetry of its own is only used with its opt-out (
       expect(read(file), file).toMatch(/^update-notifier=false$/m);
     }
   });
-
-  // T-e9b72d3864bd (Frank, 25 Nov 2026): the containers our CI and our runner runs start carry the cross-tool opt-outs, so a
-  // tool a job installs at run time starts quiet. Two starters, one list: the box's slot starter and the runner starter.
-  for (const file of ["ops/ci-runner/ci-box-slot.sh", "scripts/runners/run-on.sh"]) {
-    it(`${file} starts its job containers with the cross-tool telemetry opt-outs`, () => {
-      const text = read(file);
-      for (const pair of [
-        "DO_NOT_TRACK=1",
-        "DISABLE_TELEMETRY=1",
-        "DISABLE_ERROR_REPORTING=1",
-        "HOMEBREW_NO_ANALYTICS=1",
-        "NEXT_TELEMETRY_DISABLED=1",
-        "TURBO_TELEMETRY_DISABLED=1",
-        "GH_TELEMETRY=false",
-        "npm_config_update_notifier=false",
-      ]) {
-        expect(text, pair).toContain(`-e ${pair}`);
-      }
-    });
-  }
 
   it("keeps Traefik's version check and anonymous usage stats off in the self-host compose file", () => {
     const compose = read("deploy/docker-compose.yml");

@@ -39,7 +39,7 @@ const ROUTER_ID = "cliproxy:default";
 const CLAUDE_D1 = "anthropic:via:cliproxy:d1";
 const AGY_D1 = "google-antigravity:via:cliproxy:a2";
 const AGY_PAUSED = "google-antigravity:via:cliproxy:a3";
-const AGY_PC = "google-antigravity:node-host.example.com";
+const AGY_PC = "google-antigravity:node-workstation-1";
 const CLAUDE_FRANK = "anthropic:frank";
 const CODEX_SENT = "openai-codex:sent";
 const OPENAI_OFF = "openai:timed";
@@ -169,8 +169,8 @@ const PROVIDERS: Array<{ id: string } & Record<string, unknown>> = [
     customName: "D1 PC",
     accountKind: "subscription",
     machineSignIn: {
-      nodeId: "node-host.example.com",
-      computerName: "host.example.com-wsl",
+      nodeId: "node-workstation-1",
+      computerName: "workstation-1-wsl",
       email: "d1-shared@example.com",
       status: "signed-in",
       statusAt: NOW - 3 * 60_000,

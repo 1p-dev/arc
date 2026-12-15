@@ -638,6 +638,16 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "boot-once: rewrites session_index.lastText for the rows whose preview holds a card answer marker, inside the migration runner's own transaction, before any handler or run exists.",
   },
+  "migrations/2026-12-14-backfill-voice-operator-participation.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "boot-once: backfills session_operator_last for confirmed non-telephony :voice: chats missed by sidebar_operator_backfill_v1, inside the migration runner's own transaction, before any handler or run exists (T-1214).",
+  },
+  "migrations/2026-12-14-clear-non-operator-unread.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "boot-once: clears stale unread/unreadAgentCount on non-operator and worker session_index rows after sidebar_operator_backfill_v1, inside the migration runner's own transaction, before any handler or run exists (T-1214).",
+  },
   "ui-cards/channels/deliveries.ts": {
     store: "1p.db",
     route: "sync",
@@ -672,6 +682,21 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "1p.db",
     route: "sync",
     note: "CREATE TABLE IF NOT EXISTS arc_divisions, from the one migration owner at boot.",
+  },
+  "player-one-db/session-operator-last-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "CREATE TABLE IF NOT EXISTS session_operator_last, indexes and triggers, from the one migration owner at boot (T-1212).",
+  },
+  "sidebar/operator-participation.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "per-operator last-written timestamp upsert (session_operator_last) goes through runPlayerOneDbWrite; one-time __owner__ adoption on first primary-admin connect is short and bounded (T-1212).",
+  },
+  "sidebar/operator-participation-backfill.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "one-shot resumable background backfill commits bounded 50-row batches through runPlayerOneDbWrite off the event loop; initial boot seed is a single fast statement (T-1212).",
   },
   "sessions/arc-division-names.ts": {
     store: "1p.db",

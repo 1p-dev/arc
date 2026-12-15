@@ -114,8 +114,6 @@ Expected result: the chat opens, and a first message gets a reply.
 
 If you want the whole stack rather than a checkout to edit, use Docker Compose: [Self-hosting](../operate/self-hosting.md) brings up the runtime with the vault broker, the web UI, Traefik, the search indexer, and Fold with Qdrant from one file in `deploy/`, and adds Fold and the voice bot as optional profiles. That is the route for anything you intend to keep.
 
-`runtime/docker-compose.yml` and `runtime/docker-setup.sh` are a different thing: a runtime-and-CLI container pair on the default ports and with no web UI.
-
 ## The other components
 
 | Piece | Where | Notes |

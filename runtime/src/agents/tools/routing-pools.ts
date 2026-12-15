@@ -29,6 +29,7 @@ import {
   evaluatePoolCapabilityWithAlternative,
   resolveActivePoolForContext,
 } from "../routing/active-pool.js";
+import { applyPoolPlacementChange } from "../routing/pool-assign-request.js";
 import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
@@ -295,14 +296,21 @@ export async function runRoutingPoolAction(
       turnIsInside(origin) && !origin.passedOn && !(origin.scheduledJobs && origin.scheduledJobs.length > 0);
     if (isDirectOperatorTurn) {
       try {
-        const updated = await rpc<{ pool?: AccountPool }>("pools.update", {
-          id: poolId,
-          placement: nextPlacement,
-        });
+        // Direct operator turns write placement in-process through the same
+        // `applyPoolPlacementChange` + `finishOperatorPoolsWrite()` path that
+        // approved `pool-assign` confirm cards use, so `pools.update` stays
+        // strictly owner-connection-only (T-1208).
+        const applied = applyPoolPlacementChange(
+          { poolId, placement: nextPlacement },
+          deps.readPool ? { readPool: deps.readPool } : {},
+        );
+        if (!applied.ok) {
+          return err("not_found", applied.message);
+        }
         return ok({
-          poolId: updated.pool?.id ?? poolId,
-          placement: updated.pool?.placement ?? null,
-          ...(updated.pool ? { pool: updated.pool } : {}),
+          poolId: applied.pool.id,
+          placement: applied.pool.placement ?? null,
+          pool: applied.pool,
         });
       } catch (error) {
         return err("update_failed", error instanceof Error ? error.message : String(error));

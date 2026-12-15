@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.7
 # Player One - Gateway Image
 # Player One runtime (gateway, built from source) in one container
 # UI is served separately (see Dockerfile.ui)
@@ -17,27 +16,16 @@
 # build args) must stay BELOW the static/lockfile layers, or the chain
 # rule re-runs the expensive installs on every build.
 
-# Static credential-broker artefact.
-# - Release CI (`gateway-build.yml`) passes `PLAYER_ONE_VAULT_SHA=<12-char-sha>`
-#   emitted by `player-one-vault-build.yml`, selecting the prebuilt scratch
-#   artefact image so no Go compiler runs during release builds.
-# - Source builds (local `docker build` / `deploy/docker-compose.yml --build`)
-#   leave `PLAYER_ONE_VAULT_SHA` empty, selecting the `player-one-vault-source`
-#   stage below so `services/vault` compiles from the working tree with zero
-#   private registry dependency.
-# Either way, only `/player-one-vault` and its checksum enter the runtime image;
-# no Go source, compiler or module cache enters the tenant image.
-ARG PLAYER_ONE_VAULT_SHA=""
-# Pinned fallback tag kept solely so the unreferenced prebuilt stage parses when
-# PLAYER_ONE_VAULT_SHA is empty (BuildKit skips unreferenced stages, so this is
-# never pulled on a source build). Never `latest`.
-ARG PLAYER_ONE_VAULT_PREBUILT_TAG=377adc5ae0d4
-# Go builder base image pinned to a SHA256 digest matching services/vault/go.mod.
-# To update: docker buildx imagetools inspect golang:<version>-bookworm
-ARG PLAYER_ONE_VAULT_GO_IMAGE="golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
-# Stage selector: non-empty PLAYER_ONE_VAULT_SHA picks the prebuilt artefact
-# stage; empty picks the in-tree Go source build.
-ARG PLAYER_ONE_VAULT_STAGE=${PLAYER_ONE_VAULT_SHA:+player-one-vault-prebuilt}
+# Legacy build arg kept unused for compatibility with existing build workflows
+# until they stop passing it; the vault broker is now compiled from source in
+# the player-one-vault-bin stage below so public builds need no private image.
+ARG PLAYER_ONE_VAULT_SHA=latest
+
+# Go toolchain image for building the static player-one-vault credential broker
+# from services/vault/, pinned to a multi-arch manifest list SHA256 digest.
+# Keep the version aligned with services/vault/go.mod.
+# To update: docker buildx imagetools inspect golang:<ver>-bookworm and replace.
+ARG GO_IMAGE="golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
 
 # Git commit + release version for build-info stamping. CI passes the real
 # values; local builds can pass --build-arg BUILD_COMMIT=$(git rev-parse
@@ -53,29 +41,27 @@ ARG PLAYER_ONE_EXTENSIONS=""
 # To update: docker buildx imagetools inspect node:24-bookworm and replace.
 ARG RUNTIME_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
 
-# Prebuilt credential broker (used by release CI when PLAYER_ONE_VAULT_SHA is
-# set). BuildKit does not allow variable expansion directly inside `COPY --from`,
-# so both the prebuilt and source paths land in named stages and a selector stage
-# exposes whichever was chosen as `player-one-vault-bin`.
-FROM ghcr.io/1p-dev/1p/vault-bin:${PLAYER_ONE_VAULT_SHA:-${PLAYER_ONE_VAULT_PREBUILT_TAG}} AS player-one-vault-prebuilt
-
-# Source-built credential broker (used when PLAYER_ONE_VAULT_SHA is empty, so
-# self-hosters and contributors can build from the public repository alone).
-FROM ${PLAYER_ONE_VAULT_GO_IMAGE} AS player-one-vault-source
+# Static credential-broker stage compiled directly from services/vault/ for the
+# target architecture. Only /player-one-vault and its checksum file are copied
+# into the final image; no Go source, compiler or module cache enters it.
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS player-one-vault-bin
+ARG TARGETOS=linux
+ARG TARGETARCH
 WORKDIR /src/services/vault
 COPY services/vault/go.mod services/vault/go.sum ./
-RUN --mount=type=cache,id=player-one-vault-gomod,target=/go/pkg/mod,sharing=locked \
-    go mod download && go mod verify
+RUN go mod download && go mod verify
 COPY services/vault/ ./
-RUN --mount=type=cache,id=player-one-vault-gomod,target=/go/pkg/mod,sharing=locked \
-    --mount=type=cache,id=player-one-vault-gobuild,target=/root/.cache/go-build,sharing=locked \
-    CGO_ENABLED=0 GOOS=linux go build -mod=readonly -trimpath -buildvcs=false \
-      -ldflags='-s -w -buildid=' \
-      -o /player-one-vault ./cmd/player-one-vault \
+RUN go vet ./... \
+    && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH:-amd64}" \
+       go build -mod=readonly -trimpath -buildvcs=false \
+         -ldflags='-s -w -buildid=' \
+         -o /player-one-vault ./cmd/player-one-vault \
     && chmod 0755 /player-one-vault \
-    && cd / && sha256sum player-one-vault > /player-one-vault.sha256
-
-FROM ${PLAYER_ONE_VAULT_STAGE:-player-one-vault-source} AS player-one-vault-bin
+    && { readelf -l /player-one-vault > /tmp/player-one-vault.ph \
+         && ! grep -q 'INTERP' /tmp/player-one-vault.ph \
+         || { echo 'player-one-vault must be statically linked' >&2; exit 1; }; } \
+    && rm -f /tmp/player-one-vault.ph \
+    && (cd / && sha256sum player-one-vault > /player-one-vault.sha256)
 
 # ============================================
 # Stage 1: Player One extension deps (opt-in)
@@ -290,19 +276,35 @@ RUN chmod 755 /opt/player-one-docs/cli.mjs /opt/player-one-docs/pdf_ops.py /opt/
 FROM document-runtime AS final-runtime
 
 # Pin both browser automation distributions so image rebuilds stay reproducible.
+# Chrome for Testing publishes linux64 only, so amd64 keeps the pinned CfT
+# Chrome Headless Shell while arm64 uses Playwright's own arm64 Chromium and
+# chromium-headless-shell binaries installed by `playwright-core install chromium`.
+ARG TARGETARCH
 ARG CHROME_HEADLESS_SHELL_VERSION="151.0.7922.47"
 ARG PLAYWRIGHT_CORE_VERSION="1.61.1"
-RUN curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_HEADLESS_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip" -o /tmp/chrome-headless-shell.zip \
-    && unzip -q /tmp/chrome-headless-shell.zip -d /opt \
-    && mv /opt/chrome-headless-shell-linux64 /opt/chrome-headless-shell \
-    && ln -s /opt/chrome-headless-shell/chrome-headless-shell /usr/local/bin/chrome-headless-shell \
-    && rm /tmp/chrome-headless-shell.zip \
-    && echo "Chrome Headless Shell ${CHROME_HEADLESS_SHELL_VERSION} installed"
+RUN if [ "${TARGETARCH:-amd64}" = "amd64" ]; then \
+      curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_HEADLESS_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip" -o /tmp/chrome-headless-shell.zip \
+      && unzip -q /tmp/chrome-headless-shell.zip -d /opt \
+      && mv /opt/chrome-headless-shell-linux64 /opt/chrome-headless-shell \
+      && ln -s /opt/chrome-headless-shell/chrome-headless-shell /usr/local/bin/chrome-headless-shell \
+      && rm /tmp/chrome-headless-shell.zip \
+      && echo "Chrome Headless Shell ${CHROME_HEADLESS_SHELL_VERSION} installed"; \
+    fi
 ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
 RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
     && playwright-core install chromium \
     && chown -R node:node /home/node/.cache \
-    && CHROMIUM_PATH=$(find /home/node/.cache/ms-playwright -name "chrome" -path "*/chrome-linux64/*" | head -1) \
+    && if [ "${TARGETARCH:-amd64}" = "amd64" ]; then \
+         CHROMIUM_PATH=$(find /home/node/.cache/ms-playwright -name "chrome" -path "*/chrome-linux64/*" | head -1); \
+       else \
+         CHROMIUM_PATH=$(find /home/node/.cache/ms-playwright -name "chrome" -path "*/chrome-linux/*" | head -1); \
+         HEADLESS_SHELL_PATH=$(find /home/node/.cache/ms-playwright -name "headless_shell" -path "*/chrome-linux/*" | head -1); \
+         test -x "$HEADLESS_SHELL_PATH" \
+         && mkdir -p /opt/chrome-headless-shell \
+         && ln -sf "$HEADLESS_SHELL_PATH" /opt/chrome-headless-shell/chrome-headless-shell \
+         && ln -sf /opt/chrome-headless-shell/chrome-headless-shell /usr/local/bin/chrome-headless-shell; \
+       fi \
+    && test -x "$CHROMIUM_PATH" \
     && ln -sf "$CHROMIUM_PATH" /usr/bin/chromium
 
 # No ACP runtime is baked: Arc's own ACP client is part of the runtime (runtime/src/acp/harness-client/) and starts
@@ -468,11 +470,9 @@ ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 # -- the retirement scrub in container-bootstrap.ts, which acts on persisted
 # config and stays.)
 # (The flowdown compiler-library shadow copies and the plugin bundle build
-# retired with THE FLIP, chunk 23: the flipped wiring compiles inside the
-# gateway's own build, which inlines runtime/src/flowdown/lib and the Entry
-# Point rule at build time. What still ships is the flowdown runtime CLI/SDK
-# used by compiled flow artifacts and providers at RUNTIME.)
-COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
+# retired with THE FLIP, chunk 23, and the flowdown runtime CLI/SDK moved into
+# runtime/assets/flowdown/ as bundled content, riding the /app/assets and
+# /app/dist copies above.)
 # (The version-tagged release notes -- formerly ops/updates copied to
 # /app/team-orchestration/version-updates -- ship at /app/assets/version-updates
 # since ruling R4, riding the assets COPY above.)
@@ -629,9 +629,8 @@ ENV PNPM_HOME=${PLAYER_ONE_TOOLS}/pnpm
 ENV YARN_GLOBAL_FOLDER=${PLAYER_ONE_TOOLS}/yarn
 ENV YARN_CACHE_FOLDER=${PLAYER_ONE_TOOLS}/yarn/cache
 ENV PATH="${PLAYER_ONE_TOOLS}/bin:${PLAYER_ONE_TOOLS}/npm/bin:${PLAYER_ONE_TOOLS}/pip/bin:${PLAYER_ONE_TOOLS}/cargo/bin:${PNPM_HOME}/bin:${PNPM_HOME}:${PATH}"
-# The runtime CLI ships at /app/flowdown/runtime since THE FLIP (chunk 23);
-# the /app/team-orchestration copy is gone with the plugin bundle.
-ENV FLOWDOWN_CLI_PATH=/app/flowdown/runtime/cli/flowdown.mjs
+# The Flowdown runtime CLI ships under /app/assets/flowdown as bundled runtime content.
+ENV FLOWDOWN_CLI_PATH=/app/assets/flowdown/runtime/cli/flowdown.mjs
 # Google Workspace CLI (gws) is NOT baked -- the user installs it on demand (e.g.
 # `npm i -g @googleworkspace/cli`, or the static musl binary into $PLAYER_ONE_TOOLS/bin)
 # and it persists because the install prefix above is now on the PVC. These gws

@@ -14,7 +14,7 @@
   ],
   "data": {
     "question": "Which city's harbour is this?",
-    "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8a/Entering_the_Grand_Harbour%3B_Valletta%2C_Malta.jpg/960px-Entering_the_Grand_Harbour%3B_Valletta%2C_Malta.jpg",
+    "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d5/A_View_of_the_Grand_Harbour_from_Valletta_%28south_coast%29.jpg/960px-A_View_of_the_Grand_Harbour_from_Valletta_%28south_coast%29.jpg",
     "alt": "A walled city of honey-coloured stone above a deep natural harbour",
     "options": [
       {"value": "dubrovnik", "title": "Dubrovnik"},

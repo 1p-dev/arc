@@ -12,7 +12,7 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | Bundled extensions | `runtime/extensions/` | None | 82 extension directories, 75 of them with a `package.json`, and none of those manifests carries a `license` field |
 | Shipped skills, skill data and template packs | `runtime/assets/skills/`, `runtime/assets/skill-data/`, `runtime/assets/templates/packs/` | None | No `LICENSE` file and no `license` key in any skill or template front matter. The one exception is the vendored `prose` skill listed below |
 | Web UI | `ui/` | None | `ui/package.json` carries no `license` field and is marked `"private": true` |
-| Flowdown library | `flowdown/` | None | `flowdown/runtime/js/package.json` carries no `license` field and is marked `"private": true` |
+| Flowdown runtime assets | `runtime/assets/flowdown/` | None | `runtime/assets/flowdown/runtime/js/package.json` carries no `license` field and is marked `"private": true` |
 | Document service | `services/player-one-docs/` | None | `services/player-one-docs/package.json` carries no `license` field |
 | Search indexer | `services/search-indexer/` | None | `services/search-indexer/package.json` carries no `license` field |
 | Vault | `services/vault/` | None | Go module, and `services/vault/go.mod` declares no licence |
@@ -53,10 +53,11 @@ These files were copied into the repository from other projects and carry their 
 | `runtime/extensions/open-prose/skills/prose/` | The OpenProse skill pack | MIT, copyright 2025 OpenProse | `runtime/extensions/open-prose/skills/prose/LICENSE` |
 | `runtime/src/auto-reply/reply/export-html/vendor/highlight.min.js` | Highlight.js v11.9.0 | BSD-3-Clause | The licence header at the top of the file |
 | `runtime/src/auto-reply/reply/export-html/vendor/marked.min.js` | marked v15.0.4 | MIT, copyright 2011-2024 Christopher Jeffrey | The licence header at the top of the file |
+| `vendor/sheetjs/xlsx-0.20.3.tgz` | SheetJS Community Edition (`xlsx`) v0.20.3 | Apache-2.0, copyright 2012-present SheetJS LLC | `package/LICENSE` inside the tarball, `vendor/sheetjs/README.md` and `NOTICE` |
 
 ## Dependencies the audit flags
 
-`ops/docs/LICENSE-AUDIT.md` is the repository's dependency licence audit, dated 4 March 2026. It covers two dependency trees as they resolved on that date.
+The dependency licence audit from 4 March 2026 covers two dependency trees as they resolved on that date.
 
 | Tree | Packages | Licences counted | Copyleft found |
 |---|---|---|---|
@@ -72,10 +73,10 @@ These are the packages it marks as notable, with the licence names as the audit 
 | `@whiskeysockets/libsignal-node@2.0.1` | GPL-3.0 | A transitive dependency of `@whiskeysockets/baileys`, which the WhatsApp channel extension `runtime/extensions/whatsapp/` depends on | The extension now pins `@whiskeysockets/baileys` at `7.0.0-rc14`, and `runtime/pnpm-lock.yaml` resolves `libsignal@6.0.0` beneath it. No file in the repository declares a licence for that package: pnpm lockfiles carry no `license` fields |
 | `@img/sharp-libvips-linux-x64@1.2.4` | LGPL-3.0-or-later | A prebuilt native binary beneath `sharp`, declared in `runtime/package.json` at `^0.34.5` | `runtime/pnpm-lock.yaml` still resolves `@img/sharp-libvips-linux-x64@1.2.4` |
 | `jszip@3.10.1` | MIT OR GPL-3.0-or-later | Declared in `runtime/package.json` and reached from the UI tree | `ui/package-lock.json` declares `"license": "(MIT OR GPL-3.0-or-later)"` for it |
-| `xlsx@0.18.5` | Apache-2.0 | Declared in `ui/package.json` | `ui/package-lock.json` declares `"license": "Apache-2.0"`. The audit notes this is the last open-source release of the package before it was relicensed, and that it receives no security patches |
+| `xlsx@0.18.5` | Apache-2.0 | Declared in `ui/package.json` | Replaced by vendored SheetJS Community Edition `xlsx@0.20.3` (`vendor/sheetjs/xlsx-0.20.3.tgz`, `file:` spec in `ui/package.json`); `ui/package-lock.json` declares `"license": "Apache-2.0"` and pins its SHA-512 integrity |
 | `duck@0.1.12` | BSD-2-Clause | A transitive dependency in the UI tree | `ui/package-lock.json` declares `"license": "BSD"` |
 
-Two of the audit's four action items can be checked against the tree, and both are still open: `xlsx@0.18.5` is the version `ui/package.json` declares, and no `THIRD-PARTY-LICENSES` file exists anywhere in the repository.
+Of the audit's two action items checkable against the tree, `xlsx` has been upgraded to vendored `0.20.3` (Apache-2.0), while no `THIRD-PARTY-LICENSES` file exists anywhere in the repository.
 
 ## Where the audit and the files disagree
 
@@ -87,7 +88,7 @@ The audit predates the current tree, so read the files first where the two diffe
 
 ## Raising a licensing question
 
-Open an issue on the repository. No file in the tree names another route for licensing questions: `runtime/SECURITY.md` and `runtime/CONTRIBUTING.md` are upstream files carried through the fork and they route to the upstream project and its own channels, not to this repository.
+Open an issue on the repository. For security vulnerabilities, see the root [SECURITY.md](../../SECURITY.md).
 
 ## Related
 
@@ -101,3 +102,29 @@ Open an issue on the repository. No file in the tree names another route for lic
 ## Trademarks
 
 The Player One name, logo and wordmark are trademarks of Player One, and the Apache License 2.0 does not grant them (section 6). The repository root's `TRADEMARKS.md` says what may be done without asking (truthful compatibility claims, unmodified redistribution, services described as such, writing and community events) and what needs written permission, chiefly shipping a modified build under the Player One name.
+
+## Card recipe sample pictures
+
+The bundled card recipe samples under `runtime/assets/ui-cards/recipes/` link to photographs hosted on Wikimedia Commons. Every Wikimedia Commons file linked by a shipped recipe sample is recorded below with its author, licence and Commons file page, and `runtime/src/ui-cards/recipes/recipes.test.ts` fails if a shipped recipe links a Wikimedia Commons file that has no entry here or carries an attribution licence without visible credit in its sample data. All nineteen photographs currently linked by the shipped samples are dedicated under CC0 1.0 Universal and require no on-card attribution.
+
+| Commons file | Recipes | Author | Licence | Source |
+|---|---|---|---|---|
+| `A View of the Grand Harbour from Valletta (south coast).jpg` | `pick-and-reveal` | JiansheRdN | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:A_View_of_the_Grand_Harbour_from_Valletta_%28south_coast%29.jpg) |
+| `Apple-2535260 1920.jpg` | `flip-cards` | ski4fd | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Apple-2535260_1920.jpg) |
+| `Car Showroom, Grayswood Road, Grayswood (June 2015).jpg` | `linked-rows` | Hassocks5489 | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Car_Showroom,_Grayswood_Road,_Grayswood_%28June_2015%29.jpg) |
+| `Cardamom buns.jpg` | `method-card` | W.carter | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Cardamom_buns.jpg) |
+| `Delta car dealership Turku 2.jpg` | `linked-rows` | Kotivalo | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Delta_car_dealership_Turku_2.jpg) |
+| `Fried calamari with sauces - Massachusetts.jpg` | `sections` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Fried_calamari_with_sauces_-_Massachusetts.jpg) |
+| `Grilled vegetables (20240910).jpg` | `pictures`, `sections` | Fumikas Sagisavas | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Grilled_vegetables_%2820240910%29.jpg) |
+| `Hamburg and sauteed mushrooms on crozets au sarrasin and other little pastas, with olive oil - Massachusetts.jpg` | `pictures`, `sections` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hamburg_and_sauteed_mushrooms_on_crozets_au_sarrasin_and_other_little_pastas,_with_olive_oil_-_Massachusetts.jpg) |
+| `Hedin car dealer Mallekot.jpg` | `linked-rows` | Bert76 | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hedin_car_dealer_Mallekot.jpg) |
+| `Hotel La Rose, Santa Rosa, CA Sept 6 2025.jpg` | `picture-tiles` | E bailey | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hotel_La_Rose,_Santa_Rosa,_CA_Sept_6_2025.jpg) |
+| `Hotel bedroom windows (Unsplash).jpg` | `picture-tiles` | Markus Spiske | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Hotel_bedroom_windows_%28Unsplash%29.jpg) |
+| `Kafta shish kebab and grilled vegetables on salad - Cambridge, MA.jpg` | `rows-that-open` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Kafta_shish_kebab_and_grilled_vegetables_on_salad_-_Cambridge,_MA.jpg) |
+| `Lamb loin, roasted root vegetables, pea puree, salsa verde, thyme jus - Dunedin, New Zealand.jpg` | `pictures`, `rows-that-open`, `sections` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Lamb_loin,_roasted_root_vegetables,_pea_puree,_salsa_verde,_thyme_jus_-_Dunedin,_New_Zealand.jpg) |
+| `Lenovo ThinkPad T470.jpg` | `spec-table` | NickW1129 | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Lenovo_ThinkPad_T470.jpg) |
+| `MacBook Air (13-inch, M4, Silver).jpg` | `spec-table` | AzureSaturn | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:MacBook_Air_%2813-inch,_M4,_Silver%29.jpg) |
+| `Microsoft Surface Laptop 7.jpg` | `spec-table` | StrangeApparition2011 | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Microsoft_Surface_Laptop_7.jpg) |
+| `Noodle soup with minced meat, bok choy, and peanuts - Massachusetts.jpg` | `rows-that-open` | Daderot | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Noodle_soup_with_minced_meat,_bok_choy,_and_peanuts_-_Massachusetts.jpg) |
+| `Oroklini, Cyprus, tart with honey.jpg` | `pictures`, `sections` | Gerda Arendt | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Oroklini,_Cyprus,_tart_with_honey.jpg) |
+| `Skoda Kodiaq by Chinese factory in Balashikha car dealer.jpg` | `one-thing` | Svetlov Artem | CC0 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Skoda_Kodiaq_by_Chinese_factory_in_Balashikha_car_dealer.jpg) |

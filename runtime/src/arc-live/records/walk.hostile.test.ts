@@ -72,8 +72,8 @@ describe("the record walk refuses links and shared files", () => {
     write(path.join(outside, "tasks", "T-dddddddddddd-planted.md"), "# planted\n");
     write(path.join(outside, "T-eeeeeeeeeeee-planted.md"), "# planted\n");
     fs.symlinkSync(outside, path.join(checkout, "arc-planted-000000000000"));
-    fs.mkdirSync(path.join(checkout, "arc-000000000000"));
-    fs.symlinkSync(outside, path.join(checkout, "arc-000000000000", "tasks"));
+    fs.mkdirSync(path.join(checkout, "arc-ui-abcdef012345"));
+    fs.symlinkSync(outside, path.join(checkout, "arc-ui-abcdef012345", "tasks"));
     const read = await readAll(checkout);
     expect(names(read.files)).toEqual([`${DIVISION}/tasks/T-38349ddb27c2-real.md`]);
   });

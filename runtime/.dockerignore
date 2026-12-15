@@ -85,6 +85,8 @@ assets/*
 !assets/flow-backbones/**
 !assets/flow-catalogue/
 !assets/flow-catalogue/**
+!assets/flowdown/
+!assets/flowdown/**
 !assets/version-updates/
 !assets/version-updates/**
 !assets/apps/

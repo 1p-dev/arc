@@ -148,7 +148,7 @@ describe("sidekick mode change entries", () => {
   });
 
   it("tells no chat whose row records no inside turn: the session question fails closed (T-inside-rule)", () => {
-    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:full-access"] });
+    installNode({ nodeId: NODE_ID, displayName: "WORKSTATION1", caps: ["sidekick.mode:full-access"] });
     rows.noOrigin.add("agent:main:unrecorded");
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:unrecorded", now: NOW - 5 * 60_000 });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:recent", now: NOW - 4 * 60_000 });
@@ -165,7 +165,7 @@ describe("sidekick mode change entries", () => {
   // The #208 re-check, finding 3: one reader of a session's latest turn. A row whose recorded start is not the
   // transcript's latest turn (a failed start write, or a pre-roll row) is outside here too, as it is for a turn.
   it("tells no chat whose recorded start is not its transcript's latest turn", () => {
-    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:full-access"] });
+    installNode({ nodeId: NODE_ID, displayName: "WORKSTATION1", caps: ["sidekick.mode:full-access"] });
     rows.staleStart.add("agent:main:stale");
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:stale", now: NOW - 5 * 60_000 });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:recent", now: NOW - 4 * 60_000 });
@@ -180,7 +180,7 @@ describe("sidekick mode change entries", () => {
   });
 
   it("writes the entry into a session that used the computer recently, and not into an old one", () => {
-    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:full-access"] });
+    installNode({ nodeId: NODE_ID, displayName: "WORKSTATION1", caps: ["sidekick.mode:full-access"] });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:recent", now: NOW - 5 * 60_000 });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:old", now: NOW - NODE_USE_RECENT_MS - 1 });
 
@@ -197,7 +197,7 @@ describe("sidekick mode change entries", () => {
       expect.objectContaining({
         sessionKey: "agent:main:recent",
         type: "sidekick-mode-changed",
-        text: "Sidekick on host.example.com switched to Observe only",
+        text: "Sidekick on WORKSTATION1 switched to Observe only",
         rollupKey: `sidekick-mode:${NODE_ID}`,
         modelContextLimit: 1,
       }),
@@ -205,7 +205,7 @@ describe("sidekick mode change entries", () => {
   });
 
   it("names the closed shell sessions when the computer closed them", () => {
-    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:full-access"] });
+    installNode({ nodeId: NODE_ID, displayName: "WORKSTATION1", caps: ["sidekick.mode:full-access"] });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
 
     const announced = announceSidekickModeChange({
@@ -216,11 +216,11 @@ describe("sidekick mode change entries", () => {
       now: NOW,
     });
 
-    expect(announced?.text).toBe("Sidekick on host.example.com switched to Off; shell sessions closed");
+    expect(announced?.text).toBe("Sidekick on WORKSTATION1 switched to Off; shell sessions closed");
   });
 
   it("writes nothing when the mode did not change", () => {
-    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:observe"] });
+    installNode({ nodeId: NODE_ID, displayName: "WORKSTATION1", caps: ["sidekick.mode:observe"] });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
 
     expect(
@@ -230,7 +230,7 @@ describe("sidekick mode change entries", () => {
   });
 
   it("writes nothing when no session used the computer recently", () => {
-    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:full-access"] });
+    installNode({ nodeId: NODE_ID, displayName: "WORKSTATION1", caps: ["sidekick.mode:full-access"] });
 
     expect(
       announceSidekickModeChange({ nodeId: NODE_ID, mode: "observe", previousMode: "full-access", now: NOW }),
@@ -239,7 +239,7 @@ describe("sidekick mode change entries", () => {
   });
 
   it("keys every change of one computer the same, so the model only ever sees the current mode", () => {
-    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:full-access"] });
+    installNode({ nodeId: NODE_ID, displayName: "WORKSTATION1", caps: ["sidekick.mode:full-access"] });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
 
     announceSidekickModeChange({ nodeId: NODE_ID, mode: "observe", previousMode: "full-access", now: NOW });
@@ -250,8 +250,8 @@ describe("sidekick mode change entries", () => {
     expect(second?.rollupKey).toBe(first?.rollupKey);
     expect(first?.modelContextLimit).toBe(1);
     expect(second?.modelContextLimit).toBe(1);
-    expect(first?.text).toBe("Sidekick on host.example.com switched to Observe only");
-    expect(second?.text).toBe("Sidekick on host.example.com switched to Change things");
+    expect(first?.text).toBe("Sidekick on WORKSTATION1 switched to Observe only");
+    expect(second?.text).toBe("Sidekick on WORKSTATION1 switched to Change things");
   });
 });
 
@@ -265,37 +265,37 @@ describe("sidekick.mode.changed node event", () => {
   it("tells the recent session, and the standing line and the entry agree on the mode", async () => {
     const { nodes } = installNode({
       nodeId: NODE_ID,
-      displayName: "host.example.com",
+      displayName: "WORKSTATION1",
       caps: withSidekickModeCap([], "full-access"),
     });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main" });
 
     await handleNodeEvent(buildCtx(nodes), NODE_ID, {
       event: "sidekick.mode.changed",
-      payloadJSON: JSON.stringify({ computer: "host.example.com", mode: "observe", previousMode: "full-access" }),
+      payloadJSON: JSON.stringify({ computer: "WORKSTATION1", mode: "observe", previousMode: "full-access" }),
     });
 
     expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
     const entry = appendSystemEntryMock.mock.calls[0]?.[0];
     expect(entry?.sessionKey).toBe("agent:main:main");
-    expect(entry?.text).toBe("Sidekick on host.example.com switched to Observe only");
+    expect(entry?.text).toBe("Sidekick on WORKSTATION1 switched to Observe only");
     // The standing prompt line is rebuilt from the registry the event just
     // updated, so both surfaces must name the same mode.
-    expect(buildSidekickNodeContext()).toBe("[Sidekick on host.example.com: Observe only]");
+    expect(buildSidekickNodeContext()).toBe("[Sidekick on WORKSTATION1: Observe only]");
     expect(entry?.text).toContain(sidekickModeLabel("observe"));
   });
 
   it("writes one entry when the same mode arrives twice", async () => {
     const { nodes } = installNode({
       nodeId: NODE_ID,
-      displayName: "host.example.com",
+      displayName: "WORKSTATION1",
       caps: withSidekickModeCap([], "full-access"),
     });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main" });
     const ctx = buildCtx(nodes);
     const event = {
       event: "sidekick.mode.changed",
-      payloadJSON: JSON.stringify({ computer: "host.example.com", mode: "observe" }),
+      payloadJSON: JSON.stringify({ computer: "WORKSTATION1", mode: "observe" }),
     };
 
     await handleNodeEvent(ctx, NODE_ID, event);
@@ -509,7 +509,7 @@ describe("sidekick connect and disconnect entries", () => {
       nodeId: NODE_ID,
       connected: false,
       mode: "full-access",
-      computer: "host.example.com",
+      computer: "WORKSTATION1",
       now: NOW,
     });
 
@@ -519,7 +519,7 @@ describe("sidekick connect and disconnect entries", () => {
       expect.objectContaining({
         sessionKey: "agent:main:recent",
         type: "sidekick-mode-changed",
-        text: "Sidekick on host.example.com disconnected",
+        text: "Sidekick on WORKSTATION1 disconnected",
         rollupKey: sidekickModeRollupKey(NODE_ID),
         modelContextLimit: 1,
       }),
@@ -532,7 +532,7 @@ describe("sidekick connect and disconnect entries", () => {
     // next turn compares with, so that turn writes nothing more.
     installNode({
       nodeId: NODE_ID,
-      displayName: "host.example.com",
+      displayName: "WORKSTATION1",
       caps: ["sidekick.mode:full-access", "sidekick.shell:PowerShell 7"],
     });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:aa:typed", now: NOW });
@@ -543,7 +543,7 @@ describe("sidekick connect and disconnect entries", () => {
       nodeId: NODE_ID,
       connected: true,
       mode: "full-access",
-      computer: "host.example.com",
+      computer: "WORKSTATION1",
       now: NOW,
     });
 
@@ -552,7 +552,7 @@ describe("sidekick connect and disconnect entries", () => {
     expect(appendSystemEntryMock).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:aa:typed",
-        data: expect.objectContaining({ line: "[Sidekick on host.example.com: Full access, PowerShell 7]" }),
+        data: expect.objectContaining({ line: "[Sidekick on WORKSTATION1: Full access, PowerShell 7]" }),
       }),
     );
   });
@@ -564,11 +564,11 @@ describe("sidekick connect and disconnect entries", () => {
       nodeId: NODE_ID,
       connected: true,
       mode: "full-access",
-      computer: "host.example.com",
+      computer: "WORKSTATION1",
       now: NOW,
     });
 
-    expect(announced?.text).toBe("Sidekick on host.example.com connected again, Full access");
+    expect(announced?.text).toBe("Sidekick on WORKSTATION1 connected again, Full access");
   });
 
   it("says nothing about a node that reports no Sidekick mode", () => {
@@ -594,29 +594,29 @@ describe("sidekick connect and disconnect entries", () => {
       nodeId: NODE_ID,
       connected: false,
       mode: "full-access",
-      computer: "host.example.com",
+      computer: "WORKSTATION1",
       now: NOW,
     });
     announceSidekickConnectionChange({
       nodeId: NODE_ID,
       connected: true,
       mode: "observe",
-      computer: "host.example.com",
+      computer: "WORKSTATION1",
       now: NOW + 2_000,
     });
     announceSidekickModeChange({
       nodeId: NODE_ID,
       mode: "control",
       previousMode: "observe",
-      computer: "host.example.com",
+      computer: "WORKSTATION1",
       now: NOW + 4_000,
     });
 
     const calls = appendSystemEntryMock.mock.calls.map(([call]) => call);
     expect(calls.map((call) => call?.text)).toEqual([
-      "Sidekick on host.example.com disconnected",
-      "Sidekick on host.example.com connected again, Observe only",
-      "Sidekick on host.example.com switched to Change things",
+      "Sidekick on WORKSTATION1 disconnected",
+      "Sidekick on WORKSTATION1 connected again, Observe only",
+      "Sidekick on WORKSTATION1 switched to Change things",
     ]);
     expect(new Set(calls.map((call) => call?.rollupKey))).toEqual(new Set([sidekickModeRollupKey(NODE_ID)]));
     expect(new Set(calls.map((call) => call?.modelContextLimit))).toEqual(new Set([1]));
@@ -904,13 +904,13 @@ describe("an announcement says what the line it records says", () => {
   });
 
   it("records no line when the registry does not hold the mode it announces, so the next turn writes it whole", () => {
-    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["sidekick.mode:full-access"] });
+    installNode({ nodeId: NODE_ID, displayName: "WORKSTATION1", caps: ["sidekick.mode:full-access"] });
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
 
     announceSidekickModeChange({ nodeId: NODE_ID, mode: "observe", previousMode: "full-access", now: NOW });
 
     const entry = entries()[0];
-    expect(entry?.text).toBe("Sidekick on host.example.com switched to Observe only");
+    expect(entry?.text).toBe("Sidekick on WORKSTATION1 switched to Observe only");
     expect(entry?.data).not.toHaveProperty("line");
   });
 });

@@ -50,12 +50,12 @@
 #                                    CHANGED FILES below. With --list it adds a
 #                                    SCOPE column and runs nothing.
 #
-# LOCKING: shares one machine with other agents, so it serialises through
-# scripts/lock.sh under the canonical `test-runner` resource. Pass
-# --no-lock only when you already hold it. If the lock helper is missing this
-# script REFUSES to run (exit 6) rather than proceeding unlocked; override the
-# path with TEST_ALL_LOCK. It is invoked via `bash`, so the exec bit is not
-# load-bearing.
+# LOCKING: on a shared machine, set TEST_ALL_LOCK to a lock helper so heavy
+# runs serialise under the canonical `test-runner` resource. Pass --no-lock
+# only when you already hold it. When TEST_ALL_LOCK is explicitly set and
+# missing, this script REFUSES to run (exit 6) rather than proceeding unlocked;
+# when unset, single-user checkouts run unlocked. It is invoked via `bash`, so
+# the exec bit is not load-bearing.
 #
 # E2E: `**/*.e2e.test.ts` is excluded from every default config and runs only
 # under vitest.e2e.config.ts. It is NOT part of the default run here: those
@@ -67,7 +67,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOCK="${TEST_ALL_LOCK:-$ROOT/scripts/lock.sh}"
+LOCK="${TEST_ALL_LOCK:-}"
 DIRTY_NOTE=""
 STOP_FILE="${TEST_ALL_STOP:-$ROOT/.local/tmp/test-all.stop}"
 drifted=0
@@ -220,19 +220,19 @@ set_select() { LANE_SELECT["$1"]="$2"; }
 # through the tests that name or walk it.
 RUNTIME_REACH="runtime/**,services/search-indexer/contracts/**,read:ui/index.html,read:ui/src/**"
 # ui/tsconfig.app.json and the vite/vitest aliases pull these runtime files in.
-UI_ROOTS="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/entry-point-schema.d.mts"
+UI_ROOTS="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,runtime/assets/flowdown/runtime/js/entry-point-schema.d.mts"
 # The UI's tests import the same, and flowdown's entry-point schema module.
 # They also READ the runtime's card recipes, several through a template
 # (`recipes/${name}.json`, the name a bare string), so a change to one makes
 # the lane full rather than leaving it to a match on the file's name.
-UI_REACH="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,flowdown/runtime/js/**,full:runtime/assets/ui-cards/**"
+UI_REACH="ui/**,runtime/src/canon/**,runtime/src/flowdown/lib/**,runtime/assets/flowdown/runtime/js/**,full:runtime/assets/ui-cards/**"
 # platform-tests follows imports into runtime source, its extensions, test
 # helpers, scripts and assets, the UI, flowdown, the deploy scripts, the web
 # SDK, the search indexer and the repository's own scripts (tsconfig allowJs,
 # the aliases in vitest.config.ts, and ~1,970 relative imports counted on
 # 2026-10-15). Not plugin/: that directory is retired, and naming it here fails
 # platform-tests/unit/plugin-directory-retired.test.ts.
-TESTS_REACH="platform-tests/**,runtime/src/**,runtime/extensions/**,runtime/test/**,runtime/scripts/**,runtime/assets/**,ui/src/**,flowdown/**,deploy/**,packages/web-sdk/**,services/search-indexer/**,scripts/**"
+TESTS_REACH="platform-tests/**,runtime/src/**,runtime/extensions/**,runtime/test/**,runtime/scripts/**,runtime/assets/**,ui/src/**,deploy/**,packages/web-sdk/**,services/search-indexer/**,scripts/**"
 
 # NOT LANES, and deliberately so: two suites are LIVE. They are listed here
 # because their absence is a decision, and an undocumented absence is
@@ -1305,21 +1305,11 @@ PY
   return 0
 }
 
-if [ "$USE_LOCK" = "1" ]; then
-  # FAIL CLOSED. This gate used to read `[ -x "$LOCK" ]`, so a lock helper that
-  # was missing or merely not marked executable made the whole condition false
-  # and dropped through to an UNLOCKED full run, silently. Both halves of that
-  # happen here: core.fileMode=false on this box, so the working-tree exec bit
-  # is not reliable, and .local/ is gitignored, so a fresh checkout (or a /tmp
-  # wipe after a restart) can have no lock.sh at all.
-  #
-  # Proven, not argued: with $LOCK pointed at a non-executable file, the old
-  # gate exited 4 having run lanes with the helper invoked ZERO times.
+if [ "$USE_LOCK" = "1" ] && [ -n "$LOCK" ]; then
   if [ ! -f "$LOCK" ]; then
     echo "test-all: REFUSING to run: no lock helper at $LOCK" >&2
-    echo "  This box is shared with other agents and heavy suites collide." >&2
-    echo "  Restore scripts/lock.sh, or point TEST_ALL_LOCK at it." >&2
-    echo "  --no-lock is ONLY correct when you already hold the test-runner lock." >&2
+    echo "  TEST_ALL_LOCK is set, so this run fails closed instead of proceeding unlocked." >&2
+    echo "  Point TEST_ALL_LOCK at a valid lock helper, or pass --no-lock if you already hold the lock." >&2
     exit 6
   fi
   export TEST_ALL_OUT="$OUT"

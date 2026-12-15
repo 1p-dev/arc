@@ -863,6 +863,8 @@ function mergeCronPayload(
       maxRuns: typeof patch.maxRuns === "number" ? patch.maxRuns : existing.maxRuns,
       // The origin of the turn that set it stays: an update never changes it.
       ...(existing.origin ? { origin: existing.origin } : {}),
+      // Who asked for the timer stays through an update of its text.
+      ...(existing.setBy ? { setBy: existing.setBy } : {}),
     };
   }
 

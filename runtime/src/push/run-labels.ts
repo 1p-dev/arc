@@ -79,7 +79,7 @@ export function runToolLabel(name: string): string {
     const kind = name.slice(HARNESS_TOOL_PREFIX.length).replace(/_/g, " ").trim();
     return kind && kind !== "tool" ? sentenceCase(kind) : "Tool call";
   }
-  const known = RUN_TOOL_LABELS[name];
+  const known = Object.hasOwn(RUN_TOOL_LABELS, name) ? RUN_TOOL_LABELS[name] : undefined;
   if (known) {
     return known;
   }
@@ -92,7 +92,7 @@ export function runToolLabel(name: string): string {
  * any other name (an MCP server's or a plugin's, which can name a person's things) reads "Working".
  */
 export function runToolLabelWithoutPreview(name: string): string {
-  return name.startsWith(HARNESS_TOOL_PREFIX) || RUN_TOOL_LABELS[name] ? runToolLabel(name) : "Working";
+  return name.startsWith(HARNESS_TOOL_PREFIX) || Object.hasOwn(RUN_TOOL_LABELS, name) ? runToolLabel(name) : "Working";
 }
 
 /** The tool names the table covers, for the parity test. */

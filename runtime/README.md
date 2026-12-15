@@ -1,11 +1,10 @@
 # Player One runtime
 
-This directory is the runtime of the Player One platform, maintained as part of this repository. It began as a hard fork of an MIT-licensed open-source agent runtime; [LICENSE](LICENSE) and [FORK-CHANGES.md](FORK-CHANGES.md) carry the upstream attribution.
+This directory is the runtime of the Player One platform, maintained as part of this repository. It began as a hard fork of an MIT-licensed open-source agent runtime; [LICENSE](LICENSE) and [NOTICE](../NOTICE) carry the upstream attribution.
 
 ## History
 
-- **Fork point**: upstream tag `v2026.3.23`. As of 2026-06 the fork is permanent and no longer tracks upstream.
-- **Fork history**: the fork carried 215 commits on top of the base tag (161 fork changes plus 54 upstream `2026.3.23-2` correction picks). It was vendored into this repository as `runtime/` on 2026-06-11 (from fork commit `1725883`). Per-commit history older than the import lives in the archived fork repository that [FORK-CHANGES.md](FORK-CHANGES.md) names, together with the full change inventory.
+- **Fork point**: upstream tag `v2026.3.23`. As of 2026-06 the fork is permanent and no longer tracks upstream. See [Heritage](../docs/technical/heritage.md) and [Licensing](../docs/technical/licensing.md).
 - **Trim**: at import time the tree was reduced to what the Player One platform runs. Removed: the native apps (`apps/ios`, `apps/android`, `apps/macos`), the Control UI (`ui/`), the bundled skills tree (Player One ships its own skills via the plugin), upstream CI and maintainer tooling, the docs i18n pipeline, and legacy compatibility packages. Channel and provider extensions are retained.
 
 ## Licence

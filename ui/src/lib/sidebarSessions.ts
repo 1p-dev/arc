@@ -131,8 +131,11 @@ export type SidebarRowVisibility = (
  * were empty on every install however the server answered. Hidden agents stay
  * hidden under any ask.
  */
-export function sidebarRowVisibility(kinds: readonly string[] | undefined): SidebarRowVisibility {
-  return kinds && kinds.length > 0 ? isSidebarAgentVisible : isSidebarSessionVisible;
+export function sidebarRowVisibility(
+  kinds: readonly string[] | undefined,
+  participated?: boolean,
+): SidebarRowVisibility {
+  return (kinds && kinds.length > 0) || participated === true ? isSidebarAgentVisible : isSidebarSessionVisible;
 }
 
 export function isEngramTerminalSessionChange(value: unknown): boolean {

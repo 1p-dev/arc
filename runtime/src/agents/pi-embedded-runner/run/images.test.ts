@@ -125,15 +125,15 @@ describe("detectImageReferences", () => {
 
   it("detects [Image: source: ...] format from messaging systems", () => {
     const ref = expectSingleImageReference(`What does this image show?
-[Image: source: /Users/tyleryust/Library/Messages/Attachments/IMG_0043.jpeg]`);
+[Image: source: /Users/operator/Library/Messages/Attachments/IMG_0043.jpeg]`);
 
-    expect(ref?.raw).toBe("/Users/tyleryust/Library/Messages/Attachments/IMG_0043.jpeg");
+    expect(ref?.raw).toBe("/Users/operator/Library/Messages/Attachments/IMG_0043.jpeg");
     expect(ref?.type).toBe("path");
   });
 
   it("handles complex message attachment paths", () => {
     const ref = expectSingleImageReference(
-      "[Image: source: /Users/tyleryust/Library/Messages/Attachments/23/03/AA4726EA-DB27-4269-BA56-1436936CC134/5E3E286A-F585-4E5E-9043-5BC2AFAFD81BIMG_0043.jpeg]",
+      "[Image: source: /Users/operator/Library/Messages/Attachments/23/03/AA4726EA-DB27-4269-BA56-1436936CC134/5E3E286A-F585-4E5E-9043-5BC2AFAFD81BIMG_0043.jpeg]",
     );
 
     expect(ref?.resolved).toContain("IMG_0043.jpeg");
@@ -143,8 +143,8 @@ describe("detectImageReferences", () => {
     // Multi-file format uses separate brackets on separate lines
     const refs = expectImageReferenceCount(
       `[media attached: 2 files]
-[media attached 1/2: /Users/tyleryust/.1p/media/IMG_6430.jpeg (image/jpeg)]
-[media attached 2/2: /Users/tyleryust/.1p/media/IMG_6431.jpeg (image/jpeg)]
+[media attached 1/2: /Users/operator/.1p/media/IMG_6430.jpeg (image/jpeg)]
+[media attached 2/2: /Users/operator/.1p/media/IMG_6431.jpeg (image/jpeg)]
 what about these images?`,
       2,
     );

@@ -36,6 +36,7 @@ import {
   readNodeId,
   readNotes,
   readPort,
+  readSeatLimit,
   readSetupName,
   readUser,
 } from "./validate.js";
@@ -51,6 +52,8 @@ export type Row = {
   key_ref: string | null;
   /** A paired computer's node id; null (or, in a row built by hand, absent) for every other kind. */
   node_id?: string | null;
+  /** Optional ceiling on concurrent seats on `machine:<name>`; null (or absent) when unset. */
+  seat_limit?: number | null;
   setup_json: string;
   room_json: string | null;
   notes: string;
@@ -75,6 +78,7 @@ export const COLUMNS = [
   "updated_by",
   "updated_at",
   "node_id",
+  "seat_limit",
 ] as const;
 
 /** What a damaged row says of itself: fixed words, since anything stored in it is not to be trusted. */
@@ -206,11 +210,15 @@ export function fromRow(row: Row): MachineRecord {
   // A stored name that is not a valid, unreserved slug is shown as its handle, whatever it holds.
   const nameOk = !isMachineRefusal(name) && name === row.name && !isReservedName(row.name);
   const rowid = Number.isSafeInteger(Number(row.rowid)) ? Number(row.rowid) : 0;
+  const rawSeatLimit =
+    row.seat_limit === null || row.seat_limit === undefined ? null : readSeatLimit(Number(row.seat_limit));
+  const seatLimit = typeof rawSeatLimit === "number" ? rawSeatLimit : undefined;
   const common = {
     name: nameOk ? row.name : damagedHandle(rowid),
     setup: parseSetup(row.setup_json),
     ...(room ? { room } : {}),
     notes: isMachineRefusal(notes) ? "" : notes,
+    ...(seatLimit !== undefined ? { seatLimit } : {}),
     provenance: {
       createdBy: readBy(row.created_by),
       createdAt: Number(row.created_at),
@@ -261,5 +269,6 @@ export function values(record: MachineRecord): Array<string | number | null> {
     provenance.updatedBy,
     provenance.updatedAt,
     record.kind === "sidekick" ? record.nodeId : null,
+    record.seatLimit ?? null,
   ];
 }

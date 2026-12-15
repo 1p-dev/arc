@@ -84,8 +84,18 @@ describe("a journal entry's headline", () => {
 
   it("has its line breaks folded", async () => {
     const deps = arcServiceDeps(memoryJournal().store);
-    await write(deps, { headline: "Waits on Frank:\nmerge #178" });
-    expect(entries(deps)[0]).toMatchObject({ headline: "Waits on Frank: merge #178" });
+    await write(deps, { headline: "Waits on review:\nmerge the fix" });
+    expect(entries(deps)[0]).toMatchObject({ headline: "Waits on review: merge the fix" });
+  });
+
+  it("strips ids and hashes with a warning without refusing the entry", async () => {
+    const deps = arcServiceDeps(memoryJournal().store);
+    const written = await write(deps, {
+      status: "blocked",
+      headline: "Waiting on 550e8400-e29b-41d4-a716-446655440000 check 76c4b981e2",
+    });
+    expect(written.warning).toMatch(/stripped/i);
+    expect(entries(deps)[0]).toMatchObject({ headline: "Waiting on check" });
   });
 
   it("is absent, never empty, when not given", async () => {
@@ -124,11 +134,15 @@ describe("a journal entry's headline", () => {
 
   it("rides what arc.waiting reads and lists for a waiting entry", async () => {
     const { db, store } = memoryJournal();
-    await write(arcServiceDeps(store), { status: "waiting", taskId: "T-9", headline: "Waits on review: merge #178" });
+    await write(arcServiceDeps(store), {
+      status: "waiting",
+      taskId: "T-9",
+      headline: "Waits on review: merge the fix",
+    });
     const waiting = readWaitingEntries(db, [ARC.worker1.sessionKey], 10).items;
-    expect(waiting[0]).toMatchObject({ headline: "Waits on review: merge #178" });
+    expect(waiting[0]).toMatchObject({ headline: "Waits on review: merge the fix" });
     expect(buildWaitingItems({ rows: [], entries: waiting })[0]).toMatchObject({
-      headline: "Waits on review: merge #178",
+      headline: "Waits on review: merge the fix",
     });
   });
 });

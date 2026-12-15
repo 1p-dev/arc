@@ -28,16 +28,26 @@ function seatLimit(rows: readonly LockCandidate[]): number | undefined {
   return limit;
 }
 
-/** Whether `candidate` may hold the resource beside `holders`. */
-export function admits(holders: readonly LockCandidate[], candidate: LockCandidate): boolean {
+/**
+ * Whether `candidate` may hold the resource beside `holders`.
+ * Optional `resourceCeiling` (e.g. a machine's configured `seatLimit`) clamps
+ * shared claims without altering behavior when unset (`undefined`).
+ */
+export function admits(holders: readonly LockCandidate[], candidate: LockCandidate, resourceCeiling?: number): boolean {
   if (holders.length === 0) {
     return true;
   }
   if (candidate.kind === "exclusive" || holders.some((row) => row.kind === "exclusive")) {
     return false;
   }
-  const limit = seatLimit([...holders, candidate]);
-  return limit === undefined || holders.length < limit;
+  const declared = seatLimit([...holders, candidate]);
+  const effective =
+    resourceCeiling === undefined
+      ? declared
+      : declared === undefined
+        ? resourceCeiling
+        : Math.min(declared, resourceCeiling);
+  return effective === undefined || holders.length < effective;
 }
 
 function end(row: LockRow, reason: LockEndReason, now: number, notice?: LockNotice, note?: string): LockRow {
@@ -58,7 +68,12 @@ function end(row: LockRow, reason: LockEndReason, now: number, notice?: LockNoti
  * waiter promoted here is told it holds the lock, except `quietId`: the claim
  * being made right now, whose own tool result says so.
  */
-export function settleResource(rows: readonly LockRow[], now: number, quietId?: string): LockRow[] {
+export function settleResource(
+  rows: readonly LockRow[],
+  now: number,
+  quietId?: string,
+  resourceCeiling?: number,
+): LockRow[] {
   const changed: LockRow[] = [];
   const holders: LockRow[] = [];
   const waiters: LockRow[] = [];
@@ -74,7 +89,7 @@ export function settleResource(rows: readonly LockRow[], now: number, quietId?: 
     }
   }
   for (const waiter of waiters) {
-    if (!admits(holders, waiter)) {
+    if (!admits(holders, waiter, resourceCeiling)) {
       break;
     }
     const granted: LockRow = {

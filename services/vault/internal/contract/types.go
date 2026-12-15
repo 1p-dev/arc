@@ -28,6 +28,10 @@ const (
 	MaxTotalTimeoutMilliseconds = 24 * 60 * 60 * 1000
 	MaxPublicTargets            = 8
 	MaxPublicTargetPathPrefixes = 32
+	MaxTokenFreeLinkRules       = 16
+	MaxTokenFreeLinkKeys        = 32
+	MaxTokenFreeLinkKeyBytes    = 128
+	MaxTokenFreeLinkPathBytes   = 256
 
 	HTTPTransportStructured  = "structured"
 	HTTPTransportProxy       = "proxy"
@@ -72,22 +76,33 @@ type HTTPPublicTarget struct {
 	PathPrefixes []string `json:"pathPrefixes"`
 }
 
+// HTTPTokenFreeLinkRule names JSON keys in an upstream API response whose
+// values carry a pre-signed or token-free link that opens file content without
+// the connection's token. The broker replaces those values before returning the
+// response so commands using `connections use` obey the same rule as
+// `connections request`.
+type HTTPTokenFreeLinkRule struct {
+	Keys        []string `json:"keys"`
+	OnPathsWith string   `json:"onPathsWith,omitempty"`
+}
+
 type HTTPPolicy struct {
-	Protocol                 string             `json:"protocol"`
-	Transport                string             `json:"transport"`
-	Scheme                   string             `json:"scheme"`
-	Host                     string             `json:"host"`
-	Port                     uint16             `json:"port"`
-	Methods                  []string           `json:"methods"`
-	PathPrefixes             []string           `json:"pathPrefixes"`
-	PublicTargets            []HTTPPublicTarget `json:"publicTargets,omitempty"`
-	Injection                HTTPInjection      `json:"injection"`
-	EnvAliases               []string           `json:"envAliases"`
-	AllowPrivateNetwork      bool               `json:"allowPrivateNetwork"`
-	AllowSameOriginRedirects bool               `json:"allowSameOriginRedirects"`
-	MaxRequestBytes          int64              `json:"maxRequestBytes"`
-	MaxResponseBytes         int64              `json:"maxResponseBytes"`
-	ResponseMode             string             `json:"responseMode"`
+	Protocol                 string                  `json:"protocol"`
+	Transport                string                  `json:"transport"`
+	Scheme                   string                  `json:"scheme"`
+	Host                     string                  `json:"host"`
+	Port                     uint16                  `json:"port"`
+	Methods                  []string                `json:"methods"`
+	PathPrefixes             []string                `json:"pathPrefixes"`
+	PublicTargets            []HTTPPublicTarget      `json:"publicTargets,omitempty"`
+	TokenFreeLinks           []HTTPTokenFreeLinkRule `json:"tokenFreeLinks,omitempty"`
+	Injection                HTTPInjection           `json:"injection"`
+	EnvAliases               []string                `json:"envAliases"`
+	AllowPrivateNetwork      bool                    `json:"allowPrivateNetwork"`
+	AllowSameOriginRedirects bool                    `json:"allowSameOriginRedirects"`
+	MaxRequestBytes          int64                   `json:"maxRequestBytes"`
+	MaxResponseBytes         int64                   `json:"maxResponseBytes"`
+	ResponseMode             string                  `json:"responseMode"`
 }
 
 // SSHPolicy deliberately describes one SSH authority. It is not a generic
@@ -220,6 +235,14 @@ func (p HTTPPolicy) Validate() error {
 			return err
 		}
 	}
+	if len(p.TokenFreeLinks) > MaxTokenFreeLinkRules {
+		return errors.New("HTTP policy token-free link rules are invalid")
+	}
+	for _, rule := range p.TokenFreeLinks {
+		if err := rule.validate(); err != nil {
+			return err
+		}
+	}
 	if len(p.EnvAliases) > 128 {
 		return errors.New("HTTP policy environment aliases are invalid")
 	}
@@ -246,6 +269,7 @@ func (p HTTPPolicy) Validate() error {
 func (p HTTPPolicy) ValidateCommand() error {
 	if p.Protocol != CommandProtocol || p.Transport != "" || p.Scheme != "" || p.Host != "" ||
 		p.Port != 0 || len(p.Methods) != 0 || len(p.PathPrefixes) != 0 || len(p.PublicTargets) != 0 ||
+		len(p.TokenFreeLinks) != 0 ||
 		p.Injection != (HTTPInjection{}) ||
 		len(p.EnvAliases) != 0 || p.AllowPrivateNetwork || p.AllowSameOriginRedirects ||
 		p.MaxRequestBytes != 0 || p.MaxResponseBytes != 0 || p.ResponseMode != "" {
@@ -282,6 +306,41 @@ func (t HTTPPublicTarget) validate() error {
 	for _, prefix := range t.PathPrefixes {
 		if err := validatePath(prefix); err != nil {
 			return errors.New("HTTP public target path prefix is invalid")
+		}
+	}
+	return nil
+}
+
+func (r HTTPTokenFreeLinkRule) validate() error {
+	if len(r.Keys) == 0 || len(r.Keys) > MaxTokenFreeLinkKeys {
+		return errors.New("HTTP token-free link rule keys are invalid")
+	}
+	seen := make(map[string]struct{}, len(r.Keys))
+	for _, key := range r.Keys {
+		if key == "" || len(key) > MaxTokenFreeLinkKeyBytes || !utf8.ValidString(key) {
+			return errors.New("HTTP token-free link key is invalid")
+		}
+		for _, b := range []byte(key) {
+			if b < 0x20 || b == 0x7f {
+				return errors.New("HTTP token-free link key is invalid")
+			}
+		}
+		if _, found := seen[key]; found {
+			return errors.New("HTTP token-free link keys contain a duplicate")
+		}
+		seen[key] = struct{}{}
+	}
+	if r.OnPathsWith != "" {
+		if len(r.OnPathsWith) > MaxTokenFreeLinkPathBytes || strings.ContainsAny(r.OnPathsWith, " \t") {
+			return errors.New("HTTP token-free link path filter is invalid")
+		}
+		for _, b := range []byte(r.OnPathsWith) {
+			if b < 0x20 || b == 0x7f {
+				return errors.New("HTTP token-free link path filter is invalid")
+			}
+		}
+		if err := validatePath(r.OnPathsWith); err != nil {
+			return errors.New("HTTP token-free link path filter is invalid")
 		}
 	}
 	return nil
@@ -449,6 +508,14 @@ func CloneBrokerRegistration(value BrokerSessionRegistration) BrokerSessionRegis
 			targets[index] = target
 		}
 		cloned.Binding.Policy.PublicTargets = targets
+	}
+	if len(value.Binding.Policy.TokenFreeLinks) > 0 {
+		rules := make([]HTTPTokenFreeLinkRule, len(value.Binding.Policy.TokenFreeLinks))
+		for index, rule := range value.Binding.Policy.TokenFreeLinks {
+			rule.Keys = append([]string(nil), rule.Keys...)
+			rules[index] = rule
+		}
+		cloned.Binding.Policy.TokenFreeLinks = rules
 	}
 	if value.Binding.SSH != nil {
 		ssh := *value.Binding.SSH

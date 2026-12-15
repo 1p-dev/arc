@@ -29,6 +29,7 @@ import { ensureMemoryCopiesSchema } from "./memory-copies-schema.js";
 import { ensureMemorySpacesSchema } from "./memory-spaces-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
+import { ensureSessionOperatorLastSchema } from "./session-operator-last-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
 import { ensureShareReadonlyTable } from "./share-readonly-schema.js";
 import { ensureShareTables } from "./share-schema.js";
@@ -294,7 +295,23 @@ const SKILL_NOTE_WRITERS_SCHEMA_VERSION = SESSION_INPUT_SENDER_WATERMARKS_SCHEMA
  * (D-687ad6f74548). Chained after `skill_note_writers`, never a literal.
  */
 const ARC_DIVISIONS_SCHEMA_VERSION = SKILL_NOTE_WRITERS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION;
+/**
+ * Per-operator last-written timestamp per chat (T-1212 / D-1212): the
+ * `session_operator_last` table, its scope recency indexes, and its triggers on
+ * `session_index`, owned by `ensureSessionOperatorLastSchema` in
+ * `session-operator-last-schema.ts`. Additive table only; the version moves so
+ * `1p.db` is copied before the migration on first boot (D-687ad6f74548).
+ * Chained after `arc_divisions`, never a literal.
+ */
+const SESSION_OPERATOR_LAST_SCHEMA_VERSION = ARC_DIVISIONS_SCHEMA_VERSION + 1;
+/**
+ * Optional per-machine seat ceiling (T-1214, D-95190464dc7b refinement):
+ * nullable `seat_limit INTEGER` column on `machines` (unset/NULL by default),
+ * owned by `ensureMachinesSchema` in `machines-schema.ts`. Additive column only;
+ * chained after `session_operator_last`, never a literal.
+ */
+const MACHINES_SEAT_LIMIT_SCHEMA_VERSION = SESSION_OPERATOR_LAST_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_SEAT_LIMIT_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2861,6 +2878,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureSessionReportRepairColumns(db);
   ensureCompactionReportColumns(db);
   ensureSessionIndexMetadataColumns(db);
+  ensureSessionOperatorLastSchema(db);
   rebuildChatFolderAssignments(db);
   ensureFoldSourceIdentityColumns(db);
   ensureFoldSourceAvailabilityColumns(db);

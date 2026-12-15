@@ -101,7 +101,7 @@ describe.skipIf(process.platform === "win32")("the agent-confirm hard stops", ()
     ["the home folder with a trailing slash", () => "rm -rf ~/", "home folder"],
     ["the home folder by path", () => `rm -rf ${home}`, "home folder"],
     ["a folder holding the home folder", () => `rm -rf ${root}`, "holds"],
-    ["another user's home", () => "rm -rf /home/someone-else", "home folder"],
+    ["another user's home", () => "rm -rf /home/someone", "home folder"],
     ["the state directory", () => `rm -rf ${state}`, "state directory"],
     ["the config home", () => "rm -rf ~/.1p", "config home"],
     ["a protected path", () => "rm -rf ~/.aws", "protected"],
