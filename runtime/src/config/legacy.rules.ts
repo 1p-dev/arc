@@ -387,7 +387,7 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message: `plugins.${list} names ${RETIRED_ACPX_PLUGIN_ID}, removed with its plugin (${RETIRED_ACPX_NOTE}); the name is removed automatically at the next start.`,
     match: (value: unknown) => Array.isArray(value) && value.includes(RETIRED_ACPX_PLUGIN_ID),
     // Not taken out on load: a loaded list without the name left every write's diff blind to it, so the boot logged
-    // its removal and the file kept it, and harness_setup's removal read back as a lost write (host.example.com and mai,
+    // its removal and the file kept it, and harness_setup's removal read back as a lost write (observed in live checks,
     // 22 Nov 2026). Validation warns for it as a removed plugin's name (validation.ts).
     acceptAsStored: true as const,
   })),

@@ -25,7 +25,7 @@ import { loadSessionEntry } from "./session-utils.lookup.js";
 
 /**
  * The gateway's side of waking sessions whose named journal waits (`waitsOn`)
- * ended or arrived (arc-arc arc-000000000000/plans/open-work-surfaces/plan.md, S3).
+ * ended or arrived (open-work-surfaces plan, S3).
  *
  * `wakeWaiters` is the single shared helper for `session`, `task`, and `report`
  * (S4) wakes: it finds open waits through `idx_journal_entries_wait`, checks

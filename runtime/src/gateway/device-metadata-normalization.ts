@@ -83,7 +83,7 @@ const DEVICE_MACHINE_ID_PATTERN = /^[0-9a-f]{64}$/;
  * platform's own machine identifier, so the runtime learns which physical
  * computer it is talking to without ever seeing the identifier itself. Its
  * purpose is the duplicate a clean reinstall creates -- a fresh keypair on the
- * same PC, a second `host.example.com` in the paired list (mai, 2026-09-11).
+ * same PC, a second `WORKSTATION1` in the paired list (observed 2026-09-11).
  *
  * Only the exact shape survives: trimmed, lowercased, 64 hex characters.
  * Anything else -- a raw serial number, a truncated digest, a UUID -- is

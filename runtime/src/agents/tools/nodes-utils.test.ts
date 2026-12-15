@@ -95,7 +95,7 @@ describe("a person's own browser is never the default node", () => {
     caps: ["sidekick.surface:browser", "sidekick.mode:observe"],
     displayName: "Brave on Windows",
   };
-  const computer = { nodeId: "pc-1", connected: true, caps: ["canvas"], displayName: "host.example.com" };
+  const computer = { nodeId: "pc-1", connected: true, caps: ["canvas"], displayName: "WORKSTATION1" };
 
   it("is skipped when the caller named none", () => {
     expect(resolveNodeIdFromList([browser, computer] as never, undefined, true)).toBe("pc-1");

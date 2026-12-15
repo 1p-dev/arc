@@ -2,7 +2,7 @@
  * The two ways a block is built, and the number every surface leads with.
  *
  * The fallback branch is the one that matters most today: no Fold in the fleet
- * carries fold#44, so on 2026-09-12 EVERY instance takes it. Example Org's
+ * carries fold#44, so on 2026-09-12 EVERY instance takes it. Astra Vance's
  * train-the-brain is the worked example throughout -- 18 JSON exports of 2.5 to
  * 40.8 MB that Fold skipped without a record, while `/stats` reported
  * `files_skipped: 5` (2 tiny, 3 binary) and the project's health read "healthy".

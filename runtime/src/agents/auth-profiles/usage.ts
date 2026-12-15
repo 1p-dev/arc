@@ -664,6 +664,7 @@ export function clearExpiredCooldowns(store: AuthProfileStore, now?: number): bo
     if (usageCooldownExpired) {
       stats.usageCooldownUntil = undefined;
       stats.usageCooldownReason = undefined;
+      stats.usageCooldownStartedAt = undefined;
       profileMutated = true;
     }
     // The probe floor expires on its own clock, independently of every window
@@ -1098,6 +1099,7 @@ export async function clearAuthProfileCooldown(params: {
         resetUsageStats(existing, {
           usageCooldownUntil: undefined,
           usageCooldownReason: undefined,
+          usageCooldownStartedAt: undefined,
           nextProbeAt: undefined,
           modelCooldowns: undefined,
         }),
@@ -1117,6 +1119,7 @@ export async function clearAuthProfileCooldown(params: {
     resetUsageStats(existing, {
       usageCooldownUntil: undefined,
       usageCooldownReason: undefined,
+      usageCooldownStartedAt: undefined,
       nextProbeAt: undefined,
       modelCooldowns: undefined,
     }),
@@ -1246,6 +1249,7 @@ export async function clearProfileUsageAndRateLimitCooldowns(params: {
       ...existing,
       usageCooldownUntil: undefined,
       usageCooldownReason: undefined,
+      usageCooldownStartedAt: undefined,
       cooldownUntil: undefined,
       modelCooldowns: remainingModels,
       nextProbeAt: undefined,
@@ -1301,9 +1305,16 @@ export async function markProfileUsageCooldown(params: {
   profileId: string;
   until: number;
   reason?: string;
+  now?: number;
+  /**
+   * True when this write was triggered by a live provider failure (429 / quota
+   * refusal) rather than a periodic meter reconciliation. Advances `lastFailureAt`
+   * monotonically so stale pre-failure meter snapshots cannot clear the new hold.
+   */
+  recordFailureAt?: boolean;
   agentDir?: string;
 }): Promise<void> {
-  const { store, profileId, until, reason, agentDir } = params;
+  const { store, profileId, until, reason, now, recordFailureAt, agentDir } = params;
   if (typeof until !== "number" || !Number.isFinite(until) || until <= 0) {
     return;
   }
@@ -1311,16 +1322,37 @@ export async function markProfileUsageCooldown(params: {
     return;
   }
 
+  const ts = typeof now === "number" && Number.isFinite(now) ? now : Date.now();
+
   const applyExtend = (existing: ProfileUsageStats | undefined): ProfileUsageStats => {
     const current = existing?.usageCooldownUntil;
+    const nextLastFailureAt = recordFailureAt
+      ? typeof existing?.lastFailureAt === "number" && Number.isFinite(existing.lastFailureAt)
+        ? Math.max(existing.lastFailureAt, ts)
+        : ts
+      : existing?.lastFailureAt;
     // Never shrink a longer window (e.g. a meter reset) with a shorter one.
     if (typeof current === "number" && Number.isFinite(current) && current >= until) {
+      if (recordFailureAt && nextLastFailureAt !== existing?.lastFailureAt) {
+        return {
+          ...existing,
+          lastFailureAt: nextLastFailureAt,
+        };
+      }
       return existing ?? {};
     }
+    const wasActive = typeof current === "number" && Number.isFinite(current) && current > ts;
+    const usageCooldownStartedAt = wasActive
+      ? typeof existing?.usageCooldownStartedAt === "number" && Number.isFinite(existing.usageCooldownStartedAt)
+        ? existing.usageCooldownStartedAt
+        : undefined
+      : ts;
     return {
       ...existing,
       usageCooldownUntil: until,
       usageCooldownReason: reason ?? existing?.usageCooldownReason,
+      ...(usageCooldownStartedAt !== undefined ? { usageCooldownStartedAt } : {}),
+      ...(nextLastFailureAt !== undefined ? { lastFailureAt: nextLastFailureAt } : {}),
     };
   };
 
@@ -1362,6 +1394,7 @@ export async function clearProfileUsageCooldown(params: {
     ...existing,
     usageCooldownUntil: undefined,
     usageCooldownReason: undefined,
+    usageCooldownStartedAt: undefined,
     nextProbeAt: undefined,
   });
   const updated = await authProfileUsageDeps.updateAuthProfileStoreWithLock({

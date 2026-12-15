@@ -375,7 +375,7 @@ describe("device pairing tokens", () => {
   test("flags a pairing request from a machine that is already paired under another key", async () => {
     // The whole point, and the case that produced it: a clean reinstall on the
     // operator's PC mints a fresh keypair, so the same computer asks to pair a
-    // second time and the list grows a second host.example.com (mai, 2026-09-11).
+    // second time and the list grows a second WORKSTATION1 (mai, 2026-09-11).
     // The advisory names the row it duplicates. It does NOT retire it: approving
     // this request pairs a second device, and replacing the old one is part 2.
     const machineId = "c".repeat(64);
@@ -384,7 +384,7 @@ describe("device pairing tokens", () => {
       {
         deviceId: "device-old",
         publicKey: "public-key-old",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         role: "node",
         scopes: [],
         machineId,
@@ -397,7 +397,7 @@ describe("device pairing tokens", () => {
       {
         deviceId: "device-new",
         publicKey: "public-key-new",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         role: "node",
         scopes: [],
         machineId,
@@ -436,7 +436,7 @@ describe("device pairing tokens", () => {
       {
         deviceId: "device-new",
         publicKey: "public-key-new",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         role: "node",
         scopes: [],
         machineId,
@@ -991,7 +991,7 @@ describe("approveDevicePairing replace", () => {
       {
         deviceId: "old-device",
         publicKey: "old-public-key",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         machineId: MACHINE_ID,
         role: "node",
         scopes: [],
@@ -1006,7 +1006,7 @@ describe("approveDevicePairing replace", () => {
       {
         deviceId: "new-device",
         publicKey: "new-public-key",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         machineId: MACHINE_ID,
         role: "node",
         scopes: [],
@@ -1068,7 +1068,7 @@ describe("approveDevicePairing replace", () => {
       {
         deviceId: "new-device-2",
         publicKey: "new-public-key-2",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         machineId: MACHINE_ID,
         role: "node",
         scopes: [],
@@ -1184,7 +1184,7 @@ describe("approveDevicePairing replace", () => {
       {
         deviceId: "old-device",
         publicKey: "old-public-key",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         machineId: MACHINE_ID,
         role: "node",
         scopes: [],
@@ -1228,7 +1228,7 @@ describe("approveDevicePairing and the name of the row it retires", () => {
       {
         deviceId: device.deviceId,
         publicKey: `${device.deviceId}-public-key`,
-        displayName: device.displayName ?? "host.example.com",
+        displayName: device.displayName ?? "WORKSTATION1",
         machineId: MACHINE_ID,
         role: device.role ?? "node",
         scopes: [],
@@ -1718,7 +1718,7 @@ describe("paired devices have names of their own", () => {
     const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     const pair = async (deviceId: string, machineId: string, options: ApproveDevicePairingOptions) => {
       const request = await requestDevicePairing(
-        { deviceId, publicKey: `${deviceId}-key`, displayName: "host.example.com", machineId, role: "node", scopes: [] },
+        { deviceId, publicKey: `${deviceId}-key`, displayName: "WORKSTATION1", machineId, role: "node", scopes: [] },
         baseDir,
       );
       const approved = await approveDevicePairing(request.request.requestId, options, baseDir);
@@ -1732,8 +1732,8 @@ describe("paired devices have names of their own", () => {
     await pair("pc-again", "f".repeat(64), { replace: false, connectedDeviceIds: new Set() });
     expect(await shownNames(baseDir)).toEqual({
       studio: "Studio",
-      pc: "host.example.com",
-      "pc-again": "host.example.com (2)",
+      pc: "WORKSTATION1",
+      "pc-again": "WORKSTATION1 (2)",
     });
 
     const studio = await pair("studio-new", "e".repeat(64), {});
@@ -1741,7 +1741,7 @@ describe("paired devices have names of their own", () => {
 
     expect(studio?.label).toBe("Studio");
     expect(pc?.label).toBeUndefined();
-    expect(await shownNames(baseDir)).toEqual({ "studio-new": "Studio", "pc-new": "host.example.com" });
+    expect(await shownNames(baseDir)).toEqual({ "studio-new": "Studio", "pc-new": "WORKSTATION1" });
   });
 
   test("at boot, gives an installation's existing twins names of their own, the device in use first", async () => {
@@ -1815,18 +1815,18 @@ describe("paired devices have names of their own", () => {
       approvedAtMs: createdAtMs,
     });
     await writePaired(baseDir, {
-      newer: device("newer", "host.example.com", 2_000),
-      older: device("older", "host.example.com", 1_000),
+      newer: device("newer", "WORKSTATION1", 2_000),
+      older: device("older", "workstation1", 1_000),
       // An operator's own label that the numbering would otherwise reach for.
-      labelled: device("labelled", "x", 3_000, "host.example.com (2)"),
+      labelled: device("labelled", "x", 3_000, "WORKSTATION1 (2)"),
     });
 
     await ensureUniquePairedDeviceNames({ baseDir });
 
     expect(await shownNames(baseDir)).toEqual({
-      newer: "host.example.com",
-      older: "host.example.com (3)",
-      labelled: "host.example.com (2)",
+      newer: "WORKSTATION1",
+      older: "workstation1 (3)",
+      labelled: "WORKSTATION1 (2)",
     });
   });
 });

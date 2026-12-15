@@ -126,4 +126,18 @@ describe("pinned order across scopes (#761)", () => {
       "f",
     ]);
   });
+
+  it("marks pinned rows arriving in sessions as pinned in effectivePinnedKeys without altering pinnedSessions order", () => {
+    const ordered = ["a", "b", "c", "d", "e", "f"].map((key) => ({ ...chat(key), isPinned: true }));
+    const beyondPinnedLimit = { ...chat("pin-205"), isPinned: true };
+    const { result } = renderPinning({
+      serverPinnedSessions: ordered,
+      sessions: [beyondPinnedLimit, chat("regular")],
+      pinnedOrder: ordered.map((row) => row.key),
+    });
+
+    expect(result.current.effectivePinnedKeys.has("pin-205")).toBe(true);
+    expect(result.current.effectivePinnedKeys.has("regular")).toBe(false);
+    expect(result.current.pinnedSessions.map((row) => row.key)).toEqual(["a", "b", "c", "d", "e", "f"]);
+  });
 });

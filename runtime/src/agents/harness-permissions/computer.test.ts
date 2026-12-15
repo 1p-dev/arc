@@ -77,7 +77,7 @@ describe("whether a harness agent's session can run on its paired computer", () 
       facts: {
         connected: true,
         platform: "win32",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         relay: false,
         sidekickVersion: "1.2.0",
       },
@@ -85,18 +85,18 @@ describe("whether a harness agent's session can run on its paired computer", () 
     expect(noRelay).toEqual({
       ok: false,
       error:
-        "Antigravity CLI needs a Sidekick with the Windows relay, newer than 1.2.0, on host.example.com. Update Sidekick on host.example.com, then send again.",
+        "Antigravity CLI needs a Sidekick with the Windows relay, newer than 1.2.0, on WORKSTATION1. Update Sidekick on WORKSTATION1, then send again.",
     });
 
     const noVersion = check({
       definition: ANTIGRAVITY_HARNESS,
       computer,
-      facts: { connected: true, platform: "win32", displayName: "host.example.com", relay: false },
+      facts: { connected: true, platform: "win32", displayName: "WORKSTATION1", relay: false },
     });
     expect(noVersion).toEqual({
       ok: false,
       error:
-        "Antigravity CLI needs a newer Sidekick with the Windows relay on host.example.com. Update Sidekick on host.example.com, then send again.",
+        "Antigravity CLI needs a newer Sidekick with the Windows relay on WORKSTATION1. Update Sidekick on WORKSTATION1, then send again.",
     });
 
     // With the Windows relay cap present, computer reach runs; folder reach still needs a sandbox.
@@ -107,7 +107,7 @@ describe("whether a harness agent's session can run on its paired computer", () 
         facts: {
           connected: true,
           platform: "win32",
-          displayName: "host.example.com",
+          displayName: "WORKSTATION1",
           relay: true,
           sidekickVersion: "1.3.0",
         },
@@ -117,7 +117,7 @@ describe("whether a harness agent's session can run on its paired computer", () 
       check({
         definition: ANTIGRAVITY_HARNESS,
         computer: folder,
-        facts: { connected: true, platform: "win32", displayName: "host.example.com", relay: true },
+        facts: { connected: true, platform: "win32", displayName: "WORKSTATION1", relay: true },
       }).ok,
     ).toBe(false);
 
@@ -134,7 +134,7 @@ describe("whether a harness agent's session can run on its paired computer", () 
         facts: {
           connected: true,
           platform: "win32",
-          displayName: "host.example.com",
+          displayName: "WORKSTATION1",
           relay: false,
           sidekickVersion: "1.2.0",
         },

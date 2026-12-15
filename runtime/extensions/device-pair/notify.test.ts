@@ -47,17 +47,17 @@ describe("device-pair notify pending formatting", () => {
       {
         requestId: "req-3",
         deviceId: "device-new",
-        displayName: "host.example.com",
+        displayName: "WORKSTATION1",
         role: "node",
         sameMachineAs: ["device-old", "device-older"],
       },
     ];
 
     const text = formatPendingRequests(pending, [
-      { deviceId: "device-old", displayName: "host.example.com" },
+      { deviceId: "device-old", displayName: "WORKSTATION1" },
       { deviceId: "device-unrelated", displayName: "Mac Studio" },
     ]);
-    expect(text).toContain("same machine as host.example.com, device-o, new install");
+    expect(text).toContain("same machine as WORKSTATION1, device-o, new install");
 
     // Nothing to say when nothing matches, and no listing of paired devices is
     // needed to say nothing.

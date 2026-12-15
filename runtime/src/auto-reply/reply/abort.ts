@@ -13,6 +13,7 @@ import {
 } from "../../config/sessions.js";
 import { logVerbose } from "../../globals.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { isTopLevelMarker, leadKeyOf } from "../../sessions/session-lineage.js";
 import type { FinalizedMsgContext, MsgContext } from "../templating.js";
 import {
   applyAbortCutoffToSessionEntry,
@@ -118,6 +119,42 @@ function normalizeRequesterSessionKey(cfg: PlayerOneConfig, key: string | undefi
   return resolveInternalSessionKey({ key: cleaned, alias, mainKey });
 }
 
+function loadChildSessionEntry(cfg: PlayerOneConfig, childKey: string): SessionEntry | undefined {
+  const parsed = parseAgentSessionKey(childKey);
+  const storePath = resolveStorePath(cfg.session?.store, { agentId: parsed?.agentId });
+  return SessionStore.get(storePath, childKey);
+}
+
+/**
+ * Check whether the child's authoritative SessionStore lineage still places it
+ * under `controllerKey`. A child moved under another parent (`reportsTo` /
+ * `leadKeyOf`) or detached to top-level (`TOP_LEVEL_MARKER`) is neither stopped
+ * nor walked. Legacy or test rows that record no lineage stay controlled by the
+ * registry entry as before.
+ */
+function isChildStillUnderController(params: {
+  cfg: PlayerOneConfig;
+  controllerKey: string;
+  childEntry: SessionEntry | undefined;
+}): boolean {
+  const { childEntry } = params;
+  if (!childEntry) {
+    return true;
+  }
+  if (isTopLevelMarker(childEntry.reportsTo)) {
+    return false;
+  }
+  const currentLead = leadKeyOf(childEntry);
+  if (!currentLead) {
+    return true;
+  }
+  const normalizedLead = (normalizeRequesterSessionKey(params.cfg, currentLead) ?? currentLead.trim()).toLowerCase();
+  const normalizedController = (
+    normalizeRequesterSessionKey(params.cfg, params.controllerKey) ?? params.controllerKey.trim()
+  ).toLowerCase();
+  return normalizedLead === normalizedController;
+}
+
 function stopActiveSubagentRun(params: {
   cfg: PlayerOneConfig;
   run: {
@@ -125,15 +162,14 @@ function stopActiveSubagentRun(params: {
     childSessionKey: string;
     endedAt?: number;
   };
+  childEntry?: SessionEntry;
 }): boolean {
   if (params.run.endedAt) {
     return false;
   }
   const childKey = params.run.childSessionKey;
   const cleared = clearSessionQueues([childKey]);
-  const parsed = parseAgentSessionKey(childKey);
-  const storePath = resolveStorePath(params.cfg.session?.store, { agentId: parsed?.agentId });
-  const sessionId = SessionStore.get(storePath, childKey)?.sessionId;
+  const sessionId = (params.childEntry ?? loadChildSessionEntry(params.cfg, childKey))?.sessionId;
   const aborted = sessionId ? abortDeps.abortEmbeddedPiRun(sessionId) : false;
   const markedTerminated =
     abortDeps.markSubagentRunTerminated({
@@ -166,7 +202,12 @@ export function stopSubagentsForRequester(params: { cfg: PlayerOneConfig; reques
     }
     seenChildKeys.add(childKey);
 
-    if (stopActiveSubagentRun({ cfg: params.cfg, run: { ...run, childSessionKey: childKey } })) {
+    const childEntry = loadChildSessionEntry(params.cfg, childKey);
+    if (!isChildStillUnderController({ cfg: params.cfg, controllerKey: requesterKey, childEntry })) {
+      continue;
+    }
+
+    if (stopActiveSubagentRun({ cfg: params.cfg, run: { ...run, childSessionKey: childKey }, childEntry })) {
       stopped += 1;
     }
 
@@ -224,8 +265,12 @@ export async function stopSubagentsForRequesterYielding(params: {
       if (params.mayReach && !params.mayReach(childKey)) {
         continue;
       }
+      const childEntry = loadChildSessionEntry(params.cfg, childKey);
+      if (!isChildStillUnderController({ cfg: params.cfg, controllerKey, childEntry })) {
+        continue;
+      }
 
-      if (stopActiveSubagentRun({ cfg: params.cfg, run: { ...run, childSessionKey: childKey } })) {
+      if (stopActiveSubagentRun({ cfg: params.cfg, run: { ...run, childSessionKey: childKey }, childEntry })) {
         stopped += 1;
       }
 

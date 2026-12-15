@@ -97,7 +97,7 @@ describe("OAuth refresh exchange failure classification", () => {
     },
     {
       // Anthropic's dead-refresh-token shape, verbatim from the 18-19 Aug
-      // incident logs (#444, host.example.com): flat error string, prose in a sibling key.
+      // incident logs (#444, server1): flat error string, prose in a sibling key.
       status: 400,
       error: "invalid_grant",
       error_description: "Refresh token expired",

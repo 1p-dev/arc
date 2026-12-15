@@ -1,18 +1,23 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessPoolListEntry, HarnessPoolSession, HarnessPoolView, HarnessReadyAccount } from "@/gateway/harnessPool";
 import {
+  CODERS_TAB_PATH,
   coolingChipText,
   coolingLine,
   endpointHarnessTabs,
   ENDPOINTS_TAB_PATH,
+  explicitHarnessFromPath,
   harnessFromPath,
   harnessPath,
   harnessTabs,
   harnessTransportMode,
+  HARNESSES_TAB_PATH,
   isCooling,
   isEndpointsTab,
   MACHINE_HARNESSES,
+  MACHINES_TAB_PATH,
   nextDeadline,
+  resolveHarnessesRoute,
   ruleUseLine,
   sessionAccountNames,
   sessionStanding,
@@ -62,16 +67,30 @@ const view = (patch: Partial<HarnessPoolView> = {}): HarnessPoolView => ({
 });
 
 describe("the harness tabs and modes", () => {
-  it("opens Claude Code at the bare route and any other harness at its own, never a query", () => {
+  it("opens Coders at the bare route and every harness configure view at /admin/harnesses/<name>", () => {
+    expect(explicitHarnessFromPath("/admin/harnesses")).toBeNull();
+    expect(explicitHarnessFromPath("/admin/harnesses/")).toBeNull();
+    expect(explicitHarnessFromPath("/admin/harnesses/claude")).toBe("claude");
+    expect(explicitHarnessFromPath("/admin/harnesses/codex")).toBe("codex");
     expect(harnessFromPath("/admin/harnesses")).toBe("claude");
     expect(harnessFromPath("/admin/harnesses/")).toBe("claude");
     expect(harnessFromPath("/admin/harnesses/codex")).toBe("codex");
     expect(harnessFromPath("/admin/harnesses/antigravity")).toBe("antigravity");
     expect(harnessFromPath("/admin/harnesses/Codex/extra")).toBe("codex");
     expect(harnessFromPath("/admin/harnesses/not a name")).toBe("claude");
-    expect(harnessPath("claude")).toBe("/admin/harnesses");
+    expect(harnessPath("claude")).toBe("/admin/harnesses/claude");
     expect(harnessPath("codex")).toBe("/admin/harnesses/codex");
     expect(harnessPath("antigravity")).toBe("/admin/harnesses/antigravity");
+
+    expect(CODERS_TAB_PATH).toBe("/admin/harnesses");
+    expect(MACHINES_TAB_PATH).toBe("/admin/harnesses?tab=machines");
+    expect(HARNESSES_TAB_PATH).toBe("/admin/harnesses?tab=harnesses");
+    expect(resolveHarnessesRoute("/admin/harnesses", "")).toEqual({ tab: "coders", detailHarness: null });
+    expect(resolveHarnessesRoute("/admin/harnesses", "?tab=machines")).toEqual({ tab: "machines", detailHarness: null });
+    expect(resolveHarnessesRoute("/admin/harnesses", "?tab=harnesses")).toEqual({ tab: "harnesses", detailHarness: null });
+    expect(resolveHarnessesRoute("/admin/harnesses", "?tab=endpoints")).toEqual({ tab: "endpoints", detailHarness: null });
+    expect(resolveHarnessesRoute("/admin/harnesses/claude", "")).toEqual({ tab: "harnesses", detailHarness: "claude" });
+    expect(resolveHarnessesRoute("/admin/harnesses/antigravity", "")).toEqual({ tab: "harnesses", detailHarness: "antigravity" });
   });
 
   it("splits endpoint-routed harnesses from machine-signed-in harnesses cleanly", () => {

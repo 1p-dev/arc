@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Snowflake,
   Trash2,
+  TriangleAlert,
   X,
   Zap,
 } from "lucide-react";
@@ -56,7 +57,9 @@ export interface AccountDetailActions {
   isOAuth?: boolean;
   /** Backing provider extension is not installed (Slice 6D): disable Test/Refresh/Reconnect, keep Remove enabled. */
   extensionNotInstalled?: boolean;
-  /** Operator-facing hint from `onboard.status` explaining which extension is missing. */
+  /** Provider itself has been retired (D-1215): show only the plain retired notice and a single Remove button. */
+  extensionRetired?: boolean;
+  /** Operator-facing hint from `onboard.status` explaining which extension is missing or retired. */
   missingExtensionHint?: string;
   /** External manager label for synced virtual accounts (e.g. "CLIProxyAPI"), replacing Remove with "Managed in <label>". */
   managedInLabel?: string;
@@ -143,14 +146,19 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
   const [detailOpen, setDetailOpen] = useState(false);
 
   const test = actions.test ?? { status: "idle" };
-  const extMissing = actions.extensionNotInstalled === true;
+  const extRetired = actions.extensionRetired === true;
+  const extMissing = !extRetired && actions.extensionNotInstalled === true;
+  const extRetiredNotice =
+    actions.missingExtensionHint?.trim() || `${actions.providerName} is no longer supported.`;
   const extMissingTooltip =
     actions.missingExtensionHint?.trim() || `${actions.providerName} extension is not installed.`;
 
   const notInArc = actions.notUsedInArc === true;
-  const hasLeftAction = extMissing
-    ? !actions.isMachine
-    : Boolean(actions.migratable && actions.onMigrate) ||
+  const hasLeftAction = extRetired
+    ? false
+    : extMissing
+      ? !actions.isMachine
+      : Boolean(actions.migratable && actions.onMigrate) ||
       Boolean(!notInArc && actions.operatorDisabled && !actions.providerSwitchedOff && actions.onTurnBackOn) ||
       Boolean(
         !notInArc &&
@@ -171,22 +179,25 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
       Boolean(!actions.isMachine && (actions.onTest || notInArc)) ||
       Boolean((!notInArc || actions.managedInLabel) && actions.onRefresh) ||
       Boolean(!notInArc && !actions.operatorDisabled && !actions.providerSwitchedOff && actions.canDisable && actions.onTurnOff);
-  const hasRightAction = Boolean(
-    actions.managedInLabel || actions.onRemoveFromPool || actions.onDisconnectClick || actions.onRemoveClick,
-  );
+  const hasRightAction = extRetired
+    ? Boolean(actions.onDisconnectClick || actions.onRemoveClick)
+    : Boolean(
+        actions.managedInLabel || actions.onRemoveFromPool || actions.onDisconnectClick || actions.onRemoveClick,
+      );
 
-  const suspended = Boolean(actions.suspendedByProvider) && !actions.providerSwitchedOff;
+  const suspended = !extRetired && Boolean(actions.suspendedByProvider) && !actions.providerSwitchedOff;
   const appealHref = vendorAppealHref(actions.suspendedByProvider);
   const hasNotices =
+    extRetired ||
     extMissing ||
     suspended ||
-    Boolean(actions.providerSwitchedOff && actions.onTurnProviderOn) ||
-    Boolean(actions.needsAddress && actions.onSetAddress) ||
-    Boolean(actions.stepOffered && actions.onChooseUsedFor) ||
-    Boolean(actions.routerHold?.routerStillHolding) ||
-    Boolean(actions.lastSignInText) ||
-    Boolean(actions.refreshMsg) ||
-    test.status !== "idle";
+    Boolean(!extRetired && actions.providerSwitchedOff && actions.onTurnProviderOn) ||
+    Boolean(!extRetired && actions.needsAddress && actions.onSetAddress) ||
+    Boolean(!extRetired && actions.stepOffered && actions.onChooseUsedFor) ||
+    Boolean(!extRetired && actions.routerHold?.routerStillHolding) ||
+    Boolean(!extRetired && actions.lastSignInText) ||
+    Boolean(!extRetired && actions.refreshMsg) ||
+    (!extRetired && test.status !== "idle");
 
   if (!hasLeftAction && !hasRightAction && !hasNotices) {
     return null;
@@ -197,7 +208,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
       {hasLeftAction || hasRightAction ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-border bg-muted/25 px-5 py-2.5 sm:px-6">
           <div className="flex flex-wrap items-center gap-1.5">
-            {extMissing ? (
+            {extRetired ? null : extMissing ? (
               !actions.isMachine ? (
                 <>
                   <button
@@ -384,7 +395,25 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
 
           {hasRightAction ? (
             <div className="ml-auto flex shrink-0 items-center gap-2">
-              {actions.managedInLabel ? (
+              {extRetired ? (
+                actions.onDisconnectClick || actions.onRemoveClick ? (
+                  <button
+                    type="button"
+                    onClick={actions.onDisconnectClick ?? actions.onRemoveClick}
+                    disabled={actions.removing || actions.disconnecting}
+                    data-account-remove-retired={actions.profileId}
+                    title="Remove this unsupported account."
+                    className={cn(PILL_BASE, actions.confirmRemove ? PILL_DANGER_CONFIRM : PILL_DANGER)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {actions.removing || actions.disconnecting
+                      ? "Removing…"
+                      : actions.confirmRemove
+                        ? "Confirm remove"
+                        : "Remove"}
+                  </button>
+                ) : null
+              ) : actions.managedInLabel ? (
                 <span
                   className="px-2 text-xs text-muted-foreground"
                   title={`This account is synced through ${actions.managedInLabel}. Manage or remove it there.`}
@@ -443,6 +472,13 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
 
       {hasNotices ? (
         <div className="space-y-2 border-t border-border px-5 py-2.5 sm:px-6">
+          {extRetired ? (
+            <Notice tone="warning" compact data-extension-retired-notice={actions.profileId}>
+              <TriangleAlert aria-hidden="true" />
+              <NoticeText>{extRetiredNotice}</NoticeText>
+            </Notice>
+          ) : null}
+
           {extMissing ? (
             <Notice tone="warning" compact data-extension-not-installed-notice={actions.profileId}>
               <NoticeText>
@@ -467,7 +503,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
             </Notice>
           ) : null}
 
-          {actions.providerSwitchedOff && actions.onTurnProviderOn ? (
+          {!extRetired && actions.providerSwitchedOff && actions.onTurnProviderOn ? (
             <Notice tone="warning" compact>
               <NoticeText>
                 You switched {actions.providerName} off. Nothing routes to it and its models cannot be chosen to run.
@@ -485,7 +521,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
             </Notice>
           ) : null}
 
-          {actions.needsAddress && actions.onSetAddress ? (
+          {!extRetired && actions.needsAddress && actions.onSetAddress ? (
             <Notice tone="warning" compact data-needs-address-notice={actions.profileId}>
               <NoticeText>Needs its router address: nothing can reach this router until it has one.</NoticeText>
               <NoticeText>
@@ -496,7 +532,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
             </Notice>
           ) : null}
 
-          {actions.stepOffered && actions.onChooseUsedFor ? (
+          {!extRetired && actions.stepOffered && actions.onChooseUsedFor ? (
             <Notice tone="warning" compact data-step-offered={actions.profileId}>
               <NoticeText>
                 {actions.stepOfferedChatOff !== false
@@ -511,7 +547,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
             </Notice>
           ) : null}
 
-          {actions.routerHold?.routerStillHolding ? (
+          {!extRetired && actions.routerHold?.routerStillHolding ? (
             <Notice tone="warning" compact data-router-cooldown-hold={actions.profileId}>
               <NoticeText>
                 {actions.routerHold.note ??
@@ -551,7 +587,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
             </Notice>
           ) : null}
 
-          {actions.lastSignInText ? (
+          {!extRetired && actions.lastSignInText ? (
             <div role="status" className="flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-1.5 text-xs">
               <X className="h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
               <span className="min-w-0 flex-1 text-destructive">{actions.lastSignInText}</span>
@@ -567,7 +603,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
             </div>
           ) : null}
 
-          {actions.refreshMsg ? (
+          {!extRetired && actions.refreshMsg ? (
             <div
               role={actions.refreshMsg.ok ? "status" : "alert"}
               className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-1.5 text-xs"
@@ -597,7 +633,7 @@ export function AccountActionBar({ actions }: { actions: AccountDetailActions })
             </div>
           ) : null}
 
-          {test.status !== "idle" ? (
+          {!extRetired && test.status !== "idle" ? (
             <div
               className="rounded-lg bg-muted/50 px-3 py-2 text-xs"
               data-account-test={test.status}

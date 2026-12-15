@@ -47,7 +47,7 @@ describe("isSidekickExtensionOrigin", () => {
     expect(isSidekickExtensionOrigin("chrome-extension://flnabefpklgfgenlnjgkibgiieliholn")).toBe(false);
     expect(isSidekickExtensionOrigin("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).toBe(false);
     expect(isSidekickExtensionOrigin("moz-extension://3f1c2a0e-1234-4c5d-9e8f-0a1b2c3d4e5f")).toBe(false);
-    expect(isSidekickExtensionOrigin("https://host.example.com")).toBe(false);
+    expect(isSidekickExtensionOrigin("https://instance.example.com")).toBe(false);
     expect(isSidekickExtensionOrigin("chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb/evil")).toBe(false);
     expect(isSidekickExtensionOrigin("null")).toBe(false);
   });
@@ -55,7 +55,7 @@ describe("isSidekickExtensionOrigin", () => {
 
 describe("readHostMessage", () => {
   const origin = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
-  const seed = { type: SIDEKICK_FRAME_SIGN_IN, url: "wss://host.example.com/ws", bootstrapToken: "one-time" };
+  const seed = { type: SIDEKICK_FRAME_SIGN_IN, url: "wss://instance.example.com/ws", bootstrapToken: "one-time" };
 
   it("takes a seed and a sign out from the parent extension", () => {
     expect(readHostMessage({ source: parent, origin, data: seed }, parent)).toEqual(seed);
@@ -66,7 +66,7 @@ describe("readHostMessage", () => {
 
   it("ignores any other window, any other origin and any other shape", () => {
     expect(readHostMessage({ source: self, origin, data: seed }, parent)).toBeNull();
-    expect(readHostMessage({ source: parent, origin: "https://host.example.com", data: seed }, parent)).toBeNull();
+    expect(readHostMessage({ source: parent, origin: "https://instance.example.com", data: seed }, parent)).toBeNull();
     expect(
       readHostMessage({ source: parent, origin: "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", data: seed }, parent),
     ).toBeNull();
@@ -76,7 +76,7 @@ describe("readHostMessage", () => {
     // Retired Easy Rider frame messages are ignored.
     expect(
       readHostMessage(
-        { source: parent, origin, data: { type: "easy-rider:sign-in", url: "wss://host.example.com/ws", bootstrapToken: "one-time" } },
+        { source: parent, origin, data: { type: "easy-rider:sign-in", url: "wss://instance.example.com/ws", bootstrapToken: "one-time" } },
         parent,
       ),
     ).toBeNull();
@@ -102,28 +102,28 @@ describe("sidekickFrameNeedsSignIn", () => {
 
 describe("isOwnGateway", () => {
   it("is one of the instance's own hosts over a socket scheme", () => {
-    expect(isOwnGateway("wss://host.example.com/ws", ["host.example.com"])).toBe(true);
-    expect(isOwnGateway("https://host.example.com", ["host.example.com"])).toBe(true);
-    expect(isOwnGateway("host.example.com", ["host.example.com"])).toBe(true);
+    expect(isOwnGateway("wss://instance.example.com/ws", ["instance.example.com"])).toBe(true);
+    expect(isOwnGateway("https://INSTANCE.EXAMPLE.COM", ["instance.example.com"])).toBe(true);
+    expect(isOwnGateway("instance.example.com", ["instance.example.com"])).toBe(true);
     expect(isOwnGateway("ws://localhost:3248/ws", ["localhost:3248"])).toBe(true);
     // A tenant: the site on an alias, the gateway on the host it publishes.
-    expect(isOwnGateway("wss://host.example.com", ["tenant-1a2b3c4e", "host.example.com"])).toBe(true);
+    expect(isOwnGateway("wss://x.agent.example.com", ["tenant-1a2b3c4e", "x.agent.example.com"])).toBe(true);
   });
 
   it("refuses another host, another port and anything that is not a URL", () => {
-    expect(isOwnGateway("wss://evil.example/ws", ["host.example.com"])).toBe(false);
-    expect(isOwnGateway("wss://host.example.com.evil.example/ws", ["host.example.com"])).toBe(false);
-    expect(isOwnGateway("wss://host.example.com:8443/ws", ["host.example.com"])).toBe(false);
-    expect(isOwnGateway("", ["host.example.com"])).toBe(false);
-    expect(isOwnGateway("wss://", ["host.example.com"])).toBe(false);
-    expect(isOwnGateway("wss://host.example.com/ws", [])).toBe(false);
+    expect(isOwnGateway("wss://evil.example/ws", ["instance.example.com"])).toBe(false);
+    expect(isOwnGateway("wss://instance.example.com.evil.example/ws", ["instance.example.com"])).toBe(false);
+    expect(isOwnGateway("wss://instance.example.com:8443/ws", ["instance.example.com"])).toBe(false);
+    expect(isOwnGateway("", ["instance.example.com"])).toBe(false);
+    expect(isOwnGateway("wss://", ["instance.example.com"])).toBe(false);
+    expect(isOwnGateway("wss://instance.example.com/ws", [])).toBe(false);
   });
 });
 
 describe("gatewayHostOf", () => {
   it("reads the host out of what the instance publishes, or nothing", () => {
-    expect(gatewayHostOf("wss://host.example.com")).toBe("host.example.com");
-    expect(gatewayHostOf("https://host.example.com/ws")).toBe("host.example.com");
+    expect(gatewayHostOf("wss://x.agent.example.com")).toBe("x.agent.example.com");
+    expect(gatewayHostOf("https://Instance.example.com/ws")).toBe("instance.example.com");
     expect(gatewayHostOf("")).toBeNull();
     expect(gatewayHostOf(undefined)).toBeNull();
     expect(gatewayHostOf("wss://")).toBeNull();
@@ -136,10 +136,10 @@ describe("seededGatewayConfig", () => {
   it("lays the host's gateway and bootstrap over what is stored, keeping the rest", () => {
     const next = seededGatewayConfig(
       current,
-      { type: SIDEKICK_FRAME_SIGN_IN, url: "https://host.example.com/ws", bootstrapToken: "one-time" },
-      ["host.example.com"],
+      { type: SIDEKICK_FRAME_SIGN_IN, url: "https://instance.example.com/ws", bootstrapToken: "one-time" },
+      ["instance.example.com"],
     );
-    expect(next?.url).toBe("wss://host.example.com/ws");
+    expect(next?.url).toBe("wss://instance.example.com/ws");
     expect(next?.bootstrapToken).toBe("one-time");
     expect(next?.sessionKey).toBe("team-agent-finn");
     expect(next?.language).toBe("Danish");
@@ -150,7 +150,7 @@ describe("seededGatewayConfig", () => {
       seededGatewayConfig(
         current,
         { type: SIDEKICK_FRAME_SIGN_IN, url: "wss://evil.example/ws", bootstrapToken: "one-time" },
-        ["host.example.com", "gw.host.example.com"],
+        ["instance.example.com", "gw.instance.example.com"],
       ),
     ).toBeNull();
   });

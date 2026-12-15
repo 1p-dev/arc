@@ -177,7 +177,7 @@ describe("the agent card faces migration", () => {
     expect(card("engram")?.metadata).toHaveProperty("pictureDigest");
   });
 
-  it("an instance like host.example.com: main keeps its card and gains its picture; each import gets an external card", async () => {
+  it("an instance like instance.example.com: main keeps its card and gains its picture; each import gets an external card", async () => {
     const config = {
       agents: {
         list: [

@@ -12,6 +12,7 @@ import { resolveTurnOrigin, turnIsInside } from "../../sessions/message-origin.j
 import {
   appActsAsOwner,
   appInputProvenance,
+  appMessageIsOutside,
   appParamsRefusal,
   appProvenanceMayCommand,
   appSenderFields,
@@ -39,6 +40,7 @@ describe("an Arc app's turn origin", () => {
     // The connection carries owner authority as the UI's does, and its text may be a command, now or queued.
     expect(fields.ownerConnection).toEqual({ ownerApp: true });
     expect(fields.messageContext).toEqual({});
+    expect(appMessageIsOutside(fields.messageContext)).toBe(false);
     expect(fields.textMayCommand).toBe(true);
     expect(appProvenanceMayCommand(fields.queuedInput.inputProvenance)).toBe(true);
   });
@@ -52,6 +54,22 @@ describe("an Arc app's turn origin", () => {
     const fields = appSenderFields(OPERATOR_CLIENT);
     expect(fields.turnProvenance).toBeUndefined();
     expect(fields.queuedInput).toEqual({});
+    expect(appMessageIsOutside(fields.messageContext)).toBe(false);
+    expect(appMessageIsOutside(undefined)).toBe(false);
+  });
+
+  it("marks only a non-owner app's message context as outside (appMessageIsOutside)", () => {
+    const nonOwnerApp = {
+      internal: {
+        app: {
+          ...APP_CLIENT.internal.app,
+          mintedByOwner: undefined,
+        },
+      },
+    };
+    expect(appActsAsOwner(nonOwnerApp.internal.app)).toBe(false);
+    const fields = appSenderFields(nonOwnerApp);
+    expect(appMessageIsOutside(fields.messageContext)).toBe(true);
   });
 
   it("is inside as the turn resolves: the stamp is the turn's, on a message and a system entry alike", () => {
