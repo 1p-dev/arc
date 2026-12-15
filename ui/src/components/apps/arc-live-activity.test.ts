@@ -442,21 +442,30 @@ describe("the live arc's Activity feed (T-1215)", () => {
     expect(feedPill().hidden).toBe(false);
     expect(feedPill().textContent).toBe("1 new");
 
-    // Clicking the pill applies immediately.
+    // Clicking the pill applies immediately and moves focus into the list (which keeps holding).
     feedPill().click();
     expect(feedRows()).toHaveLength(5);
     expect(feedSummary(feedRows()[0])).toBe("Ops lead | started | Deploying build");
     expect(feedPill().hidden).toBe(true);
 
-    // Scroll back to top: updates while scrolled at top apply after hold clears.
+    // Scroll back to top and leave focus inside the list: a new update is still held until focus leaves.
     Object.defineProperty(window, "scrollY", { value: 0, writable: true, configurable: true });
     window.dispatchEvent(new Event("scroll"));
     sdk.state.entries = [entry(21, 0, WORKER, "failed", "Tests red.", { taskId: "fail-1", headline: "Auth check failed" }), ...sdk.state.entries];
     page.onChanged({ what: "journal" });
     vi.advanceTimersByTime(450);
     await settle();
+    expect(feedRows()).toHaveLength(5);
+    expect(feedPill().hidden).toBe(false);
+
+    // Focus leaves the list while at the top: held update applies after HOLD_AFTER_MS.
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.querySelector(".act-feed-list")?.dispatchEvent(new Event("focusout", { bubbles: true }));
+    vi.advanceTimersByTime(450);
+    await settle();
     expect(feedSummary(feedRows()[0])).toBe("Ada | failed | Auth check failed");
     expect(feedRows()[0].dataset.kind).toBe("failed");
+    expect(feedPill().hidden).toBe(true);
   });
 
   it("groups lines by day: Today, Yesterday, then weekday and date", async () => {

@@ -577,7 +577,7 @@
       var decisionRows = recMod.decisionRows(tree, [], filedDecisions, true);
       decisionRows.forEach(function (row, i) {
         var record = filedDecisions[i];
-        if (!row || !record || row.open) return;
+        if (!row || !record || row.group === "open" || record.open === true) return;
         var at = recordDayTime(row.date, row.minute);
         if (!isFinite(at) || at < from) return;
         var byOperator = isOperatorOwner(record.owner, operatorName);

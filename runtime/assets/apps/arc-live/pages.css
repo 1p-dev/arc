@@ -236,7 +236,7 @@
  *   (Today, Yesterday, Sun 13 Dec) with subtle dividers, and fixed-height single lines (`time  [dot] who  verb  title
  *   chevron`) so collapsed rows never shift neighbours. Expanding reveals at most one grey detail line via `dom.reveal`.
  * - Full-log view (`.act-everything`): full width with filters and detailed rows for debugging.
- * Every tone uses tokens from `tokens.css`; never `prefers-color-scheme`.
+ * Every tone uses tokens from `tokens.css` (following Arc's active theme).
  */
 .act { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; padding: 20px 0 40px; }
 .act-wrap { width: 100%; max-width: 820px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
