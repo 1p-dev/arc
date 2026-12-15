@@ -4,7 +4,7 @@
  *
  * The directory was the fork-era orchestration plugin. Its TypeScript moved into
  * the runtime with THE FLIP, its content into `runtime/assets/` with ruling R4,
- * its container pre-flight into `ops/deploy/` and its sandbox shell helpers into
+ * its container pre-flight into `deploy/` and its sandbox shell helpers into
  * `runtime/scripts/`; what was left was a husk. A deleted directory needs a pin
  * for the same reason a deleted module does: nothing else fails when a Dockerfile
  * COPY, a lockfile hash key or a worktree wiring step names a path that is not

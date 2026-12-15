@@ -24,7 +24,7 @@
  * The state dir and the config file path themselves are owned by
  * `./config-path.ts` (the config-location fact, canon.md ruling 16); this
  * module imports them and owns everything that hangs off the two roots. The
- * container preflight (`ops/deploy/docker-setup.mjs`) cannot import
+ * container preflight (`deploy/docker-setup.mjs`) cannot import
  * TypeScript and is source-pinned in `config-path.test.ts`.
  */
 

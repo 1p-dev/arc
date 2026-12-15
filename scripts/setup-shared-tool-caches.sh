@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # setup-shared-tool-caches.sh -- opt a bare-metal host into the shared npm/pip caches (#396).
 #
-# The container image gets all of this from the Dockerfile and ops/deploy/start.sh;
+# The container image gets all of this from the Dockerfile and deploy/start.sh;
 # bare-metal hosts (mai, host.example.com) have none of it, so a user that installs
 # packages builds a private ~/.npm inside its own home (the per-agent runtime
 # principals that did this in #396 are retired). This script provides the host

@@ -133,7 +133,7 @@ describe("canon config-path: resolution", () => {
   });
 });
 
-// The container preflight (ops/deploy/docker-setup.mjs) runs before the
+// The container preflight (deploy/docker-setup.mjs) runs before the
 // runtime, so the config file it seeds is the one a tenant is born with. It
 // carries no copy of the config filename: it IMPORTS this module through the
 // `state-paths` seam, which the image resolves to the built dist. What is

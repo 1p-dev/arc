@@ -256,7 +256,7 @@ describe("a full backup restored into a fresh instance by download and drop", ()
     });
     // The task names an agent both instances have. Without an agent id, cron
     // targets the default agent, `main`, which a tenant gets from its deploy
-    // config (ops/deploy/1p.json) and this harness's config never lists.
+    // config (deploy/1p.json) and this harness's config never lists.
     const task = await alphaClient.request<{ id: string }>("cron.add", {
       name: "Restore e2e morning summary",
       enabled: true,
