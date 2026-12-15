@@ -74,7 +74,7 @@ describe("arc.records.list, from the RPC to the items", () => {
           file: `${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
           url: `https://github.com/example-org/arc-records/blob/main/${DIVISION}/tasks/T-38349ddb27c2-read-records.md`,
           partOf: "T-6a4f7e1c4a04",
-          source: { repo: "example-org/arc-records", name: "arc-arc" },
+          source: { repo: "example-org/arc-records", name: "arc-records" },
           section: "open",
         },
         expect.objectContaining({ id: "T-0123456789ab", status: "done", date: "2026-10-01", section: "done" }),
@@ -102,7 +102,7 @@ describe("arc.records.list, from the RPC to the items", () => {
   });
 
   it("builds each url from the memory space's facts, never the checkout's origin", async () => {
-    makeCheckout(checkout, { url: "https://github.com/example-org/private-repo.git" });
+    makeCheckout(checkout, { url: "https://github.com/EXAMPLE-ORG/Arc-Records.git" });
     const handlers = await handlersWith(
       fakeSources({
         workspaces: { [PROJECT]: [workspace] },

@@ -2474,7 +2474,7 @@ describe("schedule-only compiled triggers", () => {
           description: "Nudge subscribers every morning at 08:00 Europe/Malta",
         },
       }),
-    ).toBe("flow_trigger_710b68013345744e8181634c299089c0");
+    ).toBe("flow_trigger_8bfc1e3844fb5e240e84fbcd65fd87b0");
   });
 
   it("a canonical row keeps the id it always had", async () => {

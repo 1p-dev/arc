@@ -113,7 +113,7 @@ function foldSource(id: string, slug: string, extraConfig: Record<string, unknow
 const SOURCES = [
   foldSource("fold:player-one", "player-one"),
   foldSource("fold:secret-team", "secret-team"),
-  foldSource("fold:mai", "mai"),
+  foldSource("fold:mainn", "main"),
   foldSource("fold:engram", "engram"),
   foldSource("fold:zz-mem", "zz-mem"),
 ];
@@ -239,7 +239,7 @@ describe("access follows the search's source policy", () => {
 
 describe("a guessed source whose file this chat can reach under another (#868)", () => {
   // Live: a memory row showed /workspaces/main/fold/engram/concepts/...; the
-  // agent guessed fold:engram, while the file is main's own memory, fold:main.
+  // agent guessed fold:engram, while the file is main's own memory, fold:mainn.
   let root: string;
   beforeEach(async () => {
     const fs = await import("node:fs");
@@ -248,7 +248,7 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     root = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-guess-"));
     fs.mkdirSync(nodePath.join(root, "concepts", "people"), { recursive: true });
     fs.writeFileSync(nodePath.join(root, "concepts", "people", "alex.md"), "Alex\nprefers short answers\n");
-    stubs.allowed = new Set(["fold:main"]);
+    stubs.allowed = new Set(["fold:mainn"]);
     stubs.provenance = new Map([["main", { slug: "main", indexedRoot: root }]]);
   });
 
@@ -256,8 +256,8 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     const out = await read({ source: "fold:engram", path: "concepts/people/alex.md" });
     expect(out).toBe(
       [
-        "fold:engram isn't searchable from this chat; concepts/people/alex.md is read from fold:main, which holds it. A row with a local path opens with the read tool.",
-        "fold:main concepts/people/alex.md:1-2 (2 lines)",
+        "fold:engram isn't searchable from this chat; concepts/people/alex.md is read from fold:mainn, which holds it. A row with a local path opens with the read tool.",
+        "fold:mainn concepts/people/alex.md:1-2 (2 lines)",
         "1  Alex",
         "2  prefers short answers",
       ].join("\n"),
@@ -268,7 +268,7 @@ describe("a guessed source whose file this chat can reach under another (#868)",
 
   it("finds the file under a folder named for the guessed source, the one the guess dropped", async () => {
     // Live shape: the agent read fold:engram concepts/content/sample-note.md;
-    // the file sits under <fold:main root>/engram/concepts/content/sample-note.md. (identity-scan-ok: synthetic test path)
+    // the file sits under <fold:mainn root>/engram/concepts/content/sample-note.md. (identity-scan-ok: synthetic test path)
     const fs = await import("node:fs");
     const nodePath = await import("node:path");
     fs.mkdirSync(nodePath.join(root, "engram", "concepts", "content"), { recursive: true });
@@ -279,8 +279,8 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     const out = await read({ source: "fold:engram", path: "concepts/content/sample-note.md" });
     expect(out).toBe(
       [
-        "fold:engram isn't searchable from this chat; engram/concepts/content/sample-note.md is read from fold:main, which holds it. A row with a local path opens with the read tool.", // identity-scan-ok: synthetic guessed-source engram fixture
-        "fold:main engram/concepts/content/sample-note.md:1-2 (2 lines)", // identity-scan-ok: synthetic guessed-source engram fixture
+        "fold:engram isn't searchable from this chat; engram/concepts/content/sample-note.md is read from fold:mainn, which holds it. A row with a local path opens with the read tool.", // identity-scan-ok: synthetic guessed-source engram fixture
+        "fold:mainn engram/concepts/content/sample-note.md:1-2 (2 lines)", // identity-scan-ok: synthetic guessed-source engram fixture
         "1  Sample Note",
         "2  A short note.",
       ].join("\n"),
@@ -301,18 +301,18 @@ describe("a guessed source whose file this chat can reach under another (#868)",
   });
 
   it("reads an absolute path from the reachable root that contains it, and from no other", async () => {
-    const out = await read({ source: "fold:engram", path: `${root}/concepts/people/frank.md` });
+    const out = await read({ source: "fold:engram", path: `${root}/concepts/people/alex.md` });
     expect(out.split("\n")[0]).toBe(
-      "fold:engram isn't searchable from this chat; concepts/people/frank.md is read from fold:mai, which holds it. A row with a local path opens with the read tool.",
+      "fold:engram isn't searchable from this chat; concepts/people/alex.md is read from fold:main, which holds it. A row with a local path opens with the read tool.",
     );
     const fs = await import("node:fs");
     const os = await import("node:os");
     const nodePath = await import("node:path");
     const outside = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-outside-"));
     fs.mkdirSync(nodePath.join(outside, "concepts", "people"), { recursive: true });
-    fs.writeFileSync(nodePath.join(outside, "concepts", "people", "frank.md"), "not this one\n");
+    fs.writeFileSync(nodePath.join(outside, "concepts", "people", "alex.md"), "not this one\n");
     expect(
-      await read({ source: "fold:engram", path: nodePath.join(outside, "concepts", "people", "frank.md") }),
+      await read({ source: "fold:engram", path: nodePath.join(outside, "concepts", "people", "alex.md") }),
     ).toMatch(/^context_search: error \| fold:engram isn't searchable from this chat\. /);
     expect(stubs.reads).toEqual([]);
   });
@@ -320,8 +320,8 @@ describe("a guessed source whose file this chat can reach under another (#868)",
   // Live, mai, 2026-11-17: a memory row showed main's own note at its path on
   // the host, with no source, and the read of that path alone was refused.
   it("reads a memory row's absolute path with no source from the reachable root that holds it", async () => {
-    const out = await read({ path: `${root}/concepts/people/frank.md`, lines: "2" });
-    expect(out).toBe(["fold:mai concepts/people/frank.md:2-2 (2 lines)", "2  prefers short answers"].join("\n"));
+    const out = await read({ path: `${root}/concepts/people/alex.md`, lines: "2" });
+    expect(out).toBe(["fold:main concepts/people/alex.md:2-2 (2 lines)", "2  prefers short answers"].join("\n"));
     expect(stubs.reads).toEqual([]);
   });
 
@@ -334,7 +334,7 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     const needsSource =
       'context_search: error | read needs `source`, the "fold:<slug>" a row names, and `path`. A row that shows a local path and no source opens with the read tool.';
     for (const path of [
-      "concepts/people/frank.md",
+      "concepts/people/alex.md",
       nodePath.join(outside, "secret.md"),
       `${root}/../${nodePath.basename(outside)}/secret.md`,
       "/etc/passwd",
@@ -359,14 +359,14 @@ describe("a guessed source whose file this chat can reach under another (#868)",
 
     const gone = await read({ path: `${root}/concepts/people/gone.md` });
     expect(gone).toBe(
-      `context_search: error | ${root}/concepts/people/gone.md is in fold:mai, and no readable file is there on this host. To read Fold's copy, call again with source: "fold:mai".`,
+      `context_search: error | ${root}/concepts/people/gone.md is in fold:main, and no readable file is there on this host. To read Fold's copy, call again with source: "fold:main".`,
     );
     expect(stubs.reads).toEqual([]);
   });
 
   it("refuses as before when no reachable root holds the path", async () => {
     expect(await read({ source: "fold:engram", path: "concepts/people/nobody.md" })).toBe(
-      "context_search: error | fold:engram isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:mai.",
+      "context_search: error | fold:engram isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:main.",
     );
   });
 });

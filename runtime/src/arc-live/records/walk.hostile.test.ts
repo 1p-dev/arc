@@ -133,7 +133,7 @@ describe("finding the checkout never goes through a link", () => {
     });
     expect(found).toMatchObject({
       path: checkout,
-      facts: { origin: { owner: "1p-dev", repo: "arc-arc" }, head: "a".repeat(40) },
+      facts: { origin: { owner: "example-org", repo: "arc-records" }, head: "a".repeat(40) },
     });
   });
 

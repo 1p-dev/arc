@@ -1522,7 +1522,7 @@ describe("name matches go first in their own source", () => {
     const { sent } = fillBucketBudget(ordered, plan);
     expect(sent.map((c) => c.id)).toContain(localOne.id);
     // It moved to the front of its own source, and nothing moved between sources.
-    expect(ordered.filter((c) => c.source === "fold:mai")[0]).toMatchObject({ id: localOne.id, nameMatch: true });
+    expect(ordered.filter((c) => c.source === "fold:main")[0]).toMatchObject({ id: localOne.id, nameMatch: true });
     expect(ordered.map((c) => c.budgetSource)).toEqual(candidates.map((c) => c.budgetSource));
     // "localizer" and "localisation" are other words: those templates keep their places.
     expect(ordered.filter((c) => c.source === "forge_templates").map((c) => c.id)).toEqual([
