@@ -707,8 +707,8 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     //
     // NB: this must ride BOTH return paths below, exactly as the sections it
     // replaced did: content added to only one of them silently drops for every
-    // agent served by the other (engram/events/2026/05/29.md, "the four return
-    // paths"; the two legacy ones went with the `full` and `minimal` modes).
+    // agent served by the other (`docs/technical/runtime/prompt-assembly.md`;
+    // the two legacy return paths went with the `full` and `minimal` modes).
     // Job context is joined in per path because only orchestration agents
     // compute one.
     //

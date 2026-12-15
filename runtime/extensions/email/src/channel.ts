@@ -204,7 +204,6 @@ export type EmailChannelBinding = {
 // multiple plugin-default-export evaluations Player One performs per gateway
 // start (hooks ctx + gateway ctx + per-agent ctxs). The channel manager may
 // see any evaluation, so they must all share the same account runtime.
-// See engram/concepts/problems/player-one-plugin-double-evaluation.md.
 type EmailGlobals = {
   runtimeSingleton: EmailChannelRuntime | null;
   hostBinding: EmailChannelBinding | null;
