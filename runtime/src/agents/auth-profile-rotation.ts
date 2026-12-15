@@ -36,6 +36,7 @@ import {
   type AuthProfileStore,
   listProfilesForProvider,
   loadAuthProfileStoreForRuntime,
+  resolveAuthProfileOrder,
   selectAuthProfile,
 } from "./auth-profiles.js";
 import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
@@ -504,14 +505,34 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
     throw lastError;
   }
   if (isPoolListFenced(params.poolId) || params.allowedProfiles !== undefined) {
-    throw new FailoverError(
-      `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`,
-      {
-        reason: "auth",
+    // Allow falling back to the caller's own binding only when that profile belongs to the active
+    // pool (and allowed list, if any) and did not already refuse this model. That preserves
+    // single-pool and in-pool behaviour when all accounts are cooling with probes disabled, while
+    // never falling back onto an out-of-pool, unplaced, or unattributed credential.
+    const fallbackProfileId = params.fallback.profileId?.trim() || params.preferredProfileId?.trim();
+    const fallbackAllowed =
+      Boolean(fallbackProfileId) &&
+      !tried.has(fallbackProfileId!) &&
+      resolveAuthProfileOrder({
+        cfg: params.cfg,
+        store,
         provider,
-        model: params.model.id,
-      },
-    );
+        modelId: params.model.id,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+        ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
+        routableFor: "chat",
+        named: [fallbackProfileId!],
+      }).includes(fallbackProfileId!);
+    if (!fallbackAllowed) {
+      throw new FailoverError(
+        `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`,
+        {
+          reason: "auth",
+          provider,
+          model: params.model.id,
+        },
+      );
+    }
   }
   // Nothing was ever attempted (every account excluded, or all cooled with no
   // probe allowed). Fall back to the caller's own binding rather than failing

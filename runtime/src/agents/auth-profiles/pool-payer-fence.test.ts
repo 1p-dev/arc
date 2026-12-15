@@ -588,7 +588,7 @@ describe("chat-turn pool payer fence", () => {
 
       // 3. Unprefixed router connection (`cliproxy:default`) is refused on pooled installs.
       const connTransport = resolveOutboundTransport(store, "cliproxy:default", "cliproxy/claude-sonnet-4-6", "chat");
-      expect(connTransport).toMatchObject({ ok: false, reason: "not_used_in_arc" });
+      expect(connTransport).toMatchObject({ ok: false, reason: "router_connection_with_pools" });
       if (!connTransport.ok) {
         expect(connTransport.message).toMatch(/router's accounts/i);
       }

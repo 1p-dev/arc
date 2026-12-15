@@ -84,7 +84,8 @@ export type OutboundTransportFailureReason =
   | "kind_not_served"
   | "unsupported_wire"
   | "virtual_account_missing"
-  | "not_used_in_arc";
+  | "not_used_in_arc"
+  | "router_connection_with_pools";
 
 export type ResolvedVirtualTransport = {
   adapter: VirtualAccountAdapter;
@@ -470,7 +471,7 @@ function routerPoolRefusedWithPools(
   return {
     ok: false,
     mode: "virtual",
-    reason: "not_used_in_arc",
+    reason: "router_connection_with_pools",
     message: `${profileId} reaches every account on its router across pools, so this call was not sent. Pick a model through one of the router's accounts instead.`,
     connectionProfileId: profileId,
     profileId,

@@ -326,6 +326,11 @@ export async function resolveApiKeyForProvider(params: {
    */
   poolId?: string;
   /**
+   * Explicit harness account list already authorized by the caller (e.g., customized legacy harness lists).
+   * When provided alongside `profileId`, validates membership against this list rather than Default Pool.
+   */
+  listed?: readonly string[];
+  /**
    * Who chose the provider, with `routableFor` (`AccountUse`). Every kind but
    * chat is `automatic` unless the caller says otherwise, the safe answer:
    * with no account the kind may use by itself it throws
@@ -447,7 +452,9 @@ export async function resolveApiKeyForProvider(params: {
       store,
       provider,
       ...(params.modelId ? { modelId: params.modelId } : {}),
-      poolId: effectivePoolId || DEFAULT_ACCOUNT_POOL_ID,
+      ...(params.listed !== undefined
+        ? { listed: params.listed }
+        : { poolId: effectivePoolId || DEFAULT_ACCOUNT_POOL_ID }),
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
       ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
       turnContext,

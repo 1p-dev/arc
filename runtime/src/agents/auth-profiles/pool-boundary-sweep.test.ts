@@ -310,6 +310,58 @@ describe("account-picking pool boundary sweep (all 7 paths + sibling-expansion g
       }),
     ).rejects.toThrow(/429/);
     expect(triedInG1).toEqual([G9]);
+
+    // When every account is cooling and probes are disabled:
+    // - Falling back to the turn's own binding succeeds when that profile IS in the active pool (preserves single-pool installs).
+    // - Falling back is refused when the binding's profile is outside the active pool or allowed list.
+    const allCooledStore = makeRouterStore({
+      usageStats: {
+        [A9]: { cooldownUntil: Date.now() + 60_000 },
+        [G9]: { cooldownUntil: Date.now() + 60_000 },
+        [A10]: { cooldownUntil: Date.now() + 60_000 },
+      },
+    });
+    rotationTesting.setDepsForTest({
+      loadAuthProfileStoreForRuntime: () => allCooledStore,
+      prepareProviderRuntimeAuth: async () => undefined,
+    });
+    const inPoolFallbackResult = await runWithAuthProfileRotation({
+      model: CLAUDE_MODEL,
+      agentDir,
+      preferredProfileId: A9,
+      allowCooldownProbe: false,
+      fallback: { apiKey: "turn-own-key" }, // secret-scan-ok -- inert test fixture
+      attempt: async (binding) => `fallback:${binding.apiKey}`,
+    });
+    expect(inPoolFallbackResult).toBe("fallback:turn-own-key");
+
+    const outsideFallbackCalled: string[] = [];
+    await expect(
+      runWithAuthProfileRotation({
+        model: CLAUDE_MODEL,
+        agentDir,
+        preferredProfileId: G9,
+        allowCooldownProbe: false,
+        fallback: { apiKey: "g1-own-key", profileId: G9 }, // secret-scan-ok -- inert test fixture
+        attempt: async (binding) => {
+          outsideFallbackCalled.push(binding.profileId ?? "fallback");
+          return "should-not-run";
+        },
+      }),
+    ).rejects.toThrow(/No eligible auth profile/i);
+    expect(outsideFallbackCalled).toEqual([]);
+
+    await expect(
+      runWithAuthProfileRotation({
+        model: CLAUDE_MODEL,
+        agentDir,
+        preferredProfileId: A9,
+        allowedProfiles: [G9],
+        allowCooldownProbe: false,
+        fallback: { apiKey: "turn-own-key", profileId: A9 }, // secret-scan-ok -- inert test fixture
+        attempt: async () => "should-not-run",
+      }),
+    ).rejects.toThrow(/No eligible auth profile/i);
   });
 
   it("Path 3 (btw and model-selection): sibling expansion and single-pin getApiKeyForModel never leak outside Default Pool", async () => {
@@ -398,6 +450,34 @@ describe("account-picking pool boundary sweep (all 7 paths + sibling-expansion g
     const firstDefault = await defaultWalk.next();
     expect(firstDefault?.profileId).toBe(A9);
     expect(await defaultWalk.next()).toBeUndefined();
+
+    // Customized legacy harness list holding a direct Anthropic profile outside Default (e.g. opencode/pi)
+    // still resolves and serves its operator-listed profile through createAccountWalk.
+    const DIRECT_CUSTOM = "anthropic:direct-custom";
+    const storeWithDirectCustom: AuthProfileStore = {
+      ...store,
+      profiles: {
+        ...store.profiles,
+        [DIRECT_CUSTOM]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: "sk-ant-direct-custom-test", // secret-scan-ok -- inert test fixture
+        },
+      },
+    };
+    const customLegacyWalk = createAccountWalk({
+      provider: "anthropic",
+      model: CLAUDE_MODEL,
+      modelId: MODEL_ID,
+      cfg: cliproxyCfg,
+      store: storeWithDirectCustom,
+      agentDir,
+      listed: [DIRECT_CUSTOM],
+    });
+    const firstCustom = await customLegacyWalk.next();
+    expect(firstCustom?.profileId).toBe(DIRECT_CUSTOM);
+    expect(firstCustom?.apiKey).toBe("sk-ant-direct-custom-test");
+    expect(await customLegacyWalk.next()).toBeUndefined();
   });
 
   it("Path 5 (/proxy/openai/v1 passthrough): protocol-proxy-inference holds strictly to Default Pool or caller poolId", async () => {
@@ -477,7 +557,7 @@ describe("account-picking pool boundary sweep (all 7 paths + sibling-expansion g
     // Unprefixed call on cliproxy:default is refused on pooled installs.
     expect(resolveOutboundTransport(store, CONN, `cliproxy/${MODEL_ID}`, "chat")).toMatchObject({
       ok: false,
-      reason: "not_used_in_arc",
+      reason: "router_connection_with_pools",
     });
   });
 
