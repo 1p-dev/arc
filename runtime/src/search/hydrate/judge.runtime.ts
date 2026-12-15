@@ -11,6 +11,7 @@
 
 import { answerWithin, runHelperChatChain } from "../../agents/routing/helper-chat.runtime.js";
 import { judgementPin, type HelperChoice } from "../../agents/routing/helper-model.js";
+import { resolveHelperPoolScope } from "../../agents/routing/helper-model.runtime.js";
 import { curatedTokenizerFamily } from "../../catalog/curated-models.js";
 import { judge, prepareJudgeTarget, type PreparedJudgeTarget } from "../../judge/service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -74,6 +75,7 @@ async function judgePart(
   const now = ctx.now ?? Date.now;
   const started = now();
   const deadlineMs = RANKER_DEADLINE_MS.judgement;
+  const poolScope = resolveHelperPoolScope(ctx);
   try {
     const { state, questions } = buildHydratedJudgeRequest(brief, part.keyed, situation);
     const result = await answerWithin(
@@ -83,6 +85,7 @@ async function judgePart(
         ...judgementPin(choice),
         cfg: ctx.config,
         agentDir: ctx.agentDir,
+        ...(poolScope.poolId ? { poolId: poolScope.poolId } : {}),
         deadlineMs,
         ...(prepared ? { prepared } : {}),
       }),
@@ -188,11 +191,13 @@ export function createHydratedJudge(
       return mergePartRuns([]);
     }
     if (!preparedPromise) {
+      const poolScope = resolveHelperPoolScope(ctx);
       preparedPromise = answerWithin(
         prepareJudgeTarget({
           ...judgementPin(choice),
           cfg: ctx.config,
           agentDir: ctx.agentDir,
+          ...(poolScope.poolId ? { poolId: poolScope.poolId } : {}),
         }),
         RANKER_DEADLINE_MS.judgement + 500,
         "the judge",

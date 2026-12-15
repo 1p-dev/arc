@@ -227,8 +227,17 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
           }
         },
         isJudgementModel: (provider, model) => curatedJudgementModelIdsForProvider(provider).includes(model),
-        judgementTarget: () =>
-          job.judgement === false ? null : resolveJudgementTarget({ cfg: ctx.config, agentDir: ctx.agentDir }),
+        judgementTarget: () => {
+          if (job.judgement === false) {
+            return null;
+          }
+          const scope = poolScope();
+          return resolveJudgementTarget({
+            cfg: ctx.config,
+            agentDir: ctx.agentDir,
+            ...(scope.poolId ? { poolId: scope.poolId } : {}),
+          });
+        },
         // The fast pick on the job's own account (`fastestFor` through
         // resolveModelForJob; operator ruling), with the rest of that
         // account's fast chain for the chat route to fall through to. A pick

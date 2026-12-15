@@ -14,7 +14,11 @@ import { getPromptConfigCached } from "../agents/prompt-config/config.js";
 import { resolveRoleHint } from "../agents/prompt-config/roles.js";
 import { answerWithin, reasonOf, runHelperChatChain } from "../agents/routing/helper-chat.runtime.js";
 import { judgementPin, type HelperAttempt, type HelperChoice } from "../agents/routing/helper-model.js";
-import { createHelperModelChooser, type HelperModelContext } from "../agents/routing/helper-model.runtime.js";
+import {
+  createHelperModelChooser,
+  resolveHelperPoolScope,
+  type HelperModelContext,
+} from "../agents/routing/helper-model.runtime.js";
 import { SEARCH_RANKING_ROUTING_SCOPE } from "../agents/routing/needs.js";
 import { resolveToolVisibility } from "../agents/tools/policy/turn-visibility.js";
 import { judge } from "../judge/service.js";
@@ -77,6 +81,7 @@ async function runJudgementRanker(
   // fails over across connected decision models; explicit operator routing
   // rules (`step: "rule"`) stay pinned and never fail over.
   const pin = choice.step === "rule" ? judgementPin(choice) : {};
+  const poolScope = resolveHelperPoolScope(ctx);
   try {
     const { state, questions } = buildJudgeRequest(brief, keyed);
     const result = await answerWithin(
@@ -86,6 +91,7 @@ async function runJudgementRanker(
         ...pin,
         cfg: ctx.config,
         agentDir: ctx.agentDir,
+        ...(poolScope.poolId ? { poolId: poolScope.poolId } : {}),
         deadlineMs,
       }),
       deadlineMs + 500,

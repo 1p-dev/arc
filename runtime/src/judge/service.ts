@@ -30,8 +30,9 @@ import {
   type KindOrder,
   type KindStoredLists,
 } from "../agents/routing/kind-resolver.js";
-import { kindAccountFacts, type KindAccountFacts } from "../agents/routing/kind-sources.js";
-import { readKindLists, readOperatorIgnoredModelKeys, readRoutingTable } from "../agents/routing/store.js";
+import { kindAccountFacts, productionKindSources, type KindAccountFacts } from "../agents/routing/kind-sources.js";
+import { DEFAULT_ACCOUNT_POOL_ID } from "../agents/routing/pools-store.js";
+import { readKindLists, readOperatorIgnoredModelKeys } from "../agents/routing/store.js";
 import { effectiveTurnUseContext } from "../agents/turn-use-scope.js";
 import {
   validateJudgementRequest,
@@ -254,7 +255,11 @@ function judgementErrorForAccountReport(error: JudgementError, target: Judgement
  * store, and its key and endpoint are the seam's. A key in the environment or
  * inline in the config is never used (operator, 2026-11-12).
  */
-export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: string }): JudgeServiceDeps {
+export function productionDeps(params: {
+  cfg?: PlayerOneConfig;
+  agentDir?: string;
+  poolId?: string;
+}): JudgeServiceDeps {
   // Memoize synchronous per-provider and store lookups for the lifetime of this
   // single resolution pass: `judgementCandidates` and `accountUse` query every
   // chain/offered provider repeatedly on the same tick, and each uncached check
@@ -277,7 +282,12 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
       if (existing !== undefined) {
         return existing;
       }
-      const answer = providerAccessStatus({ provider, cfg: params.cfg, agentDir: params.agentDir });
+      const answer = providerAccessStatus({
+        provider,
+        cfg: params.cfg,
+        agentDir: params.agentDir,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+      });
       const connected = answer.ok || answer.reason !== "not-connected";
       connectedCache.set(provider, connected);
       return connected;
@@ -307,6 +317,7 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
     // The account `account` chose, for the same use, so a key kept out of decisions is never read for a list's pick.
     resolveApiKey: async (provider, profileId, use) => {
       const access = await resolveProviderAccess({
+        ...(params.poolId ? { poolId: params.poolId } : {}),
         ...use,
         provider,
         cfg: params.cfg,
@@ -317,6 +328,7 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
     },
     resolveAccess: async (provider, profileId, use) =>
       await resolveProviderAccess({
+        ...(params.poolId ? { poolId: params.poolId } : {}),
         ...use,
         provider,
         cfg: params.cfg,
@@ -334,16 +346,18 @@ export function productionDeps(params: { cfg?: PlayerOneConfig; agentDir?: strin
       if (cachedProviderOrder !== undefined) {
         return cachedProviderOrder;
       }
-      try {
-        cachedProviderOrder = readRoutingTable().providerOrder ?? [];
-      } catch {
-        // No routing store (embedded and test contexts): no operator order.
-        cachedProviderOrder = [];
-      }
+      cachedProviderOrder = productionKindSources("judgement", {
+        agentDir: params.agentDir,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+      }).providerOrder();
       return cachedProviderOrder;
     },
     ignored: () => (cachedIgnored ??= readOperatorIgnoredModelKeys()),
-    accountFacts: kindAccountFacts({ kind: "judgement", agentDir: params.agentDir }),
+    accountFacts: kindAccountFacts({
+      kind: "judgement",
+      agentDir: params.agentDir,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+    }),
     recordFailure: async ({ target, profileId, error }) => {
       if (error.kind !== "account" && error.kind !== "auth" && error.kind !== "transient") {
         return;
@@ -591,7 +605,7 @@ function splitRef(ref: string): JudgementTarget {
  * handed to another vendor.
  */
 export function judgementCandidates(
-  params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string },
+  params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string; poolId?: string },
   deps: JudgeServiceDeps = productionDeps(params),
 ): JudgementTarget[] {
   const pinned = params.model?.trim();
@@ -629,7 +643,7 @@ export function judgementCandidates(
 
 /** Which decision model would answer first right now, or null when none can (judgementCandidates). */
 export function resolveJudgementTarget(
-  params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string },
+  params: { cfg?: PlayerOneConfig; agentDir?: string; model?: string; poolId?: string },
   deps: JudgeServiceDeps = productionDeps(params),
 ): JudgementTarget | null {
   return judgementCandidates(params, deps)[0] ?? null;
@@ -658,6 +672,7 @@ export interface JudgeChatFallback {
 export type PreparedJudgeTarget = {
   readonly pin: string;
   readonly automatic: boolean;
+  readonly poolId?: string;
   readonly turn: TurnUseContext;
   readonly target: JudgementTarget;
   readonly profileId?: string;
@@ -685,6 +700,8 @@ export type JudgeParams = {
   automatic?: boolean;
   cfg?: PlayerOneConfig;
   agentDir?: string;
+  /** Optional active Account Pool id fencing decision-model selection, credentials, and failover. */
+  poolId?: string;
   deadlineMs?: number;
   signal?: AbortSignal;
   /** Ask a chat model when no decision model can (an unpinned call only). */
@@ -716,7 +733,7 @@ export type JudgeParams = {
  * calls fall back across the decision chain on wire failures.
  */
 export async function prepareJudgeTarget(
-  params: Pick<JudgeParams, "automatic" | "cfg" | "agentDir"> & { model: string },
+  params: Pick<JudgeParams, "automatic" | "cfg" | "agentDir" | "poolId"> & { model: string },
   deps?: JudgeServiceDeps,
 ): Promise<PreparedJudgeTarget> {
   if (!params.model.trim()) {
@@ -739,15 +756,22 @@ export async function prepareJudgeTarget(
   return await resolveTargetTransport(candidates[0], params, resolvedDeps);
 }
 
+function normalizeJudgePoolId(poolId: string | undefined): string {
+  return poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
+}
+
 function canReusePreparedTarget(
   prepared: PreparedJudgeTarget,
-  params: Pick<JudgeParams, "model" | "automatic">,
+  params: Pick<JudgeParams, "model" | "automatic" | "poolId">,
 ): boolean {
   const pin = params.model?.trim();
   if (!pin || pin !== prepared.pin) {
     return false;
   }
   if (Boolean(params.automatic) && !prepared.automatic) {
+    return false;
+  }
+  if (normalizeJudgePoolId(params.poolId) !== normalizeJudgePoolId(prepared.poolId)) {
     return false;
   }
   const current = effectiveTurnUseContext(undefined);
@@ -826,13 +850,20 @@ async function runDecisionFallbackChain(
 }
 
 function remainingAutomaticCandidates(
-  params: Pick<JudgeParams, "cfg" | "agentDir">,
+  params: Pick<JudgeParams, "cfg" | "agentDir" | "poolId">,
   deps: JudgeServiceDeps,
   failedTarget: JudgementTarget,
 ): JudgementTarget[] {
   const excluded = modelKey(failedTarget.provider, failedTarget.model);
   return withAuthProfileStoreReadScope(() =>
-    judgementCandidates({ cfg: params.cfg, agentDir: params.agentDir }, deps),
+    judgementCandidates(
+      {
+        cfg: params.cfg,
+        agentDir: params.agentDir,
+        ...(params.poolId ? { poolId: params.poolId } : {}),
+      },
+      deps,
+    ),
   ).filter((candidate) => modelKey(candidate.provider, candidate.model) !== excluded);
 }
 
@@ -915,7 +946,7 @@ type JudgeRequestBody = { state: JudgementState; questions: JudgementQuestions }
 
 async function resolveTargetTransport(
   target: JudgementTarget,
-  params: { model?: string; automatic?: boolean },
+  params: { model?: string; automatic?: boolean; poolId?: string },
   deps: JudgeServiceDeps,
 ): Promise<PreparedJudgeTarget> {
   const setupStart = performance.now();
@@ -976,9 +1007,11 @@ async function resolveTargetTransport(
   const family = (deps.tokenizerFamily ?? curatedTokenizerFamily)(target.provider, target.model);
   const budget = (deps.budget ?? catalogueBudget)(target.provider, target.model);
   recordJudgeSetup(postStart);
+  const normalizedPoolId = params.poolId?.trim().toLowerCase() || undefined;
   return {
     pin: params.model?.trim() ?? modelKey(target.provider, target.model),
     automatic: Boolean(params.automatic),
+    ...(normalizedPoolId ? { poolId: normalizedPoolId } : {}),
     turn,
     target,
     ...(resolvedProfileId ? { profileId: resolvedProfileId } : {}),
@@ -1009,6 +1042,7 @@ async function judgeOn(
     retries?: false;
     model?: string;
     automatic?: boolean;
+    poolId?: string;
   },
   deps: JudgeServiceDeps,
   clock: { started: number; deadline: number },

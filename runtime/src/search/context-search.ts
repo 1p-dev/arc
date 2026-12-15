@@ -129,6 +129,10 @@ export type { ContextSearchParams } from "./context-search-shared.js";
 export type ContextSearchToolOptions = {
   config?: PlayerOneConfig;
   agentDir?: string;
+  /** Optional explicit Account Pool ID fencing search ranking and credentials. */
+  poolId?: string;
+  /** Optional project ID for pool hierarchy resolution when `poolId` is unset. */
+  projectId?: string;
   /** The provider and model serving the calling agent's turn: the ranker's
    *  last resort is the model the turn runs on. */
   modelProvider?: string;
