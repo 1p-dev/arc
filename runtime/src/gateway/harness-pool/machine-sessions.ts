@@ -26,8 +26,14 @@ import { isPairedComputer } from "../../machines/paired.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { parseHarnessPoolRecord } from "./list.js";
+import {
+  DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  MACHINE_QUOTA_HOLD_MAX_AGE_MS,
+  type MachineQuotaSnapshot,
+  buildMachineQuotaSnapshot,
+} from "./machine-quota-store.js";
 
-export type MachineSignedInQuotaState = "ready" | "exhausted" | "expired" | "needs-verifying" | "unknown";
+export type MachineSignedInQuotaState = "ready" | "low" | "exhausted" | "expired" | "needs-verifying" | "unknown";
 
 export type HarnessMachineSummary = {
   nodeId: string;
@@ -35,6 +41,8 @@ export type HarnessMachineSummary = {
   online: boolean;
   signedIn: boolean;
   quotaState: MachineSignedInQuotaState;
+  /** Per-group remaining quota and reset times read on the machine (`agy usage --json`, 1.5.30+). */
+  quota?: MachineQuotaSnapshot;
   activeSessions: number;
   staleSessions: number;
 };
@@ -48,7 +56,18 @@ type MachineFreshnessState = {
   renewedAt?: number;
 };
 
+type MachineQuotaExhaustedListener = (event: { provider: string; nodeId: string; until: number }) => void;
+
 const machineFreshness = new Map<string, MachineFreshnessState>();
+const quotaExhaustedListeners = new Set<MachineQuotaExhaustedListener>();
+
+/** Subscribe to new machine quota exhaustion events (fires at most once per outage window). */
+export function registerMachineQuotaExhaustedListener(listener: MachineQuotaExhaustedListener): () => void {
+  quotaExhaustedListeners.add(listener);
+  return () => {
+    quotaExhaustedListeners.delete(listener);
+  };
+}
 
 function machineKey(provider: string, nodeId: string): string {
   return `${provider.trim().toLowerCase()}:${nodeId.trim()}`;
@@ -75,6 +94,15 @@ export function recordMachineQuotaExhausted(params: {
     reportedOutageUntil: params.until,
     lastOutageAt: now,
   });
+  if (!alreadyReported) {
+    for (const listener of quotaExhaustedListeners) {
+      try {
+        listener({ provider, nodeId: params.nodeId, until: params.until });
+      } catch {
+        // Never disrupt turn failure handling if a quota refresh listener throws.
+      }
+    }
+  }
   return { shouldNotifyAssigner: !alreadyReported };
 }
 
@@ -193,6 +221,8 @@ export function buildHarnessMachinesSummary(params: {
   nodes: readonly NodeListNode[];
   sessions: ReadonlyArray<{ sessionKey: string; entry: SessionEntry; acp: SessionAcpMeta }>;
   now: number;
+  /** Hold threshold (%) for evaluating `quota.startHold` and `"low"` badge state. */
+  quotaHoldPercent?: number;
   /** Optional fallback mapping an ACP session key to its agent's paired computer `nodeId`. */
   sessionNodeIdResolver?: (sessionKey: string) => string | undefined;
 }): HarnessMachineSummary[] {
@@ -244,14 +274,42 @@ export function buildHarnessMachinesSummary(params: {
     sessionCounts.set(nodeId, counts);
   }
 
+  const thresholdPercent = params.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
   return [...byNode.entries()]
     .map(([nodeId, info]): HarnessMachineSummary => {
-      const { signedIn, quotaState } = resolveMachineQuotaState({
+      const { signedIn, quotaState: baseQuotaState } = resolveMachineQuotaState({
         store: params.store,
         nodeId,
         provider,
         now: params.now,
       });
+      const quota = buildMachineQuotaSnapshot({
+        harness: params.harness,
+        nodeId,
+        online: info.online,
+        thresholdPercent,
+        now: params.now,
+      });
+      let quotaState: MachineSignedInQuotaState = baseQuotaState;
+      const readingYoungEnoughForState =
+        quota.readAt !== undefined && params.now - quota.readAt <= MACHINE_QUOTA_HOLD_MAX_AGE_MS;
+      if (
+        baseQuotaState !== "exhausted" &&
+        baseQuotaState !== "expired" &&
+        baseQuotaState !== "needs-verifying" &&
+        quota.status === "ok" &&
+        quota.groups.length > 0 &&
+        readingYoungEnoughForState
+      ) {
+        const minRemaining = Math.min(...quota.groups.map((g) => g.minRemainingPercent));
+        if (minRemaining <= 0) {
+          quotaState = "exhausted";
+        } else if (quota.groups.some((g) => g.holdingStarts) || minRemaining <= Math.max(thresholdPercent, 15)) {
+          quotaState = "low";
+        } else {
+          quotaState = "ready";
+        }
+      }
       const counts = sessionCounts.get(nodeId) ?? { active: 0, stale: 0 };
       return {
         nodeId,
@@ -259,6 +317,7 @@ export function buildHarnessMachinesSummary(params: {
         online: info.online,
         signedIn,
         quotaState,
+        quota,
         activeSessions: counts.active,
         staleSessions: counts.stale,
       };
