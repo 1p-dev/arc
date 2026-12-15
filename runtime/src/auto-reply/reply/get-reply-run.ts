@@ -24,6 +24,7 @@ import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-m
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import {
   recordOperatorParticipation,
+  resolveInboundParticipationChannel,
   shouldRecordInboundChannelParticipation,
 } from "../../sidebar/operator-participation.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
@@ -631,19 +632,23 @@ export async function runPreparedReply(
   };
 
   // Record owner participation for inbound external messaging channels (Telegram,
-  // WhatsApp, etc.). Webchat is recorded with exact per-person identity in
-  // `chat.send`; email (D-1211) and telephony (unauthenticated caller ID) never
-  // count as the operator; inter-session/system/remote_peer turns never count.
-  const inboundOriginFacts = messageOriginFacts(ctx, sessionCtx);
-  const inboundChannel = inboundOriginFacts.messageProvider?.trim().toLowerCase();
-  const inboundProvenanceKind = inboundOriginFacts.inputProvenance?.kind;
+  // WhatsApp, etc.). Key strictly off inbound ingress (`Provider`/`Surface`), never
+  // the outbound `OriginatingChannel`, so cron/sentry deliveries to Telegram or
+  // webchat turns routed to a channel never misattribute participation.
+  const inboundChannel = resolveInboundParticipationChannel(ctx, sessionCtx);
+  const inboundProvenanceKind = ctx.InputProvenance?.kind ?? sessionCtx.InputProvenance?.kind;
   if (
     shouldRecordInboundChannelParticipation({
       sessionKey,
       senderIsOwner: command.senderIsOwner,
       ownerAuthoritySource: command.ownerAuthoritySource,
       channel: inboundChannel,
+      surface: ctx.Surface ?? sessionCtx.Surface,
       provenanceKind: inboundProvenanceKind,
+      isSentry: opts?.isSentry,
+      trustedRunAuthority: ctx.TrustedRunAuthority,
+      senderIsApp: ctx.SenderIsApp,
+      senderIsSoftware: ctx.SenderIsSoftware,
     })
   ) {
     void recordOperatorParticipation({ sessionKey, agentId }).catch((error: unknown) => {
