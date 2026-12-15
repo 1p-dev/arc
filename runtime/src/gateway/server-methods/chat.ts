@@ -79,6 +79,7 @@ import { openTranscriptSync, refuseTranscriptLink } from "../../sessions/transcr
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
 import { resolveVerifiedWebUploadAttachmentPaths } from "../../sessions/web-upload-attachment-paths.js";
 import {
+  isPrimaryOwnerClient,
   recordOperatorParticipation,
   shouldRecordChatSendParticipation,
 } from "../../sidebar/operator-participation.js";
@@ -2401,6 +2402,9 @@ export const chatHandlers: GatewayRequestHandlers = {
               client,
               activityAtMs: now,
             });
+            if (!ctx.SenderIsSoftware && isPrimaryOwnerClient(client)) {
+              ctx.PrimaryOperatorTurn = true;
+            }
           } catch (error) {
             context.logGateway.warn(
               `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,

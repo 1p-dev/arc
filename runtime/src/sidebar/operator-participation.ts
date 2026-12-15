@@ -268,6 +268,31 @@ export function resolveSidebarOperatorId(
   return resolveOperatorIdForClient(client, db);
 }
 
+/**
+ * True when `client` resolves to the instance's primary operator (not a
+ * co-admin, non-admin, software caller, or missing client). Used to bind
+ * live-question settlement strictly to the primary operator's own turn.
+ */
+export function isPrimaryOwnerClient(
+  client: GatewayClient | null | undefined,
+  db: DatabaseSync = getPlayerOneDb(),
+): boolean {
+  if (!client || client.internal?.platformCaller) {
+    return false;
+  }
+  const user = connectionUser(client);
+  if (user) {
+    if (user.role === "software") {
+      return false;
+    }
+    const userId = user.id.trim();
+    return Boolean(userId) && userId === resolvePrimaryOwnerOperatorId(db);
+  }
+  const connect = client.connect;
+  const scopes = connect?.scopes;
+  return connect?.role === "operator" && Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}
+
 // ---------------------------------------------------------------------------
 // Writer gate predicates (one pure gate per ingress path)
 // ---------------------------------------------------------------------------
@@ -352,7 +377,12 @@ export function shouldRecordInboundChannelParticipation(input: {
     channel === "email" ||
     channel === "gmail" ||
     channel === "telephony" ||
-    channel === "phone"
+    channel === "phone" ||
+    channel === "cron-event" ||
+    channel === "exec-event" ||
+    channel === "heartbeat" ||
+    channel === "cron" ||
+    channel === "sentry"
   ) {
     return false;
   }

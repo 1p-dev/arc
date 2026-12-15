@@ -502,13 +502,12 @@ export function installCoreAgentTools(): void {
   );
   api.registerTool((ctx: any) =>
     createQuestionsTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx), undefined, {
-      cfg: ctx.config,
       messageChannel: ctx.messageChannel,
-      accountId: ctx.agentAccountId,
-      senderId: ctx.requesterSenderId,
       senderIsOwner: ctx.senderIsOwner,
       ownerAuthoritySource: ctx.ownerAuthoritySource,
-      groupId: ctx.groupId,
+      primaryOperatorTurn: ctx.primaryOperatorTurn,
+      inputProvenanceKind: ctx.inputProvenanceKind,
+      telephonyTurn: ctx.telephonyTurn,
     }),
   );
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));

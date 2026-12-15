@@ -3252,6 +3252,7 @@ export async function dismissOperatorRequest(params: DismissParams): Promise<Dis
   const dismissedAt = new Date(nowMs).toISOString();
   const reason = params.reason?.trim() || undefined;
   const pendingDismissAt = undoWindowMs > 0 ? new Date(nowMs + undoWindowMs).toISOString() : null;
+  const wasHeld = Boolean(existing.heldUntil);
   const pendingDismissMeta: PendingDismissMeta | null =
     undoWindowMs > 0
       ? {
@@ -3260,8 +3261,11 @@ export async function dismissOperatorRequest(params: DismissParams): Promise<Dis
           ...(reason ? { reason } : {}),
           ...(params.dismissedAsOperator === true ? { dismissedAsOperator: true as const } : {}),
           prevStatus: existing.status,
-          prevNoticeUnread: existing.unread ? 1 : 0,
-          prevReadAt: existing.readAt ?? null,
+          // Dismissing a held entry clears its hold; if undone, restore it as a
+          // normal visible unread entry with no notification (the operator has
+          // just seen it).
+          prevNoticeUnread: existing.unread || wasHeld ? 1 : 0,
+          prevReadAt: wasHeld ? null : (existing.readAt ?? null),
           prevCancelReason: existing.cancelReason ?? null,
           prevUpdatedAt: existing.updatedAt,
         }

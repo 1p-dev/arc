@@ -77,7 +77,11 @@ import { pinStartSkills, readStartSkills } from "../../sessions/start-skills.js"
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
-import { recordOperatorParticipation, shouldRecordAgentParticipation } from "../../sidebar/operator-participation.js";
+import {
+  isPrimaryOwnerClient,
+  recordOperatorParticipation,
+  shouldRecordAgentParticipation,
+} from "../../sidebar/operator-participation.js";
 import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {
@@ -1926,6 +1930,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       });
     }
 
+    let primaryOperatorTurn = false;
     if (resolvedSessionKey && inputProvenance?.kind === "external_user") {
       try {
         const externalAgentId = resolveAgentIdFromSessionKey(resolvedSessionKey);
@@ -1945,6 +1950,7 @@ export const agentHandlers: GatewayRequestHandlers = {
               agentId: externalAgentId,
               client,
             });
+            primaryOperatorTurn = isPrimaryOwnerClient(client);
           } catch (error) {
             context.logGateway.warn(
               `operator participation index failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -2114,6 +2120,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         }),
         senderIsOwner,
         ownerAuthoritySource: ownerAuthority.source,
+        ...(primaryOperatorTurn ? { primaryOperatorTurn: true } : {}),
         // Nor an inline directive: inter-session, internal-system, system-entry,
         // team-chat, remote-peer, non-owner app, and card-press turns are words
         // to the model, never operator slash directives (T-1205).

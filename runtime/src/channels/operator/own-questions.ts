@@ -1,8 +1,5 @@
 import type { SessionOwnerAuthoritySource } from "../../agents/session-owner-authority.js";
-import type { PlayerOneConfig } from "../../config/types.player-one.js";
-import { isChannelOperatorIdentity } from "../../infra/exec-approval-chat-approver.js";
 import { extractNotificationKindFromTags, parseFreeFormNotificationTags } from "../../notifications/index.js";
-import { deriveSessionChatType } from "../../sessions/session-key-utils.js";
 import { getPrimaryOperatorLastAt } from "../../sidebar/operator-participation.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import {
@@ -220,53 +217,58 @@ export async function closeOwnEntry(params: {
 
 const HELD_OWNER_ONLY_MESSAGE = "Only the operator's own reply in this chat can settle a held question.";
 
-const NON_USER_TURN_CHANNELS: ReadonlySet<string> = new Set(["cron-event", "exec-event", "heartbeat", "cron"]);
+const NON_USER_TURN_CHANNELS: ReadonlySet<string> = new Set([
+  "cron-event",
+  "exec-event",
+  "heartbeat",
+  "cron",
+  "sentry",
+]);
+
+const NON_USER_PROVENANCE_KINDS: ReadonlySet<string> = new Set(["internal_system", "inter_session", "remote_peer"]);
 
 /**
- * Server-side caller context for verifying that the current turn carries the
- * operator's own authority when settling a held live question via `answered_here`.
+ * Server-side caller context for verifying that this exact turn carries a
+ * verified user message from the instance's primary operator when settling a
+ * held live question via `answered_here`.
  */
 export type HeldAnswerOwnerContext = {
-  cfg?: PlayerOneConfig;
   messageChannel?: string;
-  accountId?: string;
-  senderId?: string;
   senderIsOwner?: boolean;
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
-  groupId?: string | null;
+  /**
+   * True strictly when this exact turn was initiated by a verified user
+   * message from the instance's primary operator (never a co-admin, non-owner,
+   * cron/system wake, email, or telephony caller).
+   */
+  primaryOperatorTurn?: boolean;
+  inputProvenanceKind?: string;
+  telephonyTurn?: boolean;
 };
 
-function currentTurnCarriesOperatorAuthority(sessionKey: string, owner?: HeldAnswerOwnerContext): boolean {
-  if (!owner || owner.senderIsOwner !== true) {
+function currentTurnCarriesOperatorAuthority(owner?: HeldAnswerOwnerContext): boolean {
+  if (!owner || owner.primaryOperatorTurn !== true) {
+    return false;
+  }
+  if (owner.senderIsOwner !== true) {
     return false;
   }
   if (owner.ownerAuthoritySource !== "connection" && owner.ownerAuthoritySource !== "owner-turn") {
+    return false;
+  }
+  if (owner.telephonyTurn === true) {
+    return false;
+  }
+  const provenanceKind = owner.inputProvenanceKind?.trim().toLowerCase();
+  if (provenanceKind && NON_USER_PROVENANCE_KINDS.has(provenanceKind)) {
     return false;
   }
   const channel = owner.messageChannel?.trim().toLowerCase() ?? "";
   if (channel && NON_USER_TURN_CHANNELS.has(channel)) {
     return false;
   }
-  // External conversational channels (Telegram, Slack, Discord, WhatsApp, email, etc.)
-  // must additionally pass the channel-owner identity check so non-owner participants
-  // in shared chats and inbound email can never settle a held entry.
   if (channel && !isInternalMessageChannel(channel) && channel !== "voice") {
     if (!channelCanAnswerAsOperator(channel)) {
-      return false;
-    }
-    const chatType = deriveSessionChatType(sessionKey);
-    const isGroup = Boolean(owner.groupId?.trim()) || chatType === "group" || chatType === "channel";
-    if (
-      !isChannelOperatorIdentity({
-        channel,
-        accountId: owner.accountId,
-        senderId: owner.senderId,
-        senderIsOwner: owner.senderIsOwner,
-        isGroup,
-        conversationId: owner.groupId?.trim() || undefined,
-        cfg: owner.cfg,
-      })
-    ) {
       return false;
     }
   }
@@ -305,7 +307,7 @@ export async function answerOwnQuestionHere(params: {
     return closed;
   }
   if (request.heldUntil) {
-    if (!currentTurnCarriesOperatorAuthority(params.sessionKey, params.ownerContext)) {
+    if (!currentTurnCarriesOperatorAuthority(params.ownerContext)) {
       return { ok: false, error: "owner_only", message: HELD_OWNER_ONLY_MESSAGE };
     }
     let lastAt: string | null = null;

@@ -5,6 +5,8 @@ import type { AppConnectionMark } from "../../apps/app-credential.js";
 import { APP_REFUSED_METHODS } from "../../apps/permissions/index.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { endWorkOfGoneChats } from "../../gateway/chat-work-end.js";
+import { setProcessPlayerOneAuthServiceForTest } from "../../gateway/player-one-auth-process.js";
+import type { PlayerOneAuthService, PlayerOneAuthUser } from "../../gateway/player-one-auth-service.js";
 import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
 import { operatorHandlers } from "../../gateway/server-methods/operator.js";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
@@ -22,7 +24,11 @@ import {
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
-import { recordOperatorParticipation } from "../../sidebar/operator-participation.js";
+import {
+  isPrimaryOwnerClient,
+  recordOperatorParticipation,
+  shouldRecordInboundChannelParticipation,
+} from "../../sidebar/operator-participation.js";
 import {
   buildInboxFacetCountQuery,
   buildInboxUnreadCountQuery,
@@ -35,6 +41,7 @@ import {
   askOperator,
   buildListOperatorRequestsQuery,
   clearOperatorChannelAdapters,
+  dismissOperatorRequest,
   extendHeldOperatorRequestsForSession,
   getOperatorRequest,
   HELD_DUE_ROWS_SQL,
@@ -53,6 +60,7 @@ import {
   setOperatorPretendOrigin,
   startOperatorDeadlineTimer,
   stopOperatorDeadlineTimer,
+  undoDismissOperatorRequest,
 } from "./registry.js";
 import { setupOperatorChannel, stopOperatorTimeoutSweep } from "./setup.js";
 import { resetInboxHoldSettingsCache } from "./store.js";
@@ -136,6 +144,8 @@ const WEBCHAT_OWNER_CTX: HeldAnswerOwnerContext = {
   messageChannel: "webchat",
   senderIsOwner: true,
   ownerAuthoritySource: "connection",
+  primaryOperatorTurn: true,
+  inputProvenanceKind: "external_user",
 };
 
 describe("held live questions: lifecycle, visibility, owner check, timers, and queries", () => {
@@ -153,6 +163,7 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
     closePlayerOneDb();
     setOrchestrationDbPathForTests(":memory:");
     setPlayerOneDbPathForTests(":memory:");
+    setProcessPlayerOneAuthServiceForTest(undefined);
     resetInboxHoldSettingsCache();
     clearOperatorChannelAdapters();
     clearNotificationChannelsForTests();
@@ -212,6 +223,7 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
     closePlayerOneDb();
     setOrchestrationDbPathForTests(null);
     setPlayerOneDbPathForTests(null);
+    setProcessPlayerOneAuthServiceForTest(undefined);
   });
 
   it("1. held then answered in chat: hidden from all inbox reads/counts, zero notifications, settled with operator words", async () => {
@@ -474,7 +486,7 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
     expect(getOperatorRequest(q2.requestId)?.answer).toBe("Yes");
   });
 
-  it("5. non-owner reply in a shared chat, email, cron, or unstamped caller cannot settle a held entry", async () => {
+  it("5. non-owner, cron-on-channel after participation, co-admin after primary participation, email, and telephony cannot settle a held entry", async () => {
     const asked = await askOperator({
       question: "Approve partner contract?",
       source: { kind: "agent", agentId: "alpha", sessionKey: CHAT_SHARED_GROUP },
@@ -489,10 +501,9 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
       answer: "Yes, approved",
       ownerContext: {
         messageChannel: "telegram",
-        senderId: "999888",
         senderIsOwner: false,
         ownerAuthoritySource: "none",
-        groupId: "-100555999",
+        primaryOperatorTurn: false,
       },
     });
     expect(nonOwnerAttempt.ok).toBe(false);
@@ -509,8 +520,8 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
     expect(unstamped.ok).toBe(false);
     expect(!unstamped.ok && unstamped.error).toBe("owner_only");
 
-    // 5c. Cron/system turn with trustedRunAuthority but NO operator participation after ask.
-    const cronAttempt = await answerOwnQuestionHere({
+    // 5c. Same-turn / pre-participation attempt is refused even on a primary-owner turn.
+    const beforeParticipation = await answerOwnQuestionHere({
       requestId: asked.requestId,
       sessionKey: CHAT_SHARED_GROUP,
       answer: "Yes",
@@ -518,51 +529,156 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
         messageChannel: "webchat",
         senderIsOwner: true,
         ownerAuthoritySource: "connection",
+        primaryOperatorTurn: true,
+        inputProvenanceKind: "external_user",
       },
     });
-    expect(cronAttempt.ok).toBe(false);
-    expect(!cronAttempt.ok && cronAttempt.error).toBe("owner_only");
+    expect(beforeParticipation.ok).toBe(false);
+    expect(!beforeParticipation.ok && beforeParticipation.error).toBe("owner_only");
 
-    // Now the real operator writes in the shared group (recording participation >= createdAt).
+    // Establish a distinct primary owner vs co-admin via the auth service.
+    const primaryOwnerUser: PlayerOneAuthUser = {
+      id: "user-primary-owner",
+      username: "primary-owner",
+      role: "admin",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      isSeedUser: true,
+    };
+    const coAdminUser: PlayerOneAuthUser = {
+      id: "user-co-admin",
+      username: "co-admin",
+      role: "admin",
+      createdAt: "2026-01-02T00:00:00.000Z",
+      isSeedUser: false,
+    };
+    const authById = new Map<string, PlayerOneAuthUser>([
+      [primaryOwnerUser.id, primaryOwnerUser],
+      [coAdminUser.id, coAdminUser],
+    ]);
+    setProcessPlayerOneAuthServiceForTest({
+      getUser: (id: string) => authById.get(id) ?? null,
+      getUserByDeviceId: () => null,
+      listUsers: () => [primaryOwnerUser, coAdminUser],
+    } as unknown as PlayerOneAuthService);
+
+    const primaryOwnerClient = makeClient({
+      internal: {
+        platformToken: { subject: primaryOwnerUser.id, deviceId: "dev-primary" } as never,
+      },
+    } as Partial<GatewayClient>);
+    const coAdminClient = makeClient({
+      internal: {
+        platformToken: { subject: coAdminUser.id, deviceId: "dev-coadmin" } as never,
+      },
+    } as Partial<GatewayClient>);
+
+    // Primary operator writes in the shared chat ("busy, later") -> records participation >= createdAt.
     await recordOperatorParticipation({
       sessionKey: CHAT_SHARED_GROUP,
       agentId: "alpha",
+      client: primaryOwnerClient,
       activityAtMs: createdMs + 5_000,
     });
+    expect(isPrimaryOwnerClient(primaryOwnerClient)).toBe(true);
+    expect(isPrimaryOwnerClient(coAdminClient)).toBe(false);
+    expect(isPrimaryOwnerClient(null)).toBe(false);
 
-    // 5d. A subsequent non-owner reply in the SAME shared group MUST STILL BE REFUSED
-    //     even though operator participation was recorded earlier.
+    // 5d. Owner cron-event turn on a Telegram delivery route AFTER primary participation is recorded:
+    //     Provider is "cron-event" and provenance is "internal_system", so it never marks primaryOperatorTurn.
+    expect(
+      shouldRecordInboundChannelParticipation({
+        sessionKey: CHAT_SHARED_GROUP,
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        channel: "cron-event",
+        provenanceKind: "internal_system",
+      }),
+    ).toBe(false);
+    const cronAfterParticipation = await answerOwnQuestionHere({
+      requestId: asked.requestId,
+      sessionKey: CHAT_SHARED_GROUP,
+      answer: "Cron guessed yes",
+      ownerContext: {
+        messageChannel: "telegram",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        primaryOperatorTurn: false,
+        inputProvenanceKind: "internal_system",
+      },
+    });
+    expect(cronAfterParticipation.ok).toBe(false);
+    expect(!cronAfterParticipation.ok && cronAfterParticipation.error).toBe("owner_only");
+
+    // 5e. Co-admin connection on webchat AFTER primary operator has written since the ask:
+    //     has operator.admin ("connection") and external_user provenance, but isPrimaryOwnerClient is false.
+    await recordOperatorParticipation({
+      sessionKey: CHAT_SHARED_GROUP,
+      agentId: "alpha",
+      client: coAdminClient,
+      activityAtMs: createdMs + 8_000,
+    });
+    const coAdminAttempt = await answerOwnQuestionHere({
+      requestId: asked.requestId,
+      sessionKey: CHAT_SHARED_GROUP,
+      answer: "Co-admin says yes",
+      ownerContext: {
+        messageChannel: "webchat",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        primaryOperatorTurn: isPrimaryOwnerClient(coAdminClient),
+        inputProvenanceKind: "external_user",
+      },
+    });
+    expect(coAdminAttempt.ok).toBe(false);
+    expect(!coAdminAttempt.ok && coAdminAttempt.error).toBe("owner_only");
+
+    // 5f. Subsequent non-owner reply in the same shared group is still refused.
     const laterNonOwner = await answerOwnQuestionHere({
       requestId: asked.requestId,
       sessionKey: CHAT_SHARED_GROUP,
       answer: "Actually cancel it",
       ownerContext: {
         messageChannel: "telegram",
-        senderId: "999888",
         senderIsOwner: false,
         ownerAuthoritySource: "session-stamp",
-        groupId: "-100555999",
+        primaryOperatorTurn: false,
       },
     });
     expect(laterNonOwner.ok).toBe(false);
     expect(!laterNonOwner.ok && laterNonOwner.error).toBe("owner_only");
 
-    // 5e. Inbound email never settles a held question even with senderIsOwner: true.
+    // 5g. Inbound email never settles a held question even with owner flags.
     const emailAttempt = await answerOwnQuestionHere({
       requestId: asked.requestId,
       sessionKey: CHAT_SHARED_GROUP,
       answer: "Approved by email",
       ownerContext: {
         messageChannel: "email",
-        senderId: "owner@example.com",
         senderIsOwner: true,
         ownerAuthoritySource: "connection",
+        primaryOperatorTurn: true,
       },
     });
     expect(emailAttempt.ok).toBe(false);
     expect(!emailAttempt.ok && emailAttempt.error).toBe("owner_only");
 
-    // 5f. Delegated authority (not owner's own turn) is refused.
+    // 5h. Telephony call never settles a held question.
+    const telephonyAttempt = await answerOwnQuestionHere({
+      requestId: asked.requestId,
+      sessionKey: CHAT_SHARED_GROUP,
+      answer: "Approved by phone",
+      ownerContext: {
+        messageChannel: "webchat",
+        senderIsOwner: true,
+        ownerAuthoritySource: "connection",
+        primaryOperatorTurn: true,
+        telephonyTurn: true,
+      },
+    });
+    expect(telephonyAttempt.ok).toBe(false);
+    expect(!telephonyAttempt.ok && telephonyAttempt.error).toBe("owner_only");
+
+    // 5i. Delegated authority (not owner's own turn) is refused.
     const delegatedAttempt = await answerOwnQuestionHere({
       requestId: asked.requestId,
       sessionKey: CHAT_SHARED_GROUP,
@@ -571,25 +687,22 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
         messageChannel: "webchat",
         senderIsOwner: true,
         ownerAuthoritySource: "delegated",
+        primaryOperatorTurn: true,
       },
     });
     expect(delegatedAttempt.ok).toBe(false);
     expect(!delegatedAttempt.ok && delegatedAttempt.error).toBe("owner_only");
 
-    // 5g. Operator's own verified turn in the shared group succeeds.
+    // 5j. Primary operator's own verified turn in the shared group succeeds.
     const ownerAttempt = await answerOwnQuestionHere({
       requestId: asked.requestId,
       sessionKey: CHAT_SHARED_GROUP,
       answer: "Approved with cap",
       ownerContext: {
         messageChannel: "telegram",
-        senderId: "111222",
         senderIsOwner: true,
         ownerAuthoritySource: "connection",
-        groupId: "-100555999",
-        cfg: {
-          commands: { ownerAllowFrom: ["111222"] },
-        } as never,
+        primaryOperatorTurn: true,
       },
     });
     expect(ownerAttempt.ok).toBe(true);
@@ -870,5 +983,57 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
     } finally {
       legacy.close();
     }
+  });
+
+  it("11. dismissing a held entry by id and undoing restores it as a visible unread entry with no notification", async () => {
+    ensureOperatorCard();
+    const project = createProject({ name: "Undo Held Project" });
+    setSessionProjectId(CHAT_A, project.id);
+
+    const asked = await askOperator({
+      question: "Keep the staging deploy?",
+      source: { kind: "agent", agentId: "alpha", sessionKey: CHAT_A },
+      urgency: "urgent",
+      reason: "Staging window",
+      hold: true,
+    });
+    expect(getOperatorRequest(asked.requestId)?.heldUntil).toBeTruthy();
+    expect(getOperatorRequest(asked.requestId)?.unread).toBeUndefined();
+    expect(sentOutbound).toHaveLength(0);
+    expect(webAlerts).toHaveLength(0);
+
+    // Dismiss by id with an active Undo window clears the hold.
+    const dismissed = await dismissOperatorRequest({
+      requestId: asked.requestId,
+      via: "in-app",
+      undoWindowMs: 10_000,
+    });
+    expect(dismissed.ok).toBe(true);
+    expect(getOperatorRequest(asked.requestId)?.status).toBe("dismissed");
+    expect(getOperatorRequest(asked.requestId)?.heldUntil).toBeUndefined();
+
+    // Undo restores it as a normal visible pending entry, unread, with no notification.
+    const undone = await undoDismissOperatorRequest({ requestId: asked.requestId });
+    expect(undone.ok).toBe(true);
+    const restored = getOperatorRequest(asked.requestId)!;
+    expect(restored.status).toBe("pending");
+    expect(restored.heldUntil).toBeUndefined();
+    expect(restored.unread).toBe(true);
+    expect(restored.readAt).toBeUndefined();
+
+    const waiting = await callRpc("operator.inboxList", {
+      projectId: project.id,
+      view: "waiting",
+      includeCounts: true,
+    });
+    expect(waiting.ok).toBe(true);
+    const rows = waiting.payload.requests as Array<{ id: string; unread: boolean }>;
+    expect(rows.map((r) => r.id)).toEqual([asked.requestId]);
+    expect(rows[0]?.unread).toBe(true);
+    expect((waiting.payload.counts as { unread: number }).unread).toBe(1);
+
+    // No notification was sent on dismiss or undo (the operator has just seen it).
+    expect(sentOutbound).toHaveLength(0);
+    expect(webAlerts).toHaveLength(0);
   });
 });
