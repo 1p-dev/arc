@@ -754,12 +754,13 @@
   .inb-prio { width: auto; order: 2; }
   .inb-time, .inb-hist-time { width: auto; order: 2; }
   .inb-toast { left: 12px; right: 12px; bottom: 12px; justify-content: space-between; }
+  .inb-entry-head-host { position: static; }
   .inb-entry-head { padding: 10px 14px 12px; }
   .inb-entry-title { font-size: 20px; }
   .inb-entry-outcome { padding: 10px 14px; }
-  .inb-entry-reading { padding: 16px 14px 24px; }
-  .inb-entry-dock-host { padding: 8px 12px 12px; }
-  .inb-dock-card { padding: 12px; }
+  .inb-entry-reading { padding: 14px 14px 20px; }
+  .inb-entry-dock-host { padding: 6px 10px 10px; }
+  .inb-dock-card { padding: 10px 12px; gap: 8px; }
   .inb-open-chat-label { display: none; }
 }
 @media (pointer: coarse) {
