@@ -259,7 +259,7 @@ export function createWorkspaceReadFileTool(baseContext: WorkspaceCallerContext 
         // actually reaches the model, and the advice to search for "the
         // section you need" makes no sense for a picture.
         const readWarning =
-          fileContent.kind === "image"
+          fileContent.kind === "image" || fileContent.kind === "omitted"
             ? undefined
             : buildToolPayloadWarning({
                 bytes: result.size,
