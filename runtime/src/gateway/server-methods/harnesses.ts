@@ -21,6 +21,11 @@ import {
   normalizeQuotaHoldPercent,
 } from "../harness-pool/machine-quota-store.js";
 import { createMachineQuotaRunnerDeps, refreshHarnessMachineQuotas } from "../harness-pool/machine-quota.js";
+import { listHarnessMachineSignIns, refreshHarnessMachineSignIns } from "../harness-pool/machine-sign-in-probe.js";
+import {
+  isHarnessMachineReauthInProgress,
+  startHarnessMachineSignInReauth,
+} from "../harness-pool/machine-sign-in-reauth.js";
 import { readEffectiveHarnessPoolForSession, readHarnessOverview } from "../harness-pool/overview.js";
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
@@ -519,6 +524,112 @@ export const harnessesHandlers: GatewayRequestHandlers = {
   "harnesses.pool.add": editHandler("harnesses.pool.add"),
   "harnesses.pool.remove": editHandler("harnesses.pool.remove"),
   "harnesses.pool.order": editHandler("harnesses.pool.order"),
+  "harnesses.signIns.list": async ({ params, respond, context }) => {
+    const rawHarness = params.harness;
+    if (
+      rawHarness !== undefined &&
+      (typeof rawHarness !== "string" || !HARNESS_NAME_PATTERN.test(rawHarness.trim().toLowerCase()))
+    ) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.list: invalid harness"));
+      return;
+    }
+    const rawMachine = params.machine;
+    if (rawMachine !== undefined && typeof rawMachine !== "string") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.list: invalid machine"));
+      return;
+    }
+    try {
+      const result = await listHarnessMachineSignIns(
+        {
+          ...(typeof rawHarness === "string" && rawHarness.trim() ? { harness: rawHarness.trim().toLowerCase() } : {}),
+          ...(typeof rawMachine === "string" && rawMachine.trim() ? { machine: rawMachine.trim().toLowerCase() } : {}),
+        },
+        {
+          listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+          nodeRegistry: context?.nodeRegistry,
+          isReauthInProgress: isHarnessMachineReauthInProgress,
+        },
+      );
+      respond(true, result, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+  "harnesses.signIns.refresh": async ({ params, respond, context }) => {
+    const rawHarness = params.harness;
+    if (
+      rawHarness !== undefined &&
+      (typeof rawHarness !== "string" || !HARNESS_NAME_PATTERN.test(rawHarness.trim().toLowerCase()))
+    ) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.refresh: invalid harness"));
+      return;
+    }
+    const rawMachine = params.machine;
+    if (rawMachine !== undefined && typeof rawMachine !== "string") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.refresh: invalid machine"));
+      return;
+    }
+    try {
+      const result = await refreshHarnessMachineSignIns(
+        {
+          ...(typeof rawHarness === "string" && rawHarness.trim() ? { harness: rawHarness.trim().toLowerCase() } : {}),
+          ...(typeof rawMachine === "string" && rawMachine.trim() ? { machine: rawMachine.trim().toLowerCase() } : {}),
+        },
+        {
+          listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+          nodeRegistry: context?.nodeRegistry,
+          isReauthInProgress: isHarnessMachineReauthInProgress,
+        },
+      );
+      respond(true, result, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+  "harnesses.signIns.reauth": async ({ params, respond, client, context }) => {
+    if (!isOperatorCaller(client)) {
+      respond(
+        false,
+        { code: "needs_operator_confirmation", requiresConfirmation: true },
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "Starting interactive harness sign-in on a paired computer requires the operator's own connection.",
+        ),
+      );
+      return;
+    }
+    const harness = harnessOf(params);
+    const machine = typeof params.machine === "string" ? params.machine.trim().toLowerCase() : "";
+    const storeId = typeof params.storeId === "string" ? params.storeId.trim().toLowerCase() : "";
+    if (!harness || !machine || !storeId) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.signIns.reauth requires harness, machine, and storeId"),
+      );
+      return;
+    }
+    try {
+      const outcome = await startHarnessMachineSignInReauth(
+        { harness, machine, storeId },
+        {
+          nodeRegistry: context?.nodeRegistry,
+          probeDeps: {
+            listNodes: () => listMergedNodesForHarnesses(context?.nodeRegistry),
+            nodeRegistry: context?.nodeRegistry,
+            isReauthInProgress: isHarnessMachineReauthInProgress,
+          },
+        },
+      );
+      if (!outcome.ok) {
+        respond(false, { code: outcome.code }, errorShape(ErrorCodes.INVALID_REQUEST, outcome.message));
+        return;
+      }
+      respond(true, outcome, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
   "harnesses.quota.get": buildQuotaHandler("get"),
   "harnesses.quota.refresh": buildQuotaHandler("refresh"),
   "harnesses.overview.get": async ({ params, respond, context }) => {
