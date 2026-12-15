@@ -501,6 +501,8 @@ async function recordProviderAccountFailure(
                 profileId,
                 until: routerClass.retryAt,
                 reason: "plan-limit",
+                now,
+                recordFailureAt: true,
                 agentDir: params.agentDir,
               })
               .catch(() => {});
