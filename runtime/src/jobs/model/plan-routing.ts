@@ -7,7 +7,7 @@
 // plan-lifecycle tools were the exception -- they stated the current status and
 // stopped, leaving the caller with a refusal and no route.
 //
-// That dead end stalled a real job (issue #371, instance tenant.example.com, v0.3.142).
+// That dead end stalled a real job (issue #371, hosted tenant, v0.3.142).
 // The chain:
 //
 //   1. planApproval job. The coordinator dispatches a pending task, gets

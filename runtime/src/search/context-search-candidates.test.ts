@@ -130,14 +130,12 @@ describe("an exact phrase (#855)", () => {
   });
 
   it("is not a passing mention inside a URL, domain name, file path or code identifier", () => {
-    // "tell me about generation one": fold.md's only mention was its domain.
+    // "tell me about example search": fold.md's only mention was its domain.
     expect(
-      hasExactPhrase(file("Fold is served at https://host.example.com/api for search."), ["fold generation one"]),
+      hasExactPhrase(file("Fold is served at https://fold.example.org/api for search."), ["fold example org"]),
     ).toBe(false);
-    expect(hasExactPhrase(file("See src/fold_generation_one/index.ts."), ["fold generation one"])).toBe(false);
-    expect(hasExactPhrase(file("Fold, Generation One's search, builds the index."), ["fold generation one"])).toBe(
-      true,
-    );
+    expect(hasExactPhrase(file("See src/fold_example_org/index.ts."), ["fold example org"])).toBe(false);
+    expect(hasExactPhrase(file("Fold, Example Org's search, builds the index."), ["fold example org"])).toBe(true);
   });
 
   it("needs at least three words: one or two words are not a phrase (#868)", () => {
@@ -1467,11 +1465,11 @@ describe("name matches go first in their own source", () => {
 
   it("Local: the project's own concept note survives the budget however deep Fold returned it", () => {
     const foldRows = Array.from({ length: 11 }, (_, index) => ({
-      ...fold("fold:mai", `engram/events/2026/09/${index + 1}.md`, `Event ${index + 1}`),
+      ...fold("fold:main", `notes/events/2026/09/${index + 1}.md`, `Event ${index + 1}`),
       retrievalScore: 0.5 - index / 100,
     }));
     const localOne = {
-      ...fold("fold:mai", "notes/projects/local-transit.md", "Local Transit project"),
+      ...fold("fold:main", "notes/projects/local-transit.md", "Local Transit project"),
       retrievalScore: 0.2,
     };
     const scoredFold = (source: string) =>

@@ -9,7 +9,7 @@ import { relativeWithin } from "../canon/paths.js";
  * and resolves the runtime's source graph behind it synchronously: 40 to 120 s
  * of one core on a runner, before the test's own work starts. That sat just
  * under the 120 s test timeout for weeks and tipped over whenever a runner was
- * short of CPU (30 Nov 2026: four tests red on runner-host at a commit that had
+ * short of CPU (30 Nov 2026: four tests red on a CI runner at a commit that had
  * passed its gate). A test that needs a bundled plugin imports it through
  * vitest instead (test/helpers/bundled-provider-plugins.ts), which costs an
  * ordinary import.

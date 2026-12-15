@@ -364,7 +364,7 @@ function extractTitleFromMetadata(text: string): string | null {
   // The metadata block looks like:
   //   Conversation info (untrusted metadata):
   //   ```json
-  //   { "conversation_label": "Arrrrrr idREDACTED", "group_subject": "Arrrrrr", ... }
+  //   { "conversation_label": "Example Group id:-1000000001", "group_subject": "Example Group", ... }
   //   ```
   const jsonMatch = text.match(/```json\s*\n([\s\S]*?)```/);
   if (!jsonMatch) {

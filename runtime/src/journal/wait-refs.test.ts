@@ -119,7 +119,7 @@ describe("where a named wait stands", () => {
   it("reads a lock as held or waited for by the writer only", () => {
     expect(at({ kind: "lock", ref: "deploy-mai" })).toBe("open");
     expect(at({ kind: "lock", ref: "deploy-mai" }, OTHER)).toBe("missing");
-    expect(at({ kind: "lock", ref: "runner-host-runner" })).toBe("missing");
+    expect(at({ kind: "lock", ref: "worker1-runner" })).toBe("missing");
   });
 
   it("reads no store for a time or a report", () => {
@@ -139,7 +139,7 @@ describe("the write's check", () => {
     [{ kind: "task", ref: "roll-25" }, /already ended/],
     [{ kind: "run", ref: "whk_gone" }, /no run_notice of yours/],
     [{ kind: "question", ref: "q-9" }, /no operator question of yours/],
-    [{ kind: "lock", ref: "runner-host-runner" }, /neither hold nor wait/],
+    [{ kind: "lock", ref: "worker1-runner" }, /neither hold nor wait/],
   ])("refuses %j, saying what to send", (wait, message) => {
     expect(checkWaitRef(WRITER, wait, CONTEXT, deps())).toEqual({ ok: false, message: expect.stringMatching(message) });
   });

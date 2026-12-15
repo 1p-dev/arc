@@ -472,7 +472,7 @@ async function recordSessionFailure(
     writeSessionFailure(params.db, params.catalog, failureCode(error));
     throw error;
   }
-  // A catalogued session whose history route answers 404 (host.example.com's
+  // A catalogued session whose history route answers 404 (e.g. a host's
   // `agent:team-miles`) keeps the name the run summaries have always used.
   const code = error instanceof GatewayReaderHttpError && error.status === 404
     ? "session_history_gone"
