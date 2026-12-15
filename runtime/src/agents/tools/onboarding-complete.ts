@@ -74,9 +74,9 @@ import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { readOperatorLanguageHint } from "../../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { checkSpeechLanguage } from "../../infra/speech-language.js";
+import { isOnlySignUpWelcomeNotes } from "../../platform/sign-up-welcome-section.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { appendToNotes } from "./operator-notes.js";
-import { isOnlySignUpWelcomeNotes } from "../../platform/sign-up-welcome-section.js";
 import { updateAgentFieldsSafely } from "./site-admin.js";
 
 const WORKSPACE_STATE_VERSION = 1;

@@ -23,9 +23,5 @@ export function hasSignUpWelcomeSection(notes: string): boolean {
 /** Are the notes the sign-up section and nothing else, so nobody has written them yet? */
 export function isOnlySignUpWelcomeNotes(notes: string): boolean {
   const sections = listNoteSections(notes);
-  return (
-    sections.length === 1 &&
-    hasSignUpWelcomeSection(notes) &&
-    notes.trimStart().startsWith("#")
-  );
+  return sections.length === 1 && hasSignUpWelcomeSection(notes) && notes.trimStart().startsWith("#");
 }
