@@ -1,6 +1,8 @@
+import { appIsTheOperator } from "../../apps/permissions/index.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
-import type { GatewayRequestHandlerOptions } from "./types.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
+import type { GatewayClient, GatewayRequestHandlerOptions } from "./types.js";
 
 /**
  * Pure. Whether an answer to an operator request is the operator's own, so the turn it starts in the asking chat
@@ -22,4 +24,46 @@ export function operatorAnswerOrigin(client: GatewayRequestHandlerOptions["clien
   answerOrigin?: MessageOrigin;
 } {
   return isOperatorChatConnection(client) ? { answeredAsOperator: true } : { answerOrigin: "api" };
+}
+
+/**
+ * Pure. Whether a dismissal came directly over the operator's own chat UI or
+ * owner-minted Arc app (`isOperatorChatConnection`), so the `dismissed` turn in
+ * the asking chat carries `"operator"`. Stricter than `isOperatorDismissCaller`:
+ * the CLI may dismiss an entry, but its dismissal turn carries `"api"`.
+ */
+export function operatorDismissOrigin(client: GatewayRequestHandlerOptions["client"]): { dismissedAsOperator?: true } {
+  return isOperatorChatConnection(client) ? { dismissedAsOperator: true } : {};
+}
+
+/**
+ * Pure. Whether this connection may dismiss an inbox entry (`operator.dismissRequest`).
+ *
+ * Permits:
+ * - the operator's own connections (Web UI, mobile, operator CLI — `isOperatorCaller` with `role === "operator"`),
+ * - this installation's own apps minted by an owner's device (`appIsTheOperator(client) === true` with `role === "operator"`).
+ *
+ * Refuses:
+ * - agents and loopback `gateway-client` tools,
+ * - MCP API keys (`internal.apiKeyCaller`),
+ * - local runtime capabilities (`internal.localRuntimeCapability`),
+ * - software platform callers (`internal.platformCaller`),
+ * - downloaded or non-owner apps (`appIsTheOperator(client) === false`),
+ * - missing clients or non-operator roles.
+ */
+export function isOperatorDismissCaller(client: GatewayClient | null | undefined): boolean {
+  if (
+    !client?.connect?.client ||
+    client.connect.role !== "operator" ||
+    client.internal?.apiKeyCaller ||
+    client.internal?.localRuntimeCapability ||
+    client.internal?.platformCaller
+  ) {
+    return false;
+  }
+  const appAsOperator = appIsTheOperator(client);
+  if (appAsOperator !== undefined) {
+    return appAsOperator;
+  }
+  return isOperatorCaller(client);
 }

@@ -46,7 +46,7 @@ export function classifyInboxItem(request: Pick<OperatorRequest, "expectReply" |
   if (taggedKind === "approval") {
     return "approval";
   }
-  if (request.expectReply === false || taggedKind === "notice" || taggedKind === "test") {
+  if (request.expectReply === false || taggedKind === "notice" || taggedKind === "info" || taggedKind === "test") {
     return "notice";
   }
   return asksForAnswer(request) ? "question" : "notice";
@@ -170,7 +170,7 @@ export type QueryInboxViewResult = {
   counts?: InboxFacetCounts;
 };
 
-const SETTLED_STATUS_SQL = "('answered', 'timed_out', 'cancelled')";
+const SETTLED_STATUS_SQL = "('answered', 'dismissed', 'closed', 'timed_out', 'cancelled')";
 
 function viewScopePredicate(
   view: Exclude<InboxView, "bell">,

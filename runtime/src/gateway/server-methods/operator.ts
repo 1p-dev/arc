@@ -12,6 +12,7 @@ import {
   askOperator,
   cancelOperatorRequest,
   claimOperatorRequestAction,
+  dismissOperatorRequest,
   explainOperatorRequest,
   finaliseOperatorRequestAction,
   getOperatorRequest,
@@ -85,11 +86,40 @@ import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
-import { operatorAnswerOrigin } from "./operator-answer-origin.js";
+import { isOperatorDismissCaller, operatorAnswerOrigin, operatorDismissOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 const EXPLAIN_REQUEST_PARAMS: ReadonlySet<string> = new Set(["requestId"]);
+const MAX_DISMISS_VIA_CHARS = 64;
+const MAX_DISMISS_FROM_FIELD_CHARS = 200;
+
+function sanitizeDismissFrom(raw: unknown): OperatorAnswerSender | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const senderId =
+    typeof obj.senderId === "string" && obj.senderId.trim()
+      ? obj.senderId.trim().slice(0, MAX_DISMISS_FROM_FIELD_CHARS)
+      : undefined;
+  const displayName =
+    typeof obj.displayName === "string" && obj.displayName.trim()
+      ? obj.displayName.trim().slice(0, MAX_DISMISS_FROM_FIELD_CHARS)
+      : undefined;
+  const conversationId =
+    typeof obj.conversationId === "string" && obj.conversationId.trim()
+      ? obj.conversationId.trim().slice(0, MAX_DISMISS_FROM_FIELD_CHARS)
+      : undefined;
+  if (!senderId && !displayName && !conversationId) {
+    return undefined;
+  }
+  return {
+    ...(senderId ? { senderId } : {}),
+    ...(displayName ? { displayName } : {}),
+    ...(conversationId ? { conversationId } : {}),
+  };
+}
 
 /** Absent is `undefined`; present but not a cursor is `null`, a refusal. */
 function readRequestCursor(value: unknown): OperatorRequestCursor | undefined | null {
@@ -291,6 +321,40 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
+  "operator.dismissRequest": async ({ params: raw, respond, client }) => {
+    if (!isOperatorDismissCaller(client)) {
+      return respond(false, {
+        error: "operator_only",
+        message: "Only the operator or an Arc app may dismiss an inbox entry.",
+      });
+    }
+    const params = readParams(raw);
+    const requestId = typeof params?.requestId === "string" ? params.requestId.trim() : "";
+    if (!requestId) {
+      return respond(false, { error: "missing_param", message: "requestId is required" });
+    }
+    const reason = typeof params?.reason === "string" ? params.reason.trim().slice(0, 500) : undefined;
+    const sanitizedVia =
+      typeof params?.via === "string" && params.via.trim()
+        ? params.via.trim().slice(0, MAX_DISMISS_VIA_CHARS)
+        : "in-app";
+    const sanitizedFrom = sanitizeDismissFrom(params?.from);
+    try {
+      const result = await dismissOperatorRequest({
+        requestId,
+        ...resolveAnswerer(client, { via: sanitizedVia, from: sanitizedFrom }),
+        ...operatorDismissOrigin(client),
+        ...(reason ? { reason } : {}),
+      });
+      respond(result.ok, result.ok && result.request ? { ok: true, request: forTheInbox(result.request) } : result);
+    } catch (e: unknown) {
+      respond(false, {
+        error: "dismiss_failed",
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  },
+
   "operator.cancelRequest": async ({ params: raw, respond, client }) => {
     const params = readParams(raw);
     // An app's cancel is the operator's from that app, its reason the gateway's own, never what the app sent.
@@ -301,6 +365,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         reason: cancelledInApp
           ? `cancelled by the operator from the ${cancelledInApp.from.displayName} app`
           : (params?.reason ?? "cancelled_by_operator"),
+        ...resolveAnswerer(client, {}),
       });
       respond(result.ok, result);
     } catch (e: any) {

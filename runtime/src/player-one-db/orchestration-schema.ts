@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
+import { INBOX_ENTRY_FIELD_SPECS } from "../channels/operator/entry-fields.js";
 import { isPreRingStockSleepRouting, STOCK_SLEEP_ROUTING } from "../notifications/modes-contract.js";
 import { buildNotificationTags } from "../notifications/tags.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
@@ -768,7 +769,18 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       tags          TEXT,
       reason        TEXT,
       recipientContactId   TEXT,
-      recipientDisplayName TEXT
+      recipientDisplayName TEXT,
+      tagline       TEXT,
+      body          TEXT,
+      priority      TEXT,
+      replyTo       TEXT,
+      people        TEXT,
+      optionEffects TEXT,
+      dismissedAt   TEXT,
+      dismissedVia  TEXT,
+      dismissedFrom TEXT,
+      closedAt      TEXT,
+      outcome       TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1921,6 +1933,17 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // the primary operator lookup succeeds on every legacy upgrade path.
   migrateAddColumnChecked(db, "operator_requests", "recipientContactId", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "recipientDisplayName", "TEXT");
+  // Unified inbox entry fields:
+  // driven from the single canonical declaration in `channels/operator/entry-fields.ts`.
+  for (const spec of INBOX_ENTRY_FIELD_SPECS) {
+    migrateAddColumnChecked(db, "operator_requests", spec.column, spec.sqlType);
+  }
+  // Unified inbox lifecycle outcome fields (dismissed / closed by agent):
+  migrateAddColumnChecked(db, "operator_requests", "dismissedAt", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "dismissedVia", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "dismissedFrom", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "closedAt", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "outcome", "TEXT");
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_operator_requests_recipient_status_created
       ON operator_requests(recipientContactId, status, createdAt DESC, id DESC);
