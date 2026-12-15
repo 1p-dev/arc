@@ -4,11 +4,17 @@ import type { NavNode } from "@/components/nav/nav-tree";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { appAddress, appPageHref } from "@/lib/app-routes";
 import { APPS_CHANGED_EVENT, APPS_PLACEMENTS, readPlacedAppPages, type PlacedAppPage } from "./apps-registry-api";
+import { ARC_LIVE_APP_NAME } from "./useArcTarget";
 
-/** A menu row per app page: the app's title, opening `/apps/arc/<name>`, or a project's at `/apps/project/<id>/<name>`. */
+/**
+ * A menu row per app page: the app's title, opening `/apps/arc/<name>`, or a project's at `/apps/project/<id>/<name>`.
+ * Arc's own Live arc (`arc/arc-live`) is omitted here because Dashboard opens it, keeping one sidebar entry
+ * even on existing installs whose saved `apps.placements` still lists it. `/apps/arc/arc-live` and Manage > Apps stay.
+ */
 export function appPageNavNodes(pages: readonly PlacedAppPage[]): NavNode[] {
   const nodes: NavNode[] = [];
   for (const page of pages) {
+    if (!page.projectId && page.name === ARC_LIVE_APP_NAME) continue;
     const to = appPageHref(appAddress(page.name, page.projectId));
     const key = page.projectId ? `app-project-${page.projectId}-${page.name}` : `app-arc-${page.name}`;
     if (to) nodes.push({ key, to, label: page.title, icon: AppWindow });

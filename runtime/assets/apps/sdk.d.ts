@@ -6,8 +6,12 @@
 
 /** What an app is told about the page it is in: the same context Arc's own pages have. */
 export interface ContextSnapshot {
-  /** The project the person works in. It follows their project picker, and every request is held to it by the page. */
+  /** The project the person works in (or last selected concrete project when `allProjects` is true). */
   projectId: string;
+  /** True when the shell's project picker is on All projects (host-set only; never set by an app). */
+  allProjects: boolean;
+  /** Display name of `projectId`, or null when `allProjects` is true or unknown. */
+  projectName: string | null;
   /** The agent the page is on, or null. */
   agentId: string | null;
   /** The chat the page is on, as its session key, or null. */

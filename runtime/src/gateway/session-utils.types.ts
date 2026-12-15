@@ -91,6 +91,12 @@ export type GatewaySessionRow = {
    * this session, in load order.
    */
   loadedSkills?: string[];
+  /**
+   * Project the session is filed under, populated in one batched lookup on `sessions.list` so cross-project lists
+   * (such as Live arc's All-projects Chats tab) show each row's project without per-row calls.
+   */
+  projectId?: string;
+  projectName?: string;
 };
 
 export type GatewayAgentRow = SharedGatewayAgentRow;

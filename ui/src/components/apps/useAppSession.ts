@@ -35,6 +35,10 @@ export type AppSessionOptions = {
   appProjectId?: string | null;
   /** The chat the host opens the app beside or for (a tab's chat, a window's host chat, a page's `?chat=`), if any. */
   chat?: string | null;
+  /** Opened in a pretend project (D-1127): never enters All projects or opens across projects. */
+  pretend?: boolean;
+  /** Opened bare / from Dashboard: inherit `allProjects` from the shell even when `chat` is supplied for arc tabs. */
+  allowAllProjects?: boolean;
   /** Opens what the app asked for, once the page's own connection has allowed it. */
   onOpen: (ask: AppOpenAsk) => void;
   /** The app says what it shows now (`app-view.ts`). */
@@ -66,10 +70,18 @@ export type AppSessionOptions = {
 export function useAppSession(options: AppSessionOptions): { state: AppSessionState; reopen: () => void; reconnecting: boolean } {
   const { name, place, projectId } = options;
   const appProjectId = options.appProjectId ?? null;
+  const pretend = options.pretend === true;
+  const allowAllProjects = options.allowAllProjects === true;
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   // A project's own app stays in its own project when the person switches (A-1126-04); Arc's own follow the switch.
-  const context = useAppContext({ projectId, chat: options.chat ?? null, pinned: appProjectId !== null });
+  const context = useAppContext({
+    projectId,
+    chat: options.chat ?? null,
+    pinned: appProjectId !== null,
+    pretend,
+    allowAllProjects,
+  });
   const [everConnected, setEverConnected] = useState(status === "connected");
   if (status === "connected" && !everConnected) setEverConnected(true);
   const [attempt, setAttempt] = useState(0);
@@ -101,7 +113,10 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         const mintRef = address.source === "project" ? address : ({ source: "arc", name, projectId } as const);
         const session = await mintAppSession(uiRequest, mintRef);
         if (cancelled) return;
-        const openCheck = pageOpenCheck(uiRequest, () => latest.current.context.projectId);
+        const openCheck = pageOpenCheck(uiRequest, () => latest.current.context.projectId, {
+          // Cross-project opens only for Arc's own unpinned app while the host says `allProjects`, never pretend.
+          allowAllProjects: () => appProjectId === null && !pretend && latest.current.context.allProjects === true,
+        });
         const open = createAppOpener({
           check: openCheck,
           inFrame: () => latest.current.options.frameHasFocus?.() === true,
@@ -144,7 +159,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
       cancelled = true;
       host?.dispose();
     };
-  }, [attempt, everConnected, gateway, name, place, projectId, appProjectId]);
+  }, [attempt, everConnected, gateway, name, place, projectId, appProjectId, pretend]);
 
   const host = state.status === "ready" ? state.host : null;
   useEffect(() => {
