@@ -159,7 +159,17 @@ describe("the answers an app in a pretend project may give", () => {
     expect(expectRefused("operator.markNoticesRead", { requestIds: ["req-pretend", "req-real"] })).toContain(
       "another project",
     );
+    expect(
+      expectRefused("operator.markNoticesRead", { requestIds: ["req-pretend", "req-real"], unread: true }),
+    ).toContain("another project");
+    expect(expectRefused("operator.markNoticesRead", { requestIds: ["req-real"], unread: true })).toContain(
+      "another project",
+    );
     expect(scope("operator.markNoticesRead", { requestIds: ["req-pretend"] })).toMatchObject({
+      ok: true,
+      project: PRETEND,
+    });
+    expect(scope("operator.markNoticesRead", { requestIds: ["req-pretend"], unread: true })).toMatchObject({
       ok: true,
       project: PRETEND,
     });
