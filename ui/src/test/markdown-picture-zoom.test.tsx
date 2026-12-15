@@ -92,6 +92,22 @@ describe("a picture in a chat reply, in the web chat", () => {
     expect(await screen.findByRole("dialog", { name: "Picture" }, OPEN)).toBeInTheDocument();
   });
 
+  it("omits a native title tooltip when the picture has no title, while keeping its accessible name", async () => {
+    render(<MarkdownText text={PICTURE} />);
+
+    const picture = await screen.findByRole("button", { name: "Open Daedalus" }, OPEN);
+    expect(picture).toHaveAttribute("aria-label", "Open Daedalus");
+    expect(picture).not.toHaveAttribute("title");
+  });
+
+  it("preserves an explicit markdown title when the author provided one", async () => {
+    render(<MarkdownText text={`![Daedalus](workspace://${WS}/media/generated/daedalus.png "Daedalus portrait")`} />);
+
+    const picture = await screen.findByRole("button", { name: "Open Daedalus" }, OPEN);
+    expect(picture).toHaveAttribute("aria-label", "Open Daedalus");
+    expect(picture).toHaveAttribute("title", "Daedalus portrait");
+  });
+
   it("leaves a picture inside a link to the link: no button in it, the link still goes where it went", async () => {
     render(<MarkdownText text={`[${PICTURE}](https://example.com/report)`} />);
 
