@@ -21,6 +21,7 @@ import { createHarnessEventScrub } from "../../agents/tool-result-mask/harness-e
 import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
 import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
+import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
@@ -359,7 +360,7 @@ export async function tryDispatchAcpReply(params: {
         provenanceKind: params.ctx.InputProvenance?.kind,
         isSentry: params.isHeartbeat,
         trustedRunAuthority: params.ctx.TrustedRunAuthority,
-        senderIsApp: params.ctx.SenderIsApp,
+        senderIsApp: appMessageIsOutside(params.ctx),
         senderIsSoftware: params.ctx.SenderIsSoftware,
       })
     ) {

@@ -196,5 +196,9 @@ describe("getReplyFromConfig early-exit channel operator participation (T-1214)"
       {},
     );
     expect(mocks.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    // Outside app turn (`SenderIsApp: true`) on directive early exit -> NOT recorded.
+    await getReplyFromConfig(buildCtx({ SenderIsApp: true }), undefined, {});
+    expect(mocks.recordOperatorParticipation).not.toHaveBeenCalled();
   });
 });
