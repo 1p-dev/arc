@@ -75,6 +75,8 @@ import { readOperatorLanguageHint } from "../../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { checkSpeechLanguage } from "../../infra/speech-language.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { appendToNotes } from "./operator-notes.js";
+import { isOnlySignUpWelcomeNotes } from "../../platform/sign-up-welcome-section.js";
 import { updateAgentFieldsSafely } from "./site-admin.js";
 
 const WORKSPACE_STATE_VERSION = 1;
@@ -288,13 +290,17 @@ export function planOperatorCardFill(facts: OnboardingOperatorFacts | null): Ope
   }
   if (facts?.notes) {
     const stored = readOperatorCardNotes(card.id);
-    if (stored?.agentNotes) {
+    // Notes holding only what the sign-up told us (`platform/sign-up-welcome.ts`)
+    // were written by nobody here yet: the first chat's notes go first, the
+    // sign-up section stays after them.
+    const signUpOnly = stored?.agentNotes ? isOnlySignUpWelcomeNotes(stored.agentNotes) : false;
+    if (stored?.agentNotes && !signUpOnly) {
       kept.push("notes");
     } else {
-      patch.agentNotes = facts.notes;
+      patch.agentNotes = signUpOnly && stored?.agentNotes ? appendToNotes(facts.notes, stored.agentNotes) : facts.notes;
       // Refused as a conflict if an agent writes the notes before this lands.
       patch.agentNotesRevision = stored?.agentNotesRevision;
-      undo.agentNotes = null;
+      undo.agentNotes = stored?.agentNotes ?? null;
       set.push("notes");
     }
   }

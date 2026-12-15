@@ -348,6 +348,19 @@ describe("onboarding_complete fills the operator's card", () => {
     expect(readOperatorCardNotes(existing.id)?.agentNotes).toBe(notes);
   });
 
+  it("puts the first chat's notes before the section the sign-up wrote, and keeps the section", async () => {
+    const existing = ensureOperatorCard();
+    const signUp = "## From their sign-up\n\n- Wants a hand with coding.\n";
+    updateContact(existing.id, { displayName: "Ada", agentNotes: signUp });
+    firstRunWorkspace();
+
+    const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
+    const out = payload(await t.execute("t", { operator: facts }));
+
+    expect(out.operatorCard).toEqual({ set: ["language", "timezone", "notes"], kept: ["name"] });
+    expect(readOperatorCardNotes(existing.id)?.agentNotes).toBe(`${facts.notes.trimEnd()}\n\n${signUp}`);
+  });
+
   it("fills only what a partly filled card is missing", async () => {
     const existing = ensureOperatorCard();
     updateContact(existing.id, { displayName: "Grace Hopper", language: "en" });

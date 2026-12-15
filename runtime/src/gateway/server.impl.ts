@@ -136,6 +136,7 @@ import {
   settleExpiredRestoredPermissionRequests,
 } from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
+import { startSignUpWelcome } from "../platform/sign-up-welcome.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
@@ -2994,6 +2995,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // `platform.upgrade.changed` to operators when the answer moves. Null, and
   // silent, on a self-hosted install: there is no control plane to ask.
   const stopPlatformLink = minimalTestGateway ? null : startPlatformLink({ broadcast, logger: log });
+  // The sign-up welcome (`platform/sign-up-welcome.ts`): what the owner told the
+  // platform while this instance was built goes on the operator's card, once.
+  // Null, and silent, on a self-hosted install and after it was applied.
+  const stopSignUpWelcome = minimalTestGateway ? null : startSignUpWelcome({ logger: log });
   // The gateway's ONE Fold unindexed sweep (task #86): every fifteen minutes
   // with jitter, first pass two minutes after boot, `fold.healthSweepMinutes`
   // to lengthen or disable it. Off the turn path, one pass at a time, and the
@@ -3248,6 +3253,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     updateCheckStop: () => {
       stopGatewayUpdateCheck();
       stopPlatformLink?.();
+      stopSignUpWelcome?.();
     },
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {

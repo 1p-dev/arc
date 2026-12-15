@@ -24,6 +24,7 @@ import { readOperatorLanguageHint } from "../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../infra/operator-time-zone.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 import { ONBOARDING_KICKOFF_TYPE, ONBOARDING_OPENING_LINE, ONBOARDING_SESSION_KEY } from "./onboarding-constants.js";
+import { syncSignUpWelcomeBeforeKickoff } from "./sign-up-welcome.js";
 
 export { ONBOARDING_KICKOFF_TYPE, ONBOARDING_OPENING_LINE, ONBOARDING_SESSION_KEY };
 
@@ -44,6 +45,8 @@ export type OnboardingKickoffHints = {
   timezoneHint?: string;
   cardLanguage?: string;
   cardTimezone?: string;
+  /** The operator's name, when the card has one before the first chat (the sign-up welcome put it there). */
+  cardName?: string;
 };
 
 function normalizeHint(value: string | undefined): string | undefined {
@@ -61,6 +64,7 @@ export function buildOnboardingKickoffText(hints: OnboardingKickoffHints = {}): 
   const timezoneHint = normalizeHint(hints.timezoneHint);
   const cardLanguage = normalizeHint(hints.cardLanguage);
   const cardTimezone = normalizeHint(hints.cardTimezone);
+  const cardName = normalizeHint(hints.cardName);
 
   const lines = [ONBOARDING_KICKOFF_TEXT];
   const browserParts: string[] = [];
@@ -75,6 +79,9 @@ export function buildOnboardingKickoffText(hints: OnboardingKickoffHints = {}): 
   }
 
   const cardParts: string[] = [];
+  if (cardName) {
+    cardParts.push(`name=${cardName}`);
+  }
   if (cardLanguage) {
     cardParts.push(`language=${cardLanguage}`);
   }
@@ -83,6 +90,11 @@ export function buildOnboardingKickoffText(hints: OnboardingKickoffHints = {}): 
   }
   if (cardParts.length > 0) {
     lines.push(`Operator card already has: ${cardParts.join(", ")}.`);
+  }
+  if (cardName) {
+    lines.push(
+      `They gave that name when they signed up, so you already know what to call them: use it, and skip asking for it unless they want another.`,
+    );
   }
 
   const effectiveLanguage = cardLanguage ?? languageHint;
@@ -303,6 +315,11 @@ type EnsureOnboardingKickoffDependencies = {
   readTimeZoneHint?: () => string | undefined;
   readCardFacts?: () => OperatorCardFacts | undefined;
   /**
+   * Bring in what the operator told the platform at sign-up before the card is
+   * read (`sign-up-welcome.ts`), so the first greeting knows them. Never throws.
+   */
+  syncSignUpWelcome?: () => Promise<void>;
+  /**
    * Queue check against `session_input_queue` so a concurrent reload before the
    * transcript append sees the pending delivery and skips without re-delivering.
    */
@@ -372,8 +389,10 @@ export async function ensureOnboardingKickoff(
   const timezoneHint =
     normalizeHint(dependencies.timezoneHint) ??
     normalizeHint((dependencies.readTimeZoneHint ?? readOperatorTimeZoneHint)());
+  await (dependencies.syncSignUpWelcome ?? syncSignUpWelcomeBeforeKickoff)();
   const card = (dependencies.readCardFacts ?? readOperatorCardFacts)();
   const text = buildOnboardingKickoffText({
+    cardName: card?.name,
     languageHint,
     timezoneHint,
     cardLanguage: card?.language,
