@@ -349,7 +349,18 @@ export function createMessagingNotificationChannel(
       const numbered = hasChoices ? numberedOperatorOptions(input.options, input.recommendation) : "";
       const interactive =
         input.itemId && (hasChoices || explain)
-          ? operatorOptionButtons(input.itemId, input.options, input.recommendation, { explain })
+          ? operatorOptionButtons(input.itemId, input.options, input.recommendation, {
+              explain,
+              ...(input.optionMeta
+                ? {
+                    optionMeta: input.optionMeta as Record<
+                      string,
+                      { icon?: string; colour?: "neutral" | "brand" | "success" | "warning" | "danger" | "info" }
+                    >,
+                  }
+                : {}),
+              channel: plugin.id,
+            })
           : undefined;
 
       const deliveries: NotificationDeliveryRecord[] = [];
