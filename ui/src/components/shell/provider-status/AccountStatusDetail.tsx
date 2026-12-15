@@ -163,9 +163,10 @@ function AccountHeader({
     !chip.viaLabel && (chip.profileId || account) && !chip.provider?.signIn,
   );
   const chipFamily = typeof chip.family === "string" ? chip.family.trim() : "";
+  const signInEmail = chip.provider?.signIn?.email?.trim();
   const subtitle = [
     chipFamily && !label.startsWith(chipFamily) ? chipFamily : undefined,
-    named ? account?.email : undefined,
+    named ? account?.email : signInEmail,
     account?.orgName,
     chip.viaLabel ? `Through ${chip.viaLabel}` : isDirectAccount ? "Direct" : undefined,
   ].filter((part): part is string => Boolean(part));
