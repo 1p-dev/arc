@@ -7,6 +7,7 @@ import { clearRuntimeAuthProfileStoreSnapshots } from "../agents/auth-profiles.j
 import { NON_ENV_SECRETREF_MARKER } from "../agents/model-auth-markers.js";
 import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
 import type { ModelDefinitionConfig, ModelProviderConfig } from "../config/types.models.js";
+import { listUsageProviders } from "./provider-usage.shared.js";
 
 // Disable the HOME-canonical single-store collapse so resolveAuthStorePath honours
 // the per-test temp agentDir (otherwise, on a machine where the real
@@ -16,6 +17,8 @@ import type { ModelDefinitionConfig, ModelProviderConfig } from "../config/types
 // Set before the first path resolution; the decision is cached per-process.
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
+const MOCKED_API_KEY_USAGE_PLUGINS = new Set(["zai", "minimax", "xiaomi"]);
+
 const resolveProviderUsageAuthWithPluginMock = vi.fn(async (raw: unknown): Promise<unknown> => {
   const params = raw as {
     provider: string;
@@ -23,6 +26,9 @@ const resolveProviderUsageAuthWithPluginMock = vi.fn(async (raw: unknown): Promi
       resolveApiKeyFromConfigAndStore: (options?: { providerIds?: string[] }) => string | undefined;
     };
   };
+  if (!MOCKED_API_KEY_USAGE_PLUGINS.has(params.provider)) {
+    return null;
+  }
   const providerIds = params.provider === "zai" ? ["zai", "z-ai"] : [params.provider];
   const token = params.context.resolveApiKeyFromConfigAndStore({ providerIds }); // secret-scan-ok: resolver call, no literal
   return token ? { token } : null;
@@ -291,40 +297,36 @@ describe("resolveProviderAuths key normalization", () => {
     });
   });
 
-  it.each([
-    {
-      name: "passes google oauth JSON payload tokens through for the google plugin to parse",
-      token: '{"token":"google-oauth-token"}',
-      expectedToken: '{"token":"google-oauth-token"}',
-    },
-    {
-      name: "keeps raw google token when token payload is not JSON",
-      token: "plain-google-token",
-      expectedToken: "plain-google-token",
-    },
-  ])("$name", async ({ token, expectedToken }) => {
-    await expectResolvedAuthsFromSuiteHome({
-      providers: ["google-gemini-cli"],
-      setup: async (home) => {
-        await writeAuthProfiles(home, {
-          "google-gemini-cli:default": {
-            type: "token",
-            provider: "google-gemini-cli",
-            token,
-          },
-        });
-      },
-      expected: [
-        {
+  it("resolves no usage auth for a leftover google-gemini-cli profile", async () => {
+    await withSuiteHome(async (home) => {
+      await writeAuthProfiles(home, {
+        "google-gemini-cli:default": {
+          type: "token",
           provider: "google-gemini-cli",
-          token: expectedToken, // secret-scan-ok (test fixture)
-          profileId: "google-gemini-cli:default",
-          // #499 (c13763466) added credentialType to the resolved-auth shape.
-          // toEqual ignores undefined properties, which is why only the
-          // token-type cases in this file needed it.
-          credentialType: "token",
+          token: '{"token":"google-oauth-token"}',
         },
-      ],
+      });
+      const env = buildSuiteEnv(home);
+      const agentDir = agentDirForHome(home);
+
+      const defaultProviders = listUsageProviders({ config: {}, env });
+      expect(defaultProviders).not.toContain("google-gemini-cli");
+      expect(
+        await resolveProviderAuths({
+          providers: defaultProviders,
+          agentDir,
+          config: {},
+          env,
+        }),
+      ).toEqual([]);
+      expect(
+        await resolveProviderAuths({
+          providers: ["google-gemini-cli"],
+          agentDir,
+          config: {},
+          env,
+        }),
+      ).toEqual([]);
     });
   });
 

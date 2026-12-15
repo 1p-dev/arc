@@ -139,7 +139,7 @@ import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
-import { isHardPoolFenceId } from "../agents/routing/pools-store.js";
+import { isPoolListFenced } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
@@ -2255,7 +2255,7 @@ async function agentCommandInternalAdmitted(
         inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
       });
       const storedPinOutsideHardPool =
-        isHardPoolFenceId(effectiveTurnPoolId) &&
+        isPoolListFenced(effectiveTurnPoolId) &&
         resolveAuthProfileOrder({
           cfg,
           store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
@@ -2409,7 +2409,7 @@ async function agentCommandInternalAdmitted(
         const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
         const profile = store.profiles[authProfileId];
         const outsideHardPool =
-          Boolean(profile && profile.provider === authProfileProvider && isHardPoolFenceId(effectiveTurnPoolId)) &&
+          Boolean(profile && profile.provider === authProfileProvider && isPoolListFenced(effectiveTurnPoolId)) &&
           !resolveAuthProfileOrder({
             cfg,
             store,
@@ -2491,6 +2491,7 @@ async function agentCommandInternalAdmitted(
           profileId: route.primaryProfileId,
           provider,
           modelId: model,
+          ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
           includeSameConnectionSiblings: true,
         });
       }
