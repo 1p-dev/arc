@@ -716,11 +716,12 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
   it("enforces All-projects twins (inboxThreadAll, signUrlAll) against pretend & downloaded apps", async () => {
     const alphaProject = createProject({ name: "Alpha" });
     const betaProject = createProject({ name: "Beta" });
+    const pretendProject = createProject({ name: "Pretend" });
     setSessionProjectId(ALPHA_CHAT, alphaProject.id);
     setSessionProjectId(BETA_CHAT, betaProject.id);
-    setSessionProjectId(PRETEND_CHAT, PRETEND_PROJECT);
-    pretendProjectIds.add(PRETEND_PROJECT);
-    setOperatorPretendOrigin((source) => source.sessionKey === PRETEND_CHAT);
+    setSessionProjectId(PRETEND_CHAT, pretendProject.id);
+    pretendProjectIds.add(pretendProject.id);
+    setOperatorPretendOrigin((source) => source.kind === "agent" && source.sessionKey === PRETEND_CHAT);
 
     const betaReq = await askOperator({
       question: "Cross-project question in Beta?",
@@ -734,12 +735,12 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     const pretendReq = await askOperator({
       question: "Pretend entry?",
       source: { kind: "agent", agentId: "main", sessionKey: PRETEND_CHAT },
-      tags: [`project:${PRETEND_PROJECT}`],
+      tags: [`project:${pretendProject.id}`],
       channels: [],
     });
 
     const alphaApp = makeOwnAppClient(alphaProject.id);
-    const pretendApp = makeOwnAppClient(PRETEND_PROJECT);
+    const pretendApp = makeOwnAppClient(pretendProject.id);
 
     // 1. Arc's own non-pretend app may read another real project's entry via operator.inboxThreadAll,
     //    getting back `request` decorated with projectId & projectName.
@@ -772,12 +773,12 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     // 3. Pretend-project app is REFUSED both operator.inboxThreadAll and workspace.files.signUrlAll at pretend-fence.
     const pretendLookup: AppProjectLookup = {
       ...appProjectLookup,
-      isProject: (id) => id === alphaProject.id || id === betaProject.id || id === PRETEND_PROJECT,
-      isPretendProject: (id) => id === PRETEND_PROJECT,
+      isProject: (id) => id === alphaProject.id || id === betaProject.id || id === pretendProject.id,
+      isPretendProject: (id) => id === pretendProject.id,
     };
     expect(
       appProjectScope("operator.inboxThreadAll", { id: betaReq.requestId }, pretendApp as never, pretendLookup, {
-        project: PRETEND_PROJECT,
+        project: pretendProject.id,
       }),
     ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
     expect(
@@ -786,7 +787,7 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
         { requestId: betaReq.requestId, workspaceId: "ws-beta", path: "img.png" },
         pretendApp as never,
         pretendLookup,
-        { project: PRETEND_PROJECT },
+        { project: pretendProject.id },
       ),
     ).toMatchObject({ ok: false, error: { details: { code: APP_OUTSIDE_PROJECT_CODE } } });
 
