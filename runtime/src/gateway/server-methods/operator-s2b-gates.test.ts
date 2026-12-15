@@ -713,11 +713,14 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
     }
   });
 
-  it("enforces All-projects twins: inboxThreadAll and signUrlAll refuse pretend & downloaded apps and check projectId server-side", async () => {
+  it("enforces All-projects twins (inboxThreadAll, signUrlAll) against pretend & downloaded apps", async () => {
     const alphaProject = createProject({ name: "Alpha" });
     const betaProject = createProject({ name: "Beta" });
+    setSessionProjectId(ALPHA_CHAT, alphaProject.id);
+    setSessionProjectId(BETA_CHAT, betaProject.id);
+    setSessionProjectId(PRETEND_CHAT, PRETEND_PROJECT);
     pretendProjectIds.add(PRETEND_PROJECT);
-    setOperatorPretendOrigin((sessionKey) => sessionKey === PRETEND_CHAT);
+    setOperatorPretendOrigin((source) => source.sessionKey === PRETEND_CHAT);
 
     const betaReq = await askOperator({
       question: "Cross-project question in Beta?",
@@ -825,9 +828,7 @@ describe("step 2b workspace.files.signUrl: operator gate, project scoping, HMAC 
       getWorkspace: async (id: string) => (id === "ws-beta" ? { id: "ws-beta", localPath: wsBetaRoot } : null),
       workspaceBelongsToProject: (wsId: string, projId: string) => wsId === "ws-beta" && projId === betaProject.id,
       getDeviceOperatorToken: async (deviceId: string) =>
-        deviceId === LIVE_DEVICE_ID
-          ? { deviceId, token: LIVE_DEVICE_TOKEN }
-          : null,
+        deviceId === LIVE_DEVICE_ID ? { deviceId, token: LIVE_DEVICE_TOKEN } : null,
       nowSeconds: () => 1_765_760_000,
     };
 
