@@ -620,7 +620,8 @@ describe("a coding harness's reports", () => {
       renderChat(HARNESS_CHAT);
     });
     await settled(undefined);
-    expect(shown()).toEqual(["u1", "a1", "s1", "h1", "h2", "a2"]);
+    // Silent step s1 right after a1 folds into a1 in show mode too, while harness reports h1/h2 draw in full.
+    expect(shown()).toEqual(["u1", "a1", "h1", "h2", "a2"]);
     expect(document.querySelector("[data-team-chat-run]")).toBeNull();
   });
 });

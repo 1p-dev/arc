@@ -2,15 +2,15 @@
 import type { RowClass } from "./classify-row";
 import type { Slot } from "./turn-footer-owners";
 import { sumTurnFooter } from "./turn-footer";
-import type { LayoutRow, RowPlan, ThreadBlock, TurnFooter, TurnPiece } from "./types";
+import type { LayoutRow, RowPlan, ThreadBlock, TurnFooter, TurnPiece, TurnReminder } from "./types";
 
 export type DraftPiece = { row: LayoutRow; cls: RowClass };
 
 export type TurnBlock = Extract<ThreadBlock, { kind: "turn" }>;
 
 /** What a row is to the footers (`turn-footer-owners.ts`): a reply's by what it has to read, anything not a reply drawn. */
-export function slotOf({ row, cls }: DraftPiece): Slot {
-  if (cls.kind === "team") return "team";
+export function slotOf({ row, cls }: DraftPiece, foldTeam = true): Slot {
+  if (cls.kind === "team") return foldTeam ? "team" : "break";
   if (cls.kind === "quiet") return "quiet";
   if (cls.kind !== "reply") return "break";
   if (cls.hasBody && !cls.teammateStep) return "body";
@@ -38,13 +38,14 @@ export function drawTurn(
   ownAgentId: string | null | undefined,
   namesNeeded: boolean,
   owners: ReadonlyMap<string, readonly LayoutRow[]>,
+  remindersByOwner?: ReadonlyMap<string, readonly TurnReminder[]>,
 ): { block: TurnBlock; plans: Map<string, RowPlan> } {
-  const slots = draft.map(slotOf);
+  const slots = draft.map((piece) => slotOf(piece));
   const pieces = draft.map((piece, index) => pieceOf(piece, slots[index]));
   // The footers this turn's replies draw, whichever turn the replies folded into them came from.
-  const footers: TurnFooter[] = draft.flatMap(({ row }) => {
+  const footers: TurnFooter[] = draft.flatMap(({ row }, index) => {
     const rows = owners.get(row.id);
-    return rows ? [sumTurnFooter(rows, row.id)] : [];
+    return rows ? [sumTurnFooter(rows, row.id, { bare: slots[index] !== "body", reminders: remindersByOwner?.get(row.id) })] : [];
   });
   const footerOf = new Map(footers.map((footer) => [footer.rowId, footer]));
   // The chat's own agent is plain; a failed attempt is its too.
@@ -61,10 +62,14 @@ export function drawTurn(
     }
     const carried = owners.get(row.id);
     const folded = carried !== undefined && carried.length > 1;
+    const footer = footerOf.get(row.id);
+    const singleReminders = !folded && footer?.reminders && footer.reminders.length > 0 ? footer.reminders : undefined;
+    if (carried && !folded && !singleReminders && showName) return;
     plans.set(row.id, {
       draw: carried ? "row" : "none",
       footer: carried ? (folded ? "turn" : "own") : "none",
-      ...(folded ? { turn: footerOf.get(row.id) } : {}),
+      ...(folded ? { turn: footer } : {}),
+      ...(singleReminders ? { reminders: singleReminders } : {}),
       ...(showName ? {} : { showName: false as const }),
     });
   });
