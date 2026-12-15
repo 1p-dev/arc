@@ -2759,6 +2759,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             agentDir,
             workspaceDir: resolvedWorkspace,
             authProfileId: params.authProfileId,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
             sessionKey: params.sessionKey,
             runId: params.runId,
             compactionSettings,
