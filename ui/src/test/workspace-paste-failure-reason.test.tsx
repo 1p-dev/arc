@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * A copy the runtime refuses says why: the runtime's sentence names the file that stopped it (a hard link, found on
- * host.example.com on 2026-11-20 while checking #151). The paste used to catch the error and show only the entry's name, so
+ * a dev instance on 2026-11-20 while checking #151). The paste used to catch the error and show only the entry's name, so
  * the operator saw "Failed to copy: t151" and nothing about the file inside it that was the cause.
  */
 

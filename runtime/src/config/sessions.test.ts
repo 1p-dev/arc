@@ -543,7 +543,7 @@ describe("sessions", () => {
   it("derives session transcripts dir from PLAYER_ONE_STATE_DIR", () => {
     const dir = resolveSessionTranscriptsDir(
       { PLAYER_ONE_STATE_DIR: "/custom/state" } as NodeJS.ProcessEnv,
-      () => "/home/ignored",
+      () => "/home/other",
     );
     expect(dir).toBe(path.join(path.resolve("/custom/state"), "agents", "main", "sessions"));
   });

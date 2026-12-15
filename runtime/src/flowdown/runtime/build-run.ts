@@ -467,8 +467,9 @@ export async function runFlowBuild(
     }
 
     if (status === "built") {
-      writeFlowBuildInfo(dirname(flowPath), build, acceptanceSmoke, "flow.build", smokeCasesUsed);
-      snapshotFlowMdIfChanged(dirname(flowPath));
+      const workspaceRoot = resolveWorkspaceRoot(workspaceId);
+      writeFlowBuildInfo(dirname(flowPath), build, acceptanceSmoke, "flow.build", smokeCasesUsed, workspaceRoot);
+      snapshotFlowMdIfChanged(dirname(flowPath), workspaceRoot);
     }
 
     return {

@@ -4071,7 +4071,7 @@
           "exportName": "UsageProviderId",
           "kind": "type",
           "source": {
-            "line": 193,
+            "line": 192,
             "path": "src/infra/provider-usage.types.ts"
           }
         },

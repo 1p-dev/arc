@@ -9,7 +9,7 @@ import { nextTeamChatWakeChain, type TeamChatCausalChain, teamChatHopLimitReache
  *
  * - A message steered into an embedded agent's running turn. The turn's tools were built with the chain of the
  *   message that started it, so without this a busy agent sent every answer one hop past its first message, for ever:
- *   main and a Claude Code chat answered each other on host.example.com (21 Nov) with every send at `hopsRemaining: 98`.
+ *   main and a Claude Code chat answered each other in a live check (21 Nov) with every send at `hopsRemaining: 98`.
  * - A coding harness's turn. Its sends come through its session MCP (`teammate`), whose tools are built per request
  *   with no run of their own, so the chain is held here for the session while the turn runs.
  *

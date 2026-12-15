@@ -1,11 +1,9 @@
 /**
  * The member's "You joined the share" bell (`share-joined:<shareId>`, rung by
  * `ringShareJoinedBell` when the first roster arrives) was never taken down:
- * on host.example.com it stayed pending after the owner ended the share and was
- * cancelled by hand (the third live journey, O8,
- * engram/inbox/2026-10-27-sharing-live-journey-3.md). The end, the expiry, a
- * removal and a leave now take it down, through the same cancel the wake
- * bells use.
+ * it stayed pending after the owner ended the share and had to be cancelled by
+ * hand (live sharing check O8, 2026-10-27). The end, the expiry, a removal and
+ * a leave now take it down, through the same cancel the wake bells use.
  *
  * Driven through core's real roster receive, leave and expiry sweep with this
  * lane's real hooks installed (`installShareFiles`), over a real 1p.db, the

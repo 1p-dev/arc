@@ -14,12 +14,12 @@ const PLANTED_USERINFO_PART = fakeCredential("token");
 
 describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
   it.each([
-    [scpOrigin("example-org/private-repo.git"), { owner: "1p-dev", repo: "arc-arc" }],
-    [`ssh://${scpOrigin("").slice(0, -1)}/example-org/private-repo.git`, { owner: "1p-dev", repo: "arc-arc" }],
-    ["https://github.com/example-org/private-repo", { owner: "1p-dev", repo: "arc-arc" }],
+    [scpOrigin("example-org/arc-records.git"), { owner: "example-org", repo: "arc-records" }],
+    [`ssh://${scpOrigin("").slice(0, -1)}/example-org/arc-records.git`, { owner: "example-org", repo: "arc-records" }],
+    ["https://github.com/example-org/arc-records", { owner: "example-org", repo: "arc-records" }],
     [
-      `https://${["user", PLANTED_USERINFO_PART].join(":")}@github.com/example-org/private-repo.git`,
-      { owner: "1p-dev", repo: "arc-arc" },
+      `https://${["user", PLANTED_USERINFO_PART].join(":")}@github.com/example-org/arc-records.git`,
+      { owner: "example-org", repo: "arc-records" },
     ],
     ["https://gitlab.com/group/sub/repo.git", { owner: "group/sub", repo: "repo" }],
     ["file:///srv/arc-arc", null],
@@ -32,18 +32,22 @@ describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
 
   // What the plain-string reader answers is what the pattern it replaced answered, for every shape of remote.
   it.each([
-    ["no .git", scpOrigin("example-org/private-repo"), { owner: "1p-dev", repo: "arc-arc" }],
-    ["an upper-case .GIT", scpOrigin("example-org/private-repo.GIT"), { owner: "1p-dev", repo: "arc-arc" }],
-    ["a nested owner", scpOrigin("1p-dev/sub/arc-arc.git"), { owner: "1p-dev/sub", repo: "arc-arc" }],
-    ["a slash straight after the colon", scpOrigin("/example-org/private-repo.git"), null],
+    ["no .git", scpOrigin("example-org/arc-records"), { owner: "example-org", repo: "arc-records" }],
+    ["an upper-case .GIT", scpOrigin("example-org/arc-records.GIT"), { owner: "example-org", repo: "arc-records" }],
+    ["a nested owner", scpOrigin("example-org/sub/arc-records.git"), { owner: "example-org/sub", repo: "arc-records" }],
+    ["a slash straight after the colon", scpOrigin("/example-org/arc-records.git"), null],
     ["an empty path", scpOrigin(""), null],
-    ["an empty host", ["git", ":example-org/private-repo.git"].join("@"), null],
+    ["an empty host", ["git", ":example-org/arc-records.git"].join("@"), null],
     ["a space in the path", scpOrigin("1p dev/arc-arc.git"), null],
-    ["a trailing slash", "https://github.com/example-org/private-repo.git/", { owner: "1p-dev", repo: "arc-arc" }],
-    ["an encoded slash", "https://github.com/1p-dev%2Farc-arc", { owner: "1p-dev", repo: "arc-arc" }],
-    ["a port", "ssh://git@github.com:22/example-org/private-repo.git", { owner: "1p-dev", repo: "arc-arc" }], // pii-ok -- a git remote URL in a fixture, not an address
-    ["an upper-case host", "HTTPS://GITHUB.COM/example-org/private-repo", { owner: "1p-dev", repo: "arc-arc" }],
-    ["no user, so not scp", "github.com:example-org/private-repo", { owner: "1p-dev", repo: "arc-arc" }],
+    [
+      "a trailing slash",
+      "https://github.com/example-org/arc-records.git/",
+      { owner: "example-org", repo: "arc-records" },
+    ],
+    ["an encoded slash", "https://github.com/example-org%2Farc-records", { owner: "example-org", repo: "arc-records" }],
+    ["a port", "ssh://git@github.com:22/example-org/arc-records.git", { owner: "example-org", repo: "arc-records" }], // pii-ok -- a git remote URL in a fixture, not an address
+    ["an upper-case host", "HTTPS://GITHUB.COM/example-org/arc-records", { owner: "example-org", repo: "arc-records" }],
+    ["no user, so not scp", "github.com:example-org/arc-records", { owner: "example-org", repo: "arc-records" }],
     ["a dot-dot owner", "https://github.com/../arc-arc", null],
     ["a dot repo", "https://github.com/1p-dev/.", null],
   ])("%s", (_what, url, expected) => {
@@ -51,21 +55,28 @@ describe("remoteOwnerRepo: an origin to its owner and repo, never more", () => {
   });
 
   it("names GitHub only for a GitHub host, whatever the user part holds", () => {
-    expect(githubOwnerRepo(scpOrigin("example-org/private-repo.git"))).toEqual({ owner: "1p-dev", repo: "arc-arc" });
-    expect(githubOwnerRepo(scpOrigin("example-org/private-repo.git", "a@b"))).toBeNull();
-    expect(githubOwnerRepo(scpOrigin("example-org/private-repo.git", "git", "gitlab.com"))).toBeNull();
+    expect(githubOwnerRepo(scpOrigin("example-org/arc-records.git"))).toEqual({
+      owner: "example-org",
+      repo: "arc-records",
+    });
+    expect(githubOwnerRepo(scpOrigin("example-org/arc-records.git", "a@b"))).toBeNull();
+    expect(githubOwnerRepo(scpOrigin("example-org/arc-records.git", "git", "gitlab.com"))).toBeNull();
   });
 
   it("compares owner and repo without case", () => {
-    expect(sameRepository({ owner: "1P-Dev", repo: "Arc-Arc" }, { owner: "1p-dev", repo: "arc-arc" })).toBe(true);
-    expect(sameRepository({ owner: "1p-dev", repo: "arc" }, { owner: "1p-dev", repo: "arc-arc" })).toBe(false);
+    expect(
+      sameRepository({ owner: "Example-Org", repo: "Arc-Records" }, { owner: "example-org", repo: "arc-records" }),
+    ).toBe(true);
+    expect(sameRepository({ owner: "example-org", repo: "arc" }, { owner: "example-org", repo: "arc-records" })).toBe(
+      false,
+    );
   });
 });
 
 describe("the .git files", () => {
   it("reads only the origin remote's url", () => {
-    const config = `[remote "upstream"]\n\turl = ${scpOrigin("evil/arc-arc.git")}\n[remote "origin"]\n\turl = ${scpOrigin("example-org/private-repo.git")}\n`;
-    expect(originUrlOfConfig(config)).toBe(scpOrigin("example-org/private-repo.git"));
+    const config = `[remote "upstream"]\n\turl = ${scpOrigin("evil/arc-records.git")}\n[remote "origin"]\n\turl = ${scpOrigin("example-org/arc-records.git")}\n`;
+    expect(originUrlOfConfig(config)).toBe(scpOrigin("example-org/arc-records.git"));
     expect(originUrlOfConfig('[remote "upstream"]\n\turl = x\n')).toBeNull();
   });
 
@@ -86,11 +97,11 @@ describe("where the records are looked for", () => {
 
   it("takes the repositories of the connected repository spaces only", () => {
     const spaces: Record<string, { kind: string; repository?: { owner: string; repo: string; branch: null } }> = {
-      repo: { kind: "repository", repository: { owner: "1p-dev", repo: "arc-arc", branch: null } },
+      repo: { kind: "repository", repository: { owner: "example-org", repo: "arc-records", branch: null } },
       fold: { kind: "fold" },
     };
     expect(repositoriesOfConnections(["repo", "fold", "gone"], (id) => spaces[id])).toEqual([
-      { owner: "1p-dev", repo: "arc-arc", branch: null },
+      { owner: "example-org", repo: "arc-records", branch: null },
     ]);
   });
 });

@@ -32,7 +32,6 @@
  * every other crossing registry in this chunk is: the loader evaluates runtime
  * modules a second time, and the plugin's boot writes through the seam.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { flowProjectEntityId } from "../../projects/store.js";
@@ -40,6 +39,7 @@ import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { type AcceptanceSmokeResult } from "../builds/acceptance.js";
 import {
   assertFlowBuildArtifactIntegrity,
+  flowSourceRoot,
   makeFlowBuildArtifactTreeWritable,
   rebaseFlowArtifact,
   type StagedFlowBuildArtifact,
@@ -56,10 +56,17 @@ import {
   resolvePersistedAcceptanceSmokeCases,
   writeFlowBuildInfo,
 } from "./build-inputs.js";
-import { writeTextFileAtomic } from "./build-inputs.js";
 import { resolveWorkspaceId, resolveWorkspaceRoot, withFlowBuildAcceptanceCopy } from "./build-run.js";
 import { isPlainObject, requiredString, resolveAcceptedBuildTriggerState } from "./build-shared.js";
-import { copyIntoNewFlowFolder, removeFlowFolder } from "./flow-dir-tree.js";
+import {
+  copyIntoNewFlowFolder,
+  flowEntryExistsSync,
+  listContainedFlowDirSync,
+  readContainedFlowFileSync,
+  removeFlowFolder,
+  unlinkContainedFlowFileSync,
+  writeContainedFlowFileAtomicSync,
+} from "./flow-dir-tree.js";
 import {
   collectGroundedAcceptanceWarnings,
   validateEntryPointSchema,
@@ -131,6 +138,9 @@ export async function runFlowPatchConfig(params: {
   assertFlowBuildArtifactIntegrity(priorArtifact);
   const flowDir = dirname(prior.flowPath);
   const artifactCwd = typeof priorArtifact?.cwd === "string" && priorArtifact.cwd.trim() ? priorArtifact.cwd : flowDir;
+  const workspaceRoot = resolveWorkspaceRoot(workspaceId);
+  const artifactRoot = flowSourceRoot(artifactCwd, workspaceRoot) ?? artifactCwd;
+  const sourceRoot = workspaceRoot ?? flowDir;
   const smokeCases = resolvePersistedAcceptanceSmokeCases({
     compileReport: prior.compileReport,
     flowDir,
@@ -141,18 +151,22 @@ export async function runFlowPatchConfig(params: {
   // bindings.json is the runtime config the artifact reads (loadFlowConfig ->
   // FLOWDOWN_FLOW_CONFIG_PATH). Editing it changes behaviour with no codegen.
   const bindingsPath = join(artifactCwd, "bindings.json");
-  if (!existsSync(bindingsPath)) {
-    throw new Error(
-      `flow_patch: "${flowName}" has no bindings.json at ${bindingsPath} — it has no externalised config to ` +
-        "patch. This correction needs a recompile.",
-    );
-  }
   let current: Record<string, unknown>;
   let originalBindingsText: string;
   try {
-    originalBindingsText = readFileSync(bindingsPath, "utf8");
+    const rawBindings = readContainedFlowFileSync(artifactRoot, bindingsPath);
+    if (rawBindings === null) {
+      throw new Error(
+        `flow_patch: "${flowName}" has no bindings.json at ${bindingsPath} — it has no externalised config to ` +
+          "patch. This correction needs a recompile.",
+      );
+    }
+    originalBindingsText = rawBindings;
     current = JSON.parse(originalBindingsText) as Record<string, unknown>;
   } catch (e) {
+    if ((e as Error).message.startsWith("flow_patch:")) {
+      throw e;
+    }
     throw new Error(`flow_patch: could not parse ${bindingsPath}: ${(e as Error).message}`, { cause: e });
   }
 
@@ -161,9 +175,10 @@ export async function runFlowPatchConfig(params: {
   // (the Tier-0/Tier-1 boundary) so the operator isn't misled into thinking a
   // no-op patch landed.
   const schemaPath = join(artifactCwd, "bindings.schema.json");
-  if (existsSync(schemaPath)) {
-    try {
-      const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as {
+  try {
+    const rawSchema = readContainedFlowFileSync(artifactRoot, schemaPath);
+    if (rawSchema !== null) {
+      const schema = JSON.parse(rawSchema) as {
         properties?: Record<string, unknown>;
       };
       if (isPlainObject(schema.properties)) {
@@ -177,25 +192,25 @@ export async function runFlowPatchConfig(params: {
           );
         }
       }
-    } catch (e) {
-      if ((e as Error).message.startsWith("flow_patch:")) {
-        throw e;
-      }
-      // Unparsable schema — skip the check rather than block the patch.
     }
+  } catch (e) {
+    if ((e as Error).message.startsWith("flow_patch:")) {
+      throw e;
+    }
+    // Unparsable or unsafe schema — skip the check rather than block the patch.
   }
 
   // Stage the proposed config in the private candidate. The currently accepted
   // artifact remains untouched, while acceptance and promotion seal the same
   // bytes. A rejected patch therefore cannot change live behaviour.
   const stagedBuildArtifact = await stageFlowBuildArtifact(priorArtifact, artifactCwd, {
-    workspaceRoot: resolveWorkspaceRoot(workspaceId),
+    workspaceRoot,
   });
   let artifact = stagedBuildArtifact.artifact;
   const next = { ...current, ...set };
   const nextText = `${JSON.stringify(next, null, 2)}\n`;
   const stagedBindingsPath = join(stagedBuildArtifact.stagingCwd, "bindings.json");
-  writeTextFileAtomic(stagedBindingsPath, nextText);
+  writeContainedFlowFileAtomicSync(stagedBuildArtifact.stagingCwd, stagedBindingsPath, nextText);
 
   try {
     // Re-accept against the UNCHANGED artifact and staged bindings. The
@@ -252,8 +267,8 @@ export async function runFlowPatchConfig(params: {
     // Keep the editable source tree aligned for the next compile. Existing
     // runs read their own snapshots, so this does not alter prior builds.
     const sourceBindingsPath = join(flowDir, "bindings.json");
-    const originalSourceBindingsText = existsSync(sourceBindingsPath) ? readFileSync(sourceBindingsPath, "utf8") : null;
-    writeTextFileAtomic(sourceBindingsPath, nextText);
+    const originalSourceBindingsText = readContainedFlowFileSync(sourceRoot, sourceBindingsPath);
+    writeContainedFlowFileAtomicSync(sourceRoot, sourceBindingsPath, nextText);
     let committed: ReturnType<typeof commitAcceptedFlowBuild>;
     try {
       committed = commitAcceptedFlowBuild({
@@ -282,9 +297,9 @@ export async function runFlowPatchConfig(params: {
       });
     } catch (error) {
       if (originalSourceBindingsText === null) {
-        rmSync(sourceBindingsPath, { force: true });
+        unlinkContainedFlowFileSync(sourceRoot, sourceBindingsPath);
       } else {
-        writeTextFileAtomic(sourceBindingsPath, originalSourceBindingsText);
+        writeContainedFlowFileAtomicSync(sourceRoot, sourceBindingsPath, originalSourceBindingsText);
       }
       throw error;
     }
@@ -293,10 +308,10 @@ export async function runFlowPatchConfig(params: {
 
     // Record the operator's amendment only once the patch is accepted.
     if (typeof params.note === "string" && params.note.trim()) {
-      appendReviewAmendment(flowDir, params.note.trim(), keys);
+      appendReviewAmendment(flowDir, params.note.trim(), keys, workspaceRoot);
     }
-    writeFlowBuildInfo(flowDir, build, acceptance, "flow.patch", smokeCases);
-    snapshotFlowMdIfChanged(flowDir);
+    writeFlowBuildInfo(flowDir, build, acceptance, "flow.patch", smokeCases, workspaceRoot);
+    snapshotFlowMdIfChanged(flowDir, workspaceRoot);
 
     return { patched: keys, bindingsPath: sourceBindingsPath, build, acceptance, triggers };
   } finally {
@@ -334,25 +349,27 @@ export function formatBackupStamp(d: Date = new Date()): string {
  * so an operator always has a recoverable history of the FLOW.md the build was
  * accepted against. Best-effort: a failed write never breaks the build.
  */
-export function snapshotFlowMdIfChanged(flowDir: string | null | undefined): void {
+export function snapshotFlowMdIfChanged(flowDir: string | null | undefined, workspaceRoot?: string): void {
   if (!flowDir) {
     return;
   }
+  const root = workspaceRoot ?? flowDir;
   try {
     const sourcePath = join(flowDir, "FLOW.md");
-    if (!existsSync(sourcePath)) {
+    const current = readContainedFlowFileSync(root, sourcePath);
+    if (current === null) {
       return;
     }
-    const current = readFileSync(sourcePath, "utf8");
     const backupsDir = join(flowDir, "backups");
-    if (existsSync(backupsDir)) {
-      const prior = readdirSync(backupsDir)
+    const existingBackups = listContainedFlowDirSync(root, backupsDir);
+    if (existingBackups !== null) {
+      const prior = existingBackups
         .filter((f) => f.endsWith(".FLOW.md"))
         .toSorted()
         .toReversed();
       for (const candidate of prior) {
         try {
-          if (readFileSync(join(backupsDir, candidate), "utf8") === current) {
+          if (readContainedFlowFileSync(root, join(backupsDir, candidate)) === current) {
             return;
           } // unchanged → no-op
           break; // first readable backup differed; we'll write a new one below
@@ -360,10 +377,10 @@ export function snapshotFlowMdIfChanged(flowDir: string | null | undefined): voi
           // unreadable; try the next-most-recent
         }
       }
-    } else {
-      mkdirSync(backupsDir, { recursive: true });
     }
-    writeFileSync(join(backupsDir, `${formatBackupStamp()}.FLOW.md`), current);
+    writeContainedFlowFileAtomicSync(root, join(backupsDir, `${formatBackupStamp()}.FLOW.md`), current, {
+      createDirs: true,
+    });
   } catch {
     // best-effort; never fail a build on a backup write error
   }
@@ -461,7 +478,9 @@ export async function runFlowInstantiate(params: {
   const sourceDir = dirname(prior.flowPath);
   const flowsDir = dirname(sourceDir);
   const newDir = join(flowsDir, newFlowName);
-  const newFlowFolder = { workspaceRoot: resolveWorkspaceRoot(workspaceId), flowsDir, name: newFlowName };
+  const workspaceRoot = resolveWorkspaceRoot(workspaceId);
+  const containmentRoot = workspaceRoot ?? flowsDir;
+  const newFlowFolder = { workspaceRoot, flowsDir, name: newFlowName };
   const newFlowPath = join(newDir, "FLOW.md");
   const smokeCases = resolvePersistedAcceptanceSmokeCases({
     compileReport: prior.compileReport,
@@ -470,7 +489,7 @@ export async function runFlowInstantiate(params: {
     operation: "flow_instantiate",
   });
 
-  if (existsSync(newDir)) {
+  if (flowEntryExistsSync(containmentRoot, newDir)) {
     throw new Error(
       `flow_instantiate: a flow directory already exists at ${newDir}. ` +
         "Choose a different newFlowName, or remove the existing one first.",
@@ -505,10 +524,12 @@ export async function runFlowInstantiate(params: {
     // folder/registry name (the flow-test session surfaced exactly this mismatch
     // when I hand-copied a flow earlier — `main` had to reconcile it manually).
     try {
-      const flowSrc = readFileSync(newFlowPath, "utf8");
-      const patched = flowSrc.replace(/^#\s+Flow:\s+\S+/m, `# Flow: ${newFlowName}`);
-      if (patched !== flowSrc) {
-        writeFileSync(newFlowPath, patched);
+      const flowSrc = readContainedFlowFileSync(containmentRoot, newFlowPath);
+      if (flowSrc !== null) {
+        const patched = flowSrc.replace(/^#\s+Flow:\s+\S+/m, `# Flow: ${newFlowName}`);
+        if (patched !== flowSrc) {
+          writeContainedFlowFileAtomicSync(containmentRoot, newFlowPath, patched);
+        }
       }
     } catch {
       // Missing FLOW.md will be caught by the gate below.
@@ -516,16 +537,17 @@ export async function runFlowInstantiate(params: {
 
     // Patch the manifest `name` field if present, for the same reason.
     const manifestPath = join(newDir, "manifest.json");
-    if (existsSync(manifestPath)) {
-      try {
-        const m = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+    try {
+      const manifestRaw = readContainedFlowFileSync(containmentRoot, manifestPath);
+      if (manifestRaw !== null) {
+        const m = JSON.parse(manifestRaw) as Record<string, unknown>;
         if (typeof m.name === "string" && m.name !== newFlowName) {
           m.name = newFlowName;
-          writeFileSync(manifestPath, `${JSON.stringify(m, null, 2)}\n`);
+          writeContainedFlowFileAtomicSync(containmentRoot, manifestPath, `${JSON.stringify(m, null, 2)}\n`);
         }
-      } catch {
-        /* unparsable manifest -> skip */
       }
+    } catch {
+      /* unparsable or unsafe manifest -> skip */
     }
 
     // Apply binding overrides (merge into the copied bindings.json).
@@ -533,14 +555,18 @@ export async function runFlowInstantiate(params: {
     const overrides = isPlainObject(params.bindings) ? params.bindings : {};
     const overrideKeys = Object.keys(overrides);
     if (overrideKeys.length > 0) {
-      if (!existsSync(bindingsPath)) {
-        throw new Error(`flow_instantiate: "${sourceFlowName}" has no bindings.json to override at ${bindingsPath}.`);
-      }
       try {
-        const current = JSON.parse(readFileSync(bindingsPath, "utf8")) as Record<string, unknown>;
+        const rawBindings = readContainedFlowFileSync(containmentRoot, bindingsPath);
+        if (rawBindings === null) {
+          throw new Error(`flow_instantiate: "${sourceFlowName}" has no bindings.json to override at ${bindingsPath}.`);
+        }
+        const current = JSON.parse(rawBindings) as Record<string, unknown>;
         const next = { ...current, ...overrides };
-        writeFileSync(bindingsPath, `${JSON.stringify(next, null, 2)}\n`);
+        writeContainedFlowFileAtomicSync(containmentRoot, bindingsPath, `${JSON.stringify(next, null, 2)}\n`);
       } catch (e) {
+        if ((e as Error).message.startsWith("flow_instantiate:")) {
+          throw e;
+        }
         throw new Error(
           `flow_instantiate: could not merge bindings overrides into ${bindingsPath}: ${(e as Error).message}`,
           { cause: e },
@@ -552,14 +578,14 @@ export async function runFlowInstantiate(params: {
     const inheritedFiles: string[] = [];
     const today = new Date().toISOString().slice(0, 10);
     for (const kind of ["REVIEW.md", "TESTING.md"] as const) {
-      const path = join(newDir, kind);
-      if (!existsSync(path)) {
-        continue;
-      }
+      const filePath = join(newDir, kind);
       try {
-        const existing = readFileSync(path, "utf8");
+        const existing = readContainedFlowFileSync(containmentRoot, filePath);
+        if (existing === null) {
+          continue;
+        }
         const preamble = buildInheritedPreamble(kind, sourceFlowName, today);
-        writeFileSync(path, `${preamble}\n\n---\n\n${existing}`);
+        writeContainedFlowFileAtomicSync(containmentRoot, filePath, `${preamble}\n\n---\n\n${existing}`);
         inheritedFiles.push(kind);
       } catch {
         /* best-effort */
@@ -577,7 +603,7 @@ export async function runFlowInstantiate(params: {
       return extra ? `${base} (${desc}). ${extra}` : `${base} (${desc})`;
     })();
     try {
-      appendReviewAmendment(newDir, provenance, overrideKeys);
+      appendReviewAmendment(newDir, provenance, overrideKeys, workspaceRoot);
     } catch {
       /* best-effort */
     }
@@ -672,8 +698,8 @@ export async function runFlowInstantiate(params: {
       ensureProjectEntityLinked("flow", flowProjectEntityId(workspaceId, newFlowName), [build.executionProjectId]);
     }
 
-    writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate", smokeCases);
-    snapshotFlowMdIfChanged(newDir);
+    writeFlowBuildInfo(newDir, build, acceptance, "flow.instantiate", smokeCases, workspaceRoot);
+    snapshotFlowMdIfChanged(newDir, workspaceRoot);
 
     return {
       build,
@@ -686,7 +712,7 @@ export async function runFlowInstantiate(params: {
       triggers,
     };
   } catch (error) {
-    if (!accepted && existsSync(newDir)) {
+    if (!accepted && flowEntryExistsSync(containmentRoot, newDir)) {
       const relativeTarget = relative(resolve(flowsDir), resolve(newDir));
       const insideFlowsDir = Boolean(
         relativeTarget &&

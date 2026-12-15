@@ -121,7 +121,7 @@ export async function scheduleSandboxUsersReconcileAfterBoot(
 
 /** The shipped `agent create` call: one sudo per sandboxed agent. */
 async function ensureAgentViaCli(agentId: string): Promise<void> {
-  // Idempotent: existing user/home/keys are kept, missing artifacts are
+  // Idempotent: existing user, home, and keys are kept, missing artifacts are
   // recreated. --no-register leaves 1p.json alone (it is already
   // the source we read the agent from).
   await execFile("sudo", ["-n", SANDBOX_AGENT_CLI, "agent", "create", agentId, "--no-register"], { timeout: 60_000 });

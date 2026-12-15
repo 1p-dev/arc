@@ -607,7 +607,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     // oc_sessions_spawn -- catastrophic for a public-facing bot).
     // A `sandbox: {mode: "off"}` block is a valid NOT-sandboxed marker on
     // main. Use the shared classifier so an opt-out block doesn't trigger
-    // the support-group rewrite (incident surfaced on host.example.com 2026-04-18
+    // the support-group rewrite (incident surfaced on a staging host 2026-04-18
     // where main was silently stripped to the support tool surface on
     // every boot because of a vestigial `sandbox: {mode: "off"}` entry).
     const isSandbox = isEffectiveSandboxActive(agent, config.agents?.defaults?.sandbox);

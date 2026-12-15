@@ -176,13 +176,25 @@ export function planSidekickLineEntries(params: {
 }
 
 /**
+ * Wire-only marker naming a converted operator-device entry (`sidekick-mode-changed`
+ * or Sidekick surface attach/detach). `prepareSystemMessagesForModel` deletes
+ * `playerOneSystem`, so this stamp lets `isOperatorDeviceEntry` keep recognising
+ * converted copies on replay or in compaction inputs.
+ */
+export const OPERATOR_DEVICE_WIRE_STAMP = "playerOneOperatorDevice" as const;
+
+/**
  * Does this message describe the operator's paired devices? A Sidekick line or
  * announcement, or a Sidekick window's attach or detach entry, which carries the
- * computer's own line (`sessions/surface-presence.ts`). Typed metadata only.
+ * computer's own line (`sessions/surface-presence.ts`). Typed metadata (or its
+ * converted wire stamp) only.
  */
 export function isOperatorDeviceEntry(message: unknown): boolean {
   if (!message || typeof message !== "object") {
     return false;
+  }
+  if ((message as Record<string, unknown>)[OPERATOR_DEVICE_WIRE_STAMP] === true) {
+    return true;
   }
   const meta = normalizeSystemEntryMeta(storedSystemMeta(message));
   if (!meta) {

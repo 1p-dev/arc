@@ -1,20 +1,19 @@
 /**
- * An arc's own decisions, as it writes them (Frank, 25 Nov 2026: "yes, ofc this needs to be a working product").
- * The fixture is this arc's real decision files in arc-arc (`arc-000000000000/decisions/`, the head of each), among
- * them three written as prose with no bold fields and no hex id (`D-1125-<slug>.md`). Every one must show, and so
+ * An arc's own decisions, as it writes them. The synthetic fixture covers both hex-named decision files with bold
+ * fields and prose-only decisions with no bold fields and no hex id (`D-1125-<slug>.md`). Every one must show, and so
  * must one in the repo's top `decisions/` folder.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import fixture from "./fixtures/arc-000000000000-decisions.json" with { type: "json" };
+import fixture from "./fixtures/arc-example-decisions.json" with { type: "json" };
 import { dedupeById } from "./order.js";
 import { parseRecord, plainText, type ParsedRecord, recordIdOfFile } from "./parse.js";
 import { tempDir, withRoot, write } from "./records.test-helpers.js";
 import { RECORD_FILE_MAX_BYTES, readRecordFiles } from "./walk.js";
 
-const ARC = "arc-000000000000";
+const ARC = "arc-abcdef012345";
 const files = fixture.files as Record<string, string>;
 let root: string;
 
@@ -69,7 +68,7 @@ describe("an arc's own decision files all show", () => {
       owner: null,
       date: null,
     });
-    expect(prose?.summary.startsWith("Decided by Frank")).toBe(true);
+    expect(prose?.summary.startsWith("Decided by the operator")).toBe(true);
   });
 
   it("keeps the short id of a hex-named decision, the form Replaces lines link by", () => {

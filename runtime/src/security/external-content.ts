@@ -47,14 +47,24 @@ export function detectSuspiciousPatterns(content: string): string[] {
 /**
  * Unique boundary markers for external content.
  * Using XML-style tags that are unlikely to appear in legitimate content.
- * Each wrapper gets a unique random ID to prevent spoofing attacks where
- * malicious content injects fake boundary markers.
+ * Each wrapper gets a unique random ID by default (or a caller-supplied
+ * deterministic 16-hex-char ID when re-projecting persisted content for
+ * prompt-cache stability); `replaceMarkers` sanitizes any boundary markers
+ * inside the content regardless of ID.
  */
 const EXTERNAL_CONTENT_START_NAME = "EXTERNAL_UNTRUSTED_CONTENT";
 const EXTERNAL_CONTENT_END_NAME = "END_EXTERNAL_UNTRUSTED_CONTENT";
+const EXTERNAL_CONTENT_MARKER_ID_PATTERN = /^[a-f0-9]{16}$/;
 
 function createExternalContentMarkerId(): string {
   return randomBytes(8).toString("hex");
+}
+
+function resolveExternalContentMarkerId(markerId?: string): string {
+  if (typeof markerId === "string" && EXTERNAL_CONTENT_MARKER_ID_PATTERN.test(markerId)) {
+    return markerId;
+  }
+  return createExternalContentMarkerId();
 }
 
 function createExternalContentStartMarker(id: string): string {
@@ -280,6 +290,12 @@ export type WrapExternalContentOptions = {
   subject?: string;
   /** Whether to include detailed security warning */
   includeWarning?: boolean;
+  /**
+   * Optional 16-character lowercase hex marker ID (`^[a-f0-9]{16}$`) for
+   * cache-stable re-projection of persisted content. Invalid values are
+   * ignored and fall back to a fresh random ID.
+   */
+  markerId?: string;
 };
 
 /**
@@ -299,7 +315,7 @@ export type WrapExternalContentOptions = {
  * ```
  */
 export function wrapExternalContent(content: string, options: WrapExternalContentOptions): string {
-  const { source, sender, subject, includeWarning = true } = options;
+  const { source, sender, subject, includeWarning = true, markerId: requestedMarkerId } = options;
 
   const sanitized = replaceMarkers(content);
   const sourceLabel = EXTERNAL_SOURCE_LABELS[source] ?? "External";
@@ -315,7 +331,7 @@ export function wrapExternalContent(content: string, options: WrapExternalConten
 
   const metadata = metadataLines.join("\n");
   const warningBlock = includeWarning ? `${EXTERNAL_CONTENT_WARNING}\n\n` : "";
-  const markerId = createExternalContentMarkerId();
+  const markerId = resolveExternalContentMarkerId(requestedMarkerId);
 
   return [
     warningBlock,

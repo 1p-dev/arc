@@ -153,6 +153,14 @@ function splitToolExecuteArgs(args: ToolExecuteArgsAny): {
   };
 }
 
+export type ToolExecutedHookEvent = {
+  toolName: string;
+  toolCallId: string;
+  params: unknown;
+  result: AgentToolResult<unknown>;
+  isError: boolean;
+};
+
 /**
  * `maskScope` is the chat a run's results belong to. With it, every result is
  * passed through the tool-result mask before the model reads it
@@ -162,9 +170,14 @@ function splitToolExecuteArgs(args: ToolExecuteArgsAny): {
  */
 export function toToolDefinitions(
   tools: AnyAgentTool[],
-  options: { maskScope?: ToolResultMaskScope; hookContext?: HookContext } = {},
+  options: {
+    maskScope?: ToolResultMaskScope;
+    hookContext?: HookContext;
+    /** Awaited post-execute observer (fail-open: errors are logged and never alter the tool result). */
+    onToolExecuted?: (event: ToolExecutedHookEvent) => void | Promise<void>;
+  } = {},
 ): ToolDefinition[] {
-  const { maskScope, hookContext } = options;
+  const { maskScope, hookContext, onToolExecuted } = options;
   return tools.map((tool) => {
     const name = tool.name || "tool";
     const normalizedName = normalizeToolName(name);
@@ -214,7 +227,21 @@ export function toToolDefinitions(
             toolName: normalizedName,
             result: rawResult,
           });
-          return await masked(result);
+          const finalResult = await masked(result);
+          if (onToolExecuted) {
+            try {
+              await onToolExecuted({
+                toolName: normalizedName,
+                toolCallId,
+                params: executeParams,
+                result: finalResult,
+                isError: (finalResult as { isError?: unknown }).isError === true,
+              });
+            } catch (hookErr) {
+              logDebug(`tools: onToolExecuted hook failed for ${normalizedName}: ${String(hookErr)}`);
+            }
+          }
+          return finalResult;
         } catch (err) {
           if (signal?.aborted || isToolAbortError(err)) {
             throw err;

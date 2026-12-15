@@ -64,6 +64,7 @@ describe("what may be set", () => {
     // the ruling gives anybody.
     for (const key of [
       "turnsPerMinutePerConversation",
+      "newConversationsPerMinute",
       "roundTripCeiling",
       "concurrentStreams",
       "streamDeadlineMs",
@@ -89,6 +90,15 @@ describe("what may be set", () => {
         (validateA2aOpenSettings({ dailyAllowance: undefined }) as { patch: object }).patch,
         "dailyAllowance",
       ),
+    ).toBe(false);
+  });
+
+  it("accepts owner adjustments to newConversationsPerMinute within bounds", () => {
+    const adjusted = validateA2aOpenSettings({ newConversationsPerMinute: 30 });
+    expect(adjusted.ok && adjusted.patch.newConversationsPerMinute).toBe(30);
+    expect(validateA2aOpenSettings({ newConversationsPerMinute: 0 }).ok).toBe(false);
+    expect(
+      validateA2aOpenSettings({ newConversationsPerMinute: A2A_OPEN_CAP_MAXIMA.newConversationsPerMinute + 1 }).ok,
     ).toBe(false);
   });
 

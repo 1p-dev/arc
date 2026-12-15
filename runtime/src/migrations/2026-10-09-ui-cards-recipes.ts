@@ -22,7 +22,7 @@ import type { PlayerOneMigration } from "./types.js";
  * The run leaves `template_json` on a table that has it and never adds it.
  * The store neither creates nor reads the column any more (DECISIONS 76, lane
  * cards-drop-template), so a fresh table has none and every check here passes
- * over its absence; where it remains (mai and host.example.com) it is dropped by hand
+ * over its absence; where it remains (on legacy hosts) it is dropped by hand
  * (private-repo/1p/plans/ui-cards/). Every step is idempotent: a
  * column that exists is not added again, a row with a recipe is not
  * rewritten, a table that is gone is not dropped.

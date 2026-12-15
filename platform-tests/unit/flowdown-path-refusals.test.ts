@@ -130,7 +130,8 @@ describe("the refusals that bubble up from the workspaces layer", () => {
    * The live case. `describeInaccessibleWorkspace` composes `<code>: <sentence>`
    * and owns the words; splitting them here stops the code being printed in
    * front of the sentence WITHOUT any surface re-deriving the verdict
-   * (engram/concepts/decisions/capitalised-message-family.md).
+   * (capitalised-message-family decision: every refusal starts with a plain
+   * sentence owned by the rejecting layer).
    */
   it("splits the layer's code off its sentence, leaving the words untouched", async () => {
     workspaceGet.mockResolvedValue(OWNED);

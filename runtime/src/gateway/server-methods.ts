@@ -57,6 +57,7 @@ import { chatCompactHandlers } from "./server-methods/chat-compact.js";
 import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
 import { chatMeaningHandlers } from "./server-methods/chat-meaning.js";
 import { chatMutationHandlers } from "./server-methods/chat-mutations.js";
+import { chatQueueHandlers } from "./server-methods/chat-queue.js";
 import { chatReportsHandlers } from "./server-methods/chat-reports.js";
 import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
@@ -84,6 +85,7 @@ import { instanceOverviewHandlers } from "./server-methods/instance-overview.js"
 import { judgeProbeHandlers } from "./server-methods/judge-probe.js";
 import { locksHandlers } from "./server-methods/locks.js";
 import { logsHandlers } from "./server-methods/logs.js";
+import { machineSeatLimitHandlers } from "./server-methods/machines-seat-limit.js";
 import { maintenanceTasksHandlers } from "./server-methods/maintenance-tasks.js";
 import { memoryAccountsHandlers } from "./server-methods/memory-accounts.js";
 import { memorySearchHandlers } from "./server-methods/memory-search.js";
@@ -245,6 +247,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...channelPairingHandlers,
   ...channelAllowHandlers,
   ...chatAppendHandlers,
+  ...chatQueueHandlers,
   ...chatHandlers,
   // UI cards (private-repo/1p/plans/ui-cards/, seam S6): the two read RPCs.
   ...uiCardsHandlers,
@@ -346,6 +349,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...systemQueuesHandlers,
   ...maintenanceTasksHandlers,
   ...locksHandlers,
+  ...machineSeatLimitHandlers,
   ...updateHandlers,
   ...nodeHandlers,
   ...nodePendingHandlers,

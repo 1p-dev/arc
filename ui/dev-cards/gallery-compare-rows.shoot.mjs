@@ -15,6 +15,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +29,7 @@ const MAIN = process.argv[4] ? JSON.parse(readFileSync(path.resolve(process.argv
 const WIDTHS = (process.argv[5] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[6] ?? "light,dark").split(",");
 const DEMO = `file://${path.resolve(here, "../../../private-repo/1p/plans/ui-cards/details/demo/easy-cards-v2.html")}`;
-const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const CHROME = path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -3,8 +3,8 @@
  * (tabs)"). The arc's map, `arc/ARC.md` at the top of one of the project's own workspaces, holds a marked list:
  *
  *     <!-- records-repos -->
- *     - Arc: `example-org/private-repo`
- *     - Company: `example-org/private-repo` `arc-000000000000`
+ *     - Arc: `example-org/arc-records`
+ *     - Company: `example-org/company-records` `acme-abcdef012345`
  *
  * One line per repo: a name to show, the repo in backticks, and optionally the folders (divisions) read from it, each
  * in backticks; the repo's own top `decisions/` is read with them. The list ends at the first line that is not a `- ` line.
@@ -14,7 +14,7 @@
  * `*` for every division of the arc:
  *
  *     <!-- serves -->
- *     - Ops: `arc-000000000000` `*`
+ *     - Ops: `ops-abcdef012345` `*`
  *
  * Anything else in the file is not read.
  *

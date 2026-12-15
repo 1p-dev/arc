@@ -122,9 +122,9 @@ describe("tool-policy-pipeline", () => {
   // (channel_pairing, connections, fold_indexing)` fired for three REGISTERED
   // owner-only tools, and its suffix sent the operator to
   // `agent.tools.staleName.remove`, which answers `skipped: group-template`
-  // for every one of them. The same misreading is on record from another instance a month
-  // earlier (engram/events/2026/08/08.md), where the identical line was taken
-  // for a config fault. Only a name nothing registers is the stale case.
+  // for every one of them. The same misreading happened earlier (2026-08-08),
+  // where the identical line was taken for a config fault. Only a name nothing
+  // registers is the stale case.
   // ---------------------------------------------------------------------
 
   test("names an owner-only tool dropped for a non-owner sender as that, not as unknown", () => {

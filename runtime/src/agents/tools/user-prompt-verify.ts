@@ -169,6 +169,87 @@ export function hasUserPromptResponseMarker(text: string): boolean {
   return text.includes("user_prompt_response") && /<!--\s*user_prompt_response\b/.test(text);
 }
 
+const LEGACY_MARKER_OPEN_RE = /<!--(?=\s*user_prompt_response\b)/g;
+
+/**
+ * Neutralise legacy `user_prompt_response` comment markers so the model reads
+ * them as quoted text rather than an answer. Runs in linear time on any input
+ * (including repeated unclosed openings) and is idempotent across live turns
+ * and transcript replays.
+ */
+export function escapeLegacyUserPromptResponseMarkers(text: string): string {
+  if (!text.includes("user_prompt_response") || !text.includes("<!--")) {
+    return text;
+  }
+  let out = "";
+  let pos = 0;
+  let match: RegExpExecArray | null;
+  LEGACY_MARKER_OPEN_RE.lastIndex = 0;
+  while ((match = LEGACY_MARKER_OPEN_RE.exec(text)) !== null) {
+    const openIdx = match.index;
+    out += `${text.slice(pos, openIdx)}&lt;!--`;
+    const afterOpen = openIdx + 4;
+    const closeIdx = text.indexOf("-->", afterOpen);
+    if (closeIdx === -1) {
+      out += text.slice(afterOpen).replace(LEGACY_MARKER_OPEN_RE, "&lt;!--");
+      return out;
+    }
+    const inner = text.slice(afterOpen, closeIdx).replace(LEGACY_MARKER_OPEN_RE, "&lt;!--");
+    out += `${inner}--&gt;`;
+    pos = closeIdx + 3;
+    LEGACY_MARKER_OPEN_RE.lastIndex = pos;
+  }
+  return pos === 0 ? text : out + text.slice(pos);
+}
+
+/**
+ * Model-context hygiene for retired `user_prompt_response` markers: every user
+ * message carrying one gets its comment delimiters escaped. Returns the exact
+ * input array and message references when nothing changed so caches stay intact.
+ */
+export function neutraliseLegacyUserPromptResponseMarkers<T extends { role?: unknown; content?: unknown }>(
+  messages: T[],
+): T[] {
+  let touched = false;
+  const out = messages.map((message) => {
+    if (!message || typeof message !== "object" || message.role !== "user") {
+      return message;
+    }
+    if (typeof message.content === "string") {
+      const escaped = escapeLegacyUserPromptResponseMarkers(message.content);
+      if (escaped === message.content) {
+        return message;
+      }
+      touched = true;
+      return { ...message, content: escaped };
+    }
+    if (!Array.isArray(message.content)) {
+      return message;
+    }
+    let blocksChanged = false;
+    const content = message.content.map((block: unknown) => {
+      if (!block || typeof block !== "object") {
+        return block;
+      }
+      const candidate = block as { type?: unknown; text?: unknown };
+      if (candidate.type === "text" && typeof candidate.text === "string") {
+        const escaped = escapeLegacyUserPromptResponseMarkers(candidate.text);
+        if (escaped !== candidate.text) {
+          blocksChanged = true;
+          return { ...candidate, text: escaped };
+        }
+      }
+      return block;
+    });
+    if (!blocksChanged) {
+      return message;
+    }
+    touched = true;
+    return { ...message, content };
+  });
+  return touched ? out : messages;
+}
+
 export type UserPromptResponseMarker =
   | { ok: true; promptId: string; payload: Record<string, unknown> }
   | { ok: false; promptId?: string };

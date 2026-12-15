@@ -1,12 +1,12 @@
 /*
- * The rows of the live arc's Activity tab (`activity.js` keeps the list): a line for each day, and an entry with its
- * writer's face, its short title, who wrote it, in which division and when (as a person says it, `ArcLiveDom.when`,
- * the exact moment on hover), and its status as a dot and a word. The title is the way into the chat that wrote it
- * (Frank, 25 Nov 2026: titles are the click, never a separate button); a press anywhere else on the row, or its
- * chevron, opens it in place to the whole note, where its task stands now, its task's name and files, and its task's
- * every entry. Nothing on a row is an id: a task's name shows only when it is a name (`ArcLiveModel.shownName`). Every
- * name and note here was written by an agent: text only, never markup. A filed decision (A-1125-47) is a line of its
- * own, with no note to open: its title goes to that decision on the Decisions page.
+ * The rows of the live arc's Activity tab (`activity.js` keeps the list):
+ *
+ * - Feed mode (T-1215): day heading + fixed-height single line (`time  [dot] who  verb  underlined title  chevron`),
+ *   with an optional one-line grey detail revealed in place on expand (`dom.reveal`). The title is the click into
+ *   the filed task, decision, inbox ask or chat; the chevron (or rest of the row when it has detail) opens the grey
+ *   detail without shifting neighbours. Text only, never markup.
+ * - Full-log mode ("Show everything"): the detailed journal rows with writer face, division, human time, status,
+ *   full note, files and on-demand task history, plus filed decision lines.
  */
 (function () {
   "use strict";
@@ -26,15 +26,141 @@
     return h("span", { class: "act-sep", "aria-hidden": "true" }, "·");
   }
 
-  /** Whether the person is selecting text in `node`: a press that ends a selection does not open the row. */
+  /** Whether the person is selecting text in `node`: a press that ends a selection does not toggle the row. */
   function selecting(node) {
     var selection = window.getSelection ? window.getSelection() : null;
     return !!selection && !selection.isCollapsed && node.contains(selection.anchorNode);
   }
 
+  /** Follow a feed row's link target: filed task, filed decision, waiting ask on Now, or chat. */
+  function openTarget(ctx, target) {
+    if (!target) return;
+    if (target.kind === "task" && typeof ctx.showTask === "function") return ctx.showTask(target.key);
+    if (target.kind === "decision" && typeof ctx.showDecision === "function") return ctx.showDecision(target.key);
+    if (target.kind === "needs" && typeof ctx.showNeeds === "function") return ctx.showNeeds();
+    if (target.kind === "chat" && target.sessionKey) return ctx.openChat(target.sessionKey);
+  }
+
   /**
-   * The rows' maker, for a keyed list. `ctx` is the app's page context (`app.js`: the connection, the arc's chat, the
-   * way into a chat); `page.tree()` and `page.now()` are the arc and the time of its last read.
+   * Row maker for the calm Activity feed (default view, T-1215).
+   * `ctx` is `app.js`'s `pageContext`; `page.now()` is the timestamp of the last read.
+   */
+  function feedMaker(ctx, page) {
+    var serial = 0;
+
+    function makeDay(item) {
+      var row = h("li", { class: "act-f-day" }, h("h3", null));
+      fillDay(row, item);
+      return row;
+    }
+
+    function fillDay(row, item) {
+      row.firstChild.textContent = act.dayName(item.at, page.now());
+    }
+
+    function makeRow(item) {
+      serial += 1;
+      var detailId = "act-fd-" + serial;
+      var timeEl = h("time", { class: "act-f-time tnum" });
+      var dotEl = h("span", { class: "act-f-dot", "aria-hidden": "true", hidden: true });
+      var whoEl = h("span", { class: "act-f-who" });
+      var verbEl = h("span", { class: "act-f-verb" });
+      var titleEl = h("button", { type: "button", class: "act-f-title" });
+      var detailText = h("p", { class: "act-f-detail" });
+      var detailWrap = h("div", { class: "act-f-detail-wrap", id: detailId, hidden: true }, detailText);
+      var moreEl = h("button", { type: "button", class: "act-f-more", "aria-expanded": "false", "aria-controls": detailId }, dom.icon("chevron-right", 14));
+      var spacerEl = h("span", { class: "act-f-more-sp", "aria-hidden": "true", hidden: true });
+
+      var lineEl = h("div", { class: "act-f-line" }, dotEl, whoEl, verbEl, titleEl);
+      var bodyEl = h("div", { class: "act-f-body" }, lineEl, detailWrap);
+      var mainEl = h("div", { class: "act-f-main" }, timeEl, bodyEl, moreEl, spacerEl);
+      var row = h("li", { class: "act-f-row" }, mainEl);
+
+      row._refs = { time: timeEl, dot: dotEl, who: whoEl, verb: verbEl, title: titleEl, detailText: detailText, detailWrap: detailWrap, more: moreEl, spacer: spacerEl };
+      row._item = item;
+
+      function setExpanded(open) {
+        moreEl.setAttribute("aria-expanded", open ? "true" : "false");
+        moreEl.setAttribute("aria-label", (open ? "Hide" : "Show") + " details for " + row._item.title);
+        row.classList.toggle("open", open);
+        dom.reveal(detailWrap, open);
+      }
+
+      function toggle() {
+        if (!row._item.detail) return;
+        setExpanded(moreEl.getAttribute("aria-expanded") !== "true");
+      }
+
+      titleEl.addEventListener("click", function (event) {
+        event.stopPropagation();
+        if (row._item.open) openTarget(ctx, row._item.open);
+        else toggle();
+      });
+      moreEl.addEventListener("click", function (event) {
+        event.stopPropagation();
+        toggle();
+      });
+      mainEl.addEventListener("click", function () {
+        if (row._item.detail && !selecting(mainEl)) toggle();
+      });
+
+      fillRow(row, item);
+      return row;
+    }
+
+    function fillRow(row, item) {
+      row._item = item;
+      var r = row._refs;
+      var kind = item.kind || "normal";
+      row.dataset.kind = kind;
+
+      if (item.hasClock !== false && typeof item.at === "number" && isFinite(item.at)) {
+        r.time.setAttribute("datetime", new Date(item.at).toISOString());
+        r.time.setAttribute("title", dom.stamp(item.at));
+        r.time.textContent = dom.clock(item.at);
+      } else {
+        r.time.removeAttribute("datetime");
+        if (typeof item.at === "number" && isFinite(item.at)) r.time.setAttribute("title", act.dayName(item.at, page.now()));
+        else r.time.removeAttribute("title");
+        r.time.textContent = "";
+      }
+
+      r.dot.hidden = !(kind === "milestone" || kind === "blocked" || kind === "failed");
+      if (r.who.textContent !== item.who) r.who.textContent = item.who;
+      if (r.verb.textContent !== item.verb) r.verb.textContent = item.verb;
+      if (r.title.textContent !== item.title) r.title.textContent = item.title;
+      r.title.title = item.title;
+
+      var hasDetail = !!item.detail;
+      if (r.detailText.textContent !== (item.detail || "")) r.detailText.textContent = item.detail || "";
+      if (hasDetail) r.detailText.title = item.detail;
+      else r.detailText.removeAttribute("title");
+
+      r.more.hidden = !hasDetail;
+      r.spacer.hidden = hasDetail;
+      row.classList.toggle("has-detail", hasDetail);
+      var isOpen = r.more.getAttribute("aria-expanded") === "true";
+      if (!hasDetail && isOpen) {
+        r.more.setAttribute("aria-expanded", "false");
+        row.classList.remove("open");
+        r.detailWrap.hidden = true;
+      }
+      r.more.setAttribute("aria-label", (isOpen && hasDetail ? "Hide" : "Show") + " details for " + item.title);
+    }
+
+    return {
+      make: function (item) {
+        return item.day ? makeDay(item) : makeRow(item);
+      },
+      fill: function (node, item) {
+        if (item.day) fillDay(node, item);
+        else fillRow(node, item);
+      },
+    };
+  }
+
+  /**
+   * Row maker for the full-log view ("Show everything" switch).
    */
   function maker(ctx, page) {
     var serial = 0;
@@ -49,7 +175,6 @@
       row.firstChild.textContent = act.dayName(item.at, page.now());
     }
 
-    /** A task's every entry, newest first, inside its row: read each time it opens. */
     function toggleHistory(row, button, box, e) {
       var open = button.getAttribute("aria-expanded") !== "true";
       button.setAttribute("aria-expanded", open ? "true" : "false");
@@ -105,7 +230,6 @@
           type: "button",
           class: "title-link act-t",
           onclick: function (event) {
-            // The title opens the chat; it never opens or closes the row it sits on.
             event.stopPropagation();
             ctx.openChat(e.sessionKey);
           },
@@ -170,7 +294,6 @@
       return row;
     }
 
-    /** What may change on a row already drawn: who wrote it and where (the tree renames), and where its task stands. */
     function fillRow(row, v) {
       var e = v.e;
       row.dataset.u = e.runtime === true ? "runtime" : e.urgency || "routine";
@@ -179,7 +302,6 @@
         row.querySelector(".act-h > .av").replaceWith(dom.face(dom.agentOfKey(e.sessionKey), v.who, FACE_PX));
         row.querySelector(".act-who").textContent = v.who;
       }
-      // A chat in no division, or one whose name says its division, has no division word, nor a dot for it.
       row.querySelector(".act-dv").textContent = v.division;
       row.querySelector(".act-dv").hidden = !v.division;
       row.querySelector(".act-dvs").hidden = !v.division;
@@ -188,12 +310,6 @@
       moved.textContent = moved.hidden ? "" : "Its task is " + act.wordOf(e.currentStatus) + " now.";
     }
 
-    /**
-     * A filed decision as a line of the list (A-1125-47): a mark, its title as the way to that decision on the Decisions
-     * page, and "Decision filed" with its division and what the file says its status is. Everything on it is the file's
-     * (its title, its division, its status), never a field the page made up. It has no detail of its own: the Decisions
-     * page holds the whole of it, and a press anywhere on the line goes there.
-     */
     function makeLine(v) {
       var go = function () {
         if (typeof ctx.showDecision === "function") ctx.showDecision(v.row.key);
@@ -217,7 +333,6 @@
       return row;
     }
 
-    /** What may change on a line already drawn: its title, its division (the tree renames) and its status, as the file says. */
     function fillLine(row, v) {
       var title = row.querySelector(".act-t");
       if (title.textContent !== v.title) title.textContent = v.title;
@@ -241,5 +356,5 @@
     };
   }
 
-  window.ArcLiveActivityRows = Object.freeze({ maker: maker });
+  window.ArcLiveActivityRows = Object.freeze({ feedMaker: feedMaker, maker: maker });
 })();

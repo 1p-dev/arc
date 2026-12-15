@@ -674,6 +674,207 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
       expect(host, host).not.toMatch(PLACEHOLDER_HOST);
     }
   });
+
+  /** Canonical Wikimedia Commons file name (spaces, decoded) from an upload.wikimedia.org URL, or null. */
+  const commonsFileName = (rawUrl: string): string | null => {
+    const url = new URL(rawUrl);
+    if (url.hostname !== "upload.wikimedia.org") {
+      return null;
+    }
+    const parts = url.pathname.split("/").filter(Boolean);
+    // /wikipedia/commons/thumb/<a>/<ab>/<file>/<size>-<file> or /wikipedia/commons/<a>/<ab>/<file>
+    const encoded = parts[2] === "thumb" ? parts[5] : parts[4];
+    if (!encoded) {
+      return null;
+    }
+    return decodeURIComponent(encoded).replace(/_/g, " ");
+  };
+
+  /** Parse the `## Card recipe sample pictures` Markdown table in `docs/technical/licensing.md`. */
+  const parseCommonsLicensingRecords = (
+    markdown: string,
+  ): Map<string, { recipes: string[]; author: string; license: string; source: string }> => {
+    const records = new Map<string, { recipes: string[]; author: string; license: string; source: string }>();
+    const start = /^## Card recipe sample pictures\r?\n/m.exec(markdown);
+    if (!start) {
+      return records;
+    }
+    const rest = markdown.slice(start.index + start[0].length);
+    const nextHeading = /^## /m.exec(rest);
+    const section = nextHeading ? rest.slice(0, nextHeading.index) : rest;
+    for (const rawLine of section.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line.startsWith("|")) {
+        continue;
+      }
+      const cells = line
+        .slice(1, -1)
+        .split("|")
+        .map((cell) => cell.trim());
+      if (cells.length < 5) {
+        continue;
+      }
+      if (cells[0] === "Commons file" || /^-+$/.test(cells[0])) {
+        continue;
+      }
+      const file = cells[0].replace(/^`|`$/g, "").replace(/_/g, " ");
+      const recipes = cells[1]
+        .split(",")
+        .map((name) => name.trim().replace(/^`|`$/g, ""))
+        .filter(Boolean)
+        .toSorted();
+      const author = cells[2];
+      const license = cells[3];
+      const sourceMatch = /\((https:\/\/commons\.wikimedia\.org\/wiki\/File:[^)]+)\)/.exec(cells[4]);
+      const source = sourceMatch ? sourceMatch[1] : "";
+      records.set(file, { recipes, author, license, source });
+    }
+    return records;
+  };
+
+  /** True when the license is CC0 or public domain and needs no visible on-card credit. */
+  const isNoAttributionLicense = (license: string): boolean => /^(CC0|Public domain)\b/i.test(license.trim());
+
+  /** Plain text values in a recipe's sample data, for checking whether a non-CC0 picture carries a credit. */
+  const sampleTextStrings = (value: unknown): string[] => {
+    if (typeof value === "string") {
+      return [value];
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap(sampleTextStrings);
+    }
+    if (value && typeof value === "object") {
+      return Object.values(value).flatMap(sampleTextStrings);
+    }
+    return [];
+  };
+
+  /** Return licensing/credit problems for a map of Commons files used by recipes against licensing records. */
+  const commonsCreditProblems = (
+    used: Map<string, Set<string>>,
+    records: Map<string, { recipes: string[]; author: string; license: string; source: string }>,
+    recipeTexts: (recipeName: string) => string,
+  ): string[] => {
+    const problems: string[] = [];
+    for (const [file, recipes] of used) {
+      const sortedRecipes = [...recipes].toSorted();
+      const record = records.get(file);
+      if (!record) {
+        problems.push(`${file} (used in ${sortedRecipes.join(", ")}) has no entry in docs/technical/licensing.md`);
+        continue;
+      }
+      if (record.recipes.join(",") !== sortedRecipes.join(",")) {
+        problems.push(
+          `${file}: listed recipes [${record.recipes.join(", ")}] do not match [${sortedRecipes.join(", ")}]`,
+        );
+      }
+      if (!record.author) {
+        problems.push(`${file}: missing author`);
+      }
+      if (!record.license) {
+        problems.push(`${file}: missing license`);
+      }
+      if (!record.source.startsWith("https://commons.wikimedia.org/wiki/File:")) {
+        problems.push(`${file}: missing Commons file page link`);
+      }
+      if (record.license && !isNoAttributionLicense(record.license)) {
+        for (const recipeName of sortedRecipes) {
+          const texts = recipeTexts(recipeName);
+          if (!texts.includes(record.author) || !texts.includes(record.license)) {
+            problems.push(
+              `${file} in ${recipeName} has license "${record.license}" and must carry visible credit (author + license) in sample data`,
+            );
+          }
+        }
+      }
+    }
+    for (const recorded of records.keys()) {
+      if (!used.has(recorded)) {
+        problems.push(`${recorded}: recorded in docs/technical/licensing.md but unused by any shipped recipe`);
+      }
+    }
+    return problems;
+  };
+
+  it("records every Wikimedia Commons picture in docs/technical/licensing.md as CC0/public domain or credited in the recipe", () => {
+    const licensingPath = path.resolve(
+      resolveBundledRecipesDir(),
+      "..",
+      "..",
+      "..",
+      "..",
+      "docs",
+      "technical",
+      "licensing.md",
+    );
+    const markdown = fs.readFileSync(licensingPath, "utf8");
+    const records = parseCommonsLicensingRecords(markdown);
+
+    const used = new Map<string, Set<string>>();
+    for (const name of RECIPE_SET) {
+      for (const { value } of webAddresses(name)) {
+        const file = commonsFileName(value);
+        if (!file) {
+          continue;
+        }
+        const set = used.get(file) ?? new Set<string>();
+        set.add(name);
+        used.set(file, set);
+      }
+    }
+
+    expect(used.size).toBeGreaterThan(0);
+    expect(
+      commonsCreditProblems(used, records, (recipeName) => sampleTextStrings(getRecipe(recipeName)?.data).join("\n")),
+    ).toEqual([]);
+  });
+
+  it("flags an unrecorded Commons picture, an uncredited CC BY picture, or a stale licensing row", () => {
+    const used = new Map<string, Set<string>>([
+      ["Sample CC0.jpg", new Set(["pictures"])],
+      ["Sample Attr.jpg", new Set(["pictures"])],
+    ]);
+    const baseRecords = new Map([
+      [
+        "Sample CC0.jpg",
+        {
+          recipes: ["pictures"],
+          author: "Alice",
+          license: "CC0",
+          source: "https://commons.wikimedia.org/wiki/File:Sample_CC0.jpg",
+        },
+      ],
+      [
+        "Sample Attr.jpg",
+        {
+          recipes: ["pictures"],
+          author: "Bob",
+          license: "CC BY 4.0",
+          source: "https://commons.wikimedia.org/wiki/File:Sample_Attr.jpg",
+        },
+      ],
+    ]);
+    // Unrecorded Commons URL fails.
+    expect(commonsCreditProblems(new Map([["Unrecorded.jpg", new Set(["pictures"])]]), new Map(), () => "")).toEqual([
+      "Unrecorded.jpg (used in pictures) has no entry in docs/technical/licensing.md",
+    ]);
+    // CC BY without sample credit fails; with author + license in sample data it passes.
+    expect(commonsCreditProblems(used, baseRecords, () => "A dish without attribution")).toEqual([
+      'Sample Attr.jpg in pictures has license "CC BY 4.0" and must carry visible credit (author + license) in sample data',
+    ]);
+    expect(commonsCreditProblems(used, baseRecords, () => "Photo: Bob (CC BY 4.0)")).toEqual([]);
+    // Stale entry fails.
+    const withStale = new Map(baseRecords);
+    withStale.set("Old Unused.jpg", {
+      recipes: ["pictures"],
+      author: "Cara",
+      license: "Public domain",
+      source: "https://commons.wikimedia.org/wiki/File:Old_Unused.jpg",
+    });
+    expect(commonsCreditProblems(used, withStale, () => "Photo: Bob (CC BY 4.0)")).toEqual([
+      "Old Unused.jpg: recorded in docs/technical/licensing.md but unused by any shipped recipe",
+    ]);
+  });
 });
 
 describe("the product-tiles recipe", () => {

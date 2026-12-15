@@ -28,7 +28,7 @@
  * instance that denies every resource to every id the moment a config read
  * comes back short -- an outage wearing the costume of a safety property. What
  * stops a forged id is registration, which is a different authority
- * (`engram/concepts/decisions/agent-registration-authority.md`); the caches
+ * (`docs/technical/subsystems/agents.md`); the caches
  * that feed this serve the last projection that DID parse for the same reason.
  *
  * This module is the FACT: the vocabulary and the derivation from one entry.

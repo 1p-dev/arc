@@ -44,4 +44,8 @@ export type InstanceTransferOptions = {
   db?: DatabaseSync;
   tempRoot?: string;
   allowLoopbackHttp?: boolean;
+  /** Override the per-peer concurrent serve cap (default `LIMITS.peerConcurrency`). */
+  peerConcurrency?: number;
+  /** Override the global concurrent serve cap (default `LIMITS.globalConcurrency`). */
+  globalConcurrency?: number;
 };

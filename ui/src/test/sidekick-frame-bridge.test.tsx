@@ -87,7 +87,7 @@ describe("SidekickFrameBridge", () => {
   // is on, the extension files that against the tab in front, and says which
   // chat to show when the person moves to another tab.
   it("tells the host which chat it is on", async () => {
-    saveConfig({ ...defaultConfig, url: "wss://host.example.com/ws", bootstrapToken: "banked" });
+    saveConfig({ ...defaultConfig, url: "wss://instance.example.com/ws", bootstrapToken: "banked" });
     const parent = { postMessage: vi.fn() };
     mount("/sidekick?presentation=sidebar&surface=sidekick-browser", "connected", parent);
     await waitFor(() =>
@@ -99,7 +99,7 @@ describe("SidekickFrameBridge", () => {
   });
 
   it("stays put for a tab it has never seen, and moves for one it has", async () => {
-    saveConfig({ ...defaultConfig, url: "wss://host.example.com/ws", bootstrapToken: "banked" });
+    saveConfig({ ...defaultConfig, url: "wss://instance.example.com/ws", bootstrapToken: "banked" });
     const parent = { postMessage: vi.fn() };
     mount("/sidekick?presentation=sidebar&surface=sidekick-browser", "connected", parent);
     navigated.length = 0;
@@ -127,7 +127,7 @@ describe("SidekickFrameBridge", () => {
   });
 
   it("tells the host when it is connected, and asks for nothing while it has credentials", async () => {
-    saveConfig({ ...defaultConfig, url: "wss://host.example.com/ws", bootstrapToken: "banked" });
+    saveConfig({ ...defaultConfig, url: "wss://instance.example.com/ws", bootstrapToken: "banked" });
     const parent = { postMessage: vi.fn() };
     const gateway = mount("/sidekick?presentation=sidebar&surface=sidekick-browser", "connecting", parent);
     gateway.setStatus("connected");

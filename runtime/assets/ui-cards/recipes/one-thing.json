@@ -40,8 +40,8 @@
     {"id":"source","component":"Link","href":{"path":"href"},"label":{"path":"label"}}
   ],
   "data": {
-    "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ed/2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg/960px-2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg",
-    "alt": "A white estate car at dusk",
+    "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f2/Skoda_Kodiaq_by_Chinese_factory_in_Balashikha_car_dealer.jpg/960px-Skoda_Kodiaq_by_Chinese_factory_in_Balashikha_car_dealer.jpg",
+    "alt": "A blue car in a showroom",
     "description": "A plug-in hybrid estate with the longest range on the shortlist.",
     "facts": [
       {

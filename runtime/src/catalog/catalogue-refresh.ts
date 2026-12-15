@@ -123,7 +123,7 @@ export type RefreshOutcome =
  * Sent on every catalogue request. models.1p.dev sits behind Cloudflare, which
  * challenges generic client user agents (Node's default fetch, curl, Python's
  * urllib) from datacenter addresses with a 403, so every cloud-hosted instance
- * failed each refresh and kept the revision it was built with (host.example.com since at
+ * failed each refresh and kept the revision it was built with (observed on a host since at
  * least 2026-10-15). A descriptive agent passes.
  */
 export const CATALOGUE_USER_AGENT = `${PLAYER_ONE_PACKAGE_NAME}/${VERSION} (+https://1p.dev)`;

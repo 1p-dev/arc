@@ -294,7 +294,7 @@ export type RouterManagementAccount = {
 
 /**
  * One Arc account derived from one account behind a router (full-integration plan, arc-arc
- * `arc-000000000000/plans/router-experience/full-integration-plan.md`). It exists while the router lists an account
+ * the router integration plan). It exists while the router lists an account
  * with a valid prefix, and goes when the router drops it or the connection is removed. It uses the connection's own
  * client key and sends `<prefix>/<model>`, so only that account answers. Arc keeps no mapping of its own: every field
  * comes from the latest management read.

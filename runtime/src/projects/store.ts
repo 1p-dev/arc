@@ -1542,6 +1542,49 @@ export function listProjectsForEntity(entityTypeValue: ProjectEntityType, entity
   return projectsFromRows(db, rows);
 }
 
+/**
+ * Bounded single-query lookup of project IDs linked to a set of agent IDs,
+ * preserving system-agent derived membership semantics (`derivedAgentProjectIds`).
+ */
+export function listProjectIdsByAgentIds(agentIds: readonly string[]): Map<string, string[]> {
+  const result = new Map<string, string[]>();
+  const cleanIds = [...new Set(agentIds.map((id) => id.trim()).filter(Boolean))];
+  if (cleanIds.length === 0) {
+    return result;
+  }
+  const db = getPlayerOneDb();
+  const queryIds: string[] = [];
+  for (const agentId of cleanIds) {
+    const derived = derivedAgentProjectIds(db, agentId);
+    if (derived) {
+      result.set(agentId, derived);
+    } else {
+      result.set(agentId, []);
+      queryIds.push(agentId);
+    }
+  }
+  if (queryIds.length === 0) {
+    return result;
+  }
+  const placeholders = queryIds.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT l.entity_id AS entity_id, l.project_id AS project_id
+       FROM project_links l
+       INNER JOIN projects p ON p.id = l.project_id
+       WHERE l.entity_type = 'agent' AND l.entity_id IN (${placeholders})
+       ORDER BY CASE WHEN p.id = ? THEN 0 ELSE 1 END, p.name COLLATE NOCASE, p.id`,
+    )
+    .all(...queryIds, DEFAULT_PROJECT_ID) as Array<{ entity_id: string; project_id: string }>;
+  for (const row of rows) {
+    const list = result.get(row.entity_id);
+    if (list && !list.includes(row.project_id)) {
+      list.push(row.project_id);
+    }
+  }
+  return result;
+}
+
 export function listLinksForProject(projectIdValue: string, entityTypeValue?: ProjectEntityType): ProjectLink[] {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   const db = getPlayerOneDb();
@@ -1649,6 +1692,61 @@ export function bulkMembership(entityTypeValue: ProjectEntityType): Record<strin
     }
     result[PASSTHROUGH_AGENT_ID] = [...projectIds];
     result[ENGRAM_AGENT_ID] = [DEFAULT_PROJECT_ID];
+  }
+  return result;
+}
+
+/**
+ * Bounded lookup of linked project ids for a specific set of entities (uses `idx_project_links_entity`,
+ * never scans all `project_links`). For `"agent"` entities, mirrors `listProjectsForEntity` for derived
+ * system/passthrough agents and assigns `[DEFAULT_PROJECT_ID]` to agents with no explicit `project_links` row.
+ */
+export function listProjectIdsForEntities(
+  entityTypeValue: ProjectEntityType,
+  entityIds: readonly string[],
+): Map<string, string[]> {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const ids = [...new Set(entityIds.map((value) => value.trim()).filter(Boolean))];
+  const result = new Map<string, string[]>();
+  if (ids.length === 0) {
+    return result;
+  }
+  const db = getPlayerOneDb();
+  const queryIds: string[] = [];
+  for (const id of ids) {
+    const derived = entityType === "agent" ? derivedAgentProjectIds(db, id) : null;
+    if (derived) {
+      result.set(id, [...derived]);
+    } else {
+      queryIds.push(id);
+    }
+  }
+  for (let offset = 0; offset < queryIds.length; offset += 500) {
+    const batch = queryIds.slice(offset, offset + 500);
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT entity_id, project_id
+           FROM project_links
+          WHERE entity_type = ? AND entity_id IN (${placeholders})
+          ORDER BY entity_id, project_id`,
+      )
+      .all(entityType, ...batch) as Array<{ entity_id: string; project_id: string }>;
+    for (const row of rows) {
+      const list = result.get(row.entity_id);
+      if (list) {
+        list.push(row.project_id);
+      } else {
+        result.set(row.entity_id, [row.project_id]);
+      }
+    }
+  }
+  if (entityType === "agent") {
+    for (const id of queryIds) {
+      if (!result.has(id)) {
+        result.set(id, [DEFAULT_PROJECT_ID]);
+      }
+    }
   }
   return result;
 }

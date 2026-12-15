@@ -2,7 +2,7 @@ import { makeAbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
 import { checkDiskSafeguardAdmission } from "../../agents/disk-safeguard.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
-import { HARNESS_EFFORT_CATEGORY } from "../../canon/harnesses/index.js";
+import { HARNESS_EFFORT_CATEGORY, harnessKeyFileDelivery } from "../../canon/harnesses/index.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
@@ -16,6 +16,7 @@ import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-ke
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { everyLiveHarnessKeyFile, liveHarnessKeyFiles } from "../../vault/harness-key-file-registry.js";
+import { hasHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
 import { ensureHarnessKeyFiles, releaseHarnessKeyFiles } from "../../vault/harness-key-files.js";
 import { readHarnessKeyRefs, type HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import { harnessResumeStillDue, type HarnessResumeOf } from "../harness-heartbeat.js";
@@ -303,7 +304,7 @@ export class AcpSessionManager {
    * where idle eviction is off (roll 118 on mai). A turn waiting behind it, or starting, does not run
    * (`runTurn`). Once the turn has gone, the session's runtime closes and its handle goes: Arc's client keeps a
    * harness's adapter process open between turns, so a deleted agent's or a trashed chat's process, and its
-   * credential file, outlived the work until the gateway stopped (live check on host.example.com, 21 Nov 2026). A chat restored
+   * credential file, outlived the work until the gateway stopped (live check, 21 Nov 2026). A chat restored
    * from the Trash resumes the harness's session with its next message, from the session id its metadata keeps, which
    * writes the key files and mints the credential again. Undefined when this process held nothing for it.
    */
@@ -1440,6 +1441,10 @@ export class AcpSessionManager {
                     managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
                     connected: connectedToPlayerOneMcp,
                     keys: this.harnessKeysOf(input.cfg, sessionKey),
+                    keyFileDelivery: harnessKeyFileDelivery({
+                      harness: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
+                      onComputer: hasHarnessKeyFileSink(sessionKey),
+                    }),
                     ...arcSkill,
                     ...(this.harnessPairedPartnerOf(input.cfg, sessionKey)
                       ? { pairedPartner: this.harnessPairedPartnerOf(input.cfg, sessionKey) }
@@ -1457,12 +1462,12 @@ export class AcpSessionManager {
           ...(meta.mode === "oneshot"
             ? {}
             : {
-                onSessionOpened: async ({ sessionId }: { sessionId: string }) => {
+                onSessionOpened: async ({ sessionId, currentModel }: { sessionId: string; currentModel?: string }) => {
                   try {
                     await this.writeSessionMeta({
                       cfg: input.cfg,
                       sessionKey,
-                      mutate: (current) => metaWithOpenedSession({ current, sessionId, now: Date.now() }),
+                      mutate: (current) => metaWithOpenedSession({ current, sessionId, currentModel, now: Date.now() }),
                       failOnError: true,
                     });
                   } catch (error) {

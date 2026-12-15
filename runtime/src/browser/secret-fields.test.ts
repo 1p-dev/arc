@@ -12,11 +12,13 @@ import {
   findSnapshotFieldBlocks,
   findSnapshotValueLines,
   inspectSecretFieldInPage,
+  installStickySecretFieldTrackerInPage,
   markPageCdpRelayStickyTracker,
   markSecretFieldIfApplicableInPage,
   parseSnapshotValueLine,
   scrubTypedText,
   SECRET_AUTOCOMPLETE_TOKENS,
+  SECRET_FIELDS_MAX_PINNED_VALUE_HASHES,
   secretFieldProbeInPage,
 } from "./secret-fields.js";
 
@@ -336,8 +338,7 @@ describe("rich in-page secret inspection never returns or logs values", () => {
     expect(secretFieldProbeInPage(ordinary, tokens)).toBe(false);
 
     // The salt and hash sets stay inside the factory closure (no raw hashes or salt on state
-    // properties; the frozen state object under the window symbol remains reachable from page
-    // script until the CDP isolated-world follow-up moves it off main-world window).
+    // properties; on standard pages the isolated world keeps the state off main-world window).
     const sym = Symbol.for("__arcSecretFieldsState__");
     const stateObj = (fakeWin as Record<symbol, Record<string, unknown>>)[sym];
     expect(JSON.stringify(stateObj)).not.toContain(syntheticSk);
@@ -422,6 +423,153 @@ describe("rich in-page secret inspection never returns or logs values", () => {
         tokens,
       ),
     ).toBe(false);
+  });
+
+  it("caps pinnedValueHashes FIFO while preventing page-originated churn from evicting Arc-filled secrets across all state factories", () => {
+    const cap = SECRET_FIELDS_MAX_PINNED_VALUE_HASHES;
+    const seedFactories: Array<[string, (win: Record<string, unknown>) => void]> = [
+      [
+        "installStickySecretFieldTrackerInPage",
+        (win) => {
+          const g = globalThis as unknown as { window?: unknown; document?: unknown };
+          const hadWin = "window" in g;
+          const hadDoc = "document" in g;
+          const prevWin = g.window;
+          const prevDoc = g.document;
+          try {
+            g.window = win;
+            g.document = { readyState: "complete", querySelectorAll: () => [] };
+            installStickySecretFieldTrackerInPage(tokens);
+          } finally {
+            if (hadWin) {
+              g.window = prevWin;
+            } else {
+              delete g.window;
+            }
+            if (hadDoc) {
+              g.document = prevDoc;
+            } else {
+              delete g.document;
+            }
+          }
+        },
+      ],
+      [
+        "markSecretFieldIfApplicableInPage",
+        (win) => {
+          markSecretFieldIfApplicableInPage(
+            {
+              tagName: "INPUT",
+              getAttribute: (name: string) => (name === "type" ? "text" : null),
+              value: "",
+              ownerDocument: { defaultView: win },
+            } as unknown as Element,
+            tokens,
+          );
+        },
+      ],
+      [
+        "secretFieldProbeInPage",
+        (win) => {
+          secretFieldProbeInPage(
+            {
+              tagName: "INPUT",
+              getAttribute: (name: string) => (name === "type" ? "text" : null),
+              value: "",
+              ownerDocument: { defaultView: win },
+            } as unknown as Element,
+            tokens,
+          );
+        },
+      ],
+      [
+        "inspectSecretFieldInPage",
+        (win) => {
+          inspectSecretFieldInPage(
+            {
+              tagName: "INPUT",
+              getAttribute: (name: string) => (name === "type" ? "text" : null),
+              value: "",
+              ownerDocument: { defaultView: win },
+            } as unknown as Element,
+            { tokens },
+          );
+        },
+      ],
+    ];
+
+    for (const [factoryName, initState] of seedFactories) {
+      const win: Record<string, unknown> = {};
+      initState(win);
+      const makeEl = (type: string, value: string) =>
+        ({
+          tagName: "INPUT",
+          getAttribute: (name: string) => (name === "type" ? type : null),
+          value,
+          ownerDocument: { defaultView: win },
+        }) as unknown as Element;
+
+      // 1. Fill cap + 5 distinct pinned Arc secrets: oldest 5 age out FIFO; re-pinning an existing
+      //    entry does not evict anything or perturb FIFO order.
+      for (let i = 0; i < cap; i += 1) {
+        expect(
+          markSecretFieldIfApplicableInPage(makeEl("password", `pinned-fifo-${String(i).padStart(4, "0")}`), {
+            tokens,
+            pin: true,
+          }),
+          factoryName,
+        ).toBe(true);
+      }
+      // Re-pinning entry 0 at exact cap must not evict entry 0 or entry 1.
+      // Check via read-only matchesSecretValue so we do not copy entry 0 into valueHashes.
+      expect(
+        markSecretFieldIfApplicableInPage(makeEl("password", "pinned-fifo-0000"), { tokens, pin: true }),
+        factoryName,
+      ).toBe(true);
+      const stateObj = (win as Record<symbol, { matchesSecretValue?: (v: string) => boolean }>)[
+        Symbol.for("__arcSecretFieldsState__")
+      ];
+      expect(stateObj?.matchesSecretValue?.("pinned-fifo-0000"), factoryName).toBe(true);
+      expect(stateObj?.matchesSecretValue?.("pinned-fifo-0001"), factoryName).toBe(true);
+
+      // Adding 5 more distinct pinned secrets ages out 0..4 FIFO and retains 5..(cap + 4).
+      for (let i = cap; i < cap + 5; i += 1) {
+        expect(
+          markSecretFieldIfApplicableInPage(makeEl("password", `pinned-fifo-${String(i).padStart(4, "0")}`), {
+            tokens,
+            pin: true,
+          }),
+          factoryName,
+        ).toBe(true);
+      }
+      for (let i = 0; i < 5; i += 1) {
+        expect(
+          secretFieldProbeInPage(makeEl("text", `pinned-fifo-${String(i).padStart(4, "0")}`), tokens),
+          `${factoryName}: aged-out pinned index ${i}`,
+        ).toBe(false);
+      }
+      expect(secretFieldProbeInPage(makeEl("text", "pinned-fifo-0005"), tokens), factoryName).toBe(true);
+      expect(
+        secretFieldProbeInPage(makeEl("text", `pinned-fifo-${String(cap + 4).padStart(4, "0")}`), tokens),
+        factoryName,
+      ).toBe(true);
+
+      // 2. Heavy page-originated churn (cap + 50 entries, well past both 64 and cap) only ages out
+      //    page-originated entries and NEVER evicts any pinned Arc-filled secret.
+      for (let i = 0; i < cap + 50; i += 1) {
+        markSecretFieldIfApplicableInPage(makeEl("password", `page-churn-${String(i).padStart(4, "0")}`), tokens);
+      }
+      expect(secretFieldProbeInPage(makeEl("text", "page-churn-0000"), tokens), factoryName).toBe(false);
+      expect(
+        secretFieldProbeInPage(makeEl("text", `page-churn-${String(cap + 49).padStart(4, "0")}`), tokens),
+        factoryName,
+      ).toBe(true);
+      expect(secretFieldProbeInPage(makeEl("text", "pinned-fifo-0005"), tokens), factoryName).toBe(true);
+      expect(
+        secretFieldProbeInPage(makeEl("text", `pinned-fifo-${String(cap + 4).padStart(4, "0")}`), tokens),
+        factoryName,
+      ).toBe(true);
+    }
   });
 });
 

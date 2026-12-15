@@ -36,19 +36,39 @@ import { resolveOperatorLanguage } from "../../infra/operator-language.js";
 import { resolveOperatorTimeZone } from "../../infra/operator-time-zone.js";
 import { speechLanguageName } from "../../infra/speech-language.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { getVoiceSession } from "../../voice/sessions.js";
+import { isUnconfirmedPinHoldingMetadata, readTelephonyCallMetadata } from "../../voice/telephony/entries.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { renderPromptFileBlock } from "./file-blocks.js";
 
 /**
- * Does this turn get the operator's name only? True for a sandboxed agent and
- * for a chat somebody on another instance started (`resolveA2aHostedTurn`,
- * which answers "hosted" when its store will not read). The agent is the one
+ * Whether `sessionKey` currently holds an unconfirmed inbound phone-PIN holding
+ * chat (`ownerNumber: true`, `ownerAuthority !== true`, `holdingTargetSessionKey`
+ * set). While true, the prompt leaves out the operator section and `MEMORY.md`.
+ */
+export function isUnconfirmedPinHoldingSession(sessionKey: string | undefined): boolean {
+  const trimmed = sessionKey?.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const live = getVoiceSession({ sessionKey: trimmed });
+  return isUnconfirmedPinHoldingMetadata(live ? readTelephonyCallMetadata(live) : undefined);
+}
+
+/**
+ * Does this turn withhold operator card notes and time zone? True for a
+ * sandboxed agent, a chat somebody on another instance started
+ * (`resolveA2aHostedTurn`, which answers "hosted" when its store will not
+ * read), and an unconfirmed telephony PIN holding chat. The agent is the one
  * given, else the session key's.
  */
 export function withholdsOperatorFacts(params: { agentId?: string; sessionKey?: string }): boolean {
   const sessionKey = params.sessionKey?.trim() || undefined;
   const agentId = params.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
-  return Boolean((agentId && isAgentJailed(agentId)) || (sessionKey && resolveA2aHostedTurn(sessionKey)));
+  return Boolean(
+    (agentId && isAgentJailed(agentId)) ||
+    (sessionKey && (resolveA2aHostedTurn(sessionKey) || isUnconfirmedPinHoldingSession(sessionKey))),
+  );
 }
 
 /**

@@ -29,7 +29,7 @@ import {
 
 /**
  * Durable `time` waits through the `journal-wait` wake-ledger producer
- * (arc-arc arc-000000000000/plans/open-work-surfaces/plan.md, S3): live firing,
+ * (open-work-surfaces plan, S3): live firing,
  * early cancellation on close, and survival across a simulated gateway restart
  * (both overdue at boot and re-armed for a future time).
  */

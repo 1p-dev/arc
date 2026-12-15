@@ -73,20 +73,20 @@ describe("readHarnessAgentUseFacts", () => {
     expect(await readHarnessAgentUseFacts("main")).toEqual({ kind: "untouched" });
   });
 
-  it("reads the account on the agent's computer: off by its default, on once set", async () => {
+  it("reads the account on the agent's computer: on by its default, off once set", async () => {
     world.row = { harness: "own-sign-in", machine: "Studio" };
     world.store = { version: 1, profiles: { "google-antigravity:node-1": machineAccount } };
     expect(await readHarnessAgentUseFacts("gem")).toEqual({
       kind: "fixed",
       accountWords: "Google Antigravity account",
       computer: "Studio",
-      allowed: false,
+      allowed: true,
     });
     world.store = {
       ...world.store,
-      agentUse: { "google-antigravity:node-1": { allowed: true, by: "operator", at: "2026-11-27T10:00:00.000Z" } },
+      agentUse: { "google-antigravity:node-1": { allowed: false, by: "operator", at: "2026-12-14T22:15:00.000Z" } },
     };
-    expect(await readHarnessAgentUseFacts("gem")).toMatchObject({ kind: "fixed", allowed: true });
+    expect(await readHarnessAgentUseFacts("gem")).toMatchObject({ kind: "fixed", allowed: false });
   });
 
   it("reads an account it cannot find as off", async () => {

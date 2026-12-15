@@ -85,6 +85,7 @@
     "rocket": "M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09zM12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2zM9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5",
     "user-plus": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M19 8L19 14M22 11L16 11",
     "chevron-right": "M9 18l6-6-6-6",
+    "chevron-down": "M6 9l6 6 6-6",
     "file-text": "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8",
   };
 
@@ -393,19 +394,27 @@
 
   /**
    * A list that never moves under the person: while the pointer is over it, or focus is inside it (a row being read, a
-   * field being typed in, a button about to be pressed), what arrives is held, and a pill says how many new rows wait.
-   * It is drawn when they leave (after `HOLD_AFTER_MS`), or at once from the pill (Frank, 23 Nov 2026: the screen never
+   * field being typed in, a button about to be pressed), or (when `opts.scrollHold` is true) while the page is scrolled
+   * away from its top, what arrives is held, and a pill says how many new rows wait. It is drawn when they leave or
+   * scroll back to the top (after `HOLD_AFTER_MS`), or at once from the pill (Frank, 23 Nov 2026: the screen never
    * moves under someone typing or tapping). `draw(items)` is the list's own drawing (a `keyedList`); `key(item)` names a
-   * row, so the pill counts only rows not already shown. Returns `update(items, now)`, and `pill`, to place above the
-   * list; `now` draws at once whatever the pointer or focus, for a change the person asked for (a group they opened).
+   * row, so the pill counts only rows not already shown. Returns `update(items, now)`, `pill` (to place above the list)
+   * and `drop(k)`; `now` draws at once whatever the pointer, focus or scroll, for a change the person asked for.
    */
-  function held(box, draw, key) {
+  function held(box, draw, key, opts) {
+    var scrollHold = !!(opts && opts.scrollHold);
+    var scrollEl = opts && opts.scrollEl;
     var shown = new Set();
     var pending = null;
     var timer = null;
     var pill = h("button", { type: "button", class: "held-pill", hidden: true });
+    function scrolled() {
+      if (!scrollHold) return false;
+      var top = scrollEl ? scrollEl.scrollTop : window.scrollY || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
+      return top > 8;
+    }
     function busy() {
-      return box.matches(":hover") || box.contains(document.activeElement) || typing();
+      return box.matches(":hover") || box.contains(document.activeElement) || typing() || scrolled();
     }
     function apply() {
       timer = null;
@@ -425,6 +434,12 @@
     }
     box.addEventListener("pointerleave", later);
     box.addEventListener("focusout", later);
+    if (scrollHold) {
+      var onScroll = function () {
+        if (pending && !scrolled()) later();
+      };
+      (scrollEl || window).addEventListener("scroll", onScroll, { passive: true });
+    }
     pill.addEventListener("click", function () {
       apply();
       // The pill hides itself: focus goes to the first thing in the list it opened, never lost to the page.
