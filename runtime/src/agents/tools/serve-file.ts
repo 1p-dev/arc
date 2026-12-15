@@ -608,7 +608,17 @@ export async function serveFileHttpHandler(req: any, res: any) {
   const method = (req.method || "GET").toUpperCase();
   // An open Arc app (`app_<hex>`, minted with its credential by `apps.session.mint`): its own handler, first, so an
   // app's address answers only as an app's, with its sandbox headers, on whatever method was asked.
-  if (await tryServeAppInstance({ instanceId: token, restRaw: rest, urlPath: url.pathname, method, res })) {
+  const ifNoneMatch = typeof req.headers["if-none-match"] === "string" ? req.headers["if-none-match"] : undefined;
+  if (
+    await tryServeAppInstance({
+      instanceId: token,
+      restRaw: rest,
+      urlPath: url.pathname,
+      method,
+      ifNoneMatch,
+      res,
+    })
+  ) {
     return;
   }
   if (method === "POST") {
