@@ -65,6 +65,15 @@ export function installLateFrameRuntime(
   let activity: Record<string, unknown> = idle();
   let turnRunning = false;
   let heldFrame: (() => void) | null = null;
+  let queueRevision = 0;
+  let queueItems: Array<Record<string, unknown>> = [];
+  const queueSnapshot = () => ({
+    sessionKey,
+    paused: false,
+    pauseReason: null,
+    revision: queueRevision,
+    items: queueItems,
+  });
 
   function idle(): Record<string, unknown> {
     return { sessionKey, state: "idle", active: false, compacting: false, awaitingUser: false, source: "idle", updatedAt: Date.now() };
@@ -135,6 +144,31 @@ export function installLateFrameRuntime(
         });
       case "sessions.messages.subscribe":
         return reply(method, { subscribed: true });
+      case "chat.queue.list":
+        return reply(method, queueSnapshot());
+      case "chat.queue.enqueue": {
+        const message = String(params.text ?? "");
+        const clientMessageId = String(params.idempotencyKey ?? "queued");
+        const isHosted = sessionKey.includes(":a2a:");
+        const now = Date.now();
+        const item = {
+          deliveryId: `delivery-${clientMessageId}`,
+          idempotencyKey: clientMessageId,
+          kind: "message",
+          state: isHosted ? "queued" : "steered",
+          text: message,
+          cancellable: true,
+          editable: isHosted,
+          agentRead: false,
+          createdAt: now,
+          updatedAt: now,
+        };
+        queueRevision += 1;
+        queueItems = [...queueItems, item];
+        note(`chat.queue.enqueue ${message}`);
+        if (turnRunning) window.setTimeout(() => drain(message, clientMessageId), 0);
+        return reply(method, { ok: true, item, queue: queueSnapshot() });
+      }
       case "chat.send": {
         const message = String(params.message ?? "");
         const clientMessageId = String(params.idempotencyKey ?? "steer");
@@ -174,6 +208,11 @@ export function installLateFrameRuntime(
     if (options.order === "flushed") sendHeld();
     push(row("assistant", "a-reply", nextSeq(), text(LATE_FRAME_REPLY)));
     push({ ...row("user", "u-steer", nextSeq(), text(message), { clientMessageId }), ...extra });
+    if (queueItems.some((item) => item.idempotencyKey === clientMessageId)) {
+      queueRevision += 1;
+      queueItems = queueItems.filter((item) => item.idempotencyKey !== clientMessageId);
+      emit("chat.queue", queueSnapshot());
+    }
     if (options.order === "flushed") {
       window.setTimeout(goOn, 4_000);
       return;

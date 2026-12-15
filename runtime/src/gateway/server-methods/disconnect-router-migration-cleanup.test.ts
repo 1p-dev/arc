@@ -1,6 +1,6 @@
 /**
  * Disconnect-time cleanup of migration redirects (`migrated_profiles`, `migrated_model_refs`) and
- * emptied virtual-account upstream routing rows (Example Org 4.0.58 follow-up):
+ * emptied virtual-account upstream routing rows (Acme Family 4.0.58 follow-up):
  * - Removing a router connection (`onboard.auth.remove` or `providers.delete`) prunes stale
  *   `migrated_profiles` and `migrated_model_refs` rows for the removed connection and its `:via:`
  *   accounts, and removes bare `<upstream>/*` routing rows for upstream providers left with zero
@@ -239,7 +239,7 @@ function seedMigratedRouterState(extra?: {
   }
   writeAuthProfiles(profiles);
 
-  // Include a pre-existing credential-less 1p.json auth.profiles entry for openai-codex (Example Org shape)
+  // Include a pre-existing credential-less 1p.json auth.profiles entry for openai-codex (Acme Family shape)
   // to verify it does not block cleaning emptied upstream routing rows.
   writeRawConfig({
     auth: {

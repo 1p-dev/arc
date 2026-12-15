@@ -172,10 +172,10 @@ describe("deliverImapFailureNotice", () => {
 describe("restartExhaustedNoticeText", () => {
   it("names the address, the action and the diagnostic", () => {
     const text = restartExhaustedNoticeText({
-      address: "<operator-email>",
+      address: "operator@example.com",
       diagnostic: "health monitor exhausted 3 consecutive restart attempts",
     });
-    expect(text).toContain("<operator-email>");
+    expect(text).toContain("operator@example.com");
     expect(text).toContain("automatic restarts have been given up on");
     expect(text).toContain("Check the account's settings and save it");
     expect(text).toContain("health monitor exhausted 3 consecutive restart attempts");
@@ -186,7 +186,7 @@ describe("restartExhaustedNoticeText", () => {
   });
 
   it("reads cleanly with no diagnostic to report", () => {
-    const text = restartExhaustedNoticeText({ address: "<operator-email>", diagnostic: "   " });
+    const text = restartExhaustedNoticeText({ address: "operator@example.com", diagnostic: "   " });
     expect(text).not.toContain("Last reported");
     expect(text.endsWith("start it again.")).toBe(true);
   });

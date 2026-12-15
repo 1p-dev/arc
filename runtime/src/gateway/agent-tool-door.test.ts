@@ -167,7 +167,7 @@ describe("the agent tool door, as a harness's session MCP opens it", () => {
     expect(names(notOwner)).not.toContain("connections");
   });
 
-  // host.example.com, 21 Nov 2026: every harness turn logged two "owner-only tools not built for this run" lines, for the
+  // instance.example.com, 21 Nov 2026: every harness turn logged two "owner-only tools not built for this run" lines, for the
   // global tools.profile and the seeded agent's allowlist, though a session MCP is never the owner.
   it("says nothing of the owner-only tools a harness's session MCP never gets", () => {
     const cfg = {

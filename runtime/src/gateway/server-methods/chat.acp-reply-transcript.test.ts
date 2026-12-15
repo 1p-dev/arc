@@ -161,14 +161,14 @@ describe("chat.send to an ACP harness's chat", () => {
     }
   });
 
-  // host.example.com, 21 Nov 2026: a harness answered "pong", and the chat's history held only the question.
+  // instance.example.com, 21 Nov 2026: a harness answered "pong", and the chat's history held only the question.
   it("writes the harness's streamed answer into the transcript", async () => {
     state.acp = { backend: "arc", agent: "claude", mode: "persistent", state: "idle", lastActivityAt: 0 };
     await send("acp-reply-1", "agent:claude:acp:11111111-2222-3333-4444-555555555555");
     expect(assistantTexts().join("\n")).toContain("pong");
   });
 
-  // host.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs.
+  // instance.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs.
   it("names the model the harness ran the turn on, as the session records it, in the answer's row", async () => {
     // A row of Claude Code's provider that it knows by a name of its own, as its session records the model it runs.
     const provider = harnessDefinition("claude").provider;

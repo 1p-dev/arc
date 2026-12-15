@@ -267,7 +267,7 @@ function normalizeSample(options: Record<string, unknown>): CustomOAuthNormalize
 const gateway = {
   status: "connected",
   error: null,
-  httpBaseUrl: "https://host.example.com",
+  httpBaseUrl: "https://instance.example.com",
   token: "gallery-preview-token", // secret-scan-ok: gallery stub
   features: new Set<string>(),
   on: () => () => {},
@@ -293,12 +293,12 @@ const gateway = {
         return {
           ok: true,
           payload: {
-            callbackUrl: "https://host.example.com/oauth/custom-oauth/callback",
+            callbackUrl: "https://instance.example.com/oauth/custom-oauth/callback",
             guide: [
               {
                 title: "Add this redirect URI to your OAuth app",
                 body: "In your provider's OAuth client settings, register this exact HTTPS callback URL as an authorized redirect URI. PKCE (S256) is always enabled.",
-                copy: { label: "Callback URL", value: "https://host.example.com/oauth/custom-oauth/callback" },
+                copy: { label: "Callback URL", value: "https://instance.example.com/oauth/custom-oauth/callback" },
                 tip: "For Google OAuth clients, create a Web application client and include access_type=offline&prompt=consent under More options so Google issues a refresh token.",
               },
             ],

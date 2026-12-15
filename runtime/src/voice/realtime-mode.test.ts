@@ -567,14 +567,14 @@ describe("what the Realtime session is told", () => {
   });
 
   it("tells the voice who the caller is from their card, and the date and time on every call, to answer without a tool", async () => {
-    cardFacts.readOperatorCardFacts.mockReturnValue({ name: "contributor", agentNotes: "Goes by Frank." });
+    cardFacts.readOperatorCardFacts.mockReturnValue({ name: "Alex Rivera", agentNotes: "Goes by Alex." });
     timeZone.resolveOperatorTimeZone.mockReturnValue({ timeZone: "Europe/Malta", source: "card" });
     const now = new Date("2026-11-15T21:30:00Z");
 
     const withTools = await buildRealtimeVoiceInstructions({ agentId: "ada", withTools: true, now });
     expect(withTools).toContain("## Who you are talking to");
-    expect(withTools).toContain("You are talking with contributor, the operator of this instance.");
-    expect(withTools).toContain("Goes by Frank.");
+    expect(withTools).toContain("You are talking with Alex Rivera, the operator of this instance.");
+    expect(withTools).toContain("Goes by Alex.");
     expect(withTools).toContain(
       "## The date and time\n\nWhen this call was set up it was Sunday, 15 November 2026 at 22:30 for the caller (Europe/Malta). Answer the date and time from this, without a tool.",
     );

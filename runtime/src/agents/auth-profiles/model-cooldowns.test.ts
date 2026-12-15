@@ -231,6 +231,47 @@ describe("ProfileUsageStats.modelCooldowns", () => {
     await clearAuthProfileCooldown({ store, profileId: "anthropic:via:cliproxy:a1", agentDir });
     expect(store.usageStats?.["anthropic:via:cliproxy:a1"]?.modelCooldowns).toBeUndefined();
   });
+
+  it("advances lastFailureAt monotonically on a second 429 days after the first", async () => {
+    const agentDir = makeTempAgentDir();
+    const day1 = Date.now() - 11 * 24 * 60 * 60_000;
+    const day12 = Date.now();
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "openai-codex:via:cliproxy:a6": { type: "api_key", provider: "openai-codex" },
+      },
+      usageStats: {
+        "openai-codex:via:cliproxy:a6": {
+          lastFailureAt: day1,
+        },
+      },
+    };
+    saveAuthProfileStore(store, agentDir);
+
+    await recordProfileModelCooldown({
+      store,
+      profileId: "openai-codex:via:cliproxy:a6",
+      modelId: "gpt-6.3-astra",
+      until: day12 + 4 * 60 * 60_000,
+      reason: "model_cooldown",
+      now: day12,
+      agentDir,
+    });
+    expect(store.usageStats?.["openai-codex:via:cliproxy:a6"]?.lastFailureAt).toBe(day12);
+
+    // An older timestamp must never move lastFailureAt backward.
+    await recordProfileModelCooldown({
+      store,
+      profileId: "openai-codex:via:cliproxy:a6",
+      modelId: "gpt-6.2-sol",
+      until: day12 + 4 * 60 * 60_000,
+      reason: "model_cooldown",
+      now: day12 - 60_000,
+      agentDir,
+    });
+    expect(store.usageStats?.["openai-codex:via:cliproxy:a6"]?.lastFailureAt).toBe(day12);
+  });
 });
 
 describe("usageAccountLabel for :via: profiles", () => {

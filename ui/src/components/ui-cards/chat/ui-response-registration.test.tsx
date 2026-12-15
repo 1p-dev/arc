@@ -72,14 +72,18 @@ describe("the ui_response entry in the chat", () => {
     expect(document.querySelector('[data-ui-cards="response"]')).not.toBeNull();
   });
 
-  it("history: an answer carrying the old user_prompt_response marker draws as the old answer card, even with a card's stamp", () => {
-    // Rows from the alias period: the door composed the old marker's text and stamped the press.
+  it("does not render a legacy user_prompt_response marker as an answer card when unstamped", () => {
     const legacy = `**Framework:** Next.js\n\n<!-- user_prompt_response:${ID} {"skipped":false,"answers":{"framework":"next"}} -->`;
-    renderUserTurn(legacy, { uiResponse: { uiId: ID, action: "submit", round: 1, revision: 1 } });
+    renderUserTurn(legacy);
     expect(document.querySelector('[data-ui-cards="response"]')).toBeNull();
-    expect(screen.getByText("Framework")).toBeInTheDocument();
-    expect(screen.getByText("Next.js")).toBeInTheDocument();
-    expect(document.body.textContent).not.toContain("user_prompt_response");
+    expect(screen.queryByRole("group", { name: "Details submitted" })).toBeNull();
+  });
+
+  it("renders a stamped uiResponse as UiResponseCard even if the text carries a legacy user_prompt_response marker", () => {
+    const legacy = `**Framework:** Next.js\n\n<!-- user_prompt_response:${ID} {"skipped":false,"answers":{"framework":"next"}} -->`;
+    renderUserTurn(legacy, { uiResponse: { uiId: ID, action: "submit", round: 1, revision: 1, values: { framework: "next" } } });
+    expect(document.querySelector('[data-ui-cards="response"]')).not.toBeNull();
+    expect(screen.queryByRole("group", { name: "Details submitted" })).toBeNull();
   });
 
   it("control: a plain user turn is not the bubble", () => {

@@ -182,7 +182,7 @@ export function isTeammateSession(sessionKey: string, row: SessionEndRow | undef
  * another session started (it has a lead). A harness's end is told its own way
  * (`hasItsOwnTelling`), which is no reason to leave its work off the record: a
  * harness that writes no journal entry of its own would leave its tree unlisted
- * where the journal is read (arc-live's picker; live on host.example.com, 22 Nov 2026).
+ * where the journal is read (arc-live's picker; live check, 22 Nov 2026).
  * A chat the operator opened with a harness agent has no lead, and none.
  */
 export function journalsItsRuns(sessionKey: string, row: SessionEndRow | undefined): boolean {

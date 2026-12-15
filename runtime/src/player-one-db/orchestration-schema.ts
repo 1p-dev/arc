@@ -1658,7 +1658,6 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     -- 2026-05-17: listId is the primary partition. workspaceId
     -- preserved on disk for back-compat (callers still pass it; reads
     -- ignore it) -- safer than dropping a column in flight.
-    -- See engram/inbox/2026-05-17-contacts-drop-workspace-scoping.md.
     CREATE TABLE IF NOT EXISTS contacts (
       id              TEXT PRIMARY KEY,                   -- 'contact_<ulid>' or stable slug
       listId          TEXT NOT NULL DEFAULT 'list_main',  -- primary partition (top-level)

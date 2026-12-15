@@ -70,7 +70,7 @@ describe("exec host=node take-on approval card computer name", () => {
       },
       {
         nodeId: "sidekick-9",
-        displayName: "host.example.com",
+        displayName: "workstation1",
         label: "Frank's Studio PC",
         platform: "windows",
         connected: true,

@@ -64,6 +64,8 @@ export type SessionListRow = {
   updatedAt?: number | null;
   sessionId?: string;
   model?: string;
+  /** The session's pinned or requested model when it differs from the model its turns actually ran. */
+  requestedModel?: string;
   contextTokens?: number | null;
   totalTokens?: number | null;
   estimatedCostUsd?: number;

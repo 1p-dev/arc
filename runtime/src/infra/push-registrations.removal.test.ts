@@ -12,9 +12,10 @@ vi.mock("./push-voip-tokens.js", () => ({
 
 const { listPushRegistrations, registerPushToken, removePushRegistrationsForDevices } =
   await import("./push-registrations.js");
+const { loadApnsRegistration, registerApnsToken } = await import("./push-apns.js");
 
 describe("removing a device's tokens", () => {
-  it("still removes its own registrations when the VoIP token file fails, and says it failed", async () => {
+  it("still removes its own registrations and APNs wake entry when the VoIP token file fails, and says it failed", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "player-one-push-removal-"));
     await registerPushToken({
       deviceId: "phone-1",
@@ -24,7 +25,15 @@ describe("removing a device's tokens", () => {
       appId: "playerone.sidekick",
       baseDir,
     });
+    await registerApnsToken({
+      nodeId: "phone-1",
+      token: "a".repeat(64), // secret-scan-ok: a made-up value for the test
+      topic: "dev.1p.sidekick",
+      environment: "production",
+      baseDir,
+    });
     await expect(removePushRegistrationsForDevices(["phone-1"], baseDir)).rejects.toThrow("VoIP token file");
     expect(await listPushRegistrations(baseDir)).toEqual([]);
+    expect(await loadApnsRegistration("phone-1", baseDir)).toBeNull();
   });
 });

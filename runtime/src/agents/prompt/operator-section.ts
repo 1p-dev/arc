@@ -44,6 +44,8 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { externalDirectChatOf } from "../../sessions/external-direct-chat.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { readSessionSharedChat } from "../../sessions/session-origin.js";
+import { getVoiceSession } from "../../voice/sessions.js";
+import { isUnconfirmedPinHoldingMetadata, readTelephonyCallMetadata } from "../../voice/telephony/entries.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { isContactsChat, isSharedChatKey } from "../tools/policy/inside-session.js";
 import { renderPromptFileBlock } from "./file-blocks.js";
@@ -100,9 +102,24 @@ function isSharedChatForOperatorFacts(sessionKey: string): boolean {
 }
 
 /**
- * Does this turn get the operator's name only? True for a sandboxed agent, a
- * chat somebody on another instance started (`resolveA2aHostedTurn`, which
- * answers "hosted" when its store will not read), any group or channel chat
+ * Whether `sessionKey` currently holds an unconfirmed inbound phone-PIN holding
+ * chat (`ownerNumber: true`, `ownerAuthority !== true`, `holdingTargetSessionKey`
+ * set). While true, the prompt leaves out the operator section and `MEMORY.md`.
+ */
+export function isUnconfirmedPinHoldingSession(sessionKey: string | undefined): boolean {
+  const trimmed = sessionKey?.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const live = getVoiceSession({ sessionKey: trimmed });
+  return isUnconfirmedPinHoldingMetadata(live ? readTelephonyCallMetadata(live) : undefined);
+}
+
+/**
+ * Does this turn withhold operator card notes and time zone? True for a
+ * sandboxed agent, a chat somebody on another instance started
+ * (`resolveA2aHostedTurn`, which answers "hosted" when its store will not
+ * read), an unconfirmed telephony PIN holding chat, any group or channel chat
  * (shared chat), any external channel contact DM (whose peer is not the
  * operator), and any non-owner phone caller (telephony turn or per-caller
  * telephony chat without owner authentication). The agent is the one given,
@@ -121,6 +138,9 @@ export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): bo
     return false;
   }
   if (resolveA2aHostedTurn(sessionKey)) {
+    return true;
+  }
+  if (isUnconfirmedPinHoldingSession(sessionKey)) {
     return true;
   }
   if (isSharedChatForOperatorFacts(sessionKey)) {

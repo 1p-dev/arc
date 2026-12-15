@@ -12,14 +12,14 @@ import { fakeSources, makeCheckout, PROJECT, scpOrigin, tempDir, write } from ".
  * drawn as one with no lead yet; `serves` says which division serves which, from a second marked list.
  */
 
-const OPS = "arc-000000000000";
-const COMPANY = "arc-000000000000";
+const OPS = "ops-abcdef012345";
+const COMPANY = "acme-abcdef012345";
 const ARC_MD = [
   "# 1p arc: the map",
   "",
   "<!-- records-repos -->",
-  "- Arc: `example-org/private-repo`",
-  `- Company: \`example-org/private-repo\` \`${COMPANY}\``,
+  "- Arc: `example-org/arc-records`",
+  `- Company: \`example-org/company-records\` \`${COMPANY}\``,
   "",
   "<!-- serves -->",
   `- Ops: \`${OPS}\` \`*\``,
@@ -32,9 +32,9 @@ let workspace = "";
 beforeEach(() => {
   listTesting.clearCache();
   workspace = tempDir("arc-records-map-");
-  makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"));
+  makeCheckout(path.join(workspace, "arc", "arc-repos", "arc-arc"), { url: scpOrigin("example-org/arc-records.git") });
   makeCheckout(path.join(workspace, "arc", "arc-repos", "1p-arc"), {
-    url: scpOrigin("example-org/private-repo.git"),
+    url: scpOrigin("example-org/company-records.git"),
     files: { [`${COMPANY}/tasks/T-aaaaaaaaaaaa-plan.md`]: "# Plan the year\n\n**Status:** open\n" },
   });
 });
@@ -46,7 +46,10 @@ afterEach(() => {
 const ask = () =>
   listRecords(
     { projectId: PROJECT, kind: "task", limit: 1, offset: 0 },
-    fakeSources({ workspaces: { [PROJECT]: [workspace] } }),
+    fakeSources({
+      workspaces: { [PROJECT]: [workspace] },
+      repositories: { [PROJECT]: [{ owner: "example-org", repo: "arc-records", branch: "main" }] },
+    }),
   );
 
 const okOf = (answer: RecordsAnswer) => {
@@ -61,8 +64,8 @@ describe("arc.records.list answers the arc's map", () => {
     write(path.join(workspace, "arc", "ARC.md"), ARC_MD);
     const answer = okOf(await ask());
     expect(answer.repos).toEqual([
-      { name: "Arc", repo: "example-org/private-repo", divisions: null },
-      { name: "Company", repo: "example-org/private-repo", divisions: [COMPANY] },
+      { name: "Arc", repo: "example-org/arc-records", divisions: null },
+      { name: "Company", repo: "example-org/company-records", divisions: [COMPANY] },
     ]);
     expect(answer.serves).toEqual([{ division: OPS, serves: [SERVES_ALL] }]);
     expect(answer.divisions).toMatchObject({ [COMPANY]: 1 });
@@ -73,10 +76,10 @@ describe("arc.records.list answers the arc's map", () => {
     const plain = await ask();
     expect(plain).not.toHaveProperty("repos");
     expect(plain).not.toHaveProperty("serves");
-    write(path.join(workspace, "arc", "ARC.md"), `<!-- serves -->\n- Ops: \`${OPS}\` \`arc-000000000000\`\n`);
+    write(path.join(workspace, "arc", "ARC.md"), `<!-- serves -->\n- Ops: \`${OPS}\` \`arc-abcdef012345\`\n`);
     const serves = await ask();
     expect(serves).not.toHaveProperty("repos");
-    expect(serves).toMatchObject({ serves: [{ division: OPS, serves: ["arc-000000000000"] }] });
+    expect(serves).toMatchObject({ serves: [{ division: OPS, serves: ["arc-abcdef012345"] }] });
   });
 });
 
@@ -87,14 +90,14 @@ describe("the serves list in an arc's map", () => {
         [
           "<!-- serves -->",
           `- Ops: \`${OPS}\` \`*\``,
-          "- Fold: `arc-000000000000` `arc-000000000000` `arc-000000000000` `arc-000000000000`",
-          `- Ops again: \`${OPS}\` \`arc-000000000000\``,
-          "- All and some: `brand-1` `arc-000000000000` `*`",
+          "- Fold: `docs-abcdef012345` `media-abcdef012345` `media-abcdef012345` `arc-abcdef012345`",
+          `- Ops again: \`${OPS}\` \`docs-abcdef012345\``,
+          "- All and some: `brand-1` `media-abcdef012345` `*`",
         ].join("\n"),
       ),
     ).toEqual([
       { division: OPS, serves: ["*"] },
-      { division: "arc-000000000000", serves: ["arc-000000000000", "arc-000000000000"] },
+      { division: "docs-abcdef012345", serves: ["media-abcdef012345", "arc-abcdef012345"] },
       { division: "brand-1", serves: ["*"] },
     ]);
   });

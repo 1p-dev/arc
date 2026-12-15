@@ -75,7 +75,12 @@ import {
 import { buildJobContext } from "./job-context.js";
 import { renderLegacyPreloadDirective } from "./legacy-preload-directive.js";
 import { buildOnboardingGreetingPrompt, isOnboardingGreetingPromptTurn } from "./onboarding-greeting-prompt.js";
-import { buildOperatorPromptBlock, buildOperatorTimeZoneLine, withholdsOperatorFacts } from "./operator-section.js";
+import {
+  buildOperatorPromptBlock,
+  buildOperatorTimeZoneLine,
+  isUnconfirmedPinHoldingSession,
+  withholdsOperatorFacts,
+} from "./operator-section.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
 import { execReachesSidekickComputer, resolveSidekickLineEntries, resolveSidekickReach } from "./sidekick-lines.js";
 import { buildSkillSections } from "./skill-injections.js";
@@ -606,13 +611,23 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     // The operator, from their card, straight after ROLE.md: the notes for
     // a non-sandboxed agent in the operator's own chats, the name alone for a
-    // sandboxed agent and in a chat somebody on another instance started.
-    const operatorBlock = promptBlocks.operatorCard
-      ? buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes")
-      : "";
+    // sandboxed agent and in a chat somebody on another instance started, and
+    // omitted altogether (alongside MEMORY.md) in an unconfirmed telephony PIN
+    // holding chat until the PIN is confirmed (T-1213).
+    const holdingPinUnconfirmed = isUnconfirmedPinHoldingSession(sessionKey);
+    const operatorBlock =
+      promptBlocks.operatorCard && !holdingPinUnconfirmed
+        ? buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes")
+        : "";
 
     const tBootstrap = Date.now();
-    const bootstrapBlock = await buildBootstrapBlock({ promptConfig, workspaceDir, rendersHierarchy, operatorBlock });
+    const bootstrapBlock = await buildBootstrapBlock({
+      promptConfig,
+      workspaceDir,
+      rendersHierarchy,
+      operatorBlock,
+      omitMemoryFile: holdingPinUnconfirmed,
+    });
     subStages.push(`bootstrap=${Date.now() - tBootstrap}ms`);
 
     // --- Persistent operator instructions: site -> project -> agent -------
@@ -712,8 +727,8 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     //
     // NB: this must ride BOTH return paths below, exactly as the sections it
     // replaced did: content added to only one of them silently drops for every
-    // agent served by the other (engram/events/2026/05/29.md, "the four return
-    // paths"; the two legacy ones went with the `full` and `minimal` modes).
+    // agent served by the other (`docs/technical/runtime/prompt-assembly.md`;
+    // the two legacy return paths went with the `full` and `minimal` modes).
     // Job context is joined in per path because only orchestration agents
     // compute one.
     //

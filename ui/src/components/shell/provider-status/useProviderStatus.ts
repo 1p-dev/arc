@@ -6,6 +6,7 @@
  * (ProviderStatusPanel) in its place. `open` is whether the panel is on screen, wherever it is drawn.
  */
 import { useMemo, useState, useEffect, useRef, useCallback } from "react";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import {
   useProviderUsage,
   useProviderAccounts,
@@ -16,6 +17,7 @@ import type { ProviderAccountIssue } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { listAccountPools } from "@/gateway/accountPools";
 import { useRoutingApi } from "@/gateway/routing";
+import { listProjectMemberIds } from "@/monitors/projects";
 import { useGatewayClients } from "@/components/PassthroughIndicator";
 import { useAlertAttention } from "@/hooks/use-alert-attention";
 import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
@@ -100,6 +102,44 @@ export function useProviderStatus() {
   // opens as well as on connect, with no extra polling, so a reorder on Accounts
   // & Pools is reflected the next time the panel opens.
   const gw = useGateway();
+  const project = useProjectOptional();
+  const scopeProjectId = project?.enabled && !project.allProjects ? project.scopeProjectId : undefined;
+  // Fallback only when a sign-in snapshot lacks `signIn.projectIds`: read project agent membership once per project.
+  const needsAgentMembershipFallback = Boolean(
+    scopeProjectId &&
+      (providerData?.providers ?? []).some((snap) => snap.signIn && !Array.isArray(snap.signIn.projectIds)),
+  );
+  const [agentMembershipState, setAgentMembershipState] = useState<{
+    projectId: string | undefined;
+    membership: Record<string, string[]> | null;
+  }>({ projectId: undefined, membership: null });
+  useEffect(() => {
+    if (!needsAgentMembershipFallback || !scopeProjectId || gatewayStatus !== "connected" || !gw?.request) {
+      return;
+    }
+    let cancelled = false;
+    void listProjectMemberIds(gw, scopeProjectId, "agent").then(
+      ({ entityIds, linkedEntityIds }) => {
+        if (cancelled) return;
+        const membership: Record<string, string[]> = Object.fromEntries(
+          linkedEntityIds.map((entityId) => [entityId, []]),
+        );
+        for (const entityId of entityIds) membership[entityId] = [scopeProjectId];
+        setAgentMembershipState({ projectId: scopeProjectId, membership });
+      },
+      () => {
+        if (!cancelled) setAgentMembershipState({ projectId: scopeProjectId, membership: null });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [gw, gatewayStatus, needsAgentMembershipFallback, scopeProjectId]);
+  const projectAgentMembership =
+    needsAgentMembershipFallback && agentMembershipState.projectId === scopeProjectId
+      ? agentMembershipState.membership
+      : null;
+
   const routingApi = useRoutingApi();
   const [providerOrder, setProviderOrder] = useState<string[]>([]);
   const [defaultPoolOrder, setDefaultPoolOrder] = useState<string[]>([]);
@@ -132,8 +172,10 @@ export function useProviderStatus() {
         providers: providerData?.providers ?? [],
         accounts: accounts ?? null,
         tokenUsageByProvider,
+        projectId: scopeProjectId,
+        projectAgentMembership,
       }),
-    [accounts, tokenUsageByProvider, providerData?.providers],
+    [accounts, tokenUsageByProvider, providerData?.providers, scopeProjectId, projectAgentMembership],
   );
   const usualChips = useMemo(
     () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder, accounts?.accountOrder, defaultPoolOrder),

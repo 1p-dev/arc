@@ -255,7 +255,7 @@ function withVersion(name: string | undefined, version: string | undefined): str
 
 /**
  * The one environment line, e.g.
- * `[Sidekick desktop 1.2.0 on Windows 11, host.example.com]` or
+ * `[Sidekick desktop 1.2.0 on Windows 11, WORKSTATION1]` or
  * `[Sidekick extension 0.4 in Chrome 140 on Windows 11]`. Static for the
  * attachment's life, so it costs one prefix rebuild per transition and no
  * per-turn churn.
@@ -557,8 +557,8 @@ export function hasDynamicSurface(sessionKey: string, surface: string): boolean 
  * prefix byte-stable. Voice owns its transition entries separately.
  *
  * The attach text carries the window's environment line when it reported one:
- * `Surface attached: sidekick-desktop (native chat window on host.example.com)
- * [Sidekick desktop 0.2.0-alpha.12 on Windows 10.0.22621, host.example.com
+ * `Surface attached: sidekick-desktop (native chat window on WORKSTATION1)
+ * [Sidekick desktop 0.2.0-alpha.12 on Windows 10.0.22621, WORKSTATION1
  * (Intel(R) Core(TM) i5-8600 CPU @ 3.10GHz, 32 GB)].` That is the durable half
  * of the 2026-09-11 ruling: which machine arrived is a fact of the
  * conversation, said once in the transcript, where it costs one entry and is

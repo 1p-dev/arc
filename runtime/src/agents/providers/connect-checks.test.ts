@@ -126,49 +126,64 @@ describe("what the provider itself refuses about a write", () => {
   });
 
   it("holds fixed-origin player-one-provider writes strictly to approved proxy origins while leaving 1p-provider untouched", () => {
-    for (const okBaseUrl of [
-      undefined,
+    // Without PLAYER_ONE_EXTRA_PROXY_HOSTS, an extra host is refused.
+    expect(providerConnectionProblem({ id: "player-one-provider", baseUrl: "https://proxy.example.com" })).toContain(
       "https://providers.1p.dev",
-      "https://providers.1p.dev/",
-      "https://providers.1p.dev/v1",
-      "https://providers.1p.dev/v1/",
-      "https://PROVIDERS.1P.DEV:443/v1",
-      "https://dev.example.com",
-      "https://dev.example.com/",
-      "https://dev.example.com/v1",
-      "https://dev.example.com:443/v1/",
-    ]) {
-      expect(
-        providerConnectionProblem({
-          id: "player-one-provider",
-          type: "player-one-provider",
-          api: "openai-completions",
-          ...(okBaseUrl !== undefined ? { baseUrl: okBaseUrl } : {}),
-        }),
-        okBaseUrl ?? "<omitted>",
-      ).toBeUndefined();
-    }
+    );
 
-    for (const badBaseUrl of [
-      "http://providers.1p.dev",
-      "http://dev.example.com/v1",
-      "https://evil.example",
-      "https://providers.1p.dev.evil.com/v1",
-      "https://dev.example.com.",
-      "https://providers.1p.dev:8443/v1",
-      "https://providers.1p.dev:0443/v1",
-      "https://user:secret@providers.1p.dev/v1", // pii-ok: synthetic hostile URL userinfo test fixture
-      "https://@dev.example.com/v1",
-      "https://dev.example.com/v0/../v1",
-      "https://providers.1p.dev/v1/v1",
-      "https://providers.1p.dev/v0/management",
-      "https://providers.1p.dev/v1?x=1",
-      "https://dev.example.com/v1?",
-      "https://dev.example.com/v1#",
-    ]) {
-      expect(providerConnectionProblem({ id: "player-one-provider", baseUrl: badBaseUrl }), badBaseUrl).toContain(
+    const prevExtraHosts = process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS;
+    process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS = "proxy.example.com";
+    try {
+      for (const okBaseUrl of [
+        undefined,
         "https://providers.1p.dev",
-      );
+        "https://providers.1p.dev/",
+        "https://providers.1p.dev/v1",
+        "https://providers.1p.dev/v1/",
+        "https://PROVIDERS.1P.DEV:443/v1",
+        "https://proxy.example.com",
+        "https://proxy.example.com/",
+        "https://proxy.example.com/v1",
+        "https://PROXY.EXAMPLE.COM:443/v1/",
+      ]) {
+        expect(
+          providerConnectionProblem({
+            id: "player-one-provider",
+            type: "player-one-provider",
+            api: "openai-completions",
+            ...(okBaseUrl !== undefined ? { baseUrl: okBaseUrl } : {}),
+          }),
+          okBaseUrl ?? "<omitted>",
+        ).toBeUndefined();
+      }
+
+      for (const badBaseUrl of [
+        "http://providers.1p.dev",
+        "http://proxy.example.com/v1",
+        "https://evil.example",
+        "https://providers.1p.dev.evil.com/v1",
+        "https://proxy.example.com.",
+        "https://providers.1p.dev:8443/v1",
+        "https://providers.1p.dev:0443/v1",
+        "https://user:secret@providers.1p.dev/v1", // pii-ok: synthetic hostile URL userinfo test fixture
+        "https://@proxy.example.com/v1",
+        "https://proxy.example.com/v0/../v1",
+        "https://providers.1p.dev/v1/v1",
+        "https://providers.1p.dev/v0/management",
+        "https://providers.1p.dev/v1?x=1",
+        "https://proxy.example.com/v1?",
+        "https://proxy.example.com/v1#",
+      ]) {
+        const problem = providerConnectionProblem({ id: "player-one-provider", baseUrl: badBaseUrl });
+        expect(problem, badBaseUrl).toContain("https://providers.1p.dev");
+        expect(problem, badBaseUrl).toContain("https://proxy.example.com");
+      }
+    } finally {
+      if (prevExtraHosts === undefined) {
+        delete process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS;
+      } else {
+        process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS = prevExtraHosts;
+      }
     }
 
     expect(providerConnectionProblem({ id: "player-one-provider", type: "cliproxy" })).toContain("connects as type");

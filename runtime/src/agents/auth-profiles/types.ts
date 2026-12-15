@@ -180,6 +180,14 @@ export type ProfileUsageStats = {
   /** Why the usage cooldown was set (e.g. "meter", "burst") — for the UI/RPC. */
   usageCooldownReason?: string;
   /**
+   * When the current active `usageCooldownUntil` window began (ms since epoch).
+   * Cleared whenever `usageCooldownUntil` expires or is lifted so health/attention
+   * surfaces report the current limit's start rather than an older `lastFailureAt`
+   * from days earlier, without perturbing `cooldown/reconcile.ts`'s `lastFailureAt`
+   * guard on meter-only cooldowns.
+   */
+  usageCooldownStartedAt?: number;
+  /**
    * The earliest this account may be PROBED again: a floor the provider itself
    * stated, taken from a 429's `Retry-After`.
    *

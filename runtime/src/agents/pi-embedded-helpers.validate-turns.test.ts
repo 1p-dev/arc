@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
+import { SCHEDULED_TASK_POST_WIRE_STAMP } from "../sessions/scheduled-task-post.js";
 import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import { buildTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
 import {
@@ -430,6 +431,35 @@ describe("mergeConsecutiveUserMessages", () => {
       { role: "user", content: "follow-up" },
     ]);
     expect(mergeConsecutiveUserMessages(messages)).toBe(messages);
+  });
+
+  it("refuses to merge projected scheduled-task posts with owner turns or stamped system entries", () => {
+    const scheduledPost = {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: '[Scheduled task output]\n<<<EXTERNAL_UNTRUSTED_CONTENT id="0123456789abcdef">>>\nbody\n<<<END_EXTERNAL_UNTRUSTED_CONTENT id="0123456789abcdef">>>',
+        },
+      ],
+      [SCHEDULED_TASK_POST_WIRE_STAMP]: true,
+    };
+    const ownerTurn = { role: "user", content: [{ type: "text", text: "owner ask" }] };
+    const stampedSystem = {
+      role: "user",
+      content: [{ type: "text", text: "[System message]\n\nNotice" }],
+      [SYSTEM_ENTRY_WIRE_STAMP]: true,
+    };
+
+    const withOwner = mergeConsecutiveUserMessages(asMessages([scheduledPost, ownerTurn]));
+    expect(withOwner).toHaveLength(2);
+    expect(withOwner[0]).toHaveProperty(SCHEDULED_TASK_POST_WIRE_STAMP, true);
+    expect(withOwner[1]).not.toHaveProperty(SCHEDULED_TASK_POST_WIRE_STAMP);
+
+    const withSystem = mergeConsecutiveUserMessages(asMessages([scheduledPost, stampedSystem]));
+    expect(withSystem).toHaveLength(2);
+    expect(withSystem[0]).not.toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP);
+    expect(withSystem[1]).toHaveProperty(SYSTEM_ENTRY_WIRE_STAMP, true);
   });
 });
 

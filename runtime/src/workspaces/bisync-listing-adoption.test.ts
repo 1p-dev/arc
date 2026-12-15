@@ -12,7 +12,7 @@ import { bisyncSessionName } from "./mounts.js";
 import { resetRcloneConfigPreparationForTests } from "./rclone-config.js";
 import { adoptLegacyBisyncListingsForPair, rcloneHasBisyncBaseline, resetRcloneRunnerModeForTests } from "./sync.js";
 
-// The host step moves the state dir from ~/.easy (mai) or ~/.openclaw (host.example.com) to
+// The host step moves the state dir from ~/.easy (mai) or ~/.openclaw (server1) to
 // ~/.1p and rewrites every stored local path. rclone names a bisync pair's prior
 // listings after both of its paths, so the move renames every pair: rclone finds
 // no listings, the pass fails, and the manager's retry runs --resync --force, on
@@ -98,7 +98,7 @@ describe("adoptLegacyBisyncListings", () => {
     expect(console.info).toHaveBeenCalledTimes(1);
   });
 
-  it("adopts host.example.com's ~/.openclaw spelling too", async () => {
+  it("adopts server1's ~/.openclaw spelling too", async () => {
     await write(`${OPENCLAW_SESSION}.path1.lst`);
     await write(`${OPENCLAW_SESSION}.path2.lst`);
 

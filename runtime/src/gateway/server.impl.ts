@@ -19,6 +19,7 @@ import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { scheduleRouterCatalogReprime } from "../agents/routing/router.js";
+import { wireComposerQueueEvents } from "../agents/session-input/composer-queue-events.js";
 import { createGatewaySessionInputDeliveryService, resolveTranscriptPath } from "../agents/session-input/gateway.js";
 import { setResumedInputDelivery } from "../agents/session-input/resumed-inputs.js";
 import { dropQueuedSessionInputsForSession } from "../agents/session-input/store.js";
@@ -202,6 +203,7 @@ import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import { abortChatRunById, abortChatRunsForSessionKey } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveCliGatewayCredentialPath, syncCliGatewayCredential } from "./cli-credential-file.js";
+import { clearGatewayComposerQueueService, setGatewayComposerQueueService } from "./composer-queue-runtime.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
 import { attachUiAssetOrigin } from "./control-ui-asset-origin-check.js";
 import type { ControlUiRootState } from "./control-ui.js";
@@ -213,6 +215,7 @@ import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { recordHarnessOwnTurn } from "./harness-own-turn.js";
+import { startMachineQuotaMonitor } from "./harness-pool/machine-quota.js";
 import { recordHarnessSubagentSession } from "./harness-subagent-session.js";
 import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
@@ -255,6 +258,11 @@ import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers, handleGatewayRequest } from "./server-methods.js";
 import { logoutChannelAccount } from "./server-methods/channels.js";
+import {
+  createComposerCommandRunner,
+  createComposerSessionSettingsApplier,
+  isSessionBusyForComposerSettings,
+} from "./server-methods/chat-queue-executors.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createPermissionRequestHandlers } from "./server-methods/permission-requests.js";
@@ -1145,6 +1153,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // previous instance still holds the socket, #393/#394) must leave the
   // still-serving instance's runtimes attached. Orderly teardown already
   // clears them in close(), and a successful boot overwrites them below.
+  let liveGatewayRequestContext: import("./server-methods/types.js").GatewayRequestContext | null = null;
   const sessionInputService = minimalTestGateway
     ? null
     : createGatewaySessionInputDeliveryService({
@@ -1152,6 +1161,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         runFromStoredAuthority: runGatewaySubagentFromSessionInput,
         logger: logSessionInput,
         beforeRunTurn: registerGatewayRestartRecoveryRun,
+        isComposerSessionBusy: (sessionKey) =>
+          isSessionBusyForComposerSettings(sessionKey, () => liveGatewayRequestContext),
+        applyComposerSessionSettings: createComposerSessionSettingsApplier({
+          getGatewayContext: () => liveGatewayRequestContext,
+          loadGatewayModelCatalog,
+        }),
+        runComposerCommand: createComposerCommandRunner(),
       });
   const connectionService = minimalTestGateway
     ? null
@@ -2131,9 +2147,18 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
       });
 
+  // Server-held composer queue snapshots: to the chat's own subscribers (T-1214).
+  const composerQueueUnsub = minimalTestGateway
+    ? null
+    : wireComposerQueueEvents({
+        subscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+        broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
+      });
+
   const lifecycleUnsub = minimalTestGateway
     ? null
     : onSessionLifecycleEvent((event) => {
+        sessionInputService?.notifySessionTurnEnded(event.sessionKey);
         const connIds = isInternalPassthroughSessionKey(event.sessionKey)
           ? new Set<string>()
           : sessionEventSubscribers.getAll();
@@ -2726,6 +2751,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ...(maintenanceScheduler ? { maintenanceTasks: maintenanceScheduler.tasks } : {}),
   };
 
+  liveGatewayRequestContext = gatewayRequestContext;
+
   // Register a lazy fallback for plugin subagent dispatch in non-WS paths
   // (Telegram polling, WhatsApp, etc.) so later runtime swaps can expose the
   // current runtime context without relying on a startup snapshot.
@@ -2764,12 +2791,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           ),
         }),
       );
+  const stopMachineQuotaMonitor = minimalTestGateway ? undefined : startMachineQuotaMonitor({ nodeRegistry });
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
   let clearResumedInputDelivery: (() => void) | undefined;
   if (sessionInputService) {
     setGatewaySessionInputRuntime(createGatewayBoundSessionInputRuntime(sessionInputService));
+    setGatewayComposerQueueService(sessionInputService);
     // A lifted halt queues what others wrote meanwhile through this door (`agents/session-input/resumed-inputs.ts`).
     clearResumedInputDelivery = setResumedInputDelivery(async (params) => await sessionInputService.deliver(params));
     const restartRecovery = await recoverInterruptedRuns({
@@ -3251,6 +3280,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     },
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
+      stopMachineQuotaMonitor?.();
       void stopArcHarnessBackend?.();
       stopIdleCompaction?.();
       stopRunNoticeExpirySweep?.();
@@ -3259,6 +3289,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopSeatKeys?.();
       sessionInputService?.stop();
       clearResumedInputDelivery?.();
+      clearGatewayComposerQueueService();
       clearGatewaySessionInputRuntime();
       clearGatewayConnectionRuntime(connectionService?.runtime);
       clearGatewayConnectionsRuntime();
@@ -3328,6 +3359,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       voiceConfigUnsub?.();
       uiCardsUnsub?.();
       panelsUnsub?.();
+      composerQueueUnsub?.();
       projectsChangeUnsub();
       uiPrefsChangeUnsub();
       authRateLimiter?.dispose();

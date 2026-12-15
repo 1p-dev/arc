@@ -192,7 +192,7 @@ describe.each(Object.entries(VITESTS))("the graph stage on %s", (_label, nodeMod
     expect([s.report!.byGraph, s.report!.byOpaque]).toEqual([1, 1]);
     // Prose is not a change in reach: the opaque test stays out.
     const doc = select(root, {
-      changed: ["engram/inbox/note.md", "pkg/src/walked/item.mjs"],
+      changed: ["docs/notes/example.md", "pkg/src/walked/item.mjs"],
       hits: { opaqueSupport: ["pkg/tests/spawns.fixture-test.mjs"] },
       reach: "pkg/tests/**,pkg/*.mjs,pkg/src/a.mjs,pkg/src/b.mjs,pkg/src/c.mjs,pkg/src/setup-helper.mjs",
     });

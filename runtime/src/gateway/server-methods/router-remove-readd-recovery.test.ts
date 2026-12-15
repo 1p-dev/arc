@@ -1,5 +1,5 @@
 /**
- * Example Org remove-and-readd recovery (T-1210):
+ * Acme Family remove-and-readd recovery (T-1210):
  * 1. Synced router (`cliproxy`) with `:via:` accounts, stale `migrated_model_refs`,
  *    Default route pointing at upstream `anthropic/*` + `openai-codex/*`, and a stale
  *    credential-less `openai-codex:<oauth>` row in `1p.json` `auth.profiles`.
@@ -429,11 +429,11 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
     fs.rmSync(stateDir, { recursive: true, force: true });
   });
 
-  it("Example Org sequence: synced via accounts -> remove with confirm -> client-key-only re-add -> pinned and unpinned chats both answer", async () => {
+  it("Acme Family sequence: synced via accounts -> remove with confirm -> client-key-only re-add -> pinned and unpinned chats both answer", async () => {
     const router = fakeRouter!;
     const keyRef = { source: "vault" as const, provider: "player-one" as const, id: "item-old-cliproxy" };
 
-    // 1. Seed pre-remove Example Org state: synced :via: accounts, stale migrated_model_refs,
+    // 1. Seed pre-remove Acme Family state: synced :via: accounts, stale migrated_model_refs,
     //    Default route naming upstream anthropic/openai-codex, and a stale credential-less
     //    openai-codex oauth registration in 1p.json.
     upsertProvider(
@@ -544,7 +544,7 @@ describe("CLIProxyAPI remove and client-key-only re-add recovery (T-1210)", () =
     expect(okRemove).toBe(true);
     expect(getProvider("cliproxy")).toBeUndefined();
 
-    // Confirm the stale 1p.json openai-codex:oauth-stale row survived removal (Example Org shape).
+    // Confirm the stale 1p.json openai-codex:oauth-stale row survived removal (Acme Family shape).
     const cfgAfterRemove = loadConfig();
     expect(cfgAfterRemove.auth?.profiles?.["openai-codex:oauth-stale"]).toBeDefined();
     expect(cfgAfterRemove.auth?.profiles?.["cliproxy:default"]).toBeUndefined();

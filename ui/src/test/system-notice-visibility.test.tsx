@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 import { VoiceSendProvider } from "@/contexts/VoiceSendContext";
-import { ENTRY_TYPES_WITH_NO_CARD, isHiddenFromOperator } from "@/lib/system-entry-visibility";
+import { drawsNothingForOperator, ENTRY_TYPES_WITH_NO_CARD, isHiddenFromOperator } from "@/lib/system-entry-visibility";
 
 describe("SystemNoticeCard explicit notice visibility", () => {
   it("announces an interrupted response as a polite, atomic status", () => {
@@ -289,6 +289,17 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("classifies agent-set timers, non-explicit system-notice entries, and newer no-card types as drawing nothing", () => {
+    expect(drawsNothingForOperator({ type: "timer-callback", data: { setBy: "agent", uiMessage: "Coder check" } })).toBe(true);
+    expect(drawsNothingForOperator({ type: "timer-callback", data: { uiMessage: "Coder check" } })).toBe(true);
+    expect(drawsNothingForOperator({ type: "timer-callback", data: { setBy: "person", uiMessage: "Remind me" } })).toBe(false);
+    expect(drawsNothingForOperator({ type: "system-notice", data: { source: "memory-reminder" } })).toBe(true);
+    expect(drawsNothingForOperator({ type: "system-notice", data: { source: "project-assignment" } })).toBe(false);
+    for (const type of ["session-end", "wait-ended", "run-result", "open-wait", "worker-overload", "arc-moved"]) {
+      expect(drawsNothingForOperator({ type, data: {} }), type).toBe(true);
+    }
   });
 });
 

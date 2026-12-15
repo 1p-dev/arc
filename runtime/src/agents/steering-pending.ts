@@ -81,6 +81,8 @@ export type PendingMidTurnSteer = {
   onWithdrawn?: () => void | Promise<void>;
   /** The steer was evicted before pi read it due to the queue `cap` / `drop` policy. */
   onDropped?: () => void | Promise<void>;
+  /** The steer was dropped before pi read it because it became stale (e.g. a released/expired lock grant). */
+  onStaleDropped?: () => void | Promise<void>;
 };
 
 export type MidTurnSteerEvictionResult =
@@ -233,6 +235,44 @@ export function withdrawPendingMidTurnSteer(
     runCallback("withdrawn", steerId, entry.onWithdrawn);
   }
   return outcome;
+}
+
+/**
+ * Settle a pending mid-turn steer that was dropped at pi's steering-queue
+ * drain seam before entering the run's context (for example, a `lock` `granted`
+ * notice whose claim ended or expired while waiting on pi's queue). Removes it
+ * from the pending registry and invokes `onDropped` (falling back to
+ * `onWithdrawn`) so its caller settles cleanly instead of hanging until run
+ * teardown.
+ */
+export function dropPendingMidTurnSteerByRef(messageRef: unknown): boolean {
+  for (const [steerId, entry] of state.byId) {
+    if (entry.ref === messageRef || entry.refs?.includes(messageRef as object)) {
+      state.byId.delete(steerId);
+      diag.debug(`mid-turn steer dropped at drain seam: steerId=${steerId}`);
+      runCallback("dropped", steerId, entry.onStaleDropped ?? entry.onDropped ?? entry.onWithdrawn);
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Settle a pending mid-turn steer as lost at pi's drain seam when its
+ * pre-delivery check failed transiently (fail closed without permanently
+ * dropping a potentially live delivery).
+ */
+export function failPendingMidTurnSteerByRef(messageRef: unknown, reason: MidTurnSteerLostReason = "ended"): boolean {
+  for (const [steerId, entry] of state.byId) {
+    if (entry.ref === messageRef || entry.refs?.includes(messageRef as object)) {
+      state.byId.delete(steerId);
+      diag.debug(`mid-turn steer requeued at drain seam: steerId=${steerId} reason=${reason}`);
+      const onLost = entry.onLost;
+      runCallback("lost", steerId, onLost ? () => onLost(reason) : undefined);
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

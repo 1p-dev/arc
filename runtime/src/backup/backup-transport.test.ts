@@ -13,7 +13,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import archiver from "archiver";
-import { Parser as TarParser } from "tar";
+import { list as tarList } from "tar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApplyContext } from "./apply-types.js";
 import type { ManifestEntity } from "./manifest.js";
@@ -184,18 +184,12 @@ function masterManifest(exportId: string, partCount: number, entities: ManifestE
 /** Every entry of a tar, read with node-tar: its name and its bytes. */
 async function readTar(buffer: Buffer): Promise<Array<{ name: string; data: Buffer }>> {
   const entries: Array<{ name: string; data: Buffer }> = [];
-  await new Promise<void>((resolve, reject) => {
-    const parser = new TarParser({
-      strict: true,
-      onReadEntry: (entry) => {
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-        entry.on("end", () => entries.push({ name: entry.path, data: Buffer.concat(chunks) }));
-      },
-    });
-    parser.on("end", () => resolve());
-    parser.on("error", reject);
-    parser.end(buffer);
+  await tarList({
+    input: buffer,
+    strict: true,
+    onEntry: async (entry) => {
+      entries.push({ name: entry.path, data: Buffer.from(await entry.bytes()) });
+    },
   });
   return entries;
 }

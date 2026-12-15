@@ -1,4 +1,6 @@
 import { removePairedDevice } from "../../infra/device-pairing.js";
+import { removePushRegistrationsForDevices } from "../../infra/push-registrations.js";
+import { revokeCompanionKeysForRemovedDevice } from "../device-companion-keys.js";
 import { teardownNodeConnection } from "../node-connection-teardown.js";
 import { ErrorCodes, errorShape, validateNodeListParams } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -41,6 +43,10 @@ export const nodeUnpairHandlers: GatewayRequestHandlers = {
       return;
     }
     const removed = await removePairedDevice(deviceId, undefined, { revoke: false });
+    if (!removed) {
+      await removePushRegistrationsForDevices([deviceId]);
+    }
+    const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(deviceId);
     const connId = client?.connId;
     const nodeId = connId
       ? teardownNodeConnection({
@@ -50,7 +56,8 @@ export const nodeUnpairHandlers: GatewayRequestHandlers = {
         })
       : null;
     context.logGateway.info(
-      `node unpaired itself device=${deviceId} node=${nodeId ?? "unregistered"} paired=${removed ? "yes" : "no"}`,
+      `node unpaired itself device=${deviceId} node=${nodeId ?? "unregistered"} ` +
+        `paired=${removed ? "yes" : "no"} companionKeys=${companionKeysRemoved}`,
     );
     // Reply first, then close: the companion is waiting on this response to know
     // the instance forgot it before it clears its own stored credentials.

@@ -93,6 +93,7 @@ import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { classifyToolsLoadContinuation } from "../auto-continuation.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
+import { getGatewayComposerQueueService, hasPendingComposerQueueOrPaused } from "../composer-queue-runtime.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import {
@@ -146,7 +147,14 @@ import {
   waitForTerminalGatewayDedupe,
 } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
+import { enqueueComposerQueueMessage } from "./chat-queue.js";
 import { chatHandlers } from "./chat.js";
+import {
+  duplicateMessageIdErrorShape,
+  findDuplicateClientMessageId,
+  recordAcceptedClientMessageIds,
+  resolveIdempotencyTranscriptPath,
+} from "./client-message-idempotency.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -1261,6 +1269,85 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
     }
 
+    const isSessionInputDispatch = resolveAllowRemoteAuthorFromClient(client);
+    if (requestedSessionKey && !isSessionInputDispatch) {
+      const loadedPreflight = loadSessionEntry(requestedSessionKey);
+      const subagentRefusal = harnessSubagentSendRefusal(loadedPreflight.entry);
+      if (subagentRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, subagentRefusal));
+        return;
+      }
+      const duplicate = await findDuplicateClientMessageId({
+        sessionKey: loadedPreflight.canonicalKey,
+        aliasSessionKeys: [requestedSessionKey],
+        candidateIds: [idem, clientMessageId],
+        transcriptPath: resolveIdempotencyTranscriptPath({
+          sessionId: loadedPreflight.entry?.sessionId,
+          storePath: loadedPreflight.storePath,
+          sessionFile: loadedPreflight.entry?.sessionFile,
+          agentId: runtimeAgentId,
+        }),
+      });
+      if (duplicate) {
+        respond(false, undefined, duplicateMessageIdErrorShape());
+        return;
+      }
+    }
+
+    // Idle webchat sends use `agent`, but if another device or turn started
+    // concurrently (or the server composer queue is non-empty/paused), hand
+    // off into the durable composer queue and return `{ runId, status: "queued" }`
+    // so the browser drops its transient timeline preview cleanly (T-1214).
+    if (
+      !inlineUserTurnRejection &&
+      chatUiClient &&
+      !isSessionInputDispatch &&
+      !inputSystemEntry &&
+      requestedSessionKey &&
+      getGatewayComposerQueueService()
+    ) {
+      const loadedForRace = loadSessionEntry(requestedSessionKey);
+      const raceCanonicalKey = loadedForRace.canonicalKey;
+      const raceSessionId = loadedForRace.entry?.sessionId;
+      let hasActiveController = false;
+      for (const active of context.chatAbortControllers.values()) {
+        if (
+          active.sessionKey === requestedSessionKey ||
+          active.sessionKey === raceCanonicalKey ||
+          loadSessionEntry(active.sessionKey).canonicalKey === raceCanonicalKey
+        ) {
+          hasActiveController = true;
+          break;
+        }
+      }
+      const hasActiveRace =
+        Boolean(raceSessionId && isEmbeddedPiRunActive(raceSessionId)) ||
+        hasActiveController ||
+        hasPendingComposerQueueOrPaused(raceCanonicalKey);
+      if (hasActiveRace) {
+        const queuedRace = await enqueueComposerQueueMessage({
+          sessionKey: requestedSessionKey,
+          idempotencyKey: idem,
+          text: message,
+          ...(request.attachments?.length ? { attachments: request.attachments } : {}),
+          ...(request.extraSystemPrompt ? { extraSystemPrompt: request.extraSystemPrompt } : {}),
+          ...(request.sessionOverrides
+            ? { sessionOverrides: request.sessionOverrides as Record<string, unknown> }
+            : {}),
+          ...(request.uiResponse ? { uiResponse: request.uiResponse } : {}),
+          client,
+        });
+        if (!queuedRace.ok) {
+          respond(false, undefined, queuedRace.error);
+          return;
+        }
+        const queuedPayload = { runId: idem, status: "queued" as const, queue: queuedRace.queue };
+        context.dedupe.set(`agent:${idem}`, { ts: Date.now(), ok: true, payload: queuedPayload });
+        respond(true, queuedPayload, undefined, { runId: idem });
+        return;
+      }
+    }
+
     // Webchat recordings arrive as base64 RPC attachments. Route them through
     // the same provider-aware media-understanding service used by channels and
     // extensions, then let the ordinary attachment parser handle images.
@@ -2015,6 +2102,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         payload: accepted,
       },
     });
+    if (resolvedSessionKey && !isSessionInputDispatch) {
+      recordAcceptedClientMessageIds({
+        sessionKey: resolvedSessionKey,
+        candidateIds: [idem, clientMessageId],
+      });
+    }
     respond(true, accepted, undefined, { runId });
 
     // Nested-lane requests are internal A2A/agent-step deliveries (sessions_send,

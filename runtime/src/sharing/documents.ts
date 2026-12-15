@@ -58,12 +58,12 @@ export type AdmittedShareDocument = {
 };
 
 export type DocumentAdmissionDeps = {
-  /** The workspace's root and protection lists, checked for the caller's `use`; throws when it may not. */
+  /** The workspace's canonical id, root and protection lists, checked for the caller's `use`; throws when it may not. */
   resolveWorkspace: (
     workspaceId: string,
     relativePath: string,
     caller: WorkspaceCallerContext,
-  ) => Promise<{ localPath: string; protection: WorkspaceProtection }>;
+  ) => Promise<{ id?: string; localPath: string; protection: WorkspaceProtection }>;
   /** Throws `AgentProtectedPathError` for a gateway store, by the opened file's real path. */
   assertReadable: (realPath: string) => Promise<void>;
 };
@@ -71,7 +71,11 @@ export type DocumentAdmissionDeps = {
 const DEFAULT_DEPS: DocumentAdmissionDeps = {
   resolveWorkspace: async (workspaceId, relativePath, caller) => {
     const access = await requireWorkspaceFileAccess(workspaceId, undefined, relativePath, caller, "use");
-    return { localPath: access.workspace.localPath, protection: getWorkspaceProtection(access.workspace) };
+    return {
+      id: access.workspace.id,
+      localPath: access.workspace.localPath,
+      protection: getWorkspaceProtection(access.workspace),
+    };
   },
   assertReadable: async (realPath) => {
     try {
@@ -173,7 +177,7 @@ export async function admitShareDocument(
   if (isAgentWriteOnlyWorkspaceFile(relative)) {
     return refuse("protected_path", "That file is never shared.");
   }
-  let workspace: { localPath: string; protection: WorkspaceProtection };
+  let workspace: { id?: string; localPath: string; protection: WorkspaceProtection };
   try {
     workspace = await deps.resolveWorkspace(params.workspaceId, relative, params.caller);
   } catch {
@@ -229,7 +233,7 @@ export async function admitShareDocument(
     return {
       ok: true,
       document: {
-        workspaceId: params.workspaceId,
+        workspaceId: workspace.id ?? params.workspaceId,
         path: relative,
         filename: name.filename,
         nameKey: name.nameKey,

@@ -8,9 +8,9 @@
  * (lane E's review, item 13). The id is checked before it goes, so no path can be made of it.
  */
 
-import { HarnessRequestError } from "./connection.js";
 import { posixHostOver } from "./place/posix.js";
 import type { PlaceHelperHost } from "./place/types.js";
+import { HarnessRequestError } from "./request-error.js";
 import type { AcpTransport } from "./transport.js";
 
 /** The folder, under the account's home, that holds every harness agent's own folder on that computer. */

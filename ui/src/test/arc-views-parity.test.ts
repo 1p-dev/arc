@@ -14,20 +14,34 @@ import { session, waiting } from "./org-popup-fixtures";
  */
 
 const [FIXTURE_TEXT] = Object.values(
-  import.meta.glob<string>("../../../runtime/src/arc-live/arc-needs.answer.fixture.json", { query: "?raw", import: "default", eager: true }),
+  import.meta.glob<string>("../../../runtime/src/arc-live/arc-needs.answer.fixture.json", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
 );
-const NEEDS_ANSWER = JSON.parse(FIXTURE_TEXT) as { rootKey: string; items: Array<{ id: string; explainRequestedAt?: number }> };
+const NEEDS_ANSWER = JSON.parse(FIXTURE_TEXT) as {
+  rootKey: string;
+  items: Array<{ id: string; explainRequestedAt?: number }>;
+};
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const MIN = 60_000;
 const ROOT = "agent:main:main";
 const MGR = "agent:main:subagent:mgr";
 const W1 = "agent:main:subagent:w1";
-const DIVISION = "arc-000000000000";
+const DIVISION = "arc-ui-000000000000";
 const at = (minutesAgo: number) => new Date(NOW - minutesAgo * MIN).toISOString();
 
 const SESSIONS: OrgSession[] = [
-  session(ROOT, { title: "Ship the app", role: "main", state: "running", divisionId: null, divisionName: null, lastActiveAt: at(9) }),
+  session(ROOT, {
+    title: "Ship the app",
+    role: "main",
+    state: "running",
+    divisionId: null,
+    divisionName: null,
+    lastActiveAt: at(9),
+  }),
   session(MGR, {
     parentKey: ROOT,
     depth: 1,
@@ -38,15 +52,56 @@ const SESSIONS: OrgSession[] = [
     divisionName: "Arc UI",
     lastActiveAt: at(20),
     // Wrote a journal entry after it last spoke: the later of the two is when it was last active.
-    latestEntry: { id: 4, at: NOW - 2 * MIN, kind: "status", status: "waiting", taskId: "B-1", note: "Postgres or SQLite?" },
+    latestEntry: {
+      id: 4,
+      at: NOW - 2 * MIN,
+      kind: "status",
+      status: "waiting",
+      taskId: "B-1",
+      note: "Postgres or SQLite?",
+    },
   }),
-  session(W1, { parentKey: MGR, depth: 2, label: "login-form", role: "worker", divisionId: DIVISION, divisionName: "Arc UI", state: "done", lastActiveAt: at(5) }),
-  session("agent:main:subagent:old", { parentKey: MGR, depth: 2, label: "agent:main:subagent:old", divisionId: DIVISION, divisionName: "Arc UI", lastActiveAt: at(300) }),
+  session(W1, {
+    parentKey: MGR,
+    depth: 2,
+    label: "login-form",
+    role: "worker",
+    divisionId: DIVISION,
+    divisionName: "Arc UI",
+    state: "done",
+    lastActiveAt: at(5),
+  }),
+  session("agent:main:subagent:old", {
+    parentKey: MGR,
+    depth: 2,
+    label: "agent:main:subagent:old",
+    divisionId: DIVISION,
+    divisionName: "Arc UI",
+    lastActiveAt: at(300),
+  }),
 ];
-const TREE = { ok: true, rootKey: ROOT, truncated: false, sessions: SESSIONS, divisions: [{ id: DIVISION, name: "Arc UI", leadKey: MGR, managerKeys: [MGR], counts: {} }] };
+const TREE = {
+  ok: true,
+  rootKey: ROOT,
+  truncated: false,
+  sessions: SESSIONS,
+  divisions: [{ id: DIVISION, name: "Arc UI", leadKey: MGR, managerKeys: [MGR], counts: {} }],
+};
 
 /** What the journal says waits: a manager's major-urgency entry with choices, which an older rule took for a question. */
-const JOURNAL_WAIT = { ...waiting({ id: 9, taskId: "B-1", sessionKey: MGR, label: "ui-manager", divisionId: DIVISION, divisionName: "Arc UI", urgency: "major", note: "Postgres or SQLite?" }), options: ["Postgres", "SQLite"] };
+const JOURNAL_WAIT = {
+  ...waiting({
+    id: 9,
+    taskId: "B-1",
+    sessionKey: MGR,
+    label: "ui-manager",
+    divisionId: DIVISION,
+    divisionName: "Arc UI",
+    urgency: "major",
+    note: "Postgres or SQLite?",
+  }),
+  options: ["Postgres", "SQLite"],
+};
 
 type Answers = Record<string, unknown>;
 const ok = (payload: unknown) => ({ ok: true, payload });
@@ -59,7 +114,10 @@ function gateway(over: Answers = {}) {
     "journal.query": ok({ ok: true, entries: [] }),
     ...over,
   };
-  return { request: async (method: string) => (method in answers ? answers[method] : { ok: false, error: { message: "no" } }) as never };
+  return {
+    request: async (method: string) =>
+      (method in answers ? answers[method] : { ok: false, error: { message: "no" } }) as never,
+  };
 }
 
 type Card = {
@@ -86,12 +144,20 @@ type AppModel = {
   standingOf: (session: OrgSession, waitingKeys?: Set<string>) => string;
   orderChats: (sessions: OrgSession[], waitingKeys?: Set<string>, leadKey?: string | null) => OrgSession[];
 };
-type AppRead = { ok: boolean; tree: unknown; waiting: { items: unknown[] }; needs: { items: unknown[]; truncated: boolean } | null };
+type AppRead = {
+  ok: boolean;
+  tree: unknown;
+  waiting: { items: unknown[] };
+  needs: { items: unknown[]; truncated: boolean } | null;
+};
 
 /** The live arc app's own scripts, in the window of this test. */
 function app() {
   runArcLiveScripts(["dom.js", "model.js", "reads.js"]);
-  const w = window as unknown as { ArcLiveModel: AppModel; ArcLiveReads: { arc: (gw: unknown, chat: string, now: number) => Promise<AppRead> } };
+  const w = window as unknown as {
+    ArcLiveModel: AppModel;
+    ArcLiveReads: { arc: (gw: unknown, chat: string, now: number) => Promise<AppRead> };
+  };
   return { model: w.ArcLiveModel, reads: w.ArcLiveReads };
 }
 
@@ -185,20 +251,29 @@ describe("the two Needs you views over one gateway", () => {
   });
 
   it("show the same empty list when nothing is asked", async () => {
-    const { popup, live } = await bothViews(gateway({ "arc.needs": ok({ ok: true, rootKey: ROOT, truncated: false, items: [] }) }));
+    const { popup, live } = await bothViews(
+      gateway({ "arc.needs": ok({ ok: true, rootKey: ROOT, truncated: false, items: [] }) }),
+    );
     expect(popup).toEqual([]);
     expect(live).toEqual([]);
   });
 
   it("neither calls it all clear when the questions could not be read", async () => {
-    const { snapshot, read, popup, live } = await bothViews(gateway({ "arc.needs": { ok: false, error: { message: "refused" } } }));
+    const { snapshot, read, popup, live } = await bothViews(
+      gateway({ "arc.needs": { ok: false, error: { message: "refused" } } }),
+    );
     expect(snapshot).toBeNull();
     expect(read.needs).toBeNull();
     expect([popup, live]).toEqual([null, null]);
   });
 
   it("name a question's asker as the tree does when the chat is in the tree, and by its label when it is not", async () => {
-    const stray = { ...NEEDS_ANSWER.items[1], id: "req-stray", sessionKey: "agent:main:subagent:gone", label: "gone-chat" };
+    const stray = {
+      ...NEEDS_ANSWER.items[1],
+      id: "req-stray",
+      sessionKey: "agent:main:subagent:gone",
+      label: "gone-chat",
+    };
     const { popup, live } = await bothViews(gateway({ "arc.needs": ok({ ...NEEDS_ANSWER, items: [stray] }) }));
     expect(popup?.map((q) => q.who)).toEqual(["gone-chat"]);
     expect(live).toEqual(popup);
@@ -218,7 +293,7 @@ describe("the helpers each view still holds agree", () => {
       { ...blank, title: "agent:main:subagent:old", label: "fine" },
       { ...blank, agentId: "" },
       // Frank, 25 Nov 2026: nothing shows an id. A lead's label reads as its division and role; a generated one never shows.
-      { ...blank, label: "arc-000000000000:lead" },
+      { ...blank, label: "ops-abcdef012345:lead" },
       { ...blank, label: "team-chat-ops-manager-89d554ad", description: "Ops team chat" },
       { ...blank, label: "team-chat-ops-manager-89d554ad" },
       // A date is not an id: only a run with a letter in it is.
@@ -243,7 +318,9 @@ describe("the helpers each view still holds agree", () => {
   // Frank, 25 Nov 2026: "the running should always be first, followed by waiting, and then idle".
   it("order the recent chats the same way, the running, the waiting, the idle, then the ended, leaving out one that never spoke", async () => {
     const quiet = session("agent:main:subagent:quiet", { label: "quiet", lastActiveAt: null });
-    const { model, snapshot, read } = await bothViews(gateway({ "arc.tree": ok({ ...TREE, sessions: [...SESSIONS, quiet] }) }));
+    const { model, snapshot, read } = await bothViews(
+      gateway({ "arc.tree": ok({ ...TREE, sessions: [...SESSIONS, quiet] }) }),
+    );
     const sessions = (read.tree as { sessions: OrgSession[] }).sessions;
     const live = model
       .orderChats(sessions, model.waitingKeysOf(read))
@@ -277,13 +354,32 @@ describe("the helpers each view still holds agree", () => {
     ];
     const keys = new Set(["asked"]);
     const popup = cases.map((s) => standingOf(s, keys));
-    expect(popup).toEqual(["running", "stopped", "stopped", "failed", "failed", "waiting", "waiting", "waiting", "finished", "stopped", "failed", "running", "idle", "idle", "idle"]);
+    expect(popup).toEqual([
+      "running",
+      "stopped",
+      "stopped",
+      "failed",
+      "failed",
+      "waiting",
+      "waiting",
+      "waiting",
+      "finished",
+      "stopped",
+      "failed",
+      "running",
+      "idle",
+      "idle",
+      "idle",
+    ]);
     expect(cases.map((s) => model.standingOf(s, keys))).toEqual(popup);
   });
 
   it("count the chats running now the same way, and a halted one does not run", () => {
     const { model } = app();
-    const halted = [...SESSIONS, session("agent:main:subagent:halted", { label: "halted", state: "running", halted: true })];
+    const halted = [
+      ...SESSIONS,
+      session("agent:main:subagent:halted", { label: "halted", state: "running", halted: true }),
+    ];
     const live = model.runningOf({ ...TREE, sessions: halted }, []).map((chat) => chat.key);
     const popup = halted.filter((s) => stateOf(s) === "running").map((s) => s.key);
     expect([...live].sort()).toEqual([...popup].sort());

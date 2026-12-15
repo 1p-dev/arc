@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { ARC, arcServiceDeps, memoryJournal } from "../../journal/journal.test-helpers.js";
 import type { JournalServiceDeps } from "../../journal/service.js";
 import { SESSION_JOURNAL_TOOL } from "../../mcp-server/tools/session-arc.js";
-import { createJournalTool, JOURNAL_TOOL_DESCRIPTION } from "./journal-tool.js";
+import { createJournalTool, JOURNAL_TOOL_DESCRIPTION, JournalInput } from "./journal-tool.js";
 import { assertToolArguments } from "./tool-arguments.js";
 
 /** Each entry its own task: a read shows each task's latest entry only. */
@@ -55,13 +56,35 @@ describe("the journal tool's headline", () => {
     });
   });
 
+  it("strips a UUID or hash from a headline, succeeds, and returns a warning", async () => {
+    const { run } = setup();
+    const res = await run({
+      ...WRITE,
+      status: "blocked",
+      headline: "Waiting on runner 550e8400-e29b-41d4-a716-446655440000 check 76c4b981e2",
+    });
+    expect(res).toMatchObject({
+      written: true,
+      warning: expect.stringMatching(/stripped/i),
+    });
+    const read = await run({ action: "read" });
+    expect(read.entries).toEqual([expect.objectContaining({ headline: "Waiting on runner check" })]);
+  });
+
   it("refuses a headline on a read", async () => {
     const { run } = setup();
     await expect(run({ action: "read", headline: "a" })).rejects.toThrow(/read does not take headline/);
   });
 
-  it("asks for a headline in its description", () => {
+  it("asks for a headline in its description and states the plain-word rule on the headline field", () => {
     expect(JOURNAL_TOOL_DESCRIPTION).toMatch(/headline/);
+    const expected =
+      "What happened to the work, in plain words, at most 60 characters; no ids, PR numbers, hashes, hosts or paths.";
+    expect(JournalInput.properties.headline.description).toBe(expected);
+    const mcpSchema = z.toJSONSchema(z.object(SESSION_JOURNAL_TOOL.inputSchema)) as {
+      properties?: { headline?: { description?: string } };
+    };
+    expect(mcpSchema.properties?.headline?.description).toBe(expected);
   });
 
   it("the harness's journal on the MCP takes the headline too", () => {

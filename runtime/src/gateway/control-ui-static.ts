@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 
 /**
  * How the gateway caches and encodes the dashboard bundle's files, where it
- * serves them itself (bare-metal hosts such as mai; k8s tenants and host.example.com put
+ * serves them itself (some bare-metal hosts; k8s tenants and reverse-proxied hosts put
  * nginx in front, which does the same from `ui/nginx/default.conf`).
  *
  * Until #845 every file went out `Cache-Control: no-cache` with no validator

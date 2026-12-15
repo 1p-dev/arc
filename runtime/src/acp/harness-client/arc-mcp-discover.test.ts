@@ -4,7 +4,7 @@ import { ArcMcpRelay, type ArcMcpRelayDeps } from "./arc-mcp-relay.js";
 import { relayArcMcpMessage, type McpRelayDeps } from "./mcp-over-acp.js";
 
 /**
- * `server/discover`, Antigravity CLI's first MCP message (Ada's probe on host.example.com, 27 Nov 2026: unanswered, agy
+ * `server/discover`, Antigravity CLI's first MCP message (Ada's probe on WORKSTATION1, 27 Nov 2026: unanswered, agy
  * dropped Arc's server after 5 s), gets the same answer through Arc's bridge and its relay as inside the ACP connection.
  */
 

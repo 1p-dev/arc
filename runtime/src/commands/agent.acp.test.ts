@@ -15,6 +15,10 @@ import * as configModule from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import { onAgentEvent } from "../infra/agent-events.js";
+import { setLockServiceDepsForTests } from "../locks/service-state.js";
+import { claimLock, releaseLock } from "../locks/service.js";
+import { stopLockService } from "../locks/sweeper.js";
+import { readLockClaim } from "../locks/validate.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -472,7 +476,7 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
-  // host.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs.
+  // instance.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs.
   it("writes the model the harness ran the turn on into its reply rows, as its session reports it", async () => {
     await withAcpSessionEnvInfo(async ({ storePath }) => {
       // A name of the harness's own that no catalogue row carries: it is kept, on the harness's provider.
@@ -813,6 +817,85 @@ describe("agentCommand ACP runtime routing", () => {
 
       await agentCommand({ message: "are you there?", sessionKey: "agent:codex:acp:test", deliver: false }, runtime);
       expect(runTurn).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("skips a lock grant notice whose claim ended while waiting behind a harness turn (T-1210)", async () => {
+    await withAcpSessionEnvInfo(async ({ home }) => {
+      setPlayerOneDbPathForTests(path.join(home, "1p.db"));
+      setLockServiceDepsForTests({
+        now: () => Date.now(),
+        newId: () => "claim-acp-1",
+        deliver: async () => ({ deliveryId: "d-1", status: "queued" }),
+        cancel: undefined,
+      });
+      try {
+        const input = readLockClaim({ resource: "test-runner", reason: "harness run", ttl_minutes: 20 });
+        if ("error" in input) {
+          throw new Error(input.error);
+        }
+        await claimLock({ sessionKey: "agent:codex:acp:test", agentId: "codex" }, input, { queue: false });
+        const runTurn = createRunTurnFromTextDeltas(["started"]);
+        mockAcpManager({ runTurn: (turnInput: unknown) => runTurn(turnInput) });
+
+        // Released before the harness's skipTurn runs: no turn starts.
+        await releaseLock("agent:codex:acp:test", "test-runner");
+        await agentCommand(
+          {
+            message: 'You now hold the exclusive lock "test-runner".',
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: {
+              type: "lock",
+              text: 'You now hold the exclusive lock "test-runner".',
+              idempotencyKey: "lock:claim-acp-1:granted",
+              data: {
+                source: "lock",
+                event: "granted",
+                resource: "test-runner",
+                claimId: "claim-acp-1",
+                kind: "exclusive",
+              },
+            },
+            deliver: false,
+          },
+          runtime,
+        );
+        expect(runTurn).not.toHaveBeenCalled();
+
+        // A current (held) claim still wakes the harness normally.
+        setLockServiceDepsForTests({
+          now: () => Date.now(),
+          newId: () => "claim-acp-2",
+          deliver: async () => ({ deliveryId: "d-2", status: "queued" }),
+          cancel: undefined,
+        });
+        await claimLock({ sessionKey: "agent:codex:acp:test", agentId: "codex" }, input, { queue: false });
+        await agentCommand(
+          {
+            message: 'You now hold the exclusive lock "test-runner".',
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: {
+              type: "lock",
+              text: 'You now hold the exclusive lock "test-runner".',
+              idempotencyKey: "lock:claim-acp-2:granted",
+              data: {
+                source: "lock",
+                event: "granted",
+                resource: "test-runner",
+                claimId: "claim-acp-2",
+                kind: "exclusive",
+              },
+            },
+            deliver: false,
+          },
+          runtime,
+        );
+        expect(runTurn).toHaveBeenCalledTimes(1);
+      } finally {
+        stopLockService();
+        setLockServiceDepsForTests(null);
+        setPlayerOneDbPathForTests(null);
+      }
     });
   });
 
@@ -1237,7 +1320,7 @@ describe("agentCommand ACP runtime routing", () => {
 
   describe("a teammate's message to a harness session", () => {
     // Frank, 21 Nov: "there should be no auto reply ofc, agents decide who they
-    // reply to". On host.example.com the relay that sent a harness turn's whole reply
+    // reply to". On instance.example.com the relay that sent a harness turn's whole reply
     // back to its sender, and main's standing "reply hello", ping-ponged
     // without end. A harness answers with `teammate` on its session MCP, as
     // any agent does, and the message's chain counts that answer.

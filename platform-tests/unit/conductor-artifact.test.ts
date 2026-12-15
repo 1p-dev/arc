@@ -12,7 +12,7 @@ process.env.FLOWDOWN_TEST_MODE = "1"; // useState in-memory, shared across start
 
 import { parseFlow } from "../../runtime/src/flowdown/lib/parser.js";
 import { main } from "../../runtime/assets/flow-backbones/conductor/artifact.mjs";
-import { resetStateTestStore } from "../../flowdown/runtime/js/lib/state.mjs";
+import { resetStateTestStore } from "../../runtime/assets/flowdown/runtime/js/lib/state.mjs";
 
 function parseSteps(stepsMd: string) {
   return parseFlow(
