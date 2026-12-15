@@ -245,11 +245,9 @@ export const WORKER_TOOLS = [
 /**
  * Support composition -- public-facing / customer-visible agents.
  *
- * Exclusive allowlist: only the tools listed here are reachable. Because
- * the list contains at least one core tool (`read`), Player One treats it
- * as exclusive and implicitly denies everything else (see
- * player-one/src/agents/tool-policy.ts -- the "strippedAllowlist" guard).
- * No explicit deny list is needed.
+ * Exclusive allowlist: only the tools listed here are reachable. Anything not
+ * listed is implicitly denied (tool-policy.ts enforces allowlists strictly even
+ * when they contain only plugin tools). No explicit deny list is needed.
  *
  * Deliberately narrow: no shell execution, file mutation, agent/job control,
  * internal session/agent lookups, web access or workspace browsing.
@@ -409,10 +407,9 @@ export const SANDBOX_BUILTINS = [
  *   jailed agent has is a stranger's, so a stranger would be the one finishing
  *   its setup. The owner names it and sets it up from the operator side.
  *
- * DO NOT rename these built-ins to `sandbox_*`. `read` (and only `read`, here)
- * is a core tool, which is what makes `stripPluginOnlyAllowlist`
- * (runtime/src/agents/tool-policy.ts) treat the allowlist as EXCLUSIVE. Rename
- * it out of the core set and the allowlist is stripped to `undefined` -> every
- * tool leaks. The `sandbox_` prefix is the enforceable boundary for DYNAMIC
- * custom tools only.
+ * DO NOT rename these built-ins to `sandbox_*`. `read` is a core tool, and
+ * `sandbox_` is reserved for DYNAMIC custom tools (tool-policy.ts now enforces
+ * non-core allowlists strictly rather than stripping them to `undefined`, but
+ * keeping the built-in names distinct from the dynamic `sandbox_` prefix
+ * preserves the dynamic-tool boundary).
  */

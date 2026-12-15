@@ -277,6 +277,7 @@ export async function runFlowBuild(
           directCallable: Boolean(agentEntryPoint ?? resolveEntryPointInputSchema(params, artifact.cwd)),
           cases: smokeCasesUsed,
           smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+          makerOrigin: admission.makerOrigin,
         }),
       );
     } else if (status === "built" && shape === "llm-stepped") {
@@ -300,6 +301,7 @@ export async function runFlowBuild(
           directCallable: Boolean(resolveEntryPointInputSchema(params, artifact.cwd)),
           cases: smokeCasesUsed,
           smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+          makerOrigin: admission.makerOrigin,
         }),
       );
     } else if (status === "built") {
@@ -418,6 +420,7 @@ export async function runFlowBuild(
             directCallable: Boolean(resolveEntryPointInputSchema(params, artifact.cwd)),
             cases: smokeCasesUsed,
             smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+            makerOrigin: admission.makerOrigin,
           });
         },
       );

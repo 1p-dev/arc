@@ -28,6 +28,7 @@ import type { FlowTriggerRuntimeState, FlowTriggerSubscription } from "../../flo
  */
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { type FlowGatewayClient, flowRunStarterOrigin, gatewayRuntimeParams } from "./flow-run-starter.js";
 
 /** A three-line generic guard, kept local rather than exported across the seam. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -37,6 +38,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 type GatewayHandler = (args: {
   params?: Record<string, unknown>;
   respond: (ok: boolean, payload?: unknown) => void;
+  client?: FlowGatewayClient | null;
 }) => Promise<void> | void;
 
 export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
@@ -80,22 +82,26 @@ export function registerFlowTriggerGateway(api: PlayerOnePluginApi): void {
 
   api.registerGatewayMethod(
     "flowdown.triggers.testFire",
-    withResponse(async (params) => {
-      const subscription = await requireSubscription(requiredString(params.id, "id"));
+    withResponse(async (params, client) => {
+      const runtimeParams = gatewayRuntimeParams(params, client);
+      const starterOrigin = flowRunStarterOrigin(runtimeParams);
+      const subscription = await requireSubscription(requiredString(runtimeParams.id, "id"));
       // For channel triggers, pass `message: <raw inbound>` — the runtime
       // canonicalises via buildChannelMessageTriggerInput so the artifact
       // sees the same shape it sees on real inbound. For other trigger
       // types (cron, webhook), pass `payload` directly.
       let payload: Record<string, unknown> = {};
-      if (isPlainObject(params.message)) {
-        payload = buildChannelMessageTriggerInput(params.message);
-      } else if (isPlainObject(params.payload)) {
-        payload = params.payload;
+      if (isPlainObject(runtimeParams.message)) {
+        payload = buildChannelMessageTriggerInput(runtimeParams.message);
+      } else if (isPlainObject(runtimeParams.payload)) {
+        payload = runtimeParams.payload;
       }
+      const restrictedStarter = starterOrigin !== null && starterOrigin !== "operator";
       const outcome = await fireCompiledTrigger(subscription, {
         reason: "test_fire",
         payload,
-        agentId: typeof params.agentId === "string" ? params.agentId : undefined,
+        agentId: !restrictedStarter && typeof runtimeParams.agentId === "string" ? runtimeParams.agentId : undefined,
+        starterOrigin,
       });
       return { outcome };
     }),
@@ -400,10 +406,12 @@ async function requireSubscription(id: string): Promise<FlowTriggerSubscription>
   return subscription;
 }
 
-function withResponse(fn: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
-  return async ({ params, respond }) => {
+function withResponse(
+  fn: (params: Record<string, unknown>, client?: FlowGatewayClient | null) => Promise<unknown>,
+): GatewayHandler {
+  return async ({ params, respond, client }) => {
     try {
-      respond(true, await fn(params ?? {}));
+      respond(true, await fn(params ?? {}, client ?? undefined));
     } catch (err) {
       respond(false, {
         error: "flow_trigger_error",

@@ -110,10 +110,9 @@ const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
     label: "Support (public)",
     description:
       "Reduced toolset for customer-facing agents. No shell execution, file mutation, agent/job control or internal search. Non-sandboxed support agents retain caller-scoped exec recovery.",
-    // SUPPORT_TOOLS contains at least one core tool (`read`), so Player One
-    // treats this as an exclusive allowlist -- anything not listed is
-    // implicitly denied (see player-one/src/agents/tool-policy.ts, the
-    // "strippedAllowlist" guard). No explicit deny list needed.
+    // SUPPORT_TOOLS is an exclusive allowlist -- anything not listed is
+    // implicitly denied (tool-policy.ts enforces allowlists strictly even when
+    // they contain only plugin tools). No explicit deny list is needed.
     allow: SUPPORT_TOOLS,
     alsoAllow: [],
     deny: [],
