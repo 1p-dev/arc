@@ -12,6 +12,7 @@ import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { setSessionProjectId } from "../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { buildVoiceCallStartedEntry, endVoiceSession, startVoiceSession } from "../voice/sessions.js";
 import {
   extractOperatorTurnTimestamp,
   isOperatorAaSessionKey,
@@ -1446,6 +1447,28 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         voiceUserLine("c-op-b", "2026-12-14T11:40:00.000Z"),
       ]);
 
+      // 9. Post-T-1214 session with NO recorded starter (e.g. unbacked tunnel control.start):
+      // buildVoiceCallStartedEntry MUST stamp startedByOrigin: "api" so backfill refuses it
+      // rather than falling through to the legacy pre-T-1214 fallback.
+      const unbackedKey = "agent:main:voice:09-unbacked-tunnel";
+      const unbackedSession = startVoiceSession({
+        sessionKey: unbackedKey,
+        callId: "c-unbacked",
+        transport: "pipecat",
+      });
+      let unbackedStartData: Record<string, unknown>;
+      try {
+        unbackedStartData = buildVoiceCallStartedEntry(unbackedSession).data;
+      } finally {
+        endVoiceSession({ sessionKey: unbackedKey });
+      }
+      expect(unbackedStartData.startedByOrigin).toBe("api");
+      expect(unbackedStartData).not.toHaveProperty("startedByOperatorId");
+      const tUnbackedTunnel = writeTranscript("unbacked-tunnel-voice", [
+        systemCallStarted(unbackedStartData),
+        voiceUserLine("c-unbacked", "2026-12-14T11:45:00.000Z"),
+      ]);
+
       const sessions = [
         ["agent:main:voice:01-coadmin", "sv-coadmin", tCoAdmin],
         ["agent:main:voice:02-api", "sv-api", tApiVoice],
@@ -1455,6 +1478,7 @@ describe("session_operator_last: per-person participation, fallback adoption, an
         ["agent:main:voice:06-spoofed", "sv-spoofed", tSpoofed],
         ["agent:main:voice:07-conflict", "sv-conflict", tConflict],
         ["agent:main:voice:08-multi-op", "sv-multi-op", tMultiOp],
+        [unbackedKey, "sv-unbacked", tUnbackedTunnel],
       ] as const;
 
       importChats(
@@ -1498,6 +1522,7 @@ describe("session_operator_last: per-person participation, fallback adoption, an
       expect(getOperatorLastAt("user-coadmin", "agent:main:voice:06-spoofed")).toBeNull();
       expect(getOperatorLastAt("op-1", "agent:main:voice:07-conflict")).toBeNull();
       expect(getOperatorLastAt("user-coadmin", "agent:main:voice:07-conflict")).toBeNull();
+      expect(getOperatorLastAt("op-1", unbackedKey)).toBeNull();
 
       // Legacy call-started with no startedByOrigin still falls back to primary owner op-1.
       expect(getOperatorLastAt("op-1", "agent:main:voice:05-legacy")).toBe("2026-12-14T11:20:00.000Z");

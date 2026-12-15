@@ -10,7 +10,7 @@ import { isMessageOrigin, type MessageOrigin } from "../sessions/message-origin.
 
 /** Starter fields persisted in `call-started` entry `data`. */
 export type VoiceCallStarterData = {
-  startedByOrigin?: MessageOrigin;
+  startedByOrigin: MessageOrigin;
   startedByOperatorId?: string;
 };
 
@@ -26,19 +26,21 @@ export type ParsedVoiceCallStarter =
 
 /**
  * Pure. Build the starter fields to include in `call-started` `data` from a
- * live voice session record. Only emits `startedByOperatorId` when
- * `startedByOrigin === "operator"` and the transport is not telephony.
+ * live voice session record. Always stamps `startedByOrigin` (defaulting to
+ * `"phone"` for telephony and `"api"` otherwise, matching `voiceAskOrigin`) so
+ * an absent field in a transcript can only come from a legacy pre-T-1214
+ * entry. Only emits `startedByOperatorId` when `startedByOrigin === "operator"`
+ * and the transport is not telephony.
  */
 export function voiceCallStartedStarterData(session: {
   startedByOrigin?: unknown;
   startedByOperatorId?: unknown;
   transport?: unknown;
 }): VoiceCallStarterData {
-  const origin = isMessageOrigin(session.startedByOrigin) ? session.startedByOrigin : undefined;
-  if (!origin) {
-    return {};
-  }
   const transport = typeof session.transport === "string" ? session.transport.trim().toLowerCase() : "";
+  const rawOrigin = isMessageOrigin(session.startedByOrigin) ? session.startedByOrigin : undefined;
+  const origin: MessageOrigin =
+    transport === "telephony" ? (rawOrigin && rawOrigin !== "operator" ? rawOrigin : "phone") : (rawOrigin ?? "api");
   const rawOperatorId = typeof session.startedByOperatorId === "string" ? session.startedByOperatorId.trim() : "";
   const operatorId = origin === "operator" && transport !== "telephony" && rawOperatorId ? rawOperatorId : undefined;
   return {
