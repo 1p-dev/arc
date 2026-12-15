@@ -1,4 +1,5 @@
 import { sidekickPlace } from "../../acp/harness-client/place/sidekick-place.js";
+import { signInHomeEnv } from "../../acp/harness-client/place/sign-in-home-env.js";
 import type { HarnessPlace } from "../../acp/harness-client/place/types.js";
 import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
@@ -22,6 +23,7 @@ import type { NodeListNode } from "../../shared/node-list-types.js";
 import { harnessComputerDeps } from "../harness-computer-deps.js";
 import type { NodeRegistry } from "../node-registry.js";
 import { getMachineLimitHits } from "./machine-sessions.js";
+import { homeOfSignInStore, signInHomeStore } from "./sign-in-home-store.js";
 
 const log = createSubsystemLogger("gateway/harness-sign-ins");
 
@@ -42,6 +44,8 @@ export type HarnessMachineSignInEntry = {
   harness: string;
   machine: string;
   nodeId: string;
+  /** The home of its own on the computer this store is (T-1215); absent for the account's own stores. */
+  home?: string;
   storeKind: HarnessMachineSignInStoreKind;
   isolated: boolean;
   reauthAllowed: boolean;
@@ -87,7 +91,9 @@ const probeCache = new Map<string, CachedSignInProbe>();
 const inflightProbes = new Map<string, Promise<CachedSignInProbe>>();
 
 function cacheKey(harness: string, nodeId: string, storeId: string): string {
-  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${storeId.trim().toLowerCase()}`;
+  // A home's name keeps its case: `~/Agy2` and `~/agy2` are two folders, and two sign-ins, on POSIX.
+  const store = homeOfSignInStore(storeId.trim()) ? storeId.trim() : storeId.trim().toLowerCase();
+  return `${harness.trim().toLowerCase()}:${nodeId.trim()}:${store}`;
 }
 
 export function clearSignInProbeCache(harness?: string, nodeId?: string, storeId?: string): void {
@@ -232,7 +238,10 @@ export type MachineSignInProbeDeps = {
   listNodes?: () => Promise<NodeListNode[]> | NodeListNode[];
   store?: () => AuthProfileStore | undefined;
   nodeRegistry?: Pick<NodeRegistry, "invoke" | "get">;
-  placeFor?: (computer: { name: string; nodeId: string }) => Pick<HarnessPlace, "findCli" | "run" | "facts">;
+  placeFor?: (computer: {
+    name: string;
+    nodeId: string;
+  }) => Pick<HarnessPlace, "findCli" | "run" | "facts"> & Partial<Pick<HarnessPlace, "home" | "paths">>;
   isReauthInProgress?: (harness: string, nodeId: string, storeId: string) => boolean;
 };
 
@@ -241,12 +250,14 @@ async function runStoreProbe(params: {
   definition: HarnessDefinition;
   machineName: string;
   nodeId: string;
+  /** The home of its own this store is; its probe runs with that home's environment. */
+  home?: string;
   store: HarnessMachineSignInStoreSpec;
   connectionId?: string;
   now: number;
   deps: MachineSignInProbeDeps;
 }): Promise<CachedSignInProbe> {
-  const { harness, definition, machineName, nodeId, store, connectionId, now, deps } = params;
+  const { harness, definition, machineName, nodeId, home, store, connectionId, now, deps } = params;
   const key = cacheKey(harness, nodeId, store.storeId);
   const existing = inflightProbes.get(key);
   if (existing) {
@@ -317,11 +328,47 @@ async function runStoreProbe(params: {
       return entry;
     }
 
+    let env: Readonly<Record<string, string>> = store.env;
+    if (home) {
+      // Never in the account's own store by mistake: without that account's home, nothing runs.
+      if (place.facts.os === "windows" || !place.home || !place.paths) {
+        const entry: CachedSignInProbe = {
+          signedIn: false,
+          email: null,
+          checkedAt: now,
+          nextRefreshAt: now + SIGN_IN_PROBE_TTL_MS,
+          probeStatus: "error",
+          probeError: "sign-in homes are not supported on this computer",
+          connectionId,
+        };
+        probeCache.set(key, entry);
+        return entry;
+      }
+      try {
+        env = { ...store.env, ...signInHomeEnv({ accountHome: await place.home(), home }, place.paths) };
+      } catch (err) {
+        log.warn(
+          `evt=sign-in-probe-home-unread harness=${harness} machine=${machineName} store=${store.storeId} err=${String(err)}`,
+        );
+        const entry: CachedSignInProbe = {
+          signedIn: false,
+          email: null,
+          checkedAt: now,
+          nextRefreshAt: now + SIGN_IN_REFRESH_FLOOR_MS,
+          probeStatus: "error",
+          probeError: "the account's home on the computer could not be read",
+          connectionId,
+        };
+        probeCache.set(key, entry);
+        return entry;
+      }
+    }
+
     try {
       const res = await place.run(
         { argv: [cliPath, ...probeSpec.statusArgs] },
         {
-          env: store.env,
+          env,
           maxAnswerBytes: SIGN_IN_PROBE_MAX_BYTES,
           timeoutMs: SIGN_IN_PROBE_TIMEOUT_MS,
         },
@@ -364,6 +411,8 @@ async function runStoreProbe(params: {
 type TargetStore = {
   machineName: string;
   nodeId: string;
+  /** The home of its own on the computer this store is (T-1215); absent for the account's own stores. */
+  home?: string;
   online: boolean;
   connectionId?: string;
   store: HarnessMachineSignInStoreSpec;
@@ -409,12 +458,20 @@ async function resolveTargetStores(
     harnesses = [];
   }
 
+  // The agents in the account's own home, and those in each home of their own (T-1215), by computer.
   const agentsByMachine = new Map<string, string[]>();
+  const homesByMachine = new Map<string, Map<string, string[]>>();
   for (const row of harnesses) {
     if (row.harness !== harness || !row.machine) {
       continue;
     }
     const key = row.machine.trim().toLowerCase();
+    if (row.signInHome) {
+      const homes = homesByMachine.get(key) ?? new Map<string, string[]>();
+      homes.set(row.signInHome, [...(homes.get(row.signInHome) ?? []), row.agentId]);
+      homesByMachine.set(key, homes);
+      continue;
+    }
     const list = agentsByMachine.get(key) ?? [];
     list.push(row.agentId);
     agentsByMachine.set(key, list);
@@ -433,27 +490,41 @@ async function resolveTargetStores(
       continue;
     }
     const assignedAgents = agentsByMachine.get(machineKey) ?? [];
-    const storedAccount = authStore ? machineSignInAccountOf(authStore, machine.nodeId, provider) : undefined;
-    // Only probe paired computers relevant to this harness (assigned agents or existing sign-in record).
-    if (!machineFilter && assignedAgents.length === 0 && !storedAccount) {
-      continue;
-    }
+    const homes = homesByMachine.get(machineKey) ?? new Map<string, string[]>();
+    const storedAccount = authStore
+      ? machineSignInAccountOf(authStore, { nodeId: machine.nodeId }, provider)
+      : undefined;
     const node = nodesById.get(machine.nodeId);
     const liveNode = deps.nodeRegistry?.get?.(machine.nodeId);
     const online = node?.connected === true || Boolean(liveNode);
     const platform = liveNode?.platform ?? node?.platform;
     const connectionId = liveNode?.connId;
-    const storeSpecs = signInStoresForPlatform(definition, platform);
-    const primaryCoderStoreId = storeSpecs.find((spec) => spec.reauthAllowed)?.storeId;
-
-    for (const storeSpec of storeSpecs) {
+    // The account's own stores: only on paired computers relevant to this harness (agents in that home, or an
+    // existing sign-in record of it).
+    if (machineFilter || assignedAgents.length > 0 || storedAccount) {
+      const storeSpecs = signInStoresForPlatform(definition, platform);
+      const primaryCoderStoreId = storeSpecs.find((spec) => spec.reauthAllowed)?.storeId;
+      for (const storeSpec of storeSpecs) {
+        targets.push({
+          machineName: machine.name,
+          nodeId: machine.nodeId,
+          online,
+          connectionId,
+          store: storeSpec,
+          agentIds: storeSpec.storeId === primaryCoderStoreId ? assignedAgents : [],
+        });
+      }
+    }
+    // Each home of its own an agent uses there, with only that home's agents. A home no agent uses is never read.
+    for (const [home, agentIds] of homes) {
       targets.push({
         machineName: machine.name,
         nodeId: machine.nodeId,
+        home,
         online,
         connectionId,
-        store: storeSpec,
-        agentIds: storeSpec.storeId === primaryCoderStoreId ? assignedAgents : [],
+        store: signInHomeStore(home),
+        agentIds,
       });
     }
   }
@@ -471,11 +542,13 @@ function buildEntry(params: {
   reauthInProgress: boolean;
 }): HarnessMachineSignInEntry {
   const { harness, provider, target, cached, authStore, now, reauthInProgress } = params;
-  const { machineName, nodeId, online, store, agentIds } = target;
+  const { machineName, nodeId, home, online, store, agentIds } = target;
   const storedAccount =
-    store.reauthAllowed && authStore ? machineSignInAccountOf(authStore, nodeId, provider) : undefined;
+    store.reauthAllowed && authStore
+      ? machineSignInAccountOf(authStore, { nodeId, ...(home ? { home } : {}) }, provider)
+      : undefined;
   const storedPlan = storedAccount?.metadata?.[MACHINE_SIGN_IN_METADATA.plan]?.trim() || undefined;
-  const limitHits = getMachineLimitHits(provider, nodeId, store.storeId, now);
+  const limitHits = getMachineLimitHits(provider, nodeId, store.storeId, now, home);
 
   if (!online && !cached) {
     return {
@@ -484,6 +557,7 @@ function buildEntry(params: {
       harness,
       machine: machineName,
       nodeId,
+      ...(home ? { home } : {}),
       storeKind: store.storeKind,
       isolated: store.isolated,
       reauthAllowed: store.reauthAllowed,
@@ -514,6 +588,7 @@ function buildEntry(params: {
     harness,
     machine: machineName,
     nodeId,
+    ...(home ? { home } : {}),
     storeKind: store.storeKind,
     isolated: store.isolated,
     reauthAllowed: store.reauthAllowed,
@@ -563,6 +638,7 @@ export async function listHarnessMachineSignIns(
         definition,
         machineName: target.machineName,
         nodeId: target.nodeId,
+        ...(target.home ? { home: target.home } : {}),
         store: target.store,
         connectionId: target.connectionId,
         now,
@@ -616,6 +692,7 @@ export async function refreshHarnessMachineSignIns(
           definition,
           machineName: target.machineName,
           nodeId: target.nodeId,
+          ...(target.home ? { home: target.home } : {}),
           store: target.store,
           connectionId: target.connectionId,
           now,

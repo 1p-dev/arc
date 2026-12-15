@@ -252,7 +252,11 @@ export type HarnessOwnModel = { value: string; name: string; catalogue?: string;
 export type HarnessComputerOs = "linux" | "macos" | "windows";
 
 /** Canonical identifier of one machine-held sign-in store on a paired computer. */
-export type HarnessMachineSignInStoreId = "default" | "file" | "desktop";
+/**
+ * A sign-in store's id on a computer: the account's own (`default` on POSIX, `file` on Windows), the desktop app's
+ * (never touched), or a home of an agent's own under the account's home (`home:<name>`, T-1215; POSIX only).
+ */
+export type HarnessMachineSignInStoreId = "default" | "file" | "desktop" | `home:${string}`;
 
 /** Isolation classification of a machine-held sign-in store. */
 export type HarnessMachineSignInStoreKind = "default-posix" | "isolated-file" | "desktop-shared";

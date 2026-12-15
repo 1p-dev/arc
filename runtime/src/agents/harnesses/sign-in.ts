@@ -8,6 +8,7 @@
  * plugins are never loaded.
  */
 
+import type { MachineSignInTarget } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { readMachineQuotaReading } from "../../gateway/harness-pool/machine-quota-store.js";
 import {
@@ -26,6 +27,14 @@ import {
 } from "./machine-sign-in-usage.js";
 import type { HarnessSignIn } from "./types.js";
 
+/**
+ * Only the node and home of whatever names a sign-in (a computer object carries its name and reach too), so nothing
+ * else rides into a key.
+ */
+function targetOf(target: MachineSignInTarget): MachineSignInTarget {
+  return { nodeId: target.nodeId, ...(target.home ? { home: target.home } : {}) };
+}
+
 export type HarnessSignInLookupOptions = {
   config?: PlayerOneConfig;
   workspaceDir?: string;
@@ -36,12 +45,12 @@ function createRuntimeContext(provider: string, harness: string): ProviderHarnes
   return {
     provider,
     harness,
-    readAccount: (nodeId) => machineSignInAccountOf(loadAuthProfileStore(), nodeId, provider),
-    accountState: (nodeId, now) => machineSignInAccountState(loadAuthProfileStore(), nodeId, provider, now),
+    readAccount: (target) => machineSignInAccountOf(loadAuthProfileStore(), targetOf(target), provider),
+    accountState: (target, now) => machineSignInAccountState(loadAuthProfileStore(), targetOf(target), provider, now),
     writeAccount: async (params) => await recordMachineSignIn({ provider, ...params }),
     listHarnessComputers: () => listHarnessSidekickComputers(harness),
     buildUsageEntry: (params) => buildOwnSignInUsageEntry({ provider, ...params }),
-    readMachineQuota: (nodeId, now) => readMachineQuotaReading(harness, nodeId, now),
+    readMachineQuota: (target, now) => readMachineQuotaReading(harness, targetOf(target), now),
     turnUsageFromPromptResult: harnessTurnUsageFromPromptResult,
     formatToldEmail: ownSignInEmailWords,
   };
@@ -70,12 +79,13 @@ export function bindProviderHarnessSignIn(provider: string, hook: ProviderHarnes
     },
     turnUsage: (usage) => (hook.turnUsage ? hook.turnUsage(usage, ctx) : ctx.turnUsageFromPromptResult(usage)),
     usageEntries: () => hook.usageEntries(ctx),
-    account: (nodeId) => (hook.accountFor ? hook.accountFor(nodeId, ctx) : ctx.readAccount(nodeId)),
+    account: (target) => (hook.accountFor ? hook.accountFor(target, ctx) : ctx.readAccount(target)),
     tell: async (params) =>
       hook.tell
         ? await hook.tell(params, ctx)
         : await ctx.writeAccount({
             nodeId: params.nodeId,
+            ...(params.home ? { home: params.home } : {}),
             computerName: params.computerName,
             now: Date.now(),
             change: {

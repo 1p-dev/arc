@@ -212,32 +212,83 @@ export function isMachineSignInStatus(value: unknown): value is MachineSignInSta
 }
 
 /**
- * The account id of `provider`'s sign-in on the computer `nodeId` (`<provider>:<nodeId>`). The provider is the
- * harness definition's `login.provider` or the extension's `ProviderPlugin.id`, passed by every caller.
+ * Where a sign-in held on a computer lives: the Sidekick node, and the CLI's home there when it is not the account's own
+ * (`agent_harness.sign_in_home`, T-1215). No `home` is the account's own home, the one every agent on the computer
+ * shared before homes existed.
  */
-export function machineSignInProfileId(nodeId: string, provider: MachineSignInProvider): string {
-  return `${provider}:${nodeId}`;
+export type MachineSignInTarget = { nodeId: string; home?: string };
+
+/**
+ * A sign-in home is one folder name under the home of the account Sidekick runs as (`agy2-home` is `~/agy2-home`):
+ * letters, digits, dot, underscore and hyphen, starting with a letter or digit (so never `.gemini` or `..`), at most 64.
+ * One name keeps the path on the computer's side, keeps the account id readable, and stops two spellings of one folder.
+ */
+const SIGN_IN_HOME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
+
+/**
+ * Separates the node id from the home in an account id. Node ids may hold `:` (`machines/validate.ts`), and neither a
+ * node id nor a home name may hold `~`, so the split is never ambiguous.
+ */
+const HOME_SEPARATOR = "~";
+
+/** True for a name a sign-in home may have (`SIGN_IN_HOME`). */
+export function isMachineSignInHome(value: unknown): value is string {
+  return typeof value === "string" && SIGN_IN_HOME.test(value) && !value.includes("..");
+}
+
+/** The home of a target as its key part: none for the account's own home. */
+function homeOf(home: string | null | undefined): string | undefined {
+  return typeof home === "string" && home ? home : undefined;
 }
 
 /**
- * The computer an account id of a sign-in held on a computer names, or undefined for any other id.
- * Routed virtual-account ids (`<provider>:via:<adapter>:<prefix>`) are always rejected so they are
- * never mistaken for a Sidekick `nodeId`.
+ * The account id of `provider`'s sign-in on the computer `nodeId`: `<provider>:<nodeId>` in the account's own home (the
+ * id every sign-in had before homes, kept so nothing moves), `<provider>:<nodeId>~<home>` in a home of its own. The
+ * provider is the harness definition's `login.provider` or the extension's `ProviderPlugin.id`, passed by every caller.
  */
-export function nodeIdOfMachineSignInProfile(profileId: string, provider?: MachineSignInProvider): string | undefined {
+export function machineSignInProfileId(nodeId: string, provider: MachineSignInProvider, home?: string | null): string {
+  const own = homeOf(home);
+  return own ? `${provider}:${nodeId}${HOME_SEPARATOR}${own}` : `${provider}:${nodeId}`;
+}
+
+/** The key of a target inside one harness's caches: the node id, with `~<home>` for a home of its own. */
+export function machineSignInTargetKey(target: MachineSignInTarget): string {
+  const own = homeOf(target.home);
+  return own ? `${target.nodeId.trim()}${HOME_SEPARATOR}${own}` : target.nodeId.trim();
+}
+
+/** The target a sign-in id's tail (after `<provider>:`) names, or undefined when it names none. */
+function targetOfTail(tail: string): MachineSignInTarget | undefined {
+  if (!tail.trim() || isVirtualAccountTail(tail)) {
+    return undefined;
+  }
+  const cut = tail.indexOf(HOME_SEPARATOR);
+  if (cut < 0) {
+    return { nodeId: tail };
+  }
+  const nodeId = tail.slice(0, cut);
+  const home = tail.slice(cut + HOME_SEPARATOR.length);
+  if (!nodeId.trim() || !isMachineSignInHome(home)) {
+    return undefined;
+  }
+  return { nodeId, home };
+}
+
+/**
+ * The computer and home an account id of a sign-in held on a computer names, or undefined for any other id. Routed
+ * virtual-account ids (`<provider>:via:<adapter>:<prefix>`) are always rejected so they are never mistaken for a
+ * Sidekick `nodeId`.
+ */
+export function machineSignInTargetOfProfile(
+  profileId: string,
+  provider?: MachineSignInProvider,
+): MachineSignInTarget | undefined {
   if (isVirtualAccountProfileId(profileId)) {
     return undefined;
   }
   if (provider !== undefined) {
     const prefix = `${provider}:`;
-    if (!profileId.startsWith(prefix)) {
-      return undefined;
-    }
-    const nodeId = profileId.slice(prefix.length);
-    if (!nodeId.trim() || isVirtualAccountTail(nodeId)) {
-      return undefined;
-    }
-    return nodeId;
+    return profileId.startsWith(prefix) ? targetOfTail(profileId.slice(prefix.length)) : undefined;
   }
   const cut = profileId.indexOf(":");
   if (cut <= 0) {
@@ -247,11 +298,15 @@ export function nodeIdOfMachineSignInProfile(profileId: string, provider?: Machi
   if (!isMachineSignInProvider(candidateProvider)) {
     return undefined;
   }
-  const nodeId = profileId.slice(cut + 1);
-  if (!nodeId.trim() || isVirtualAccountTail(nodeId)) {
-    return undefined;
-  }
-  return nodeId;
+  return targetOfTail(profileId.slice(cut + 1));
+}
+
+/**
+ * The computer an account id of a sign-in held on a computer names, or undefined for any other id: the node id alone,
+ * whatever home the id names (`machineSignInTargetOfProfile` gives both).
+ */
+export function nodeIdOfMachineSignInProfile(profileId: string, provider?: MachineSignInProvider): string | undefined {
+  return machineSignInTargetOfProfile(profileId, provider)?.nodeId;
 }
 
 /**

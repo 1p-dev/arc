@@ -78,6 +78,8 @@ export type HarnessEndpointDeps = {
   ownSignInAccount?: (params: {
     harness: string;
     machine: string;
+    /** The sign-in's own home on that computer; none for the account's own home. */
+    home?: string;
     now: number;
     pinnedModel?: string;
   }) => Promise<OwnSignInAccountFacts | undefined>;
@@ -116,6 +118,8 @@ type RouteHarnessSessionParams = {
   routingProfile?: string;
   /** The paired computer a harness agent's row names, where its session runs; none for this installation. */
   machine?: string;
+  /** Its own sign-in's home on that computer (`signInHome`, T-1215); none for the account's own home. */
+  signInHome?: string;
 };
 
 /** Why a session does not go through the endpoint, and what to do about it, in words for the person. */
@@ -192,6 +196,7 @@ async function routeOwnSignInSession(params: RouteHarnessSessionParams): Promise
       facts = await deps.ownSignInAccount({
         harness: params.agent,
         machine: params.machine.trim(),
+        ...(params.signInHome ? { home: params.signInHome } : {}),
         now,
         ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
       });

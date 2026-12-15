@@ -82,6 +82,11 @@ export type GatewayAgentHarness = {
    * it has no routing profile to show or choose (`readRoutingProfiles` lists none for it). Absent for every other.
    */
   ownSignIn?: true;
+  /**
+   * For a harness on its own sign-in: the folder under its computer account's home its CLI runs in, so its sign-in,
+   * quota and conversations are that folder's (T-1215). Absent for that account's own home.
+   */
+  signInHome?: string;
 };
 
 export type SessionsListResultBase<TDefaults, TRow> = {

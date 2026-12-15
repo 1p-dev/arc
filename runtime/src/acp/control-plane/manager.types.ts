@@ -30,6 +30,8 @@ export type HarnessAgentRouting = {
   routingProfile?: string;
   /** The paired computer its sessions run on; absent for this installation. */
   machine?: string;
+  /** Its own sign-in's home on that computer (`signInHome`, T-1215); absent for the account's own home. */
+  signInHome?: string;
 };
 
 export type AcpSessionResolution =

@@ -79,13 +79,18 @@ export type ResolvedOAuthCredential /* secret-scan-ok */ = OAuthCredential & {
 /**
  * A sign-in held on a computer (canon `machine-sign-in.ts`): Google Antigravity's own sign-in, kept by agy on one paired
  * computer. It holds NO secret and is never a credential: nothing resolves, refreshes, syncs, scans, routes or bills
- * it. Its id is `google-antigravity:<nodeId>`; the last read on that computer sets `status` and `statusAt`.
+ * it. Its id is `google-antigravity:<nodeId>` (`~<home>` after it for a home of its own); the last read on that computer sets `status` and `statusAt`.
  */
 export type MachineSignInCredential = {
   type: "machine";
   provider: MachineSignInProvider;
   /** The Sidekick node that holds the sign-in. */
   nodeId: string;
+  /**
+   * The CLI's home there when it is a folder of its own under the account's home (`agent_harness.sign_in_home`, T-1215);
+   * none for the account's own home. Part of the id: `<provider>:<nodeId>~<home>`.
+   */
+  home?: string;
   /** The account's address, as the person told it (`metadata.emailTold`); nothing checks it. */
   email?: string;
   status: MachineSignInStatus;

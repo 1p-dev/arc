@@ -18,8 +18,10 @@ import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
   MACHINE_SIGN_IN_METADATA,
+  type MachineSignInTarget,
   machineSignInProfileId,
-  nodeIdOfMachineSignInProfile,
+  machineSignInTargetKey,
+  machineSignInTargetOfProfile,
 } from "../../canon/machine-sign-in.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import { isPairedComputer } from "../../machines/paired.js";
@@ -37,6 +39,8 @@ export type MachineSignedInQuotaState = "ready" | "low" | "exhausted" | "expired
 
 export type HarnessMachineSummary = {
   nodeId: string;
+  /** The sign-in's own home on the computer (T-1215); absent for the account's own home. */
+  home?: string;
   displayName: string;
   online: boolean;
   signedIn: boolean;
@@ -63,7 +67,12 @@ type MachineLimitHitState = {
   lastHitAt: number;
 };
 
-type MachineQuotaExhaustedListener = (event: { provider: string; nodeId: string; until: number }) => void;
+type MachineQuotaExhaustedListener = (event: {
+  provider: string;
+  nodeId: string;
+  home?: string;
+  until: number;
+}) => void;
 
 const machineFreshness = new Map<string, MachineFreshnessState>();
 const machineLimitHits = new Map<string, MachineLimitHitState>();
@@ -77,12 +86,13 @@ export function registerMachineQuotaExhaustedListener(listener: MachineQuotaExha
   };
 }
 
-function machineKey(provider: string, nodeId: string): string {
-  return `${provider.trim().toLowerCase()}:${nodeId.trim()}`;
+/** Per sign-in (computer and home, T-1215); the account's own home keeps the per-computer key it had. */
+function machineKey(provider: string, nodeId: string, home?: string): string {
+  return `${provider.trim().toLowerCase()}:${machineSignInTargetKey({ nodeId, ...(home ? { home } : {}) })}`;
 }
 
-function limitHitKey(provider: string, nodeId: string, storeId?: string): string {
-  const base = machineKey(provider, nodeId);
+function limitHitKey(provider: string, nodeId: string, storeId?: string, home?: string): string {
+  const base = machineKey(provider, nodeId, home);
   const store = storeId?.trim().toLowerCase();
   return store ? `${base}:${store}` : base;
 }
@@ -108,12 +118,14 @@ function bumpLimitHit(key: string, now: number): void {
 export function recordMachineQuotaExhausted(params: {
   provider?: string;
   nodeId: string;
+  /** The sign-in's own home on the computer; none for the account's own home. */
+  home?: string;
   storeId?: string;
   until: number;
   now?: number;
 }): { shouldNotifyAssigner: boolean } {
   const provider = params.provider ?? GOOGLE_ANTIGRAVITY_PROVIDER;
-  const key = machineKey(provider, params.nodeId);
+  const key = machineKey(provider, params.nodeId, params.home);
   const now = params.now ?? Date.now();
   const current = machineFreshness.get(key) ?? {};
   const alreadyReported =
@@ -124,13 +136,18 @@ export function recordMachineQuotaExhausted(params: {
     lastOutageAt: now,
   });
   if (!alreadyReported) {
-    bumpLimitHit(limitHitKey(provider, params.nodeId), now);
+    bumpLimitHit(limitHitKey(provider, params.nodeId, undefined, params.home), now);
     if (params.storeId?.trim()) {
-      bumpLimitHit(limitHitKey(provider, params.nodeId, params.storeId), now);
+      bumpLimitHit(limitHitKey(provider, params.nodeId, params.storeId, params.home), now);
     }
     for (const listener of quotaExhaustedListeners) {
       try {
-        listener({ provider, nodeId: params.nodeId, until: params.until });
+        listener({
+          provider,
+          nodeId: params.nodeId,
+          ...(params.home ? { home: params.home } : {}),
+          until: params.until,
+        });
       } catch {
         // Never disrupt turn failure handling if a quota refresh listener throws.
       }
@@ -151,11 +168,15 @@ export function getMachineLimitHits(
   nodeId: string,
   storeId?: string,
   now: number = Date.now(),
+  home?: string,
 ): { limitHitsToday: number; lastLimitHitAt?: number } {
   const day = utcDayOf(now);
   const normalizedStore = storeId?.trim().toLowerCase();
-  const storeEntry = normalizedStore ? machineLimitHits.get(limitHitKey(provider, nodeId, normalizedStore)) : undefined;
-  const fallbackEntry = normalizedStore === "desktop" ? undefined : machineLimitHits.get(limitHitKey(provider, nodeId));
+  const storeEntry = normalizedStore
+    ? machineLimitHits.get(limitHitKey(provider, nodeId, normalizedStore, home))
+    : undefined;
+  const fallbackEntry =
+    normalizedStore === "desktop" ? undefined : machineLimitHits.get(limitHitKey(provider, nodeId, undefined, home));
   const entry = storeEntry ?? fallbackEntry;
   if (!entry) {
     return { limitHitsToday: 0 };
@@ -171,11 +192,11 @@ export function getMachineLimitHits(
  * operator re-signed in after an outage/expiry). Marks any pre-outage sessions
  * started before `now` as stale so they can be replaced cleanly.
  */
-export function recordMachineQuotaRenewed(params: { provider?: string; nodeId: string; now?: number }): {
+export function recordMachineQuotaRenewed(params: { provider?: string; nodeId: string; home?: string; now?: number }): {
   renewedAt: number;
 } {
   const provider = params.provider ?? GOOGLE_ANTIGRAVITY_PROVIDER;
-  const key = machineKey(provider, params.nodeId);
+  const key = machineKey(provider, params.nodeId, params.home);
   const now = params.now ?? Date.now();
   const current = machineFreshness.get(key);
   const hadOutage = Boolean(current?.lastOutageAt || current?.reportedOutageUntil);
@@ -192,10 +213,11 @@ export function recordMachineQuotaRenewed(params: { provider?: string; nodeId: s
 export function isSessionStaleOnMachine(params: {
   provider?: string;
   nodeId: string;
+  home?: string;
   sessionCreatedAt: number;
 }): boolean {
   const provider = params.provider ?? GOOGLE_ANTIGRAVITY_PROVIDER;
-  const state = machineFreshness.get(machineKey(provider, params.nodeId));
+  const state = machineFreshness.get(machineKey(provider, params.nodeId, params.home));
   if (!state?.renewedAt) {
     return false;
   }
@@ -217,6 +239,7 @@ export function readHarnessDefaultMachineId(harness: string): string | undefined
 export function resolveMachineQuotaState(params: {
   store: AuthProfileStore | undefined;
   nodeId: string;
+  home?: string;
   provider: string;
   now: number;
 }): { signedIn: boolean; quotaState: MachineSignedInQuotaState } {
@@ -224,7 +247,7 @@ export function resolveMachineQuotaState(params: {
   if (!store) {
     return { signedIn: false, quotaState: "unknown" };
   }
-  const profileId = machineSignInProfileId(nodeId, provider);
+  const profileId = machineSignInProfileId(nodeId, provider, params.home);
   const stored = store.profiles[profileId];
   const account = stored?.type === "machine" ? stored : undefined;
   if (!account) {
@@ -273,8 +296,20 @@ function sessionCreatedTimestamp(entry: SessionEntry, acp: SessionAcpMeta): numb
   return acp.lastActivityAt;
 }
 
+/** A sign-in's target as given, the account's own home for a bare node id. */
+function targetOf(value: string | MachineSignInTarget): MachineSignInTarget {
+  return typeof value === "string" ? { nodeId: value } : value;
+}
+
+/** The computer as a row names it: with its home, when the sign-in is in one of its own. */
+function shownName(computerName: string, home: string | undefined): string {
+  return home ? `${computerName} (~/${home})` : computerName;
+}
+
 /**
- * Build the Mode 2 (`machine-signed-in`) `machines` list for `harnesses.pool.get`.
+ * Build the Mode 2 (`machine-signed-in`) `machines` list for `harnesses.pool.get`: one row per sign-in, that is per
+ * paired computer (its account's own home) and per home of its own there that an agent uses or an account was kept for
+ * (T-1215).
  */
 export function buildHarnessMachinesSummary(params: {
   harness: string;
@@ -284,47 +319,78 @@ export function buildHarnessMachinesSummary(params: {
   now: number;
   /** Hold threshold (%) for evaluating `quota.startHold` and `"low"` badge state. */
   quotaHoldPercent?: number;
-  /** Optional fallback mapping an ACP session key to its agent's paired computer `nodeId`. */
-  sessionNodeIdResolver?: (sessionKey: string) => string | undefined;
+  /**
+   * Optional fallback mapping an ACP session key to its agent's paired computer: its `nodeId`, or the node and the
+   * sign-in home its agent's row names.
+   */
+  sessionNodeIdResolver?: (sessionKey: string) => string | MachineSignInTarget | undefined;
+  /** The homes of their own that agents on this harness use, by computer (`agent_harness.sign_in_home`). */
+  homesInUse?: readonly MachineSignInTarget[];
 }): HarnessMachineSummary[] {
   const provider = ownSignInProviderOf(params.harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
-  const byNode = new Map<string, { displayName: string; online: boolean }>();
+  const byTarget = new Map<string, { target: MachineSignInTarget; displayName: string; online: boolean }>();
+  const computers = new Map<string, { displayName: string; online: boolean }>();
 
   for (const node of params.nodes) {
     if (!isPairedComputer(node)) {
       continue;
     }
-    byNode.set(node.nodeId, {
+    const computer = {
       displayName: resolveShownDeviceName(node)?.trim() || node.nodeId,
       online: node.connected === true,
-    });
+    };
+    computers.set(node.nodeId, computer);
+    byTarget.set(machineSignInTargetKey({ nodeId: node.nodeId }), { target: { nodeId: node.nodeId }, ...computer });
   }
 
-  // Include machines that hold a stored `MachineSignInCredential` even if currently offline/unlisted.
+  // Include sign-ins that hold a stored `MachineSignInCredential` even if currently offline/unlisted.
   if (params.store?.profiles) {
     for (const [profileId, cred] of Object.entries(params.store.profiles)) {
       if (cred.type !== "machine" || cred.provider !== provider) {
         continue;
       }
-      const nodeId = nodeIdOfMachineSignInProfile(profileId) ?? cred.nodeId;
-      if (!nodeId || byNode.has(nodeId)) {
+      const target = machineSignInTargetOfProfile(profileId) ?? { nodeId: cred.nodeId };
+      const key = machineSignInTargetKey(target);
+      if (!target.nodeId || byTarget.has(key)) {
         continue;
       }
-      const computerName = cred.metadata?.[MACHINE_SIGN_IN_METADATA.computerName]?.trim() || nodeId;
-      byNode.set(nodeId, { displayName: computerName, online: false });
+      const computer = computers.get(target.nodeId);
+      const computerName =
+        computer?.displayName ?? (cred.metadata?.[MACHINE_SIGN_IN_METADATA.computerName]?.trim() || target.nodeId);
+      byTarget.set(key, { target, displayName: computerName, online: computer?.online ?? false });
+    }
+  }
+
+  // A home an agent uses has its row before its first sign-in is recorded, on a computer that is paired.
+  for (const target of params.homesInUse ?? []) {
+    const computer = computers.get(target.nodeId);
+    const key = machineSignInTargetKey(target);
+    if (computer && target.home && !byTarget.has(key)) {
+      byTarget.set(key, { target: { nodeId: target.nodeId, home: target.home }, ...computer });
     }
   }
 
   const sessionCounts = new Map<string, { active: number; stale: number }>();
   for (const { sessionKey, entry, acp } of params.sessions) {
-    const nodeId = sessionNodeId(entry, acp) ?? params.sessionNodeIdResolver?.(sessionKey);
-    if (!nodeId) {
+    const fromSession = sessionNodeId(entry, acp);
+    const resolved = params.sessionNodeIdResolver?.(sessionKey);
+    // The row's home is the agent's, so it comes from the resolver even when the session names its node itself.
+    const resolvedTarget = resolved ? targetOf(resolved) : undefined;
+    const target: MachineSignInTarget | undefined = fromSession
+      ? {
+          nodeId: fromSession,
+          ...(resolvedTarget?.home && resolvedTarget.nodeId === fromSession ? { home: resolvedTarget.home } : {}),
+        }
+      : resolvedTarget;
+    if (!target) {
       continue;
     }
-    const counts = sessionCounts.get(nodeId) ?? { active: 0, stale: 0 };
+    const key = machineSignInTargetKey(target);
+    const counts = sessionCounts.get(key) ?? { active: 0, stale: 0 };
     const stale = isSessionStaleOnMachine({
       provider,
-      nodeId,
+      nodeId: target.nodeId,
+      ...(target.home ? { home: target.home } : {}),
       sessionCreatedAt: sessionCreatedTimestamp(entry, acp),
     });
     if (stale) {
@@ -332,21 +398,24 @@ export function buildHarnessMachinesSummary(params: {
     } else {
       counts.active += 1;
     }
-    sessionCounts.set(nodeId, counts);
+    sessionCounts.set(key, counts);
   }
 
   const thresholdPercent = params.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
-  return [...byNode.entries()]
-    .map(([nodeId, info]): HarnessMachineSummary => {
+  return [...byTarget.entries()]
+    .map(([key, info]): HarnessMachineSummary => {
+      const { nodeId, home } = info.target;
       const { signedIn, quotaState: baseQuotaState } = resolveMachineQuotaState({
         store: params.store,
         nodeId,
+        ...(home ? { home } : {}),
         provider,
         now: params.now,
       });
       const quota = buildMachineQuotaSnapshot({
         harness: params.harness,
         nodeId,
+        ...(home ? { home } : {}),
         online: info.online,
         thresholdPercent,
         now: params.now,
@@ -371,10 +440,11 @@ export function buildHarnessMachinesSummary(params: {
           quotaState = "ready";
         }
       }
-      const counts = sessionCounts.get(nodeId) ?? { active: 0, stale: 0 };
+      const counts = sessionCounts.get(key) ?? { active: 0, stale: 0 };
       return {
         nodeId,
-        displayName: info.displayName,
+        ...(home ? { home } : {}),
+        displayName: shownName(info.displayName, home),
         online: info.online,
         signedIn,
         quotaState,
