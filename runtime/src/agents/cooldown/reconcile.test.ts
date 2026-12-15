@@ -240,6 +240,7 @@ describe("reconcileProviderUsageCooldowns", () => {
       profileId: PROFILE_ID,
       until,
       reason,
+      now: NOW,
     });
     expect(fired).toEqual([{ type: "set", profileId: PROFILE_ID, provider: "openai-codex", until, reason }]);
     expect(mocks.clearProfileUsageAndRateLimitCooldowns).not.toHaveBeenCalled();
@@ -268,6 +269,7 @@ describe("reconcileProviderUsageCooldowns", () => {
       profileId,
       until: RESET,
       reason: "weekly-limit",
+      now: NOW,
     });
   });
 
@@ -537,6 +539,7 @@ describe("reconcileProviderUsageCooldowns for multi-group Antigravity via accoun
       profileId: AG_PROFILE,
       until: COOLDOWN,
       reason: "weekly-limit",
+      now: NOW,
     });
 
     vi.clearAllMocks();

@@ -13,7 +13,7 @@ const log = createSubsystemLogger("providers/github-copilot");
 
 /**
  * Which of GitHub Copilot's models an account's plan serves through the API, from GitHub's own answers (Frank's live
- * bug on host.example.com, 22 Nov 2026: main on Copilot Free was sent Claude Sonnet 5.5, then Gemini 4 Argon, and GitHub
+ * live bug, 22 Nov 2026: main on Copilot Free was sent Claude Sonnet 5.5, then Gemini 4 Argon, and GitHub
  * answered "The requested model is not supported" and "model_not_supported").
  *
  * The model list (`GET {api}/models` with the token and `COPILOT_REQUEST_HEADERS`) names every model for every plan,
@@ -32,7 +32,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * The version of GitHub's model list Arc reads. Without one the list carries no `billing` at all (live on host.example.com, 22
+ * The version of GitHub's model list Arc reads. Without one the list carries no `billing` at all (in a live check, 22
  * Nov 2026: every model then read as priced, so Copilot Free was served none); `2026-06-01` carries the plans each
  * model is restricted to and its prices per tier under `token_prices.default`, as the recorded fixture does. Older
  * versions carry other shapes, and later dates are refused as invalid.
@@ -56,7 +56,7 @@ export type CopilotServedModelsUnread = "model_list" | "billing" | "served_model
 /**
  * The ids GitHub's model list serves an account on the plan its account read names, sorted, or why there is no answer
  * to store. An answer of none while the list enables models for the account is never stored (an empty list would
- * offer the account nothing): live on host.example.com on 22 Nov 2026 the list came without its billing block, every model
+ * offer the account nothing): in a live check on 22 Nov 2026 the list came without its billing block, every model
  * read as priced, and Copilot Free was served nothing. With no answer every row is offered, as for an account
  * connected before Arc read one.
  */

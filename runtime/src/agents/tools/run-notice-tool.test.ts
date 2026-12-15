@@ -34,7 +34,10 @@ describe("the run_notice tool", () => {
     const d = deps();
     const tool = createRunNoticeTool({ sessionKey: SESSION }, d);
     expect(tool.name).toBe(RUN_NOTICE_TOOL_NAME);
-    expect(tool.description).toContain("bash scripts/runners/notify-result.sh <url> <status>");
+    expect(tool.description).toContain("Content-Type: application/json");
+    expect(tool.description).not.toContain("scripts/runners/");
+    expect(tool.description).not.toContain("run-on.sh");
+    expect(tool.description).not.toContain("lock.sh");
     const result = await tool.execute("call", { expires_minutes: 30, sessionKey: "agent:main:main" });
     expect(details(result)).toMatchObject({ status: "ok", url: "https://arc.example.com/webhooks/c2VjcmV0" });
     // The endpoint's id, not secret, so a journal wait can name the run by it.
@@ -159,7 +162,7 @@ describe("the run_notice tool", () => {
           type: "toolCall",
           id: "call-exec",
           name: "exec",
-          arguments: { command: `RUN_ON_NOTIFY_URL=${syntheticUrl} bash scripts/runners/run-on.sh` },
+          arguments: { command: `RUN_ON_NOTIFY_URL=${syntheticUrl} bash run-job.sh` },
         },
       ],
     } as unknown as AgentMessage;

@@ -1,8 +1,10 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as tar from "tar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { extractArchive } from "../infra/archive.js";
 import { createTempHomeEnv, type TempHomeEnv } from "../test-utils/temp-home.js";
 import { buildBackupArchiveRoot } from "./backup-shared.js";
 import { backupVerifyCommand } from "./backup-verify.js";
@@ -284,5 +286,67 @@ describe("backupVerifyCommand", () => {
         await expect(backupVerifyCommand(runtime, { archive: archivePath })).rejects.toThrow(/duplicate entry path/i);
       },
     );
+  });
+
+  it("verifies and extracts a backup archive created with tar 7", async () => {
+    const fixturePath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../../test/fixtures/backup/tar7-backup.tar.gz",
+    );
+    const restoreDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-tar7-restore-"));
+    try {
+      const runtime = createBackupVerifyRuntime();
+      const verified = await backupVerifyCommand(runtime, { archive: fixturePath });
+      expect(verified.ok).toBe(true);
+      expect(verified.archiveRoot).toBe(TEST_ARCHIVE_ROOT);
+      expect(verified.assetCount).toBe(1);
+
+      await extractArchive({
+        archivePath: fixturePath,
+        destDir: restoreDir,
+        timeoutMs: 30_000,
+      });
+
+      const restoredStateDir = path.join(restoreDir, TEST_ARCHIVE_ROOT, "payload/posix/work/tmp/tar7-fix-l2gPih/.1p");
+      const configRaw = await fs.readFile(path.join(restoredStateDir, "1p.json"), "utf8");
+      const stateRaw = await fs.readFile(path.join(restoredStateDir, "state.txt"), "utf8");
+      expect(JSON.parse(configRaw)).toEqual({ meta: { fixture: "tar7" } });
+      expect(stateRaw).toBe("hello from tar7 backup\n");
+    } finally {
+      await fs.rm(restoreDir, { recursive: true, force: true });
+    }
+  });
+
+  it("creates, verifies, and extracts a fresh backup archive round-trip", async () => {
+    const stateDir = path.join(tempHome.home, ".1p");
+    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-roundtrip-out-"));
+    const restoreDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-roundtrip-restore-"));
+    try {
+      await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
+      await fs.writeFile(path.join(stateDir, "state.txt"), "roundtrip payload\n", "utf8");
+
+      const runtime = createBackupVerifyRuntime();
+      const nowMs = Date.UTC(2026, 2, 9, 3, 0, 0);
+      const created = await backupCreateCommand(runtime, { output: archiveDir, nowMs });
+      const verified = await backupVerifyCommand(runtime, { archive: created.archivePath });
+      expect(verified.ok).toBe(true);
+
+      await extractArchive({
+        archivePath: created.archivePath,
+        destDir: restoreDir,
+        timeoutMs: 30_000,
+      });
+
+      const stateAsset = created.assets.find((asset) => asset.kind === "state");
+      expect(stateAsset).toBeDefined();
+      const restoredStateDir = path.join(restoreDir, stateAsset!.archivePath);
+      const configRaw = await fs.readFile(path.join(restoredStateDir, "1p.json"), "utf8");
+      const stateRaw = await fs.readFile(path.join(restoredStateDir, "state.txt"), "utf8");
+      expect(JSON.parse(configRaw)).toEqual({});
+      expect(stateRaw).toBe("roundtrip payload\n");
+    } finally {
+      await fs.rm(archiveDir, { recursive: true, force: true });
+      await fs.rm(restoreDir, { recursive: true, force: true });
+    }
   });
 });

@@ -240,10 +240,9 @@ function runOne(
  * startup and before hooks, RPCs and tools exist.
  *
  * Runtime process only, fail-closed: a utility CLI process owns no runtime
- * lifecycle, so it returns before opening `1p.db` at all
- * (see engram/concepts/decisions/gateway-process-ownership.md). Idempotent: the
- * markers live in `player_one_meta`, one row per migration, and a migration whose
- * marker is present is not read again.
+ * lifecycle, so it returns before opening `1p.db` at all (gateway process
+ * ownership rule). Idempotent: the markers live in `player_one_meta`, one row
+ * per migration, and a migration whose marker is present is not read again.
  */
 export function runPlayerOneMigrations(
   options: {

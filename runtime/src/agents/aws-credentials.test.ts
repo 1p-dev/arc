@@ -43,7 +43,7 @@ describe("detectAwsCredentialSource", () => {
   it("reads no file: a default profile in ~/.aws or an instance role needs the opt-in", () => {
     const readFile = vi.spyOn(fs, "readFileSync");
     const exists = vi.spyOn(fs, "existsSync");
-    expect(detectAwsCredentialSource({ HOME: "/home/fixture", AWS_REGION: "us-east-1" })).toBeUndefined();
+    expect(detectAwsCredentialSource({ HOME: "/home/test", AWS_REGION: "us-east-1" })).toBeUndefined();
     expect(readFile).not.toHaveBeenCalled();
     expect(exists).not.toHaveBeenCalled();
   });

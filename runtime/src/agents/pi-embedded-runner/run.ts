@@ -2247,6 +2247,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                             ),
                             listedModelCost: effectiveModel.cost,
                             authProfileId: lastProfileId,
+                            ...(activePoolId ? { poolId: activePoolId } : {}),
+                            ...(allowedProfileIds !== undefined ? { allowedProfileIds } : {}),
                             credentialType,
                             authProfileIdSource:
                               preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
@@ -2374,6 +2376,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   }),
                   listedModelCost: effectiveModel.cost,
                   authProfileId: lastProfileId,
+                  ...(activePoolId ? { poolId: activePoolId } : {}),
+                  ...(allowedProfileIds !== undefined ? { allowedProfileIds } : {}),
                   skipPreContentRetry: Boolean(
                     lastProfileId && isProfileUnavailableForModel(authStore, lastProfileId, modelId),
                   ),

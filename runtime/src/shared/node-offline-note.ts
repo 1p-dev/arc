@@ -26,7 +26,7 @@ export function formatNodeSeenAt(ms: number | undefined): string | undefined {
   return `${new Date(ms).toISOString().slice(0, 16)}Z`;
 }
 
-/** `host.example.com is paired but disconnected since 2026-09-07T00:31Z`. */
+/** `WORKSTATION1 is paired but disconnected since 2026-09-07T00:31Z`. */
 export function describeOfflineNode(node: NodeListNode): string {
   const name = resolveShownDeviceName(node) || node.nodeId;
   const disconnectedAt = formatNodeSeenAt(node.disconnectedAtMs);

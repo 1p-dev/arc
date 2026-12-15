@@ -10,7 +10,7 @@ import { McpToolError } from "../tool-definition.js";
 import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
 
 describe("an agent tool's arguments as the session MCP's shape", () => {
-  // host.example.com, 21 Nov 2026: `workspace_list` (`parameters: {}`) was skipped with "not an object schema".
+  // instance.example.com, 21 Nov 2026: `workspace_list` (`parameters: {}`) was skipped with "not an object schema".
   it("reads an empty schema as a tool that takes no arguments", () => {
     expect(zodShapeOf({})).toEqual({});
     expect(zodShapeOf({ description: "No arguments." })).toEqual({});
@@ -29,7 +29,7 @@ describe("an agent tool's arguments as the session MCP's shape", () => {
 });
 
 describe("an agent tool's answer as the session MCP's result", () => {
-  // host.example.com, 22 Nov 2026: `memory_system_list` returns its payload as a plain object, and a harness read nothing,
+  // instance.example.com, 22 Nov 2026: `memory_system_list` returns its payload as a plain object, and a harness read nothing,
   // called directly and through `tools_call` alike. An agent's run reads it as that payload's text.
   it("reads a payload with no content as its text, with the payload as the structured result", async () => {
     const answer = await answerOf(

@@ -1,5 +1,5 @@
 /**
- * The trial move end to end (T-1207, two Player One extensions): an unmoved store shaped like host.example.com's
+ * The trial move end to end (T-1207, two Player One extensions): an unmoved store shaped like trial.example.com's
  * (`player-one-provider:plan-free-trial` in use, with a pin, a chat route, routing.db rows and a pool), then a real
  * boot (`startPlayerOneTrialMove`) and a real plan check, ending fully moved. The operator's own key beside it stays
  * untouched, and a second run changes nothing.
@@ -63,7 +63,7 @@ const management: VaultAuthorizationContext = {
   operator: true,
 };
 
-/** The plan as the platform lists it to host.example.com: no tier (so the trial's), its key and its model. */
+/** The plan as the platform lists it to trial.example.com: no tier (so the trial's), its key and its model. */
 const PLAN: PlayerOnePlan = {
   id: "free-trial",
   name: "Free trial",
@@ -81,7 +81,7 @@ const envSnapshot = captureEnv([
   "PLAYER_ONE_TEST_ROUTING_DB",
 ]);
 
-describe("the trial move on a host.example.com-shaped install", () => {
+describe("the trial move on a trial.example.com-shaped install", () => {
   let root: string;
   let authPath: string;
   let itemId: string;
@@ -122,7 +122,7 @@ describe("the trial move on a host.example.com-shaped install", () => {
     });
   }
 
-  /** The auth store file as host.example.com has it: the plan account in use beside the operator's own key. */
+  /** The auth store file as trial.example.com has it: the plan account in use beside the operator's own key. */
   function seedAuthStore(): void {
     const store = {
       version: 1,

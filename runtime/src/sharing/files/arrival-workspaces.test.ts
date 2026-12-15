@@ -2,11 +2,10 @@
  * In a chat filed in a project, a received send lands in the chat's own
  * agent's workspace (`destination.ts`, by design) while the copy is the tab's
  * file in the project's workspace. Both texts the model reads gave the two as
- * bare paths, so on mai the owner agent read the incoming in the project's
- * workspace and got ENOENT (the third live journey, F8,
- * engram/inbox/2026-10-27-sharing-live-journey-3.md). The announcement and the
- * `[Shared]` block now name each path's workspace when the two differ; a chat
- * whose copy is in the agent's own workspace reads as before.
+ * bare paths, so the owner agent read the incoming file in the project's
+ * workspace and got ENOENT (live sharing check F8, 2026-10-27). The
+ * announcement and the `[Shared]` block now name each path's workspace when the
+ * two differ; a chat whose copy is in the agent's own workspace reads as before.
  *
  * The project's workspace here is a second workspace holding the copy, which
  * is all the texts read: the document row's workspace against the landing.

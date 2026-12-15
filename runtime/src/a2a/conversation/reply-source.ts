@@ -6,7 +6,7 @@
  * 2026-09-21: a shared chat is a team chat). Since 2026-07-24 the gateway never
  * treats assistant prose as transport, because an agent may stop, retry, or say
  * something unrelated after accepting work
- * (`engram/concepts/projects/team-chat.md`). This reader did exactly that, and
+ * (`docs/technical/subsystems/teams.md`). This reader did exactly that, and
  * every defect of the first live try-out came from it: a memory notice and a
  * tool error crossed, and the owner could not talk to their own agent in that
  * chat without the answer crossing. So a row crosses when it is an outgoing

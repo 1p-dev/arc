@@ -29,7 +29,7 @@ import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../../
  * written to the transcript is the same record with the same `runId`, and the
  * persistence-side call becomes the no-op its own guard already provides for a
  * message that arrives carrying one. The marker itself is never written here:
- * it stays provider-copy-only (`engram/events/2026/08/01.md`).
+ * it stays provider-copy-only (see `team-chat-model-context.ts`).
  *
  * A remote peer's message has the same gap and closes it the same way, one
  * carrier along: its author rides the input provenance, and pi's own copy of

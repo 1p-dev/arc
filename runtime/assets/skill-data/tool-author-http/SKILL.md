@@ -97,6 +97,13 @@ level. An idempotent write is safe to retry.
 
 # Locally-hosted upstreams (shims / bridges)
 
+Dynamic HTTP tools block loopback, link-local and private or LAN hosts
+by default, including DNS names that resolve to them. For an intentional
+local or private-network upstream, set `impl.allowPrivateNetwork: true`.
+Only the owner can set it, and it covers only the authored scheme, host
+and port. When the host is a DNS name, its DNS answers are not checked,
+by design.
+
 First ask: does this shim exist only to re-expose a platform capability
 over localhost? Then it should not exist -- use an alias tool. A real
 shim (genuine protocol translation the platform cannot do) is part of

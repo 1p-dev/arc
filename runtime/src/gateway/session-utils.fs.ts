@@ -1265,14 +1265,16 @@ function extractLatestUsageFromTranscriptChunk(chunk: string): SessionTranscript
             ? parsed.model.trim()
             : undefined;
       // An older build stamped its mirrors with the old transcript-only provider.
-      const isDeliveryMirror =
-        (modelProvider === "player-one" || modelProvider === LEGACY_TRANSCRIPT_ONLY_PROVIDER) &&
-        model === "delivery-mirror";
+      const isTranscriptOnlyProvider =
+        modelProvider === "player-one" || modelProvider === LEGACY_TRANSCRIPT_ONLY_PROVIDER;
+      const isDeliveryMirror = isTranscriptOnlyProvider && model === "delivery-mirror";
+      const isPlaceholderModel =
+        isDeliveryMirror || (isTranscriptOnlyProvider && (model === "acp-runtime" || model === "gateway-injected"));
       const hasMeaningfulUsage =
         hasNonzeroUsage(usage) ||
         typeof totalTokens === "number" ||
         (typeof costUsd === "number" && Number.isFinite(costUsd));
-      const hasModelIdentity = Boolean(modelProvider || model);
+      const hasModelIdentity = Boolean(!isPlaceholderModel && (modelProvider || model));
       if (!hasMeaningfulUsage && !hasModelIdentity) {
         continue;
       }
@@ -1281,12 +1283,16 @@ function extractLatestUsageFromTranscriptChunk(chunk: string): SessionTranscript
       }
 
       sawSnapshot = true;
-      if (!isDeliveryMirror) {
-        if (modelProvider) {
-          snapshot.modelProvider = modelProvider;
-        }
+      if (!isPlaceholderModel) {
         if (model) {
+          if (modelProvider) {
+            snapshot.modelProvider = modelProvider;
+          } else if (model !== snapshot.model) {
+            delete snapshot.modelProvider;
+          }
           snapshot.model = model;
+        } else if (modelProvider) {
+          snapshot.modelProvider = modelProvider;
         }
       }
       if (typeof usage?.input === "number" && Number.isFinite(usage.input)) {

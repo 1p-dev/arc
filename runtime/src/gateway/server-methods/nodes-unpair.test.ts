@@ -1,18 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isNodeRoleMethod } from "../method-scopes.js";
+import type { PlayerOneAuthService } from "../player-one-auth-service.js";
 import { isRoleAuthorizedForMethod } from "../role-policy.js";
 
 const mocks = vi.hoisted(() => ({
   removePairedDevice: vi.fn(),
+  removePushRegistrationsForDevices: vi.fn(),
   teardownNodeConnection: vi.fn(),
+  peekProcessPlayerOneAuthService: vi.fn<() => PlayerOneAuthService | undefined>(),
+  revokeCompanionKeysForDevice: vi.fn<(deviceId: string) => Promise<number>>(),
 }));
 
 vi.mock("../../infra/device-pairing.js", () => ({
   removePairedDevice: mocks.removePairedDevice,
 }));
 
+vi.mock("../../infra/push-registrations.js", () => ({
+  removePushRegistrationsForDevices: mocks.removePushRegistrationsForDevices,
+}));
+
 vi.mock("../node-connection-teardown.js", () => ({
   teardownNodeConnection: mocks.teardownNodeConnection,
+}));
+
+vi.mock("../player-one-auth-process.js", () => ({
+  peekProcessPlayerOneAuthService: mocks.peekProcessPlayerOneAuthService,
+  getProcessPlayerOneAuthService: vi.fn(),
+  setProcessPlayerOneAuthServiceForTest: vi.fn(),
 }));
 
 import { nodeUnpairHandlers } from "./nodes-unpair.js";
@@ -50,7 +64,12 @@ describe("node.unpair.self", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.removePairedDevice.mockResolvedValue({ deviceId: DEVICE_ID });
+    mocks.removePushRegistrationsForDevices.mockResolvedValue(0);
     mocks.teardownNodeConnection.mockReturnValue("node-1");
+    mocks.revokeCompanionKeysForDevice.mockResolvedValue(1);
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue({
+      revokeCompanionKeysForDevice: mocks.revokeCompanionKeysForDevice,
+    } as unknown as PlayerOneAuthService);
   });
 
   it("is callable by a node and refused for an operator", () => {
@@ -61,10 +80,22 @@ describe("node.unpair.self", () => {
     expect(isRoleAuthorizedForMethod("operator", "node.unpair.self")).toBe(false);
   });
 
-  it("removes the calling connection's own device without revoking it", async () => {
-    const { respond } = await callUnpairSelf({}, sidekickClient());
+  it("removes the calling connection's own device without revoking it and revokes its companion renewal keys", async () => {
+    const { context, respond } = await callUnpairSelf({}, sidekickClient());
 
     expect(mocks.removePairedDevice).toHaveBeenCalledWith(DEVICE_ID, undefined, { revoke: false });
+    expect(mocks.removePushRegistrationsForDevices).not.toHaveBeenCalled();
+    expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
+    expect(context.logGateway.info).toHaveBeenCalledWith(expect.stringContaining("companionKeys=1"));
+    expect(respond).toHaveBeenCalledWith(true, { deviceId: DEVICE_ID, removed: true, revoked: false }, undefined);
+  });
+
+  it("still unpairs cleanly when this process has no auth service", async () => {
+    mocks.peekProcessPlayerOneAuthService.mockReturnValue(undefined);
+
+    const { context, respond } = await callUnpairSelf({}, sidekickClient());
+
+    expect(context.logGateway.info).toHaveBeenCalledWith(expect.stringContaining("companionKeys=0"));
     expect(respond).toHaveBeenCalledWith(true, { deviceId: DEVICE_ID, removed: true, revoked: false }, undefined);
   });
 
@@ -82,11 +113,13 @@ describe("node.unpair.self", () => {
     );
   });
 
-  it("still answers and closes when the pairing was already gone", async () => {
+  it("still answers, clears push registrations and renewal keys, and closes when the pairing was already gone", async () => {
     mocks.removePairedDevice.mockResolvedValue(null);
 
     const { context, respond } = await callUnpairSelf({}, sidekickClient());
 
+    expect(mocks.removePushRegistrationsForDevices).toHaveBeenCalledWith([DEVICE_ID]);
+    expect(mocks.revokeCompanionKeysForDevice).toHaveBeenCalledWith(DEVICE_ID);
     expect(respond).toHaveBeenCalledWith(true, { deviceId: DEVICE_ID, removed: false, revoked: false }, undefined);
     expect(context.closeDeviceConnections).toHaveBeenCalledWith(DEVICE_ID, 1000, "device unpaired");
   });
@@ -95,6 +128,7 @@ describe("node.unpair.self", () => {
     const { context, respond } = await callUnpairSelf({ deviceId: "someone-elses-device" }, sidekickClient());
 
     expect(mocks.removePairedDevice).not.toHaveBeenCalled();
+    expect(mocks.revokeCompanionKeysForDevice).not.toHaveBeenCalled();
     expect(context.closeDeviceConnections).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(
       false,
@@ -107,6 +141,7 @@ describe("node.unpair.self", () => {
     const { respond } = await callUnpairSelf({}, { connId: "conn-2", connect: { role: "node" } });
 
     expect(mocks.removePairedDevice).not.toHaveBeenCalled();
+    expect(mocks.revokeCompanionKeysForDevice).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(
       false,
       undefined,

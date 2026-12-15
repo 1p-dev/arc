@@ -523,8 +523,8 @@ describe("the actions", () => {
   it("update can re-point a sidekick machine's node after reinstall while enforcing uniqueness, kind, and device checks", async () => {
     const oldNode = {
       nodeId: "node-old-1",
-      displayName: "host.example.com",
-      label: "host.example.com (1)",
+      displayName: "workstation1",
+      label: "workstation1 (1)",
       paired: true,
       connected: false,
       commands: [],
@@ -533,8 +533,8 @@ describe("the actions", () => {
     };
     const newNode = {
       nodeId: "node-new-2",
-      displayName: "host.example.com",
-      label: "host.example.com (2)",
+      displayName: "workstation1",
+      label: "workstation1 (2)",
       paired: true,
       connected: true,
       commands: ["shell.run", "shell.close"],
@@ -569,7 +569,7 @@ describe("the actions", () => {
       action: "add",
       kind: "sidekick",
       name: "pc",
-      node: "host.example.com (1)",
+      node: "workstation1 (1)",
       notes: "keep me",
     });
     expect(addedPc.status).toBe("ok");
@@ -578,7 +578,7 @@ describe("the actions", () => {
     expect((await runSidekick({ action: "add", ...SERVER })).status).toBe("ok");
 
     // Re-point pc to the reinstalled Sidekick node by its Sidekick label; notes stay intact.
-    const moved = await runSidekick({ action: "update", name: "pc", node: "host.example.com (2)" });
+    const moved = await runSidekick({ action: "update", name: "pc", node: "workstation1 (2)" });
     expect(moved).toMatchObject({
       status: "ok",
       changed: ["node"],
@@ -699,7 +699,7 @@ describe("the seat key route is gone", () => {
     const tool = createMachinesTool({ sessionKey: "agent:main:main" });
     expect(() => assertToolArguments(tool, { action: "seat_key", name: "runner-host", harness: "claude" })).toThrow();
     await expect(toolFor(OPERATOR).execute("t", { action: "seat_key", name: "runner-host" })).rejects.toThrow(
-      /action must be one of list, get, add, update, remove/,
+      /action must be one of list, get, add, update, set_seat_limit, remove/,
     );
     expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM api_keys").get()).toEqual({ n: 0 });
   });

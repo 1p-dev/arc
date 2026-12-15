@@ -18,8 +18,7 @@
 //
 // State lives on globalThis because Player One evaluates the plugin export
 // twice per runtime start (hooks context + runtime context); module-local
-// state would split across two closure scopes and the dedup would be
-// broken. See engram/concepts/problems/player-one-plugin-double-evaluation.md.
+// state would split across two closure scopes and the dedup would be broken.
 
 import { randomUUID } from "node:crypto";
 import { isStopAbortReason } from "../../agents/abort-reason.js";

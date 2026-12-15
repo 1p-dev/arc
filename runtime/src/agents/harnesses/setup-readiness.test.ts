@@ -172,7 +172,7 @@ describe("a harness agent, which runs through Arc", () => {
     expect(listed.checks.find((check) => check.id === "account")?.ok).toBe(true);
     expect(failing(listed)?.id).toBe("agent");
     expect(listed.nextStep?.step).toContain('agent_create with harness: { name: "opencode" }');
-    // A harness's own id is reserved for its chats (live on host.example.com, 22 Nov 2026: `kimi` was refused).
+    // A harness's own id is reserved for its chats (live on instance.example.com, 22 Nov 2026: `kimi` was refused).
     expect(listed.nextStep?.step).toContain('"opencode", is reserved');
   });
 

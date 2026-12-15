@@ -1,6 +1,6 @@
 /**
  * The gateway's side of the operator-only `plugin-sdk/host-apps` calls (router for hosted customers, T-992c9b4b8aec;
- * interface: arc-arc `arc-000000000000/plans/router-for-hosted/details/step1-runtime-seams-interface.md`).
+ * interface: the router-for-hosted step 1 runtime seams interface).
  *
  * Every call first checks its caller at call time: it must be the `api` object the plugin registry built for an
  * operator extension (`plugins/operator-callers.ts`). Anything else is answered `operator_only` before anything is read

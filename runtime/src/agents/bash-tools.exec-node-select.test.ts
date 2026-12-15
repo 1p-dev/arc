@@ -156,24 +156,24 @@ describe("selectExecNode", () => {
   it("matches a sidekick record's name from the machines list, including normalized names with brackets", () => {
     const pc = node({
       nodeId: "sidekick-111111",
-      displayName: "host.example.com",
+      displayName: "workstation1",
       commands: ["shell.run", "shell.close"],
       caps: ["sidekick.mode:full-access"],
     });
     const machines = [
       { name: "local", kind: "local" as const },
-      { name: "host.example.com-2", kind: "sidekick" as const, nodeId: "sidekick-111111" },
+      { name: "workstation1-2", kind: "sidekick" as const, nodeId: "sidekick-111111" },
       { name: "runner-host", kind: "ssh" as const },
     ];
 
-    expect(selectExecNode({ nodes: [pc], query: "host.example.com-2", machines })).toEqual({ ok: true, node: pc });
-    expect(selectExecNode({ nodes: [pc], query: "host.example.com (2)", machines })).toEqual({ ok: true, node: pc });
-    expect(selectExecNode({ nodes: [pc], query: "host.example.com", machines })).toEqual({ ok: true, node: pc });
+    expect(selectExecNode({ nodes: [pc], query: "workstation1-2", machines })).toEqual({ ok: true, node: pc });
+    expect(selectExecNode({ nodes: [pc], query: "workstation1 (2)", machines })).toEqual({ ok: true, node: pc });
+    expect(selectExecNode({ nodes: [pc], query: "workstation1", machines })).toEqual({ ok: true, node: pc });
 
     // Unknown query lists both the node name and its machines alias.
     const miss = selectExecNode({ nodes: [pc], query: "unknown-box", machines });
     expect(miss.ok).toBe(false);
-    expect(!miss.ok && miss.message).toContain("host.example.com (sidekick-111111) [machine: host.example.com-2]");
+    expect(!miss.ok && miss.message).toContain("workstation1 (sidekick-111111) [machine: workstation1-2]");
 
     // Naming an ssh or local machine explains plainly why host=node cannot reach it.
     const sshMiss = selectExecNode({ nodes: [pc], query: "runner-host", machines });
@@ -188,7 +188,7 @@ describe("selectExecNode", () => {
   it("explains how to re-point when a machines record points to an unpaired node after reinstall", () => {
     const reinstalled = node({
       nodeId: "sidekick-new-2",
-      displayName: "host.example.com",
+      displayName: "workstation1",
       commands: ["shell.run", "shell.close"],
     });
     const machines = [{ name: "frank-pc", kind: "sidekick" as const, nodeId: "sidekick-old-1" }];
@@ -196,7 +196,7 @@ describe("selectExecNode", () => {
     expect(stale.ok).toBe(false);
     expect(!stale.ok && stale.message).toContain('machine "frank-pc" points to node sidekick-old-1');
     expect(!stale.ok && stale.message).toContain("machines update");
-    expect(!stale.ok && stale.message).toContain("host.example.com (sidekick-new-2)");
+    expect(!stale.ok && stale.message).toContain("workstation1 (sidekick-new-2)");
   });
 
   it("refuses as ambiguous when a query matches a node directly and a same-named sidekick machine points to a different node", () => {
@@ -293,8 +293,8 @@ describe("the refusal when the computer has just gone", () => {
 
   it("names the disconnected computer and when it went", () => {
     const gone = node({
-      nodeId: "host.example.com",
-      displayName: "host.example.com",
+      nodeId: "workstation1",
+      displayName: "WORKSTATION1",
       connected: false,
       commands: [],
       disconnectedAtMs: Date.UTC(2026, 8, 7, 0, 31, 12),
@@ -303,7 +303,7 @@ describe("the refusal when the computer has just gone", () => {
 
     expect(selection.ok).toBe(false);
     expect(!selection.ok && selection.message).toContain(
-      "host.example.com is paired but disconnected since 2026-09-07T00:31Z",
+      "WORKSTATION1 is paired but disconnected since 2026-09-07T00:31Z",
     );
     expect(!selection.ok && selection.message).toContain("Ask the user to open Sidekick on it rather than retrying");
   });

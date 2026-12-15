@@ -5,7 +5,7 @@
  *
  * Why a scope pin exists at all. A plugin-registered method is NOT in
  * `METHOD_SCOPE_GROUPS`, so `authorizeOperatorScopesForMethod` falls to the
- * WRITE default (engram/events/2026/06/10.md, /06/14.md). A method that becomes
+ * WRITE default (established June 2026). A method that becomes
  * a CORE handler must be classified explicitly, because `method-scopes.test.ts`
  * fails on an unclassified `coreGatewayHandlers` key. Those two facts pull in
  * opposite directions during a migration: the safe landing is an explicit

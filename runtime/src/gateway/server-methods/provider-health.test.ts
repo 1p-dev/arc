@@ -1,6 +1,12 @@
 import net from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import {
+  __testing as usageTesting,
+  markProfileUsageCooldown,
+  recordProfileModelCooldown,
+} from "../../agents/auth-profiles/usage.js";
+import { reconcileProviderUsageCooldowns } from "../../agents/cooldown/reconcile.js";
 import { buildProviderHealthSnapshot, providerHealthHandlers, type LocalRouterHealthCheck } from "./provider-health.js";
 
 const mocks = vi.hoisted(() => ({
@@ -661,5 +667,152 @@ describe("local router health projection", () => {
     expect(upRes.ok).toBe(true);
     expect((upRes.payload as { issues: unknown[] }).issues).toEqual([]);
     expect(mocks.listHostApps).not.toHaveBeenCalled();
+  });
+
+  describe('attention card "since" timestamp on repeated limits (T-1214)', () => {
+    afterEach(() => {
+      usageTesting.setDepsForTest(null);
+    });
+
+    it("reports the current limit start on a second 429 eleven days after the first and clears after reset", async () => {
+      const profileId = "openai-codex:via:cliproxy:a6";
+      const day1 = Date.parse("2026-12-03T22:57:41Z");
+      const day1Reset = Date.parse("2026-12-04T03:57:41Z");
+      const day12Failure = Date.parse("2026-12-14T13:21:26Z");
+      const day12Meter = Date.parse("2026-12-14T13:21:30Z");
+      const day12Reset = Date.parse("2026-12-14T17:00:50Z");
+
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          [profileId]: {
+            type: "api_key",
+            provider: "openai-codex",
+            key: "router-key", // secret-scan-ok: inert test fixture
+            accountKind: "subscription",
+            servedModels: ["gpt-6.3-astra"],
+            servedKinds: ["chat"],
+            via: {
+              adapter: "cliproxy",
+              connectionProfileId: "cliproxy:default",
+              prefix: "a6",
+              ref: "a6-ref",
+              label: "CLIProxyAPI",
+            },
+          },
+        },
+        usageStats: {
+          [profileId]: {
+            lastFailureAt: day1,
+            usageCooldownUntil: day1Reset,
+            usageCooldownReason: "5h-limit",
+            usageCooldownStartedAt: day1,
+          },
+        },
+      };
+      usageTesting.setDepsForTest({
+        updateAuthProfileStoreWithLock: async ({ updater }) => (updater(store) ? store : null),
+      });
+      mocks.loadAuthProfileStoreForRuntime.mockReturnValue(store);
+
+      // Day 1 reset clears the health issue automatically.
+      expect(buildProviderHealthSnapshot(store, day1Reset + 1_000).issues).toEqual([]);
+
+      // Eleven days later: virtual-account 429 followed by a 100% 5h meter reconcile.
+      await recordProfileModelCooldown({
+        store,
+        profileId,
+        modelId: "gpt-6.3-astra",
+        until: day12Reset,
+        reason: "model_cooldown",
+        now: day12Failure,
+      });
+      await reconcileProviderUsageCooldowns(
+        {
+          updatedAt: day12Meter,
+          providers: [
+            {
+              provider: "openai-codex",
+              displayName: "ChatGPT",
+              profileId,
+              windows: [{ label: "5h", usedPercent: 100, resetAt: day12Reset }],
+              observedAt: day12Meter,
+              lastSuccessAt: day12Meter,
+            },
+          ],
+        },
+        day12Meter,
+      );
+
+      // Health issue ("since") reflects the 14 Dec limit start, NOT 3 Dec.
+      const duringLimit = buildProviderHealthSnapshot(store, day12Meter + 60_000);
+      expect(duringLimit.issues).toHaveLength(1);
+      expect(duringLimit.issues[0]).toMatchObject({
+        profileId,
+        source: "usage_cooldown",
+        until: day12Reset,
+        lastFailureAt: day12Meter,
+      });
+      expect(store.usageStats?.[profileId]?.lastFailureAt).toBe(day12Failure);
+
+      // After the reset time, the attention card clears itself as before.
+      expect(buildProviderHealthSnapshot(store, day12Reset + 1_000).issues).toEqual([]);
+
+      // An early-reset reconcile strictly after day12Failure also clears the card.
+      const earlyResetAt = day12Meter + 30 * 60_000;
+      const cleared = await reconcileProviderUsageCooldowns(
+        {
+          updatedAt: earlyResetAt,
+          providers: [
+            {
+              provider: "openai-codex",
+              displayName: "ChatGPT",
+              profileId,
+              windows: [{ label: "5h", usedPercent: 0, resetAt: day12Reset + 5 * 60 * 60_000 }],
+              observedAt: earlyResetAt,
+              lastSuccessAt: earlyResetAt,
+            },
+          ],
+        },
+        earlyResetAt,
+      );
+      expect(cleared).toEqual([profileId]);
+      expect(buildProviderHealthSnapshot(store, earlyResetAt).issues).toEqual([]);
+    });
+
+    it("uses usageCooldownStartedAt even when a meter-only cooldown leaves lastFailureAt stale or absent", async () => {
+      const profileId = "anthropic:via:cliproxy:a8";
+      const day1 = Date.parse("2026-12-03T22:57:41Z");
+      const day12 = Date.parse("2026-12-14T14:00:00Z");
+      const resetAt = Date.parse("2026-12-14T19:00:00Z");
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          [profileId]: { type: "api_key", provider: "anthropic", key: "router-key" }, // secret-scan-ok: inert test fixture
+        },
+        usageStats: {
+          [profileId]: {
+            lastFailureAt: day1,
+          },
+        },
+      };
+      usageTesting.setDepsForTest({
+        updateAuthProfileStoreWithLock: async ({ updater }) => (updater(store) ? store : null),
+      });
+
+      await markProfileUsageCooldown({
+        store,
+        profileId,
+        until: resetAt,
+        reason: "weekly-limit",
+        now: day12,
+      });
+
+      const snapshot = buildProviderHealthSnapshot(store, day12 + 1_000);
+      expect(snapshot.issues).toHaveLength(1);
+      expect(snapshot.issues[0]?.lastFailureAt).toBe(day12);
+      // Meter-only mark did not disturb lastFailureAt.
+      expect(store.usageStats?.[profileId]?.lastFailureAt).toBe(day1);
+    });
   });
 });

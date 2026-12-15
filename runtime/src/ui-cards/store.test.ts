@@ -7,7 +7,7 @@
  * the winner's row lands the card stays `answered` whatever the loser retries.
  *
  * And the two shapes of the table (DECISIONS 76): the store works on one that
- * still has `template_json` (mai and host.example.com until the column is dropped by hand)
+ * still has `template_json` (mai and server1 until the column is dropped by hand)
  * and on one without it, and the hand-run SQL in
  * private-repo/1p/plans/ui-cards/ is pinned here against a store held
  * open across it, as the running gateway's is.
@@ -294,7 +294,7 @@ describe("the change hook", () => {
 });
 
 describe("both shapes of the table: with the old template_json column and without it (DECISIONS 76)", () => {
-  /** `ui_instances` as release 0.3.286 created it: the table mai and host.example.com still hold, `template_json` in place. */
+  /** `ui_instances` as release 0.3.286 created it: the table mai and server1 still hold, `template_json` in place. */
   const PREVIOUS_UI_INSTANCES = `
     CREATE TABLE ui_instances (
       ui_id TEXT PRIMARY KEY, version TEXT NOT NULL, catalogue TEXT NOT NULL, session_key TEXT NOT NULL,
@@ -330,7 +330,7 @@ describe("both shapes of the table: with the old template_json column and withou
     return target;
   }
 
-  /** mai and host.example.com today: the table 0.3.286 made, then every migration since, which leave the column where it is. */
+  /** mai and server1 today: the table 0.3.286 made, then every migration since, which leave the column where it is. */
   function withColumn(target = new DatabaseSync(":memory:")): DatabaseSync {
     migratePlayerOneDb(target);
     target.exec(PREVIOUS_UI_INSTANCES);
@@ -448,7 +448,7 @@ describe("both shapes of the table: with the old template_json column and withou
     roundTrip(fresh);
   });
 
-  it("inserts, reads, updates and rebuilds a card on a table that still has the column, as mai and host.example.com do, and never writes it", () => {
+  it("inserts, reads, updates and rebuilds a card on a table that still has the column, as mai and server1 do, and never writes it", () => {
     const legacy = withColumn();
     expect(columnsOf(legacy)).toContain("template_json");
     expect(migration.verify({ db: legacy, log: quiet })).toBe(true);

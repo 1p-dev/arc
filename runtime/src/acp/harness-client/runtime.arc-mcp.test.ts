@@ -346,7 +346,7 @@ describe("Arc's MCP for a harness that takes stdio servers only at launch", () =
 });
 
 describe("OpenCode's own loopback server", () => {
-  // Live check on host.example.com (21 Nov 2026): `opencode acp` served its HTTP API on 127.0.0.1:4096 with no password.
+  // Live check on instance.example.com (21 Nov 2026): `opencode acp` served its HTTP API on 127.0.0.1:4096 with no password.
   it("gets a password of its own session's, in that process's environment and nowhere else", async () => {
     runtime = makeRuntime({ opencode: fake(OPENCODE_HARNESS) });
     await ensureOpen({ sessionKey: "agent:opencode:acp:p1", agent: "opencode", mode: "persistent", cwd: dir });

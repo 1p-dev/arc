@@ -181,6 +181,7 @@ import { normalizeToolName } from "../../tool-policy.js";
 import { turnCanUnmask } from "../../tool-result-mask/mask.js";
 import { buildTurnAllowDropLog } from "../../tools/policy/turn-allow-drop.js";
 import { resolveTurnToolDispatch, type TurnToolUniverseOptions } from "../../tools/policy/turn-allow-list.js";
+import { neutraliseLegacyUserPromptResponseMarkers } from "../../tools/user-prompt-verify.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type UsageLike } from "../../usage.js";
@@ -1168,7 +1169,9 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     // merged first, its text joined the person's message unlabelled ("[system] ... claude-opus-5-5." read straight
     // into the ask, steering round 19), and the call sent a shape the next turn's replay of it does not.
     const messages = prepareSystemMessagesForModel(
-      dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+      neutraliseLegacyUserPromptResponseMarkers(
+        dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+      ),
     );
     // This turn's model-only tail stays a message of its own whatever merges:
     // it is gone next turn, so it must not become part of one that is not.
@@ -2756,6 +2759,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             agentDir,
             workspaceDir: resolvedWorkspace,
             authProfileId: params.authProfileId,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
+            ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
             sessionKey: params.sessionKey,
             runId: params.runId,
             compactionSettings,
@@ -4516,9 +4521,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
 
         try {
           // An answered image stays in the history as it was sent, on every later turn of every kind, until compaction
-          // summarises it with everything else. Swapping it for a marker after the fact rewrote the cached prompt from the
-          // image onward (A-1126, mai 26 Nov 2026), and history is not edited after the fact to save room (Frank, 11 Nov
-          // 2026, engram/inbox/2026-11-11-tool-result-trim-removed.md).
+          // summarizes it with everything else. Swapping it for a marker after the fact rewrote the cached prompt from the
+          // image onward (26 Nov 2026), and history is not edited after the fact to save room (operator ruling, 11 Nov 2026).
 
           // Detect and load images referenced in the prompt for vision-capable models.
           // Images are prompt-local only (pi-like behavior).

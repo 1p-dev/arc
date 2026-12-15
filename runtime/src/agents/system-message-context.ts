@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
+import { isOperatorDeviceEntry, OPERATOR_DEVICE_WIRE_STAMP } from "../infra/sidekick-session-lines.js";
 import { stripMessageDisplayMetadata } from "../sessions/message-display.js";
 import { normalizeSystemEntryMeta, SYSTEM_EVENT_TEXT_PREFIX, type SystemEntryMeta } from "../sessions/system-entry.js";
 
@@ -158,6 +159,7 @@ function markPlainSystemMessageContent(content: unknown): unknown[] {
 }
 
 function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): AgentMessage {
+  const operatorDeviceEntry = isOperatorDeviceEntry(message);
   const raw = message as unknown as Record<string, unknown>;
   const next = { ...raw };
   delete next.playerOneSystem;
@@ -210,6 +212,9 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   }
   if (meta.type === "gateway-restart") {
     next[GATEWAY_RESTART_WIRE_STAMP] = true;
+  }
+  if (operatorDeviceEntry) {
+    next[OPERATOR_DEVICE_WIRE_STAMP] = true;
   }
   return next as unknown as AgentMessage;
 }

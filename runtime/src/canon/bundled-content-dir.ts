@@ -104,3 +104,21 @@ export const BUNDLED_SKILLS_DIRNAME = "skills";
 export function resolvePlayerOneBundledSkillsDir(env: Env = process.env): string {
   return resolvePlayerOneBundledContentDir(BUNDLED_SKILLS_DIRNAME, env);
 }
+
+/** The directory name the runtime ships its Flowdown CLI and JS runtime under. */
+export const BUNDLED_FLOWDOWN_DIRNAME = "flowdown";
+
+/** The bundled `flowdown/` asset directory (`<package root>/assets/flowdown`). */
+export function resolvePlayerOneBundledFlowdownDir(env: Env = process.env): string {
+  return resolvePlayerOneBundledContentDir(BUNDLED_FLOWDOWN_DIRNAME, env);
+}
+
+/** The shipped Flowdown JS runtime directory (`<package root>/assets/flowdown/runtime/js`). */
+export function resolvePlayerOneFlowdownRuntimeJsDir(env: Env = process.env): string {
+  return path.join(resolvePlayerOneBundledFlowdownDir(env), "runtime", "js");
+}
+
+/** The shipped Flowdown CLI entry (`<package root>/assets/flowdown/runtime/cli/flowdown.mjs`). */
+export function resolvePlayerOneFlowdownCliPath(env: Env = process.env): string {
+  return path.join(resolvePlayerOneBundledFlowdownDir(env), "runtime", "cli", "flowdown.mjs");
+}

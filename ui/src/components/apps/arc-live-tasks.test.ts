@@ -13,7 +13,7 @@ import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, pinTimeZone, runArcLi
 const LEAD = "agent:main:lead";
 const WORKER = "agent:designer:worker-1";
 const BRAND = "brand-4c2f9a1b0000";
-const OPS = "arc-000000000000";
+const OPS = "ops-abcdef012345";
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const MIN = 60_000;
 // A moment two hours back is said by its clock time, in the viewer's zone: Malta's here, so NOW is 13:00.
@@ -517,7 +517,7 @@ describe("the Tasks tab", () => {
     select.value = "Operations";
     select.dispatchEvent(new Event("change"));
     const before = [...select.options];
-    tasks.push(record("T-ffff666666", "Test the release", "active", null, "qa-0f868447db37", "2026-11-25"));
+    tasks.push(record("T-ffff666666", "Test the release", "active", null, "qa-1a2b3c4d5e6f", "2026-11-25"));
     vi.advanceTimersByTime(60_000);
     await changed(gw);
     // The same choice, the very same options (not drawn again), the same one chosen, and still focused.

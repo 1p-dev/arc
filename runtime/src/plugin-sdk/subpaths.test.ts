@@ -508,6 +508,7 @@ describe("plugin-sdk subpath exports", () => {
       "buildOauthProviderAuthResult",
       "ensureProviderApiKeyProfileWithLock",
       "generatePkceVerifierChallenge",
+      "getAuthStoreLoadError",
       "isAuthSingleStoreConfigured",
       "isAuthSingleStoreEnabled",
       "recheckAuthSingleStoreEnabled",

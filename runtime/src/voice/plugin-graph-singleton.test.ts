@@ -28,10 +28,9 @@ import {
  * spoken call in writing. Nothing raises; nothing is logged.
  *
  * The prime-runtime case is the same defect with a recorded incident behind it
- * (2026-07-15, the class documented in
- * `engram/concepts/problems/player-one-plugin-double-evaluation.md`): a
- * hook-only evaluation registering its runner LAST must not displace the
- * gateway-bound runner that can actually issue the invisible prime.
+ * (2026-07-15, plugin double-evaluation): a hook-only evaluation registering
+ * its runner LAST must not displace the gateway-bound runner that can actually
+ * issue the invisible prime.
  */
 
 type SpeakBackModule = typeof import("./conversation-modes.js");

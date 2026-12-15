@@ -51,6 +51,8 @@ describe("isOutboundTrustEnvVarName (#14)", () => {
       "no_proxy",
       " KIMI_CODE_OAUTH_HOST ",
       "kimi_oauth_host",
+      "PLAYER_ONE_EXTRA_PROXY_HOSTS",
+      "player_one_extra_proxy_hosts",
       // CA-bundle and cert-dir names programs the gateway runs honour (#14 round 3).
       "SSL_CERT_FILE",
       "SSL_CERT_DIR",
