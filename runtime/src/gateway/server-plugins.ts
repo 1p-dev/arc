@@ -19,6 +19,7 @@ import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plu
 import { type InputProvenance, readFlowInputSource } from "../sessions/input-provenance.js";
 import { narrowStatedOrigin, turnProvenanceStamp } from "../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { voiceRequestHeldTurn } from "../voice/voice-request-held-turn.js";
 import { toSubagentWaitResult } from "./agent-wait-result.js";
 import type { ApiKeyCaller } from "./api-key-caller.js";
 import { abortChatRunById } from "./chat-abort.js";
@@ -261,19 +262,34 @@ function narrowPluginStatedTurn(turn: OperatorDeviceTurn, requesterSessionKey: s
 }
 
 /** A message a plugin starts a run with: an origin it states is narrowed by the target session's report origin. */
-function narrowPluginStatedProvenance(provenance: InputProvenance, sessionKey: string): InputProvenance {
+function narrowPluginStatedProvenance(
+  provenance: InputProvenance,
+  sessionKey: string,
+  inputSystemEntry?: unknown,
+): InputProvenance {
   if (provenance.origin === undefined) {
     return provenance;
   }
   const { origin: stated, scheduledJobs: named, scheduledJobMakers: namedMakers, ...rest } = provenance;
+  const report = reportTurnFor({ sessionKey });
+  const flowRunId = readFlowInputSource(provenance)?.runId;
+  // A flow's message is held to its run's recorded maker (`flowdown/builds/maker-origin.ts`), and a Fast voice
+  // `voice-request` is held to its live call's authenticated starter and target session standing
+  // (`voice/voice-request-held-turn.ts`), never the caller's word.
+  const held = flowRunId
+    ? flowRunHeldTurn(report, flowRunId)
+    : voiceRequestHeldTurn(report, {
+        sessionKey,
+        inputSystemEntry,
+        pluginId: getPluginRuntimeGatewayRequestScope()?.pluginId,
+      });
   // Narrowed by the target session's report, whose scheduled jobs it carries beside any it names.
   return {
     ...rest,
     ...turnProvenanceStamp(
       narrowStatedOrigin(
         { origin: stated, passedOn: true, scheduledJobs: named, scheduledJobMakers: namedMakers },
-        // A flow's message is held to its run's recorded maker (`flowdown/builds/maker-origin.ts`), never the plugin's word.
-        flowRunHeldTurn(reportTurnFor({ sessionKey }), readFlowInputSource(provenance)?.runId),
+        held,
       ),
     ),
   };
@@ -856,7 +872,7 @@ function createGatewaySubagentRuntime(options?: {
           ...(params.inputProvenance && {
             inputProvenance: durableSessionInput
               ? params.inputProvenance
-              : narrowPluginStatedProvenance(params.inputProvenance, params.sessionKey),
+              : narrowPluginStatedProvenance(params.inputProvenance, params.sessionKey, params.inputSystemEntry),
           }),
           ...(params.teamChat && { teamChat: params.teamChat }),
         },

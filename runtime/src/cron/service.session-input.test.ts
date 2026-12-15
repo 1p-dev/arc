@@ -175,4 +175,28 @@ describe("cron session callbacks", () => {
     expect(result.status).toBe("skipped");
     expect(shouldDelete).toBe(true);
   });
+
+  it("carries setBy on timer-callback data and defaults older jobs without it to agent", async () => {
+    const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
+    const state = createState(deliver);
+
+    const personJob = createJob(1);
+    if (personJob.payload.kind === "sessionInput") {
+      personJob.payload = { ...personJob.payload, setBy: "person" };
+    }
+
+    const agentJob = createJob(1);
+    if (agentJob.payload.kind === "sessionInput") {
+      agentJob.payload = { ...agentJob.payload, setBy: "agent" };
+    }
+
+    const legacyJob = createJob(1);
+
+    await executeJobCore(state, personJob);
+    await executeJobCore(state, agentJob);
+    await executeJobCore(state, legacyJob);
+
+    const setByValues = deliver.mock.calls.map(([request]) => request.data.setBy);
+    expect(setByValues).toEqual(["person", "agent", "agent"]);
+  });
 });
