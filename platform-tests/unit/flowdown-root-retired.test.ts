@@ -1,6 +1,6 @@
 /**
  * Root `flowdown/` is retired and lives under `runtime/assets/flowdown/` as
- * bundled runtime content (D-5da520d98636, T-293f6d0c476b).
+ * bundled runtime content.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
