@@ -88,7 +88,7 @@ Arc runs cleanly without Fold: when `FOLD_URL` is unset, every Fold hook skips s
 
 To enable semantic memory search with Fold and Qdrant:
 
-1. Ensure you have pull access to `FOLD_IMAGE` (default `ghcr.io/example/fold:0.6.2`). If that registry image is not public for your environment, point `FOLD_IMAGE` at a locally built or accessible Fold image.
+1. Ensure you have pull access to `ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}` (or set `FOLD_IMAGE` to point at a custom Fold image).
 2. In `deploy/.env`, set `FOLD_URL=http://fold:3030` and generate `FOLD_TOKEN`:
 
    ```bash
@@ -140,8 +140,7 @@ To enable real-time voice calls in the same Compose stack:
 | `PLAYER_ONE_CONTENT_HOST` | Optional | `content.invalid` | Hostname matching `PLAYER_ONE_CONTENT_URL`, routed to `gateway` by Traefik. |
 | `PLAYER_ONE_ROUTER_URL` | Optional | *(empty)* | Isolated origin URL for the model-router management UI (distinct from UI and content origins). |
 | `PLAYER_ONE_ROUTER_HOST` | Optional | `router.invalid` | Hostname matching `PLAYER_ONE_ROUTER_URL`, routed to `gateway` by Traefik. |
-| `PLAYER_ONE_GATEWAY_IMAGE` | Optional | `ghcr.io/1p-dev/arc/gateway:${ARC_VERSION:-latest}` | Container image tag for `gateway`. |
-| `PLAYER_ONE_VAULT_SHA` | Optional | *(empty)* | Build arg: leave empty to compile `services/vault` from source; set to a 12-character commit SHA to copy a prebuilt `vault-bin` image. |
+| `PLAYER_ONE_GATEWAY_IMAGE` | Optional | `ghcr.io/1p-dev/arc/gateway:${ARC_VERSION}` | Container image tag for `gateway` (requires `ARC_VERSION` unless overridden). |
 | `SEARCH_INDEXER_URL` | Optional | `http://search-indexer:4318` | Internal URL of `search-indexer` (fixed in Compose). |
 | `SEARCH_INDEXER_API_KEY` | Optional | *(empty)* | Shared key guarding `search-indexer` write routes. |
 | `FOLD_URL` | Optional | *(empty)* | Internal URL of Fold (`http://fold:3030` when using `--profile fold`). Unset disables Fold cleanly. |
@@ -159,7 +158,7 @@ To enable real-time voice calls in the same Compose stack:
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `PLAYER_ONE_SEARCH_INDEXER_IMAGE` | Optional | `ghcr.io/1p-dev/arc/search-indexer:${ARC_VERSION:-latest}` | Container image tag for `search-indexer`. |
+| `PLAYER_ONE_SEARCH_INDEXER_IMAGE` | Optional | `ghcr.io/1p-dev/arc/search-indexer:${ARC_VERSION}` | Container image tag for `search-indexer` (requires `ARC_VERSION` unless overridden). |
 | `SEARCH_INDEXER_API_KEY` | Optional | *(empty)* | Shared API key matching `gateway`'s `SEARCH_INDEXER_API_KEY`. |
 | `SEARCH_INDEXER_PORT` | Internal | `4318` | HTTP listen port inside the Compose network. |
 | `SEARCH_INDEXER_DB_PATH` | Internal | `/data/search-indexer.db` | SQLite FTS5 index file path on `search-indexer-data`. |
@@ -178,7 +177,8 @@ To enable real-time voice calls in the same Compose stack:
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `FOLD_TOKEN` | Required with profile | — | Admin bootstrap token and API key (`fold_<8-hex>_<secret>`). |
-| `FOLD_IMAGE` | Optional | `ghcr.io/example/fold:0.6.2` | Pinned Fold container image. |
+| `FOLD_VERSION` | Optional | `0.6.3` | Pinned Fold Community tag used by default (`ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}`). |
+| `FOLD_IMAGE` | Optional | `ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}` | Override the Fold container image directly (leave unset to follow `FOLD_VERSION`). |
 | `OPENROUTER_API_KEY` | Optional | *(empty)* | Optional OpenRouter key for remote embeddings (when unset, Fold calls the runtime passthrough agent). |
 | `PORT` | Internal | `3030` | HTTP listen port inside the Compose network. |
 | `DATABASE_PATH` | Internal | `/data/fold.db` | Fold SQLite metadata database on `fold-data`. |
@@ -197,7 +197,7 @@ To enable real-time voice calls in the same Compose stack:
 
 | Build argument | Required | Default | Description |
 | --- | --- | --- | --- |
-| `PLAYER_ONE_UI_IMAGE` | Optional | `ghcr.io/1p-dev/arc/ui:${ARC_VERSION:-latest}` | Container image tag for `ui` (Compose variable, not a Vite build arg). |
+| `PLAYER_ONE_UI_IMAGE` | Optional | `ghcr.io/1p-dev/arc/ui:${ARC_VERSION}` | Container image tag for `ui` (Compose variable, not a Vite build arg; requires `ARC_VERSION` unless overridden). |
 | `VITE_API_URL` | Optional | *(empty)* | Override API base URL only when hosting the UI on a separate origin from the runtime. |
 | `VITE_SITE_URL` | Optional | *(empty)* | Base URL substituted into Open Graph meta tags in `index.html`. |
 | `VITE_AUTH_MODE` | Optional | *(empty)* | Authentication UI mode override. |
@@ -207,7 +207,7 @@ To enable real-time voice calls in the same Compose stack:
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `PLAYER_ONE_VOICE_BOT_IMAGE` | Optional | `ghcr.io/1p-dev/arc/voice-bot:${ARC_VERSION:-latest}` | Container image tag for `voice-bot`. |
+| `PLAYER_ONE_VOICE_BOT_IMAGE` | Optional | `ghcr.io/1p-dev/arc/voice-bot:${ARC_VERSION}` | Container image tag for `voice-bot` (requires `ARC_VERSION` unless overridden). |
 | `VOICE_BOT_LOG_LEVEL` | Optional | `info` | Uvicorn and application log level (`debug`, `info`, `warning`, `error`). |
 | `VOICE_BOT_HOST` | Internal | `0.0.0.0` | Listen address inside the container. |
 | `VOICE_BOT_PORT` | Internal | `7860` | Listen port inside the container. |
@@ -219,8 +219,8 @@ To enable real-time voice calls in the same Compose stack:
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `HTTP_PORT` | Optional | `8080` | Host TCP port mapped to Traefik's `web` entrypoint (`:80`). |
-| `TRAEFIK_IMAGE` | Optional | `traefik:v3.3.7` | Pinned Traefik v3 image. |
-| `ARC_VERSION` | Optional | `latest` | Shared default tag for `ghcr.io/1p-dev/arc/*` images. |
+| `TRAEFIK_IMAGE` | Optional | `traefik:v3.6.25` | Pinned Traefik v3.6+ image (multi-arch; compatible with Docker Engine 29+ / API >= 1.40). |
+| `ARC_VERSION` | Required | — | Pinned release tag for `ghcr.io/1p-dev/arc/*` images (never `latest`; Compose refuses to start if unset). |
 
 ## Putting Arc behind a real domain and TLS
 

@@ -18,7 +18,7 @@ name: arc
 services:
   # ── Reverse proxy (front door) ────────────────────────
   traefik:
-    image: ${TRAEFIK_IMAGE:-traefik:v3.3.7}
+    image: ${TRAEFIK_IMAGE:-traefik:v3.6.25}
     restart: unless-stopped
     command:
       - "--providers.docker=true"
@@ -36,7 +36,7 @@ services:
 
   # ── Web UI (static SPA) ───────────────────────────────
   ui:
-    image: ${PLAYER_ONE_UI_IMAGE:-ghcr.io/1p-dev/arc/ui:${ARC_VERSION:-latest}}
+    image: ${PLAYER_ONE_UI_IMAGE:-ghcr.io/1p-dev/arc/ui:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
     build:
       context: ..
       dockerfile: Dockerfile.ui
@@ -59,15 +59,10 @@ services:
 
   # ── Runtime (gateway, vault broker, document tools) ───
   gateway:
-    image: ${PLAYER_ONE_GATEWAY_IMAGE:-ghcr.io/1p-dev/arc/gateway:${ARC_VERSION:-latest}}
+    image: ${PLAYER_ONE_GATEWAY_IMAGE:-ghcr.io/1p-dev/arc/gateway:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
     build:
       context: ..
       dockerfile: Dockerfile
-      args:
-        # Leave empty to compile services/vault from source inside the build
-        # with no registry dependency; pass a 12-char commit SHA to copy a
-        # prebuilt vault-bin image instead.
-        PLAYER_ONE_VAULT_SHA: ${PLAYER_ONE_VAULT_SHA:-}
     restart: unless-stopped
     networks:
       - arc
@@ -229,7 +224,7 @@ services:
 
   # ── Full-text search indexer (SQLite FTS5) ────────────
   search-indexer:
-    image: ${PLAYER_ONE_SEARCH_INDEXER_IMAGE:-ghcr.io/1p-dev/arc/search-indexer:${ARC_VERSION:-latest}}
+    image: ${PLAYER_ONE_SEARCH_INDEXER_IMAGE:-ghcr.io/1p-dev/arc/search-indexer:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
     build:
       context: ../services/search-indexer
     restart: unless-stopped
@@ -262,7 +257,7 @@ services:
   # ── Optional: Fold semantic memory (--profile fold) ───
   fold:
     profiles: ["fold"]
-    image: ${FOLD_IMAGE:-ghcr.io/example/fold:0.6.2}
+    image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}
     restart: unless-stopped
     user: "0:0"
     entrypoint:
@@ -317,7 +312,7 @@ services:
   # ── Optional: Voice bot (--profile voice-bot) ─────────
   voice-bot:
     profiles: ["voice-bot"]
-    image: ${PLAYER_ONE_VOICE_BOT_IMAGE:-ghcr.io/1p-dev/arc/voice-bot:${ARC_VERSION:-latest}}
+    image: ${PLAYER_ONE_VOICE_BOT_IMAGE:-ghcr.io/1p-dev/arc/voice-bot:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
     build:
       context: ../services/voice-bot
       dockerfile: Dockerfile

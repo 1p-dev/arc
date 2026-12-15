@@ -12,6 +12,7 @@ describe("top-level self-host deploy directory (T-31f364023e09)", () => {
       "deploy/.env.example",
       "deploy/docker-compose.yml",
       "deploy/smoke-check.sh",
+      "deploy/start.sh",
       "deploy/1p.json",
       "deploy/docker-setup.mjs",
       "deploy/pin-bundled-plugins.mjs",
@@ -52,8 +53,11 @@ describe("top-level self-host deploy directory (T-31f364023e09)", () => {
     expect(compose).not.toContain("ghcr.io/1p-dev/1p/");
     expect(compose).not.toContain("host.example.com/");
 
+    expect(compose).not.toContain("${ARC_VERSION:-latest}");
     for (const svc of ["gateway", "ui", "search-indexer", "voice-bot"]) {
-      expect(compose).toContain(`ghcr.io/1p-dev/arc/${svc}:\${ARC_VERSION:-latest}`);
+      expect(compose).toContain(
+        `ghcr.io/1p-dev/arc/${svc}:\${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}`,
+      );
     }
 
     // No host bind-mount volumes or insecure Traefik dashboard by default.
@@ -71,16 +75,19 @@ describe("top-level self-host deploy directory (T-31f364023e09)", () => {
     expect(compose).not.toContain("${FOLD_TOKEN:?");
 
     // Third-party and Fold images are pinned (never :latest).
-    expect(compose).toMatch(/TRAEFIK_IMAGE:-traefik:v3\.3\.\d+/u);
-    expect(compose).toMatch(/FOLD_IMAGE:-ghcr\.io\/1p-dev\/fold:\d+\.\d+\.\d+/u);
+    expect(compose).toMatch(/TRAEFIK_IMAGE:-traefik:v3\.6\.\d+/u);
+    expect(compose).toContain(
+      "image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}",
+    );
     expect(compose).toMatch(/QDRANT_IMAGE:-qdrant\/qdrant:v\d+\.\d+\.\d+/u);
 
     // No literal default gateway token in compose.
     expect(compose).not.toContain("dev-gateway-token-12345");
   });
 
-  it("keeps host.example.com ui-host private under ops/ui-host and retires podman/docker setup residue", () => {
-    expect(existsSync(path.join(repoRoot, "ops/ui-host/compose.yml"))).toBe(true);
+  it("removes ops/deploy and retires podman/docker setup residue", () => {
+    expect(existsSync(path.join(repoRoot, "ops/deploy"))).toBe(false);
+    expect(existsSync(path.join(repoRoot, "ops/ui-host"))).toBe(false);
     expect(existsSync(path.join(repoRoot, "ops/deploy/ui-host"))).toBe(false);
     expect(existsSync(path.join(repoRoot, "ops/deploy/docker-compose.fold-local.yml"))).toBe(false);
 

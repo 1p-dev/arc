@@ -244,7 +244,7 @@ describe("player-one-vault packaging contract", () => {
 
     expect(start).toContain("SIDECAR_PUBLIC_PORT:-8080");
     expect(start).toContain("SIDECAR_INTERNAL_PORT:-8081");
-    expect(compose).toContain("PLAYER_ONE_VAULT_SHA: ${PLAYER_ONE_VAULT_SHA:-}");
+    expect(compose).not.toContain("PLAYER_ONE_VAULT_SHA");
     expect(compose).toContain("traefik.http.services.gateway.loadbalancer.server.port=18789");
   });
 });
