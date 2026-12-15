@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
+import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
 import { operatorHandlers } from "../../gateway/server-methods/operator.js";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
@@ -137,8 +138,7 @@ beforeEach(() => {
       return { deliveryId: `del-${deliveredTurns.length}`, status: "queued" };
     },
     chatTitle: () => "Test Chat",
-    canReplyToSession: (asker, target) =>
-      asker === target || (asker === CREATOR_CHAT && target === REPLY_TARGET_CHAT),
+    canReplyToSession: (asker, target) => asker === target || (asker === CREATOR_CHAT && target === REPLY_TARGET_CHAT),
   });
 });
 
@@ -162,7 +162,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
       question: "First entry?",
       tagline: "Old tagline",
       options: ["Yes", "No"],
-      body: { kind: "url", href: "https://example.com/v1" },
+      body: { markdown: "See [v1](https://example.com/v1)" },
     });
     const firstId = String(first.requestId);
 
@@ -199,7 +199,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
         question: `Revised v${i}?`,
         tagline: `Tagline v${i}`,
         options: [`OptA-${i}`, `OptB-${i}`],
-        body: { kind: "url", href: `https://example.com/v${i}` },
+        body: { markdown: `See [v${i}](https://example.com/v${i})` },
       });
       expect(res).toEqual({ ok: true, revision: i });
     }
@@ -218,7 +218,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
       question: "Revised v6?",
       tagline: "Tagline v6",
       options: ["OptA-6", "OptB-6"],
-      body: { kind: "url", href: "https://example.com/v6" },
+      body: { markdown: "See [v6](https://example.com/v6)" },
     });
 
     // Bumping updatedAt on an ask change re-sorts firstId back to the top ahead of secondId
@@ -246,7 +246,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
     const older = await callQuestions({
       action: "ask",
       question: "Review dashboard card?",
-      body: { kind: "cards", recipe: "summary", data: { step: 1 } },
+      body: { markdown: "Dashboard summary step 1" },
     });
     const olderId = String(older.requestId);
     const initialUpdatedAt = getOperatorRequest(olderId)!.updatedAt;
@@ -264,7 +264,7 @@ describe("unified inbox step 2: one identity on update & replace, revisions, cha
     const bodyUpdate = updateOwnQuestion({
       requestId: olderId,
       sessionKey: CREATOR_CHAT,
-      body: { kind: "cards", recipe: "summary", data: { step: 2 } },
+      body: { markdown: "Dashboard summary step 2" },
     });
     expect(bodyUpdate).toEqual({ ok: true, revision: 2 });
     const afterBodyUpdate = getOperatorRequest(olderId)!;
@@ -501,7 +501,9 @@ describe("unified inbox step 2: dismiss with 10-second Undo surviving restarts",
     expect((await callRpc("operator.dismissRequest", { requestId: asked2.requestId, undoWindowMs: 30_001 })).ok).toBe(
       false,
     );
-    expect((await callRpc("operator.dismissRequest", { requestId: asked2.requestId, undoWindowMs: -1 })).ok).toBe(false);
+    expect((await callRpc("operator.dismissRequest", { requestId: asked2.requestId, undoWindowMs: -1 })).ok).toBe(
+      false,
+    );
   });
 });
 
@@ -620,10 +622,39 @@ describe("unified inbox step 2: indexed history view & EXPLAIN QUERY PLAN", () =
     expect(alertsHistory.requests.map((r) => r.id)).toContain(unreadInfo.requestId);
     expect(alertsHistory.requests.map((r) => r.id)).toContain(qAnswered.requestId);
 
-    // EXPLAIN QUERY PLAN proof: zero full-table scans on operator_requests for every history & waiting query shape
-    const shapes = [
-      buildInboxViewQuery({ view: "history", limit: 20 }),
-      buildInboxViewQuery({ view: "history", projectId: PROJ_A, limit: 20 }),
+    // EXPLAIN QUERY PLAN proof:
+    // 1. Seed the real operator contact so `recipient: "mine"` generates the
+    //    production `(recipientContactId = ? OR recipientContactId IS NULL)` clause.
+    const op = ensureOperatorCard();
+    // 2. Pending-dismiss timer & finalize queries must use the partial index
+    //    `idx_operator_requests_pending_dismiss` instead of scanning dismissed history.
+    const nextDueSql = (registry as { PENDING_DISMISS_NEXT_DUE_SQL?: string }).PENDING_DISMISS_NEXT_DUE_SQL;
+    const dueRowsSql = (registry as { PENDING_DISMISS_DUE_ROWS_SQL?: string }).PENDING_DISMISS_DUE_ROWS_SQL;
+    expect(nextDueSql).toBeTruthy();
+    expect(dueRowsSql).toBeTruthy();
+    const nextDuePlan = (db.prepare(`EXPLAIN QUERY PLAN ${nextDueSql}`).all() as Array<{ detail: string }>)
+      .map((r) => r.detail)
+      .join("\n");
+    expect(nextDuePlan, `nextDue must use partial pending-dismiss index:\n${nextDuePlan}`).toMatch(
+      /USING (?:COVERING )?INDEX idx_operator_requests_pending_dismiss/i,
+    );
+    const dueRowsPlan = (
+      db.prepare(`EXPLAIN QUERY PLAN ${dueRowsSql}`).all(new Date().toISOString()) as Array<{ detail: string }>
+    )
+      .map((r) => r.detail)
+      .join("\n");
+    expect(dueRowsPlan, `finalizeDuePendingDismissals must use partial pending-dismiss index:\n${dueRowsPlan}`).toMatch(
+      /USING (?:COVERING )?INDEX idx_operator_requests_pending_dismiss/i,
+    );
+
+    // 3. Project-scoped waiting and history queries must drive their outer loop
+    //    from `operator_request_tags` (`sqlite_autoindex_operator_request_tags_1 (tag=?)`),
+    //    not from `idx_operator_requests_recipient_*` or `idx_operator_requests_status_*`.
+    const projectShapes = [
+      buildInboxViewQuery({ view: "waiting", projectId: PROJ_A, recipient: "mine", limit: 20 }),
+      buildInboxViewQuery({ view: "waiting", projectId: PROJ_A, recipient: op.id, limit: 20 }),
+      buildInboxViewQuery({ view: "history", projectId: PROJ_A, recipient: "mine", limit: 20 }),
+      buildInboxViewQuery({ view: "history", projectId: PROJ_A, recipient: op.id, limit: 20 }),
       buildInboxViewQuery({ view: "history", projectId: PROJ_A, tags: { all: ["deploy"] }, limit: 20 }),
       buildInboxViewQuery({
         view: "history",
@@ -631,10 +662,30 @@ describe("unified inbox step 2: indexed history view & EXPLAIN QUERY PLAN", () =
         before: page1.nextCursor!,
         limit: 20,
       }),
-      buildInboxViewQuery({ view: "waiting", projectId: PROJ_A, limit: 20 }),
+    ];
+    for (const q of projectShapes) {
+      const lines = (
+        db.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...(q.params as string[])) as Array<{ detail: string }>
+      ).map((r) => r.detail);
+      const plan = lines.join("\n");
+      expect(plan, `Project query must not full-scan operator_requests:\n${q.sql}\nPLAN:\n${plan}`).not.toMatch(
+        /\bSCAN (?:operator_requests|r)\b(?! USING (?:COVERING )?INDEX)/i,
+      );
+      expect(plan, `Project query must drive from operator_request_tags index:\n${q.sql}\nPLAN:\n${plan}`).toMatch(
+        /SEARCH operator_request_tags USING (?:COVERING )?INDEX sqlite_autoindex_operator_request_tags_1 \(tag=\?\)/i,
+      );
+      expect(
+        plan,
+        `Project query must not drive from recipient/status index on operator_requests:\n${q.sql}\nPLAN:\n${plan}`,
+      ).not.toMatch(/USING INDEX idx_operator_requests_(?:recipient_status|status)_/i);
+    }
+
+    // 4. Unfiltered waiting & history shapes must also avoid full-table scans.
+    const unfilteredShapes = [
+      buildInboxViewQuery({ view: "history", limit: 20 }),
       buildInboxViewQuery({ view: "waiting", limit: 20 }),
     ];
-    for (const q of shapes) {
+    for (const q of unfilteredShapes) {
       const plan = (
         db.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...(q.params as string[])) as Array<{ detail: string }>
       )
@@ -644,5 +695,40 @@ describe("unified inbox step 2: indexed history view & EXPLAIN QUERY PLAN", () =
         /\bSCAN (?:operator_requests|r)\b(?! USING (?:COVERING )?INDEX)/i,
       );
     }
+  });
+});
+
+describe("unified inbox step 2: Explain more turn text", () => {
+  it("tells the agent to rewrite the entry via update in markdown, keep it open, and reply briefly in chat", async () => {
+    const asked = await askOperator({
+      question: "Approve rollout to eu-west?",
+      source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
+    });
+
+    const explained = await registry.explainOperatorRequest({
+      requestId: asked.requestId,
+      via: "in-app",
+    });
+    expect(explained).toEqual({ ok: true, explained: true });
+    expect(deliveredTurns).toHaveLength(1);
+    const turn = deliveredTurns[0];
+    expect(turn.sessionKey).toBe(CREATOR_CHAT);
+    expect(turn.input.text).toContain(asked.requestId);
+    expect(turn.input.text).toContain("in the Arc app");
+    expect(turn.input.text).toMatch(/not an answer/i);
+    expect(turn.input.text).toMatch(/leave the entry open/i);
+    expect(turn.input.text).toMatch(/`update`/);
+    expect(turn.input.text).toMatch(/markdown/i);
+    expect(turn.input.text).toMatch(/headings, lists, links/i);
+    expect(turn.input.text).toMatch(/line or two in this chat/i);
+
+    // Entry stays pending and the once-a-minute throttle remains intact.
+    expect(getOperatorRequest(asked.requestId)?.status).toBe("pending");
+    const throttled = await registry.explainOperatorRequest({
+      requestId: asked.requestId,
+      via: "in-app",
+    });
+    expect(throttled).toEqual({ ok: true, explained: false });
+    expect(deliveredTurns).toHaveLength(1);
   });
 });

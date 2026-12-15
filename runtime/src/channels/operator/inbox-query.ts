@@ -148,6 +148,7 @@ export function mergeNotificationTagFilters(
 
 export type InboxFacetCounts = {
   total: number;
+  unread: number;
   presets: Record<InboxListPresetId, number>;
   tags: Record<string, number>;
 };
@@ -196,29 +197,31 @@ function viewScopePredicate(
   alias: string,
   includePretend: boolean,
   nowIso: string,
+  hasLeadingPositiveTag = false,
 ): { sql: string; params: unknown[] } {
   const own = includePretend ? "" : ` AND ${alias}.pretend IS NULL`;
+  const statusCol = hasLeadingPositiveTag ? `+${alias}.status` : `${alias}.status`;
   if (view === "alerts-history") {
     return {
-      sql: `${alias}.status IN ${SETTLED_STATUS_SQL}${own}`,
+      sql: `${statusCol} IN ${SETTLED_STATUS_SQL}${own}`,
       params: [],
     };
   }
   if (view === "history") {
     return {
-      sql: `${alias}.status IN ${SETTLED_STATUS_SQL} AND COALESCE(${alias}.noticeUnread, 0) = 0${own}`,
+      sql: `${statusCol} IN ${SETTLED_STATUS_SQL} AND COALESCE(${alias}.noticeUnread, 0) = 0${own}`,
       params: [],
     };
   }
   if (view === "needs-you" || view === "org-popup") {
     return {
-      sql: `${alias}.status = 'pending' AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?) AND COALESCE(${alias}.expectsReply, 1) = 1 AND ${alias}.action IS NULL${own}`,
+      sql: `${statusCol} = 'pending' AND ${alias}.heldUntil IS NULL AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?) AND COALESCE(${alias}.expectsReply, 1) = 1 AND ${alias}.action IS NULL${own}`,
       params: [nowIso],
     };
   }
   // alerts-waiting
   return {
-    sql: `${alias}.status = 'pending' AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?)${own}`,
+    sql: `${statusCol} = 'pending' AND ${alias}.heldUntil IS NULL AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?)${own}`,
     params: [nowIso],
   };
 }
@@ -268,10 +271,13 @@ export function buildInboxViewQuery(
     const own = includePretend ? "" : " AND operator_requests.pretend IS NULL";
     if (hasLeadingPositiveTag) {
       // Tag filter drives via `SEARCH operator_request_tags` + PK lookup into `operator_requests`.
+      // Unary `+` on status/noticeUnread prevents SQLite from choosing a status/recipient index
+      // over the selective leading tag (e.g. `project:<id>`).
       return {
         sql: `SELECT * FROM operator_requests
-          WHERE ((operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
-                 OR operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
+          WHERE ((+operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
+                 OR +operator_requests.noticeUnread = 1)
+            AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
           ORDER BY operator_requests.${orderCol} DESC, operator_requests.id DESC
           LIMIT ?`,
         params: [nowIso, ...recipientFilter.params, ...before.params, ...tagFilter.params, fetchLimit],
@@ -284,10 +290,12 @@ export function buildInboxViewQuery(
       sql: `SELECT * FROM (
         SELECT * FROM operator_requests
         WHERE operator_requests.status = 'pending'
+          AND operator_requests.heldUntil IS NULL
           AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?)${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
         UNION
         SELECT * FROM operator_requests
-        WHERE operator_requests.noticeUnread = 1${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
+        WHERE operator_requests.noticeUnread = 1
+          AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${before.sql}${tagFilter.clause}
       ) ORDER BY ${orderCol} DESC, id DESC LIMIT ?`,
       params: [
         nowIso,
@@ -303,7 +311,7 @@ export function buildInboxViewQuery(
     };
   }
 
-  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso);
+  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso, hasLeadingPositiveTag);
   return {
     sql: `SELECT * FROM operator_requests
       WHERE ${scope.sql}${recipientFilter.clause}${before.sql}${tagFilter.clause}
@@ -346,8 +354,9 @@ export function buildInboxFacetCountQuery(params: {
       return {
         sql: `WITH view_ids AS (
           SELECT id FROM operator_requests
-          WHERE ((operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
-                 OR operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${projectFilter.clause}
+          WHERE ((+operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
+                 OR +operator_requests.noticeUnread = 1)
+            AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${projectFilter.clause}
         )
         SELECT t.tag AS tag, COUNT(*) AS cnt
         FROM view_ids b
@@ -360,10 +369,10 @@ export function buildInboxFacetCountQuery(params: {
     return {
       sql: `WITH bell_ids AS (
         SELECT id FROM operator_requests
-        WHERE status = 'pending' AND (deadline IS NULL OR deadline > ?)${own}${recipientFilter.clause}
+        WHERE status = 'pending' AND heldUntil IS NULL AND (deadline IS NULL OR deadline > ?)${own}${recipientFilter.clause}
         UNION
         SELECT id FROM operator_requests
-        WHERE noticeUnread = 1${own}${recipientFilter.clause}
+        WHERE noticeUnread = 1 AND heldUntil IS NULL${own}${recipientFilter.clause}
       )
       SELECT t.tag AS tag, COUNT(*) AS cnt
       FROM bell_ids b
@@ -413,23 +422,24 @@ function buildInboxTotalCountQuery(params: {
     if (hasProject) {
       return {
         sql: `SELECT COUNT(*) AS cnt FROM operator_requests
-          WHERE ((operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
-                 OR operator_requests.noticeUnread = 1)${own}${recipientFilter.clause}${projectFilter.clause}`,
+          WHERE ((+operator_requests.status = 'pending' AND (operator_requests.deadline IS NULL OR operator_requests.deadline > ?))
+                 OR +operator_requests.noticeUnread = 1)
+            AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${projectFilter.clause}`,
         params: [nowIso, ...recipientFilter.params, ...projectFilter.params],
       };
     }
     return {
       sql: `SELECT COUNT(*) AS cnt FROM (
         SELECT id FROM operator_requests
-        WHERE status = 'pending' AND (deadline IS NULL OR deadline > ?)${own}${recipientFilter.clause}
+        WHERE status = 'pending' AND heldUntil IS NULL AND (deadline IS NULL OR deadline > ?)${own}${recipientFilter.clause}
         UNION
         SELECT id FROM operator_requests
-        WHERE noticeUnread = 1${own}${recipientFilter.clause}
+        WHERE noticeUnread = 1 AND heldUntil IS NULL${own}${recipientFilter.clause}
       )`,
       params: [nowIso, ...recipientFilter.params, ...recipientFilter.params],
     };
   }
-  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso);
+  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso, hasProject);
   return {
     sql: `SELECT COUNT(*) AS cnt FROM operator_requests WHERE ${scope.sql}${recipientFilter.clause}${projectFilter.clause}`,
     params: [...scope.params, ...recipientFilter.params, ...projectFilter.params],
@@ -437,7 +447,52 @@ function buildInboxTotalCountQuery(params: {
 }
 
 /**
- * Return indexed total + preset + tag facet counts for an inbox view.
+ * Build the indexed SQL query for counting unread entries (`noticeUnread = 1`)
+ * in an inbox view. Uses the partial index `idx_operator_requests_unread_notices`
+ * (and `operator_request_tags` when project-scoped) with zero full-table scans.
+ * Exported so EXPLAIN QUERY PLAN tests verify index usage.
+ */
+export function buildInboxUnreadCountQuery(params: {
+  view: InboxView;
+  projectId?: string;
+  recipient?: OperatorRequestRecipientFilter;
+  includePretend?: boolean;
+  nowIso?: string;
+}): { sql: string; params: unknown[] } {
+  if (params.view === "history" || params.view === "alerts-history") {
+    return { sql: "SELECT 0 AS cnt", params: [] };
+  }
+  const nowIso = params.nowIso ?? new Date().toISOString();
+  const includePretend = params.includePretend === true;
+  const hasProject = Boolean(params.projectId?.trim());
+  const projectFilter = buildOperatorRequestTagFilterSql(projectTagFilter(params.projectId), "operator_requests");
+  const recipientFilter = buildOperatorRequestRecipientFilterSql(params.recipient, {
+    tableAlias: "operator_requests",
+    // Suppress the broad recipient index so SQLite drives from the selective partial
+    // `idx_operator_requests_unread_notices` index (`WHERE noticeUnread = 1`).
+    hasLeadingTagIn: true,
+  });
+  const own = includePretend ? "" : " AND operator_requests.pretend IS NULL";
+  if (params.view === "bell" || params.view === "waiting") {
+    return {
+      sql: `SELECT COUNT(*) AS cnt FROM operator_requests
+        WHERE operator_requests.noticeUnread = 1
+          AND operator_requests.heldUntil IS NULL${own}${recipientFilter.clause}${projectFilter.clause}`,
+      params: [...recipientFilter.params, ...projectFilter.params],
+    };
+  }
+  const scope = viewScopePredicate(params.view, "operator_requests", includePretend, nowIso, hasProject);
+  return {
+    sql: `SELECT COUNT(*) AS cnt FROM operator_requests
+      WHERE operator_requests.noticeUnread = 1
+        AND operator_requests.heldUntil IS NULL
+        AND ${scope.sql}${recipientFilter.clause}${projectFilter.clause}`,
+    params: [...scope.params, ...recipientFilter.params, ...projectFilter.params],
+  };
+}
+
+/**
+ * Return indexed total + unread + preset + tag facet counts for an inbox view.
  * Never loads inbox rows into JS.
  */
 export function countInboxFacets(params: {
@@ -460,6 +515,18 @@ export function countInboxFacets(params: {
   });
   const totalRow = db.prepare(totalQuery.sql).get(...sqlParams(...totalQuery.params)) as { cnt?: number } | undefined;
   const total = Number(totalRow?.cnt ?? 0);
+
+  const unreadQuery = buildInboxUnreadCountQuery({
+    view: params.view,
+    projectId: params.projectId,
+    recipient: params.recipient,
+    includePretend: params.includePretend,
+    nowIso,
+  });
+  const unreadRow = db.prepare(unreadQuery.sql).get(...sqlParams(...unreadQuery.params)) as
+    | { cnt?: number }
+    | undefined;
+  const unread = Number(unreadRow?.cnt ?? 0);
 
   const presetFacetTags = INBOX_LIST_PRESETS.map((p) => p.facetTag).filter((t): t is string => Boolean(t));
   const allFacetTags = [...new Set([...presetFacetTags, ...(params.extraFacetTags ?? [])])];
@@ -493,7 +560,7 @@ export function countInboxFacets(params: {
     agents: tags["source:agent"] ?? 0,
   };
 
-  return { total, presets, tags };
+  return { total, unread, presets, tags };
 }
 
 /**

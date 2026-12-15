@@ -2,6 +2,7 @@ import path from "node:path";
 import { assertNotImportedAgent, IMPORTED_AGENT_LOCAL_RESOURCE_DENIAL } from "../agents/policy/imported-agents.js";
 import {
   agentHasLocalResourcePrincipal,
+  isAgentJailed,
   resolveAgentLocalResourcePrincipal,
 } from "../agents/policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, isRequiredSystemAgentId, isSystemAgentTag } from "../agents/policy/system-agents.js";
@@ -284,7 +285,7 @@ function describeInaccessibleWorkspace(workspace: Workspace, context: WorkspaceC
     return `workspace_owned_by_another_agent: '${label}' is agent ${workspace.agentId}'s private workspace`;
   }
   if ((projectWorkspaceOwnershipById().get(workspace.id)?.memorySpaceIds.length ?? 0) > 0) {
-    return `workspace_holds_memory_spaces: '${label}' holds Memory Spaces, so it is reached through one Space at a time, never as a whole or by linking it to a project. Call save_memory with the Space's target_slug and write with exactly the workspaceId and basePath it returns`;
+    return `workspace_holds_memory_spaces: '${label}' holds Memory Spaces, so it is reached through one Space at a time, never as a whole or by linking it to a project. Call save_memory with the Space's target_slug and pass the memorySpace slug it returns (no workspaceId or basePath needed)`;
   }
   const callerProjectId = resolveWorkspaceCallerProjectId(context);
   const callerProject = callerProjectId ? getProject(callerProjectId) : null;
@@ -363,15 +364,186 @@ export function workspaceAccessRefusal(error: unknown): { code: string; message:
 
 const MAX_REACHABLE_WORKSPACES_IN_REFUSAL = 10;
 
+type MissingWorkspaceHintOptions = {
+  basePath?: string;
+  requirement?: WorkspaceAccessRequirement;
+};
+
+type MemorySpaceContainerCandidate = {
+  workspace: Workspace;
+  spaces: Array<{ slug: string; basePath: string }>;
+};
+
+const UUID_LIKE_GROUP_RE = /^[0-9a-f]{1,14}$/;
+
+/**
+ * Split a UUID-like input into its 5 hyphen-separated hex groups, or null when
+ * it does not have that shape. Accepts a group whose length drifted by a few
+ * characters (for example a dropped hex pair), while rejecting arbitrary slugs
+ * or prose.
+ */
+function uuidLikeGroups(value: string): string[] | null {
+  const groups = value.toLowerCase().split("-");
+  if (groups.length !== 5) {
+    return null;
+  }
+  return groups.every((group) => UUID_LIKE_GROUP_RE.test(group)) ? groups : null;
+}
+
+/** Number of differing hyphen groups between two 5-group UUID strings, or null. */
+function uuidGroupDifference(requested: string, candidateId: string): number | null {
+  const left = uuidLikeGroups(requested);
+  const right = uuidLikeGroups(candidateId);
+  if (!left || !right) {
+    return null;
+  }
+  let diff = 0;
+  for (let i = 0; i < 5; i += 1) {
+    if (left[i] !== right[i]) {
+      diff += 1;
+    }
+  }
+  return diff;
+}
+
+/**
+ * Whether a requested UUID shares the opening 48 bits (first two hyphen groups)
+ * with a candidate UUID — used only alongside an exact accessible-Space
+ * `basePath` match so a tail-corrupted Memory Space UUID is recognised without
+ * guessing on unrelated ids.
+ */
+function sharesLeadingUuidPrefix(requested: string, candidateId: string): boolean {
+  const left = uuidLikeGroups(requested);
+  const right = uuidLikeGroups(candidateId);
+  return Boolean(left && right && left[0] === right[0] && left[1] === right[1]);
+}
+
+/**
+ * Memory Space container workspaces that hold at least one Space this caller
+ * may access at `requirement` (`write` for `manage`, `read || write` for `use`).
+ * Jailed and imported callers get nothing so no container id is ever revealed.
+ */
+async function accessibleMemorySpaceContainers(
+  context: WorkspaceCallerContext,
+  requirement: WorkspaceAccessRequirement,
+): Promise<MemorySpaceContainerCandidate[]> {
+  if (
+    !agentHasLocalResourcePrincipal(context.agentId) ||
+    context.sandboxed === true ||
+    isAgentJailed(context.agentId)
+  ) {
+    return [];
+  }
+  const agentId = clean(context.agentId);
+  if (!agentId) {
+    return [];
+  }
+  let systems: ReturnType<typeof listMemorySystems>;
+  let workspaces: Workspace[];
+  try {
+    systems = listMemorySystems();
+    if (systems.length === 0) {
+      return [];
+    }
+    workspaces = await workspaceList();
+  } catch {
+    return [];
+  }
+  let policies: ReturnType<typeof resolveMemorySystemScopePolicies> | undefined;
+  try {
+    policies = resolveMemorySystemScopePolicies(resolveWorkspaceCallerProjectId(context) ?? undefined);
+  } catch {
+    policies = undefined;
+  }
+
+  const byContainer = new Map<string, MemorySpaceContainerCandidate>();
+  for (const row of systems) {
+    const access = resolveMemorySystemAccess({
+      agentId,
+      spaceKind: row.space_kind,
+      ownerAgentId: row.owner_agent_id,
+      access: row.access_json,
+      policy: memorySystemScopePolicy(policies, row.memory_id),
+    });
+    const allowed = requirement === "manage" ? access.write : access.read || access.write;
+    if (!allowed) {
+      continue;
+    }
+    const container = workspaces.find((ws) => ws.localPath && isSamePath(ws.localPath, row.workspace_path));
+    if (!container) {
+      continue;
+    }
+    const rel = relativeWithin(container.localPath, row.system_root);
+    const spaceBasePath = rel ? rel.split(path.sep).join("/") : "";
+    let entry = byContainer.get(container.id);
+    if (!entry) {
+      entry = { workspace: container, spaces: [] };
+      byContainer.set(container.id, entry);
+    }
+    entry.spaces.push({ slug: row.slug, basePath: spaceBasePath });
+  }
+  return [...byContainer.values()];
+}
+
+/**
+ * Return a unique, certain Memory Space container id when the caller's mistyped
+ * UUID is 1–2 hyphen groups away from an accessible container, or shares the
+ * container's leading two UUID groups alongside an exact accessible-Space
+ * `basePath`. Returns null whenever anything is ambiguous.
+ */
+function findNearestAccessibleMemoryContainer(
+  requested: string,
+  basePath: string | undefined,
+  containers: readonly MemorySpaceContainerCandidate[],
+): { workspaceId: string; matchedSlug?: string } | null {
+  if (!requested || containers.length === 0) {
+    return null;
+  }
+  const byGroups = containers.filter((candidate) => {
+    const diff = uuidGroupDifference(requested, candidate.workspace.id);
+    return diff !== null && diff >= 1 && diff <= 2;
+  });
+  if (byGroups.length === 1) {
+    const only = byGroups[0];
+    const matchingSpaces = basePath ? only.spaces.filter((space) => space.basePath === basePath) : [];
+    return {
+      workspaceId: only.workspace.id,
+      ...(matchingSpaces.length === 1 ? { matchedSlug: matchingSpaces[0].slug } : {}),
+    };
+  }
+  if (basePath) {
+    const byPrefixAndBasePath = containers.flatMap((candidate) => {
+      if (!sharesLeadingUuidPrefix(requested, candidate.workspace.id)) {
+        return [];
+      }
+      const matchingSpaces = candidate.spaces.filter((space) => space.basePath === basePath);
+      return matchingSpaces.length === 1
+        ? [{ workspaceId: candidate.workspace.id, matchedSlug: matchingSpaces[0].slug }]
+        : [];
+    });
+    if (byPrefixAndBasePath.length === 1) {
+      return byPrefixAndBasePath[0];
+    }
+  }
+  return null;
+}
+
 /**
  * Explain a missing-workspace refusal with the id the caller passed and, when
  * cheap and permission-safe, the workspaces this caller can actually reach.
  *
  * Uses `listAccessibleWorkspaces(context)` — the same permission boundary as
  * `workspace_list` — so it never reveals another agent's private workspace,
- * another project's workspace, or the Memory Spaces container.
+ * another project's workspace, or the Memory Spaces container. When the caller
+ * has accessible Memory Spaces, notes that Memory Spaces are omitted from
+ * "Workspaces you can reach" and points back to `save_memory({ target_slug })`
+ * (naming a unique near-match container id only when certain).
  */
-async function describeMissingWorkspace(workspaceIdOrSlug: string, context: WorkspaceCallerContext): Promise<string> {
+async function describeMissingWorkspace(
+  workspaceIdOrSlug: string,
+  context: WorkspaceCallerContext,
+  options: MissingWorkspaceHintOptions = {},
+): Promise<string> {
   const requested = workspaceIdOrSlug.trim();
   const lead = requested
     ? `No workspace '${requested}' you can reach; check the id.`
@@ -386,8 +558,19 @@ async function describeMissingWorkspace(workspaceIdOrSlug: string, context: Work
     // Callers or unit tests that cannot enumerate workspaces still get the
     // requested id in the refusal.
   }
+  const memoryContainers = await accessibleMemorySpaceContainers(context, options.requirement ?? "use");
+  const nearest = findNearestAccessibleMemoryContainer(requested, options.basePath, memoryContainers);
+  const memoryNote =
+    memoryContainers.length > 0
+      ? nearest
+        ? `${reachable.length > 0 ? 'Memory Spaces are not in "Workspaces you can reach"' : "Memory Spaces are not listed as reachable workspaces"}; if you meant workspaceId '${nearest.workspaceId}', verify the exact workspaceId and basePath with save_memory({ target_slug${nearest.matchedSlug ? `: "${nearest.matchedSlug}"` : ""} }).`
+        : `${reachable.length > 0 ? 'Memory Spaces are not in "Workspaces you can reach"' : "Memory Spaces are not listed as reachable workspaces"}; use the exact workspaceId and basePath from save_memory({ target_slug }).`
+      : "";
+
   if (reachable.length === 0) {
-    return `workspace_not_found_or_inaccessible: ${lead}`;
+    return memoryNote
+      ? `workspace_not_found_or_inaccessible: ${lead} ${memoryNote}`
+      : `workspace_not_found_or_inaccessible: ${lead}`;
   }
   const shown = reachable.slice(0, MAX_REACHABLE_WORKSPACES_IN_REFUSAL).map(({ workspace }) => {
     const label = workspace.name || workspace.slug;
@@ -397,7 +580,10 @@ async function describeMissingWorkspace(workspaceIdOrSlug: string, context: Work
     reachable.length > MAX_REACHABLE_WORKSPACES_IN_REFUSAL
       ? `, and ${reachable.length - MAX_REACHABLE_WORKSPACES_IN_REFUSAL} more (use workspace_list)`
       : "";
-  return `workspace_not_found_or_inaccessible: ${lead} Workspaces you can reach: ${shown.join(", ")}${overflow}.`;
+  const reachableSentence = `Workspaces you can reach: ${shown.join(", ")}${overflow}.`;
+  return memoryNote
+    ? `workspace_not_found_or_inaccessible: ${lead} ${reachableSentence} ${memoryNote}`
+    : `workspace_not_found_or_inaccessible: ${lead} ${reachableSentence}`;
 }
 
 export async function requireWorkspaceAccess(
@@ -408,7 +594,7 @@ export async function requireWorkspaceAccess(
   assertNotImportedAgent(context.agentId);
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
   if (!workspace) {
-    throw new Error(await describeMissingWorkspace(workspaceIdOrSlug, context));
+    throw new Error(await describeMissingWorkspace(workspaceIdOrSlug, context, { requirement }));
   }
   if (requirement === "manage" && workspace.agentId === ENGRAM_AGENT_ID) {
     throw new Error("protected_system_agent: Engram's agent workspace is fixed");
@@ -574,10 +760,9 @@ export async function requireWorkspaceBasePathAccess(
     }
     const workspace = await workspaceGet(workspaceIdOrSlug.trim());
     if (!workspace) {
-      if (splitWorkspaceRefusal(workspaceError).code === "workspace_not_found_or_inaccessible") {
-        throw workspaceError;
-      }
-      throw new Error(await describeMissingWorkspace(workspaceIdOrSlug, context), { cause: workspaceError });
+      throw new Error(await describeMissingWorkspace(workspaceIdOrSlug, context, { basePath, requirement }), {
+        cause: workspaceError,
+      });
     }
     const jobConnection = jobBasePathConnection({ workspace, basePath, context });
     if (!jobConnection) {
@@ -675,7 +860,13 @@ export async function requireWorkspaceFileAccess(
   assertNotImportedAgent(context.agentId);
   const workspace = await workspaceGet(workspaceIdOrSlug.trim());
   if (!workspace) {
-    throw new Error(await describeMissingWorkspace(workspaceIdOrSlug, context));
+    let basePath: string | undefined;
+    try {
+      basePath = normaliseBasePath(basePathValue);
+    } catch {
+      basePath = undefined;
+    }
+    throw new Error(await describeMissingWorkspace(workspaceIdOrSlug, context, { basePath, requirement }));
   }
   const basePath = normaliseBasePath(basePathValue);
   const root = basePath ? path.resolve(workspace.localPath, basePath) : path.resolve(workspace.localPath);

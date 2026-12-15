@@ -128,6 +128,8 @@ export type FollowupRun = {
      * (`.local/next-stage/mai-probe-int8.md`, FAIL 1).
      */
     ownerAuthoritySource?: SessionOwnerAuthoritySource;
+    /** True strictly when this exact turn was started by the primary operator's own user message. */
+    primaryOperatorTurn?: boolean;
     sessionFile: string;
     workspaceDir: string;
     config: PlayerOneConfig;

@@ -77,6 +77,35 @@ describe("normalizeVaultUsePolicy", () => {
   ])("rejects a writable or malformed public target", (publicTarget) => {
     expect(() => normalizeVaultUsePolicy({ ...base, publicTargets: [publicTarget] })).toThrow(/vault use policy/i);
   });
+
+  it("normalizes tokenFreeLinks rules and omits the field when empty", () => {
+    const normalized = normalizeVaultUsePolicy({
+      ...base,
+      tokenFreeLinks: [
+        { keys: [" @microsoft.graph.downloadUrl ", "thumbnails", "thumbnails"] },
+        { keys: ["url"], onPathsWith: " /thumbnails " },
+      ],
+    });
+    expect(normalized).toMatchObject({
+      tokenFreeLinks: [
+        { keys: ["@microsoft.graph.downloadUrl", "thumbnails"] },
+        { keys: ["url"], onPathsWith: "/thumbnails" },
+      ],
+    });
+    expect(normalizeVaultUsePolicy(base)).not.toHaveProperty("tokenFreeLinks");
+    expect(normalizeVaultUsePolicy({ ...base, tokenFreeLinks: [] })).not.toHaveProperty("tokenFreeLinks");
+  });
+
+  it.each([
+    [{ keys: [] }],
+    [{ keys: ["  "] }],
+    [{ keys: ["bad\nkey"] }],
+    [{ keys: ["url"], onPathsWith: "relative" }],
+    [{ keys: ["url"], onPathsWith: "/../thumbnails" }],
+    [{ keys: ["url"], onPathsWith: "/has space" }],
+  ])("rejects malformed tokenFreeLinks rule %o", (rule) => {
+    expect(() => normalizeVaultUsePolicy({ ...base, tokenFreeLinks: [rule] })).toThrow(/vault use policy/i);
+  });
 });
 
 /**

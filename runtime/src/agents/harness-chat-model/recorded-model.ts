@@ -16,15 +16,46 @@ import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import { isHarnessModelRef } from "./model-ref.js";
 import { ownModelRefOf } from "./own-chat-models.js";
 
-/** The session's recorded model as `provider/model`, or undefined for a session on no harness or with none recorded. */
-export function recordedHarnessModelRef(meta: SessionAcpMeta | undefined): string | undefined {
+/** The model the harness last reported it runs, as `provider/model` (own-sign-in harnesses only). */
+export function recordedHarnessCurrentModelRef(meta: SessionAcpMeta | undefined): string | undefined {
+  const definition = harnessDefinitionOf(meta?.agent);
+  if (!meta || !definition || !definition.models.own) {
+    return undefined;
+  }
+  return ownModelRefOf(definition, meta.currentModel);
+}
+
+/** The model the harness chat was pinned or requested to run, as `provider/model`. */
+export function recordedHarnessRequestedModelRef(meta: SessionAcpMeta | undefined): string | undefined {
   const definition = harnessDefinitionOf(meta?.agent);
   if (!meta || !definition) {
     return undefined;
   }
   const set = meta.runtimeOptions?.model?.trim();
   if (definition.models.own) {
-    return ownModelRefOf(definition, meta.currentModel) ?? ownModelRefOf(definition, set);
+    return ownModelRefOf(definition, set);
   }
   return set && isHarnessModelRef(set) ? set : undefined;
+}
+
+/** Whether the ACP session runs on a harness with its own sign-in (never routed through Arc's providers). */
+export function isOwnSignInHarnessMeta(meta: SessionAcpMeta | undefined): boolean {
+  return Boolean(meta && harnessDefinitionOf(meta.agent)?.models.own);
+}
+
+/** Resolve a raw ref against an own-sign-in harness's namespace, or undefined for other harnesses / foreign refs. */
+export function recordedHarnessOwnModelRef(
+  meta: SessionAcpMeta | undefined,
+  raw: string | undefined,
+): string | undefined {
+  const definition = harnessDefinitionOf(meta?.agent);
+  if (!meta || !definition || !definition.models.own) {
+    return undefined;
+  }
+  return ownModelRefOf(definition, raw);
+}
+
+/** The session's recorded model as `provider/model`, or undefined for a session on no harness or with none recorded. */
+export function recordedHarnessModelRef(meta: SessionAcpMeta | undefined): string | undefined {
+  return recordedHarnessCurrentModelRef(meta) ?? recordedHarnessRequestedModelRef(meta);
 }

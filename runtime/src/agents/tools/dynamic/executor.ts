@@ -13,6 +13,11 @@
  */
 
 import { createHash, randomUUID } from "crypto";
+import { fetchWithSsrFGuard, withStrictGuardedFetchMode } from "../../../infra/net/fetch-guard.js";
+import { normalizeHostname } from "../../../infra/net/hostname.js";
+import { SsrFBlockedError, type SsrFPolicy } from "../../../infra/net/ssrf.js";
+import { TimeoutError } from "../../../infra/timeout.js";
+import { readResponseWithLimit } from "../../../media/read-response-with-limit.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../../player-one-db/orchestration-store.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
@@ -248,6 +253,20 @@ function setByPath(target: Record<string, unknown>, dotPath: string, value: unkn
 }
 
 // ── Main executor ────────────────────────────────────────────────────
+
+/** Hard ceiling on upstream HTTP response bytes buffered for field projection. */
+export const DYNAMIC_TOOL_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+class ResponseTooLargeError extends Error {
+  constructor(size: number, maxBytes: number) {
+    super(`upstream response exceeded ${maxBytes} byte limit (${size} bytes)`);
+    this.name = "ResponseTooLargeError";
+  }
+}
+
+function isTimeoutError(err: unknown): boolean {
+  return TimeoutError.is(err) || (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError"));
+}
 
 export async function executeDynamicTool(params: ExecuteParams): Promise<ExecuteResult> {
   const { definition, input, agentId, sessionKey } = params;
@@ -510,16 +529,14 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
     resolvedHeaders[http.idempotency.header_name ?? "Idempotency-Key"] = keyHash;
   }
 
-  // 5. HTTP call with timeout
+  // 5. Guarded HTTP call with SSRF checks on initial request and every redirect,
+  //    timeout covering headers + body read, and a hard response body byte cap.
   const timeoutMs = http.timeout_ms ?? 10_000;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response: Response;
+  let guarded: Awaited<ReturnType<typeof fetchWithSsrFGuard>>;
   try {
     const init: RequestInit = {
       method: http.method,
       headers: resolvedHeaders,
-      signal: controller.signal,
     };
     if (resolvedBody !== undefined && http.method !== "GET") {
       if (typeof resolvedBody === "string") {
@@ -532,35 +549,94 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
         }
       }
     }
-    response = await fetch(resolvedUrl, init);
+    // Owner opt-in (`impl.allowPrivateNetwork: true`) applies ONLY to the
+    // author-fixed scheme, host, and port verified in step 3b. Never enable
+    // blanket `policy.allowPrivateNetwork`: scope it to `allowedHostnames` for
+    // the authored host and block redirects that change scheme or port on that
+    // host so redirects to other local services or IMDS stay blocked.
+    // An opted-in DNS name skips checks on its DNS answers, by design, so
+    // DNS-named private/LAN hosts (such as split-DNS or tailnet names) work.
+    const optedInPrivateOrigin = http.allowPrivateNetwork === true ? fixedOrigin.origin : undefined;
+    const optedInPrivateHost = optedInPrivateOrigin
+      ? normalizeHostname(new URL(optedInPrivateOrigin).hostname)
+      : undefined;
+    const ssrfPolicy: SsrFPolicy | undefined = optedInPrivateHost
+      ? { allowedHostnames: [optedInPrivateHost] }
+      : undefined;
+    const fetchImpl: typeof globalThis.fetch | undefined = optedInPrivateOrigin
+      ? async (fetchInput, fetchInit) => {
+          const hopUrl = new URL(
+            typeof fetchInput === "string"
+              ? fetchInput
+              : fetchInput instanceof URL
+                ? fetchInput.toString()
+                : fetchInput.url,
+          );
+          if (normalizeHostname(hopUrl.hostname) === optedInPrivateHost && hopUrl.origin !== optedInPrivateOrigin) {
+            throw new SsrFBlockedError(
+              "Blocked redirect: allowPrivateNetwork applies only to the authored URL's scheme, host, and port",
+            );
+          }
+          return await globalThis.fetch(fetchInput, fetchInit);
+        }
+      : undefined;
+    guarded = await fetchWithSsrFGuard(
+      withStrictGuardedFetchMode({
+        url: resolvedUrl,
+        init,
+        timeoutMs,
+        ...(ssrfPolicy ? { policy: ssrfPolicy } : {}),
+        ...(fetchImpl ? { fetchImpl } : {}),
+        auditContext: "dynamic-tool",
+        auditTarget: fixedOrigin.origin,
+      }),
+    );
   } catch (err) {
-    clearTimeout(timer);
-    const isAbort = err instanceof Error && err.name === "AbortError";
-    const msg = isAbort ? `timeout after ${timeoutMs}ms` : err instanceof Error ? err.message : String(err);
+    const isTimeout = isTimeoutError(err);
+    const isSsrf = err instanceof SsrFBlockedError;
+    const msg = isTimeout
+      ? `timeout after ${timeoutMs}ms`
+      : isSsrf
+        ? `${err.message}. Private/local network hosts are blocked by default; if this tool intentionally calls a private or local host, the owner can opt in by setting impl.allowPrivateNetwork: true via tool_update (applies only to the authored URL's host and port).`
+        : err instanceof Error
+          ? err.message
+          : String(err);
     return finish(
       {
         ok: false,
         payload: null,
-        error: { code: isAbort ? "timeout" : "fetch_error", message: msg },
-        meta: { durationMs: Date.now() - startNs, outcome: isAbort ? "timeout" : "executor_error" },
+        error: {
+          code: isTimeout ? "timeout" : isSsrf ? "ssrf_blocked" : "fetch_error",
+          message: msg,
+        },
+        meta: { durationMs: Date.now() - startNs, outcome: isTimeout ? "timeout" : "executor_error" },
       },
       null,
       0,
       msg,
     );
   }
-  clearTimeout(timer);
 
+  const { response, release } = guarded;
   const statusCode = response.status;
 
-  // 6. Parse body (JSON preferred; fall back to text for plain responses)
+  // 6. Read bounded body under the active request deadline, then parse (JSON preferred;
+  //    fall back to text for plain responses).
   let bodyJson: unknown;
   const contentType = response.headers.get("content-type") ?? "";
   try {
+    const declaredLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(declaredLength) && declaredLength > DYNAMIC_TOOL_MAX_RESPONSE_BYTES) {
+      void response.body?.cancel().catch(() => undefined);
+      throw new ResponseTooLargeError(declaredLength, DYNAMIC_TOOL_MAX_RESPONSE_BYTES);
+    }
+    const rawBuffer = await readResponseWithLimit(response, DYNAMIC_TOOL_MAX_RESPONSE_BYTES, {
+      onOverflow: ({ size, maxBytes }) => new ResponseTooLargeError(size, maxBytes),
+    });
+    const text = rawBuffer.toString("utf8");
     if (contentType.includes("application/json")) {
-      bodyJson = await response.json();
+      bodyJson = JSON.parse(text);
     } else {
-      const text = await response.text();
       try {
         bodyJson = JSON.parse(text);
       } catch {
@@ -568,18 +644,30 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
       }
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const isTimeout = isTimeoutError(err);
+    const isTooLarge = err instanceof ResponseTooLargeError;
+    const msg = isTimeout ? `timeout after ${timeoutMs}ms` : err instanceof Error ? err.message : String(err);
     return finish(
       {
         ok: false,
         payload: null,
-        error: { code: "body_parse_error", message: msg, details: { statusCode } },
-        meta: { statusCode, durationMs: Date.now() - startNs, outcome: "executor_error" },
+        error: {
+          code: isTimeout ? "timeout" : isTooLarge ? "response_too_large" : "body_parse_error",
+          message: msg,
+          details: { statusCode },
+        },
+        meta: {
+          statusCode,
+          durationMs: Date.now() - startNs,
+          outcome: isTimeout ? "timeout" : "executor_error",
+        },
       },
       statusCode,
       0,
       msg,
     );
+  } finally {
+    await release();
   }
 
   // 7. If the upstream returned a non-2xx, surface that with a projected error.

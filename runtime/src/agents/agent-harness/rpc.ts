@@ -11,8 +11,10 @@
  * settings to change: `mayChange` (nothing, folder or anything),
  * `machine`, `model`, `models`, `effort`, `mcpServers`, `routingProfile`, and still the older `reach` and
  * `readOnly`, which must agree with `mayChange` when both are given. It
- * answers `{ agentId, harness, changed }`, `harness` as the roster gives it
- * (`mayChange` beside `reach` and `readOnly`), or `{ error, message }`.
+ * answers `{ agentId, harness, changed }` (plus `scopeNarrowed` when moving to
+ * another paired computer without naming a scope narrowed `anything` to
+ * `folder`), `harness` as the roster gives it (`mayChange` beside `reach` and
+ * `readOnly`), or `{ error, message }`.
  */
 
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
@@ -160,6 +162,11 @@ export function registerHarnessAgentRpcs(api: Host): void {
       respond(false, { error: result.error, message: result.message });
       return;
     }
-    respond(true, { agentId: result.agentId, harness: rosterHarnessOf(result.harness), changed: result.changed });
+    respond(true, {
+      agentId: result.agentId,
+      harness: rosterHarnessOf(result.harness),
+      changed: result.changed,
+      ...(result.scopeNarrowed ? { scopeNarrowed: result.scopeNarrowed } : {}),
+    });
   });
 }

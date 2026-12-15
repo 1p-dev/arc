@@ -3,10 +3,10 @@ import { pairingRequestLabel } from "./channel-pairing.js";
 
 describe("who a pairing request is from, in words", () => {
   it("prefers a handle, then a name", () => {
-    expect(pairingRequestLabel({ username: "branko", firstName: "contributor" })).toBe("@branko");
-    expect(pairingRequestLabel({ username: "@branko" })).toBe("@branko");
-    expect(pairingRequestLabel({ firstName: "contributor", lastName: "S" })).toBe("contributor S");
-    expect(pairingRequestLabel({ name: "contributor" })).toBe("contributor");
+    expect(pairingRequestLabel({ username: "alex", firstName: "Alex" })).toBe("@alex");
+    expect(pairingRequestLabel({ username: "@alex" })).toBe("@alex");
+    expect(pairingRequestLabel({ firstName: "Alex", lastName: "S" })).toBe("Alex S");
+    expect(pairingRequestLabel({ name: "Alex" })).toBe("Alex");
   });
 
   it("says nothing when it knows nothing, and never more than a line", () => {

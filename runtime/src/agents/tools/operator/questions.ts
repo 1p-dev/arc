@@ -22,9 +22,9 @@ import {
 import { MAX_RECOMMENDATION_LENGTH, type OperatorOptionInput } from "../../../channels/operator/choices.js";
 import {
   extractInboxBodyWorkspaceHrefs,
-  INBOX_ENTRY_BODY_KINDS,
   INBOX_ENTRY_PRIORITIES,
   MAX_INBOX_ENTRY_BODY_BYTES,
+  MAX_INBOX_ENTRY_BODY_CARDS,
   MAX_INBOX_ENTRY_TAGLINE_LENGTH,
   validateInboxBody,
   type InboxEntryBody,
@@ -40,6 +40,7 @@ import {
   updateOwnQuestion,
   withdrawOwnQuestion,
   WITHDRAW_REASONS,
+  type HeldAnswerOwnerContext,
   type OwnQuestionFailure,
 } from "../../../channels/operator/own-questions.js";
 import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS } from "../../../channels/operator/question.js";
@@ -95,12 +96,24 @@ const QuestionsInput = {
         "What the operator needs to answer, in one to three short lines: what it is about, and what happens if nobody answers. Your recommendation goes in recommendation, not here. A link goes on its own line; no internal ids. It shows under the question on their Now page. The communication skill has an example.",
     },
     body: {
-      description: `Optional structured body: one block or a list of blocks (max ${MAX_INBOX_ENTRY_BODY_BYTES} bytes JSON). Kinds: ${INBOX_ENTRY_BODY_KINDS.join(", ")}. cards takes { kind: "cards", recipe, data }; url takes { kind: "url", href }; html and mockup take { kind: "html"|"mockup", workspacePath } (never inline HTML).`,
+      type: "object",
+      properties: {
+        markdown: {
+          type: "string",
+          description: "Opening message markdown (text, images, workspace links, embeds).",
+        },
+        uiIds: {
+          type: "array",
+          items: { type: "string" },
+          description: `Optional ui_show card ids (max ${MAX_INBOX_ENTRY_BODY_CARDS}) belonging to this chat. Final choice actions on body cards are lifted into entry options.`,
+        },
+      },
+      description: `Optional chat-message body: { markdown?, uiIds? } (max ${MAX_INBOX_ENTRY_BODY_BYTES} bytes JSON).`,
     },
     options: {
       type: "array",
       description:
-        "Two to ten short choices: plain strings or { label, effect? } objects (effect is an optional one-line summary of what picking that option will do).",
+        "Two to ten short choices: plain strings or { label, effect?, icon?, colour? } objects. effect is a one-line summary of what picking it does. icon is any kebab-case Lucide icon name (e.g. rocket, check, eye-off, trash-2; reserved security/payment chrome icons are left off). colour is a tone used sparingly: neutral, brand (primary), success (green), warning (amber/orange), danger (red), or info (blue).",
     },
     optionEffects: {
       type: "object",
@@ -125,7 +138,7 @@ const QuestionsInput = {
     replyTo: {
       type: "string",
       description:
-        "Optional session key where outcomes (answered, dismissed, closed, expired, withdrawn) are delivered. Defaults to this chat.",
+        "Optional session key of this same agent in this chat's tree where outcomes and operator replies are delivered. Defaults to this chat.",
     },
     people: {
       type: "array",
@@ -140,6 +153,11 @@ const QuestionsInput = {
     expiresInMinutes: {
       type: "number",
       description: "How long the question stays open. Default 1440 (24 hours).",
+    },
+    hold: {
+      type: "boolean",
+      description:
+        "For ask: set true when asking live in this chat. Stores the entry hidden from the inbox with no notification until settled here with answered_here or released after the hold timeout or session end.",
     },
     remindAfterMinutes: {
       type: "number",
@@ -178,6 +196,7 @@ type Input = {
   people?: unknown;
   tags?: unknown;
   expiresInMinutes?: unknown;
+  hold?: unknown;
   remindAfterMinutes?: unknown;
   outcome?: unknown;
   answer?: unknown;
@@ -213,16 +232,20 @@ const MESSAGES: Record<string, string> = {
   invalid_tagline: "tagline must be a single-line string.",
   tagline_too_long: `tagline must be at most ${MAX_INBOX_ENTRY_TAGLINE_LENGTH} characters.`,
   invalid_priority: `priority must be one of: ${INBOX_ENTRY_PRIORITIES.join(", ")}.`,
-  invalid_reply_to: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+  invalid_reply_to:
+    "replyTo must be a session of this same agent in this chat's tree (this chat, its lead chain, or one of its own child sessions).",
   invalid_people: "people must be an array of non-empty contact id strings.",
   too_many_people: "people contains too many contact ids.",
-  invalid_body: `body must be a valid ${INBOX_ENTRY_BODY_KINDS.join("/")} block or non-empty list of blocks.`,
+  invalid_body: "body must be a chat message ({ markdown?, uiIds? }).",
   body_too_large: `body exceeds the ${MAX_INBOX_ENTRY_BODY_BYTES} byte (64 KB) JSON limit.`,
-  invalid_body_url: "url body blocks require an http:// or https:// href.",
-  inline_html_not_allowed: "html and mockup body blocks must reference a workspacePath, never inline HTML.",
-  invalid_workspace_path: "workspacePath must name a workspace and relative file path without traversal.",
+  invalid_body_card: "body.uiIds entries must be valid ui_show card ids.",
+  body_card_not_found: "referenced body card was not found.",
+  body_card_not_owned: "referenced body card does not belong to this chat or replyTo.",
+  body_card_not_open: "referenced body card is not open.",
+  inline_html_not_allowed: "body must be a chat message ({ markdown?, uiIds? }), never inline HTML.",
   invalid_option_effect: "option effect must be a one-line string.",
   option_effect_too_long: "option effect is too long.",
+  owner_only: "Only the operator's own reply in this chat can settle a held question.",
 };
 
 export function createQuestionsTool(
@@ -230,12 +253,13 @@ export function createQuestionsTool(
   sessionKey?: string,
   caller?: WorkspaceCallerContext,
   checkWorkspaceLink?: WorkspaceLinkAccessChecker,
+  ownerContext?: HeldAnswerOwnerContext,
 ) {
   return {
     name: "questions",
     label: "Questions",
     description:
-      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body (cards, html/mockup workspacePath, url, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, option effects and free tags; outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (alias path). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
+      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body ({ markdown?, uiIds? }, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, options ({ label, effect?, icon?, colour? } — icons from Lucide e.g. rocket, check, eye-off, trash-2; colour sparingly from neutral/brand/success/warning/danger/info), free tags, and hold: true when asked live in chat (kept hidden from the inbox and notifications until settled with answered_here or released on timeout/session end); outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (for held entries, requires the operator's own turn in this chat). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
     parameters: QuestionsInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as Input;
@@ -249,7 +273,7 @@ export function createQuestionsTool(
       }
       const resolvedAgent = agentId ?? "unknown";
       const workspaceCaller: WorkspaceCallerContext = caller ?? { agentId: resolvedAgent, sessionKey: callerSession };
-      return await run(action, input, resolvedAgent, callerSession, workspaceCaller, checkWorkspaceLink);
+      return await run(action, input, resolvedAgent, callerSession, workspaceCaller, checkWorkspaceLink, ownerContext);
     },
   };
 }
@@ -261,6 +285,7 @@ async function run(
   sessionKey: string,
   caller: WorkspaceCallerContext,
   checkWorkspaceLink?: WorkspaceLinkAccessChecker,
+  ownerContext?: HeldAnswerOwnerContext,
 ) {
   const requestId = text(input.requestId);
   switch (action) {
@@ -277,10 +302,14 @@ async function run(
             requestId: asked.requestId,
             urgency: asked.urgency,
             ...(asked.reason ? { reason: asked.reason } : {}),
+            ...(asked.heldUntil ? { held: true, heldUntil: asked.heldUntil } : {}),
             reachedChannels: asked.notifiedChannels.filter((channel) => channel !== "in-app"),
             ...(asked.failedChannels.length > 0 ? { failedChannels: asked.failedChannels } : {}),
             ...(asked.remindAt ? { remindAt: asked.remindAt } : {}),
-            hint: "Do not wait or ask again: the answer arrives in this chat when the operator gives it.",
+            ...(asked.warnings?.length ? { warnings: asked.warnings } : {}),
+            hint: asked.heldUntil
+              ? "Held hidden from the inbox while waiting in this chat. Settle with answered_here when the operator replies here; otherwise it releases into the inbox automatically."
+              : "Do not wait or ask again: the answer arrives in this chat when the operator gives it.",
           })
         : failure(asked);
     }
@@ -339,7 +368,11 @@ async function run(
         ...(input.optionEffects !== undefined ? { optionEffects: input.optionEffects as Record<string, string> } : {}),
       });
       return result.ok
-        ? ok({ requestId, ...(result.revision !== undefined ? { revision: result.revision } : {}) })
+        ? ok({
+            requestId,
+            ...(result.revision !== undefined ? { revision: result.revision } : {}),
+            ...(result.warnings?.length ? { warnings: result.warnings } : {}),
+          })
         : failure(result);
     }
     case "replace": {
@@ -360,6 +393,7 @@ async function run(
             ...(replaced.replaced ? { replaced: replaced.replaced } : {}),
             ...(replaced.old ? { oldQuestion: { error: replaced.old.error, answer: replaced.old.answer } } : {}),
             ...(replaced.remindAt ? { remindAt: replaced.remindAt } : {}),
+            ...(replaced.warnings?.length ? { warnings: replaced.warnings } : {}),
           })
         : failure(replaced);
     }
@@ -383,7 +417,12 @@ async function run(
       return result.ok ? ok({ requestId, status: "withdrawn" }) : failure(result);
     }
     case "answered_here": {
-      const result = await answerOwnQuestionHere({ requestId, sessionKey, answer: text(input.answer) });
+      const result = await answerOwnQuestionHere({
+        requestId,
+        sessionKey,
+        answer: text(input.answer),
+        ownerContext,
+      });
       return result.ok ? ok({ requestId, status: "answered", answer: result.answer }) : failure(result);
     }
     case "remind": {
@@ -416,6 +455,7 @@ function askFields(input: Input) {
     ...entryInputFields(input),
     ...optional("expiresInMs", minutes(input.expiresInMinutes)),
     ...optional("remindAfterMs", minutes(input.remindAfterMinutes)),
+    ...(input.hold === true ? { hold: true } : {}),
   };
 }
 
@@ -439,6 +479,7 @@ function summary(request: OperatorRequest) {
     ...(request.optionEffects ? { optionEffects: request.optionEffects } : {}),
     ...(freeTags.length > 0 ? { tags: freeTags } : {}),
     sentToChannels: questionReachedAChannel(request),
+    ...(request.heldUntil ? { held: true, heldUntil: request.heldUntil } : {}),
     ...(waitingForReminder ? { remindAt: request.remindAt } : {}),
     ...(request.deadline ? { expiresAt: request.deadline } : {}),
     askedAt: request.createdAt,

@@ -59,6 +59,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
 import { resolveAgentLocalResourcePrincipal } from "./policy/local-resource-principal.js";
+import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
 
 /**
  * A turn's origin (`sessions/message-origin.ts`), read once when its run
@@ -806,8 +807,14 @@ function isOperatorDashboardWebchatKey(sessionKey: string): boolean {
  * outside. Any row recording `startedBy` (such as an MCP API key's `mcp:<keyId>` chat created through `sessions.create`
  * or a software caller's `software:<actor>` chat) is excluded.
  */
-export function isUnrecordedOperatorDashboardSession(sessionKey: string): boolean {
-  if (!isOperatorDashboardWebchatKey(sessionKey)) {
+export function isUnrecordedOperatorDashboardSession(
+  sessionKey: string,
+  options?: { allowVoiceKey?: boolean },
+): boolean {
+  if (
+    !isOperatorDashboardWebchatKey(sessionKey) &&
+    !(options?.allowVoiceKey === true && isVoiceSessionKey(sessionKey))
+  ) {
     return false;
   }
   if (isA2aSessionKeyShape(sessionKey) || resolveA2aHostedTurn(sessionKey)) {
@@ -834,7 +841,7 @@ export function isUnrecordedOperatorDashboardSession(sessionKey: string): boolea
  * (row origin, job origin, hosted/group/voice/cron/external-channel key, and whether an agent created it without
  * recording an origin), without reading its mutable `lastTurn`. Throws are caught and fail closed (`unreadable`).
  */
-function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
+function receiverSessionCeiling(sessionKey: string, options?: { allowLiveVoiceKey?: boolean }): ReceiverSessionCeiling {
   const key = sessionKey.trim();
   if (!key) {
     return { kind: "outside", jobs: {} };
@@ -848,7 +855,7 @@ function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
     if (chatType === "group" || chatType === "channel") {
       rowOrigin = rowOrigin === undefined ? "group" : moreOutsideOrigin(rowOrigin, "group");
     }
-    if (isVoiceSessionKey(key)) {
+    if (!options?.allowLiveVoiceKey && isVoiceSessionKey(key)) {
       rowOrigin = rowOrigin === undefined ? "phone" : moreOutsideOrigin(rowOrigin, "phone");
     }
     const jobOrigin = isSubagentSessionKey(key) ? readJobOriginForSession(key) : undefined;
@@ -857,9 +864,10 @@ function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
       isSubagentSessionKey(key) ? readJobScheduledJobsForSession(key) : undefined,
     );
     if (rowOrigin === undefined && jobOrigin === undefined) {
-      // Only a non-agent, non-shared, local, non-hosted operator dashboard webchat (`main`, `aa:*`, `webchat:*`)
+      // Only a non-agent, non-shared, local, non-hosted operator dashboard webchat (`main`, `aa:*`, `webchat:*`,
+      // plus a standalone non-telephony `:voice:` chat when verified against the live voice call registry)
       // may have no row `messageOrigin`. Any other unrecorded chat fails closed as outside.
-      if (!isUnrecordedOperatorDashboardSession(key)) {
+      if (!isUnrecordedOperatorDashboardSession(key, { allowVoiceKey: options?.allowLiveVoiceKey })) {
         return { kind: "outside", jobs };
       }
     }
@@ -871,6 +879,41 @@ function receiverSessionCeiling(sessionKey: string): ReceiverSessionCeiling {
   } catch {
     return { kind: "unreadable", jobs: {} };
   }
+}
+
+/**
+ * The turn held for a live Fast voice `ask_agent` request in `sessionKey`, given the call's own
+ * authenticated origin (`voiceAskOrigin`): shares `receiverSessionCeiling` (allowing a live
+ * non-telephony `:voice:` key while telephony is already `"phone"` in `callOrigin`) plus
+ * `withSessionPassOnMark`, without reading mutable `lastTurn`. Fails closed on any store error.
+ */
+export function voiceCallSessionTurn(sessionKey: string, callOrigin: MessageOrigin): TurnOrigin {
+  const receiver = receiverSessionCeiling(sessionKey, { allowLiveVoiceKey: true });
+  if (receiver.kind === "unreadable") {
+    return { passedOn: true, unreadable: true };
+  }
+  if (receiver.kind !== "origin") {
+    return {
+      ...turnProvenanceStamp({
+        origin: callOrigin === "operator" ? undefined : callOrigin,
+        passedOn: true,
+        ...receiver.jobs,
+      }),
+      passedOn: true,
+    };
+  }
+  const origin = narrowOriginWithReceiver(callOrigin, receiver);
+  return withSessionPassOnMark(
+    {
+      ...turnProvenanceStamp({
+        origin,
+        passedOn: true,
+        ...receiver.jobs,
+      }),
+      passedOn: true,
+    },
+    sessionKey,
+  );
 }
 
 /**

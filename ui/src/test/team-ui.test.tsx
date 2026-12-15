@@ -14,6 +14,7 @@ import { inheritTeam, sidebarTeamQueryOptions } from "@/components/sidebar/recen
 import { hasTeam, type SessionTeam, type SessionTeamRow } from "@/hooks/useSessionTeam";
 import { DEFAULT_SIDEBAR_FILTER } from "@/lib/sidebarFilter";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { GatewayContext } from "@/gateway/store";
 
 function row(over: Partial<SessionTeamRow> = {}): SessionTeamRow {
   return {
@@ -78,6 +79,27 @@ describe("the Show helpers icon", () => {
     expect(hasTeam(null)).toBe(false);
     expect(hasTeam(team({ totalHelpers: 2 }))).toBe(true);
     expect(hasTeam(team({ leads: [row()] }))).toBe(true);
+  });
+
+  it("uses the What's happening label when wired with the organisation pop-up", () => {
+    const gw = {
+      status: "connected",
+      request: vi.fn(async () => ({ ok: true, payload: { ok: true, rootKey: HELPER.key, sessions: [], divisions: [], truncated: false } })),
+      on: () => () => {},
+    };
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gw as unknown as React.ContextType<typeof GatewayContext>}>
+          <TooltipProvider>
+            <ShowHelpersButton
+              team={team({ leads: [row()], current: HELPER, depthMax: 2 })}
+              popup={{ open: false, onOpenChange: () => {}, sessionKey: HELPER.key }}
+            />
+          </TooltipProvider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("show-helpers-button").getAttribute("aria-label")).toBe("What's happening");
   });
 });
 

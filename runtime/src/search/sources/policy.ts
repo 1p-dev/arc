@@ -32,6 +32,7 @@ import {
 import type { FoldRootLocation } from "../context-search-shared.js";
 import { unreachableSourcesNote } from "../context-search-sources.js";
 import { resolveUnprojectedAllowedWorkspaceIds } from "../workspace-scope.js";
+import type { SearchableSourceHintCandidate } from "./close-match.js";
 import type { NamedOnlySourceKind } from "./named-only-summary.js";
 import { sourceIdsForCall } from "./named.js";
 import { operatorReach } from "./operator-reach.js";
@@ -297,11 +298,19 @@ export function resolvePolicySources(
         { kind: "automatic" },
         resourceSnapshot,
       );
+      const hintCandidates = resolution.rejected.some((entry) => entry.reason === "unknown_source")
+        ? searchableHintCandidates(
+            [...new Set([...ownSourceIds, ...automatic.allowedSourceIds, ...(automatic.namedOnlySourceIds ?? [])])],
+            registeredSources,
+            resourceSnapshot,
+            shownAs,
+          )
+        : undefined;
       ignoredSourceIds = resolution.rejected.map((entry) => entry.sourceId);
       sourceNote = unreachableSourcesNote(
         resolution,
         [...new Set([...ownSourceIds, ...automatic.allowedSourceIds])].map(shownAs),
-        { projectId, snapshot: resourceSnapshot, shownAs },
+        { projectId, snapshot: resourceSnapshot, shownAs, ...(hintCandidates ? { hintCandidates } : {}) },
       );
       if (resolution.allowedSourceIds.length === 0) {
         dynamicSourceIds = automatic.allowedSourceIds;
@@ -482,6 +491,28 @@ function reachableRepositoryCandidates(
       ref: shownAs(space.indexSource),
       repository: space.repository,
     }));
+}
+
+function searchableHintCandidates(
+  sourceIds: readonly string[],
+  registeredSources: readonly ContextSource[],
+  resourceSnapshot: ContextSourceResourceSnapshot,
+  shownAs: (id: string) => string,
+): SearchableSourceHintCandidate[] {
+  const registeredById = new Map(registeredSources.map((source) => [source.id, source]));
+  const out: SearchableSourceHintCandidate[] = [];
+  for (const sourceId of sourceIds) {
+    const ref = shownAs(sourceId);
+    const provenance =
+      resourceSnapshot.memoryProvenanceBySourceId?.get(sourceId) ??
+      (() => {
+        const source = registeredById.get(sourceId);
+        return source ? resourceSnapshot.memoryProvenanceByFoldSlug.get(foldSourceSlug(source)) : undefined;
+      })();
+    const slug = provenance?.slug;
+    out.push({ ref, ...(slug && slug !== ref ? { slug } : {}) });
+  }
+  return out;
 }
 
 function classifyNamedOnlyKinds(

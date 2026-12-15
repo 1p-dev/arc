@@ -83,6 +83,21 @@
       tabs.show("decisions");
       pages.decisions.showDecision(key);
     },
+    /** Show a filed task on the Tasks page, opened, from a link on another page (Activity's lines). */
+    showTask: function (key) {
+      if (!pages.tasks || !pages.tasks.showTask) return;
+      tabs.show("tasks");
+      pages.tasks.showTask(key);
+    },
+    /** Switch to Now (where pending operator asks sit) from an "is waiting on" line in Activity. */
+    showNeeds: function () {
+      tabs.show("now");
+    },
+    /** The operator's own name as the host context knows it, or "" (never hardcoded; used for "You decided"). */
+    personName: function () {
+      var context = window.PlayerOne && typeof window.PlayerOne.context === "function" ? window.PlayerOne.context() : null;
+      return (context && context.person && typeof context.person.name === "string" && context.person.name.trim()) || "";
+    },
     /** Ask the page to open a chat, session, agent or job: it checks the ask before it goes (`sdk.js`, `gw.open`). */
     open: function (kind, ref) {
       if (gw && ref && typeof gw.open === "function") gw.open(kind, ref);
@@ -288,6 +303,10 @@
 
   function onChanged(change) {
     if (pages.inbox && typeof pages.inbox.onChanged === "function") pages.inbox.onChanged(change);
+    // Activity is project-scoped (not arc-scoped): any journal, session or division change in the project notifies it.
+    if (change && (change.what === "journal" || change.what === "session" || change.what === "division") && pages.activity && typeof pages.activity.onChanged === "function") {
+      pages.activity.onChanged(change);
+    }
     if (!concerns(change) || timer) return;
     timer = window.setTimeout(function () {
       timer = null;
@@ -305,6 +324,11 @@
       if (!chat && list.length) chat = list[0].key;
       if (!chat) {
         if (tabs.current() === "inbox") return notice("");
+        if (tabs.current() === "activity" && pages.activity && pages.activity.shown) {
+          notice("");
+          pages.activity.shown();
+          return;
+        }
         return notice("No arc has written to its journal yet. Open this page from an arc's chat to show that arc.");
       }
       readArc();
@@ -317,6 +341,7 @@
     // Every time the connection comes up, the first time included: what changed while it was down was missed.
     if (next !== "connected") return;
     if (pages.inbox && typeof pages.inbox.refresh === "function") pages.inbox.refresh(true);
+    if (tabs.current() === "activity" && pages.activity && pages.activity.shown) pages.activity.shown();
     load();
   }
 
@@ -342,6 +367,7 @@
     keys = {};
     notice("");
     if (pages.inbox && typeof pages.inbox.onProjectChange === "function") pages.inbox.onProjectChange(context);
+    if (pages.activity && typeof pages.activity.onProjectChange === "function") pages.activity.onProjectChange();
     if (gw && status === "connected") load();
   }
 

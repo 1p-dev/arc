@@ -1048,7 +1048,7 @@ describe("chats", () => {
           "session_message",
           { session_key: key, entry_id: `b-${index}`, message_role: "user", _formatted: { body: briefing } },
           `chat:${index}`,
-          "Example Org is a cooperative food delivery network.",
+          "Example Org is a cooperative delivery network.",
           { sessionKey: key, sessionTitle: key, role: "user", entryId: `b-${index}` },
         ),
     );
@@ -1471,7 +1471,7 @@ describe("name matches go first in their own source", () => {
       retrievalScore: 0.5 - index / 100,
     }));
     const localOne = {
-      ...fold("fold:mai", "engram/concepts/projects/local-one.md", "Example Org project"),
+      ...fold("fold:mai", "notes/projects/local-transit.md", "Local Transit project"),
       retrievalScore: 0.2,
     };
     const scoredFold = (source: string) =>
@@ -1574,12 +1574,12 @@ describe("name matches go first in their own source", () => {
     const c = one(
       hit({
         provider: "fold:mai",
-        path: "engram/concepts/projects/local-one.md:1-40",
-        filePath: "engram/concepts/projects/local-one.md",
-        rank: { title: "Example Org", description: "The Local project." },
+        path: "notes/projects/example-org.md:1-40",
+        filePath: "notes/projects/example-org.md",
+        rank: { title: "Example Org", description: "The example project." },
       }),
     );
-    expect(c.names).toEqual(["Example Org", "projects/local-one.md"]);
+    expect(c.names).toEqual(["Example Org", "projects/example-org.md"]);
     const tool = one(
       hit({ provider: "tools", path: "telegram_send", rank: { name: "telegram_send", description: "Send." } }),
     );

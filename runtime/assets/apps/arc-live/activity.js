@@ -1,15 +1,14 @@
 /*
- * The live arc's Activity tab: everything the arc's agents write as it happens, newest first under a line for each
- * day, with filters for status, division, person, kind, urgency and words in the note (Frank's org view plan, 23 Nov
- * 2026, part 7). It reads the journal itself (`journal.query` over the arc's whole tree, superseded entries and the
- * runtime's own start and finish rows included), fifty entries a page, when its tab is first shown and on each change
- * of filter; "Show older" reads the page after. When the arc changes it reads the first page again with the same
- * filters and adds what is new, held while the person is on the list (`dom.held`). What it decides is
- * `activity-model.js`; a row, and how it opens in place, is `activity-rows.js`.
+ * The live arc's Activity tab (T-1215):
  *
- * The arc's filed decisions stand in the list as lines of their own (A-1125-47), read through the records feed as the
- * Decisions page reads them, so a decision filed in the record shows here without anyone writing it in the journal as
- * well. A tab with no records feed (refused, or not there) is the journal alone, as before.
+ * - Default view: a calm, project-scoped activity feed matching the approved mockup. One line per task updated in
+ *   place, grouped by day, with a fixed verb set, filed task titles (with the journal headline as expandable grey
+ *   detail), lead milestones, pending operator asks from `arc.needs`, and "You decided" from filed decisions (plus a
+ *   pure seam for settled inbox rows once the runtime's project-scoped inbox history lands). Never filters on `arc` or
+ *   `sessionKey`. Holds incoming updates while the pointer is on the list, focus is inside, anyone is typing, or the
+ *   page is scrolled away from the top (`dom.held` with `scrollHold: true`).
+ * - Quiet "Show everything" switch (off by default): switches to the full project journal log (`history: true,
+ *   runtime: true`) with status, division, person, kind, notable and text filters for debugging.
  */
 (function () {
   "use strict";
@@ -18,13 +17,15 @@
   var reads = window.ArcLiveReads;
   var act = window.ArcLiveActivityModel;
   var h = dom.h;
-  /** The pause in typing after which a search reads; Enter reads at once. */
+  /** The pause in typing after which a full-log search reads; Enter reads at once. */
   var SEARCH_DELAY_MS = 300;
+  /** Debounce for project-wide `arc.changed` refreshes. */
+  var CHANGED_DELAY_MS = 400;
+  /** Cap for `arc.records.list` `ids` lookups, matching `ARC_RECORDS_MAX_IDS`. */
+  var MAX_TASK_IDS = 500;
 
   /**
-   * A select whose options come from the tree. While it has focus they are not replaced (an open list never changes
-   * under the person): they wait for it to lose focus. A chosen option the tree no longer has stays, by its last name,
-   * so the select never claims a filter that is not the one read.
+   * A select whose options come from the tree. While it has focus they are not replaced: they wait for blur.
    */
   function picker(label, onPick) {
     var select = h("select", { class: "act-sel", "aria-label": label });
@@ -70,41 +71,62 @@
     };
   }
 
-  /** `ctx` is the app's (`app.js`, `pageContext`): the connection, the arc's chat, and the ways out of the app. */
+  /** `ctx` is the app's (`app.js`, `pageContext`). */
   function mount(ctx) {
+    var showEverything = false;
     var filters = act.noFilters();
     var tree = null;
     var arc = null;
+    var needsItems = [];
+    var settledInbox = [];
     var now = Date.now();
-    /** What the list has for these filters, newest first, and the cursor past the oldest of it. */
+    /** Journal entries for the current mode/filters, newest first, and the cursor past the oldest of it. */
     var entries = [];
     var next = null;
-    /** The newest entry id any read for these filters returned, kept or not: how a later first page knows it joins on. */
+    /** Newest entry id any read for the current mode/filters returned, kept or not. */
     var topId = 0;
-    /** "idle" (not read), "waiting" (no arc or connection yet), "reading" (the first page for these filters), "ready". */
+    /** "idle" | "waiting" | "reading" | "ready" */
     var phase = "idle";
     var failure = "";
     var olderFailure = "";
-    /** Bumped on each change of what the list is of, so an answer for what it was before is not drawn. */
     var generation = 0;
     var wanted = false;
     var loaded = false;
     var stale = false;
     var refreshing = false;
     var again = false;
-    /** Whether "Show older" is reading. */
     var readingOlder = false;
-    /** The arc's filed decisions, read as Decisions reads them (all of them, newest first); nothing where the page has no reader. */
-    var filed = window.ArcLiveRecordsRead
+    var changedTimer = null;
+    var lastTaskIdsKey = "";
+
+    function isShown() {
+      return !el.hidden;
+    }
+
+    function operatorName() {
+      return typeof ctx.personName === "function" ? ctx.personName() : "";
+    }
+
+    /** Record-shaped task IDs named by the loaded journal entries, for looking up filed task titles. */
+    function taskRecordIds() {
+      var recMod = window.ArcLiveRecordsModel;
+      if (!recMod || !recMod.recordIdsNamedBy) return [];
+      var ids = [];
+      entries.forEach(function (e) {
+        if (e && !e.runtime && typeof e.taskId === "string" && e.taskId) ids.push(e.taskId);
+      });
+      return recMod.recordIdsNamedBy(ids, MAX_TASK_IDS);
+    }
+
+    /** Filed decisions for "You decided" lines (feed) and decision lines (full log). */
+    var filedDecisions = window.ArcLiveRecordsRead
       ? window.ArcLiveRecordsRead.reader(
           ctx,
           "decision",
-          function () {
-            return !el.hidden;
-          },
+          isShown,
           function () {
             if (wanted) {
-              show(listNow(), false);
+              paintCurrent(false);
               render();
             }
           },
@@ -116,9 +138,56 @@
         )
       : null;
 
-    /** The list as drawn: the journal's entries and, from the filed decisions the feed answered, a line for each. */
-    function listNow() {
-      var read = filed ? filed.state() : null;
+    /** Filed tasks for task IDs present in the journal, so feed lines show the filed task's title. */
+    var filedTasks = window.ArcLiveRecordsRead
+      ? window.ArcLiveRecordsRead.reader(
+          ctx,
+          "task",
+          isShown,
+          function () {
+            if (wanted && !showEverything) {
+              paintCurrent(false);
+              render();
+            }
+          },
+          {
+            params: function () {
+              return { ids: taskRecordIds() };
+            },
+          },
+        )
+      : null;
+
+    function syncFiledTasks(force) {
+      if (!filedTasks || !ctx.chat()) return;
+      var ids = taskRecordIds();
+      if (!ids.length) return;
+      var key = ids.join(",");
+      var changed = key !== lastTaskIdsKey;
+      lastTaskIdsKey = key;
+      filedTasks.read(!!force || changed);
+    }
+
+    /** Feed rows as drawn when `showEverything` is false. */
+    function feedRowsNow() {
+      var taskRead = filedTasks ? filedTasks.state() : null;
+      var decRead = filedDecisions ? filedDecisions.state() : null;
+      return act.feedItemsOf({
+        tree: tree,
+        entries: entries,
+        filedTasks: taskRead && taskRead.phase === "ok" ? taskRead.items : [],
+        filedDecisions: decRead && decRead.phase === "ok" ? decRead.items : [],
+        needs: needsItems,
+        settledInbox: settledInbox,
+        operatorName: operatorName(),
+        more: !!next,
+        now: now,
+      });
+    }
+
+    /** Full-log rows as drawn when `showEverything` is true. */
+    function logListNow() {
+      var read = filedDecisions ? filedDecisions.state() : null;
       var records = window.ArcLiveRecordsModel;
       if (!read || read.phase !== "ok" || !records || !tree) return entries;
       var rows = records.decisionRows(tree, [], read.items, true);
@@ -128,7 +197,26 @@
       return act.merged(entries, act.decisionLines(pairs, filters, act.decisionsFrom(entries, !!next, now)));
     }
 
-    // The status choices: one tab stop, the arrows move and choose (a radio group).
+    /* ---- Top quiet bar: "Show everything" switch ---- */
+    var switchBtn = h(
+      "button",
+      {
+        type: "button",
+        role: "switch",
+        id: "act-show-everything",
+        class: "act-switch",
+        "aria-checked": "false",
+        "aria-label": "Show everything",
+        onclick: function () {
+          setShowEverything(!showEverything);
+        },
+      },
+      h("span", { class: "act-switch-thumb", "aria-hidden": "true" }),
+    );
+    var switchLabel = h("label", { class: "act-switch-label", for: "act-show-everything" }, h("span", null, "Show everything"), switchBtn);
+    var topBar = h("div", { class: "act-bar" }, switchLabel);
+
+    /* ---- Full-log filters (shown only when "Show everything" is on) ---- */
     var chips = act.STATUSES.map(function (choice) {
       return h(
         "button",
@@ -194,92 +282,130 @@
       event.preventDefault();
       searchNow();
     });
+    var filtersBox = h("div", { class: "act-filters", hidden: true }, search, statusGroup, h("div", { class: "act-picks" }, division.el, person.el, kind.el, urgent));
 
+    /* ---- Feed list and full-log list, both held under pointer / focus / typing / scroll ---- */
     var state = h("p", { class: "quiet act-state", role: "status" });
-    var list = h("ol", { class: "act-list", "aria-label": "Journal, newest first" });
+    var feedList = h("ol", { class: "act-feed-list", "aria-label": "Activity feed, newest first" });
+    var logList = h("ol", { class: "act-list", "aria-label": "Journal, newest first", hidden: true });
     var olderButton = h("button", { type: "button", class: "btn btn-outline act-older", hidden: true, onclick: readOlder }, "Show older");
     var olderNote = h("p", { class: "quiet act-older-note", hidden: true });
 
-    var rows = window.ArcLiveActivityRows.maker(ctx, {
+    var pageAccessor = {
       tree: function () {
         return tree;
       },
       now: function () {
         return now;
       },
-    });
-    var drawList = dom.keyedList(list, {
+    };
+    var feedRows = window.ArcLiveActivityRows.feedMaker(ctx, pageAccessor);
+    var drawFeedList = dom.keyedList(feedList, {
       key: function (item) {
         return item.key;
       },
-      make: rows.make,
-      update: rows.fill,
+      make: feedRows.make,
+      update: feedRows.fill,
     });
-    /** The entry ids the list holds as drawn, and how many times it has been drawn: what `show` checks against. */
-    var drawnIds = new Set();
-    var draws = 0;
-    function draw(items) {
-      draws += 1;
-      drawnIds = new Set(
+    var drawnFeedKeys = new Set();
+    var feedDraws = 0;
+    function feedHeldKey(item) {
+      return item.day ? item.key : item.key + "@" + item.at + ":" + item.verb;
+    }
+    function drawFeed(items) {
+      feedDraws += 1;
+      drawnFeedKeys = new Set(items.map(feedHeldKey));
+      drawFeedList(items);
+    }
+    var feedHeld = dom.held(feedList, drawFeed, feedHeldKey, { scrollHold: true });
+
+    var logRows = window.ArcLiveActivityRows.maker(ctx, pageAccessor);
+    var drawLogList = dom.keyedList(logList, {
+      key: function (item) {
+        return item.key;
+      },
+      make: logRows.make,
+      update: logRows.fill,
+    });
+    var drawnLogIds = new Set();
+    var logDraws = 0;
+    function drawLog(items) {
+      logDraws += 1;
+      drawnLogIds = new Set(
         items.map(function (e) {
           return e.id;
         }),
       );
-      drawList(act.itemsOf(tree, items));
+      drawLogList(act.itemsOf(tree, items));
     }
-    var held = dom.held(list, draw, function (e) {
+    var logHeld = dom.held(logList, drawLog, function (e) {
       return e.id;
-    });
+    }, { scrollHold: true });
 
-    /**
-     * The list as it is now. What the arc brings waits behind the pill while the person is on the list (`dom.held`).
-     * What the person asked for (a filter, a search, older entries) is `own` and is drawn at once, even while they type
-     * in the search box, which `dom.held` holds for as it does for any typing on the page; its pill then counts against
-     * what is drawn.
-     */
-    function show(items, own) {
-      var before = draws;
-      held.update(items);
-      if (draws !== before) return;
-      if (own) {
-        draw(items);
-        held.pill.hidden = true;
-        return;
-      }
-      var fresh = items.filter(function (e) {
-        return !drawnIds.has(e.id);
+    function showFeed(items, own) {
+      var before = feedDraws;
+      feedHeld.update(items, own);
+      if (feedDraws !== before) return;
+      var fresh = items.filter(function (item) {
+        return !item.day && !drawnFeedKeys.has(feedHeldKey(item));
       }).length;
-      held.pill.hidden = fresh === 0;
-      held.pill.textContent = fresh === 1 ? "1 new" : fresh + " new";
+      feedHeld.pill.hidden = fresh === 0;
+      feedHeld.pill.textContent = fresh === 1 ? "1 new" : fresh + " new";
     }
 
-    /** The line that says what the list is, and the paging under it. The rows are `show`'s. */
+    function showLog(items, own) {
+      var before = logDraws;
+      logHeld.update(items, own);
+      if (logDraws !== before) return;
+      var fresh = items.filter(function (e) {
+        return !drawnLogIds.has(e.id);
+      }).length;
+      logHeld.pill.hidden = fresh === 0;
+      logHeld.pill.textContent = fresh === 1 ? "1 new" : fresh + " new";
+    }
+
+    function paintCurrent(own) {
+      if (showEverything) showLog(logListNow(), own);
+      else showFeed(feedRowsNow(), own);
+    }
+
+    function currentCount() {
+      if (showEverything) return logListNow().length;
+      return feedRowsNow().filter(function (item) {
+        return !item.day;
+      }).length;
+    }
+
     function render() {
-      var line = act.stateWords({ phase: phase, failure: failure, count: listNow().length, more: !!next, filtered: act.filtered(filters) });
+      var line = act.stateWords({
+        phase: phase,
+        failure: failure,
+        count: currentCount(),
+        more: !!next,
+        filtered: act.filtered(filters),
+        everything: showEverything,
+      });
       state.textContent = line;
-      list.setAttribute("aria-busy", phase === "reading" ? "true" : "false");
+      var activeList = showEverything ? logList : feedList;
+      activeList.setAttribute("aria-busy", phase === "reading" ? "true" : "false");
       olderButton.hidden = !next || phase !== "ready";
-      // Not disabled while it reads: a disabled button drops the focus the person pressed it with.
       olderButton.setAttribute("aria-disabled", readingOlder ? "true" : "false");
       olderNote.hidden = !olderFailure;
       olderNote.textContent = olderFailure ? "Older entries could not be read: " + act.said(olderFailure) : "";
     }
 
-    /**
-     * Journal pages from `cursor`: one, or up to `pages` while what was read keeps nothing. Answers `{ ok, kept, next,
-     * top, low }` (`top` and `low` the newest and oldest ids read, kept or not) or `{ ok: false, message }`.
-     */
+    /** Project-scoped `journal.query` reader for either feed mode or full-log mode. */
     function readPages(cursor, pages) {
       var gw = ctx.gw();
-      var chat = ctx.chat();
-      // Every page of one read asks with the filters it began with.
+      var everything = showEverything;
       var chosen = Object.assign({}, filters);
-      var keeps = act.keeperOf(tree, chosen);
+      var keeps = everything ? act.keeperOf(tree, chosen) : function () { return true; };
       var kept = [];
       var top = 0;
       var low = Infinity;
       function page(at, left) {
-        return gw.request("journal.query", act.paramsOf(chosen, chat, at)).then(function (res) {
+        var params = everything ? act.logParams(chosen, at) : act.feedParams(at);
+        return gw.request("journal.query", params).then(function (res) {
           var read = reads.answer(res);
           if (!read.ok) return { ok: false, message: read.message };
           var got = Array.isArray(read.payload.entries) ? read.payload.entries : [];
@@ -298,13 +424,12 @@
       });
     }
 
-    /** The first page for the filters as they are now. What the list showed stays until the answer replaces it. */
     function readFresh() {
       generation += 1;
       var mine = generation;
       readingOlder = false;
       olderFailure = "";
-      if (!ctx.gw() || !ctx.chat()) {
+      if (!ctx.gw()) {
         loaded = false;
         phase = "waiting";
         return render();
@@ -313,14 +438,15 @@
       stale = false;
       phase = "reading";
       render();
-      readPages(null, act.FILL_PAGES).then(function (got) {
+      readPages(null, showEverything ? act.FILL_PAGES : 1).then(function (got) {
         if (mine !== generation) return;
         phase = "ready";
         failure = got.ok ? "" : got.message;
         entries = got.ok ? act.sorted(got.kept) : [];
         next = got.ok ? got.next : null;
         topId = got.ok ? got.top : 0;
-        show(listNow(), true);
+        if (!showEverything) syncFiledTasks(false);
+        paintCurrent(true);
         render();
         if (again) {
           again = false;
@@ -329,14 +455,13 @@
       });
     }
 
-    /** The arc changed: its first page again, with the same filters, joined to what the list has. */
     function refresh() {
       if (!loaded) return;
       if (phase === "reading" || refreshing) {
         again = true;
         return;
       }
-      if (!ctx.gw() || !ctx.chat()) return;
+      if (!ctx.gw()) return;
       stale = false;
       refreshing = true;
       var mine = generation;
@@ -345,7 +470,8 @@
         if (mine === generation) {
           failure = got.ok ? "" : got.message;
           if (got.ok) join(got);
-          show(listNow(), false);
+          if (!showEverything) syncFiledTasks(false);
+          paintCurrent(false);
           render();
         }
         if (again) {
@@ -356,7 +482,6 @@
     }
 
     function join(got) {
-      // A full page that never reached what the list had: what lies between was not read, so the list starts again.
       if (got.next && got.low > topId) {
         generation += 1;
         readingOlder = false;
@@ -376,7 +501,7 @@
       olderFailure = "";
       var mine = generation;
       render();
-      readPages(next, act.FILL_PAGES).then(function (got) {
+      readPages(next, showEverything ? act.FILL_PAGES : 1).then(function (got) {
         if (mine !== generation) return;
         readingOlder = false;
         olderFailure = got.ok ? "" : got.message;
@@ -384,7 +509,8 @@
           entries = act.union(entries, got.kept);
           next = got.next;
           topId = Math.max(topId, got.top);
-          show(listNow(), true);
+          if (!showEverything) syncFiledTasks(false);
+          paintCurrent(true);
         }
         render();
       });
@@ -402,80 +528,135 @@
       kind.value(filters.kind);
     }
 
-    /** A filter changed: the list is of something else now, so it reads its first page. The filters live only here. */
     function setFilter(name, value) {
       if (filters[name] === value) return;
       filters[name] = value;
       drawFilters();
-      if (wanted) readFresh();
+      if (wanted && showEverything) readFresh();
     }
 
-    var el = h(
-      "section",
-      { class: "act" },
-      h("h2", { class: "sr" }, "Activity"),
-      h("div", { class: "act-filters" }, search, statusGroup, h("div", { class: "act-picks" }, division.el, person.el, kind.el, urgent)),
-      h("div", { class: "act-body" }, state, held.pill, list),
+    function setShowEverything(on) {
+      if (showEverything === on) return;
+      showEverything = on;
+      switchBtn.setAttribute("aria-checked", on ? "true" : "false");
+      el.classList.toggle("act-everything", on);
+      filtersBox.hidden = !on;
+      feedList.hidden = on;
+      logList.hidden = !on;
+      feedHeld.pill.hidden = true;
+      logHeld.pill.hidden = true;
+      if (wanted) readFresh();
+      else render();
+    }
+
+    var wrap = h(
+      "div",
+      { class: "act-wrap" },
+      topBar,
+      filtersBox,
+      h("div", { class: "act-body" }, state, feedHeld.pill, logHeld.pill, feedList, logList),
       h("div", { class: "act-foot" }, olderButton),
       olderNote,
     );
+    var el = h("section", { class: "act" }, h("h2", { class: "sr" }, "Activity"), wrap);
     division.set(act.divisionChoices(null), "");
     person.set(act.personChoices(null), "");
     drawFilters();
 
-    /** Every read of the arc. Another arc's divisions and chats are not this one's: its choices of them go. */
+    /** Every read of the arc (when one exists): updates names/divisions, pending asks, and filed records. */
     function update(read, at) {
       now = at || Date.now();
       tree = (read && read.tree) || null;
+      needsItems = read && read.needs && Array.isArray(read.needs.items) ? read.needs.items : [];
       var root = tree && tree.rootKey;
-      if (arc !== null && root && root !== arc) {
-        filters.division = "";
-        filters.who = "";
-        generation += 1;
-        entries = [];
-        next = null;
-        topId = 0;
-        failure = "";
-        readingOlder = false;
-        olderFailure = "";
-        loaded = false;
-        phase = "idle";
-        if (filed) filed.forArc(root);
-        show(listNow(), true);
-        drawFilters();
+      if (root && root !== arc) {
+        arc = root;
+        lastTaskIdsKey = "";
+        if (filedDecisions) filedDecisions.forArc(root);
+        if (filedTasks) filedTasks.forArc(root);
       }
-      if (root) arc = root;
-      if (filed && root) filed.forArc(root);
       division.set(act.divisionChoices(tree), filters.division);
       person.set(act.personChoices(tree), filters.who);
       if (!wanted) return;
       if (!loaded) {
-        if (!el.hidden) {
+        if (isShown()) {
           readFresh();
-          if (filed) filed.read(false);
+          if (filedDecisions) filedDecisions.read(false);
         }
         return;
       }
-      // Names and divisions as the tree has them now.
-      show(listNow(), false);
+      paintCurrent(false);
       render();
-      if (el.hidden) stale = true;
+      if (!isShown()) stale = true;
       else {
         refresh();
-        if (filed) filed.read(false);
+        if (filedDecisions) filedDecisions.read(false);
+        if (!showEverything) syncFiledTasks(false);
       }
     }
 
-    /** The tab was shown: the first time, the list's first read; after, a read the arc's changes left waiting. */
+    /** Project-wide `arc.changed` notification from `app.js` (even for other arcs or no-arc projects). */
+    function onChanged() {
+      if (!wanted || !loaded) return;
+      if (!isShown()) {
+        stale = true;
+        return;
+      }
+      if (changedTimer) return;
+      changedTimer = window.setTimeout(function () {
+        changedTimer = null;
+        refresh();
+      }, CHANGED_DELAY_MS);
+    }
+
+    /** The person switched project: drop the previous project's entries and reload. */
+    function onProjectChange() {
+      if (changedTimer) {
+        window.clearTimeout(changedTimer);
+        changedTimer = null;
+      }
+      generation += 1;
+      tree = null;
+      arc = null;
+      needsItems = [];
+      settledInbox = [];
+      entries = [];
+      next = null;
+      topId = 0;
+      failure = "";
+      olderFailure = "";
+      readingOlder = false;
+      loaded = false;
+      phase = "idle";
+      lastTaskIdsKey = "";
+      filters.division = "";
+      filters.who = "";
+      drawFilters();
+      paintCurrent(true);
+      render();
+      if (wanted && isShown() && ctx.gw()) readFresh();
+    }
+
+    /** The tab was shown: first read, or catch up on anything that changed while hidden. */
     function shown() {
       wanted = true;
       if (!loaded) readFresh();
       else if (stale) refresh();
-      if (filed) filed.read(false);
+      if (filedDecisions) filedDecisions.read(false);
+      if (!showEverything) syncFiledTasks(false);
+    }
+
+    /** Seam for feeding settled inbox rows (tests and future unified-inbox runtime step 2). */
+    function setSettledInbox(rows) {
+      settledInbox = Array.isArray(rows) ? rows : [];
+      if (wanted && !showEverything) {
+        paintCurrent(false);
+        render();
+      }
     }
 
     render();
-    return { el: el, update: update, shown: shown };
+    return { el: el, update: update, shown: shown, onChanged: onChanged, onProjectChange: onProjectChange, setSettledInbox: setSettledInbox };
   }
 
   window.ArcLiveActivity = Object.freeze({ mount: mount });

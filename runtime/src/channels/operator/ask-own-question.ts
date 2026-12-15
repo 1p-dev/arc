@@ -12,6 +12,11 @@ import {
   checkOperatorTextWorkspaceLinksAccess,
   type WorkspaceLinkAccessChecker,
 } from "../../workspaces/card-workspace-links.js";
+import {
+  mergeLiftedCardChoicesIntoOptions,
+  resolveAndLiftBodyCards,
+  type InboxBodyCardSnapshot,
+} from "./card-lifting.js";
 import { normaliseOperatorOptionsWithEffects, recommendationTooLong, type OperatorOptionInput } from "./choices.js";
 import {
   extractInboxBodyWorkspaceHrefs,
@@ -30,7 +35,12 @@ import {
   type OwnQuestionResult,
 } from "./own-questions.js";
 import { askOperator, getOperatorRequest, notifyOperator, updateOperatorQuestionText } from "./registry.js";
-import { isAllowedInboxReplyTo, operatorRequestSourceChat } from "./request-entries.js";
+import {
+  getInboxBodyCard,
+  isAllowedInboxReplyTo,
+  isSameAgentSessionKey,
+  operatorRequestSourceChat,
+} from "./request-entries.js";
 
 /**
  * Asking a question as a chat, and replacing one with a new one (the `ask` and
@@ -73,6 +83,10 @@ export type AskOwnQuestionParams = {
   checkWorkspaceLink?: WorkspaceLinkAccessChecker;
   /** Test seam for `replyTo` session-tree authority checks. */
   canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
+  /** Test seam for looking up `ui_show` body cards for choice lifting. */
+  getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
+  /** Hold this live question hidden from the inbox until answered in chat or released on timeout / session end. */
+  hold?: boolean;
 } & InboxEntryFields;
 
 export type AskedQuestion = {
@@ -82,6 +96,8 @@ export type AskedQuestion = {
   notifiedChannels: string[];
   failedChannels: Array<{ channel: string; error: string }>;
   remindAt?: string;
+  heldUntil?: string;
+  warnings?: string[];
 };
 
 /**
@@ -153,9 +169,23 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     return {
       ok: false,
       error: "invalid_reply_to",
-      message: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+      message: "replyTo must be a session of this same agent in this chat's tree.",
     };
   }
+  const lifted = resolveAndLiftBodyCards({
+    body: entryFields.body,
+    allowedSessionKeys: [sessionKey, ...(entryFields.replyTo ? [entryFields.replyTo] : [])],
+    getCard: params.getBodyCard ?? getInboxBodyCard,
+  });
+  if (!lifted.ok) {
+    return { ok: false, error: lifted.error, message: lifted.message };
+  }
+  const mergedOptions = mergeLiftedCardChoicesIntoOptions({
+    explicitOptions: parsedOptions.options,
+    explicitOptionFromCard: entryFields.optionFromCard,
+    explicitOptionMeta: parsedOptions.optionMeta,
+    liftedChoices: lifted.liftedChoices,
+  });
   const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
   const workspaceCheck = await checkOperatorTextWorkspaceLinksAccess(
     [
@@ -174,7 +204,8 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
   const asked = await askOperator({
     question,
     ...(params.context?.trim() ? { context: params.context.trim() } : {}),
-    ...(parsedOptions.options ? { options: parsedOptions.options } : {}),
+    ...(mergedOptions.options ? { options: mergedOptions.options } : {}),
+    ...(mergedOptions.optionMeta ? { optionMeta: mergedOptions.optionMeta } : {}),
     ...(params.recommendation?.trim() ? { recommendation: params.recommendation } : {}),
     source: { kind: "agent", agentId: params.agentId, sessionKey },
     urgency: level,
@@ -182,6 +213,8 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     ...(params.expiresInMs !== undefined ? { timeoutMs: params.expiresInMs } : {}),
     ...(validatedTags && validatedTags.length > 0 ? { tags: validatedTags } : {}),
     ...entryFields,
+    ...(mergedOptions.optionFromCard ? { optionFromCard: mergedOptions.optionFromCard } : {}),
+    ...(params.hold === true ? { hold: true } : {}),
   });
   const remindAt = getOperatorRequest(asked.requestId)?.remindAt;
   return {
@@ -192,6 +225,8 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
     notifiedChannels: asked.notifiedChannels,
     failedChannels: asked.failedChannels,
     ...(remindAt ? { remindAt } : {}),
+    ...(asked.heldUntil ? { heldUntil: asked.heldUntil } : {}),
+    ...(parsedOptions.optionWarnings?.length ? { warnings: parsedOptions.optionWarnings } : {}),
   };
 }
 
@@ -212,6 +247,8 @@ export type InformOwnEntryParams = {
   checkWorkspaceLink?: WorkspaceLinkAccessChecker;
   /** Test seam for `replyTo` session-tree authority checks. */
   canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
+  /** Test seam for looking up `ui_show` body cards. */
+  getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
 };
 
 export type InformedEntry = {
@@ -274,8 +311,16 @@ export async function informOwnEntry(params: InformOwnEntryParams): Promise<OwnQ
     return {
       ok: false,
       error: "invalid_reply_to",
-      message: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+      message: "replyTo must be a session of this same agent in this chat's tree.",
     };
+  }
+  const liftedInfo = resolveAndLiftBodyCards({
+    body: entryFields.body,
+    allowedSessionKeys: [sessionKey, ...(entryFields.replyTo ? [entryFields.replyTo] : [])],
+    getCard: params.getBodyCard ?? getInboxBodyCard,
+  });
+  if (!liftedInfo.ok) {
+    return { ok: false, error: liftedInfo.error, message: liftedInfo.message };
   }
   const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
   const workspaceCheck = await checkOperatorTextWorkspaceLinksAccess(
@@ -323,14 +368,11 @@ export async function informOwnEntry(params: InformOwnEntryParams): Promise<OwnQ
 export async function replaceOwnQuestion(
   params: AskOwnQuestionParams & { requestId: string },
 ): Promise<OwnQuestionResult<AskedQuestion & { revision?: number; replaced?: string; old?: OwnQuestionFailure }>> {
-  const sessionKey = params.sessionKey.trim();
-  if (!sessionKey) {
-    return { ok: false, error: "no_chat" };
-  }
-  const old = getOwnQuestion(params.requestId, sessionKey);
+  const old = getOwnQuestion(params.requestId, params.sessionKey);
   if (!old) {
     return NOT_FOUND;
   }
+  const sessionKey = params.sessionKey.trim();
   const closed = closedFailure(old);
   if (closed) {
     return closed;
@@ -391,10 +433,29 @@ export async function replaceOwnQuestion(
       return {
         ok: false,
         error: "invalid_reply_to",
-        message: "replyTo must be this chat, its lead chain, or one of its own child sessions.",
+        message: "replyTo must be a session of this same agent in this chat's tree.",
       };
     }
   }
+  const legacyReplyToAllowed = old.replyTo && isSameAgentSessionKey(sessionKey, old.replyTo) ? [old.replyTo] : [];
+  const liftedReplace = resolveAndLiftBodyCards({
+    body: entryFields.body,
+    allowedSessionKeys: [
+      sessionKey,
+      ...(operatorRequestSourceChat(old.source) ? [operatorRequestSourceChat(old.source)!] : []),
+      ...(entryFields.replyTo ? [entryFields.replyTo] : legacyReplyToAllowed),
+    ],
+    getCard: params.getBodyCard ?? getInboxBodyCard,
+  });
+  if (!liftedReplace.ok) {
+    return { ok: false, error: liftedReplace.error, message: liftedReplace.message };
+  }
+  const mergedReplaceOptions = mergeLiftedCardChoicesIntoOptions({
+    explicitOptions: parsedOptions.options,
+    explicitOptionFromCard: entryFields.optionFromCard,
+    explicitOptionMeta: parsedOptions.optionMeta,
+    liftedChoices: liftedReplace.liftedChoices,
+  });
   const caller: WorkspaceCallerContext = params.caller ?? { agentId: params.agentId, sessionKey };
   const workspaceCheck = await checkOperatorTextWorkspaceLinksAccess(
     [
@@ -418,7 +479,7 @@ export async function replaceOwnQuestion(
     requestId: old.id,
     question,
     context: params.context?.trim() || null,
-    options: parsedOptions.options ?? null,
+    options: mergedReplaceOptions.options ?? null,
     recommendation: params.recommendation?.trim() || null,
     tagline: entryFields.tagline ?? null,
     body: entryFields.body ?? null,
@@ -426,6 +487,8 @@ export async function replaceOwnQuestion(
     ...(params.replyTo !== undefined ? { replyTo: entryFields.replyTo ?? null } : {}),
     people: entryFields.people ?? null,
     optionEffects: entryFields.optionEffects ?? null,
+    optionMeta: mergedReplaceOptions.optionMeta ?? null,
+    optionFromCard: mergedReplaceOptions.optionFromCard ?? null,
     urgency: level,
     reason: reasonCheck.reason ?? null,
     ...(nextDeadline !== undefined ? { deadline: nextDeadline } : {}),
@@ -453,5 +516,6 @@ export async function replaceOwnQuestion(
     failedChannels: [],
     replaced: old.id,
     ...(current.remindAt ? { remindAt: current.remindAt } : {}),
+    ...(parsedOptions.optionWarnings?.length ? { warnings: parsedOptions.optionWarnings } : {}),
   };
 }

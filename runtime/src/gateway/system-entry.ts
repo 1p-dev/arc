@@ -156,9 +156,9 @@ export function appendSystemEntryToSessionManager(
         params.agent.state.messages = [...params.agent.state.messages, message];
       } catch (error) {
         // The durable transcript entry is already written, and it is the record
-        // of truth (engram/concepts/projects/system-transcript-entries.md: these
-        // events "need durable transcript records", and the transcript stays
-        // append-only). So do NOT discard it just because the live agent could
+        // of truth (`docs/technical/runtime/sessions.md`: system entries need
+        // durable transcript records, and the transcript stays append-only). So
+        // do NOT discard it just because the live agent could
         // not be updated -- but do not swallow the divergence either, which is
         // what used to happen: the whole call returned {ok:false}, the caller
         // logged one warning, and the transcript and the running agent drifted

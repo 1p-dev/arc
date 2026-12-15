@@ -736,6 +736,9 @@ describe("resolveSessionModelIdentityRef", () => {
 describe("the sessions list names a harness chat's own model (T-6c1d8e2f9a47)", () => {
   // On mai two Antigravity chats a `teammate` start set to a Gemini model were listed as the instance default: a start
   // writes the model on the ACP meta only, and the row read the route default when `model` and the pin were empty.
+  // Reopened 14 Dec: unpinned running Antigravity chats had no `acp.currentModel` until turn end, so they fell through
+  // to the instance default (claude-opus-5-5) while every transcript row ran gemini-4-neon; and pinned chats whose
+  // turns ran another model need both the actual latest-turn model and the differing requested model surfaced.
   const cfg = createModelDefaultsConfig({ primary: "anthropic/claude-sonnet-5-5" });
   const ref = harnessOwnModelRef(ANTIGRAVITY_HARNESS, "gemini-9-unlisted");
   const key = "agent:agy:acp:b338";
@@ -760,6 +763,245 @@ describe("the sessions list names a harness chat's own model (T-6c1d8e2f9a47)", 
       (session) => session.key === key,
     );
     expect(`${row?.modelProvider}/${row?.model}`).toBe(ref);
+    expect(row?.requestedModel).toBeUndefined();
+  });
+
+  test("lists the latest turn's actual transcript model for a running unpinned Antigravity session, never the route default", () => {
+    seedConnectedRoutingDefaultChain(["anthropic/claude-opus-5-5"]);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-agy-running-"));
+    const storePath = path.join(tmpDir, "sessions.json");
+    const sessionId = "sess-agy-running";
+    const runningKey = "agent:agy:acp:running-1";
+    fs.writeFileSync(
+      path.join(tmpDir, `${sessionId}.jsonl`),
+      [
+        JSON.stringify({ type: "session", version: 3, id: sessionId }),
+        JSON.stringify({
+          type: "message",
+          message: {
+            role: "assistant",
+            provider: "antigravity",
+            model: "gemini-4-neon",
+            usage: { input: 0, output: 0 },
+          },
+        }),
+      ].join("\n"),
+      "utf-8",
+    );
+    try {
+      const runningCfg = createModelDefaultsConfig({ primary: "anthropic/claude-opus-5-5" });
+      const row = listSessionsFromStore({
+        cfg: runningCfg,
+        storePath,
+        store: {
+          [runningKey]: {
+            sessionId,
+            updatedAt: Date.now(),
+            acp: {
+              backend: "arc",
+              agent: ANTIGRAVITY_HARNESS.id,
+              runtimeSessionName: "arc:v1:test",
+              mode: "persistent",
+              state: "running",
+              lastActivityAt: 0,
+            },
+          } as SessionEntry,
+        },
+        opts: {},
+      }).sessions.find((session) => session.key === runningKey);
+      expect(row?.modelProvider).toBe("antigravity");
+      expect(row?.model).toBe("gemini-4-neon");
+      expect(row?.requestedModel).toBeUndefined();
+    } finally {
+      resetModelFallbackFixture();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("lists the latest turn's model when turns switched models, even if acp.currentModel is stale", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-agy-multiturn-"));
+    const storePath = path.join(tmpDir, "sessions.json");
+    const sessionId = "sess-agy-multiturn";
+    const multiKey = "agent:agy:acp:multi";
+    fs.writeFileSync(
+      path.join(tmpDir, `${sessionId}.jsonl`),
+      [
+        JSON.stringify({ type: "session", version: 3, id: sessionId }),
+        JSON.stringify({
+          type: "message",
+          message: { role: "assistant", provider: "antigravity", model: "claude-opus-5-5" },
+        }),
+        JSON.stringify({
+          type: "message",
+          message: { role: "assistant", provider: "antigravity", model: "gemini-4-neon" },
+        }),
+      ].join("\n"),
+      "utf-8",
+    );
+    try {
+      const row = listSessionsFromStore({
+        cfg,
+        storePath,
+        store: {
+          [multiKey]: {
+            sessionId,
+            updatedAt: Date.now(),
+            acp: {
+              backend: "arc",
+              agent: ANTIGRAVITY_HARNESS.id,
+              runtimeSessionName: "arc:v1:test",
+              mode: "persistent",
+              state: "idle",
+              lastActivityAt: 0,
+              currentModel: "claude-opus-5-5",
+            },
+          } as SessionEntry,
+        },
+        opts: {},
+      }).sessions.find((session) => session.key === multiKey);
+      expect(row?.modelProvider).toBe("antigravity");
+      expect(row?.model).toBe("gemini-4-neon");
+      expect(row?.requestedModel).toBeUndefined();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("lists what ran and surfaces requestedModel when a pin differs from the actual turn model", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-agy-pin-diff-"));
+    const storePath = path.join(tmpDir, "sessions.json");
+    const sessionId = "sess-agy-pin-diff";
+    const pinnedKey = "agent:agy:acp:pinned-diff";
+    const matchingKey = "agent:agy:acp:pinned-same";
+    const matchingSessionId = "sess-agy-pin-same";
+    const requestedOpus = harnessOwnModelRef(ANTIGRAVITY_HARNESS, "claude-opus-5-5");
+    const requestedNeon = harnessOwnModelRef(ANTIGRAVITY_HARNESS, "gemini-4-neon");
+    fs.writeFileSync(
+      path.join(tmpDir, `${sessionId}.jsonl`),
+      [
+        JSON.stringify({ type: "session", version: 3, id: sessionId }),
+        JSON.stringify({
+          type: "message",
+          message: { role: "assistant", provider: "antigravity", model: "gemini-4-neon" },
+        }),
+      ].join("\n"),
+      "utf-8",
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, `${matchingSessionId}.jsonl`),
+      [
+        JSON.stringify({ type: "session", version: 3, id: matchingSessionId }),
+        JSON.stringify({
+          type: "message",
+          message: { role: "assistant", provider: "antigravity", model: "gemini-4-neon" },
+        }),
+      ].join("\n"),
+      "utf-8",
+    );
+    try {
+      const result = listSessionsFromStore({
+        cfg,
+        storePath,
+        store: {
+          [pinnedKey]: {
+            sessionId,
+            updatedAt: Date.now(),
+            providerOverride: "antigravity",
+            modelOverride: "claude-opus-5-5",
+            acp: {
+              backend: "arc",
+              agent: ANTIGRAVITY_HARNESS.id,
+              runtimeSessionName: "arc:v1:test",
+              mode: "persistent",
+              state: "running",
+              lastActivityAt: 0,
+              runtimeOptions: { model: requestedOpus },
+            },
+          } as SessionEntry,
+          [matchingKey]: {
+            sessionId: matchingSessionId,
+            updatedAt: Date.now(),
+            providerOverride: "antigravity",
+            modelOverride: "gemini-4-neon",
+            acp: {
+              backend: "arc",
+              agent: ANTIGRAVITY_HARNESS.id,
+              runtimeSessionName: "arc:v1:test",
+              mode: "persistent",
+              state: "running",
+              lastActivityAt: 0,
+              runtimeOptions: { model: requestedNeon },
+            },
+          } as SessionEntry,
+        },
+        opts: {},
+      });
+      const diffRow = result.sessions.find((session) => session.key === pinnedKey);
+      expect(diffRow?.modelProvider).toBe("antigravity");
+      expect(diffRow?.model).toBe("gemini-4-neon");
+      expect(diffRow?.requestedModel).toBe(requestedOpus);
+
+      const sameRow = result.sessions.find((session) => session.key === matchingKey);
+      expect(sameRow?.modelProvider).toBe("antigravity");
+      expect(sameRow?.model).toBe("gemini-4-neon");
+      expect(sameRow?.requestedModel).toBeUndefined();
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("lists no model rather than the instance route default for an unpinned harness session before its first turn", () => {
+    // The route default comes from the routing store, not the config: seeded so a fallthrough shows up red.
+    seedConnectedRoutingDefaultChain(["anthropic/claude-opus-5-5"]);
+    try {
+      const emptyKey = "agent:agy:acp:brand-new";
+      const row = listSessionsFromStore({
+        cfg: createModelDefaultsConfig({ primary: "anthropic/claude-opus-5-5" }),
+        storePath: "/tmp/nonexistent-sessions.json",
+        store: {
+          [emptyKey]: {
+            sessionId: "sess-agy-empty",
+            updatedAt: Date.now(),
+            acp: {
+              backend: "arc",
+              agent: ANTIGRAVITY_HARNESS.id,
+              runtimeSessionName: "arc:v1:test",
+              mode: "persistent",
+              state: "running",
+              lastActivityAt: 0,
+            },
+          } as SessionEntry,
+        },
+        opts: {},
+      }).sessions.find((session) => session.key === emptyKey);
+      expect(row?.modelProvider).toBeUndefined();
+      expect(row?.model).toBeUndefined();
+      expect(row?.requestedModel).toBeUndefined();
+    } finally {
+      resetModelFallbackFixture();
+    }
+  });
+
+  test("surfaces requestedModel on an embedded session when its pin differs from the model that ran", () => {
+    const embeddedKey = "agent:main:subagent:failover";
+    const row = listSessionsFromStore({
+      cfg,
+      storePath: "/tmp/nonexistent-sessions.json",
+      store: {
+        [embeddedKey]: {
+          sessionId: "sess-failover",
+          updatedAt: Date.now(),
+          modelProvider: "anthropic",
+          model: "claude-sonnet-5-5",
+          providerOverride: "anthropic",
+          modelOverride: "claude-opus-5-5",
+        } as SessionEntry,
+      },
+      opts: {},
+    }).sessions.find((session) => session.key === embeddedKey);
+    expect(row?.modelProvider).toBe("anthropic");
+    expect(row?.model).toBe("claude-sonnet-5-5");
+    expect(row?.requestedModel).toBe("anthropic/claude-opus-5-5");
   });
 });
 

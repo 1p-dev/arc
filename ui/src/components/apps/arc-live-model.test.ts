@@ -471,14 +471,14 @@ describe("the lists", () => {
     ]);
   });
 
-  // Frank, 25 Nov 2026 15:28: rows titled "#254 green at edfaa939b3 (runner-host: …" and "PR #251 at 2be4629e91 (on main …".
+  // Frank, 25 Nov 2026 15:28: rows titled "#254 green at edfaa939b3 (runner-3: …" and "PR #251 at 2be4629e91 (on main …".
   it("title what is held up and what finished in plain words: the headline, else a first sentence with no id, else the chat", () => {
     const done = model.doneOf(
       tree(),
       [
         entry("designer", 1, "completed", { taskId: "a", headline: "Logo shipped", note: "Merged at 74224f1f10." }),
         entry("designer", 2, "completed", { taskId: "b", headline: "Fix in 1p-dev/arc#303", note: "Wordmark drawn. Head e7f6c48edb." }),
-        entry("designer", 3, "completed", { taskId: "c", note: "#254 green at edfaa939b3 (runner-host)." }),
+        entry("designer", 3, "completed", { taskId: "c", note: "#254 green at edfaa939b3 (runner-3)." }),
       ],
       10,
     );
@@ -519,7 +519,7 @@ describe("the names", () => {
     expect(model.nameOf(lead("brand-4c2f9a1b0000:lead"), null, names)).toBe("Launch design lead");
     expect(model.nameOf(lead("brand-4c2f9a1b0000:manager"), null, names)).toBe("Launch design manager");
     // A division the tree does not name: the readable start of its id.
-    expect(model.nameOf(lead("team-arc-000000000000:lead"))).toBe("Team ops lead");
+    expect(model.nameOf(lead("team-ops-abcdef012345:lead"))).toBe("Team ops lead");
     // A title still comes first; a chat the tree does not hold is read the same way from its entry.
     expect(model.nameOf({ ...lead("brand-4c2f9a1b0000:lead"), title: "Brand desk" }, null, names)).toBe("Brand desk");
     expect(model.nameOf(null, { who: "brand-4c2f9a1b0000:lead" }, names)).toBe("Launch design lead");
@@ -531,7 +531,7 @@ describe("the names", () => {
     expect(model.nameOf({ ...team, description: "Ops team chat" })).toBe("Ops team chat");
     expect(model.nameOf(null, { who: "team-chat-ops-manager-89d554ad" })).toBe("Unnamed chat");
     // Eight is the line, and an id has a letter in it: a short code, or a date (Ada, 25 Nov 2026), is a name.
-    expect(["arc-000000000000", "run_89d554ad.log", "ui-0f8684", "deploy-20261125", "Q4 plan"].map((text) => model.shownName(text))).toEqual(["", "", "ui-0f8684", "deploy-20261125", "Q4 plan"]);
+    expect(["ops-abcdef012345", "run_89d554ad.log", "ui-0f8684", "deploy-20261125", "Q4 plan"].map((text) => model.shownName(text))).toEqual(["", "", "ui-0f8684", "deploy-20261125", "Q4 plan"]);
   });
 });
 

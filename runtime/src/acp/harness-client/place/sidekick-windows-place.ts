@@ -17,11 +17,11 @@ import { harnessAgentHomeFolders } from "../../../agents/harnesses/agent-home-fo
 import type { HarnessDefinition } from "../../../canon/harnesses/index.js";
 import { AcpRuntimeError } from "../../runtime/errors.js";
 import { isComputerSpawnFailure } from "../computer-cli.js";
-import { HarnessRequestError } from "../connection.js";
 import { removeRemoteHarnessAgentHomes } from "../remote-agent-homes.js";
 import { REMOTE_HARNESSES_FOLDER } from "../remote-folder.js";
 import { ensureRemoteAgentHome } from "../remote-home.js";
 import { registerRemoteKeyFileSink, type RemoteKeyFileSink } from "../remote-key-files.js";
+import { HarnessRequestError } from "../request-error.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "../transport.js";
 import { runOverTransport } from "./run.js";
 import type { SidekickPlaceDeps } from "./sidekick-posix-place.js";
