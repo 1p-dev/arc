@@ -303,6 +303,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
           aliasSessionKeys: [sessionKey],
           candidateIds: [idempotencyKey],
           transcriptPath: filePath,
+          allowDroppedReceipt: true,
         });
         if (duplicate) {
           respond(false, undefined, duplicateMessageIdErrorShape());
@@ -415,7 +416,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
           // always reserved.
           steerMode: hostedOwner ? "interrupt" : "defer",
         });
-        if (receipt.status === "processed" || receipt.status === "dropped" || receipt.status === "duplicate") {
+        if (receipt.status === "processed" || receipt.status === "duplicate") {
           respond(false, undefined, duplicateMessageIdErrorShape());
           return;
         }
