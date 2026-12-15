@@ -203,6 +203,24 @@ describe("Live arc opened bare, from the menu", () => {
     expect(document.querySelector('[data-app-page="arc-live"]')).not.toBeNull();
   });
 
+  it("Dashboard cold load at /dashboard?entry=<id> forwards the entry query to Live arc without widening project scope", async () => {
+    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+    render(
+      <MemoryRouter initialEntries={["/dashboard?entry=op_42"]}>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?entry=op_42`);
+    expect(gw.request.mock.calls).toEqual([
+      ["arc.target", { projectId: "proj-a" }],
+      ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
+    ]);
+  });
+
   it("opens as before, in the selected project with no chat, when no arc has written", async () => {
     answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
     openAt("/apps/arc/arc-live");

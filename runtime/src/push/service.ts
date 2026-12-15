@@ -51,6 +51,8 @@ export type OperatorPushRequest = {
   requestId?: string;
   /** Inbox item id (same value as `requestId`). Absent for non-inbox reply alerts and tests. */
   itemId?: string;
+  /** Web path that opens this inbox entry in Live arc (`/dashboard?entry=<itemId>`). Absent on `reply` and `test`. */
+  webPath?: string;
   kind: NotificationKind;
   /** Priority level (`urgent`, `normal`, `low`). */
   level?: NotificationLevel;
@@ -180,6 +182,7 @@ export function createPushService(deps: PushServiceDeps): PushService {
           title: request.title,
           ...(request.requestId ? { requestId: request.requestId } : {}),
           ...(request.itemId ? { itemId: request.itemId } : {}),
+          ...(request.webPath ? { webPath: request.webPath } : {}),
           ...(request.level ? { level: request.level } : {}),
           ...(request.reason ? { reason: request.reason } : {}),
           ...(request.chatId ? { chatId: request.chatId } : {}),

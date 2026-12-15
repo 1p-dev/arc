@@ -256,6 +256,7 @@ describe("web UI NotificationChannel declaration and gateway wiring", () => {
           level: "urgent",
           chatId: "agent:main:aa:chat-1",
           expectReply: true,
+          navigation: { openItem: true },
         },
       });
       expect(JSON.stringify(emitted[0]?.payload)).not.toContain("Secret question text");
@@ -266,6 +267,7 @@ describe("web UI NotificationChannel declaration and gateway wiring", () => {
       expect(testRes.payload.ok).toBe(true);
       expect(emitted).toHaveLength(2);
       expect(emitted[1]?.payload).toMatchObject({ type: "deliver", kind: "test", expectReply: false });
+      expect(emitted[1]?.payload.navigation).toBeUndefined();
     } finally {
       unregister();
     }
@@ -356,6 +358,7 @@ describe("web UI NotificationChannel declaration and gateway wiring", () => {
       itemId: nudge.requestId,
       kind: "notice",
       actionKind: "open_chat",
+      navigation: { openItem: true },
     });
     expect(customDeliveries).toHaveLength(1);
     expect(customDeliveries[0]).toMatchObject({
@@ -439,5 +442,33 @@ describe("web UI NotificationChannel declaration and gateway wiring", () => {
       expectReply: false,
     });
     expect(failed).toEqual({ ok: false, error: "no_browser_connected" });
+  });
+
+  it("sets navigation.openItem on deliver frames for every inbox entry kind and omits it on reply and test", async () => {
+    const alerts: WebUiAlertPayload[] = [];
+    const channel = createWebUiNotificationChannel({
+      hasConnectedBrowser: () => true,
+      emitAlert: (payload) => alerts.push(payload),
+      now: () => START,
+    });
+
+    for (const kind of ["question", "approval", "notice", "info"] as const) {
+      const res = await channel.deliver({
+        itemId: `op_${kind}`,
+        kind,
+        level: "normal",
+        tags: [`kind:${kind}`],
+        senderName: "Ready",
+        text: "One-line summary",
+        expectReply: kind === "question" || kind === "approval",
+      });
+      expect(res).toEqual({ ok: true });
+    }
+
+    expect(alerts).toHaveLength(4);
+    for (const alert of alerts) {
+      expect(alert.navigation).toEqual({ openItem: true });
+    }
+    expect(JSON.stringify(alerts)).not.toContain("One-line summary");
   });
 });

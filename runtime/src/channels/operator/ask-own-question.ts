@@ -276,7 +276,7 @@ export async function informOwnEntry(params: InformOwnEntryParams): Promise<OwnQ
   if (!question) {
     return { ok: false, error: "missing_question" };
   }
-  const rawUrgency = params.urgency ?? "normal";
+  const rawUrgency = params.urgency ?? "low";
   if (!isAcceptedNotificationLevel(rawUrgency)) {
     return { ok: false, error: "bad_urgency" };
   }
