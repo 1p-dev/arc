@@ -147,8 +147,8 @@ export function TeamChatRunsProvider({
   // Before paint, so a row never draws a frame of what the layout has just changed.
   useLayoutEffect(() => store.replace(views), [store, views]);
   useLayoutEffect(() => {
-    if (laid.namesNeeded) names.current.seen = true;
-  }, [laid.namesNeeded]);
+    if (MODE_RULES[mode].hideObviousNames && laid.namesNeeded) names.current.seen = true;
+  }, [mode, laid.namesNeeded]);
 
   const value = useMemo(() => ({ mode, offered, open, toggle, views: store }), [mode, offered, open, toggle, store]);
   return <TeamChatRunsContext.Provider value={value}>{children}</TeamChatRunsContext.Provider>;

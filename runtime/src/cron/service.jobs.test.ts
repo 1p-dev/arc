@@ -57,6 +57,23 @@ describe("applyJobPatch", () => {
     expect(job.payload).toMatchObject({ kind: "sessionInput", systemMessage: "check again", origin: "hook" });
   });
 
+  it("keeps setBy on a sessionInput callback through an update of its text", () => {
+    const job = createIsolatedAgentTurnJob("job-callback-setby", undefined, {
+      sessionTarget: "session:agent:main:main",
+      payload: {
+        kind: "sessionInput",
+        systemMessage: "remind",
+        uiMessage: "Reminder",
+        maxRuns: 1,
+        setBy: "person",
+      },
+    });
+
+    applyJobPatch(job, { payload: { kind: "sessionInput", systemMessage: "remind again" } });
+
+    expect(job.payload).toMatchObject({ kind: "sessionInput", systemMessage: "remind again", setBy: "person" });
+  });
+
   // The review of lane G, H1: an operator-origin job turned into a timer must not carry that origin to its callbacks.
   it("drops the origin of the turn that set the old kind when a job changes kind, unless the gateway states one", () => {
     const job = createIsolatedAgentTurnJob("job-kind", undefined, {

@@ -106,7 +106,7 @@ JSONL: first line is the `type: "session"` header (with `id` and `createdAt`), t
 $PLAYER_ONE_STATE_DIR/sessions.db
 ```
 
-Table `sessions` is keyed by `agent_id` plus `session_key`. Its `data_json` object holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, `systemPromptReport` and telemetry. The runtime resolves sessionKey to JSONL through this shared database. `skillsSnapshot` here is the cause of stale skill catalogues after a deploy. See dev-skills/operations/SKILL.md.
+Table `sessions` is keyed by `agent_id` plus `session_key`. Its `data_json` object holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, `systemPromptReport` and telemetry. The runtime resolves sessionKey to JSONL through this shared database. `skillsSnapshot` here is the cause of stale skill catalogues after a deploy.
 
 **State-dir sanity check:**
 
@@ -188,7 +188,7 @@ Do not inspect an admin key or call this API directly from an agent process. Use
 
 **Runtime (port 18789):**
 
-The WS endpoint — call it via a WS RPC client (e.g. `ws-rpc.cjs`) to reach the `debug.*` RPCs above. CLI-token auth gets `operator.read`; write-scope RPCs need a paired Ed25519 device identity. See dev-skills/operations/SKILL.md for that path.
+The WS endpoint — call it via a WS RPC client (e.g. `ws-rpc.cjs`) to reach the `debug.*` RPCs above. CLI-token auth gets `operator.read`; write-scope RPCs need a paired Ed25519 device identity, as described in Auth, devices and API keys (`docs/technical/runtime/auth.md`).
 
 ## Scheduled jobs (cron)
 
@@ -231,7 +231,7 @@ To confirm what the LLM actually saw on a given cron run:
   - `systemPromptReport.injectedWorkspaceFiles` — confirms whether `lightContext` was on (empty list) or off (AGENTS.md, ROLE.md, etc.).
   - `systemPromptReport.tools.entries` — the tools advertised by prompt construction. Compare it with the runner's live visibility log before concluding that the provider received callable schemas.
 - The workspace dir for that session also contains a `.prompt-capture.json` written after the run — the literal system prompt + tool definitions the LLM received. Use this when `systemPromptReport` isn't enough and you want the verbatim prompt text.
-- The same row's `data_json.skillsSnapshot` holds the cached skill *catalogue* (which skills exist for this agent), not which ones were loaded into the prompt. A stale snapshot here is the ‘my new skill isn't being picked up’ cause (dev-skills/operations/SKILL.md ‘stale skill snapshots’), separate from the ‘cron didn't bother to load any skill’ case above.
+- The same row's `data_json.skillsSnapshot` holds the cached skill *catalogue* (which skills exist for this agent), not which ones were loaded into the prompt. A stale snapshot here is the ‘my new skill isn't being picked up’ cause, separate from the ‘cron didn't bother to load any skill’ case above.
 
 For an internal continuation, the runner log is the dispatch authority. `tiered-tools-visibility: tools 0 -> 0` means an earlier runtime policy disabled tools before the visibility hook ran. A following ‘requested but NOT dispatchable this run’ warning means the prompt allowlist named tools that had no live schema. In that case, inspect the typed system-entry tool policy; neither `tools_load` nor stronger prompt wording can make an absent schema callable.
 
@@ -285,7 +285,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Unknown model: `<provider>/<id>`" / retired model still in picker / refreshed token not taking effect / catalogue edit not showing | `1p.json` `models.providers` + `agents.defaults.model` (group 3) for stale rows/pins; the in-memory + `player-one-models` disk caches for staleness. Flush is the non-destructive fix; remove stale config rows first if the truth itself is wrong. See `heal-models-providers`. |
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |
-| "Skill list is stale after a deploy" | `sessions.data_json.skillsSnapshot` in `$PLAYER_ONE_STATE_DIR/sessions.db` (group 3). See dev-skills/operations/SKILL.md ‘stale skill snapshots’. |
+| "Skill list is stale after a deploy" | `sessions.data_json.skillsSnapshot` in `$PLAYER_ONE_STATE_DIR/sessions.db` (group 3). |
 | "Scheduled task didn't fire" | The `oc_cron` list (enabled? next fire? stagger?) + cron service log lines (group 1). Re-read the cron expression directly if it is suspect. |
 | "Scheduled task fired but ran wrong / no answer / wrong tools" | `oc_cron` runs for `sessionKey` and `status` / `error`; then `debug_session_read(sessionKey: ...)` for the actual transcript and `.prompt-capture.json` for the literal prompt + tool list. See `cron-scheduling`. |
 | "Scheduled task ran as a 'limited' / generic agent" | The job's `agentId` in the `oc_cron` list (correct? exists in `1p.json`?) and `payload.lightContext` (true skips workspace bootstrap). |

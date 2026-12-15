@@ -221,7 +221,8 @@ export function enableConsoleCapture(): void {
 
   let logger: ReturnType<typeof getLogger> | null = null;
   const getLoggerLazy = () => {
-    if (!logger) {
+    const currentBase = loggingState.cachedLogger;
+    if (!logger || (currentBase && logger !== currentBase)) {
       logger = getLogger();
     }
     return logger;
