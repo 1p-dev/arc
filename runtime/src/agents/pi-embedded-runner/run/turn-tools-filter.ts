@@ -31,7 +31,9 @@
 import { resolveA2aHostedAdmission } from "../../../a2a/conversation/hosted-turn.js";
 import { mergeBeforePromptBuildToolsFilter } from "../../../plugins/hooks.js";
 import type { PluginHookBeforePromptBuildResult } from "../../../plugins/types.js";
+import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
 import type { InputProvenanceKind } from "../../../sessions/input-provenance.js";
+import { type AgentJailStatus, readAgentJailStatus } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
 import { senderIsRemotePeer } from "../../session-owner-authority.js";
 import { LEAN_TOOL_KERNEL } from "../../tools/policy/lean-tool-kernel.js";
@@ -39,7 +41,13 @@ import { LEAN_TOOL_KERNEL } from "../../tools/policy/lean-tool-kernel.js";
 export type TurnToolsFilter = PluginHookBeforePromptBuildResult["tools"];
 
 /** Whose turn made a missing tools phase fail closed. */
-export type TurnToolsFailClosed = "public_link" | "connection_chat" | "remote_peer";
+export type TurnToolsFailClosed =
+  | "public_link"
+  | "connection_chat"
+  | "remote_peer"
+  | "jailed"
+  | "jail_unknown"
+  | "outside_turn";
 
 /**
  * The allow list of a turn that failed closed: one name that is no tool's.
@@ -159,8 +167,13 @@ export function resolveTurnDispatchExtras(params: {
  */
 export function resolveTurnToolsFailClosed(params: {
   sessionKey?: string;
+  agentId?: string;
   inputProvenanceKind?: InputProvenanceKind;
   senderIsOwner?: boolean;
+  /** `readAgentJailStatus(agentId)` when already read by the caller; resolved from `agentId` / `sessionKey` otherwise. */
+  jailStatus?: AgentJailStatus;
+  /** `turnOriginIsOperator(runId)` for this turn; when explicitly `false`, non-passthrough outside turns fail closed. */
+  fromInside?: boolean;
 }): TurnToolsFailClosed | null {
   const admission = resolveA2aHostedAdmission(params.sessionKey);
   if (admission) {
@@ -168,6 +181,18 @@ export function resolveTurnToolsFailClosed(params: {
   }
   if (senderIsRemotePeer(params.inputProvenanceKind) && params.senderIsOwner !== true) {
     return "remote_peer";
+  }
+  const agentId =
+    params.agentId?.trim() || (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
+  const jailStatus = params.jailStatus ?? (agentId ? readAgentJailStatus(agentId) : "not_jailed");
+  if (jailStatus === "unknown") {
+    return "jail_unknown";
+  }
+  if (jailStatus === "jailed") {
+    return "jailed";
+  }
+  if (params.fromInside === false && agentId !== PASSTHROUGH_AGENT_ID) {
+    return "outside_turn";
   }
   return null;
 }

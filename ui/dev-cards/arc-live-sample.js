@@ -76,32 +76,32 @@
     };
     var rt = { runtime: true };
     var entries = [
-      e("platform", 38, "completed", "Docker daemon crashed at 00:21; 22 containers back by 00:23", { urgency: "major", taskId: "docker" }),
-      e("platform", 44, "active", "Docker live-restore: reload with no restarts", { taskId: "docker" }),
+      e("platform", 38, "completed", "Docker daemon crashed at 00:21; 22 containers back by 00:23", { urgency: "major", taskId: "docker", headline: "Docker daemon recovery" }),
+      e("platform", 44, "active", "Docker live-restore: reload with no restarts", { taskId: "docker", headline: "Docker live-restore setup" }),
       e("daedalus", 36, "active", "Started a task.", rt),
-      e("daedalus", 30, "active", "Live-restore on; checking the containers came back", { taskId: "restore" }),
-      e("daedalus", 22, "completed", "Docker live-restore is on; 46 containers up before and after", { taskId: "restore" }),
-      e("daedalus", 2, "active", "Build cache trimmed to 10 GB before the dev build", { taskId: "cache" }),
-      e("main", 26, "active", "Asked each division for its plan for the launch week"),
-      e("main", 4, "active", "Showing the operator the launch plan as it lands", { urgency: "notable" }),
-      e("arc", 33, "active", "Sweep of about 750 old task files started", { taskId: "sweep" }),
-      e("arc", 8, "active", "Sweeping old task files: 52 of 750 checked", { taskId: "sweep" }),
+      e("daedalus", 30, "active", "Live-restore on; checking the containers came back", { taskId: "restore", headline: "Container restore check" }),
+      e("daedalus", 22, "completed", "Docker live-restore is on; 46 containers up before and after", { taskId: "restore", headline: "Live-restore verified across containers" }),
+      e("daedalus", 2, "active", "Build cache trimmed to 10 GB before the dev build", { taskId: "cache", headline: "Build cache trim" }),
+      e("main", 26, "active", "Asked each division for its plan for the launch week", { taskId: "launch-plan", headline: "Launch week plans" }),
+      e("main", 4, "completed", "Showing the operator the launch plan as it lands", { urgency: "notable", scale: "milestone", taskId: "launch-milestone", headline: "Launch plan ready for review" }),
+      e("arc", 33, "active", "Sweep of about 750 old task files started", { taskId: "sweep", headline: "Old task file sweep" }),
+      e("arc", 8, "active", "Sweeping old task files: 52 of 750 checked", { taskId: "sweep", headline: "52 of 750 task files checked" }),
       e("runtime", 19, "active", "Started a task.", rt),
-      e("runtime", 6, "active", "Checking the tree call carries each latest line", { taskId: "tree" }),
-      e("ui", 16, "waiting", "Pick the first page to build for the launch site?", { taskId: "pick", urgency: "notable" }),
+      e("runtime", 6, "active", "Checking the tree call carries each latest line", { taskId: "tree", headline: "Tree latest-line check" }),
+      e("ui", 16, "waiting", "Pick the first page to build for the launch site?", { taskId: "pick", urgency: "notable", headline: "First launch site page", waitsOn: { kind: "question", ref: "req-7a20e8" } }),
       e("designer", 21, "active", "Started a task.", rt),
-      e("designer", 13, "completed", "Mockup A is open: the control room", { taskId: "mock-a" }),
-      e("designer", 2, "active", "Mockup B started: the living map", { taskId: "mock-b" }),
-      e("memory", 25, "active", "Re-indexing the arc memory after today's moves", { taskId: "index" }),
-      e("memory", 11, "active", "Filed 14 of today's decisions", { taskId: "index" }),
-      e("orch", 29, "waiting", "Start the first real test task now, or wait for the safe-to-code checklist?", { taskId: "start-now" }),
-      e("orch", 18, "blocked", "The coding harness hit its usage limit; it waits until 16:49", { taskId: "limit", urgency: "notable" }),
+      e("designer", 13, "completed", "Mockup A is open: the control room", { taskId: "mock-a", headline: "Control room mockup" }),
+      e("designer", 2, "active", "Mockup B started: the living map", { taskId: "mock-b", headline: "Living map mockup" }),
+      e("memory", 25, "active", "Re-indexing the arc memory after today's moves", { taskId: "index", headline: "Arc memory re-index" }),
+      e("memory", 11, "active", "Filed 14 of today's decisions", { taskId: "index", headline: "Filed 14 decisions" }),
+      e("orch", 29, "waiting", "Start the first real test task now, or wait for the safe-to-code checklist?", { taskId: "start-now", headline: "First test task budget", waitsOn: { kind: "question", ref: "req-3c91d4" } }),
+      e("orch", 18, "blocked", "The coding harness hit its usage limit; it waits until 16:49", { taskId: "limit", urgency: "notable", headline: "Coding harness usage limit", waitsOn: { kind: "lock", ref: "ci-slot-lock" } }),
       e("coder", 27, "active", "Started a task.", rt),
-      e("coder", 15, "failed", "One auth test fails only on Node 24; checking it is the runtime", { taskId: "node24" }),
-      e("coder", 1, "active", "Finding a worker for the first real test task", { taskId: "worker" }),
+      e("coder", 15, "failed", "One auth test fails only on Node 24; checking it is the runtime", { taskId: "node24", headline: "Node 24 auth test check" }),
+      e("coder", 1, "active", "Finding a worker for the first real test task", { taskId: "worker", headline: "Worker assignment for test task" }),
       e("reviewer", 35, "active", "Started a task.", rt),
-      e("reviewer", 24, "active", "Re-review: the harness journal step reads clean", { taskId: "review" }),
-      e("reviewer", 14, "completed", "Review passed; live journalling proof passed on the dev site", { taskId: "review" }),
+      e("reviewer", 24, "active", "Re-review: the harness journal step reads clean", { taskId: "review", headline: "Harness journal review" }),
+      e("reviewer", 14, "completed", "Review passed; live journalling proof passed on the dev site", { taskId: "review", headline: "Live journalling proof passed" }),
       e("reviewer", 14, "completed", "Finished the task.", rt),
       e("company", 50, "completed", "Finished the task.", rt),
     ];
@@ -174,7 +174,12 @@
         if (method === "arc.tree") return ok(params.limit === 1 ? Object.assign({}, data.tree, { sessions: data.tree.sessions.slice(0, 1) }) : data.tree);
         if (method === "arc.waiting") return ok(data.waiting);
         if (method === "arc.needs") return ok(data.needs);
-        if (method === "journal.query") return ok({ ok: true, scope: "tree", project: null, entries: data.entries.slice(0, params.limit || 20), nextCursor: null, next: null, scanned: data.entries.length });
+        if (method === "journal.query") {
+          var list = data.entries.filter(function (entry) {
+            return params.runtime === true || !entry.runtime;
+          });
+          return ok({ ok: true, scope: params.scope || "tree", project: null, entries: list.slice(0, params.limit || 20), nextCursor: null, next: null, scanned: list.length });
+        }
         return Promise.resolve({ ok: false, error: { code: "UNKNOWN", message: "unknown method " + method } });
       },
       on: function (name, fn) {

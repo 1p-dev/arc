@@ -19,7 +19,7 @@ export const KEYS = {
   w1: "agent:main:subagent:w1",
 } as const;
 
-export const DIVISION = "arc-000000000000";
+export const DIVISION = "arc-ui-000000000000";
 
 export function teamRow(key: string, fields: Partial<SessionTeamRow> = {}): SessionTeamRow {
   return {

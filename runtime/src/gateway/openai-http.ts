@@ -35,6 +35,11 @@ import { type InputProvenance, isToolsLoadContinuationInputProvenance } from "..
 import { OPENAI_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { markImagesTransient } from "../sessions/transient-images.js";
+import {
+  recordOperatorParticipation,
+  shouldRecordStandardVoiceParticipation,
+} from "../sidebar/operator-participation.js";
+import { getVoiceSession } from "../voice/sessions.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import {
   getPhoneLineByApiKeyId,
@@ -1235,6 +1240,32 @@ export async function handleOpenAiHttpRequest(
       `openai-compat: voice resume on ${sessionKey}: the cut turn ${cut === "aborted" ? "was stopped" : cut === "tool_running" ? "has a tool running, so the resume waits for it" : "had ended"}`,
     );
   }
+  // Record operator participation for standard (non-fast-voice) browser/Sidekick voice calls.
+  // TODO(#1339): after D-1213 spoken-PIN verification lands, admit telephony calls only once
+  // that call carries the verified spoken-PIN owner flag.
+  const liveVoiceCall =
+    !telephony && !softwareCaller && !handled.localRuntimeCapability && !proxyMode && !voiceResume
+      ? getVoiceSession({ sessionKey })
+      : undefined;
+  if (
+    shouldRecordStandardVoiceParticipation({
+      hasLiveVoiceCall: Boolean(liveVoiceCall),
+      transport: liveVoiceCall?.transport,
+      startedByOrigin: liveVoiceCall?.startedByOrigin,
+      isTelephony: Boolean(telephony),
+      isVoiceResume: Boolean(voiceResume),
+      isSoftwareCaller: Boolean(softwareCaller),
+      proxyMode,
+    })
+  ) {
+    void recordOperatorParticipation({
+      sessionKey,
+      agentId,
+      operatorId: liveVoiceCall?.startedByOperatorId,
+    }).catch((error: unknown) => {
+      logWarn(`voice operator participation index failed: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
   const runAgent = async () => {
     try {
       return await agentCommandFromIngress(commandInput, defaultRuntime, deps);
@@ -1323,7 +1354,7 @@ export async function handleOpenAiHttpRequest(
         // the goodbye when the agent asked to.
         const spoken = filterSpokenText(content);
         content = spoken.text;
-        recordTelephonyReply(telephony.sessionKey, content);
+        recordTelephonyReply(telephony.sessionKey, content, spoken.state.pin ? { pinArmed: true } : undefined);
         if (spoken.state.hangup) {
           scheduleTelephonyHangup({ session: telephony.session, spokenChars: spoken.state.spokenChars });
         }
@@ -1492,7 +1523,11 @@ export async function handleOpenAiHttpRequest(
         }
         writeAssistantContentChunk(res, { runId, model: chunkModel(runId), content: tail, finishReason: null });
       }
-      recordTelephonyReply(telephony.sessionKey, spokenFilter.state.spokenText);
+      recordTelephonyReply(
+        telephony.sessionKey,
+        spokenFilter.state.spokenText,
+        spokenFilter.state.pin ? { pinArmed: true } : undefined,
+      );
       if (spokenFilter.state.hangup) {
         scheduleTelephonyHangup({ session: telephony.session, spokenChars: spokenFilter.state.spokenChars });
       }
@@ -1670,7 +1705,9 @@ export async function handleOpenAiHttpRequest(
       spokenFilter.finish();
       const spoken = spokenFilter.state.spokenText;
       if (spoken.trim()) {
-        recordTelephonyReply(telephony.sessionKey, spoken);
+        recordTelephonyReply(telephony.sessionKey, spoken, spokenFilter.state.pin ? { pinArmed: true } : undefined);
+      } else if (spokenFilter.state.pin) {
+        recordTelephonyReply(telephony.sessionKey, "", { pinArmed: true });
       }
     }
   });

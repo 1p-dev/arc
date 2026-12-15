@@ -261,7 +261,7 @@ function createP32Gateway(): GatewayClient {
           machines: [
             {
               nodeId: "node-pc-1",
-              displayName: "host.example.com-wsl",
+              displayName: "workstation-1-wsl",
               online: true,
               signedIn: true,
               quotaState: "healthy",

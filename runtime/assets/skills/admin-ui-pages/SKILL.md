@@ -61,7 +61,9 @@ All 19 retired AI Providers routes (`/admin/providers`, `/admin/models*`, `/admi
 | `/admin/routing/other/decisions` | Routing & Models: Decisions | Three-tier ordered list of models the `decide` tool uses when a call names none, with Test. |
 | `/admin/routing/other/web-search` | Routing & Models: Web Search | Three-tier ordered list of search providers for `web_search` (each running on its provider's connection). |
 | `/admin/routing/other/embeddings` | Routing & Models: Memory search | Three-tier ordered list of embedding models with Test; existing indexes keep the model they were built on. |
-| `/admin/harnesses` | Harnesses | Two tabs: **Harnesses** (Endpoint-routed harnesses picking an Account Pool + Routing Profile; Machine-signed-in Antigravity on paired Sidekick machines; deep-links at `/admin/harnesses/<harness>`) and **LLM Endpoints** below. |
+| `/admin/harnesses` | Harnesses: Coders | Four tabs: **Coders** (this route: coding agents by project, inline machine and pool pickers, effective payer, optional seat readout, live chats), **Machines**, **Harnesses**, and **LLM Endpoints** below. |
+| `/admin/harnesses?tab=machines` | Harnesses: Machines | Paired computers harnesses run on, optional per-machine seat limits, and machine-signed-in Antigravity sign-ins. |
+| `/admin/harnesses?tab=harnesses` | Harnesses: Harnesses | Fallback defaults across endpoint-routed harnesses and Antigravity's link to Machines; per-harness configure views live at `/admin/harnesses/<harness>` (`claude`, `codex`, `kimi`, `opencode`, `gemini`, `copilot`, `antigravity`). |
 | `/admin/harnesses?tab=endpoints` | Harnesses: LLM Endpoints | OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access; keys live on **API keys** under Security. |
 
 ## Communications

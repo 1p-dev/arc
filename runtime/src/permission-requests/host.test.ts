@@ -13,6 +13,7 @@ import type { PermissionRequestRecord } from "./registry.js";
 
 const mocks = vi.hoisted(() => ({
   entries: {} as Record<string, Record<string, unknown>>,
+  defaultSandbox: undefined as unknown,
   owners: {} as Record<string, string>,
   applyTools: vi.fn(async () => ({})),
   applyShares: vi.fn(async () => {}),
@@ -25,6 +26,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../agents/tools/rpc.js", () => ({
   readAgentEntry: async (id: string) => mocks.entries[id] ?? null,
+  readAgentEntryWithDefaults: async (id: string) => {
+    const entry = mocks.entries[id];
+    return entry ? { entry, defaultSandbox: mocks.defaultSandbox } : null;
+  },
   applyAgentToolRequest: mocks.applyTools,
   isKnownToolName: (name: string) => ["web_fetch", "exec", "browser"].includes(name),
 }));
@@ -81,6 +86,7 @@ describe("who an agent is", () => {
       helper: { id: "helper", name: "Helper" },
       website: { id: "website", sandbox: { mode: "all" } },
     };
+    mocks.defaultSandbox = undefined;
     mocks.owners = {};
   });
 
@@ -92,6 +98,9 @@ describe("who an agent is", () => {
       sandboxed: true,
       ownerId: "main",
     });
+    mocks.defaultSandbox = { mode: "all" };
+    expect((await host.describeAgent("helper"))?.sandboxed).toBe(true);
+    mocks.defaultSandbox = undefined;
     mocks.owners.website = "coordinator";
     expect((await host.describeAgent("website"))?.ownerId).toBe("coordinator");
     expect(await host.describeAgent("nobody")).toBeNull();

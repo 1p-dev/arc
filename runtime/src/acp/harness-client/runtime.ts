@@ -473,11 +473,20 @@ export class ArcHarnessRuntime implements AcpRuntime {
         ...(keyFilesNotice ? [{ type: "text", text: keyFilesNotice }] : []),
         ...basePrompt,
       ];
-      // The manager stores the id the session opened on before the prompt goes, from this client's own answer at
-      // `session/new` or a resume (`acpSessionId`), and again when a reopen left it on another.
+      // The manager stores the id and current model the session opened on before the prompt goes, from this client's
+      // own answer at `session/new` or a resume (`acpSessionId` and `sessionState`), and again when a reopen left it
+      // on another.
       if (input.onSessionOpened && session.acpSessionId && session.acpSessionId !== reported) {
         reported = session.acpSessionId;
-        await input.onSessionOpened({ sessionId: reported });
+        const rawModel = sessionModels(session.sessionState).current;
+        const access = readHarnessSessionEndpointAccess(session.plan.sessionKey);
+        const currentModel = rawModel
+          ? harnessEndpointArcModelName(session.plan.definition.id, access, rawModel)
+          : undefined;
+        await input.onSessionOpened({
+          sessionId: reported,
+          ...(currentModel ? { currentModel } : {}),
+        });
       }
       // A mark left by an earlier attempt (a second try that failed as gone) is not this one's: it would read the next
       // failure of any kind as the session gone.

@@ -52,6 +52,7 @@ describe("rehydrateTelephonyCalls", () => {
       armVoiceSessionPreparationLease: vi.fn(),
       recordVoiceCallEnded: vi.fn(),
       endCallRecord: vi.fn((locator, outcome, now) => realEnd(locator, outcome, now)),
+      updateCallSessionKey: vi.fn(() => true),
       ...overrides,
     };
   }

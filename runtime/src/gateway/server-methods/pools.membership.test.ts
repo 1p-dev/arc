@@ -237,4 +237,28 @@ describe("pool membership methods (D-1207)", () => {
     expect(order("g1")).toEqual(["anthropic:a"]);
     expect(order(DEFAULT_ACCOUNT_POOL_ID)).toContain("anthropic:g1");
   });
+
+  it("reports unpooled eligible accounts on pools.list and clears them once placed via pools.update (T-1215)", async () => {
+    members.current = [...members.current, { id: "anthropic:via:cliproxy:a9", routerCopy: true }];
+    const before = await invoke("pools.list");
+    expect(before.ok).toBe(true);
+    expect(before.payload?.unpooledProfileIds).toEqual(["anthropic:via:cliproxy:a9"]);
+
+    // Setting an Add target records pre-existing unpooled accounts in `excludeIds` so they cannot steal it.
+    const set = await invoke("pools.setAddTarget", { poolId: "g1", providerId: "claude-code" });
+    expect(set.ok).toBe(true);
+    expect(readAccountAddTarget()?.excludeIds).toEqual(["anthropic:via:cliproxy:a9"]);
+
+    // Placing the unrouted account into G1 clears `unpooledProfileIds` while keeping Default unchanged.
+    const placed = await invoke("pools.update", {
+      id: "g1",
+      accountOrder: ["anthropic:g1", "anthropic:a", "anthropic:via:cliproxy:a9"],
+    });
+    expect(placed.ok).toBe(true);
+
+    const after = await invoke("pools.list");
+    expect(after.ok).toBe(true);
+    expect(after.payload?.unpooledProfileIds).toEqual([]);
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).not.toContain("anthropic:via:cliproxy:a9");
+  });
 });

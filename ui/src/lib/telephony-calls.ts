@@ -42,7 +42,8 @@ export type TelephonyCallOutcome =
   | "unanswered"
   | "provider-refused-hangup"
   | "time-limit"
-  | "provider-ended";
+  | "provider-ended"
+  | "joined-main";
 
 type SystemEntryLike = { type: string; data?: Record<string, unknown> };
 
@@ -198,6 +199,7 @@ export function readCallOutcome(value: unknown): TelephonyCallOutcome | undefine
   }
   if (key === "time-limit" || key === "max-duration" || key === "duration-exceeded") return "time-limit";
   if (key === "provider-ended" || key === "provider") return "provider-ended";
+  if (key === "joined-main" || key === "moved-to-main") return "joined-main";
   return undefined;
 }
 
@@ -329,6 +331,8 @@ export function describeCallOutcome(outcome: TelephonyCallOutcome | undefined, r
       return "Ended at the time limit";
     case "provider-ended":
       return reason ? `Ended by the provider (${reason})` : "Ended by the provider";
+    case "joined-main":
+      return "Joined the main chat after PIN check";
     default:
       return undefined;
   }

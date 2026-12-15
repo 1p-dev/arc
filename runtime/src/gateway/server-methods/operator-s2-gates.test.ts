@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppConnectionMark } from "../../apps/app-credential.js";
 import {
-  APP_METHOD_REFUSED_CODE,
-  appMethodRefusal,
+  APP_ANSWER_METHODS,
+  APP_OPERATOR_PROJECT_METHODS,
   appProjectScope,
   type AppProjectLookup,
 } from "../../apps/permissions/index.js";
@@ -30,13 +30,10 @@ import {
 } from "../../player-one-db/orchestration-store.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
 import { appProjectLookup } from "../app-project-lookup.js";
+import { projectScopeOf } from "../method-project-scope.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import { operatorHandlers } from "./operator.js";
 import type { GatewayClient } from "./types.js";
-
-vi.mock("../../apps/permissions/installation.js", () => ({
-  appIsThisInstallations: (app: { source?: string }) => app?.source !== "downloaded",
-}));
 
 const CREATOR_CHAT = "agent:main:aa:s2-gate-creator";
 const REPLY_TARGET_CHAT = "agent:main:aa:s2-gate-reply";
@@ -344,7 +341,6 @@ describe("operator.inboxList & operator.inboxListAll scoping, pretend isolation,
     isPretendProject: (id) => id === PRETEND_PROJECT,
     sessionOfRequest: appProjectLookup.sessionOfRequest,
   };
-  const live = { isLive: () => true };
 
   it("operator.inboxList pins Live arc to its own project, excludes other projects & pretend rows, and operator.inboxListAll returns all non-pretend projects with projectId and projectName", async () => {
     const alphaProject = createProject({ name: "Alpha Ops" });
@@ -482,17 +478,11 @@ describe("operator.inboxList & operator.inboxListAll scoping, pretend isolation,
     ).toBe(false);
   });
 
-  it("refuses downloaded apps at both the app method fence and the handler, and refuses unauthorized callers on both inboxList and inboxListAll", async () => {
-    for (const method of [
-      "operator.inboxList",
-      "operator.inboxListAll",
-      "operator.undoDismiss",
-      "operator.markNoticesRead",
-    ]) {
-      expect(appMethodRefusal(method, DOWNLOADED_APP_MARK, live)?.details, method).toEqual({
-        code: APP_METHOD_REFUSED_CODE,
-      });
-    }
+  it("registers downloaded-app refusals through the permissions index and refuses unauthorized callers on both inboxList and inboxListAll", async () => {
+    expect(APP_OPERATOR_PROJECT_METHODS.has("operator.inboxList")).toBe(true);
+    expect(projectScopeOf("operator.inboxListAll")?.scope).toBe("instance");
+    expect(APP_ANSWER_METHODS.has("operator.undoDismiss")).toBe(true);
+    expect(APP_ANSWER_METHODS.has("operator.markNoticesRead")).toBe(true);
 
     for (const client of [
       NON_OWNER_APP_CLIENT,

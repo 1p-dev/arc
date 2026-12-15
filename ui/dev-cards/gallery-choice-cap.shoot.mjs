@@ -11,6 +11,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -21,8 +23,8 @@ const out = path.resolve(process.argv[3] ?? ".");
 const widths = (process.argv[4] ?? "1280,320").split(",").map(Number);
 const themes = (process.argv[5] ?? "light,dark").split(",");
 const SECTIONS = ["strip", "choice", "deck", "ticks"];
-const CHROME = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
-const PICTURES = "/home/operator/git/g1/player-one/.local/cards-shots/parity/pictures";
+const CHROME = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
+const PICTURES = process.env.CARDS_PICTURES ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.local/cards-shots/parity/pictures");
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
