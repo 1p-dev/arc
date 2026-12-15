@@ -1037,4 +1037,281 @@ describe("vault service", () => {
     expect(serialized).not.toContain("Audit-sensitive title");
     expect(serialized).not.toContain("audit-sensitive-value");
   });
+
+  it("lets a grant's own recipient revoke its allow grant on an operator-managed cross-project item and logs it", async () => {
+    const operator = operatorContext("project-ops");
+    const item = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: metadata("Ops SSH key", { kind: "private-key" }),
+      material: Buffer.from("ssh-private-key-material"),
+    });
+    const recipient = workerContext({
+      principalId: "local-ops",
+      agentId: "local-ops",
+      projectId: "project-local",
+      consumer: "oc_vault",
+      purpose: "revoke own grant",
+    });
+    const requested = await service.requestAccess(recipient, {
+      itemId: item.id,
+      actions: ["discover", "use"],
+      reason: "temporary ops access",
+    });
+    if (requested.status !== "pending") {
+      throw new Error("Expected pending access request");
+    }
+    const approved = await service.decideAccessRequest(operator, requested.request.id, {
+      decision: "approve",
+    });
+    expect(approved.grantId).toBeTruthy();
+    const grantId = approved.grantId!;
+
+    await expect(service.checkItemAccess(recipient, { itemId: item.id, mode: "use" })).resolves.toMatchObject({
+      allowed: true,
+    });
+
+    await service.revokeGrant(recipient, grantId);
+
+    expect(store.getGrant(grantId)).toBeUndefined();
+    await expect(service.checkItemAccess(recipient, { itemId: item.id, mode: "use" })).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    expect(store.listAccessEvents({ itemId: item.id })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "grant-revoked",
+          grantId,
+          effect: "allow",
+          actor: { principalType: "agent", principalId: "local-ops", projectId: "project-local" },
+          target: { principalType: "agent", principalId: "local-ops", projectId: "project-local" },
+        }),
+      ]),
+    );
+    expect(store.listAudit(100)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          itemId: item.id,
+          action: "revoke",
+          outcome: "allowed",
+          principalType: "agent",
+          principalId: "local-ops",
+        }),
+      ]),
+    );
+
+    // Recipient may also revoke its own global (all-project) allow grant.
+    const globalGrant = await service.grantItem(operator, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "local-ops",
+      projectId: null,
+      actions: ["discover", "use"],
+    });
+    await service.revokeGrant(recipient, globalGrant.id);
+    expect(store.getGrant(globalGrant.id)).toBeUndefined();
+  });
+
+  it("lets the requesting agent revoke an approved allow grant it requested for another recipient and logs it", async () => {
+    const operator = operatorContext("project-ops");
+    const item = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: metadata("Delegated key"),
+      material: Buffer.from("delegated-secret"),
+    });
+    const requester = mainContext();
+    const requested = await service.requestAccess(requester, {
+      itemId: item.id,
+      target: { principalType: "agent", principalId: "worker-b", projectId: "project-b" },
+      actions: ["discover", "use"],
+      reason: "delegate work",
+    });
+    if (requested.status !== "pending") {
+      throw new Error("Expected pending access request");
+    }
+    const approved = await service.decideAccessRequest(operator, requested.request.id, {
+      decision: "approve",
+    });
+    const grantId = approved.grantId!;
+
+    await service.revokeGrant(requester, grantId);
+
+    expect(store.getGrant(grantId)).toBeUndefined();
+    expect(store.listAccessEvents({ itemId: item.id })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "grant-revoked",
+          grantId,
+          effect: "allow",
+          actor: { principalType: "agent", principalId: "main", projectId: "project-a" },
+          target: { principalType: "agent", principalId: "worker-b", projectId: "project-b" },
+        }),
+      ]),
+    );
+    expect(store.listAudit(100)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          itemId: item.id,
+          action: "revoke",
+          outcome: "allowed",
+          principalType: "agent",
+          principalId: "main",
+        }),
+      ]),
+    );
+  });
+
+  it("refuses grant revocation by a different agent, from another project, or when it would widen access", async () => {
+    const operator = operatorContext("project-ops");
+    const item = await service.createItem(operator, {
+      accessMode: "operator-managed",
+      initialAccess: "none",
+      metadata: metadata("Guarded key"),
+      material: Buffer.from("guarded-secret"),
+    });
+    const recipient = workerContext({
+      principalId: "local-ops",
+      agentId: "local-ops",
+      projectId: "project-local",
+    });
+    const otherAgent = workerContext({
+      principalId: "worker-other",
+      agentId: "worker-other",
+      projectId: "project-local",
+    });
+    const recipientOtherProject = workerContext({
+      principalId: "local-ops",
+      agentId: "local-ops",
+      projectId: "project-other",
+    });
+
+    const requested = await service.requestAccess(recipient, {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
+    if (requested.status !== "pending") {
+      throw new Error("Expected pending access request");
+    }
+    const approved = await service.decideAccessRequest(operator, requested.request.id, {
+      decision: "approve",
+    });
+    const allowGrantId = approved.grantId!;
+
+    // Another agent cannot revoke local-ops's grant.
+    await expect(service.revokeGrant(otherAgent, allowGrantId)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    // Same agent in a different project cannot revoke the grant either.
+    await expect(service.revokeGrant(recipientOtherProject, allowGrantId)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    // Sandboxed and passthrough callers cannot self-revoke.
+    await expect(service.revokeGrant({ ...recipient, sandboxed: true }, allowGrantId)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    await expect(service.revokeGrant({ ...recipient, passthrough: true }, allowGrantId)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    expect(store.getGrant(allowGrantId)).toBeDefined();
+
+    // A deny grant widens access if removed, so neither recipient nor requester can self-revoke it.
+    const denyRequest = await service.requestAccess(mainContext(), {
+      itemId: item.id,
+      target: { principalType: "agent", principalId: "local-ops", projectId: "project-local" },
+      effect: "deny",
+      actions: ["discover", "use"],
+    });
+    if (denyRequest.status !== "pending") {
+      throw new Error("Expected pending deny access request");
+    }
+    const approvedDeny = await service.decideAccessRequest(operator, denyRequest.request.id, {
+      decision: "approve",
+    });
+    const denyGrantId = approvedDeny.grantId!;
+    await expect(service.revokeGrant(recipient, denyGrantId)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    await expect(service.revokeGrant(mainContext(), denyGrantId)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    expect(store.getGrant(denyGrantId)).toBeDefined();
+
+    // A requesting agent in a different project cannot revoke a grant it requested in project-a.
+    const delegatedRequest = await service.requestAccess(mainContext(), {
+      itemId: item.id,
+      target: { principalType: "agent", principalId: "worker-b", projectId: "project-b" },
+      actions: ["discover", "use"],
+    });
+    if (delegatedRequest.status !== "pending") {
+      throw new Error("Expected pending delegated access request");
+    }
+    const approvedDelegated = await service.decideAccessRequest(operator, delegatedRequest.request.id, {
+      decision: "approve",
+    });
+    const delegatedGrantId = approvedDelegated.grantId!;
+    await expect(
+      service.revokeGrant({ ...mainContext(), projectId: "project-other" }, delegatedGrantId),
+    ).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    expect(store.getGrant(delegatedGrantId)).toBeDefined();
+
+    // Broad project or trusted-agents grants cannot be revoked by a member that did not request them.
+    const projectGrant = await service.grantItem(operator, {
+      itemId: item.id,
+      principalType: "project",
+      principalId: "project-local",
+      projectId: "project-local",
+      actions: ["discover", "use"],
+    });
+    const trustedGrant = await service.grantItem(operator, {
+      itemId: item.id,
+      principalType: "trusted-agents",
+      projectId: null,
+      actions: ["discover", "use"],
+    });
+    await expect(service.revokeGrant(recipient, projectGrant.id)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    await expect(service.revokeGrant(recipient, trustedGrant.id)).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    expect(store.getGrant(projectGrant.id)).toBeDefined();
+    expect(store.getGrant(trustedGrant.id)).toBeDefined();
+
+    // A harness principal cannot self-revoke its own harness grant.
+    const harnessGrant = await service.grantItem(operator, {
+      itemId: item.id,
+      principalType: "harness",
+      principalId: "claude",
+      projectId: "project-local",
+      actions: ["discover", "use"],
+    });
+    await expect(
+      service.revokeGrant(
+        {
+          principalType: "harness",
+          principalId: "claude",
+          projectId: "project-local",
+          consumer: "oc_vault",
+          purpose: "revoke harness grant",
+        },
+        harnessGrant.id,
+      ),
+    ).rejects.toMatchObject({
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    expect(store.getGrant(harnessGrant.id)).toBeDefined();
+  });
 });
