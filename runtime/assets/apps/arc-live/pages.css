@@ -675,10 +675,10 @@
   .inb-screen { padding-top: 14px; }
   .inb-row { flex-wrap: wrap; gap: 6px 10px; padding: 12px; }
   .inb-sender, .inb-row.all-projects .inb-sender { width: auto; flex: 1 1 auto; }
-  .inb-main { flex: 1 0 100%; flex-direction: column; gap: 2px; order: 3; padding-left: 20px; }
+  .inb-main { flex: 1 0 100%; flex-direction: column; align-items: stretch; gap: 2px; order: 3; padding-left: 20px; }
   .inb-row.inb-hist .inb-main { padding-left: 0; }
   .inb-subject, .inb-row.inb-hist .inb-subject { max-width: 100%; }
-  .inb-tagline { max-width: 100%; }
+  .inb-tagline { flex: 0 0 auto; width: 100%; max-width: 100%; }
   .inb-state, .inb-outcome { width: auto; order: 2; }
   .inb-prio { width: auto; order: 2; }
   .inb-time, .inb-hist-time { width: auto; order: 2; }
