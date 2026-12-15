@@ -93,8 +93,8 @@ describe("tool display details", () => {
       resolveToolDisplay({
         name: "exec",
         args: {
-          command: "set -euo pipefail\ngit -C /Users/adityasingh/.1p/workspace status --short | head -n 3",
-          workdir: "/Users/adityasingh/.1p/workspace",
+          command: "set -euo pipefail\ngit -C /Users/operator/.1p/workspace status --short | head -n 3",
+          workdir: "/Users/operator/.1p/workspace",
         },
       }),
     );
@@ -262,7 +262,7 @@ describe("tool display details", () => {
         name: "exec",
         args: {
           command: "python3 <<PY\nprint('x')\nPY",
-          workdir: "/Users/adityasingh/.1p/workspace",
+          workdir: "/Users/operator/.1p/workspace",
         },
       }),
     );
@@ -271,7 +271,7 @@ describe("tool display details", () => {
         name: "exec",
         args: {
           command: "node --check /tmp/test.js",
-          workdir: "/Users/adityasingh/.1p/workspace",
+          workdir: "/Users/operator/.1p/workspace",
         },
       }),
     );
@@ -280,7 +280,7 @@ describe("tool display details", () => {
         name: "exec",
         args: {
           command: "node -c /tmp/test.js",
-          workdir: "/Users/adityasingh/.1p/workspace",
+          workdir: "/Users/operator/.1p/workspace",
         },
       }),
     );

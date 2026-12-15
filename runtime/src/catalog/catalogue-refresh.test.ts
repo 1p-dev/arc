@@ -266,7 +266,7 @@ describe("the catalogue refresh", () => {
   });
 
   // models.1p.dev challenged Node's default fetch from datacenter addresses, so
-  // every cloud-hosted instance failed each refresh with a 403 (host.example.com since at
+  // every cloud-hosted instance failed each refresh with a 403 (server1 since at
   // least 2026-10-15). Every request names Player One instead.
   it("names Player One and its version on every request, so a site that challenges generic agents serves it", async () => {
     site.challengeGenericAgents = true;

@@ -52,6 +52,7 @@ vi.mock("../cron/isolated-agent.js", () => ({
 }));
 
 import { configureScheduledTaskAdapter, getScheduledTaskAdapter } from "../backup/scheduled-task-adapter.js";
+import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../plugins/runtime/index.js";
 import { buildGatewayCronService } from "./server-cron.js";
 
 function createCronConfig(name: string): PlayerOneConfig {
@@ -330,6 +331,84 @@ describe("buildGatewayCronService", () => {
       expect(state.cron.getJob(job.id)?.state.lastError).toBe('cron: unavailable agent id "scout"');
     } finally {
       state.cron.stop();
+    }
+  });
+
+  it("delivers timer-callback entries with data.setBy and defaults older jobs without it to agent", async () => {
+    const cfg = createCronConfig("server-cron-timer-setby");
+    loadConfigMock.mockReturnValue(cfg);
+    const deliverMock = vi.fn(async () => ({ deliveryId: "del-1", status: "queued" as const }));
+    setGatewaySessionInputRuntime({
+      deliver: deliverMock,
+      ensureTarget: vi.fn(async () => ({ sessionKey: "agent:main:main" })),
+      deliveryStatus: vi.fn(async () => ({ status: "queued" as const })),
+      cancel: vi.fn(async () => ({ cancelled: false })),
+    } as never);
+
+    const state = buildGatewayCronService({
+      cfg,
+      deps: {} as CliDeps,
+      broadcast: () => {},
+    });
+    try {
+      const base = {
+        enabled: true,
+        schedule: { kind: "at" as const, at: new Date(1).toISOString() },
+        sessionTarget: "session:agent:main:main" as const,
+        sessionKey: "agent:main:main",
+        wakeMode: "now" as const,
+        delivery: { mode: "none" as const },
+        failureAlert: false as const,
+      };
+      const personJob = await state.cron.add({
+        ...base,
+        name: "Timer: check the oven",
+        payload: {
+          kind: "sessionInput",
+          systemMessage: "Remind the user to check the oven.",
+          uiMessage: "Check the oven",
+          maxRuns: 1,
+          setBy: "person",
+        },
+      });
+      const agentJob = await state.cron.add({
+        ...base,
+        name: "Timer: coder check",
+        payload: {
+          kind: "sessionInput",
+          systemMessage: "Check coder status.",
+          uiMessage: "Coder check",
+          maxRuns: 1,
+          setBy: "agent",
+        },
+      });
+      const legacyJob = await state.cron.add({
+        ...base,
+        name: "Timer: legacy check",
+        payload: {
+          kind: "sessionInput",
+          systemMessage: "Legacy check.",
+          uiMessage: "Legacy check",
+          maxRuns: 1,
+        },
+      });
+
+      await state.cron.run(personJob.id, "force");
+      await state.cron.run(agentJob.id, "force");
+      await state.cron.run(legacyJob.id, "force");
+
+      expect(deliverMock).toHaveBeenCalledTimes(3);
+      const delivered = deliverMock.mock.calls.map(
+        (call) => (call as unknown as [{ input?: { type?: string; data?: { setBy?: unknown } } }])[0]?.input,
+      );
+      expect(delivered.map((entry) => ({ type: entry?.type, setBy: entry?.data?.setBy }))).toEqual([
+        { type: "timer-callback", setBy: "person" },
+        { type: "timer-callback", setBy: "agent" },
+        { type: "timer-callback", setBy: "agent" },
+      ]);
+    } finally {
+      state.cron.stop();
+      clearGatewaySessionInputRuntime();
     }
   });
 });

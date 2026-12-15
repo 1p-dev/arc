@@ -184,7 +184,7 @@ describe("player-one-tools: subagents (sessions_spawn model + thinking)", () => 
     // property: without it a spawned child's invented model is written as
     // though the operator had configured it, so nothing refuses, nothing rolls
     // back, and the run falls down the chain onto whatever the router has next
-    // (probe int-11 on host.example.com, 2026-09-09 -- an aborted job worker on a paid
+    // (probe int-11 on server1, 2026-09-09 -- an aborted job worker on a paid
     // model). The teammate and session-status paths always passed it.
     const calls: GatewayCall[] = [];
     mockLongRunningSpawnFlow({ calls, acceptedAtBase: 3200 });
@@ -464,7 +464,7 @@ describe("player-one-tools: subagents (sessions_spawn model + thinking)", () => 
     // all-or-nothing: it applies the spawn-depth, role and control-scope
     // fields while the model arm refuses, so without this delete every refused
     // spawn left a session row carrying those three and nothing else -- no
-    // model, no transcript, no index entry (probe int-11 on host.example.com, 2026-09-09).
+    // model, no transcript, no index entry (probe int-11 on server1, 2026-09-09).
     expect(
       calls.some(
         (call) => call.method === "sessions.delete" && (call.params as { key?: string })?.key?.includes("subagent:"),

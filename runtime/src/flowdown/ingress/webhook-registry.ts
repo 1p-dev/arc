@@ -91,7 +91,7 @@ export function registerWebhook(input: RegisterWebhookInput): RegisterWebhookSuc
       reason:
         "PLAYER_ONE_PUBLIC_URL is not configured on this gateway. " +
         "Set it to the gateway's externally-reachable base URL " +
-        "to enable webhook registration. See dev-skills/operations/SKILL.md.",
+        "to enable webhook registration.",
     };
   }
 

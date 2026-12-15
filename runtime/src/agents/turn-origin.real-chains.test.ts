@@ -598,7 +598,7 @@ describe("outside-origin chains and notices stay refused at every hop", () => {
       { sessionKey: DAEDALUS_D49, agentId: "daedalus", originRecorded: true, origin: "contact" },
       {
         now: () => 1_000,
-        publicBaseUrl: () => "https://host.example.com",
+        publicBaseUrl: () => "https://instance.example.com",
         create: (input) => {
           storedTarget = input.target;
           return {

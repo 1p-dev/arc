@@ -25,10 +25,13 @@ export class Receiver {
   private now() {
     return (this.ports.now ?? Date.now)();
   }
-  private async fail(setId: string, reason: TransferError["reason"], terminal: boolean) {
+  private async fail(setId: string, reason: TransferError["reason"], terminal: boolean, refundAttempt = false) {
     await this.store.change(setId, (row, files) => {
       if (row.state === "cancelled" || row.state === "revoked") {
         return false;
+      }
+      if (refundAttempt && !terminal && row.attempts > 0) {
+        row.attempts--;
       }
       row.failure = reason;
       row.state = terminal ? "failed" : "offered";
@@ -117,6 +120,8 @@ export class Receiver {
       observe(this.ports, this.store, row.setId, "fetching");
       files = this.store.files(row.setId);
       const pending = files.filter((f) => f.state === "pending");
+      let hadBusy = false;
+      let hadNonBusyFailure = false;
       if (pending.length) {
         const bytes = pending.reduce((sum, file) => sum + file.length, 0);
         const admitted = await this.ports.admitStorage(bytes, row.destination!);
@@ -191,8 +196,16 @@ export class Receiver {
                 : error instanceof TransferError
                   ? safeReason(error.reason)
                   : "interrupted";
+              const busyRefusal = reason === "busy" && !(error instanceof TransferFetchRefusal);
+              if (busyRefusal) {
+                hadBusy = true;
+              } else {
+                hadNonBusyFailure = true;
+              }
               const terminal =
-                error instanceof TransferFetchRefusal || !retryable(reason) || row.attempts >= LIMITS.attempts;
+                error instanceof TransferFetchRefusal ||
+                !retryable(reason) ||
+                (!busyRefusal && row.attempts >= LIMITS.attempts);
               await this.store.changeFile(row.setId, file.index, (entry, state) => {
                 if (state === "cancelled") {
                   return false;
@@ -224,11 +237,13 @@ export class Receiver {
         if (current.state === "cancelled") {
           return false;
         }
-        current.state = entries.some((f) => f.state === "pending")
-          ? "offered"
-          : entries.every((f) => f.state === "arrived")
-            ? "arrived"
-            : "failed";
+        const stillPending = entries.some((f) => f.state === "pending");
+        if (stillPending && hadBusy && !hadNonBusyFailure && current.attempts > 0) {
+          // A pass where unfinished files only met busy refusals did not fail;
+          // preserve the attempt budget while the offer's TTL still bounds retries.
+          current.attempts--;
+        }
+        current.state = stillPending ? "offered" : entries.every((f) => f.state === "arrived") ? "arrived" : "failed";
         current.nextAttemptAt = this.now() + backoff(current.attempts);
         if (current.state !== "offered") {
           current.receiptState = "pending";
@@ -240,10 +255,14 @@ export class Receiver {
         : error instanceof TransferError
           ? safeReason(error.reason)
           : "interrupted";
+      const busyRefusal = reason === "busy" && !(error instanceof TransferFetchRefusal);
       await this.fail(
         row.setId,
         reason,
-        error instanceof TransferFetchRefusal || !retryable(reason) || row.attempts >= LIMITS.attempts,
+        error instanceof TransferFetchRefusal ||
+          !retryable(reason) ||
+          (!busyRefusal && row.attempts >= LIMITS.attempts),
+        busyRefusal,
       );
     } finally {
       destinationReservation?.release();

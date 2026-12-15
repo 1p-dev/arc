@@ -7,7 +7,7 @@ import { isManagerRole } from "../sessions/session-role.js";
  * A division's id never changes: when a stored display name exists
  * (`sessions/arc-division-names.ts`), it is shown in place of the id-derived
  * name; otherwise the readable name is the id's prefix, humanised
- * (`arc-000000000000` is "Arc UI").
+ * (`arc-ui-abcdef012345` is "Arc UI").
  */
 
 /** A random part of a division id: 6 or more hex digits, at least one a digit. */

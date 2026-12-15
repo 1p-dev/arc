@@ -7,17 +7,17 @@ import { deviceNameKey, resolveShownDeviceName, uniqueDeviceLabel } from "./devi
 
 describe("resolveShownDeviceName", () => {
   it("prefers the operator's label over the machine's own name", () => {
-    expect(resolveShownDeviceName({ label: "Studio PC", displayName: "host.example.com" })).toBe("Studio PC");
+    expect(resolveShownDeviceName({ label: "Studio PC", displayName: "WORKSTATION1" })).toBe("Studio PC");
   });
 
   it("falls back to the machine's name when there is no label", () => {
-    expect(resolveShownDeviceName({ displayName: "host.example.com" })).toBe("host.example.com");
+    expect(resolveShownDeviceName({ displayName: "WORKSTATION1" })).toBe("WORKSTATION1");
   });
 
   it("treats a blank label as no label at all", () => {
     // Clearing a label restores the machine's name; it must not leave a row
     // showing an empty string where a name belongs.
-    expect(resolveShownDeviceName({ label: "   ", displayName: "host.example.com" })).toBe("host.example.com");
+    expect(resolveShownDeviceName({ label: "   ", displayName: "WORKSTATION1" })).toBe("WORKSTATION1");
   });
 
   it("has no answer for a device that reports neither", () => {

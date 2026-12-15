@@ -107,9 +107,9 @@ describe("only plain division folders are read", () => {
     ["a name past 80 characters", `arc-${"a".repeat(80)}`],
   ])("skips a division folder named %s", async (_what, division) => {
     taskIn(division, "222222222222");
-    taskIn("arc-000000000000", "333333333333");
+    taskIn("arc-ui-abcdef012345", "333333333333");
     const read = await readAll();
-    expect(read.files).toEqual([REAL, "arc-000000000000/tasks/T-333333333333-x.md"].toSorted());
+    expect(read.files).toEqual([REAL, "arc-ui-abcdef012345/tasks/T-333333333333-x.md"].toSorted());
     expect(read.truncated).toBe(false);
   });
 
@@ -134,8 +134,8 @@ describe("whatever the walk could not read makes the answer truncated", () => {
   it("a tasks folder that is a link to a folder", async () => {
     const elsewhere = path.join(path.dirname(outside), "planted");
     write(path.join(elsewhere, "T-222222222222-x.md"), "# planted\n");
-    fs.mkdirSync(path.join(checkout, "arc-000000000000"));
-    fs.symlinkSync(elsewhere, path.join(checkout, "arc-000000000000", "tasks"));
+    fs.mkdirSync(path.join(checkout, "arc-ui-abcdef012345"));
+    fs.symlinkSync(elsewhere, path.join(checkout, "arc-ui-abcdef012345", "tasks"));
     expect(await readAll()).toEqual({ files: [REAL], truncated: true });
   });
 

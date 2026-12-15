@@ -30,7 +30,7 @@ function result(overrides: Partial<NodeShellRunResult> = {}): NodeShellRunResult
     totalBytes: { stdout: 6, stderr: 0 },
     computer: { name: "Frank's PC", platform: "windows", osVersion: "11" },
     shell: { name: "pwsh", version: "7.4.2" },
-    session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "<home>" },
+    session: { state: "reused", idleTimeoutMs: 1_800_000, cwd: "C:\\Users\\operator" },
     substitutedRefs: [],
     ...overrides,
   };
@@ -264,13 +264,13 @@ describe("buildNodeShellStartedText", () => {
   it("names the shell beside the computer", () => {
     const text = buildNodeShellStartedText({
       sessionId: "tender-gulf",
-      computerName: "host.example.com",
+      computerName: "WORKSTATION1",
       shell: { name: "pwsh", version: "7.4" },
       session: { state: "new", idleTimeoutMs: 1_800_000 },
       substitutedRefs: [],
       retainMs: 30 * 60 * 1000,
     });
-    expect(text.startsWith("Started on host.example.com (pwsh 7.4, session tender-gulf).")).toBe(true);
+    expect(text.startsWith("Started on WORKSTATION1 (pwsh 7.4, session tender-gulf).")).toBe(true);
   });
 
   it("names the shell the same way the finished header does", () => {
@@ -297,19 +297,19 @@ describe("buildNodeShellStartedText", () => {
   it("says the shell is pending rather than inventing one the ack did not carry", () => {
     const text = buildNodeShellStartedText({
       sessionId: "tender-gulf",
-      computerName: "host.example.com",
+      computerName: "WORKSTATION1",
       session: { state: "new" },
       substitutedRefs: [],
       retainMs: 30 * 60 * 1000,
     });
-    expect(text.startsWith("Started on host.example.com (shell pending, session tender-gulf).")).toBe(true);
+    expect(text.startsWith("Started on WORKSTATION1 (shell pending, session tender-gulf).")).toBe(true);
     expect(text).not.toContain("pwsh");
   });
 
   it("names a shell that reported no version", () => {
     const text = buildNodeShellStartedText({
       sessionId: "tender-gulf",
-      computerName: "host.example.com",
+      computerName: "WORKSTATION1",
       shell: { name: "bash" },
       session: { state: "new" },
       substitutedRefs: [],
@@ -325,7 +325,7 @@ describe("describeShellSession", () => {
   });
 
   it("says a restarted session lost its state", () => {
-    const text = describeShellSession({ state: "restarted-idle", idleTimeoutMs: 1_800_000, cwd: "<home>" });
+    const text = describeShellSession({ state: "restarted-idle", idleTimeoutMs: 1_800_000, cwd: "/home/operator" });
     expect(text).toContain("restarted after the idle timeout");
     expect(text).toContain("working directory and shell state were reset");
   });

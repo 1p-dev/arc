@@ -27,11 +27,14 @@ import { ClipboardPreviewDialog } from "./clipboard";
 import { getEntryLocators, getTranscriptSeqs, toCopyableMessageText, type FileCardShape } from "./message-helpers";
 import { formatMessageTime } from "./utils";
 
-/** Relative message timestamp ("3m ago"). Reads the shared NowContext tick so
- *  the label stays current without re-rendering the parent message. */
-export const MessageTime = ({ date }: { date: Date }) => {
+/** Relative message timestamp ("3m ago"), or a compact range ("15:15–49m ago") when `until` is given.
+ *  Reads the shared NowContext tick so labels stay current without re-rendering the parent message. */
+export const MessageTime = ({ date, until }: { date: Date; until?: Date }) => {
   const now = useContext(NowContext);
-  return <>{formatMessageTime(date, now)}</>;
+  const start = formatMessageTime(date, now);
+  if (!until) return <>{start}</>;
+  const end = formatMessageTime(until, now);
+  return <>{start === end ? end : `${start}–${end}`}</>;
 };
 
 /** Small copy button for message text. */

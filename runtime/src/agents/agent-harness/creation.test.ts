@@ -145,7 +145,7 @@ describe("the harness block", () => {
     });
   });
 
-  // host.example.com, 21 Nov: an agent made on Arc's account with no model was started on its harness's own login, and told to
+  // instance.example.com, 21 Nov: an agent made on Arc's account with no model was started on its harness's own login, and told to
   // sign it in. A harness with no family and no rule has no model to go through Arc on without one.
   describe("a harness that brings no model of its own", () => {
     it("is made with the first model its account list can serve", async () => {

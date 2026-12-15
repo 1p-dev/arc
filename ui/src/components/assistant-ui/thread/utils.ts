@@ -91,13 +91,31 @@ function compileUiBodyCheck(
   };
 }
 
-const CANON_CONTEXT_PATTERNS: readonly RegExp[] = CONTEXT_REDACT_PATTERNS.map((source) =>
-  // Compile the ENV assignment pattern case-sensitively in the UI so upper-case env
-  // names (`OPENAI_API_KEY=...`) still mask while ordinary prose ("Primary key: id",
-  // "Password: required for login", "token: 512 max") stays readable. JSON, CLI flag,
-  // and Authorization header patterns stay case-insensitive.
-  new RegExp(source, source.startsWith(String.raw`\b[A-Z0-9_]*`) ? "g" : "gi"),
-);
+const ENV_NAME_PREFIX = String.raw`\b[A-Z0-9_]*`;
+const ENV_ASSIGNMENT_SEP = String.raw`\b\s*[=:]\s*`;
+
+function compileUiContextPatterns(sources: readonly string[]): readonly RegExp[] {
+  const compiled: RegExp[] = [];
+  for (const source of sources) {
+    if (source.startsWith(ENV_NAME_PREFIX) && source.includes(ENV_ASSIGNMENT_SEP)) {
+      // Compile the canon ENV assignment pattern in three narrow forms for chat display:
+      // 1) Uppercase names (`OPENAI_API_KEY=...`, `TOKEN: ...`) with `=` or `:` (case-sensitive).
+      // 2) Lower/mixed-case names containing `_` (`openai_api_key: ...`, `api_key=...`, `export api_key="..."`).
+      // 3) Lower/mixed-case names immediately followed by `=` with no space before it (`password=...`).
+      // This catches YAML and .env lines while leaving ordinary prose ("Primary key: id",
+      // "Password: required for login", "token: 512 max", "password = required") unmasked.
+      compiled.push(new RegExp(source, "g"));
+      compiled.push(new RegExp(source.replace(ENV_NAME_PREFIX, String.raw`\b(?=[A-Za-z0-9_]*_)[A-Z0-9_]*`), "gi"));
+      compiled.push(new RegExp(source.replace(ENV_ASSIGNMENT_SEP, String.raw`\b=\s*`), "gi"));
+    } else {
+      // JSON, CLI flag, Authorization header, and run_notice patterns stay case-insensitive.
+      compiled.push(new RegExp(source, "gi"));
+    }
+  }
+  return compiled;
+}
+
+const CANON_CONTEXT_PATTERNS: readonly RegExp[] = compileUiContextPatterns(CONTEXT_REDACT_PATTERNS);
 
 const CANON_SECRET_SHAPES: readonly CompiledTokenShape[] = TOKEN_SHAPE_SPECS.map((spec) => ({
   regex: new RegExp(spec.source, spec.caseSensitive ? "g" : "gi"),
@@ -121,6 +139,7 @@ const GENERIC_KEY_RE = /\b[A-Za-z0-9]{32,}\b/g;
 
 const VAULT_REF_RE = /^vault:\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?$/i;
 const ALREADY_MASKED_RE = /^(?:\*{3}|\*{6}|[^…]{6}…[^…]{4})$/;
+const SESSION_KEY_CHARS_RE = /^[A-Za-z0-9:_.-]+$/;
 
 function isPureHexDigest(token: string): boolean {
   return (
@@ -132,6 +151,21 @@ function isPureHexDigest(token: string): boolean {
 function isVaultRefValue(token: string): boolean {
   const cleaned = token.replace(/[.,;:!?)\]}]+$/, "");
   return VAULT_REF_RE.test(cleaned);
+}
+
+/**
+ * Mirrors runtime `logging/redact.ts`'s `isSessionKeyValue`: an agent session
+ * key (`agent:<id>:<rest>`) is an address, not a secret, so `sessionKey=agent:...`
+ * stays readable while a real secret glued onto a session-key prefix is still
+ * masked by the structured-shape and generic passes below.
+ */
+function isSessionKeyValue(token: string): boolean {
+  const cleaned = token.replace(/[.,;:!?)\]}]+$/, "");
+  if (!SESSION_KEY_CHARS_RE.test(cleaned)) {
+    return false;
+  }
+  const parts = cleaned.toLowerCase().split(":");
+  return parts.length >= 3 && parts[0] === "agent" && parts[1].length > 0 && parts.slice(2).join(":").length > 0;
 }
 
 function isUrlTokenDelimiterCode(code: number): boolean {
@@ -212,7 +246,7 @@ export function maskSecrets(text: string): string {
     pattern.lastIndex = 0;
     masked = masked.replace(pattern, (match: string, ...args: unknown[]) => {
       const token = lastCapturedValue(match, args);
-      if (ALREADY_MASKED_RE.test(token) || isVaultRefValue(token)) {
+      if (ALREADY_MASKED_RE.test(token) || isVaultRefValue(token) || isSessionKeyValue(token)) {
         return match;
       }
       return replaceLastOccurrence(match, token, "******");

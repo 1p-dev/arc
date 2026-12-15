@@ -604,7 +604,7 @@ describe("legacy migrate controlUi.allowedOrigins seed (issue #29385)", () => {
 });
 
 describe("legacy migrate the deleted acpx plugin", () => {
-  // host.example.com, 21 Nov 2026: every start warned "plugins.entries.acpx: plugin removed" after acpx was deleted.
+  // instance.example.com, 21 Nov 2026: every start warned "plugins.entries.acpx: plugin removed" after acpx was deleted.
   const stored = {
     plugins: {
       allow: ["acpx", "telegram"],
@@ -635,7 +635,7 @@ describe("legacy migrate the deleted acpx plugin", () => {
   });
 
   it("loads with its name in the allow and deny lists as stored, so every write's diff sees a removal of it", () => {
-    // host.example.com and mai, 22 Nov 2026: a loaded list without the name hid it from every write, the boot's included.
+    // instance.example.com and mai, 22 Nov 2026: a loaded list without the name hid it from every write, the boot's included.
     const { refused, checked } = legacyIssuesForValidation(structuredClone(stored));
     expect(refused).toEqual([]);
     const plugins = (checked as typeof stored).plugins;
