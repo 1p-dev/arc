@@ -197,6 +197,21 @@ describe("the judgement ranker", () => {
     });
   });
 
+  it("does not fail over to the chat ranker on an invalid_request error", async () => {
+    doubles.judge.mockRejectedValue(new JudgementError("invalid_request", "request too large", 400));
+    const run = await createRankedSearchDeps({
+      ...ctx,
+      modelProvider: "anthropic",
+      modelId: "claude-cheap",
+    }).runRanker(
+      { kind: "judgement", provider: "typesafe", model: "jev-1.13.0", step: "judgement" },
+      "the brief",
+      KEYED,
+    );
+    expect(doubles.completeSimpleText).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ ok: false, reason: "request too large" });
+  });
+
   it("turns a judgement error into a reason", async () => {
     doubles.judge.mockImplementation(async () => {
       clock.now += 1200;

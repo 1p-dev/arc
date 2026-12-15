@@ -161,6 +161,22 @@ describe("judge falls back along the chain", () => {
       judge({ state, questions, model: "typesafe/jev-1.13.0", automatic: false }, deps([pinnedFirst, pinnedSecond])),
     ).rejects.toMatchObject({ kind: "account", billing: true });
     expect(pinnedSecond.judge).not.toHaveBeenCalled();
+
+    // Prepared non-automatic caller pins also never fail over.
+    const preparedPinnedFirst = failing("typesafe", outOfCredits);
+    const preparedPinnedSecond = answering("openai");
+    const preparedPinnedDeps = deps([preparedPinnedFirst, preparedPinnedSecond]);
+    const preparedPinned = await prepareJudgeTarget(
+      { model: "typesafe/jev-1.13.0", automatic: false },
+      preparedPinnedDeps,
+    );
+    await expect(
+      judge(
+        { state, questions, model: "typesafe/jev-1.13.0", automatic: false, prepared: preparedPinned },
+        preparedPinnedDeps,
+      ),
+    ).rejects.toMatchObject({ kind: "account", billing: true });
+    expect(preparedPinnedSecond.judge).not.toHaveBeenCalled();
   });
 
   it("never retries a request the caller got wrong on another model", async () => {

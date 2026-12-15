@@ -981,11 +981,15 @@ describe("what the agent reads", () => {
         "To search without ranking: the same call with raw: true.",
       ].join("\n"),
     );
-    expect(
-      renderRankingFailure(
-        "TypeSafe: Your organization has no available TypeSafe API credits. Please add more credits and/or set up auto-reload at https://console.typesafe.ai/settings/billing",
-      ),
-    ).toBe(
+    // Generic raw billing strings blame the ranking model rather than assuming a decision model.
+    expect(renderRankingFailure("Your credit balance is too low to access the Anthropic API.")).toBe(
+      [
+        "context_search: ranking failed (the ranking model's account is out of credits). Nothing ranked.",
+        "To search without ranking: the same call with raw: true.",
+      ].join("\n"),
+    );
+    // Decision-model causes already formatted by the runtime stay intact.
+    expect(renderRankingFailure("the decision model's account is out of credits")).toBe(
       [
         "context_search: ranking failed (the decision model's account is out of credits). Nothing ranked.",
         "To search without ranking: the same call with raw: true.",

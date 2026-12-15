@@ -935,7 +935,8 @@ export const RAW_RETRY_AFTER_FAILURE_LINE = "To search without ranking: the same
 
 /**
  * Translate raw vendor billing errors into plain words for the failure line,
- * leaving already-plain reasons (timeouts, refusals, setup notes) untouched.
+ * leaving already-plain reasons (timeouts, refusals, setup notes, or a
+ * judgement-specific cause already formatted by the runtime) untouched.
  */
 export function plainRankingFailureReason(reason: string): string {
   const trimmed = reason.trim();
@@ -943,7 +944,7 @@ export function plainRankingFailureReason(reason: string): string {
     return trimmed;
   }
   if (isBillingErrorMessage(trimmed)) {
-    return "the decision model's account is out of credits";
+    return "the ranking model's account is out of credits";
   }
   return trimmed;
 }

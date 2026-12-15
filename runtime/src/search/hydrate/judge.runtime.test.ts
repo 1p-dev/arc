@@ -211,6 +211,37 @@ describe("the hydrated judge on Jev", () => {
       reason: "the decision model's account is out of credits",
     });
   });
+
+  it("does not fail over a rule-pinned decision model to chat when target preparation fails", async () => {
+    doubles.prepareJudgeTarget.mockRejectedValue(
+      new JudgementError("not_connected", "no usable credential for typesafe"),
+    );
+    const ruleChoice: HelperChoice = {
+      kind: "judgement",
+      provider: "typesafe",
+      model: "jev-1.13.0",
+      step: "rule",
+      ruleId: "pin-jev",
+    };
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    const run = await createHydratedJudge(ctx, {
+      ...chooser(ruleChoice),
+      chooseChatFallback: () => CHAT,
+    })("skills", "the brief", keyed);
+    expect(doubles.completeSimpleText).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ ok: false, reason: "no usable credential for typesafe" });
+  });
+
+  it("does not fail over to the chat ranker on an invalid_request error from the decision model", async () => {
+    doubles.judge.mockRejectedValue(new JudgementError("invalid_request", "request too large", 400));
+    const keyed = grouped("skills", [candidate("skill", "telegram-connect", "telegram-connect: a bot")]);
+    const run = await createHydratedJudge(ctx, {
+      ...chooser(JEV),
+      chooseChatFallback: () => CHAT,
+    })("skills", "the brief", keyed);
+    expect(doubles.completeSimpleText).not.toHaveBeenCalled();
+    expect(run).toMatchObject({ ok: false, reason: "request too large" });
+  });
 });
 
 describe("the hydrated judge on a chat model", () => {

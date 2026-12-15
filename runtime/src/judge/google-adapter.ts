@@ -54,13 +54,18 @@ import { num, readEnvelopeAnswer } from "./typesafe-adapter.js";
 /** Where the Decisions API is against the base, when the provider names no path of its own. */
 const DECISIONS_PATH = "decisions";
 
-/** Error codes that mean the account is out of credit or billing is stopped. */
-const BILLING_ACCOUNT_CODES = new Set(["payment_required", "failed_precondition", "quota_exceeded"]);
+/**
+ * Error codes that unambiguously mean billing/credits are spent (D-dc7429a35127:
+ * keep bare quota out of billing because Gemini uses quota_exceeded for genuine
+ * rate limits, and failed_precondition covers non-billing errors such as region
+ * restrictions).
+ */
+const BILLING_ACCOUNT_CODES = new Set(["payment_required"]);
 /**
  * Error codes (Google's api-errors page; the classic `status` in lower case spells the same ones) for an account the
  * key cannot use: no credit, no billing, no quota, no access.
  */
-const ACCOUNT_CODES = new Set([...BILLING_ACCOUNT_CODES, "model_not_found"]);
+const ACCOUNT_CODES = new Set(["payment_required", "failed_precondition", "quota_exceeded", "model_not_found"]);
 
 function text(description: JudgementDescription): string {
   return typeof description === "string" ? description : JSON.stringify(description);
