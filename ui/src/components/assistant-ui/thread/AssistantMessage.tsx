@@ -3,7 +3,7 @@
 // reasoning) leave the flow and show on the progress line while the reply
 // runs, then behind the progress log in the footer once it settles.
 
-import { Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, Clock } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { replyFooterModel } from "@/lib/reply-model";
@@ -52,7 +52,7 @@ import { useStableToggle } from "./disclosure";
 import { useThreadRowView } from "@/components/chat/TeamChatRuns";
 import { TeamChatChip } from "@/components/chat/TeamChatChip";
 import { joinTurnLog } from "./turn-log";
-import { TurnLogRule } from "./TurnLogRule";
+import { TurnLogRule, TurnReminderRows } from "./TurnLogRule";
 import {
   extractAudioParts,
   extractFileParts,
@@ -163,6 +163,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // steps, models and usage of the replies with nothing to read folded into it (`turn`), and their steps in its log.
   const view = useThreadRowView(message.id);
   const turnFooter = view.footer === "turn" ? view.turn : undefined;
+  const reminders = useMemo(() => turnFooter?.reminders ?? view.reminders ?? [], [turnFooter?.reminders, view.reminders]);
   // The name over the reply is left out where it is plain who speaks (lib/thread-layout/names.ts).
   const showName = view.showName !== false;
   const turnLog = useMemo(
@@ -170,13 +171,37 @@ export const AssistantMessage = memo(function AssistantMessage() {
     [turnFooter, view.logs, message.id, logEntries],
   );
   const shownLogEntries = turnLog?.entries ?? logEntries;
-  const logRules = useMemo(
-    () =>
-      turnLog && turnLog.starts.size > 0
-        ? new Map([...turnLog.starts].map(([id, piece]) => [id, <TurnLogRule key={id} at={piece.at} usage={piece.usage} />]))
-        : undefined,
-    [turnLog],
-  );
+  const { logRules, trailingReminders } = useMemo(() => {
+    const byRow = new Map<string, typeof reminders>();
+    for (const item of reminders) {
+      if (!item.beforeRowId) continue;
+      const list = byRow.get(item.beforeRowId);
+      if (list) list.push(item);
+      else byRow.set(item.beforeRowId, [item]);
+    }
+    const placedIds = new Set<string>();
+    const rules = new Map<string, ReactNode>();
+    if (turnLog && turnLog.starts.size > 0) {
+      for (const [id, piece] of turnLog.starts) {
+        const pieceReminders = byRow.get(piece.rowId);
+        if (pieceReminders) for (const item of pieceReminders) placedIds.add(item.id);
+        rules.set(id, <TurnLogRule key={id} at={piece.at} usage={piece.usage} reminders={pieceReminders} />);
+      }
+    } else if (shownLogEntries.length > 0 && reminders.length > 0) {
+      const firstId = shownLogEntries[0].id;
+      const pieceId = turnLog ? firstId.slice(0, firstId.indexOf(":")) : message.id;
+      const pieceReminders = byRow.get(pieceId);
+      if (pieceReminders && pieceReminders.length > 0) {
+        for (const item of pieceReminders) placedIds.add(item.id);
+        rules.set(firstId, <TurnReminderRows key={`reminders:${firstId}`} reminders={pieceReminders} />);
+      }
+    }
+    const remaining = reminders.filter((item) => !placedIds.has(item.id));
+    return {
+      logRules: rules.size > 0 ? rules : undefined,
+      trailingReminders: remaining.length > 0 ? <TurnReminderRows reminders={remaining} /> : undefined,
+    };
+  }, [turnLog, reminders, shownLogEntries, message.id]);
   const logId = useId();
   const [logOpen, toggleLog] = useStableToggle(`progress-log:${turnFooter?.pieceIds[0] ?? message.id}`);
   // No more progress once the answer has started: the line blurs away the
@@ -324,9 +349,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
       />
     </button>
   );
-  // A reply made only of steps (a tools_load, say) still has a row: its
+  // A reply made only of steps (a tools_load, say) or agent reminders still has a row: its
   // footer holds the log.
-  const hasAnyContent = visibleSegments.length > 0 || shownLogEntries.length > 0;
+  const hasAnyContent = visibleSegments.length > 0 || shownLogEntries.length > 0 || reminders.length > 0;
 
   const isLast = message.isLast;
   const customMeta = message.metadata?.custom as Record<string, unknown> | undefined;
@@ -468,7 +493,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
 
   // The log can be opened from the first "Thinking" on: while the reply runs
   // the panel exists even before its first step (operator, 2026-09-06).
-  const showLog = shownLogEntries.length > 0 || isRunning;
+  const showLog = shownLogEntries.length > 0 || reminders.length > 0 || isRunning;
   // The footer settles the moment the line closes: when the answer starts
   // streaming, the time and the steps toggle are already known, and the
   // model and usage join them when the final row lands. The actions menu
@@ -513,7 +538,17 @@ export const AssistantMessage = memo(function AssistantMessage() {
                 )}
               </div>
               {showLog && (
-                <ProgressLog entries={shownLogEntries} rules={logRules} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} tail={liveTailEntry} />
+                <ProgressLog
+                  entries={shownLogEntries}
+                  rules={logRules}
+                  reminderCount={reminders.length}
+                  trailingReminders={trailingReminders}
+                  open={logOpen}
+                  id={logId}
+                  onClose={toggleLog}
+                  live={isRunning}
+                  tail={liveTailEntry}
+                />
               )}
             </div>
           </div>
@@ -524,6 +559,12 @@ export const AssistantMessage = memo(function AssistantMessage() {
 
   // Settled, and nothing in the body: see the branch below.
   const stepsOnly = !isRunning && visibleSegments.length === 0 && !failedAttempt;
+  const showTimeRange =
+    stepsOnly &&
+    turnFooter !== undefined &&
+    turnFooter.pieceIds.length > 1 &&
+    turnFooter.firstAt != null &&
+    turnFooter.lastAt != null;
 
   // The footer: the progress line while the reply runs, then the settled
   // row (time, steps, model, usage, actions) and the log it opens.
@@ -564,10 +605,15 @@ export const AssistantMessage = memo(function AssistantMessage() {
               <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-x-clip whitespace-nowrap text-xs text-muted-foreground">
                 {/* Where there is no gutter (a phone, the narrow chat beside the tabs) the chip leads the row, at its left. */}
                 {view.chip && (squeezed || !outboard) ? <TeamChatChip tally={view.chip} placement="inline" /> : null}
-                <MessageTime date={footerAt} />
+                {showTimeRange ? (
+                  <MessageTime date={new Date(turnFooter.firstAt!)} until={new Date(turnFooter.lastAt!)} />
+                ) : (
+                  <MessageTime date={footerAt} />
+                )}
                 {showLog && (
                   <ProgressLogToggle
                     count={shownLogEntries.length}
+                    reminderCount={reminders.length}
                     open={logOpen}
                     onToggle={toggleLog}
                     controlsId={logId}
@@ -617,7 +663,17 @@ export const AssistantMessage = memo(function AssistantMessage() {
           running line, in which case it grows as the steps land. It stays
           mounted so opening and closing both slide. */}
       {showLog && (
-        <ProgressLog entries={shownLogEntries} rules={logRules} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} tail={liveTailEntry} />
+        <ProgressLog
+          entries={shownLogEntries}
+          rules={logRules}
+          reminderCount={reminders.length}
+          trailingReminders={trailingReminders}
+          open={logOpen}
+          id={logId}
+          onClose={toggleLog}
+          live={isRunning}
+          tail={liveTailEntry}
+        />
       )}
     </>
   );

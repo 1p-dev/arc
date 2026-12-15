@@ -42,6 +42,7 @@ import { resolveRuntimeServiceVersion } from "../../../version.js";
 import { AUTH_RATE_LIMIT_SCOPE_PLATFORM_TOKEN, type AuthRateLimiter } from "../../auth-rate-limit.js";
 import type { GatewayAuthResult, ResolvedGatewayAuth } from "../../auth.js";
 import { isLocalDirectRequest } from "../../auth.js";
+import { notifyMachineQuotaNodeConnected } from "../../harness-pool/machine-quota.js";
 import {
   buildCanvasScopedHostUrl,
   CANVAS_CAPABILITY_TTL_MS,
@@ -1671,6 +1672,7 @@ export function attachGatewayWsMessageHandler(params: {
               mode: sidekickMode,
               computer: sidekickComputerName(nodeSession),
             });
+            notifyMachineQuotaNodeConnected(nodeSession.nodeId);
           }
           const instanceIdRaw = connectParams.client.instanceId;
           const instanceId = typeof instanceIdRaw === "string" ? instanceIdRaw.trim() : "";

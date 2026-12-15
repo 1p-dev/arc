@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { VaultHttpUsePolicy } from "../vault/types.js";
 import { LEFT_OUT, tokenFreeLinkKeys, withoutTokenFreeLinks } from "./answer-links.js";
+import { createByoOAuthConnectionAdapter } from "./byo-oauth/adapter.js";
 import { BOX_DESCRIPTOR } from "./cloud-drive/box.js";
 import { ONEDRIVE_DESCRIPTOR } from "./cloud-drive/onedrive.js";
 import { providerRequest } from "./provider-request.js";
@@ -89,10 +90,11 @@ describe("token-free links in a provider's answer", () => {
     expect(keptElsewhere.text.endsWith('"name":"Doc')).toBe(true);
   });
 
-  it("applies a rule held to some paths only on those paths", () => {
+  it("applies a rule held to some paths only on those paths (case-insensitively)", () => {
     const rules = [{ keys: ["a"] }, { keys: ["url"], onPathsWith: "/thumbnails" }];
     expect(tokenFreeLinkKeys(rules, "/v1.0/me/drive/root/children")).toEqual(["a"]);
     expect(tokenFreeLinkKeys(rules, "/v1.0/me/drive/items/1/thumbnails")).toEqual(["a", "url"]);
+    expect(tokenFreeLinkKeys(rules, "/v1.0/me/drive/items/1/Thumbnails")).toEqual(["a", "url"]);
   });
 });
 
@@ -177,9 +179,20 @@ describe("a direct call to a provider's API", () => {
     expect(answered).not.toHaveProperty("linksLeftOut");
   });
 
-  it("names the links of each provider that answers with them", () => {
+  it("names the links of each provider that answers with them and carries them onto the Vault HTTP use policy", () => {
     expect(graph.tokenFreeLinks?.flatMap((rule) => rule.keys)).toContain(DOWNLOAD);
     const box = BOX_DESCRIPTOR.apiTargets!.find((target) => target.capability === "api")!;
     expect(box.tokenFreeLinks?.flatMap((rule) => rule.keys)).toEqual(["expiring_embed_link", "download_url"]);
+
+    const dummyDeps = { deliver: {} as never };
+    const oneDriveUse = createByoOAuthConnectionAdapter(ONEDRIVE_DESCRIPTOR, dummyDeps).use({ capability: "graph" });
+    expect(oneDriveUse.policy.protocol === "http" && oneDriveUse.policy.tokenFreeLinks).toEqual([
+      { keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl", "thumbnails"] },
+      { keys: ["url"], onPathsWith: "/thumbnails" },
+    ]);
+    const boxUse = createByoOAuthConnectionAdapter(BOX_DESCRIPTOR, dummyDeps).use({ capability: "api" });
+    expect(boxUse.policy.protocol === "http" && boxUse.policy.tokenFreeLinks).toEqual([
+      { keys: ["expiring_embed_link", "download_url"] },
+    ]);
   });
 });

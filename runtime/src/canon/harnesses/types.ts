@@ -590,6 +590,17 @@ export type HarnessDefinition = {
   /** Compatibility flags added to its environment at every start. No credential is ever one. */
   spawnEnv?: Readonly<Record<string, string>>;
   /**
+   * Optional read-only usage/quota subcommand for a harness on its own sign-in (`own-sign-in-on-machine`), run on
+   * that sign-in's own paired computer over Sidekick's process stream (never on the gateway and never per turn).
+   */
+  usage?: {
+    args: readonly string[];
+    /** Extra non-secret environment variables needed when running the usage command on native Windows. */
+    windowsEnv?: Readonly<Record<string, string>>;
+    /** Minimum CLI version known to support this read-only command (older versions report "not reported"). */
+    minVersion?: string;
+  };
+  /**
    * What the harness reports to its maker by itself, and the documented way to stop it, which Arc applies when its
    * "Reporting to <maker>" setting resolves to off (`gateway/harness-pool/reporting.ts`; A-1125-41, 25 Nov 2026).
    * Required, so a harness cannot ship without saying: one with nothing to stop says so in `none`.

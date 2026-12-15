@@ -8,7 +8,15 @@
  */
 
 import type { ProviderHarnessSignIn, ProviderMachineSignInLineFacts } from "player-one/plugin-sdk/provider-sign-in";
-import { AgyQuotaWatch, agyLimitResetMs, agyPlanNameOf, isAgyLimitFailure } from "./antigravity-quota.js";
+import {
+  AgyQuotaWatch,
+  agyLimitResetMs,
+  agyPlanNameOf,
+  agyQuotaGroupForModel,
+  agyQuotaWindows,
+  isAgyLimitFailure,
+  parseAgyUsageJson,
+} from "./antigravity-quota.js";
 import { antigravityAccountCheck, antigravitySetupOption } from "./antigravity-setup.js";
 
 const ANTIGRAVITY_HARNESS_ID = "antigravity";
@@ -107,15 +115,26 @@ export function buildAntigravityHarnessSignIn(params?: { logInfo?: (line: string
       const now = Date.now();
       return computers.map((signIn) => {
         const state = ctx.accountState(signIn.computer.nodeId, now);
+        const quota = ctx.readMachineQuota?.(signIn.computer.nodeId, now);
+        const windows = quota?.status === "ok" && quota.groups.length > 0 ? agyQuotaWindows(quota.groups, now) : undefined;
         return ctx.buildUsageEntry({
           harness: signIn.harness,
           computer: signIn.computer,
           agentIds: signIn.agentIds,
           displayName: `Google · ${signIn.computer.name}`,
           ...state,
+          ...(windows ? { windows } : {}),
+          ...(quota?.observedAt !== undefined ? { observedAt: quota.observedAt } : {}),
+          ...(quota?.readAt !== undefined ? { lastSuccessAt: quota.readAt } : {}),
+          ...(quota?.stale ? { stale: true } : {}),
+          ...(quota?.nextRefreshAt !== undefined ? { nextRefreshAt: quota.nextRefreshAt } : {}),
+          ...(quota?.status ? { quotaStatus: quota.status } : {}),
+          ...(quota?.reason ? { quotaReason: quota.reason } : {}),
         });
       });
     },
+    parseUsageOutput: parseAgyUsageJson,
+    quotaGroupForModel: agyQuotaGroupForModel,
     setupOption: antigravitySetupOption,
     checkAccount: ({ harness, row, read }) => antigravityAccountCheck(harness, row, read),
     formatAccountLine: formatAntigravityAccountLine,

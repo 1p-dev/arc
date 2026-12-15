@@ -1,16 +1,20 @@
 /**
- * Antigravity CLI's Google limits, and what a session's opens and turns say of its sign-in.
+ * Antigravity CLI's Google limits, read-only `agy usage --json` parsing (1.5.30+), and what a session's opens and
+ * turns say of its sign-in.
  *
- * Google shares no quota left with apps like Arc: agy 1.5.18 gives none over ACP and keeps none on disk (27 Nov 2026),
- * and Arc never runs agy's headless mode (`agy -p`; Google's staff answer of 2 Nov 2026 names "wrapping CLI headless mode
- * (agy -p) inside third-party coding agents on consumer plans" as unsupported). So Arc reads no quota. What it has is
- * what each turn reports it used, and Google's own limit errors: a turn that fails on one rests the sign-in's account
- * (its usage cooldown, the one store of that state, which Accounts and the harness pool read) until the reset Google's
- * refusal names ("Resets in 2h54m"), or for `AGY_LIMIT_REST_FALLBACK_MS` when it names none.
+ * Reactive limits: a turn that fails on a Google limit rests the sign-in's account (its usage cooldown, the one store
+ * of that state, which Accounts and the harness pool read) until the reset Google's refusal names ("Resets in 2h54m"),
+ * or for `AGY_LIMIT_REST_FALLBACK_MS` when it names none.
+ *
+ * Proactive quota reads (agy 1.5.30+): `agy usage --json` runs read-only on each paired computer itself (never per
+ * turn, never on another machine) and returns per-group weekly and 5-hour remaining fractions and reset times.
+ * Older agy builds or command failures parse as undefined ("not reported") and change nothing.
  */
 
 import type {
   MachineSignInStatus,
+  ProviderHarnessQuotaBucket,
+  ProviderHarnessQuotaGroup,
   ProviderHarnessSignInChange,
   ProviderHarnessSignInRest,
 } from "player-one/plugin-sdk/provider-sign-in";
@@ -177,6 +181,203 @@ export function agyPlanNameOf(answer: unknown): string | undefined {
   }
   const trimmed = name.trim();
   return trimmed && trimmed.length <= 80 && !/[\r\n]/u.test(trimmed) ? trimmed : undefined;
+}
+
+// ---- Read-only `agy usage --json` (1.5.30+) ----
+
+const MAX_USAGE_JSON_BYTES = 256 * 1024;
+const MAX_GROUP_NAME_LEN = 120;
+const MAX_GROUP_DESC_LEN = 400;
+const MAX_BUCKET_LABEL_LEN = 120;
+
+function boundedText(value: unknown, maxLen: number): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  return trimmed.length <= maxLen ? trimmed : trimmed.slice(0, maxLen);
+}
+
+function normalizeAgyGroupId(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.includes("gemini")) {
+    return "gemini";
+  }
+  if (lower.includes("claude") || lower.includes("gpt")) {
+    return "claude-gpt";
+  }
+  const slug = lower.replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "");
+  return slug || "group";
+}
+
+function bucketSortOrder(window: string): number {
+  const lower = window.toLowerCase();
+  if (lower === "5h") {
+    return 0;
+  }
+  if (lower === "weekly") {
+    return 1;
+  }
+  return 2;
+}
+
+/**
+ * Parses `agy usage --json` stdout (agy 1.5.30+) into normalized per-group buckets.
+ * Returns `undefined` for older agy versions, non-usage commands, failed statuses, or malformed JSON so callers show
+ * "not reported" and change nothing.
+ */
+export function parseAgyUsageJson(stdout: string): ProviderHarnessQuotaGroup[] | undefined {
+  if (typeof stdout !== "string") {
+    return undefined;
+  }
+  const trimmed = stdout.trim();
+  if (!trimmed || trimmed.length > MAX_USAGE_JSON_BYTES) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (!isFields(parsed)) {
+    return undefined;
+  }
+  if (typeof parsed.status !== "string" || parsed.status.trim().toUpperCase() !== "SUCCESS") {
+    return undefined;
+  }
+  const command = isFields(parsed.command) ? parsed.command : undefined;
+  if (command?.name !== "usage") {
+    return undefined;
+  }
+  const data = isFields(command.data) ? command.data : undefined;
+  if (!Array.isArray(data?.groups)) {
+    return undefined;
+  }
+
+  const groups: ProviderHarnessQuotaGroup[] = [];
+  for (const rawGroup of data.groups) {
+    if (!isFields(rawGroup)) {
+      continue;
+    }
+    const name = boundedText(rawGroup.name, MAX_GROUP_NAME_LEN);
+    if (!name || !Array.isArray(rawGroup.buckets)) {
+      continue;
+    }
+    const id = normalizeAgyGroupId(name);
+    const description = boundedText(rawGroup.description, MAX_GROUP_DESC_LEN);
+    const buckets: ProviderHarnessQuotaBucket[] = [];
+    for (const rawBucket of rawGroup.buckets) {
+      if (!isFields(rawBucket)) {
+        continue;
+      }
+      const rawFraction = rawBucket.remaining_fraction;
+      if (typeof rawFraction !== "number" || !Number.isFinite(rawFraction)) {
+        continue;
+      }
+      const remainingFraction = Math.min(1, Math.max(0, rawFraction));
+      const remainingPercent = Math.round(remainingFraction * 100);
+      const usedPercent = 100 - remainingPercent;
+      const window = boundedText(rawBucket.window, 40) ?? "limit";
+      const bucketId = boundedText(rawBucket.id, MAX_BUCKET_LABEL_LEN) ?? `${id}-${window}`;
+      const bucketName = boundedText(rawBucket.name, MAX_BUCKET_LABEL_LEN) ?? window;
+      const resetRaw = typeof rawBucket.reset_time === "string" ? rawBucket.reset_time.trim() : "";
+      const resetParsed = resetRaw ? Date.parse(resetRaw) : Number.NaN;
+      const resetAt = Number.isFinite(resetParsed) ? resetParsed : undefined;
+      buckets.push({
+        id: bucketId,
+        name: bucketName,
+        window,
+        remainingFraction,
+        remainingPercent,
+        usedPercent,
+        ...(resetAt !== undefined ? { resetAt } : {}),
+      });
+    }
+    if (buckets.length === 0) {
+      continue;
+    }
+    buckets.sort((a, b) => bucketSortOrder(a.window) - bucketSortOrder(b.window));
+    groups.push({
+      id,
+      name,
+      ...(description ? { description } : {}),
+      buckets,
+    });
+  }
+
+  return groups.length > 0 ? groups : undefined;
+}
+
+/**
+ * Selects the quota group governing a new start on `model` (Gemini by default, since Antigravity's default models are
+ * Gemini 4 Neon / Hydrogen; Claude/GPT models map to the third-party group).
+ */
+export function agyQuotaGroupForModel(
+  model: string | undefined,
+  groups: readonly ProviderHarnessQuotaGroup[],
+): ProviderHarnessQuotaGroup | undefined {
+  if (groups.length === 0) {
+    return undefined;
+  }
+  const raw = (model ?? "").trim().toLowerCase();
+  const withoutProvider = raw.includes("/") ? raw.slice(raw.lastIndexOf("/") + 1) : raw;
+  const bare = withoutProvider.replace(/\[[^\]]*\]$/u, "");
+  const isThirdParty =
+    bare.startsWith("claude") || bare.startsWith("gpt") || bare.startsWith("o1") || bare.startsWith("o3");
+  if (isThirdParty) {
+    return groups.find(
+      (g) =>
+        g.id === "claude-gpt" ||
+        /\b(?:claude|gpt)\b/iu.test(g.name) ||
+        g.buckets.some((b) => b.id.toLowerCase().startsWith("3p-")),
+    );
+  }
+  return groups.find(
+    (g) =>
+      g.id === "gemini" ||
+      /\bgemini\b/iu.test(g.name) ||
+      g.buckets.some((b) => b.id.toLowerCase().startsWith("gemini-")),
+  );
+}
+
+/** Formats parsed Antigravity quota groups into `UsageWindow` rows matching `ui/src/lib/machineSignIn.ts`. */
+export function agyQuotaWindows(
+  groups: readonly ProviderHarnessQuotaGroup[],
+  now: number,
+): Array<{
+  label: string;
+  usedPercent: number;
+  resetAt?: number;
+  accountWide: false;
+  blocked?: boolean;
+}> {
+  const windows: Array<{
+    label: string;
+    usedPercent: number;
+    resetAt?: number;
+    accountWide: false;
+    blocked?: boolean;
+  }> = [];
+  for (const group of groups) {
+    for (const bucket of group.buckets) {
+      const lower = bucket.window.toLowerCase();
+      const span = lower === "weekly" ? "Week" : lower === "5h" ? "5h" : bucket.window;
+      const activeEmpty =
+        bucket.remainingPercent <= 0 && (bucket.resetAt === undefined || bucket.resetAt > now);
+      windows.push({
+        label: `${group.name} · ${span}`,
+        usedPercent: bucket.usedPercent,
+        ...(bucket.resetAt !== undefined ? { resetAt: bucket.resetAt } : {}),
+        accountWide: false,
+        ...(activeEmpty ? { blocked: true } : {}),
+      });
+    }
+  }
+  return windows;
 }
 
 // ---- One session's view of its sign-in ----

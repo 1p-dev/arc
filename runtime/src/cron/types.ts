@@ -165,6 +165,18 @@ export type CronSessionInputRoute = {
   threadId?: string | number;
 };
 
+/**
+ * Who asked for a current-chat timer: `"person"` when the person asked for a
+ * reminder in their message, `"agent"` for the agent's own check-back or
+ * polling timer. Older jobs and callbacks without it read as `"agent"`.
+ */
+export const CRON_SESSION_INPUT_SET_BY = ["agent", "person"] as const;
+export type CronSessionInputSetBy = (typeof CRON_SESSION_INPUT_SET_BY)[number];
+
+export function resolveTimerSetBy(value: unknown): CronSessionInputSetBy {
+  return value === "person" ? "person" : "agent";
+}
+
 export type CronSessionInputPayload = {
   kind: "sessionInput";
   systemMessage: string;
@@ -172,6 +184,11 @@ export type CronSessionInputPayload = {
   /** Total number of callbacks this job may inject, including the first. */
   maxRuns: number;
   route?: CronSessionInputRoute;
+  /**
+   * Who asked for the timer: `"person"` when the person asked for the reminder,
+   * `"agent"` otherwise. Absent on older jobs, which read as `"agent"`.
+   */
+  setBy?: CronSessionInputSetBy;
   /**
    * The origin of the turn that set the callback (`sessions/message-origin.ts`),
    * stamped by the runtime's own tools and never changed by an update. Each
@@ -193,7 +210,7 @@ export type CronPayload =
 export type CronPayloadPatch =
   | { kind: "systemEvent"; text?: string }
   | CronAgentTurnPayloadPatch
-  | ({ kind: "sessionInput" } & Partial<Omit<CronSessionInputPayload, "kind" | "origin">>);
+  | ({ kind: "sessionInput" } & Partial<Omit<CronSessionInputPayload, "kind" | "origin" | "setBy">>);
 
 /**
  * Whether a scheduled run resolves elevation at all.

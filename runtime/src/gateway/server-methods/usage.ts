@@ -22,10 +22,12 @@ import {
   type DiscoveredSession,
 } from "../../infra/session-cost-usage.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { DEFAULT_PROJECT_ID, listProjectIdsForEntities } from "../../projects/store.js";
 import { buildUsageAggregateTail, mergeUsageDailyLatency, mergeUsageLatency } from "../../shared/usage-aggregates.js";
 import type { SessionUsageEntry, SessionsUsageAggregates, SessionsUsageResult } from "../../shared/usage-types.js";
 import { listApiKeys } from "../api-keys-store.js";
 import { getClientUsageStats } from "../client-usage-store.js";
+import { createMachineQuotaRunnerDeps, refreshAllOwnSignInMachineQuotas } from "../harness-pool/machine-quota.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateSessionsUsageParams } from "../protocol/index.js";
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import {
@@ -47,6 +49,45 @@ import {
 import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Attaches deduplicated sorted `signIn.projectIds` to each own-sign-in usage entry via ONE bounded
+ * `project_links` query across all unique `agentIds` (never a table scan).
+ */
+function attachOwnSignInProjectIds(
+  entries: readonly OwnSignInUsageEntry[],
+  warn: (msg: string) => void,
+): OwnSignInUsageEntry[] {
+  if (entries.length === 0) {
+    return [];
+  }
+  const allAgentIds = [...new Set(entries.flatMap((entry) => entry.signIn.agentIds))];
+  let linksByAgent = new Map<string, string[]>();
+  if (allAgentIds.length > 0) {
+    try {
+      linksByAgent = listProjectIdsForEntities("agent", allAgentIds);
+    } catch (error) {
+      warn(`own sign-in project links unavailable: ${String(error)}`);
+    }
+  }
+  return entries.map((entry) => {
+    const projectIds = [
+      ...new Set(
+        entry.signIn.agentIds.flatMap((agentId) => {
+          const linked = linksByAgent.get(agentId);
+          return linked && linked.length > 0 ? linked : [DEFAULT_PROJECT_ID];
+        }),
+      ),
+    ].toSorted();
+    return {
+      ...entry,
+      signIn: {
+        ...entry.signIn,
+        projectIds,
+      },
+    };
+  });
+}
 
 /**
  * A harness's own sign-in on a computer carries the email the person told (`signIn.email`). Only the operator's own
@@ -531,15 +572,21 @@ export const usageHandlers: GatewayRequestHandlers = {
     // the product sends it: an automatic caller that wants fresher data waits
     // for the floor like everything else. It clears the floors we chose, never
     // a provider's own Retry-After, and at most once every 30s per account.
-    const summary = await loadProviderUsageSummaryCached({
-      force: (params as { force?: boolean } | undefined)?.force === true,
-    });
+    const force = (params as { force?: boolean } | undefined)?.force === true;
+    const summary = await loadProviderUsageSummaryCached({ force });
     try {
       await reconcileProviderUsageCooldowns(summary);
     } catch (error) {
       // Usage reporting must remain available if cooldown persistence fails.
       // A later usage poll will retry the reconciliation.
       context.logGateway.warn(`provider cooldown reconciliation failed: ${String(error)}`);
+    }
+    if (force) {
+      await refreshAllOwnSignInMachineQuotas({
+        force: true,
+        timeoutMs: 8_000,
+        ...(context.nodeRegistry ? { deps: createMachineQuotaRunnerDeps(context.nodeRegistry) } : {}),
+      }).catch(() => undefined);
     }
     // Each own sign-in's tile on a computer, from its harness's sign-in hook, added after the reconciler so it never
     // takes them for an account of Arc's (`agents/harnesses/sign-in.ts`).
@@ -552,8 +599,12 @@ export const usageHandlers: GatewayRequestHandlers = {
       }
     }
     // A harness's own sign-in carries the email the person told (`signIn.email`). Only the operator's own client
-    // keeps it; non-operator READ callers receive the entry without raw emails.
-    const ownSignIns = withSignInEmailsFor(signIns, client);
+    // keeps it; non-operator READ callers receive the entry without raw emails. Attach server-side `signIn.projectIds`
+    // via one bounded `project_links` read so header meters follow the chat's project (D-1215).
+    const ownSignIns = withSignInEmailsFor(
+      attachOwnSignInProjectIds(signIns, (msg) => context.logGateway.warn(msg)),
+      client,
+    );
     respond(
       true,
       ownSignIns.length > 0 ? { ...summary, providers: [...summary.providers, ...ownSignIns] } : summary,

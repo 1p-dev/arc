@@ -1,0 +1,560 @@
+/**
+ * Runs read-only harness usage commands (e.g. `agy usage --json`, agy 1.5.30+) strictly on each paired Sidekick
+ * computer itself over Sidekick's process stream, caching results in memory (`machine-quota-store.ts`).
+ *
+ * Rules enforced here:
+ * - Never runs on the gateway host and never reads one machine's sign-in from another machine.
+ * - Never called per turn: refreshes on Sidekick connect, on a 5-minute unref'd background timer for eligible
+ *   online computers, and on demand (bounded by a 60-second floor per computer).
+ * - Single-flight per `(harness, nodeId)`: concurrent callers share one in-flight read.
+ * - Fail-open: older CLI versions (< 1.5.30), missing binaries, offline nodes, or command errors record
+ *   `"not_reported"` and change nothing else.
+ */
+
+import type { HarnessComputerDeps } from "../../acp/harness-client/computer-session.js";
+import { sidekickPlace } from "../../acp/harness-client/place/sidekick-place.js";
+import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
+import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { machineSignInAccountOf } from "../../agents/harnesses/machine-sign-in-account.js";
+import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
+import { HARNESS_IDS, harnessDefinitionOf, ownSignInProviderOf, type HarnessDefinition } from "../../canon/harnesses/index.js";
+import {
+  isMachineSignInProvider,
+  MACHINE_SIGN_IN_METADATA,
+  nodeIdOfMachineSignInProfile,
+} from "../../canon/machine-sign-in.js";
+import { readSidekickModeFromCaps } from "../../infra/sidekick-mode.js";
+import { sidekickNodeServesProcessStreams } from "../../infra/sidekick-process-stream.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { listMachines } from "../../machines/store.js";
+import type { MachineRecord } from "../../machines/types.js";
+import type { ProviderHarnessQuotaGroup } from "../../plugins/types.js";
+import { resolveShownDeviceName } from "../../shared/device-name.js";
+import { harnessComputerDeps } from "../harness-computer-deps.js";
+import type { NodeRegistry, NodeSession } from "../node-registry.js";
+import {
+  MACHINE_QUOTA_ERROR_BACKOFF_MS,
+  MACHINE_QUOTA_ON_DEMAND_FLOOR_MS,
+  MACHINE_QUOTA_POLL_INTERVAL_MS,
+  MACHINE_QUOTA_POLL_LEAD_MS,
+  MACHINE_QUOTA_STALE_DISPLAY_MS,
+  MACHINE_QUOTA_UNSUPPORTED_BACKOFF_MS,
+  type MachineQuotaCacheEntry,
+  type MachineQuotaNotReportedReason,
+  getCachedMachineQuotaEntry,
+  setCachedMachineQuotaEntry,
+} from "./machine-quota-store.js";
+import { registerMachineQuotaExhaustedListener } from "./machine-sessions.js";
+
+const log = createSubsystemLogger("gateway/machine-quota");
+
+const COMMAND_TIMEOUT_MS = 15_000;
+const COMMAND_MAX_ANSWER_BYTES = 64 * 1024;
+
+export type MachineQuotaRunnerDeps = {
+  computer: HarnessComputerDeps;
+  getNode: (nodeId: string) => Pick<NodeSession, "nodeId" | "connId" | "displayName" | "label" | "platform" | "caps" | "commands"> | undefined;
+  listConnectedNodes: () => Array<Pick<NodeSession, "nodeId" | "connId" | "displayName" | "label" | "platform" | "caps" | "commands">>;
+  agents?: () => Array<Pick<AgentHarnessRow, "agentId" | "harness" | "machine">>;
+  machines?: () => MachineRecord[];
+  store?: () => AuthProfileStore;
+  definitionOf?: (harness: string) => HarnessDefinition | undefined;
+  parseOutput?: (harness: string, stdout: string) => ProviderHarnessQuotaGroup[] | undefined;
+  now?: () => number;
+  timeoutMs?: number;
+};
+
+type GatewayMonitorState = {
+  deps: MachineQuotaRunnerDeps;
+  timer: ReturnType<typeof setInterval>;
+  unsubscribeLimitListener: () => void;
+};
+
+let monitorState: GatewayMonitorState | undefined;
+const inFlight = new Map<string, Promise<MachineQuotaCacheEntry>>();
+
+function flightKey(harness: string, nodeId: string): string {
+  return `${harness.trim().toLowerCase()}:${nodeId.trim()}`;
+}
+
+function isNodeEligibleForStream(
+  node: Pick<NodeSession, "caps" | "commands"> | undefined,
+): boolean {
+  if (!node) {
+    return false;
+  }
+  return sidekickNodeServesProcessStreams(node) && readSidekickModeFromCaps(node.caps) === "full-access";
+}
+
+function classifyCommandFailure(code: number | null, stdout: string, stderr?: string): MachineQuotaNotReportedReason {
+  const combined = `${stderr ?? ""}\n${stdout}`.toLowerCase();
+  if (
+    /unknown (?:sub)?command|unrecognized (?:sub)?command|unexpected argument|invalid (?:sub)?command|no such command/iu.test(
+      combined,
+    )
+  ) {
+    return "unsupported_version";
+  }
+  if (code === 0) {
+    return "unsupported_version";
+  }
+  return "command_failed";
+}
+
+function classifySpawnOrFindFailure(error: unknown): MachineQuotaNotReportedReason {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (/not installed|enoent|no such file|not found|could not find/iu.test(msg)) {
+    return "not_installed";
+  }
+  return "command_failed";
+}
+
+function recordFailureEntry(params: {
+  harness: string;
+  nodeId: string;
+  reason: MachineQuotaNotReportedReason;
+  now: number;
+  connectionId?: string;
+}): MachineQuotaCacheEntry {
+  const { harness, nodeId, reason, now, connectionId } = params;
+  const prev = getCachedMachineQuotaEntry(harness, nodeId);
+  const backoff =
+    reason === "not_installed" || reason === "unsupported_version"
+      ? MACHINE_QUOTA_UNSUPPORTED_BACKOFF_MS
+      : MACHINE_QUOTA_ERROR_BACKOFF_MS;
+  const keepLastGood =
+    reason !== "not_installed" &&
+    reason !== "unsupported_version" &&
+    prev?.status === "ok" &&
+    prev.readAt !== undefined &&
+    prev.groups.length > 0 &&
+    now - prev.readAt <= MACHINE_QUOTA_STALE_DISPLAY_MS;
+
+  const entry: MachineQuotaCacheEntry = keepLastGood
+    ? {
+        ...prev,
+        observedAt: now,
+        nextRefreshAt: now + backoff,
+        ...(connectionId ? { connectionId } : {}),
+      }
+    : {
+        status: "not_reported",
+        reason,
+        observedAt: now,
+        nextRefreshAt: now + backoff,
+        ...(connectionId ? { connectionId } : {}),
+        groups: [],
+      };
+  setCachedMachineQuotaEntry(harness, nodeId, entry);
+  return entry;
+}
+
+/**
+ * Lists paired Sidekick nodeIds that have an agent on `harness` OR a stored machine sign-in account for `harness`.
+ */
+export function listEligibleQuotaTargets(
+  harness: string,
+  deps: Pick<MachineQuotaRunnerDeps, "agents" | "machines" | "store" | "definitionOf" | "getNode"> = {
+    getNode: () => undefined,
+  },
+): Array<{ nodeId: string; computerName: string }> {
+  const targetHarness = harness.trim().toLowerCase();
+  const definition = (deps.definitionOf ?? harnessDefinitionOf)(targetHarness);
+  if (!definition?.usage) {
+    return [];
+  }
+  const byNode = new Map<string, string>();
+  const allMachines = (deps.machines ?? listMachines)();
+  const machineByName = new Map(allMachines.map((m) => [m.name, m]));
+
+  for (const row of (deps.agents ?? listAgentHarnesses)()) {
+    if (row.harness.trim().toLowerCase() !== targetHarness || !row.machine) {
+      continue;
+    }
+    const machine = machineByName.get(row.machine);
+    if (machine?.kind === "sidekick" && machine.nodeId) {
+      byNode.set(machine.nodeId, machine.name);
+    }
+  }
+
+  const provider = definition.login.kind === "own-sign-in-on-machine" ? definition.login.provider : undefined;
+  if (provider && isMachineSignInProvider(provider)) {
+    try {
+      const store = (deps.store ?? (() => loadAuthProfileStore()))();
+      for (const profileId of Object.keys(store.profiles)) {
+        const nodeId = nodeIdOfMachineSignInProfile(profileId);
+        if (!nodeId || byNode.has(nodeId)) {
+          continue;
+        }
+        const account = machineSignInAccountOf(store, nodeId, provider);
+        if (!account) {
+          continue;
+        }
+        const live = deps.getNode(nodeId);
+        const computerName =
+          (live ? resolveShownDeviceName(live)?.trim() : undefined) ||
+          account.metadata?.[MACHINE_SIGN_IN_METADATA.computerName]?.trim() ||
+          nodeId;
+        byNode.set(nodeId, computerName);
+      }
+    } catch {
+      // Unreadable auth store must never break quota target discovery.
+    }
+  }
+
+  return [...byNode.entries()].map(([nodeId, computerName]) => ({ nodeId, computerName }));
+}
+
+export async function refreshMachineQuota(params: {
+  harness: string;
+  nodeId: string;
+  storeId?: string;
+  computerName?: string;
+  force?: boolean;
+  /** Ignore prior connection's unsupported/error backoff when Sidekick just reconnected. */
+  onConnect?: boolean;
+  deps?: MachineQuotaRunnerDeps;
+}): Promise<{ refreshed: boolean; throttled: boolean; entry: MachineQuotaCacheEntry }> {
+  const deps = params.deps ?? monitorState?.deps;
+  const now = (deps?.now ?? Date.now)();
+  const harness = params.harness.trim().toLowerCase();
+  const nodeId = params.nodeId.trim();
+
+  // Safety boundary (D-1215): never read the operator's shared desktop sign-in store.
+  if (params.storeId?.trim().toLowerCase() === "desktop") {
+    return {
+      refreshed: false,
+      throttled: false,
+      entry: {
+        status: "not_reported",
+        reason: "command_failed",
+        observedAt: now,
+        nextRefreshAt: now + MACHINE_QUOTA_ERROR_BACKOFF_MS,
+        groups: [],
+      },
+    };
+  }
+
+  if (!deps) {
+    const entry = recordFailureEntry({ harness, nodeId, reason: "offline", now });
+    return { refreshed: false, throttled: false, entry };
+  }
+
+  const definition = (deps.definitionOf ?? harnessDefinitionOf)(harness);
+  const node = deps.getNode(nodeId);
+
+  if (!definition?.usage) {
+    const entry = recordFailureEntry({ harness, nodeId, reason: "unsupported_version", now });
+    return { refreshed: false, throttled: false, entry };
+  }
+
+  const connectionId = node?.connId;
+  const computerName =
+    params.computerName?.trim() || (node ? resolveShownDeviceName(node)?.trim() : undefined) || nodeId;
+
+  if (!node || !isNodeEligibleForStream(node)) {
+    const entry = recordFailureEntry({ harness, nodeId, reason: "offline", now });
+    return { refreshed: false, throttled: false, entry };
+  }
+
+  const cached = getCachedMachineQuotaEntry(harness, nodeId);
+  const connectionChanged = Boolean(connectionId && cached?.connectionId && cached.connectionId !== connectionId);
+
+  if (cached) {
+    // Always enforce the 60-second floor per `(harness, nodeId)` — including on forced refresh and reconnect
+    // storms — so no caller or flapping Sidekick link can spam `agy usage --json`.
+    const floorUntil = cached.observedAt + MACHINE_QUOTA_ON_DEMAND_FLOOR_MS;
+    if (params.force || params.onConnect) {
+      if (now < floorUntil) {
+        return { refreshed: false, throttled: true, entry: cached };
+      }
+    } else if (!connectionChanged && now < cached.nextRefreshAt) {
+      return { refreshed: false, throttled: false, entry: cached };
+    }
+  }
+
+  const key = flightKey(harness, nodeId);
+  const existingFlight = inFlight.get(key);
+  if (existingFlight) {
+    const entry = await existingFlight;
+    return { refreshed: true, throttled: false, entry };
+  }
+
+  const run = (async (): Promise<MachineQuotaCacheEntry> => {
+    const startedNow = (deps.now ?? Date.now)();
+    const place = sidekickPlace({ name: computerName, nodeId }, deps.computer);
+    let cliPath: string | undefined;
+    try {
+      cliPath = await place.findCli(definition);
+    } catch (error) {
+      const reason = classifySpawnOrFindFailure(error);
+      log.debug(`evt=machine-quota-find-failed harness=${harness} node=${nodeId} reason=${reason}`);
+      return recordFailureEntry({ harness, nodeId, reason, now: startedNow, connectionId });
+    }
+    if (!cliPath) {
+      log.debug(`evt=machine-quota-not-installed harness=${harness} node=${nodeId}`);
+      return recordFailureEntry({ harness, nodeId, reason: "not_installed", now: startedNow, connectionId });
+    }
+
+    // On Windows always pass the dedicated file-store env (never touch the shared desktop app store, D-1215).
+    const env = place.facts.os === "windows" ? definition.usage!.windowsEnv : undefined;
+    try {
+      const result = await place.run(
+        { argv: [cliPath, ...definition.usage!.args] },
+        {
+          maxAnswerBytes: COMMAND_MAX_ANSWER_BYTES,
+          timeoutMs: deps.timeoutMs ?? COMMAND_TIMEOUT_MS,
+          ...(env ? { env } : {}),
+        },
+      );
+      const finishedNow = (deps.now ?? Date.now)();
+      if (result.code !== 0) {
+        const reason = classifyCommandFailure(result.code, result.answer, result.stderr);
+        log.debug(
+          `evt=machine-quota-cmd-failed harness=${harness} node=${nodeId} exit=${result.code ?? "null"} reason=${reason}`,
+        );
+        return recordFailureEntry({ harness, nodeId, reason, now: finishedNow, connectionId });
+      }
+      const parseOutput =
+        deps.parseOutput ?? ((h, stdout) => harnessSignIn(h)?.parseUsageOutput?.(stdout));
+      const groups = parseOutput(harness, result.answer);
+      if (!groups || groups.length === 0) {
+        log.debug(`evt=machine-quota-parse-empty harness=${harness} node=${nodeId}`);
+        return recordFailureEntry({
+          harness,
+          nodeId,
+          reason: "unsupported_version",
+          now: finishedNow,
+          connectionId,
+        });
+      }
+      const entry: MachineQuotaCacheEntry = {
+        status: "ok",
+        observedAt: finishedNow,
+        readAt: finishedNow,
+        nextRefreshAt: startedNow + MACHINE_QUOTA_POLL_INTERVAL_MS - MACHINE_QUOTA_POLL_LEAD_MS,
+        ...(connectionId ? { connectionId } : {}),
+        groups,
+      };
+      setCachedMachineQuotaEntry(harness, nodeId, entry);
+      log.info(`evt=machine-quota-read harness=${harness} node=${nodeId} groups=${groups.length}`);
+      return entry;
+    } catch (error) {
+      const finishedNow = (deps.now ?? Date.now)();
+      const reason = classifySpawnOrFindFailure(error);
+      log.debug(`evt=machine-quota-run-error harness=${harness} node=${nodeId} reason=${reason}`);
+      return recordFailureEntry({ harness, nodeId, reason, now: finishedNow, connectionId });
+    }
+  })();
+
+  inFlight.set(key, run);
+  try {
+    const entry = await run;
+    return { refreshed: true, throttled: false, entry };
+  } finally {
+    if (inFlight.get(key) === run) {
+      inFlight.delete(key);
+    }
+  }
+}
+
+export async function refreshHarnessMachineQuotas(params: {
+  harness: string;
+  nodeId?: string;
+  storeId?: string;
+  force?: boolean;
+  onConnect?: boolean;
+  deps?: MachineQuotaRunnerDeps;
+}): Promise<{ refreshedNodeIds: string[]; throttledNodeIds: string[] }> {
+  const deps = params.deps ?? monitorState?.deps;
+  if (!deps) {
+    return { refreshedNodeIds: [], throttledNodeIds: [] };
+  }
+  const harness = params.harness.trim().toLowerCase();
+  const eligible = listEligibleQuotaTargets(harness, deps);
+  const requestedNodeId = params.nodeId?.trim();
+  const targets = requestedNodeId ? eligible.filter((t) => t.nodeId === requestedNodeId) : eligible;
+
+  const refreshedNodeIds: string[] = [];
+  const throttledNodeIds: string[] = [];
+
+  await Promise.all(
+    targets.map(async (target) => {
+      const outcome = await refreshMachineQuota({
+        harness,
+        nodeId: target.nodeId,
+        ...(params.storeId ? { storeId: params.storeId } : {}),
+        computerName: target.computerName,
+        force: params.force,
+        onConnect: params.onConnect,
+        deps,
+      });
+      if (outcome.refreshed) {
+        refreshedNodeIds.push(target.nodeId);
+      } else if (outcome.throttled) {
+        throttledNodeIds.push(target.nodeId);
+      }
+    }),
+  );
+
+  return { refreshedNodeIds, throttledNodeIds };
+}
+
+/**
+ * Refreshes cached quotas for every harness whose canon definition declares a read-only `usage` command.
+ * Bounded by `timeoutMs` so callers like `usage.status({ force: true })` never block on a slow remote node.
+ */
+export async function refreshAllOwnSignInMachineQuotas(params: {
+  force?: boolean;
+  timeoutMs?: number;
+  deps?: MachineQuotaRunnerDeps;
+} = {}): Promise<void> {
+  const deps = params.deps ?? monitorState?.deps;
+  if (!deps) {
+    return;
+  }
+  const definitionOf = deps.definitionOf ?? harnessDefinitionOf;
+  const harnesses = HARNESS_IDS.filter((id) => Boolean(definitionOf(id)?.usage));
+  if (harnesses.length === 0) {
+    return;
+  }
+  const work = Promise.all(
+    harnesses.map((harness) =>
+      refreshHarnessMachineQuotas({ harness, force: params.force, deps }).catch(() => undefined),
+    ),
+  ).then(() => undefined);
+
+  if (typeof params.timeoutMs === "number" && params.timeoutMs > 0) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        work,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, params.timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+    return;
+  }
+  await work;
+}
+
+/**
+ * Called when a Sidekick node registers a live connection. Refreshes quota immediately (async, fire-and-forget)
+ * for any harness with a `usage` command that targets this computer.
+ */
+export function notifyMachineQuotaNodeConnected(nodeId: string): void {
+  const deps = monitorState?.deps;
+  if (!deps) {
+    return;
+  }
+  const node = deps.getNode(nodeId);
+  if (!isNodeEligibleForStream(node)) {
+    return;
+  }
+  const definitionOf = deps.definitionOf ?? harnessDefinitionOf;
+  for (const harness of HARNESS_IDS) {
+    if (!definitionOf(harness)?.usage) {
+      continue;
+    }
+    const targets = listEligibleQuotaTargets(harness, deps);
+    const match = targets.find((t) => t.nodeId === nodeId);
+    if (!match) {
+      continue;
+    }
+    void refreshMachineQuota({
+      harness,
+      nodeId,
+      computerName: match.computerName,
+      onConnect: true,
+      deps,
+    }).catch(() => undefined);
+  }
+}
+
+/**
+ * Called at most once per outage window when a machine-held sign-in hits a limit error (D-1215).
+ * Triggers one non-blocking quota refresh on that computer, still bounded by the 60s on-demand floor
+ * and single-flight dedup (never per turn).
+ */
+export function notifyMachineQuotaLimitError(params: {
+  provider: string;
+  nodeId: string;
+  deps?: MachineQuotaRunnerDeps;
+}): void {
+  const deps = params.deps ?? monitorState?.deps;
+  if (!deps) {
+    return;
+  }
+  const targetProvider = params.provider.trim().toLowerCase();
+  const nodeId = params.nodeId.trim();
+  if (!targetProvider || !nodeId) {
+    return;
+  }
+  const definitionOf = deps.definitionOf ?? harnessDefinitionOf;
+  for (const harness of HARNESS_IDS) {
+    const provider = ownSignInProviderOf(harness)?.trim().toLowerCase();
+    if (provider !== targetProvider || !definitionOf(harness)?.usage) {
+      continue;
+    }
+    void refreshMachineQuota({
+      harness,
+      nodeId,
+      force: true,
+      deps,
+    }).catch(() => undefined);
+  }
+}
+
+export function createMachineQuotaRunnerDeps(
+  nodeRegistry: Pick<NodeRegistry, "invoke" | "get" | "listConnected"> & Partial<Pick<NodeRegistry, "waitForNode">>,
+): MachineQuotaRunnerDeps {
+  return {
+    computer: harnessComputerDeps(nodeRegistry),
+    getNode: (nodeId) => nodeRegistry.get(nodeId),
+    listConnectedNodes: () => nodeRegistry.listConnected(),
+  };
+}
+
+/**
+ * Starts the gateway's background machine-quota poller (every 5 min, unref'd) and binds the live `NodeRegistry`
+ * so on-demand RPC refreshes and Sidekick-connect refreshes run over Sidekick process streams.
+ */
+export function startMachineQuotaMonitor(params: {
+  nodeRegistry: Pick<NodeRegistry, "invoke" | "get" | "listConnected"> & Partial<Pick<NodeRegistry, "waitForNode">>;
+  pollIntervalMs?: number;
+}): () => void {
+  stopMachineQuotaMonitor();
+  const deps = createMachineQuotaRunnerDeps(params.nodeRegistry);
+  const pollMs = params.pollIntervalMs ?? MACHINE_QUOTA_POLL_INTERVAL_MS;
+  const timer = setInterval(() => {
+    void refreshAllOwnSignInMachineQuotas({ force: false, deps }).catch(() => undefined);
+  }, pollMs);
+  timer.unref?.();
+  const unsubscribeLimitListener = registerMachineQuotaExhaustedListener(({ provider, nodeId }) => {
+    notifyMachineQuotaLimitError({ provider, nodeId, deps });
+  });
+  monitorState = { deps, timer, unsubscribeLimitListener };
+  // Kick off one non-blocking sweep for already-connected nodes at startup.
+  void refreshAllOwnSignInMachineQuotas({ force: false, deps }).catch(() => undefined);
+  return () => stopMachineQuotaMonitor();
+}
+
+export function stopMachineQuotaMonitor(): void {
+  if (monitorState) {
+    clearInterval(monitorState.timer);
+    monitorState.unsubscribeLimitListener();
+    monitorState = undefined;
+  }
+}
+
+export function resetMachineQuotaRunnerForTests(): void {
+  stopMachineQuotaMonitor();
+  inFlight.clear();
+}

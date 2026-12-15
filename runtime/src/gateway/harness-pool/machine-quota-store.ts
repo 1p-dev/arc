@@ -1,0 +1,369 @@
+/**
+ * In-memory cache and pure evaluation for machine-held harness CLI quota reads
+ * (e.g. Antigravity `agy usage --json`, 1.5.30+, T-1214).
+ *
+ * Leaf-only (no Sidekick, gateway, or plugin imports) so `agents/harnesses/sign-in.ts`,
+ * `gateway/harness-pool/machine-sessions.ts`, and `acp/control-plane/harness-endpoint.runtime.ts`
+ * can read cached quota and evaluate start holds without circular dependencies or heavy chunks.
+ */
+
+import type {
+  ProviderHarnessQuotaBucket,
+  ProviderHarnessQuotaGroup,
+  ProviderHarnessQuotaReading,
+} from "../../plugins/types.js";
+
+/** Default hold threshold (% remaining on either 5h or weekly bucket of the start's model group). */
+export const DEFAULT_MACHINE_QUOTA_HOLD_PERCENT = 10;
+/** Upper bound on operator-configured hold percentage (0 disables the hold). */
+export const MAX_MACHINE_QUOTA_HOLD_PERCENT = 50;
+/** Background poll cadence for eligible online paired computers (never per turn). */
+export const MACHINE_QUOTA_POLL_INTERVAL_MS = 5 * 60_000;
+/** Lead subtracted from poll interval for `nextRefreshAt` so each 5-min timer tick runs instead of skipping. */
+export const MACHINE_QUOTA_POLL_LEAD_MS = 30_000;
+/** How long a successful reading is considered fresh for display (poll interval + 1 min grace). */
+export const MACHINE_QUOTA_FRESH_MS = 6 * 60_000;
+/** Maximum age of a reading allowed to hold new starts (stale readings fail open). */
+export const MACHINE_QUOTA_HOLD_MAX_AGE_MS = 15 * 60_000;
+/** Maximum age of a last-good reading kept for display after a transient failure or disconnect. */
+export const MACHINE_QUOTA_STALE_DISPLAY_MS = 30 * 60_000;
+/** Minimum gap between on-demand live reads on the same computer. */
+export const MACHINE_QUOTA_ON_DEMAND_FLOOR_MS = 60_000;
+/** Backoff when `agy` is missing or older than 1.5.30 (cleared if Sidekick reconnects). */
+export const MACHINE_QUOTA_UNSUPPORTED_BACKOFF_MS = 15 * 60_000;
+/** Backoff after a transient command failure or timeout. */
+export const MACHINE_QUOTA_ERROR_BACKOFF_MS = 5 * 60_000;
+
+export type MachineQuotaNotReportedReason =
+  | "unsupported_version"
+  | "not_installed"
+  | "offline"
+  | "command_failed"
+  | "not_read_yet";
+
+export type MachineQuotaBucket = ProviderHarnessQuotaBucket;
+
+export type MachineQuotaGroup = ProviderHarnessQuotaGroup & {
+  /** Lowest remaining percentage across active (non-past-reset) buckets in this group. */
+  minRemainingPercent: number;
+  /** True when this group would hold new starts under the active threshold and reading age. */
+  holdingStarts: boolean;
+  /** Plain-word explanation when `holdingStarts` is true. */
+  holdReason?: string;
+};
+
+export type MachineQuotaSnapshot = {
+  status: "ok" | "not_reported";
+  reason?: MachineQuotaNotReportedReason;
+  observedAt?: number;
+  readAt?: number;
+  stale?: boolean;
+  nextRefreshAt?: number;
+  groups: MachineQuotaGroup[];
+  startHold?: {
+    thresholdPercent: number;
+    heldGroups: string[];
+  };
+};
+
+export type MachineQuotaCacheEntry = {
+  status: "ok" | "not_reported";
+  reason?: MachineQuotaNotReportedReason;
+  observedAt: number;
+  readAt?: number;
+  nextRefreshAt: number;
+  /** Sidekick connection id when this entry was recorded, so a reconnect clears unsupported backoff. */
+  connectionId?: string;
+  groups: ProviderHarnessQuotaGroup[];
+};
+
+export type MachineQuotaStartHoldResult =
+  | { held: false }
+  | {
+      held: true;
+      groupName: string;
+      window: string;
+      windowLabel: string;
+      remainingPercent: number;
+      thresholdPercent: number;
+      resetAt?: number;
+      readAt: number;
+      message: string;
+    };
+
+/** Default store id for a paired computer OS (`"file"` on Windows, `"default"` on POSIX/WSL). */
+export function defaultMachineQuotaStoreId(os?: string): string {
+  const norm = os?.trim().toLowerCase() ?? "";
+  return norm === "windows" || norm === "win32" ? "file" : "default";
+}
+
+export function normalizeMachineQuotaStoreId(storeId: string | undefined, os?: string): string {
+  const trimmed = storeId?.trim().toLowerCase();
+  return trimmed || defaultMachineQuotaStoreId(os);
+}
+
+const cache = new Map<string, MachineQuotaCacheEntry>();
+
+/**
+ * Each machine has at most one readable CLI store (`"file"` on Windows, `"default"` on POSIX/WSL;
+ * `"desktop"` is forbidden), so cache, floor, and single-flight keys are strictly per `(harness, nodeId)`.
+ */
+function cacheKey(harness: string, nodeId: string): string {
+  return `${harness.trim().toLowerCase()}:${nodeId.trim()}`;
+}
+
+export function normalizeQuotaHoldPercent(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isInteger(value)) {
+    return undefined;
+  }
+  if (value < 0 || value > MAX_MACHINE_QUOTA_HOLD_PERCENT) {
+    return undefined;
+  }
+  return value;
+}
+
+export function getCachedMachineQuotaEntry(
+  harness: string,
+  nodeId: string,
+): MachineQuotaCacheEntry | undefined {
+  return cache.get(cacheKey(harness, nodeId));
+}
+
+export function setCachedMachineQuotaEntry(
+  harness: string,
+  nodeId: string,
+  entry: MachineQuotaCacheEntry,
+): void {
+  cache.set(cacheKey(harness, nodeId), entry);
+}
+
+export function clearCachedMachineQuotaForNode(nodeId: string): void {
+  const suffix = `:${nodeId.trim()}`;
+  for (const key of cache.keys()) {
+    if (key.endsWith(suffix)) {
+      cache.delete(key);
+    }
+  }
+}
+
+export function resetMachineQuotaCacheForTests(): void {
+  cache.clear();
+}
+
+function isBucketActive(bucket: ProviderHarnessQuotaBucket, now: number): boolean {
+  return bucket.resetAt === undefined || bucket.resetAt > now;
+}
+
+function formatWindowWords(window: string): string {
+  const lower = window.trim().toLowerCase();
+  if (lower === "5h") {
+    return "5-hour";
+  }
+  if (lower === "weekly") {
+    return "weekly";
+  }
+  return window.trim() || "limit";
+}
+
+function formatReadAge(readAt: number, now: number): string {
+  const deltaMs = Math.max(0, now - readAt);
+  const minutes = Math.round(deltaMs / 60_000);
+  if (minutes < 1) {
+    return "just now";
+  }
+  return `${minutes}m ago`;
+}
+
+function formatShortGroupName(name: string): string {
+  return name.replace(/\s+models$/iu, "").trim() || name;
+}
+
+function activeBucketsOf(group: ProviderHarnessQuotaGroup, now: number): ProviderHarnessQuotaBucket[] {
+  return group.buckets.filter((bucket) => isBucketActive(bucket, now));
+}
+
+function lowestActiveBucket(
+  group: ProviderHarnessQuotaGroup,
+  now: number,
+): ProviderHarnessQuotaBucket | undefined {
+  const active = activeBucketsOf(group, now);
+  if (active.length === 0) {
+    return undefined;
+  }
+  return active.reduce((lowest, bucket) =>
+    bucket.remainingPercent < lowest.remainingPercent ? bucket : lowest,
+  );
+}
+
+/**
+ * Returns the cached quota reading for `usage.status` (`ProviderHarnessSignInRuntimeContext.readMachineQuota`).
+ * Drops readings older than `MACHINE_QUOTA_STALE_DISPLAY_MS` so very old numbers never mislead.
+ */
+export function readMachineQuotaReading(
+  harness: string,
+  nodeId: string,
+  now: number,
+): ProviderHarnessQuotaReading | undefined {
+  const entry = getCachedMachineQuotaEntry(harness, nodeId);
+  if (!entry) {
+    return undefined;
+  }
+  if (entry.status === "ok" && entry.readAt !== undefined && entry.groups.length > 0) {
+    const age = now - entry.readAt;
+    if (age <= MACHINE_QUOTA_STALE_DISPLAY_MS) {
+      return {
+        status: "ok",
+        observedAt: entry.observedAt,
+        readAt: entry.readAt,
+        stale: age > MACHINE_QUOTA_FRESH_MS,
+        nextRefreshAt: entry.nextRefreshAt,
+        groups: entry.groups,
+      };
+    }
+  }
+  return {
+    status: "not_reported",
+    ...(entry.reason ? { reason: entry.reason } : {}),
+    observedAt: entry.observedAt,
+    nextRefreshAt: entry.nextRefreshAt,
+    groups: [],
+  };
+}
+
+/**
+ * Builds the `MachineQuotaSnapshot` returned by `harnesses.pool.get`, `harnesses.quota.get`,
+ * and `harnesses.quota.refresh`.
+ */
+export function buildMachineQuotaSnapshot(params: {
+  harness: string;
+  nodeId: string;
+  online: boolean;
+  thresholdPercent: number;
+  now: number;
+}): MachineQuotaSnapshot {
+  const { harness, nodeId, online, thresholdPercent, now } = params;
+  const entry = getCachedMachineQuotaEntry(harness, nodeId);
+  if (!entry) {
+    return {
+      status: "not_reported",
+      reason: online ? "not_read_yet" : "offline",
+      groups: [],
+    };
+  }
+  const hasDisplayableReading =
+    entry.status === "ok" &&
+    entry.readAt !== undefined &&
+    entry.groups.length > 0 &&
+    now - entry.readAt <= MACHINE_QUOTA_STALE_DISPLAY_MS;
+
+  if (!hasDisplayableReading) {
+    return {
+      status: "not_reported",
+      reason: entry.reason ?? (online ? "command_failed" : "offline"),
+      observedAt: entry.observedAt,
+      nextRefreshAt: entry.nextRefreshAt,
+      groups: [],
+    };
+  }
+
+  const readAt = entry.readAt!;
+  const age = now - readAt;
+  const stale = !online || age > MACHINE_QUOTA_FRESH_MS;
+  const holdEligible = thresholdPercent > 0 && age <= MACHINE_QUOTA_HOLD_MAX_AGE_MS;
+  const heldGroups: string[] = [];
+
+  const groups: MachineQuotaGroup[] = entry.groups.map((group) => {
+    const lowest = lowestActiveBucket(group, now);
+    const minRemainingPercent = lowest ? lowest.remainingPercent : 100;
+    const holdingStarts = Boolean(holdEligible && lowest && lowest.remainingPercent <= thresholdPercent);
+    let holdReason: string | undefined;
+    if (holdingStarts && lowest) {
+      heldGroups.push(group.name);
+      const winLabel = formatWindowWords(lowest.window);
+      const resetPart = lowest.resetAt !== undefined ? `, resets at ${new Date(lowest.resetAt).toISOString()}` : "";
+      holdReason = `${formatShortGroupName(group.name)} ${winLabel} quota is at ${lowest.remainingPercent}%${resetPart}`;
+    }
+    return {
+      ...group,
+      minRemainingPercent,
+      holdingStarts,
+      ...(holdReason ? { holdReason } : {}),
+    };
+  });
+
+  return {
+    status: "ok",
+    observedAt: entry.observedAt,
+    readAt,
+    ...(stale ? { stale: true } : {}),
+    nextRefreshAt: entry.nextRefreshAt,
+    groups,
+    ...(heldGroups.length > 0
+      ? {
+          startHold: {
+            thresholdPercent,
+            heldGroups,
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * Decides whether a NEW harness start on `nodeId` should be held because the model group's active quota
+ * is at or below `thresholdPercent`. Always fails open when disabled (`thresholdPercent <= 0`),
+ * when quota is `"not_reported"`, when the reading is stale (`> 15 min`), or when the bucket's reset has passed.
+ */
+export function evaluateMachineQuotaStartHold(params: {
+  harness: string;
+  displayName: string;
+  nodeId: string;
+  computerName: string;
+  pinnedModel?: string;
+  thresholdPercent: number;
+  now: number;
+  selectGroup?: (
+    model: string | undefined,
+    groups: readonly ProviderHarnessQuotaGroup[],
+  ) => ProviderHarnessQuotaGroup | undefined;
+}): MachineQuotaStartHoldResult {
+  const { harness, displayName, nodeId, computerName, pinnedModel, thresholdPercent, now, selectGroup } = params;
+  if (thresholdPercent <= 0) {
+    return { held: false };
+  }
+  const entry = getCachedMachineQuotaEntry(harness, nodeId);
+  if (!entry || entry.status !== "ok" || entry.readAt === undefined || entry.groups.length === 0) {
+    return { held: false };
+  }
+  if (now - entry.readAt > MACHINE_QUOTA_HOLD_MAX_AGE_MS) {
+    return { held: false };
+  }
+  const group = selectGroup ? selectGroup(pinnedModel, entry.groups) : entry.groups[0];
+  if (!group) {
+    return { held: false };
+  }
+  const lowest = lowestActiveBucket(group, now);
+  if (!lowest || lowest.remainingPercent > thresholdPercent) {
+    return { held: false };
+  }
+  const windowLabel = formatWindowWords(lowest.window);
+  const shortGroup = formatShortGroupName(group.name);
+  const resetPart =
+    lowest.resetAt !== undefined ? `, resets at ${new Date(lowest.resetAt).toISOString()}` : "";
+  const ageText = formatReadAge(entry.readAt, now);
+  const message =
+    `${displayName} was not started: ${shortGroup} ${windowLabel} quota is at ${lowest.remainingPercent}% on ${computerName}${resetPart}; ` +
+    `new coders wait until then (hold threshold ${thresholdPercent}%, read ${ageText}). ` +
+    `The operator can lower or turn off this hold in Admin > Harnesses (quotaHoldPercent).`;
+  return {
+    held: true,
+    groupName: group.name,
+    window: lowest.window,
+    windowLabel,
+    remainingPercent: lowest.remainingPercent,
+    thresholdPercent,
+    ...(lowest.resetAt !== undefined ? { resetAt: lowest.resetAt } : {}),
+    readAt: entry.readAt,
+    message,
+  };
+}

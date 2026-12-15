@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageSummary } from "../../infra/provider-usage.types.js";
 import { ADMIN_SCOPE, READ_SCOPE } from "../method-scopes.js";
 import { AGENT_TOOL_CLIENT_DISPLAY_NAME, GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/store.js";
 import type { GatewayClient } from "./types.js";
 import { usageHandlers } from "./usage.js";
 
@@ -9,11 +10,20 @@ const mocks = vi.hoisted(() => ({
   loadProviderUsageSummaryCached: vi.fn(),
   reconcileProviderUsageCooldowns: vi.fn(),
   antigravityUsageEntries: vi.fn(),
+  listProjectIdsForEntities: vi.fn(),
 }));
 
 vi.mock("../../agents/harnesses/sign-in.js", () => ({
   harnessSignIns: () => [["antigravity", { usageEntries: mocks.antigravityUsageEntries }]],
 }));
+
+vi.mock("../../projects/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../projects/store.js")>();
+  return {
+    ...actual,
+    listProjectIdsForEntities: mocks.listProjectIdsForEntities,
+  };
+});
 
 vi.mock("../../infra/provider-usage.js", () => ({
   loadProviderUsageSummaryCached: mocks.loadProviderUsageSummaryCached,
@@ -52,6 +62,7 @@ beforeEach(() => {
   mocks.loadProviderUsageSummaryCached.mockResolvedValue(SUMMARY);
   mocks.reconcileProviderUsageCooldowns.mockResolvedValue([]);
   mocks.antigravityUsageEntries.mockReturnValue([]);
+  mocks.listProjectIdsForEntities.mockReturnValue(new Map());
 });
 
 describe("usage.status first-boot behavior", () => {
@@ -101,11 +112,103 @@ describe("usage.status and Antigravity CLI sign-ins", () => {
 
   it("adds each sign-in's entry after the accounts, leaves every other entry as it was, and hides it from the reconciler", async () => {
     mocks.antigravityUsageEntries.mockReturnValue([SIGN_IN]);
+    mocks.listProjectIdsForEntities.mockReturnValue(new Map([["agy-pc", ["project-1p"]]]));
 
     const { respond } = await invokeUsageStatus();
 
     expect(mocks.reconcileProviderUsageCooldowns).toHaveBeenCalledWith(SUMMARY);
-    expect(respond).toHaveBeenCalledWith(true, { ...SUMMARY, providers: [...SUMMARY.providers, SIGN_IN] }, undefined);
+    expect(mocks.listProjectIdsForEntities).toHaveBeenCalledTimes(1);
+    expect(mocks.listProjectIdsForEntities).toHaveBeenCalledWith("agent", ["agy-pc"]);
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      {
+        ...SUMMARY,
+        providers: [
+          ...SUMMARY.providers,
+          { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: ["project-1p"] } },
+        ],
+      },
+      undefined,
+    );
+  });
+
+  it("derives signIn.projectIds across multiple machines in one bounded query and preserves quotaStatus/quotaReason", async () => {
+    const pc = {
+      ...SIGN_IN,
+      signIn: { ...SIGN_IN.signIn, quotaStatus: "ok" as const },
+    };
+    const win = {
+      provider: "antigravity",
+      displayName: "Google · win",
+      windows: [],
+      signIn: {
+        harness: "antigravity",
+        nodeId: "node-win",
+        computerName: "win",
+        agentIds: ["agy-local"],
+        quotaStatus: "not_reported" as const,
+        quotaReason: "unsupported_version",
+      },
+    };
+    mocks.antigravityUsageEntries.mockReturnValue([pc, win]);
+    mocks.listProjectIdsForEntities.mockReturnValue(
+      new Map([
+        ["agy-pc", ["project-1p"]],
+        ["agy-local", ["project-local"]],
+      ]),
+    );
+
+    const { respond } = await invokeUsageStatus();
+    expect(mocks.listProjectIdsForEntities).toHaveBeenCalledTimes(1);
+    expect(mocks.listProjectIdsForEntities).toHaveBeenCalledWith("agent", ["agy-pc", "agy-local"]);
+    const payload = respond.mock.calls[0]?.[1] as UsageSummary;
+    const entries = payload.providers.filter((p) => p.provider === "antigravity") as Array<{
+      signIn?: { nodeId: string; projectIds?: string[]; quotaStatus?: string; quotaReason?: string };
+    }>;
+    expect(entries).toHaveLength(2);
+    expect(entries[0]?.signIn).toMatchObject({ nodeId: "node-pc", projectIds: ["project-1p"], quotaStatus: "ok" });
+    expect(entries[1]?.signIn).toMatchObject({
+      nodeId: "node-win",
+      projectIds: ["project-local"],
+      quotaStatus: "not_reported",
+      quotaReason: "unsupported_version",
+    });
+  });
+
+  it("defaults unlinked agents to DEFAULT_PROJECT_ID and stays resilient when project_links lookup fails", async () => {
+    mocks.antigravityUsageEntries.mockReturnValue([SIGN_IN]);
+    mocks.listProjectIdsForEntities.mockReturnValue(new Map());
+
+    const { respond: unlinkedRespond } = await invokeUsageStatus();
+    expect(unlinkedRespond).toHaveBeenCalledWith(
+      true,
+      {
+        ...SUMMARY,
+        providers: [
+          ...SUMMARY.providers,
+          { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: [DEFAULT_PROJECT_ID] } },
+        ],
+      },
+      undefined,
+    );
+
+    mocks.listProjectIdsForEntities.mockImplementation(() => {
+      throw new Error("db unavailable");
+    });
+
+    const { respond, warn } = await invokeUsageStatus();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("own sign-in project links unavailable"));
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      {
+        ...SUMMARY,
+        providers: [
+          ...SUMMARY.providers,
+          { ...SIGN_IN, signIn: { ...SIGN_IN.signIn, projectIds: [DEFAULT_PROJECT_ID] } },
+        ],
+      },
+      undefined,
+    );
   });
 
   it("still answers the accounts when the sign-ins cannot be read", async () => {
@@ -211,6 +314,7 @@ describe("usage.status: a sign-in's told email", () => {
       nodeId: "node-pc",
       computerName: "pc",
       agentIds: ["agy-pc"],
+      projectIds: [DEFAULT_PROJECT_ID],
     });
     expect(entry?.profileId).toBe("google-antigravity:node-pc");
     expect(JSON.stringify(payload)).not.toContain("@example.test");
