@@ -15,6 +15,17 @@ import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js
  * paired computer. A start from any other turn carries nothing.
  */
 
+// What the starter session's own record says of its latest turn, when no run speaks for it: the real reader unless
+// a test seeds it, so the no-run guard is proven against a session whose latest turn reads as the operator's.
+const notice = vi.hoisted(() => ({ origin: undefined as TurnOrigin | undefined }));
+vi.mock("../turn-origin.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../turn-origin.js")>();
+  return {
+    ...actual,
+    noticeTurnForSession: (sessionKey: string | undefined) => notice.origin ?? actual.noticeTurnForSession(sessionKey),
+  };
+});
+
 const { __testing, createAgentChatRuntime } = await import("./runtime.js");
 const { closeTeamChatThreadStore, setTeamChatDbPathForTests } = await import("./thread-store.js");
 
@@ -37,6 +48,7 @@ afterEach(() => {
   setTeamChatDbPathForTests(null);
   __testing.setAgentProjectScopeResolver();
   resetRunTurnOriginsForTest();
+  notice.origin = undefined;
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
@@ -46,7 +58,12 @@ const config = {
   session: { agentToAgent: { maxPingPongTurns: 7 } },
 } as PlayerOneConfig;
 
-type Starter = { origin?: TurnOrigin; senderIsOwner?: boolean; source?: SessionOwnerAuthoritySource };
+type Starter = {
+  origin?: TurnOrigin;
+  senderIsOwner?: boolean;
+  source?: SessionOwnerAuthoritySource;
+  stampThrows?: boolean;
+};
 
 function harness(starter: Starter) {
   const operations: string[] = [];
@@ -66,6 +83,9 @@ function harness(starter: Starter) {
   const stamped: string[] = [];
   const stamp = vi.fn(async (params: { storePath: string; sessionKey: string }) => {
     operations.push("owner-flag");
+    if (starter.stampThrows) {
+      throw new Error("store write failed");
+    }
     stamped.push(params.sessionKey);
     return true;
   });
@@ -152,7 +172,14 @@ describe("teammate start carries the operator's owner flag to the chat it create
       "a non-owner turn inside the tree",
       { origin: { origin: "operator", passedOn: false }, senderIsOwner: false, source: "none" },
     ],
-    ["a tool with no run behind it", { senderIsOwner: true, source: "connection" }],
+    [
+      "the owner's own message in a group, contact or sandboxed agent's chat",
+      {
+        origin: { origin: "operator", passedOn: false, sessionRefused: true },
+        senderIsOwner: true,
+        source: "connection",
+      },
+    ],
   ])("from %s: the new chat starts without it", async (_label, starter) => {
     const { execute, stamp, operations } = harness(starter);
 
@@ -161,5 +188,32 @@ describe("teammate start carries the operator's owner flag to the chat it create
     // The chat was made, so the start reached the decision and it said no.
     expect(operations).toContain("gateway:sessions.patch");
     expect(stamp).not.toHaveBeenCalled();
+  });
+
+  it("from a tool with no run behind it: never, even when its session's latest turn reads as the operator's", async () => {
+    notice.origin = { origin: "operator", passedOn: false };
+    const { execute, stamp, operations } = harness({ senderIsOwner: true, source: "connection" });
+
+    await execute(start);
+
+    expect(operations).toContain("gateway:sessions.patch");
+    expect(stamp).not.toHaveBeenCalled();
+  });
+
+  it("when the stamp write fails: the chat still starts and gets its first message, without the flag", async () => {
+    const { execute, stamped, operations } = harness({
+      origin: { origin: "operator", passedOn: false },
+      senderIsOwner: true,
+      source: "connection",
+      stampThrows: true,
+    });
+
+    const result = await execute(start);
+
+    expect(result.details).toMatchObject({ status: "accepted" });
+    expect(operations).toContain("owner-flag");
+    expect(operations).toContain("deliver");
+    expect(operations).not.toContain("gateway:sessions.delete");
+    expect(stamped).toEqual([]);
   });
 });

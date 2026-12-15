@@ -19,7 +19,8 @@ import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
  *     its key's owner switch) or `owner-turn` (the owner's one message in a chat another instance opened): neither
  *     mints a stamp on its own session (`shouldStampSessionOwnerAuthority`), so neither mints one on a helper;
  *   - and its origin is inside (`turnIsInside`): the operator's, verified; the operator's work handed on through a
- *     teammate stays the operator's. A phone call, a channel stranger, a hook, an API client, a scheduled job with no
+ *     teammate stays the operator's. Its session must pass that origin on (not `sessionRefused`): the owner writing
+ *     in a group, contact, hosted or sandboxed agent's chat starts helpers that get nothing. A phone call, a channel stranger, a hook, an API client, a scheduled job with no
  *     inside maker, another instance, and anything one of them passed on, start helpers that get nothing.
  *
  * The facts are the run's own, read server-side where the tool was built; nothing a caller sends can set them, and
@@ -42,7 +43,9 @@ export function helperInheritsOwnerAuthority(starter: HelperStarterAuthority): b
   if (starter.ownerAuthoritySource !== "connection" && starter.ownerAuthoritySource !== "session-stamp") {
     return false;
   }
-  return starter.origin !== undefined && turnIsInside(starter.origin);
+  // Its session must also pass an inside origin on: the owner's own message in a group, contact, hosted or sandboxed
+  // agent's chat is inside by its origin but is never the operator's own chat (`turnOriginHasOwnerFlag`).
+  return starter.origin !== undefined && starter.origin.sessionRefused !== true && turnIsInside(starter.origin);
 }
 
 export type HelperOwnerAuthorityDeps = {

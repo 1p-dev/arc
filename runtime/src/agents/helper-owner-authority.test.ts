@@ -40,6 +40,10 @@ describe("helperInheritsOwnerAuthority", () => {
     ["a turn whose records would not read", { origin: "operator", passedOn: false, unreadable: true }],
     ["a system entry whose origin only its door gave", { origin: "operator", passedOn: false, doorDefault: true }],
     ["a turn with no origin", { passedOn: false }],
+    [
+      "the owner's own message in a group, contact or sandboxed agent's chat",
+      { origin: "operator", passedOn: false, sessionRefused: true },
+    ],
   ])("never from %s, even with owner authority", (_label, origin) => {
     expect(helperInheritsOwnerAuthority({ senderIsOwner: true, ownerAuthoritySource: "connection", origin })).toBe(
       false,

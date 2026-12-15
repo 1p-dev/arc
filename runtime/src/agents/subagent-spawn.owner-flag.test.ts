@@ -14,6 +14,11 @@ import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js"
 // first turn; a helper of any other turn, or of a spawn with no run behind it, does not.
 
 const callGatewayMock = vi.fn();
+// What the requester's own record says of its latest turn, when no run speaks for it: the real reader unless a test
+// seeds it, so the no-run guard is proven against a session whose latest turn reads as the operator's.
+const notice = vi.hoisted(() => ({
+  origin: undefined as import("../sessions/message-origin.js").TurnOrigin | undefined,
+}));
 const stampMock = vi.fn();
 const store: Record<string, SessionEntry> = {};
 
@@ -34,6 +39,14 @@ vi.mock("./command/session-store.js", async (importOriginal) => {
   return {
     ...actual,
     stampSessionOwnerAuthority: (params: { storePath: string; sessionKey: string }) => stampMock(params),
+  };
+});
+
+vi.mock("./turn-origin.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./turn-origin.js")>();
+  return {
+    ...actual,
+    noticeTurnForSession: (sessionKey: string | undefined) => notice.origin ?? actual.noticeTurnForSession(sessionKey),
   };
 });
 
@@ -113,6 +126,7 @@ describe("sessions_spawn carries the operator's owner flag to its helper", () =>
   beforeEach(() => {
     resetSubagentRegistryForTests();
     resetRunTurnOriginsForTest();
+    notice.origin = undefined;
     for (const key of Object.keys(store)) {
       delete store[key];
     }
@@ -150,6 +164,12 @@ describe("sessions_spawn carries the operator's owner flag to its helper", () =>
     ["a contact's work passed on", { origin: "direct", passedOn: true }, true, "session-stamp"],
     ["a non-owner turn inside the tree", { origin: "operator", passedOn: false }, false, "none"],
     ["a harness under its owner switch", { origin: "operator", passedOn: false }, true, "delegated"],
+    [
+      "the owner's own message in a group, contact or sandboxed agent's chat",
+      { origin: "operator", passedOn: false, sessionRefused: true },
+      true,
+      "connection",
+    ],
   ])("from %s: the helper starts without it", async (_label, origin, senderIsOwner, source) => {
     holdRunTurnOrigin(RUN, origin, REQUESTER);
 
@@ -163,7 +183,8 @@ describe("sessions_spawn carries the operator's owner flag to its helper", () =>
     expect(stampMock).not.toHaveBeenCalled();
   });
 
-  it("with no run behind the spawn: the helper starts without it, whatever the owner facts say", async () => {
+  it("with no run behind the spawn: the helper starts without it, even when the requester's latest turn reads as the operator's", async () => {
+    notice.origin = { origin: "operator", passedOn: false };
     const result = await spawnSubagentDirect(
       { task: "check the paired PC" },
       ctx({ senderIsOwner: true, source: "connection" }),
@@ -172,5 +193,23 @@ describe("sessions_spawn carries the operator's owner flag to its helper", () =>
     expect(steps).toContain("agent");
     expect(result.childSessionKey).toBeTruthy();
     expect(stampMock).not.toHaveBeenCalled();
+  });
+
+  it("when the stamp write fails: the helper still starts, without the flag", async () => {
+    holdRunTurnOrigin(RUN, { origin: "operator", passedOn: false }, REQUESTER);
+    stampMock.mockImplementation(async () => {
+      steps.push("owner-flag");
+      throw new Error("store write failed");
+    });
+
+    const result = await spawnSubagentDirect(
+      { task: "check the paired PC" },
+      ctx({ senderIsOwner: true, source: "connection", runId: RUN }),
+    );
+
+    expect(result.status).toBe("accepted");
+    expect(steps).toContain("owner-flag");
+    expect(steps.indexOf("agent")).toBeGreaterThan(steps.indexOf("owner-flag"));
+    expect(steps).not.toContain("sessions.delete");
   });
 });
