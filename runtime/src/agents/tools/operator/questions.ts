@@ -112,7 +112,7 @@ const QuestionsInput = {
     options: {
       type: "array",
       description:
-        "Two to ten short choices: plain strings or { label, effect? } objects (effect is an optional one-line summary of what picking that option will do).",
+        "Two to ten short choices: plain strings or { label, effect?, icon?, colour? } objects. effect is a one-line summary of what picking it does. icon is any kebab-case Lucide icon name (e.g. rocket, check, eye-off, trash-2; reserved security/payment chrome icons are left off). colour is a tone used sparingly: neutral, brand (primary), success (green), warning (amber/orange), danger (red), or info (blue).",
     },
     optionEffects: {
       type: "object",
@@ -250,7 +250,7 @@ export function createQuestionsTool(
     name: "questions",
     label: "Questions",
     description:
-      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body (cards, html/mockup workspacePath, url, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, option effects and free tags; outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (alias path). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
+      "Write inbox entries for the operator and manage the ones this chat owns (up to 20 open per chat). ask creates an entry awaiting a reply at urgency normal (default), urgent (requires a one-line reason), or low, with optional tagline, body ({ markdown?, uiIds? }, max 64 KB JSON), priority (high/normal/low), replyTo session, people contact ids, options ({ label, effect?, icon?, colour? } — icons from Lucide e.g. rocket, check, eye-off, trash-2; colour sparingly from neutral/brand/success/warning/danger/info) and free tags; outcomes (answered, dismissed, closed, expired, withdrawn) arrive at replyTo. inform writes an information-only entry (kind:info). list shows open entries owned by this chat or routed to it via replyTo. update edits an entry in place (keeping its requestId and prior revisions, editing channel copies where the channel supports updates). replace revises an entry in place with a new ask under the same requestId. close closes an entry with an outcome line. withdraw takes an entry off. answered_here records an operator answer given in chat (alias path). remind moves a waiting reminder. You can only act on entries this chat created or is the replyTo target of.",
     parameters: QuestionsInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as Input;
@@ -295,6 +295,7 @@ async function run(
             reachedChannels: asked.notifiedChannels.filter((channel) => channel !== "in-app"),
             ...(asked.failedChannels.length > 0 ? { failedChannels: asked.failedChannels } : {}),
             ...(asked.remindAt ? { remindAt: asked.remindAt } : {}),
+            ...(asked.warnings?.length ? { warnings: asked.warnings } : {}),
             hint: "Do not wait or ask again: the answer arrives in this chat when the operator gives it.",
           })
         : failure(asked);
@@ -354,7 +355,11 @@ async function run(
         ...(input.optionEffects !== undefined ? { optionEffects: input.optionEffects as Record<string, string> } : {}),
       });
       return result.ok
-        ? ok({ requestId, ...(result.revision !== undefined ? { revision: result.revision } : {}) })
+        ? ok({
+            requestId,
+            ...(result.revision !== undefined ? { revision: result.revision } : {}),
+            ...(result.warnings?.length ? { warnings: result.warnings } : {}),
+          })
         : failure(result);
     }
     case "replace": {
@@ -375,6 +380,7 @@ async function run(
             ...(replaced.replaced ? { replaced: replaced.replaced } : {}),
             ...(replaced.old ? { oldQuestion: { error: replaced.old.error, answer: replaced.old.answer } } : {}),
             ...(replaced.remindAt ? { remindAt: replaced.remindAt } : {}),
+            ...(replaced.warnings?.length ? { warnings: replaced.warnings } : {}),
           })
         : failure(replaced);
     }

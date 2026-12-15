@@ -9,6 +9,7 @@ import {
   recommendationTooLong,
   resolveOperatorChoiceAnswer,
   type OperatorOptionInput,
+  type OperatorOptionMeta,
 } from "./choices.js";
 import {
   validateInboxEntryFields,
@@ -277,7 +278,7 @@ export function updateOwnQuestion(params: {
   canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
   /** Test seam for looking up `ui_show` body cards for choice lifting. */
   getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
-}): OwnQuestionResult<{ revision?: number }> {
+}): OwnQuestionResult<{ revision?: number; warnings?: string[] }> {
   const request = getOwnQuestion(params.requestId, params.sessionKey);
   if (!request) {
     return NOT_FOUND;
@@ -295,6 +296,8 @@ export function updateOwnQuestion(params: {
   }
   let options: string[] | undefined;
   let parsedOptionEffects: Record<string, string> | undefined;
+  let parsedOptionMeta: Record<string, OperatorOptionMeta> | undefined;
+  let optionWarnings: string[] | undefined;
   if (params.options !== undefined) {
     const parsed = normaliseOperatorOptionsWithEffects(params.options);
     if (!parsed.ok) {
@@ -302,6 +305,8 @@ export function updateOwnQuestion(params: {
     }
     options = parsed.options ?? [];
     parsedOptionEffects = parsed.optionEffects;
+    parsedOptionMeta = parsed.optionMeta;
+    optionWarnings = parsed.optionWarnings;
   }
   const mergedOptionEffects =
     params.optionEffects !== undefined || parsedOptionEffects !== undefined
@@ -345,6 +350,8 @@ export function updateOwnQuestion(params: {
   let nextOptions = options;
   let nextOptionFromCard: Record<string, InboxOptionFromCard> | null | undefined =
     params.body !== undefined || options !== undefined ? null : undefined;
+  let nextOptionMeta: Record<string, OperatorOptionMeta> | null | undefined =
+    options !== undefined ? (parsedOptionMeta ?? null) : undefined;
   if (params.body !== undefined || options !== undefined) {
     const legacyReplyToAllowed =
       request.replyTo && isSameAgentSessionKey(params.sessionKey.trim(), request.replyTo) ? [request.replyTo] : [];
@@ -363,10 +370,12 @@ export function updateOwnQuestion(params: {
     if (lifted.liftedChoices.length > 0 || options !== undefined) {
       const merged = mergeLiftedCardChoicesIntoOptions({
         explicitOptions: options !== undefined ? options : request.options,
+        explicitOptionMeta: options !== undefined ? parsedOptionMeta : request.optionMeta,
         liftedChoices: lifted.liftedChoices,
       });
       nextOptions = merged.options ?? [];
       nextOptionFromCard = merged.optionFromCard ?? null;
+      nextOptionMeta = merged.optionMeta ?? null;
     }
   }
   const result = updateOperatorQuestionText({
@@ -381,11 +390,16 @@ export function updateOwnQuestion(params: {
     ...(params.replyTo !== undefined ? { replyTo: fields.replyTo ?? null } : {}),
     ...(params.people !== undefined ? { people: fields.people ?? null } : {}),
     ...(mergedOptionEffects !== undefined ? { optionEffects: fields.optionEffects ?? null } : {}),
+    ...(nextOptionMeta !== undefined ? { optionMeta: nextOptionMeta } : {}),
     ...(nextOptionFromCard !== undefined ? { optionFromCard: nextOptionFromCard } : {}),
     ...(validatedTags !== undefined ? { tags: validatedTags } : {}),
   });
   return result.ok
-    ? { ok: true, ...(result.revision !== undefined ? { revision: result.revision } : {}) }
+    ? {
+        ok: true,
+        ...(result.revision !== undefined ? { revision: result.revision } : {}),
+        ...(optionWarnings?.length ? { warnings: optionWarnings } : {}),
+      }
     : { ok: false, error: result.error ?? "not_updated", ...(result.message ? { message: result.message } : {}) };
 }
 

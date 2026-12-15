@@ -295,14 +295,19 @@ function buildOptionDetails(request: OperatorRequest): InboxEntryOption[] | unde
   if (!request.options || request.options.length === 0) {
     return undefined;
   }
-  if (!request.optionEffects && !request.optionFromCard) {
+  if (!request.optionEffects && !request.optionFromCard && !request.optionMeta) {
     return undefined;
   }
-  return request.options.map((label) => ({
-    label,
-    ...(request.optionEffects?.[label] ? { effect: request.optionEffects[label] } : {}),
-    ...(request.optionFromCard?.[label] ? { fromCard: request.optionFromCard[label] } : {}),
-  }));
+  return request.options.map((label) => {
+    const meta = request.optionMeta?.[label];
+    return {
+      label,
+      ...(request.optionEffects?.[label] ? { effect: request.optionEffects[label] } : {}),
+      ...(meta?.icon ? { icon: meta.icon } : {}),
+      ...(meta?.colour ? { colour: meta.colour } : {}),
+      ...(request.optionFromCard?.[label] ? { fromCard: request.optionFromCard[label] } : {}),
+    };
+  });
 }
 
 function workspaceBelongsToProject(workspaceId: string, projectId: string): boolean {
@@ -328,6 +333,7 @@ function workspaceBelongsToProject(workspaceId: string, projectId: string): bool
  */
 function forTheInbox(request: OperatorRequest): OperatorRequest & {
   inboxKind: InboxItemKind;
+  unread: boolean;
   projectId?: string;
   explainable?: true;
   conversationState?: InboxConversationState;
@@ -337,6 +343,7 @@ function forTheInbox(request: OperatorRequest): OperatorRequest & {
   const optionDetails = buildOptionDetails(request);
   return {
     ...withProjectId(request),
+    unread: request.unread === true,
     inboxKind: classifyInboxItem(request),
     ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}),
     ...(conversationState ? { conversationState } : {}),
@@ -883,8 +890,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
     }
   },
 
-  // The operator read notices in the bell (#880) or opened a revised inbox
-  // entry (clearing `updatedMark`). Operator-only caller gate (same as dismiss).
+  // The operator read notices in the bell (#880), opened a revised inbox entry
+  // (clearing `updatedMark`), or marked a waiting entry unread (`unread: true`).
+  // Operator-only caller gate (same as dismiss).
   "operator.markNoticesRead": async ({ params: raw, respond, client }) => {
     if (!isOperatorDismissCaller(client)) {
       return respond(false, {
@@ -893,6 +901,9 @@ export const operatorHandlers: GatewayRequestHandlers = {
       });
     }
     const params = readParams(raw);
+    if (params?.unread !== undefined && typeof params.unread !== "boolean") {
+      return respond(false, { error: "invalid_params", message: "unread must be a boolean" });
+    }
     const requestIds = Array.isArray(params?.requestIds)
       ? params.requestIds.filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
       : typeof params?.requestId === "string" && params.requestId.trim()
@@ -902,7 +913,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
       return respond(false, { error: "missing_param", message: "requestIds is required" });
     }
     try {
-      respond(true, markOperatorNoticesRead(requestIds));
+      respond(true, markOperatorNoticesRead(requestIds, params?.unread === true ? { unread: true } : undefined));
     } catch (e: any) {
       respond(false, { error: "mark_read_failed", message: e?.message ?? String(e) });
     }

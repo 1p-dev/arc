@@ -359,6 +359,8 @@ export type NotificationDeliveryInput = {
   readonly expectReply: boolean;
   /** Answer choices as offered on the item (see `recommendation` for any separate recommended choice). */
   readonly options?: readonly string[];
+  /** Optional per-option icon and colour metadata keyed by choice label (used by channels like Telegram). */
+  readonly optionMeta?: Readonly<Record<string, { readonly icon?: string; readonly colour?: string }>>;
   readonly recommendation?: string;
   readonly explainable?: boolean;
   readonly action?: NotificationAction;
