@@ -277,6 +277,7 @@ export async function runFlowBuild(
           directCallable: Boolean(agentEntryPoint ?? resolveEntryPointInputSchema(params, artifact.cwd)),
           cases: smokeCasesUsed,
           smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+          makerOrigin: admission.makerOrigin,
         }),
       );
     } else if (status === "built" && shape === "llm-stepped") {
@@ -300,6 +301,7 @@ export async function runFlowBuild(
           directCallable: Boolean(resolveEntryPointInputSchema(params, artifact.cwd)),
           cases: smokeCasesUsed,
           smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+          makerOrigin: admission.makerOrigin,
         }),
       );
     } else if (status === "built") {
@@ -418,6 +420,7 @@ export async function runFlowBuild(
             directCallable: Boolean(resolveEntryPointInputSchema(params, artifact.cwd)),
             cases: smokeCasesUsed,
             smokeTimeoutMs: resolveSmokeTimeoutMs(params),
+            makerOrigin: admission.makerOrigin,
           });
         },
       );
@@ -464,8 +467,9 @@ export async function runFlowBuild(
     }
 
     if (status === "built") {
-      writeFlowBuildInfo(dirname(flowPath), build, acceptanceSmoke, "flow.build", smokeCasesUsed);
-      snapshotFlowMdIfChanged(dirname(flowPath));
+      const workspaceRoot = resolveWorkspaceRoot(workspaceId);
+      writeFlowBuildInfo(dirname(flowPath), build, acceptanceSmoke, "flow.build", smokeCasesUsed, workspaceRoot);
+      snapshotFlowMdIfChanged(dirname(flowPath), workspaceRoot);
     }
 
     return {

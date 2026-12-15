@@ -98,11 +98,13 @@ export type AcpRuntimeTurnInput = {
   signal?: AbortSignal;
   /**
    * The turn opened its session, or opened it again on another id, and is about to prompt it: `sessionId` is the id the
-   * backend's own client was answered at `session/new` or a resume, never one the harness reported. Awaited before the
-   * prompt, so the manager has stored the id before any conversation exists to lose (mai, 24 Nov 2026: a gateway
-   * restart in a harness's first turn found no id to resume and opened a new conversation).
+   * backend's own client was answered at `session/new` or a resume, never one the harness reported, and `currentModel` is
+   * the model the opened session reports (in Arc's naming, as `getStatus` reports it) when known. Awaited before the
+   * prompt, so the manager has stored both before any conversation exists to lose or list (mai, 24 Nov 2026: a gateway
+   * restart in a harness's first turn found no id to resume; T-6c1d8e2f9a47: an unpinned session's first turn had no
+   * `currentModel` on record until the turn ended).
    */
-  onSessionOpened?: (opened: { sessionId: string }) => Promise<void>;
+  onSessionOpened?: (opened: { sessionId: string; currentModel?: string }) => Promise<void>;
 };
 
 export type AcpRuntimeCapabilities = {

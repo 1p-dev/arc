@@ -269,6 +269,17 @@ export interface VaultHttpPublicTarget {
   pathPrefixes: string[];
 }
 
+/**
+ * Response JSON keys whose values carry a token-free link (such as Microsoft
+ * Graph's `@microsoft.graph.downloadUrl`) that opens content without the
+ * connection's token. Carried on the HTTP policy from the provider's pack so
+ * the Vault broker strips the same keys as `connections request`.
+ */
+export interface VaultHttpTokenFreeLinkRule {
+  keys: string[];
+  onPathsWith?: string;
+}
+
 export interface VaultHttpUsePolicy {
   protocol: "http";
   transport: VaultHttpTransport;
@@ -279,6 +290,8 @@ export interface VaultHttpUsePolicy {
   pathPrefixes: string[];
   /** Omit entirely when empty: older brokers reject unknown policy fields. */
   publicTargets?: VaultHttpPublicTarget[];
+  /** Omit entirely when empty. */
+  tokenFreeLinks?: VaultHttpTokenFreeLinkRule[];
   injection: VaultHttpInjection;
   envAliases: string[];
   allowPrivateNetwork: boolean;

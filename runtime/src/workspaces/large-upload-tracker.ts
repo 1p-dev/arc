@@ -24,8 +24,7 @@
  * This is the UX half of the attachment work -- help the agent and user
  * decide what to do with the file. The stability half (the search-index crawl
  * was made async/yielding so a many-file upload can no longer starve the
- * gateway event loop) lives in runtime/src/search/search-documents.ts. See
- * engram/inbox/large-attachment-event-loop-block.md.
+ * gateway event loop) lives in runtime/src/search/search-documents.ts.
  */
 
 import * as path from "node:path";

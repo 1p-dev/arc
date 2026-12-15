@@ -537,6 +537,161 @@ describe("runPreparedReply media-only handling", () => {
       }),
     );
     expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    // Cron/sentry delivery to Telegram (OriginatingChannel: "telegram", Provider: "cron-event") -> MUST NOT record.
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:direct:owner-1",
+        agentId: "main",
+        ctx: {
+          Body: "scheduled report",
+          RawBody: "scheduled report",
+          Provider: "cron-event",
+          Surface: "cron-event",
+          OriginatingChannel: "telegram",
+          TrustedRunAuthority: "owner",
+        },
+        sessionCtx: {
+          Body: "scheduled report",
+          BodyStripped: "scheduled report",
+          Provider: "cron-event",
+          OriginatingChannel: "telegram",
+        },
+        command: {
+          isAuthorizedSender: false,
+          commandBodyNormalized: "scheduled report",
+          abortKey: "agent:main:telegram:direct:owner-1",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    // Webchat turn delivering to Telegram (Provider: "webchat", OriginatingChannel: "telegram") -> NOT recorded here
+    // (`chat.send` already owns per-person webchat attribution).
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:direct:owner-1",
+        agentId: "main",
+        ctx: {
+          Body: "sent from webchat",
+          RawBody: "sent from webchat",
+          Provider: "webchat",
+          Surface: "webchat",
+          OriginatingChannel: "telegram",
+        },
+        sessionCtx: {
+          Body: "sent from webchat",
+          BodyStripped: "sent from webchat",
+          Provider: "webchat",
+          OriginatingChannel: "telegram",
+        },
+        command: {
+          isAuthorizedSender: true,
+          commandBodyNormalized: "sent from webchat",
+          abortKey: "agent:main:telegram:direct:owner-1",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    // Owner writing in a Telegram group -> recorded; another member inheriting session-stamp -> NOT recorded.
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:group:-5001",
+        agentId: "main",
+        ctx: {
+          Body: "owner in group",
+          RawBody: "owner in group",
+          Provider: "telegram",
+          Surface: "telegram",
+          ChatType: "group",
+        },
+        sessionCtx: {
+          Body: "owner in group",
+          BodyStripped: "owner in group",
+          Provider: "telegram",
+          ChatType: "group",
+        },
+        command: {
+          isAuthorizedSender: true,
+          commandBodyNormalized: "owner in group",
+          abortKey: "agent:main:telegram:group:-5001",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    expect(participationMock.recordOperatorParticipation).toHaveBeenCalledTimes(1);
+
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:group:-5001",
+        agentId: "main",
+        ctx: {
+          Body: "other member in group",
+          RawBody: "other member in group",
+          Provider: "telegram",
+          Surface: "telegram",
+          ChatType: "group",
+        },
+        sessionCtx: {
+          Body: "other member in group",
+          BodyStripped: "other member in group",
+          Provider: "telegram",
+          ChatType: "group",
+        },
+        command: {
+          isAuthorizedSender: false,
+          commandBodyNormalized: "other member in group",
+          abortKey: "agent:main:telegram:group:-5001",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "session-stamp",
+        } as never,
+      }),
+    );
+    expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
+
+    // Outside app turn (`SenderIsApp: true`) -> NOT recorded even on a non-excluded channel.
+    participationMock.recordOperatorParticipation.mockClear();
+    await runPreparedReply(
+      baseParams({
+        sessionKey: "agent:main:telegram:direct:owner-1",
+        agentId: "main",
+        ctx: {
+          Body: "from outside app",
+          RawBody: "from outside app",
+          Provider: "telegram",
+          Surface: "telegram",
+          SenderIsApp: true,
+        },
+        sessionCtx: {
+          Body: "from outside app",
+          BodyStripped: "from outside app",
+          Provider: "telegram",
+        },
+        command: {
+          isAuthorizedSender: false,
+          commandBodyNormalized: "from outside app",
+          abortKey: "agent:main:telegram:direct:owner-1",
+          ownerList: ["owner-1"],
+          senderIsOwner: true,
+          ownerAuthoritySource: "connection",
+        } as never,
+      }),
+    );
+    expect(participationMock.recordOperatorParticipation).not.toHaveBeenCalled();
   });
 
   it("sets followupRun.run.primaryOperatorTurn for owner Telegram DM and leaves it unset for cron-event routed to Telegram", async () => {

@@ -9,7 +9,6 @@ import chutesPlugin from "../../extensions/chutes/index.js";
 import cliproxyPlugin from "../../extensions/cliproxy/index.js";
 import githubCopilotPlugin from "../../extensions/github-copilot/index.js";
 import googleAntigravityPlugin from "../../extensions/google-antigravity/index.js";
-import googleGeminiCliPlugin from "../../extensions/google-gemini-cli/index.js";
 import googlePlugin from "../../extensions/google/index.js";
 import kimiCodingPlugin from "../../extensions/kimi-coding/index.js";
 import openaiCodexPlugin from "../../extensions/openai-codex/index.js";
@@ -61,7 +60,6 @@ const EXTENSIONS_ROOT = path.join(RUNTIME_ROOT, "extensions");
 const DETACHABLE_EXTENSION_IDS = [
   "anthropic-subscription",
   "openai-codex",
-  "google-gemini-cli",
   "google-antigravity",
   "xai-subscription",
 ] as const;
@@ -164,7 +162,6 @@ const BUNDLED_VITEST_MODULES = [
   ["openai", openaiPlugin],
   ["openai-codex", openaiCodexPlugin],
   ["google", googlePlugin],
-  ["google-gemini-cli", googleGeminiCliPlugin],
   ["google-antigravity", googleAntigravityPlugin],
   ["chutes", chutesPlugin],
   ["cliproxy", cliproxyPlugin],
@@ -220,7 +217,7 @@ describe("bundled individual provider extension splits", () => {
     expect(xai?.auth.map((m) => m.id)).toContain("api-key");
     expect(resolveProviderWebOAuthWithPlugin({ provider: "xai", config: cfg })).toBeDefined();
 
-    // Standalone splits: openai + openai-codex, google + google-gemini-cli, google-antigravity
+    // Standalone splits: openai + openai-codex, google, google-antigravity
     // Forward / sign-in / harnessSignIn hooks stay resilient under plugins.enabled: false:
     expect(resolveProviderResponsesForward({ provider: "openai", config: cfg })).toBeDefined();
     expect(resolveProviderWebOAuthWithPlugin({ provider: "openai-codex", config: cfg })).toBeDefined();
@@ -237,9 +234,6 @@ describe("bundled individual provider extension splits", () => {
     expect(codex?.id).toBe("openai-codex");
     expect(codex?.familyHarnesses).toContain("codex");
     expect(resolveProviderRuntimePlugin({ provider: "google", config: defaultCfg })?.id).toBe("google");
-    expect(resolveProviderRuntimePlugin({ provider: "google-gemini-cli", config: defaultCfg })?.id).toBe(
-      "google-gemini-cli",
-    );
     expect(resolveProviderRuntimePlugin({ provider: "google-antigravity", config: defaultCfg })?.id).toBe(
       "google-antigravity",
     );
@@ -265,7 +259,6 @@ describe("bundled individual provider extension splits", () => {
     expect(available.filter((entry) => entry.id === "openai")).toHaveLength(1);
     expect(available.filter((entry) => entry.id === "openai-codex")).toHaveLength(1);
     expect(available.filter((entry) => entry.id === "google")).toHaveLength(1);
-    expect(available.filter((entry) => entry.id === "google-gemini-cli")).toHaveLength(1);
     expect(available.filter((entry) => entry.id === "google-antigravity")).toHaveLength(1);
   });
 

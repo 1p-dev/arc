@@ -60,6 +60,8 @@ export type RefFacts = {
   deps?: RefDeps;
 };
 
+const UUID_SPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function sameServer(left: MemorySpaceRefServer, right: MemorySpaceRefServer): boolean {
   return left.host === right.host && left.port === right.port;
 }
@@ -119,7 +121,11 @@ function resolveNewRef(input: string, ref: MemorySpaceRef, facts: RefFacts): Ref
         `Ask that instance for it, or ${facts.listStep}`,
       );
     }
-    const space = facts.spaces.find((entry) => entry.kind === "instance" && entry.id === ref.spaceId);
+    const isUuid = UUID_SPACE_ID.test(ref.spaceId);
+    const space = facts.spaces.find(
+      (entry) =>
+        entry.kind === "instance" && (isUuid ? entry.id.toLowerCase() === ref.spaceId : entry.id === ref.spaceId),
+    );
     return space ? { ok: true, target: spaceTarget(space, facts), file: fileOf(ref) } : notHere("a memory space");
   }
   // A Fold Community project: held here only through an account registered at that server.

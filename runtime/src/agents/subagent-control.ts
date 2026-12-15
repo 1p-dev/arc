@@ -232,8 +232,8 @@ export function listControlledSubagentRuns(controllerSessionKey: string): Subage
  * one resolve/kill/steer path serves both populations. The registry is
  * deliberately NOT written: registering a run arms its completion lifecycle,
  * and team chat has no completion callback by design -- a reply is an explicit
- * `teammate` send (engram/events/2026/08/01.md). Registering would also need a
- * real agent run id, which a teammate exchange does not own.
+ * `teammate` send (`docs/technical/subsystems/teams.md`). Registering would
+ * also need a real agent run id, which a teammate exchange does not own.
  *
  * Liveness comes from the active embedded run, which is the same fact `kill`
  * acts on, so a session listed as running is a session `kill` can stop.

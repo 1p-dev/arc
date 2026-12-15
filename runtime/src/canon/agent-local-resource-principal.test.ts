@@ -31,9 +31,14 @@ describe("the local resource principal of one entry", () => {
     expect(resolveAgentLocalResourcePrincipalFromEntry({ runtime: { type: "acp" } })).toBe("local");
   });
 
-  it("jails an agent with an active sandbox block", () => {
+  it("jails an agent with an active sandbox block and leaves missing-mode blocks local", () => {
     expect(resolveAgentLocalResourcePrincipalFromEntry({ sandbox: { mode: "all" } })).toBe("sandboxed");
-    expect(resolveAgentLocalResourcePrincipalFromEntry({ sandbox: {} })).toBe("sandboxed");
+    expect(resolveAgentLocalResourcePrincipalFromEntry({ sandbox: {} })).toBe("local");
+    expect(
+      resolveAgentLocalResourcePrincipalFromEntry({
+        sandbox: { backend: "ssh", ssh: { target: "oc-test@localhost:22" } },
+      }),
+    ).toBe("local");
   });
 
   it("gives an imported agent nothing, whatever its sandbox block says", () => {
@@ -90,10 +95,10 @@ describe("the vocabulary", () => {
   });
 
   it("still classifies a sandbox block the way its own owner did", () => {
-    // The classifier moved here unchanged; its full value table is pinned in
-    // `agents/sandbox/sandbox-classifier-one-owner.test.ts`. This is the
-    // control that the move did not alter the two corners that matter.
+    // The classifier moved here; its full value table is pinned in
+    // `agents/sandbox/sandbox-classifier-one-owner.test.ts`.
     expect(isActiveSandboxMode({ mode: "off" })).toBe(false);
-    expect(isActiveSandboxMode({})).toBe(true);
+    expect(isActiveSandboxMode({})).toBe(false);
+    expect(isActiveSandboxMode({ mode: "all" })).toBe(true);
   });
 });

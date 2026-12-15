@@ -1136,6 +1136,36 @@ export type ProviderHarnessSignInWrite = (params: {
   change: ProviderHarnessSignInChange;
 }) => Promise<unknown>;
 
+/** One quota bucket reported by a machine-held vendor CLI (e.g. `agy usage --json`). */
+export type ProviderHarnessQuotaBucket = {
+  id: string;
+  name: string;
+  window: string;
+  remainingFraction: number;
+  remainingPercent: number;
+  usedPercent: number;
+  resetAt?: number;
+};
+
+/** One model group of quota buckets reported by a machine-held vendor CLI. */
+export type ProviderHarnessQuotaGroup = {
+  id: string;
+  name: string;
+  description?: string;
+  buckets: ProviderHarnessQuotaBucket[];
+};
+
+/** Cached machine-held CLI quota reading supplied by core to `ProviderHarnessSignIn.usageEntries`. */
+export type ProviderHarnessQuotaReading = {
+  status: "ok" | "not_reported";
+  reason?: string;
+  observedAt?: number;
+  readAt?: number;
+  stale?: boolean;
+  nextRefreshAt?: number;
+  groups: ProviderHarnessQuotaGroup[];
+};
+
 /** Status corner usage entry for a harness on its own machine-held sign-in. */
 export type ProviderOwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider" | "profileId"> & {
   provider: string;
@@ -1145,9 +1175,15 @@ export type ProviderOwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider"
     nodeId: string;
     computerName: string;
     agentIds: string[];
+    /** Project ids the sign-in's agents belong to (populated server-side on `usage.status`). */
+    projectIds?: string[];
     status?: MachineSignInStatus;
     email?: string;
     emailTold?: true;
+    /** Status of the on-machine quota read (`"ok"` or `"not_reported"`; absent before first attempt). */
+    quotaStatus?: "ok" | "not_reported";
+    /** Reason when `quotaStatus === "not_reported"` (e.g. `"unsupported_version"` for agy < 1.5.30). */
+    quotaReason?: string;
   };
   resting?: ProviderHarnessSignInRest;
 };
@@ -1221,7 +1257,15 @@ export type ProviderHarnessSignInRuntimeContext = {
     account?: MachineSignInCredential;
     resting?: ProviderHarnessSignInRest;
     displayName: string;
+    windows?: ProviderUsageSnapshot["windows"];
+    observedAt?: number;
+    lastSuccessAt?: number;
+    stale?: boolean;
+    nextRefreshAt?: number;
+    quotaStatus?: "ok" | "not_reported";
+    quotaReason?: string;
   }) => ProviderOwnSignInUsageEntry;
+  readMachineQuota?: (nodeId: string, now: number) => ProviderHarnessQuotaReading | undefined;
   turnUsageFromPromptResult: (usage: unknown) => HarnessTurnUsage | undefined;
   formatToldEmail: (account: MachineSignInCredential | undefined) => string | undefined;
 };
@@ -1301,6 +1345,13 @@ export type ProviderHarnessSignIn = {
   ) => ProviderHarnessSignInSetupCheck;
   /** Optional `providers` tool single-line account description for a machine sign-in row. */
   formatAccountLine?: (facts: ProviderMachineSignInLineFacts) => string;
+  /** Parse stdout of the harness's read-only usage command (`canon.usage.args`) into model-group buckets. */
+  parseUsageOutput?: (stdout: string) => ProviderHarnessQuotaGroup[] | undefined;
+  /** Choose which reported quota group governs a start on `model` (undefined when default/unpinned). */
+  quotaGroupForModel?: (
+    model: string | undefined,
+    groups: readonly ProviderHarnessQuotaGroup[],
+  ) => ProviderHarnessQuotaGroup | undefined;
 };
 
 /** Symlink-safe filesystem helpers injected into `ProviderCliProjection` hooks. */
@@ -2583,7 +2634,11 @@ export type PlayerOnePluginApi = {
   registerHttpRoute: (params: PlayerOnePluginHttpRouteParams) => void;
   /** Register a native messaging channel plugin (channel capability). */
   registerChannel: (registration: PlayerOnePluginChannelRegistration | ChannelPlugin) => void;
-  registerGatewayMethod: (method: string, handler: GatewayRequestHandler) => void;
+  registerGatewayMethod: (
+    method: string,
+    handler: GatewayRequestHandler,
+    opts?: PlayerOnePluginGatewayMethodOptions,
+  ) => void;
   registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: PlayerOnePluginService) => void;
   /**
@@ -3426,4 +3481,10 @@ export type PluginHookRegistration<K extends PluginHookName = PluginHookName> = 
   handler: PluginHookHandlerMap[K];
   priority?: number;
   source: string;
+};
+
+export type PluginGatewayMethodScope = "operator.read" | "operator.write" | "operator.admin";
+
+export type PlayerOnePluginGatewayMethodOptions = {
+  scope?: PluginGatewayMethodScope;
 };

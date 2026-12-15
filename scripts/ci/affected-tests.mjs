@@ -373,7 +373,7 @@ function readChanged(file) {
     .filter((l) => l && !l.startsWith("#"));
 }
 
-const DOC_GLOBS = ["engram/**", "build-chat/**", "TODO.md", "*.md", "dev-skills/**"];
+const DOC_GLOBS = ["engram/**", "build-chat/**", "TODO.md", "*.md"];
 const NOT_DOC_GLOBS = [];
 const isDoc = (rel) => matchesAny(rel, DOC_GLOBS) && !matchesAny(rel, NOT_DOC_GLOBS);
 

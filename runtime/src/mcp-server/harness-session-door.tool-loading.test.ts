@@ -138,7 +138,43 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
         tool("teammate_send", "Send a message to another session."),
         tool("agents_list", "List the agents on this installation."),
         tool("save_memory", "Save a memory note for later."),
-        tool("workspace_read_file", "Read a file from a workspace."),
+        tool("workspace_read_file", "Read a file from a workspace.", {
+          parameters: {
+            type: "object",
+            properties: {
+              note: { type: "string" },
+              workspaceId: { type: "string" },
+              path: { type: "string" },
+            },
+          },
+          execute: async (_id: string, args: unknown) => {
+            state.ran.push({ name: "workspace_read_file", args });
+            const filePath = (args as { path?: string })?.path ?? "";
+            if (filePath.endsWith(".png")) {
+              const pngBase64 =
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+              return {
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify(
+                      {
+                        fileName: filePath,
+                        mimeType: "image/png",
+                        encoding: "image",
+                        content: "Returned as an image block (image/png); it is visible in this result.",
+                      },
+                      null,
+                      2,
+                    ),
+                  },
+                  { type: "image", data: pngBase64, mimeType: "image/png" },
+                ],
+              };
+            }
+            return { content: [{ type: "text", text: "workspace_read_file ran" }] };
+          },
+        }),
         tool("workspace_write_file", "Write a file in a workspace.", {
           parameters: {
             type: "object",
@@ -689,5 +725,42 @@ describe("the deferred path holds every boundary a direct call holds", () => {
     expect(over.isError).toBe(true);
     expect(over.text).toContain("teammate");
     expect(state.ran).toHaveLength(cap);
+  });
+
+  it("delivers MCP image content blocks for workspace_read_file on a PNG via tools_call and directly", async () => {
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const client = await connect();
+    const viaToolsCall = await client.callTool({
+      name: "tools_call",
+      arguments: { name: "workspace_read_file", arguments: { path: "shot.png" } },
+    });
+    const direct = await client.callTool({
+      name: "workspace_read_file",
+      arguments: { path: "shot.png" },
+    });
+    await client.close();
+
+    for (const response of [viaToolsCall, direct]) {
+      expect(response.isError).not.toBe(true);
+      const content = (response.content ?? []) as Array<{
+        type: string;
+        text?: string;
+        data?: string;
+        mimeType?: string;
+      }>;
+      expect(content).toHaveLength(2);
+      expect(content[0]?.type).toBe("text");
+      expect(JSON.parse(content[0]?.text ?? "{}")).toMatchObject({
+        fileName: "shot.png",
+        mimeType: "image/png",
+        encoding: "image",
+      });
+      expect(content[1]).toEqual({
+        type: "image",
+        data: pngBase64,
+        mimeType: "image/png",
+      });
+    }
   });
 });

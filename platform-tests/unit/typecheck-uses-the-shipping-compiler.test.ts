@@ -32,7 +32,6 @@ const SOURCES = [
   "platform-tests/package.json",
   "ui/package.json",
   "services/search-indexer/package.json",
-  "scripts/lane-worktree.sh",
   "scripts/test-all.sh",
   ".github/workflows/checks.yml",
 ];

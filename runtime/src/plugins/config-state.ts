@@ -52,7 +52,6 @@ export const BUNDLED_ENABLED_BY_DEFAULT = new Set<string>([
   "github-copilot",
   "google",
   "google-antigravity",
-  "google-gemini-cli",
   "huggingface",
   "kilocode",
   "kimi",

@@ -15,9 +15,9 @@
  * `checkHarnessComputer` covers.
  */
 
-import { HarnessRequestError } from "./connection.js";
 import { posixHostOver } from "./place/posix.js";
 import type { PlaceHelperHost } from "./place/types.js";
+import { HarnessRequestError } from "./request-error.js";
 import type { AcpTransport } from "./transport.js";
 
 /** Where, under the account's home, Arc's folders for harnesses are. */

@@ -8,6 +8,7 @@ import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js"
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { checkReplyPipelineUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
+import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import { routeDroppedTraceSteps } from "../../canon/displacement.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
@@ -24,6 +25,7 @@ import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-m
 import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import {
   recordOperatorParticipation,
+  resolveInboundParticipationChannel,
   shouldRecordInboundChannelParticipation,
 } from "../../sidebar/operator-participation.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
@@ -632,24 +634,26 @@ export async function runPreparedReply(
   };
 
   // Record owner participation for inbound external messaging channels (Telegram,
-  // WhatsApp, etc.). Use strictly inbound Provider/Surface (never OriginatingChannel,
-  // which carries the outbound delivery target on cron-event/exec-event turns).
-  // Webchat is recorded with exact per-person identity in `chat.send`; email
-  // (spoofable sender identity) and telephony (unauthenticated caller ID) never
-  // count as the operator; inter-session/system/remote_peer turns never count.
-  const inboundOriginFacts = messageOriginFacts(ctx, sessionCtx);
-  const rawIngressProvider = (ctx.Provider ?? ctx.Surface ?? sessionCtx.Provider)?.trim().toLowerCase();
-  const inboundProvenanceKind = inboundOriginFacts.inputProvenance?.kind;
-  const isVerifiedInboundChannelOwnerTurn =
-    ctx.TrustedRunAuthority !== "owner" &&
-    !ctx.SenderIsSoftware &&
-    shouldRecordInboundChannelParticipation({
-      sessionKey,
-      senderIsOwner: command.senderIsOwner,
-      ownerAuthoritySource: command.ownerAuthoritySource,
-      channel: rawIngressProvider,
-      provenanceKind: inboundProvenanceKind,
-    });
+  // WhatsApp, etc.). Key strictly off inbound ingress (`Provider`/`Surface`), never
+  // the outbound `OriginatingChannel`, so cron/sentry deliveries to Telegram or
+  // webchat turns routed to a channel never misattribute participation.
+  const inboundChannel = resolveInboundParticipationChannel(ctx, sessionCtx);
+  const inboundProvenanceKind =
+    ctx.InputProvenance?.kind ??
+    sessionCtx.InputProvenance?.kind ??
+    messageOriginFacts(ctx, sessionCtx).inputProvenance?.kind;
+  const isVerifiedInboundChannelOwnerTurn = shouldRecordInboundChannelParticipation({
+    sessionKey,
+    senderIsOwner: command.senderIsOwner,
+    ownerAuthoritySource: command.ownerAuthoritySource,
+    channel: inboundChannel,
+    surface: ctx.Surface ?? sessionCtx.Surface,
+    provenanceKind: inboundProvenanceKind,
+    isSentry: opts?.isSentry,
+    trustedRunAuthority: ctx.TrustedRunAuthority,
+    senderIsApp: appMessageIsOutside(ctx),
+    senderIsSoftware: ctx.SenderIsSoftware,
+  });
   if (isVerifiedInboundChannelOwnerTurn) {
     void recordOperatorParticipation({ sessionKey, agentId }).catch((error: unknown) => {
       logVerbose(
@@ -658,7 +662,9 @@ export async function runPreparedReply(
     });
   }
   const primaryOperatorTurn =
-    !ctx.SenderIsSoftware && (ctx.PrimaryOperatorTurn === true || isVerifiedInboundChannelOwnerTurn);
+    !ctx.SenderIsSoftware &&
+    !appMessageIsOutside(ctx) &&
+    (ctx.PrimaryOperatorTurn === true || isVerifiedInboundChannelOwnerTurn);
   if (primaryOperatorTurn) {
     followupRun.run.primaryOperatorTurn = true;
   }

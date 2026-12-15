@@ -1,11 +1,11 @@
 /** @vitest-environment jsdom */
 
 /**
- * The Scheduled pages as the operator uses them (redesign of 2026-10-13,
- * engram/inbox/2026-10-13-scheduled-pages-redesign.md): the list groups what
- * runs, what needs attention, what is next and what is paused, each row with
- * its strip of recent runs; a job's own page has its facts, its actions, its
- * runs and what it does. Real rows and tables; the data hooks are stubbed.
+ * The Scheduled pages as the operator uses them (redesign of 2026-10-13):
+ * the list groups what runs, what needs attention, what is next and what is
+ * paused, each row with its strip of recent runs; a job's own page has its
+ * facts, its actions, its runs and what it does. Real rows and tables; the data
+ * hooks are stubbed.
  */
 
 import type { ReactNode } from "react";

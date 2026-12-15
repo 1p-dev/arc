@@ -30,30 +30,39 @@ export async function organizeOnceNewFiles(
   signal?: AbortSignal,
   admitted: readonly string[] = [],
   policyFingerprint?: string,
+  anchorRoot?: string | null,
 ): Promise<string[]> {
   const target = zoneTarget(memRoot, zonePath);
   if (descriptorWalkAvailable() && admitted.length === 0 && policyFingerprint !== undefined) {
     return await walkZoneNewFilesCached({
       systemRoot,
+      anchorRoot,
       target,
       ownsPath,
       signal,
       policyFingerprint,
-      loadManifest: () => readOrganizedManifestWithStamp(systemRoot, target),
+      loadManifest: () => readOrganizedManifestWithStamp(systemRoot, target, { anchorRoot }),
     });
   }
   const limit = pendingEntryLimit(admitted);
   const newFiles: string[] = [];
   let manifest: Set<string> | undefined;
-  await walkZoneFiles(systemRoot, target, ownsPath, signal, async (file) => {
-    if (limit.admits(file)) {
-      manifest ??= await readOrganizedManifest(systemRoot, target);
-      if (!manifest.has(file)) {
-        newFiles.push(file);
-        limit.count();
+  await walkZoneFiles(
+    systemRoot,
+    target,
+    ownsPath,
+    signal,
+    async (file) => {
+      if (limit.admits(file)) {
+        manifest ??= await readOrganizedManifest(systemRoot, target, anchorRoot);
+        if (!manifest.has(file)) {
+          newFiles.push(file);
+          limit.count();
+        }
       }
-    }
-    return limit.more;
-  });
+      return limit.more;
+    },
+    anchorRoot,
+  );
   return newFiles;
 }

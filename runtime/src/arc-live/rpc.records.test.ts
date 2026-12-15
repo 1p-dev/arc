@@ -19,7 +19,7 @@ import {
 } from "./records/records.test-helpers.js";
 import type { RecordsSources } from "./records/sources.js";
 import { createArcLiveHandlers } from "./rpc.js";
-import { backendTool, call, dashboard, KEYS, liveDeps } from "./rpc.test-helpers.js";
+import { backendTool, call, dashboard, DIVISION as TREE_DIVISION, KEYS, liveDeps } from "./rpc.test-helpers.js";
 
 const RECORDS = ARC_RECORDS_LIST_METHOD;
 
@@ -93,7 +93,7 @@ describe("arc.records.list, from the RPC to the items", () => {
     const other = await call(handlers, RECORDS, {
       sessionKey: KEYS.main,
       kind: "task",
-      division: "arc-000000000000",
+      division: TREE_DIVISION,
     });
     expect(other.payload.items).toEqual([]);
     const one = await call(handlers, RECORDS, { sessionKey: KEYS.main, kind: "task", limit: 1 });
@@ -350,7 +350,6 @@ describe("arc.records.list: trust's conditions", () => {
 describe("arc.records.list a page at a time, the asking arc's own first", () => {
   // The test tree's division (`rpc.test-helpers.ts`); the checkout's own decision, D-004d51d6b7c2 of 2026-11-23, is
   // in a division the tree does not hold.
-  const TREE_DIVISION = "arc-000000000000";
 
   beforeEach(() => {
     // Older than the decision elsewhere, in the asking arc's own division.
