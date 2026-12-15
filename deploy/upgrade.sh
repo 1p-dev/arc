@@ -346,6 +346,67 @@ extract_image_tag() {
   fi
 }
 
+# Extract the default value from `${KEY:-default}` in a docker-compose.yml file
+# (fallback when versions.env and manifest.env are absent).
+read_compose_default() {
+  local compose_file="$1"
+  local key="$2"
+  [[ -f "$compose_file" ]] || return 1
+  local line val
+  line="$(grep -m1 -E "\\\$\{${key}:-" "$compose_file" 2>/dev/null || true)"
+  [[ -n "$line" ]] || return 1
+  val="${line#*\$\{${key}:-}"
+  val="${val%%\}*}"
+  val="${val%\"}"
+  val="${val%\'}"
+  [[ -n "$val" ]] || return 1
+  printf '%s' "$val"
+}
+
+# Read the installed release's default pin for KEY from versions.env, manifest.env,
+# or docker-compose.yml (in that order). Only trust versions.env / manifest.env when
+# their ARC_VERSION matches current_ver (after a restore, live versions.env is kept
+# untouched for security and may describe a newer release).
+read_old_default_pin() {
+  local install_dir="$1"
+  local key="$2"
+  local current_ver="${3:-}"
+  local val="" file_ver=""
+  if [[ -f "${install_dir}/versions.env" ]]; then
+    file_ver="$(read_env_value "${install_dir}/versions.env" "ARC_VERSION" || true)"
+    file_ver="${file_ver#v}"
+    if [[ -z "$current_ver" || -z "$file_ver" || "$file_ver" == "$current_ver" ]]; then
+      val="$(read_env_value "${install_dir}/versions.env" "$key" || true)"
+    fi
+  fi
+  if [[ -z "$val" && -f "${install_dir}/manifest.env" ]]; then
+    file_ver="$(read_env_value "${install_dir}/manifest.env" "ARC_VERSION" || true)"
+    file_ver="${file_ver#v}"
+    if [[ -z "$current_ver" || -z "$file_ver" || "$file_ver" == "$current_ver" ]]; then
+      val="$(read_env_value "${install_dir}/manifest.env" "$key" || true)"
+    fi
+  fi
+  if [[ -z "$val" && -f "${install_dir}/docker-compose.yml" ]]; then
+    val="$(read_compose_default "${install_dir}/docker-compose.yml" "$key" || true)"
+  fi
+  printf '%s' "$val"
+}
+
+# Update KEY in staged_env to target_val ONLY when current_val is unset/empty or
+# matches the installed release's default (old_default). Any explicit user override
+# is left untouched so both pre-pull and the upgraded stack keep it.
+update_pin_preserving_override() {
+  local staged_env="$1"
+  local key="$2"
+  local current_val="$3"
+  local old_default="$4"
+  local target_val="$5"
+  [[ -n "$target_val" ]] || return 0
+  if [[ -z "$current_val" || ( -n "$old_default" && "$current_val" == "$old_default" ) ]]; then
+    set_env_value "$staged_env" "$key" "$target_val"
+  fi
+}
+
 # ============================================================================
 # STAGING TARGET RELEASE
 # ============================================================================
@@ -919,6 +980,22 @@ main() {
   esac
 
   # Prepare staged .env with target pins (mode 600) for pre-pull.
+  # ARC_VERSION always moves to the requested target version. Companion image/version
+  # pins (TRAEFIK_IMAGE, QDRANT_IMAGE, FOLD_VERSION) update only when unset or still
+  # equal to the installed release's default; explicit user overrides stay untouched
+  # (as do FOLD_IMAGE and PLAYER_ONE_*_IMAGE, which upgrade.sh never writes).
+  local current_traefik_image current_qdrant_image current_fold_ver_raw
+  current_traefik_image="$(read_env_value "$env_file" "TRAEFIK_IMAGE" || true)"
+  current_qdrant_image="$(read_env_value "$env_file" "QDRANT_IMAGE" || true)"
+  current_fold_ver_raw="$(read_env_value "$env_file" "FOLD_VERSION" || true)"
+  current_fold_ver_raw="${current_fold_ver_raw#v}"
+
+  local old_default_traefik old_default_qdrant old_default_fold_ver
+  old_default_traefik="$(read_old_default_pin "$install_dir" "TRAEFIK_IMAGE" "$current_ver")"
+  old_default_qdrant="$(read_old_default_pin "$install_dir" "QDRANT_IMAGE" "$current_ver")"
+  old_default_fold_ver="$(read_old_default_pin "$install_dir" "FOLD_VERSION" "$current_ver")"
+  old_default_fold_ver="${old_default_fold_ver#v}"
+
   local staged_env="${TMP_WORK_DIR}/staged.env"
   (
     umask 077
@@ -926,13 +1003,12 @@ main() {
     chmod 600 "$staged_env"
   )
   set_env_value "$staged_env" "ARC_VERSION" "$target_ver"
-  [[ -n "$target_traefik_image" ]] && set_env_value "$staged_env" "TRAEFIK_IMAGE" "$target_traefik_image"
+  update_pin_preserving_override "$staged_env" "TRAEFIK_IMAGE" "$current_traefik_image" "$old_default_traefik" "$target_traefik_image"
   if [[ "$fold_enabled" == "1" ]]; then
-    # Pin FOLD_VERSION from versions.env; leave any explicit FOLD_IMAGE override untouched.
-    if [[ -n "$target_fold_ver" ]]; then
-      set_env_value "$staged_env" "FOLD_VERSION" "$target_fold_ver"
-    fi
-    [[ -n "$target_qdrant_image" ]] && set_env_value "$staged_env" "QDRANT_IMAGE" "$target_qdrant_image"
+    # Update FOLD_VERSION and QDRANT_IMAGE only if unset or still at the old release default;
+    # leave any explicit override (including FOLD_IMAGE) untouched.
+    update_pin_preserving_override "$staged_env" "FOLD_VERSION" "$current_fold_ver_raw" "$old_default_fold_ver" "$target_fold_ver"
+    update_pin_preserving_override "$staged_env" "QDRANT_IMAGE" "$current_qdrant_image" "$old_default_qdrant" "$target_qdrant_image"
   fi
 
   local backup_parent="${OPT_BACKUP_PARENT:-${install_dir}/backups}"

@@ -2,16 +2,18 @@
 # End-to-end Docker-in-Docker (DinD) harness for deploy/install.sh,
 # deploy/upgrade.sh, and deploy/restore.sh across two pinned versions (4.1.0 -> 4.2.0 -> restore 4.1.0).
 #
-# Runs against a real Docker daemon (inside docker:27-dind on a build runner).
-# Builds lightweight stand-in images locally (no private registry required) so
-# it tests real Docker volumes, real container stop order, real tar/SHA-256
-# backup & restore, real compose recreate, and real HTTP smoke checks.
+# Runs against a real Docker Engine 29 daemon (inside docker:29-dind on a build runner)
+# with the real pinned Traefik v3.6.25 image talking to /var/run/docker.sock.
+# Builds lightweight stand-in app images locally (no private registry required) so
+# it tests real Docker 29 API negotiation, real Traefik routing, real Docker volumes,
+# real container stop order, real tar/SHA-256 backup & restore, Traefik override
+# preservation across upgrades, and real HTTP smoke checks.
 #
 # Usage:
 #   # Direct (when already inside a DinD container or isolated Docker host):
 #   ./deploy/test/dind-harness.sh --in-daemon
 #
-#   # Outer launcher (starts an isolated docker:27-dind container, runs inside,
+#   # Outer launcher (starts an isolated docker:29-dind container, runs inside,
 #   # and cleans up with docker rm -fv + volume/disk check):
 #   ./deploy/test/dind-harness.sh
 
@@ -20,10 +22,11 @@ set -euo pipefail
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="$(CDPATH='' cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-DIND_IMAGE="${DIND_IMAGE:-docker:27-dind}"
+DIND_IMAGE="${DIND_IMAGE:-docker:29-dind}"
 DIND_CONTAINER="arc-installer-dind-$$"
 DIND_VOLUME="arc-installer-dind-var-$$"
 BASE_ALPINE="${BASE_ALPINE:-alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab}"
+TRAEFIK_IMAGE_REAL="${TRAEFIK_IMAGE_REAL:-traefik:v3.6.25}"
 
 run_outer_dind() {
   local repo_root
@@ -84,7 +87,7 @@ ENV STANDIN_VERSION=${version}
 CMD ["python3", "/server.py"]
 EOF
   cat > "${build_dir}/server.py" <<'PY'
-import http.server, json, os, signal, socketserver, sys
+import http.server, json, os, signal, socketserver, sys, urllib.parse
 
 PORT = int(os.environ.get("STANDIN_PORT", "8080"))
 ROLE = os.environ.get("STANDIN_ROLE", "gateway")
@@ -124,16 +127,18 @@ elif ROLE == "qdrant":
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/health":
+        parsed = urllib.parse.urlsplit(self.path)
+        req_path = parsed.path
+        if req_path == "/health":
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"ok": True, "role": ROLE, "version": VER}).encode())
-        elif self.path in ("/api/auth/status", "/mcp"):
+        elif req_path in ("/api/auth/status", "/mcp", "/__jobs__/workspace-file") or req_path.startswith("/__files__/"):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"ok": True, "route": self.path, "version": VER}).encode())
+            self.wfile.write(json.dumps({"ok": True, "route": req_path, "query": parsed.query, "version": VER}).encode())
         else:
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -168,27 +173,39 @@ name: arc
 
 services:
   traefik:
-    image: ${TRAEFIK_IMAGE}
+    image: ${TRAEFIK_IMAGE:-traefik:v3.6.25}
     restart: unless-stopped
-    environment:
-      STANDIN_PORT: "80"
-      STANDIN_ROLE: "traefik"
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--global.checkNewVersion=false"
+      - "--global.sendAnonymousUsage=false"
     ports:
       - "${HTTP_PORT:-8080}:80"
     networks:
       - arc
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 
   ui:
-    image: ghcr.io/1p-dev/arc/ui:${ARC_VERSION}
+    image: ${PLAYER_ONE_UI_IMAGE:-ghcr.io/1p-dev/arc/ui:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
     restart: unless-stopped
     environment:
       STANDIN_PORT: "80"
       STANDIN_ROLE: "ui"
     networks:
       - arc
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.ui.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.ui.entrypoints=web"
+      - "traefik.http.routers.ui.service=ui"
+      - "traefik.http.routers.ui.priority=1"
+      - "traefik.http.services.ui.loadbalancer.server.port=80"
 
   gateway:
-    image: ghcr.io/1p-dev/arc/gateway:${ARC_VERSION}
+    image: ${PLAYER_ONE_GATEWAY_IMAGE:-ghcr.io/1p-dev/arc/gateway:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
     restart: unless-stopped
     environment:
       STANDIN_PORT: "18789"
@@ -200,9 +217,32 @@ services:
       - player-one-tools:/data/tools
     networks:
       - arc
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.api.rule=PathPrefix(`/api`)"
+      - "traefik.http.routers.api.entrypoints=web"
+      - "traefik.http.routers.api.service=gateway"
+      - "traefik.http.routers.api.priority=10"
+      - "traefik.http.routers.health.rule=Path(`/health`)"
+      - "traefik.http.routers.health.entrypoints=web"
+      - "traefik.http.routers.health.service=gateway"
+      - "traefik.http.routers.health.priority=10"
+      - "traefik.http.routers.jobs.rule=PathPrefix(`/__jobs__`)"
+      - "traefik.http.routers.jobs.entrypoints=web"
+      - "traefik.http.routers.jobs.service=gateway"
+      - "traefik.http.routers.jobs.priority=10"
+      - "traefik.http.routers.files.rule=PathPrefix(`/__files__`)"
+      - "traefik.http.routers.files.entrypoints=web"
+      - "traefik.http.routers.files.service=gateway"
+      - "traefik.http.routers.files.priority=10"
+      - "traefik.http.routers.mcp.rule=Path(`/mcp`)"
+      - "traefik.http.routers.mcp.entrypoints=web"
+      - "traefik.http.routers.mcp.service=gateway"
+      - "traefik.http.routers.mcp.priority=10"
+      - "traefik.http.services.gateway.loadbalancer.server.port=18789"
 
   search-indexer:
-    image: ghcr.io/1p-dev/arc/search-indexer:${ARC_VERSION}
+    image: ${PLAYER_ONE_SEARCH_INDEXER_IMAGE:-ghcr.io/1p-dev/arc/search-indexer:${ARC_VERSION:?set ARC_VERSION in .env (the installer does this)}}
     restart: unless-stopped
     environment:
       STANDIN_PORT: "4318"
@@ -229,7 +269,7 @@ services:
 
   qdrant:
     profiles: ["fold"]
-    image: ${QDRANT_IMAGE}
+    image: ${QDRANT_IMAGE:-qdrant/qdrant:v1.13.6}
     restart: unless-stopped
     environment:
       STANDIN_PORT: "6333"
@@ -257,6 +297,7 @@ make_dind_tarball() {
   local fold_ver="$2"
   local out_tgz="$3"
   local stage="$4"
+  local traefik_pin="${5:-${TRAEFIK_IMAGE_REAL}}"
   mkdir -p "${stage}/arc-${ver}/deploy"
   cp "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${DEPLOY_DIR}/smoke-check.sh" "${stage}/arc-${ver}/deploy/"
   make_dind_compose "${stage}/arc-${ver}/deploy/docker-compose.yml"
@@ -264,7 +305,7 @@ make_dind_tarball() {
 ARC_VERSION=${ver}
 FOLD_VERSION=${fold_ver}
 QDRANT_IMAGE=qdrant/qdrant:v1.13.6
-TRAEFIK_IMAGE=traefik:v3.3.7
+TRAEFIK_IMAGE=${traefik_pin}
 BACKUP_HELPER_IMAGE=${BASE_ALPINE}
 EOF
   tar -czf "$out_tgz" -C "$stage" "arc-${ver}"
@@ -297,14 +338,37 @@ run_in_daemon() {
   INNER_INSTALL_DIR="$install_dir"
   trap cleanup_inner EXIT INT TERM
 
-  echo "=== [DinD 1/6] Pull ${BASE_ALPINE} and build local stand-in images for v4.1.0 and v4.2.0 ==="
+  echo "=== [DinD 1/6] Verify Docker 29 daemon, compose unpinned ARC_VERSION refusal, pull ${BASE_ALPINE} + ${TRAEFIK_IMAGE_REAL}, and build stand-ins ==="
+  local srv_ver srv_min_api
+  srv_ver="$(docker version --format '{{.Server.Version}}')"
+  srv_min_api="$(docker version --format '{{.Server.MinAPIVersion}}')"
+  echo "Inner Docker Engine: ${srv_ver} (min API ${srv_min_api})"
+  if [[ "$srv_ver" != 29.* ]]; then
+    echo "FATAL: expected Docker Engine 29.x inside DinD, got ${srv_ver}" >&2
+    exit 1
+  fi
+
+  # Verify the real shipped deploy/docker-compose.yml refuses to run when ARC_VERSION is unset.
+  set +e
+  local unpinned_out unpinned_rc
+  unpinned_out="$(docker compose -f "${DEPLOY_DIR}/docker-compose.yml" --env-file /dev/null config 2>&1)"
+  unpinned_rc=$?
+  set -e
+  if (( unpinned_rc == 0 )) || ! grep -Fq "set ARC_VERSION in .env" <<< "$unpinned_out"; then
+    echo "FATAL: deploy/docker-compose.yml did not refuse unset ARC_VERSION (rc=${unpinned_rc}): ${unpinned_out}" >&2
+    exit 1
+  fi
+  echo "Verified deploy/docker-compose.yml refuses unset ARC_VERSION cleanly."
+
   docker pull -q "$BASE_ALPINE" >/dev/null
+  docker pull -q "$TRAEFIK_IMAGE_REAL" >/dev/null
   build_standin_image "arc-standin:4.1.0" "4.1.0" "${work}/img-410"
   build_standin_image "arc-standin:4.2.0" "4.2.0" "${work}/img-420"
   build_standin_image "fold-standin:0.6.3" "0.6.3" "${work}/img-fold-63"
   build_standin_image "fold-standin:0.6.4" "0.6.4" "${work}/img-fold-64"
 
-  # Tag images to match the compose references (local tags; compose pull uses --policy / local shim).
+  # Tag images to match the compose references (local tags; compose pull uses local shim,
+  # while traefik runs the real pulled traefik:v3.6.25 image talking to Docker 29's socket).
   for svc in gateway ui search-indexer; do
     docker tag "arc-standin:4.1.0" "ghcr.io/1p-dev/arc/${svc}:4.1.0"
     docker tag "arc-standin:4.2.0" "ghcr.io/1p-dev/arc/${svc}:4.2.0"
@@ -312,7 +376,9 @@ run_in_daemon() {
   docker tag "fold-standin:0.6.3" "ghcr.io/1p-dev/fold-community:0.6.3"
   docker tag "fold-standin:0.6.4" "ghcr.io/1p-dev/fold-community:0.6.4"
   docker tag "arc-standin:4.1.0" "qdrant/qdrant:v1.13.6"
-  docker tag "arc-standin:4.1.0" "traefik:v3.3.7"
+  # Tag a user-override alias of real traefik:v3.6.25 for the upgrade-override check in step 5.
+  local user_traefik_override="traefik:v3.6-user-override"
+  docker tag "$TRAEFIK_IMAGE_REAL" "$user_traefik_override"
 
   # Wrap docker so `docker compose ... pull` succeeds against our local test images
   # while every other docker/compose command hits the real DinD daemon!
@@ -333,8 +399,9 @@ exec "${real_docker}" "\$@"
 EOF
   chmod +x "${wrap_bin}/docker"
 
-  make_dind_tarball "4.1.0" "0.6.3" "${work}/v4.1.0.tar.gz" "${work}/stage-410"
-  make_dind_tarball "4.2.0" "0.6.4" "${work}/v4.2.0.tar.gz" "${work}/stage-420"
+  make_dind_tarball "4.1.0" "0.6.3" "${work}/v4.1.0.tar.gz" "${work}/stage-410" "$TRAEFIK_IMAGE_REAL"
+  # v4.2.0 advertises a different Traefik pin not present locally so step 5 proves the user override survives.
+  make_dind_tarball "4.2.0" "0.6.4" "${work}/v4.2.0.tar.gz" "${work}/stage-420" "traefik:v3.6.99-target-default"
 
   # Serve mock GitHub Releases API + release archive URLs locally inside DinD (for --api-base-url / --release-base-url).
   local mock_www="${work}/mock-www"
@@ -461,6 +528,16 @@ EOF
   parsed_pw="$(docker exec arc-gateway-1 printenv PLAYER_ONE_SEED_PASSWORD)"
   [[ "$parsed_pw" == "p'w\$x #1" ]] || { echo "FATAL: Compose misparsed password (got: $parsed_pw)" >&2; exit 1; }
 
+  # Verify real Traefik v3.6.25 encoded-character behaviour on Docker 29:
+  # - %2F inside query strings (workspace-file reads) reaches gateway with HTTP 200
+  # - %2F inside URL path segments is rejected by Traefik v3.6.4+ default with HTTP 400
+  local qs_code path_enc_code
+  qs_code="$(curl -sS -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18080/__jobs__/workspace-file?workspaceId=ws-1&path=dir%2Ffile.txt')"
+  [[ "$qs_code" == "200" ]] || { echo "FATAL: Traefik v3.6.25 rejected query-string %2F (got HTTP ${qs_code})" >&2; exit 1; }
+  path_enc_code="$(curl -sS --path-as-is -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18080/__files__/abc%2F..%2Fsecret')"
+  [[ "$path_enc_code" == "400" ]] || { echo "FATAL: Traefik v3.6.25 did not block encoded %2F in URL path (got HTTP ${path_enc_code})" >&2; exit 1; }
+  echo "Verified real ${TRAEFIK_IMAGE_REAL} on Docker ${srv_ver}: query %2F -> 200, path %2F -> 400."
+
   echo "=== [DinD 4/6] Re-run piped install.sh with Docker present (idempotency check) ==="
   local env_hash_before env_hash_after
   env_hash_before="$(sha256sum "${install_dir}/.env" | awk '{print $1}')"
@@ -480,9 +557,19 @@ EOF
   m_before="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
   [[ "$m_before" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected migrated-to:4.1.0, got $m_before" >&2; exit 1; }
 
-  echo "=== [DinD 5/6] Upgrade v4.1.0 -> v4.2.0 with real backup (stop fold -> qdrant -> rest, exit != 137) ==="
+  echo "=== [DinD 5/6] Upgrade v4.1.0 -> v4.2.0 with real backup and explicit TRAEFIK_IMAGE override on Docker 29 ==="
+  # Set an explicit TRAEFIK_IMAGE override in .env (like a user pinning traefik:v3.6) before upgrading.
+  sed -i "s|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=${user_traefik_override}|" "${install_dir}/.env"
   PATH="${wrap_bin}:$PATH" ARC_UPGRADE_SKIP_NOTES_API=1 \
     "${install_dir}/upgrade.sh" v4.2.0 --backup --tarball-url "file://${work}/v4.2.0.tar.gz"
+
+  # Verify the explicit TRAEFIK_IMAGE override survived in .env and on the running traefik container.
+  local env_traefik running_traefik
+  env_traefik="$(grep '^TRAEFIK_IMAGE=' "${install_dir}/.env" || true)"
+  running_traefik="$(docker inspect --format '{{.Config.Image}}' arc-traefik-1)"
+  [[ "$env_traefik" == "TRAEFIK_IMAGE=${user_traefik_override}" ]] || { echo "FATAL: TRAEFIK_IMAGE override lost in .env (got: ${env_traefik})" >&2; exit 1; }
+  [[ "$running_traefik" == "$user_traefik_override" ]] || { echo "FATAL: running traefik image mismatch (got: ${running_traefik}, want: ${user_traefik_override})" >&2; exit 1; }
+  echo "Verified TRAEFIK_IMAGE override (${user_traefik_override}) survived upgrade on Docker ${srv_ver} and passed smoke-check."
 
   # Wait briefly for v4.2.0 container boot to update migration.marker
   sleep 2

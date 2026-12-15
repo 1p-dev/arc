@@ -141,7 +141,7 @@ MIN_DISK_GIB=15
 # Default companion pins if versions.env is absent during dry-run.
 DEFAULT_FOLD_VERSION="0.6.3"
 DEFAULT_QDRANT_IMAGE="qdrant/qdrant:v1.13.6"
-DEFAULT_TRAEFIK_IMAGE="traefik:v3.3.7"
+DEFAULT_TRAEFIK_IMAGE="traefik:v3.6.25"
 
 # Parsed CLI state
 OPT_VERSION=""

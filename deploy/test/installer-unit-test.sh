@@ -65,6 +65,8 @@ make_release_tarball() {
   local ver="$1"
   local out_tgz="$2"
   local fold_ver="${3:-0.6.3}"
+  local traefik_img="${4:-traefik:v3.6.25}"
+  local qdrant_img="${5:-qdrant/qdrant:v1.13.6}"
   local stage="${WORK_ROOT}/pkg-${ver}-$$"
   mkdir -p "${stage}/arc-${ver}/deploy"
   cp "${DEPLOY_DIR}/docker-compose.yml" "${stage}/arc-${ver}/deploy/"
@@ -75,8 +77,8 @@ make_release_tarball() {
   cat > "${stage}/arc-${ver}/deploy/versions.env" <<EOF
 ARC_VERSION=${ver}
 FOLD_VERSION=${fold_ver}
-QDRANT_IMAGE=qdrant/qdrant:v1.13.6
-TRAEFIK_IMAGE=traefik:v3.3.7
+QDRANT_IMAGE=${qdrant_img}
+TRAEFIK_IMAGE=${traefik_img}
 BACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 EOF
   tar -czf "$out_tgz" -C "$stage" "arc-${ver}"
@@ -196,9 +198,11 @@ case "${1:-}" in
   compose)
     # Find compose subcommand (skipping -f / --env-file / --profile flags)
     shift
+    env_file_arg=""
     while (( $# > 0 )); do
       case "$1" in
-        -f|--env-file|--profile) shift 2 ;;
+        --env-file) env_file_arg="$2"; shift 2 ;;
+        -f|--profile) shift 2 ;;
         *) break ;;
       esac
     done
@@ -209,6 +213,9 @@ case "${1:-}" in
         exit 0
         ;;
       pull)
+        if [[ -n "$env_file_arg" && -f "$env_file_arg" ]]; then
+          cp "$env_file_arg" "${STATE}/last-pull.env"
+        fi
         exit "${STUB_COMPOSE_PULL_RC:-0}"
         ;;
       ps)
@@ -611,7 +618,7 @@ mkdir -p "${FAIL_STAGE}/arc-4.2.0/deploy"
 cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${FAIL_STAGE}/arc-4.2.0/deploy/"
 printf '#!/usr/bin/env bash\nexit 1\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
 chmod +x "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
-printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.3.7\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/versions.env"
+printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.6.25\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/versions.env"
 tar -czf "$TGZ_420_FAIL" -C "$FAIL_STAGE" "arc-4.2.0"
 
 set +e
@@ -1031,6 +1038,87 @@ if [[ -n "$(find "$NOTTY_BKP_PARENT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null
 else
   fail "P9: non-TTY default backup folder missing"
 fi
+
+# ============================================================================
+# 8. Image override preservation across upgrade.sh (TRAEFIK_IMAGE, QDRANT_IMAGE,
+#    FOLD_VERSION, and PLAYER_ONE_*_IMAGE) + pre-pull uses effective pins
+# ============================================================================
+
+echo "=== 8. upgrade.sh image override preservation checks ==="
+
+OVR_STATE="${WORK_ROOT}/ovr-state"
+OVR_BIN="${WORK_ROOT}/ovr-bin"
+make_docker_stub "$OVR_BIN" "$OVR_STATE"
+TGZ_OVR_410="${WORK_ROOT}/v4.1.0-ovr.tar.gz"
+TGZ_OVR_420="${WORK_ROOT}/v4.2.0-ovr.tar.gz"
+make_release_tarball "4.1.0" "$TGZ_OVR_410" "0.6.3" "traefik:v3.6.20" "qdrant/qdrant:v1.13.5"
+make_release_tarball "4.2.0" "$TGZ_OVR_420" "0.6.4" "traefik:v3.6.25" "qdrant/qdrant:v1.13.6"
+
+setup_ovr_install() {
+  local dir="$1"
+  rm -rf "$dir"
+  PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke \
+      --version v4.1.0 --dir "$dir" --tarball-url "file://${TGZ_OVR_410}" \
+      --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" \
+      --with-fold --no-voice >/dev/null 2>&1
+}
+
+# 8a. Explicit overrides (TRAEFIK_IMAGE, QDRANT_IMAGE, FOLD_VERSION, PLAYER_ONE_GATEWAY_IMAGE) survive upgrade
+#     and pre-pull receives the overridden pins (never the target release's defaults).
+OVR_DIR_A="${WORK_ROOT}/ovr-a"
+setup_ovr_install "$OVR_DIR_A"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6|' "${OVR_DIR_A}/.env"
+sed -i 's|^QDRANT_IMAGE=.*|QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0|' "${OVR_DIR_A}/.env"
+sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION=0.6.9-custom|' "${OVR_DIR_A}/.env"
+printf 'PLAYER_ONE_GATEWAY_IMAGE=registry.example.com/custom/gateway:9.9.9\n' >> "${OVR_DIR_A}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_A}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_eq "$(grep '^TRAEFIK_IMAGE=' "${OVR_DIR_A}/.env")" "TRAEFIK_IMAGE=traefik:v3.6" "8a: explicit TRAEFIK_IMAGE override survives upgrade"
+assert_not_contains "$(cat "${OVR_DIR_A}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8a: TRAEFIK_IMAGE not overwritten by target pin"
+assert_eq "$(grep '^QDRANT_IMAGE=' "${OVR_DIR_A}/.env")" "QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0" "8a: explicit QDRANT_IMAGE override survives upgrade"
+assert_eq "$(grep '^FOLD_VERSION=' "${OVR_DIR_A}/.env")" "FOLD_VERSION=0.6.9-custom" "8a: explicit FOLD_VERSION override survives upgrade"
+assert_eq "$(grep '^PLAYER_ONE_GATEWAY_IMAGE=' "${OVR_DIR_A}/.env")" "PLAYER_ONE_GATEWAY_IMAGE=registry.example.com/custom/gateway:9.9.9" "8a: explicit PLAYER_ONE_GATEWAY_IMAGE override survives upgrade"
+assert_eq "$(grep '^ARC_VERSION=' "${OVR_DIR_A}/.env")" "ARC_VERSION=4.2.0" "8a: ARC_VERSION still moves to target"
+assert_eq "$(grep '^TRAEFIK_IMAGE=' "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6" "8a: pre-pull env uses overridden TRAEFIK_IMAGE"
+assert_not_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8a: pre-pull env does not pull target TRAEFIK_IMAGE when overridden"
+assert_eq "$(grep '^QDRANT_IMAGE=' "${OVR_STATE}/last-pull.env")" "QDRANT_IMAGE=registry.example.com/custom/qdrant:v1.99.0" "8a: pre-pull env uses overridden QDRANT_IMAGE"
+
+# 8b. Values equal to the old release's default (from versions.env) move to the new default
+OVR_DIR_B="${WORK_ROOT}/ovr-b"
+setup_ovr_install "$OVR_DIR_B"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_B}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_B}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8b: default TRAEFIK_IMAGE moves from old default to new default"
+assert_contains "$(cat "${OVR_DIR_B}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.6" "8b: default QDRANT_IMAGE moves from old default to new default"
+assert_contains "$(cat "${OVR_DIR_B}/.env")" "FOLD_VERSION=0.6.4" "8b: default FOLD_VERSION moves from old default to new default"
+assert_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8b: pre-pull env pulls new default TRAEFIK_IMAGE"
+
+# 8c. Unset image values in .env get the new release's default
+OVR_DIR_C="${WORK_ROOT}/ovr-c"
+setup_ovr_install "$OVR_DIR_C"
+grep -v -E '^(TRAEFIK_IMAGE|QDRANT_IMAGE|FOLD_VERSION)=' "${OVR_DIR_C}/.env" > "${OVR_DIR_C}/.env.tmp"
+mv "${OVR_DIR_C}/.env.tmp" "${OVR_DIR_C}/.env"
+chmod 600 "${OVR_DIR_C}/.env"
+rm -f "${OVR_STATE}/last-pull.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_C}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_C}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8c: unset TRAEFIK_IMAGE gets new default"
+assert_contains "$(cat "${OVR_DIR_C}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.6" "8c: unset QDRANT_IMAGE gets new default"
+assert_contains "$(cat "${OVR_DIR_C}/.env")" "FOLD_VERSION=0.6.4" "8c: unset FOLD_VERSION gets new default"
+assert_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8c: pre-pull env gets new default TRAEFIK_IMAGE when unset"
+
+# 8d. Missing versions.env falls back to docker-compose.yml default: override survives, compose default moves
+OVR_DIR_D="${WORK_ROOT}/ovr-d"
+setup_ovr_install "$OVR_DIR_D"
+rm -f "${OVR_DIR_D}/versions.env"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6-pinned|' "${OVR_DIR_D}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_D}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_D}/.env")" "TRAEFIK_IMAGE=traefik:v3.6-pinned" "8d: explicit TRAEFIK_IMAGE survives even when versions.env is absent"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
