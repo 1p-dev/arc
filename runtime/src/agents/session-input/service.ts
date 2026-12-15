@@ -1833,7 +1833,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
               }
             }
           } else {
-            settle("not-active");
+            // An origin_mismatch refusal (such as refuseOwnerTurn on a live owner turn)
+            // will not clear while that run is active; hand off immediately to the FIFO
+            // drain so it queues on the session lane right behind the active turn.
+            settle(refusalReason === "origin_mismatch" ? "rejected" : "not-active");
           }
         } catch (error) {
           deps.logger.debug?.(

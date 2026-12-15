@@ -33,6 +33,7 @@
 import type { SessionSystemInput } from "../../agents/session-input/types.js";
 import { ARC_APP_SOURCE_CHANNEL } from "../../apps/permissions/index.js";
 import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { SystemSeverity } from "../../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { OperatorAnswerMeta, OperatorAnswerSender, OperatorRequest, OperatorRequestSource } from "./registry.js";
@@ -88,11 +89,12 @@ export type OperatorChatBridge = {
       modelContextLimit: number;
       data: Record<string, unknown>;
       /**
-       * The operator's origin, for an answer that came over the operator's own connection (`answeredAsOperator`):
-       * the turn it starts is the operator's (`sessions/message-origin.ts`). Absent otherwise: the entry continues
-       * the chat's last turn, as every runtime entry with no origin does.
+       * The answer's explicit origin (`sessions/message-origin.ts`): `"operator"` when
+       * answered over the operator's own connection (`answeredAsOperator`), or the
+       * non-operator answerer's own outside origin (`"api"`, `"contact"`, etc.) so a
+       * non-operator answer never inherits the asking chat's last turn.
        */
-      origin?: "operator";
+      origin?: MessageOrigin;
     };
   }) => Promise<unknown>;
   /** The chat's title, when it has one. Synchronous, so a caller can enqueue without yielding. */
@@ -137,7 +139,7 @@ export function operatorRequestTurnInput(
     rollupKey: input.rollupKey,
     modelContextLimit: input.modelContextLimit,
     data: input.data,
-    ...(input.origin === "operator" ? { origin: "operator" as const } : {}),
+    ...(input.origin ? { origin: input.origin } : {}),
   };
 }
 
@@ -375,6 +377,20 @@ export function noteOperatorRequestSent(params: {
  * in the chat would be (T-7c41d2e9a8b3). Joining a running turn, it never widens that run's origin. Any other answer
  * carries none and continues the chat's last turn, as before.
  */
+function nonOperatorAnswerOrigin(via: string | undefined): MessageOrigin {
+  const normalized = via?.trim().toLowerCase();
+  if (
+    !normalized ||
+    normalized === "mcp" ||
+    normalized === "in-app" ||
+    normalized === "arc-app" ||
+    normalized === "chat"
+  ) {
+    return "api";
+  }
+  return "contact";
+}
+
 export async function returnOperatorAnswerToChat(
   source: OperatorRequestSource,
   request: OperatorRequest,
@@ -399,6 +415,12 @@ export async function returnOperatorAnswerToChat(
     "Carry on with the work that was waiting for this answer, then tell the operator the outcome. This answer settles request " +
       `${request.id}; do not ask it again.`,
   ].join("\n");
+  const answerOrigin: MessageOrigin =
+    meta?.answeredAsOperator === true
+      ? "operator"
+      : meta?.answerOrigin && meta.answerOrigin !== "operator"
+        ? meta.answerOrigin
+        : nonOperatorAnswerOrigin(request.answeredVia);
   const delivered = await guarded(bridge, `answer delivery for ${request.id}`, () =>
     bridge.deliverTurn({
       sessionKey: chat,
@@ -411,7 +433,7 @@ export async function returnOperatorAnswerToChat(
         severity: "info",
         rollupKey: rollupKey(request.id),
         modelContextLimit: 1,
-        ...(meta?.answeredAsOperator === true ? { origin: "operator" as const } : {}),
+        origin: answerOrigin,
         data: entryData({
           event: "answered",
           request,
