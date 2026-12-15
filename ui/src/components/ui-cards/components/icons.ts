@@ -44,6 +44,8 @@ import {
   Lock,
   Mail,
   MapPin,
+  Maximize2,
+  Minimize2,
   Minus,
   Pause,
   Pencil,
@@ -165,6 +167,8 @@ const CHROME_GLYPHS: Readonly<Record<string, LucideIcon>> = Object.freeze({
   "volume-x": VolumeX,
   play: Play,
   pause: Pause,
+  "maximize-2": Maximize2,
+  "minimize-2": Minimize2,
 });
 
 /** The chrome-only names, for the parity pin. */
