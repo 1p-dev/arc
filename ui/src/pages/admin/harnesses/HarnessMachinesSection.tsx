@@ -23,7 +23,6 @@ import {
   type HarnessPoolView,
   type HarnessSignedInMachine,
 } from "@/gateway/harnessPool";
-import type { MachineSignInRecord } from "@/gateway/harnessManager";
 import { useGateway } from "@/gateway/hooks";
 import { UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
@@ -34,7 +33,6 @@ import {
   signedInRowName,
   splitSignedInComputers,
   type QuotaWords,
-  withProbedSignIns,
 } from "./signed-in-machines-model";
 
 const QUOTA_TONE_CLASS: Record<QuotaWords["tone"], string> = {
@@ -202,16 +200,13 @@ function QuotaHoldRow({
 export function HarnessMachinesSection({
   view,
   reload,
-  signIns,
 }: {
   view: HarnessPoolView;
   reload: () => Promise<boolean>;
-  /** The computers' own sign-in answers (`harnesses.signIns.list`), which win over Arc's stored records. */
-  signIns?: readonly MachineSignInRecord[];
 }) {
   const gw = useGateway();
   const name = harnessLabel(view.harness);
-  const machines: readonly HarnessSignedInMachine[] = withProbedSignIns(view.machines ?? [], signIns);
+  const machines: readonly HarnessSignedInMachine[] = view.machines ?? [];
   // A machine is a default-machine choice once, by its own row: the rows of sign-in homes on it are the same machine.
   const machineChoices = machines.filter((machine) => !machine.home);
   const defaultMachineId = view.defaultMachineId ?? "";

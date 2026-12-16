@@ -173,7 +173,6 @@ export function MachinesTab({
         {agyView ? (
           <HarnessMachinesSection
             view={agyView}
-            signIns={data?.signIns}
             reload={async () => {
               await reload();
               return true;

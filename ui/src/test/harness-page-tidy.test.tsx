@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-import { type MachineSignInRecord, type MachinesListResponse, useMachinesOverview } from "@/gateway/harnessManager";
+import { type MachinesListResponse, useMachinesOverview } from "@/gateway/harnessManager";
 import type { HarnessPoolSession, HarnessPoolView, HarnessSignedInMachine } from "@/gateway/harnessPool";
 import { GatewayContext } from "@/gateway/store";
 import { HarnessMachinesSection } from "@/pages/admin/harnesses/HarnessMachinesSection";
@@ -14,7 +14,6 @@ import {
   quotaWords,
   signedInRowName,
   splitSignedInComputers,
-  withProbedSignIns,
 } from "@/pages/admin/harnesses/signed-in-machines-model";
 
 /**
@@ -90,36 +89,6 @@ describe("signed-in computers model", () => {
     expect(signedInRowName({ displayName: "wsl-box (~/agy2-home)", home: "agy2-home" })).toBe("wsl-box (~/agy2-home)");
   });
 
-  it("takes each row's sign-in from the computer's own clean answer, store by store", () => {
-    const probe = (over: Partial<MachineSignInRecord>): MachineSignInRecord => ({
-      id: "x",
-      storeId: "default",
-      harness: "antigravity",
-      machine: "studio-wsl",
-      nodeId: WSL,
-      storeKind: "default-posix",
-      isolated: true,
-      signedIn: true,
-      email: "one@example.com",
-      probeStatus: "ok",
-      agentIds: [],
-      limitHitsToday: 0,
-      ...over,
-    });
-    const rows = [machine({ nodeId: WSL, signedIn: true }), machine({ nodeId: WSL, home: "h2", signedIn: false })];
-    // The computer says the home is signed in, though Arc has no stored record of it yet.
-    const merged = withProbedSignIns(rows, [probe({}), probe({ storeId: "home:h2" })]);
-    expect(merged.map((m) => m.signedIn)).toEqual([true, true]);
-    // The computer says the account's own store is signed out: the home's answer is not borrowed for it.
-    expect(withProbedSignIns(rows, [probe({ signedIn: false }), probe({ storeId: "home:h2" })]).map((m) => m.signedIn)).toEqual([
-      false,
-      true,
-    ]);
-    // A probe that did not read cleanly leaves Arc's own state.
-    expect(withProbedSignIns(rows, [probe({ storeId: "home:h2", probeStatus: "not_checked" })])[1]?.signedIn).toBe(false);
-    expect(withProbedSignIns(rows, undefined)).toEqual(rows);
-  });
-
   it("says a quota state in words with a tone", () => {
     expect(quotaWords("ready")).toEqual({ text: "Quota healthy", tone: "quiet" });
     expect(quotaWords("low")).toEqual({ text: "Quota low", tone: "automatic" });
@@ -146,47 +115,6 @@ const AGY_VIEW: HarnessPoolView = {
 };
 
 describe("Antigravity computers on the harness page", () => {
-  it("says a home is signed in when the computer says so, as the Machines tab does", () => {
-    const view: HarnessPoolView = {
-      ...AGY_VIEW,
-      machines: [machine({ nodeId: WSL, name: "studio-wsl" }), machine({ nodeId: WSL, home: "h2", signedIn: false })],
-    };
-    const signIns: MachineSignInRecord[] = [
-      {
-        id: "studio-wsl:home:h2",
-        storeId: "home:h2",
-        harness: "antigravity",
-        machine: "studio-wsl",
-        nodeId: WSL,
-        storeKind: "default-posix",
-        isolated: true,
-        signedIn: true,
-        email: "one@example.com",
-        probeStatus: "ok",
-        agentIds: [],
-        limitHitsToday: 0,
-      },
-    ];
-    const { rerender } = render(
-      <MemoryRouter>
-        <GatewayContext.Provider value={gateway(() => ({})) as never}>
-          <HarnessMachinesSection view={view} reload={async () => true} />
-        </GatewayContext.Provider>
-      </MemoryRouter>,
-    );
-    const home = () => document.querySelector('[data-harness-machine-home="h2"]') as HTMLElement;
-    expect(home().textContent).toContain("Signed out");
-    rerender(
-      <MemoryRouter>
-        <GatewayContext.Provider value={gateway(() => ({})) as never}>
-          <HarnessMachinesSection view={view} reload={async () => true} signIns={signIns} />
-        </GatewayContext.Provider>
-      </MemoryRouter>,
-    );
-    expect(home().textContent).toContain("Signed in");
-    expect(home().textContent).not.toContain("Signed out");
-  });
-
   it("goes by the machines list's name in rows and the default picker, and says status in words", () => {
     render(
       <MemoryRouter>
