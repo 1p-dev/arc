@@ -124,7 +124,7 @@ export interface JudgementTarget {
  */
 export type JudgementAccount =
   | ProviderAccount
-  /** Every account that could serve is refused for this turn by its own switch (T-1207), or the turn's pool holds none: the seam's sentence names it. */
+  /** Every account that could serve is refused for this turn by its own switch, or the turn's pool holds none: the seam's sentence names it. */
   | { usable: false; reason: "accounts-refused-for-turn"; message: string };
 
 /**
