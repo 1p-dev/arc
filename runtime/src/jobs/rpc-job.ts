@@ -1075,45 +1075,47 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
 
     async function startRunUnderLock(): Promise<{ run: Run; sessionKey: string }> {
       return await withJobLock(jobId, async () => {
-      const runs = await listRuns(jobId);
+        const runs = await listRuns(jobId);
 
-      // Dedup: if a run with the same instruction was created in the last 60s, reuse it
-      const recent = runs.find((r) => r.instruction === task && Date.now() - new Date(r.createdAt).getTime() < 60_000);
+        // Dedup: if a run with the same instruction was created in the last 60s, reuse it
+        const recent = runs.find(
+          (r) => r.instruction === task && Date.now() - new Date(r.createdAt).getTime() < 60_000,
+        );
 
-      let run: Run;
-      if (recent) {
-        run = recent;
-        const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-        fileCoordinatorSessionInJobProject(jobId, sk);
-        const needsUpdate = run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
-        if (needsUpdate) {
-          await updateRun(run.id, { status: "active", coordinatorSessionKey: sk });
-          run.status = "active";
+        let run: Run;
+        if (recent) {
+          run = recent;
+          const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+          fileCoordinatorSessionInJobProject(jobId, sk);
+          const needsUpdate = run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
+          if (needsUpdate) {
+            await updateRun(run.id, { status: "active", coordinatorSessionKey: sk });
+            run.status = "active";
+            run.coordinatorSessionKey = sk;
+          }
+        } else {
+          run = {
+            id: randomUUID(),
+            jobId,
+            instruction: task,
+            createdAt: new Date().toISOString(),
+            status: "active",
+            tasks: [],
+            dependsOn: [],
+            plan: undefined,
+            summary: undefined,
+            order: runs.length,
+            coordinatorSessionKey: undefined,
+          };
+          const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+          // Before the run is recorded: a project that cannot be read leaves no run behind.
+          fileCoordinatorSessionInJobProject(jobId, sk);
           run.coordinatorSessionKey = sk;
+          await insertRun(run);
+          await appendJobRunId(jobId, run.id);
         }
-      } else {
-        run = {
-          id: randomUUID(),
-          jobId,
-          instruction: task,
-          createdAt: new Date().toISOString(),
-          status: "active",
-          tasks: [],
-          dependsOn: [],
-          plan: undefined,
-          summary: undefined,
-          order: runs.length,
-          coordinatorSessionKey: undefined,
-        };
-        const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
-        // Before the run is recorded: a project that cannot be read leaves no run behind.
-        fileCoordinatorSessionInJobProject(jobId, sk);
-        run.coordinatorSessionKey = sk;
-        await insertRun(run);
-        await appendJobRunId(jobId, run.id);
-      }
 
-      return { run, sessionKey: run.coordinatorSessionKey! };
+        return { run, sessionKey: run.coordinatorSessionKey! };
       });
     }
 

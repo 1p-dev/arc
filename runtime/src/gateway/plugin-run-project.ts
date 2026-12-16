@@ -1,3 +1,4 @@
+import { fileStarterSession } from "../projects/starter-session-project.js";
 /**
  * A plugin's run on a new chat key takes the project of the session it acts for.
  *
@@ -11,7 +12,6 @@
  * the calling session's project cannot be read, so the run is refused rather than paid from another pool.
  */
 import type { InputProvenance } from "../sessions/input-provenance.js";
-import { fileStarterSession } from "../projects/starter-session-project.js";
 import { isSessionStarted } from "../sessions/session-project-change.js";
 
 export function filePluginRunSessionInCallerProject(params: {

@@ -423,7 +423,11 @@ export async function resolveTelephonyTurn(params: {
       // way the chat must exist before the started marker is written to it and
       // before a turn is queued for it (voice/telephony/chat.ts).
       try {
-        await deps.ensureChat({ sessionKey, agentId: line.agentId, ...(line.projectId ? { projectId: line.projectId } : {}) });
+        await deps.ensureChat({
+          sessionKey,
+          agentId: line.agentId,
+          ...(line.projectId ? { projectId: line.projectId } : {}),
+        });
       } catch (error) {
         log.warn(
           `telephone call ${callId}: chat ${sessionKey} could not be created (${error instanceof Error ? error.message : String(error)})`,

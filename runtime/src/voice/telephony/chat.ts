@@ -21,9 +21,9 @@
  * never runs on another pool.
  */
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
-import { fileStarterSession } from "../../projects/starter-session-project.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { fileStarterSession } from "../../projects/starter-session-project.js";
 
 export type EnsureTelephonyChatDeps = {
   loadSessionEntry: typeof loadSessionEntry;

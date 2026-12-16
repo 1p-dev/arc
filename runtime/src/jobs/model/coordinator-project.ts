@@ -1,3 +1,4 @@
+import { fileStarterSession } from "../../projects/starter-session-project.js";
 /**
  * A job's coordinator chat is filed under the job's project before its first turn.
  *
@@ -14,7 +15,6 @@
  * accounts.
  */
 import { listProjectsForEntity } from "../../projects/store.js";
-import { fileStarterSession } from "../../projects/starter-session-project.js";
 
 export function jobProjectId(jobId: string): string | undefined {
   const id = jobId.trim();

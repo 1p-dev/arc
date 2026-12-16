@@ -400,7 +400,12 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
       fileCoordinatorSessionInJobProject(job.id, targetSessionKey);
     } catch (err: any) {
       log.warn(
-        { evt: "resume-project-unavailable", job: job.id, session: targetSessionKey, error: err?.message ?? String(err) },
+        {
+          evt: "resume-project-unavailable",
+          job: job.id,
+          session: targetSessionKey,
+          error: err?.message ?? String(err),
+        },
         "the job's project could not be read; resume held rather than started on another pool",
       );
       return false;

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { fileStarterSession } from "../projects/starter-session-project.js";
 import type {
   PluginRuntimePreparedAgentTask,
   PreparedAgentTaskParams,
   PreparedAgentTaskPreparedResult,
   PreparedAgentTaskRunResult,
 } from "../plugins/runtime/types.js";
+import { fileStarterSession } from "../projects/starter-session-project.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 
 export const PREPARED_AGENT_TASK_MAX_INPUT_BYTES = 256_000;

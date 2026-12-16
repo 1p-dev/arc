@@ -56,11 +56,13 @@ async function runGenerateVoiceResponse(
     runtime?: CoreAgentDeps;
     transcript?: Array<{ speaker: "user" | "bot"; text: string }>;
     responseModel?: string;
+    responsePoolId?: string;
   },
 ) {
   const voiceConfig = VoiceCallConfigSchema.parse({
     responseTimeoutMs: 5000,
     ...(overrides?.responseModel ? { responseModel: overrides.responseModel } : {}),
+    ...(overrides?.responsePoolId ? { responsePoolId: overrides.responsePoolId } : {}),
   });
   const coreConfig = {} as CoreConfig;
   const runtime = overrides?.runtime ?? createAgentRuntime(payloads).runtime;
@@ -99,6 +101,16 @@ describe("generateVoiceResponse", () => {
     expect(runEmbeddedPiAgent).toHaveBeenCalledWith(
       expect.objectContaining({ provider: model.provider, model: model.id }),
     );
+  });
+
+  it("pays from the line's pool when one is configured, and from Default when none is", async () => {
+    const withPool = createAgentRuntime([{ text: "Hello." }]);
+    await runGenerateVoiceResponse([], { runtime: withPool.runtime, responsePoolId: "g1" });
+    expect(withPool.runEmbeddedPiAgent).toHaveBeenCalledWith(expect.objectContaining({ poolId: "g1" }));
+
+    const noPool = createAgentRuntime([{ text: "Hello." }]);
+    await runGenerateVoiceResponse([], { runtime: noPool.runtime });
+    expect(noPool.runEmbeddedPiAgent.mock.calls[0]?.[0]).not.toHaveProperty("poolId");
   });
 
   it("never speaks a progress note to the caller", async () => {
