@@ -287,7 +287,7 @@ export function InboxView({
   const scroller = (
     <div
       ref={boxRef}
-      className="relative min-h-0 flex-1"
+      className={form === "phone" ? "relative" : "relative min-h-0 flex-1"}
       onPointerEnter={hold}
       onPointerLeave={release}
       onFocus={hold}
@@ -302,7 +302,8 @@ export function InboxView({
           {newCount} new
         </button>
       ) : null}
-      <div className="h-full overflow-y-auto px-2 scrollbar-none">{listBody}</div>
+      {/* On the phone the sheet scrolls the list with its readouts below, so the list has no scroller of its own. */}
+      <div className={form === "phone" ? "px-2" : "h-full overflow-y-auto px-2 scrollbar-none"}>{listBody}</div>
       {/* Rows pass under the top bar through a quiet fade, never a hard cut (ui-surfaces, Edges and dividers). */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-background to-transparent" />
     </div>

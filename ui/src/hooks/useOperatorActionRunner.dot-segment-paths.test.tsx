@@ -41,7 +41,6 @@ describe("dot segments that resolve to a protocol-relative pathname", () => {
       }
       spy.mockRestore();
       const resolved = pushed[0] ? new URL(pushed[0], window.location.href) : null;
-      console.log("PROBE", JSON.stringify({ path, runnable, target, pushed: pushed[0], resolved: resolved?.href }));
       if (resolved) expect(resolved.origin).toBe(window.location.origin);
     });
   }

@@ -98,7 +98,7 @@ export function InboxPhoneSheet({ trigger, status }: { trigger: ReactElement; st
       readouts={status?.readouts ?? []}
       onSheetOpenChange={status?.onSheetOpenChange}
     >
-      <div className="flex h-full min-h-[60dvh] flex-col">
+      <div className="flex flex-col">
         <InboxView
           form="phone"
           tab={tab}

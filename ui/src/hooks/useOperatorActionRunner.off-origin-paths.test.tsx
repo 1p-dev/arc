@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { runnableAction, safeAppPath } from "./useOperatorActionRunner";
 
 /*
- * The reviewer's probe (16 Dec 2026): with the real BrowserRouter (react-router 6.30.1), "/\evil.example/x",
+ * Found in review (16 Dec 2026): with the real BrowserRouter (react-router 6.30.1), "/\evil.example/x",
  * "/\\evil.example/x" and "/\t/evil.example/x" reached pushState unchanged and resolved to http://evil.example/x,
  * and the router's push() then fell back to window.location.assign: an open redirect. They are refused now, and what
  * is let through resolves to this origin.
