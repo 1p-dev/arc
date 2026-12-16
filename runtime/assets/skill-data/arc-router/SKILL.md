@@ -98,5 +98,6 @@ An arc's repos can be hosted (GitHub or similar) and shared with other teams, ea
 - **`arc-plan`:** the plan a medium or big piece of work starts with; `arc-coding-plan` adds what code needs.
 - **`arc-team-room`:** only when other teams share the arc's repos.
 - **Packs** add what one kind of work needs on top of the roles, such as `arc-coding` for code; others, such as events, can follow.
+- **`arc-check-up`:** a fresh session that looks over the whole arc on a schedule, sends each lead its fixes and the operator a short report, and changes nothing.
 - **`arc-health-coding`:** what code adds to the operator's chat's pace check.
 - **`arc-coding-setup`:** getting each repo ready before any coding division starts.

@@ -63,11 +63,6 @@ describe("every shipped skill", () => {
     expect(files.length).toBeGreaterThan(100);
     const offenders: string[] = [];
     for (const file of files) {
-      // `arc-review` is parked (Frank and mc, 24 Nov 2026: left as it was in the arc skills redesign), so the old arc
-      // names it holds wait for it to be taken up again.
-      if (path.relative(bundle, file) === path.join("skill-data", "arc-review", "SKILL.md")) {
-        continue;
-      }
       const lines = fs.readFileSync(file, "utf8").split("\n");
       lines.forEach((line, index) => {
         // A `# dev` frontmatter comment is not loaded, and may say what a skill was called.
