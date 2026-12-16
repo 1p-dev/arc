@@ -51,7 +51,11 @@ export type AcpRuntimeMcpServer =
   | { type: "acp"; name: string; serverId: string };
 
 /** The computer paired through Sidekick a harness agent's session runs on, and the agent's reach there. */
-export type AcpRuntimeComputer = { name: string; nodeId: string; reach: "folder" | "computer" };
+/**
+ * The paired computer a harness session runs on, its reach, and for a harness on its own sign-in the folder under the
+ * computer account's home its CLI runs in (`signInHome`); no `home` is that account's own home.
+ */
+export type AcpRuntimeComputer = { name: string; nodeId: string; reach: "folder" | "computer"; home?: string };
 
 export type AcpRuntimeEnsureInput = {
   sessionKey: string;

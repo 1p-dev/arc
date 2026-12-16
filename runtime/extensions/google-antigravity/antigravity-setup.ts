@@ -29,7 +29,8 @@ export function ownSignInEmailWords(account: MachineSignInCredential | undefined
 
 /**
  * A harness on the person's own sign-in: ready to try once its agent runs on a paired computer, where that sign-in is
- * made by hand. Arc keeps an account for it there (`google-antigravity:<nodeId>`) that holds no secret, made by the
+ * made by hand. Arc keeps an account for it there (`google-antigravity:<nodeId>`, `~<home>` after it for an agent with a
+ * sign-in home of its own) that holds no secret, made by the
  * first chat that runs there; Arc runs nothing on the computer to check the sign-in.
  */
 export function antigravityAccountCheck(
