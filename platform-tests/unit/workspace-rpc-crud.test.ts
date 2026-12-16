@@ -68,14 +68,15 @@ afterEach(() => {
 });
 
 describe("the workspace RPC surface", () => {
-  it("is 38 core handlers: cloudDrive.connect for every drive, files.signUrl, and no relay OAuth methods", () => {
+  it("is 39 core handlers: cloudDrive.connect for every drive, files.signUrl and signUrlAll, and no relay OAuth methods", () => {
     // The 39 the plugin advertised, less the relay's workspace.oauth.start and
     // workspace.oauth.status, with workspace.googleDrive.connect grown into
     // workspace.cloudDrive.connect for Google Drive, Dropbox, OneDrive and Box,
-    // plus workspace.files.signUrl for signed file links.
-    expect(handlers.size).toBe(38);
+    // plus workspace.files.signUrl and workspace.files.signUrlAll for signed file links.
+    expect(handlers.size).toBe(39);
     expect(handlers.has("workspace.cloudDrive.connect")).toBe(true);
     expect(handlers.has("workspace.files.signUrl")).toBe(true);
+    expect(handlers.has("workspace.files.signUrlAll")).toBe(true);
     for (const retired of ["workspace.googleDrive.connect", "workspace.oauth.start", "workspace.oauth.status"]) {
       expect(handlers.has(retired)).toBe(false);
     }

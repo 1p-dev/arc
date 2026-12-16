@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { AppInProject, AppView } from "@/components/apps/AppView";
+import { appPageMountKey, parseEntryIdParam } from "@/components/apps/app-frame-protocol";
 import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { isAppProjectId } from "@/lib/app-routes";
@@ -81,6 +82,7 @@ function AppPageBody({
               pretend={pretend}
               allowAllProjects={allowAllProjects}
               initialQuery={search}
+              navigateEntryId={name === ARC_LIVE_APP_NAME ? parseEntryIdParam(search) : null}
               onOpen={(ask) => openInThisWindow(ask, navigate)}
               onState={onState}
               menuInCorner
@@ -146,7 +148,7 @@ function AppPageAt({ name, search, appProjectId }: { name: string; search: strin
 /** Live arc mounted directly at `/dashboard`: identical to `/apps/arc/arc-live`, keeping the Dashboard nav active. */
 export function LiveArcPage() {
   const { search } = useLocation();
-  return <AppPageAt key={`/${ARC_LIVE_APP_NAME}${search}`} name={ARC_LIVE_APP_NAME} search={search} />;
+  return <AppPageAt key={appPageMountKey(undefined, ARC_LIVE_APP_NAME, search)} name={ARC_LIVE_APP_NAME} search={search} />;
 }
 
 export default function AppPage() {
@@ -155,5 +157,5 @@ export default function AppPage() {
   const { search } = useLocation();
   // `/apps/project/<projectId>/<name>`: a project's app; the id must be one the project store could hold.
   const appProjectId = projectId === undefined ? undefined : isAppProjectId(projectId) ? projectId : null;
-  return <AppPageAt key={`${projectId ?? ""}/${name}${search}`} name={name} search={search} appProjectId={appProjectId} />;
+  return <AppPageAt key={appPageMountKey(projectId, name, search)} name={name} search={search} appProjectId={appProjectId} />;
 }

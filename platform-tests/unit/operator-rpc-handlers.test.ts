@@ -179,7 +179,7 @@ afterEach(() => {
 });
 
 describe("the operator.* method set (A12)", () => {
-  it("is exactly these twenty core handlers", () => {
+  it("is exactly these twenty-one core handlers", () => {
     expect(Object.keys(handlers).toSorted()).toEqual([
       "operator.ask",
       "operator.cancelRequest",
@@ -192,6 +192,7 @@ describe("the operator.* method set (A12)", () => {
       "operator.inboxList",
       "operator.inboxListAll",
       "operator.inboxThread",
+      "operator.inboxThreadAll",
       "operator.listRequests",
       "operator.markNoticesRead",
       "operator.notify",

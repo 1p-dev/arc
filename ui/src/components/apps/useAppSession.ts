@@ -4,6 +4,11 @@ import { appAddress, isAppName } from "@/lib/app-routes";
 import { createAppConnectionHost, type AppConnectionHost } from "./app-connection-host";
 import { createAppOpener, pageOpenCheck, type AppOpenAsk } from "./app-open";
 import { mintAppSession, type AppSession, type UiRequest } from "./app-session";
+import {
+  createAppVoiceCaptureGate,
+  type AppVoiceCaptureAsk,
+} from "./app-voice-capture";
+import type { AppContext, AppVoiceCaptureResult } from "./app-frame-protocol";
 import { getApp, type ArcAppView } from "./apps-registry-api";
 import { useAppContext } from "./useAppContext";
 
@@ -45,6 +50,8 @@ export type AppSessionOptions = {
   onView?: (query: string) => void;
   /** The app asks for a window of its own: only a place that can give one passes this. */
   onPopout?: () => void;
+  /** Host-delegated voice capture: runs on Arc's own origin when the app asks via its MessagePort. */
+  onVoiceCapture?: (ask: AppVoiceCaptureAsk, context: AppContext) => Promise<AppVoiceCaptureResult | null>;
   /**
    * Whether the app's own frame has the page's focus (`AppView` holds the iframe): an open the app asks for is taken
    * only then, so a press elsewhere in Arc never opens what a hidden or idle app asks (5d06abdb's review of #404).
@@ -124,6 +131,15 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
             if (!cancelled) latest.current.options.onOpen(ask);
           },
         });
+        const voiceCapture = createAppVoiceCaptureGate({
+          inFrame: () => latest.current.options.frameHasFocus?.() === true,
+          capture: async (ask) => {
+            if (cancelled) return null;
+            const handler = latest.current.options.onVoiceCapture;
+            if (!handler) throw new Error("Voice capture is not available in this host.");
+            return handler(ask, latest.current.context);
+          },
+        });
         host = createAppConnectionHost({
           session,
           socketUrl: gateway.socketUrl,
@@ -148,6 +164,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
             onPopout: () => {
               if (!cancelled) latest.current.options.onPopout?.();
             },
+            onVoiceCapture: voiceCapture,
           },
         });
         setState({ status: "ready", app, session, host });

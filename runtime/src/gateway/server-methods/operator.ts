@@ -42,6 +42,7 @@ import {
   type OperatorRequestSource,
   type Urgency,
 } from "../../channels/operator/registry.js";
+import { operatorRequestSourceChat } from "../../channels/operator/request-entries.js";
 import {
   listUnverifiedOperatorChannelRows,
   readOperatorChannelConfig,
@@ -95,10 +96,16 @@ import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
  * restates the rule.
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { getUiCardById, getUiCardsRuntime, type CardRecord } from "../../ui-cards/index.js";
+import { resolveCardsForReader } from "../../ui-cards/media.js";
 import { checkOperatorTextWorkspaceLinksAccess } from "../../workspaces/card-workspace-links.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
 import { isOperatorChatConnection } from "../operator-chat-connection.js";
-import { assertReplyAttachmentsAllowedForClient, resolveScopedProjectIdForClient } from "../workspace-sign-url.js";
+import {
+  assertReplyAttachmentsAllowedForClient,
+  resolveReaderDeviceIdForClient,
+  resolveScopedProjectIdForClient,
+} from "../workspace-sign-url.js";
 import { isOperatorDismissCaller, operatorAnswerOrigin, operatorDismissOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
@@ -225,6 +232,189 @@ async function handleInboxList(params: {
   } catch (e: unknown) {
     respond(false, {
       error: "inbox_list_failed",
+      message: e instanceof Error ? e.message : String(e),
+    });
+  }
+}
+
+/**
+ * Collect `ui_show` card ids referenced in an entry thread's validated `body.uiIds` or `ui_show` tool_result
+ * outputs (never model-written toolCall arguments) and resolve only cards belonging to the entry's own chats.
+ */
+async function resolveThreadCardsForClient(
+  thread: {
+    body: { uiIds?: string[] } | null;
+    messages: ReadonlyArray<{ parts: ReadonlyArray<Record<string, unknown>> }>;
+  },
+  request: Pick<OperatorRequest, "source" | "replyTo">,
+  client: GatewayRequestHandlerOptions["client"],
+): Promise<Record<string, Record<string, unknown>> | undefined> {
+  const allowedSessions = new Set<string>();
+  const askingChat = operatorRequestSourceChat(request.source)?.trim();
+  if (askingChat) {
+    allowedSessions.add(askingChat);
+  }
+  const replyChat = request.replyTo?.trim();
+  if (replyChat) {
+    allowedSessions.add(replyChat);
+  }
+  if (allowedSessions.size === 0) {
+    return undefined;
+  }
+
+  const ids = new Set<string>();
+  if (Array.isArray(thread.body?.uiIds)) {
+    for (const id of thread.body.uiIds) {
+      if (typeof id === "string" && id.trim()) {
+        ids.add(id.trim());
+      }
+    }
+  }
+  const uiShowCallIds = new Set<string>();
+  for (const msg of thread.messages) {
+    for (const part of msg.parts) {
+      if (part.type === "toolCall" && part.name === "ui_show" && typeof part.id === "string" && part.id.trim()) {
+        uiShowCallIds.add(part.id.trim());
+      }
+    }
+  }
+  for (const msg of thread.messages) {
+    for (const part of msg.parts) {
+      if (part.type !== "tool_result" || typeof part.content !== "string") {
+        continue;
+      }
+      const partName =
+        typeof part.name === "string" ? part.name : typeof part.toolName === "string" ? part.toolName : "";
+      const callId =
+        typeof part.tool_use_id === "string"
+          ? part.tool_use_id.trim()
+          : typeof part.toolCallId === "string"
+            ? part.toolCallId.trim()
+            : "";
+      const isUiShowResult =
+        partName === "ui_show" || (callId !== "" && uiShowCallIds.has(callId)) || (partName === "" && callId === "");
+      if (!isUiShowResult) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(part.content) as { uiId?: unknown };
+        if (typeof parsed?.uiId === "string" && parsed.uiId.trim()) {
+          ids.add(parsed.uiId.trim());
+        }
+      } catch {
+        /* ignore non-JSON tool result */
+      }
+    }
+  }
+  if (ids.size === 0) {
+    return undefined;
+  }
+  const found: CardRecord[] = [];
+  for (const id of ids) {
+    const card = getUiCardById(id);
+    if (card && allowedSessions.has(card.sessionKey)) {
+      found.push(card);
+    }
+  }
+  if (found.length === 0) {
+    return undefined;
+  }
+  const deviceId = resolveReaderDeviceIdForClient(client);
+  const resolved = await resolveCardsForReader(found, { deviceId });
+  const uiRuntime = getUiCardsRuntime();
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const card of resolved) {
+    let filesWorkspaceId: string | null = null;
+    if (uiRuntime?.filesWorkspace) {
+      try {
+        filesWorkspaceId = (await uiRuntime.filesWorkspace(card)) ?? null;
+      } catch {
+        filesWorkspaceId = null;
+      }
+    }
+    out[card.uiId] = {
+      ...card,
+      ...(filesWorkspaceId ? { filesWorkspaceId } : {}),
+    };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+async function handleInboxThread(params: {
+  raw: unknown;
+  respond: GatewayRequestHandlerOptions["respond"];
+  client: GatewayRequestHandlerOptions["client"];
+  scope: "project" | "all";
+}): Promise<void> {
+  const { raw, respond, client, scope } = params;
+  if (!isOperatorDismissCaller(client)) {
+    return respond(false, {
+      error: "operator_only",
+      message: "Only the operator or an owner-minted Arc app may read an inbox thread.",
+    });
+  }
+  const input = readParams(raw);
+  const id =
+    typeof input?.id === "string" && input.id.trim()
+      ? input.id.trim()
+      : typeof input?.requestId === "string" && input.requestId.trim()
+        ? input.requestId.trim()
+        : "";
+  if (!id) {
+    return respond(false, { error: "missing_param", message: "id is required" });
+  }
+  let projectId: string | undefined;
+  if (scope === "project") {
+    const scoped = resolveScopedProjectIdForClient(
+      client,
+      typeof input?.projectId === "string" ? input.projectId : undefined,
+    );
+    projectId = scoped.projectId;
+    if (scoped.isApp && !projectId) {
+      return respond(false, { error: "missing_param", message: "projectId is required" });
+    }
+  }
+  try {
+    const result = await getOperatorInboxThread(id);
+    if (!result.ok) {
+      return respond(false, { error: result.error });
+    }
+    if (result.request.heldUntil) {
+      return respond(false, { error: "not_found" });
+    }
+    const decorated = forTheInbox(result.request);
+    const taggedProjectId = result.request.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
+    const entryProjectId =
+      decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
+        ? decorated.projectId
+        : (taggedProjectId ?? decorated.projectId ?? DEFAULT_PROJECT_ID);
+    const entryIsPretend = result.request.pretend === true;
+
+    if (scope === "all") {
+      // All-projects read never returns pretend rows.
+      if (entryIsPretend) {
+        return respond(false, { error: "not_found" });
+      }
+    } else if (projectId) {
+      const callerIsPretend = safeIsPretendProject(projectId);
+      if (entryProjectId !== projectId || callerIsPretend !== entryIsPretend) {
+        return respond(false, { error: "not_found" });
+      }
+    }
+    const projectName = safeProjectName(entryProjectId);
+    const cardsById = await resolveThreadCardsForClient(result.thread, result.request, client);
+    respond(true, {
+      ...result.thread,
+      request: {
+        ...decorated,
+        ...(entryProjectId ? { projectId: entryProjectId } : {}),
+        ...(projectName ? { projectName } : {}),
+      },
+      ...(cardsById ? { cardsById } : {}),
+    });
+  } catch (e: unknown) {
+    respond(false, {
+      error: "inbox_thread_failed",
       message: e instanceof Error ? e.message : String(e),
     });
   }
@@ -841,60 +1031,14 @@ export const operatorHandlers: GatewayRequestHandlers = {
   // assistant output (text, cards, images, files; no tool steps). Read-only:
   // never creates a session.
   "operator.inboxThread": async ({ params: raw, respond, client }) => {
-    if (!isOperatorDismissCaller(client)) {
-      return respond(false, {
-        error: "operator_only",
-        message: "Only the operator or an owner-minted Arc app may read an inbox thread.",
-      });
-    }
-    const params = readParams(raw);
-    const id =
-      typeof params?.id === "string" && params.id.trim()
-        ? params.id.trim()
-        : typeof params?.requestId === "string" && params.requestId.trim()
-          ? params.requestId.trim()
-          : "";
-    if (!id) {
-      return respond(false, { error: "missing_param", message: "id is required" });
-    }
-    const scoped = resolveScopedProjectIdForClient(
-      client,
-      typeof params?.projectId === "string" ? params.projectId : undefined,
-    );
-    const projectId = scoped.projectId;
-    if (scoped.isApp && !projectId) {
-      return respond(false, { error: "missing_param", message: "projectId is required" });
-    }
-    try {
-      const result = await getOperatorInboxThread(id);
-      if (!result.ok) {
-        return respond(false, { error: result.error });
-      }
-      if (result.request.heldUntil) {
-        return respond(false, { error: "not_found" });
-      }
-      if (projectId) {
-        const decorated = withProjectId(result.request);
-        const taggedProjectId = result.request.tags
-          ?.find((tag) => tag.startsWith("project:"))
-          ?.slice("project:".length);
-        const entryProjectId =
-          decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
-            ? decorated.projectId
-            : (taggedProjectId ?? decorated.projectId ?? DEFAULT_PROJECT_ID);
-        const callerIsPretend = safeIsPretendProject(projectId);
-        const entryIsPretend = result.request.pretend === true;
-        if (entryProjectId !== projectId || callerIsPretend !== entryIsPretend) {
-          return respond(false, { error: "not_found" });
-        }
-      }
-      respond(true, result.thread);
-    } catch (e: unknown) {
-      respond(false, {
-        error: "inbox_thread_failed",
-        message: e instanceof Error ? e.message : String(e),
-      });
-    }
+    await handleInboxThread({ raw, respond, client, scope: "project" });
+  },
+
+  // Instance-wide all-projects thread read for Arc's own apps when the host says
+  // `allProjects: true`. Refused to downloaded apps and pretend-project apps by
+  // the existing fences; never returns pretend rows.
+  "operator.inboxThreadAll": async ({ params: raw, respond, client }) => {
+    await handleInboxThread({ raw, respond, client, scope: "all" });
   },
 
   // The operator read notices in the bell (#880), opened a revised inbox entry

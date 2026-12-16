@@ -44,8 +44,10 @@ describe("an app that is not this installation's", () => {
       "operator.inboxList",
       "operator.inboxListAll",
       "operator.inboxThread",
+      "operator.inboxThreadAll",
       "operator.explainRequest",
       "workspace.files.signUrl",
+      "workspace.files.signUrlAll",
     ]) {
       expect(appMethodRefusal(method, app, live)?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }

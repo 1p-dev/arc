@@ -534,7 +534,17 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     }
   },
   "workspace.files.signUrl": async ({ params, respond, client }) => {
-    const result = await signWorkspaceFileUrlForClient({ rawParams: params, client });
+    const result = await signWorkspaceFileUrlForClient({ rawParams: params, client, scope: "project" });
+    if (!result.ok) {
+      respond(false, { error: result.error, message: result.message });
+      return;
+    }
+    respond(true, { url: result.url });
+  },
+  // Instance-wide twin for All-projects inbox entries: refused to downloaded and pretend-project apps by the existing
+  // fences; entry's own non-pretend projectId is resolved server-side from `requestId`.
+  "workspace.files.signUrlAll": async ({ params, respond, client }) => {
+    const result = await signWorkspaceFileUrlForClient({ rawParams: params, client, scope: "all" });
     if (!result.ok) {
       respond(false, { error: result.error, message: result.message });
       return;

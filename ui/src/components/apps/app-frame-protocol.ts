@@ -42,7 +42,53 @@ export const APP_PORT_KINDS = {
   popout: "popout",
   theme: "theme",
   context: "context",
+  navigate: "navigate",
+  voiceCapture: "voiceCapture",
+  voiceCaptureRes: "voiceCaptureRes",
 } as const;
+
+/** Strict format for a host-parsed inbox entry id pushed to the frame over `{ t: "navigate", entryId }`. */
+const ENTRY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+export function isValidEntryId(raw: unknown): raw is string {
+  return typeof raw === "string" && ENTRY_ID_RE.test(raw);
+}
+
+/** Parse and validate `?entry=<id>` from the host page's own URL search string; returns null if absent or invalid. */
+export function parseEntryIdParam(search: string): string | null {
+  if (!search) return null;
+  const raw = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("entry");
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  return isValidEntryId(trimmed) ? trimmed : null;
+}
+
+/**
+ * Mount key for `AppPageAt`: for Live arc (`arc-live`), strips `entry` from `search` so opening `?entry=<id>`
+ * while Live arc is already open pushes `{ t: "navigate", entryId }` over the port instead of remounting the iframe
+ * and discarding unsent input. Any other query change (such as switching `?chat=`) still mounts a fresh session.
+ */
+export function appPageMountKey(projectId: string | undefined, name: string, search: string): string {
+  if (name === "arc-live" && search) {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    params.delete("entry");
+    const rest = params.toString();
+    return `${projectId ?? ""}/${name}${rest ? `?${rest}` : ""}`;
+  }
+  return `${projectId ?? ""}/${name}${search}`;
+}
+
+export type AppVoiceAttachmentRef = {
+  workspaceId: string;
+  path: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  origin?: "voice-recorder";
+};
+
+export type AppVoiceCaptureResult =
+  | { kind: "text"; text: string }
+  | { kind: "attachment"; attachment: AppVoiceAttachmentRef };
 
 /** The gateway's own method for the host to say which project the person is in; never relayed for an app. */
 export const APP_SESSION_CONTEXT = "apps.session.context";
@@ -91,7 +137,9 @@ export type AppPortRequest = { t: "req"; id: string | number; method: string; pa
 export type AppPortMessage =
   | { t: "res"; id: string | number; ok: boolean; payload?: unknown; error?: AppPortError }
   | { t: "canOpenRes"; id: string | number; allowed: boolean }
+  | { t: "voiceCaptureRes"; id: string | number; ok: boolean; result?: AppVoiceCaptureResult | null; error?: AppPortError }
   | { t: "evt"; event: string; payload: unknown; seq?: number }
   | { t: "status"; status: AppStatus }
   | { t: "theme"; mode: AppThemeMode }
-  | { t: "context"; context: AppContext };
+  | { t: "context"; context: AppContext }
+  | { t: "navigate"; entryId: string };
