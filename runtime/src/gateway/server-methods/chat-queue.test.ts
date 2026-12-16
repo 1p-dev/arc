@@ -476,4 +476,68 @@ describe("chat.queue.* RPCs", () => {
     // Nothing was queued across any of the refused calls.
     expect(service.getComposerQueueSnapshot(sessionKey).items).toEqual([]);
   });
+
+  it("does not queue paperclip audio manifests for transcription while keeping voice-recorder audio preprocessing", async () => {
+    const paperclipManifest = JSON.stringify([
+      {
+        workspaceId: "ws-main",
+        path: "attachments/2026/dec/16/tone.webm",
+        fileName: "tone.webm",
+        mimeType: "audio/webm",
+        size: 4096,
+      },
+    ]);
+    const paperclipRes = await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "paperclip-audio-1",
+      kind: "message",
+      text: `R139-q2-voice: check clip\n\n<chat-attachments>${paperclipManifest}</chat-attachments>`,
+      displayText: "R139-q2-voice: check clip",
+    });
+    expect(paperclipRes.ok).toBe(true);
+
+    const store = createSessionInputQueueStore(db);
+    const paperclipRow = store.findComposerItemByKey(sessionKey, "paperclip-audio-1");
+    expect(paperclipRow).toBeDefined();
+    expect(paperclipRow?.payload.input.kind).toBe("user");
+    expect(
+      paperclipRow?.payload.input.kind === "user" ? paperclipRow.payload.input.attachments : "wrong",
+    ).toBeUndefined();
+
+    const voiceRes = await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "voice-note-1",
+      kind: "message",
+      text: `<chat-attachments>${JSON.stringify([
+        {
+          workspaceId: "ws-main",
+          path: "attachments/2026/dec/16/recording.webm",
+          fileName: "recording.webm",
+          mimeType: "audio/webm",
+          size: 4096,
+          origin: "voice-recorder",
+        },
+      ])}</chat-attachments>`,
+      displayText: "Voice note",
+      attachments: [
+        {
+          workspaceId: "ws-main",
+          path: "attachments/2026/dec/16/recording.webm",
+          fileName: "recording.webm",
+          mimeType: "audio/webm",
+          size: 4096,
+          origin: "voice-recorder",
+        },
+      ],
+    });
+    expect(voiceRes.ok).toBe(true);
+    const voiceRow = store.findComposerItemByKey(sessionKey, "voice-note-1");
+    expect(voiceRow?.payload.input.kind === "user" ? voiceRow.payload.input.attachments : undefined).toEqual([
+      expect.objectContaining({
+        path: "attachments/2026/dec/16/recording.webm",
+        mimeType: "audio/webm",
+        origin: "voice-recorder",
+      }),
+    ]);
+  });
 });
