@@ -34,9 +34,9 @@ describe("orchestration store across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
+    pluginGraph = await jiti.import<PluginSdkOrchestrationDb>(
       join(dirname(fileURLToPath(import.meta.url)), "..", "player-one-db", "orchestration-store.ts"),
-    )) as PluginSdkOrchestrationDb;
+    );
   });
 
   afterEach(() => {
