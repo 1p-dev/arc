@@ -11,6 +11,8 @@
  * - Body-card lookup and card-response recording (`ui_instances`).
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { resolveOwnAgentName } from "../agents/agent-name.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../agents/session-input/types.js";
@@ -20,7 +22,6 @@ import type {
   InboxThreadPointer,
   InboxThreadReplyTarget,
 } from "../channels/operator/inbox-conversation-contract.js";
-import { extractPointedTurnMessages, type RawTranscriptMessage } from "../channels/operator/inbox-thread.js";
 import {
   OPERATOR_REQUEST_ENTRY_TYPE,
   isSameAgentSessionKey,
@@ -42,13 +43,20 @@ import { projectSessionLineage } from "../sessions/session-lineage-stamp.js";
 import { assignInitialSessionProject } from "../sessions/session-project-change.js";
 import { isSessionAncestor } from "../sessions/session-subtree.js";
 import { getUiCardById, recordInboxCardResponse } from "../ui-cards/index.js";
+import { readHistoryPageAsync } from "./chat-history-index.js";
+import {
+  readPointedInboxTurn,
+  readPointedInboxTurnShared,
+  type PointedTurnPageSource,
+} from "./inbox-thread-turn-read.js";
 import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "./session-generation-identity.js";
 import {
   loadSessionEntry,
-  readSessionMessagesAsync,
+  resolveExistingSessionTranscriptPath,
   resolveGatewaySessionStoreTarget,
   resolveSessionTranscriptCandidates,
 } from "./session-utils.js";
+import { readChatHistoryPageAsync } from "./server-methods/chat-history-page.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";
 
 export type InboxReplyBridgeDeps = {
@@ -396,48 +404,42 @@ export function createInboxReplyBridge(
       return { agentId: normalized, agentName, live };
     },
 
-    readThreadTurn: async (pointer: InboxThreadPointer): Promise<InboxThreadMessage[]> => {
-      try {
-        const loaded = loadSessionEntry(pointer.sessionKey);
-        const agentId = parseAgentSessionKey(pointer.sessionKey)?.agentId;
-        const sessionId = pointer.sessionId || loaded.entry?.sessionId || "";
-        if (!sessionId) {
-          return [];
-        }
-        const candidates = resolveSessionTranscriptCandidates(
-          sessionId,
-          loaded.storePath,
-          loaded.entry?.sessionId === sessionId ? loaded.entry?.sessionFile : undefined,
-          agentId,
-        );
-        // `readSessionMessagesAsync` locates the existing transcript for `sessionId`
-        // (including previous generations archived by `/reset` when `sessionId` is named).
-        let rawMessages = (await readSessionMessagesAsync(
-          sessionId,
-          loaded.storePath,
-          loaded.entry?.sessionId === sessionId ? loaded.entry?.sessionFile : undefined,
-        )) as RawTranscriptMessage[];
-        if (rawMessages.length === 0 && candidates.length > 0) {
-          for (const candidateFile of candidates) {
-            const tried = (await readSessionMessagesAsync(
-              sessionId,
-              undefined,
-              candidateFile,
-            )) as RawTranscriptMessage[];
-            if (tried.length > 0) {
-              rawMessages = tried;
-              break;
+    readThreadTurn: (pointer: InboxThreadPointer): Promise<InboxThreadMessage[]> =>
+      readPointedInboxTurnShared(pointer, async () => {
+        try {
+          const loaded = loadSessionEntry(pointer.sessionKey);
+          const agentId = parseAgentSessionKey(pointer.sessionKey)?.agentId;
+          const currentSessionId = loaded.entry?.sessionId?.trim() || "";
+          const sessionId = pointer.sessionId || currentSessionId;
+          if (!sessionId) {
+            return [];
+          }
+          const sources: PointedTurnPageSource[] = [];
+          if (sessionId === currentSessionId) {
+            // The chat's own paged reader, exactly as an open chat reads its history, so one warm index serves both.
+            sources.push(async (request) => {
+              const read = await readChatHistoryPageAsync({ sessionKey: pointer.sessionKey, ...request });
+              return read.ok && read.payload.sessionId === sessionId ? read.payload : undefined;
+            });
+          } else {
+            // An earlier generation (archived by `/reset`): its first existing transcript, through the same index.
+            // Only one file per id: the index is keyed by session id, and a second path would force it to rebuild.
+            const archived = resolveSessionTranscriptCandidates(sessionId, loaded.storePath, undefined, agentId).find(
+              (candidate) => fs.existsSync(candidate),
+            );
+            if (archived) {
+              const transcriptPath = path.resolve(archived);
+              sources.push((request) => readHistoryPageAsync(sessionId, transcriptPath, request));
             }
           }
+          return await readPointedInboxTurn({ pointer, sources, warn: deps.warn });
+        } catch (err) {
+          deps.warn?.(
+            `inbox thread transcript read failed for ${pointer.runId}: ${err instanceof Error ? err.message : typeof err}`,
+          );
+          return [];
         }
-        return extractPointedTurnMessages({ pointer, transcriptMessages: rawMessages });
-      } catch (err) {
-        deps.warn?.(
-          `inbox thread transcript read failed for ${pointer.runId}: ${err instanceof Error ? err.message : String(err)}`,
-        );
-        return [];
-      }
-    },
+      }),
 
     getBodyCard: (uiId: string): InboxBodyCardSnapshot | null => {
       const card = getUiCardById(uiId);

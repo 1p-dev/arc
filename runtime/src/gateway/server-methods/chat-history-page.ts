@@ -49,6 +49,9 @@ export type ChatHistoryPageParams = {
   maxBytes?: number;
   aroundEntryId?: string;
   aroundTs?: number;
+  /** In-process only (the inbox thread reader); not a wire parameter. See `HistoryPageOptions`. */
+  aroundClientMessageId?: string;
+  notBeforeTs?: number;
   turnRange?: { from: number; to: number };
 };
 
@@ -216,6 +219,8 @@ function buildHistoryPageOptions(
     ...(params.maxBytes !== undefined ? { maxBytes: params.maxBytes } : {}),
     ...(params.aroundEntryId !== undefined ? { aroundEntryId: params.aroundEntryId } : {}),
     ...(params.aroundTs !== undefined ? { aroundTs: params.aroundTs } : {}),
+    ...(params.aroundClientMessageId !== undefined ? { aroundClientMessageId: params.aroundClientMessageId } : {}),
+    ...(params.notBeforeTs !== undefined ? { notBeforeTs: params.notBeforeTs } : {}),
     ...(params.turnRange !== undefined ? { turnRange: params.turnRange } : {}),
     ...(source.playerOneSessionVersion !== undefined
       ? { playerOneSessionVersion: source.playerOneSessionVersion }
