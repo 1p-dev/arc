@@ -3,6 +3,7 @@ import { listAcpSessionEntries } from "../../acp/runtime/session-meta.js";
 import { HARNESS_NAME_PATTERN } from "../../agents/harness-scope.js";
 import { listHarnessSidekickComputers } from "../../agents/harnesses/machine-sign-in-usage.js";
 import { DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId, readAccountPool } from "../../agents/routing/pools-store.js";
+import { InvalidCursorError } from "../../backup/paging.js";
 import { isBillingPhrase } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
@@ -666,6 +667,24 @@ export const harnessesHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    const older = params.older;
+    const cursor = params.cursor;
+    const limit = params.limit;
+    if (
+      (older !== undefined && typeof older !== "boolean") ||
+      (cursor !== undefined && (typeof cursor !== "string" || cursor.length === 0)) ||
+      (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1))
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "harnesses.pool.get pages older sessions with older (true or false), cursor (the last page's nextCursor) and limit (a whole number of at least 1)",
+        ),
+      );
+      return;
+    }
     try {
       const cfg = loadConfig();
       const view = await readHarnessPoolView(
@@ -682,9 +701,22 @@ export const harnessesHandlers: GatewayRequestHandlers = {
           hasLiveTurn: (sessionKey) => getAcpSessionManager().hasLiveTurn(sessionKey),
           nodes: () => listMergedNodes(context?.nodeRegistry),
         }),
+        {
+          ...(older !== undefined ? { older } : {}),
+          ...(cursor !== undefined ? { cursor } : {}),
+          ...(limit !== undefined ? { limit } : {}),
+        },
       );
       respond(true, view, undefined);
     } catch (err) {
+      if (err instanceof InvalidCursorError) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "invalid harnesses.pool.get cursor: pass back a nextCursor unchanged"),
+        );
+        return;
+      }
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
   },
