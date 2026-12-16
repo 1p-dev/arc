@@ -51,7 +51,7 @@ vi.mock("./sign-in.js", () => ({
 const { runOwnSignInSetup } = await import("./setup-own-sign-in.js");
 const { recordMachineSignIn, machineSignInAccountOf, applyMachineSignIn } =
   await import("./machine-sign-in-account.js");
-const { harnessAgentUseRefusal } = await import("../harness-permissions/agent-use.js");
+const { harnessAgentUseRefusal } = await import("../harness-permissions/index.js");
 const { setAccountAgentUse, accountAgentUse } = await import("../auth-profiles/agent-use.js");
 
 /** A teammate's start: work that is not a person's own chat. */
