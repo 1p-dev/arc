@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HARNESS_NAME_KEYS } from "../../catalog/catalogue-format.js";
+import { isSemverVersion, satisfiesSemverRange } from "../../infra/semver-range.js";
 import {
   type HarnessDefinition,
   HARNESS_IDS,
@@ -23,6 +24,21 @@ describe("one definition per harness", () => {
     expect(Object.keys(HARNESSES)).toEqual([...HARNESS_IDS]);
     for (const id of HARNESS_IDS) {
       expect(harnessDefinition(id).id).toBe(id);
+    }
+  });
+
+  // harness_setup holds a found CLI below `minVersion` and names the pin and its Node as the fix.
+  it("names a minimum CLI version only with a pin at or above it, and Node only beside a minimum", () => {
+    for (const id of HARNESS_IDS) {
+      const install: HarnessDefinition["install"] = harnessDefinition(id).install;
+      if (install.minVersion) {
+        expect(isSemverVersion(install.minVersion), id).toBe(true);
+        expect(install.version && satisfiesSemverRange(install.version, `>=${install.minVersion}`), id).toBe(true);
+      }
+      if (install.node) {
+        expect(install.minVersion, id).toBeTruthy();
+        expect(isSemverVersion(install.node), id).toBe(true);
+      }
     }
   });
 
