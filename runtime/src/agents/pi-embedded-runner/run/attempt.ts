@@ -348,6 +348,7 @@ import { observeTurnPersistence } from "./turn-persistence.js";
 import {
   applyTurnToolsFilter,
   classifyEmptyToolDecision,
+  jailStatusForTurn,
   resolveTurnDispatchExtras,
   resolveTurnToolsFailClosed,
   resolveTurnToolsFilter,
@@ -2093,7 +2094,18 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     // loadable universe (run/bundle-mcp-turn.ts). So a sandboxed run builds
     // neither; an operator who wants such a tool for a jailed agent has the
     // owner-authored `sandbox_` path.
-    const jailStatus = readAgentJailStatus(sessionAgentId);
+    const readJailStatus = readAgentJailStatus(sessionAgentId);
+    const jailStatus = jailStatusForTurn({
+      jailStatus: readJailStatus,
+      senderIsOwner: params.senderIsOwner,
+      fromInside: readJailStatus === "unknown" ? turnOriginIsOperator(params.runId) : undefined,
+    });
+    if (readJailStatus === "unknown" && jailStatus === "not_jailed") {
+      log.warn(
+        `jail status unknown (the agent registry cannot be read and its last good read does not name the agent); ` +
+          `keeping tools for the operator's own turn. agent=${sessionAgentId} run=${params.runId}`,
+      );
+    }
     const allowHostBundles =
       toolsEnabled && !engramPromptBuild && !isPassthroughAgent && !sandbox?.enabled && jailStatus === "not_jailed";
     const bundleMcpRuntime = allowHostBundles
