@@ -338,7 +338,16 @@ export function InboxView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <InboxTopBar tabs={tabs} onOpenPage={onOpenPage} onClose={onClose} />
+      {form === "phone" ? (
+        // The sheet scrolls the list: the top bar stays at its top, as on the panel, and rows thin out under it through
+        // the scroll-edge fade (ui-surfaces, Edges and dividers).
+        <div className="sticky top-0 z-20 bg-background" data-inbox-top-bar="">
+          <InboxTopBar tabs={tabs} onOpenPage={onOpenPage} onClose={onClose} />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-full h-6 bg-gradient-to-b from-background to-transparent" />
+        </div>
+      ) : (
+        <InboxTopBar tabs={tabs} onOpenPage={onOpenPage} onClose={onClose} />
+      )}
       {scroller}
     </div>
   );
