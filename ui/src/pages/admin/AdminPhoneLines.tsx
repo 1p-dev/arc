@@ -22,6 +22,7 @@ import { PageRefreshButton } from "@/components/communications/PageRefreshButton
 import { PHONE_LINE_END_METHOD } from "@/components/chat/TelephoneCallCard";
 import { PhoneLineEditor } from "@/components/phone-lines/PhoneLineEditor";
 import { PhoneCallsSection, PhoneLinesSection } from "@/components/phone-lines/PhoneLinesSections";
+import { PhonePinSection } from "@/components/phone-lines/PhonePinSection";
 import { RemovePhoneLineDialog } from "@/components/phone-lines/RemovePhoneLineDialog";
 import { useGateway } from "@/gateway/hooks";
 import { useNow } from "@/hooks/useNow";
@@ -31,13 +32,18 @@ import {
   PHONE_LINE_LIST_METHOD,
   PHONE_LINE_REMOVE_METHOD,
   PHONE_LINE_TEST_METHOD,
+  PHONE_LINES_PIN_CLEAR_METHOD,
+  PHONE_LINES_PIN_SET_METHOD,
+  PHONE_LINES_PIN_STATUS_METHOD,
   phoneLineLabel,
   readPhoneCallsPage,
   readPhoneLines,
   readPhoneLineTestResult,
+  readPhonePinStatus,
   type PhoneCallSummary,
   type PhoneLineSummary,
   type PhoneLineTestResult,
+  type PhonePinStatus,
 } from "@/lib/phone-lines";
 
 export const PHONE_LINES_UNAVAILABLE_MESSAGE =
@@ -52,10 +58,10 @@ const PHONE_LINES_ASSIST_DEF = defineAssist({
     level: "partial",
     notes:
       "The assistant can register, test, change and remove lines through its phone_line tool and end the live call on a " +
-      "chat; the recent-calls log is read on this page only, and copying a URL into the provider is the operator's.",
+      "chat; setting, changing or removing the spoken phone PIN, reading the recent-calls log, and copying a URL into the provider are the operator's on this page only.",
   },
   summary:
-    "The Phone lines page: the telephone lines the operator's agents answer and call from. Each line shows its provider " +
+    "The Phone lines page: the install's spoken phone PIN (required on calls from operator numbers and outbound calls before owner tools run or an inbound call joins the main chat), the telephone lines the operator's agents answer and call from, and recent calls. Each line shows its provider " +
     "and agent, its numbers, the operator's own numbers, where callers' words go, its number rules, the masked key, " +
     "and the model and webhook URLs to copy into the provider, with Test, Edit and Remove. Below, the recent calls: " +
     "when, who, how long, how each ended, a link into the call's chat and Hang up on a live one. Registering a new " +
@@ -104,6 +110,9 @@ export default function AdminPhoneLines() {
   const [unavailable, setUnavailable] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
+  const [pinStatus, setPinStatus] = useState<PhonePinStatus | null>(null);
+  const [pinError, setPinError] = useState<string | null>(null);
+
   const [calls, setCalls] = useState<PhoneCallSummary[]>([]);
   const [callsLoaded, setCallsLoaded] = useState(false);
   const [callsError, setCallsError] = useState<string | null>(null);
@@ -143,9 +152,10 @@ export default function AdminPhoneLines() {
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    const [listResponse, callsResponse] = await Promise.all([
+    const [listResponse, callsResponse, pinResponse] = await Promise.all([
       request(PHONE_LINE_LIST_METHOD, {}),
       request(PHONE_LINE_CALLS_METHOD, { limit: PHONE_CALLS_PAGE_SIZE }),
+      request(PHONE_LINES_PIN_STATUS_METHOD, {}),
     ]);
     if (listResponse?.ok) {
       setLines(readPhoneLines(listResponse.payload));
@@ -168,6 +178,13 @@ export default function AdminPhoneLines() {
     } else {
       const message = responseMessage(callsResponse, "Couldn't load the calls.");
       setCallsError(isUnknownMethod(message) ? null : message);
+    }
+    if (pinResponse?.ok) {
+      setPinStatus(readPhonePinStatus(pinResponse.payload));
+      setPinError(null);
+    } else {
+      const message = responseMessage(pinResponse, "Couldn't load phone PIN status.");
+      setPinError(isUnknownMethod(message) ? null : message);
     }
     setCallsLoaded(true);
     setRefreshing(false);
@@ -275,6 +292,35 @@ export default function AdminPhoneLines() {
     return ids;
   }, [busy]);
 
+  const savePin = useCallback(
+    async (pin: string, confirmPin: string): Promise<string | null> => {
+      setBusyKey("pin:set", true);
+      const response = await request(PHONE_LINES_PIN_SET_METHOD, { pin, confirmPin });
+      setBusyKey("pin:set", false);
+      if (!response?.ok) {
+        return responseMessage(response, "Couldn't save the phone PIN.");
+      }
+      toast.success("Phone PIN saved");
+      setAnnouncement("Phone PIN saved.");
+      await refresh();
+      return null;
+    },
+    [request, refresh, setBusyKey],
+  );
+
+  const clearPin = useCallback(async () => {
+    setBusyKey("pin:clear", true);
+    const response = await request(PHONE_LINES_PIN_CLEAR_METHOD, {});
+    setBusyKey("pin:clear", false);
+    if (!response?.ok) {
+      toast.error(responseMessage(response, "Couldn't remove the phone PIN."));
+      return;
+    }
+    toast.success("Phone PIN removed");
+    setAnnouncement("Phone PIN removed.");
+    await refresh();
+  }, [request, refresh, setBusyKey]);
+
   const onSaved = useCallback(
     (saved: PhoneLineSummary) => {
       setEditing(null);
@@ -306,6 +352,16 @@ export default function AdminPhoneLines() {
           <EmptyState icon={Unplug} title="Phone lines are not available here" description={PHONE_LINES_UNAVAILABLE_MESSAGE} />
         ) : (
           <>
+            <PhonePinSection
+              status={pinStatus}
+              error={pinError}
+              saving={Boolean(busy["pin:set"])}
+              clearing={Boolean(busy["pin:clear"])}
+              now={now}
+              onSave={savePin}
+              onClear={clearPin}
+              onRetry={() => void refresh()}
+            />
             <PhoneLinesSection
               lines={lines}
               error={linesError}

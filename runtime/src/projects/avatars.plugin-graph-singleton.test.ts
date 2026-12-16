@@ -40,7 +40,7 @@ describe("project avatar storage across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "avatars.ts"))) as AvatarsModule;
+    pluginGraph = await jiti.import<AvatarsModule>(join(dirname(fileURLToPath(import.meta.url)), "avatars.ts"));
     // The storage configure left the player-one-project-avatars seam with chunk 23's
     // http move; the proof compiles the module by path -- the same second
     // evaluation any transitive plugin-graph import gets.
