@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   requests: [] as Array<Record<string, unknown>>,
   itemKind: "secret" as string | null,
+  itemThrows: false,
   decide: vi.fn(async (_id: string, _d: string): Promise<Record<string, unknown>> => ({})),
   gatewayRequest: vi.fn(),
 }));
@@ -14,7 +15,10 @@ vi.mock("@/gateway/hooks", () => ({ useGateway: () => stableGateway }));
 vi.mock("@/gateway/vaultApi", () => ({
   createVaultApi: () => ({
     accessRequests: vi.fn(async () => mocks.requests),
-    item: vi.fn(async () => ({ metadata: { kind: mocks.itemKind } })),
+    item: vi.fn(async () => {
+      if (mocks.itemThrows) throw new Error("item unreadable");
+      return { metadata: { kind: mocks.itemKind } };
+    }),
     decideAccessRequest: mocks.decide,
   }),
 }));
@@ -47,6 +51,7 @@ function mount(requestId = "req-a") {
 beforeEach(() => {
   mocks.requests = [];
   mocks.itemKind = "secret";
+  mocks.itemThrows = false;
   mocks.decide.mockReset();
   mocks.decide.mockImplementation(async (id: string, d: string) => ({ ...req({ id }), status: d === "approve" ? "approved" : "denied" }));
   mocks.gatewayRequest.mockReset();
@@ -97,6 +102,14 @@ describe("the Inbox's Vault request detail", () => {
     mount();
     await screen.findByRole("button", { name: /Review in Vault/ });
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+  });
+
+  it("leaves a request whose item can't be read to the Vault", async () => {
+    mocks.requests = [req()];
+    mocks.itemThrows = true;
+    mount();
+    await screen.findByRole("button", { name: /Review in Vault/ });
+    expect(screen.queryByRole("button", { name: /Approve|Deny/ })).toBeNull();
   });
 
   it("leaves a request that billing can reach to the Vault page, where its spend warning is", async () => {
