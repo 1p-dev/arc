@@ -765,6 +765,24 @@ describe("what an agent can make its Memory Space cost the gateway (#13)", () =>
     expect(countInboxFiles(rowFor(root))).toBe(0);
   });
 
+  it("returns 0 from countInboxFiles when an ancestor between workspace_path and system_root is a symlink", () => {
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), "memory-ancestor-elsewhere-"));
+    roots.push(elsewhere);
+    const foreignSpace = path.join(elsewhere, "team");
+    fs.mkdirSync(path.join(foreignSpace, "memory", "inbox"), { recursive: true });
+    fs.writeFileSync(path.join(foreignSpace, "memory", "inbox", "note.md"), "foreign\n");
+
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "memory-ancestor-ws-"));
+    roots.push(workspace);
+    fs.symlinkSync(elsewhere, path.join(workspace, "memories"), "junction");
+
+    const row = {
+      ...rowFor(path.join(workspace, "memories", "team")),
+      workspace_path: workspace,
+    };
+    expect(countInboxFiles(row)).toBe(0);
+  });
+
   it.skipIf(process.platform === "win32")(
     "the registry's tolerant readers neither wait on a FIFO nor read a sparse file whole",
     async () => {
