@@ -600,6 +600,8 @@ describe("inbox rows name the asking agent, as the entry's header does", () => {
     expect(thread.ok).toBe(true);
     expect((thread.payload.request as { source: Record<string, unknown> }).source.agentName).toBe(expected);
     // The stored row is unchanged: the name is read, never written.
-    expect((getOperatorRequest(asked.requestId)?.source as Record<string, unknown>).agentName).toBeUndefined();
+    const stored = getOperatorRequest(asked.requestId);
+    expect(stored).toBeDefined();
+    expect((stored!.source as Record<string, unknown>).agentName).toBeUndefined();
   });
 });
