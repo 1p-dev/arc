@@ -3,6 +3,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  markInboxWritingSkillConfirmedForTests,
+  resetInboxWritingGateForTests,
+} from "../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../agents/tools/operator/questions.js";
 import { resetOperatorConversationStateForTests } from "../channels/operator/conversation-state.js";
 import type { InboxThreadPointer } from "../channels/operator/inbox-conversation-contract.js";
@@ -321,6 +325,9 @@ describe("operator inbox callers read pointed turns through the bounded bridge r
       routing: { default: ["in-app"], normal: ["in-app"], urgent: ["in-app"], low: ["in-app"] },
     }));
     setOperatorOutboundSender(async () => ({ ok: true }));
+    // The asking chat has loaded the inbox-writing skill, as `questions` requires before it writes an entry.
+    resetInboxWritingGateForTests();
+    markInboxWritingSkillConfirmedForTests(SESSION_KEY);
     const bridge = makeBridge();
     uninstallBridge = installOperatorChatBridge({
       appendPassive: async () => {},
@@ -354,6 +361,7 @@ describe("operator inbox callers read pointed turns through the bounded bridge r
 
   afterEach(() => {
     vi.useRealTimers();
+    resetInboxWritingGateForTests();
     uninstallBridge?.();
     uninstallBridge = undefined;
     stopOperatorDeadlineTimer();
