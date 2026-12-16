@@ -386,4 +386,69 @@ describe("the harness_pools tool's settings", () => {
       error: "not_found",
     });
   });
+
+  it("asks on a harness-binding card to change a machine harness's quota hold, and writes nothing itself", async () => {
+    mocks.request.mockImplementation(async () => ({ ok: true }));
+
+    const off = (await run({
+      action: "set",
+      harness: "antigravity",
+      quotaHoldPercent: 0,
+      reason: "Let the coders use the whole Gemini week.",
+    })) as Record<string, unknown>;
+    expect(off).toMatchObject({ status: "ok", asked: true, pending: true, quotaHoldPercent: 0 });
+    expect(mocks.askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requesterId: "main",
+        reason: "Let the coders use the whole Gemini week.",
+        change: {
+          kind: "harness-binding",
+          harness: "antigravity",
+          harnessLabel: "Antigravity CLI",
+          quotaHoldPercent: 0,
+        },
+      }),
+    );
+
+    const reset = (await run({ action: "set", harness: "antigravity", quotaHoldPercent: null })) as Record<
+      string,
+      unknown
+    >;
+    expect(reset).toMatchObject({ status: "ok", asked: true, quotaHoldPercent: null });
+    expect(mocks.askForAccess).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        change: expect.objectContaining({ harness: "antigravity", quotaHoldPercent: null }),
+      }),
+    );
+
+    // The card is the only way: no gateway method was called, so nothing was written.
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("refuses a quota hold outside 0 to 50, not an integer, or on an endpoint-routed harness, raising no card", async () => {
+    for (const bad of [-1, 51, 12.5, "10", true, ""]) {
+      const answer = (await run({ action: "set", harness: "antigravity", quotaHoldPercent: bad })) as Record<
+        string,
+        unknown
+      >;
+      expect(answer).toMatchObject({ status: "error", error: "invalid_params" });
+      const message = answer.message;
+      expect(typeof message === "string" ? message : "").toContain("quotaHoldPercent");
+    }
+    expect(await run({ action: "set", harness: "claude", quotaHoldPercent: 0 })).toMatchObject({
+      status: "error",
+      error: "invalid_params",
+    });
+    expect(mocks.askForAccess).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+
+  it("describes quotaHoldPercent in its schema as an integer 0 to 50 or null", () => {
+    const tool = createHarnessPoolsTool({ agentId: "main" });
+    expect(tool.parameters.properties.quotaHoldPercent).toMatchObject({
+      type: ["integer", "null"],
+      minimum: 0,
+      maximum: 50,
+    });
+  });
 });

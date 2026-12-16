@@ -181,4 +181,99 @@ describe("the harness-binding card (confirmable agent path)", () => {
       ),
     ).toThrow(PermissionRequestStaleError);
   });
+
+  it("carries a Mode 2 quota hold, 0 to 50 or null for the default, and says it in the card's words", () => {
+    const off = normalizePermissionRequestChange({
+      kind: "harness-binding",
+      harness: "antigravity",
+      harnessLabel: "Antigravity CLI",
+      quotaHoldPercent: 0,
+    });
+    if (!off.ok || off.change.kind !== "harness-binding") {
+      throw new Error(off.ok ? "wrong kind" : off.reason);
+    }
+    expect(off.change).toEqual({
+      kind: "harness-binding",
+      harness: "antigravity",
+      harnessLabel: "Antigravity CLI",
+      quotaHoldPercent: 0,
+    });
+    const who = { requester: "Nova", target: "Nova", self: true };
+    expect(describePermissionRequest(who, off.change)).toContain("turn its quota hold off");
+
+    const twenty = normalizePermissionRequestChange({
+      kind: "harness-binding",
+      harness: "antigravity",
+      harnessLabel: "Antigravity CLI",
+      quotaHoldPercent: 20,
+    });
+    if (!twenty.ok) {
+      throw new Error(twenty.reason);
+    }
+    expect(describePermissionRequest(who, twenty.change)).toContain("20% quota left");
+
+    const reset = normalizePermissionRequestChange({
+      kind: "harness-binding",
+      harness: "antigravity",
+      harnessLabel: "Antigravity CLI",
+      quotaHoldPercent: null,
+    });
+    if (!reset.ok) {
+      throw new Error(reset.reason);
+    }
+    expect(reset.change).toMatchObject({ quotaHoldPercent: null });
+    expect(describePermissionRequest(who, reset.change)).toContain("back on the default, 10% left");
+
+    for (const bad of [-1, 51, 12.5, "10", true]) {
+      expect(
+        normalizePermissionRequestChange({
+          kind: "harness-binding",
+          harness: "antigravity",
+          harnessLabel: "Antigravity CLI",
+          quotaHoldPercent: bad,
+        }),
+      ).toMatchObject({ ok: false });
+    }
+    // A Mode 1 pool and a Mode 2 hold never ride one card.
+    expect(
+      normalizePermissionRequestChange({
+        kind: "harness-binding",
+        harness: "claude",
+        harnessLabel: "Claude Code",
+        poolId: "studio",
+        quotaHoldPercent: 0,
+      }),
+    ).toMatchObject({ ok: false });
+  });
+
+  it("writes an approved quota hold, clears it on null, and refuses it for an endpoint-routed harness", async () => {
+    const { applyHarnessBindingRequest } = await import("../gateway/harness-pool/request.js");
+    let written: unknown;
+    const deps = {
+      readRecord: () => ({ accounts: [], quotaHoldPercent: 10 }),
+      writeRecord: (_harness: string, record: unknown) => {
+        written = record;
+      },
+    };
+    applyHarnessBindingRequest(
+      { kind: "harness-binding", harness: "antigravity", harnessLabel: "Antigravity CLI", quotaHoldPercent: 0 },
+      deps,
+    );
+    expect(written).toMatchObject({ quotaHoldPercent: 0 });
+
+    applyHarnessBindingRequest(
+      { kind: "harness-binding", harness: "antigravity", harnessLabel: "Antigravity CLI", quotaHoldPercent: null },
+      deps,
+    );
+    expect(written).not.toHaveProperty("quotaHoldPercent");
+
+    written = undefined;
+    expect(() =>
+      applyHarnessBindingRequest(
+        { kind: "harness-binding", harness: "claude", harnessLabel: "Claude Code", quotaHoldPercent: 0 },
+        deps,
+      ),
+    ).toThrow(/does not use quotaHoldPercent/u);
+    expect(written).toBeUndefined();
+  });
 });
