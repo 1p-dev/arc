@@ -65,6 +65,9 @@ function setup(agent: AgentHarnessRow, chatSaw?: "turn-ok" | "expired") {
       });
       return machineSignInAccountOf(store, { nodeId, ...(home ? { home } : {}) }, GOOGLE_ANTIGRAVITY_PROVIDER);
     }),
+    // Only an agent with a sign-in home of its own is probed (`setup-own-sign-in.homes.test.ts`).
+    probeHome: vi.fn(async () => undefined),
+    recordProbed: vi.fn(async () => undefined),
   };
   const readiness = {
     config: () => ({}),
