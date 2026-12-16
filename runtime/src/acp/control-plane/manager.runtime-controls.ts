@@ -1,3 +1,4 @@
+import { lastOwnOfferedModels, type OwnOfferedModels } from "../../agents/harness-chat-model/own-offered-models.js";
 import {
   chooseHarnessModel,
   type HarnessModelChoice,
@@ -10,12 +11,16 @@ import { builtInProfileOf, resolveProfileEntryThinking } from "../../agents/rout
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
 import {
   HARNESS_EFFORT_CATEGORY,
+  type HarnessDefinition,
   harnessDefinitionOf,
   harnessOwnModelDefaultEffort,
+  harnessOwnModelOf,
+  harnessOwnModelRef,
 } from "../../canon/harnesses/index.js";
 import { curatedEffortDefaultOf, harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { AcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntime, AcpRuntimeCapabilities, AcpRuntimeHandle } from "../runtime/types.js";
@@ -186,6 +191,124 @@ async function chooseAdvertisedHarnessModel(params: {
 }
 
 /**
+ * Whether an own-sign-in harness's live model list looks partial (for example, a transient provider response that
+ * omitted Claude models), so one fresh re-read is worth trying before refusing the pinned model.
+ */
+function looksLikePartialOwnModelList(params: {
+  definition: HarnessDefinition;
+  requested: string;
+  advertised: readonly string[];
+  previous?: OwnOfferedModels;
+}): boolean {
+  if (params.advertised.length === 0) {
+    return true;
+  }
+  if (harnessOwnModelOf(params.definition, params.requested)) {
+    return true;
+  }
+  if (params.previous) {
+    if (params.previous.available.includes(params.requested)) {
+      return true;
+    }
+    if (params.advertised.length < params.previous.available.length) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function formatOwnSignInPinnedModelRefusal(params: {
+  definition: HarnessDefinition;
+  requested: string;
+  advertised?: readonly string[];
+}): string {
+  const pinnedRef = harnessOwnModelRef(params.definition, params.requested);
+  const offered = (params.advertised ?? [])
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map((value) => harnessOwnModelRef(params.definition, value));
+  if (offered.length === 0) {
+    return `${params.definition.displayName}'s signed-in account does not offer ${pinnedRef} right now (no models were listed).`;
+  }
+  return `${params.definition.displayName}'s signed-in account does not offer ${pinnedRef} right now. Models offered now: ${offered.join(", ")}.`;
+}
+
+/**
+ * Whether `meta` holds an explicit session-level model pin on an own-sign-in harness (Antigravity CLI), as opposed to
+ * an agent row default (`harness.model`), a pre-existing unpinned chat, or an operator `harness:<agent>` route rule.
+ */
+function isExplicitOwnSignInPin(meta: SessionAcpMeta): boolean {
+  const definition = harnessDefinitionOf(meta.agent);
+  return Boolean(definition?.models.own && meta.modelPinned === true && resolveRuntimeOptionsFromMeta(meta).model);
+}
+
+/**
+ * Verifies an explicit pinned model on an own-sign-in harness (Antigravity CLI) against the signed-in account's live
+ * model list. Opens a lazy session early only when a model is explicitly pinned; if the live list omits the pin and
+ * looks partial, re-reads once on a fresh unprompted session before refusing clearly instead of silently falling back
+ * to the harness's default model.
+ */
+export async function verifyOwnSignInPinnedModel(params: {
+  runtime: AcpRuntime;
+  handle: AcpRuntimeHandle;
+  meta: SessionAcpMeta;
+  sessionKey?: string;
+}): Promise<{ advertised?: string[]; agentDefault?: string } | undefined> {
+  const definition = harnessDefinitionOf(params.meta.agent);
+  const explicit = resolveRuntimeOptionsFromMeta(params.meta).model;
+  if (!definition?.models.own || params.meta.modelPinned !== true || !explicit) {
+    return undefined;
+  }
+  const requested = harnessModelIdFor(params.meta.agent, explicit);
+  const agentId = parseAgentSessionKey(params.sessionKey ?? params.handle.sessionKey)?.agentId;
+  const previous = agentId ? lastOwnOfferedModels(agentId) : undefined;
+  let live: { advertised?: string[]; agentDefault?: string };
+  let readLive = false;
+  if (params.runtime.readLiveModels) {
+    readLive = true;
+    const first = await params.runtime.readLiveModels({ handle: params.handle });
+    live = {
+      advertised: first.availableModels,
+      ...(first.currentModel ? { agentDefault: first.currentModel } : {}),
+    };
+  } else {
+    live = await readAdvertisedModels(params);
+  }
+  let advertised = (live.advertised ?? []).map((id) => id.trim()).filter(Boolean);
+  if (advertised.includes(requested)) {
+    return { advertised, ...(live.agentDefault ? { agentDefault: live.agentDefault } : {}) };
+  }
+  if (
+    readLive &&
+    params.runtime.readLiveModels &&
+    looksLikePartialOwnModelList({ definition, requested, advertised, previous })
+  ) {
+    log.info("re-reading own-sign-in harness models once after partial list", {
+      backend: params.handle.backend || params.meta.backend,
+      sessionKey: params.sessionKey ?? params.handle.sessionKey,
+      requested,
+      firstCount: advertised.length,
+    });
+    const second = await params.runtime.readLiveModels({ handle: params.handle, refresh: true });
+    live = {
+      advertised: second.availableModels,
+      ...(second.currentModel ? { agentDefault: second.currentModel } : {}),
+    };
+    advertised = (live.advertised ?? []).map((id) => id.trim()).filter(Boolean);
+    if (advertised.includes(requested)) {
+      return { advertised, ...(live.agentDefault ? { agentDefault: live.agentDefault } : {}) };
+    }
+  }
+  if (readLive || advertised.length > 0) {
+    throw new AcpRuntimeError(
+      "ACP_BACKEND_UNSUPPORTED_CONTROL",
+      formatOwnSignInPinnedModelRefusal({ definition, requested, advertised }),
+    );
+  }
+  return live;
+}
+
+/**
  * The model a session's harness will be sent, chosen from what its agent
  * advertises (chooseHarnessModel), with the one-line notice when it is not the
  * one asked for. Undefined when the harness is asked for no model. The spawn
@@ -201,7 +324,10 @@ export async function chooseSessionHarnessModel(params: {
   if (!params.runtime.getStatus) {
     return undefined;
   }
-  const { request } = resolveHarnessModelRequest({ ...params, sessionKey: params.handle.sessionKey });
+  const { request } = resolveHarnessModelRequest({
+    ...params,
+    sessionKey: params.handle.sessionKey,
+  });
   if (!request) {
     return undefined;
   }
@@ -343,18 +469,39 @@ export async function applyManagerRuntimeControls(params: {
   let reportedBefore: string | undefined;
   let currentModel: string | undefined;
   let modelApplied = false;
+  const ownSignInPin = isExplicitOwnSignInPin(params.meta) && Boolean(options.model);
+  let liveOwnAdvertised: string[] | undefined;
   if (modelRequest && options.model) {
-    const { advertised, agentDefault } = await readAdvertisedModels(params);
-    reportedBefore = agentDefault;
-    const choice = await chooseAdvertisedHarnessModel({ ...params, request: modelRequest, advertised, agentDefault });
-    // No model means none is sent, and the agent keeps its own default.
-    options = { ...options, model: choice.model };
-    if (!choice.model) {
-      currentModel = reportedBefore;
-    }
-    if (choice.notice) {
-      modelNotice = choice.notice;
-      log.warn(choice.notice, { backend: params.handle.backend || params.meta.backend, sessionKey: params.sessionKey });
+    if (ownSignInPin) {
+      const verified = await verifyOwnSignInPinnedModel({
+        runtime: params.runtime,
+        handle: params.handle,
+        meta: params.meta,
+        sessionKey: params.sessionKey,
+      });
+      reportedBefore = verified?.agentDefault;
+      liveOwnAdvertised = verified?.advertised;
+    } else {
+      const { advertised, agentDefault } = await readAdvertisedModels(params);
+      reportedBefore = agentDefault;
+      const choice = await chooseAdvertisedHarnessModel({
+        ...params,
+        request: modelRequest,
+        advertised,
+        agentDefault,
+      });
+      // No model means none is sent, and the agent keeps its own default.
+      options = { ...options, model: choice.model };
+      if (!choice.model) {
+        currentModel = reportedBefore;
+      }
+      if (choice.notice) {
+        modelNotice = choice.notice;
+        log.warn(choice.notice, {
+          backend: params.handle.backend || params.meta.backend,
+          sessionKey: params.sessionKey,
+        });
+      }
     }
   }
   const backend = params.handle.backend || params.meta.backend;
@@ -400,6 +547,16 @@ export async function applyManagerRuntimeControls(params: {
         for (const [key, value] of configOptions) {
           if (advertisedKeys.size > 0 && !advertisedKeys.has(key)) {
             if (key === "model") {
+              if (ownSignInPin && definition) {
+                throw new AcpRuntimeError(
+                  "ACP_BACKEND_UNSUPPORTED_CONTROL",
+                  formatOwnSignInPinnedModelRefusal({
+                    definition,
+                    requested: value,
+                    advertised: liveOwnAdvertised,
+                  }),
+                );
+              }
               // Best-effort: the harness exposes no model control — keep its default
               // rather than failing the turn.
               log.info("harness exposes no model control; keeping its default", { backend });
@@ -430,6 +587,17 @@ export async function applyManagerRuntimeControls(params: {
             }
           } catch (err) {
             if (key === "model") {
+              if (ownSignInPin && definition) {
+                throw new AcpRuntimeError(
+                  "ACP_BACKEND_UNSUPPORTED_CONTROL",
+                  formatOwnSignInPinnedModelRefusal({
+                    definition,
+                    requested: value,
+                    advertised: liveOwnAdvertised,
+                  }),
+                  { cause: err },
+                );
+              }
               currentModel = reportedBefore;
               // The last net: the id was advertised (or no list was stated) and
               // the harness still refused it. That must NOT fail the turn, so
