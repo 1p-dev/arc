@@ -17,7 +17,8 @@ import { VaultRequestDetail } from "./VaultRequestDetail";
  * Where an open entry is drawn: the entry view, under the Inbox's top bar.
  */
 function renderEntry(props: InboxEntryViewProps): ReactNode {
-  return <InboxEntryView {...props} />;
+  // Keyed by the entry: a new entry gets a fresh runtime, so nothing sent from one can land on another.
+  return <InboxEntryView key={props.entryId} {...props} />;
 }
 
 /** An item opened in place that is not an entry: the bell's own controls for it, under the Inbox's top bar. */

@@ -31,6 +31,7 @@ import {
 import type { ChatSpeakerContactsContext } from "@/components/chat/chat-speakers-context";
 import type { TelephonyCallsContextValue } from "@/components/assistant-ui/thread/contexts";
 import { indexTelephonyCalls } from "@/lib/telephony-calls";
+import { getVoiceMediaStore } from "@/lib/voice-media-store";
 import {
   ChatRuntimeContextStack,
   useComposerAttachmentUpload,
@@ -192,6 +193,10 @@ export function InboxEntryRuntime({
     draftAttachments?: ReadonlyArray<{ file?: File; name?: string; contentType?: string }>,
   ) => {
     if (!requestId) throw new Error(ENTRY_SEND_REFUSED);
+    // A saved recording kept for another chat or entry is sent only from there, as the chat's own voice path rules.
+    if ((recording.sessionKey && recording.sessionKey !== scopeKey) || (recording.ownerId && recording.ownerId !== scopeKey)) {
+      throw new Error("This saved voice note belongs to another chat. Return to it to send it.");
+    }
     const uploadAbort = new AbortController();
     try {
       const drafts = draftAttachments?.length
@@ -203,10 +208,13 @@ export function InboxEntryRuntime({
       const ref = await uploadChatAttachment(gateway, agentName, { fileName, mimeType, file: recording.blob, signal: uploadAbort.signal });
       const voiceRef: ChatAttachmentRef = { ...ref, origin: "voice-recorder" };
       await sendReply({ message: "", attachments: [...drafts.attachmentRefs, voiceRef], displayText: "Voice note" });
+      // Sent: the recorder's saved copy goes, as the chat's outbox clears it, or reopening the entry would offer the
+      // same note again. Best effort: a failed delete costs a stale recovery, never a second send.
+      if (recording.jobId) await getVoiceMediaStore().deleteJob(recording.jobId).catch(() => undefined);
     } finally {
       setUploadProgress(idleUploadProgress);
     }
-  }, [agentName, gateway, requestId, sendReply, uploadComposerAttachments]);
+  }, [agentName, gateway, requestId, scopeKey, sendReply, uploadComposerAttachments]);
 
   // Streaming voice appends to a chat's transcript; an entry has none, so it is refused rather than sent elsewhere.
   const handleSendAudioChunk = useCallback(async () => {

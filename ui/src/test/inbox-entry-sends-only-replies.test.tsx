@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; params: Record<string, unknown> }>,
   chatSend: vi.fn(),
   uploads: [] as string[],
+  deletedVoiceJobs: [] as string[],
 }));
 
 const gateway = vi.hoisted(() => ({
@@ -104,6 +105,9 @@ vi.mock("@/contexts/ProjectContext", () => ({
 }));
 vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
 vi.mock("@/monitors/projects", () => ({ DEFAULT_PROJECT_ID: "default", stampSessionProject: vi.fn() }));
+vi.mock("@/lib/voice-media-store", () => ({
+  getVoiceMediaStore: () => ({ deleteJob: async (id: string) => void state.deletedVoiceJobs.push(id) }),
+}));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 
 import { AgentRuntimeProvider, useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -176,6 +180,7 @@ const entry = (overrides: Partial<InboxEntryRuntimeSource> = {}): InboxEntryRunt
 beforeEach(() => {
   state.calls = [];
   state.uploads = [];
+  state.deletedVoiceJobs = [];
   state.chatSend.mockReset();
   gateway.request.mockClear();
   vi.mocked(toast.error).mockClear();
@@ -196,10 +201,18 @@ describe("an Inbox entry sends only replies to itself", () => {
     await typeAndSend(handles, "Here is the screenshot.", new File(["png"], "shot.png", { type: "image/png" }));
     await waitFor(() => expect(replies()).toHaveLength(2));
     await act(async () => {
-      await handles.audio.sendAudio({ blob: new Blob(["voice"], { type: "audio/webm" }), durationMs: 1200 });
+      await handles.audio.sendAudio({
+        blob: new Blob(["voice"], { type: "audio/webm" }),
+        durationMs: 1200,
+        jobId: "voice-job-1",
+        ownerId: `inbox-entry:${ENTRY_ID}`,
+        sessionKey: `inbox-entry:${ENTRY_ID}`,
+      });
     });
 
     await waitFor(() => expect(replies()).toHaveLength(3));
+    // The sent note's saved copy is cleared, so reopening the entry does not offer it again.
+    expect(state.deletedVoiceJobs).toEqual(["voice-job-1"]);
     expect(replies().map((c) => c.params.requestId)).toEqual([ENTRY_ID, ENTRY_ID, ENTRY_ID]);
     expect(replies()[0].params.message).toBe("Does it change anything I would see while typing?");
     expect(replies()[1].params.attachments).toEqual([
@@ -239,6 +252,8 @@ describe("an Inbox entry sends only replies to itself", () => {
     expect(state.chatSend).not.toHaveBeenCalled();
   });
 
+  // Real cards in an entry are read-only today (their owner check never matches the entry's scope), so nothing calls
+  // this path from a card yet; it is driven directly to pin where it goes if one ever does.
   it("a card press inside the entry answers the entry, not a chat", async () => {
     const { front } = mountEntryOverChat(entry());
     await waitFor(() => expect(front.current).not.toBeNull());
@@ -284,6 +299,7 @@ describe("an Inbox entry sends only replies to itself", () => {
 
       await act(async () => {
         handles.aui.composer().setText("This must not go anywhere.");
+        await handles.aui.composer().addAttachment(new File(["png"], "private.png", { type: "image/png" }));
       });
       await act(async () => {
         await handles.aui.composer().send();
@@ -301,6 +317,23 @@ describe("an Inbox entry sends only replies to itself", () => {
       await waitFor(() => expect(handles.aui.composer().getState().text).toBe("This must not go anywhere."));
       cleanup();
     }
+  });
+
+  it("refuses a saved voice note recorded for another chat, and sends nothing", async () => {
+    const { front } = mountEntryOverChat(entry());
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await expect(
+      (front.current as Handles).audio.sendAudio({
+        blob: new Blob(["v"], { type: "audio/webm" }),
+        durationMs: 10,
+        jobId: "voice-job-other",
+        sessionKey: CHAT_BEHIND,
+        ownerId: CHAT_BEHIND,
+      }),
+    ).rejects.toThrow(/belongs to another chat/);
+    expect(replies()).toEqual([]);
+    expect(state.uploads).toEqual([]);
+    expect(state.deletedVoiceJobs).toEqual([]);
   });
 
   it("refuses streaming voice even with a sender: an entry has no transcript to append to", async () => {
@@ -329,5 +362,112 @@ describe("an Inbox entry sends only replies to itself", () => {
     expect(leaks()).toEqual([]);
     expect(state.chatSend).not.toHaveBeenCalled();
     await waitFor(() => expect(handles.aui.composer().getState().text).toBe("Too late?"));
+  });
+});
+
+/** One view whose entry changes under it, as the Inbox's entry area does when a link opens another entry. */
+function mountSwitchable(first: InboxEntryRuntimeSource) {
+  const front = { current: null as Handles | null };
+  const view = (source: InboxEntryRuntimeSource) => (
+    <AgentRuntimeProvider agentName="planner" inboxEntry={source}>
+      <Probe into={front} />
+    </AgentRuntimeProvider>
+  );
+  const r = render(view(first));
+  return { front, switchTo: (source: InboxEntryRuntimeSource) => r.rerender(view(source)) };
+}
+
+function threadTexts(handles: Handles): string[] {
+  return handles.aui
+    .thread()
+    .getState()
+    .messages.map((m: { content: ReadonlyArray<{ type: string; text?: string }> }) =>
+      m.content.filter((p) => p.type === "text").map((p) => p.text).join(""),
+    );
+}
+
+function holdNextReply(answer: (params: Record<string, unknown>) => unknown) {
+  let release: () => void = () => {};
+  gateway.request.mockImplementationOnce(async (method: string, params: Record<string, unknown>) => {
+    state.calls.push({ method, params });
+    await new Promise<void>((r) => (release = r));
+    return answer(params) as never;
+  });
+  return () => release();
+}
+
+describe("moving from one entry to another never carries a send across", () => {
+  it("a draft typed for A is gone after moving to B", async () => {
+    const { front, switchTo } = mountSwitchable(entry());
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      (front.current as Handles).aui.composer().setText("Yes, ship A.");
+    });
+    await act(async () => switchTo(entry({ requestId: OTHER_ENTRY_ID })));
+    expect((front.current as Handles).aui.composer().getState().text).toBe("");
+  });
+
+  it("a reply to A that lands after moving to B stays A's: not in B's thread, B's handler not told", async () => {
+    const release = holdNextReply((params) => ({
+      ok: true,
+      payload: { ok: true, requestId: params.requestId, runId: "run-A", userMessageId: "m-A", sessionKey: "s", replyTurnAt: "t", request: { id: params.requestId } },
+    }));
+    const onRepliedA = vi.fn();
+    const onRepliedB = vi.fn();
+    const { front, switchTo } = mountSwitchable(entry({ onReplied: onRepliedA }));
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      (front.current as Handles).aui.composer().setText("Only for A.");
+      void (front.current as Handles).aui.composer().send();
+    });
+    await act(async () => switchTo(entry({ requestId: OTHER_ENTRY_ID, onReplied: onRepliedB })));
+    await act(async () => {
+      release();
+    });
+    await waitFor(() => expect(onRepliedA).toHaveBeenCalledTimes(1));
+    expect(replies().map((c) => c.params.requestId)).toEqual([ENTRY_ID]);
+    expect(threadTexts(front.current as Handles)).not.toContain("Only for A.");
+    expect(onRepliedB).not.toHaveBeenCalled();
+  });
+
+  it("a refused reply to A that comes back after moving to B does not put A's words in B's composer", async () => {
+    const release = holdNextReply(() => ({ ok: false, error: { code: "not_pending", message: "gone" } }));
+    const { front, switchTo } = mountSwitchable(entry());
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      (front.current as Handles).aui.composer().setText("A's words.");
+      void (front.current as Handles).aui.composer().send();
+    });
+    await act(async () => switchTo(entry({ requestId: OTHER_ENTRY_ID })));
+    await act(async () => {
+      release();
+    });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("gone"));
+    expect((front.current as Handles).aui.composer().getState().text).toBe("");
+  });
+
+  it("an upload in flight when the entry changes still answers the entry it was sent from", async () => {
+    const store = await import("@/lib/chat-attachment-store");
+    let releaseUpload: () => void = () => {};
+    vi.mocked(store.uploadChatAttachment).mockImplementationOnce(async (_gw, agentId, opts) => {
+      await new Promise<void>((r) => (releaseUpload = r));
+      state.uploads.push(`${agentId}/${opts.fileName}`);
+      return { workspaceId: "ws-planner", path: `attachments/${opts.fileName}`, fileName: opts.fileName, mimeType: "image/png", size: 3 };
+    });
+    const { front, switchTo } = mountSwitchable(entry());
+    await waitFor(() => expect(front.current).not.toBeNull());
+    await act(async () => {
+      (front.current as Handles).aui.composer().setText("With the screenshot.");
+      await (front.current as Handles).aui.composer().addAttachment(new File(["png"], "shot.png", { type: "image/png" }));
+    });
+    await act(async () => {
+      void (front.current as Handles).aui.composer().send();
+    });
+    await act(async () => switchTo(entry({ requestId: OTHER_ENTRY_ID })));
+    await act(async () => {
+      releaseUpload();
+    });
+    await waitFor(() => expect(replies()).toHaveLength(1));
+    expect(replies()[0].params.requestId).toBe(ENTRY_ID);
   });
 });

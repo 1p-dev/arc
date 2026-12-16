@@ -641,10 +641,16 @@ export type AgentRuntimeProviderProps = {
  */
 export function AgentRuntimeProvider({ inboxEntry, ...props }: AgentRuntimeProviderProps) {
   // Entry mode never mounts the chat session's runtime, so no send path there (chat.send, the browser outbox, the
-  // composer queue) exists to fall back to: every send of an entry ends in operator.replyToRequest or throws.
+  // composer queue) exists to fall back to: every send of an entry ends in operator.replyToRequest or throws. Keyed by
+  // the entry, so a send still in flight for one entry can never land on, or restore a draft into, the next.
   if (inboxEntry !== undefined) {
     return (
-      <InboxEntryRuntime agentName={props.agentName} entry={inboxEntry} presenceSurface={props.presenceSurface}>
+      <InboxEntryRuntime
+        key={inboxEntry?.requestId ?? ""}
+        agentName={props.agentName}
+        entry={inboxEntry}
+        presenceSurface={props.presenceSurface}
+      >
         {props.children}
       </InboxEntryRuntime>
     );
