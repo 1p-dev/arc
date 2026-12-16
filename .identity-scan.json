@@ -372,6 +372,11 @@
     "files": [],
     "strings": [],
     "patterns": [],
-    "fingerprints": []
+    "fingerprints": [
+      {
+        "fingerprint": "7cd80658ceaa",
+        "reason": "Only the stale-engram-path match of the lock-path string in runtime/.generated/plugin-sdk-api-baseline.jsonl (the fingerprint hashes file, rule and matched text). It is the unchanged generated record for MEMORY_SPACE_BASELINE_LOCK_PATHS, already on main: a regen moves only its sourceLine, so the scan reads the line as added. Stop-gap until the scanner ignores line moves in generated baselines (T-1216-identity-scan-flags-generated-baseline-line-moves)."
+      }
+    ]
   }
 }
