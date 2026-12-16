@@ -26,7 +26,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { removeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
 import { checkSpeechLanguage } from "../../infra/speech-language.js";
-import { checkTeamChatDisplayMode, isTeamChatDisplayMode } from "../../infra/team-chat-display.js";
+import {
+  checkTeamChatDisplayMode,
+  isTeamChatDisplayMode,
+  type TeamChatDisplayMode,
+} from "../../infra/team-chat-display.js";
 import {
   buildContactCardChannelRows,
   getNotificationChannel,
@@ -1263,6 +1267,21 @@ export function getPrimaryContact(scope: { listId?: string; workspaceId?: string
     return null;
   }
   return rowToContact(row, listChannelsForContact(String(row.id)));
+}
+
+/**
+ * Read the primary operator contact's `teamChatDisplay` column in one point
+ * query without loading contact channels or creating a card.
+ */
+export function peekPrimaryOperatorTeamChatDisplay(): TeamChatDisplayMode | undefined {
+  const row = getDb()
+    .prepare(
+      `SELECT teamChatDisplay FROM contacts
+         WHERE listId = ? AND kind = 'operator' AND isPrimary = 1 AND mergedInto IS NULL
+         LIMIT 1`,
+    )
+    .get(...sqlParams(MAIN_LIST_ID)) as { teamChatDisplay?: unknown } | undefined;
+  return isTeamChatDisplayMode(row?.teamChatDisplay) ? row.teamChatDisplay : undefined;
 }
 
 /** Compact form for UI / agent tools where channels aren't needed. */

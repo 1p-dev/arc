@@ -31,32 +31,10 @@
 import { sessionIndexOnMessage } from "../chat-catalog/session-index.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { previewTextWithoutForgedMarkers } from "../ui-cards/compose.js";
 import { setAuthoritativeSessionTitle } from "./session-title-authority.js";
-import { hasReadingSurface } from "./surface-presence.js";
-import { isUnreadEligibleSession } from "./unread-eligibility.js";
+import { evaluateTranscriptMessageVisibility } from "./unread-visible-text-runtime.js";
 
 export type SessionIndexMessageLogger = { warn: (message: string) => void };
-
-/** The readable text of a transcript message: a string, or its text parts joined. */
-function messageText(content: unknown): string {
-  if (typeof content === "string") {
-    return content;
-  }
-  if (!Array.isArray(content)) {
-    return "";
-  }
-  return content
-    .filter(
-      (part): part is { type: "text"; text: string } =>
-        Boolean(part) &&
-        typeof part === "object" &&
-        (part as { type?: unknown }).type === "text" &&
-        typeof (part as { text?: unknown }).text === "string",
-    )
-    .map((part) => part.text)
-    .join("\n");
-}
 
 /**
  * Record one message that has been, or is about to be, written to a chat's
@@ -73,31 +51,29 @@ export function indexTranscriptMessage(params: {
   if (!sessionKey || !params.message || typeof params.message !== "object") {
     return;
   }
-  const msg = params.message as { role?: unknown; content?: unknown; provenance?: { kind?: unknown } };
-  const role = typeof msg.role === "string" ? msg.role : undefined;
-  // The chat lists draw a card's answer from its marker: it survives only on the runtime's stamped answer row.
-  const text = previewTextWithoutForgedMarkers(params.message, messageText(msg.content));
-  if (!text.trim()) {
+  // One shared "would the person see this" test decides both unread state and
+  // preview text (`unread-visible-text.ts`): silent tokens, text empty after
+  // stripping hidden markers, non-conversational rows, and team-chat records
+  // hidden by the chat's `team_chat_display` setting never mark a chat unread
+  // or overwrite its preview.
+  const visibility = evaluateTranscriptMessageVisibility({
+    sessionKey,
+    agentId,
+    message: params.message,
+  });
+  const unreadWithoutPreview = !visibility.hidden && !visibility.visibleText && visibility.unread !== undefined;
+  if (!visibility.rawText.trim() && !unreadWithoutPreview) {
     return;
   }
-  // Runtime system entries (call started/ended, errors, notices) are stored
-  // as user-role messages with internal_system provenance -- bookkeeping,
-  // not conversation, so they must not drive titles or previews.
-  const internal = msg.provenance?.kind === "internal_system";
   try {
-    // An assistant reply makes an unattended operator chat unread; worker and
-    // non-chat sessions stay read. Presence is an in-memory point lookup; the
-    // decision is folded into the existing session-index UPDATE, so this adds
-    // no database call to the turn path.
-    const unread =
-      role === "assistant" && isUnreadEligibleSession({ sessionKey }) ? !hasReadingSurface(sessionKey) : undefined;
     const { titleCandidate, leadKey, rootKey } = sessionIndexOnMessage({
       sessionKey,
-      text,
-      role,
+      text: visibility.hidden ? visibility.rawText : visibility.visibleText,
+      role: visibility.role,
       agentId,
-      internal,
-      unread,
+      internal: visibility.hidden,
+      unread: visibility.unread,
+      ...(unreadWithoutPreview ? { unreadWithoutPreview: true } : {}),
     });
     // Lineage on the event, as on session_start: it is what lets the team
     // view ignore every unrelated chat's messages and still catch a helper
