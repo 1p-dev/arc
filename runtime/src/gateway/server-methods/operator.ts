@@ -1,3 +1,4 @@
+import { resolveOwnAgentName } from "../../agents/agent-name.js";
 import { appAnswerer } from "../../apps/permissions/index.js";
 import { isPretendProject } from "../../arc-live/pretend.js";
 import { computeOperatorConversationState } from "../../channels/operator/conversation-state.js";
@@ -48,6 +49,7 @@ import {
   readOperatorChannelConfig,
   writeOperatorChannelConfig,
 } from "../../channels/operator/store.js";
+import { loadConfig } from "../../config/config.js";
 import { agentVerifier, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import {
   getNotificationChannel,
@@ -209,8 +211,10 @@ async function handleInboxList(params: {
       includeCounts: input?.includeCounts === true,
     });
     const nameCache = new Map<string, string | undefined>();
+    // Owner callers only (gated above, as `handleInboxThread`), so a row names no more than its entry's header does.
+    const agentNames = new Map<string, string>();
     const requests = result.requests.map((req) => {
-      const decorated = forTheInbox(req);
+      const decorated = forTheInbox(req, agentNames);
       const taggedProjectId = req.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
       const rowProjectId =
         decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
@@ -382,7 +386,7 @@ async function handleInboxThread(params: {
     if (result.request.heldUntil) {
       return respond(false, { error: "not_found" });
     }
-    const decorated = forTheInbox(result.request);
+    const decorated = forTheInbox(result.request, new Map());
     const taggedProjectId = result.request.tags?.find((tag) => tag.startsWith("project:"))?.slice("project:".length);
     const entryProjectId =
       decorated.projectId && decorated.projectId !== DEFAULT_PROJECT_ID
@@ -525,7 +529,38 @@ function workspaceBelongsToProject(workspaceId: string, projectId: string): bool
  * `conversationState` when an operator reply turn has been sent, and structured
  * `optionDetails` when options carry effects or lifted card origins.
  */
-function forTheInbox(request: OperatorRequest): OperatorRequest & {
+/**
+ * The asking agent's own name, as the entry's header names it (`inspectReplyTarget` in `inbox-reply-bridge.ts`), so a
+ * list row and its entry agree; the id when the agent has no name or the read fails. A list reads each agent once.
+ */
+function inboxAgentName(agentId: string, names: Map<string, string>): string {
+  const cached = names.get(agentId);
+  if (cached !== undefined) return cached;
+  let name = agentId;
+  try {
+    name = resolveOwnAgentName(loadConfig(), agentId) ?? agentId;
+  } catch {
+    name = agentId;
+  }
+  names.set(agentId, name);
+  return name;
+}
+
+/**
+ * An agent's request carries its agent's name on `source.agentName`, so the Inbox list names the agent, not the chat.
+ * Only for the callers the entry's header answers (`isOperatorDismissCaller`, as `operator.inboxThread`): they pass a
+ * name map, and every other caller passes none and gets the row as stored.
+ */
+function withAgentName<T extends { source: OperatorRequestSource }>(request: T, names?: Map<string, string>): T {
+  const { source } = request;
+  if (!names || source.kind !== "agent" || typeof source.agentId !== "string" || !source.agentId.trim()) return request;
+  return { ...request, source: { ...source, agentName: inboxAgentName(source.agentId.trim(), names) } };
+}
+
+function forTheInbox(
+  request: OperatorRequest,
+  names?: Map<string, string>,
+): OperatorRequest & {
   inboxKind: InboxItemKind;
   unread: boolean;
   projectId?: string;
@@ -536,7 +571,7 @@ function forTheInbox(request: OperatorRequest): OperatorRequest & {
   const conversationState = computeOperatorConversationState(request);
   const optionDetails = buildOptionDetails(request);
   return {
-    ...withProjectId(request),
+    ...withAgentName(withProjectId(request), names),
     unread: request.unread === true,
     inboxKind: classifyInboxItem(request),
     ...(operatorRequestExplainable(request) ? { explainable: true as const } : {}),
@@ -984,7 +1019,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
           includeCounts: params?.includeCounts === true,
         });
         return respond(true, {
-          requests: result.requests.map(forTheInbox),
+          requests: result.requests.map((request) => forTheInbox(request)),
           hasMore: result.hasMore,
           nextCursor: result.nextCursor,
           ...(result.counts ? { counts: result.counts } : {}),
@@ -1003,7 +1038,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         // The notices the bell still shows (#880); they are closed rows, so no
         // status finds them.
         ...(params?.unreadNotices === true ? { unreadNotices: true } : {}),
-      }).map(forTheInbox);
+      }).map((request) => forTheInbox(request));
       respond(true, { requests });
     } catch (e: any) {
       respond(false, { error: "list_failed", message: e?.message ?? String(e) });
