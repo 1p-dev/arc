@@ -258,7 +258,30 @@ export type StoredSessionInputPayload = {
    * `owner-turn`). Never caller supplied, never stamped on the session.
    */
   ownerTurnAuthorized?: true;
+  /**
+   * Gateway-stamped provenance a steer of this row carries into a running turn: the one `chat.send` gives the same
+   * person's message steered live (`auto-reply/reply/steer-origin.ts`), stamped at `chat.queue.enqueue` from the
+   * connection's owner authority. Read by the steer only, and only for a person's message with no provenance of its
+   * own; the row's own turn runs on `input` exactly as before. Never caller supplied.
+   */
+  steerProvenance?: InputProvenance;
 };
+
+/**
+ * Exact durable shape that may carry `steerProvenance`: a person's message whose input states no provenance of its
+ * own, stamped with an external user's provenance and an origin.
+ */
+export function hasTrustedSteerProvenance(payload: { input?: unknown; steerProvenance?: unknown }): boolean {
+  const input = payload.input as { kind?: unknown; inputProvenance?: unknown } | null | undefined;
+  const stamp = payload.steerProvenance as { kind?: unknown; origin?: unknown } | null | undefined;
+  return (
+    Boolean(input && typeof input === "object" && input.kind === "user") &&
+    input?.inputProvenance === undefined &&
+    Boolean(stamp && typeof stamp === "object" && !Array.isArray(stamp)) &&
+    stamp?.kind === "external_user" &&
+    typeof stamp.origin === "string"
+  );
+}
 
 export type ComposerQueuePauseReason = "user" | "error";
 
