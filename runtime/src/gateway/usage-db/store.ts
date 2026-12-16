@@ -1,3 +1,4 @@
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { getUsageDb, usageStatement } from "./database.js";
 import type { PromptSummary } from "./prompt-summary.js";
@@ -137,6 +138,12 @@ function nullableText(value: string | undefined | null): string | null {
  * Returns whether a row was actually written: false when the input was
  * unusable, and false when the event key says this call is already recorded.
  */
+/** The pool a row records: null when none is known, and null for a pool that could not be read, which says nothing of who paid. */
+function poolIdForRow(poolId: string | undefined): string | null {
+  const id = nullableText(poolId?.toLowerCase());
+  return id === UNREADABLE_ACCOUNT_POOL_ID ? null : id;
+}
+
 export function recordUsageEvent(input: UsageEventInput): boolean {
   const subjectId = input.subjectId.trim();
   const model = input.model.trim();
@@ -194,7 +201,7 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
       nullableText(input.routerTrace?.requestId),
       input.routerTrace ? nullableText(input.routerProvider?.trim().toLowerCase()) : null,
       nullableText(input.servedModel),
-      nullableText((input.poolId ?? currentTurnUseScope()?.poolId)?.toLowerCase()),
+      poolIdForRow(input.poolId ?? currentTurnUseScope()?.poolId),
     );
 
     if (Number(inserted.changes ?? 0) === 0) {

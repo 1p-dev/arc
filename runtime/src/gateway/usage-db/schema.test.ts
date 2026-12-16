@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import { migrateUsageDb } from "./schema.js";
@@ -169,6 +170,19 @@ describe("usage.db pool_id", () => {
       ]);
     });
   }
+
+  it("records null for a pool that could not be read, given or from the scope", () => {
+    setUsageDbPathForTests(file);
+    const base = { source: "session-turn" as const, subjectId: "main", model: "m", tokens: TOKENS };
+    expect(recordUsageEvent({ ...base, eventKey: "turn:given", poolId: UNREADABLE_ACCOUNT_POOL_ID })).toBe(true);
+    runInTurnUseScope({ unattended: false, outside: false, poolId: UNREADABLE_ACCOUNT_POOL_ID }, () => {
+      expect(recordUsageEvent({ ...base, eventKey: "turn:scoped" })).toBe(true);
+    });
+    expect(getUsageDb().prepare("SELECT event_key, pool_id FROM usage_events ORDER BY id").all()).toEqual([
+      { event_key: "turn:given", pool_id: null },
+      { event_key: "turn:scoped", pool_id: null },
+    ]);
+  });
 });
 
 const TOKENS = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, costUsd: 0.1 };
