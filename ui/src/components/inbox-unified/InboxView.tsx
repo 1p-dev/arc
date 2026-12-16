@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { ShareRequestCard } from "@/components/sharing/ShareRequestCard";
@@ -10,15 +10,24 @@ import { InboxControls, InboxList, InboxPlainList, InboxTopBar } from "./InboxPa
 import { useInboxSources } from "./inbox-sources-context";
 import type { InboxEntryForm, InboxEntryViewProps } from "./inbox-entry-seam";
 import { entryAction, vaultRequestIdOf, type InboxListItem } from "./inbox-items";
-import { InboxEntryView } from "./InboxEntryView";
 import { VaultRequestDetail } from "./VaultRequestDetail";
+
+/**
+ * The entry view, loaded when an entry first opens: it carries the chat's Thread and composer, which the Inbox's
+ * always-mounted panel must not pull into the app's first load.
+ */
+const InboxEntryView = lazy(() => import("./InboxEntryView").then((m) => ({ default: m.InboxEntryView })));
 
 /**
  * Where an open entry is drawn: the entry view, under the Inbox's top bar.
  */
 function renderEntry(props: InboxEntryViewProps): ReactNode {
   // Keyed by the entry: a new entry gets a fresh runtime, so nothing sent from one can land on another.
-  return <InboxEntryView key={props.entryId} {...props} />;
+  return (
+    <Suspense fallback={null}>
+      <InboxEntryView key={props.entryId} {...props} />
+    </Suspense>
+  );
 }
 
 /** An item opened in place that is not an entry: the bell's own controls for it, under the Inbox's top bar. */
