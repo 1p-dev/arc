@@ -53,6 +53,8 @@ export type ProviderAccount = {
   extensionStatus?: ProviderExtensionStatus;
   /** Plain-word hint when `extensionStatus === "extension_not_installed"`. */
   missingExtensionHint?: string;
+  /** True when the provider itself has been retired (D-1215), so the UI shows "No longer supported" and only Remove. */
+  extensionRetired?: boolean;
   /** Header status tile rendering mode from the owning provider manifest. */
   headerChipMode?: ProviderHeaderChipMode;
   /** Manifest display name / logo / familyId for this account's provider. */
@@ -179,6 +181,7 @@ export type ProviderProfileRow = {
   billingPhrase?: BillingPhrase;
   extensionStatus?: ProviderExtensionStatus;
   missingExtensionHint?: string;
+  extensionRetired?: boolean;
   headerChipMode?: ProviderHeaderChipMode;
   providerDisplay?: ProviderUiMeta;
   uses?: AccountUsesView;
@@ -280,6 +283,7 @@ type OnboardProvider = {
   /** Extension install status & UI metadata attached by onboard.status (Step 6). */
   extensionStatus?: unknown;
   missingExtensionHint?: unknown;
+  extensionRetired?: unknown;
   headerChipMode?: unknown;
   providerDisplay?: unknown;
   uses?: unknown;
@@ -385,6 +389,7 @@ export async function loadProviderAccounts(
             typeof p.missingExtensionHint === "string" && p.missingExtensionHint.trim()
               ? p.missingExtensionHint.trim()
               : undefined;
+          const extensionRetired = p.extensionRetired === true;
           const headerChipMode = headerChipModeFromWire(p.headerChipMode);
           const providerDisplay = parseProviderUiMeta(p.providerDisplay);
           const uses = parseAccountUses(p.uses, p.agentUse);
@@ -441,6 +446,7 @@ export async function loadProviderAccounts(
               ...(billingPhrase ? { billingPhrase } : {}),
               ...(extensionStatus ? { extensionStatus } : {}),
               ...(missingExtensionHint ? { missingExtensionHint } : {}),
+              ...(extensionRetired ? { extensionRetired: true } : {}),
               ...(headerChipMode ? { headerChipMode } : {}),
               ...(providerDisplay ? { providerDisplay } : {}),
               ...(uses ? { uses } : {}),
@@ -481,6 +487,7 @@ export async function loadProviderAccounts(
             ...(billingPhrase ? { billingPhrase } : {}),
             ...(extensionStatus ? { extensionStatus } : {}),
             ...(missingExtensionHint ? { missingExtensionHint } : {}),
+            ...(extensionRetired ? { extensionRetired: true } : {}),
             ...(headerChipMode ? { headerChipMode } : {}),
             ...(providerDisplay ? { providerDisplay } : {}),
             ...(uses ? { uses } : {}),

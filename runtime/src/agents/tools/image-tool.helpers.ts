@@ -2,6 +2,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { mediaKindOrder } from "../../media-understanding/media-kind.js";
 import { extractAssistantText } from "../pi-embedded-utils.js";
+import { ToolInputError } from "./common.js";
 import { type ToolModelConfig } from "./model-config.helpers.js";
 
 export type ImageModelConfig = ToolModelConfig;
@@ -14,16 +15,16 @@ export function decodeDataUrl(dataUrl: string): {
   const trimmed = dataUrl.trim();
   const match = /^data:([^;,]+);base64,([a-z0-9+/=\r\n]+)$/i.exec(trimmed);
   if (!match) {
-    throw new Error("Invalid data URL (expected base64 data: URL).");
+    throw new ToolInputError("Invalid data URL (expected base64 data: URL).");
   }
   const mimeType = (match[1] ?? "").trim().toLowerCase();
   if (!mimeType.startsWith("image/")) {
-    throw new Error(`Unsupported data URL type: ${mimeType || "unknown"}`);
+    throw new ToolInputError(`Unsupported data URL type: ${mimeType || "unknown"}`);
   }
   const b64 = (match[2] ?? "").trim();
   const buffer = Buffer.from(b64, "base64");
   if (buffer.length === 0) {
-    throw new Error("Invalid data URL: empty payload.");
+    throw new ToolInputError("Invalid data URL: empty payload.");
   }
   return { buffer, mimeType, kind: "image" };
 }

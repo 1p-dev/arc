@@ -54,7 +54,7 @@ function printUsageAndExit(code) {
       "",
       "  Remote (over SSH, no local DB lookup):",
       "    node platform-tests/test-flows-bootstrap/install.mjs \\",
-      "      --ssh-host <operator-email> \\",
+      "      --ssh-host operator@host.example.com \\",
       "      --workspace-path /home/operator/.1p/workspaces/main",
       "",
       "    The workspace path is interpreted on the remote host. Files are",

@@ -123,10 +123,8 @@ beforeAll(async () => {
   // would fail for a reason that has nothing to do with the singletons. Point
   // both graphs' stores at one file pair, the way one runtime process has one
   // 1p.db and one sessions.db.
-  pluginPlayerOneDb = (await jiti.import(path.join(HERE, "..", "player-one-db", "database.ts"))) as PlayerOneDbModule;
-  pluginSessionsDb = (await jiti.import(
-    path.join(HERE, "..", "config", "sessions", "sessions-db.ts"),
-  )) as SessionsDbModule;
+  pluginPlayerOneDb = await jiti.import<PlayerOneDbModule>(path.join(HERE, "..", "player-one-db", "database.ts"));
+  pluginSessionsDb = await jiti.import<SessionsDbModule>(path.join(HERE, "..", "config", "sessions", "sessions-db.ts"));
   const playerOneDbPath = path.join(root, "1p.db");
   const sessionsDbPath = path.join(root, "sessions.db");
   setPlayerOneDbPathForTests(playerOneDbPath);

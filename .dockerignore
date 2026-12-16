@@ -119,6 +119,8 @@ runtime/vendor/
 !runtime/assets/flow-backbones/**
 !runtime/assets/flow-catalogue/
 !runtime/assets/flow-catalogue/**
+!runtime/assets/flowdown/
+!runtime/assets/flowdown/**
 !runtime/assets/version-updates/
 !runtime/assets/version-updates/**
 # Arc's own apps (served at /__files__/app_<id>/) and the cards' recipes, both read at run time.

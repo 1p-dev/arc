@@ -19,6 +19,7 @@ import {
   FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
 } from "../../../flowdown/builds/acceptance.js";
+import { readFlowRunMakerOrigin, readFlowRunStarterOrigin } from "../../../flowdown/builds/maker-origin.js";
 import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
 import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { startArtifactRun } from "../../../flowdown/runtime/artifact-runner.js";
@@ -35,6 +36,7 @@ import {
 import type { PendingAskStatus } from "../../../flowdown/runtime/types.js";
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
+import type { MessageOrigin } from "../../../sessions/message-origin.js";
 // rt.ask_agent invokes the same `callAgent` helper that backs the
 // `flow.runtime.callAgent` gateway method. We import the function
 // directly rather than going through gateway-internal dispatch — the
@@ -408,6 +410,17 @@ async function startSubFlow(params: {
         Object.entries(params.artifact.env).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
       )
     : {};
+  // Carry any non-owner restriction from the parent run onto the child run so an
+  // outside-made, unknown-maker, or non-owner-started parent cannot reach agents
+  // or earn the operator maker stamp through an owner-made child flow.
+  const parentEffectiveOrigin = readFlowRunMakerOrigin(params.parentRunId);
+  const parentStarterOrigin = readFlowRunStarterOrigin(params.parentRunId);
+  const inheritedStarterOrigin: MessageOrigin | null =
+    parentEffectiveOrigin === "operator"
+      ? null
+      : (parentEffectiveOrigin ??
+        (parentStarterOrigin && parentStarterOrigin !== "operator" ? parentStarterOrigin : "api"));
+
   const childRun = await startArtifactRun({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
@@ -419,6 +432,7 @@ async function startSubFlow(params: {
     shape: params.shape,
     input: params.input,
     parentRunId: params.parentRunId,
+    starterOrigin: inheritedStarterOrigin,
     callerStep: params.callerStep,
     triggeredBy: params.acceptanceEnvironment
       ? { kind: "validation", ref: "flow.build.acceptance_smoke" }

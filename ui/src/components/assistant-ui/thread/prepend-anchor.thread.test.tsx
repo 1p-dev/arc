@@ -4,7 +4,8 @@
  * Thread's content resize callback holds them once more and then follows or keeps the reader's place). jsdom lays
  * nothing out, so the test lays out the transcript as Chrome does: the top room, the top-level rows and the bottom
  * spacer one under the other, the content box around the rows, a whole-pixel scrollTop clamped to the range, and a
- * scrollHeight never under the view.
+ * scrollHeight never under the view. A top room with an auto top margin (`mt-auto`) takes the view's free space above
+ * the rows, as a flex column gives it.
  * The browser's frame is driven by hand: the commit, then what happens before the frame's resize callbacks (rows
  * changing shape, the reader's scroll event), then the content's resize callback.
  */
@@ -24,6 +25,16 @@ import { SessionProvider } from "@/contexts/SessionContext";
 import { VoiceSettingsProvider } from "@/contexts/VoiceSettingsContext";
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+
+/** Whether the chat has older history than its rows: the message window's answer, set per test. */
+const window_ = vi.hoisted(() => ({ hasOlder: false }));
+vi.mock("@/components/assistant-ui/AgentRuntimeProvider", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/assistant-ui/AgentRuntimeProvider")>();
+  return {
+    ...actual,
+    useMessageWindow: () => ({ ...actual.useMessageWindow(), hasOlder: window_.hasOlder, loadOlder: async () => false }),
+  };
+});
 
 const AT = new Date(Date.now() - 5 * 60_000);
 
@@ -139,6 +150,9 @@ async function openChat(opening: ThreadMessageLike[], heights: Map<string, numbe
     element.matches(ROW) ? (heights.get(element.dataset.messageId ?? "") ?? 0) : Number.parseFloat(element.style.height) || 0;
   const contentHeight = () => laidOut().reduce((sum, element) => sum + heightOf(element), 0);
   const scrollHeight = () => Math.max(VIEW, Math.round(contentHeight()));
+  /** The free space above the rows: the top room's auto margin, else nothing. */
+  const freeAbove = () =>
+    viewport.querySelector("[data-thread-top-room]")?.classList.contains("mt-auto") ? Math.max(0, VIEW - contentHeight()) : 0;
   let scrollTop = 0;
   Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => VIEW });
   Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: scrollHeight });
@@ -157,7 +171,7 @@ async function openChat(opening: ThreadMessageLike[], heights: Map<string, numbe
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     if (this === content) {
       // The rows' box: from the first row's top, as tall as the rows.
-      let top = -scrollTop;
+      let top = freeAbove() - scrollTop;
       let height = 0;
       for (const element of laidOut()) {
         if (element.matches(ROW)) height += heightOf(element);
@@ -166,7 +180,7 @@ async function openChat(opening: ThreadMessageLike[], heights: Map<string, numbe
       return rect(top, height);
     }
     if (this === viewport || !viewport.contains(this) || !this.matches(LAID_OUT)) return original.call(this);
-    let top = -scrollTop;
+    let top = freeAbove() - scrollTop;
     for (const element of laidOut()) {
       if (element === this) return rect(top, heightOf(element));
       top += heightOf(element);
@@ -194,6 +208,7 @@ async function openChat(opening: ThreadMessageLike[], heights: Map<string, numbe
 }
 
 beforeEach(() => {
+  window_.hasOlder = false;
   observers.length = 0;
   vi.stubGlobal("ResizeObserver", CapturingResizeObserver);
   // jsdom draws no canvas; what draws on one behind the composer copes with a missing context.
@@ -439,5 +454,39 @@ describe("older history coming in above the reader, in the Thread", () => {
     // In the commit, before any resize callback: held by the reply itself.
     expect(topOf("msg-seq-43")).toBe(topBefore);
     expect(viewport.scrollTop).toBe(atEnd + 34);
+  });
+
+  it("opens a chat with older history at its end, just above the composer, as older pages come in after the reveal", async () => {
+    // the operator's ARC Local chat, 16 Dec 2026: its opening page was mostly rows that draw nothing or one line (silent
+    // turns, tool-only steps, system and team-chat rows), so it did not fill the view and showed at the top of it.
+    // The older pages that came in after the reveal were held with room under the last message, the room stayed, and
+    // the chat opened with its end high and a gap above the composer that grew as its latest rows hid more.
+    window_.hasOlder = true;
+    const opening = [entry("user", [100]), entry("assistant", [101])];
+    const heights = new Map<string, number>([
+      ["msg-seq-100", 60],
+      ["msg-seq-101", 140.5],
+    ]);
+    const { content, land, spacer, topOf, viewport } = await openChat(opening, heights);
+    const endOf = () => topOf("msg-seq-101") + heights.get("msg-seq-101")!;
+    // The newest message sits at the foot of the view, not at its top.
+    expect(endOf()).toBe(VIEW);
+
+    // Older pages come in, one after another, and the follow takes each frame's resize.
+    let rows = opening;
+    for (const first of [80, 60, 40]) {
+      heights.set(`msg-seq-${first}`, 150.25);
+      heights.set(`msg-seq-${first + 1}`, 120);
+      rows = [entry("user", [first]), entry("assistant", [first + 1]), ...rows];
+      const before = topOf("msg-seq-100");
+      await land(rows);
+      // Nothing on screen moved as the page came in.
+      expect(topOf("msg-seq-100")).toBe(before);
+      resized(content);
+      expect(endOf()).toBe(VIEW);
+    }
+    // No room was made under the last message, and the chat is at its end.
+    expect(spacer!.style.height).toBe("");
+    expect(viewport.scrollTop).toBe(viewport.scrollHeight - viewport.clientHeight);
   });
 });

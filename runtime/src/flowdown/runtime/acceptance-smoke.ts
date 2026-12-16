@@ -34,6 +34,7 @@ import { randomUUID } from "crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { DEFAULT_PROJECT_ID } from "../../projects/store.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import {
   type AcceptanceSmokeCase,
   type AcceptanceSmokeResult,
@@ -128,6 +129,8 @@ export interface RunAcceptanceSmokeParams {
   expectedResultCode?: string | null;
   acceptanceAttemptId?: string;
   smokeTimeoutMs?: number;
+  /** The build admission's maker origin, so owner builds stay unrestricted during smoke. */
+  makerOrigin?: MessageOrigin | null;
 }
 
 export async function runAcceptanceSmoke(params: RunAcceptanceSmokeParams): Promise<AcceptanceSmokeRunResult> {
@@ -166,6 +169,7 @@ export async function runAcceptanceSmokeAttempt(
   // call rt.result without suspending end up "completed" — also accepted.
   const v4Mode = Array.isArray(params.smokeTape);
   const modernMode = params.requireAgentFixtures === true;
+  const ownerSmoke = params.makerOrigin === "operator";
   const run = await startArtifactRun({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
@@ -187,6 +191,10 @@ export async function runAcceptanceSmokeAttempt(
     agentId: "passthrough",
     triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
     invocationReason: params.invocationReason ?? "trigger",
+    starterOrigin: ownerSmoke ? "operator" : null,
+    runtimeGrant: {
+      enforceAskAgentGrant: !ownerSmoke,
+    },
   });
   try {
     return await verifyAcceptanceSmokeRun(params, run, { timeoutMs, v4Mode, modernMode });
@@ -393,6 +401,7 @@ export async function runAcceptanceSmokeSuite(params: {
   directCallable?: boolean;
   cases: AcceptanceSmokeCase[];
   smokeTimeoutMs?: number;
+  makerOrigin?: MessageOrigin | null;
 }): Promise<AcceptanceSmokeResult> {
   if (params.cases.length === 0) {
     throw new Error("Flowdown build acceptance failed: no smoke cases were provided.");
@@ -420,6 +429,7 @@ export async function runAcceptanceSmokeSuite(params: {
           expectedResultCode: smokeCase.expectedResultCode,
           acceptanceAttemptId,
           smokeTimeoutMs: params.smokeTimeoutMs,
+          makerOrigin: params.makerOrigin,
         });
         runs.push({
           ...run,

@@ -530,17 +530,48 @@ describe("Memory Space structural baseline", () => {
  * Space swapped underneath a caller detectable.
  */
 describe("the canonical Memory Space root", () => {
-  it("resolves a symlinked root, so two names for one Space are one identity", () => {
+  it("refuses a Space root that is itself a link instead of following it", () => {
     const real = createRoot("canonical-real");
     const linkParent = createRoot("canonical-link");
     const link = join(linkParent, "via-symlink");
     symlinkSync(real, link, "dir");
 
-    // Both spellings have to answer with the same canonical path, or the same
+    // A linked root could be swapped to point at any Space-shaped folder, so it
+    // has no identity of its own to take a fingerprint over.
+    expect(() => canonicalMemorySpaceRoot(link)).toThrow("memory_space_root_link");
+    expect(() => memorySpaceRootFingerprint(link)).toThrow("memory_space_root_link");
+  });
+
+  it("refuses a link between the workspace root and a deeper Space root", () => {
+    const outside = createRoot("canonical-outside");
+    mkdirSync(join(outside, "team-space"));
+    const workspace = createRoot("canonical-workspace");
+    symlinkSync(outside, join(workspace, "memories"), "dir");
+    const deeper = join(workspace, "memories", "team-space");
+
+    expect(() => canonicalMemorySpaceRoot(deeper, workspace)).toThrow("memory_space_root_link");
+  });
+
+  it("gives one identity to a Space reached through a link above its workspace", () => {
+    const home = createRoot("canonical-home");
+    const workspace = join(home, "workspace");
+    const space = join(workspace, "memories", "team-space");
+    mkdirSync(space, { recursive: true });
+    const alias = join(createRoot("canonical-alias"), "home");
+    symlinkSync(home, alias, "dir");
+    const aliasWorkspace = join(alias, "workspace");
+    const aliasSpace = join(aliasWorkspace, "memories", "team-space");
+
+    // A home-directory alias sits above the workspace and is still followed, so
+    // both spellings have to answer with the same canonical path, or the same
     // Space reached two ways looks like two Spaces and the baseline is
     // maintained twice.
-    expect(canonicalMemorySpaceRoot(link)).toBe(canonicalMemorySpaceRoot(real));
-    expect(memorySpaceRootFingerprint(link)).toBe(memorySpaceRootFingerprint(real));
+    expect(canonicalMemorySpaceRoot(aliasSpace, aliasWorkspace)).toBe(
+      canonicalMemorySpaceRoot(space, workspace),
+    );
+    expect(memorySpaceRootFingerprint(aliasSpace, aliasWorkspace)).toBe(
+      memorySpaceRootFingerprint(space, workspace),
+    );
   });
 
   it("refuses a root that is a file rather than a directory", () => {

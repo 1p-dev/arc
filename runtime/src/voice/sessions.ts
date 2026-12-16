@@ -19,6 +19,7 @@ import { isMessageOrigin, type MessageOrigin, moreOutsideOrigin } from "../sessi
 import { isVoiceSessionKey, VOICE_SESSION_KEY_MARKER } from "../sessions/session-key-utils.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { voiceCallStartedStarterData } from "./call-started-data.js";
 import { FAST_VOICE_SET_LANGUAGE, type FastVoiceTool } from "./fast-voice-tool-specs.js";
 import { voiceLanguageTag } from "./language-tag.js";
 import type { RealtimeVoiceContext } from "./realtime-context.js";
@@ -438,11 +439,12 @@ function buildRecord(
   // An empty list is a start's own answer (a reconnect says nothing), so it replaces the call's; none keeps it, and
   // the voice-bot's own start (control.start) never names one.
   const connectionCues = Array.isArray(input.connectionCues) ? input.connectionCues : existing?.connectionCues;
+  const transport = cleanString(input.transport) ?? existing?.transport ?? DEFAULT_TRANSPORT;
   return {
     agentId: cleanString(input.agentId) ?? existing?.agentId ?? "main",
     callId,
     sessionKey,
-    transport: cleanString(input.transport) ?? existing?.transport ?? DEFAULT_TRANSPORT,
+    transport,
     // Keep the same instance across reconnects (existing record), mint a fresh
     // one for a genuinely new call (no existing record -> a restart after end).
     instanceId: existing?.instanceId ?? cleanString(input.instanceId) ?? randomUUID(),
@@ -473,22 +475,36 @@ function buildRecord(
       ? {}
       : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
-    ...startedByOriginFor(input, existing),
-    ...((cleanString(input.startedByOperatorId) ?? existing?.startedByOperatorId)
-      ? { startedByOperatorId: cleanString(input.startedByOperatorId) ?? existing?.startedByOperatorId }
-      : {}),
+    ...startedByFieldsFor(input, existing, transport),
   };
 }
 
-/** A reconnect never widens who started the call: the more outside of the two origins, or the one that is known. */
-function startedByOriginFor(
+/**
+ * A reconnect never widens who started the call: the more outside of the two
+ * origins, or the one that is known. `startedByOperatorId` is kept only when
+ * the resolved origin is `"operator"` and the call is not telephony,
+ * preserving the original starter across reconnects and dropping it if a
+ * reconnect narrows the call outside.
+ */
+function startedByFieldsFor(
   input: VoiceSessionStartInput,
   existing: VoiceSessionRecord | undefined,
-): { startedByOrigin?: MessageOrigin } {
+  transport: string,
+): { startedByOrigin?: MessageOrigin; startedByOperatorId?: string } {
   const given = isMessageOrigin(input.startedByOrigin) ? input.startedByOrigin : undefined;
   const kept = existing?.startedByOrigin;
   const origin = given && kept ? moreOutsideOrigin(kept, given) : (given ?? kept);
-  return origin ? { startedByOrigin: origin } : {};
+  if (!origin) {
+    return {};
+  }
+  if (origin !== "operator" || transport === TELEPHONY_TRANSPORT) {
+    return { startedByOrigin: origin };
+  }
+  const operatorId = existing?.startedByOperatorId ?? cleanString(input.startedByOperatorId);
+  return {
+    startedByOrigin: origin,
+    ...(operatorId ? { startedByOperatorId: operatorId } : {}),
+  };
 }
 
 /**
@@ -722,11 +738,19 @@ export function rebindVoiceSessionCall(params: {
     return undefined;
   }
   const callId = cleanString(params.callId) ?? existing.callId;
+  const merged: Record<string, unknown> = { ...existing.metadata };
+  for (const [key, value] of Object.entries(params.metadata ?? {})) {
+    if (value === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
   const updated: VoiceSessionRecord = {
     ...existing,
     callId,
     updatedAt: new Date().toISOString(),
-    metadata: cleanMetadata({ ...existing.metadata, ...params.metadata }) ?? existing.metadata,
+    metadata: cleanMetadata(merged),
   };
   return storeVoiceSession(updated, existing.callId);
 }
@@ -740,12 +764,77 @@ export function updateVoiceSessionMetadata(
   if (!existing) {
     return undefined;
   }
+  const merged: Record<string, unknown> = { ...existing.metadata };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
   const updated: VoiceSessionRecord = {
     ...existing,
     updatedAt: new Date().toISOString(),
-    metadata: cleanMetadata({ ...existing.metadata, ...patch }) ?? existing.metadata,
+    metadata: cleanMetadata(merged),
   };
   return storeVoiceSession(updated);
+}
+
+/**
+ * Atomically move a live call from its current chat (e.g. an unconfirmed
+ * holding chat) to a target chat (e.g. main) once verified. Detaches the voice
+ * surface and routing session on the old chat and re-attaches them on the
+ * target chat without firing call-ended listeners. Returns undefined if the
+ * call is no longer live or if the target chat already holds a live call.
+ */
+export function moveVoiceSessionToChat(params: {
+  sessionKey: string;
+  callId: string;
+  targetSessionKey: string;
+  metadataPatch?: Record<string, unknown>;
+}): VoiceSessionRecord | undefined {
+  const fromKey = cleanString(params.sessionKey);
+  const toKey = cleanString(params.targetSessionKey);
+  const callId = cleanString(params.callId);
+  if (!fromKey || !toKey || !callId) {
+    return undefined;
+  }
+  const existing = sessionsBySessionKey.get(fromKey);
+  if (!existing || existing.callId !== callId) {
+    return undefined;
+  }
+  if (fromKey === toKey) {
+    return params.metadataPatch ? updateVoiceSessionMetadata(fromKey, params.metadataPatch) : existing;
+  }
+  if (sessionsBySessionKey.has(toKey)) {
+    return undefined;
+  }
+  cancelVoiceSessionPreparationLease(existing);
+  sessionsBySessionKey.delete(fromKey);
+  detachSurface(fromKey, "voice", existing.callId);
+  endVoiceRoutingSession({
+    sessionKey: fromKey,
+    instanceId: existing.instanceId,
+  });
+  const merged: Record<string, unknown> = { ...existing.metadata };
+  for (const [key, value] of Object.entries(params.metadataPatch ?? {})) {
+    if (value === undefined) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
+  const moved: VoiceSessionRecord = {
+    ...existing,
+    sessionKey: toKey,
+    updatedAt: new Date().toISOString(),
+    metadata: cleanMetadata(merged),
+  };
+  beginVoiceRoutingSession({
+    sessionKey: toKey,
+    instanceId: moved.instanceId,
+  });
+  return storeVoiceSession(moved);
 }
 
 /**
@@ -890,6 +979,7 @@ const BROWSER_CALL_INSTRUCTIONS =
  * (see buildTelephonyCallInstructions for why it differs).
  */
 export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCallSystemEntry {
+  const starter = voiceCallStartedStarterData(session);
   const remote = remoteLiveVoiceOf(session);
   if (remote) {
     // One line: the channel skill it activates says the rest, on every turn
@@ -909,6 +999,7 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
         event: "call-started",
         callId: session.callId,
         transport: session.transport,
+        ...starter,
         remoteLiveVoice: remote,
         loadedSkills: [REMOTE_LIVE_VOICE_SKILL],
       },
@@ -935,6 +1026,7 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
       event: "call-started",
       callId: session.callId,
       transport: session.transport,
+      ...starter,
       ...telephony,
     },
     // Scoped to instanceId, NOT callId: ending and restarting voice on the same

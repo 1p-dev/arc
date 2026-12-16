@@ -348,6 +348,7 @@ export function createFollowupRunner(params: {
                 senderE164: queued.run.senderE164,
                 senderIsOwner: queued.run.senderIsOwner,
                 ownerAuthoritySource: queued.run.ownerAuthoritySource,
+                ...(queued.run.primaryOperatorTurn === true ? { primaryOperatorTurn: true } : {}),
                 sessionFile: queued.run.sessionFile,
                 agentDir: queued.run.agentDir,
                 workspaceDir: queued.run.workspaceDir,

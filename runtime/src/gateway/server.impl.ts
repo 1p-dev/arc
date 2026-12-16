@@ -19,6 +19,7 @@ import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { scheduleRouterCatalogReprime } from "../agents/routing/router.js";
+import { wireComposerQueueEvents } from "../agents/session-input/composer-queue-events.js";
 import { createGatewaySessionInputDeliveryService, resolveTranscriptPath } from "../agents/session-input/gateway.js";
 import { setResumedInputDelivery } from "../agents/session-input/resumed-inputs.js";
 import { dropQueuedSessionInputsForSession } from "../agents/session-input/store.js";
@@ -40,7 +41,13 @@ import {
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import {
+  observeOperatorReplyAssistantOutput,
+  observeOperatorReplyRunProgress,
+} from "../channels/operator/conversation-state.js";
+import { noteOperatorBodyCardUpdated } from "../channels/operator/registry.js";
+import {
   installOperatorChatBridge,
+  isSameAgentSessionKey,
   OPERATOR_REQUEST_ENTRY_TYPE,
   operatorRequestTurnInput,
 } from "../channels/operator/request-entries.js";
@@ -136,6 +143,7 @@ import {
   settleExpiredRestoredPermissionRequests,
 } from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
+import { startSignUpWelcome } from "../platform/sign-up-welcome.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
@@ -182,9 +190,11 @@ import {
 } from "../secrets/runtime.js";
 import { recordInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
+import { isSessionAncestor } from "../sessions/session-subtree.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { registerTeamProjectEntityPresenceCheck } from "../teams/project-links.js";
 import { configureCardChannelHost } from "../ui-cards/channels/channels.js";
+import { onUiCardsChanged } from "../ui-cards/events.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
 import { registerVaultApprovalEmitters, VAULT_APPROVAL_ENTRY_TYPE } from "../vault/approval-entries.js";
 import { reconcileConfigVaultGrants } from "../vault/config-grants.js";
@@ -202,6 +212,7 @@ import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import { abortChatRunById, abortChatRunsForSessionKey } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveCliGatewayCredentialPath, syncCliGatewayCredential } from "./cli-credential-file.js";
+import { clearGatewayComposerQueueService, setGatewayComposerQueueService } from "./composer-queue-runtime.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
 import { attachUiAssetOrigin } from "./control-ui-asset-origin-check.js";
 import type { ControlUiRootState } from "./control-ui.js";
@@ -213,11 +224,14 @@ import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { recordHarnessOwnTurn } from "./harness-own-turn.js";
+import { startMachineQuotaMonitor } from "./harness-pool/machine-quota.js";
+import { bindSignInProbeNodeRegistry } from "./harness-pool/machine-sign-in-probe.js";
 import { recordHarnessSubagentSession } from "./harness-subagent-session.js";
 import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
+import { createInboxReplyBridge } from "./inbox-reply-bridge.js";
 import { registerJournalWaitWakeHandler } from "./journal-wait-wake.js";
 import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
@@ -255,9 +269,15 @@ import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers, handleGatewayRequest } from "./server-methods.js";
 import { logoutChannelAccount } from "./server-methods/channels.js";
+import {
+  createComposerCommandRunner,
+  createComposerSessionSettingsApplier,
+  isSessionBusyForComposerSettings,
+} from "./server-methods/chat-queue-executors.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createPermissionRequestHandlers } from "./server-methods/permission-requests.js";
+import { isOnboardingCompleted } from "./server-methods/platform-status.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
 import { loadGatewayModelCatalog } from "./server-model-catalog.js";
@@ -1145,6 +1165,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // previous instance still holds the socket, #393/#394) must leave the
   // still-serving instance's runtimes attached. Orderly teardown already
   // clears them in close(), and a successful boot overwrites them below.
+  let liveGatewayRequestContext: import("./server-methods/types.js").GatewayRequestContext | null = null;
   const sessionInputService = minimalTestGateway
     ? null
     : createGatewaySessionInputDeliveryService({
@@ -1152,6 +1173,13 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         runFromStoredAuthority: runGatewaySubagentFromSessionInput,
         logger: logSessionInput,
         beforeRunTurn: registerGatewayRestartRecoveryRun,
+        isComposerSessionBusy: (sessionKey) =>
+          isSessionBusyForComposerSettings(sessionKey, () => liveGatewayRequestContext),
+        applyComposerSessionSettings: createComposerSessionSettingsApplier({
+          getGatewayContext: () => liveGatewayRequestContext,
+          loadGatewayModelCatalog,
+        }),
+        runComposerCommand: createComposerCommandRunner(),
       });
   const connectionService = minimalTestGateway
     ? null
@@ -1692,8 +1720,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : onAgentEvent(
         createAgentEventHandler({
-          onChatReplyFinal: (reply) => replyAlertService?.replyFinished(reply),
-          onRunProgress: (event) => push?.runs.progress(event),
+          onChatReplyFinal: (reply) => {
+            replyAlertService?.replyFinished(reply);
+            observeOperatorReplyAssistantOutput(reply);
+          },
+          onRunProgress: (event) => {
+            push?.runs.progress(event);
+            observeOperatorReplyRunProgress(event);
+          },
           broadcast,
           broadcastToConnIds,
           nodeSendToSession,
@@ -2123,6 +2157,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
       });
 
+  // A body card updated via ui_update marks referencing inbox entries as updated without bumping updatedAt.
+  const inboxBodyCardsUnsub = minimalTestGateway
+    ? null
+    : onUiCardsChanged((change) => {
+        if (change.revision > 1 && change.state === "open") {
+          noteOperatorBodyCardUpdated(change.uiId);
+        }
+      });
+
   // A chat's tabs changed: its revision, to the chat's own subscribers (see the module).
   const panelsUnsub = minimalTestGateway
     ? null
@@ -2131,9 +2174,18 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
       });
 
+  // Server-held composer queue snapshots: to the chat's own subscribers (T-1214).
+  const composerQueueUnsub = minimalTestGateway
+    ? null
+    : wireComposerQueueEvents({
+        subscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+        broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
+      });
+
   const lifecycleUnsub = minimalTestGateway
     ? null
     : onSessionLifecycleEvent((event) => {
+        sessionInputService?.notifySessionTurnEnded(event.sessionKey);
         const connIds = isInternalPassthroughSessionKey(event.sessionKey)
           ? new Set<string>()
           : sessionEventSubscribers.getAll();
@@ -2481,6 +2533,29 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // channel conversation the question was copied into learns where it came
   // from. The registry is reached from the plugin graph, so it holds these
   // writers rather than importing the session stack.
+  const inboxReplyBridge = createInboxReplyBridge({
+    deliverSessionInput: (params) => {
+      if (!sessionInputService) {
+        throw new Error("session input service unavailable");
+      }
+      // Never grant owner run authority to inbox replies (P1-1/P1-2): deliver
+      // through the plain queue path like step 1's operator-request turns, so
+      // replies never mint a sticky owner stamp and user-attachment replies work.
+      return sessionInputService.deliver(params);
+    },
+    readRunDispatchId: (deliveryId) => sessionInputService?.readRunDispatchIdForGateway(deliveryId),
+    loadGatewayModelCatalog,
+    emitSessionsChanged: (sessionKey) => {
+      const connIds = sessionEventSubscribers.getAll();
+      if (connIds.size > 0) {
+        broadcastToConnIds("sessions.changed", { sessionKey, phase: "created", ts: Date.now() }, connIds, {
+          dropIfSlow: true,
+        });
+      }
+    },
+    warn: (message) => log.warn(message),
+  });
+
   installOperatorChatBridge({
     appendPassive: (params) =>
       appendSystemEntryInSessionLane({
@@ -2500,10 +2575,20 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         steerMode: params.steerMode,
         input: operatorRequestTurnInput(params.input),
       }),
+    deliverReplyTurn: inboxReplyBridge.deliverReplyTurn,
+    resolveReplySession: inboxReplyBridge.resolveReplySession,
+    inspectReplyTarget: inboxReplyBridge.inspectReplyTarget,
+    readThreadTurn: inboxReplyBridge.readThreadTurn,
+    getBodyCard: inboxReplyBridge.getBodyCard,
+    recordCardResponse: inboxReplyBridge.recordCardResponse,
     chatTitle: (sessionKey) => {
       const { entry } = loadSessionEntry(sessionKey);
       return entry?.title?.trim() || entry?.displayName?.trim() || undefined;
     },
+    canReplyToSession: (askingSessionKey, replyToSessionKey) =>
+      isSameAgentSessionKey(askingSessionKey, replyToSessionKey) &&
+      (isSessionAncestor({ ancestorKey: replyToSessionKey, sessionKey: askingSessionKey }) ||
+        isSessionAncestor({ ancestorKey: askingSessionKey, sessionKey: replyToSessionKey })),
     // What the channel plugin declares: markdown where its outbound sends
     // markdown, the reply mark where a native reply reaches the message.
     channelFormatting: (channel) => {
@@ -2726,6 +2811,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ...(maintenanceScheduler ? { maintenanceTasks: maintenanceScheduler.tasks } : {}),
   };
 
+  liveGatewayRequestContext = gatewayRequestContext;
+
   // Register a lazy fallback for plugin subagent dispatch in non-WS paths
   // (Telegram polling, WhatsApp, etc.) so later runtime swaps can expose the
   // current runtime context without relying on a startup snapshot.
@@ -2764,12 +2851,16 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           ),
         }),
       );
+  const stopMachineQuotaMonitor = minimalTestGateway ? undefined : startMachineQuotaMonitor({ nodeRegistry });
+  // harness_setup probes an agent's sign-in home through the live registry, so its account exists before a first chat.
+  const unbindSignInProbe = minimalTestGateway ? undefined : bindSignInProbeNodeRegistry(nodeRegistry);
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
   let clearResumedInputDelivery: (() => void) | undefined;
   if (sessionInputService) {
     setGatewaySessionInputRuntime(createGatewayBoundSessionInputRuntime(sessionInputService));
+    setGatewayComposerQueueService(sessionInputService);
     // A lifted halt queues what others wrote meanwhile through this door (`agents/session-input/resumed-inputs.ts`).
     clearResumedInputDelivery = setResumedInputDelivery(async (params) => await sessionInputService.deliver(params));
     const restartRecovery = await recoverInterruptedRuns({
@@ -2994,6 +3085,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // `platform.upgrade.changed` to operators when the answer moves. Null, and
   // silent, on a self-hosted install: there is no control plane to ask.
   const stopPlatformLink = minimalTestGateway ? null : startPlatformLink({ broadcast, logger: log });
+  // The sign-up welcome (`platform/sign-up-welcome.ts`): what the owner told the
+  // platform while this instance was built goes on the operator's card, once.
+  // Null, and silent, on a self-hosted install, once onboarding is complete, and
+  // after it was applied.
+  const stopSignUpWelcome = minimalTestGateway ? null : startSignUpWelcome({ logger: log, isOnboardingCompleted });
   // The gateway's ONE Fold unindexed sweep (task #86): every fifteen minutes
   // with jitter, first pass two minutes after boot, `fold.healthSweepMinutes`
   // to lengthen or disable it. Off the turn path, one pass at a time, and the
@@ -3248,9 +3344,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     updateCheckStop: () => {
       stopGatewayUpdateCheck();
       stopPlatformLink?.();
+      stopSignUpWelcome?.();
     },
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
+      stopMachineQuotaMonitor?.();
+      unbindSignInProbe?.();
       void stopArcHarnessBackend?.();
       stopIdleCompaction?.();
       stopRunNoticeExpirySweep?.();
@@ -3259,6 +3358,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopSeatKeys?.();
       sessionInputService?.stop();
       clearResumedInputDelivery?.();
+      clearGatewayComposerQueueService();
       clearGatewaySessionInputRuntime();
       clearGatewayConnectionRuntime(connectionService?.runtime);
       clearGatewayConnectionsRuntime();
@@ -3327,7 +3427,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       arcUnsub?.();
       voiceConfigUnsub?.();
       uiCardsUnsub?.();
+      inboxBodyCardsUnsub?.();
       panelsUnsub?.();
+      composerQueueUnsub?.();
       projectsChangeUnsub();
       uiPrefsChangeUnsub();
       authRateLimiter?.dispose();

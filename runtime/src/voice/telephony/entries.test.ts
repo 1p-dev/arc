@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildTelephonyCallEntryData,
   buildTelephonyCallInstructions,
+  buildTelephonyPinConfirmedEntry,
   describeTelephonyCall,
   isTelephonySession,
   readTelephonyCallMetadata,
@@ -133,5 +134,39 @@ describe("telephony started-entry instructions", () => {
       provider: "vapi",
     });
     expect(text).toContain("from the sender Caller (+44 7700 900000)");
+  });
+
+  it("carry the third state for an unconfirmed operator-number call in a holding chat, and for an unconfirmed outbound call", () => {
+    const holding = buildTelephonyCallInstructions({
+      ...readTelephonyCallMetadata(inbound)!,
+      ownerNumber: true,
+      holdingTargetSessionKey: "agent:main:main",
+    });
+    expect(holding).toContain("holding chat");
+    expect(holding).toContain("[pin]");
+    expect(holding).toContain("Never repeat or read out digits");
+    expect(holding).not.toContain("carries the operator's authority");
+
+    const outbound = buildTelephonyCallInstructions({
+      lineId: "line-1",
+      direction: "outbound",
+      from: "+44 20 7946 0000",
+      to: "+44 7700 900000",
+      provider: "vapi",
+      ownerNumber: true,
+    });
+    expect(outbound).toContain("not yet confirmed");
+    expect(outbound).toContain("[pin]");
+    expect(outbound).not.toContain("holding chat");
+
+    const confirmedEntry = buildTelephonyPinConfirmedEntry({
+      callId: "call-1",
+      instanceId: "inst-1",
+      lineId: "line-1",
+      joinedFromHolding: true,
+    });
+    expect(confirmedEntry.type).toBe("system-notice");
+    expect(confirmedEntry.data).toMatchObject({ source: "voice", event: "pin-confirmed", joinedFromHolding: true });
+    expect(confirmedEntry.text).toContain("joined the main chat");
   });
 });

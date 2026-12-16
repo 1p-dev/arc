@@ -1,10 +1,31 @@
 import { evaluateChromeMcpScript, uploadChromeMcpFile } from "../chrome-mcp.js";
 import { getBrowserProfileCapabilities } from "../profile-capabilities.js";
+import type { FileUploadOutcome } from "../pw-tools-core.downloads.js";
 import type { BrowserRouteContext } from "../server-context.js";
 import { readBody, requirePwAi, resolveTargetIdFromBody, withRouteTabContext } from "./agent.shared.js";
 import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "./path-output.js";
 import type { BrowserRouteRegistrar } from "./types.js";
 import { jsonError, toBoolean, toNumber, toStringArray, toStringOrEmpty } from "./utils.js";
+
+/** How long an upload with `ref` waits for the click to open a file chooser, unless timeoutMs says. */
+export const DEFAULT_UPLOAD_CLICK_CHOOSER_TIMEOUT_MS = 5_000;
+
+export const UPLOAD_ARMED_NOTE = "Armed only: no file is attached until a click opens the file chooser.";
+
+export function describeUploadClickFailure(
+  ref: string,
+  outcome: Exclude<FileUploadOutcome, { status: "set" }>,
+): string {
+  switch (outcome.status) {
+    case "no_chooser":
+      return `clicking ${ref} opened no file chooser; pass the file input as selector or inputRef`;
+    case "superseded":
+      return `clicking ${ref} opened a file chooser, but a later upload took it over`;
+    case "refused":
+    case "failed":
+      return `clicking ${ref} opened a file chooser, but the files were not set: ${outcome.error}`;
+  }
+}
 
 export function registerBrowserAgentActHookRoutes(app: BrowserRouteRegistrar, ctx: BrowserRouteContext) {
   app.post("/hooks/file-chooser", async (req, res) => {
@@ -77,22 +98,40 @@ export function registerBrowserAgentActHookRoutes(app: BrowserRouteRegistrar, ct
             element,
             paths: resolvedPaths,
           });
-        } else {
+          return res.json({ ok: true });
+        }
+        if (!ref) {
+          // Two-step flow: the files wait for a chooser the agent's next click opens.
           await pw.armFileUploadViaPlaywright({
             cdpUrl,
             targetId: tab.targetId,
             paths: resolvedPaths,
             timeoutMs: timeoutMs ?? undefined,
           });
-          if (ref) {
-            await pw.clickViaPlaywright({
-              cdpUrl,
-              targetId: tab.targetId,
-              ref,
-            });
-          }
+          return res.json({ ok: true, armed: true, note: UPLOAD_ARMED_NOTE });
         }
-        res.json({ ok: true });
+        // Click-to-open: answer only once the chooser the click opened has the files.
+        const arm = await pw.armFileUploadViaPlaywright({
+          cdpUrl,
+          targetId: tab.targetId,
+          paths: resolvedPaths,
+          timeoutMs: timeoutMs ?? DEFAULT_UPLOAD_CLICK_CHOOSER_TIMEOUT_MS,
+        });
+        try {
+          await pw.clickViaPlaywright({
+            cdpUrl,
+            targetId: tab.targetId,
+            ref,
+          });
+        } catch (err) {
+          arm.cancel();
+          throw err;
+        }
+        const outcome = await arm.outcome;
+        if (outcome.status === "set") {
+          return res.json({ ok: true });
+        }
+        return jsonError(res, 409, describeUploadClickFailure(ref, outcome));
       },
     });
   });

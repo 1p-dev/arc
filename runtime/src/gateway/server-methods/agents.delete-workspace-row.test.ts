@@ -4,8 +4,7 @@
 // the agent's `kind='agent'` row in `workspaces` for good: nothing at boot
 // removes a row whose agent is gone. Re-create the same id with a different
 // workspace and `ensureAgentWorkspaces` found the old row and kept it, so
-// `getAgentWorkspacePathSync` answered the OLD directory
-// (`engram/inbox/2026-09-21-agents-delete-leaves-workspace-row.md`).
+// `getAgentWorkspacePathSync` answered the OLD directory (fixed 2026-09-21).
 //
 // REAL, EVERYWHERE, as in `agents.create-workspace-row.test.ts`: both handlers,
 // the config I/O on a booted-gateway fixture, the workspace manager and the

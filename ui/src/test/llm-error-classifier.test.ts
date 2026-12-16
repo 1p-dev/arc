@@ -95,12 +95,17 @@ describe("parseTerminalModelFailure", () => {
         { label: "Plain", href: "http://1p.dev/buy" },
         { label: "Script", href: "javascript:alert(1)" },
         { label: "Elsewhere", href: "//evil.example/buy" },
+        { label: "Backslash", href: "/\\evil.example/buy" },
+        { label: "Tab", href: "/\t/evil.example/buy" },
+        { label: "Dots", href: "/x/..//evil.example/buy" },
+        { label: "Models", href: "/admin/x/../models" },
       ],
       attempts: [],
     });
     expect(parsed?.links).toEqual([
       { label: "Buy a plan", href: "https://1p.dev/buy" },
       { label: "Accounts", href: "/admin/accounts" },
+      { label: "Models", href: "/admin/models" },
     ]);
   });
 

@@ -6,7 +6,8 @@
  * WHAT CHANGES: its routing profile, what it may change (`mayChange`: nothing, its
  * folder or anything, `scope.ts`; or the old spelling, `reach` and
  * `readOnly`), the default model, the models it may use and its default
- * effort, and its MCP servers. The harness itself stays as it was made: it is
+ * effort, its MCP servers, and the home its own sign-in runs in on its paired
+ * computer (`signInHome`). The harness itself stays as it was made: it is
  * part of who the agent is, and its chats are accepted on its row's harness
  * (round contract 3), so to use another harness the operator makes a new agent
  * (the orchestrator, 21 Nov). The machine is the operator's: this
@@ -45,6 +46,7 @@ import {
   type HarnessCreator,
   type HarnessScopeNarrowed,
   parseHarnessBlock,
+  signInHomePlatformRefusal,
 } from "./creation.js";
 import { harnessDefaultModelPinRefusal, spendHarnessDefaultModelPin } from "./default-model-gate.js";
 import { type HarnessOfferedModels, offeredModelRefusal } from "./offered-models.js";
@@ -65,6 +67,7 @@ const PATCH_FIELDS = [
   "effort",
   "mcpServers",
   "routingProfile",
+  "signInHome",
 ] as const;
 
 const refuse = (error: string, message: string): HarnessCreationRefusal => ({ ok: false, error, message });
@@ -197,6 +200,14 @@ export async function updateHarnessAgent(
   if (plan.changed.length === 0) {
     return { ok: true, agentId: current.agentId, harness: plan.row, changed: [] };
   }
+  // A home is checked against the machine the row ends on whenever either changes (review of #1462, P2-1).
+  const windowsHome =
+    plan.changed.includes("signInHome") || plan.changed.includes("machine")
+      ? await signInHomePlatformRefusal(plan.row, deps)
+      : undefined;
+  if (windowsHome) {
+    return windowsHome;
+  }
   const notOffered = await notOfferedRefusal(current, plan.row, deps);
   if (notOffered) {
     return notOffered;
@@ -254,6 +265,10 @@ export async function updateHarnessAgent(
   deps.announce(current.agentId);
   if (harnessChangeTightens(current, plan.row)) {
     await deps.endSessions(current.agentId, "settings-tightened").catch(() => 0);
+  } else if (plan.changed.includes("signInHome")) {
+    // Its sessions run in the old home, on its sign-in: they end, and the next turn starts a new conversation in the
+    // new one (the old conversation stays in the old home, where agy keeps it).
+    await deps.endSessions(current.agentId, "sign-in-home-changed").catch(() => 0);
   }
   return {
     ok: true,

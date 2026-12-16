@@ -180,6 +180,7 @@ export function buildEmbeddedRunBaseParams(params: {
     // on every one of the int-8 probe's chat.send refusals while the agent RPC
     // named `none` (`.local/next-stage/mai-probe-int8.md`, FAIL 1).
     ownerAuthoritySource: params.run.ownerAuthoritySource,
+    ...(params.run.primaryOperatorTurn === true ? { primaryOperatorTurn: true } : {}),
     enforceFinalTag: resolveEnforceFinalTag(params.run, params.provider),
     provider: params.provider,
     model: params.model,

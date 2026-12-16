@@ -22,14 +22,14 @@ describe("a value in an answer row", () => {
   it("draws a pasted key in a plain text field as its first line in the receipt and the plain text", () => {
     const pem = "-----BEGIN PUBLIC KEY-----\nnot-a-real-key-body\n-----END PUBLIC KEY-----";
     const entry = parseUiResponseEntry("Server: submit", {
-      uiResponse: { uiId: "ui_abcdefghijklmnopqrst", action: "submit", round: 1, revision: 1, values: { "answers/host": "host.example.com", "answers/public_key": pem } },
+      uiResponse: { uiId: "ui_abcdefghijklmnopqrst", action: "submit", round: 1, revision: 1, values: { "answers/host": "host-a", "answers/public_key": pem } },
     })!;
     const summary = describeUiResponse(entry, null);
     expect(summary.rows).toEqual([
-      { label: "Host", value: "host.example.com" },
+      { label: "Host", value: "host-a" },
       { label: "Public key", value: "-----BEGIN PUBLIC KEY----- …" },
     ]);
-    expect(summary.text).toBe("Server\nHost: host.example.com\nPublic key: -----BEGIN PUBLIC KEY----- …");
+    expect(summary.text).toBe("Server\nHost: host-a\nPublic key: -----BEGIN PUBLIC KEY----- …");
   });
 });
 

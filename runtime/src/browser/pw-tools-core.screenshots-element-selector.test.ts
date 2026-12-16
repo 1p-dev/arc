@@ -53,6 +53,30 @@ describe("pw-tools-core", () => {
     expect(page.locator as ReturnType<typeof vi.fn>).toHaveBeenCalledWith("#main");
     expect(elementScreenshot).toHaveBeenCalledWith(expect.objectContaining({ type: "png" }));
   });
+  it("screenshots an element selector inside the frame it names", async () => {
+    const elementScreenshot = vi.fn(async () => Buffer.from("F"));
+    const frameLocator = vi.fn(() => ({ locator: frameScopedLocator }));
+    const frameScopedLocator = vi.fn(() => ({ first: () => ({ screenshot: elementScreenshot }) }));
+    const page = {
+      locator: vi.fn(),
+      frameLocator,
+      screenshot: vi.fn(async () => Buffer.from("P")),
+    };
+    setPwToolsCoreCurrentPage(page);
+
+    const res = await mod.takeScreenshotViaPlaywright({
+      cdpUrl: "http://127.0.0.1:18792",
+      targetId: "T1",
+      element: "#total",
+      frame: "iframe#pay",
+      type: "png",
+    });
+
+    expect(res.buffer.toString()).toBe("F");
+    expect(frameLocator).toHaveBeenCalledWith("iframe#pay");
+    expect(frameScopedLocator).toHaveBeenCalledWith("#total");
+    expect(page.locator).not.toHaveBeenCalled();
+  });
   it("screenshots a ref locator", async () => {
     const refScreenshot = vi.fn(async () => Buffer.from("R"));
     setPwToolsCoreCurrentRefLocator({ screenshot: refScreenshot });

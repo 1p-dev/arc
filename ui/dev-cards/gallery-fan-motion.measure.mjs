@@ -57,6 +57,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -80,7 +81,7 @@ const pressMs = Number(arg("--press-ms", "0"));
 const extraCss = arg("--css", "") ? readFileSync(arg("--css", ""), "utf8") : "";
 // `--save-traces` keeps each full trace (`trace-<profile>-<n>-<move>-<time>.json`), to read in DevTools.
 let saveTraces = "";
-const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const chrome = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 const CACHE = path.resolve(out, "../net-cache");
 mkdirSync(out, { recursive: true });
 mkdirSync(CACHE, { recursive: true });
