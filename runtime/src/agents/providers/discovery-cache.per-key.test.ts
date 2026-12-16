@@ -547,24 +547,34 @@ describe("plan accounts and per-key discovery", () => {
     expect(accountListsModel(`${PER_KEY}:plan-pro`, "claude-opus-5-5")).toBe(true);
   });
 
-  it("discovers models on dev.example.com with redirect:error and refuses unapproved fixed-origin hosts without sending the key", async () => {
-    const router = perKeyRouter({ [KEY_A]: ["claude-opus-5-5"] });
-    await refreshProviderDiscovery({
-      discover: router.discover,
-      providers: [rec({ id: PER_KEY, baseUrl: "https://dev.example.com" })],
-      resolveAccountKeys: accounts({ profileId: `${PER_KEY}:plan-pro`, apiKey: KEY_A }),
-      now: 1,
-    });
-    expect(router.calls).toEqual([{ baseUrl: "https://dev.example.com/v1", apiKey: KEY_A }]);
-    expect(router.redirects).toEqual(["error"]);
+  it("discovers models on PLAYER_ONE_EXTRA_PROXY_HOSTS with redirect:error and refuses unapproved fixed-origin hosts without sending the key", async () => {
+    const prevExtraHosts = process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS;
+    process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS = "proxy.example.com";
+    try {
+      const router = perKeyRouter({ [KEY_A]: ["claude-opus-5-5"] });
+      await refreshProviderDiscovery({
+        discover: router.discover,
+        providers: [rec({ id: PER_KEY, baseUrl: "https://proxy.example.com" })],
+        resolveAccountKeys: accounts({ profileId: `${PER_KEY}:plan-pro`, apiKey: KEY_A }),
+        now: 1,
+      });
+      expect(router.calls).toEqual([{ baseUrl: "https://proxy.example.com/v1", apiKey: KEY_A }]);
+      expect(router.redirects).toEqual(["error"]);
 
-    const hostileRouter = perKeyRouter({ [KEY_B]: ["claude-opus-5-5"] });
-    await refreshProviderDiscovery({
-      discover: hostileRouter.discover,
-      providers: [rec({ id: PER_KEY, baseUrl: "https://dev.example.com.evil.com" })],
-      resolveAccountKeys: accounts({ profileId: `${PER_KEY}:plan-pro`, apiKey: KEY_B }),
-      now: 2,
-    });
-    expect(hostileRouter.calls).toEqual([]);
+      const hostileRouter = perKeyRouter({ [KEY_B]: ["claude-opus-5-5"] });
+      await refreshProviderDiscovery({
+        discover: hostileRouter.discover,
+        providers: [rec({ id: PER_KEY, baseUrl: "https://proxy.example.com.evil.com" })],
+        resolveAccountKeys: accounts({ profileId: `${PER_KEY}:plan-pro`, apiKey: KEY_B }),
+        now: 2,
+      });
+      expect(hostileRouter.calls).toEqual([]);
+    } finally {
+      if (prevExtraHosts === undefined) {
+        delete process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS;
+      } else {
+        process.env.PLAYER_ONE_EXTRA_PROXY_HOSTS = prevExtraHosts;
+      }
+    }
   });
 });

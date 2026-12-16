@@ -32,6 +32,10 @@ function hasMeaningfulContent(filename: string, raw: string): boolean {
   return noTitleH1.trim().length > 0;
 }
 
+function isMemoryBootstrapFilename(name: string): boolean {
+  return /^memory\.md$/i.test(name.trim());
+}
+
 export async function buildBootstrapBlock(params: {
   promptConfig: PromptConfig;
   workspaceDir: string;
@@ -42,11 +46,19 @@ export async function buildBootstrapBlock(params: {
    * it works for.
    */
   operatorBlock?: string;
+  /** Omit `MEMORY.md` / `memory.md` (used for unconfirmed phone-PIN holding chats). */
+  omitMemoryFile?: boolean;
 }): Promise<string> {
-  const { promptConfig, workspaceDir, rendersHierarchy, operatorBlock } = params;
+  const { promptConfig, workspaceDir, rendersHierarchy, operatorBlock, omitMemoryFile } = params;
   const parts: string[] = [];
   for (const filename of STANDARD_BOOTSTRAP_FILES) {
-    const block = await readStandardFileBlock({ filename, promptConfig, workspaceDir, rendersHierarchy });
+    const block = await readStandardFileBlock({
+      filename,
+      promptConfig,
+      workspaceDir,
+      rendersHierarchy,
+      omitMemoryFile,
+    });
     if (block) {
       parts.push(block);
     }
@@ -55,6 +67,9 @@ export async function buildBootstrapBlock(params: {
     }
   }
   for (const custom of getEnabledCustomFiles(promptConfig)) {
+    if (omitMemoryFile && isMemoryBootstrapFilename(nodePath.basename(custom))) {
+      continue;
+    }
     const content = await readFileCached(nodePath.join(workspaceDir, custom));
     const trimmed = content?.trim();
     if (trimmed && hasMeaningfulContent(nodePath.basename(custom), trimmed)) {
@@ -69,8 +84,12 @@ async function readStandardFileBlock(params: {
   promptConfig: PromptConfig;
   workspaceDir: string;
   rendersHierarchy: boolean;
+  omitMemoryFile?: boolean;
 }): Promise<string | undefined> {
-  const { filename, promptConfig, workspaceDir, rendersHierarchy } = params;
+  const { filename, promptConfig, workspaceDir, rendersHierarchy, omitMemoryFile } = params;
+  if (omitMemoryFile && isMemoryBootstrapFilename(filename)) {
+    return undefined;
+  }
   // STANDARD = ALWAYS_LOADED (BOOTSTRAP.md, for onboarding) + TOGGLEABLE
   // (AGENTS.md, ROLE.md, MEMORY.md, etc.). isBootstrapFileEnabled returns
   // true unconditionally for ALWAYS_LOADED so the user can't disable them.

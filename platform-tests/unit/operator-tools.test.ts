@@ -765,7 +765,7 @@ describe("operator_ask: the answer reaches the asking chat", () => {
       input: { type: "operator-request", severity: "warn", data: { event: "expired", requestId } },
     });
     expect(delivered[0].input.text).toContain(
-      `Nobody answered your question (operator request ${requestId}) before it expired`,
+      `Nobody answered your inbox entry (operator request ${requestId}) in the inbox before it expired`,
     );
 
     expect(await respondToOperatorRequest({ requestId, answer: "too late", via: "telegram" })).toMatchObject({

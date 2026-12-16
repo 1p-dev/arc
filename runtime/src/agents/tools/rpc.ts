@@ -35,7 +35,7 @@ import {
   isRetainedAgentToolPolicy,
   resolveAgentTools,
 } from "../registry/provision.js";
-import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../sandbox/sandboxed-agents.js";
 import { isKnownCoreToolId, listToolProfileGrants } from "../tool-catalog.js";
 import { listToolsForAgent } from "./dynamic/catalogue.js";
 import {
@@ -104,13 +104,14 @@ async function handleGet(ctx: GatewayMethodContext): Promise<void> {
     return;
   }
   const stored = getAgentToolConfig(agentId);
-  const entry = await readAgentEntry(agentId);
-  if (!entry) {
+  const loaded = await readAgentEntryWithDefaults(agentId);
+  if (!loaded) {
     ctx.respond(false, { error: "unknown_agent", agentId });
     return;
   }
+  const { entry, defaultSandbox } = loaded;
   const currentTools = (entry?.tools as ResolvedToolConfig | undefined) ?? {};
-  const isSandbox = isActiveSandboxMode(entry.sandbox);
+  const isSandbox = isEffectiveSandboxActive(entry, defaultSandbox);
   const retainedAgentPolicy = !stored && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
   const retainedResolved = retainedAgentPolicy
     ? ensureOrdinaryAgentRuntimeTools(currentTools, agentId, isSandbox)
@@ -168,15 +169,16 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
     });
     return;
   }
-  const entry = await readAgentEntry(agentId);
-  if (!entry) {
+  const loaded = await readAgentEntryWithDefaults(agentId);
+  if (!loaded) {
     ctx.respond(false, { error: "unknown_agent", agentId });
     return;
   }
+  const { entry, defaultSandbox } = loaded;
   const storedCurrent = getAgentToolConfig(agentId);
   const currentTools = (entry.tools as ResolvedToolConfig | undefined) ?? {};
-  const retainedAgentPolicy =
-    !storedCurrent && isRetainedAgentToolPolicy(currentTools, agentId, isActiveSandboxMode(entry.sandbox));
+  const isSandbox = isEffectiveSandboxActive(entry, defaultSandbox);
+  const retainedAgentPolicy = !storedCurrent && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
 
   // Explicit "clear" removes the operator override and falls back to the
   // role default resolved by the provisioning sweep. An agent whose chosen
@@ -201,7 +203,7 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
     }
     if (!storedCurrent) {
       const retainedResolved = retainedAgentPolicy
-        ? ensureOrdinaryAgentRuntimeTools(currentTools, agentId, isActiveSandboxMode(entry.sandbox))
+        ? ensureOrdinaryAgentRuntimeTools(currentTools, agentId, isSandbox)
         : currentTools;
       ctx.respond(true, {
         agentId,
@@ -284,11 +286,12 @@ export async function applyAgentToolRequest(
   if (agentId === ENGRAM_AGENT_ID) {
     throw new Error("Engram's tools are fixed.");
   }
-  const entry = await readAgentEntry(agentId);
-  if (!entry) {
+  const loaded = await readAgentEntryWithDefaults(agentId);
+  if (!loaded) {
     throw new Error(`There is no agent "${agentId}".`);
   }
-  if (isActiveSandboxMode(entry.sandbox)) {
+  const { entry, defaultSandbox } = loaded;
+  if (isEffectiveSandboxActive(entry, defaultSandbox)) {
     throw new Error(`${agentId} is sandboxed: its tools are fixed by its jail.`);
   }
   const stored = getAgentToolConfig(agentId);
@@ -408,7 +411,7 @@ function namesInResolvedConfig(tools: ResolvedToolConfig): string[] {
  * the group template to rebuild `agents.list[].tools` at boot.
  */
 async function scanAgentsForToolName(name: string): Promise<StaleNameMatch[]> {
-  const entries = await readAgentEntries();
+  const { entries, defaultSandbox } = await readAgentConfigSnapshot();
   const storedByAgent = getAllAgentToolConfigs();
   const seen = new Set<string>();
   const matches: StaleNameMatch[] = [];
@@ -420,7 +423,7 @@ async function scanAgentsForToolName(name: string): Promise<StaleNameMatch[]> {
     seen.add(agentId);
     const stored = storedByAgent[agentId] ?? null;
     const currentTools = (entry?.tools as ResolvedToolConfig | undefined) ?? {};
-    const isSandbox = isActiveSandboxMode(entry?.sandbox);
+    const isSandbox = isEffectiveSandboxActive(entry, defaultSandbox);
     const retainedAgentPolicy = !stored && !!entry && isRetainedAgentToolPolicy(currentTools, agentId, isSandbox);
 
     const occurrences: StaleNameOccurrence[] = [
@@ -646,19 +649,33 @@ function sanitiseList(value: unknown): string[] {
   return value.filter((v): v is string => typeof v === "string" && v.length > 0);
 }
 
-async function readAgentEntries(): Promise<Array<Record<string, any>>> {
+async function readAgentConfigSnapshot(): Promise<{
+  entries: Array<Record<string, any>>;
+  defaultSandbox: unknown;
+}> {
   try {
     const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw));
     const list = config?.agents?.list;
-    return Array.isArray(list) ? list : [];
+    return {
+      entries: Array.isArray(list) ? list : [],
+      defaultSandbox: config?.agents?.defaults?.sandbox,
+    };
   } catch {
-    return [];
+    return { entries: [], defaultSandbox: undefined };
   }
 }
 
+export async function readAgentEntryWithDefaults(
+  agentId: string,
+): Promise<{ entry: Record<string, any>; defaultSandbox: unknown } | null> {
+  const { entries, defaultSandbox } = await readAgentConfigSnapshot();
+  const entry = entries.find((a: any) => a.id === agentId) ?? null;
+  return entry ? { entry, defaultSandbox } : null;
+}
+
 export async function readAgentEntry(agentId: string): Promise<Record<string, any> | null> {
-  return (await readAgentEntries()).find((a: any) => a.id === agentId) ?? null;
+  return (await readAgentEntryWithDefaults(agentId))?.entry ?? null;
 }
 
 /**
@@ -732,7 +749,7 @@ async function reconcileAgentTools(agentId: string, logger: Logger): Promise<Res
           return SKIP_WRITE;
         }
         found = true;
-        const isSandbox = isActiveSandboxMode(entry.sandbox);
+        const isSandbox = isEffectiveSandboxActive(entry, config?.agents?.defaults?.sandbox);
         target = resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);
         const current: ResolvedToolConfig = (entry.tools ?? {}) as ResolvedToolConfig;
         if (sameResolvedConfig(current, target)) {

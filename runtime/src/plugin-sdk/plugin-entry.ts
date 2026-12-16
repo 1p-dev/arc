@@ -67,6 +67,8 @@ export type {
   ProviderRegistrationOptions,
   PlayerOnePluginCommandDefinition,
   PlayerOnePluginDefinition,
+  PlayerOnePluginGatewayMethodOptions,
+  PluginGatewayMethodScope,
   PluginLogger,
   PluginInteractiveTelegramHandlerContext,
 } from "../plugins/types.js";

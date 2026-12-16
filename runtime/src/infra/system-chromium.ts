@@ -8,7 +8,8 @@ import path from "node:path";
  * tree.
  *
  * In order: the Chrome Headless Shell the image installs under /opt
- * (root-owned; Dockerfile `final-runtime`), then the browser of the bundled
+ * (root-owned on amd64; on arm64 a symlink to Playwright's arm64 headless_shell;
+ * Dockerfile `final-runtime`), then the browser of the bundled
  * Playwright's own registry, which the caller passes in because only it loads
  * playwright-core (the image's PLAYWRIGHT_BROWSERS_PATH, a host's
  * ~/.cache/ms-playwright: the gateway user's own tree, which the config env

@@ -16,6 +16,7 @@
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -25,7 +26,7 @@ const BASE = process.argv[2] ?? "http://127.0.0.1:3433";
 const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/secret-block");
 const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
-const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const CHROME = path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 mkdirSync(OUT, { recursive: true });
 
 // A throwaway key for this run alone; it lives in this process and the page, and nowhere else.

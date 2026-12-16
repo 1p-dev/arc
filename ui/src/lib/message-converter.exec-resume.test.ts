@@ -17,7 +17,7 @@ const rows = [
     ],
     stopReason: "toolUse",
   }),
-  raw(105, { role: "toolResult", toolCallId: "call-1", toolName: "exec", content: [{ type: "text", text: "Started on host.example.com (session tide-reef)." }] }),
+  raw(105, { role: "toolResult", toolCallId: "call-1", toolName: "exec", content: [{ type: "text", text: "Started on WORKSTATION-1 (session tide-reef)." }] }),
   raw(106, { role: "assistant", content: [{ type: "text", text: "The metadata query is running again." }], stopReason: "stop" }),
   raw(107, {
     role: "user",
@@ -39,7 +39,7 @@ const direct: Raw[] = [
     { type: "text", text: "[*] Running the media-session query" },
     { type: "toolCall", id: "call-1", name: "exec", arguments: { command: "pwsh …", yieldMs: 10000 } },
   ]),
-  { role: "toolResult", toolCallId: "call-1", toolName: "exec", content: [{ type: "text", text: "Started on host.example.com." }], createdAt: new Date(1788720105000), messageId: "row-105", transcriptSeqs: [105] } as Raw,
+  { role: "toolResult", toolCallId: "call-1", toolName: "exec", content: [{ type: "text", text: "Started on WORKSTATION-1." }], createdAt: new Date(1788720105000), messageId: "row-105", transcriptSeqs: [105] } as Raw,
   assistant(106, [{ type: "text", text: "The metadata query is running again." }]),
   {
     role: "user",

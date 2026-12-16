@@ -20,6 +20,12 @@ import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
+import { getVoiceSession } from "../../voice/sessions.js";
+import {
+  isUnconfirmedPinTelephonyMetadata,
+  readTelephonyCallMetadata,
+  UNCONFIRMED_TELEPHONY_TEAM_CHAT_REFUSAL,
+} from "../../voice/telephony/entries.js";
 import { isRegisteredAgentId, resolveAgentConfig } from "../agent-scope.js";
 import { harnessTakeOverAvailable, harnessTargetRefusal } from "../harness-permissions/index.js";
 import { systemAgentDispatchBlock } from "../policy/system-agents.js";
@@ -68,6 +74,12 @@ export type AgentChatToolContext = {
   senderOrigin: TurnOrigin;
   /** Whether the sending turn was positively resolved as outside (has turn/row origin without owner flag). */
   outsideTurn: boolean;
+  /**
+   * True when this outside turn runs on a live telephony call awaiting phone
+   * PIN confirmation (`ownerNumber: true`, `ownerAuthority !== true`): fences
+   * `teammate` / `teammate_send` strictly to the session's own tree (P2-2).
+   */
+  unconfirmedPinTelephony: boolean;
 };
 
 export const OUTSIDE_TEAM_CHAT_TARGET_REFUSAL =
@@ -199,7 +211,11 @@ export function resolveAgentChatToolContext(opts?: {
   );
   const outsideTurn =
     (hasTurnContext || senderOrigin.origin !== undefined) && isOutsideTurnForGate({ turnOrigin: senderOrigin });
-  const fenceToTree = outsideTurn && opts?.fenceOutsideTurnToTree === true;
+  const liveVoiceSession = getVoiceSession({ sessionKey: requesterSessionKey });
+  const unconfirmedPinTelephony =
+    outsideTurn &&
+    isUnconfirmedPinTelephonyMetadata(liveVoiceSession ? readTelephonyCallMetadata(liveVoiceSession) : undefined);
+  const fenceToTree = outsideTurn && (opts?.fenceOutsideTurnToTree === true || unconfirmedPinTelephony);
   return {
     cfg,
     requesterAgentId: resolveAgentIdFromSessionKey(requesterSessionKey),
@@ -221,6 +237,7 @@ export function resolveAgentChatToolContext(opts?: {
     requesterSandboxed: opts?.sandboxed === true,
     senderOrigin,
     outsideTurn,
+    unconfirmedPinTelephony,
   };
 }
 
@@ -342,6 +359,17 @@ export async function checkAgentChatTargetAccess(params: {
   }
   const isOutsideSender = isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin });
   if (
+    params.context.unconfirmedPinTelephony &&
+    !params.isProspectiveNewChild &&
+    !isSessionAncestor({
+      ancestorKey: params.context.requesterSessionKey,
+      sessionKey: params.targetSessionKey,
+      read: (key) => params.context.loadSessionEntry(key).entry,
+    })
+  ) {
+    return { ok: false, status: "forbidden", error: UNCONFIRMED_TELEPHONY_TEAM_CHAT_REFUSAL };
+  }
+  if (
     isOutsideSender &&
     params.context.senderOrigin?.origin === "api" &&
     !params.isProspectiveNewChild &&
@@ -457,8 +485,11 @@ export async function resolveAgentChatTarget(params: {
     isOutsideTurnForGate({ turnOrigin: params.context.senderOrigin }) &&
     !sessionKeyParam &&
     Boolean(labelParam);
-  const outsideLabelRefusal =
-    params.context.senderOrigin?.origin === "api" ? API_TURN_TEAM_CHAT_TREE_REFUSAL : OUTSIDE_TEAM_CHAT_TARGET_REFUSAL;
+  const outsideLabelRefusal = params.context.unconfirmedPinTelephony
+    ? UNCONFIRMED_TELEPHONY_TEAM_CHAT_REFUSAL
+    : params.context.senderOrigin?.origin === "api"
+      ? API_TURN_TEAM_CHAT_TREE_REFUSAL
+      : OUTSIDE_TEAM_CHAT_TARGET_REFUSAL;
 
   let requestedKey = sessionKeyParam;
   if (!requestedKey && labelParam) {

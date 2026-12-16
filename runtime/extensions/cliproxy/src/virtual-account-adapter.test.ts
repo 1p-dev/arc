@@ -220,6 +220,47 @@ describe("CLIProxyAPI VirtualAccountAdapter — listAccounts & nameAccounts", ()
     expect(codex.display?.status).toBe("not_serving");
   });
 
+  it("populates display.accountId from Codex id_token.chatgpt_account_id when operatorScoped and strips it otherwise (T-1215)", async () => {
+    const adapter = createCliProxyVirtualAccountAdapter();
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/v8/management/credentials")) {
+        return jsonResponse({
+          files: [
+            {
+              auth_index: "5555555555555555",
+              name: "codex-team.json",
+              provider: "codex",
+              account_type: "oauth",
+              email: "team@example.com",
+              id_token: { plan_type: "team", chatgpt_account_id: "acct-ws-g1-001" },
+              prefix: "a5",
+            },
+          ],
+        });
+      }
+      if (url.includes("/v8/management/credentials/models?name=codex-team.json")) {
+        return jsonResponse({ models: [{ id: "gpt-5.3-codex" }, { id: "a5/gpt-5.3-codex" }] });
+      }
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const operatorSnaps = await adapter.listAccounts(baseConn({ fetchFn: fetchMock, operatorScoped: true }));
+    expect(operatorSnaps).toHaveLength(1);
+    expect(operatorSnaps[0]?.display).toEqual({
+      email: "team@example.com",
+      accountId: "acct-ws-g1-001",
+      plan: "team",
+      status: "active",
+    });
+
+    const nonOperatorSnaps = await adapter.listAccounts(baseConn({ fetchFn: fetchMock, operatorScoped: false }));
+    expect(nonOperatorSnaps).toHaveLength(1);
+    expect(nonOperatorSnaps[0]?.display?.accountId).toBeUndefined();
+    expect(nonOperatorSnaps[0]?.display?.email).toBeUndefined();
+    expect(nonOperatorSnaps[0]?.display?.plan).toBe("team");
+  });
+
   it("holds management key on 401 with zero retries, reports it as a management hold, and leaves connectionHealth alone", async () => {
     const adapter = createCliProxyVirtualAccountAdapter();
     const fetchMock = vi.fn(

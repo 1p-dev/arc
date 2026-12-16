@@ -18,11 +18,12 @@
 // desktop keyring (dev-skills/ui-performance, 2026-10-07).
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { chromium } from "playwright-core";
 
 const base = process.argv[2] ?? "http://127.0.0.1:4318";
 const outDir = path.resolve(process.argv[3] ?? ".");
-const CHROME = process.env.CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const CHROME = process.env.CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 const ARGS = ["--password-store=basic", "--no-first-run", "--disable-gpu", "--use-mock-keychain"];
 
 fs.mkdirSync(outDir, { recursive: true });

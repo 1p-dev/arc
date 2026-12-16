@@ -3,8 +3,8 @@
  * Dump the visualiser graph for a .flow.md file as readable text.
  *
  * Usage:
- *   npx tsx flowdown/dump-visual-graph.ts private-repo/1p/plans/flowdown/
- *   npx tsx flowdown/dump-visual-graph.ts <path> --json
+ *   npx tsx runtime/assets/flowdown/dump-visual-graph.ts <path>
+ *   npx tsx runtime/assets/flowdown/dump-visual-graph.ts <path> --json
  *
  * Used for sanity-checking the graph decomposition during development.
  * Not a production tool -- the UI builds its own graph via buildVisualGraph.
@@ -12,8 +12,8 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { parseFlow } from '../runtime/src/flowdown/lib/parser.js';
-import { buildVisualGraph } from '../runtime/src/flowdown/lib/visualGraph.js';
+import { parseFlow } from '../../src/flowdown/lib/parser.js';
+import { buildVisualGraph } from '../../src/flowdown/lib/visualGraph.js';
 
 function main() {
   const args = process.argv.slice(2);

@@ -24,7 +24,10 @@ import {
   type SendMessageOptions,
 } from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
-import type { QueuePauseReason } from "@/lib/chat-queue-storage";
+import {
+  SendPreAcceptError,
+  type QueuePauseReason,
+} from "@/lib/server-composer-queue";
 import { INITIAL_WINDOW, WINDOW_STEP, sliceTailWindow } from "@/lib/message-window";
 import { indexTelephonyCalls } from "@/lib/telephony-calls";
 import { clearTelephonyCalls, publishTelephonyCalls } from "@/lib/telephony-call-store";
@@ -272,16 +275,17 @@ interface ChatComposerCtx {
   queuedMessages: QueuedChatMessagePreview[];
   queuedCount: number;
   isQueuePaused: boolean;
-  /** Why the queue is held: `transient` reads as Reconnecting, and lifts by itself. */
+  /** Why the server paused the queue: `"user"` (Stop / Pause) or `"error"`. */
   queuePauseReason: QueuePauseReason | null;
+  /** True while the WebSocket is disconnected; header shows Reconnecting. */
+  isQueueReconnecting: boolean;
   removeQueuedMessage: (id: string) => void;
-  updateQueuedMessage: (id: string, text: string, displayText?: string) => void;
+  updateQueuedMessage: (id: string, text: string, displayText?: string) => Promise<boolean>;
   moveQueuedMessage: (id: string, targetId: string) => void;
   clearQueuedMessages: () => void;
   editingQueuedId: string | null;
   startEditingQueued: (id: string) => void;
   stopEditingQueued: () => void;
-  sendNowFromQueue: (id: string) => Promise<void>;
   pauseQueue: () => void;
   resumeQueue: () => void;
   /**
@@ -307,14 +311,14 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
   queuedCount: 0,
   isQueuePaused: false,
   queuePauseReason: null,
+  isQueueReconnecting: false,
   removeQueuedMessage: () => {},
-  updateQueuedMessage: () => {},
+  updateQueuedMessage: async () => false,
   moveQueuedMessage: () => {},
   clearQueuedMessages: () => {},
   editingQueuedId: null,
   startEditingQueued: () => {},
   stopEditingQueued: () => {},
-  sendNowFromQueue: async () => {},
   pauseQueue: () => {},
   resumeQueue: () => {},
   stopNonce: 0,
@@ -322,6 +326,7 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
 });
 
 const ignoreChatMutation = () => {};
+const ignoreAsyncChatMutation = async () => false;
 
 export function useChatComposer() {
   return useContext(ChatComposerContext);
@@ -567,7 +572,7 @@ export function AgentRuntimeProvider({
     activeModel,
     consumePendingSessionSettings,
     awaitPendingSessionSettings,
-    applyQueuedSessionSettings,
+    revertQueuedModel,
   } = useChatModel();
 
   // An explicitly-passed sessionKey means an existing (committed) session, so
@@ -615,6 +620,7 @@ export function AgentRuntimeProvider({
     seededFromRevisitCache,
     isQueuePaused,
     queuePauseReason,
+    isQueueReconnecting = false,
     modelOverride,
     modelInitiatedBy,
     modelChosenBy,
@@ -644,7 +650,6 @@ export function AgentRuntimeProvider({
     editingQueuedId,
     startEditingQueued,
     stopEditingQueued,
-    sendNowFromQueue,
     pauseQueue,
     resumeQueue,
     cancelRun,
@@ -659,7 +664,7 @@ export function AgentRuntimeProvider({
     onRunComplete: handleRunComplete,
     onInlineUserTurnRejected: handleInlineUserTurnRejected,
     onHostedOwnerRefused: setHostedOwnerRefusal,
-    applyQueuedSessionSettings,
+    onQueuedSessionSettingsRemoved: revertQueuedModel,
   });
 
   const waitingForRemoteReply = useRemoteReplyWaiting({
@@ -762,11 +767,6 @@ export function AgentRuntimeProvider({
     if (readOnly) return;
     await sendMessage(text, extraSystemPrompt, attachments, displayText, options);
   }, [readOnly, sendMessage]);
-
-  const submitQueuedMessage = useCallback(async (id: string) => {
-    if (readOnly) return;
-    await sendNowFromQueue(id);
-  }, [readOnly, sendNowFromQueue]);
 
   useEffect(() => {
     chatSessionSettingsQueueRef.current = readOnly ? null : enqueueSessionSettingsChange;
@@ -1338,7 +1338,9 @@ export function AgentRuntimeProvider({
         // text and the files are simply gone, which is what an offline send
         // did -- an empty chat and a toast.
         await restoreDraftToComposer(rawText, message.attachments);
-        toast.error(describeChatAttachmentUploadError(error));
+        if (!(error instanceof SendPreAcceptError)) {
+          toast.error(describeChatAttachmentUploadError(error));
+        }
         throw error;
       } finally {
         uploadAbortRef.current = null;
@@ -1652,14 +1654,14 @@ export function AgentRuntimeProvider({
     queuedCount,
     isQueuePaused,
     queuePauseReason,
+    isQueueReconnecting,
     removeQueuedMessage: readOnly ? ignoreChatMutation : removeQueuedMessage,
-    updateQueuedMessage: readOnly ? ignoreChatMutation : updateQueuedMessage,
+    updateQueuedMessage: readOnly ? ignoreAsyncChatMutation : updateQueuedMessage,
     moveQueuedMessage: readOnly ? ignoreChatMutation : moveQueuedMessage,
     clearQueuedMessages: readOnly ? ignoreChatMutation : clearQueuedMessages,
     editingQueuedId,
     startEditingQueued: readOnly ? ignoreChatMutation : startEditingQueued,
     stopEditingQueued: readOnly ? ignoreChatMutation : stopEditingQueued,
-    sendNowFromQueue: submitQueuedMessage,
     pauseQueue: readOnly ? ignoreChatMutation : pauseQueue,
     resumeQueue: readOnly ? ignoreChatMutation : resumeQueue,
     stopNonce,
@@ -1672,6 +1674,7 @@ export function AgentRuntimeProvider({
     queuedCount,
     isQueuePaused,
     queuePauseReason,
+    isQueueReconnecting,
     removeQueuedMessage,
     updateQueuedMessage,
     moveQueuedMessage,
@@ -1683,7 +1686,6 @@ export function AgentRuntimeProvider({
     resumeQueue,
     stopNonce,
     submitMessage,
-    submitQueuedMessage,
     readOnly,
   ]);
 

@@ -44,6 +44,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ADMIN_SCOPE, authorizeOperatorScopesForMethod, READ_SCOPE, WRITE_SCOPE } from "../gateway/method-scopes.js";
+import { handleGatewayRequest } from "../gateway/server-methods.js";
+import type { GatewayRequestContext, GatewayRequestOptions } from "../gateway/server-methods/types.js";
 import { clearPluginCommands } from "./command-registration.js";
 import { getGlobalHookRunner, resetGlobalHookRunner } from "./hook-runner-global.js";
 import { clearPluginLoaderCache, loadPlayerOnePlugins } from "./loader.js";
@@ -378,5 +381,134 @@ describe("the plugin loader registers each plugin once per process", () => {
     loadPlayerOnePlugins({ config });
     loadPlayerOnePlugins({ config, preferSetupRuntimeForChannelPlugins: true });
     expect(registers(counter)).toBe(2);
+  });
+
+  it("carries declared gateway method scopes through buildRegistryView into active scope checks, keeps first-plugin scope on duplicate names, and rejects invalid scopes", async () => {
+    const firstDir = path.join(root, "scope-first");
+    fs.mkdirSync(firstDir, { recursive: true });
+    const firstFile = path.join(firstDir, "scope-first.cjs");
+    fs.writeFileSync(
+      firstFile,
+      `module.exports = {
+  id: "scope-first",
+  register(api) {
+    api.registerGatewayMethod(
+      "scopeFirst.write",
+      ({ respond }) => respond(true, { ok: "write" }),
+      { scope: "operator.write" },
+    );
+    api.registerGatewayMethod(
+      "scopeShared.op",
+      ({ respond }) => respond(true, { owner: "first" }),
+      { scope: "operator.admin" },
+    );
+    api.registerGatewayMethod(
+      "scopeFirst.badScope",
+      ({ respond }) => respond(true, { ok: "bad" }),
+      { scope: "operator.bogus" },
+    );
+  },
+};`,
+      "utf-8",
+    );
+    fs.writeFileSync(
+      path.join(firstDir, "1p.plugin.json"),
+      JSON.stringify({ id: "scope-first", configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
+      "utf-8",
+    );
+
+    const secondDir = path.join(root, "scope-second");
+    fs.mkdirSync(secondDir, { recursive: true });
+    const secondFile = path.join(secondDir, "scope-second.cjs");
+    fs.writeFileSync(
+      secondFile,
+      `module.exports = {
+  id: "scope-second",
+  register(api) {
+    api.registerGatewayMethod(
+      "scopeShared.op",
+      ({ respond }) => respond(true, { owner: "second" }),
+      { scope: "operator.read" },
+    );
+  },
+};`,
+      "utf-8",
+    );
+    fs.writeFileSync(
+      path.join(secondDir, "1p.plugin.json"),
+      JSON.stringify({ id: "scope-second", configSchema: EMPTY_PLUGIN_SCHEMA }, null, 2),
+      "utf-8",
+    );
+
+    const config = {
+      plugins: {
+        load: { paths: [firstFile, secondFile] },
+        allow: ["scope-first", "scope-second"],
+      },
+    };
+    const loaded = loadPlayerOnePlugins({ config });
+
+    // Declared write scope survives buildRegistryView -> setActivePluginRegistry.
+    expect(loaded.gatewayMethodScopes?.["scopeFirst.write"]).toBe(WRITE_SCOPE);
+    expect(authorizeOperatorScopesForMethod("scopeFirst.write", [WRITE_SCOPE])).toEqual({ allowed: true });
+    expect(authorizeOperatorScopesForMethod("scopeFirst.write", [READ_SCOPE])).toEqual({
+      allowed: false,
+      missingScope: WRITE_SCOPE,
+    });
+
+    const callAs = async (method: string, scopes: string[]) => {
+      let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string } } | undefined;
+      const client: GatewayRequestOptions["client"] = {
+        connect: {
+          minProtocol: 1,
+          maxProtocol: 1,
+          client: { id: "gateway-client", version: "1", platform: "node", mode: "backend" },
+          role: "operator",
+          scopes,
+        },
+      };
+      await handleGatewayRequest({
+        req: { type: "req", id: "req-scope", method, params: {} },
+        client,
+        isWebchatConnect: () => false,
+        respond: (ok, payload, error) => {
+          result = { ok, payload, error };
+        },
+        context: {} as GatewayRequestContext,
+        extraHandlers: loaded.gatewayHandlers,
+      });
+      return result;
+    };
+
+    expect(await callAs("scopeFirst.write", [WRITE_SCOPE])).toEqual({
+      ok: true,
+      payload: { ok: "write" },
+      error: undefined,
+    });
+
+    // (a) Second plugin registering the same name with a lower scope is refused and first plugin's scope stays.
+    expect(loaded.diagnostics.map((entry) => entry.message)).toContain(
+      "gateway method already registered: scopeShared.op",
+    );
+    expect(loaded.gatewayMethodScopes?.["scopeShared.op"]).toBe(ADMIN_SCOPE);
+    const sharedWrite = await callAs("scopeShared.op", [READ_SCOPE, WRITE_SCOPE]);
+    expect(sharedWrite?.ok).toBe(false);
+    expect(sharedWrite?.error?.message).toBe("missing scope: operator.admin");
+    expect(await callAs("scopeShared.op", [ADMIN_SCOPE])).toEqual({
+      ok: true,
+      payload: { owner: "first" },
+      error: undefined,
+    });
+
+    // (b) Invalid scope records an error diagnostic, stores nothing, and fails closed to admin.
+    expect(loaded.diagnostics.map((entry) => entry.message)).toContain(
+      'invalid gateway method scope "operator.bogus" for scopeFirst.badScope; expected operator.read, operator.write, or operator.admin',
+    );
+    expect(loaded.gatewayMethodScopes?.["scopeFirst.badScope"]).toBeUndefined();
+    const badScopeWrite = await callAs("scopeFirst.badScope", [WRITE_SCOPE]);
+    expect(badScopeWrite?.ok).toBe(false);
+    expect(badScopeWrite?.error?.message).toBe(
+      'plugin method scopeFirst.badScope has no declared scope, so it needs operator.admin; the plugin can declare scope: "operator.write" at registration',
+    );
   });
 });

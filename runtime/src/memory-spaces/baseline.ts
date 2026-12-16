@@ -6,6 +6,7 @@ import {
   LEGACY_INBOX_FINDING_CODE,
   legacyInboxFinding,
 } from "../knowledge/memory-space-legacy-inbox.js";
+import { hasRootOrAncestorLink } from "../knowledge/memory-space-safe-path.js";
 import {
   listMemorySystems,
   readSettingsForSleep,
@@ -96,7 +97,10 @@ function pathIsWithin(rootValue: string, targetValue: string): boolean {
   return relative === "" || (!path.isAbsolute(relative) && !relative.startsWith(`..${path.sep}`) && relative !== "..");
 }
 
-export function canonicalMemorySpaceRoot(systemRoot: string): string {
+export function canonicalMemorySpaceRoot(systemRoot: string, workspacePath?: string | null): string {
+  if (hasRootOrAncestorLink(systemRoot, workspacePath)) {
+    throw new Error("memory_space_root_link");
+  }
   const resolved = realpathSync.native(systemRoot);
   if (!statSync(resolved).isDirectory()) {
     throw new Error("memory_space_root_not_directory");
@@ -104,8 +108,8 @@ export function canonicalMemorySpaceRoot(systemRoot: string): string {
   return resolved;
 }
 
-export function memorySpaceRootFingerprint(systemRoot: string): string {
-  const canonical = canonicalMemorySpaceRoot(systemRoot);
+export function memorySpaceRootFingerprint(systemRoot: string, workspacePath?: string | null): string {
+  const canonical = canonicalMemorySpaceRoot(systemRoot, workspacePath);
   const stat = statSync(canonical, { bigint: true });
   return createHash("sha256")
     .update(
@@ -186,7 +190,7 @@ function inspectDirectoryPath(row: MemorySystemRow, relativePath: string): Direc
   }
 
   try {
-    const physicalRoot = canonicalMemorySpaceRoot(lexicalRoot);
+    const physicalRoot = canonicalMemorySpaceRoot(lexicalRoot, row.workspace_path);
     const physicalTarget = realpathSync.native(lexicalTarget);
     if (!statSync(physicalTarget).isDirectory() || !pathIsWithin(physicalRoot, physicalTarget)) {
       return permanentFault({
@@ -300,7 +304,7 @@ function baselineIdentity(row: MemorySystemRow): BaselineIdentity {
   return {
     id: row.memory_id,
     bindingVersion: row.binding_version,
-    rootFingerprint: memorySpaceRootFingerprint(row.system_root),
+    rootFingerprint: memorySpaceRootFingerprint(row.system_root, row.workspace_path),
   };
 }
 
@@ -346,7 +350,7 @@ function assertIdentityUnchanged(row: MemorySystemRow, expected: BaselineIdentit
   }
   let currentFingerprint: string;
   try {
-    currentFingerprint = memorySpaceRootFingerprint(current.system_root);
+    currentFingerprint = memorySpaceRootFingerprint(current.system_root, current.workspace_path);
   } catch {
     throw new BaselineDeferredSignal(
       "memory_space_baseline_target_changed",
@@ -392,7 +396,7 @@ function assertNoNestedTargetConflicts(row: MemorySystemRow, plan: BaselinePlan)
 }
 
 function assertNoMountedTargetConflicts(row: MemorySystemRow): void {
-  const settings = readSettingsForSleep(row.system_root);
+  const settings = readSettingsForSleep(row.system_root, row.workspace_path);
   for (const zone of settings.zones ?? []) {
     if (!zone.mount) {
       continue;

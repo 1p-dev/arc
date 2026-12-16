@@ -24,6 +24,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -33,7 +34,7 @@ const BASE = process.argv[2] ?? "http://127.0.0.1:3497";
 const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/phone-deck/after");
 const WIDTHS = (process.argv[4] ?? "320,390,430,1280").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
-const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const CHROME = path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 const CACHE = path.resolve(OUT, "../net-cache");
 const HEIGHTS = { 320: 640, 390: 844, 430: 932 };
 mkdirSync(CACHE, { recursive: true });

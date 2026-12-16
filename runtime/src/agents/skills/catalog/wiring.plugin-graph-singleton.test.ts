@@ -50,9 +50,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkSkills>(
     join(dirname(fileURLToPath(import.meta.url)), "..", "resolution.ts"),
-  )) as PluginSdkSkills;
+  );
 });
 
 afterAll(() => {

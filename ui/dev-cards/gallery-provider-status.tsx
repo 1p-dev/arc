@@ -476,8 +476,60 @@ const SETS: Record<string, Account[]> = {
   "router-stale-states": [ROUTER_ACTIVE, ROUTER_DERIVED_D2, ROUTER_DERIVED_SIGNED_OUT_STALE, ROUTER_DERIVED_D4_COOLING, PERSONAL],
   "router-week-spent": [ROUTER_ACTIVE, ROUTER_DERIVED_D3_BLOCKED, ROUTER_DERIVED_D2, ROUTER_DERIVED_D4_COOLING, PERSONAL],
   "router-key-rejected": [ROUTER_KEY_REJECTED, PERSONAL],
+  "antigravity-sign-ins": [PERSONAL],
 };
 const ACCOUNTS = SETS[SET] ?? SETS.full!;
+
+const ANTIGRAVITY_SIGN_INS =
+  SET === "antigravity-sign-ins"
+    ? [
+        {
+          provider: "antigravity",
+          displayName: "Google · work-linux",
+          profileId: "google-antigravity:node-linux",
+          plan: "Google AI Ultra",
+          observedAt: NOW - 2 * MINUTE,
+          lastSuccessAt: NOW - 2 * MINUTE,
+          nextRefreshAt: NOW + 3 * MINUTE,
+          windows: [
+            { label: "Gemini Models · 5h", usedPercent: 17, resetAt: NOW + 40 * MINUTE, accountWide: false },
+            { label: "Gemini Models · Week", usedPercent: 45, resetAt: NOW + 5 * DAY + 8 * HOUR, accountWide: false },
+            { label: "Claude and GPT models · 5h", usedPercent: 0, resetAt: NOW + 5 * HOUR, accountWide: false },
+            { label: "Claude and GPT models · Week", usedPercent: 0, resetAt: NOW + 6 * DAY, accountWide: false },
+          ],
+          signIn: {
+            harness: "antigravity",
+            nodeId: "node-linux",
+            computerName: "work-linux",
+            agentIds: ["agy-pc"],
+            projectIds: ["proj-1p"],
+            email: "work@example.com",
+            status: "signed-in",
+            quotaStatus: "ok" as const,
+          },
+        },
+        {
+          provider: "antigravity",
+          displayName: "Google · home-win",
+          profileId: "google-antigravity:node-win",
+          plan: "Google AI Ultra",
+          observedAt: NOW - 4 * MINUTE,
+          nextRefreshAt: NOW + 11 * MINUTE,
+          windows: [],
+          signIn: {
+            harness: "antigravity",
+            nodeId: "node-win",
+            computerName: "home-win",
+            agentIds: ["agy-local"],
+            projectIds: ["proj-1p"],
+            email: "personal@example.com",
+            status: "signed-in",
+            quotaStatus: "not_reported" as const,
+            quotaReason: "unsupported_version",
+          },
+        },
+      ]
+    : [];
 
 function usedFor(profileId: string) {
   const account = ACCOUNTS.find((entry) => entry.id === profileId);
@@ -527,19 +579,22 @@ function answer(method: string, request: Record<string, unknown>): unknown {
     case "usage.status":
       return {
         updatedAt: NOW - 7 * MINUTE,
-        providers: ACCOUNTS.filter((entry) => entry.windows).map((entry) => ({
-          provider: entry.provider,
-          displayName: entry.usageDisplayName ?? (entry.provider === "anthropic" ? "Claude" : "ChatGPT"),
-          ...(entry.usageExtra?.usageKind === "router-accounts" ? {} : { profileId: entry.id }),
-          ...(entry.usagePlan ? { plan: entry.usagePlan } : {}),
-          windows: entry.windows,
-          // The last reading was seven minutes ago and the next try is in three, as the footer says.
-          observedAt: NOW - 7 * MINUTE,
-          lastSuccessAt: NOW - 7 * MINUTE,
-          nextRefreshAt: NOW + 3 * MINUTE,
-          stale: entry.provider !== "player-one-provider" && entry.provider !== "cliproxy",
-          ...entry.usageExtra,
-        })),
+        providers: [
+          ...ACCOUNTS.filter((entry) => entry.windows).map((entry) => ({
+            provider: entry.provider,
+            displayName: entry.usageDisplayName ?? (entry.provider === "anthropic" ? "Claude" : "ChatGPT"),
+            ...(entry.usageExtra?.usageKind === "router-accounts" ? {} : { profileId: entry.id }),
+            ...(entry.usagePlan ? { plan: entry.usagePlan } : {}),
+            windows: entry.windows,
+            // The last reading was seven minutes ago and the next try is in three, as the footer says.
+            observedAt: NOW - 7 * MINUTE,
+            lastSuccessAt: NOW - 7 * MINUTE,
+            nextRefreshAt: NOW + 3 * MINUTE,
+            stale: entry.provider !== "player-one-provider" && entry.provider !== "cliproxy",
+            ...entry.usageExtra,
+          })),
+          ...ANTIGRAVITY_SIGN_INS,
+        ],
       };
     case "cooldowns.list":
       return {

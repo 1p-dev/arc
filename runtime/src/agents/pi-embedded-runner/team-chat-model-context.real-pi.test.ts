@@ -250,9 +250,9 @@ describe("team-chat attribution against the real pi payload", () => {
     }
 
     // What the transcript holds between the runs: the record, and NOT the
-    // header. The marker is provider-copy-only
-    // (`engram/events/2026/08/01.md`), so replay has to re-apply it from the
-    // record rather than find it in the stored text.
+    // header. The marker is provider-copy-only (see `team-chat-model-context.ts`),
+    // so replay has to re-apply it from the record rather than find it in the
+    // stored text.
     const stored = sessionManager.buildSessionContext().messages;
     const teammate = stored.find((message) => raw(message).teamChat !== undefined);
     expect(raw(teammate).teamChat).toEqual({ ...incoming, runId: runContext.runId });

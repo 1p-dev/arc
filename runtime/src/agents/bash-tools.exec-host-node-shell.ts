@@ -270,9 +270,9 @@ function detailsFor(params: {
 }): ExecToolDetails {
   const { result } = params;
   // Details ride the transcript, so this carries what the result showed rather
-  // than the whole run: a multi-megabyte string inlined per tool call is the
-  // shape that has evicted this gateway before (engram/events/2026/08/11.md).
-  // The rest is in the registry and `process log` pages it.
+  // than the whole run: a multi-megabyte string inlined per tool call has
+  // previously OOM-evicted this gateway. The rest is in the registry and
+  // `process log` pages it.
   const aggregated = [result.stdout, result.stderr].filter(Boolean).join("\n");
   return {
     status: result.timedOut || (result.exitCode !== null && result.exitCode !== 0) ? "failed" : "completed",
