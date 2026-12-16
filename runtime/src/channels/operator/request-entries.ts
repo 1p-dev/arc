@@ -30,6 +30,7 @@
  * session-input stack into it. Nothing installed is a no-op by design.
  */
 
+import { randomUUID } from "node:crypto";
 import type { SessionSystemInput } from "../../agents/session-input/types.js";
 import { ARC_APP_SOURCE_CHANNEL } from "../../apps/permissions/index.js";
 import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
@@ -825,7 +826,7 @@ export async function requestOperatorExplanation(params: {
   const text = [
     `The operator pressed "Explain more" on your question (operator request ${request.id}) ${where}.`,
     `Question: ${bounded(request.question, MAX_QUESTION)}`,
-    '"Explain more" is not an answer and settles nothing — leave the entry open.',
+    '"Explain more" is not an answer and settles nothing: leave the entry open.',
     "Give the fuller picture by rewriting the entry with the full information through `update`, using proper markdown in the body (headings, lists, links).",
     "Answer in a line or two in this chat as well, since what you write here shows in the entry's conversation.",
   ].join("\n");
@@ -966,7 +967,7 @@ export async function deliverInboxReplyTurn(params: {
     );
   }
   const entryContextText = contextLines.join("\n");
-  const replyKey = params.idempotencyKey?.trim() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const replyKey = params.idempotencyKey?.trim() || randomUUID();
   const userMessageId =
     params.idempotencyKey?.trim() || `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:reply:${chat}:${replyKey}`;
   const sameAsAsker = sameChat(chat, operatorRequestSourceChat(request.source));
