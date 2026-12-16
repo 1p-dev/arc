@@ -1,13 +1,18 @@
 import type { DatabaseSync } from "node:sqlite";
+import { extendHeldOperatorRequestsForSession } from "../channels/operator/registry.js";
 import { connectionUser } from "../gateway/connection-user.js";
 import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
 import { peekProcessPlayerOneAuthService } from "../gateway/player-one-auth-process.js";
 import type { PlayerOneAuthUser } from "../gateway/player-one-auth-service.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
+import { peekOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { isInternalMessageChannel } from "../utils/message-channel.js";
+
+const log = createSubsystemLogger("sidebar/operator-participation");
 
 /**
  * Fallback operator key used when no authenticated user is attached to a
@@ -263,6 +268,31 @@ export function resolveSidebarOperatorId(
   return resolveOperatorIdForClient(client, db);
 }
 
+/**
+ * True when `client` resolves to the instance's primary operator (not a
+ * co-admin, non-admin, software caller, or missing client). Used to bind
+ * live-question settlement strictly to the primary operator's own turn.
+ */
+export function isPrimaryOwnerClient(
+  client: GatewayClient | null | undefined,
+  db: DatabaseSync = getPlayerOneDb(),
+): boolean {
+  if (!client || client.internal?.platformCaller) {
+    return false;
+  }
+  const user = connectionUser(client);
+  if (user) {
+    if (user.role === "software") {
+      return false;
+    }
+    const userId = user.id.trim();
+    return Boolean(userId) && userId === resolvePrimaryOwnerOperatorId(db);
+  }
+  const connect = client.connect;
+  const scopes = connect?.scopes;
+  return connect?.role === "operator" && Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}
+
 // ---------------------------------------------------------------------------
 // Writer gate predicates (one pure gate per ingress path)
 // ---------------------------------------------------------------------------
@@ -482,7 +512,7 @@ export async function recordOperatorParticipation(
   }
   const lastAt = new Date(activityAtMs).toISOString();
 
-  const write = (): { operatorId: string; lastAt: string } | null => {
+  const write = (): { operatorId: string; lastAt: string; isPrimaryOwner: boolean } | null => {
     const db = input.db ?? getPlayerOneDb();
     if (input.client !== undefined) {
       const user = connectionUser(input.client);
@@ -490,12 +520,13 @@ export async function recordOperatorParticipation(
         claimAndAdoptPrimaryOwnerSync(db, user);
       }
     }
+    const primaryOwnerId = resolvePrimaryOwnerOperatorId(db);
     const explicit = input.operatorId?.trim();
     const operatorId = explicit
       ? explicit
       : input.client !== undefined
         ? resolveOperatorIdForClient(input.client, db)
-        : resolvePrimaryOwnerOperatorId(db);
+        : primaryOwnerId;
     if (!operatorId) {
       return null;
     }
@@ -522,7 +553,7 @@ export async function recordOperatorParticipation(
          ),
          agent_id = excluded.agent_id`,
     ).run(operatorId, sessionKey, lastAt, sessionKey, DEFAULT_PROJECT_ID, agentId);
-    return { operatorId, lastAt };
+    return { operatorId, lastAt, isPrimaryOwner: operatorId === primaryOwnerId };
   };
 
   const result = input.db ? write() : await runPlayerOneDbWrite(write);
@@ -533,7 +564,18 @@ export async function recordOperatorParticipation(
       operatorMessage: true,
     });
   }
-  return result;
+  if (result?.isPrimaryOwner && peekOrchestrationDb()) {
+    try {
+      extendHeldOperatorRequestsForSession(sessionKey, activityAtMs);
+    } catch (err) {
+      log.warn("failed to extend held operator requests on operator participation", {
+        evt: "operator-held-extend-failed",
+        sessionKey,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return result ? { operatorId: result.operatorId, lastAt: result.lastAt } : null;
 }
 
 /** O(1) primary-key lookup of when `operatorId` last wrote in `sessionKey`. */
@@ -551,4 +593,18 @@ export function getOperatorLastAt(
     .prepare("SELECT last_at FROM session_operator_last WHERE operator_id = ? AND session_key = ?")
     .get(cleanOp, cleanKey) as { last_at?: unknown } | undefined;
   return typeof row?.last_at === "string" && row.last_at.trim() ? row.last_at : null;
+}
+
+/**
+ * O(1) primary-key lookup of when the primary operator last wrote or spoke in
+ * `sessionKey` (`session_operator_last`). Used to verify that a real operator
+ * turn arrived in this chat before settling a held live question.
+ */
+export function getPrimaryOperatorLastAt(sessionKey: string, db: DatabaseSync = getPlayerOneDb()): string | null {
+  const cleanKey = sessionKey.trim();
+  if (!cleanKey) {
+    return null;
+  }
+  const primaryOwnerId = resolvePrimaryOwnerOperatorId(db);
+  return getOperatorLastAt(primaryOwnerId, cleanKey, db);
 }

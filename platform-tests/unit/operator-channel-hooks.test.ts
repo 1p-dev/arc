@@ -286,10 +286,11 @@ describe("a card's button pressed on a channel whose presses arrive as an inboun
 });
 
 describe("the hooks the operator channel installs (C1, C2)", () => {
-  it("registers exactly inbound_claim and message_received, both at priority 100", () => {
-    expect(Object.keys(hooks).toSorted()).toEqual(["inbound_claim", "message_received"]);
+  it("registers exactly three hooks: inbound_claim and message_received at priority 100, and session_end", () => {
+    expect(Object.keys(hooks)).toEqual(["inbound_claim", "message_received", "session_end"]);
     expect(hooks.inbound_claim.opts).toEqual({ priority: 100 });
     expect(hooks.message_received.opts).toEqual({ priority: 100 });
+    expect(hooks.session_end.opts).toBeUndefined();
   });
 
   it("takes the question and approval buttons' presses on Telegram, Slack and Discord, and only those", () => {

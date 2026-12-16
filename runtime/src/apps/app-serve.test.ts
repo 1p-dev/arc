@@ -50,7 +50,8 @@ describe("serving an open Arc app", () => {
   it("uses the exact policy the design fixes: sandboxed, no same origin, no way out", () => {
     expect(APP_CONTENT_SECURITY_POLICY).toBe(
       "sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'self' 'unsafe-inline'; " +
-        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; " +
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; " +
+        "font-src 'self' data:; frame-src 'self' https:; connect-src 'none'; " +
         "frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
     );
     expect(APP_CONTENT_SECURITY_POLICY).not.toContain("allow-same-origin");
@@ -143,11 +144,13 @@ describe("an app instance that is not live", () => {
 });
 
 describe("the shipped components an app loads from __ui", () => {
-  it("serves the org chart script and styles in any folder, as the file types they are, under the app headers", async () => {
+  it("serves the org chart and chat thread scripts and styles in any folder, as the file types they are, under the app headers", async () => {
     const { instanceId } = harness.open(LIVE);
     for (const [file, type] of [
       ["org-chart.js", "text/javascript; charset=utf-8"],
       ["org-chart.css", "text/css; charset=utf-8"],
+      ["chat-thread.js", "text/javascript; charset=utf-8"],
+      ["chat-thread.css", "text/css; charset=utf-8"],
     ] as const) {
       for (const rest of [`/${APP_UI_DIR}/${file}`, `/help/${APP_UI_DIR}/${file}`]) {
         const served = await harness.get(instanceId, rest);
@@ -156,7 +159,51 @@ describe("the shipped components an app loads from __ui", () => {
         expect(served?.headers["Content-Type"], rest).toBe(type);
         expect(served?.headers["Content-Security-Policy"], rest).toBe(APP_CONTENT_SECURITY_POLICY);
         expect(served?.headers["X-Content-Type-Options"], rest).toBe("nosniff");
+        expect(served?.headers["Cache-Control"], rest).toBe("private, no-cache");
+        expect(String(served?.headers.ETag ?? ""), rest).toMatch(/^"[0-9a-f]{16}"$/);
       }
+    }
+  });
+
+  it("caches shipped __ui files with ETag and 304 Not Modified while keeping CSP and nosniff, and leaves app files no-store", async () => {
+    const dir = path.join(fixture.arc, "arc-live");
+    mkdirSync(path.join(dir, APP_UI_DIR));
+    writeFileSync(path.join(dir, APP_UI_DIR, "mine.js"), "mine()");
+    const { instanceId } = harness.open(LIVE);
+
+    const first = await harness.get(instanceId, `/${APP_UI_DIR}/chat-thread.js`);
+    expect(first?.status).toBe(200);
+    const etag = String(first?.headers.ETag ?? "");
+    expect(etag).toMatch(/^"[0-9a-f]{16}"$/);
+
+    // Exact match, weak ETag, comma-separated list, wildcard, and HEAD all return 304 with no body and full security headers.
+    for (const [method, header] of [
+      ["GET", etag],
+      ["GET", `W/${etag}`],
+      ["GET", `"other00000000000", ${etag}`],
+      ["GET", "*"],
+      ["HEAD", etag],
+    ] as const) {
+      const notModified = await harness.get(instanceId, `/${APP_UI_DIR}/chat-thread.js`, method, header);
+      expect(notModified?.status, `${method} ${header}`).toBe(304);
+      expect(notModified?.body, `${method} ${header}`).toBeUndefined();
+      expect(notModified?.headers["Content-Security-Policy"], `${method} ${header}`).toBe(APP_CONTENT_SECURITY_POLICY);
+      expect(notModified?.headers["X-Content-Type-Options"], `${method} ${header}`).toBe("nosniff");
+      expect(notModified?.headers["Cache-Control"], `${method} ${header}`).toBe("private, no-cache");
+      expect(notModified?.headers.ETag, `${method} ${header}`).toBe(etag);
+    }
+
+    // Mismatched ETag re-serves 200 with full body.
+    const stale = await harness.get(instanceId, `/${APP_UI_DIR}/chat-thread.js`, "GET", '"0000000000000000"');
+    expect(stale?.status).toBe(200);
+    expect(stale?.body?.toString()).toBe(FAKE_UI_FILES["chat-thread.js"]);
+
+    // An app's own files (including custom files inside __ui/) and __sdk.js stay Cache-Control: no-store with no ETag.
+    for (const rest of ["/", "/js/app.js", `/${APP_UI_DIR}/mine.js`, `/${APP_SDK_FILE}`]) {
+      const own = await harness.get(instanceId, rest, "GET", "*");
+      expect(own?.status, rest).toBe(200);
+      expect(own?.headers["Cache-Control"], rest).toBe("no-store");
+      expect(own?.headers.ETag, rest).toBeUndefined();
     }
   });
 
@@ -206,6 +253,8 @@ describe("the shipped components an app loads from __ui", () => {
     }
     expect(appUiFileOf(`${APP_UI_DIR}/org-chart.js`)).toBe("org-chart.js");
     expect(appUiFileOf(`a/b/${APP_UI_DIR}/org-chart.css`)).toBe("org-chart.css");
+    expect(appUiFileOf(`${APP_UI_DIR}/chat-thread.js`)).toBe("chat-thread.js");
+    expect(appUiFileOf(`a/b/${APP_UI_DIR}/chat-thread.css`)).toBe("chat-thread.css");
     // The reader takes the same fixed list: a path, a traversal or an inherited name is no file, whatever is on disk.
     for (const file of [
       "../sdk.js",

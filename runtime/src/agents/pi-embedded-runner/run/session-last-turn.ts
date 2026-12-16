@@ -42,6 +42,8 @@ const PER_TURN_FIELDS = [
   "turnStartId",
   // This hook turn's producer-stamped source id, belonging strictly to this webhook delivery (T-1210).
   "hookSourceId",
+  // Verified inbound primary-operator user message flag: belongs strictly to this turn, never replayed on compaction.
+  "primaryOperatorTurn",
   "uiResponse",
   "replyToMessage",
   "suppressAssistantDisplay",
