@@ -476,4 +476,103 @@ describe("chat.queue.* RPCs", () => {
     // Nothing was queued across any of the refused calls.
     expect(service.getComposerQueueSnapshot(sessionKey).items).toEqual([]);
   });
+
+  it("does not queue paperclip audio manifests for transcription while keeping voice-recorder audio preprocessing", async () => {
+    const paperclipManifest = JSON.stringify([
+      {
+        workspaceId: "ws-main",
+        path: "attachments/2026/dec/16/tone.webm",
+        fileName: "tone.webm",
+        mimeType: "audio/webm",
+        size: 4096,
+      },
+    ]);
+    const paperclipRes = await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "paperclip-audio-1",
+      kind: "message",
+      text: `R139-q2-voice: check clip\n\n<chat-attachments>${paperclipManifest}</chat-attachments>`,
+      displayText: "R139-q2-voice: check clip",
+    });
+    expect(paperclipRes.ok).toBe(true);
+
+    const store = createSessionInputQueueStore(db);
+    const paperclipRow = store.findComposerItemByKey(sessionKey, "paperclip-audio-1");
+    expect(paperclipRow).toBeDefined();
+    expect(paperclipRow?.payload.input.kind).toBe("user");
+    expect(
+      paperclipRow?.payload.input.kind === "user" ? paperclipRow.payload.input.attachments : "wrong",
+    ).toBeUndefined();
+
+    const voiceRes = await callHandler("chat.queue.enqueue", {
+      sessionKey,
+      idempotencyKey: "voice-note-1",
+      kind: "message",
+      text: `<chat-attachments>${JSON.stringify([
+        {
+          workspaceId: "ws-main",
+          path: "attachments/2026/dec/16/recording.webm",
+          fileName: "recording.webm",
+          mimeType: "audio/webm",
+          size: 4096,
+          origin: "voice-recorder",
+        },
+      ])}</chat-attachments>`,
+      displayText: "Voice note",
+      attachments: [
+        {
+          workspaceId: "ws-main",
+          path: "attachments/2026/dec/16/recording.webm",
+          fileName: "recording.webm",
+          mimeType: "audio/webm",
+          size: 4096,
+          origin: "voice-recorder",
+        },
+      ],
+    });
+    expect(voiceRes.ok).toBe(true);
+    const voiceRow = store.findComposerItemByKey(sessionKey, "voice-note-1");
+    expect(voiceRow?.payload.input.kind === "user" ? voiceRow.payload.input.attachments : undefined).toEqual([
+      expect.objectContaining({
+        path: "attachments/2026/dec/16/recording.webm",
+        mimeType: "audio/webm",
+        origin: "voice-recorder",
+      }),
+    ]);
+
+    // Also exercise delivery draining end-to-end: paperclip audio is neither
+    // passed to preprocessComposerAudio nor pauses the queue, while the
+    // voice-recorder ref still runs audio preprocessing.
+    const preprocessedIds: string[] = [];
+    const deliveredIds: string[] = [];
+    const drainingService = createSessionInputDeliveryService({
+      store,
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      pollMs: 5_000,
+      hasPersisted: () => false,
+      preprocessComposerAudio: async (item) => {
+        preprocessedIds.push(item.idempotencyKey);
+        return { text: "transcribed voice note", displayText: "transcribed voice note" };
+      },
+      trySteer: () => false,
+      runTurn: async (item) => {
+        deliveredIds.push(item.idempotencyKey);
+      },
+      appendFailureNotice: async () => {},
+    });
+    try {
+      drainingService.start();
+      await drainingService.drainNow();
+      await drainingService.waitForIdle();
+      expect(preprocessedIds).toEqual(["voice-note-1"]);
+      expect(deliveredIds).toEqual(["paperclip-audio-1", "voice-note-1"]);
+      expect(drainingService.getComposerQueueSnapshot(sessionKey)).toMatchObject({
+        paused: false,
+        pauseReason: null,
+        items: [],
+      });
+    } finally {
+      drainingService.stop();
+    }
+  });
 });

@@ -152,6 +152,23 @@ export function resolveTurnDispatchExtras(params: {
 }
 
 /**
+ * The jail status a turn's tools are built by. `unknown` (the registry cannot be
+ * read and its last good read does not name the agent: `readAgentJailStatus`)
+ * fails closed for every turn but the operator's own: the owner flag AND an
+ * operator origin. That turn keeps the tools of a non-jailed agent, and the
+ * caller logs a warning (a trusted agent's power is not a hole to close).
+ */
+export function jailStatusForTurn(params: {
+  jailStatus: AgentJailStatus;
+  senderIsOwner?: boolean;
+  fromInside?: boolean;
+}): AgentJailStatus {
+  return params.jailStatus === "unknown" && params.senderIsOwner === true && params.fromInside === true
+    ? "not_jailed"
+    : params.jailStatus;
+}
+
+/**
  * Must this turn fail closed if the tools phase hands over no inputs, or the
  * decider answers with no tool? Null when neither the chat nor the peer says
  * so: with no inputs the old answer, no filter, then stands, and an empty
@@ -184,7 +201,11 @@ export function resolveTurnToolsFailClosed(params: {
   }
   const agentId =
     params.agentId?.trim() || (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
-  const jailStatus = params.jailStatus ?? (agentId ? readAgentJailStatus(agentId) : "not_jailed");
+  const jailStatus = jailStatusForTurn({
+    jailStatus: params.jailStatus ?? (agentId ? readAgentJailStatus(agentId) : "not_jailed"),
+    senderIsOwner: params.senderIsOwner,
+    fromInside: params.fromInside,
+  });
   if (jailStatus === "unknown") {
     return "jail_unknown";
   }
