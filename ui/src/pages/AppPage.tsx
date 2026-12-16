@@ -6,6 +6,7 @@ import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { isAppProjectId } from "@/lib/app-routes";
 import { ARC_LIVE_APP_NAME, useArcTarget } from "@/components/apps/useArcTarget";
 import type { AppSessionState } from "@/components/apps/useAppSession";
+import { useProject } from "@/contexts/ProjectContext";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -43,9 +44,15 @@ const APP_PAGE_ASSIST_DEF = defineAssist({
 });
 
 /** A project's app's page names its project (`/apps/project/<projectId>/<name>`, A-1126-04): null when that is not one. */
-type AppPageProject = { appProjectId?: string | null };
+type AppPageProject = { appProjectId?: string | null; pretend?: boolean; allowAllProjects?: boolean };
 
-function AppPageBody({ name, search, appProjectId }: { name: string; search: string } & AppPageProject) {
+function AppPageBody({
+  name,
+  search,
+  appProjectId,
+  pretend = false,
+  allowAllProjects = false,
+}: { name: string; search: string } & AppPageProject) {
   const navigate = useNavigate();
   // One of Arc's own opens in the chat's project, else the selected one; a project's app in its own project.
   const chatProject = useAppProject(appProjectId === undefined ? new URLSearchParams(search).get("chat") : null);
@@ -71,6 +78,8 @@ function AppPageBody({ name, search, appProjectId }: { name: string; search: str
               projectId={projectId}
               appProjectId={appProjectId ?? null}
               chat={new URLSearchParams(search).get("chat")}
+              pretend={pretend}
+              allowAllProjects={allowAllProjects}
               initialQuery={search}
               onOpen={(ask) => openInThisWindow(ask, navigate)}
               onState={onState}
@@ -90,8 +99,18 @@ function withChat(search: string, chat: string): string {
   return `?${params.toString()}`;
 }
 
-/** Live arc opened bare: the runtime says which arc the selected project opens on, then the app opens. */
+/**
+ * Live arc opened bare (from Dashboard or `/apps/arc/arc-live` with no `?chat=`): asks the runtime first so pretend
+ * projects stay isolated and a dropped pretend setting opens nothing (D-1127). Live arc serves every
+ * project with or without an arc:
+ * - pretend project: opens on its own pretend chat with `pretend` pinned;
+ * - All projects: opens with `allowAllProjects` and the newest non-pretend arc chat (if any) so arc tabs appear when
+ *   the install has an arc and stay hidden when it does not;
+ * - concrete non-pretend project: stays in the selected project with no cross-project `?chat=` so a project with no
+ *   arc opens cleanly in no-arc mode rather than jumping to another project's arc.
+ */
 function BareLiveArc({ name, search }: { name: string; search: string }) {
+  const { allProjects } = useProject();
   const target = useArcTarget();
   if (!target.settled) return null;
   if (target.notSetUp) {
@@ -109,7 +128,12 @@ function BareLiveArc({ name, search }: { name: string; search: string }) {
       </p>
     );
   }
-  return <AppPageBody name={name} search={target.chat ? withChat(search, target.chat) : search} />;
+  if (target.pretend) {
+    return <AppPageBody name={name} search={target.chat ? withChat(search, target.chat) : search} pretend />;
+  }
+  const inAllProjects = allProjects === true;
+  const nextSearch = inAllProjects && target.chat ? withChat(search, target.chat) : search;
+  return <AppPageBody name={name} search={nextSearch} allowAllProjects />;
 }
 
 /** The page at one address: Live arc opened bare first finds its arc, then the app opens. */
@@ -117,6 +141,12 @@ function AppPageAt({ name, search, appProjectId }: { name: string; search: strin
   const bare = appProjectId === undefined && name === ARC_LIVE_APP_NAME && !new URLSearchParams(search).has("chat");
   if (bare) return <BareLiveArc name={name} search={search} />;
   return <AppPageBody name={name} search={search} appProjectId={appProjectId} />;
+}
+
+/** Live arc mounted directly at `/dashboard`: identical to `/apps/arc/arc-live`, keeping the Dashboard nav active. */
+export function LiveArcPage() {
+  const { search } = useLocation();
+  return <AppPageAt key={`/${ARC_LIVE_APP_NAME}${search}`} name={ARC_LIVE_APP_NAME} search={search} />;
 }
 
 export default function AppPage() {

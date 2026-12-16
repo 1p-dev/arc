@@ -265,6 +265,8 @@ describe("the frame SDK speaks the page's frame protocol", () => {
 
 const CONTEXT: AppContext = {
   projectId: "proj-a",
+  allProjects: false,
+  projectName: "Home",
   agentId: "main",
   sessionKey: "agent:main:main",
   person: { id: "contact-1", name: "Frank" },
@@ -356,8 +358,17 @@ describe("the frame SDK's page context", () => {
     ]) {
       expect(dts, name).toMatch(new RegExp(`\\b${name}\\b`));
     }
-    for (const field of ["projectId", "agentId", "sessionKey", "person", "theme", "locale"]) {
+    for (const field of ["projectId", "allProjects", "projectName", "agentId", "sessionKey", "person", "theme", "locale"]) {
       expect(dts, `ContextSnapshot.${field}`).toMatch(new RegExp(`\\b${field}\\b`));
     }
+  });
+
+  it("reads and freezes allProjects and projectName from host context, clearing projectName when allProjects is true", async () => {
+    const { sdk } = await connected();
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: { ...CONTEXT, allProjects: true, projectName: "Home" } } });
+    expect(sdk.playerOne.context()).toMatchObject({ projectId: "proj-a", allProjects: true, projectName: null });
+    expect(Object.isFrozen(sdk.playerOne.context())).toBe(true);
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.context, context: { ...CONTEXT, allProjects: false, projectName: "Home" } } });
+    expect(sdk.playerOne.context()).toMatchObject({ projectId: "proj-a", allProjects: false, projectName: "Home" });
   });
 });

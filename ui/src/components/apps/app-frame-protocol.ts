@@ -73,6 +73,10 @@ export const APP_HOST_ERRORS = {
  */
 export type AppContext = {
   projectId: string;
+  /** True when the shell's project picker is on All projects (host-set only; false for pinned or pretend apps). */
+  allProjects: boolean;
+  /** Display name of `projectId`, or null when `allProjects` is true or the project list has not loaded yet. */
+  projectName: string | null;
   agentId: string | null;
   sessionKey: string | null;
   person: { id: string; name: string } | null;
