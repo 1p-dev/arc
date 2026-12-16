@@ -40,7 +40,7 @@ import { isGatewayDraining } from "../../process/command-queue.js";
 import { oneLimitWidth } from "../../process/turn-budget.js";
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
-import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
+import { isToolsLoadContinuationInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { isTeamExcludedSessionKey, leadKeyOf } from "../../sessions/session-lineage.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
@@ -71,6 +71,7 @@ import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callba
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
   type ComposerQueuePauseReason,
+  type ComposerRowEditor,
   type QueueSnapshot,
   type SessionInputRouting,
   type SessionInputSteerMode,
@@ -1318,6 +1319,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
+      steerProvenance?: InputProvenance;
     }) {
       const canonicalKey = loadSessionEntry(enqueueParams.delivery.sessionKey).canonicalKey;
       return service.enqueueComposerMessage({
@@ -1340,7 +1342,14 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: canonicalKey,
       });
     },
-    editComposerItem(editParams: { sessionKey: string; idempotencyKey: string; text: string; displayText?: string }) {
+    editComposerItem(editParams: {
+      sessionKey: string;
+      idempotencyKey: string;
+      text: string;
+      displayText?: string;
+      steerProvenance?: InputProvenance;
+      editor: ComposerRowEditor;
+    }) {
       const canonicalKey = loadSessionEntry(editParams.sessionKey).canonicalKey;
       return service.editComposerItem({
         ...editParams,

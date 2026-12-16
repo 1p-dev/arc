@@ -2,6 +2,7 @@ import { hasComposerQueueItemsOrPaused, readComposerQueueSnapshot } from "../age
 import type {
   ComposerQueueItemKind,
   ComposerQueuePauseReason,
+  ComposerRowEditor,
   DeliverSessionInputParams,
   QueueSnapshot,
   ServerComposerQueueItem,
@@ -48,9 +49,14 @@ export type GatewayComposerQueueService = {
     text: string;
     displayText?: string;
     steerProvenance?: InputProvenance;
+    editor: ComposerRowEditor;
   }):
     | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
-    | { ok: false; reason: "started" | "read" | "processed" | "dropped" | "missing"; queue: QueueSnapshot };
+    | {
+        ok: false;
+        reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+        queue: QueueSnapshot;
+      };
   removeComposerItem(params: { sessionKey: string; idempotencyKey: string }): Promise<
     | {
         cancelled: true;

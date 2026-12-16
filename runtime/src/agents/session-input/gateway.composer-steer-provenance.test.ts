@@ -231,6 +231,8 @@ describe("a composer row the operator queued joins their running reply", () => {
     await settleSteer(service, steered);
 
     expect(prepareAttachments).toHaveBeenCalledTimes(1);
+    // The transcript is the text steered in, not the row's empty text.
+    expect(steered[0]?.text).toContain("transcribed: and BANANA");
     expect(steered[0]?.details?.inputProvenance).toEqual(OPERATOR_STEER_PROVENANCE);
     expect(dispatched).toHaveLength(0);
   });

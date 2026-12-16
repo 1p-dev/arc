@@ -565,6 +565,7 @@ describe("server-held composer queue (schema, store, service)", () => {
       idempotencyKey: "m2",
       text: "Two edited",
       displayText: "Two edited",
+      editor: { ownerAuthority: true },
     });
     expect(edited.ok).toBe(true);
     expect(edited.queue.items.map((i) => i.idempotencyKey)).toEqual(["m2", "m1", "s1", "m3"]);
