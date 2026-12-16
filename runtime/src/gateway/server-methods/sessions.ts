@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { releaseA2aConversationContacts } from "../../a2a/conversation/contact-cleanup.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { offerRunModelSwitch } from "../../agents/pi-embedded-runner/run/model-switch-seam.js";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../../agents/pi-embedded-runner/runs.js";
 import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import { deleteJailedChatUploads } from "../../agents/sandbox/chat-upload-cleanup.js";
+import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { getSubagentRunByChildSessionKey, purgeSubagentRunsForSession } from "../../agents/subagent-registry.js";
 import { listTestHarnessRequests, readTestHarnessRequest } from "../../agents/test-harness/captures.js";
 import { appIsTheOperator } from "../../apps/permissions/index.js";
@@ -38,6 +40,7 @@ import { getQueueSize } from "../../process/command-queue.js";
 import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
 import { getProject, getSessionProjectIds, listProjects } from "../../projects/store.js";
 import {
+  isAcpSessionKey,
   isValidAgentId,
   normalizeAgentId,
   parseAgentSessionKey,
@@ -85,6 +88,7 @@ import {
   isPlatformCallerClient,
   platformCallerManageWsError,
 } from "../platform-caller.js";
+import { isControlUiClientId } from "../protocol/client-info.js";
 import {
   ErrorCodes,
   errorShape,
@@ -152,7 +156,6 @@ import {
   resolveIdempotencyTranscriptPath,
 } from "./client-message-idempotency.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
-import { rejectUnregisteredAgentSession, rejectWebchatSessionMutation } from "./session-mutation-guards.js";
 import type {
   GatewayClient,
   GatewayRequestContext,
@@ -239,6 +242,69 @@ function resolveGatewaySessionTargetFromKey(key: string) {
   return { cfg, target, storePath: target.storePath };
 }
 
+export function rejectUnregisteredAgentSession(params: {
+  cfg: ReturnType<typeof loadConfig>;
+  sessionKey: string;
+  action: "create" | "patch" | "repoint" | "reset" | "send" | "steer";
+  respond: RespondFn;
+  entry?: SessionEntry;
+  allowAcpSessionCreate?: boolean;
+  rawSessionKey?: string;
+}): boolean {
+  const rawKey = params.rawSessionKey ?? params.sessionKey;
+  const parsedRaw = parseAgentSessionKey(rawKey);
+  if (
+    (rawKey.trim().toLowerCase().startsWith("agent:") && !parsedRaw) ||
+    (parsedRaw && !isValidAgentId(parsedRaw.agentId))
+  ) {
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} invalid session agent id`),
+    );
+    return true;
+  }
+  if (isAcpSessionKey(params.sessionKey)) {
+    const acpAgentId = parsedRaw?.agentId;
+    if (!acpAgentId || acpAgentId === FALLBACK_AGENT_ID || isEngramAgentId(acpAgentId)) {
+      params.respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unavailable ACP session`),
+      );
+      return true;
+    }
+    if (isAuthorizedAcpSession(params.sessionKey, params.entry)) {
+      return false;
+    }
+    if (params.action === "patch" && params.allowAcpSessionCreate === true && !params.entry?.sessionId) {
+      return false;
+    }
+    params.respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unavailable ACP session`),
+    );
+    return true;
+  }
+  const agentId = resolveAgentIdFromSessionKey(params.sessionKey);
+  if (
+    isAuthorizedSessionAgent({
+      cfg: params.cfg,
+      sessionKey: rawKey,
+      entry: params.entry,
+    })
+  ) {
+    return false;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, `sessions.${params.action} unknown agent id "${agentId}"`),
+  );
+  return true;
+}
+
 function resolveOptionalInitialSessionMessage(params: { task?: unknown; message?: unknown }): string | undefined {
   if (typeof params.task === "string" && params.task.trim()) {
     return params.task;
@@ -312,6 +378,29 @@ function emitSessionsChanged(
     connIds,
     { dropIfSlow: true },
   );
+}
+
+export function rejectWebchatSessionMutation(params: {
+  action: "patch" | "delete";
+  client: GatewayClient | null;
+  isWebchatConnect: (params: GatewayClient["connect"] | null | undefined) => boolean;
+  respond: RespondFn;
+}): boolean {
+  if (!params.client?.connect || !params.isWebchatConnect(params.client.connect)) {
+    return false;
+  }
+  if (isControlUiClientId(params.client.connect.client.id)) {
+    return false;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `webchat clients cannot ${params.action} sessions; use chat.send for session-scoped updates`,
+    ),
+  );
+  return true;
 }
 
 function readTranscriptPlayerOneSessionVersion(transcriptPath: string | undefined): number | undefined {
