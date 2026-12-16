@@ -115,7 +115,11 @@ describe("operator channel config store (contact-card backed, N-05)", () => {
     writeJson(paths.legacy, legacy);
     const rawBefore = fs.readFileSync(paths.legacy, "utf8");
 
-    expect(readOperatorChannelConfig(paths)).toEqual(legacy);
+    expect(readOperatorChannelConfig(paths)).toEqual({
+      ...legacy,
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
+    });
     // Neither canonical nor legacy operator.json was created or modified.
     expect(fs.existsSync(paths.canonical)).toBe(false);
     expect(fs.readFileSync(paths.legacy, "utf8")).toBe(rawBefore);
@@ -123,7 +127,11 @@ describe("operator channel config store (contact-card backed, N-05)", () => {
     // Second migration call is a no-op; mutating operator.json afterwards has no effect.
     expect(migrateOperatorJsonToContactCard(paths).alreadyMigrated).toBe(true);
     writeJson(paths.legacy, { channels: { slack: [{ user_id: "ignored" }] }, routing: { fyi: ["slack"] } });
-    expect(readOperatorChannelConfig(paths)).toEqual(legacy);
+    expect(readOperatorChannelConfig(paths)).toEqual({
+      ...legacy,
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
+    });
   });
 
   it("writes channel targets and routing to the operator contact card without touching operator.json, preserving row ids and self-registered markers", async () => {
@@ -160,7 +168,11 @@ describe("operator channel config store (contact-card backed, N-05)", () => {
     expect(fs.readFileSync(paths.legacy, "utf8")).toBe(rawLegacyBefore);
 
     // Read-back matches what was written, existing telegram row id is preserved, and self-registered marker survived.
-    expect(readOperatorChannelConfig(paths)).toEqual(next);
+    expect(readOperatorChannelConfig(paths)).toEqual({
+      ...next,
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
+    });
     expect(readMigratedOperatorRouting(paths)).toEqual(next.routing);
     const afterRows = listOperatorCardChannelRows();
     expect(afterRows.find((r) => r.channel === "telegram")?.id).toBe(tgRowId);
@@ -194,6 +206,8 @@ describe("operator channel config paths (D2)", () => {
     expect(readOperatorChannelConfig()).toEqual({
       channels: { telegram: [{ chat_id: "1" }] },
       routing: {},
+      inboxHoldMinutes: 10,
+      inboxHoldMaxMinutes: 60,
     });
   });
 });

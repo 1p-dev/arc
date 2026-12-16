@@ -21,6 +21,15 @@ const gw = vi.hoisted(() => ({
   socketUrl: "wss://arc.example.com/ws",
 }));
 const sockets = vi.hoisted(() => ({ opened: [] as Array<{ url: string; credential: string }>, close: vi.fn() }));
+const projectState = vi.hoisted(() => ({
+  value: {
+    ready: true,
+    scopeProjectId: "proj-a" as string | undefined,
+    lastProjectId: "proj-a",
+    allProjects: false,
+    projects: [{ id: "proj-a", name: "Home" }, { id: "proj-b", name: "Player One" }],
+  },
+}));
 
 vi.mock("@/gateway/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/hooks")>()),
@@ -29,7 +38,7 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
 }));
 vi.mock("@/contexts/ProjectContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/contexts/ProjectContext")>()),
-  useProject: () => ({ ready: true, scopeProjectId: "proj-a", lastProjectId: "proj-a" }),
+  useProject: () => projectState.value,
 }));
 vi.mock("@/site-assist/SiteAssistContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/site-assist/SiteAssistContext")>()),
@@ -44,6 +53,7 @@ vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
 }));
 
 import AppPage from "@/pages/AppPage";
+import DashboardPage from "@/pages/Dashboard";
 
 const res = (payload: unknown): ResponseFrame => ({ type: "res", id: "1", ok: true, payload });
 const manifest = (places: string[]) => res({ ok: true, app: { ok: true, manifest: { title: "Live arc", description: "An arc as it runs.", places } } });
@@ -59,6 +69,13 @@ function openAt(path: string) {
 }
 
 beforeEach(() => {
+  projectState.value = {
+    ready: true,
+    scopeProjectId: "proj-a",
+    lastProjectId: "proj-a",
+    allProjects: false,
+    projects: [{ id: "proj-a", name: "Home" }, { id: "proj-b", name: "Player One" }],
+  };
   sockets.opened.length = 0;
   sockets.close.mockClear();
   gw.answers = {
@@ -140,18 +157,67 @@ describe("Live arc opened bare, from the menu", () => {
     });
   }
 
-  it("opens as if from the chat of the arc the runtime names, in that arc's project, not the selected one", async () => {
+  it("stays in the selected concrete project instead of jumping to another project's arc in no-arc mode", async () => {
+    answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, { [ARC_ROOT]: "proj-b" });
+    openAt("/apps/arc/arc-live");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/`);
+    expect(gw.request.mock.calls).toEqual([
+      ["arc.target", { projectId: "proj-a" }],
+      ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
+    ]);
+  });
+
+  it("in All projects mode, opens with the runtime's non-pretend arc chat so arc tabs show alongside cross-project lists", async () => {
+    projectState.value = {
+      ready: true,
+      scopeProjectId: undefined,
+      lastProjectId: "proj-a",
+      allProjects: true,
+      projects: [{ id: "proj-a", name: "Home" }, { id: "proj-b", name: "Player One" }],
+    };
     answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, { [ARC_ROOT]: "proj-b" });
     openAt("/apps/arc/arc-live");
     const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
     expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?chat=agent%3Aarc-lead%3Amain`);
     expect(gw.request.mock.calls).toEqual([
-      // Asked on the page's own connection, which reads every project: the app's own read is held to one. The runtime,
-      // not the page, finds the arc, and leaves out a pretend project's.
       ["arc.target", { projectId: "proj-a" }],
       ["session_index.get", { sessionKey: ARC_ROOT }],
       ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
       ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-b" }],
+    ]);
+  });
+
+  it("Dashboard (/dashboard) opens Live arc directly", async () => {
+    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/`);
+    expect(document.querySelector('[data-app-page="arc-live"]')).not.toBeNull();
+  });
+
+  it("Dashboard cold load at /dashboard?entry=<id> forwards the entry query to Live arc without widening project scope", async () => {
+    answering({ ok: true, pretend: false, chat: null, notSetUp: false }, {});
+    render(
+      <MemoryRouter initialEntries={["/dashboard?entry=op_42"]}>
+        <Routes>
+          <Route path="/dashboard" element={<DashboardPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?entry=op_42`);
+    expect(gw.request.mock.calls).toEqual([
+      ["arc.target", { projectId: "proj-a" }],
+      ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
+      ["apps.session.mint", { source: "arc", name: "arc-live", projectId: "proj-a" }],
     ]);
   });
 

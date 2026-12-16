@@ -21,6 +21,9 @@ import { connectApp, judgeReady } from "./app-bridge-handshake";
 
 export const APP_FRAME_SANDBOX = "allow-scripts allow-downloads";
 
+/** Feature permissions delegated to the app frame (copy buttons in `__ui/chat-thread`). */
+export const APP_FRAME_ALLOW = "clipboard-write";
+
 export type AppFrameFault = "left" | "lost-sandbox" | "second-ready";
 
 /** What the SDK reads from `window.name`, exactly, before the app's first paint; anything else is no theme. */
@@ -87,6 +90,7 @@ export function AppFrame({ src, instanceId, title, onPort, onFault, className, e
       name={appFrameName(resolvedTheme)}
       src={src}
       sandbox={APP_FRAME_SANDBOX}
+      allow={APP_FRAME_ALLOW}
       referrerPolicy="no-referrer"
       className={className ?? "h-full w-full border-0 bg-background"}
       onLoad={() => {

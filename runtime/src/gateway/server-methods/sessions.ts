@@ -19,6 +19,7 @@ import { appIsTheOperator } from "../../apps/permissions/index.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { isSamePath } from "../../canon/paths.js";
+import { releaseHeldOperatorRequestsForSession } from "../../channels/operator/registry.js";
 import { getChat, updateChat } from "../../chat-catalog/store.js";
 import { createChatUsageResetPatch } from "../../chat-catalog/types.js";
 import { loadConfig } from "../../config/config.js";
@@ -37,7 +38,7 @@ import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getQueueSize } from "../../process/command-queue.js";
 import { getTurnBudgetSnapshot, setTurnBackgroundHold } from "../../process/turn-budget.js";
-import { getProject } from "../../projects/store.js";
+import { getProject, getSessionProjectIds, listProjects } from "../../projects/store.js";
 import {
   isAcpSessionKey,
   isValidAgentId,
@@ -1048,6 +1049,25 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // full page with stale usage fields never starves chat.history.page and
     // friends while it builds rows, which was the visible half of issue #372.
     const result = await listSessionsPageCooperatively({ cfg, opts: p });
+    if (result.sessions.length > 0) {
+      // Attach each row's project in one batched lookup (never one call per row) so All-projects views can show it.
+      try {
+        const projectIds = getSessionProjectIds(result.sessions.map((row) => row.key));
+        const projectNames = new Map(listProjects().map((project) => [project.id, project.name]));
+        for (const row of result.sessions) {
+          const projectId = projectIds.get(row.key);
+          if (projectId) {
+            row.projectId = projectId;
+            const projectName = projectNames.get(projectId);
+            if (projectName) {
+              row.projectName = projectName;
+            }
+          }
+        }
+      } catch {
+        // Isolated tests without an initialized player-one DB keep session rows without project fields.
+      }
+    }
     respond(true, result, undefined);
   },
   "sessions.title.set": async ({ params, respond, client, context }) => {
@@ -2847,6 +2867,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       await endSeatKeysOfSession(target.canonicalKey ?? key, "session-gone");
       for (const sessionKey of new Set([target.canonicalKey, key].filter((k): k is string => Boolean(k)))) {
         cancelSessionRunNotices(sessionKey, "run_terminated");
+        await releaseHeldOperatorRequestsForSession(sessionKey, undefined, { onlyIfStoreOpen: true }).catch((error) => {
+          sessionDeleteLog.warn(
+            `failed to release held operator requests for deleted session ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
       }
     }
     if (deleted && internalDeleteKind === "ephemeral") {
