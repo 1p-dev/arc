@@ -346,7 +346,7 @@ describe("an Inbox entry sends only replies to itself", () => {
   it("a refused reply keeps the draft and sends nowhere else", async () => {
     gateway.request.mockImplementationOnce(async (method: string, params: Record<string, unknown>) => {
       state.calls.push({ method, params });
-      return { ok: false, error: { code: "not_pending", message: "This entry is no longer waiting." } };
+      return { ok: false, error: { code: "not_pending", message: "This entry is no longer waiting." } } as never;
     });
     const { front } = mountEntryOverChat(entry());
     await waitFor(() => expect(front.current).not.toBeNull());
