@@ -38,6 +38,8 @@ Keys authorise external apps to use the endpoint. The operator creates and revok
 
 The **LLM endpoint keys** section (with its count) has **New API key** at its right. Each row shows the key's name, **Expired** or **Revoked** beside it when it no longer works, then the start of the key (never the whole key), what it may do in words (**Calls models**, **Reads chat history**, **Phone line**), when it was made and expires, its requests and last use; at the right its spend over the last 30 days, and **Revoke** on every key still working. The header's filter, **Search API keys...**, narrows every list on both tabs by name, the start of the key or what it may do, and says when nothing matches.
 
+A live plain model key can be bound, when made or under **Settings**, to one **Account pool** and to **Allowed models** (any other model is refused); with neither set it follows default routing. Deleting its pool leaves it **Blocked: pool deleted** until it is moved to another pool in **Settings** or revoked.
+
 - Give each key a name that identifies the app or device using it.
 - Prefer the shortest useful expiry. An expired or revoked key stops authenticating immediately.
 - The full key is shown once after creation. The operator must copy it into the app's secure credential store before closing the dialog. Arc retains only safe metadata and cannot reveal the full key again.

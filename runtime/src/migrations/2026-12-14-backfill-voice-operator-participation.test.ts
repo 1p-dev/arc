@@ -89,7 +89,12 @@ function seedTranscriptSession(
   }
 }
 
-function modeChangeCallStarted(callId: string, transport: string, ts: number) {
+function modeChangeCallStarted(
+  callId: string,
+  transport: string,
+  ts: number,
+  extra?: { startedByOrigin?: string; startedByOperatorId?: string },
+) {
   return {
     role: "user",
     timestampMs: ts,
@@ -107,6 +112,8 @@ function modeChangeCallStarted(callId: string, transport: string, ts: number) {
             event: "call-started",
             callId,
             transport,
+            ...(extra?.startedByOrigin !== undefined ? { startedByOrigin: extra.startedByOrigin } : {}),
+            ...(extra?.startedByOperatorId !== undefined ? { startedByOperatorId: extra.startedByOperatorId } : {}),
           },
         },
         content: [{ type: "text", text: "[system] call started" }],
@@ -202,7 +209,32 @@ describe(BACKFILL_VOICE_OPERATOR_PARTICIPATION_ID, () => {
       ],
     });
 
-    // 5. Pre-Dec-13 Telegram DM with provenance=null -> untouched by voice migration.
+    // 5. Co-admin operator call -> credited to co-admin, NOT primary owner.
+    const tsCoadmin = Date.parse("2026-12-09T16:30:00.000Z");
+    seedTranscriptSession(db, dir, {
+      sessionKey: "agent:main:voice:coadmin-1",
+      sessionId: "sid-coadmin-1",
+      entries: [
+        modeChangeCallStarted("coadmin-1", "pipecat", tsCoadmin - 5000, {
+          startedByOrigin: "operator",
+          startedByOperatorId: "user-coadmin",
+        }),
+        rlvOperatorLine("coadmin-1", tsCoadmin),
+      ],
+    });
+
+    // 6. Non-operator (api-origin) voice call -> credits no one.
+    const tsApi = Date.parse("2026-12-09T17:00:00.000Z");
+    seedTranscriptSession(db, dir, {
+      sessionKey: "agent:main:voice:api-1",
+      sessionId: "sid-api-1",
+      entries: [
+        modeChangeCallStarted("api-1", "pipecat", tsApi - 5000, { startedByOrigin: "api" }),
+        rlvOperatorLine("api-1", tsApi),
+      ],
+    });
+
+    // 7. Pre-Dec-13 Telegram DM with provenance=null -> untouched by voice migration.
     seedTranscriptSession(db, dir, {
       sessionKey: "agent:main:telegram:main:direct:100001",
       sessionId: "sid-tg-old",
@@ -235,6 +267,11 @@ describe(BACKFILL_VOICE_OPERATOR_PARTICIPATION_ID, () => {
       .prepare("SELECT operator_id, session_key, last_at FROM session_operator_last ORDER BY session_key ASC")
       .all() as Array<{ operator_id: string; session_key: string; last_at: string }>;
     expect(rows).toEqual([
+      {
+        operator_id: "user-coadmin",
+        session_key: "agent:main:voice:coadmin-1",
+        last_at: new Date(tsCoadmin).toISOString(),
+      },
       { operator_id: OWNER_ID, session_key: "agent:main:voice:pipecat-1", last_at: new Date(tsPipecat).toISOString() },
       { operator_id: OWNER_ID, session_key: "agent:main:voice:pipecat-long", last_at: new Date(tsLong).toISOString() },
     ]);
@@ -242,7 +279,7 @@ describe(BACKFILL_VOICE_OPERATOR_PARTICIPATION_ID, () => {
     // Verify passes after run, and a second run is idempotent.
     expect(migration.verify({ db, log })).toBe(true);
     migration.run({ db, log });
-    expect(db.prepare("SELECT COUNT(*) AS cnt FROM session_operator_last").get()).toEqual({ cnt: 2 });
+    expect(db.prepare("SELECT COUNT(*) AS cnt FROM session_operator_last").get()).toEqual({ cnt: 3 });
 
     // Also verify runOperatorParticipationBackfillBatch itself admits the real role=user + playerOneSystem.data format.
     const { db: db2, dir: dir2 } = createDb();

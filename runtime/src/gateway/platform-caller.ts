@@ -421,6 +421,9 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "last-sentry": REFUSE_READ,
   "locks.status": REFUSE_READ,
   "logs.tail": REFUSE_READ,
+  // Each machine's seats name other sessions' keys, chat titles, tasks and lock reasons, as locks.status does.
+  "machines.get": REFUSE_READ,
+  "machines.list": REFUSE_READ,
   "project.links.list": REFUSE_READ,
   "project.members.list": REFUSE_READ,
   "project.membership.get": REFUSE_READ,
