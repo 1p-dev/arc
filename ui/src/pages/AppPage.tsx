@@ -6,6 +6,7 @@ import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { isAppProjectId } from "@/lib/app-routes";
 import { ARC_LIVE_APP_NAME, useArcTarget } from "@/components/apps/useArcTarget";
+import { useEntryProjectSwitch } from "@/components/apps/useEntryProject";
 import type { AppSessionState } from "@/components/apps/useAppSession";
 import { useProject } from "@/contexts/ProjectContext";
 import { defineAssist } from "@/site-assist/schema";
@@ -47,6 +48,9 @@ const APP_PAGE_ASSIST_DEF = defineAssist({
 /** A project's app's page names its project (`/apps/project/<projectId>/<name>`, A-1126-04): null when that is not one. */
 type AppPageProject = { appProjectId?: string | null; pretend?: boolean; allowAllProjects?: boolean };
 
+/** Live arc's entry link waits while the shell moves to the entry's project (`useEntryProjectSwitch`). */
+type EntryHold = { entryHeld?: boolean };
+
 function AppPageBody({
   name,
   search,
@@ -54,7 +58,8 @@ function AppPageBody({
   appProjectId,
   pretend = false,
   allowAllProjects = false,
-}: { name: string; search: string; navigateKey?: string } & AppPageProject) {
+  entryHeld = false,
+}: { name: string; search: string; navigateKey?: string } & AppPageProject & EntryHold) {
   const navigate = useNavigate();
   // One of Arc's own opens in the chat's project, else the selected one; a project's app in its own project.
   const chatProject = useAppProject(appProjectId === undefined ? new URLSearchParams(search).get("chat") : null);
@@ -83,7 +88,7 @@ function AppPageBody({
               pretend={pretend}
               allowAllProjects={allowAllProjects}
               initialQuery={search}
-              navigateEntryId={name === ARC_LIVE_APP_NAME ? parseEntryIdParam(search) : null}
+              navigateEntryId={name === ARC_LIVE_APP_NAME && !entryHeld ? parseEntryIdParam(search) : null}
               navigateKey={name === ARC_LIVE_APP_NAME ? navigateKey : undefined}
               onOpen={(ask) => openInThisWindow(ask, navigate)}
               onState={onState}
@@ -107,13 +112,13 @@ function withChat(search: string, chat: string): string {
  * Live arc opened bare (from Dashboard or `/apps/arc/arc-live` with no `?chat=`): asks the runtime first so pretend
  * projects stay isolated and a dropped pretend setting opens nothing (D-1127). Live arc serves every
  * project with or without an arc:
- * - pretend project: opens on its own pretend chat with `pretend` pinned;
+ * - pretend project (never on All projects): opens on its own pretend chat with `pretend` pinned;
  * - All projects: opens with `allowAllProjects` and the newest non-pretend arc chat (if any) so arc tabs appear when
  *   the install has an arc and stay hidden when it does not;
  * - concrete non-pretend project: stays in the selected project with no cross-project `?chat=` so a project with no
  *   arc opens cleanly in no-arc mode rather than jumping to another project's arc.
  */
-function BareLiveArc({ name, search, navigateKey }: { name: string; search: string; navigateKey?: string }) {
+function BareLiveArc({ name, search, navigateKey, entryHeld }: { name: string; search: string; navigateKey?: string } & EntryHold) {
   const { allProjects } = useProject();
   const target = useArcTarget();
   if (!target.settled) return null;
@@ -132,31 +137,48 @@ function BareLiveArc({ name, search, navigateKey }: { name: string; search: stri
       </p>
     );
   }
-  if (target.pretend) {
+  const inAllProjects = allProjects === true;
+  // On All projects Live arc reads every project, so it is never held to a pretend one.
+  if (target.pretend && !inAllProjects) {
     return (
       <AppPageBody
         name={name}
         search={target.chat ? withChat(search, target.chat) : search}
         navigateKey={navigateKey}
+        entryHeld={entryHeld}
         pretend
       />
     );
   }
-  const inAllProjects = allProjects === true;
-  const nextSearch = inAllProjects && target.chat ? withChat(search, target.chat) : search;
-  return <AppPageBody name={name} search={nextSearch} navigateKey={navigateKey} allowAllProjects />;
+  const chat = target.pretend ? null : target.chat;
+  const nextSearch = inAllProjects && chat ? withChat(search, chat) : search;
+  return <AppPageBody name={name} search={nextSearch} navigateKey={navigateKey} entryHeld={entryHeld} allowAllProjects />;
 }
 
-/** The page at one address: Live arc opened bare first finds its arc, then the app opens. */
+/**
+ * The page at one address: Live arc opened bare first finds its arc, then the app opens. A link to one of Live arc's
+ * inbox entries (`?entry=<id>`) first moves the shell to the entry's own project, or to All projects when that project
+ * cannot be resolved or seen (`useEntryProjectSwitch`). The app opens only once that is done. An app already open opens
+ * again after a switch, in the new scope and on the entry: a pretend project's Live arc is held to that project and
+ * would not follow the picker out of it, nor another into one.
+ */
 function AppPageAt({
   name,
   search,
   navigateKey,
   appProjectId,
 }: { name: string; search: string; navigateKey?: string } & AppPageProject) {
-  const bare = appProjectId === undefined && name === ARC_LIVE_APP_NAME && !new URLSearchParams(search).has("chat");
-  if (bare) return <BareLiveArc name={name} search={search} navigateKey={navigateKey} />;
-  return <AppPageBody name={name} search={search} navigateKey={navigateKey} appProjectId={appProjectId} />;
+  const liveArc = appProjectId === undefined && name === ARC_LIVE_APP_NAME;
+  const { ready: entryReady, switches } = useEntryProjectSwitch(liveArc ? parseEntryIdParam(search) : null, navigateKey);
+  const [opened, setOpened] = useState(entryReady);
+  if (entryReady && !opened) setOpened(true);
+  if (!opened) return null;
+  const entryHeld = !entryReady;
+  const bare = liveArc && !new URLSearchParams(search).has("chat");
+  if (bare) return <BareLiveArc key={switches} name={name} search={search} navigateKey={navigateKey} entryHeld={entryHeld} />;
+  return (
+    <AppPageBody key={switches} name={name} search={search} navigateKey={navigateKey} appProjectId={appProjectId} entryHeld={entryHeld} />
+  );
 }
 
 /** Live arc mounted directly at `/dashboard`: identical to `/apps/arc/arc-live`, keeping the Dashboard nav active. */
