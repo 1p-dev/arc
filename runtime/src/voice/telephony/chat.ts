@@ -16,20 +16,28 @@
  * for a call from their own number, is left exactly as it is.
  *
  * A new chat is filed under the line's project between those two steps, so it is in its project before any turn
- * is queued for it and its calls pay from that project's pool. A line with no project leaves it in Default. If the
- * project cannot be read the chat is not bound at all: the turn queue refuses a target with no entry, so the call
- * never runs on another pool.
+ * is queued for it and its calls pay from that project's pool. A line with no project leaves it in Default.
+ *
+ * A call is answered whatever happens to the project, as it was before lines kept one. A line whose project has since
+ * been deleted (deletion re-homes chats and links to Default but leaves the line's stored id, and the vault back-fill
+ * can copy a deleted one) counts as a line with no project. If the project store cannot be read, the chat is left
+ * unfiled. Either way the call is answered on Default and a log line says why.
  */
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { fileStarterSession } from "../../projects/starter-session-project.js";
+import { getProject } from "../../projects/store.js";
+
+const log = createSubsystemLogger("phone-lines");
 
 export type EnsureTelephonyChatDeps = {
   loadSessionEntry: typeof loadSessionEntry;
   recordExternalUserActivity: typeof recordExternalUserActivity;
   ensureSessionInputTarget: typeof ensureSessionInputTarget;
   fileStarterSession: typeof fileStarterSession;
+  getProject: (projectId: string) => unknown;
 };
 
 const DEFAULT_DEPS: EnsureTelephonyChatDeps = {
@@ -37,6 +45,7 @@ const DEFAULT_DEPS: EnsureTelephonyChatDeps = {
   recordExternalUserActivity,
   ensureSessionInputTarget,
   fileStarterSession,
+  getProject,
 };
 
 /** Make sure the call's chat exists. Returns whether this call created it. */
@@ -50,10 +59,25 @@ export async function ensureTelephonyChat(
     return { created: false, sessionId: existing };
   }
   await resolved.recordExternalUserActivity({ sessionKey: params.sessionKey, agentId: params.agentId });
-  resolved.fileStarterSession({
-    sessionKey: params.sessionKey,
-    ...(params.projectId ? { projectId: params.projectId } : {}),
-  });
+  fileCallChat(params.sessionKey, params.projectId?.trim(), resolved);
   const target = await resolved.ensureSessionInputTarget({ sessionKey: params.sessionKey });
   return { created: true, sessionId: target.sessionId };
+}
+
+/** File the call's chat under the line's project, or leave it in Default with a log line when that cannot be done. */
+function fileCallChat(sessionKey: string, projectId: string | undefined, deps: EnsureTelephonyChatDeps): void {
+  if (!projectId) {
+    return;
+  }
+  try {
+    if (!deps.getProject(projectId)) {
+      log.warn(`evt=telephony.line-project-missing session=${sessionKey} project=${projectId} fallback=default`);
+      return;
+    }
+    deps.fileStarterSession({ sessionKey, projectId });
+  } catch (error: unknown) {
+    log.warn(
+      `evt=telephony.line-project-unreadable session=${sessionKey} project=${projectId} fallback=default error=${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
