@@ -341,4 +341,67 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(container.querySelector("[data-harness-edit-pool]")).toBeNull();
     expect(screen.getByText("Choose a pool for Claude Code")).toBeInTheDocument();
   });
+
+  const renderAntigravity = (quotaHold: HarnessPoolView["quotaHold"]) => {
+    const view = { ...ANTIGRAVITY_VIEW, quotaHold };
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get" && params?.harness === "antigravity") return { ok: true, payload: view };
+      if (method === "harnesses.settings.set") return { ok: true, payload: { ok: true } };
+      return { ok: true, payload: {} };
+    });
+    return render(
+      <MemoryRouter initialEntries={["/admin/harnesses/antigravity"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+  };
+  const quotaHoldSets = () =>
+    state.gateway.request.mock.calls.filter(([method]) => method === "harnesses.settings.set").map(([, params]) => params);
+
+  it("shows Antigravity's quota hold on the default, and saves a typed hold on Enter", async () => {
+    renderAntigravity({ thresholdPercent: 3, defaultPercent: 3 });
+    const row = (await screen.findByRole("heading", { name: "Quota hold" })).closest("section") as HTMLElement;
+    expect(row.textContent).toContain("New coders wait when this much of the quota is left. 0 uses it all.");
+    const box = within(row).getByRole("spinbutton", { name: "Quota hold" });
+    expect(box).toHaveValue(3);
+    expect(within(row).getByText("Default")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /Use default/ })).toBeNull();
+
+    fireEvent.change(box, { target: { value: "0" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(quotaHoldSets()).toEqual([{ harness: "antigravity", quotaHoldPercent: 0 }]));
+  });
+
+  it("offers the gateway's default once a hold is chosen, and clears the hold with null", async () => {
+    renderAntigravity({ thresholdPercent: 0, defaultPercent: 7, chosen: true });
+    const back = await screen.findByRole("button", { name: "Use default (7%)" });
+    fireEvent.click(back);
+    await waitFor(() => expect(quotaHoldSets()).toEqual([{ harness: "antigravity", quotaHoldPercent: null }]));
+  });
+
+  it("falls back to a 3% default when the gateway doesn't send one", async () => {
+    renderAntigravity({ thresholdPercent: 20, chosen: true });
+    expect(await screen.findByRole("button", { name: "Use default (3%)" })).toBeInTheDocument();
+  });
+
+  it("refuses a hold outside 0 to 50 without writing it, and puts back what the runtime holds", async () => {
+    renderAntigravity({ thresholdPercent: 3, defaultPercent: 3 });
+    const box = await screen.findByRole("spinbutton", { name: "Quota hold" });
+    fireEvent.change(box, { target: { value: "75" } });
+    fireEvent.blur(box);
+    expect(state.toast.error).toHaveBeenCalledWith("The quota hold is a whole number from 0 to 50.");
+    expect(box).toHaveValue(3);
+    expect(quotaHoldSets()).toEqual([]);
+  });
+
+  it("shows no quota hold on an endpoint-routed harness", async () => {
+    render(
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+    await screen.findByText("Claude Work");
+    expect(screen.queryByRole("heading", { name: "Quota hold" })).toBeNull();
+    expect(document.querySelector("[data-harness-quota-hold-row]")).toBeNull();
+  });
 });

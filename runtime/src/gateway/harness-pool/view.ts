@@ -109,8 +109,11 @@ export type HarnessPoolView = {
   machines?: HarnessMachineSummary[];
   /** Mode 2 (`machine-signed-in`): explicit default Sidekick machine `nodeId` for new sessions. */
   defaultMachineId?: string;
-  /** Mode 2 (`machine-signed-in`): operator-configurable low-quota hold threshold (%) for new starts (0 = off). */
-  quotaHold?: { thresholdPercent: number };
+  /**
+   * Mode 2 (`machine-signed-in`): operator-configurable low-quota hold threshold (%) for new starts (0 = off), the
+   * runtime's default, and `chosen` when the operator set one (absent means it follows the default).
+   */
+  quotaHold?: { thresholdPercent: number; defaultPercent: number; chosen?: true };
   /** The routing scope the harness's rule names: `harness:<name>`. */
   scope: string;
   /**
@@ -353,7 +356,11 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     modeFields = {
       machines,
       ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
-      quotaHold: { thresholdPercent },
+      quotaHold: {
+        thresholdPercent,
+        defaultPercent: DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+        ...(record?.quotaHoldPercent !== undefined ? { chosen: true as const } : {}),
+      },
     };
   } else {
     const bound = recordUnreadable
