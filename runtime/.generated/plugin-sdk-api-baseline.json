@@ -3639,7 +3639,7 @@
           "exportName": "PlayerOnePluginGatewayMethodOptions",
           "kind": "type",
           "source": {
-            "line": 3484,
+            "line": 3498,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3693,7 +3693,7 @@
           "exportName": "PluginGatewayMethodScope",
           "kind": "type",
           "source": {
-            "line": 3482,
+            "line": 3496,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4797,7 +4797,7 @@
           "exportName": "PlayerOnePluginGatewayMethodOptions",
           "kind": "type",
           "source": {
-            "line": 3484,
+            "line": 3498,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4851,7 +4851,7 @@
           "exportName": "PluginGatewayMethodScope",
           "kind": "type",
           "source": {
-            "line": 3482,
+            "line": 3496,
             "path": "src/plugins/types.ts"
           }
         },
