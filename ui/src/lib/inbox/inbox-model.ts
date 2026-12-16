@@ -8,7 +8,6 @@
  * Pure: `now` is always an argument, with no DOM reads or writes, so unit tests run it directly. The parity test
  * (`inbox-model.test.ts`) holds it to the script's results.
  */
-import { agentIdFromSessionKey } from "@/components/dashboard/run-rows";
 import { questionPlain } from "@/lib/question-text";
 
 /** Where an entry came from, as the server sends it. */
@@ -396,7 +395,8 @@ function looksLikeRawId(text: unknown): boolean {
 
 /** The agent a session key belongs to (`agent:<id>:...`), or "" (`ArcLiveDom.agentOfKey`). */
 function agentOfKey(sessionKey: unknown): string {
-  return (typeof sessionKey === "string" && agentIdFromSessionKey(sessionKey)) || "";
+  // The agent id in "agent:<id>:...", as Live arc's dom.agentOfKey reads it.
+  return (typeof sessionKey === "string" && /^agent:([^:]+):/.exec(sessionKey)?.[1]) || "";
 }
 
 /** Resolve a human-readable sender `{ agentId, name, sessionKey, hasChat }`, never a raw id. */
