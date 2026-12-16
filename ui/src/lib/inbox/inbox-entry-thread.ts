@@ -3,7 +3,7 @@
  * offers (answer, reply, explain), ported from Live arc's entry view (runtime/assets/apps/arc-live/inbox-entry.js).
  * Plain values only.
  */
-import type { OperatorInboxThreadResult } from "../../../../runtime/src/channels/operator/inbox-conversation-contract";
+import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { historyRowOf, isForOthers, isInfoEntry, waitingRowOf, type HistoryRow, type InboxRequest, type WaitingRow } from "./inbox-model";
 
