@@ -1,7 +1,9 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../agents/policy/local-resource-principal.js", async (importOriginal) => ({
@@ -25,6 +27,10 @@ import {
   type WorkspaceAttachmentPreprocessorDependencies,
   type WorkspaceAttachmentReference,
 } from "./workspace-attachment-preprocessor.js";
+
+const hasFfmpeg =
+  spawnSync("ffprobe", ["-version"], { stdio: "ignore" }).status === 0 &&
+  spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0;
 
 let testRoot: string;
 let workspaceRoot: string;
@@ -447,6 +453,43 @@ describe("prepareWorkspaceAttachmentInput", () => {
       }),
     ).rejects.toMatchObject({ code: "audio_too_long" });
     expect(transcribeAudio).not.toHaveBeenCalled();
+  });
+
+  it("hands the duration limit to the probe, so a measured recording is capped by it", async () => {
+    const size = await writeWorkspaceFile("voice.webm", "voice");
+    const probeAudio = vi.fn(async (_params: { filePath: string; maxDurationMs?: number }) => ({ durationMs: 4_565 }));
+    await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-limit-to-probe",
+      sessionKey: "agent:test:main",
+      message: "",
+      attachments: [{ ...reference("voice.webm", size, "audio/webm;codecs=opus"), origin: "voice-recorder" }],
+      cfg: {},
+      dependencies: dependencies({ probeAudio }),
+    });
+    expect(probeAudio).toHaveBeenCalledWith(expect.objectContaining({ maxDurationMs: 12 * 60 * 60_000 }));
+  });
+
+  // The queued voice note that failed live on 16 Dec 2026: a Chromium
+  // MediaRecorder WebM states no duration. Real file, real ffprobe and FFmpeg.
+  it.skipIf(!hasFfmpeg)("transcribes a real Chromium recording that states no duration", async () => {
+    const fixture = await fs.readFile(
+      fileURLToPath(new URL("./test-fixtures/chromium-recording-no-duration.webm", import.meta.url)),
+    );
+    const size = await writeWorkspaceFile("attachments/recording.webm", fixture);
+    const { probeAudio: _defaultProbe, ...withRealProbe } = dependencies({
+      transcribeAudio: async () => ({ text: "voice note transcript" }),
+    });
+    const result = await prepareWorkspaceAttachmentInput({
+      deliveryId: "delivery-chromium-webm",
+      sessionKey: "agent:test:main",
+      message: "",
+      attachments: [
+        { ...reference("attachments/recording.webm", size, "audio/webm;codecs=opus"), origin: "voice-recorder" },
+      ],
+      cfg: {},
+      dependencies: withRealProbe,
+    });
+    expect(result.message).toBe("voice note transcript");
   });
 
   it("reuses completed long-audio chunks after a failed attempt", async () => {

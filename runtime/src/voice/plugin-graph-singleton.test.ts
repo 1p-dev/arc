@@ -63,7 +63,7 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(join(dirname(modulePath), "conversation-modes.ts"))) as SpeakBackModule;
+  pluginGraph = await jiti.import<SpeakBackModule>(join(dirname(modulePath), "conversation-modes.ts"));
   // The player-one-voice seam died with chunk 23's tool cutover; the speak-back
   // proof compiles the module by path -- the same second evaluation any
   // transitive plugin-graph import gets.
@@ -72,7 +72,7 @@ beforeAll(async () => {
   // cross-graph registry concern is unchanged, so the proof compiles the
   // sessions MODULE by path in the same jiti -- the second evaluation any
   // transitive plugin-graph import gets.
-  pluginGraphSessions = (await jiti.import(join(dirname(modulePath), "sessions.ts"))) as VoiceSessionsModule;
+  pluginGraphSessions = await jiti.import<VoiceSessionsModule>(join(dirname(modulePath), "sessions.ts"));
 });
 
 afterAll(() => {

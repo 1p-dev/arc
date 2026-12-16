@@ -6037,8 +6037,12 @@ export function useChatSync(
           },
         });
         ref = { ...ref, origin: "voice-recorder" };
+        // Keep the durable job recoverable ("ready") with its cached workspace
+        // reference until the server accepts the send/enqueue and deletes it.
+        // Marking "uploaded" before server acceptance drops the recording from
+        // useAudioRecorder recovery across reloads if chat.queue.enqueue fails.
         await store.checkpointJob(jobId, {
-          status: "uploaded",
+          status: "ready",
           uploadCheckpoint: null,
           workspaceRef: ref,
         });
