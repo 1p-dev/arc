@@ -39,6 +39,10 @@ import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/typ
 import { isGatewayDraining } from "../../process/command-queue.js";
 import { oneLimitWidth } from "../../process/turn-budget.js";
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
+import {
+  appendAttachmentManifestToText,
+  extractAttachmentManifestFromText,
+} from "../../sessions/chat-attachment-manifest-codec.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
 import { isTeamExcludedSessionKey, leadKeyOf } from "../../sessions/session-lineage.js";
@@ -484,6 +488,21 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   return true;
 }
 
+/**
+ * What the sender's bubble shows for a row steered into a running turn. A row's idle turn writes its text, whose
+ * `<chat-attachments>` manifest is what the chat draws the files from; the composer sends the caption alone as its
+ * display text, so a steer showing only that would drop the files. The manifest its text carries goes with it.
+ */
+function steeredDisplayText(text: string, displayText: string | undefined, deliveredText: string): string {
+  if (displayText === undefined) {
+    return deliveredText;
+  }
+  if (extractAttachmentManifestFromText(displayText).attachments.length > 0) {
+    return displayText;
+  }
+  return appendAttachmentManifestToText(displayText, extractAttachmentManifestFromText(text).attachments);
+}
+
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
   sessionKey: string;
@@ -556,7 +575,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       sessionKey: params.sessionKey,
       steerId: item.deliveryId,
       clientMessageId: item.idempotencyKey,
-      displayText: input.displayText ?? deliveredText,
+      displayText: steeredDisplayText(input.text, input.displayText, deliveredText),
       ...(steerProvenance ? { inputProvenance: steerProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
       // A peer's message joining a running turn carries its speaker's tag in
