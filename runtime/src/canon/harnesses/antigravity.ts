@@ -282,13 +282,14 @@ export const ANTIGRAVITY_HARNESS = {
     windowsEnv: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
     minVersion: "1.5.30",
   },
+  // On, what it collects also follows the Enable Telemetry choice in agy's /config, which Google keeps with the
+  // signed-in account; Google requires that choice on for some third-party models in Antigravity (its terms).
   reporting: {
     maker: "Google",
     // An argument of `agy acp` alone, which takes it for the whole server; there is no variable or settings key for it
     // (Google's answer on antigravity-cli issue 2476, 11 Dec 2026). Seen accepted by agy 1.5.31 on a paired computer.
     off: { args: ["--disable-telemetry"] },
     alsoStops: "Stops nothing else.",
-    note: "On, what it collects also follows the Enable Telemetry choice in agy's /config, which Google keeps with the signed-in account. Google requires that choice on for some third-party models in Antigravity.",
     sources: [
       "https://antigravity.google/docs/settings",
       "https://antigravity.google/terms",

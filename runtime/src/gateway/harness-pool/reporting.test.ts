@@ -64,7 +64,7 @@ describe("a harness's reporting settings", () => {
     expect(view.noReporting).toBeUndefined();
     expect(view).toMatchObject({ maker: "Google", reporting: { on: false, source: "default" } });
     expect(view.reporting?.switches).toBe("--disable-telemetry");
-    expect(view.reporting?.note).toContain("Enable Telemetry");
+    expect(view.reporting?.note).toBeUndefined();
     expect(harnessSettingsView(HARNESSES.antigravity, { reporting: "on" }).reporting).toMatchObject({
       on: true,
       source: "chosen",
