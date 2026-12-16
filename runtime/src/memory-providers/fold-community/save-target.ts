@@ -98,12 +98,23 @@ function assertDirectoryHasNoLinkedComponents(params: {
   }
 }
 
+export type MemorySpaceContainerTarget = {
+  workspaceId: string;
+  basePath?: string;
+  memoryRoot: string;
+  realMemoryRoot: string;
+};
+
 /**
- * Resolve a Memory Space through its stored container path. Names and slugs
- * are deliberately not accepted here: guarded Workspace tools require the
- * exact registered Workspace UUID, and the Memory root must remain inside it.
+ * Resolve a Memory Space's container Workspace and root-relative `basePath`
+ * through its stored container path, verifying lexical containment, zero
+ * symlinked segments, and realpath containment.
+ *
+ * Workspace names/slugs are deliberately not accepted via `workspaceGet` here:
+ * every `memorySpace` lookup resolves through the `memory_systems` registry
+ * into the exact registered container Workspace UUID and verified root.
  */
-export async function resolveMemoryWorkspaceTarget(row: MemorySystemRow): Promise<MemoryWorkspaceTarget> {
+export async function resolveMemorySpaceContainerTarget(row: MemorySystemRow): Promise<MemorySpaceContainerTarget> {
   const workspace = await workspaceFindByLocalPath(row.workspace_path);
   if (!workspace) {
     throw new MemoryWorkspaceTargetError(
@@ -151,6 +162,21 @@ export async function resolveMemoryWorkspaceTarget(row: MemorySystemRow): Promis
   }
 
   const basePath = relativeRoot ? relativeRoot.split(path.sep).join("/") : undefined;
+  return {
+    workspaceId: workspace.id,
+    ...(basePath ? { basePath } : {}),
+    memoryRoot,
+    realMemoryRoot,
+  };
+}
+
+/**
+ * Resolve a Memory Space's full guarded write target: its verified container
+ * Workspace and root (`resolveMemorySpaceContainerTarget`), plus its verified
+ * inbox and optional library paths.
+ */
+export async function resolveMemoryWorkspaceTarget(row: MemorySystemRow): Promise<MemoryWorkspaceTarget> {
+  const { workspaceId, basePath, memoryRoot, realMemoryRoot } = await resolveMemorySpaceContainerTarget(row);
   const inboxRoot = memorySystemInboxPath(row);
   const inboxRelative = relativePathInside(memoryRoot, inboxRoot);
   if (!inboxRelative) {
@@ -199,7 +225,7 @@ export async function resolveMemoryWorkspaceTarget(row: MemorySystemRow): Promis
     libraryPath = libraryRelative.split(path.sep).join("/");
   }
   return {
-    workspaceId: workspace.id,
+    workspaceId,
     ...(basePath ? { basePath } : {}),
     inboxPath,
     ...(libraryPath ? { libraryPath } : {}),

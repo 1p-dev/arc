@@ -66,7 +66,7 @@ export function readHarnessPoolRecord(harness: string): HarnessPoolRecord | unde
   return parseHarnessPoolRecord(readHarnessPoolValue(harness));
 }
 
-/** Active low-quota start-hold threshold (%) for a Mode 2 harness (0 = disabled, default 10). */
+/** Active low-quota start-hold threshold (%) for a Mode 2 harness (0 = disabled, default `DEFAULT_MACHINE_QUOTA_HOLD_PERCENT`, 3). */
 export function readHarnessQuotaHoldPercent(harness: string): number {
   const stored = readHarnessPoolRecord(harness)?.quotaHoldPercent;
   return stored !== undefined ? stored : DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;

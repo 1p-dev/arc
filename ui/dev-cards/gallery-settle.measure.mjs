@@ -24,6 +24,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -38,7 +39,7 @@ const WIDTHS = (process.env.WIDTHS ?? "1440,390").split(",").map(Number);
 const WARM = Number(process.env.WARM ?? 3);
 const SLOW = Number(process.env.SLOW ?? 3);
 const CAPTURE_MS = Number(process.env.CAPTURE_MS ?? 2600);
-const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const CHROME = path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };

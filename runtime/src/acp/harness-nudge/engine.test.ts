@@ -485,7 +485,7 @@ describe("R2, mid-job unsearched repository nudge in the engine", () => {
       kind: "other",
       rawInput: {
         query: "harness nudge",
-        sources: ["fold-community://host.example.com/00000000-0000-4000-8000-000000000000"],
+        sources: ["fold-community://fold.example.com/00000000-0000-4000-8000-000000000001"],
       },
     });
     nudges.heard(call("gh pr diff 1265 -R 1p-dev/arc", "execute"));

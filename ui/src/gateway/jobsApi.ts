@@ -2290,6 +2290,8 @@ export type OperatorRequest = {
   id: string;
   token: string;
   question: string;
+  /** Optional one-line summary shown in the inbox list and used as notification text. */
+  tagline?: string;
   context?: string;
   source: { kind: string; [k: string]: unknown };
   /** Normalized sender identity (N-13). */
@@ -3510,7 +3512,7 @@ export function useProviderCooldownState(): {
         // account has no cooldown" to every consumer for one frame -- an answer
         // nobody measured, and one that is never true of a cooling account.
         //
-        // The operator saw it on host.example.com: refreshing a cooling Claude account
+        // Seen live on a bare-metal host: refreshing a cooling Claude account
         // flashed a red "usage limit reached" label for a frame. That label is
         // suppressed while a cooldown row covers the same rate limit, and the
         // suppression was not missing -- it was being fed a momentary lie.

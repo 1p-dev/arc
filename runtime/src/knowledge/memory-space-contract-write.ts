@@ -105,6 +105,8 @@ type SpaceFileContent =
 export type SpaceFileWrite = SpaceFileContent & {
   /** The Space's root (`system_root`). */
   root: string;
+  /** Optional workspace root (`workspace_path`) to refuse ancestor symlinks between it and `root`. */
+  workspaceRoot?: string | null;
   /** The file written, by its path in the Space. */
   file: SpaceFilePath;
   /** The line added to `system/changelog.md` once the file is written; none for a write nobody asked for by name. */
@@ -299,7 +301,7 @@ export function writeSpaceFile(write: SpaceFileWrite): boolean {
     return folder;
   };
   try {
-    const root = hold(openSpaceRoot(write.root));
+    const root = hold(openSpaceRoot(write.root, write.workspaceRoot));
     // A root file is read before `system/` is made, so a link at it leaves an older Space without one as it was.
     const rootCurrent = reads && !folderPath ? refusingAs(write.file, "file", () => readCurrent(root, name)) : null;
     const system = folderPath === SYSTEM || entry !== undefined ? hold(openSpaceFolder(root, SYSTEM)) : null;

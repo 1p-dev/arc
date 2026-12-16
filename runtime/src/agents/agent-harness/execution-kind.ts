@@ -142,5 +142,6 @@ export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
     builtInRoutingProfile: definition?.routingProfile ?? row.harness,
     // Its models come from its own sign-in, never through Arc's endpoint, so the page offers it no routing profile.
     ...(harnessRunsOnOwnSignIn(row.harness) ? { ownSignIn: true as const } : {}),
+    ...(row.signInHome ? { signInHome: row.signInHome } : {}),
   };
 }

@@ -72,6 +72,8 @@ export type RunEmbeddedPiAgentParams = {
    * authority solely because the session carries the stamp.
    */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /** True strictly when this exact turn was started by the primary operator's own user message. */
+  primaryOperatorTurn?: boolean;
   /**
    * Close this run to mid-turn messages (`runs.ts` `closedToSteering`): what
    * arrives in the chat meanwhile waits and takes a turn of its own after it.

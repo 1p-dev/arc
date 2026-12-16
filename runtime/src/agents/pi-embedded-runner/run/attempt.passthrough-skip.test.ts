@@ -54,6 +54,11 @@ describe("Step 2 passthrough embedded run skips unused tool and prompt resource 
     const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-passthrough-skip-agent-"));
     tempPaths.push(workspaceDir, agentDir);
     const runEmbeddedAttempt = await loadRunEmbeddedAttempt();
+    // The origin the run holds from its start, as `runEmbeddedPiAgent` holds it before every attempt
+    // (`run.ts`, `holdRunTurnOrigin`): the operator's own turn. A run with no held origin is outside.
+    const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../../turn-origin.js");
+    resetRunTurnOriginsForTest();
+    holdRunTurnOrigin("run-passthrough-skip", { origin: "operator", passedOn: false }, sessionKey);
     await expect(
       runEmbeddedAttempt({
         sessionId: "passthrough-skip",

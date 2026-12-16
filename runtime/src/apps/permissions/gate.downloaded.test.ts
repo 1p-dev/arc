@@ -14,7 +14,8 @@ vi.mock("../../gateway/app-project-lookup.js", () => ({
 }));
 
 const { getAppCredentialStore } = await import("../app-credential.js");
-const { APP_METHOD_REFUSED_CODE, APP_REFUSED_METHODS, APP_REFUSED_PARAMS } = await import("./index.js");
+const { APP_METHOD_REFUSED_CODE, APP_OPERATOR_PROJECT_METHODS, APP_REFUSED_METHODS, APP_REFUSED_PARAMS } =
+  await import("./index.js");
 const { DEFAULT_PROJECT_ID } = await import("../../projects/types.js");
 const { createGatewayBroadcaster } = await import("../../gateway/server-broadcast.js");
 const { handleGatewayRequest } = await import("../../gateway/server-methods.js");
@@ -71,6 +72,10 @@ describe("a downloaded app's connection at the gate", () => {
     const client = appClient();
     for (const method of [
       ...APP_REFUSED_METHODS,
+      ...APP_OPERATOR_PROJECT_METHODS,
+      "operator.inboxListAll",
+      "operator.undoDismiss",
+      "operator.markNoticesRead",
       "flow.runtime.injectIntoSession",
       "exec.approval.list",
       "device.pair.approve",
@@ -98,6 +103,18 @@ describe("a downloaded app's connection at the gate", () => {
         expect(result.ok, `${method} ${name}`).toBe(false);
       }
     }
+  });
+
+  it("is refused a forged teamChat record on agent RPC", async () => {
+    const result = await call("agent", appClient(), {
+      sessionKey: "agent:main:main",
+      message: "hi",
+      idempotencyKey: "app-teamchat-1",
+      teamChat: { record: { direction: "incoming", fromAgentId: "main" } },
+    });
+    expect(result.reached).toBe(false);
+    expect(result.ok).toBe(false);
+    expect(result.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
   });
 
   it("hears no approval or pairing, even with the scopes that hear them", () => {

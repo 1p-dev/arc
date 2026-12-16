@@ -1060,6 +1060,11 @@ export const WorkspaceReadFileInput = {
       description:
         "Workspace UUID containing the file. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to read somewhere else on purpose.",
     },
+    memorySpace: {
+      type: "string",
+      description:
+        "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
+    },
     basePath: {
       type: "string",
       description: "Job directory within the workspace (from your spawn prompt). All paths are relative to this.",
@@ -1080,6 +1085,11 @@ export const WorkspaceWriteFileInput = {
       type: "string",
       description:
         "Workspace UUID (e.g. '52e56d9a-35ca-4ccc-9226-ff22f7a1d6be'). Must be a UUID, not a name or slug. Use workspace_list to find your workspace ID. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to write somewhere else on purpose.",
+    },
+    memorySpace: {
+      type: "string",
+      description:
+        "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId, basePath, and temp.",
     },
     basePath: {
       type: "string",
@@ -1115,6 +1125,11 @@ export const WorkspaceEditFileInput = {
       type: "string",
       description:
         "Workspace UUID containing the file to edit. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own. Pass it only to edit somewhere else on purpose.",
+    },
+    memorySpace: {
+      type: "string",
+      description:
+        "Instance Memory Space slug (e.g. 'div-arc-memory') or exact arc:// ref from save_memory, instead of workspaceId and basePath. Mutually exclusive with workspaceId and basePath.",
     },
     basePath: {
       type: "string",

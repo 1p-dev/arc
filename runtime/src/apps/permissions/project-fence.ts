@@ -79,8 +79,11 @@ export type AppProjectLookup = {
    * It throws when the config cannot be read, and the fence then refuses the call.
    */
   isPretendProject?: (projectId: string) => boolean;
-  /** The chat that asked this operator request, from the stored request; none when it has no chat or is not there. */
-  sessionOfRequest?: (requestId: string) => string | null | undefined;
+  /**
+   * The chat(s) this operator request touches (asking chat and any explicit `replyTo`),
+   * from the stored request; none when it has no asking chat or is not there.
+   */
+  sessionOfRequest?: (requestId: string) => string | readonly string[] | null | undefined;
 };
 
 /** The gate's answer: refused, or allowed with the parameters to hand the handler when the fence pinned a project. */

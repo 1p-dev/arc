@@ -47,9 +47,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkFlowdownTools>(
     join(dirname(fileURLToPath(import.meta.url)), "broker-control.ts"),
-  )) as PluginSdkFlowdownTools;
+  );
 });
 
 afterEach(() => {

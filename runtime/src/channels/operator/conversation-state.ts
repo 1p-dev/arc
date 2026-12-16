@@ -1,0 +1,339 @@
+/**
+ * Bounded, zero-DB-per-event conversation-state observer for unified inbox entries.
+ *
+ * When the operator writes in an entry's reply field (`operator.replyToRequest`),
+ * the entry records `replyTurnAt` and `replyTurnRunId` and adds its reply-target
+ * session to an in-memory map (`waitingBySession`).
+ *
+ * `createAgentEventHandler` fires for every event of every run across all sessions
+ * on the instance. The observer hooks here do:
+ *   - ONE `Map.get(normalizedSessionKey)` on every event;
+ *   - ZERO SQLite reads/writes when that session has no open reply turn.
+ *
+ * Only when a tracked session finishes a visible assistant reply (`onChatReplyFinal`)
+ * whose `runId` matches the entry's recorded `replyTurnRunId` (so an unrelated run
+ * finishing ahead of our queued follow-up turn never prematurely flips the state)
+ * does it stamp `agentRepliedAt` in `operator_requests` and drop the entry from memory.
+ *
+ * On boot (`loadOpenOperatorReplyTurns`), one indexed query over the partial index
+ * `idx_operator_requests_reply_waiting` hydrates any open reply turns that survived a restart.
+ */
+
+import { emitArcChanged } from "../../arc-live/events.js";
+import { getOrchestrationDb, sqlParams } from "../../player-one-db/orchestration-store.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { INBOX_NO_REPLY_YET_MS, type InboxConversationState } from "./entry-fields.js";
+import type { OperatorRequestSource } from "./registry.js";
+import { operatorRequestCanReply, operatorRequestSameAgentReplyTarget } from "./request-entries.js";
+
+/** Maximum number of open reply turns held in the in-memory observer map (and loaded at boot). */
+export const MAX_TRACKED_OPEN_REPLY_TURNS = 500;
+
+/**
+ * Boot-hydration SQL for open reply turns. Uses unary `+status` and `+noticeUnread`
+ * so SQLite always seeks the partial index `idx_operator_requests_reply_waiting`
+ * (`WHERE replyTurnAt IS NOT NULL AND agentRepliedAt IS NULL`) in reverse order
+ * with a hard cap (`LIMIT 500`) instead of scanning historical rows. Exported so
+ * the `EXPLAIN QUERY PLAN` test pins the exact query.
+ */
+export const OPEN_REPLY_TURNS_SQL = `SELECT id, source, replyTo, replyTurnRunId
+  FROM operator_requests
+  WHERE replyTurnAt IS NOT NULL
+    AND agentRepliedAt IS NULL
+    AND replyTurnRunId IS NOT NULL
+    AND (+status = 'pending' OR +noticeUnread = 1)
+  ORDER BY replyTurnAt DESC
+  LIMIT ${MAX_TRACKED_OPEN_REPLY_TURNS}`;
+
+type ConversationObserverState = {
+  /** Normalized reply-target sessionKey -> Set of open requestIds awaiting an agent reply. */
+  waitingBySession: Map<string, Set<string>>;
+  /** Reverse index requestId -> normalized sessionKey for O(1) removal on settle. */
+  sessionByRequestId: Map<string, string>;
+  /** Expected reply-turn runId per waiting requestId, so unrelated runs in a shared chat don't settle it. */
+  runIdByRequestId: Map<string, string>;
+  /** Currently active runIds belonging to tracked reply turns (start -> end). */
+  activeRunsByRunId: Map<string, string>;
+  /** Whether the boot hydration query has run for the current DB lifecycle. */
+  hydrated: boolean;
+};
+
+const observerState = resolveGlobalSingleton<ConversationObserverState>(
+  Symbol.for("player-one.operator-channel.conversation-state"),
+  () => ({
+    waitingBySession: new Map(),
+    sessionByRequestId: new Map(),
+    runIdByRequestId: new Map(),
+    activeRunsByRunId: new Map(),
+    hydrated: false,
+  }),
+);
+
+function normalizeKey(sessionKey: string | undefined): string {
+  return typeof sessionKey === "string" ? sessionKey.trim().toLowerCase() : "";
+}
+
+function trackWaitingEntry(requestId: string, sessionKey: string, runId?: string): void {
+  const key = normalizeKey(sessionKey);
+  const trimmedRunId = runId?.trim();
+  if (!requestId || !key || !trimmedRunId) {
+    return;
+  }
+  // Evict oldest tracked entries if at capacity so the map stays strictly bounded.
+  if (!observerState.sessionByRequestId.has(requestId)) {
+    while (observerState.sessionByRequestId.size >= MAX_TRACKED_OPEN_REPLY_TURNS) {
+      const oldestId = observerState.sessionByRequestId.keys().next().value;
+      if (!oldestId) {
+        break;
+      }
+      forgetOperatorReplyTurn(oldestId);
+    }
+  }
+  const previous = observerState.sessionByRequestId.get(requestId);
+  if (previous && previous !== key) {
+    const prevSet = observerState.waitingBySession.get(previous);
+    if (prevSet) {
+      prevSet.delete(requestId);
+      if (prevSet.size === 0) {
+        observerState.waitingBySession.delete(previous);
+      }
+    }
+  }
+  let set = observerState.waitingBySession.get(key);
+  if (!set) {
+    set = new Set();
+    observerState.waitingBySession.set(key, set);
+  }
+  set.add(requestId);
+  // Refresh insertion order so recently updated entries stay newest.
+  observerState.sessionByRequestId.delete(requestId);
+  observerState.sessionByRequestId.set(requestId, key);
+  observerState.runIdByRequestId.set(requestId, trimmedRunId);
+}
+
+/**
+ * Hydrate `waitingBySession` once at gateway boot using the partial index
+ * `idx_operator_requests_reply_waiting`. Safe to call repeatedly.
+ */
+export function loadOpenOperatorReplyTurns(): number {
+  observerState.waitingBySession.clear();
+  observerState.sessionByRequestId.clear();
+  observerState.runIdByRequestId.clear();
+  observerState.activeRunsByRunId.clear();
+  try {
+    const db = getOrchestrationDb();
+    const rows = db.prepare(OPEN_REPLY_TURNS_SQL).all() as Array<{
+      id: string;
+      source: string;
+      replyTo: string | null;
+      replyTurnRunId: string | null;
+    }>;
+    for (const row of rows) {
+      let source: OperatorRequestSource;
+      try {
+        source = JSON.parse(row.source) as OperatorRequestSource;
+      } catch {
+        continue;
+      }
+      const target = operatorRequestSameAgentReplyTarget({ source, replyTo: row.replyTo ?? undefined });
+      if (target && row.replyTurnRunId?.trim()) {
+        trackWaitingEntry(row.id, target, row.replyTurnRunId.trim());
+      }
+    }
+    observerState.hydrated = true;
+    return observerState.sessionByRequestId.size;
+  } catch {
+    observerState.hydrated = false;
+    return 0;
+  }
+}
+
+/** Record in memory that an entry now has an open operator reply turn awaiting assistant output. */
+export function noteOperatorReplyTurnStarted(params: { requestId: string; sessionKey: string; runId?: string }): void {
+  const key = normalizeKey(params.sessionKey);
+  if (!key) {
+    return;
+  }
+  trackWaitingEntry(params.requestId, key, params.runId);
+  if (params.runId?.trim()) {
+    observerState.activeRunsByRunId.set(params.runId.trim(), key);
+  }
+}
+
+/** Remove an entry from the open reply-turn map (called when it settles or is dismissed). */
+export function forgetOperatorReplyTurn(requestId: string): void {
+  const key = observerState.sessionByRequestId.get(requestId);
+  observerState.runIdByRequestId.delete(requestId);
+  if (!key) {
+    return;
+  }
+  observerState.sessionByRequestId.delete(requestId);
+  const set = observerState.waitingBySession.get(key);
+  if (set) {
+    set.delete(requestId);
+    if (set.size === 0) {
+      observerState.waitingBySession.delete(key);
+    }
+  }
+}
+
+/**
+ * O(1) run-progress hook wired into `createAgentEventHandler.onRunProgress`.
+ * Never touches SQLite. Non-tracked sessions return on a single `Map.get` miss.
+ */
+export function observeOperatorReplyRunProgress(event: { type: string; chatId: string; runId: string }): void {
+  const key = normalizeKey(event.chatId);
+  if (!key) {
+    return;
+  }
+  const waiting = observerState.waitingBySession.get(key);
+  if (!waiting || waiting.size === 0) {
+    if (event.type === "end" && event.runId) {
+      observerState.activeRunsByRunId.delete(event.runId);
+    }
+    return;
+  }
+  if (event.type === "start" && event.runId) {
+    observerState.activeRunsByRunId.set(event.runId, key);
+  } else if (event.type === "end" && event.runId) {
+    observerState.activeRunsByRunId.delete(event.runId);
+  }
+}
+
+/**
+ * Bounded assistant-output hook wired into `createAgentEventHandler.onChatReplyFinal`.
+ *
+ * For any session without an open reply turn: one `Map.get` miss, zero DB work.
+ * For a tracked session with non-empty, non-aborted assistant output: matches
+ * by `runId` when recorded on the entry so an unrelated run finishing in the
+ * same chat never prematurely marks a queued reply turn as answered.
+ */
+export function observeOperatorReplyAssistantOutput(params: {
+  sessionKey: string;
+  runId?: string;
+  text: string;
+  aborted?: boolean;
+  repliedAt?: string;
+}): number {
+  if (params.aborted === true || !params.text.trim()) {
+    return 0;
+  }
+  const key = normalizeKey(params.sessionKey);
+  if (!key) {
+    return 0;
+  }
+  const waiting = observerState.waitingBySession.get(key);
+  if (!waiting || waiting.size === 0) {
+    return 0;
+  }
+  // Fail closed on runId: both the incoming chat event and the waiting entry
+  // MUST carry a non-empty runId and they MUST match exactly.
+  const eventRunId = params.runId?.trim();
+  if (!eventRunId) {
+    return 0;
+  }
+  const matchingIds: string[] = [];
+  for (const id of waiting) {
+    const expectedRunId = observerState.runIdByRequestId.get(id);
+    if (!expectedRunId || expectedRunId !== eventRunId) {
+      continue;
+    }
+    matchingIds.push(id);
+  }
+  if (matchingIds.length === 0) {
+    return 0;
+  }
+  const repliedAt = params.repliedAt ?? new Date().toISOString();
+  let stamped = 0;
+  try {
+    const db = getOrchestrationDb();
+    const stmt = db.prepare(
+      `UPDATE operator_requests
+       SET agentRepliedAt = ?
+       WHERE id = ?
+         AND replyTurnAt IS NOT NULL
+         AND agentRepliedAt IS NULL
+         AND replyTurnAt <= ?`,
+    );
+    for (const id of matchingIds) {
+      const changes = Number(stmt.run(...sqlParams(repliedAt, id, repliedAt)).changes);
+      if (changes > 0) {
+        stamped += 1;
+      }
+      forgetOperatorReplyTurn(id);
+    }
+  } catch {
+    // Best-effort observer: never disrupt chat finalization.
+    return 0;
+  }
+  if (eventRunId) {
+    observerState.activeRunsByRunId.delete(eventRunId);
+  }
+  if (stamped > 0) {
+    emitArcChanged({ what: "session", sessionKey: params.sessionKey.trim(), reason: "question" });
+  }
+  return stamped;
+}
+
+/**
+ * Compute the entry's UI conversation state from its stored timestamps and
+ * reply capability:
+ *   - No reply-capable target (buttons-only entry): `undefined`.
+ *   - No operator reply turn sent yet (`!replyTurnAt`): `undefined`.
+ *   - Agent produced assistant output at or after `replyTurnAt`: `"replied"`.
+ *   - No assistant output 10 minutes after `replyTurnAt`: `"no_reply_yet"`.
+ *   - Otherwise (within window while turn is running / awaiting reply): `"answering"`.
+ */
+export function computeOperatorConversationState(
+  request: {
+    source: OperatorRequestSource;
+    replyTo?: string;
+    replyTurnAt?: string;
+    replyTurnRunId?: string;
+    agentRepliedAt?: string;
+  },
+  nowMs: number = Date.now(),
+): InboxConversationState | undefined {
+  if (!operatorRequestCanReply(request)) {
+    return undefined;
+  }
+  if (!request.replyTurnAt) {
+    return undefined;
+  }
+  const replyTurnMs = Date.parse(request.replyTurnAt);
+  if (!Number.isFinite(replyTurnMs)) {
+    return undefined;
+  }
+  if (request.agentRepliedAt) {
+    const repliedMs = Date.parse(request.agentRepliedAt);
+    if (Number.isFinite(repliedMs) && repliedMs >= replyTurnMs) {
+      return "replied";
+    }
+  }
+  if (nowMs - replyTurnMs >= INBOX_NO_REPLY_YET_MS) {
+    return "no_reply_yet";
+  }
+  return "answering";
+}
+
+/** Inspect how many sessions/entries are currently tracked in memory (for diagnostics & tests). */
+export function operatorConversationObserverStats(): {
+  trackedSessions: number;
+  trackedEntries: number;
+  activeRuns: number;
+} {
+  return {
+    trackedSessions: observerState.waitingBySession.size,
+    trackedEntries: observerState.sessionByRequestId.size,
+    activeRuns: observerState.activeRunsByRunId.size,
+  };
+}
+
+/** Reset observer state (tests only). */
+export function resetOperatorConversationStateForTests(): void {
+  observerState.waitingBySession.clear();
+  observerState.sessionByRequestId.clear();
+  observerState.runIdByRequestId.clear();
+  observerState.activeRunsByRunId.clear();
+  observerState.hydrated = false;
+}

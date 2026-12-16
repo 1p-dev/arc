@@ -33,9 +33,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<TrackerModule>(
     join(dirname(fileURLToPath(import.meta.url)), "failure-loop-tracker.ts"),
-  )) as TrackerModule;
+  );
   // The seam died with chunk 23's tool cutover; the proof compiles the module
   // by path -- the same second evaluation any transitive plugin-graph import
   // gets.

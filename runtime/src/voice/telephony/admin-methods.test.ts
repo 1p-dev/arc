@@ -7,6 +7,9 @@ import {
   createPhoneLineCallsHandler,
   createPhoneLineListHandler,
   createPhoneLineRemoveHandler,
+  createPhoneLinesPinClearHandler,
+  createPhoneLinesPinSetHandler,
+  createPhoneLinesPinStatusHandler,
   createPhoneLineTestHandler,
   createPhoneLineUpdateHandler,
   decodeCallsCursor,
@@ -461,8 +464,86 @@ describe("phoneLine.remove", () => {
   });
 });
 
+describe("phoneLines.pin.*", () => {
+  it("refuses non-owner callers on status, set and clear", async () => {
+    const status = drive(createPhoneLinesPinStatusHandler());
+    const set = drive(createPhoneLinesPinSetHandler());
+    const clear = drive(createPhoneLinesPinClearHandler());
+    expect((await status({}, ["operator.write"])).error?.code).toBe("phone_line_owner_only");
+    expect((await set({ pin: "482910" }, ["operator.write"])).error?.code).toBe("phone_line_owner_only");
+    expect((await clear({}, undefined)).error?.code).toBe("phone_line_owner_only");
+  });
+
+  it("validates PIN rules, rejects mismatches, and never leaks the PIN in responses", async () => {
+    const setOwnerPin = vi.fn(async () => ({ itemId: "vault-pin-1", updatedAt: 1_700_000_000_000 }));
+    const clearOwnerPin = vi.fn(async () => ({ cleared: true }));
+    const getOwnerPinMetadata = vi.fn(async () => ({ set: true, updatedAt: 1_700_000_000_000 }));
+    const listLines = vi.fn(() => [
+      {
+        lineId: "line_1",
+        agentId: "main",
+        provider: "vapi",
+        mode: "brain" as const,
+        numbers: ["+442079460000"],
+        operatorNumbers: ["+442079460123"],
+        apiKeyId: "k1",
+        keyPrefix: "ek_1",
+        legacyPlaintextSecret: false,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ]);
+    const set = drive(
+      createPhoneLinesPinSetHandler({ listPhoneLines: listLines, setOwnerPin, now: () => 1_700_000_000_000 }),
+    );
+
+    const mismatch = await set({ pin: "482910", confirmPin: "482911" }, OWNER);
+    expect(mismatch.ok).toBe(false);
+    expect(mismatch.error?.code).toBe("phone_pin_mismatch");
+    expect(JSON.stringify(mismatch)).not.toContain("482910");
+
+    for (const bad of ["12345", "123456789", "777777", "123456", "654321", "794601", "79460123"]) {
+      const res = await set({ pin: bad, confirmPin: bad }, OWNER);
+      expect(res.ok, bad).toBe(false);
+      expect(res.error?.code, bad).toBe("phone_pin_invalid");
+      expect(JSON.stringify(res), bad).not.toContain(bad);
+    }
+    expect(setOwnerPin).not.toHaveBeenCalled();
+
+    const ok = await set({ pin: "482910", confirmPin: "482910" }, OWNER);
+    expect(ok.ok).toBe(true);
+    expect(ok.payload).toEqual({ set: true, updatedAt: 1_700_000_000_000 });
+    expect(JSON.stringify(ok)).not.toContain("482910");
+    expect(setOwnerPin).toHaveBeenCalledWith("482910", 1_700_000_000_000);
+
+    const status = drive(
+      createPhoneLinesPinStatusHandler({
+        listPhoneLines: listLines,
+        getOwnerPinMetadata,
+        getOwnerPinLockedUntil: () => 1_700_003_600_000,
+        now: () => 1_700_000_000_000,
+      }),
+    );
+    const statusRes = await status({}, OWNER);
+    expect(statusRes.ok).toBe(true);
+    expect(statusRes.payload).toEqual({
+      set: true,
+      updatedAt: 1_700_000_000_000,
+      lockedUntil: 1_700_003_600_000,
+      hasOperatorNumbers: true,
+    });
+    expect(JSON.stringify(statusRes)).not.toContain("482910");
+
+    const clear = drive(createPhoneLinesPinClearHandler({ clearOwnerPin }));
+    const clearRes = await clear({}, OWNER);
+    expect(clearRes.ok).toBe(true);
+    expect(clearRes.payload).toEqual({ set: false, cleared: true });
+    expect(clearOwnerPin).toHaveBeenCalledOnce();
+  });
+});
+
 describe("registration", () => {
-  it("registers the five methods under their pinned names", () => {
+  it("registers the eight methods under their pinned names", () => {
     const registerGatewayMethod = vi.fn();
     registerPhoneLineAdminMethods({ registerGatewayMethod } as never, {} as Partial<PhoneLineAdminDeps>);
     expect(registerGatewayMethod.mock.calls.map((args) => args[0])).toEqual([
@@ -471,6 +552,9 @@ describe("registration", () => {
       "phoneLine.update",
       "phoneLine.test",
       "phoneLine.remove",
+      "phoneLines.pin.status",
+      "phoneLines.pin.set",
+      "phoneLines.pin.clear",
     ]);
   });
 });
