@@ -207,7 +207,8 @@ function parseEngramHeldBackNotes(value: unknown, heldAt: string): EngramHeldBac
       continue;
     }
     const record = item as Record<string, unknown>;
-    const rawPath = typeof record.path === "string" ? record.path.trim().replaceAll("\\", "/").replace(/^\.\//, "") : "";
+    const rawPath =
+      typeof record.path === "string" ? record.path.trim().replaceAll("\\", "/").replace(/^\.\//, "") : "";
     const reason = typeof record.reason === "string" ? record.reason.trim().slice(0, 1_000) : "";
     if (!rawPath || !reason || rawPath.includes("\0")) {
       continue;
@@ -1772,9 +1773,7 @@ export class EngramCoordinator {
                   this.emitUpdate();
                   continue;
                 } catch (nudgeError) {
-                  log.warn(
-                    `Engram completion nudge failed for ${JSON.stringify(active.slug)}: ${asError(nudgeError)}`,
-                  );
+                  log.warn(`Engram completion nudge failed for ${JSON.stringify(active.slug)}: ${asError(nudgeError)}`);
                 }
               }
               this.clearRunGuards(queueId);

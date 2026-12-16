@@ -48,9 +48,7 @@ describe("Engram sleep checkpoint tool", () => {
 
     const result = await tool.execute("call-complete-1", {
       summary: { processed: 0, remaining: 0 },
-      held_back: [
-        { path: "held-back/security-review.md", reason: "Contains exploit reproduction steps." },
-      ],
+      held_back: [{ path: "held-back/security-review.md", reason: "Contains exploit reproduction steps." }],
     });
 
     expect(completeSleep).toHaveBeenCalledWith(
@@ -62,9 +60,7 @@ describe("Engram sleep checkpoint tool", () => {
     expect(result.details).toMatchObject({
       result: {
         status: "completed",
-        heldBackNotes: [
-          expect.objectContaining({ name: "security-review.md", path: "held-back/security-review.md" }),
-        ],
+        heldBackNotes: [expect.objectContaining({ name: "security-review.md", path: "held-back/security-review.md" })],
       },
     });
   });

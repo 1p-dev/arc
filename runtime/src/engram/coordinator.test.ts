@@ -4625,8 +4625,7 @@ describe("T-1213 safety set-aside, completion nudge, and one-step permanent faul
       slug: "div-ops",
       snapshot: ["inbox:note.md"],
     });
-    adapter.waitForRun = (agentRunId) =>
-      agentRunId === run.agentRunId ? firstTurn.promise : nudgedTurn.promise;
+    adapter.waitForRun = (agentRunId) => (agentRunId === run.agentRunId ? firstTurn.promise : nudgedTurn.promise);
     const internal = coordinator as unknown as {
       started: boolean;
       watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
@@ -4705,8 +4704,7 @@ describe("T-1213 safety set-aside, completion nudge, and one-step permanent faul
       slug: "div-ops",
       snapshot: ["inbox:note.md"],
     });
-    adapter.waitForRun = (agentRunId) =>
-      agentRunId === run.agentRunId ? firstTurn.promise : nudgedTurn.promise;
+    adapter.waitForRun = (agentRunId) => (agentRunId === run.agentRunId ? firstTurn.promise : nudgedTurn.promise);
     const internal = coordinator as unknown as {
       started: boolean;
       watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
@@ -4869,10 +4867,7 @@ describe("T-1213 safety set-aside, completion nudge, and one-step permanent faul
     });
     vi.spyOn(coordinator, "kick").mockImplementation(() => {});
 
-    const queued = enqueueEngram(
-      { slug: "legacy-space", triggerKind: "automatic", reason: "files", priority: 1 },
-      db,
-    );
+    const queued = enqueueEngram({ slug: "legacy-space", triggerKind: "automatic", reason: "files", priority: 1 }, db);
     const claimed = claimNextEngram(8, coordinator.ownerId, 5 * 60_000, Date.now(), db)!;
     prepareEngramLaunch(
       {
