@@ -33,6 +33,7 @@ import {
   isEngramAgentId,
   resolveSystemEntryToolDisable,
 } from "../engram/runtime-policy.js";
+import { routingProjectIdForSession } from "../engram/sleep-routing-project.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { getSessionProjectId } from "../projects/store.js";
@@ -1985,13 +1986,7 @@ async function agentCommandInternalAdmitted(
     const messageChannel = resolveMessageChannel(runContext.messageChannel, opts.replyChannel ?? opts.channel);
     const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
     const sessionProjectId = sessionKey
-      ? (() => {
-          try {
-            return getSessionProjectId(sessionKey)?.trim();
-          } catch {
-            return undefined;
-          }
-        })()
+      ? routingProjectIdForSession(sessionKey, (key) => getSessionProjectId(key))
       : undefined;
     const isOnboardingKickoffTurn = isOnboardingKickoffSystemEntry(opts.inputSystemEntry);
     const routingContext = applyOnboardingKickoffRouting(
