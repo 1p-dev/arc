@@ -149,7 +149,7 @@ describe("flowdown_check_readiness tool", () => {
 
   it("returns redacted evidence without treating a recent synthetic fire as live proof", async () => {
     const repoRoot = nodePath.resolve(process.cwd(), "..");
-    const flowPath = nodePath.join(repoRoot, "flowdown", "test", "bad-formatting", "FLOW.md");
+    const flowPath = nodePath.join(repoRoot, "runtime", "assets", "flowdown", "test", "bad-formatting", "FLOW.md");
     const sourceHash = createHash("sha256").update(readFileSync(flowPath, "utf8")).digest("hex");
     const sender = "notifications@github.com"; // pii-ok: public GitHub notification sender.
     const now = Date.parse("2026-07-30T12:00:00.000Z");
@@ -352,7 +352,7 @@ describe("flowdown_check_readiness tool", () => {
 
   it("uses the accepted run record as durable natural-ingress proof", async () => {
     const repoRoot = nodePath.resolve(process.cwd(), "..");
-    const flowPath = nodePath.join(repoRoot, "flowdown", "test", "bad-formatting", "FLOW.md");
+    const flowPath = nodePath.join(repoRoot, "runtime", "assets", "flowdown", "test", "bad-formatting", "FLOW.md");
     const sourceHash = createHash("sha256").update(readFileSync(flowPath, "utf8")).digest("hex");
     const sender = "notifications@github.com"; // pii-ok: public GitHub notification sender.
     const now = Date.parse("2026-07-31T16:06:30.000Z");
