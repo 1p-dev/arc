@@ -9,7 +9,7 @@
  *   through Sidekick, widening its folder to anything, which runs the harness with its sandbox off on that computer
  *   (it waited for the operator's yes on a card before). On this installation that widening is anyone's, since the
  *   container is the real limit there, and narrowing is always anyone's.
- * - The home its own sign-in's CLI runs in on its paired computer (`signInHome`, T-1215): which Google account, quota
+ * - The home its own sign-in's CLI runs in on its paired computer (`signInHome`): which Google account, quota
  *   and conversations it uses there.
  * - An MCP server that needs a secret (`mcp-servers.ts`): the secret itself is still the operator's to set, in the
  *   Vault; giving the server it is set on is confirmed.

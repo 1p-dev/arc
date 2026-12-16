@@ -118,7 +118,7 @@ type RouteHarnessSessionParams = {
   routingProfile?: string;
   /** The paired computer a harness agent's row names, where its session runs; none for this installation. */
   machine?: string;
-  /** Its own sign-in's home on that computer (`signInHome`, T-1215); none for the account's own home. */
+  /** Its own sign-in's home on that computer (`signInHome`); none for the account's own home. */
   signInHome?: string;
 };
 

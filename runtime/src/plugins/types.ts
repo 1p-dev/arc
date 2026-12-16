@@ -1110,7 +1110,7 @@ export type { HarnessCapabilities };
 
 /**
  * The paired computer a vendor-CLI own sign-in is held on, and the CLI's home there when the agent has one of its own
- * (`home`, a folder under the account's home, T-1215); no `home` is the account's own home.
+ * (`home`, a folder under the account's home); no `home` is the account's own home.
  */
 export type ProviderHarnessSignInComputer = { name: string; nodeId: string; home?: string };
 

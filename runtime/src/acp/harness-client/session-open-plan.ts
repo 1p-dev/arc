@@ -123,7 +123,7 @@ export async function prepareHarnessOpen(params: {
   // per: the adapter reads that home itself (Claude Code's settings and session list, a load's transcript), not only
   // the CLI it starts for each session. A path, never a secret.
   const home = homeEnv ? read.facts.env[homeEnv] : undefined;
-  // A harness on its own sign-in whose agent has a sign-in home of its own there runs its CLI in that home (T-1215),
+  // A harness on its own sign-in whose agent has a sign-in home of its own there runs its CLI in that home,
   // with git's and the XDG settings kept the account's own (`place/sign-in-home-env.ts`). In the launch, so it is in
   // the signature: a session opened in another home reopens in this one.
   const signInHome = place && ownProcess ? await computerSide?.signInHomeEnv() : undefined;

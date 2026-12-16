@@ -1,5 +1,5 @@
 /**
- * A sign-in home as a sign-in store on its computer (T-1215): an agent's own folder under the account's home, which its
+ * A sign-in home as a sign-in store on its computer: an agent's own folder under the account's home, which its
  * CLI runs in (`agent_harness.sign_in_home`). It is the POSIX default store moved into that folder, so the probe, the
  * re-auth and the Machines tab treat it as one more store there, `home:<name>`, beside the account's own `default`.
  * Its runs take the home's environment (`acp/harness-client/place/sign-in-home-env.ts`), never a variable of the store.

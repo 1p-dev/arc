@@ -6,7 +6,7 @@
  * paired computer, where its CLI keeps it. Arc never sees it, so the account Arc stores for it holds no secret: it
  * records which computer holds a sign-in, what the last read there said about it, and what the person told about it.
  * One account per sign-in: the CLI keeps one sign-in per home, so every agent in the account's own home on a computer
- * shares one, and an agent with a sign-in home of its own there (`agent_harness.sign_in_home`, T-1215) has that home's.
+ * shares one, and an agent with a sign-in home of its own there (`agent_harness.sign_in_home`) has that home's.
  *
  * - The provider id (e.g. `google-antigravity`) is kept apart from the harness id (`antigravity`) so the harness's own
  *   model names never read as a routable chat endpoint's. Because routed virtual accounts (`<provider>:via:<adapter>:<prefix>`)
@@ -215,7 +215,7 @@ export function isMachineSignInStatus(value: unknown): value is MachineSignInSta
 
 /**
  * Where a sign-in held on a computer lives: the Sidekick node, and the CLI's home there when it is not the account's own
- * (`agent_harness.sign_in_home`, T-1215). No `home` is the account's own home, the one every agent on the computer
+ * (`agent_harness.sign_in_home`). No `home` is the account's own home, the one every agent on the computer
  * shared before homes existed.
  */
 export type MachineSignInTarget = { nodeId: string; home?: string };

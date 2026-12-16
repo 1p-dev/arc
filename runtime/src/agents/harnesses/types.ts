@@ -64,7 +64,7 @@ export type HarnessBehaviour = {
 
 /**
  * The paired computer a sign-in of the person's own is held on, as the agent's row names it, and the CLI's home there
- * when the row gives the agent one of its own (`sign_in_home`, T-1215); no `home` is the account's own home.
+ * when the row gives the agent one of its own (`sign_in_home`); no `home` is the account's own home.
  */
 export type HarnessSignInComputer = { name: string; nodeId: string; home?: string };
 

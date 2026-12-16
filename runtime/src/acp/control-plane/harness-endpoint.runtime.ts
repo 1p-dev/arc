@@ -29,7 +29,7 @@ export async function harnessSessionStop(sessionKey: string): Promise<{ haltedAt
 export async function readOwnSignInAccountFacts(params: {
   harness: string;
   machine: string;
-  /** The sign-in's own home on that computer (T-1215); none for the account's own home. */
+  /** The sign-in's own home on that computer; none for the account's own home. */
   home?: string;
   now: number;
   pinnedModel?: string;

@@ -7,7 +7,7 @@
  * folder or anything, `scope.ts`; or the old spelling, `reach` and
  * `readOnly`), the default model, the models it may use and its default
  * effort, its MCP servers, and the home its own sign-in runs in on its paired
- * computer (`signInHome`, T-1215). The harness itself stays as it was made: it is
+ * computer (`signInHome`). The harness itself stays as it was made: it is
  * part of who the agent is, and its chats are accepted on its row's harness
  * (round contract 3), so to use another harness the operator makes a new agent
  * (the orchestrator, 21 Nov). The machine is the operator's: this

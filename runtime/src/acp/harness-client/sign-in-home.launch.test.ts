@@ -11,7 +11,7 @@ import { prepareHarnessOpen } from "./session-open-plan.js";
 import type { AcpLaunch, AcpTransport } from "./transport.js";
 
 /**
- * T-1215: an Antigravity agent with a sign-in home of its own on its paired computer starts agy with HOME set to that
+ * An Antigravity agent with a sign-in home of its own on its paired computer starts agy with HOME set to that
  * folder under the account's home, and git's and the XDG settings kept the account's own. The place's PATH is kept, the
  * home is in the launch (so in the signature), and a Windows computer refuses a home before anything starts.
  */

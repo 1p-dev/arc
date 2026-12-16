@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 
 /**
- * The agent's row is where a session learns its sign-in home (T-1215): the start puts it on the computer the session
+ * The agent's row is where a session learns its sign-in home: the start puts it on the computer the session
  * runs on (its launch environment and sign-in hook read it there), and the route passes it to the start gate. A row with
  * no home starts in the account's own home, as before.
  */

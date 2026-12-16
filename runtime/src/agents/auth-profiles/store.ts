@@ -513,7 +513,7 @@ function parseCredentialEntry(
 /**
  * A stored `machine` entry (a sign-in held on a computer, canon `machine-sign-in.ts`), or why it is dropped. Its id
  * must be the one its provider, computer and home give (`google-antigravity:<nodeId>`, `~<home>` after it for a home
- * of its own, T-1215), so one sign-in has one account and
+ * of its own), so one sign-in has one account and
  * no other id can carry it. Only the legacy single-file store has no such entries: it predates them.
  */
 function parseMachineSignInEntry(profileId: string, raw: unknown): ReturnType<typeof parseCredentialEntry> | undefined {

@@ -1,6 +1,6 @@
 /**
  * The environment a harness on its own sign-in runs with when its agent has a sign-in home of its own on a paired
- * computer (`agent_harness.sign_in_home`, T-1215): `HOME` is that folder under the account's home, so the CLI keeps its
+ * computer (`agent_harness.sign_in_home`): `HOME` is that folder under the account's home, so the CLI keeps its
  * sign-in, settings and conversations there (agy writes only `.gemini/` in a home), apart from every other home on the
  * computer.
  *

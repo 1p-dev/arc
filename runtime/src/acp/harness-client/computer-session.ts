@@ -131,7 +131,7 @@ export class HarnessComputerSide {
   }
 
   /**
-   * The environment of the agent's sign-in home there (`AcpRuntimeComputer.home`, T-1215), or none when it runs in the
+   * The environment of the agent's sign-in home there (`AcpRuntimeComputer.home`), or none when it runs in the
    * account's own home. Refused on Windows, before anything starts.
    */
   async signInHomeEnv(): Promise<Record<string, string> | undefined> {

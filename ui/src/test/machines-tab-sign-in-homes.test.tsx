@@ -12,7 +12,7 @@ import { GatewayContext } from "@/gateway/store";
 import { MachinesTab } from "@/pages/admin/harnesses/MachinesTab";
 
 /**
- * T-1215: one computer can hold several Antigravity sign-ins, one per agent home. The runtime answers one
+ * One computer can hold several Antigravity sign-ins, one per agent home. The runtime answers one
  * `harnesses.signIns.list` entry per home (the account's own `default` store and `home:<name>` for a home of an
  * agent's own) and one `harnesses.quota.get` row per home with the same store id. The Machines tab draws each as its
  * own row, with its own email, quota and agents, from those wire shapes alone.
@@ -188,7 +188,7 @@ async function signInRow(id: string): Promise<HTMLElement> {
   });
 }
 
-describe("Machines tab with two Antigravity sign-in homes on one computer (T-1215)", () => {
+describe("Machines tab with two Antigravity sign-in homes on one computer", () => {
   it("draws one row per home under the one computer, each with its own email, store label, quota and limit hits", async () => {
     renderMachines();
     const own = await signInRow("wsl-box:default");
@@ -220,7 +220,7 @@ describe("Machines tab with two Antigravity sign-in homes on one computer (T-121
   });
 });
 
-describe("Machines tab fallback (no machines.list) with two sign-in homes on one computer (T-1215)", () => {
+describe("Machines tab fallback (no machines.list) with two sign-in homes on one computer", () => {
   it("draws a row per home, marks only the machine's own row default, and counts and offers the machine once", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {

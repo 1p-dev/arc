@@ -84,7 +84,7 @@ export type GatewayAgentHarness = {
   ownSignIn?: true;
   /**
    * For a harness on its own sign-in: the folder under its computer account's home its CLI runs in, so its sign-in,
-   * quota and conversations are that folder's (T-1215). Absent for that account's own home.
+   * quota and conversations are that folder's. Absent for that account's own home.
    */
   signInHome?: string;
 };

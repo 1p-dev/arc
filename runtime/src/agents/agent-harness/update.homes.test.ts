@@ -7,7 +7,7 @@ import { defaultAgentHarnessRow, type AgentHarnessRow } from "./store.js";
 import { type HarnessUpdateDeps, updateHarnessAgent } from "./update.js";
 
 /**
- * Setting the home an own-sign-in harness agent's CLI runs in on its paired computer (T-1215): the operator's to set,
+ * Setting the home an own-sign-in harness agent's CLI runs in on its paired computer: the operator's to set,
  * only for a harness on its own sign-in with a paired computer, never on Windows. A change ends its sessions so the next
  * turn starts in the new home.
  */

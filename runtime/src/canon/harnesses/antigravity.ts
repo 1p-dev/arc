@@ -95,7 +95,7 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  * installation and never through Arc's endpoint (`acp/control-plane/harness-endpoint.ts`); Arc never copies the sign-in,
  * never holds it in the Vault and never calls Google. Its home is never moved behind its back (no `settings.homeEnv`), or
  * it would lose the sign-in: an agent runs in the account's own home, or in the sign-in home of its own its row names
- * (`agent_harness.sign_in_home`, T-1215), where that home's own sign-in is. Arc installs nothing for it: setup is by hand (`antigravity-setup`), from Google's pinned builds below.
+ * (`agent_harness.sign_in_home`), where that home's own sign-in is. Arc installs nothing for it: setup is by hand (`antigravity-setup`), from Google's pinned builds below.
  *
  * Seen on a Linux computer on 26 Nov 2026 (agy 1.5.18, `initialize` and `session/new` only): `agy acp` speaks ACP v1 on
  * stdio as "Antigravity ACP Server"; it advertises `loadSession`, the session capabilities resume, close, load, list and

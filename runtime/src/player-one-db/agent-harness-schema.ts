@@ -35,7 +35,7 @@ import type { DatabaseSync } from "node:sqlite";
  * the same way) names the routing profile its sessions take their models from
  * (`agents/routing/profiles.ts`); null, as for a row written before it, is its
  * harness's built-in one, which is what such a row ran on. `sign_in_home`
- * (added later the same way, T-1215) is, for a harness on the person's own
+ * (added later the same way) is, for a harness on the person's own
  * sign-in on a paired computer, one folder name under the home of the account
  * Sidekick runs as there, which the harness's CLI is started with as its home,
  * so several sign-ins can live on one computer; null, as for a row written

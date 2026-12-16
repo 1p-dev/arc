@@ -87,7 +87,7 @@ export type MachineSignInCredential = {
   /** The Sidekick node that holds the sign-in. */
   nodeId: string;
   /**
-   * The CLI's home there when it is a folder of its own under the account's home (`agent_harness.sign_in_home`, T-1215);
+   * The CLI's home there when it is a folder of its own under the account's home (`agent_harness.sign_in_home`);
    * none for the account's own home. Part of the id: `<provider>:<nodeId>~<home>`.
    */
   home?: string;

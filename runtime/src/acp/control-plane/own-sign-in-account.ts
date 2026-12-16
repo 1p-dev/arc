@@ -1,7 +1,7 @@
 /**
  * Whether a session of a harness on its own sign-in may start, by the account Arc keeps for that sign-in on the
  * agent's computer (`google-antigravity:<nodeId>`, plan A-1126-42; `~<home>` after it when the agent has a sign-in home
- * of its own there, T-1215): the computer stays the deciding setting, and the
+ * of its own there): the computer stays the deciding setting, and the
  * account adds the operator's say (park it, take it out of the harness's list) and what the last read or turn found.
  *
  * - No account yet on that computer: the session starts. Its first read creates the account

@@ -32,7 +32,7 @@ const STATUS_WORDS: Record<string, string> = {
   expired: "signed out (the person signs in again on that computer, with the antigravity-setup skill)",
 };
 
-/** Which sign-in on the computer: its node, and its own home there when it has one (T-1215). */
+/** Which sign-in on the computer: its node, and its own home there when it has one. */
 function targetOf(computer: ProviderHarnessSignInComputer): { nodeId: string; home?: string } {
   return { nodeId: computer.nodeId, ...(computer.home ? { home: computer.home } : {}) };
 }

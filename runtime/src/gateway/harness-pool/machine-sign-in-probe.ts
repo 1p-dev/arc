@@ -44,7 +44,7 @@ export type HarnessMachineSignInEntry = {
   harness: string;
   machine: string;
   nodeId: string;
-  /** The home of its own on the computer this store is (T-1215); absent for the account's own stores. */
+  /** The home of its own on the computer this store is; absent for the account's own stores. */
   home?: string;
   storeKind: HarnessMachineSignInStoreKind;
   isolated: boolean;
@@ -409,7 +409,7 @@ async function runStoreProbe(params: {
 type TargetStore = {
   machineName: string;
   nodeId: string;
-  /** The home of its own on the computer this store is (T-1215); absent for the account's own stores. */
+  /** The home of its own on the computer this store is; absent for the account's own stores. */
   home?: string;
   online: boolean;
   connectionId?: string;
@@ -456,7 +456,7 @@ async function resolveTargetStores(
     harnesses = [];
   }
 
-  // The agents in the account's own home, and those in each home of their own (T-1215), by computer.
+  // The agents in the account's own home, and those in each home of their own, by computer.
   const agentsByMachine = new Map<string, string[]>();
   const homesByMachine = new Map<string, Map<string, string[]>>();
   for (const row of harnesses) {

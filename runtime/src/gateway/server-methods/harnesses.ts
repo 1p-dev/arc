@@ -472,7 +472,7 @@ function buildQuotaHandler(mode: "get" | "refresh"): GatewayRequestHandler {
         ? pairedComputers.filter((node) => node.nodeId === nodeIdFilter)
         : pairedComputers;
       // One snapshot per sign-in: the account's own home on each computer, and each home of its own an agent uses
-      // there (T-1215, POSIX only), as its `home:<name>` store.
+      // there (POSIX only), as its `home:<name>` store.
       const homesByNode = new Map<string, string[]>();
       for (const { computer } of listHarnessSidekickComputers(harness)) {
         if (computer.home) {

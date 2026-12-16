@@ -254,7 +254,7 @@ export type HarnessComputerOs = "linux" | "macos" | "windows";
 /** Canonical identifier of one machine-held sign-in store on a paired computer. */
 /**
  * A sign-in store's id on a computer: the account's own (`default` on POSIX, `file` on Windows), the desktop app's
- * (never touched), or a home of an agent's own under the account's home (`home:<name>`, T-1215; POSIX only).
+ * (never touched), or a home of an agent's own under the account's home (`home:<name>`; POSIX only).
  */
 export type HarnessMachineSignInStoreId = "default" | "file" | "desktop" | `home:${string}`;
 
