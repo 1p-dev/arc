@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type HarnessDefinition, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { playerOneStatePath } from "../../canon/paths.js";
+import { isSemverVersion } from "../../infra/semver-range.js";
 import { type HarnessNpmRun, harnessNpmInstallArgs } from "./cli-install-npm.js";
 
 /** A cold `npm install -g` of one CLI on a tenant took about a minute; three leaves room for a slow registry. */
@@ -45,14 +46,63 @@ export function findHarnessCli(harness: HarnessDefinition, env: NodeJS.ProcessEn
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
 }
 
+/** How far up from the binary's real file its own `package.json` is looked for (npm puts it one or two up). */
+const PACKAGE_SEARCH_DEPTH = 4;
+
+/** A package manifest bigger than this is not one of a CLI's, and is not read. */
+const PACKAGE_JSON_MAX_BYTES = 256 * 1024;
+
+/**
+ * The version of the CLI at `cliPath`, from its own package's `package.json`: the nearest one above the binary's real
+ * file (npm links the binary into `bin/`) whose name is the harness's package. Never by running the binary, which an
+ * old or foreign one could do anything with. Null when none is found or it names no valid version.
+ */
+export function readHarnessCliVersion(cliPath: string, npmPackage: string | undefined): string | null {
+  if (!npmPackage) {
+    return null;
+  }
+  let dir: string;
+  try {
+    dir = path.dirname(fs.realpathSync(cliPath));
+  } catch {
+    return null;
+  }
+  for (let depth = 0; depth < PACKAGE_SEARCH_DEPTH; depth += 1) {
+    const manifest = readPackageJson(path.join(dir, "package.json"));
+    if (manifest?.name === npmPackage) {
+      return typeof manifest.version === "string" && isSemverVersion(manifest.version) ? manifest.version : null;
+    }
+    const up = path.dirname(dir);
+    if (up === dir) {
+      break;
+    }
+    dir = up;
+  }
+  return null;
+}
+
+function readPackageJson(file: string): { name?: unknown; version?: unknown } | null {
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size > PACKAGE_JSON_MAX_BYTES) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    return parsed && typeof parsed === "object" ? (parsed as { name?: unknown; version?: unknown }) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * What became of the CLI: not needed by its sessions, already there, installed now, an install that failed (with a
  * short reason of Arc's, never npm's own words), or one held back before it ran: the harness is not allowed here, or
- * its definition pins no version, which no retry changes.
+ * its definition pins no version, which no retry changes. One already there carries its version when the definition
+ * names a minimum (`install.minVersion`): the version read, or null when it could not be read.
  */
 export type HarnessCliState =
   | { needed: false; path: string | null }
-  | { needed: true; path: string; installed: "already" | "now" }
+  | { needed: true; path: string; installed: "already" | "now"; version?: string | null }
   | { needed: true; path: null; error: string }
   | { needed: true; path: null; held: "not-allowed" | "not-pinned" };
 
@@ -62,6 +112,8 @@ export type HarnessCliDeps = {
   npm: (args: string[], timeoutMs: number) => Promise<HarnessNpmRun>;
   prefix: () => string;
   now: () => number;
+  /** The found CLI's version (`readHarnessCliVersion` when absent). */
+  version?: (cliPath: string, harness: HarnessDefinition) => string | null;
 };
 
 /** After a failed install the same package is not tried again for this long, so a loop of calls cannot hammer npm. */
@@ -119,7 +171,12 @@ export function createHarnessCliInstaller(deps: HarnessCliDeps): HarnessCliInsta
       }
       const found = deps.find(harness);
       if (found) {
-        return { needed: true, path: found, installed: "already" };
+        if (!harness.install.minVersion) {
+          return { needed: true, path: found, installed: "already" };
+        }
+        const readVersion =
+          deps.version ?? ((cliPath: string) => readHarnessCliVersion(cliPath, harness.install.npmPackage));
+        return { needed: true, path: found, installed: "already", version: readVersion(found, harness) };
       }
       if (!spec) {
         return { needed: true, path: null, held: "not-pinned" };
