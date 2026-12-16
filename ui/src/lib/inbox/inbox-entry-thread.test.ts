@@ -46,8 +46,17 @@ describe("entryThreadRows", () => {
     expect(rows[0].createdAt?.toISOString()).toBe("2026-12-16T12:00:00.000Z");
   });
 
-  it("has no body row when the entry has no body", () => {
-    expect(entryThreadRows(thread({ request: pending }))).toEqual([]);
+  it("opens an entry with no body on its question and one-liner, as the agent's first row", () => {
+    const rows = entryThreadRows(thread({ request: { ...pending, tagline: "One line that says why." } }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ role: "assistant", content: [{ type: "text", text: `**${pending.question}**\n\nOne line that says why.` }] });
+    // With no copy of the entry in the thread, the list's copy gives the words.
+    const fromList = entryThreadRows(thread({ request: undefined }), { ...pending, tagline: "From the list." });
+    expect(fromList[0]).toMatchObject({ content: [{ type: "text", text: `**${pending.question}**\n\nFrom the list.` }] });
+  });
+
+  it("has no row at all only when there is nothing to say, or no thread yet", () => {
+    expect(entryThreadRows(thread({ request: { ...pending, question: "", tagline: "" } }))).toEqual([]);
     expect(entryThreadRows(null)).toEqual([]);
   });
 });

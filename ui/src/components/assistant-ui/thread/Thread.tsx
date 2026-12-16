@@ -330,6 +330,9 @@ interface ThreadProps {
    *  supplies the wording (and any action, e.g. a link back to the parent
    *  chat); absent, the Engram default keeps existing behaviour unchanged. */
   readOnlyNotice?: ReactNode;
+  /** Drawn in place of every empty-thread hint ("No messages yet", the read-only one) when set; `null` draws nothing.
+   *  A view that is not a chat session (an Inbox entry) has no use for a chat's empty state. Absent, nothing changes. */
+  emptyNotice?: ReactNode;
   /** Rendered in-flow directly above the composer (the agent avatar strip, AgentSlider). Its
    *  height changes (0 <-> N as cards appear/disappear) push the chat content
    *  up; the viewport is re-pinned to the bottom across the change when the
@@ -696,6 +699,7 @@ const Thread = ({
   scrollToBottomSignal,
   readOnly = false,
   readOnlyNotice,
+  emptyNotice,
   aboveComposer,
   onWorkspaceOpen,
   onPreviewUrlOpen,
@@ -1813,7 +1817,9 @@ const Thread = ({
               stays blank while its history is unconfirmed. Its overlay shows
               the Player One loader only after one second; the empty hint waits for
               useChatSync to confirm that the message count is zero. */}
-          {navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
+          {emptyNotice !== undefined ? (
+            emptyNotice
+          ) : navigationOwnsEmptyState ? null : sessionNotFound && !centered ? (
             missingSessionHint
           ) : !readOnly && voiceMode ? null : readOnly ? (
             emptyStatePending ? null : readOnlyEmptySessionHint
