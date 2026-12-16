@@ -304,16 +304,21 @@ describe("runMcpSessionTool and the turn it is for (T-1207)", () => {
   }
 
   it("runs a harness session's call as its operator turn: inside, so an account off for others still serves", async () => {
-    expect(await scopeOf({ origin: "operator", passedOn: false })).toEqual({ unattended: false, outside: false });
+    // The door also carries the pool the session's chat pays from, for the side calls the tool makes.
+    expect(await scopeOf({ origin: "operator", passedOn: false })).toMatchObject({
+      unattended: false,
+      outside: false,
+      poolId: expect.any(String),
+    });
   });
 
   it("runs a call made in an outsider's turn as outside, so an account off for others is passed over", async () => {
-    expect(await scopeOf({ origin: "contact", passedOn: false })).toEqual({ unattended: false, outside: true });
+    expect(await scopeOf({ origin: "contact", passedOn: false })).toMatchObject({ unattended: false, outside: true });
   });
 
   it("runs a call made between turns (no origin recorded) as outside, as an unstamped turn is", async () => {
     sessionOrigins.delete("agent:main:harness-test");
-    expect(await scopeOf({ passedOn: false })).toEqual({ unattended: false, outside: true });
+    expect(await scopeOf({ passedOn: false })).toMatchObject({ unattended: false, outside: true });
   });
 
   it("between turns, reads sessionTurnUseContext: operator session stays inside, contact and unknown stay outside (T-1208)", async () => {
@@ -325,36 +330,38 @@ describe("runMcpSessionTool and the turn it is for (T-1207)", () => {
     sessionOrigins.delete(unknownSession);
 
     try {
-      expect(await scopeOf({ passedOn: true }, { sessionKey: opSession })).toEqual({
+      expect(await scopeOf({ passedOn: true }, { sessionKey: opSession })).toMatchObject({
         unattended: false,
         outside: false,
       });
-      expect(await scopeOf({ passedOn: true }, { sessionKey: contactSession })).toEqual({
+      expect(await scopeOf({ passedOn: true }, { sessionKey: contactSession })).toMatchObject({
         unattended: false,
         outside: true,
       });
-      expect(await scopeOf({ passedOn: true }, { sessionKey: unknownSession })).toEqual({
+      expect(await scopeOf({ passedOn: true }, { sessionKey: unknownSession })).toMatchObject({
         unattended: false,
         outside: true,
       });
       // An active contact turn, refused turn, or unstamped active run on an operator session stays outside.
-      expect(await scopeOf({ origin: "contact", passedOn: false }, { sessionKey: opSession })).toEqual({
+      expect(await scopeOf({ origin: "contact", passedOn: false }, { sessionKey: opSession })).toMatchObject({
         unattended: false,
         outside: true,
       });
-      expect(await scopeOf({ sessionRefused: true, passedOn: false }, { sessionKey: opSession })).toEqual({
+      expect(await scopeOf({ sessionRefused: true, passedOn: false }, { sessionKey: opSession })).toMatchObject({
         unattended: false,
         outside: true,
       });
-      expect(await scopeOf({ passedOn: true }, { sessionKey: opSession, runId: "active-unstamped-run" })).toEqual({
+      expect(await scopeOf({ passedOn: true }, { sessionKey: opSession, runId: "active-unstamped-run" })).toMatchObject(
+        {
+          unattended: false,
+          outside: true,
+        },
+      );
+      expect(await scopeOf({ doorDefault: true, passedOn: false }, { sessionKey: opSession })).toMatchObject({
         unattended: false,
         outside: true,
       });
-      expect(await scopeOf({ doorDefault: true, passedOn: false }, { sessionKey: opSession })).toEqual({
-        unattended: false,
-        outside: true,
-      });
-      expect(await scopeOf({ scheduledJobs: ["job-1"], passedOn: false }, { sessionKey: opSession })).toEqual({
+      expect(await scopeOf({ scheduledJobs: ["job-1"], passedOn: false }, { sessionKey: opSession })).toMatchObject({
         unattended: true,
         outside: true,
       });
