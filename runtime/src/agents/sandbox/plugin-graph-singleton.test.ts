@@ -89,15 +89,15 @@ beforeAll(async () => {
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "skills", "agent-skill-role.ts"),
     ),
   ) as PluginSdkAgents;
-  pluginSandbox = (await jiti.import(
+  pluginSandbox = await jiti.import<SandboxedAgentsModule>(
     fileURLToPath(new URL("./sandboxed-agents.ts", import.meta.url)),
-  )) as SandboxedAgentsModule;
-  pluginPrincipal = (await jiti.import(
+  );
+  pluginPrincipal = await jiti.import<PrincipalModule>(
     fileURLToPath(new URL("../policy/local-resource-principal.ts", import.meta.url)),
-  )) as PrincipalModule;
-  pluginRole = (await jiti.import(
+  );
+  pluginRole = await jiti.import<SkillRoleModule>(
     fileURLToPath(new URL("../skills/agent-skill-role.ts", import.meta.url)),
-  )) as SkillRoleModule;
+  );
 });
 
 beforeEach(() => {

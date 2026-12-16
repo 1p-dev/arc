@@ -399,7 +399,7 @@ export function useAudioRecorder(
         const candidate = jobs
           .filter((job) => (
             job.sessionKey === durableSessionKey
-            && ["recording", "paused", "ready", "recovered"].includes(job.status)
+            && ["recording", "paused", "ready", "uploading", "recovered"].includes(job.status)
             && job.chunkCount > 0
             && !isVoiceJobUploadInFlight(durableSessionKey, job.id)
           ))

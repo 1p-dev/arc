@@ -62,9 +62,9 @@ describe("dynamic-tool catalogue across plugin loader module graphs", () => {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import(
+    pluginGraph = await jiti.import<PluginSdkDynamicTools>(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "dynamic", "catalogue.ts"),
-    )) as PluginSdkDynamicTools;
+    );
   }, 120_000);
 
   afterEach(() => {
