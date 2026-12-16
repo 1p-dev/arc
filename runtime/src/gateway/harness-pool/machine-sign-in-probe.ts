@@ -5,7 +5,7 @@ import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-har
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { machineSignInAccountOf } from "../../agents/harnesses/machine-sign-in-account.js";
+import { machineSignInAccountOf, recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
 import {
   harnessDefinitionOf,
   ownSignInProviderOf,
@@ -241,6 +241,8 @@ export type MachineSignInProbeDeps = {
     nodeId: string;
   }) => Pick<HarnessPlace, "findCli" | "run" | "facts"> & Partial<Pick<HarnessPlace, "home" | "paths">>;
   isReauthInProgress?: (harness: string, nodeId: string, storeId: string) => boolean;
+  /** Where a home's probe that answered signed in records its account, if missing; tests give their own. */
+  recordProbedHome?: typeof recordMachineSignIn;
 };
 
 async function runStoreProbe(params: {
@@ -379,6 +381,19 @@ async function runStoreProbe(params: {
         connectionId,
       };
       probeCache.set(key, entry);
+      const provider = ownSignInProviderOf(harness);
+      if (home && provider && parsed.probeStatus === "ok" && parsed.signedIn) {
+        // A home seen signed in gets its account if it has none (the writer's `probed` change only ever creates
+        // one), so it is not refused as "agent use off" for want of it. Never throws.
+        await (deps.recordProbedHome ?? recordMachineSignIn)({
+          provider,
+          nodeId,
+          home,
+          computerName: machineName,
+          now,
+          change: { kind: "probed", ...(parsed.email ? { email: parsed.email } : {}) },
+        });
+      }
       return entry;
     } catch (err) {
       log.warn(
