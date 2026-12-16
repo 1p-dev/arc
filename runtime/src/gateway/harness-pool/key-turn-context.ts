@@ -5,6 +5,7 @@
  */
 
 import { readHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
+import { withTurnPool } from "../../agents/turn-use-context-of-run.js";
 import { hasOwnerApiKeyScope } from "../../canon/api-key-scopes.js";
 import { readSessionOrigin } from "../../sessions/session-origin.js";
 import { type TurnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../../sessions/turn-use-context.js";
@@ -26,7 +27,11 @@ export function unheldKeyTurnContext(keyId: string, caller?: HarnessCaller): Tur
   try {
     if (caller) {
       const origin = readSessionOrigin(caller.sessionKey);
-      return origin === "operator" ? INSIDE_TURN_USE_CONTEXT : UNKNOWN_TURN_USE_CONTEXT;
+      // The seat's own session pays from its own pool, as its chat does.
+      return withTurnPool(
+        origin === "operator" ? INSIDE_TURN_USE_CONTEXT : UNKNOWN_TURN_USE_CONTEXT,
+        caller.sessionKey,
+      );
     }
     const key = resolveLiveApiKeyById(keyId);
     return key !== null && hasOwnerApiKeyScope(key.scopes) ? INSIDE_TURN_USE_CONTEXT : UNKNOWN_TURN_USE_CONTEXT;
@@ -47,7 +52,10 @@ export function sessionTurnUseContext(sessionKey: string): TurnUseContext {
     if (held) {
       return held;
     }
-    return readSessionOrigin(sessionKey) === "operator" ? INSIDE_TURN_USE_CONTEXT : UNKNOWN_TURN_USE_CONTEXT;
+    return withTurnPool(
+      readSessionOrigin(sessionKey) === "operator" ? INSIDE_TURN_USE_CONTEXT : UNKNOWN_TURN_USE_CONTEXT,
+      sessionKey,
+    );
   } catch {
     return UNKNOWN_TURN_USE_CONTEXT;
   }

@@ -20,6 +20,7 @@ import {
 import { createHarnessEventScrub } from "../../agents/tool-result-mask/harness-event-scrub.js";
 import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
 import { withSessionPassOnMark } from "../../agents/tools/policy/inside-session.js";
+import { withTurnPool } from "../../agents/turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { appMessageIsOutside } from "../../apps/permissions/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -314,10 +315,13 @@ export async function tryDispatchAcpReply(params: {
     const turnEntry = params.ctx.InputProvenance ? { inputProvenance: params.ctx.InputProvenance } : {};
     const personsOwnChat = isPersonsOwnChatTurn(turnOrigin, turnEntry);
     // What the turn is for the accounts its harness's pool may use (unattended, from outside; T-1206).
-    const useContext = turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
-      ...turnEntry,
-      ...(params.isHeartbeat ? { trigger: "heartbeat" } : {}),
-    });
+    const useContext = withTurnPool(
+      turnUseContext(withSessionPassOnMark(turnOrigin, sessionKey), {
+        ...turnEntry,
+        ...(params.isHeartbeat ? { trigger: "heartbeat" } : {}),
+      }),
+      sessionKey,
+    );
     // Its replies are spoken by the same turn (T-1207).
     delivery.setTurnContext(useContext);
     const agentUseRefusal = await harnessAgentUseRefusal({ sessionKey, origin: turnOrigin, ...turnEntry });

@@ -349,7 +349,7 @@ export function resolveImageGenerationSelectionPlan(params: {
  * reason's.
  */
 function passedOverSentence(provider: string, reason: ProviderAccessReason, store: PassedOverStore): string {
-  if (accountUseRefusalOfReason(reason) === undefined) {
+  if (accountUseRefusalOfReason(reason) === undefined && reason !== "not-in-pool") {
     return describeConnectionUnavailable(provider, reason);
   }
   // Asked of the same store the list read, so the sentence names the account the list passed over.

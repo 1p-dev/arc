@@ -1,3 +1,4 @@
+import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { getUsageDb, usageStatement } from "./database.js";
 import type { PromptSummary } from "./prompt-summary.js";
 import { readMeteringChangedAt, USAGE_EVENT_RETENTION_DAYS, USAGE_EVENT_ROW_CEILING } from "./schema.js";
@@ -57,6 +58,11 @@ export type UsageEventInput = {
    * `usage_rollups` and never returned by `listUsageEvents` (`usage.log`).
    */
   servedModel?: string;
+  /**
+   * The account pool the call was paid from (`default` for Default Pool). Absent: the pool of the turn the call is made
+   * in (`currentTurnUseScope`), else none is recorded. Stored in `usage_events.pool_id` only.
+   */
+  poolId?: string;
   now?: number;
 };
 
@@ -159,8 +165,8 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
           cost_usd, duration_ms, outcome, streaming, tool_calls,
           prompt_chars, prompt_msgs, prompt_sha, preview, event_key,
-          router_auth_index, router_request_id, router_provider, served_model)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          router_auth_index, router_request_id, router_provider, served_model, pool_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       ts,
       input.source,
@@ -188,6 +194,7 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
       nullableText(input.routerTrace?.requestId),
       input.routerTrace ? nullableText(input.routerProvider?.trim().toLowerCase()) : null,
       nullableText(input.servedModel),
+      nullableText((input.poolId ?? currentTurnUseScope()?.poolId)?.toLowerCase()),
     );
 
     if (Number(inserted.changes ?? 0) === 0) {

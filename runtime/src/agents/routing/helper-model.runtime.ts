@@ -10,12 +10,8 @@
 
 import { curatedJudgementModelIdsForProvider } from "../../catalog/curated-models.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
-import { SessionStore } from "../../config/sessions.js";
-import { resolveStorePath } from "../../config/sessions/paths.js";
-import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import type { RoutingPredicate } from "../../config/types.model-routing.js";
 import { resolveJudgementTarget } from "../../judge/service.js";
-import { readSessionProjectId } from "../../projects/pool-read.js";
 import { accountAllowsJob } from "../model-picks.js";
 import {
   type JobAccount,
@@ -24,8 +20,9 @@ import {
   type JobModelEntry,
   resolveModelForJob,
 } from "../model-selection.js";
-import { resolveActivePoolForContext } from "./active-pool.js";
+import { effectiveTurnUseContext, runInTurnUseScope } from "../turn-use-scope.js";
 import { chooseHelperModel, type HelperChoice, type HelperEntry, type RoutedChain } from "./helper-model.js";
+import { resolveSessionPoolScope } from "./session-pool-scope.js";
 import { readRoutingTable } from "./store.js";
 
 export type HelperModelContext = {
@@ -47,33 +44,28 @@ export type HelperModelContext = {
 
 /** Resolve the active Account Pool scope for a helper job from explicit ctx, session row, agent pool, or project pool. */
 export function resolveHelperPoolScope(ctx: HelperModelContext): { poolId?: string; projectId?: string } {
-  const projectId = ctx.projectId ?? (ctx.sessionKey ? readSessionProjectId(ctx.sessionKey) : undefined);
-  let sessionPoolId = ctx.poolId?.trim() || undefined;
-  let sessionPoolAssignedBy: SessionPoolAssignedBy | undefined = sessionPoolId ? "operator" : undefined;
-  if (!sessionPoolId && ctx.sessionKey) {
-    try {
-      const cfg = ctx.config ?? loadConfig();
-      const storePath = resolveStorePath(cfg.session?.store, { agentId: ctx.agentId });
-      const entry = SessionStore.get(storePath, ctx.sessionKey);
-      if (entry?.poolId) {
-        sessionPoolId = entry.poolId;
-        sessionPoolAssignedBy = entry.poolAssignedBy;
-      }
-    } catch {
-      // Session store unavailable (e.g. unit tests with minimal config): continue with agent/project pool resolution.
-    }
-  }
-  const resolved = resolveActivePoolForContext({
-    ...(sessionPoolId ? { sessionPoolId } : {}),
-    ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
-    agentId: ctx.agentId,
-    ...(projectId ? { projectId } : {}),
-  });
+  const { resolved, projectId } = resolveSessionPoolScope(ctx);
   const poolId = resolved.source === "default" ? undefined : resolved.poolId;
   return {
     ...(poolId ? { poolId } : {}),
     ...(projectId ? { projectId } : {}),
   };
+}
+
+/**
+ * Runs `fn` with the pool the helper job's context names as the pool its side calls pay from (a decision, a search
+ * ranking): the pool the run's scope already carries when it has one, else the context's (`resolveHelperPoolScope`:
+ * its `poolId`, its session's, its agent's, its project's). A job called outside any run (a tool door, a plugin) names
+ * its pool through its context and the call still follows it. Default Pool, or none known, adds nothing: the call reads
+ * Default as it always has. The turn's own flags are the scope's, never widened (`runInTurnUseScope` joins them).
+ */
+export function withHelperPoolScope<T>(ctx: HelperModelContext, fn: () => T): T {
+  const current = effectiveTurnUseContext(undefined);
+  if (current.poolId) {
+    return fn();
+  }
+  const { poolId } = resolveHelperPoolScope(ctx);
+  return poolId ? runInTurnUseScope({ ...current, poolId }, fn) : fn();
 }
 
 /**

@@ -816,13 +816,16 @@ export async function runCronIsolatedAgentTurn(params: {
         agentDir,
         // What the fire is for the accounts it may use (T-1206): unattended always, and from outside when its stamp is
         // (a webhook's, a contact's job). The run reads it again from its whole origin, never wider than this.
-        turnContext: turnUseContext(
-          {
-            origin: effectiveMessageOrigin,
-            passedOn: false,
-          },
-          { trigger: "cron" },
-        ),
+        turnContext: {
+          ...turnUseContext(
+            {
+              origin: effectiveMessageOrigin,
+              passedOn: false,
+            },
+            { trigger: "cron" },
+          ),
+          poolId: effectiveTurnPoolId ?? "default",
+        },
         ...(authProfileId && authProfileIdSource === "user" ? { namedProfileId: authProfileId } : {}),
         // The route asked as this fire gives the chain: a rule for scheduled
         // jobs or the agent's own models. When the route chose the first model

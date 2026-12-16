@@ -62,6 +62,7 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       "not-for-others": `${name}'s account is not used for other people's work`,
       "not-for-unattended": `${name}'s account is not used for unattended work`,
       "only-when-picked": `${name}'s account for embeddings can't serve, and its others are used only when picked`,
+      "not-in-pool": `${name} is not in this chat's account pool`,
       "does-not-embed": `${name} offers no embedding models`,
       "model-changed": `${name} now serves it under another id`,
       "needs-ok": `${name}'s account bills and is not allowed for embeddings, so searching by meaning waits for your OK`,
@@ -115,6 +116,11 @@ function unavailableParts(unavailable: EmbeddingUnavailable): { cause: string; f
       return {
         cause: `${name}'s account is not used for unattended work`,
         fix: "Turn it on in its account window. Keyword search keeps working.",
+      };
+    case "not-in-pool":
+      return {
+        cause: `${name} is not in this chat's account pool`,
+        fix: "Add it to that pool on the Accounts page (Admin → Accounts). Keyword search keeps working.",
       };
     case "only-when-picked":
       return {

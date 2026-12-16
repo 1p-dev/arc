@@ -124,7 +124,7 @@ export interface JudgementTarget {
  */
 export type JudgementAccount =
   | ProviderAccount
-  /** Every account that could serve is refused for this turn by its own switch (T-1207): the seam's sentence names it. */
+  /** Every account that could serve is refused for this turn by its own switch (T-1207), or the turn's pool holds none: the seam's sentence names it. */
   | { usable: false; reason: "accounts-refused-for-turn"; message: string };
 
 /**
@@ -150,7 +150,9 @@ export function judgementAccountFor(
   if (status.reason === "kept-out") {
     return { usable: false, reason: "accounts-kept-out" };
   }
-  if (accountUseRefusalOfReason(status.reason) !== undefined) {
+  // A turn's own refusal, or a pool that holds none of the provider's accounts: the seam's sentence names the account
+  // (and the pool), and the chain moves to its next row or the caller's own fallback, never to another pool's account.
+  if (accountUseRefusalOfReason(status.reason) !== undefined || status.reason === "not-in-pool") {
     return {
       usable: false,
       reason: "accounts-refused-for-turn",
@@ -691,7 +693,10 @@ function canReusePreparedTarget(
     return false;
   }
   const current = effectiveTurnUseContext(undefined);
-  return (!current.outside || prepared.turn.outside) && (!current.unattended || prepared.turn.unattended);
+  // A target prepared on one pool's account never serves a turn that pays from another (a turn with no pool known reads
+  // Default Pool).
+  const samePool = (current.poolId ?? "default") === (prepared.turn.poolId ?? "default");
+  return samePool && (!current.outside || prepared.turn.outside) && (!current.unattended || prepared.turn.unattended);
 }
 
 export async function judge(params: JudgeParams, deps?: JudgeServiceDeps): Promise<JudgementResult> {

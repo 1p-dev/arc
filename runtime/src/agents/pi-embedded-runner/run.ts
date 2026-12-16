@@ -38,7 +38,7 @@ import { stampInputProvenanceOrigin } from "../../sessions/input-provenance.js";
 import { addHandedOverRunCost } from "../../sessions/run-cost.js";
 import { mergeScheduledJobsCarriers } from "../../sessions/turn-scheduled-jobs.js";
 import { turnStartIdForRun } from "../../sessions/turn-start-transcript.js";
-import { turnUseContext } from "../../sessions/turn-use-context.js";
+import { type TurnUseContext, turnUseContext } from "../../sessions/turn-use-context.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
@@ -498,7 +498,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   const turnOrigin = withSessionPassOnMark(readTurnOrigin(input), input.sessionKey);
   // And what it is for the accounts it may use: unattended, from outside (Use in Arc, T-1206). Read once, from the same
   // origin, held with it for the fallbacks, compactions and harness walks of this run.
-  const turnContext = turnUseContext(turnOrigin, turnEntryFactsOfRun(input));
+  // And the pool the run pays from, the one its chat dispatch uses (`poolId`, none meaning Default Pool): it rides this
+  // context into every lane task, hold and hand-back, so a side call the run makes (web search, a decision, embeddings,
+  // an image, speech) is paid from the chat's own pool.
+  const turnContext: TurnUseContext = {
+    ...turnUseContext(turnOrigin, turnEntryFactsOfRun(input)),
+    poolId: input.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID,
+  };
   // This turn's start id, minted here and never taken from the caller; a resumed failed turn keeps the one its
   // persisted message carries (`sessions/turn-start-transcript.ts`, `turnStartIdForRun`).
   const minted: RunEmbeddedPiAgentParams = { ...input, turnStartId: turnStartIdForRun(input) };

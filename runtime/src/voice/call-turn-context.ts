@@ -6,6 +6,7 @@
  */
 
 import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
+import { withTurnPool } from "../agents/turn-use-context-of-run.js";
 import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
 import { type TurnUseContext, turnUseContext, UNKNOWN_TURN_USE_CONTEXT } from "../sessions/turn-use-context.js";
 import type { VoiceSessionRecord } from "./sessions.js";
@@ -30,10 +31,14 @@ export function voiceCallTurnContext(
   if (!call) {
     return { ...UNKNOWN_TURN_USE_CONTEXT };
   }
-  return turnUseContext(withSessionPassOnMark({ origin: voiceAskOrigin(call), passedOn: true }, call.sessionKey));
+  return withTurnPool(
+    turnUseContext(withSessionPassOnMark({ origin: voiceAskOrigin(call), passedOn: true }, call.sessionKey)),
+    call.sessionKey,
+  );
 }
 
 /** Pure. Each flag the stricter of the two: a reconnect, or a start the caller and the call both judge, never widens. */
 export function stricterTurnUseContext(a: TurnUseContext, b: TurnUseContext): TurnUseContext {
-  return { unattended: a.unattended || b.unattended, outside: a.outside || b.outside };
+  const poolId = a.poolId ?? b.poolId;
+  return { unattended: a.unattended || b.unattended, outside: a.outside || b.outside, ...(poolId ? { poolId } : {}) };
 }

@@ -5,6 +5,7 @@
  */
 
 import { type TurnEntryFacts, type TurnUseContext, turnUseContext } from "../sessions/turn-use-context.js";
+import { resolveTurnPoolIdOfSession } from "./routing/session-pool-scope.js";
 import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
 import { readTurnOrigin, type TurnOriginRun } from "./turn-origin.js";
 
@@ -20,9 +21,30 @@ export function turnEntryFactsOfRun(run: TurnOriginRun): TurnEntryFacts {
   };
 }
 
-/** The context of the turn a run is about to run, read as the run reads its origin. */
-export function readTurnUseContextOfRun(run: TurnOriginRun): TurnUseContext {
-  return turnUseContext(withSessionPassOnMark(readTurnOrigin(run), run.sessionKey), turnEntryFactsOfRun(run));
+/**
+ * The turn's context with the pool it pays from: the one the caller resolved, else the session's own, else none. For a
+ * door that builds the context itself (a harness turn's, the ACP dispatch's) and still holds the session.
+ */
+export function withTurnPool(
+  context: TurnUseContext,
+  sessionKey: string | undefined,
+  resolvedPoolId?: string,
+): TurnUseContext {
+  const poolId = resolvedPoolId?.trim().toLowerCase() || resolveTurnPoolIdOfSession({ sessionKey });
+  return poolId ? { ...context, poolId } : context;
+}
+
+/**
+ * The context of the turn a run is about to run, read as the run reads its origin, with the pool it pays from
+ * (`TurnUseContext.poolId`): `poolId` when the caller resolved the run's pool already (the one its chat dispatch uses),
+ * else read from the session as its chat resolves it. A run with no session names no pool.
+ */
+export function readTurnUseContextOfRun(run: TurnOriginRun & { poolId?: string }): TurnUseContext {
+  return withTurnPool(
+    turnUseContext(withSessionPassOnMark(readTurnOrigin(run), run.sessionKey), turnEntryFactsOfRun(run)),
+    run.sessionKey,
+    run.poolId,
+  );
 }
 
 /**
@@ -36,7 +58,7 @@ export function readSessionLastTurnUseContext(sessionKey: string): TurnUseContex
     readTurnOrigin({ sessionKey, inputSystemEntry: LAST_TURN_CONTINUATION }),
     sessionKey,
   );
-  return turnUseContext(origin);
+  return withTurnPool(turnUseContext(origin), sessionKey);
 }
 
 /** The runtime's own entry with no stamp of its own: what continues the session's last turn (`readTurnOrigin`). */

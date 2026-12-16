@@ -1,5 +1,6 @@
 import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js";
 import { readHeldRunTurnUseContext } from "../agents/turn-origin.js";
+import { withTurnPool } from "../agents/turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import { sessionTurnUseContext, unheldKeyTurnContext } from "../gateway/harness-pool/key-turn-context.js";
@@ -258,7 +259,7 @@ function mcpSessionTurnUseContext(actor: Pick<McpSessionActor, "turn" | "session
     (turn.origin.scheduledJobs?.length ?? 0) > 0 ||
     (turn.origin.receivedScheduledJobs?.length ?? 0) > 0
   ) {
-    return turnUseContext(withSessionPassOnMark(turn.origin, actor.sessionKey));
+    return withTurnPool(turnUseContext(withSessionPassOnMark(turn.origin, actor.sessionKey)), actor.sessionKey);
   }
   return sessionTurnUseContext(actor.sessionKey);
 }
