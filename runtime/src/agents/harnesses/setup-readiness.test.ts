@@ -332,7 +332,13 @@ describe("a CLI found already installed, against the definition's minimum versio
   });
 
   it("passes the minimum itself and the pinned version", async () => {
-    for (const version of [HARNESSES.kimi.install.minVersion, HARNESSES.kimi.install.version]) {
+    const { minVersion, version: pinned } = HARNESSES.kimi.install;
+    expect(typeof minVersion).toBe("string");
+    expect(typeof pinned).toBe("string");
+    if (typeof minVersion !== "string" || typeof pinned !== "string") {
+      throw new Error("Kimi Code's definition names no minimum or no pin");
+    }
+    for (const version of [minVersion, pinned]) {
       const { result } = await setupWith(version);
       expect(
         result.checks.find((check) => check.id === "cli"),
