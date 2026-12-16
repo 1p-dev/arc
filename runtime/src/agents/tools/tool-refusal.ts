@@ -174,6 +174,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "not_found",
   "unavailable_for_agent",
   "excluded_by_design",
+  // `tools_load` refusing a subagent a tool its spawn policy leaves out: a deliberate no to that caller, remedy in the
+  // sentence.
+  "subagent_policy_denied",
   // `memory_accounts` (memory-space-providers, section 08): deliberate no's with the remedy in the sentence --
   // a sandboxed agent, a Vault item not typed for the account, an account's control address the operator keeps,
   // moving an account up (a card's), and an argument it cannot use.
