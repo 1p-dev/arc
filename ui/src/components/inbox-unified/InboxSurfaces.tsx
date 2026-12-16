@@ -25,13 +25,13 @@ function usePanelPlace() {
   const panel = useInboxPanelState();
   const [tab, setTab] = useState<InboxTab>("waiting");
   const [entry, setEntry] = useState<{ id: string; from: InboxTab } | null>(null);
-  // Each openInbox() starts on the list; openInbox(id) marks that entry's row.
+  // Each openInbox() starts on the list; openInbox(id) opens that entry.
   useEffect(() => {
     if (!panel.open) return;
     setTab("waiting");
-    setEntry(null);
-  }, [panel.open, panel.seq]);
-  const markedId = panel.entryId ? `entry:${panel.entryId}` : null;
+    setEntry(panel.entryId ? { id: panel.entryId, from: "waiting" } : null);
+  }, [panel.open, panel.seq, panel.entryId]);
+  const markedId = null;
   return { panel, tab, setTab, entry, setEntry, markedId };
 }
 
