@@ -175,10 +175,10 @@ export function InboxEntryRuntime({
         await sendReply({ message: rawText, attachments: uploaded.attachmentRefs, displayText: rawText });
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") return;
-        // Nothing was sent: put the words and files back, as the chat does (#537).
+        // Nothing was sent: put the words and files back, as the chat does (#537), and say why. Not rethrown: the
+        // composer's send has no caller to hand it to, so it would only surface as an unhandled rejection.
         await restoreDraft(rawText, message.attachments);
         toast.error(error instanceof Error && error.message ? error.message : describeChatAttachmentUploadError(error));
-        throw error;
       } finally {
         setUploadProgress(idleUploadProgress);
       }
