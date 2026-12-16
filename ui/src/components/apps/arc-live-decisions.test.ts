@@ -149,7 +149,7 @@ function fakeGateway(opts: { needs?: unknown[]; needsRead?: unknown; records?: u
  * The page's own scripts, in its order, without the other pages beside Now and the org chart the runtime serves
  * (`__ui/`, not a file of the app): these tests are about Tasks and Decisions alone.
  */
-const OTHER_PAGES = ["org.js", "activity.js", "chats.js"];
+const OTHER_PAGES = ["org.js", "activity.js"];
 const scripts = () => arcLiveScripts().filter((name) => !name.startsWith("__ui/") && !OTHER_PAGES.includes(name));
 
 function start(gw = fakeGateway()) {
