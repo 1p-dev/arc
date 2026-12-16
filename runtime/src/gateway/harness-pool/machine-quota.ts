@@ -333,13 +333,17 @@ export async function refreshMachineQuota(params: {
       log.debug(`evt=machine-quota-home-on-windows harness=${harness} node=${nodeId}${homeLog(home)}`);
       return recordFailureEntry({ harness, nodeId, home, reason: "command_failed", now: startedNow, connectionId });
     }
-    let env: Readonly<Record<string, string>> | undefined;
+    // The harness's flags for every start (`spawnEnv`, agy's auto-update off) first, then this read's own.
+    let env: Readonly<Record<string, string>>;
     try {
-      env = home
-        ? signInHomeEnv({ accountHome: await place.home(), home }, place.paths)
-        : place.facts.os === "windows"
-          ? definition.usage!.windowsEnv
-          : undefined;
+      env = {
+        ...definition.spawnEnv,
+        ...(home
+          ? signInHomeEnv({ accountHome: await place.home(), home }, place.paths)
+          : place.facts.os === "windows"
+            ? definition.usage!.windowsEnv
+            : undefined),
+      };
     } catch {
       // Without the account's home the read would run in the wrong one: it is not run.
       return recordFailureEntry({ harness, nodeId, home, reason: "command_failed", now: startedNow, connectionId });
@@ -350,7 +354,7 @@ export async function refreshMachineQuota(params: {
         {
           maxAnswerBytes: COMMAND_MAX_ANSWER_BYTES,
           timeoutMs: deps.timeoutMs ?? COMMAND_TIMEOUT_MS,
-          ...(env ? { env } : {}),
+          ...(Object.keys(env).length > 0 ? { env } : {}),
         },
       );
       const finishedNow = (deps.now ?? Date.now)();
