@@ -4260,11 +4260,11 @@
       "entrypoint": "memory-spaces",
       "exports": [
         {
-          "declaration": "export function canonicalMemorySpaceRoot(systemRoot: string): string;",
+          "declaration": "export function canonicalMemorySpaceRoot(systemRoot: string, workspacePath?: string | null | undefined): string;",
           "exportName": "canonicalMemorySpaceRoot",
           "kind": "function",
           "source": {
-            "line": 99,
+            "line": 100,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
@@ -4273,16 +4273,16 @@
           "exportName": "maintainMemorySpaceBaseline",
           "kind": "function",
           "source": {
-            "line": 474,
+            "line": 478,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
         {
-          "declaration": "export function memorySpaceRootFingerprint(systemRoot: string): string;",
+          "declaration": "export function memorySpaceRootFingerprint(systemRoot: string, workspacePath?: string | null | undefined): string;",
           "exportName": "memorySpaceRootFingerprint",
           "kind": "function",
           "source": {
-            "line": 107,
+            "line": 111,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
@@ -4291,7 +4291,7 @@
           "exportName": "MEMORY_SPACE_BASELINE_LOCK_PATHS",
           "kind": "const",
           "source": {
-            "line": 70,
+            "line": 71,
             "path": "src/memory-spaces/baseline.ts"
           }
         },
