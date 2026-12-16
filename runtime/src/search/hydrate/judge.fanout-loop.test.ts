@@ -10,11 +10,15 @@ import type { Candidate } from "../context-search-candidates.js";
 import { groupCandidates, judgeGroups } from "./groups.js";
 import { createHydratedJudge } from "./judge.runtime.js";
 
-// Per-slice thread-CPU ceiling: each yielded dispatch slice builds, validates,
-// and serializes one part per active group (a few ms of CPU), whereas an
-// unbounded synchronous burst or CPU spin burns >= 200 ms in one turn.
-// process.threadCpuUsage() ignores OS descheduling under shared runner-host load.
-const MAX_SLICE_CPU_MS = 200;
+// Per-slice thread-CPU backstop against a gross CPU spin in one turn. The
+// structural checks below (maxInFlight, yields, maxFetchesInSingleTurn) are
+// what catch a synchronous burst or a serial fan-out: at this fixture's size a
+// burst of every part costs no more CPU than the normal first slice, which
+// plans all four groups at once (about 130-210 ms alone). Thread CPU leaves out
+// time the OS deschedules the thread, but not same-thread GC and JIT, and both
+// grow under whole-tree load (219 ms seen in a gate), so the limit keeps about
+// three times the normal cost as headroom.
+const MAX_SLICE_CPU_MS = 600;
 // Generous active event-loop utilization backstop: catches multi-second
 // synchronous blocking waits that thread CPU does not count, while leaving
 // headroom for CFS throttling mid-slice on shared build slots.
@@ -38,7 +42,8 @@ type FanoutCooperationMeasurement<T> = {
  * - `onTurnBoundary`: called when each yielded turn starts so callers can
  *   verify no multi-part group coalesces parts into one synchronous turn.
  * - `maxSliceCpuMs`: worst thread CPU (user + system) burned between yield
- *   boundaries or 10 ms ticks; immune to host CPU contention.
+ *   boundaries or 10 ms ticks; it leaves out OS descheduling but still counts
+ *   same-thread GC and JIT work, which grows under load.
  * - `maxSliceEluMs`: worst active event-loop utilization delta between samples.
  */
 async function measureFanoutCooperation<T>(
@@ -365,8 +370,8 @@ describe("hydrated judge fan-out event-loop responsiveness", () => {
       // 3. Target and auth preparation run once per call, not once per part.
       expect(authStoreStats, `authStoreStats=${authStoreStats} fetchCalls=${fetchCalls}`).toBeGreaterThan(0);
       expect(authStoreStats, `authStoreStats=${authStoreStats} fetchCalls=${fetchCalls}`).toBeLessThan(fetchCalls);
-      // 4. Bounded thread CPU per slice (immune to OS preemption under load)
-      //    plus generous active ELU backstop for non-CPU blocking holds.
+      // 4. Backstops only: a generous thread-CPU cap per slice for a gross CPU
+      //    spin, and a generous active ELU cap for non-CPU blocking holds.
       expect(measured.maxSliceCpuMs, `maxSliceCpuMs=${measured.maxSliceCpuMs.toFixed(1)}ms`).toBeLessThan(
         MAX_SLICE_CPU_MS,
       );
