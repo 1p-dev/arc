@@ -126,6 +126,7 @@ describe("an Arc app's connection at the method gate", () => {
     expect([...APP_ANSWER_METHODS].toSorted()).toEqual([
       "operator.cancelRequest",
       "operator.claimAction",
+      "operator.dismissRequest",
       "operator.explainRequest",
       "operator.finaliseAction",
       "operator.releaseAction",

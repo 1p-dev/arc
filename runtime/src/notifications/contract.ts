@@ -20,7 +20,7 @@ export type AcceptedNotificationLevel = (typeof ACCEPTED_NOTIFICATION_LEVELS)[nu
 
 const ACCEPTED_LEVEL_SET: ReadonlySet<string> = new Set(ACCEPTED_NOTIFICATION_LEVELS);
 
-export const NOTIFICATION_KINDS = ["question", "approval", "notice", "reply", "test"] as const;
+export const NOTIFICATION_KINDS = ["question", "approval", "notice", "info", "reply", "test"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** True when `raw` names a canonical notification level or a supported legacy alias. */

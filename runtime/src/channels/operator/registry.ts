@@ -82,14 +82,26 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
 import {
-  normaliseOperatorOptions,
+  normaliseOperatorOptionsWithEffects,
   normaliseOperatorRecommendation,
   numberedOperatorOptions,
   operatorChoiceAnswers,
   operatorOptionButtons,
   resolveOperatorChoiceAnswer,
+  type OperatorOptionInput,
 } from "./choices.js";
 import { createDeadlineTimer } from "./deadline-timer.js";
+import {
+  hydrateInboxEntryFields,
+  INBOX_ENTRY_FIELD_SPECS,
+  MAX_INBOX_OUTCOME_LENGTH,
+  serializeInboxEntryColumns,
+  validateInboxEntryFields,
+  type InboxEntryBody,
+  type InboxEntryColumnsRow,
+  type InboxEntryFields,
+  type InboxEntryPriority,
+} from "./entry-fields.js";
 import { channelCanAnswerAsOperator } from "./inbound-authority.js";
 import { announceQuestionChange, asksForAnswer, quietReminderDelayMs } from "./question.js";
 import {
@@ -98,12 +110,16 @@ import {
   noteOperatorRequestSent,
   operatorChannelFormatting,
   operatorChannelHasButtons,
+  operatorRequestReplyTarget,
   operatorRequestSettledText,
   operatorRequestSourceChat,
   requestOperatorExplanation,
   returnOperatorAnswerToChat,
   settleOperatorRequestMessages,
+  tellChatOperatorRequestClosed,
+  tellChatOperatorRequestDismissed,
   tellChatOperatorRequestExpired,
+  tellChatOperatorRequestWithdrawn,
 } from "./request-entries.js";
 
 // ---------------------------------------------------------------------------
@@ -115,7 +131,7 @@ export type Urgency = NotificationLevel;
 /** Canonical notification levels plus legacy aliases accepted for two releases (A10). */
 export type UrgencyInput = AcceptedNotificationLevel;
 
-export type OperatorRequestStatus = "pending" | "answered" | "timed_out" | "cancelled";
+export type OperatorRequestStatus = "pending" | "answered" | "dismissed" | "closed" | "timed_out" | "cancelled";
 
 export type OperatorRequestSource =
   | { kind: "flow"; runId: string; dispatchId: string; stepName: string }
@@ -341,6 +357,20 @@ export type OperatorRequest = {
   recipientDisplayName?: string;
   /** Normalized sender identity derived from `source` (N-13). */
   sender?: OperatorRequestSender;
+  /** Optional unified inbox entry fields. */
+  tagline?: string;
+  body?: InboxEntryBody;
+  priority?: InboxEntryPriority;
+  replyTo?: string;
+  people?: string[];
+  optionEffects?: Record<string, string>;
+  /** Set when the operator dismissed this entry (`operator.dismissRequest`). */
+  dismissedAt?: string;
+  dismissedVia?: string;
+  dismissedFrom?: OperatorAnswerSender;
+  /** Set when an agent closed this entry with an outcome line (`questions` `close`). */
+  closedAt?: string;
+  outcome?: string;
 };
 
 /**
@@ -1208,7 +1238,12 @@ type Row = {
   reason?: string | null;
   recipientContactId?: string | null;
   recipientDisplayName?: string | null;
-};
+  dismissedAt?: string | null;
+  dismissedVia?: string | null;
+  dismissedFrom?: string | null;
+  closedAt?: string | null;
+  outcome?: string | null;
+} & InboxEntryColumnsRow;
 
 type ResolvedRecipient = {
   recipientContactId: string | null;
@@ -1445,6 +1480,12 @@ function rowToRequest(row: Row, contactNames?: ReadonlyMap<string, string>): Ope
     ...(row.reason ? { reason: row.reason } : {}),
     ...(recipientContactId ? { recipientContactId } : {}),
     ...(recipientDisplayName ? { recipientDisplayName } : {}),
+    ...hydrateInboxEntryFields(row),
+    ...(row.dismissedAt ? { dismissedAt: row.dismissedAt } : {}),
+    ...(row.dismissedVia ? { dismissedVia: row.dismissedVia } : {}),
+    ...(row.dismissedFrom ? { dismissedFrom: JSON.parse(row.dismissedFrom) as OperatorAnswerSender } : {}),
+    ...(row.closedAt ? { closedAt: row.closedAt } : {}),
+    ...(row.outcome ? { outcome: row.outcome } : {}),
   };
 }
 
@@ -1573,10 +1614,11 @@ export type AskOperatorParams = {
   dedupeKey?: string;
   /**
    * Choices for a question: buttons where the channel has them, a numbered
-   * list elsewhere. The answer is the chosen option's text, or the operator's
-   * own words if they write something else. See `choices.ts`.
+   * list elsewhere. Accepts plain labels or `{ label, effect? }` objects.
+   * The answer is the chosen option's text, or the operator's own words if
+   * they write something else. See `choices.ts`.
    */
-  options?: string[];
+  options?: OperatorOptionInput[];
   /**
    * The asker's recommended answer: one of `options` or a short line of its
    * own (the caller refuses one too long). Filed as the option's own text when
@@ -1601,7 +1643,7 @@ export type AskOperatorParams = {
   flowName?: string;
   /** Optional subject line forwarded to channels that support one (e.g. email). */
   subject?: string;
-};
+} & InboxEntryFields;
 
 /**
  * Stop waiting inline for a request's answer. From here on an answer goes to
@@ -1645,7 +1687,30 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const id = generateRequestId();
   const token = generateToken();
 
-  const options = expectReply ? normaliseOperatorOptions(params.options) : undefined;
+  const parsedOptions = expectReply ? normaliseOperatorOptionsWithEffects(params.options) : { ok: true as const };
+  if (!parsedOptions.ok) {
+    throw new Error(`${parsedOptions.error}: ${parsedOptions.message}`);
+  }
+  const options = parsedOptions.options;
+  const mergedOptionEffects =
+    parsedOptions.optionEffects || params.optionEffects
+      ? { ...parsedOptions.optionEffects, ...params.optionEffects }
+      : undefined;
+  const entryFieldsCheck = validateInboxEntryFields({
+    tagline: params.tagline,
+    body: params.body,
+    priority: params.priority,
+    replyTo: params.replyTo ?? operatorRequestSourceChat(params.source),
+    people: params.people,
+    optionEffects: expectReply ? mergedOptionEffects : undefined,
+  });
+  if (!entryFieldsCheck.ok) {
+    throw new Error(`${entryFieldsCheck.error}: ${entryFieldsCheck.message}`);
+  }
+  const entryFields = entryFieldsCheck.value;
+  const entryFieldColumns = INBOX_ENTRY_FIELD_SPECS.map((spec) => spec.column);
+  const serializedEntryFields = serializeInboxEntryColumns(entryFields);
+  const entryFieldValues = entryFieldColumns.map((col) => serializedEntryFields[col]);
   const question = filedText(params.question);
   const context = filedText(params.context);
   const recommendation = expectReply
@@ -1689,8 +1754,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     const res = db
       .prepare(
         `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, escalationStep, recommendation, pretend, tags, reason, recipientContactId, recipientDisplayName)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?)`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options, remindAt, escalationStep, recommendation, pretend, tags, reason, recipientContactId, recipientDisplayName, ${entryFieldColumns.join(", ")})
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ${entryFieldColumns.map(() => "?").join(", ")})`,
       )
       .run(
         ...sqlParams(
@@ -1713,6 +1778,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
           reason ?? null,
           recipient.recipientContactId,
           recipient.recipientDisplayName,
+          ...entryFieldValues,
         ),
       );
     if (Number(res.changes) > 0) {
@@ -1777,11 +1843,12 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     ...(reason ? { reason } : {}),
     ...(recipient.recipientContactId ? { recipientContactId: recipient.recipientContactId } : {}),
     ...(recipient.recipientDisplayName ? { recipientDisplayName: recipient.recipientDisplayName } : {}),
+    ...entryFields,
   };
 
   const senderName = describeOperatorRequestSource(request.source);
   const explain = expectReply && operatorRequestExplainable(request);
-  const sourceChat = operatorRequestSourceChat(request.source);
+  const sourceChat = operatorRequestReplyTarget(request);
 
   // A fan-out that throws must not leave an inline wait behind: the caller
   // never learns the request id, so nothing would ever end it.
@@ -1805,7 +1872,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         ...(reason ? { reason } : {}),
         senderName,
         ...(request.source.kind === "agent" ? { senderAgentId: request.source.agentId } : {}),
-        text: request.question,
+        text: entryFields.tagline ?? request.question,
         ...(subject ? { subject } : {}),
         ...(request.context ? { context: request.context } : {}),
         ...(sourceChat ? { chatId: sourceChat } : {}),
@@ -1897,6 +1964,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
 
 export type NotifyOperatorParams = {
   message: string;
+  context?: string;
   source: OperatorRequestSource;
   urgency?: UrgencyInput;
   /** Only these channels; the urgency's routing otherwise. */
@@ -1924,7 +1992,7 @@ export type NotifyOperatorParams = {
   flowName?: string;
   /** Optional subject line forwarded to channels that support one (e.g. email). */
   subject?: string;
-};
+} & InboxEntryFields;
 
 export type NotifyOperatorResult = {
   requestId: string;
@@ -1954,6 +2022,7 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
   });
   const { requestId, notifiedChannels, failedChannels } = await askOperator({
     question,
+    ...(params.context !== undefined ? { context: params.context } : {}),
     source: params.source,
     urgency: params.urgency ?? "normal",
     ...(params.reason !== undefined ? { reason: params.reason } : {}),
@@ -1964,9 +2033,18 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     ...(params.recipientDisplayName !== undefined ? { recipientDisplayName: params.recipientDisplayName } : {}),
     ...(params.flowName !== undefined ? { flowName: params.flowName } : {}),
     ...(params.subject !== undefined ? { subject: params.subject } : {}),
+    ...(params.tagline !== undefined ? { tagline: params.tagline } : {}),
+    ...(params.body !== undefined ? { body: params.body } : {}),
+    ...(params.priority !== undefined ? { priority: params.priority } : {}),
+    ...(params.replyTo !== undefined ? { replyTo: params.replyTo } : {}),
+    ...(params.people !== undefined ? { people: params.people } : {}),
     expectReply: false,
   });
-  await cancelOperatorRequest({ requestId, reason: params.cancelReason ?? "notify_only" });
+  await cancelOperatorRequest({
+    requestId,
+    reason: params.cancelReason ?? "notify_only",
+    notifyReplyTarget: false,
+  });
   // Closed at once, because nothing waits on it; recording it as unread belongs
   // to the inbox itself (D5), so it stays unread even when no browser was
   // connected at the exact instant the notice arrived or when the active mode
@@ -2497,6 +2575,17 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
       };
     }
   }
+  // If a non-agent entry names an explicit `replyTo` session, also deliver the
+  // answer turn to that reply target (`agent` sources already routed via
+  // `returnOperatorAnswerToChat` above).
+  if (updated.source.kind !== "agent" && updated.replyTo) {
+    const delivered = await returnOperatorAnswerToChat(updated.source, updated, {
+      answeredInline,
+      ...(params.answeredAsOperator === true ? { answeredAsOperator: true as const } : {}),
+      ...(params.answerOrigin ? { answerOrigin: params.answerOrigin } : {}),
+    });
+    sourceHandled = sourceHandled || delivered.handled;
+  }
 
   return { ok: true, sourceHandled, request: updated };
 }
@@ -2514,9 +2603,9 @@ export const OPERATOR_EXPLAIN_INTERVAL_MS = 60_000;
  * channels here, and the inbox's reads (`explainable`) for every page.
  */
 export function operatorRequestExplainable(
-  request: Pick<OperatorRequest, "expectReply" | "action" | "source">,
+  request: Pick<OperatorRequest, "expectReply" | "action" | "source" | "replyTo">,
 ): boolean {
-  return asksForAnswer(request) && operatorRequestSourceChat(request.source) !== undefined;
+  return asksForAnswer(request) && operatorRequestReplyTarget(request) !== undefined;
 }
 
 export type ExplainParams = {
@@ -2596,9 +2685,21 @@ export async function explainOperatorRequest(params: ExplainParams): Promise<Exp
 // cancelOperatorRequest
 // ---------------------------------------------------------------------------
 
+const INTERNAL_NON_WITHDRAWAL_CANCEL_REASONS: ReadonlySet<string> = new Set([
+  "notify_only",
+  "info_only",
+  "test_send",
+  "runtime_tool_probe",
+  "action_opened",
+]);
+
 export async function cancelOperatorRequest(params: {
   requestId: string;
   reason: string;
+  via?: string;
+  from?: OperatorAnswerSender;
+  withdrawnBySessionKey?: string;
+  notifyReplyTarget?: boolean;
 }): Promise<{ ok: boolean; error?: string }> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
@@ -2611,24 +2712,246 @@ export async function cancelOperatorRequest(params: {
     return { ok: false, error: `already_${row.status}` };
   }
 
+  const cancelledAt = new Date().toISOString();
   db.prepare(
     `UPDATE operator_requests
      SET status = 'cancelled', cancelledAt = ?, cancelReason = ?
      WHERE id = ?`,
-  ).run(...sqlParams(new Date().toISOString(), params.reason, params.requestId));
+  ).run(...sqlParams(cancelledAt, params.reason, params.requestId));
 
-  announceQuestionChange(rowToRequest(row));
-  await runCancelAdapters(rowToRequest(row), "cancelled");
+  const request = {
+    ...rowToRequest(row),
+    status: "cancelled" as const,
+    cancelledAt,
+    cancelReason: params.reason,
+  };
+  announceQuestionChange(request);
+  await runCancelAdapters(request, "cancelled");
+  const shouldNotify = params.notifyReplyTarget !== false && !INTERNAL_NON_WITHDRAWAL_CANCEL_REASONS.has(params.reason);
+  if (shouldNotify) {
+    await tellChatOperatorRequestWithdrawn({
+      request,
+      reason: params.reason,
+      via: params.via,
+      from: params.from,
+      withdrawnBySessionKey: params.withdrawnBySessionKey,
+    });
+  }
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// dismissOperatorRequest (operator-only dismissal of any pending or unread info entry)
+// ---------------------------------------------------------------------------
+
+export type DismissParams = {
+  requestId: string;
+  via: string;
+  from?: OperatorAnswerSender;
+  reason?: string;
+  /**
+   * True only when the dismissal came over the operator's own chat connection
+   * (`isOperatorChatConnection`), so the turn it starts in the asking chat
+   * carries `"operator"`. Never true for CLI or other non-chat-UI callers.
+   */
+  dismissedAsOperator?: true;
+};
+
+export type DismissResult = {
+  ok: boolean;
+  error?: string;
+  request?: OperatorRequest;
+};
+
+/**
+ * Dismiss an inbox entry (operator-only at the gateway boundary).
+ * Works on any pending entry OR any unread info/notice entry (`noticeUnread = 1`).
+ * Transitions the row to `status = 'dismissed'`, clears `noticeUnread`, settles
+ * delivered channel copies, and delivers a `dismissed` `operator-request` turn
+ * to the entry's `replyTo` target stating plainly it was dismissed and where.
+ */
+export async function dismissOperatorRequest(params: DismissParams): Promise<DismissResult> {
+  const requestId = params.requestId.trim();
+  if (!requestId) {
+    return { ok: false, error: "missing_identifier" };
+  }
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(requestId)) as
+    | Row
+    | undefined;
+  if (!row) {
+    return { ok: false, error: "not_found" };
+  }
+  const existing = hydrateRow(db, row);
+  if (existing.status === "pending" && !stillWaiting(existing)) {
+    await timeoutPastDeadline();
+    const expired = getOperatorRequest(existing.id) ?? {
+      ...existing,
+      status: "timed_out" as const,
+    };
+    return { ok: false, error: `already_${expired.status}`, request: expired };
+  }
+  const isUnreadInfoOrNotice = existing.unread === true;
+  if (existing.status !== "pending" && !isUnreadInfoOrNotice) {
+    return { ok: false, error: `already_${existing.status}`, request: existing };
+  }
+
+  const dismissedAt = new Date().toISOString();
+  const reason = params.reason?.trim() || undefined;
+  const written = db
+    .prepare(
+      `UPDATE operator_requests
+       SET status = 'dismissed',
+           dismissedAt = ?,
+           dismissedVia = ?,
+           dismissedFrom = ?,
+           noticeUnread = 0,
+           readAt = COALESCE(readAt, ?),
+           cancelReason = COALESCE(?, cancelReason)
+       WHERE id = ? AND (status = 'pending' OR noticeUnread = 1)`,
+    )
+    .run(
+      ...sqlParams(
+        dismissedAt,
+        params.via,
+        params.from ? JSON.stringify(params.from) : null,
+        dismissedAt,
+        reason ?? null,
+        existing.id,
+      ),
+    ).changes;
+  if (written === 0) {
+    const current = getOperatorRequest(existing.id) ?? existing;
+    return { ok: false, error: `already_${current.status}`, request: current };
+  }
+
+  const updated: OperatorRequest = {
+    ...existing,
+    status: "dismissed",
+    unread: undefined,
+    readAt: existing.readAt ?? dismissedAt,
+    dismissedAt,
+    dismissedVia: params.via,
+    ...(params.from ? { dismissedFrom: params.from } : {}),
+    ...(reason ? { cancelReason: reason } : {}),
+  };
+  announceQuestionChange(existing);
+  await runCancelAdapters(updated, "cancelled");
+  settleDeliveredMessages(updated, "expired");
+  await tellChatOperatorRequestDismissed({
+    request: updated,
+    via: params.via,
+    from: params.from,
+    reason,
+    ...(params.dismissedAsOperator === true ? { dismissedAsOperator: true as const } : {}),
+  });
+  return { ok: true, request: updated };
+}
+
+// ---------------------------------------------------------------------------
+// closeOperatorRequest (agent closes its own entry with an outcome line)
+// ---------------------------------------------------------------------------
+
+export type CloseParams = {
+  requestId: string;
+  outcome: string;
+  via?: string;
+  from?: OperatorAnswerSender;
+  closedBySessionKey?: string;
+};
+
+export type CloseResult = {
+  ok: boolean;
+  error?: string;
+  request?: OperatorRequest;
+};
+
+/**
+ * Close an inbox entry with an outcome line (called by the `questions` tool's
+ * `close` action). Works on a pending entry or an unread info entry. Delivers
+ * a `closed` `operator-request` turn to `replyTo` unless the closing session
+ * IS `replyTo` (no self-echo).
+ */
+export async function closeOperatorRequest(params: CloseParams): Promise<CloseResult> {
+  const requestId = params.requestId.trim();
+  if (!requestId) {
+    return { ok: false, error: "missing_identifier" };
+  }
+  const outcome = params.outcome.trim();
+  if (!outcome) {
+    return { ok: false, error: "missing_outcome" };
+  }
+  if (outcome.length > MAX_INBOX_OUTCOME_LENGTH) {
+    return { ok: false, error: "outcome_too_long" };
+  }
+
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(requestId)) as
+    | Row
+    | undefined;
+  if (!row) {
+    return { ok: false, error: "not_found" };
+  }
+  const existing = hydrateRow(db, row);
+  if (existing.status === "pending" && !stillWaiting(existing)) {
+    await timeoutPastDeadline();
+    const expired = getOperatorRequest(existing.id) ?? {
+      ...existing,
+      status: "timed_out" as const,
+    };
+    return { ok: false, error: `already_${expired.status}`, request: expired };
+  }
+  const isUnreadInfoOrNotice = existing.unread === true;
+  if (existing.status !== "pending" && !isUnreadInfoOrNotice) {
+    return { ok: false, error: `already_${existing.status}`, request: existing };
+  }
+
+  const closedAt = new Date().toISOString();
+  const written = db
+    .prepare(
+      `UPDATE operator_requests
+       SET status = 'closed',
+           closedAt = ?,
+           outcome = ?,
+           noticeUnread = 0,
+           readAt = COALESCE(readAt, ?)
+       WHERE id = ? AND (status = 'pending' OR noticeUnread = 1)`,
+    )
+    .run(...sqlParams(closedAt, outcome, closedAt, existing.id)).changes;
+  if (written === 0) {
+    const current = getOperatorRequest(existing.id) ?? existing;
+    return { ok: false, error: `already_${current.status}`, request: current };
+  }
+
+  const updated: OperatorRequest = {
+    ...existing,
+    status: "closed",
+    unread: undefined,
+    readAt: existing.readAt ?? closedAt,
+    closedAt,
+    outcome,
+  };
+  announceQuestionChange(existing);
+  await runCancelAdapters(updated, "cancelled");
+  settleDeliveredMessages(updated, "expired");
+  await tellChatOperatorRequestClosed({
+    request: updated,
+    outcome,
+    via: params.via ?? "chat",
+    from: params.from,
+    closedBySessionKey: params.closedBySessionKey,
+  });
+  return { ok: true, request: updated };
 }
 
 /**
  * Change what a still-pending question says (its text, its context, its
- * choices, its recommendation), in the same row, so its timers and its place
- * on Now stay. The pages that show it read again. A request to explain it is
- * then answered: `explainRequestedAt` is cleared, so the card no longer says
- * "Asked to explain" and the operator may ask again of the new words. Refused
- * for anything no longer pending.
+ * choices, its recommendation, and optional unified inbox entry fields/tags),
+ * in the same row, so its timers and its place on Now stay. The pages that
+ * show it read again. A request to explain it is then answered:
+ * `explainRequestedAt` is cleared, so the card no longer says "Asked to
+ * explain" and the operator may ask again of the new words. Refused for
+ * anything no longer pending.
  */
 export function updateOperatorQuestionText(params: {
   requestId: string;
@@ -2637,7 +2960,15 @@ export function updateOperatorQuestionText(params: {
   options?: string[] | null;
   /** Matched against the options it is filed with: the new ones when they change too. */
   recommendation?: string | null;
-}): { ok: boolean; error?: string } {
+  tagline?: string | null;
+  body?: InboxEntryBody | null;
+  priority?: InboxEntryPriority | null;
+  replyTo?: string | null;
+  people?: string[] | null;
+  optionEffects?: Record<string, string> | null;
+  /** Optional replacement free-form tags (fixed system tags are preserved). */
+  tags?: readonly string[];
+}): { ok: boolean; error?: string; message?: string } {
   const db = getDb();
   const row = db.prepare("SELECT * FROM operator_requests WHERE id = ?").get(...sqlParams(params.requestId)) as
     | Row
@@ -2648,6 +2979,7 @@ export function updateOperatorQuestionText(params: {
   if (row.status !== "pending") {
     return { ok: false, error: `already_${row.status}` };
   }
+  const existing = rowToRequest(row);
   const sets: string[] = [];
   const values: unknown[] = [];
   if (params.question !== undefined) {
@@ -2663,22 +2995,76 @@ export function updateOperatorQuestionText(params: {
     values.push(params.options && params.options.length > 0 ? JSON.stringify(params.options) : null);
   }
   if (params.recommendation !== undefined) {
-    const options = params.options === undefined ? rowToRequest(row).options : (params.options ?? undefined);
+    const options = params.options === undefined ? existing.options : (params.options ?? undefined);
     sets.push("recommendation = ?");
     values.push(normaliseOperatorRecommendation(filedText(params.recommendation ?? undefined), options) ?? null);
+  }
+  // Validate any supplied entry fields through the single canonical validator.
+  const toValidate: Record<string, unknown> = {};
+  for (const spec of INBOX_ENTRY_FIELD_SPECS) {
+    const raw = params[spec.key];
+    if (raw !== undefined && raw !== null) {
+      toValidate[spec.key] = raw;
+    }
+  }
+  if (Object.keys(toValidate).length > 0) {
+    const check = validateInboxEntryFields(toValidate);
+    if (!check.ok) {
+      return { ok: false, error: check.error, message: check.message };
+    }
+    const serialized = serializeInboxEntryColumns(check.value);
+    for (const spec of INBOX_ENTRY_FIELD_SPECS) {
+      if (params[spec.key] !== undefined && params[spec.key] !== null) {
+        sets.push(`${spec.column} = ?`);
+        values.push(serialized[spec.key]);
+      }
+    }
+  }
+  for (const spec of INBOX_ENTRY_FIELD_SPECS) {
+    if (params[spec.key] === null) {
+      sets.push(`${spec.column} = NULL`);
+    }
+  }
+  let nextTags: string[] | undefined;
+  if (params.tags !== undefined) {
+    const recipient = resolveAskRecipient({
+      recipientContactId: existing.recipientContactId,
+      recipientDisplayName: existing.recipientDisplayName,
+    });
+    const notificationKind =
+      extractNotificationKindFromTags(existing.tags) ??
+      deriveRequestNotificationKind({ expectReply: existing.expectReply, action: existing.action });
+    nextTags = buildNotificationTags({
+      sourceKind: existing.source.kind,
+      kind: notificationKind,
+      recipientRole: recipient.isPrimaryOperator ? "operator" : "other",
+      ...(recipient.recipientContactId ? { recipientContactId: recipient.recipientContactId } : {}),
+      channels: existing.channels,
+      flowName: deriveRequestFlowName(existing.source, undefined, existing.tags),
+      projectId: deriveRequestProjectId(existing.source, existing.action),
+      customTags: params.tags,
+    });
+    sets.push("tags = ?");
+    values.push(JSON.stringify(nextTags));
   }
   if (sets.length === 0) {
     return { ok: true };
   }
   // The asker wrote to the question: any "Explain more" before this is answered.
   sets.push("explainRequestedAt = NULL");
-  const changed = db
-    .prepare(`UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND status = 'pending'`)
-    .run(...sqlParams(...values, params.requestId)).changes;
+  const changed = runInSavepoint(db, "op_req_update_fields", () => {
+    const count = db
+      .prepare(`UPDATE operator_requests SET ${sets.join(", ")} WHERE id = ? AND status = 'pending'`)
+      .run(...sqlParams(...values, params.requestId)).changes;
+    if (Number(count) > 0 && nextTags) {
+      syncOperatorRequestTags(db, params.requestId, nextTags);
+    }
+    return count;
+  });
   if (changed === 0) {
     return { ok: false, error: "not_pending" };
   }
-  announceQuestionChange(rowToRequest(row));
+  announceQuestionChange(existing);
   return { ok: true };
 }
 
