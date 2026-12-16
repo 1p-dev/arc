@@ -65,6 +65,21 @@ describe("browser client", () => {
     await expect(browserSnapshot("http://127.0.0.1:18791", { format: "aria", limit: 1 })).rejects.toThrow(/conflict/i);
   });
 
+  it("sends a screenshot's element with the frame to find it in", async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        bodies.push(JSON.parse(String(init?.body)));
+        return { ok: true, json: async () => ({ ok: true, path: "/tmp/a.png" }) } as unknown as Response;
+      }),
+    );
+
+    await browserScreenshotAction("http://127.0.0.1:18791", { element: "#total", frame: "iframe#pay" });
+
+    expect(bodies).toEqual([expect.objectContaining({ element: "#total", frame: "iframe#pay" })]);
+  });
+
   it("adds labels + efficient mode query params to snapshots", async () => {
     const calls: string[] = [];
     stubSnapshotFetch(calls);
