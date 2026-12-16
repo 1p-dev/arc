@@ -1081,13 +1081,15 @@ export class VaultService {
       this.#deny(context, "revoke", undefined, "not_visible");
     }
     const item = await this.#managedItemOrDeny(grant.itemId, context, "revoke");
-    this.#requireManagement(context, "share", this.#store.listGrants(grant.itemId), grant.itemId);
-    if (!isOperatorContext(context)) {
-      if (item.accessMode !== "owner-managed") {
-        this.#deny(context, "revoke", item.id, "operator_controlled");
-      }
-      if (!item.projectId || item.projectId !== context.projectId || grant.projectId !== item.projectId) {
-        this.#deny(context, "revoke", item.id, "cross_project_operator_required");
+    if (!this.#canSelfRevokeAllowGrant(context, grant)) {
+      this.#requireManagement(context, "share", this.#store.listGrants(grant.itemId), grant.itemId);
+      if (!isOperatorContext(context)) {
+        if (item.accessMode !== "owner-managed") {
+          this.#deny(context, "revoke", item.id, "operator_controlled");
+        }
+        if (!item.projectId || item.projectId !== context.projectId || grant.projectId !== item.projectId) {
+          this.#deny(context, "revoke", item.id, "cross_project_operator_required");
+        }
       }
     }
     this.#store.removeGrant(grant.id, actorFromContext(context));
@@ -1095,6 +1097,58 @@ export class VaultService {
     this.#leases.invalidateItem(grant.itemId);
     this.#useSessions.invalidateItem(grant.itemId);
     this.#audit(context, "revoke", "allowed", grant.itemId);
+  }
+
+  /**
+   * An agent may revoke an allow grant made to it (as its sole recipient) or
+   * a single-agent allow grant produced by its own approved access request.
+   * Revoking a single-agent allow grant only narrows access, so it needs
+   * neither `share` authority nor operator confirmation even on
+   * operator-managed or cross-project items.
+   *
+   * Deny grants are excluded because revoking a deny widens access. Broad
+   * grants (`project`, `trusted-agents`) are excluded on both paths so one
+   * agent cannot strip access from sibling agents. Sandboxed, passthrough,
+   * harness and integration contexts are excluded.
+   */
+  #canSelfRevokeAllowGrant(context: VaultAuthorizationContext, grant: VaultGrant): boolean {
+    if (grant.effect !== "allow") {
+      return false;
+    }
+    if (context.principalType !== "agent" || context.sandboxed === true || context.passthrough === true) {
+      return false;
+    }
+    const agentId = context.agentId?.trim() || context.principalId?.trim();
+    if (!agentId) {
+      return false;
+    }
+    const projectMatches = (projectId: string | undefined): boolean =>
+      projectId === undefined || projectId === context.projectId;
+    const isOwnRecipient =
+      projectMatches(grant.projectId) &&
+      ((grant.principalType === "agent" && Boolean(grant.principalId) && grant.principalId === agentId) ||
+        (grant.principalType === "main-agent" && context.mainAgent === true));
+    if (isOwnRecipient) {
+      return true;
+    }
+    if (grant.principalType !== "agent" || !grant.principalId) {
+      return false;
+    }
+    return this.#store
+      .listApprovedAccessRequestsForGrant(grant.id)
+      .some(
+        (request) =>
+          request.itemId === grant.itemId &&
+          request.effect === "allow" &&
+          request.requester.principalType === "agent" &&
+          Boolean(request.requester.principalId) &&
+          request.requester.principalId === agentId &&
+          Boolean(request.requester.projectId) &&
+          request.requester.projectId === context.projectId &&
+          request.target.principalType === grant.principalType &&
+          request.target.principalId === grant.principalId &&
+          request.target.projectId === grant.projectId,
+      );
   }
 
   /**
