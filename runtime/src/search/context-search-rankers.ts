@@ -13,6 +13,7 @@
  * thresholds and the deadlines.
  */
 
+import { isBillingErrorMessage } from "../agents/pi-embedded-helpers/failover-matches.js";
 import {
   chatBudgetForLevel,
   type HelperAttempt,
@@ -932,9 +933,28 @@ export function renderNothingFound(
 /** Decision 13 (D-594d31b8a648): offer raw: true as an explicit option, never an automatic fallback. */
 export const RAW_RETRY_AFTER_FAILURE_LINE = "To search without ranking: the same call with raw: true.";
 
+/**
+ * Translate raw vendor billing errors into plain words for the failure line,
+ * leaving already-plain reasons (timeouts, refusals, setup notes, or a
+ * judgement-specific cause already formatted by the runtime) untouched.
+ */
+export function plainRankingFailureReason(reason: string): string {
+  const trimmed = reason.trim();
+  if (!trimmed || trimmed.includes("is out of credits")) {
+    return trimmed;
+  }
+  if (isBillingErrorMessage(trimmed)) {
+    return "the ranking model's account is out of credits";
+  }
+  return trimmed;
+}
+
 /** Decision 13: say so, return nothing ranked, and leave the retry to the agent. */
 export function renderRankingFailure(reason: string): string {
-  return [`context_search: ranking failed (${reason}). Nothing ranked.`, RAW_RETRY_AFTER_FAILURE_LINE].join("\n");
+  return [
+    `context_search: ranking failed (${plainRankingFailureReason(reason)}). Nothing ranked.`,
+    RAW_RETRY_AFTER_FAILURE_LINE,
+  ].join("\n");
 }
 
 // ---------------------------------------------------------------------------

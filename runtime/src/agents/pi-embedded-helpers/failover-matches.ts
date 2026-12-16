@@ -158,6 +158,7 @@ const ERROR_PATTERNS = {
     // NOT a bare "credits" or "subscription": both appear in usage prose that is
     // not a refusal.
     /\b(?:out of|no remaining|exhausted your)\s+credits\b/i,
+    /\bno available\s+(?:[\w-]+\s+){0,3}credits?\b/i,
     /\b(?:add|buy|purchase|top up)\s+(?:more\s+)?credits\b/i,
     /\bneeds?\s+(?:a|an|the)?\s*[\w.-]{0,20}\s*subscription\b/i,
     /\bsubscription\s+required\b/i,
