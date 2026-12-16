@@ -5175,6 +5175,13 @@ export type HistoryPageOptions = {
   maxBytes?: number;
   aroundEntryId?: string;
   aroundTs?: number;
+  /**
+   * Page forward from the user row carrying this client message id (an inbox thread pointer's operator turn).
+   * Only user rows stamped at or after `notBeforeTs` are tried, oldest first, at most
+   * `CLIENT_MESSAGE_CANDIDATE_ROWS` of them; a pointer the window does not reach is a miss.
+   */
+  aroundClientMessageId?: string;
+  notBeforeTs?: number;
   turnRange?: { from: number; to: number };
   /** Stable outer key used for report tombstones and catch-up priority. */
   sessionKey?: string;
@@ -5182,6 +5189,64 @@ export type HistoryPageOptions = {
    * transcript-header mirror; absent entries fall back to that mirror. */
   playerOneSessionVersion?: number;
 };
+
+/**
+ * How many user rows at or after `notBeforeTs` an `aroundClientMessageId` read tries before it gives up. The client
+ * message id is not an indexed column, so each candidate is one bounded row read; the cap keeps a pointer into a
+ * very busy chat from turning into a walk of its history.
+ */
+export const CLIENT_MESSAGE_CANDIDATE_ROWS = 50;
+
+/**
+ * The page that starts at the user row whose client message id is `clientMessageId`, read forward under the same
+ * row and byte limits as any page. A miss is `gone`: `client_message_window_full` when the candidate window was
+ * full (the row may be further on), `client_message_not_found` when every user row since `notBeforeTs` was tried.
+ */
+function readPageFromClientMessage(
+  header: IndexHeader,
+  clientMessageId: string,
+  notBeforeTs: number | undefined,
+  limit: number,
+  maxBytes: number | undefined,
+  meta: Omit<HistoryPage, "messages" | "hasMore" | "oldestSeq">,
+): HistoryPage {
+  const wanted = clientMessageId.trim();
+  const candidates = getPlayerOneDb()
+    .prepare(
+      `SELECT seq FROM chat_history_offsets
+         WHERE sessionId = ? AND kind = 'message' AND role = 'user' AND timestampMs >= ?
+         ORDER BY seq ASC LIMIT ?`,
+    )
+    .all(
+      ...sqlParams(header.sessionId, Math.max(0, Math.floor(notBeforeTs ?? 0)), CLIENT_MESSAGE_CANDIDATE_ROWS),
+    ) as Array<{ seq: number }>;
+  for (const { seq } of candidates) {
+    const probe = readSeqRange(header, seq, seq, "forward", maxBytes);
+    if (!wanted || readClientMessageId(probe.messages[0]) !== wanted) {
+      continue;
+    }
+    const endSeq = Math.min(header.itemCount, seq + limit - 1);
+    const result = readSeqRange(header, seq, endSeq, "forward", maxBytes);
+    return {
+      messages: result.messages,
+      hasMore: seq > 1,
+      oldestSeq: result.messages.length > 0 ? result.firstSeq : null,
+      ...meta,
+      throughSeq: result.lastSeq ?? seq - 1,
+    };
+  }
+  return {
+    messages: [],
+    hasMore: false,
+    oldestSeq: null,
+    ...meta,
+    resolution: {
+      state: "gone",
+      reason:
+        candidates.length >= CLIENT_MESSAGE_CANDIDATE_ROWS ? "client_message_window_full" : "client_message_not_found",
+    },
+  };
+}
 
 function readHistoryPageWithHeader(sessionId: string, header: IndexHeader, opts: HistoryPageOptions): HistoryPage {
   const requestedLimit = Number.isFinite(opts.limit) ? Math.floor(opts.limit) : 1;
@@ -5205,6 +5270,10 @@ function readHistoryPageWithHeader(sessionId: string, header: IndexHeader, opts:
     ...meta,
     resolution,
   });
+
+  if (opts.aroundClientMessageId) {
+    return readPageFromClientMessage(header, opts.aroundClientMessageId, opts.notBeforeTs, limit, opts.maxBytes, meta);
+  }
 
   if (opts.aroundEntryId) {
     const locator = resolveEntryLocator(header, {

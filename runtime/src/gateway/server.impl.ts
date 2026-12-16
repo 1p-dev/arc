@@ -224,6 +224,7 @@ import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { recordHarnessOwnTurn } from "./harness-own-turn.js";
 import { startMachineQuotaMonitor } from "./harness-pool/machine-quota.js";
+import { bindSignInProbeNodeRegistry } from "./harness-pool/machine-sign-in-probe.js";
 import { recordHarnessSubagentSession } from "./harness-subagent-session.js";
 import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
@@ -2849,6 +2850,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         }),
       );
   const stopMachineQuotaMonitor = minimalTestGateway ? undefined : startMachineQuotaMonitor({ nodeRegistry });
+  // harness_setup probes an agent's sign-in home through the live registry, so its account exists before a first chat.
+  const unbindSignInProbe = minimalTestGateway ? undefined : bindSignInProbeNodeRegistry(nodeRegistry);
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
@@ -3338,6 +3341,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
       stopMachineQuotaMonitor?.();
+      unbindSignInProbe?.();
       void stopArcHarnessBackend?.();
       stopIdleCompaction?.();
       stopRunNoticeExpirySweep?.();

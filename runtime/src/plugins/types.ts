@@ -1216,6 +1216,8 @@ export type ProviderHarnessSignInSetupCheck = {
 /** What `harness_setup` read about the agent's computer and machine-held account. */
 export type ProviderHarnessSignInSetupRead = {
   computer: string;
+  /** The agent's sign-in home of its own on the computer, which setup probed; none for the account's own home. */
+  home?: string;
   profileId?: string;
   noComputer?: true;
   account?: MachineSignInCredential;
