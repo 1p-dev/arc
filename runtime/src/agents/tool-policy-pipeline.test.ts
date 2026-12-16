@@ -4,8 +4,8 @@ import { applyToolPolicyPipeline } from "./tool-policy-pipeline.js";
 type DummyTool = { name: string };
 
 describe("tool-policy-pipeline", () => {
-  test("strips allowlists that would otherwise disable core tools", () => {
-    const tools = [{ name: "exec" }, { name: "plugin_tool" }] as unknown as DummyTool[];
+  test("enforces plugin-only allowlists strictly instead of opening core tools", () => {
+    const tools = [{ name: "exec" }, { name: "read" }, { name: "plugin_tool" }] as unknown as DummyTool[];
     const filtered = applyToolPolicyPipeline({
       // oxlint-disable-next-line typescript/no-explicit-any
       tools: tools as any,
@@ -21,7 +21,7 @@ describe("tool-policy-pipeline", () => {
       ],
     });
     const names = filtered.map((t) => (t as unknown as DummyTool).name).toSorted();
-    expect(names).toEqual(["exec", "plugin_tool"]);
+    expect(names).toEqual(["plugin_tool"]);
   });
 
   test("warns about unknown allowlist entries", () => {
@@ -262,25 +262,24 @@ describe("tool-policy-pipeline", () => {
     expect(warnings[1]).not.toContain("zz_no_such_tool");
   });
 
-  test("keeps the stripped-allowlist preface on the first warning", () => {
+  test("keeps unknown-only allowlists closed rather than dropping them to open core tools", () => {
     const warnings: string[] = [];
-    applyToolPolicyPipeline({
+    const filtered = applyToolPolicyPipeline({
       // oxlint-disable-next-line typescript/no-explicit-any
-      tools: [{ name: "read" }] as any,
+      tools: [{ name: "read" }, { name: "exec" }] as any,
       toolMeta: () => undefined,
       warn: (msg) => warnings.push(msg),
       steps: [
         {
-          // No core entry at all, so the allowlist is dropped and the operator
-          // is told the tool set was widened rather than narrowed.
           policy: { allow: ["zz_no_such_tool"] },
           label: "agents.main.tools.allow",
           stripPluginOnlyAllowlist: true,
         },
       ],
     });
+    expect(filtered).toEqual([]);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("Ignoring allowlist so core tools remain available.");
+    expect(warnings[0]).not.toContain("Ignoring allowlist so core tools remain available.");
     expect(warnings[0]).toContain("unknown entries (zz_no_such_tool)");
   });
 

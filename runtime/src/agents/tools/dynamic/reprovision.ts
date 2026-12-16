@@ -16,7 +16,7 @@
  */
 import { mutateConfigFile, SKIP_WRITE } from "../../../config/mutate.js";
 import { isAgentJailed } from "../../policy/local-resource-principal.js";
-import { isActiveSandboxMode } from "../../sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../../sandbox/sandboxed-agents.js";
 import { sameResolvedConfig } from "../policy/agent-groups.js";
 import { resolveSandboxAgentTools } from "../policy/sandbox-agent-tools.js";
 
@@ -46,7 +46,7 @@ export async function reprovisionSandboxAgentTools(agentId: string, log?: Logger
       (cfg) => {
         const list = (cfg.agents?.list ?? []) as Array<Record<string, any>>;
         const entry = list.find((a) => a?.id === agentId);
-        if (!entry || !isActiveSandboxMode(entry.sandbox)) {
+        if (!entry || !isEffectiveSandboxActive(entry, cfg.agents?.defaults?.sandbox)) {
           return SKIP_WRITE;
         }
         // Non-negotiable: the `support` group ceiling, the jail union and this
