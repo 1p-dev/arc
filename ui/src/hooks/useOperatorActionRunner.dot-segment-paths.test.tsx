@@ -19,7 +19,7 @@ function Go({ to }: { to: string }) {
  * A dot segment followed by an empty segment passes every character check and resolves to this origin, but the
  * resolved pathname then starts with "//". The hook navigates to the resolved form, so the router gets "//evil...".
  */
-describe("probe: dot segments that resolve to a protocol-relative pathname", () => {
+describe("dot segments that resolve to a protocol-relative pathname", () => {
   for (const path of ["/x/..//evil.example/x", "/.//evil.example/x", "/x/%2e%2e//evil.example/x"]) {
     it(`${JSON.stringify(path)} must not reach the router as a path leaving the app`, async () => {
       const runnable = runnableAction({ action: { kind: "open_path", path } }) !== null;

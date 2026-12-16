@@ -99,7 +99,7 @@ beforeEach(() => {
   mocks.navigateToChatKickoff.mockImplementation(() => calls.push("navigate"));
 });
 
-describe("attack: exactly one run", () => {
+describe("exactly one run", () => {
   it("two callers (two windows) racing one request: one claim wins, one finalise, one navigation", async () => {
     const a = renderHook(() => useOperatorActionRunner());
     const b = renderHook(() => useOperatorActionRunner());
@@ -209,7 +209,7 @@ describe("attack: exactly one run", () => {
   });
 });
 
-describe("attack: open_path shapes", () => {
+describe("open_path shapes", () => {
   const refused = [
     "//evil.example/x",
     "/\\evil.example",
@@ -246,7 +246,7 @@ describe("attack: open_path shapes", () => {
   });
 });
 
-describe("attack: lease override", () => {
+describe("lease override", () => {
   it("finalises only with the token its own claim returned, and never without a claim", async () => {
     const lease = {
       claimAction: vi.fn(async () => {

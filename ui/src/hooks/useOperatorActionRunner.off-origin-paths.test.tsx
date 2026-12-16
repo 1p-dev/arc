@@ -10,7 +10,7 @@ import { runnableAction, safeAppPath } from "./useOperatorActionRunner";
  * and the router's push() then fell back to window.location.assign: an open redirect. They are refused now, and what
  * is let through resolves to this origin.
  */
-describe("probe: paths that resolved off-origin through the real router", () => {
+describe("paths that resolved off-origin through the real router", () => {
   for (const path of ["/\\evil.example/x", "/\\\\evil.example/x", "/\t/evil.example/x"]) {
     it(`${JSON.stringify(path)} is refused`, () => {
       expect(runnableAction({ action: { kind: "open_path", path } })).toBeNull();
