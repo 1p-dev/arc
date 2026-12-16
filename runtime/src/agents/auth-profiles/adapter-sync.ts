@@ -257,7 +257,7 @@ function sameKeyRef(a: ApiKeyCredential["keyRef"], b: ApiKeyCredential["keyRef"]
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
-/** One string per list that ignores its order: the router lists an account's models in no fixed order (T-1216). */
+/** One string per list that ignores its order: the router lists an account's models in no fixed order. */
 function unorderedList(list: readonly string[] | undefined): string {
   return JSON.stringify([...(list ?? [])].toSorted());
 }
@@ -292,7 +292,7 @@ export function changedVirtualCredentialFields(a: ApiKeyCredential, b: VirtualAc
 /**
  * One line per counted account change, saved: these are what make discovery rebuild the model catalogue
  * (`discovery changed reason=accounts`), so each names its profile and, for an update, which fields changed. Field
- * names only, never values (T-1216).
+ * names only, never values.
  */
 export function changeLinesToLog(result: AppliedAdapterAccounts): string[] {
   const lines = result.updated.map(

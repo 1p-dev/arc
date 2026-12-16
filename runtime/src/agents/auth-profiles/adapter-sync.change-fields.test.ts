@@ -5,7 +5,7 @@ import type { AuthProfileStore, VirtualAccountCredential } from "./types.js";
 
 // A counted account change rebuilds the model catalogue (`discovery changed reason=accounts`). The router lists an
 // account's models in no fixed order, so a reshuffle is not a change, and a real one names its fields, never their
-// values, in the log (T-1216).
+// values, in the log.
 
 const KEY_REF = { source: "vault" as const, provider: "player-one" as const, id: "item-cliproxy-client" };
 const NOW = Date.parse("2026-12-16T09:00:00Z");
@@ -51,7 +51,7 @@ function apply(store: AuthProfileStore, snaps: VirtualAccountSnapshot[]) {
   });
 }
 
-describe("adapter-sync: which account fields changed (T-1216)", () => {
+describe("adapter-sync: which account fields changed", () => {
   it("does not count a reshuffled model or kind list as a change, and keeps the stored order", () => {
     const store = syncedStore();
     const res = apply(store, [
