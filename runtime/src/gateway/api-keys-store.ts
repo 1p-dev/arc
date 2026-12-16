@@ -713,6 +713,41 @@ export function touchApiKeyUsage(id: string, nowMs: number = Date.now()): void {
     .run(nowMs - LAST_USED_WRITE_THROTTLE_MS, nowMs, id);
 }
 
+export type StrictApiKeyReadResult =
+  | { status: "live"; record: ApiKeyRecord }
+  | { status: "inactive" }
+  | { status: "absent" };
+
+/**
+ * Strict variant of `resolveLiveApiKeyById` for policy enforcement on keys that
+ * have already authenticated: propagates storage/SQLite errors rather than
+ * collapsing them into `null`, and distinguishes an existing revoked/expired
+ * key (`"inactive"`) from an absent row (`"absent"`).
+ */
+export function readLiveApiKeyByIdStrict(id: string, nowMs: number = Date.now()): StrictApiKeyReadResult {
+  const row = getPlayerOneDb()
+    .prepare(
+      `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
+            use_count, store_preview, contact_id, pool_id, allowed_models_json
+         FROM api_keys
+        WHERE id = ?`,
+    )
+    .get(id) as ApiKeyRow | undefined;
+  if (!row) {
+    return { status: "absent" };
+  }
+  if (row.revoked_at !== null) {
+    return { status: "inactive" };
+  }
+  if (row.expires_at !== null && row.expires_at <= nowMs) {
+    return { status: "inactive" };
+  }
+  if (!apiKeyStandsForRequest(row.id, nowMs)) {
+    return { status: "inactive" };
+  }
+  return { status: "live", record: toRecord(row) };
+}
+
 /**
  * The key with this id, when it is live: not revoked and not expired. Fails
  * closed like `resolveApiKeyByToken`: an unknown, revoked or expired id and any
@@ -724,24 +759,8 @@ export function touchApiKeyUsage(id: string, nowMs: number = Date.now()): void {
  */
 export function resolveLiveApiKeyById(id: string, nowMs: number = Date.now()): ApiKeyRecord | null {
   try {
-    const row = getPlayerOneDb()
-      .prepare(
-        `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
-              use_count, store_preview, contact_id, pool_id, allowed_models_json
-           FROM api_keys
-          WHERE id = ?`,
-      )
-      .get(id) as ApiKeyRow | undefined;
-    if (!row || row.revoked_at !== null) {
-      return null;
-    }
-    if (row.expires_at !== null && row.expires_at <= nowMs) {
-      return null;
-    }
-    if (!apiKeyStandsForRequest(row.id, nowMs)) {
-      return null;
-    }
-    return toRecord(row);
+    const result = readLiveApiKeyByIdStrict(id, nowMs);
+    return result.status === "live" ? result.record : null;
   } catch {
     return null;
   }

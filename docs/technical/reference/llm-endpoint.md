@@ -293,7 +293,7 @@ The idle window and the ceilings abort the call and rely on the provider adapter
 
 The strict Anthropic surface also uses idle timeouts: 60 seconds for the upstream to start answering, then 300 seconds without a byte. The translating Anthropic surface (`/proxy/anthropic-any`) does not yet: it still ends every call after 120 seconds, however much it is streaming.
 
-There is no throughput rate limit, no per-key quota, no per-key model allowlist and no IP allowlist. A key that authenticates may call any model the listing shows, as often as the provider will answer. Budget the exposure through key expiry, one key per application, and the call log.
+There is no throughput rate limit, no per-key quota, and no IP allowlist. An operator may optionally bind a plain `completions` key to an account pool (`poolId`) and/or a model allowlist (`allowedModels`) via `apikeys.create` or `apikeys.update`. Unset bindings keep the default behaviour (Default Pool, every listed model). A pool-bound key uses only accounts in its bound pool and fails closed (never falling through to Default Pool or environment keys) if its pool is deleted, unreadable, or disables chat. A key with `allowedModels` lists only its allowed models and receives `403 permission_error` when requesting any model outside the list. Budget remaining exposure through key expiry, one key per application, and the call log.
 
 ## The Anthropic-compatible surfaces
 
