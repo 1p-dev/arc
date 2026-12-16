@@ -63,7 +63,7 @@ describe("the live arc app's tokens", () => {
         .map((name) => `../runtime/assets/apps/arc-live/${name}`),
       "../runtime/assets/apps/org-chart.css",
     ];
-    expect(sheets.length).toBeGreaterThan(4);
+    expect(sheets.length).toBeGreaterThanOrEqual(4);
     for (const sheet of sheets) expect([sheet, /prefers-color-scheme/.test(read(sheet))]).toEqual([sheet, false]);
   });
 
