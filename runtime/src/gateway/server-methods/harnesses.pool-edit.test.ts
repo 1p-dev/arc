@@ -252,7 +252,7 @@ describe("harnesses.settings.set", () => {
       quotaHoldPercent: null,
     });
     expect(okReset).toBe(true);
-    expect(resetPayload).toMatchObject({ ok: true, harness: "antigravity", quotaHoldPercent: 10 });
+    expect(resetPayload).toMatchObject({ ok: true, harness: "antigravity", quotaHoldPercent: 3 });
 
     expect((await send("harnesses.settings.set", operatorUi, { harness: "claude", quotaHoldPercent: 5 }))[0]).toBe(
       false,
@@ -287,9 +287,9 @@ describe("harnesses.quota.get and harnesses.quota.refresh (T-1214)", () => {
               id: "gemini-5h",
               name: "Five Hour Limit Remaining",
               window: "5h",
-              remainingFraction: 0.08,
-              remainingPercent: 8,
-              usedPercent: 92,
+              remainingFraction: 0.02,
+              remainingPercent: 2,
+              usedPercent: 98,
               resetAt: now + 3_600_000,
             },
           ],
@@ -303,13 +303,13 @@ describe("harnesses.quota.get and harnesses.quota.refresh (T-1214)", () => {
     expect(ok).toBe(true);
     expect(payload).toMatchObject({
       harness: "antigravity",
-      hold: { thresholdPercent: 10 },
+      hold: { thresholdPercent: 3 },
       machines: [
         {
           nodeId: "node-pc-1",
           quota: {
             status: "ok",
-            startHold: { thresholdPercent: 10, heldGroups: ["Gemini Models"] },
+            startHold: { thresholdPercent: 3, heldGroups: ["Gemini Models"] },
           },
         },
       ],

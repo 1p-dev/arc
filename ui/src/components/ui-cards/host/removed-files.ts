@@ -9,6 +9,9 @@
 
 const PREFIX = "uc-files:";
 
+/** In-memory fallback used only when `sessionStorage` is unavailable or throws (e.g. opaque-origin app frame). */
+const memoryFallback = new Map<string, string>();
+
 const keyOf = (uiId: string, round: number) => `${PREFIX}${uiId}:${round}`;
 
 function store(): Storage | null {
@@ -26,8 +29,19 @@ function store(): Storage | null {
  */
 function readAll(uiId: string, round: number): Record<string, string[]> {
   const out: Record<string, string[]> = Object.create(null);
+  const key = keyOf(uiId, round);
+  let raw: string | null = null;
+  const storage = store();
+  if (storage) {
+    try {
+      raw = storage.getItem(key);
+    } catch {
+      raw = memoryFallback.get(key) ?? null;
+    }
+  } else {
+    raw = memoryFallback.get(key) ?? null;
+  }
   try {
-    const raw = store()?.getItem(keyOf(uiId, round));
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
     for (const [listId, paths] of Object.entries(parsed)) {
@@ -48,13 +62,18 @@ export function readRemovedFiles(uiId: string, round: number, listId: string): s
 
 /** Keep the paths the person took off the list `listId` of this card in this round. */
 export function writeRemovedFiles(uiId: string, round: number, listId: string, paths: readonly string[]): void {
+  const key = keyOf(uiId, round);
+  const all = readAll(uiId, round);
+  all[listId] = [...paths];
+  const serialized = JSON.stringify(all);
   const storage = store();
-  if (!storage) return;
+  if (!storage) {
+    memoryFallback.set(key, serialized);
+    return;
+  }
   try {
-    const all = readAll(uiId, round);
-    all[listId] = [...paths];
-    storage.setItem(keyOf(uiId, round), JSON.stringify(all));
+    storage.setItem(key, serialized);
   } catch {
-    // Full or blocked: the removal holds on the open page only.
+    memoryFallback.set(key, serialized);
   }
 }

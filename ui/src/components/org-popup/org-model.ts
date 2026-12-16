@@ -122,24 +122,17 @@ export function isAtWork(session: OrgSession, starts?: ReadonlyMap<string, numbe
   return (starts.get(session.key) ?? 0) > (latest.at ?? 0);
 }
 
-/** Waiting or silent thresholds for flagging a working chat amber. */
-export const WAITING_STUCK_MS = 15 * 60_000;
-export const SILENT_STUCK_MS = 25 * 60_000;
-
-export function stuckStateOf(session: OrgSession, now: number): { stuck: boolean; label: string | null } {
+/**
+ * A working chat the runtime has stopped (Paused) or that says it is blocked (its latest journal entry): the only rows
+ * the pop-up flags amber. A wait, however long, and a quiet spell between messages are not flagged: overdue waits
+ * reach the operator's chat from the runtime, so the pop-up shows such a chat's status line plainly (Frank, 16 Dec 2026).
+ */
+export function stuckStateOf(session: OrgSession): { stuck: boolean; label: string | null } {
   if (session.state === "paused") {
     return { stuck: true, label: "Paused" };
   }
-  const latest = session.latestEntry;
-  if (latest?.status === "blocked") {
+  if (session.latestEntry?.status === "blocked") {
     return { stuck: true, label: "Blocked" };
-  }
-  if (latest?.status === "waiting" && now - latest.at >= WAITING_STUCK_MS) {
-    return { stuck: true, label: "Waiting" };
-  }
-  const lastActive = Date.parse(session.lastActiveAt ?? "");
-  if (Number.isFinite(lastActive) && now - lastActive >= SILENT_STUCK_MS) {
-    return { stuck: true, label: "Stuck" };
   }
   return { stuck: false, label: null };
 }
@@ -189,7 +182,7 @@ function findLeadFor(session: OrgSession, byKey: ReadonlyMap<string, OrgSession>
 
 /**
  * Every running chat and helper, grouped under its lead, with its one-line status,
- * how long it has been running, and an amber flag when stuck or waiting too long.
+ * how long it has been running, and an amber flag when paused or blocked.
  */
 export function workingGroupsOf(
   snapshot: Pick<OrgSnapshot, "sessions" | "divisions" | "entries">,
@@ -217,7 +210,7 @@ export function workingGroupsOf(
     totalWorking += 1;
     const start = starts.get(s.key) ?? s.latestEntry?.at ?? (activeAt(s) || null);
     const elapsedMs = start ? Math.max(0, now - start) : 0;
-    const { stuck, label: stuckLabel } = stuckStateOf(s, now);
+    const { stuck, label: stuckLabel } = stuckStateOf(s);
     if (stuck) totalStuck += 1;
     const headline = latestHeadlines.get(s.key);
     const statusLine =

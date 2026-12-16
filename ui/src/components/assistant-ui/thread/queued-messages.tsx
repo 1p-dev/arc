@@ -249,6 +249,10 @@ export const QueuedMessagesPanel = ({
             ? text.split(/\r?\n/, 1)[0]?.trim() || text
             : "Attachment-only message";
         const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
+        // Waiting for the next turn is the normal path, not a problem: the row
+        // looks like any other queued row, never the amber warning a real
+        // delivery issue gets.
+        const waitNote = queued.kind === "message" && !deliveryIssue ? queued.waitNote : undefined;
         const itemState = queued.kind === "message" ? queued.state : undefined;
         const isEditable = queued.kind === "message"
           ? (queued.editable !== undefined ? queued.editable : queued.status !== "delivering")
@@ -359,13 +363,16 @@ export const QueuedMessagesPanel = ({
                   {deliveryIssue}
                 </p>
               )}
+              {/* Said once: the grey "Next turn" label shows it, so the note is
+                  for screen readers and the label's tooltip only. */}
+              {waitNote && <span className="sr-only">{waitNote}</span>}
             </div>
             <div
               className={cn(
                 "text-right text-[10px] text-muted-foreground",
                 deliveryIssue && "font-medium text-amber-700 dark:text-amber-300",
               )}
-              title={deliveryIssue}
+              title={deliveryIssue ?? waitNote}
               role={isProcessingAudio ? "status" : undefined}
               aria-live={isProcessingAudio ? "polite" : undefined}
             >

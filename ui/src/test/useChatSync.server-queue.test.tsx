@@ -820,6 +820,43 @@ describe("useChatSync server-held composer queue (T-1214)", () => {
     expect(result.current.queuedMessages[0]?.id).toBe("m-fallback");
   });
 
+  it("maps a steer refusal to a neutral wait note and keeps a real delivery issue as the warning", async () => {
+    const gw = new ServerQueueMockGateway();
+    gw.features = null;
+    gw.composerQueue = {
+      sessionKey: SESSION,
+      paused: false,
+      pauseReason: null,
+      revision: 6,
+      items: [
+        makeMessageItem({
+          idempotencyKey: "m-wait",
+          text: "Wait for the next turn",
+          state: "next_turn",
+          steerRejectReason: "origin_mismatch",
+        }),
+        makeMessageItem({
+          idempotencyKey: "m-failed",
+          text: "Could not deliver",
+          state: "failed",
+          steerRejectReason: "not_streaming",
+          deliveryIssue: "Voice note could not be transcribed.",
+        }),
+      ],
+    };
+
+    const { result } = renderHook(() => useChatSync(SESSION), {
+      wrapper: createWrapper(gw),
+    });
+
+    await waitFor(() => expect(result.current.queuedMessages).toHaveLength(2));
+    const [waiting, failed] = result.current.queuedMessages;
+    expect(waiting).toMatchObject({ id: "m-wait", waitNote: "Sent next, after this reply" });
+    expect(waiting).not.toHaveProperty("deliveryIssue", expect.anything());
+    expect(failed).toMatchObject({ id: "m-failed", deliveryIssue: "Voice note could not be transcribed." });
+    expect(failed).not.toHaveProperty("waitNote");
+  });
+
   it("handles typed stop while busy through chat.queue.enqueue without adding stop as a queued row", async () => {
     const gw = new ServerQueueMockGateway();
     gw.activityStatus = "running";

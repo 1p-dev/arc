@@ -2815,6 +2815,7 @@ export class AcpSessionManager {
         ...params,
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
         ...(agent?.machine ? { machine: agent.machine } : {}),
+        ...(agent?.signInHome ? { signInHome: agent.signInHome } : {}),
         deps: this.deps.harnessEndpoint,
       });
     } catch (error) {

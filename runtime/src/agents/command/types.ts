@@ -116,6 +116,8 @@ export type AgentCommandOpts = {
   senderIsOwner?: boolean;
   /** Which arm of the owner-authority resolver made this an owner turn. */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /** True strictly when this exact turn was started by the primary operator's own user message. */
+  primaryOperatorTurn?: boolean;
   /** Whether this caller is authorized to use provider/model per-run overrides. */
   allowModelOverride?: boolean;
   /** Whether an authorized per-run override may select any runtime-catalogue model. */

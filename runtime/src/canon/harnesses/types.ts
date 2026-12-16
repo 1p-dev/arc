@@ -252,7 +252,11 @@ export type HarnessOwnModel = { value: string; name: string; catalogue?: string;
 export type HarnessComputerOs = "linux" | "macos" | "windows";
 
 /** Canonical identifier of one machine-held sign-in store on a paired computer. */
-export type HarnessMachineSignInStoreId = "default" | "file" | "desktop";
+/**
+ * A sign-in store's id on a computer: the account's own (`default` on POSIX, `file` on Windows), the desktop app's
+ * (never touched), or a home of an agent's own under the account's home (`home:<name>`; POSIX only).
+ */
+export type HarnessMachineSignInStoreId = "default" | "file" | "desktop" | `home:${string}`;
 
 /** Isolation classification of a machine-held sign-in store. */
 export type HarnessMachineSignInStoreKind = "default-posix" | "isolated-file" | "desktop-shared";
@@ -475,7 +479,8 @@ export type HarnessDefinition = {
     credentialFile?: string;
     /**
      * For a harness on its own sign-in (`own-sign-in-on-machine`): the provider of the account Arc keeps for that
-     * sign-in, one per computer (`google-antigravity:<nodeId>`, canon `machine-sign-in.ts`). It holds no secret and
+     * sign-in, one per computer and home there (`google-antigravity:<nodeId>`, `~<home>` after it for an agent's sign-in
+     * home, canon `machine-sign-in.ts`). It holds no secret and
      * never routes. Kept here, not in `provider` below, since that one feeds endpoint routing.
      */
     provider?: MachineSignInProvider;

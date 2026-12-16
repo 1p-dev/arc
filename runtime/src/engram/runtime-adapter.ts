@@ -3,9 +3,11 @@ import path from "node:path";
 import { resolveSessionFilePath } from "../config/sessions.js";
 import { dbReadUpdatedAt } from "../config/sessions/sessions-db.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { keptInOrderHere } from "../memory-providers/sleep.js";
 import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  MemorySpacePermanentFaultError,
   getMemorySpaceProvider,
   type MemorySpaceDescriptor,
   type MemorySpacePendingInputs,
@@ -25,6 +27,12 @@ import {
   type EngramOwnerRole,
   type EngramOwnerRoleLoader,
 } from "./run-context.js";
+import {
+  describeEngramSleepPoolsDiffer,
+  resolveEngramSpaceRoutingProject,
+  type EngramSleepRoutingProject,
+  type EngramSleepSpace,
+} from "./sleep-routing-project.js";
 import { assertEngramTargetBinding, targetBindingFromMemorySpaceSnapshot } from "./target-binding.js";
 import {
   ENGRAM_DEFAULT_THRESHOLD_FILES,
@@ -35,6 +43,7 @@ import {
 } from "./types.js";
 
 const ENGRAM_LANE = "engram";
+const log = createSubsystemLogger("engram");
 
 type EngramRuntimeTransport = {
   subagent: Pick<PluginRuntime["subagent"], "run" | "waitForRun">;
@@ -259,12 +268,15 @@ export function createGatewayEngramRuntimeAdapter(params: {
   now?: () => number;
   /** Test seam. Production reads the session store. */
   readSessionActivity?: (sessionKey: string) => number | null | Promise<number | null>;
+  /** Test seam. Production reads the space's projects and their pools. */
+  resolveSleepRoutingProject?: (space: EngramSleepSpace) => EngramSleepRoutingProject;
 }): EngramRuntimeAdapter {
   const provider = params.getProvider ?? getMemorySpaceProvider;
   const readSessionActivity = params.readSessionActivity ?? readSessionActivityFromStore;
   const ownerRole = params.loadOwnerRole ?? loadEngramOwnerRole;
   const cleanupPrompt = params.loadCleanupPrompt ?? readEngramCleanupPrompt;
   const now = params.now ?? Date.now;
+  const sleepRoutingProject = params.resolveSleepRoutingProject ?? ((space) => resolveEngramSpaceRoutingProject(space));
   return {
     async listMemorySpaces() {
       // Only the spaces this instance keeps in order: a space whose provider
@@ -338,6 +350,25 @@ export function createGatewayEngramRuntimeAdapter(params: {
         idempotencyKey: `engram:context:${request.sessionKey}`,
         requestTimestampMs: now(),
       });
+      // The sleep is paid from its space's project pool. Where that pool is
+      // ambiguous the run is refused, never paid from Default: Sleep goes off
+      // for this space with a notice saying how to fix it, and the inbox waits.
+      const routing = sleepRoutingProject({
+        slug: admittedLaunchSnapshot.slug,
+        kind: admittedLaunchSnapshot.kind,
+        ownerAgentId: admittedLaunchSnapshot.ownerAgentId,
+        projects: admittedLaunchSnapshot.projectAssociations,
+      });
+      if (routing.kind === "pools_differ") {
+        const refusal = describeEngramSleepPoolsDiffer(routing);
+        log.warn(refusal.logLine);
+        throw new MemorySpacePermanentFaultError({
+          category: "routing",
+          code: "project_pools_differ",
+          reason: refusal.reason,
+          remediation: refusal.remediation,
+        });
+      }
       const { runId } = await params.runtime.subagent.run({
         lane: ENGRAM_LANE,
         sessionKey: request.sessionKey,

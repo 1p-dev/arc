@@ -253,20 +253,15 @@ export function isDuplicateMessageIdError(error: unknown): boolean {
   return nestedDetails?.reason === "duplicate_message_id";
 }
 
-export function describeSteerRejection(reason: string | undefined): string {
-  switch (reason) {
-    case "origin_mismatch":
-      return "Couldn’t add this message to the current reply. It will be sent next.";
-    case "compacting":
-      return "This chat is tidying its context, so your message will be sent next.";
-    case "no_active_run":
-    case "not_streaming":
-      return "The current reply finished before this message could be added. It will be sent next.";
-    case "closed_to_steering":
-      return "Couldn’t add this message to the current reply. It will be sent next.";
-    default:
-      return "Couldn’t add this message to the current reply. It will be sent next.";
-  }
+/**
+ * The note on a row the running reply did not take. Every `steerRejectReason`
+ * the runtime sets (`no_active_run`, `not_streaming`, `compacting`,
+ * `operator_waiting`, `queue_cap`, `origin_mismatch`) means the same thing to
+ * the person: nothing failed, and the message goes in the next turn. So it is
+ * one neutral note, never a warning; a real failure arrives as `deliveryIssue`.
+ */
+export function describeSteerRejection(_reason: string | undefined): string {
+  return "Sent next, after this reply";
 }
 
 /**

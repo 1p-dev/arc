@@ -4,7 +4,7 @@
  *
  * Checks:
  * - Icon shows the working-now count in neutral colour when healthy, amber with
- *   dot when a chat is stuck or waiting too long, and replaces `+N`.
+ *   dot when a working chat is paused or blocked, and replaces `+N`.
  * - Pop-up shows Working now grouped by lead, Just finished (last 3), and Open
  *   Live arc, with no Needs you, no search box, no recent chats, no footer summary.
  * - Clean rendering in desktop light, desktop dark, and phone 390px with zero

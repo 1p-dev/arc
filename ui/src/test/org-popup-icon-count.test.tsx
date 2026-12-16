@@ -90,7 +90,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("organisation icon working-now count, stuck amber flag, and +N replacement", () => {
+describe("organisation icon working-now count, amber flag for paused or blocked chats, and +N replacement", () => {
   it("shows the live working-now count in a neutral colour when nothing is stuck", async () => {
     const healthySessions = [
       ...SESSIONS.filter((s) => s.key !== HAWK),
@@ -131,8 +131,47 @@ describe("organisation icon working-now count, stuck amber flag, and +N replacem
     expect(btn.querySelector('[class*="--status-warn"]')).toBeNull();
   });
 
-  it("shows an amber count and amber dot when a working chat is stuck or waiting too long", async () => {
+  it("keeps the count neutral for a chat whose wait passed long ago", async () => {
     const gw = makeGateway(SESSIONS, ENTRIES);
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gw as unknown as React.ContextType<typeof GatewayContext>}>
+          <TooltipProvider>
+            <ShowHelpersButton
+              team={makeTeam(12, 3)}
+              popup={{ open: false, onOpenChange: () => {}, sessionKey: LUMI }}
+            />
+          </TooltipProvider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    const btn = await screen.findByTestId("show-helpers-button");
+    await waitFor(() => expect(btn.getAttribute("data-working-count")).toBe("2"));
+    expect(btn.getAttribute("data-stuck-count")).toBe("0");
+    expect(btn.getAttribute("aria-label")).toBe("What's happening: 2 working");
+    expect(btn.className).not.toContain("--tone-warning-fg");
+    expect(btn.querySelector('[class*="--status-warn"]')).toBeNull();
+  });
+
+  it("shows an amber count and amber dot when a working chat is blocked", async () => {
+    const blockedSessions = SESSIONS.map((s) =>
+      s.key === HAWK
+        ? {
+            ...s,
+            latestEntry: {
+              id: 43,
+              at: NOW - 3 * 60_000,
+              kind: "status" as const,
+              status: "blocked" as const,
+              taskId: "compaction-checks",
+              headline: "Blocked on the runner image",
+              note: "The runner image is missing.",
+            },
+          }
+        : s,
+    );
+    const gw = makeGateway(blockedSessions, ENTRIES);
     render(
       <MemoryRouter>
         <GatewayContext.Provider value={gw as unknown as React.ContextType<typeof GatewayContext>}>
@@ -150,6 +189,7 @@ describe("organisation icon working-now count, stuck amber flag, and +N replacem
     await waitFor(() => expect(btn.getAttribute("data-working-count")).toBe("2"));
     expect(btn.textContent).toBe("2");
     expect(btn.getAttribute("data-stuck-count")).toBe("1");
+    expect(btn.getAttribute("aria-label")).toBe("What's happening: 2 working, 1 paused or blocked");
     expect(btn.className).toContain("--tone-warning-fg");
     expect(btn.querySelector('[class*="--status-warn"]')).not.toBeNull();
   });
