@@ -52,7 +52,7 @@ export type ImapRetryPolicy = {
    *
    * This is deliberately NOT a threshold for "healthy". Providers decide how
    * long a session lives and they are not consistent about it: on 2026-09-03
-   * imap.gmail.com closed a 30m33s session on the operator-slug account and
+   * imap.gmail.com closed a 30m33s session on the primary account and
    * then a 91s one two minutes later, both with nothing in flight. A
    * threshold pitched at what a healthy session ought to look like sat
    * between those two and sent the second one back down the backoff ladder.

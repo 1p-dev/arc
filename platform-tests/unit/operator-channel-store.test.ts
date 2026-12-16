@@ -183,11 +183,11 @@ describe("operator channel config store (contact-card backed, N-05)", () => {
 describe("operator channel config paths (D2)", () => {
   it("resolves both copies through the canon resolvers, never a literal path", () => {
     canon.statePath.mockReturnValue("/resolved/state/operator.json");
-    canon.configHomePath.mockReturnValue("/resolved/home/operator.json");
+    canon.configHomePath.mockReturnValue("/resolved/config/operator.json");
 
     expect(resolveOperatorChannelConfigPaths()).toEqual({
       canonical: "/resolved/state/operator.json",
-      legacy: "/resolved/home/operator.json",
+      legacy: "/resolved/config/operator.json",
     });
     expect(canon.statePath).toHaveBeenCalledWith("operator.json");
     expect(canon.configHomePath).toHaveBeenCalledWith("operator.json");

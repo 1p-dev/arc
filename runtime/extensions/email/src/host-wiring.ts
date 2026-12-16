@@ -698,7 +698,7 @@ export class EmailChannelRuntime {
    *
    * Before this existed, the one path that told the operator anything was the
    * IMAP retry ladder's own park. The health monitor's three-strike budget
-   * parked `operator-slug` on mai at 01:02 on 2026-09-14 and said it only to the
+   * parked an operator email account on a live host and said it only to the
    * journal.
    */
   async noticeRestartExhausted(accountId: string, diagnostic: string, nowMs = Date.now()): Promise<void> {

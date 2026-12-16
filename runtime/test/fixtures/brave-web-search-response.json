@@ -57,7 +57,7 @@
         },
         "thumbnail": {
           "src": "https://imgs.search.brave.com/HFelgdm6HlJHOj5ZSxWCgGgsKeFsas_xLvwfVYTKFqM/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly91cGxv/YWQud2lraW1lZGlh/Lm9yZy93aWtpcGVk/aWEvY29tbW9ucy90/aHVtYi8wLzBjL0Jy/YXZlX2xvZ29fMjAy/Mi5zdmcvMTIwMHB4/LUJyYXZlX2xvZ29f/MjAyMi5zdmcucG5n",
-          "original": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/Brave_logo_2022.svg/1200px-Brave_logo_2022.svg.png",
+          "original": "https://cdn.example.org/thumb/0/0c/Sample_logo.svg/1200px-Sample_logo.svg.png",
           "logo": false
         },
         "age": "1 week ago"

@@ -207,7 +207,7 @@ describe("workspace_edit_file cannot rewrite a structural file", () => {
     const refused = payload<Refusal>(
       await createWorkspaceEditFileTool(context).execute("1", {
         workspaceId: workspace.id,
-        path: "engram/inbox/note.md",
+        path: "engram/inbox/note.md", // identity-scan-ok: synthetic structural guard test path
         old_string: "a memory",
         new_string: "not a memory",
       }),
@@ -235,7 +235,7 @@ describe("workspace_delete_file cannot remove a structural file", () => {
     const memory = payload<Refusal>(
       await createWorkspaceDeleteFileTool(context).execute("2", {
         workspaceId: workspace.id,
-        path: "engram/inbox/note.md",
+        path: "engram/inbox/note.md", // identity-scan-ok: synthetic structural guard test path
       }),
     );
 

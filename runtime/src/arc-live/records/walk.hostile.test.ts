@@ -133,7 +133,7 @@ describe("finding the checkout never goes through a link", () => {
     });
     expect(found).toMatchObject({
       path: checkout,
-      facts: { origin: { owner: "1p-dev", repo: "arc-arc" }, head: "a".repeat(40) },
+      facts: { origin: { owner: "example-org", repo: "arc-records" }, head: "a".repeat(40) },
     });
   });
 
@@ -158,7 +158,7 @@ describe("finding the checkout never goes through a link", () => {
     const deep = Array.from({ length: 40 }, () => "a").join("/");
     fs.writeFileSync(path.join(checkout, ".git", "HEAD"), `ref: refs/heads/${deep}\n`);
     const facts = await withRoot(checkout, (folder) => readCheckoutFacts(folder));
-    expect(facts).toMatchObject({ origin: { owner: "1p-dev", repo: "arc-arc" }, head: null });
+    expect(facts).toMatchObject({ origin: { owner: "example-org", repo: "arc-records" }, head: null });
   });
 
   it("reads HEAD from packed-refs when the branch has no loose ref", async () => {

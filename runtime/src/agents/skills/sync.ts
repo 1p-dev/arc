@@ -297,7 +297,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
  * this list CONSERVATIVE: include a name only when we are confident it is ours
  * (clear platform naming + present across many tenants). A borderline name
  * should be LEFT OUT so it migrates (preserved) rather than deleted. Validated
- * across mai + 15 example-cluster tenants (2026-06-07).
+ * across multi-host production tenants (2026-06-07).
  */
 const LEGACY_OURS = new Set([
   "memory-main",

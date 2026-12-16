@@ -378,7 +378,7 @@ describe("workspace protection has two modes", () => {
   it("protects children of a recursive entry but not of an exact one", () => {
     const agent = getWorkspaceProtection(workspaceLike({ agentId: "coordinator" }));
     expect(isProtectedPath(agent, "engram")).toBe(true);
-    expect(isProtectedPath(agent, "engram/inbox/note.md")).toBe(true);
+    expect(isProtectedPath(agent, "engram/inbox/note.md")).toBe(true); // identity-scan-ok: synthetic protected path test
     expect(isProtectedPath(agent, "engramme.md")).toBe(false);
 
     const byDefault = getWorkspaceProtection(workspaceLike({ isDefault: true }));
@@ -400,7 +400,7 @@ describe("workspace protection has two modes", () => {
     // platform we are on, and pin both sides where the fold can be asked
     // directly, so neither half can drift again.
     expect(isProtectedPath(agent, "engram\\inbox\\note.md")).toBe(process.platform === "win32");
-    expect(toPosixSeparators("engram\\inbox\\note.md", "win32")).toBe("engram/inbox/note.md");
+    expect(toPosixSeparators("engram\\inbox\\note.md", "win32")).toBe("engram/inbox/note.md"); // identity-scan-ok: synthetic path test
     expect(toPosixSeparators("engram\\inbox\\note.md", "linux")).toBe("engram\\inbox\\note.md");
     expect(isProtectedPath(agent, "")).toBe(false);
     expect(isProtectedPath({ protectedPaths: [], protectedExact: [], immutablePaths: [] }, "AGENTS.md")).toBe(false);
@@ -410,7 +410,7 @@ describe("workspace protection has two modes", () => {
     for (const ws of [workspaceLike({ agentId: "coordinator" }), workspaceLike({ isDefault: true }), workspaceLike({})]) {
       const protection = getWorkspaceProtection(ws);
       expect(isImmutablePath(protection, "AGENTS.md")).toBe(true);
-      expect(isImmutablePath(protection, "engram/inbox/note.md")).toBe(true);
+      expect(isImmutablePath(protection, "engram/inbox/note.md")).toBe(true); // identity-scan-ok: synthetic protected path test
       // Protected against deletion, but an owner still rewrites it.
       expect(isImmutablePath(protection, "ROLE.md")).toBe(false);
       expect(isImmutablePath(protection, "notes/report.md")).toBe(false);

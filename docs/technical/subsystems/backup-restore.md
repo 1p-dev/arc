@@ -161,7 +161,7 @@ A backup that carries the `instance` entity is a full restore, allowed only into
 
 ## Agent import
 
-An agent can bring things in, and nothing more: conversations exported from another assistant (ChatGPT, Claude or any other), or a backup the page exported that the operator dropped into a workspace. The tools put an agent in front of the page's own import (`runtime/src/backup/agent-tools/`; the plan is [private-repo/1p/plans/backup-restore/sections/04-agent-import-export.md](https://github.com/example-org/private-repo/blob/main/1p/plans/backup-restore/sections/04-agent-import-export.md)). From staging on it is that import: the same staging, preview, planner and background apply, so an import an agent starts is shown on the Restore tab like any other, at the `link` each result carries. Exporting from a chat is a later phase.
+An agent can bring things in, and nothing more: conversations exported from another assistant (ChatGPT, Claude or any other), or a backup the page exported that the operator dropped into a workspace. The tools put an agent in front of the page's own import (`runtime/src/backup/agent-tools/`). From staging on it is that import: the same staging, preview, planner and background apply, so an import an agent starts is shown on the Restore tab like any other, at the `link` each result carries. Exporting from a chat is a later phase.
 
 | Tool | What it does |
 |---|---|

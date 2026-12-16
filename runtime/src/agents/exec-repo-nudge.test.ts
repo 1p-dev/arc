@@ -220,7 +220,7 @@ describe("createNativeExecRepoNudgeHook (R2 behaviour, cost, compaction, fail-op
     expect(steers).toHaveLength(1);
 
     // A second distinct repo (PC clone root) gets its own R2 nudge once.
-    const pcCloneReadCommand = "cat ~/workspace/runtime/src/index.ts"; // identity-scan-ok: synthetic clone-root parser fixture
+    const pcCloneReadCommand = "cat ~/dev/git/1p/arc/runtime/src/index.ts";
     await hook!.onToolExecuted({
       toolName: "exec",
       toolCallId: "c3",

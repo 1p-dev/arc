@@ -560,7 +560,7 @@ describe("extractTouchedReposFromUpdate", () => {
     expect(extractTouchedReposFromCommand("cd ~/repos/Widget && grep -rn Refund")).toEqual([
       { display: "Widget", bare: "widget" },
     ]);
-    const pcCloneCwd = "~/workspace"; // identity-scan-ok: synthetic clone-root parser fixture
+    const pcCloneCwd = "~/dev/git/1p/arc";
     expect(extractTouchedReposFromCommand("git diff", { initialCwd: pcCloneCwd })).toEqual([
       { display: "arc", bare: "arc" },
     ]);

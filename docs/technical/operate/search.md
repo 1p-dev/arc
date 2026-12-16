@@ -9,7 +9,7 @@ You are adding three containers to a runtime that is already serving.
 | Container | Image or build | Listens on | Stores |
 |---|---|---|---|
 | `qdrant` | `qdrant/qdrant` | 6334 on the private network | the vectors |
-| `fold` | `ghcr.io/example/image` | 3030 | `fold.db`, and it reads the workspace files it indexes |
+| `fold` | `ghcr.io/1p-dev/fold-community` | 3030 | `fold.db`, and it reads the workspace files it indexes |
 | `search-indexer` | built from `services/search-indexer/` | 4318 | one SQLite database: the FTS5 index, the cursors and the last fifty runs |
 
 All three are defined in `deploy/docker-compose.yml` beside the runtime (`search-indexer` by default; Fold and Qdrant under `--profile fold`), so a single-host deployment can bring the lot up with `docker compose --profile fold up -d`. The steps below name them one at a time, because the common case is adding search to a runtime that already exists. `services/search-indexer/docker-compose.example.yml` is the indexer on its own.

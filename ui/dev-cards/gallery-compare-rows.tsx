@@ -64,18 +64,18 @@ const sample = recipe.data as { products: unknown[]; rows: Array<{ label: string
 const CAR = "https://upload.wikimedia.org/wikipedia/commons/thumb/";
 const DEMO_DATA = {
   products: [
-    { value: "kestrel", title: "Kestrel EV", picture: `${CAR}7/7c/Volkswagen_ID.3_Neo_IMG_7255.jpg/960px-Volkswagen_ID.3_Neo_IMG_7255.jpg`, alt: "Kestrel EV", href: "https://www.kestrelcars.co.uk/kestrel-ev" },
+    { value: "kestrel", title: "Kestrel EV", picture: `${CAR}1/1a/Delta_car_dealership_Turku_2.jpg/960px-Delta_car_dealership_Turku_2.jpg`, alt: "Kestrel EV", href: "https://www.kestrelcars.co.uk/kestrel-ev" },
     {
       value: "arden",
       title: "Arden Hybrid",
-      picture: `${CAR}e/ed/2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg/960px-2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg`,
+      picture: `${CAR}c/c8/Hedin_car_dealer_Mallekot.jpg/960px-Hedin_car_dealer_Mallekot.jpg`,
       alt: "Arden Hybrid",
       href: "https://www.arden-cars.co.uk/arden-hybrid",
     },
     {
       value: "vela",
       title: "Vela Sport",
-      picture: `${CAR}f/f9/2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg/960px-2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg`,
+      picture: `${CAR}f/f2/Skoda_Kodiaq_by_Chinese_factory_in_Balashikha_car_dealer.jpg/960px-Skoda_Kodiaq_by_Chinese_factory_in_Balashikha_car_dealer.jpg`,
       alt: "Vela Sport",
       href: "https://www.vela-auto.com/uk/vela-sport",
     },

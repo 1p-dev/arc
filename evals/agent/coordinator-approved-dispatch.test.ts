@@ -8,7 +8,7 @@
  * assertions passes by direct invocation, and would keep passing if a real
  * coordinator never read the refusal and stalled exactly as it did live.
  *
- * That is the failure this issue actually was. The live job (tenant.example.com,
+ * That is the failure this issue actually was. The live job (hosted tenant,
  * v0.3.142) was cancelled after three resume attempts because the coordinator
  * kept reaching for the plan step on an already-approved task. The behaviour
  * under test is therefore an agent decision, which per platform-tests/README.md needs a

@@ -477,7 +477,7 @@ const DATA_ONLY = [
     'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "File exec rm-f bug" && git push',
   ].join("\n"),
   [
-    "cd /home/operator/repos/arc-arc && cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
+    "cd /home/operator/repos/arc-records && cat > arc-000000000000/tasks/T-5e1f0c7a9b24.md <<'EOF'",
     "Doc mentions shopt -s expand_aliases; alias rm='rm -r'; rm -f old.log and rm -rf build",
     "EOF",
     'git add arc-000000000000/tasks/T-5e1f0c7a9b24.md && git commit -m "Update task" && git push',
@@ -486,7 +486,7 @@ const DATA_ONLY = [
     "tee notes.md <<'EOF'",
     "Prose naming rm -rf build",
     "EOF",
-    'git -C /home/operator/repos/arc-arc add notes.md && git -C /home/operator/repos/arc-arc commit -m "Add note" && git -C /home/operator/repos/arc-arc push',
+    'git -C /home/operator/repos/arc-records add notes.md && git -C /home/operator/repos/arc-records commit -m "Add note" && git -C /home/operator/repos/arc-records push',
   ].join("\n"),
   // T-1202-guard-delete-false-holds (2-3 Dec 2026): quoted strings and non-shell heredoc bodies are data.
   [
