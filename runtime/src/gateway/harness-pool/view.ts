@@ -28,8 +28,14 @@ import { listRefModels } from "../../agents/routing/list-ref.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
-import { harnessDefinitionOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
-import { isMachineSignInCredentialType, type MachineSignInTarget } from "../../canon/machine-sign-in.js";
+import { harnessDefinitionOf, ownSignInProviderOf, type HarnessTransportMode } from "../../canon/harnesses/index.js";
+import {
+  GOOGLE_ANTIGRAVITY_PROVIDER,
+  isMachineSignInCredentialType,
+  machineSignInProfileId,
+  machineSignInTargetKey,
+  type MachineSignInTarget,
+} from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
@@ -52,7 +58,7 @@ import {
   usableListedAccounts,
 } from "./list.js";
 import { DEFAULT_MACHINE_QUOTA_HOLD_PERCENT } from "./machine-quota-store.js";
-import { buildHarnessMachinesSummary, type HarnessMachineSummary } from "./machine-sessions.js";
+import { buildHarnessMachinesSummary, sessionMachineTarget, type HarnessMachineSummary } from "./machine-sessions.js";
 import { resolveHarnessBoundPool } from "./pool-binding.js";
 import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
 import { harnessSettingsView, type HarnessSettingsView } from "./reporting.js";
@@ -69,6 +75,24 @@ export type HarnessPoolAccount = PoolAccount & {
 
 export type HarnessPoolProvider = { provider: string; accounts: HarnessPoolAccount[] };
 
+/**
+ * Where a session runs. On a machine-signed-in harness: the computer and the sign-in its row or its agent names, with
+ * the sign-in's account. On an endpoint-routed harness: its agent's pinned machine, which may be this instance or a
+ * server, with no node. Absent when neither names one.
+ */
+export type HarnessSessionMachine = {
+  /** The paired computer's Sidekick node; absent for a machine that is not a paired computer. */
+  nodeId?: string;
+  /** The sign-in's own home on the computer; absent for the account's own home. */
+  home?: string;
+  /** The machines list's name; the computer's device name only for one outside the list. Never the home. */
+  name: string;
+  /** The sign-in's account, when one is stored for that computer and home. */
+  profileId?: string;
+  /** The account's own name, else the address the person gave for it. */
+  account?: string;
+};
+
 export type HarnessPoolSession = {
   sessionKey: string;
   label?: string;
@@ -82,6 +106,7 @@ export type HarnessPoolSession = {
   accounts: Array<{ provider: string; profileId: string }>;
   /** Set while the session waits for an account to return (`acp.waiting`). */
   waiting?: SessionAcpWaiting;
+  machine?: HarnessSessionMachine;
 };
 
 export type HarnessReadyAccountPreview = {
@@ -164,6 +189,10 @@ export type HarnessPoolViewDeps = {
   nodes?: () => Promise<NodeListNode[]> | NodeListNode[];
   /** Resolves an ACP session key's paired computer `nodeId` when session metadata carries none. */
   sessionNodeIdOf?: (sessionKey: string) => string | MachineSignInTarget | undefined;
+  /** The machines list's name for a paired computer, by its `nodeId`. */
+  machineNameOf?: (nodeId: string) => string | undefined;
+  /** The machine a session's agent is pinned to (`agent_harness.machine`), as the machines list has it. */
+  agentMachineOf?: (sessionKey: string) => { name: string; nodeId?: string } | undefined;
   /** The homes of their own that this harness's agents use on their computers (`agent_harness.sign_in_home`). */
   homesInUse?: (harness: string) => MachineSignInTarget[];
 };
@@ -175,34 +204,63 @@ function defaultHomesInUse(harness: string): MachineSignInTarget[] {
   );
 }
 
-function defaultSessionNodeIdResolver(): (sessionKey: string) => MachineSignInTarget | undefined {
-  let nodeIdByAgent: Map<string, MachineSignInTarget> | undefined;
-  return (sessionKey: string): MachineSignInTarget | undefined => {
-    if (!nodeIdByAgent) {
-      nodeIdByAgent = new Map<string, MachineSignInTarget>();
-      try {
-        const nodeIdByMachine = new Map<string, string>();
-        for (const machine of listMachines()) {
-          if (machine.kind === "sidekick") {
-            nodeIdByMachine.set(machine.name.trim().toLowerCase(), machine.nodeId);
-          }
-        }
-        for (const row of listAgentHarnesses()) {
-          const machineName = row.machine?.trim().toLowerCase();
-          const nodeId = machineName ? nodeIdByMachine.get(machineName) : undefined;
-          if (nodeId) {
-            nodeIdByAgent.set(row.agentId.trim().toLowerCase(), {
-              nodeId,
-              ...(row.signInHome ? { home: row.signInHome } : {}),
-            });
-          }
-        }
-      } catch {
-        // Leave empty when 1p.db is unavailable in lightweight tests.
-      }
+type RegisteredMachine = { name: string; nodeId?: string };
+
+/**
+ * The machines list and the agents pinned to its machines, read once per view and only when asked: a session's
+ * paired computer and home by its agent, a paired computer's name, and an agent's pinned machine.
+ */
+export function defaultMachineRegistry(): Required<
+  Pick<HarnessPoolViewDeps, "sessionNodeIdOf" | "machineNameOf" | "agentMachineOf">
+> {
+  let read:
+    | { nameByNode: Map<string, string>; byAgent: Map<string, RegisteredMachine & { home?: string }> }
+    | undefined;
+  const load = () => {
+    if (read) {
+      return read;
     }
+    read = { nameByNode: new Map(), byAgent: new Map() };
+    try {
+      const byName = new Map<string, RegisteredMachine>();
+      for (const machine of listMachines()) {
+        if (machine.kind === "damaged") {
+          continue;
+        }
+        const nodeId = machine.kind === "sidekick" ? machine.nodeId : undefined;
+        byName.set(machine.name.trim().toLowerCase(), { name: machine.name, ...(nodeId ? { nodeId } : {}) });
+        if (nodeId) {
+          read.nameByNode.set(nodeId, machine.name);
+        }
+      }
+      for (const row of listAgentHarnesses()) {
+        const machine = row.machine ? byName.get(row.machine.trim().toLowerCase()) : undefined;
+        if (machine) {
+          read.byAgent.set(row.agentId.trim().toLowerCase(), {
+            ...machine,
+            ...(row.signInHome ? { home: row.signInHome } : {}),
+          });
+        }
+      }
+    } catch {
+      // Leave empty when 1p.db is unavailable in lightweight tests.
+    }
+    return read;
+  };
+  const agentMachine = (sessionKey: string) => {
     const agentId = parseAgentSessionKey(sessionKey)?.agentId?.trim().toLowerCase();
-    return agentId ? nodeIdByAgent.get(agentId) : undefined;
+    return agentId ? load().byAgent.get(agentId) : undefined;
+  };
+  return {
+    sessionNodeIdOf: (sessionKey) => {
+      const machine = agentMachine(sessionKey);
+      return machine?.nodeId ? { nodeId: machine.nodeId, ...(machine.home ? { home: machine.home } : {}) } : undefined;
+    },
+    machineNameOf: (nodeId) => load().nameByNode.get(nodeId),
+    agentMachineOf: (sessionKey) => {
+      const machine = agentMachine(sessionKey);
+      return machine ? { name: machine.name, ...(machine.nodeId ? { nodeId: machine.nodeId } : {}) } : undefined;
+    },
   };
 }
 
@@ -220,7 +278,7 @@ export function defaultHarnessPoolViewDeps(
     readList: (harness, store) => readHarnessPoolList({ harness, store, cfg }),
     readRecord: readHarnessPoolRecord,
     readRecordStrict: readHarnessPoolRecordStrict,
-    sessionNodeIdOf: defaultSessionNodeIdResolver(),
+    ...defaultMachineRegistry(),
     homesInUse: defaultHomesInUse,
     ...rest,
   };
@@ -355,6 +413,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
   const settings = definition ? harnessSettingsView(definition, record) : undefined;
 
   let modeFields: Partial<HarnessPoolView>;
+  const machineOfSession = new Map<string, HarnessSessionMachine>();
   if (transportMode === "machine-signed-in") {
     const nodes = deps.nodes ? await Promise.resolve(deps.nodes()).catch((): NodeListNode[] => []) : [];
     const thresholdPercent = record?.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT;
@@ -368,7 +427,32 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
       quotaHoldPercent: thresholdPercent,
       sessionNodeIdResolver: deps.sessionNodeIdOf,
       homesInUse: readOr("homes", harness, [], () => deps.homesInUse?.(harness) ?? []),
+      machineNameOf: deps.machineNameOf,
     });
+    const provider = ownSignInProviderOf(harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
+    const rowOf = new Map(machines.map((row) => [machineSignInTargetKey(row), row]));
+    for (const { sessionKey, entry, acp } of rows) {
+      const target = sessionMachineTarget({ sessionKey, entry, acp, resolver: deps.sessionNodeIdOf });
+      if (!target) {
+        continue;
+      }
+      const name =
+        (rowOf.get(machineSignInTargetKey(target)) ?? rowOf.get(machineSignInTargetKey({ nodeId: target.nodeId })))
+          ?.name ??
+        deps.machineNameOf?.(target.nodeId) ??
+        target.nodeId;
+      const profileId = machineSignInProfileId(target.nodeId, provider, target.home);
+      const cred = store?.profiles[profileId];
+      const signIn = cred?.type === "machine" ? cred : undefined;
+      const account = signIn ? (authProfileDisplayName(signIn) ?? signIn.email?.trim()) : undefined;
+      machineOfSession.set(sessionKey, {
+        nodeId: target.nodeId,
+        ...(target.home ? { home: target.home } : {}),
+        name,
+        ...(signIn ? { profileId } : {}),
+        ...(account ? { account } : {}),
+      });
+    }
     modeFields = {
       machines,
       ...(record?.defaultMachineId ? { defaultMachineId: record.defaultMachineId } : {}),
@@ -452,6 +536,12 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
         }
       }
     }
+    for (const { sessionKey } of rows) {
+      const machine = readOr("machine", harness, undefined, () => deps.agentMachineOf?.(sessionKey));
+      if (machine) {
+        machineOfSession.set(sessionKey, machine);
+      }
+    }
     const routingProfile = record?.routingProfile ?? definition?.routingProfile;
     modeFields = {
       ...(bound
@@ -475,7 +565,10 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     list,
     addable,
     pools,
-    sessions,
+    sessions: sessions.map((session) => {
+      const machine = machineOfSession.get(session.sessionKey);
+      return machine ? { ...session, machine } : session;
+    }),
     ...(settings ? { settings } : {}),
     now: deps.now,
   };

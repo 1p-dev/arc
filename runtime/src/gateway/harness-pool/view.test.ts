@@ -325,6 +325,7 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
     expect(view.machines).toEqual([
       {
         nodeId: "node-pc",
+        name: "Workstation",
         displayName: "Workstation",
         online: true,
         signedIn: true,
