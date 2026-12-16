@@ -5,7 +5,7 @@ import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-har
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { machineSignInAccountOf } from "../../agents/harnesses/machine-sign-in-account.js";
+import { machineSignInAccountOf, recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
 import {
   harnessDefinitionOf,
   ownSignInProviderOf,
@@ -241,6 +241,8 @@ export type MachineSignInProbeDeps = {
     nodeId: string;
   }) => Pick<HarnessPlace, "findCli" | "run" | "facts"> & Partial<Pick<HarnessPlace, "home" | "paths">>;
   isReauthInProgress?: (harness: string, nodeId: string, storeId: string) => boolean;
+  /** Where a home's probe that answered signed in records its account, if missing; tests give their own. */
+  recordProbedHome?: typeof recordMachineSignIn;
 };
 
 async function runStoreProbe(params: {
@@ -379,6 +381,19 @@ async function runStoreProbe(params: {
         connectionId,
       };
       probeCache.set(key, entry);
+      const provider = ownSignInProviderOf(harness);
+      if (home && provider && parsed.probeStatus === "ok" && parsed.signedIn) {
+        // A home seen signed in gets its account if it has none (the writer's `probed` change only ever creates
+        // one), so it is not refused as "agent use off" for want of it. Never throws.
+        await (deps.recordProbedHome ?? recordMachineSignIn)({
+          provider,
+          nodeId,
+          home,
+          computerName: machineName,
+          now,
+          change: { kind: "probed", ...(parsed.email ? { email: parsed.email } : {}) },
+        });
+      }
       return entry;
     } catch (err) {
       log.warn(
@@ -710,4 +725,58 @@ export async function refreshHarnessMachineSignIns(
   );
 
   return { now, harness, signIns };
+}
+
+/** The live node registry `harness_setup`'s probe of a home runs through, bound at gateway start; none in tests. */
+let boundNodeRegistry: Pick<NodeRegistry, "invoke" | "get"> | undefined;
+
+/** Binds the gateway's live node registry for `probeSignInHome`, and answers its unbinding. */
+export function bindSignInProbeNodeRegistry(registry: Pick<NodeRegistry, "invoke" | "get">): () => void {
+  boundNodeRegistry = registry;
+  return () => {
+    if (boundNodeRegistry === registry) {
+      boundNodeRegistry = undefined;
+    }
+  };
+}
+
+/** What `probeSignInHome` saw: signed in there, with the email the status showed. */
+export type SignInHomeProbe = { signedIn: boolean; email: string | null };
+
+/**
+ * `harness_setup`'s `login --status` probe of one sign-in home on a paired computer, with that home's environment (the
+ * same store the Machines tab reads, `home:<name>`), through its cache and 60 s floor. Undefined when it could not be
+ * answered: no registry bound, the computer not connected, no CLI, or the probe failed. Never throws.
+ */
+export async function probeSignInHome(
+  params: { harness: string; machineName: string; nodeId: string; home: string },
+  deps: MachineSignInProbeDeps = {},
+): Promise<SignInHomeProbe | undefined> {
+  try {
+    const harness = params.harness.trim().toLowerCase();
+    const definition = harnessDefinitionOf(harness);
+    const registry = deps.nodeRegistry ?? boundNodeRegistry;
+    if (!definition?.signInProbe || (!deps.placeFor && !registry?.get(params.nodeId))) {
+      return undefined;
+    }
+    const now = (deps.now ?? Date.now)();
+    const store = signInHomeStore(params.home);
+    const cached = probeCache.get(cacheKey(harness, params.nodeId, store.storeId));
+    const probe =
+      cached && cached.probeStatus === "ok" && now < cached.nextRefreshAt
+        ? cached
+        : await runStoreProbe({
+            harness,
+            definition,
+            machineName: params.machineName,
+            nodeId: params.nodeId,
+            home: params.home,
+            store,
+            now,
+            deps: { ...deps, ...(registry ? { nodeRegistry: registry } : {}) },
+          });
+    return probe.probeStatus === "ok" ? { signedIn: probe.signedIn, email: probe.email } : undefined;
+  } catch {
+    return undefined;
+  }
 }

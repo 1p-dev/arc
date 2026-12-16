@@ -206,6 +206,37 @@ describe("sign-in re-auth per sign-in home", () => {
     expect(launches[0]?.env).toMatchObject(HOME_ENV);
   });
 
+  it("names a home by where it is in its started message, and the account's own store as before", async () => {
+    const reauth = (storeId: string, rows: AgentHarnessRow[]) =>
+      startHarnessMachineSignInReauth(
+        { harness: "antigravity", machine: "dev-wsl", storeId },
+        {
+          now: () => NOW,
+          readMachine: (name) => MACHINES.find((m) => m.name === name),
+          listHarnesses: () => rows,
+          placeFor: () => ({
+            facts: { os: "linux", wsl: false, shell: "sh", connected: true, relay: "unix" },
+            paths: POSIX_PATHS,
+            home: async () => ACCOUNT_HOME,
+            findCli: async () => "/home/user/.local/bin/agy",
+            run: vi.fn(),
+            transport: { open: async () => makeChannel() },
+          }),
+        },
+      );
+    expect(await reauth(HOME_STORE, [harnessRow("agy-home", "dev-wsl", HOME_DIR)])).toMatchObject({
+      ok: true,
+      message:
+        "Opened browser sign-in for Antigravity CLI (~/agy2-home) on dev-wsl. Complete sign-in there to refresh status.",
+    });
+    await clearActiveReauthsForTests();
+    expect(await reauth("default", [harnessRow("agy-own", "dev-wsl", null)])).toMatchObject({
+      ok: true,
+      message:
+        "Opened browser sign-in for Antigravity CLI (default) on dev-wsl. Complete sign-in there to refresh status.",
+    });
+  });
+
   it("refuses a home no agent uses, and any home on Windows, as invalid_store without touching the computer", async () => {
     const findCli = vi.fn();
     const open = vi.fn();
