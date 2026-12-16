@@ -79,7 +79,8 @@ function isDividerOrMetaRecord(msg: RawTranscriptMessage): boolean {
   return kind === "compaction" || kind === "model_change" || kind === "thinking_level_change";
 }
 
-function isNextTurnBoundary(msg: RawTranscriptMessage): boolean {
+/** True when `msg` opens the next turn, ending the one before it (see {@link extractPointedTurnMessages}). */
+export function isNextTurnBoundary(msg: RawTranscriptMessage): boolean {
   if (isDividerOrMetaRecord(msg)) {
     return false;
   }

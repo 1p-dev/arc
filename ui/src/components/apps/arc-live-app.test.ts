@@ -1403,7 +1403,7 @@ describe("the row of the arc's pages", () => {
   const panel = (id: string) => document.getElementById(`panel-${id}`) as HTMLElement;
   const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   // The row's own rules are pinned with Now and Organization alone, so they hold as each other page is built.
-  const OTHER_PAGES = /^(inbox|activity|chats|records|tasks|decisions)/;
+  const OTHER_PAGES = /^(inbox|activity|records|tasks|decisions)/;
   const nowAndOrg = () => arcLiveScripts().filter((name) => !OTHER_PAGES.test(name));
   const withoutOrg = () => nowAndOrg().filter((name) => name !== "org.js" && name !== "org-tree.js");
 
@@ -1416,7 +1416,7 @@ describe("the row of the arc's pages", () => {
       ["tab-now", "Now"],
       ["tab-organization", "Organization"],
     ]);
-    for (const id of ["activity", "tasks", "decisions", "chats"]) expect([id, document.getElementById(`tab-${id}`), document.getElementById(`panel-${id}`)]).toEqual([id, null, null]);
+    for (const id of ["activity", "tasks", "decisions"]) expect([id, document.getElementById(`tab-${id}`), document.getElementById(`panel-${id}`)]).toEqual([id, null, null]);
     expect(document.body.textContent).not.toMatch(/coming soon/i);
     expect(selected()?.id).toBe("tab-now");
     expect(tabs().map((tab) => tab.tabIndex)).toEqual([0, -1]);
@@ -1425,13 +1425,20 @@ describe("the row of the arc's pages", () => {
     expect([panel("organization").getAttribute("role"), panel("organization").getAttribute("aria-labelledby")]).toEqual(["tabpanel", "tab-organization"]);
   });
 
+  // The Chats page was removed on 16 Dec 2026.
+  it("has no Chats page, and an old ?tab=chats link opens on the default page", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=chats`);
+    await settle();
+    expect([document.getElementById("tab-chats"), document.getElementById("panel-chats")]).toEqual([null, null]);
+    expect(selected()?.id).toBe("tab-inbox");
+    expect(panel("inbox").hidden).toBe(false);
+  });
+
   it("gives every page that is built a tab, in the row's order, each with its own panel", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
-    const order = ["tab-inbox", "tab-now", "tab-organization", "tab-activity", "tab-tasks", "tab-decisions", "tab-chats"];
     const ids = tabs().map((tab) => tab.id);
-    expect(ids.slice(0, 3)).toEqual(["tab-inbox", "tab-now", "tab-organization"]);
-    expect([...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b))).toEqual(ids);
+    expect(ids).toEqual(["tab-inbox", "tab-now", "tab-organization", "tab-activity", "tab-tasks", "tab-decisions"]);
     for (const tab of tabs()) expect(document.getElementById(tab.getAttribute("aria-controls") ?? "")?.getAttribute("aria-labelledby")).toBe(tab.id);
     // Inbox opens by default; ?tab=now still opens Now directly.
     expect(selected()?.id).toBe("tab-inbox");

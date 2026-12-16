@@ -234,6 +234,7 @@ import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
 import { CONFIG_DIR } from "../../utils.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool as createBrowserToolUnstated } from "./browser-tool.js";
+import { __testing as browserToolReadTesting } from "./browser-tool.read.js";
 
 /**
  * The tool as the tool set builds it for the operator's own turn: a paired browser asks the inside rule
@@ -1958,6 +1959,83 @@ describe("a call that names no browser", () => {
     expect(theirs?.details).toMatchObject({ browser: "Brave on Windows" });
     expect(said(hosted)).toContain("This ran in Headless Host, a node-hosted browser.");
     expect(said(managed)).not.toContain("This ran in");
+  });
+});
+
+describe("browser tool parameters one action would drop", () => {
+  registerBrowserToolAfterEachReset();
+
+  it("shoots an element inside the frame it names, and notes an element beside a ref", async () => {
+    const tool = createBrowserTool();
+    await tool.execute?.("call-1", {
+      action: "screenshot",
+      profile: "player-one",
+      selector: "#total",
+      frame: "iframe#checkout",
+    });
+    expect(browserActionsMocks.browserScreenshotAction).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ element: "#total", frame: "iframe#checkout", ref: undefined }),
+    );
+
+    await tool.execute?.("call-2", { action: "screenshot", profile: "player-one", ref: "e12", element: "the total" });
+    expect(browserActionsMocks.browserScreenshotAction).toHaveBeenLastCalledWith(
+      undefined,
+      expect.objectContaining({ ref: "e12", element: "the total" }),
+    );
+    expect(toolCommonMocks.imageResultFromFile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ extraText: expect.stringContaining("ref used; element ignored.") }),
+    );
+  });
+
+  it("refuses frame on the person's own browser, and sends it to a node-hosted one", async () => {
+    nodesUtilsMocks.listNodes.mockResolvedValue([EXTENSION_NODE, HEADLESS_NODE]);
+    const tool = createBrowserTool();
+    await expect(
+      tool.execute?.("call-1", { action: "screenshot", node: "Brave on Windows", element: "#a", frame: "iframe" }),
+    ).rejects.toThrow("frame is not supported for screenshots of your own browser");
+    const calls = gatewayMocks.callGatewayTool.mock.calls as unknown as unknown[][];
+    expect(calls.some((call) => JSON.stringify(call).includes("/screenshot"))).toBe(false);
+
+    toolCommonMocks.imageResultFromFile.mockResolvedValueOnce({ content: [], details: {} } as never);
+    await tool.execute?.("call-2", { action: "screenshot", node: "Headless Host", element: "#a", frame: "iframe" });
+    expect(calls.some((call) => JSON.stringify(call).includes('"frame":"iframe"'))).toBe(true);
+  });
+
+  it("refuses a pdf of part of the page, and prints nothing", async () => {
+    const tool = createBrowserTool();
+    await expect(
+      tool.execute?.("call-1", { action: "pdf", profile: "player-one", selector: "#a", frame: "iframe" }),
+    ).rejects.toThrow("pdf prints the whole page: drop selector, frame.");
+    expect(browserActionsMocks.browserPdfSave).not.toHaveBeenCalled();
+  });
+
+  it("scopes a read to its selector and frame, and says which format options had no effect", async () => {
+    const places: unknown[] = [];
+    browserToolReadTesting.setDepsForTest({
+      takeSnapshot: vi.fn(async (place: unknown) => {
+        places.push(place);
+        return { snapshot: "- main [ref=e1]", url: "https://example.com", targetId: "t1" };
+      }),
+      readPage: vi.fn(async () => ({ found: { kind: "nothing" }, route: "none", passages: 1, calls: 0 }) as never),
+    });
+    try {
+      const result = await createBrowserTool().execute?.("call-1", {
+        action: "snapshot",
+        profile: "player-one",
+        read: "the total",
+        selector: "#cart",
+        frame: "iframe#checkout",
+        snapshotFormat: "ai",
+        refs: "aria",
+        maxChars: 2000,
+      });
+      expect(places).toEqual([expect.objectContaining({ selector: "#cart", frame: "iframe#checkout" })]);
+      const text = result?.content?.map((part) => ("text" in part ? part.text : "")).join("\n") ?? "";
+      expect(text).toContain("read answers from the whole page in its own format; maxChars had no effect.");
+    } finally {
+      browserToolReadTesting.setDepsForTest(null);
+    }
   });
 });
 

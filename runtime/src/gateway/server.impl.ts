@@ -143,6 +143,7 @@ import {
   settleExpiredRestoredPermissionRequests,
 } from "../permission-requests/registry.js";
 import { startPlatformLink } from "../platform/platform-link.js";
+import { startSignUpWelcome } from "../platform/sign-up-welcome.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
 import { getGlobalHookRunner, runGlobalGatewayStopSafely } from "../plugins/hook-runner-global.js";
@@ -224,6 +225,7 @@ import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { recordHarnessOwnTurn } from "./harness-own-turn.js";
 import { startMachineQuotaMonitor } from "./harness-pool/machine-quota.js";
+import { bindSignInProbeNodeRegistry } from "./harness-pool/machine-sign-in-probe.js";
 import { recordHarnessSubagentSession } from "./harness-subagent-session.js";
 import { tellHarnessesOfLostWork } from "./harness-work-lost.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
@@ -275,6 +277,7 @@ import {
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
 import { createPermissionRequestHandlers } from "./server-methods/permission-requests.js";
+import { isOnboardingCompleted } from "./server-methods/platform-status.js";
 import { createSecretsHandlers } from "./server-methods/secrets.js";
 import { hasConnectedMobileNode } from "./server-mobile-nodes.js";
 import { loadGatewayModelCatalog } from "./server-model-catalog.js";
@@ -2849,6 +2852,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         }),
       );
   const stopMachineQuotaMonitor = minimalTestGateway ? undefined : startMachineQuotaMonitor({ nodeRegistry });
+  // harness_setup probes an agent's sign-in home through the live registry, so its account exists before a first chat.
+  const unbindSignInProbe = minimalTestGateway ? undefined : bindSignInProbeNodeRegistry(nodeRegistry);
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
@@ -3080,6 +3085,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // `platform.upgrade.changed` to operators when the answer moves. Null, and
   // silent, on a self-hosted install: there is no control plane to ask.
   const stopPlatformLink = minimalTestGateway ? null : startPlatformLink({ broadcast, logger: log });
+  // The sign-up welcome (`platform/sign-up-welcome.ts`): what the owner told the
+  // platform while this instance was built goes on the operator's card, once.
+  // Null, and silent, on a self-hosted install, once onboarding is complete, and
+  // after it was applied.
+  const stopSignUpWelcome = minimalTestGateway ? null : startSignUpWelcome({ logger: log, isOnboardingCompleted });
   // The gateway's ONE Fold unindexed sweep (task #86): every fifteen minutes
   // with jitter, first pass two minutes after boot, `fold.healthSweepMinutes`
   // to lengthen or disable it. Off the turn path, one pass at a time, and the
@@ -3334,10 +3344,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     updateCheckStop: () => {
       stopGatewayUpdateCheck();
       stopPlatformLink?.();
+      stopSignUpWelcome?.();
     },
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
       stopMachineQuotaMonitor?.();
+      unbindSignInProbe?.();
       void stopArcHarnessBackend?.();
       stopIdleCompaction?.();
       stopRunNoticeExpirySweep?.();

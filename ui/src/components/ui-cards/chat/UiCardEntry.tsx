@@ -50,6 +50,7 @@ import { declaredContext } from "./pressContext";
 import { pressPreviewText } from "./preview";
 import { questionRevealed } from "./quiz";
 import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
+import { HiddenCardActionsContext, stripLiftedCardActions } from "./lifted-actions";
 import { lastCardAction, lastCardContext, lastCardSecrets } from "./transcript";
 import { useCardVaultCapture } from "./vaultCapture";
 import "../styles/tokens.css";
@@ -272,7 +273,12 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
     };
   }, []);
 
-  const record = load.status === "ready" ? load.record : null;
+  // An Inbox entry hides the actions it lifted into its answer bar (lifted-actions.ts); a chat hides none, and the
+  // record is then the same object.
+  const hiddenByCard = useContext(HiddenCardActionsContext);
+  const hiddenHere = uiId ? hiddenByCard[uiId] : undefined;
+  const loaded = load.status === "ready" ? load.record : null;
+  const record = useMemo(() => (loaded && hiddenHere ? stripLiftedCardActions(loaded, hiddenHere) : loaded), [hiddenHere, loaded]);
   // The card draws once its record and the chunk are both in, in one commit.
   const drawn = record !== null && chunk !== null;
   // Until then the mount holds the height this browser last saw the card draw at, at this mount's width (chat/heights.ts),

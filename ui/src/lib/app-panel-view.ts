@@ -20,7 +20,6 @@ export const ARC_LIVE_TABS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "activity", label: "Activity" },
   { id: "tasks", label: "Tasks" },
   { id: "decisions", label: "Decisions" },
-  { id: "chats", label: "Chats" },
 ];
 
 function readEntry(value: unknown): AppPanelView | null {
