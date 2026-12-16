@@ -129,8 +129,11 @@ describe("an Arc app's connection at the method gate", () => {
       "operator.dismissRequest",
       "operator.explainRequest",
       "operator.finaliseAction",
+      "operator.markNoticesRead",
       "operator.releaseAction",
+      "operator.replyToRequest",
       "operator.respondToRequest",
+      "operator.undoDismiss",
     ]);
     for (const method of APP_ANSWER_METHODS) {
       expect(await call(method, client, { requestId: "r-1" }), method).toMatchObject({ ok: true, reached: true });

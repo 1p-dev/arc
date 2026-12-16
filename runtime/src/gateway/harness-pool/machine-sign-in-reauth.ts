@@ -1,6 +1,8 @@
 import { sidekickPlace } from "../../acp/harness-client/place/sidekick-place.js";
+import { signInHomeEnv } from "../../acp/harness-client/place/sign-in-home-env.js";
 import type { HarnessPlace } from "../../acp/harness-client/place/types.js";
 import type { AcpChannel } from "../../acp/harness-client/transport.js";
+import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
 import {
   harnessDefinitionOf,
   ownSignInProviderOf,
@@ -19,6 +21,7 @@ import {
   signInStoresForPlatform,
   type MachineSignInProbeDeps,
 } from "./machine-sign-in-probe.js";
+import { homeOfSignInStore, signInHomeStore } from "./sign-in-home-store.js";
 
 const log = createSubsystemLogger("gateway/harness-sign-in-reauth");
 
@@ -88,7 +91,9 @@ export type MachineSignInReauthDeps = {
   placeFor?: (computer: {
     name: string;
     nodeId: string;
-  }) => Pick<HarnessPlace, "findCli" | "facts" | "transport" | "run">;
+  }) => Pick<HarnessPlace, "findCli" | "facts" | "transport" | "run"> & Partial<Pick<HarnessPlace, "home" | "paths">>;
+  /** The harness agents' rows, for which sign-in homes are in use (`agent_harness.sign_in_home`). */
+  listHarnesses?: () => Array<Pick<AgentHarnessRow, "harness" | "machine" | "signInHome">>;
   onCompleted?: (params: { harness: string; machine: string; nodeId: string; storeId: string }) => Promise<void> | void;
   probeDeps?: MachineSignInProbeDeps;
   timeoutMs?: number;
@@ -109,7 +114,9 @@ export async function startHarnessMachineSignInReauth(
 ): Promise<StartReauthResult> {
   const harness = params.harness.trim().toLowerCase();
   const machineName = params.machine.trim().toLowerCase();
+  // Home names are lower case (canon `isMachineSignInHome`), so every store id is matched in lower case.
   const storeId = params.storeId.trim().toLowerCase();
+  const home = homeOfSignInStore(storeId);
 
   // Hard guard: never start interactive sign-in on the shared desktop app store.
   if (storeId === "desktop") {
@@ -168,8 +175,19 @@ export async function startHarnessMachineSignInReauth(
     };
   }
 
+  // A home is a store only on a POSIX computer where an agent of this harness uses it: one no agent uses is never
+  // signed in from here, so no folder is made a sign-in by a click.
+  const homeInUse =
+    home !== undefined &&
+    place.facts.os !== "windows" &&
+    (deps.listHarnesses ?? listAgentHarnesses)().some(
+      (row) =>
+        row.harness === harness &&
+        row.signInHome === home &&
+        row.machine?.trim().toLowerCase() === record.name.trim().toLowerCase(),
+    );
   const stores = signInStoresForPlatform(definition, place.facts.os);
-  const storeSpec = stores.find((spec) => spec.storeId === storeId);
+  const storeSpec = homeInUse ? signInHomeStore(home) : stores.find((spec) => spec.storeId === storeId);
   if (!storeSpec) {
     return {
       ok: false,
@@ -224,11 +242,24 @@ export async function startHarnessMachineSignInReauth(
       };
     }
 
+    let env: Record<string, string> = { ...storeSpec.env };
+    if (home) {
+      if (!place.home || !place.paths) {
+        return { ok: false, code: "spawn_failed", message: `Could not read the account's home on ${record.name}.` };
+      }
+      try {
+        env = { ...env, ...signInHomeEnv({ accountHome: await place.home(), home }, place.paths) };
+      } catch {
+        // Without the account's home the sign-in would land in the wrong one: nothing starts.
+        return { ok: false, code: "spawn_failed", message: `Could not read the account's home on ${record.name}.` };
+      }
+    }
+
     try {
       channel = await place.transport.open({
         command: cliPath,
         args: [...probeSpec.reauthArgs],
-        env: { ...storeSpec.env },
+        env,
       });
     } catch (err) {
       log.warn(
@@ -291,7 +322,12 @@ export async function startHarnessMachineSignInReauth(
       );
       if (code === 0) {
         clearSignInProbeCache(harness, record.nodeId, storeSpec.storeId);
-        recordMachineQuotaRenewed({ provider, nodeId: record.nodeId, now: (deps.now ?? Date.now)() });
+        recordMachineQuotaRenewed({
+          provider,
+          nodeId: record.nodeId,
+          ...(home ? { home } : {}),
+          now: (deps.now ?? Date.now)(),
+        });
         if (deps.onCompleted) {
           await deps.onCompleted({
             harness,

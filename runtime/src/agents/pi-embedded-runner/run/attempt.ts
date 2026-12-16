@@ -2037,6 +2037,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           senderE164: params.senderE164,
           senderIsOwner: params.senderIsOwner,
           ownerAuthoritySource: params.ownerAuthoritySource,
+          primaryOperatorTurn: params.primaryOperatorTurn,
+          inputProvenanceKind: params.inputProvenance?.kind,
           telephonyTurn: params.telephonyTurn,
           allowGatewaySubagentBinding: params.allowGatewaySubagentBinding,
           sessionKey: sandboxSessionKey,

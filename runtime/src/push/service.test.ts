@@ -340,6 +340,7 @@ describe("an operator request", () => {
       itemId: "op_1",
       kind: "question",
       level: "normal",
+      webPath: "/dashboard?entry=op_1",
     });
     const fcm = sent.find((entry) => entry.registration.deviceId === "android")?.message;
     expect(fcm?.family === "fcm" && fcm.message.android).toMatchObject({ notification: { channel_id: "requests" } });

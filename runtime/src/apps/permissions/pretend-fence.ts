@@ -42,21 +42,36 @@ export function pretendRefusal(call: PretendFenceCall): string | null {
   if (!APP_ANSWER_METHODS.has(call.method)) {
     return `${call.method} is not one an app in a pretend project may call`;
   }
-  const requestId = typeof call.sent.requestId === "string" ? call.sent.requestId.trim() : "";
-  if (!requestId || !call.sessionOfRequest) {
+  // Only `operator.markNoticesRead` reads `requestIds`; every other answer
+  // method reads `requestId` only. Checking `requestIds` for other methods
+  // would let a pretend app smuggle a real `requestId` (or `token`) past the
+  // fence alongside a pretend `requestIds` array. On `markNoticesRead`, check
+  // both fields if both are sent so nothing real slips through beside a list.
+  let rawIds: unknown[];
+  if (call.method === "operator.markNoticesRead") {
+    const fromArray = Array.isArray(call.sent.requestIds) ? call.sent.requestIds : [];
+    const fromSingle = call.sent.requestId !== undefined ? [call.sent.requestId] : [];
+    rawIds = [...fromArray, ...fromSingle];
+  } else {
+    rawIds = typeof call.sent.requestId === "string" ? [call.sent.requestId] : [];
+  }
+  const requestIds = rawIds.map((id) => (typeof id === "string" ? id.trim() : ""));
+  if (requestIds.length === 0 || requestIds.some((id) => !id) || !call.sessionOfRequest) {
     return `${call.method} names the question it acts on (requestId), and the fence must be able to place it`;
   }
-  const placed = call.sessionOfRequest(requestId);
-  const sessions = Array.isArray(placed) ? placed : placed ? [placed] : [];
-  if (sessions.length === 0) {
-    return "the question has no chat the fence can place in the project";
-  }
-  for (const key of sessions) {
-    if (typeof key !== "string" || !key.trim()) {
-      return "the question has a target chat the fence cannot place in the project";
+  for (const requestId of requestIds) {
+    const placed = call.sessionOfRequest(requestId);
+    const sessions = Array.isArray(placed) ? placed : placed ? [placed] : [];
+    if (sessions.length === 0) {
+      return "the question has no chat the fence can place in the project";
     }
-    if (!call.sessionInProject(key)) {
-      return "the question reaches a chat of another project";
+    for (const key of sessions) {
+      if (typeof key !== "string" || !key.trim()) {
+        return "the question has a target chat the fence cannot place in the project";
+      }
+      if (!call.sessionInProject(key)) {
+        return "the question reaches a chat of another project";
+      }
     }
   }
   return null;

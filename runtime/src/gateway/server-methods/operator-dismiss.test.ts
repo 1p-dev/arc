@@ -227,7 +227,7 @@ describe("isOperatorDismissCaller & operator.dismissRequest caller authorization
       source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
       replyTo: REPLY_TARGET_CHAT,
     });
-    const res = await callDismiss({ requestId: asked.requestId }, client);
+    const res = await callDismiss({ requestId: asked.requestId, undoWindowMs: 0 }, client);
     expect(res.ok).toBe(true);
     expect((res.payload.request as { status: string }).status).toBe("dismissed");
     expect(getOperatorRequest(asked.requestId)?.status).toBe("dismissed");
@@ -244,7 +244,7 @@ describe("isOperatorDismissCaller & operator.dismissRequest caller authorization
       question: "Dismiss from Web UI?",
       source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
     });
-    expect((await callDismiss({ requestId: qUi.requestId }, WEB_UI_CLIENT)).ok).toBe(true);
+    expect((await callDismiss({ requestId: qUi.requestId, undoWindowMs: 0 }, WEB_UI_CLIENT)).ok).toBe(true);
     expect(deliveredTurns.at(-1)?.input.origin).toBe("operator");
 
     // Arc's own owner-minted app dismissing asking chat itself -> origin: "operator"
@@ -252,7 +252,7 @@ describe("isOperatorDismissCaller & operator.dismissRequest caller authorization
       question: "Dismiss from Live arc?",
       source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
     });
-    expect((await callDismiss({ requestId: qApp.requestId }, ARC_OWN_APP_CLIENT)).ok).toBe(true);
+    expect((await callDismiss({ requestId: qApp.requestId, undoWindowMs: 0 }, ARC_OWN_APP_CLIENT)).ok).toBe(true);
     expect(deliveredTurns.at(-1)?.input.origin).toBe("operator");
 
     // Operator CLI is admitted by isOperatorDismissCaller, NOT isOperatorChatConnection -> origin: "api"
@@ -260,7 +260,7 @@ describe("isOperatorDismissCaller & operator.dismissRequest caller authorization
       question: "Dismiss from CLI?",
       source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
     });
-    expect((await callDismiss({ requestId: qCli.requestId }, CLI_CLIENT)).ok).toBe(true);
+    expect((await callDismiss({ requestId: qCli.requestId, undoWindowMs: 0 }, CLI_CLIENT)).ok).toBe(true);
     expect(deliveredTurns.at(-1)?.input.origin).toBe("api");
   });
 
@@ -323,7 +323,7 @@ describe("isOperatorDismissCaller & operator.dismissRequest caller authorization
       source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
     });
     const res = await callDismiss(
-      { requestId: asked.requestId, via: "telegram", from: { displayName: "Spoofed" } },
+      { requestId: asked.requestId, via: "telegram", from: { displayName: "Spoofed" }, undoWindowMs: 0 },
       ARC_OWN_APP_CLIENT,
     );
     expect(res.ok).toBe(true);
@@ -349,7 +349,7 @@ describe("isOperatorDismissCaller & operator.dismissRequest caller authorization
       question: "Must stay pending",
       source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
     });
-    const res = await callDismiss({ requestId: asked.requestId }, client);
+    const res = await callDismiss({ requestId: asked.requestId, undoWindowMs: 0 }, client);
     expect(res.ok).toBe(false);
     expect(res.payload.error).toBe("operator_only");
     expect(getOperatorRequest(asked.requestId)?.status).toBe("pending");
@@ -364,7 +364,7 @@ describe("isOperatorDismissCaller & operator.dismissRequest caller authorization
       cancelReason: "info_only",
       replyTo: REPLY_TARGET_CHAT,
     });
-    const first = await callDismiss({ requestId: info.requestId }, WEB_UI_CLIENT);
+    const first = await callDismiss({ requestId: info.requestId, undoWindowMs: 0 }, WEB_UI_CLIENT);
     expect(first.ok).toBe(true);
     expect(getOperatorRequest(info.requestId)?.status).toBe("dismissed");
     expect(getOperatorRequest(info.requestId)?.unread).toBeUndefined();

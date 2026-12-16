@@ -34,7 +34,12 @@ import type { DatabaseSync } from "node:sqlite";
  * before it, counts as no operator's choice. `routing_profile` (added later
  * the same way) names the routing profile its sessions take their models from
  * (`agents/routing/profiles.ts`); null, as for a row written before it, is its
- * harness's built-in one, which is what such a row ran on.
+ * harness's built-in one, which is what such a row ran on. `sign_in_home`
+ * (added later the same way) is, for a harness on the person's own
+ * sign-in on a paired computer, one folder name under the home of the account
+ * Sidekick runs as there, which the harness's CLI is started with as its home,
+ * so several sign-ins can live on one computer; null, as for a row written
+ * before it, is the account's own home, which is what such a row ran on.
  *
  * `agent_id` is the agent's registered id as `agentProfileRowKey` spells it,
  * not a foreign key, since registrations live in files. The row goes with its
@@ -72,5 +77,8 @@ export function ensureAgentHarnessSchema(db: DatabaseSync): void {
   }
   if (!present.has("seat_json")) {
     db.exec("ALTER TABLE agent_harness ADD COLUMN seat_json TEXT");
+  }
+  if (!present.has("sign_in_home")) {
+    db.exec("ALTER TABLE agent_harness ADD COLUMN sign_in_home TEXT");
   }
 }

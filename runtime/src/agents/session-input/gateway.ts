@@ -39,8 +39,12 @@ import type { PluginRuntime, SubagentRunParams } from "../../plugins/runtime/typ
 import { isGatewayDraining } from "../../process/command-queue.js";
 import { oneLimitWidth } from "../../process/turn-budget.js";
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE } from "../../run-notice/notice.js";
+import {
+  appendAttachmentManifestToText,
+  extractAttachmentManifestFromText,
+} from "../../sessions/chat-attachment-manifest-codec.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
-import { isToolsLoadContinuationInputProvenance } from "../../sessions/input-provenance.js";
+import { isToolsLoadContinuationInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { isTeamExcludedSessionKey, leadKeyOf } from "../../sessions/session-lineage.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
@@ -71,10 +75,12 @@ import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callba
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
 import {
   type ComposerQueuePauseReason,
+  type ComposerRowEditor,
   type QueueSnapshot,
   type SessionInputRouting,
   type SessionInputSteerMode,
   hasTrustedOwnerTurnAuthorization,
+  hasTrustedSteerProvenance,
   resolveSessionInputRunDispatchId,
   SessionInputTargetNotFoundError,
   toInputSystemEntry,
@@ -483,6 +489,21 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
   return true;
 }
 
+/**
+ * What the sender's bubble shows for a row steered into a running turn. A row's idle turn writes its text, whose
+ * `<chat-attachments>` manifest is what the chat draws the files from; the composer sends the caption alone as its
+ * display text, so a steer showing only that would drop the files. The manifest its text carries goes with it.
+ */
+function steeredDisplayText(text: string, displayText: string | undefined, deliveredText: string): string {
+  if (displayText === undefined) {
+    return deliveredText;
+  }
+  if (extractAttachmentManifestFromText(displayText).attachments.length > 0) {
+    return displayText;
+  }
+  return appendAttachmentManifestToText(displayText, extractAttachmentManifestFromText(text).attachments);
+}
+
 function steerQueuedSessionInputIntoActiveRun(params: {
   sessionId: string;
   sessionKey: string;
@@ -524,6 +545,14 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       ...(params.supersededByAtMs !== undefined ? { supersededByAtMs: params.supersededByAtMs } : {}),
     });
     const deliveredText = queued.input.kind === "user" ? queued.input.text : input.text;
+    // The provenance this steer carries: the input's own, else the one `chat.queue.enqueue` stamped from the
+    // operator's connection for a composer row, which is what `chat.send` gives the same message steered live
+    // (`steerProvenance`). Only the steer reads it; the row's own turn runs on `input` as before.
+    const steerProvenance =
+      input.inputProvenance ??
+      (item.composerItem === true && hasTrustedSteerProvenance(item.payload)
+        ? item.payload.steerProvenance
+        : undefined);
     // A user_prompt answer it cannot verify is noted after it, warn-only (private-repo/1p/plans/ui-cards/, DECISIONS 37).
     const userPromptNote = checkQueuedSteerUserPromptAnswer({
       input,
@@ -547,8 +576,8 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       sessionKey: params.sessionKey,
       steerId: item.deliveryId,
       clientMessageId: item.idempotencyKey,
-      displayText: input.displayText ?? deliveredText,
-      ...(input.inputProvenance ? { inputProvenance: input.inputProvenance } : {}),
+      displayText: steeredDisplayText(input.text, input.displayText, deliveredText),
+      ...(steerProvenance ? { inputProvenance: steerProvenance } : {}),
       ...(input.teamChat ? { teamChat: input.teamChat.record } : {}),
       // A peer's message joining a running turn carries its speaker's tag in
       // its own text, so who they are in the directory is read here, once.
@@ -1298,6 +1327,11 @@ export function createGatewaySessionInputDeliveryService(params: {
     deliverWithOwnerTurnAuthorization(delivery: DeliverSessionInputParams, modelOverrideAuthorized?: true) {
       return deliver(delivery, undefined, modelOverrideAuthorized, true);
     },
+    /** Gateway-internal lookup of the store-generated agent run dispatch id for a queued delivery. */
+    readRunDispatchIdForGateway(deliveryId: string): string | undefined {
+      const row = store.get(deliveryId);
+      return row ? resolveSessionInputRunDispatchId(row) : undefined;
+    },
     getComposerQueueSnapshot(sessionKey: string) {
       const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
       return service.getComposerQueueSnapshot(canonicalKey);
@@ -1309,6 +1343,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
+      steerProvenance?: InputProvenance;
     }) {
       const canonicalKey = loadSessionEntry(enqueueParams.delivery.sessionKey).canonicalKey;
       return service.enqueueComposerMessage({
@@ -1331,7 +1366,14 @@ export function createGatewaySessionInputDeliveryService(params: {
         sessionKey: canonicalKey,
       });
     },
-    editComposerItem(editParams: { sessionKey: string; idempotencyKey: string; text: string; displayText?: string }) {
+    editComposerItem(editParams: {
+      sessionKey: string;
+      idempotencyKey: string;
+      text: string;
+      displayText?: string;
+      steerProvenance?: InputProvenance;
+      editor: ComposerRowEditor;
+    }) {
       const canonicalKey = loadSessionEntry(editParams.sessionKey).canonicalKey;
       return service.editComposerItem({
         ...editParams,

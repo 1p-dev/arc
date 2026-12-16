@@ -18,6 +18,9 @@ export type CardDraft = {
 
 const PREFIX = "uc-draft:";
 
+/** In-memory fallback used only when `sessionStorage` is unavailable or throws (e.g. opaque-origin app frame). */
+const memoryFallback = new Map<string, string>();
+
 const keyOf = (uiId: string, revision: number) => `${PREFIX}${uiId}:${revision}`;
 
 function store(): Storage | null {
@@ -32,9 +35,20 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** The draft for this card and revision, or null when there is none or what is stored is not a draft. */
 export function readDraft(uiId: string, revision: number): CardDraft | null {
+  const key = keyOf(uiId, revision);
+  let raw: string | null = null;
+  const storage = store();
+  if (storage) {
+    try {
+      raw = storage.getItem(key);
+    } catch {
+      raw = memoryFallback.get(key) ?? null;
+    }
+  } else {
+    raw = memoryFallback.get(key) ?? null;
+  }
+  if (!raw) return null;
   try {
-    const raw = store()?.getItem(keyOf(uiId, revision));
-    if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed) || !isRecord(parsed.values) || !isRecord(parsed.steps)) return null;
     const steps: Record<string, number> = {};
@@ -49,22 +63,30 @@ export function readDraft(uiId: string, revision: number): CardDraft | null {
 
 /** Change the draft for this card and revision (starting from an empty one). */
 export function updateDraft(uiId: string, revision: number, change: (draft: CardDraft) => CardDraft): void {
+  const key = keyOf(uiId, revision);
+  const serialized = JSON.stringify(change(readDraft(uiId, revision) ?? { values: {}, steps: {} }));
   const storage = store();
-  if (!storage) return;
+  if (!storage) {
+    memoryFallback.set(key, serialized);
+    return;
+  }
   try {
-    storage.setItem(keyOf(uiId, revision), JSON.stringify(change(readDraft(uiId, revision) ?? { values: {}, steps: {} })));
+    storage.setItem(key, serialized);
   } catch {
-    // Full or blocked: the card goes on without a draft.
+    memoryFallback.set(key, serialized);
   }
 }
 
 /** Remove every draft of the card, whatever its revision, or every one but `keep`'s. */
 export function clearDraft(uiId: string, keep?: number): void {
+  const prefix = `${PREFIX}${uiId}:`;
+  const kept = keep === undefined ? null : keyOf(uiId, keep);
+  for (const key of [...memoryFallback.keys()]) {
+    if (key.startsWith(prefix) && key !== kept) memoryFallback.delete(key);
+  }
   const storage = store();
   if (!storage) return;
   try {
-    const prefix = `${PREFIX}${uiId}:`;
-    const kept = keep === undefined ? null : keyOf(uiId, keep);
     const keys: string[] = [];
     for (let index = 0; index < storage.length; index++) {
       const key = storage.key(index);

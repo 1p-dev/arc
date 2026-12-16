@@ -272,8 +272,10 @@ export type QueuedChatMessagePreview = {
   state?: ServerComposerQueueItemState;
   /** "delivering" = server-owned delivery awaiting its durable transcript row. */
   status?: "delivering";
-  /** Visible explanation when delivery needs explanation or user action. */
+  /** A delivery problem the person should see: shown as a warning. */
   deliveryIssue?: string;
+  /** A neutral note that the message waits for the next turn (the running reply did not take it). */
+  waitNote?: string;
   /** The server still owns a cancellable queued or preprocessing delivery. */
   cancellable?: boolean;
   /** True while the server allows editing this item before delivery starts. */
@@ -7032,8 +7034,10 @@ export function useChatSync(
       const previewAttachments = item.attachments?.length ? item.attachments : extracted.attachments;
       const preview = buildOptimisticUserMessage(item.idempotencyKey, previewText, previewAttachments);
       const editText = extracted.text || previewText;
-      const deliveryIssue = item.deliveryIssue
-        ?? (item.steerRejectReason ? describeSteerRejection(item.steerRejectReason) : undefined);
+      const deliveryIssue = item.deliveryIssue;
+      const waitNote = !deliveryIssue && item.steerRejectReason
+        ? describeSteerRejection(item.steerRejectReason)
+        : undefined;
       return {
         kind: "message",
         id: item.idempotencyKey,
@@ -7042,6 +7046,7 @@ export function useChatSync(
         state: item.state,
         status: isServerQueueItemInFlight(item) ? "delivering" : undefined,
         deliveryIssue,
+        ...(waitNote ? { waitNote } : {}),
         cancellable: item.cancellable,
         editable: item.editable,
         ...(item.agentRead || item.state === "read" ? { agentRead: true } : {}),

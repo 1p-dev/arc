@@ -2,12 +2,14 @@ import { hasComposerQueueItemsOrPaused, readComposerQueueSnapshot } from "../age
 import type {
   ComposerQueueItemKind,
   ComposerQueuePauseReason,
+  ComposerRowEditor,
   DeliverSessionInputParams,
   QueueSnapshot,
   ServerComposerQueueItem,
   SessionInputSteerMode,
 } from "../agents/session-input/types.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
 
 /**
  * Gateway-internal handle to the live `session-input` composer queue service
@@ -23,6 +25,7 @@ export type GatewayComposerQueueService = {
     steerMode: SessionInputSteerMode;
     modelOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
+    steerProvenance?: InputProvenance;
   }): {
     status: "queued" | "duplicate" | "processed" | "dropped";
     deliveryId: string;
@@ -45,9 +48,15 @@ export type GatewayComposerQueueService = {
     idempotencyKey: string;
     text: string;
     displayText?: string;
+    steerProvenance?: InputProvenance;
+    editor: ComposerRowEditor;
   }):
     | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
-    | { ok: false; reason: "started" | "read" | "processed" | "dropped" | "missing"; queue: QueueSnapshot };
+    | {
+        ok: false;
+        reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+        queue: QueueSnapshot;
+      };
   removeComposerItem(params: { sessionKey: string; idempotencyKey: string }): Promise<
     | {
         cancelled: true;

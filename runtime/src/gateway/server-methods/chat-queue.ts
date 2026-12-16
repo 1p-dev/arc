@@ -12,12 +12,15 @@ import {
   recordSessionInputReceiptIfAbsent,
 } from "../../agents/session-input/store.js";
 import type {
+  ComposerRowEditor,
   QueueSnapshot,
   SessionInputAttachmentReference,
   SessionInputSteerMode,
 } from "../../agents/session-input/types.js";
+import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
+import { stampSteerProvenance } from "../../auto-reply/reply/steer-origin.js";
 import { loadConfig } from "../../config/config.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import {
@@ -26,6 +29,7 @@ import {
   requireChatAttachmentRefsAccess,
   type ChatAttachmentManifestRef,
 } from "../../sessions/chat-attachment-manifest.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import {
   findClientMessageInTranscriptTail,
@@ -314,6 +318,95 @@ function hasInlineAttachmentBytes(attachments: readonly unknown[] | undefined): 
 }
 
 /**
+ * The provenance a composer row's text carries if it steers into a running turn (`steerProvenance`): what `chat.send`
+ * gives the same message steered live (`stampSteerProvenance`), for the connection's own owner authority only (the
+ * resolver's connection arm, on the connection facts `chat.send` passes it). Never the session's owner stamp, never
+ * anything the client sent, and none for a runtime-internal connection or one whose rows state their own provenance
+ * (an app, a software caller). Read at enqueue and again at every edit, since edited text is the editor's word.
+ *
+ * The runtime-internal exclusion is wider than the runtime's own re-entries: it also leaves out the operator's phone on
+ * a platform-token sign-in (`internal.platformToken`) and the loopback host-shell CLI (`internal.localHostOperator`),
+ * which `chat.send` would steer as the owner. Kept as the safe default (Arc lead, 16 Dec 2026): their queued rows run
+ * as their own turn, as before the stamp.
+ */
+function composerSteerProvenance(
+  client: GatewayRequestHandlerOptions["client"],
+  sessionKey: string,
+): InputProvenance | undefined {
+  const appSender = appSenderFields(client);
+  const platformSender = platformCallerSenderFields(client);
+  if (
+    client?.internal !== undefined ||
+    appSender.queuedInput.inputProvenance !== undefined ||
+    platformSender.queuedInput.inputProvenance !== undefined
+  ) {
+    return undefined;
+  }
+  const authority = resolveSessionOwnerAuthority({
+    connection: {
+      scopes: client?.connect?.scopes,
+      ...appSender.ownerConnection,
+      ...platformSender.ownerConnection,
+    },
+  });
+  if (authority.source !== "connection") {
+    return undefined;
+  }
+  return stampSteerProvenance({
+    inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+    senderIsOwner: authority.isOwner,
+    ownerAuthoritySource: authority.source,
+    sessionKey,
+  });
+}
+
+/**
+ * The provenance a composer row this connection queues states on its input, in the one place both the enqueue and the
+ * edit's author check read it: a hosted chat's owner, an app (`appSenderFields`) or a software caller
+ * (`platformCallerSenderFields`), the later winning as the enqueue's spreads always did; none for anyone else.
+ */
+function composerStatedProvenance(
+  client: GatewayRequestHandlerOptions["client"],
+  canonicalKey: string,
+): InputProvenance | undefined {
+  const platformStated = platformCallerSenderFields(client).queuedInput.inputProvenance;
+  if (platformStated) {
+    return platformStated;
+  }
+  const appStated = appSenderFields(client).queuedInput.inputProvenance;
+  if (appStated) {
+    return appStated;
+  }
+  return isA2aHostedChat(canonicalKey) ? A2A_HOSTED_OWNER_PROVENANCE : undefined;
+}
+
+/**
+ * Who is editing a queued row (`composerRowEditableBy`): owner authority, and the provenance a row this connection
+ * queued would state. Owner authority is the same connection arm that stamps a row's steer, plus this installation's own
+ * apps that act as the owner (`appSenderFields(...).ownerConnection.ownerApp`): an install's own app is trusted (Frank;
+ * Arc lead, 16 Dec 2026). So the operator's other tabs and devices on an admin connection and the operator's own apps
+ * edit any row, and any other app or a write-only connection edits only rows of its own kind. Other runtime-internal
+ * connections stay outside the owner arm here as in the stamp (`composerSteerProvenance`): that leaves out the operator's
+ * phone on a platform-token sign-in and the loopback CLI, which keep editing only their own kind of row.
+ */
+function composerRowEditor(
+  client: GatewayRequestHandlerOptions["client"],
+  canonicalKey: string,
+): { editor: ComposerRowEditor; steerProvenance: InputProvenance | undefined } {
+  const steerProvenance = composerSteerProvenance(client, canonicalKey);
+  const statedProvenance = composerStatedProvenance(client, canonicalKey);
+  return {
+    editor: {
+      ownerAuthority: steerProvenance !== undefined || appSenderFields(client).ownerConnection.ownerApp === true,
+      ...(statedProvenance ? { statedProvenance } : {}),
+    },
+    steerProvenance,
+  };
+}
+
+export const COMPOSER_QUEUE_NOT_AUTHOR_REASON = "not_author";
+
+/**
  * Shared composer message enqueue core used by both `chat.queue.enqueue` and
  * the `agent` RPC idle-send race fallback.
  */
@@ -419,7 +512,6 @@ export async function enqueueComposerQueueMessage(params: {
   }
 
   const appSender = appSenderFields(params.client);
-  const platformSender = platformCallerSenderFields(params.client);
   const isSlashCommand =
     !params.uiResponse &&
     !isSoftwareCaller &&
@@ -451,6 +543,10 @@ export async function enqueueComposerQueueMessage(params: {
       ? params.extraSystemPrompt
       : undefined;
 
+  // A row that already states its provenance (hosted owner, app, software caller) keeps exactly that, and no stamp.
+  const statedProvenance = composerStatedProvenance(params.client, canonicalKey);
+  const steerProvenance = hostedOwner ? undefined : composerSteerProvenance(params.client, canonicalKey);
+
   const service = resolveComposerQueueService();
   const enqueued = service.enqueueComposerMessage({
     delivery: {
@@ -461,9 +557,7 @@ export async function enqueueComposerQueueMessage(params: {
         text: message,
         ...(displayText ? { displayText } : {}),
         inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
-        ...(hostedOwner ? { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE } : {}),
-        ...appSender.queuedInput,
-        ...platformSender.queuedInput,
+        ...(statedProvenance ? { inputProvenance: statedProvenance } : {}),
         ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
         ...(audioWorkspaceRefs.length > 0 ? { attachments: audioWorkspaceRefs } : {}),
         ...(rawAttachments && rawAttachments.length > 0 ? { composerAttachments: rawAttachments } : {}),
@@ -478,6 +572,7 @@ export async function enqueueComposerQueueMessage(params: {
     steerMode,
     ...(hasModelOverride ? { modelOverrideAuthorized: true as const } : {}),
     ...(hostedOwner ? { ownerTurnAuthorized: true as const } : {}),
+    ...(steerProvenance ? { steerProvenance } : {}),
   });
 
   if (enqueued.status !== "queued" || !enqueued.item) {
@@ -707,12 +802,27 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       return;
     }
     const service = resolveComposerQueueService();
+    const { editor, steerProvenance } = composerRowEditor(client, canonicalKey);
     const res = service.editComposerItem({
       sessionKey: canonicalKey,
       idempotencyKey: p.idempotencyKey,
       text: p.text,
       ...(p.displayText !== undefined ? { displayText: p.displayText } : {}),
+      ...(steerProvenance ? { steerProvenance } : {}),
+      editor,
     });
+    if (!res.ok && res.reason === COMPOSER_QUEUE_NOT_AUTHOR_REASON) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "only the operator or the kind of connection that queued this message may edit it",
+          { details: { reason: COMPOSER_QUEUE_NOT_AUTHOR_REASON } },
+        ),
+      );
+      return;
+    }
     respond(true, res, undefined);
   },
 

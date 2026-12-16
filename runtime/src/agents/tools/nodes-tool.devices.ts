@@ -290,13 +290,44 @@ async function confirmForget(params: { ctx: NodesDeviceActionContext; node: Node
   throw new Error("forget denied: invalid approval decision");
 }
 
+/** The parameters that may name the device, in the order an error lists them. */
+const DEVICE_NAMING_PARAMS = ["deviceId", "node", "device"] as const;
+
+/**
+ * Which paired device a `forget` or `rename` names.
+ *
+ * `deviceId` is the id the `devices` listing gives and the schema offers,
+ * `node` is what every other action calls a computer, and `device` is the
+ * older spelling these actions documented. Any of them is accepted; when more
+ * than one is given they must land on the same device, since acting on one
+ * while the caller meant the other is the mistake to refuse.
+ */
+async function resolveNamedDevice(ctx: NodesDeviceActionContext, action: "forget" | "rename"): Promise<NodeListNode> {
+  const given = DEVICE_NAMING_PARAMS.flatMap((key) => {
+    const value = readStringParam(ctx.params, key);
+    return value ? [{ key, value }] : [];
+  });
+  if (given.length === 0) {
+    throw new Error(
+      `deviceId or node required: the device to ${action}, as deviceId (the id devices lists) or node (its name or id)`,
+    );
+  }
+  const resolved = [];
+  for (const entry of given) {
+    resolved.push({ ...entry, node: await resolveNode(ctx.gatewayOpts, entry.value) });
+  }
+  const first = resolved[0];
+  const other = resolved.find((entry) => entry.node.nodeId !== first.node.nodeId);
+  if (other) {
+    throw new Error(
+      `${first.key} "${first.value}" and ${other.key} "${other.value}" name different devices; give one of them`,
+    );
+  }
+  return first.node;
+}
+
 async function forgetSidekickDevice(ctx: NodesDeviceActionContext): Promise<AgentToolResult<unknown>> {
-  // `device` is the parameter this action documents; `node` is what every other
-  // action in the tool calls the same thing, so both name a computer here.
-  const query =
-    readStringParam(ctx.params, "device") ??
-    readStringParam(ctx.params, "node", { required: true, label: "device (the computer to forget)" });
-  const node = await resolveNode(ctx.gatewayOpts, query);
+  const node = await resolveNamedDevice(ctx, "forget");
   const connected = isConnectedNode(node);
   if (connected) {
     await confirmForget({ ctx, node });
@@ -331,15 +362,12 @@ async function forgetSidekickDevice(ctx: NodesDeviceActionContext): Promise<Agen
  * use from here on.
  */
 async function renameSidekickDevice(ctx: NodesDeviceActionContext): Promise<AgentToolResult<unknown>> {
-  const query =
-    readStringParam(ctx.params, "device") ??
-    readStringParam(ctx.params, "node", { required: true, label: "node (the computer or browser to rename)" });
   // Read whole, not through readStringParam, which reads "" as absent: an
   // empty name is how the label comes off.
   if (typeof ctx.params.name !== "string") {
     throw new Error('name required: the new name, or "" to give the device its own name back');
   }
-  const node = await resolveNode(ctx.gatewayOpts, query);
+  const node = await resolveNamedDevice(ctx, "rename");
   const renamed = await callGatewayTool<{ label?: unknown }>("device.pair.rename", ctx.gatewayOpts, {
     deviceId: node.nodeId,
     label: ctx.params.name,

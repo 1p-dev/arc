@@ -27,6 +27,7 @@
  */
 
 import { harnessDefinition, type HarnessId, harnessIdOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
+import { isMachineSignInHome } from "../../canon/machine-sign-in.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { isLockRefusal, LOCK_LIMITS, readLockResource } from "../../locks/validate.js";
@@ -91,6 +92,11 @@ export type HarnessCreationDeps = HarnessCreatorDeps &
     pinGate?: HarnessPinGate;
     /** Whether a routing profile of that id exists (`agents/routing/profiles.ts`). Absent: every well-formed id does. */
     routingProfileExists?: (id: string) => boolean;
+    /**
+     * The platform a paired computer's Sidekick last named, by its node id, connected or not (the pairing's record).
+     * Absent or unknown: a sign-in home is not refused for its platform here, and its start refuses it on Windows.
+     */
+    computerPlatform?: (nodeId: string) => Promise<string | undefined>;
   };
 
 const MAX_MODELS = 32;
@@ -132,6 +138,7 @@ const KNOWN_FIELDS = new Set([
   "mcpServers",
   "routingProfile",
   "seat",
+  "signInHome",
 ]);
 
 /** The block's fields that say what the agent may change: `mayChange`, or the two columns it is stored as. */
@@ -221,6 +228,10 @@ export function parseHarnessBlock(
   if (isRefusal(seat)) {
     return seat;
   }
+  const signInHome = readSignInHomeField(block.signInHome, harness, machine, ctx);
+  if (isRefusal(signInHome)) {
+    return signInHome;
+  }
   const mcpServers = readNames(
     block.mcpServers,
     MAX_SERVERS,
@@ -252,6 +263,7 @@ export function parseHarnessBlock(
       modelSetBy: harnessModelSetBy(ctx.creator, model, ctx.current),
       routingProfile,
       seat,
+      signInHome,
     },
     ...(scoped.scopeNarrowed ? { scopeNarrowed: scoped.scopeNarrowed } : {}),
   };
@@ -395,6 +407,77 @@ function readSeatField(raw: unknown): AgentHarnessSeat | null | HarnessCreationR
   };
 }
 
+/**
+ * The home its own sign-in's CLI runs in on its paired computer: null for the account's own home, or one folder
+ * name under it (`isMachineSignInHome`), so several sign-ins can live on one computer. Only for a harness on the
+ * person's own sign-in, only on a paired computer, checked on every change that leaves the row with a home (its machine's
+ * too); whose it is to set is the settings rules' (`settings.ts`). Windows is refused by `signInHomePlatformRefusal`,
+ * which needs the computer's platform.
+ */
+function readSignInHomeField(
+  raw: unknown,
+  harness: HarnessId,
+  machine: string | null,
+  ctx: HarnessBlockContext,
+): string | null | HarnessCreationRefusal {
+  const home = raw === undefined || raw === null || raw === "" ? null : raw;
+  if (home !== null && !isMachineSignInHome(home)) {
+    return refuse(
+      "invalid_harness",
+      "harness.signInHome is one folder name under the home of the account Sidekick runs as on the computer, such as agy2-home (letters, digits, dot, underscore and hyphen, starting with a letter or digit), or null for that account's own home.",
+    );
+  }
+  const before = ctx.current?.signInHome ?? null;
+  if (home !== before) {
+    const refused = harnessSettingRefusal(ctx.creator, { field: "signInHome", before, after: home });
+    if (refused) {
+      return refused;
+    }
+  }
+  if (home === null) {
+    return null;
+  }
+  // Whether the home stays or changes, the row it ends on must be able to hold it: a move to another machine, or off
+  // every machine, that keeps a home is checked like a new one (review of #1462, P2-1).
+  if (!harnessRunsOnOwnSignIn(harness)) {
+    return refuse(
+      "harness_sign_in_home_unsupported",
+      `${harnessDefinition(harness).displayName} runs on Arc's accounts, not a sign-in of its own on a computer, so it takes no signInHome.`,
+    );
+  }
+  if (machine === null) {
+    return refuse(
+      "harness_sign_in_home_no_machine",
+      "harness.signInHome is a folder on the computer paired through Sidekick that the agent runs on, and this agent would have no such computer. Set its machine first, or clear signInHome (null) with the move.",
+    );
+  }
+  return home;
+}
+
+/**
+ * The refusal for a sign-in home on a Windows computer (sign-in homes keep Windows to the one isolated store it has), or
+ * undefined. Read from the computer's platform as its pairing last named it; unknown is not refused here.
+ */
+export async function signInHomePlatformRefusal(
+  row: Pick<AgentHarnessRow, "machine" | "signInHome">,
+  deps: Pick<HarnessCreationDeps, "readMachine" | "computerPlatform">,
+): Promise<HarnessCreationRefusal | undefined> {
+  if (!row.signInHome || !row.machine || !deps.computerPlatform) {
+    return undefined;
+  }
+  const record = deps.readMachine(row.machine);
+  if (record?.kind !== "sidekick") {
+    return undefined;
+  }
+  const platform = await deps.computerPlatform(record.nodeId).catch(() => undefined);
+  return /^(win32|windows)/iu.test(platform?.trim() ?? "")
+    ? refuse(
+        "harness_sign_in_home_windows",
+        `${record.name} is a Windows computer, where a sign-in home is not supported yet: its sign-in stays in the account's own store. Leave signInHome out, or use a Linux, WSL or macOS computer.`,
+      )
+    : undefined;
+}
+
 /** The longest machine name the block may give; the machines list's names are shorter. */
 const MAX_MACHINE_NAME = 64;
 
@@ -503,6 +586,10 @@ export async function planHarnessCreation(
   });
   if (!parsed.ok) {
     return parsed;
+  }
+  const windowsHome = await signInHomePlatformRefusal(parsed.row, deps);
+  if (windowsHome) {
+    return windowsHome;
   }
   // A server that needs a secret is the operator's to give, at creation as on a change (review of arc/ha-int, M9).
   for (const name of parsed.row.mcpServers) {

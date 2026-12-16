@@ -155,6 +155,12 @@ export type PlayerOnePluginToolContext = {
   senderIsOwner?: boolean;
   /** Which arm of the owner-authority resolver made this an owner turn. */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /** True strictly when this exact turn was started by the primary operator's own user message. */
+  primaryOperatorTurn?: boolean;
+  /** Inbound provenance kind for this turn (`external_user`, `internal_system`, `inter_session`, `remote_peer`). */
+  inputProvenanceKind?: string;
+  /** True when this turn belongs to a telephony phone call. */
+  telephonyTurn?: boolean;
   /** The run's facts for whether it may reach the operator's paired devices (`agents/tools/policy/operator-devices.ts`). */
   operatorDeviceTurn?: OperatorDeviceTurn;
   sandboxed?: boolean;
@@ -1108,8 +1114,14 @@ export type ProviderSignInCapabilities = {
 
 export type { HarnessCapabilities };
 
-/** The paired computer a vendor-CLI own sign-in is held on. */
-export type ProviderHarnessSignInComputer = { name: string; nodeId: string };
+/**
+ * The paired computer a vendor-CLI own sign-in is held on, and the CLI's home there when the agent has one of its own
+ * (`home`, a folder under the account's home); no `home` is the account's own home.
+ */
+export type ProviderHarnessSignInComputer = { name: string; nodeId: string; home?: string };
+
+/** Which sign-in on a computer: its node, and its home when not the account's own (a computer object is one). */
+export type ProviderHarnessSignInTarget = { nodeId: string; home?: string };
 
 /** A rest at the provider's limit: the sign-in runs nothing until `until`. */
 export type ProviderHarnessSignInRest = { until: number; reason: string };
@@ -1125,6 +1137,7 @@ export type ProviderHarnessSignInChange =
 /** Writer callback for a session's changes to a machine-held account. */
 export type ProviderHarnessSignInWrite = (params: {
   nodeId: string;
+  home?: string;
   computerName?: string;
   now: number;
   change: ProviderHarnessSignInChange;
@@ -1167,6 +1180,8 @@ export type ProviderOwnSignInUsageEntry = Omit<ProviderUsageSnapshot, "provider"
   signIn: {
     harness: string;
     nodeId: string;
+    /** The CLI's home on the computer when it is one of its own; none for the account's own home. */
+    home?: string;
     computerName: string;
     agentIds: string[];
     /** Project ids the sign-in's agents belong to (populated server-side on `usage.status`). */
@@ -1228,13 +1243,14 @@ export type ProviderMachineSignInLineFacts = {
 export type ProviderHarnessSignInRuntimeContext = {
   provider: string;
   harness: string;
-  readAccount: (nodeId: string) => MachineSignInCredential | undefined;
+  readAccount: (target: ProviderHarnessSignInTarget) => MachineSignInCredential | undefined;
   accountState: (
-    nodeId: string,
+    target: ProviderHarnessSignInTarget,
     now: number,
   ) => { account?: MachineSignInCredential; resting?: ProviderHarnessSignInRest };
   writeAccount: (params: {
     nodeId: string;
+    home?: string;
     computerName?: string;
     now: number;
     change: ProviderHarnessSignInChange;
@@ -1259,7 +1275,7 @@ export type ProviderHarnessSignInRuntimeContext = {
     quotaStatus?: "ok" | "not_reported";
     quotaReason?: string;
   }) => ProviderOwnSignInUsageEntry;
-  readMachineQuota?: (nodeId: string, now: number) => ProviderHarnessQuotaReading | undefined;
+  readMachineQuota?: (target: ProviderHarnessSignInTarget, now: number) => ProviderHarnessQuotaReading | undefined;
   turnUsageFromPromptResult: (usage: unknown) => HarnessTurnUsage | undefined;
   formatToldEmail: (account: MachineSignInCredential | undefined) => string | undefined;
 };
@@ -1279,8 +1295,11 @@ export type ProviderHarnessSignIn = {
   agentUseSwitch?: AgentUseProviderFacts;
   /** Optional data-only harness capabilities for future central orchestration (T-f557a90b9645). */
   capabilities?: HarnessCapabilities;
-  /** Read the stored account for `nodeId` (defaults to `ctx.readAccount(nodeId)`). */
-  accountFor?: (nodeId: string, ctx: ProviderHarnessSignInRuntimeContext) => MachineSignInCredential | undefined;
+  /** Read the stored account for `target` (defaults to `ctx.readAccount(target)`). */
+  accountFor?: (
+    target: ProviderHarnessSignInTarget,
+    ctx: ProviderHarnessSignInRuntimeContext,
+  ) => MachineSignInCredential | undefined;
   /** Refusal sentence while the sign-in on `computer` rests at a limit; undefined when runnable. */
   restingRefusal: (
     params: {
@@ -1315,12 +1334,13 @@ export type ProviderHarnessSignIn = {
   ) => void;
   /** Extract token usage from an ACP prompt answer's `usage` field (defaults to `ctx.turnUsageFromPromptResult`). */
   turnUsage?: (usage: unknown, ctx: ProviderHarnessSignInRuntimeContext) => HarnessTurnUsage | undefined;
-  /** Status corner usage entries for every computer running this harness. */
+  /** Status corner usage entries for every sign-in (computer and home) running this harness. */
   usageEntries: (ctx: ProviderHarnessSignInRuntimeContext) => ProviderOwnSignInUsageEntry[];
   /** Persist what the person told `harness_setup` (defaults to `ctx.writeAccount` with `kind: "told"`). */
   tell?: (
     params: {
       nodeId: string;
+      home?: string;
       computerName: string;
       told: { email?: string; status?: MachineSignInStatus };
     },

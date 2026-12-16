@@ -1460,7 +1460,7 @@ export function createNodesTool(options?: {
       'A refusal that starts "update Sidekick" means that computer\'s Sidekick is too old for the param it names: tell the user. ' +
       "fs_list/fs_stat/fs_read/fs_write work on the files inside the folders the user granted (the connection page on a desktop, /etc/sidekick/access.toml on Linux), which the standing line for that computer names; a computer in Full access grants no list and every file its owner can open is reachable. " +
       "fs_read reads a whole file by itself up to 8 MiB (it is a page of one when given offset or maxBytes); a longer file comes back cut, saying the size and the offset to read on from. " +
-      "devices lists the paired computers and forget removes one pairing. rename names a paired computer or browser (node, name) and answers with the name it now has, which is the name its standing line and node use; a name another device already shows is refused, and an empty name gives it its own name back.",
+      "devices lists the paired computers and forget removes one pairing (deviceId as devices lists it, or node). rename names a paired computer or browser (deviceId or node, name) and answers with the name it now has, which is the name its standing line and node use; a name another device already shows is refused, and an empty name gives it its own name back.",
     parameters: NodesToolSchema,
     execute: async (_toolCallId, args, signal) => {
       const params = args as Record<string, unknown>;
