@@ -30,7 +30,11 @@ export function safeAppPath(path: unknown): string | null {
   const origin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "http://app.invalid";
   try {
     const url = new URL(path, origin);
-    return url.origin === origin ? `${url.pathname}${url.search}${url.hash}` : null;
+    if (url.origin !== origin) return null;
+    const resolved = `${url.pathname}${url.search}${url.hash}`;
+    // Resolving dot segments can itself make "//host" ("/x/..//evil" → "//evil"), which the router would read as
+    // another site: the path handed on must pass the same start rule as the one given.
+    return resolved.startsWith("/") && resolved[1] !== "/" && resolved[1] !== "\\" ? resolved : null;
   } catch {
     return null;
   }
