@@ -293,6 +293,26 @@ describe("the provider access seam follows the turn's account pool", () => {
     ).toMatchObject({ ok: true, profileId: "brave:default" });
   });
 
+  it("reads one pool: the turn's when it has one, else the pool a caller outside any turn names", () => {
+    seedPools();
+    const ask = (named: string) =>
+      providerAccessStatus({ provider: "brave", kind: "web-search", poolId: named }, deps(store()));
+    expect(ask("g1")).toMatchObject({ ok: true, profileId: "brave:g1" });
+    expect(ask("default")).toMatchObject({ ok: true, profileId: "brave:default" });
+    // A named pool never replaces the turn's, Default's included.
+    expect(runInTurnUseScope({ ...INSIDE, poolId: "default" }, () => ask("g1"))).toMatchObject({
+      ok: true,
+      profileId: "brave:default",
+    });
+    expect(runInTurnUseScope({ ...INSIDE, poolId: "g1" }, () => ask("default"))).toMatchObject({
+      ok: true,
+      profileId: "brave:g1",
+    });
+    // The named pool's refusal is the same reason and sentence as the turn's.
+    const typesafe = providerAccessStatus({ provider: "typesafe", kind: "judgement", poolId: "g1" }, deps(store()));
+    expect(typesafe).toMatchObject({ ok: false, reason: "not-in-pool" });
+  });
+
   it("a direct key lookup made in a G1 turn takes G1's account, and is refused for a provider G1 does not hold", async () => {
     // The callers that read a key themselves (media, images, one-shot completions, plugins) take the run's pool from the
     // scope as the seam does: G1's own account, never Default's, and the key door's pool refusal otherwise.
