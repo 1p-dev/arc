@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { AlertCircle, ArrowLeft, Laptop, PlugZap, RefreshCw, SquareCode } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +9,13 @@ import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
-import { useCodersOverview, useHarnessesSummary, useMachinesOverview } from "@/gateway/harnessManager";
+import {
+  useCodersOverview,
+  useHarnessesSummary,
+  useHarnessManagerSource,
+  useMachinesOverview,
+  type MachineSignInRecord,
+} from "@/gateway/harnessManager";
 import {
   harnessesInTable,
   setHarnessSetting,
@@ -406,6 +412,31 @@ function HarnessesOverviewRouteView() {
   );
 }
 
+/**
+ * The computers' own sign-in answers for a machine-signed-in harness (`harnesses.signIns.list`, cached by the runtime),
+ * read when the page opens and on Refresh, so its rows say what the Machines tab says. A runtime without the read, or
+ * a failed one, leaves the rows on `harnesses.pool.get`'s own state.
+ */
+function useMachineSignIns(harness: string, enabled: boolean) {
+  const source = useHarnessManagerSource();
+  const [signIns, setSignIns] = useState<MachineSignInRecord[] | undefined>(undefined);
+  const seq = useRef(0);
+  const read = useCallback(async () => {
+    if (!enabled) return;
+    const id = ++seq.current;
+    try {
+      const res = await source.listSignIns({ harness });
+      if (id === seq.current) setSignIns(res.supported ? res.data.signIns : undefined);
+    } catch {
+      if (id === seq.current) setSignIns(undefined);
+    }
+  }, [source, harness, enabled]);
+  useEffect(() => {
+    void read();
+  }, [read]);
+  return { signIns, read };
+}
+
 function HarnessDetailView({ harness }: { harness: string }) {
   const name = harnessLabel(harness);
   const gw = useGateway();
@@ -416,6 +447,7 @@ function HarnessDetailView({ harness }: { harness: string }) {
   const showSkeleton = useDelayedTrue(view === null && error === null, LOADER_DELAY_MS);
   const mode = harnessTransportMode(harness, view);
   const isMachineMode = mode === "machine-signed-in";
+  const machineSignIns = useMachineSignIns(harness, isMachineMode);
 
   const saveRule = useCallback(
     async (patch: { models?: string[]; onLimit?: HarnessOnLimit }, done: string) => {
@@ -463,7 +495,15 @@ function HarnessDetailView({ harness }: { harness: string }) {
     }
   };
 
-  const stickyHeader = <HarnessesTopTabs activeTab="harnesses" onRefresh={() => void reload()} />;
+  const stickyHeader = (
+    <HarnessesTopTabs
+      activeTab="harnesses"
+      onRefresh={() => {
+        void reload();
+        void machineSignIns.read();
+      }}
+    />
+  );
 
   let body: ReactNode;
   if (view === null && error === null) {
@@ -511,7 +551,7 @@ function HarnessDetailView({ harness }: { harness: string }) {
             </NoticeEnd>
           </Notice>
         ) : null}
-        <HarnessMachinesSection key={harness} view={view} reload={reload} />
+        <HarnessMachinesSection key={harness} view={view} reload={reload} signIns={machineSignIns.signIns} />
         <HarnessReportingSection view={view} onChange={saveSetting} />
         <HarnessSessionsSection view={view} now={now} />
       </>

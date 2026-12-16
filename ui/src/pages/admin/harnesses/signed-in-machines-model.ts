@@ -1,3 +1,4 @@
+import type { MachineSignInRecord } from "@/gateway/harnessManager";
 import type { HarnessSignedInMachine } from "@/gateway/harnessPool";
 
 /** A computer's own row with the sign-in homes on it (`~/<home>`), which are the same computer. */
@@ -58,4 +59,26 @@ export function quotaWords(quotaState: string): QuotaWords {
   if (["low", "limited", "warning"].includes(normalized)) return { text: "Quota low", tone: "automatic" };
   if (["exhausted", "cooling", "rate_limited"].includes(normalized)) return { text: "Quota exhausted", tone: "alert" };
   return { text: quotaState, tone: "quiet" };
+}
+
+/**
+ * Each row's sign-in as the computer itself last answered it (`harnesses.signIns.list`, the `agy login --status` probe
+ * run in that store's home), where that probe read cleanly. `harnesses.pool.get` knows a sign-in only once Arc has
+ * stored a record for it, so a home signed in on the computer but not yet used through Arc would read "Signed out" on
+ * one tab and signed in on the Machines tab. A row with no clean probe keeps what `harnesses.pool.get` says.
+ */
+export function withProbedSignIns(
+  machines: readonly HarnessSignedInMachine[],
+  signIns: readonly MachineSignInRecord[] | undefined,
+): HarnessSignedInMachine[] {
+  if (!signIns || signIns.length === 0) return [...machines];
+  return machines.map((machine) => {
+    const probe = signIns.find(
+      (signIn) =>
+        signIn.probeStatus === "ok" &&
+        signIn.nodeId === machine.nodeId &&
+        (machine.home ? signIn.storeId === `home:${machine.home}` : !String(signIn.storeId).startsWith("home:")),
+    );
+    return probe ? { ...machine, signedIn: probe.signedIn } : machine;
+  });
 }
