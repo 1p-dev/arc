@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveOwnAgentName } from "../../agents/agent-name.js";
 import type { AppConnectionMark } from "../../apps/app-credential.js";
 import {
   APP_ANSWER_METHODS,
@@ -570,5 +571,37 @@ describe("operator.inboxList & operator.inboxListAll scoping, pretend isolation,
         project: PRETEND_PROJECT,
       }).ok,
     ).toBe(true);
+  });
+});
+
+describe("inbox rows name the asking agent, as the entry's header does", () => {
+  it("puts the agent's own name on an agent row's source in the list and the thread, never the chat's title", async () => {
+    const asked = await askOperator({
+      question: "Which agent asked?",
+      source: { kind: "agent", agentId: "main", sessionKey: CREATOR_CHAT },
+    });
+    const unnamed = await askOperator({
+      question: "An agent with no name?",
+      source: { kind: "agent", agentId: "helper-zz", sessionKey: "agent:helper-zz:aa:s2-gate-helper" },
+    });
+    const expected = resolveOwnAgentName({}, "main") ?? "main";
+
+    const list = await callRpc("operator.inboxListAll", { view: "waiting" }, WEB_UI_CLIENT);
+    expect(list.ok).toBe(true);
+    const rows = list.payload.requests as Array<{ id: string; source: Record<string, unknown> }>;
+    const row = rows.find((r) => r.id === asked.requestId);
+    expect(row?.source).toMatchObject({ kind: "agent", agentId: "main", agentName: expected });
+    expect(row?.source.agentName).not.toBe("Gate Test Chat");
+    expect(rows.find((r) => r.id === unnamed.requestId)?.source.agentName).toBe(
+      resolveOwnAgentName({}, "helper-zz") ?? "helper-zz",
+    );
+
+    const thread = await callRpc("operator.inboxThreadAll", { id: asked.requestId }, WEB_UI_CLIENT);
+    expect(thread.ok).toBe(true);
+    expect((thread.payload.request as { source: Record<string, unknown> }).source.agentName).toBe(expected);
+    // The stored row is unchanged: the name is read, never written.
+    const stored = getOperatorRequest(asked.requestId);
+    expect(stored).toBeDefined();
+    expect((stored!.source as Record<string, unknown>).agentName).toBeUndefined();
   });
 });
