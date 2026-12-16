@@ -199,7 +199,8 @@ vi.mock("../../runtime/src/flowdown/runtime/pending-asks-prompt.js", () => ({
   renderPendingAsksSection: () => "",
 }));
 
-vi.mock("../../runtime/src/channels/operator/open-questions.js", () => ({
+vi.mock("../../runtime/src/channels/operator/open-questions.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/channels/operator/open-questions.js")>()),
   renderOpenOperatorQuestionsSection: promptMocks.renderOpenOperatorQuestions,
 }));
 
