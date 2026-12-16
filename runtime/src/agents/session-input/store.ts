@@ -1795,14 +1795,18 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         // (`service.ts`), so those words are still the voice note's author's, and they carry no stamp.
         const { steerProvenance: authorsStamp, ...unstamped } = payload;
         const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
+        // An editor whose own rows state their provenance (an app) states it on the row it edits too, so an owner app's
+        // edit of the operator's row runs as the app's words, not the operator's. A same-kind edit restates the same.
+        const nextInputProvenance = params.editor.statedProvenance ?? payload.input.inputProvenance;
         const nextPayload: StoredSessionInputPayload = {
           ...unstamped,
           input: {
             ...payload.input,
             text: params.text,
             displayText: nextDisplayText,
+            ...(nextInputProvenance ? { inputProvenance: nextInputProvenance } : {}),
           },
-          ...(params.steerProvenance && payload.input.inputProvenance === undefined && !keepsAnotherAuthorsAudio
+          ...(params.steerProvenance && nextInputProvenance === undefined && !keepsAnotherAuthorsAudio
             ? { steerProvenance: params.steerProvenance }
             : {}),
         };

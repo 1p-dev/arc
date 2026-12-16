@@ -381,11 +381,13 @@ function composerStatedProvenance(
 }
 
 /**
- * Who is editing a queued row (`composerRowEditableBy`): owner authority by the same connection arm that stamps a row's
- * steer, and the provenance a row this connection queued would state. So the operator's other tabs and devices on an
- * admin connection edit any row, and an app or a write-only connection edits only rows of its own kind. Runtime-internal
- * connections are outside the owner arm here as in the stamp (`composerSteerProvenance`): that also leaves out the
- * operator's phone on a platform-token sign-in and the loopback CLI, which keep editing only their own kind of row.
+ * Who is editing a queued row (`composerRowEditableBy`): owner authority, and the provenance a row this connection
+ * queued would state. Owner authority is the same connection arm that stamps a row's steer, plus this installation's own
+ * apps that act as the owner (`appSenderFields(...).ownerConnection.ownerApp`): an install's own app is trusted (Frank;
+ * Arc lead, 16 Dec 2026). So the operator's other tabs and devices on an admin connection and the operator's own apps
+ * edit any row, and any other app or a write-only connection edits only rows of its own kind. Other runtime-internal
+ * connections stay outside the owner arm here as in the stamp (`composerSteerProvenance`): that leaves out the operator's
+ * phone on a platform-token sign-in and the loopback CLI, which keep editing only their own kind of row.
  */
 function composerRowEditor(
   client: GatewayRequestHandlerOptions["client"],
@@ -394,7 +396,10 @@ function composerRowEditor(
   const steerProvenance = composerSteerProvenance(client, canonicalKey);
   const statedProvenance = composerStatedProvenance(client, canonicalKey);
   return {
-    editor: { ownerAuthority: steerProvenance !== undefined, ...(statedProvenance ? { statedProvenance } : {}) },
+    editor: {
+      ownerAuthority: steerProvenance !== undefined || appSenderFields(client).ownerConnection.ownerApp === true,
+      ...(statedProvenance ? { statedProvenance } : {}),
+    },
     steerProvenance,
   };
 }

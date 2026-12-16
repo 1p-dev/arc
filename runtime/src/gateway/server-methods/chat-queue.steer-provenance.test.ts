@@ -313,6 +313,22 @@ describe("chat.queue.edit: only the operator, or the kind of connection that que
     expect(storedPayload("op-row").steerProvenance).toEqual(OPERATOR_STEER_PROVENANCE);
   });
 
+  it("the operator's own app edits their stamped row; the row then states the app's provenance and no operator stamp", async () => {
+    expect((await enqueue({ idempotencyKey: "op-row", text: "mine" })).ok).toBe(true);
+    expect(storedPayload("op-row").steerProvenance).toEqual(OPERATOR_STEER_PROVENANCE);
+    const ownerApp = browserClient(undefined, { app: OWNER_APP });
+    expect((await edit({ idempotencyKey: "op-row", text: "tidied by my app" }, ownerApp)).ok).toBe(true);
+    const payload = storedPayload("op-row");
+    expect(storedText("op-row")).toBe("tidied by my app");
+    // The words are the app's: its own provenance on the row, as on a row it queued, and no operator steer stamp.
+    expect(payload.input.kind === "user" && payload.input.inputProvenance).toEqual({
+      kind: "external_user",
+      sourceChannel: "arc-app",
+      origin: "operator",
+    });
+    expect(payload.steerProvenance).toBeUndefined();
+  });
+
   it("an app edits its own queued row, which keeps the app's provenance", async () => {
     const app = browserClient(undefined, { app: OUTSIDE_APP });
     expect((await enqueue({ idempotencyKey: "app-row", text: "from the app" }, app)).ok).toBe(true);
