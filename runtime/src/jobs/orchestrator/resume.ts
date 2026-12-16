@@ -11,6 +11,7 @@ import type { TaggedLogger } from "../../logging/tagged-log.js";
 import type { Job } from "../../orchestration/types.js";
 import { runtimeNoticeInputProvenance } from "../../sessions/input-provenance.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey } from "../model/coordination-context.js";
+import { fileCoordinatorSessionInJobProject } from "../model/coordinator-project.js";
 import { buildJobResumePrompt } from "../model/prompt.js";
 import { resolveMaxResumeAttempts, resumeBudgetExhausted } from "../model/safety.js";
 import { getJob, saveJob } from "../store/jobs.js";
@@ -392,6 +393,18 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   } else {
     targetSessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, job.id, resumeRunId as string);
     agentId = job.team.coordinator.agentId;
+    // A new coordinator chat is filed under the job's project before its first turn, so the turn pays from that
+    // project's pool. A project that cannot be read holds the resume (nothing claimed, nothing sent): the next tick
+    // asks again, and the coordinator never starts on another pool's accounts.
+    try {
+      fileCoordinatorSessionInJobProject(job.id, targetSessionKey);
+    } catch (err: any) {
+      log.warn(
+        { evt: "resume-project-unavailable", job: job.id, session: targetSessionKey, error: err?.message ?? String(err) },
+        "the job's project could not be read; resume held rather than started on another pool",
+      );
+      return false;
+    }
   }
 
   // Claim the attempt BEFORE dispatching (Zendesk 2666). The budget check at

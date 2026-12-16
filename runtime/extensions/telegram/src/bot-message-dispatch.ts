@@ -865,7 +865,15 @@ export const dispatchTelegramMessage = async ({
         void (async () => {
           try {
             // The label runs on the DM's own account: the model its session ran and its pinned profile.
-            let session: { modelProvider?: string; model?: string; authProfileOverride?: string } | undefined;
+            let session:
+              | {
+                  modelProvider?: string;
+                  model?: string;
+                  authProfileOverride?: string;
+                  poolId?: string;
+                  poolAssignedBy?: "operator" | "agent" | "inherited";
+                }
+              | undefined;
             try {
               const sessionKey = ctxPayload.SessionKey;
               const entry = sessionKey
@@ -879,6 +887,8 @@ export const dispatchTelegramMessage = async ({
                     ...(entry.modelProvider ? { modelProvider: entry.modelProvider } : {}),
                     ...(entry.model ? { model: entry.model } : {}),
                     ...(entry.authProfileOverride ? { authProfileOverride: entry.authProfileOverride } : {}),
+                    ...(entry.poolId ? { poolId: entry.poolId } : {}),
+                    ...(entry.poolAssignedBy ? { poolAssignedBy: entry.poolAssignedBy } : {}),
                   }
                 : undefined;
             } catch {
@@ -892,6 +902,7 @@ export const dispatchTelegramMessage = async ({
                 cfg,
                 agentId: route.agentId,
                 agentDir,
+                ...(ctxPayload.SessionKey ? { sessionKey: ctxPayload.SessionKey } : {}),
                 ...(session ? { session } : {}),
               }),
             );

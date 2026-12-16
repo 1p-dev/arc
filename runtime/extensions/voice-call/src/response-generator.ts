@@ -273,6 +273,8 @@ export async function generateVoiceResponse(params: VoiceResponseParams): Promis
       lane: "voice",
       extraSystemPrompt,
       agentDir,
+      // The line's pool: a hard fence on the accounts the reply pays from. None: the Default Pool, as before.
+      ...(voiceConfig.responsePoolId ? { poolId: voiceConfig.responsePoolId } : {}),
     });
 
     const text = extractSpokenTextFromPayloads((result.payloads ?? []) as VoiceResponsePayload[]);

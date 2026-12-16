@@ -14,8 +14,14 @@
  * store entry and transcript bound to it (`ensureSessionInputTarget`, which
  * requires that row). A chat that already exists, the operator's main chat
  * for a call from their own number, is left exactly as it is.
+ *
+ * A new chat is filed under the line's project between those two steps, so it is in its project before any turn
+ * is queued for it and its calls pay from that project's pool. A line with no project leaves it in Default. If the
+ * project cannot be read the chat is not bound at all: the turn queue refuses a target with no entry, so the call
+ * never runs on another pool.
  */
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
+import { fileStarterSession } from "../../projects/starter-session-project.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 
@@ -23,17 +29,19 @@ export type EnsureTelephonyChatDeps = {
   loadSessionEntry: typeof loadSessionEntry;
   recordExternalUserActivity: typeof recordExternalUserActivity;
   ensureSessionInputTarget: typeof ensureSessionInputTarget;
+  fileStarterSession: typeof fileStarterSession;
 };
 
 const DEFAULT_DEPS: EnsureTelephonyChatDeps = {
   loadSessionEntry,
   recordExternalUserActivity,
   ensureSessionInputTarget,
+  fileStarterSession,
 };
 
 /** Make sure the call's chat exists. Returns whether this call created it. */
 export async function ensureTelephonyChat(
-  params: { sessionKey: string; agentId: string },
+  params: { sessionKey: string; agentId: string; projectId?: string },
   deps: Partial<EnsureTelephonyChatDeps> = {},
 ): Promise<{ created: boolean; sessionId?: string }> {
   const resolved: EnsureTelephonyChatDeps = { ...DEFAULT_DEPS, ...deps };
@@ -42,6 +50,10 @@ export async function ensureTelephonyChat(
     return { created: false, sessionId: existing };
   }
   await resolved.recordExternalUserActivity({ sessionKey: params.sessionKey, agentId: params.agentId });
+  resolved.fileStarterSession({
+    sessionKey: params.sessionKey,
+    ...(params.projectId ? { projectId: params.projectId } : {}),
+  });
   const target = await resolved.ensureSessionInputTarget({ sessionKey: params.sessionKey });
   return { created: true, sessionId: target.sessionId };
 }

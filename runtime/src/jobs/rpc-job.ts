@@ -31,6 +31,7 @@ import {
   normaliseLocalPath,
   workspaceErrorMessage,
 } from "./model/coordination-context.js";
+import { fileCoordinatorSessionInJobProject } from "./model/coordinator-project.js";
 import { buildJobResumePrompt } from "./model/prompt.js";
 import { orderJobRuns } from "./model/run-order.js";
 import { clearOperatorAttention, deriveRunStatus, resumeBudgetExhausted } from "./model/safety.js";
@@ -604,6 +605,17 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     }
 
     const sessionKey = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+    // File the coordinator's chat under the job's project before the dashboard sends its first turn, so the turn
+    // pays from that project's pool. A project that cannot be read refuses the start rather than paying elsewhere.
+    try {
+      fileCoordinatorSessionInJobProject(jobId, sessionKey);
+    } catch (error) {
+      respond(false, {
+        error: "project_unavailable",
+        message: `Run ${runId} not started: the job's project could not be read (${error instanceof Error ? error.message : String(error)}).`,
+      });
+      return;
+    }
     await updateRun(run.id, { status: "active", coordinatorSessionKey: sessionKey });
 
     // Short first message for the new coordinator chat. The full protocol is
@@ -1049,7 +1061,20 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
     await ensureJobWorkspace(job);
 
     // Lock: dedup check + create/reuse is a read-modify-write cycle
-    const { run, sessionKey } = await withJobLock(jobId, async () => {
+    let started: { run: Run; sessionKey: string };
+    try {
+      started = await startRunUnderLock();
+    } catch (error) {
+      respond(false, {
+        error: "project_unavailable",
+        message: `The job's project could not be read, so no run was started (${error instanceof Error ? error.message : String(error)}).`,
+      });
+      return;
+    }
+    const { run, sessionKey } = started;
+
+    async function startRunUnderLock(): Promise<{ run: Run; sessionKey: string }> {
+      return await withJobLock(jobId, async () => {
       const runs = await listRuns(jobId);
 
       // Dedup: if a run with the same instruction was created in the last 60s, reuse it
@@ -1059,6 +1084,7 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
       if (recent) {
         run = recent;
         const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+        fileCoordinatorSessionInJobProject(jobId, sk);
         const needsUpdate = run.status === "planned" || run.status === "pending" || run.coordinatorSessionKey !== sk;
         if (needsUpdate) {
           await updateRun(run.id, { status: "active", coordinatorSessionKey: sk });
@@ -1080,13 +1106,16 @@ export function registerJobRpcs(api: PlayerOnePluginApi): void {
           coordinatorSessionKey: undefined,
         };
         const sk = makeCoordinationSessionKey(job.team.coordinator.agentId, jobId, run.id);
+        // Before the run is recorded: a project that cannot be read leaves no run behind.
+        fileCoordinatorSessionInJobProject(jobId, sk);
         run.coordinatorSessionKey = sk;
         await insertRun(run);
         await appendJobRunId(jobId, run.id);
       }
 
       return { run, sessionKey: run.coordinatorSessionKey! };
-    });
+      });
+    }
 
     // Short first message for the new coordinator chat. The full protocol is
     // injected server-side via the before_prompt_build hook.
