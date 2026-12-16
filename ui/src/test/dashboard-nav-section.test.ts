@@ -42,7 +42,8 @@ describe("the Dashboard section (B65)", () => {
       expect(node.label, node.key).not.toMatch(/automation/i);
     }
     expect(MAIN_NAV.map((node) => node.key)).not.toContain("automations");
-    expect(MAIN_NAV.map((node) => node.key)).toEqual(["new-chat", "dashboard", "manage"]);
+    // The Inbox row sits after New chat (the unified Inbox, T-1216).
+    expect(MAIN_NAV.map((node) => node.key)).toEqual(["new-chat", "inbox", "dashboard", "manage"]);
   });
 
   it("takes Active Agents out of Manage", () => {
@@ -73,6 +74,6 @@ describe("the Dashboard section (B65)", () => {
 
   it("shows in the phone drawer too, because the bottom bar reaches none of its children", () => {
     const drawer = navTreeForPresentation(MAIN_NAV, "drawer");
-    expect(drawer.map((node) => node.key)).toEqual(["dashboard", "manage"]);
+    expect(drawer.map((node) => node.key)).toEqual(["inbox", "dashboard", "manage"]);
   });
 });

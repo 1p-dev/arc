@@ -998,7 +998,8 @@ describe("Share", () => {
     expect(share.querySelector("svg")).not.toHaveClass("text-[hsl(var(--share))]");
     expect(share).toHaveAccessibleName("Sharing is on, 1 member");
     expect(share).toHaveAttribute("title", "Sharing is on");
-    expect(read("components/OperatorInbox.tsx")).toContain('"bg-destructive text-destructive-foreground"');
+    // The same red as the corner's Inbox badge.
+    expect(read("components/OperatorInbox.tsx")).toMatch(/className="[^"]*\bbg-destructive\b[^"]*\btext-destructive-foreground\b[^"]*"/);
     // No count without requests, and no mark on the ⋮, since Share is in view.
     expect(share.querySelector("[data-share-pill-badge]")).toBeNull();
     expect(screen.getByRole("button", { name: "Chat actions" }).querySelector("[data-share-menu-mark], [data-share-pill-badge]")).toBeNull();
