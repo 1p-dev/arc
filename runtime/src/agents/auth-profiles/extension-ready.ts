@@ -201,10 +201,25 @@ export function isAbsentDirectSubscriptionProfile(
   return !isCredentialExtensionInstalled(cred, deps);
 }
 
+/** Plain notice for a sign-in provider Arc no longer supports (D-1215: Gemini CLI OAuth removed). */
+const RETIRED_PROVIDER_NOTICES: Readonly<Record<string, string>> = {
+  "google-gemini-cli": "Gemini CLI sign-in is no longer supported. Use Antigravity or a Google Gemini API key instead.",
+};
+
+/** Plain operator notice when `providerId` is a retired provider, or undefined. */
+export function retiredProviderNotice(providerId: string): string | undefined {
+  const normalized = normalizeProviderIdForAuth(providerId);
+  return normalized ? RETIRED_PROVIDER_NOTICES[normalized] : undefined;
+}
+
 /** Plain-word hint naming the missing extension or adapter layer for an absent credential. */
 export function missingExtensionHintForCredential(cred: AuthProfileCredential): string {
   if (isVirtualAccountCredential(cred)) {
     return `the "${cred.via.adapter}" router adapter extension is not installed`;
+  }
+  const retired = retiredProviderNotice(cred.provider);
+  if (retired) {
+    return retired;
   }
   if (cred.type === "oauth" || cred.type === "token") {
     return `the "${cred.provider}" sign-in extension is not installed`;
@@ -217,6 +232,12 @@ export function missingExtensionHintForCredential(cred: AuthProfileCredential): 
 
 /** Human-readable fail-closed error message when an explicit profile's extension is absent. */
 export function formatMissingExtensionError(cred: AuthProfileCredential, profileId?: string): string {
+  if (!isVirtualAccountCredential(cred)) {
+    const retired = retiredProviderNotice(cred.provider);
+    if (retired) {
+      return retired;
+    }
+  }
   const hint = missingExtensionHintForCredential(cred);
   return profileId
     ? `Profile "${profileId}" is unavailable because ${hint}.`

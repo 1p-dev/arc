@@ -260,7 +260,7 @@ describe("SidekickWindowsPlace", () => {
     const { place } = windowsPlace([]);
     expect(place.adapterCommand(ANTIGRAVITY_HARNESS)).toEqual({
       command: "agy.exe",
-      args: ["acp", "--disable-telemetry"],
+      args: ["acp"],
     });
     expect(() => place.adapterCommand(CLAUDE_HARNESS)).toThrow(/no Windows ACP launch/u);
     const badDef: HarnessDefinition = {

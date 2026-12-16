@@ -338,12 +338,17 @@ describe("a harness's message through chat.send", () => {
   });
 
   it("leaves the operator's own send exactly as it was", async () => {
-    // The control: a client with no key caller takes the direct run.
+    // The control: a client with no key caller takes the direct run (not the
+    // harness queue), while still writing its durable receipt on settlement.
     doubles.dispatchInboundMessage.mockResolvedValue(undefined);
     await send({}, { client: { connect: { role: "operator", scopes: ["operator.write"], client: { id: "cli" } } } });
     await settle();
 
     expect(doubles.dispatchInboundMessage).toHaveBeenCalled();
-    expect(queueRows()).toEqual([]);
+    expect(runs).toEqual([]);
+    const queuedOnly = getPlayerOneDb().prepare("SELECT idempotency_key FROM session_input_queue").all() as Array<{
+      idempotency_key: string;
+    }>;
+    expect(queuedOnly).toEqual([]);
   });
 });

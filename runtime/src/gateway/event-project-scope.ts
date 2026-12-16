@@ -17,6 +17,7 @@ export type EventProjectScope = "chat" | "ambient" | "instance";
 const CHAT_EVENTS = [
   "agent",
   "chat",
+  "chat.queue",
   "chat.side_result",
   "session.message",
   "session.tool",

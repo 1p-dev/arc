@@ -273,6 +273,17 @@ function stampStoreVersion(db: DatabaseSync): void {
   );
 }
 
+/**
+ * Return the already-open orchestration DB handle for the current path, or null
+ * if this process has not opened it yet. Lets best-effort hot-path hooks avoid
+ * opening a brand-new database file during isolated tests that never touch the
+ * orchestration store.
+ */
+export function peekOrchestrationDb(): DatabaseSync | null {
+  const existing = state.connection;
+  return existing && existing.path === orchestrationDbPath() ? existing.conn : null;
+}
+
 export function getOrchestrationDb(): DatabaseSync {
   const p = orchestrationDbPath();
 

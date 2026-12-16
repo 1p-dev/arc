@@ -1,3 +1,4 @@
+import { isActiveSandboxModeValue } from "../../canon/agent-local-resource-principal.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveAgentConfig } from "../agent-scope.js";
 import { isWithinJailCeiling } from "./jail-floor.js";
@@ -29,7 +30,7 @@ export function isToolReachableBySandboxAgent(
 ): boolean {
   const agentCfg = cfg && agentId ? resolveAgentConfig(cfg, agentId) : undefined;
   const mode = agentCfg?.sandbox?.mode ?? cfg?.agents?.defaults?.sandbox?.mode ?? "off";
-  if (mode === "off") {
+  if (!isActiveSandboxModeValue(mode)) {
     return true;
   } // not jailed -> the sandbox boundary does not apply
 

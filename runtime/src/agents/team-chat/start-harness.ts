@@ -1,3 +1,9 @@
+import {
+  harnessDefinitionOf,
+  harnessKeyFileDelivery,
+  harnessOwnModelOf,
+  harnessOwnModelValue,
+} from "../../canon/harnesses/index.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
@@ -14,10 +20,13 @@ import {
 } from "../../sessions/team-chat.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
-import { harnessChatModels } from "../harness-chat-model/chat-models.js";
+import { harnessChatEffortRefusal } from "../harness-chat-model/chat-efforts.js";
+import { type HarnessChatModels, harnessChatModels } from "../harness-chat-model/chat-models.js";
+import { isHarnessModelRef } from "../harness-chat-model/model-ref.js";
 import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import {
+  type HarnessAgentUseDeps,
   harnessTeammateStartRefusal,
   type ScheduledMakerDeps,
   scheduledHarnessTurnRefusal,
@@ -91,7 +100,11 @@ export type StartHarnessDeps = {
     write: typeof writeArcTeam;
   };
   /** The `keys` check and the record of them on the new session; the real ones when left out. */
-  harnessKeys?: { resolve: HarnessStartKeys; write: typeof writeHarnessKeys; record?: HarnessKeyStartRecord };
+  harnessKeys?: {
+    resolve: HarnessStartKeys;
+    write: typeof writeHarnessKeys;
+    record?: HarnessKeyStartRecord;
+  };
   /** The models and efforts the agent's new chat may use; `harnessChatModels` when left out. */
   models?: typeof harnessChatModels;
   /** The operator's rules on models kept out of automatic use; the routing store's when left out. */
@@ -102,6 +115,8 @@ export type StartHarnessDeps = {
   startProject?: StartProjectDeps;
   /** Optional `pairWith` target resolution and persistence overrides for tests. */
   pairWith?: { resolve?: ResolvePairWithDeps; write?: typeof writePairedWith };
+  /** What the agent-use switch rule reads of a harness agent's account; the store's when left out. */
+  agentUse?: HarnessAgentUseDeps;
 };
 
 const DEFAULT_DEPS: StartHarnessDeps = {
@@ -136,6 +151,8 @@ type HarnessStartSubject = {
   defaultEffort: string | null;
   /** Its agent's default model was the operator's own choice, which stands as his yes for starts on it. */
   defaultModelByOperator: boolean;
+  /** The operator's explicit `harness.models` allowlist on the agent row (empty when unnarrowed). */
+  allowedModels: readonly string[];
 };
 
 function readSubject(
@@ -162,6 +179,7 @@ function readSubject(
       machine: machine?.name ?? null,
       defaultEffort: row.effort,
       defaultModelByOperator: row.model !== null && row.modelSetBy === "operator",
+      allowedModels: row.models,
     },
   };
 }
@@ -368,6 +386,7 @@ export async function startHarnessTeammate(
         })
         .catch(() => undefined);
     }
+    const keyFileDelivery = harnessKeyFileDelivery({ harness, onComputer: subject.machine !== null });
     return {
       status: "accepted",
       sessionKey: spawned.childSessionKey,
@@ -381,7 +400,19 @@ export async function startHarnessTeammate(
       ...(placed.role ? { role: placed.role } : {}),
       ...(pairedTarget ? { pairedWith: pairedTarget.sessionKey } : {}),
       ...(harnessKeys.length > 0
-        ? { keys: harnessKeys.map(({ itemId, env }) => ({ item: `vault:{${itemId}}`, env })) }
+        ? keyFileDelivery === "prompt"
+          ? {
+              keys: harnessKeys.map(({ itemId, label: keyLabel }) => ({
+                item: `vault:{${itemId}}`,
+                label: keyLabel,
+                delivery: "prompt-header" as const,
+              })),
+              keysNote:
+                harnessKeys.length === 1
+                  ? 'No environment variable is set for this key on a paired computer for this harness: its file path arrives in the harness\'s prompt header ("Arc: your key files on this computer: ...") and changes when its process is reclaimed, idled out, stopped or restarted.'
+                  : 'No environment variable is set for these keys on a paired computer for this harness: each file path arrives in the harness\'s prompt header ("Arc: your key files on this computer: ...") and changes when its process is reclaimed, idled out, stopped or restarted.',
+            }
+          : { keys: harnessKeys.map(({ itemId, env }) => ({ item: `vault:{${itemId}}`, env })) }
         : {}),
       ...(spawned.note ? { note: spawned.note } : {}),
       ...(headlineGiven ? { warning: HARNESS_START_KEEPS_NO_HEADLINE } : {}),
@@ -401,6 +432,65 @@ export async function startHarnessTeammate(
   // A model outside routing the manager's brief names may bill per use; the answer may hold a warning of its own.
   const own = typeof result.warning === "string" ? result.warning : "";
   return { ...result, warning: own ? `${warning} ${own}` : warning };
+}
+
+/**
+ * For an own-sign-in harness (Antigravity CLI), `lastOffered` may be stale after a sign-in switch or a transient
+ * partial list. If an explicit known model ref (e.g. `antigravity/claude-opus-5-5`) failed only because the cached
+ * list omitted it — never because of an operator `harness.models` allowlist that excludes it, bad ref format, effort
+ * suffix, or invalid effort — defer the availability check to the spawn's live session check
+ * (`verifyOwnSignInPinnedModel`).
+ */
+function deferredOwnSignInStartChoice(params: {
+  harness: string;
+  models: HarnessChatModels;
+  allowedModels: readonly string[];
+  model: string;
+  effort: string;
+}):
+  | { ok: true; model: string; effort?: string; effortFromAgentDefault?: true }
+  | { ok: false; error: string }
+  | undefined {
+  const definition = harnessDefinitionOf(params.harness);
+  if (!definition?.models.own || (params.models.source !== "harness" && params.models.source !== "agent")) {
+    return undefined;
+  }
+  const raw = params.model.trim();
+  if (!raw || !isHarnessModelRef(raw)) {
+    return undefined;
+  }
+  if (params.models.source === "agent" && !params.allowedModels.includes(raw)) {
+    return undefined;
+  }
+  const value = harnessOwnModelValue(definition, raw);
+  if (!value) {
+    return undefined;
+  }
+  const known = harnessOwnModelOf(definition, value);
+  if (!known || params.models.models.includes(raw)) {
+    return undefined;
+  }
+  const knownLevels = [...known.levels];
+  if (params.effort) {
+    const effortRefusal = harnessChatEffortRefusal(
+      {
+        ...params.models,
+        models: [...params.models.models, raw],
+        efforts: { ...params.models.efforts, [raw]: knownLevels },
+      },
+      params.effort,
+      raw,
+    );
+    if (effortRefusal) {
+      return { ok: false, error: `${effortRefusal} Nothing was started.` };
+    }
+    return { ok: true, model: raw, effort: params.effort };
+  }
+  const agentEffort = params.models.agentDefaultEffort;
+  if (agentEffort && knownLevels.includes(agentEffort)) {
+    return { ok: true, model: raw, effort: agentEffort, effortFromAgentDefault: true as const };
+  }
+  return { ok: true, model: raw };
 }
 
 /**
@@ -437,6 +527,18 @@ async function chooseStartSettings(
     ...(deps.pinGate ? { gate: deps.pinGate } : {}),
   });
   if (choice.kind !== "chosen") {
+    if (choice.kind === "refused" && params.model) {
+      const deferred = deferredOwnSignInStartChoice({
+        harness: params.subject.harness,
+        models,
+        allowedModels: params.subject.allowedModels,
+        model: params.model,
+        effort: params.effort,
+      });
+      if (deferred) {
+        return deferred;
+      }
+    }
     const message = choice.kind === "refused" ? choice.message : choice.refusal.message;
     return { ok: false, error: `${message} Nothing was started.` };
   }

@@ -14,6 +14,8 @@ import { listVoipTokens, pruneVoipToken } from "../infra/push-voip-tokens.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   createPhoneNotificationChannel,
+  inboxEntryWebPath,
+  isInboxEntryNotificationKind,
   PHONE_NOTIFICATION_CHANNEL_ID,
   planNotificationRoute,
   registerNotificationChannel,
@@ -33,6 +35,7 @@ import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isAcpSessionKey } from "../sessions/session-key-utils.js";
 import { deriveChatKind } from "../sessions/session-kind.js";
 import { hasDynamicSurface } from "../sessions/surface-presence.js";
+import { resolvePrimaryOwnerOperatorId } from "../sidebar/operator-participation.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient } from "../utils/message-channel.js";
 import { resolvePublicOrigin } from "./public-url.js";
 import {
@@ -121,10 +124,16 @@ export function phoneTakesNormalAlerts(
   }
 }
 
-/** How many of the person's own chats hold an unread reply, as the sidebar counts them. */
-function unreadChatCount(): number | undefined {
+/** How many of the person's own chats hold an unread reply, matching the sidebar's "My chats" unread scope. */
+export function unreadChatCount(): number | undefined {
   try {
-    return sessionIndexCount({ unread: true, isArchived: false, kinds: ["chat"] });
+    return sessionIndexCount({
+      unread: true,
+      isArchived: false,
+      kinds: ["chat"],
+      participatedByOperatorId: resolvePrimaryOwnerOperatorId(),
+      excludeWorkerSessions: true,
+    });
   } catch {
     return undefined;
   }
@@ -184,8 +193,9 @@ export async function ringForPhoneChannel(calls: IncomingCalls, ring: PhoneRingI
  *
  * The push title is always the agent's own name or `PRODUCT_NAME` — never a
  * chat title or free-form `senderName`. Wire `kind` follows the confirmed N-01
- * vocabulary (`question`, `approval`, `notice`, `reply`, `test`); `requestId`
- * and `itemId` ride only on inbox items (`question`, `approval`, `notice`).
+ * vocabulary (`question`, `approval`, `notice`, `info`, `reply`, `test`); `requestId`,
+ * `itemId`, and `webPath` (`/dashboard?entry=<itemId>`) ride only on inbox items
+ * (`question`, `approval`, `notice`, `info`).
  */
 export function buildPhoneOperatorPushRequest(
   input: NotificationDeliveryInput,
@@ -197,9 +207,10 @@ export function buildPhoneOperatorPushRequest(
   const title = (agentId && resolveAgentName(agentId)) || PRODUCT_NAME;
   const kind: OperatorPushRequest["kind"] = input.kind;
   const isAsk = kind === "question" || kind === "approval";
-  const hasItem = isAsk || kind === "notice";
+  const hasItem = isInboxEntryNotificationKind(kind);
+  const itemId = hasItem ? input.itemId?.trim() || undefined : undefined;
   return {
-    ...(hasItem && input.itemId ? { requestId: input.itemId, itemId: input.itemId } : {}),
+    ...(itemId ? { requestId: itemId, itemId, webPath: inboxEntryWebPath(itemId) } : {}),
     kind,
     level: input.level,
     ...(input.reason ? { reason: input.reason } : {}),

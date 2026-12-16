@@ -20,7 +20,10 @@
 
 import crypto from "node:crypto";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
-import { chooseSessionHarnessModel } from "../acp/control-plane/manager.runtime-controls.js";
+import {
+  chooseSessionHarnessModel,
+  verifyOwnSignInPinnedModel,
+} from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
@@ -515,6 +518,12 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
+    if (explicitModel) {
+      await verifyOwnSignInPinnedModel({
+        ...initializedSession.initialized,
+        sessionKey,
+      });
+    }
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);
   } catch (err) {
     await cleanupFailedAcpSpawn({

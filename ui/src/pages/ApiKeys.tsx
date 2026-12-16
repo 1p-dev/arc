@@ -10,6 +10,7 @@ import { KEYS_ACTION_BUTTON_CLASS } from "@/components/api-keys/page-classes";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useGateway } from "@/gateway/hooks";
+import { useAccountPools } from "@/gateway/accountPools";
 import { useApiKeyUsage } from "@/gateway/jobsApi";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { useUnsavedChangesWarning } from "@/hooks/useUnsavedChangesWarning";
@@ -35,8 +36,19 @@ import {
   KEY_REVOKE_ASSIST_DEF,
   KEY_SETTINGS_ASSIST_DEF,
 } from "./api-keys/api-keys-assist";
-import { CreatedKeyDialog, CreateKeyDialog, HarnessKeyDialog, KeySettingsDialog, RevokeKeyDialog } from "./api-keys/ApiKeysDialogs";
 import {
+  CreatedKeyDialog,
+  CreateKeyDialog,
+  HarnessKeyDialog,
+  KeySettingsDialog,
+  RevokeKeyDialog,
+  type CreateApiKeyInput,
+  type UpdateApiKeySettingsInput,
+} from "./api-keys/ApiKeysDialogs";
+import type { ModelChoice } from "./api-keys/ApiKeyScopeFields";
+import {
+  canonicalModelId,
+  hasCompletionsOwner,
   isHarnessKey,
   isPlainCompletionsKey,
   keyMatches,
@@ -133,6 +145,9 @@ export default function ApiKeys() {
     [usage],
   );
 
+  const { pools } = useAccountPools();
+  const [models, setModels] = useState<ModelChoice[]>([]);
+
   const [keys, setKeys] = useState<ApiKeyRecord[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -153,9 +168,11 @@ export default function ApiKeys() {
   // state only while the show-once dialog is open and is cleared on close.
   const [createdKey, setCreatedKey] = useState<{ name: string; token: string } | null>(null);
   const [settingsTargetId, setSettingsTargetId] = useState<string | null>(null);
-  const [savingOwner, setSavingOwner] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApiKeyRecord | null>(null);
   const [revoking, setRevoking] = useState(false);
+  const poolNamesById = useMemo(() => new Map(pools.map((p) => [p.id, p.name])), [pools]);
   const sortedKeys = useMemo(() => sortKeys(keys ?? []), [keys]);
   // Each key in its own section: a harness key opens no model endpoint and a
   // model key opens no harness surface, so neither list shows the other's.
@@ -177,7 +194,10 @@ export default function ApiKeys() {
   const seatKeys = useMemo(() => sortedKeys.filter(isSeatKey), [sortedKeys]);
   const harnessKeys = useMemo(() => sortedKeys.filter(isHarnessKey), [sortedKeys]);
   const liveHarnessKeys = useMemo(() => harnessKeys.filter((k) => isLiveKey(k)), [harnessKeys]);
-  const shownModelKeys = useMemo(() => modelKeys.filter((k) => keyMatches(k, query)), [modelKeys, query]);
+  const shownModelKeys = useMemo(
+    () => modelKeys.filter((k) => keyMatches(k, query, k.poolId ? poolNamesById.get(k.poolId) : undefined)),
+    [modelKeys, query, poolNamesById],
+  );
   const shownSeatKeys = useMemo(() => seatKeys.filter((k) => keyMatches(k, query)), [seatKeys, query]);
   const shownHarnessKeys = useMemo(() => harnessKeys.filter((k) => keyMatches(k, query)), [harnessKeys, query]);
 
@@ -201,6 +221,36 @@ export default function ApiKeys() {
     void refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    let active = true;
+    gw.request("models.list", {})
+      .then((res) => {
+        if (!active || !res.ok || !res.payload) return;
+        const raw = (res.payload as { models?: Array<{ provider?: string; id?: string; name?: string }> }).models ?? [];
+        const seen = new Set<string>();
+        const next: ModelChoice[] = [];
+        for (const m of raw) {
+          if (typeof m.id !== "string" || !m.id.trim()) continue;
+          const provider = typeof m.provider === "string" ? m.provider.trim() : "";
+          const id = canonicalModelId(provider, m.id);
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          next.push({
+            id,
+            provider,
+            name: typeof m.name === "string" && m.name.trim() ? m.name.trim() : id,
+          });
+        }
+        setModels(next);
+      })
+      .catch(() => {
+        /* model catalog unavailable: picker still shows any models already on a key */
+      });
+    return () => {
+      active = false;
+    };
+  }, [gw]);
+
   // Live refresh: the runtime broadcasts apikeys.changed after create/revoke
   // (covers changes made from other sessions too).
   useEffect(() => {
@@ -211,12 +261,14 @@ export default function ApiKeys() {
   }, [gw, refresh, refetchUsage]);
 
   const createKey = useCallback(
-    async (name: string, expiresAt: number | null, owner: boolean) => {
+    async ({ name, expiresAt, owner, poolId, allowedModels }: CreateApiKeyInput) => {
       try {
         const res = await gwCall<ApiKeyCreateResponse>(gw, "apikeys.create", {
           name,
           ...(expiresAt === null ? {} : { expiresAt }),
           ...(owner ? { scopes: ["completions", COMPLETIONS_OWNER_SCOPE] } : {}),
+          ...(poolId !== null ? { poolId } : {}),
+          ...(allowedModels !== null ? { allowedModels } : {}),
         });
         const token = res.token;
         if (!token) throw new Error("The runtime did not return a key.");
@@ -233,24 +285,53 @@ export default function ApiKeys() {
     [gw, refresh],
   );
 
-  const setKeyOwner = useCallback(
-    async (id: string, owner: boolean) => {
-      setSavingOwner(true);
+  const saveKeySettings = useCallback(
+    async (id: string, patch: UpdateApiKeySettingsInput) => {
+      const current = modelKeys.find((k) => k.id === id);
+      if (!current) return;
+      setSavingSettings(true);
+      setSettingsError(null);
       try {
-        const res = await gwCall<{ record?: ApiKeyRecord }>(gw, "apikeys.setOwner", { id, owner });
-        if (res.record) {
-          const updated = res.record;
-          setKeys((prev) => (prev ? prev.map((k) => (k.id === updated.id ? updated : k)) : prev));
+        const poolChanged = (current.poolId ?? null) !== patch.poolId;
+        const currentModels =
+          Array.isArray(current.allowedModels) && current.allowedModels.length > 0 ? current.allowedModels : null;
+        const nextModels =
+          Array.isArray(patch.allowedModels) && patch.allowedModels.length > 0 ? patch.allowedModels : null;
+        const modelsChanged =
+          currentModels?.length !== nextModels?.length ||
+          (currentModels !== null && nextModels !== null && currentModels.some((m, idx) => m !== nextModels[idx]));
+        const ownerChanged = hasCompletionsOwner(current) !== patch.owner;
+        if (poolChanged || modelsChanged) {
+          const res = await gwCall<{ record?: ApiKeyRecord }>(gw, "apikeys.update", {
+            id,
+            ...(poolChanged ? { poolId: patch.poolId } : {}),
+            ...(modelsChanged ? { allowedModels: nextModels } : {}),
+          });
+          if (res.record) {
+            const record = res.record;
+            setKeys((prev) => (prev ? prev.map((k) => (k.id === record.id ? record : k)) : prev));
+          }
         }
-        toast.success(owner ? "Owner turned on for this key." : "Owner turned off for this key.");
+        if (ownerChanged) {
+          const res = await gwCall<{ record?: ApiKeyRecord }>(gw, "apikeys.setOwner", {
+            id,
+            owner: patch.owner,
+          });
+          if (res.record) {
+            const record = res.record;
+            setKeys((prev) => (prev ? prev.map((k) => (k.id === record.id ? record : k)) : prev));
+          }
+        }
+        toast.success(`Saved settings for ${current.name}.`);
+        setSettingsTargetId(null);
         void refresh(true);
       } catch (e) {
-        toast.error((e as Error).message);
+        setSettingsError((e as Error).message);
       } finally {
-        setSavingOwner(false);
+        setSavingSettings(false);
       }
     },
-    [gw, refresh],
+    [gw, modelKeys, refresh],
   );
 
   const revokeKey = useCallback(async () => {
@@ -339,7 +420,7 @@ export default function ApiKeys() {
                 testId="model-keys-header"
                 description="Each key lets one app or script call your models through the LLM endpoints. Its full value shows once, when you create it."
                 actions={
-                  <Button size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={() => setCreateOpen(true)}>
+                  <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-xs [@media(pointer:coarse)]:h-11" onClick={() => setCreateOpen(true)}>
                     <Plus className="h-4 w-4" aria-hidden="true" />
                     New API key
                   </Button>
@@ -359,8 +440,16 @@ export default function ApiKeys() {
                   <ModelKeyRow
                     key={k.id}
                     k={k}
+                    pools={pools}
                     spend={spendByKey.get(k.id)}
-                    onSettings={isPlainCompletionsKey(k) ? () => setSettingsTargetId(k.id) : undefined}
+                    onSettings={
+                      isPlainCompletionsKey(k)
+                        ? () => {
+                            setSettingsError(null);
+                            setSettingsTargetId(k.id);
+                          }
+                        : undefined
+                    }
                     onRevoke={() => setRevokeTarget(k)}
                   />
                 ))}
@@ -406,7 +495,7 @@ export default function ApiKeys() {
                 </>
               }
               actions={
-                <Button size="sm" className={KEYS_ACTION_BUTTON_CLASS} onClick={() => setHarnessOpen(true)}>
+                <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-xs [@media(pointer:coarse)]:h-11" onClick={() => setHarnessOpen(true)}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   New harness key
                 </Button>
@@ -430,13 +519,19 @@ export default function ApiKeys() {
         )}
       </div>
 
-      <CreateKeyDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={createKey} />
+      <CreateKeyDialog open={createOpen} pools={pools} models={models} onOpenChange={setCreateOpen} onCreate={createKey} />
       <CreatedKeyDialog createdKey={createdKey} onClose={() => setCreatedKey(null)} />
       <KeySettingsDialog
         target={settingsTarget}
-        saving={savingOwner}
-        onClose={() => setSettingsTargetId(null)}
-        onSetOwner={setKeyOwner}
+        pools={pools}
+        models={models}
+        saving={savingSettings}
+        saveError={settingsError}
+        onClose={() => {
+          setSettingsError(null);
+          setSettingsTargetId(null);
+        }}
+        onSave={saveKeySettings}
       />
       <HarnessKeyDialog
         open={harnessOpen}

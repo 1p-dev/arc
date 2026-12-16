@@ -11,7 +11,15 @@ disable-model-invocation: true
 
 # Phone lines (/admin/phone-lines)
 
-In the sidebar: Admin → Communications → Phone lines, between Messaging and Webhooks. Two sections, **Lines** above and **Calls** below, each with its count. Registering a line has no form on the page: the operator asks you, and the `phone-lines` skill walks you through the `phone_line` tool's `register` action with the provider account and the number. Talk about "your phone line" and "callers", not keys, sessions or recipes, unless the operator goes technical.
+In the sidebar: Admin → Communications → Phone lines, between Messaging and Webhooks. Three sections: **Phone PIN** at the top, **Lines** below it, and **Calls** at the bottom, each with its count or status. Registering a line has no form on the page: the operator asks you, and the `phone-lines` skill walks you through the `phone_line` tool's `register` action with the provider account and the number. Talk about "your phone line" and "callers", not keys, sessions or recipes, unless the operator goes technical.
+
+## Phone PIN
+
+One install-wide PIN protecting owner tools and main-chat access on phone calls (both inbound calls from the operator's numbers and outbound calls). Kept in the Vault with no agent grants: only the operator can set, change or remove it on this page, and no agent tool can read or set it.
+
+- **Unset:** when any line lists operator numbers and no PIN is set, a warning banner says calls from the operator's numbers will not use owner tools until a PIN is set. The form asks for the PIN twice in masked numeric fields. Rules: 6 to 8 digits; not all one digit, not a straight run like 123456, and not 6 consecutive digits of any operator number.
+- **Set:** shows "Phone PIN is set" and when it was last updated, with **Change PIN** (no old PIN required; UI sign-in is the proof) and **Remove PIN** (asks for confirmation first).
+- **Locked:** after six wrong tries across calls within an hour, a warning notice shows the time PIN checks unlock; three wrong tries on one call close checks for that call. Each lockout posts an in-app Now notice.
 
 ## Lines
 
@@ -20,7 +28,7 @@ One row per registered line. At the top its name, or its id when it has none, wi
 | Label | What it says |
 |---|---|
 | Line numbers | the line's own numbers, or "No number recorded" |
-| Your numbers | the operator's own numbers: a call from one of them joins the agent's main chat with the operator's authority, trusted by caller ID alone, so they are listed with care |
+| Your numbers | the operator's own numbers: an inbound call from one of them waits in a holding chat with no view of the main chat and runs as non-owner until the phone PIN is confirmed, then joins the main chat with owner authority for that call |
 | Callers | where an unbound caller's words go: "One chat per caller, continued on every call" or "A new chat for every call" |
 | Number rules | each rule sending one number to the main chat, to a new chat each call, or to one of the agent's chats (only when the line has rules) |
 | Key | the masked key prefix |
@@ -53,6 +61,7 @@ Every call the lines have taken and made, newest first, fifty at a time; scrolli
 | Ended at the time limit | the provider's maximum call length |
 | Ended by the provider, with its reason in brackets when it gave one | the provider ended it for a reason of its own |
 | Ended here; the provider refused to hang up | our side closed the chat but the provider kept the line up |
+| Joined the main chat after PIN check | an unconfirmed holding-chat call confirmed the phone PIN and moved into the main chat |
 | Not ended yet | the row is open but the runtime no longer holds the call |
 
 **Open chat** opens the chat the call landed in, where the started and ended markers and the caller's words are. **Hang up** on a live row ends the call through the line's recipe, the same as the button above the chat's composer; the `phone_line` tool's `control` action with `end` does it from a chat that holds the live call.
@@ -70,4 +79,4 @@ Common destinations from here, with the routes to build links from -- the route 
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 
-Coverage is partial: you register, test, change and remove lines with the `phone_line` tool, and end a live call with its `control` action; copying a URL into the provider and reading the calls log are the operator's, on the page.
+Coverage is partial: you register, test, change and remove lines with the `phone_line` tool, and end a live call with its `control` action; setting, changing or removing the phone PIN, copying a URL into the provider, and reading the calls log are the operator's, on the page.

@@ -50,10 +50,13 @@ export function useChatPinning({
   setBusyKeys: (update: (previous: Set<string>) => Set<string>) => void;
 }): ChatPinning {
   const gw = useContext(GatewayContext);
-  const pinnedKeys = useMemo(
-    () => new Set(serverPinnedSessions.map((s) => s.key)),
-    [serverPinnedSessions],
-  );
+  const pinnedKeys = useMemo(() => {
+    const keys = new Set(serverPinnedSessions.map((s) => s.key));
+    for (const session of sessions) {
+      if (session.isPinned) keys.add(session.key);
+    }
+    return keys;
+  }, [serverPinnedSessions, sessions]);
 
   const [optimisticPins, setOptimisticPins] = useState<Set<string>>(new Set());
   const [optimisticUnpins, setOptimisticUnpins] = useState<Set<string>>(new Set());

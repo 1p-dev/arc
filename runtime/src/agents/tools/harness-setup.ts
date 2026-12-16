@@ -14,10 +14,20 @@
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import { HARNESS_IDS, harnessDefinitionOf, harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { isMachineSignInStatus, MACHINE_SIGN_IN_STATUSES } from "../../canon/machine-sign-in.js";
-import { DEFAULT_OWN_SIGN_IN_SETUP_DEPS } from "../harnesses/setup-own-sign-in.js";
+import { probeSignInHome } from "../../gateway/harness-pool/machine-sign-in-probe.js";
+import { DEFAULT_OWN_SIGN_IN_SETUP_DEPS, type OwnSignInSetupDeps } from "../harnesses/setup-own-sign-in.js";
 import { DEFAULT_HARNESS_CLI_INSTALLER, DEFAULT_HARNESS_READINESS_DEPS } from "../harnesses/setup-readiness-deps.js";
 import { type HarnessSetupReport, type HarnessSetupReportDeps, reportHarnessSetup } from "../harnesses/setup-report.js";
 import { mutateConfigSafely } from "./site-admin.js";
+
+/**
+ * The own-sign-in check's live deps, with the gateway's probe of a sign-in home: given here, not in
+ * `setup-own-sign-in.ts`, which is in the plugin SDK's type graph and must not reach the gateway's computer transport.
+ */
+export const HARNESS_SETUP_OWN_SIGN_IN_DEPS: OwnSignInSetupDeps = {
+  ...DEFAULT_OWN_SIGN_IN_SETUP_DEPS,
+  probeHome: async (probe) => await probeSignInHome(probe),
+};
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -133,7 +143,7 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         deps: context.reportDeps ?? {
           cli: DEFAULT_HARNESS_CLI_INSTALLER,
           readiness: DEFAULT_HARNESS_READINESS_DEPS,
-          ownSignIn: DEFAULT_OWN_SIGN_IN_SETUP_DEPS,
+          ownSignIn: HARNESS_SETUP_OWN_SIGN_IN_DEPS,
         },
       });
       const { nextStep, nextStepBy } = report;

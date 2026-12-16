@@ -14,8 +14,8 @@ import { prepareHarnessOpen } from "./session-open-plan.js";
 
 /**
  * Antigravity CLI on the person's own sign-in (Frank, 26 Nov 2026): its process is given no endpoint, no endpoint key
- * and no home of Arc's, it starts as exactly `agy acp --disable-telemetry`, nothing installs it here, no Vault binding
- * signs it in, and Arc's client never opens it on this installation.
+ * and no home of Arc's, it starts as exactly `agy acp` (with `--disable-telemetry` while Reporting is off, its default),
+ * nothing installs it here, no Vault binding signs it in, and Arc's client never opens it on this installation.
  */
 
 const SESSION = "agent:agy-code:acp:44444444-4444-4444-8444-444444444444";
@@ -110,15 +110,15 @@ describe("Antigravity CLI's process environment", () => {
 });
 
 describe("Antigravity CLI's launch", () => {
-  it("is exactly agy acp --disable-telemetry, on its paired computer as the definition writes it", () => {
-    expect(antigravity.acp.command).toBe("agy acp --disable-telemetry");
+  it("is exactly agy acp, on its paired computer as the definition writes it", () => {
+    expect(antigravity.acp.command).toBe("agy acp");
     const launch = harnessAdapterLaunch({
       definition: antigravity,
       cwd: "/home/sam/.player-one/agents/agy-code",
       onComputer: true,
     });
     expect(launch.command).toBe("agy");
-    expect(launch.args).toEqual(["acp", "--disable-telemetry"]);
+    expect(launch.args).toEqual(["acp"]);
     expect(launch.args).not.toContain("--dangerously-skip-permissions");
     for (const name of ENDPOINT_NAMES) {
       expect(launch.env[name], name).toBeUndefined();

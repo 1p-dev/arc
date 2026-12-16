@@ -47,9 +47,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkHosting>(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "serve-file.ts"),
-  )) as PluginSdkHosting;
+  );
 });
 
 afterEach(() => {

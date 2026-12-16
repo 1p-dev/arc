@@ -3,6 +3,7 @@ import { isWireHeaderName } from "../canon/wire-headers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { GatewayHttpProxyConfig } from "../config/types.gateway.js";
 import { harnessSessionModelsOfKey } from "../seat-keys/harness-session-registry.js";
+import { readSeatKeyRow } from "../seat-keys/store.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
@@ -31,6 +32,7 @@ import {
 } from "./protocol-proxy-openai.js";
 import { profilePathRefusal, splitProfilePath } from "./protocol-proxy-profile-path.js";
 import { keyMayCallSurface } from "./protocol-proxy-surface-callers.js";
+import { handleProtocolProxyUsageRequest, PROXY_USAGE_PATH } from "./protocol-proxy-usage.js";
 
 // Public raw-inference boundary. Scoped authentication stays here; model
 // transport is handled directly by immutable Pi adapters, never by a Player One
@@ -115,6 +117,38 @@ export async function handleProtocolProxyHttpRequest(
   opts: ProtocolProxyHttpOptions,
 ): Promise<boolean> {
   const fullPath = new URL(req.url ?? "/", "http://localhost").pathname;
+  if (fullPath === PROXY_USAGE_PATH) {
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET");
+      sendProtocolError(res, 405, "Method Not Allowed");
+      return true;
+    }
+    const authorization = await authorizeProtocolProxyRequestOrReply({
+      req,
+      res,
+      auth: opts.auth,
+      acceptApiKey: opts.acceptApiKey, // secret-scan-ok: a predicate over key ids, not a key
+      wire: "openai",
+      trustedProxies: opts.trustedProxies,
+      allowRealIpFallback: opts.allowRealIpFallback,
+      rateLimiter: opts.rateLimiter,
+    });
+    if (!authorization) {
+      return true;
+    }
+    if (readSeatKeyRow(authorization.apiKeyId)) {
+      sendProtocolError(res, 403, "Seat keys cannot read pool usage.");
+      return true;
+    }
+    const internalHeader = Object.keys(req.headers).find((name) => isWireHeaderName(name));
+    if (internalHeader) {
+      sendProtocolError(res, 400, "Internal Player One routing headers are not accepted.");
+      return true;
+    }
+    await handleProtocolProxyUsageRequest(res, { apiKeyId: authorization.apiKeyId });
+    return true;
+  }
+
   const endpoint: ProtocolProxyEndpoint | undefined = PROTOCOL_PROXY_ENDPOINTS.find((entry) =>
     fullPath.startsWith(`${entry.basePath}/`),
   );

@@ -19,6 +19,7 @@ import {
   claimNextEngram,
   clearEngramCircuitCooldown,
   countActiveEngrams,
+  disableEngramMemoryAfterScanFailure,
   enqueueEngram,
   getEngramCoordinatorSettings,
   getEngramMemorySettings,
@@ -29,6 +30,7 @@ import {
   prepareEngramLaunch,
   recordEngramProbationarySuccess,
   recordEngramSuspiciousFailure,
+  updateEngramMemorySettings,
 } from "./store.js";
 import type { EngramOperatorFaultNotice, EngramRuntimeAdapter, EngramTargetBinding } from "./types.js";
 
@@ -4413,5 +4415,572 @@ describe("the Memory Space scan on the maintenance scheduler", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(gateway.snapshot().running).toBeNull();
     expect(adapter.inspectPending).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("T-1213 safety set-aside, completion nudge, and one-step permanent fault clear", () => {
+  it("sets aside a safety-refused note via held_back without disabling the Space, and lets subsequent sleep continue", async () => {
+    const db = createDb();
+    seedSpaces(db, ["div-fold-spaces"]);
+    const notifyOperator = vi.fn();
+    let pendingKeys = ["inbox:safe-note.md", "inbox:security-review.md"];
+    const wait = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const adapter = createAdapter(
+      () => ({
+        hasWork: pendingKeys.length > 0,
+        inboxFiles: pendingKeys.length,
+        pendingKeys: [...pendingKeys],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["div-fold-spaces"],
+    );
+    adapter.waitForRun = () => wait.promise;
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+      notifyOperator,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "div-fold-spaces",
+      snapshot: [...pendingKeys],
+    });
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId!, adapter);
+
+    // Engram filed safe-note.md and moved security-review.md to held-back/security-review.md.
+    pendingKeys = [];
+    const completion = await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: run.sessionKey },
+      toolCallId: "complete-held-back-1",
+      summary: { processed: 1, remaining: 0, notes: "Held back security-review.md." },
+      heldBack: [
+        {
+          path: "held-back/security-review.md",
+          reason: "Contains vulnerability-reproduction details.",
+        },
+      ],
+    });
+    expect(completion.status).toBe("completed");
+    expect(completion.heldBackNotes).toHaveLength(1);
+    await coordinator.settlePersistedSleepCompletion({
+      agentId: "engram",
+      sessionKey: run.sessionKey,
+      toolCallId: "complete-held-back-1",
+    });
+
+    wait.resolve({ status: "ok" });
+    await flushMicrotasks();
+
+    expect(getEngramRun(run.id, db)?.status).toBe("completed");
+    expect(getEngramMemorySettings("div-fold-spaces", db)).toMatchObject({
+      sleepEnabled: true,
+      faultAt: null,
+      heldBackNotes: [
+        {
+          name: "security-review.md",
+          path: "held-back/security-review.md",
+          reason: "Contains vulnerability-reproduction details.",
+        },
+      ],
+    });
+    expect(notifyOperator).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "memory_advisory",
+        slug: "div-fold-spaces",
+        code: "intake_safety_held_back",
+        reason: expect.stringContaining("security-review.md"),
+      }),
+    );
+
+    // Future notes can still be enqueued and slept normally.
+    expect(() =>
+      enqueueEngram({ slug: "div-fold-spaces", triggerKind: "automatic", reason: "files", priority: 30 }, db),
+    ).not.toThrow();
+    internal.started = false;
+  });
+
+  it("sets aside an unambiguous intake_safety failure note instead of disabling sleep for the whole Space", async () => {
+    const db = createDb();
+    seedSpaces(db, ["div-fold-spaces"]);
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn();
+    const setAsideInboxItem = vi.fn().mockResolvedValue({
+      name: "2026-11-28-security-prs-5-and-7-review.md",
+      path: "held-back/2026-11-28-security-prs-5-and-7-review.md",
+    });
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:2026-11-28-security-prs-5-and-7-review.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["div-fold-spaces"],
+    );
+    adapter.setAsideInboxItem = setAsideInboxItem;
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "div-fold-spaces",
+      snapshot: ["inbox:2026-11-28-run-result-notices.md", "inbox:2026-11-28-security-prs-5-and-7-review.md"],
+    });
+
+    await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: run.sessionKey },
+      toolCallId: "complete-safety-1",
+      summary: { processed: 1, remaining: 1 },
+      failure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "intake_safety",
+        code: "admitted_content_unsafe_to_index",
+        reason: "The pending security-review note contains vulnerability-reproduction details.",
+        remediation: "Rewrite without reproduction details or move out of the index.",
+      },
+    });
+    await coordinator.settlePersistedSleepCompletion({
+      agentId: "engram",
+      sessionKey: run.sessionKey,
+      toolCallId: "complete-safety-1",
+    });
+
+    expect(setAsideInboxItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        slug: "div-fold-spaces",
+        inboxFileName: "2026-11-28-security-prs-5-and-7-review.md",
+      }),
+    );
+    expect(getEngramRun(run.id, db)?.status).toBe("completed");
+    expect(getEngramMemorySettings("div-fold-spaces", db)).toMatchObject({
+      sleepEnabled: true,
+      faultAt: null,
+      heldBackNotes: [
+        {
+          name: "2026-11-28-security-prs-5-and-7-review.md",
+          path: "held-back/2026-11-28-security-prs-5-and-7-review.md",
+          reason: "The pending security-review note contains vulnerability-reproduction details.",
+        },
+      ],
+    });
+    expect(notifyOperator).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "memory_advisory",
+        slug: "div-fold-spaces",
+        code: "intake_safety_held_back",
+      }),
+    );
+  });
+
+  it("nudges a run once when it ends without calling memory_system_sleep_complete, and settles cleanly if it completes", async () => {
+    const db = createDb();
+    seedSpaces(db, ["div-ops"]);
+    const notifyOperator = vi.fn();
+    let pendingKeys = ["inbox:note.md"];
+    const firstTurn = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const nudgedTurn = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const nudgeCompletion = vi.fn().mockResolvedValue({ agentRunId: "agent-run:nudged-1" });
+    const adapter = createAdapter(
+      () => ({
+        hasWork: pendingKeys.length > 0,
+        inboxFiles: pendingKeys.length,
+        pendingKeys: [...pendingKeys],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["div-ops"],
+    );
+    adapter.nudgeCompletion = nudgeCompletion;
+
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+      notifyOperator,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "div-ops",
+      snapshot: ["inbox:note.md"],
+    });
+    adapter.waitForRun = (agentRunId) => (agentRunId === run.agentRunId ? firstTurn.promise : nudgedTurn.promise);
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId!, adapter);
+
+    // Model filed everything, then stopped without calling memory_system_sleep_complete.
+    pendingKeys = [];
+    firstTurn.resolve({ status: "ok" });
+    await flushMicrotasks();
+
+    expect(nudgeCompletion).toHaveBeenCalledTimes(1);
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "running",
+      agentRunId: "agent-run:nudged-1",
+    });
+
+    // Nudged turn calls memory_system_sleep_complete and finishes cleanly.
+    const completion = await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: run.sessionKey },
+      toolCallId: "complete-after-nudge",
+      summary: { processed: 1, remaining: 0 },
+    });
+    expect(completion.status).toBe("completed");
+    await coordinator.settlePersistedSleepCompletion({
+      agentId: "engram",
+      sessionKey: run.sessionKey,
+      toolCallId: "complete-after-nudge",
+    });
+    nudgedTurn.resolve({ status: "ok" });
+    await flushMicrotasks();
+
+    expect(getEngramRun(run.id, db)?.status).toBe("completed");
+    expect(getEngramMemorySettings("div-ops", db)).toMatchObject({
+      sleepEnabled: true,
+      cooldownUntil: null,
+      faultAt: null,
+    });
+    expect(notifyOperator).not.toHaveBeenCalled();
+    internal.started = false;
+  });
+
+  it("nudges at most once and parks the Space if the nudged turn also omits memory_system_sleep_complete", async () => {
+    const db = createDb();
+    seedSpaces(db, ["div-ops"]);
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn();
+    const firstTurn = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const nudgedTurn = deferred<{ status: "ok" | "error" | "timeout"; error?: string }>();
+    const nudgeCompletion = vi.fn().mockResolvedValue({ agentRunId: "agent-run:nudged-2" });
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:note.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["div-ops"],
+    );
+    adapter.nudgeCompletion = nudgeCompletion;
+
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "div-ops",
+      snapshot: ["inbox:note.md"],
+    });
+    adapter.waitForRun = (agentRunId) => (agentRunId === run.agentRunId ? firstTurn.promise : nudgedTurn.promise);
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId!, adapter);
+
+    firstTurn.resolve({ status: "ok" });
+    await flushMicrotasks();
+    expect(nudgeCompletion).toHaveBeenCalledTimes(1);
+
+    // Second turn also finishes without calling complete -> park immediately, no second nudge.
+    nudgedTurn.resolve({ status: "ok" });
+    await flushMicrotasks();
+
+    expect(nudgeCompletion).toHaveBeenCalledTimes(1);
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "failed",
+      failureCode: "completion_unverified",
+    });
+    expect(getEngramMemorySettings("div-ops", db)).toMatchObject({
+      sleepEnabled: true,
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+      faultCode: "completion_unverified",
+    });
+    internal.started = false;
+  });
+
+  it("re-enables and queues a permanently faulted Space in one trigger call, while still refusing an operator-disabled Space", async () => {
+    const db = createDb();
+    seedSpaces(db, ["div-fold-spaces", "operator-off"]);
+    disableEngramMemoryAfterScanFailure(
+      {
+        slug: "div-fold-spaces",
+        failure: {
+          scope: "memory_space",
+          permanence: "permanent",
+          category: "contract",
+          code: "memory_contract_missing",
+          reason: "WRITE.md was missing.",
+          remediation: "Restore WRITE.md.",
+        },
+        now: BASE_TIME - 60_000,
+      },
+      db,
+    );
+    updateEngramMemorySettings("operator-off", { sleepEnabled: false }, db);
+
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:rewritten-note.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["div-fold-spaces", "operator-off"],
+    );
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    // Permanent-fault-disabled Space: one trigger call re-enables and queues it.
+    const triggered = await coordinator.trigger("div-fold-spaces");
+    expect(triggered).toMatchObject({
+      slug: "div-fold-spaces",
+      status: "queued",
+      reenabled: true,
+    });
+    expect(getEngramMemorySettings("div-fold-spaces", db)?.sleepEnabled).toBe(true);
+
+    // Operator-disabled Space (no permanent fault): still refused.
+    await expect(coordinator.trigger("operator-off")).rejects.toThrow("engram_memory_space_sleep_disabled");
+    expect(getEngramMemorySettings("operator-off", db)?.sleepEnabled).toBe(false);
+  });
+
+  it("refuses one-step re-enable when the operator re-enabled and then deliberately switched sleep off before a run settled", async () => {
+    const db = createDb();
+    seedSpaces(db, ["div-fold-spaces"]);
+    disableEngramMemoryAfterScanFailure(
+      {
+        slug: "div-fold-spaces",
+        failure: {
+          scope: "memory_space",
+          permanence: "permanent",
+          category: "contract",
+          code: "memory_contract_missing",
+          reason: "WRITE.md was missing.",
+          remediation: "Restore WRITE.md.",
+        },
+        now: BASE_TIME - 60_000,
+      },
+      db,
+    );
+    expect(getEngramMemorySettings("div-fold-spaces", db)?.sleepDisabledByFault).toBe(true);
+
+    // Operator turns sleep back on, then turns it off on purpose before any run clears fault_*.
+    updateEngramMemorySettings("div-fold-spaces", { sleepEnabled: true }, db);
+    updateEngramMemorySettings("div-fold-spaces", { sleepEnabled: false }, db);
+    expect(getEngramMemorySettings("div-fold-spaces", db)).toMatchObject({
+      sleepEnabled: false,
+      sleepDisabledByFault: false,
+      faultPermanence: "permanent",
+    });
+
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:note.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["div-fold-spaces"],
+    );
+    adapter.maintainBaseline = vi.fn(async (slug) => baselineResult(slug));
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+    });
+
+    await expect(coordinator.trigger("div-fold-spaces")).rejects.toThrow("engram_memory_space_sleep_disabled");
+    expect(getEngramMemorySettings("div-fold-spaces", db)?.sleepEnabled).toBe(false);
+  });
+
+  it("falls back to per-Space park instead of setAsideInboxItem on a legacy Space with indexedRoot='.'", async () => {
+    const db = createDb();
+    seedSpaces(db, ["legacy-space"]);
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn();
+    const setAsideInboxItem = vi.fn();
+    const legacyBinding: EngramTargetBinding = {
+      ...targetBinding("legacy-space"),
+      layout: "legacy",
+      indexedRoot: ".",
+    };
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:unsafe.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["legacy-space"],
+    );
+    adapter.resolveTargetBinding = () => legacyBinding;
+    adapter.setAsideInboxItem = setAsideInboxItem;
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    const queued = enqueueEngram({ slug: "legacy-space", triggerKind: "automatic", reason: "files", priority: 1 }, db);
+    const claimed = claimNextEngram(8, coordinator.ownerId, 5 * 60_000, Date.now(), db)!;
+    prepareEngramLaunch(
+      {
+        queueId: claimed.id,
+        sessionKey: `agent:engram:sleep:legacy-space:${queued.id}`,
+        pendingSnapshot: ["inbox:unsafe.md"],
+        targetBinding: legacyBinding,
+        leaseOwner: coordinator.ownerId,
+        leaseExpiresAt: Date.now() + 5 * 60_000,
+      },
+      db,
+    );
+    const run = markEngramRunning(
+      {
+        queueId: claimed.id,
+        runId: claimed.id,
+        agentRunId: `agent-run:${claimed.id}`,
+        leaseOwner: coordinator.ownerId,
+      },
+      db,
+    );
+
+    await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: run.sessionKey },
+      toolCallId: "complete-legacy-safety",
+      summary: { processed: 0, remaining: 1 },
+      failure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "intake_safety",
+        code: "admitted_content_unsafe_to_index",
+        reason: "Contains vulnerability-reproduction details.",
+        remediation: "Rewrite or remove the note.",
+      },
+    });
+    await coordinator.settlePersistedSleepCompletion({
+      agentId: "engram",
+      sessionKey: run.sessionKey,
+      toolCallId: "complete-legacy-safety",
+    });
+
+    expect(setAsideInboxItem).not.toHaveBeenCalled();
+    expect(getEngramMemorySettings("legacy-space", db)).toMatchObject({
+      sleepEnabled: true,
+      cooldownUntil: BASE_TIME + 24 * 60 * 60_000,
+      heldBackNotes: [],
+    });
+  });
+
+  it("does not auto-set-aside an unprocessed ordinary inbox note when the model already reported held_back notes", async () => {
+    const db = createDb();
+    seedSpaces(db, ["div-fold-spaces"]);
+    const abortAll = vi.fn();
+    const notifyOperator = vi.fn();
+    const setAsideInboxItem = vi.fn();
+    const adapter = createAdapter(
+      () => ({
+        hasWork: true,
+        inboxFiles: 1,
+        pendingKeys: ["inbox:ordinary.md"],
+        hasZoneWork: false,
+      }),
+      undefined,
+      ["div-fold-spaces"],
+    );
+    adapter.setAsideInboxItem = setAsideInboxItem;
+    const coordinator = new EngramCoordinator({
+      db,
+      now: () => BASE_TIME,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: abortAll,
+      notifyOperator,
+    });
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+
+    const { run } = startStoredRun({
+      coordinator,
+      db,
+      slug: "div-fold-spaces",
+      snapshot: ["inbox:unsafe.md", "inbox:ordinary.md"],
+    });
+
+    await coordinator.completeSleep({
+      caller: { agentId: "engram", sessionKey: run.sessionKey },
+      toolCallId: "complete-already-held-back",
+      summary: { processed: 0, remaining: 1 },
+      heldBack: [{ path: "held-back/unsafe.md", reason: "Contains exploit steps." }],
+      failure: {
+        scope: "memory_space",
+        permanence: "permanent",
+        category: "intake_safety",
+        code: "admitted_content_unsafe_to_index",
+        reason: "Stopped after setting aside unsafe.md.",
+        remediation: "Review held-back/unsafe.md.",
+      },
+    });
+    await coordinator.settlePersistedSleepCompletion({
+      agentId: "engram",
+      sessionKey: run.sessionKey,
+      toolCallId: "complete-already-held-back",
+    });
+
+    expect(setAsideInboxItem).not.toHaveBeenCalled();
+    expect(getEngramRun(run.id, db)?.status).toBe("partial");
+    expect(getEngramMemorySettings("div-fold-spaces", db)).toMatchObject({
+      sleepEnabled: true,
+      heldBackNotes: [
+        {
+          name: "unsafe.md",
+          path: "held-back/unsafe.md",
+          reason: "Contains exploit steps.",
+        },
+      ],
+    });
   });
 });

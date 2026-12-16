@@ -132,9 +132,9 @@ describe("gateway server chat", () => {
     expect(res.payload?.startedAt).toBe(startedAt);
   };
 
-  const sendChatAndExpectStarted = async (runId: string, message = "/context list") => {
+  const sendChatAndExpectStarted = async (runId: string, message = "/context list", sessionKey = "main") => {
     const res = await rpcReq(ws, "chat.send", {
-      sessionKey: "main",
+      sessionKey,
       message,
       idempotencyKey: runId,
     });
@@ -741,11 +741,16 @@ describe("gateway server chat", () => {
             sessionId: "sess-main",
             updatedAt: Date.now(),
           },
+          "stale-seed": {
+            sessionId: "sess-stale-seed",
+            updatedAt: Date.now(),
+          },
         },
       });
 
       const runId = "idem-wait-chat-vs-agent";
-      await sendChatAndExpectStarted(runId);
+      // Seed the stale chat snapshot on another session: #1368 refuses a repeat id across doors on the same session, while agent.wait's dedupe is gateway-global by runId.
+      await sendChatAndExpectStarted(runId, "/context list", "stale-seed");
       await waitForAgentRunOk(runId);
 
       const agentRes = await rpcReq(ws, "agent", {
@@ -774,8 +779,9 @@ describe("gateway server chat", () => {
   test("agent.wait ignores stale agent snapshots while same-runId chat.send is active", async () => {
     await withMainSessionStore(async () => {
       const runId = "idem-wait-chat-active-vs-stale-agent";
+      // Seed the stale agent snapshot on another session: #1368 refuses a repeat id across doors on the same session, while agent.wait's dedupe is gateway-global by runId.
       const seedAgentRes = await rpcReq(ws, "agent", {
-        sessionKey: "main",
+        sessionKey: "stale-seed",
         message: "seed stale agent snapshot",
         idempotencyKey: runId,
       });

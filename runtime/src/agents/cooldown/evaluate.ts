@@ -72,6 +72,8 @@ async function coolGeneric(input: ProviderCooldownInput): Promise<boolean> {
     profileId,
     until: decision.until,
     reason: decision.reason,
+    now,
+    recordFailureAt: true,
     agentDir,
   });
   emitCooldownEvent({
@@ -124,6 +126,8 @@ export async function applyProviderCooldownOnFailure(
         profileId,
         until: decision.until,
         reason: decision.reason,
+        now,
+        recordFailureAt: true,
         agentDir,
       });
       emitCooldownEvent({

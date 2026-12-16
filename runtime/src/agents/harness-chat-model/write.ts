@@ -21,15 +21,19 @@ import type { HarnessChatModels } from "./chat-models.js";
 import { gateHarnessPin, type HarnessPinGate } from "./pin-gate.js";
 
 /** The session's own model, where the ACP control plane reads it; none puts it back on its harness's route. */
-function setSessionModel(entry: SessionEntry, ref: string | undefined): void {
+function setSessionModel(entry: SessionEntry, ref: string | undefined, pinned?: boolean): void {
   const acp = entry.acp;
   if (!acp) {
     return;
   }
-  const { runtimeOptions: options, ...meta } = acp;
+  const { runtimeOptions: options, modelPinned: _previousPinned, ...meta } = acp;
   const { model: _previous, ...rest } = options ?? {};
   const runtimeOptions = ref ? { ...rest, model: ref } : rest;
-  entry.acp = Object.keys(runtimeOptions).length > 0 ? { ...meta, runtimeOptions } : meta;
+  entry.acp = {
+    ...meta,
+    ...(Object.keys(runtimeOptions).length > 0 ? { runtimeOptions } : {}),
+    ...(ref && pinned ? { modelPinned: true as const } : {}),
+  };
 }
 
 /** The session's own effort, where the ACP control plane reads it; none leaves the harness on its own. */
@@ -148,7 +152,13 @@ export function chooseHarnessChatSettings(params: {
 }
 
 export type HarnessChatModelWrite =
-  | { kind: "applied"; ref?: string; effort?: string | null; modelChanged: boolean; effortChanged: boolean }
+  | {
+      kind: "applied";
+      ref?: string;
+      effort?: string | null;
+      modelChanged: boolean;
+      effortChanged: boolean;
+    }
   | Refused;
 
 /**
@@ -165,6 +175,7 @@ export function writeHarnessChatModel(params: {
 }): HarnessChatModelWrite {
   const { next, models } = params;
   const beforeModel = next.acp?.runtimeOptions?.model;
+  const beforeModelPinned = next.acp?.modelPinned === true;
   const beforeEffort = sessionEffortOf(next.acp);
   const beforeFromAgentDefault = next.acp?.effortFromAgentDefault === true;
   const choice = chooseHarnessChatSettings({
@@ -181,10 +192,10 @@ export function writeHarnessChatModel(params: {
   const actor = params.initiatedBy ? { initiatedBy: params.initiatedBy } : {};
   if (choice.ref === null) {
     applyModelOverrideToSessionEntry({ entry: next, selection: { isDefault: true }, ...actor });
-    setSessionModel(next, models.agentDefault);
+    setSessionModel(next, models.agentDefault, false);
   } else if (choice.ref !== undefined) {
     applyModelRefOverrideToSessionEntry({ entry: next, ref: choice.ref, ...actor });
-    setSessionModel(next, choice.ref);
+    setSessionModel(next, choice.ref, true);
   }
   if (choice.effort !== undefined) {
     setSessionEffort(next, choice.effort ?? undefined, choice.effortFromAgentDefault);
@@ -193,7 +204,9 @@ export function writeHarnessChatModel(params: {
     kind: "applied",
     ...(typeof choice.ref === "string" ? { ref: choice.ref } : {}),
     ...(choice.effort !== undefined ? { effort: choice.effort } : {}),
-    modelChanged: next.acp?.runtimeOptions?.model !== beforeModel,
+    modelChanged:
+      next.acp?.runtimeOptions?.model !== beforeModel ||
+      (beforeModelPinned !== (next.acp?.modelPinned === true) && choice.ref !== undefined),
     effortChanged:
       sessionEffortOf(next.acp) !== beforeEffort ||
       (beforeFromAgentDefault !== (next.acp?.effortFromAgentDefault === true) && choice.effort !== undefined),

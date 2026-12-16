@@ -31,6 +31,8 @@ const NOT_A_USE_DECISION: Record<string, string> = {
     "the agents switch's refusal for harness turns; the account itself comes from the pool, which asks the decider",
   "src/agents/harness-permissions/drive.ts": "the agents switch's refusal, as above",
   "src/agents/harness-permissions/start.ts": "the agents switch's refusal, as above",
+  "src/agents/harnesses/machine-sign-in-account.ts":
+    "the machine sign-in writer: copies the computer's own agents switch onto a home's account once, when it is made; decides no use",
   "src/agents/providers/retarget/stores.ts": "moves stored references; uses nothing",
   "src/agents/tools/providers-agent-use.ts":
     "the agent tool: reads the switch only to freeze what the operator's card shows (T-1207); decides no use",

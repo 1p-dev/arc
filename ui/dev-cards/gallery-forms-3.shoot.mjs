@@ -23,6 +23,8 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -31,7 +33,7 @@ const { chromium } = require("playwright-core");
 const base = process.argv[2] ?? "http://127.0.0.1:3293";
 const out = path.resolve(process.argv[3] ?? ".local/cards-shots/forms-3/after");
 const sections = (process.argv[4] ?? "enter,draft,viewer").split(",");
-const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const chrome = process.env.CARDS_CHROME ?? path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({
@@ -44,7 +46,7 @@ const SIZES = [
   ["desktop", 1280, 900],
   ["phone", 390, 844],
 ];
-const PICTURES = "/home/operator/git/g1/player-one/.local/cards-shots/parity/pictures";
+const PICTURES = process.env.CARDS_PICTURES ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.local/cards-shots/parity/pictures");
 const servePictures = (context) =>
   context.route("https://images.example.com/**", (route) => {
     const file = path.join(PICTURES, path.basename(new URL(route.request().url()).pathname));

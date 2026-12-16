@@ -6,6 +6,7 @@
  */
 
 import { loadConfig } from "../../config/config.js";
+import { listDevicePairing } from "../../infra/device-pairing.js";
 import { readMachine } from "../../machines/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { sessionMayStartHarness } from "../harness-permissions/index.js";
@@ -22,6 +23,9 @@ export function defaultHarnessCreationDeps(): HarnessCreationDeps {
     readMachine,
     routingProfileExists: (id) => readRoutingProfile(id) !== undefined,
     routingProfileModels: (id) => readRoutingProfile(id)?.models,
+    // The pairing keeps the platform its Sidekick last named, so a computer that is offline now still answers.
+    computerPlatform: async (nodeId) =>
+      (await listDevicePairing()).paired.find((device) => device.deviceId === nodeId)?.platform,
     // Loaded only for an agent's choice of a profile: it asks the gateway how each row bills.
     profileBillingAhead: async (before, after) =>
       (

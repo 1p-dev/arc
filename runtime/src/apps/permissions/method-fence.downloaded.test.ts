@@ -7,6 +7,7 @@ vi.mock("./installation.js", () => ({ appIsThisInstallations: () => false }));
 const {
   APP_CREDENTIAL_SCOPES,
   appActsAsOwner,
+  appIsTheOperator,
   appScopesAtMint,
   APP_METHOD_REFUSED_CODE,
   appHearsEvent,
@@ -32,9 +33,25 @@ const lookup = {
 
 describe("an app that is not this installation's", () => {
   it("is refused instance-wide methods and the operator's answers, which this installation's apps reach", () => {
-    for (const method of ["health", "sessions.list", "operator.respondToRequest", "operator.explainRequest"]) {
+    for (const method of [
+      "health",
+      "sessions.list",
+      "operator.respondToRequest",
+      "operator.replyToRequest",
+      "operator.dismissRequest",
+      "operator.undoDismiss",
+      "operator.markNoticesRead",
+      "operator.inboxList",
+      "operator.inboxListAll",
+      "operator.inboxThread",
+      "operator.inboxThreadAll",
+      "operator.explainRequest",
+      "workspace.files.signUrl",
+      "workspace.files.signUrlAll",
+    ]) {
       expect(appMethodRefusal(method, app, live)?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
+    expect(appIsTheOperator({ internal: { app } })).toBe(false);
     expect(appProjectScope("health", {}, { internal: { app } }, lookup)).toMatchObject({ ok: false });
   });
 
