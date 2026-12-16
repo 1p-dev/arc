@@ -2,6 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  markInboxWritingSkillConfirmedForTests,
+  resetInboxWritingGateForTests,
+} from "../../agents/tools/operator/inbox-writing-gate.js";
 import { createQuestionsTool } from "../../agents/tools/operator/questions.js";
 import {
   clearNotificationChannelsForTests,
@@ -150,6 +154,7 @@ async function callQuestions(
 ): Promise<Record<string, unknown>> {
   const sessionKey = opts.sessionKey ?? ALPHA_CHILD;
   const agentId = opts.agentId ?? "alpha";
+  markInboxWritingSkillConfirmedForTests(sessionKey);
   const tool = createQuestionsTool(agentId, sessionKey, { agentId, sessionKey }, async () => ({ ok: true }));
   const res = await tool.execute("call-1", params);
   return JSON.parse(res.content[0].text) as Record<string, unknown>;
@@ -164,6 +169,7 @@ beforeEach(() => {
   setPlayerOneDbPathForTests(join(tempDir, "player-one.db"));
   getOrchestrationDb();
   resetOperatorConversationStateForTests();
+  resetInboxWritingGateForTests();
 
   deliveredTurns = [];
   deliveredReplies = [];
@@ -277,6 +283,7 @@ afterEach(() => {
   clearOperatorChannelAdapters();
   clearNotificationChannelsForTests();
   resetOperatorConversationStateForTests();
+  resetInboxWritingGateForTests();
   closeOrchestrationDb();
   closePlayerOneDb();
   setOrchestrationDbPathForTests(null);
