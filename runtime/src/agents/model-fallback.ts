@@ -2633,6 +2633,10 @@ export async function runWithImageModelFallback<T>(params: {
     );
   }
   const authStore = params.agentDir ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
+  // The pool the call pays from, the turn's (`TurnUseContext.poolId`), as its key pick reads it
+  // (`resolveApiKeyForProvider`): the walk counts and reports against that pool's accounts only, so a refusal for a
+  // provider the pool does not hold never benches another pool's account that was never called.
+  const turnPoolId = effectiveTurnUseContext(undefined).poolId;
 
   const attempts: FallbackAttempt[] = [];
   let lastError: unknown;
@@ -2658,6 +2662,7 @@ export async function runWithImageModelFallback<T>(params: {
           modelId: candidate.model,
           routableFor: params.kind,
           use: onPurpose ? "on-purpose" : allowed ? "allowed" : "automatic",
+          ...(turnPoolId ? { poolId: turnPoolId } : {}),
         })
       : { order: [] };
     if (ordered.refused) {
