@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -15,6 +15,7 @@ import EmptyState from "@/components/EmptyState";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
 import { ADMIN_ACTION_BUTTON_CLASS, AdminSettingRow } from "@/components/settings/AdminSettingRow";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import {
   Select,
@@ -24,7 +25,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  FALLBACK_QUOTA_HOLD_PERCENT,
+  MAX_QUOTA_HOLD_PERCENT,
   setHarnessDefaultMachine,
+  setHarnessQuotaHold,
   type HarnessPoolView,
   type HarnessSignedInMachine,
 } from "@/gateway/harnessPool";
@@ -65,6 +69,110 @@ function quotaBadge(quotaState: string) {
     <span className="inline-flex h-6 shrink-0 items-center rounded-md bg-muted px-2 text-xs font-medium text-muted-foreground">
       {quotaState}
     </span>
+  );
+}
+
+/**
+ * The quota hold: new starts on a machine wait while its quota for their models has this percentage or less left.
+ * A whole number from 0 (off: use it all) to 50, kept on the harness's binding (`harnesses.settings.set`
+ * `quotaHoldPercent`, operator only); **Use default** clears it (`null`), and the default is the gateway's.
+ * The box saves when it loses focus or on Enter; Escape puts back what the runtime holds.
+ */
+function QuotaHoldRow({
+  view,
+  hold,
+  reload,
+}: {
+  view: HarnessPoolView;
+  hold: NonNullable<HarnessPoolView["quotaHold"]>;
+  reload: () => Promise<boolean>;
+}) {
+  const gw = useGateway();
+  const name = harnessLabel(view.harness);
+  const defaultPercent = hold.defaultPercent ?? FALLBACK_QUOTA_HOLD_PERCENT;
+  const held = String(hold.thresholdPercent);
+  const [draft, setDraft] = useState(held);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setDraft(held), [held]);
+
+  const save = async (value: number | null) => {
+    setSaving(true);
+    try {
+      await setHarnessQuotaHold(gw, view.harness, value);
+      await reload();
+      toast.success(
+        value === null
+          ? `${name}'s quota hold is back on its default, ${defaultPercent}%.`
+          : value === 0
+            ? `New ${name} coders will use all of the quota.`
+            : `New ${name} coders will wait when ${value}% of the quota is left.`,
+      );
+    } catch (err) {
+      setDraft(held);
+      toast.error(`Couldn't change the quota hold: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const commit = () => {
+    const text = draft.trim();
+    if (text === held) return;
+    const value = Number(text);
+    if (text === "" || !Number.isInteger(value) || value < 0 || value > MAX_QUOTA_HOLD_PERCENT) {
+      setDraft(held);
+      toast.error(`The quota hold is a whole number from 0 to ${MAX_QUOTA_HOLD_PERCENT}.`);
+      return;
+    }
+    void save(value);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") commit();
+    if (event.key === "Escape") setDraft(held);
+  };
+
+  return (
+    <AdminSettingRow
+      title="Quota hold"
+      help="New coders wait when this much of the quota is left. 0 uses it all."
+      data-harness-quota-hold-row
+      control={(titleId) => (
+        <>
+          {hold.chosen ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-11 px-2 text-xs sm:h-8"
+              disabled={saving}
+              onClick={() => void save(null)}
+              data-harness-quota-hold-default
+            >
+              Use default ({defaultPercent}%)
+            </Button>
+          ) : (
+            <span className="text-xs text-muted-foreground">Default</span>
+          )}
+          <Input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={MAX_QUOTA_HOLD_PERCENT}
+            step={1}
+            aria-labelledby={titleId}
+            className="h-9 w-20 text-sm"
+            value={draft}
+            disabled={saving}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+            onKeyDown={onKeyDown}
+            data-harness-quota-hold-input
+          />
+          <span className="text-sm text-muted-foreground">%</span>
+        </>
+      )}
+    />
   );
 }
 
@@ -144,36 +252,39 @@ export function HarnessMachinesSection({
         </Notice>
       ) : null}
 
-      {machines.length > 0 ? (
+      {machines.length > 0 || view.quotaHold ? (
         <div className={SECTION_LIST_CLASS}>
-          <AdminSettingRow
-            title="Default machine for new sessions"
-            help={`Which paired machine new ${name} sessions start on when no specific machine is named.`}
-            data-harness-default-machine-row
-            control={() => (
-              <Select
-                value={defaultMachineId || machineChoices[0]?.nodeId || ""}
-                disabled={savingMachine}
-                onValueChange={(value) => void handleDefaultMachineChange(value)}
-              >
-                <SelectTrigger
-                  aria-label={`Default machine for ${name}`}
-                  className="h-9 w-56 text-sm"
-                  data-harness-default-machine-select
+          {machineChoices.length > 0 ? (
+            <AdminSettingRow
+              title="Default machine for new sessions"
+              help={`Which paired machine new ${name} sessions start on when no specific machine is named.`}
+              data-harness-default-machine-row
+              control={() => (
+                <Select
+                  value={defaultMachineId || machineChoices[0]?.nodeId || ""}
+                  disabled={savingMachine}
+                  onValueChange={(value) => void handleDefaultMachineChange(value)}
                 >
-                  <SelectValue placeholder="Choose a machine" />
-                </SelectTrigger>
-                <SelectContent>
-                  {machineChoices.map((machine) => (
-                    <SelectItem key={machine.nodeId} value={machine.nodeId}>
-                      {machine.displayName}
-                      {!machine.online ? " (Offline)" : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
+                  <SelectTrigger
+                    aria-label={`Default machine for ${name}`}
+                    className="h-9 w-56 text-sm"
+                    data-harness-default-machine-select
+                  >
+                    <SelectValue placeholder="Choose a machine" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {machineChoices.map((machine) => (
+                      <SelectItem key={machine.nodeId} value={machine.nodeId}>
+                        {machine.displayName}
+                        {!machine.online ? " (Offline)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
+          ) : null}
+          {view.quotaHold ? <QuotaHoldRow view={view} hold={view.quotaHold} reload={reload} /> : null}
         </div>
       ) : null}
 
