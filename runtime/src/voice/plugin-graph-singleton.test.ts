@@ -28,10 +28,9 @@ import {
  * spoken call in writing. Nothing raises; nothing is logged.
  *
  * The prime-runtime case is the same defect with a recorded incident behind it
- * (2026-07-15, the class documented in
- * `engram/concepts/problems/player-one-plugin-double-evaluation.md`): a
- * hook-only evaluation registering its runner LAST must not displace the
- * gateway-bound runner that can actually issue the invisible prime.
+ * (2026-07-15, plugin double-evaluation): a hook-only evaluation registering
+ * its runner LAST must not displace the gateway-bound runner that can actually
+ * issue the invisible prime.
  */
 
 type SpeakBackModule = typeof import("./conversation-modes.js");
@@ -64,7 +63,7 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(join(dirname(modulePath), "conversation-modes.ts"))) as SpeakBackModule;
+  pluginGraph = await jiti.import<SpeakBackModule>(join(dirname(modulePath), "conversation-modes.ts"));
   // The player-one-voice seam died with chunk 23's tool cutover; the speak-back
   // proof compiles the module by path -- the same second evaluation any
   // transitive plugin-graph import gets.
@@ -73,7 +72,7 @@ beforeAll(async () => {
   // cross-graph registry concern is unchanged, so the proof compiles the
   // sessions MODULE by path in the same jiti -- the second evaluation any
   // transitive plugin-graph import gets.
-  pluginGraphSessions = (await jiti.import(join(dirname(modulePath), "sessions.ts"))) as VoiceSessionsModule;
+  pluginGraphSessions = await jiti.import<VoiceSessionsModule>(join(dirname(modulePath), "sessions.ts"));
 });
 
 afterAll(() => {

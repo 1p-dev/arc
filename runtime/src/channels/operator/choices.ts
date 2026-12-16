@@ -29,6 +29,10 @@
  */
 
 import type { InteractiveReply } from "../../interactive/payload.js";
+import { MAX_INBOX_OPTION_EFFECT_LENGTH } from "./entry-fields.js";
+
+/** One choice as a caller may pass it: a plain label string or a label with an optional effect line. */
+export type OperatorOptionInput = string | { label: string; effect?: string };
 
 /** The button value prefix. Short: Telegram caps a button's data at 64 bytes. */
 export const OPERATOR_CHOICE_PREFIX = "opr";
@@ -57,19 +61,70 @@ const MAX_BUTTON_LABEL = 80;
 
 /** Trimmed, de-duplicated, at most ten, each short enough to be a button. Undefined for fewer than two. */
 export function normaliseOperatorOptions(options: readonly unknown[] | undefined): string[] | undefined {
+  const parsed = normaliseOperatorOptionsWithEffects(options);
+  return parsed.ok ? parsed.options : undefined;
+}
+
+export type NormalisedOperatorOptionsResult =
+  | { ok: true; options?: string[]; optionEffects?: Record<string, string> }
+  | { ok: false; error: string; message: string };
+
+/**
+ * Normalise choices supplied as plain strings or `{ label, effect? }` objects.
+ * Returns the deduplicated plain label array (preserving existing channel/UI
+ * contracts) plus any non-empty per-option `effect` lines keyed by label.
+ */
+export function normaliseOperatorOptionsWithEffects(
+  options: readonly unknown[] | undefined,
+): NormalisedOperatorOptionsResult {
   if (!Array.isArray(options)) {
-    return undefined;
+    return { ok: true };
   }
   const seen = new Set<string>();
   const out: string[] = [];
+  const effects: Record<string, string> = {};
   for (const option of options) {
-    if (typeof option !== "string") {
+    let rawLabel: unknown;
+    let rawEffect: unknown;
+    if (typeof option === "string") {
+      rawLabel = option;
+    } else if (option && typeof option === "object" && !Array.isArray(option)) {
+      const record = option as Record<string, unknown>;
+      rawLabel = record.label;
+      rawEffect = record.effect;
+    } else {
       continue;
     }
-    const trimmed = option.trim().slice(0, MAX_OPTION_LENGTH);
+    if (typeof rawLabel !== "string") {
+      continue;
+    }
+    const trimmed = rawLabel.trim().slice(0, MAX_OPTION_LENGTH);
     const key = trimmed.toLowerCase();
     if (!trimmed || seen.has(key)) {
       continue;
+    }
+    if (rawEffect !== undefined) {
+      if (typeof rawEffect !== "string") {
+        return {
+          ok: false,
+          error: "invalid_option_effect",
+          message: `effect for option "${trimmed}" must be a string.`,
+        };
+      }
+      const effect = rawEffect
+        .replace(/\\r\\n|\\n|\\r|\\t/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (effect.length > MAX_INBOX_OPTION_EFFECT_LENGTH) {
+        return {
+          ok: false,
+          error: "option_effect_too_long",
+          message: `option effect must be at most ${MAX_INBOX_OPTION_EFFECT_LENGTH} characters.`,
+        };
+      }
+      if (effect) {
+        effects[trimmed] = effect;
+      }
     }
     seen.add(key);
     out.push(trimmed);
@@ -77,7 +132,14 @@ export function normaliseOperatorOptions(options: readonly unknown[] | undefined
       break;
     }
   }
-  return out.length >= 2 ? out : undefined;
+  if (out.length < 2) {
+    return { ok: true };
+  }
+  return {
+    ok: true,
+    options: out,
+    ...(Object.keys(effects).length > 0 ? { optionEffects: effects } : {}),
+  };
 }
 
 /** Is this recommendation longer than an asker may give? Measured trimmed. */

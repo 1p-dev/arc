@@ -8,7 +8,7 @@ export type PotentialApiKeyShape =
 
 const MAX_SCAN_CHARACTERS = 128_000;
 const PRIVATE_KEY_HEADER = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/u;
-const LABELLED_TOKEN = /\b(?:api[_ -]?key|access[_ -]?token|auth[_ -]?token|bearer[_ -]?token|client[_ -]?secret|private[_ -]?key|webhook[_ -]?secret|password)\b[^\r\n]{0,24}(?:=|:)\s*(?:bearer\s+)?["'`]?[-A-Za-z0-9._~+/=:]{16,256}/iu; // secret-scan-ok -- detection pattern, not credential material
+const LABELLED_TOKEN = /\b(?:api[_ -]?key|access[_ -]?token|auth[_ -]?token|bearer[_ -]?token|client[_ -]?secret|private[_ -]?key|webhook[_ -]?secret|password)\b[^\r\n=:]{0,24}(?:=|:(?!\/\/))\s*(?:bearer\s+)?["'`]?([-A-Za-z0-9._~+/=:]{16,256})/giu; // secret-scan-ok -- detection pattern, not credential material
 const OPAQUE_TOKEN = /[A-Za-z0-9][A-Za-z0-9._~+/=:-]{31,255}/gu; // secret-scan-ok -- detection pattern, not credential material
 
 const KNOWN_KEY_SHAPES: readonly RegExp[] = [
@@ -33,13 +33,82 @@ function boundedInput(text: string): string {
 
 // A session key (`agent:<id>:<kind>:<uuid>`, `agent:<id>:subagent:a2a-<uuid>`) is an address, not a credential.
 const SESSION_KEY = /^agent(?::[A-Za-z0-9._-]+){2,}$/u;
+const URL_PREFIX = /^(?:[a-z][a-z0-9+.-]*:\/\/|www\.)/iu;
+const TRAILING_LINE_REF = /:(?:\d+(?:[-:]\d+)?)?$/u;
+const FILE_PATH_SEGMENT = /^[A-Za-z0-9._-]+$/u;
+const PLAIN_PATH_PART = /^(?:[a-z0-9]+|[A-Za-z]+\d*|[A-Za-z]{1,12}\d{1,2}[A-Za-z]{2,16})$/u;
+const SIMPLE_DIR_SEGMENT = /^(?:[a-z][a-z0-9]*|\d+|[A-Z][a-z]+\d*)$/u;
+const PLAIN_WORD_OR_TAG = /^(?:[a-z]+|[A-Z]+|[A-Z][a-z]+|\d+|(?:[a-z]{1,8}|[A-Z]{1,4})\d{1,6}|[0-9a-f]{6,16})$/u;
+const PLAIN_ALPHA_WORD = /^(?:[a-z]{2,}|[A-Z]{2,}|[A-Z][a-z]+)$/u;
+
+function isUrl(candidate: string): boolean {
+  return URL_PREFIX.test(candidate);
+}
+
+function isPlainPathSegment(segment: string): boolean {
+  if (segment === "." || segment === "..") return true;
+  if (!FILE_PATH_SEGMENT.test(segment)) return false;
+  const parts = segment.split(/[-_.]+/u).filter(Boolean);
+  return parts.length > 0 && parts.every((part) => PLAIN_PATH_PART.test(part));
+}
+
+// A plain hyphen/underscore/dot slug or filename (`feature-123-api-key-warning-on-a-workspace-path.md`,
+// `2026-12-15-release-notes-lowercase-env-names.md`): readable words and short tags, never random mixed-case chunks.
+function isPlainSlugOrFilename(candidate: string): boolean {
+  const cleaned = candidate.replace(TRAILING_LINE_REF, "");
+  if (!FILE_PATH_SEGMENT.test(cleaned)) return false;
+  const parts = cleaned.split(/[-_.]+/u).filter(Boolean);
+  if (parts.length < 3) return false;
+  let alphaWords = 0;
+  for (const part of parts) {
+    if (!PLAIN_WORD_OR_TAG.test(part)) return false;
+    if (PLAIN_ALPHA_WORD.test(part)) alphaWords += 1;
+  }
+  return alphaWords >= 2;
+}
+
+// A relative or absolute file path (`work/feature-123-manager/pr2/preview-phone-light.png`,
+// `/home/user/project/file-v2.ts`, `C:/Users/dev/report-v2.pdf`): slash-separated segments without
+// base64 `+`/`=` or empty `//` segments.
+function splitPlainFilePath(candidate: string): string[] | null {
+  const cleaned = candidate.replace(TRAILING_LINE_REF, "");
+  if (!cleaned.includes("/")) return null;
+  const withoutPrefix = cleaned.replace(/^(?:[A-Za-z]:\/|\/|(?:\.\.?\/)+)/u, "");
+  const trimmed = withoutPrefix.endsWith("/") ? withoutPrefix.slice(0, -1) : withoutPrefix;
+  const segments = trimmed.split("/");
+  if (segments.length < 2 || segments.some((segment) => segment.length === 0 || !FILE_PATH_SEGMENT.test(segment))) {
+    return null;
+  }
+  // Standard Base64 and AWS secret keys can contain `/` with `[A-Za-z0-9]` only, never `-`, `_`, or `.`.
+  // Require either path punctuation with non-secret short segments, or plain directory names throughout.
+  if (/[-_.]/u.test(trimmed)) {
+    if (segments.some((segment) => segment.length < 32 && !isPlainPathSegment(segment))) {
+      return null;
+    }
+    return segments;
+  }
+  return segments.every((segment) => SIMPLE_DIR_SEGMENT.test(segment)) ? segments : null;
+}
+
+function isPlainFilePath(candidate: string): boolean {
+  const segments = splitPlainFilePath(candidate);
+  if (!segments) return false;
+  // Each long segment is judged alone so a real secret glued onto a path prefix still warns.
+  return !segments.some((segment) => segment.length >= 32 && looksLikeOpaqueToken(segment));
+}
 
 function looksLikeOpaqueToken(candidate: string): boolean {
   if (SESSION_KEY.test(candidate)) {
     // Each long segment is judged alone: ids and UUIDs pass, a secret glued on after the prefix still warns.
     return candidate.split(":").some((segment) => segment.length >= 32 && looksLikeOpaqueToken(segment));
   }
-  if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(candidate) || /^www\./iu.test(candidate)) {
+  if (isUrl(candidate)) {
+    return false;
+  }
+  if (isPlainFilePath(candidate)) {
+    return false;
+  }
+  if (isPlainSlugOrFilename(candidate)) {
     return false;
   }
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(candidate)) {
@@ -72,7 +141,14 @@ export function detectPotentialApiKey(text: string): PotentialApiKeyShape | null
   const input = boundedInput(text);
   if (PRIVATE_KEY_HEADER.test(input)) return "private-key";
   if (KNOWN_KEY_SHAPES.some((pattern) => pattern.test(input))) return "known-prefix";
-  if (LABELLED_TOKEN.test(input)) return "labelled-token";
+
+  LABELLED_TOKEN.lastIndex = 0;
+  for (const match of input.matchAll(LABELLED_TOKEN)) {
+    const value = match[1];
+    if (!value || (!isUrl(value) && !isPlainFilePath(value))) {
+      return "labelled-token";
+    }
+  }
 
   OPAQUE_TOKEN.lastIndex = 0;
   for (const match of input.matchAll(OPAQUE_TOKEN)) {

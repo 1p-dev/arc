@@ -758,6 +758,7 @@ async function tryAnthropicAccounts(params: {
           route: params.route,
           forward: params.forward,
         }),
+        redirect: "error",
         signal: params.scope.signal,
       });
       params.scope.touch();

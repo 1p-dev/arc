@@ -27,6 +27,7 @@ import {
   buildProjectContextSearchScope,
   resolveContextSearchSources,
 } from "./context-search-scope.js";
+import { closestSearchableSource, type SearchableSourceHintCandidate } from "./sources/close-match.js";
 
 // ---------------------------------------------------------------------------
 // Management actions
@@ -439,6 +440,12 @@ type RejectionContext = {
   snapshot?: ContextSourceResourceSnapshot;
   /** The name a search shows a source id by (`foldSourceRef`). */
   shownAs?: (sourceId: string) => string;
+  /**
+   * Sources this chat is already authorised to search (automatic + named-only),
+   * used only to append a bounded close-match hint on `unknown_source` rejections.
+   * Never widens access and never auto-searches.
+   */
+  hintCandidates?: readonly SearchableSourceHintCandidate[];
 };
 
 /** Each rejected source with its reason: `fold:x (reason), fold:y (reason)`. */
@@ -472,8 +479,16 @@ function describeSourceRejections(
           : entry.reason === "source_not_connected_to_project" && context
             ? describeUnconnectedSourceRejection(entry, context)
             : null;
-      const text = described ?? reasonText[entry.reason];
-      return `${context?.shownAs?.(entry.sourceId) ?? entry.sourceId} (${text})`;
+      const shown = context?.shownAs?.(entry.sourceId) ?? entry.sourceId;
+      const closeMatch =
+        entry.reason === "unknown_source" && context?.hintCandidates?.length
+          ? closestSearchableSource(shown, context.hintCandidates)
+          : null;
+      const closeMatchText = closeMatch
+        ? `unknown source; did you mean ${closeMatch.ref}${closeMatch.slug && closeMatch.slug !== closeMatch.ref ? ` (slug: ${closeMatch.slug})` : ""}?`
+        : null;
+      const text = described ?? closeMatchText ?? reasonText[entry.reason];
+      return `${shown} (${text})`;
     })
     .join(", ");
   return details;

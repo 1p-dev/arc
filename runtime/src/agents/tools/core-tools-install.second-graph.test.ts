@@ -4,7 +4,7 @@
  * way the plugin loader's graph evaluates what it reaches, must add no tool:
  * each registration is keyed by the tool's name, and the first holds. Before,
  * every tool from the second evaluation was a second factory for the same
- * name. `engram/concepts/problems/plugin-double-evaluation.md`.
+ * name (plugin double-evaluation).
  */
 
 import { describe, expect, it, vi } from "vitest";

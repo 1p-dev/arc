@@ -69,6 +69,7 @@ export const PUSH_FIXED_BODY: Record<PushNotificationKind, string> = {
   question: "Needs your answer",
   approval: "Needs your approval",
   notice: "New notice",
+  info: "New notice",
   reply: "New message",
   test: "Test notification",
 };
@@ -208,7 +209,7 @@ export function pushAndroidChannelId(notification: Pick<PushNotification, "kind"
   if (isAskKind(notification.kind)) {
     return ANDROID_CHANNEL_REQUESTS;
   }
-  if (notification.kind === "notice") {
+  if (notification.kind === "notice" || notification.kind === "info") {
     return ANDROID_CHANNEL_NOTICES;
   }
   return ANDROID_CHANNEL_MESSAGES;
@@ -225,7 +226,7 @@ export function pushApnsCategory(notification: PushNotification, optionsAllowed 
   if (notification.kind === "test") {
     return undefined;
   }
-  if (notification.kind === "reply" || notification.kind === "notice") {
+  if (notification.kind === "reply" || notification.kind === "notice" || notification.kind === "info") {
     return notification.kind;
   }
   const itemId = notification.itemId ?? notification.requestId;

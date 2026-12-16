@@ -48,7 +48,7 @@ import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "../registry/agent-workspace.js";
 import { getPreloadSkills } from "../registry/profiles.js";
 import { loadSandboxKnowledge } from "../sandbox/knowledge.js";
-import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "../sandbox/sandboxed-agents.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../session-directives/flow-editor.js";
 import { buildForgeSessionDirective, isForgeSession } from "../session-directives/forge.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
@@ -75,7 +75,12 @@ import {
 import { buildJobContext } from "./job-context.js";
 import { renderLegacyPreloadDirective } from "./legacy-preload-directive.js";
 import { buildOnboardingGreetingPrompt, isOnboardingGreetingPromptTurn } from "./onboarding-greeting-prompt.js";
-import { buildOperatorPromptBlock, buildOperatorTimeZoneLine, withholdsOperatorFacts } from "./operator-section.js";
+import {
+  buildOperatorPromptBlock,
+  buildOperatorTimeZoneLine,
+  isUnconfirmedPinHoldingSession,
+  withholdsOperatorFacts,
+} from "./operator-section.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
 import { execReachesSidekickComputer, resolveSidekickLineEntries, resolveSidekickReach } from "./sidekick-lines.js";
 import { buildSkillSections } from "./skill-injections.js";
@@ -299,7 +304,12 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // 2026-09-24). The Sidekick lines follow the same rule, and are not in
     // the prompt at all: they are transcript entries written when they change
     // for a chat (`sidekick-lines.ts`, attached by the hook handler above, #810).
-    const operatorFactsWithheld = withholdsOperatorFacts({ agentId, sessionKey });
+    const operatorFactsWithheld = withholdsOperatorFacts({
+      agentId,
+      sessionKey,
+      telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
+      senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
+    });
 
     // Player One identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
@@ -601,13 +611,23 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     // The operator, from their card, straight after ROLE.md: the notes for
     // a non-sandboxed agent in the operator's own chats, the name alone for a
-    // sandboxed agent and in a chat somebody on another instance started.
-    const operatorBlock = promptBlocks.operatorCard
-      ? buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes")
-      : "";
+    // sandboxed agent and in a chat somebody on another instance started, and
+    // omitted altogether (alongside MEMORY.md) in an unconfirmed telephony PIN
+    // holding chat until the PIN is confirmed (T-1213).
+    const holdingPinUnconfirmed = isUnconfirmedPinHoldingSession(sessionKey);
+    const operatorBlock =
+      promptBlocks.operatorCard && !holdingPinUnconfirmed
+        ? buildOperatorPromptBlock(operatorFactsWithheld ? "name-only" : "notes")
+        : "";
 
     const tBootstrap = Date.now();
-    const bootstrapBlock = await buildBootstrapBlock({ promptConfig, workspaceDir, rendersHierarchy, operatorBlock });
+    const bootstrapBlock = await buildBootstrapBlock({
+      promptConfig,
+      workspaceDir,
+      rendersHierarchy,
+      operatorBlock,
+      omitMemoryFile: holdingPinUnconfirmed,
+    });
     subStages.push(`bootstrap=${Date.now() - tBootstrap}ms`);
 
     // --- Persistent operator instructions: site -> project -> agent -------
@@ -707,8 +727,8 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     //
     // NB: this must ride BOTH return paths below, exactly as the sections it
     // replaced did: content added to only one of them silently drops for every
-    // agent served by the other (engram/events/2026/05/29.md, "the four return
-    // paths"; the two legacy ones went with the `full` and `minimal` modes).
+    // agent served by the other (`docs/technical/runtime/prompt-assembly.md`;
+    // the two legacy return paths went with the `full` and `minimal` modes).
     // Job context is joined in per path because only orchestration agents
     // compute one.
     //
@@ -826,7 +846,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // `{mode: "off"}` is not sandboxed, so it neither pays the per-turn disk
     // round-trip this branch exists to avoid nor gets KNOWLEDGE injected into
     // its prompt as authoritative fact.
-    if (isActiveSandboxMode(agentEntry?.sandbox)) {
+    if (isEffectiveSandboxActive(agentEntry, runtimeConfig?.agents?.defaults?.sandbox)) {
       try {
         const result = await loadSandboxKnowledge(workspaceDir);
         sandboxKnowledge = result?.content ?? null;

@@ -2,9 +2,10 @@
  * Gateway RPC handlers for Unified Account Pools (`pools.*`).
  *
  * Wire contract (shared with Admin Accounts & Pools UI):
- * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId> }`;
+ * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId>, unpooledProfileIds: string[] }`;
  *   a row is `AccountPool & { readyCount?: number; accountCount: number; apiKeyCount: number; payerSummary: string }`,
- *   the payer in the words the cross-payer card uses (`describePoolPayer`)
+ *   the payer in the words the cross-payer card uses (`describePoolPayer`); `unpooledProfileIds` lists eligible
+ *   pool-member accounts not currently in any pool (e.g. newly synced router accounts awaiting placement on multi-pool installs)
  * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
  * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
@@ -314,6 +315,34 @@ function poolExists(poolId: string): boolean {
   return Boolean(readAccountPool(poolId));
 }
 
+function listUnpooledProfileIds(
+  pools: readonly Pick<AccountPool, "accountOrder">[],
+  store: AuthProfileStore | null,
+): string[] {
+  const pooled = new Set<string>();
+  for (const pool of pools) {
+    for (const id of pool.accountOrder) {
+      pooled.add(id);
+    }
+  }
+  let candidates: ReturnType<typeof listPoolMemberCandidates>;
+  try {
+    candidates = listPoolMemberCandidates(store ? { store } : undefined);
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    if (seen.has(candidate.id) || pooled.has(candidate.id) || isMachineProfileId(store, candidate.id)) {
+      continue;
+    }
+    seen.add(candidate.id);
+    out.push(candidate.id);
+  }
+  return out;
+}
+
 const listPools: GatewayRequestHandler = ({ respond }) => {
   try {
     const store = safeReadAuthStore();
@@ -334,8 +363,13 @@ const listPools: GatewayRequestHandler = ({ respond }) => {
         payerSummary: describePoolPayer(visiblePool),
       };
     });
+    const unpooledProfileIds = listUnpooledProfileIds(rows, store);
     // Every agent's own pool (bounded by agent count), so Agent settings read the binding without a request each.
-    respond(true, { pools: rows, defaultPoolId: DEFAULT_ACCOUNT_POOL_ID, agentPools: listAgentPools() }, undefined);
+    respond(
+      true,
+      { pools: rows, defaultPoolId: DEFAULT_ACCOUNT_POOL_ID, agentPools: listAgentPools(), unpooledProfileIds },
+      undefined,
+    );
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }
@@ -749,10 +783,18 @@ const setAddTarget: GatewayRequestHandler = ({ params, respond, client }) => {
       return;
     }
     // Place any account already waiting in no pool first, so only the account this connect brings takes the target.
+    // Record any accounts that remain unpooled (e.g. unrouted router copies on multi-pool installs) in `excludeIds`
+    // so they cannot steal this target before the new connect lands (T-1215).
     reconcileAccountPoolMembership();
+    const alreadyUnpooledIds = listUnpooledProfileIds(listAccountPools(), safeReadAuthStore());
     const rawProviderId = typeof params.providerId === "string" ? params.providerId.trim() : "";
     const providerId = rawProviderId ? resolveAddTargetProviderId(rawProviderId) : undefined;
-    const target = writeAccountAddTarget(poolId, Date.now(), providerId);
+    const target = writeAccountAddTarget(
+      poolId,
+      Date.now(),
+      providerId,
+      alreadyUnpooledIds.length > 0 ? { excludeIds: alreadyUnpooledIds } : undefined,
+    );
     respond(true, { target: target ?? null }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));

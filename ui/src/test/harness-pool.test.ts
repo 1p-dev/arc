@@ -63,10 +63,10 @@ describe("two-mode harness settings writes", () => {
 
   it("sets defaultMachineId for a machine-signed-in harness via harnesses.settings.set", async () => {
     const { client, request } = gateway({ ok: true, payload: { ok: true } });
-    await setHarnessDefaultMachine(client, "antigravity", "node-host.example.com");
+    await setHarnessDefaultMachine(client, "antigravity", "node-workstation-1");
     expect(request).toHaveBeenCalledWith("harnesses.settings.set", {
       harness: "antigravity",
-      defaultMachineId: "node-host.example.com",
+      defaultMachineId: "node-workstation-1",
     });
   });
 

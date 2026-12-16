@@ -10,7 +10,7 @@ import { ARC_TARGET_METHOD, arcTargetOf } from "./target.js";
  */
 
 const PRETEND = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
-const REAL = "00000000-0000-4000-8000-000000000000";
+const REAL = "00000000-0000-4000-8000-000000000002";
 const PRETEND_CHAT = "agent:main:aa:a8a053d2";
 const NEWEST_REAL_ARC = "agent:main:aa:real-arc-root";
 

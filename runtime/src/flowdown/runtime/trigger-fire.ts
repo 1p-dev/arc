@@ -15,6 +15,7 @@
  * succeed until a new build is accepted. Its absence means the failure was
  * transient and re-firing is reasonable.
  */
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { checkFlowExecutionProjectBinding } from "../builds/execution-project.js";
 import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
 import { getAllFlowTriggerSubscriptions } from "../list.js";
@@ -30,6 +31,7 @@ export async function fireCompiledTrigger(
     trigger?: Record<string, unknown>;
     agentId?: string;
     projectId?: string;
+    starterOrigin?: MessageOrigin | null;
   },
 ): Promise<{
   ok: boolean;
@@ -166,6 +168,7 @@ export async function fireCompiledTrigger(
       triggeredBy: { kind: "trigger", ref: currentSubscription.id },
       buildId: dispatchBuild.id,
       sourceHash: dispatchBuild.sourceHash,
+      starterOrigin: params.starterOrigin ?? null,
       onRuntimeError: (failure) => requestFlowRunHealing(failure),
     });
     recordFlowTriggerFire({ subscription: currentSubscription, runId: run.id });

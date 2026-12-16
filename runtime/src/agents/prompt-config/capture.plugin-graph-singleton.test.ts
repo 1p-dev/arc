@@ -16,9 +16,8 @@ import { captureCacheKey, getLlmInputCache, isPromptCaptureEnabled, setLlmInputC
  * and stays there: Player One evaluates the plugin separately for hooks (the
  * agent runner) and for runtime methods (the server context), so the
  * `llm_input` hook writes in one closure and the `prompt-config.system-prompt`
- * RPC reads in another. That key is named in
- * engram/concepts/problems/player-one-plugin-double-evaluation.md and is left
- * exactly as it was -- a documented contract, changed for no benefit.
+ * RPC reads in another. That `globalThis` key is left exactly as it was -- a
+ * documented contract for plugin double-evaluation, changed for no benefit.
  *
  * The interning pool was NOT global, and the plugin loader's second graph is
  * what makes that matter: two graphs would keep two pools, so each would hold
@@ -122,9 +121,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkCapture>(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "capture.ts"),
-  )) as PluginSdkCapture;
+  );
 });
 
 afterEach(() => {

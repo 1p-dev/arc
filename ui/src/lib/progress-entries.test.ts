@@ -524,7 +524,7 @@ describe("the thing a step names, typed", () => {
 describe("the nodes tool", () => {
   it("names the action in the verb, with the command a run ran", () => {
     const [run] = buildProgressEntries(
-      [{ type: "tool-call", toolCallId: "n1", toolName: "nodes", args: { action: "run", node: "host.example.com", command: ["pwsh", "-Command", "Get-Date"] }, result: "x" }],
+      [{ type: "tool-call", toolCallId: "n1", toolName: "nodes", args: { action: "run", node: "WORKSTATION-1", command: ["pwsh", "-Command", "Get-Date"] }, result: "x" }],
       { isRunning: false },
     );
     expect(run).toMatchObject({ label: "Running command · pwsh -Command Get-Date", verb: "Running command", hint: { text: "pwsh -Command Get-Date", kind: "action" } });

@@ -199,13 +199,13 @@ The indexer is also a client of the runtime's `/health`. With `SEARCH_INDEXER_GA
 
 ## Voice bot
 
-The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. All three routes are unauthenticated, and none of them names a runtime.
+The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. `/health` and `/` are unauthenticated; `/tunnel/status` returns only `{"ok": true}` unless `VOICE_STATUS_TOKEN` is configured and presented as a Bearer token. None of them names a runtime.
 
 | Path | Method | What it checks | Status codes |
 |---|---|---|---|
 | `/health` | `GET` | That the process is up, and reports its version and a redacted configuration summary. It does not check the tunnel, the providers or the chat target | 200 |
 | `/` | `GET` | Nothing | 200, `{"ok": true, "message": "voice-bot is running"}` |
-| `/tunnel/status` | `GET` | The tunnel registry: how many runtimes hold an open tunnel and what each is carrying, without their ids | 200 |
+| `/tunnel/status` | `GET` | Plain liveness (`{"ok": true}`) when `VOICE_STATUS_TOKEN` is unset; with `VOICE_STATUS_TOKEN` set, requires `Authorization: Bearer <token>` and returns connected runtime count and tunnel telemetry without gateway ids | 200, 401 |
 
 `/health`:
 
@@ -237,10 +237,11 @@ The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. All three routes are
 
 Secrets are reported as `has_*` booleans and never echoed.
 
-`/tunnel/status`, one entry per connected runtime. Every tunnel listed has proved its gateway id, since the voice bot refuses one that does not. A gateway id names a tenant and addresses its calls, so the list leaves it out; the voice bot's log names a runtime when its tunnel opens (`tunnel authenticated: gateway=<id>`).
+`/tunnel/status` returns `{"ok": true}` with no tenant count or tunnel telemetry when `VOICE_STATUS_TOKEN` is unset. When `VOICE_STATUS_TOKEN` is set, callers must present `Authorization: Bearer <token>` (otherwise the route returns `401`) to receive one entry per connected runtime. Every tunnel listed has proved its gateway id, since the voice bot refuses one that does not. A gateway id names a tenant and addresses its calls, so the list leaves it out; the voice bot's log names a runtime when its tunnel opens (`tunnel authenticated: gateway=<id>`).
 
 ```json
 {
+  "ok": true,
   "count": "integer",
   "tunnels": [
     {

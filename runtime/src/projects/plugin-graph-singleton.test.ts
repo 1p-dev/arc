@@ -40,7 +40,7 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("player-one/plugin-sdk/projects")) as PluginSdkProjects;
+  pluginGraph = await jiti.import<PluginSdkProjects>("player-one/plugin-sdk/projects");
 });
 
 beforeEach(() => {

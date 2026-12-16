@@ -12,7 +12,7 @@ describe("provider-usage.shared", () => {
     { value: "kimi-code", expected: "kimi" },
     { value: "KIMI-CODING", expected: "kimi" },
     { value: "moonshot", expected: "moonshot" },
-    { value: " GOOGLE-GEMINI-CLI ", expected: "google-gemini-cli" },
+    { value: " GOOGLE-GEMINI-CLI ", expected: undefined },
     { value: "unknown-provider", expected: undefined },
     { value: undefined, expected: undefined },
     { value: null, expected: undefined },

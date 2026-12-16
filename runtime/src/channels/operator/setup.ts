@@ -33,6 +33,7 @@ import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import { isChannelOperatorIdentity, isGroupOperatorContext } from "../../infra/exec-approval-chat-approver.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
+import { registerOperatorChannelTargetCheck } from "../../infra/operator-card-facts.js";
 import { registerCoreButtonPressHandler, type CoreButtonPress } from "../../plugins/interactive.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -100,6 +101,13 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
       }
     },
     { cardBacked: true },
+  );
+  registerOperatorChannelTargetCheck((chat) =>
+    opIsConfiguredTarget({
+      channel: chat.channel,
+      accountId: chat.accountId,
+      conversationId: chat.peerId,
+    }),
   );
 
   // Surface any unverified / non-operator-vouched rows on the operator card
@@ -389,13 +397,32 @@ export function setupOperatorChannel(api: PlayerOnePluginApi): void {
             }
           } else if (result.matched) {
             const asked = opGetRequest(result.requestId);
+            const inboundConversationId = typeof event.conversationId === "string" ? event.conversationId : "";
+            const inboundAccountId = typeof event.accountId === "string" ? event.accountId : undefined;
+            const isGroupContext = isGroupOperatorContext({
+              channel,
+              conversationId: inboundConversationId,
+              sessionKey: replySessionKey,
+              isGroup: event?.isGroup === true,
+            });
+            const verifiedOperatorDm =
+              channelCanAnswerOperator &&
+              !senderUnverified &&
+              !isGroupContext &&
+              Boolean(inboundConversationId) &&
+              opIsConfiguredTarget({
+                channel,
+                accountId: inboundAccountId,
+                conversationId: inboundConversationId,
+              });
             const outcome = await opRespondToRequest({
               requestId: result.requestId,
               // "2", or a choice's exact text, picks that choice.
               answer: resolveOperatorChoiceAnswer(asked?.options, result.answer, asked?.recommendation),
               via: channel,
+              ...(verifiedOperatorDm ? { answeredAsOperator: true as const } : {}),
               from: {
-                conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+                conversationId: inboundConversationId || undefined,
                 senderId: result.senderRef ?? (typeof event.senderId === "string" ? event.senderId : undefined),
                 ...(replySessionKey ? { sessionKey: replySessionKey } : {}),
               },
@@ -625,6 +652,7 @@ async function tryBridgeInboundToFlowDispatcher(
       payload,
       dedupeKey: messageId ?? null,
       occurredAt: new Date().toISOString(),
+      cfg: api.config,
     });
 
     const matched = Array.isArray(emitted?.matchedFlowNames) && emitted.matchedFlowNames.length > 0;
@@ -834,10 +862,12 @@ async function answerOperatorChoice(params: {
   if (option === undefined) {
     return { kind: "ignored" };
   }
+  const verifiedOperatorDm = channelCanAnswerAsOperator(channel) && !isGroupContext;
   const outcome = await opRespondToRequest({
     requestId: request.id,
     answer: option,
     via: channel,
+    ...(verifiedOperatorDm ? { answeredAsOperator: true as const } : {}),
     from: {
       conversationId,
       ...(params.senderId ? { senderId: params.senderId } : {}),

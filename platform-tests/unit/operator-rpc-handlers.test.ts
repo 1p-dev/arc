@@ -63,7 +63,6 @@ vi.mock("../../runtime/src/channels/flow-conversation-locks.js", async (importOr
   isConversationLocked: mocks.isConversationLocked,
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -79,8 +78,13 @@ import {
   installOperatorChatBridge,
   type OperatorChatBridge,
 } from "../../runtime/src/channels/operator/request-entries.js";
-import { operatorHandlers } from "../../runtime/src/gateway/server-methods/operator.js";
 import { setupOperatorChannel } from "../../runtime/src/channels/operator/setup.js";
+import { operatorHandlers } from "../../runtime/src/gateway/server-methods/operator.js";
+import {
+  closeOrchestrationDb as closeDb,
+  getOrchestrationDb as getDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 
 type Responded = { ok: boolean; payload: unknown };
 type Handler = (opts: { params: unknown; respond: (ok: boolean, payload?: unknown) => void }) => unknown;
@@ -155,11 +159,12 @@ afterEach(() => {
 });
 
 describe("the operator.* method set (A12)", () => {
-  it("is exactly these fourteen core handlers", () => {
+  it("is exactly these fifteen core handlers", () => {
     expect(Object.keys(handlers).toSorted()).toEqual([
       "operator.ask",
       "operator.cancelRequest",
       "operator.claimAction",
+      "operator.dismissRequest",
       "operator.explainRequest",
       "operator.finaliseAction",
       "operator.getConfig",
@@ -425,7 +430,10 @@ describe("operator.explainRequest", () => {
       [noChat, "no_chat"],
       ["op_absent", "not_found"],
     ]) {
-      expect(await call("operator.explainRequest", { requestId: id }), id).toEqual({ ok: false, payload: { ok: false, error } });
+      expect(await call("operator.explainRequest", { requestId: id }), id).toEqual({
+        ok: false,
+        payload: { ok: false, error },
+      });
     }
     expect(explains()).toEqual([]);
     for (const id of [notice, bell, answered, expired, noChat]) {
@@ -477,9 +485,9 @@ describe("operator.cancelRequest (A3)", () => {
 
     expect(ok).toBe(true);
     expect(payload).toEqual({ ok: true });
-    const row = getDb()
-      .prepare("SELECT cancelReason FROM operator_requests WHERE id = ?")
-      .get(requestId) as { cancelReason: string };
+    const row = getDb().prepare("SELECT cancelReason FROM operator_requests WHERE id = ?").get(requestId) as {
+      cancelReason: string;
+    };
     expect(row.cancelReason).toBe("cancelled_by_operator");
   });
 
@@ -491,9 +499,9 @@ describe("operator.cancelRequest (A3)", () => {
     await call("operator.cancelRequest", { requestId, reason: "superseded" });
     expect(
       (
-        getDb()
-          .prepare("SELECT cancelReason FROM operator_requests WHERE id = ?")
-          .get(requestId) as { cancelReason: string }
+        getDb().prepare("SELECT cancelReason FROM operator_requests WHERE id = ?").get(requestId) as {
+          cancelReason: string;
+        }
       ).cancelReason,
     ).toBe("superseded");
 
@@ -665,9 +673,7 @@ describe("operator.listRequests (A7)", () => {
     });
 
     const { payload } = await call("operator.listRequests", {});
-    expect(
-      (payload as { requests: Array<{ projectId?: string }> }).requests[0].projectId,
-    ).toBe("from-action");
+    expect((payload as { requests: Array<{ projectId?: string }> }).requests[0].projectId).toBe("from-action");
   });
 
   it("filters by status and takes only a numeric limit", async () => {
@@ -1028,9 +1034,7 @@ describe("notices in the bell (#880)", () => {
     expect(((await call("operator.listRequests", { unreadNotices: true })).payload as Listed).requests).toEqual([]);
 
     await call("operator.testChannel", { channel: "in-app" });
-    expect(
-      ((await call("operator.listRequests", { unreadNotices: true })).payload as Listed).requests,
-    ).toHaveLength(1);
+    expect(((await call("operator.listRequests", { unreadNotices: true })).payload as Listed).requests).toHaveLength(1);
   });
 
   it("refuses to mark nothing", async () => {
@@ -1062,9 +1066,10 @@ describe("operator.testChannel (A11)", () => {
     // One-way: no reply footer on the test message.
     expect(String(sent.text)).not.toContain("Reply here to answer");
 
-    const rows = getDb()
-      .prepare("SELECT status, cancelReason FROM operator_requests")
-      .all() as Array<{ status: string; cancelReason: string }>;
+    const rows = getDb().prepare("SELECT status, cancelReason FROM operator_requests").all() as Array<{
+      status: string;
+      cancelReason: string;
+    }>;
     expect(rows).toEqual([{ status: "cancelled", cancelReason: "test_send" }]);
   });
 

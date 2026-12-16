@@ -86,4 +86,83 @@ describe("an agent tool's answer as the session MCP's result", () => {
       details: { status: "ok", sensitive: true, redacted: true },
     });
   });
+
+  it("preserves image blocks and extra text blocks as clean MCP content items", async () => {
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const payload = JSON.stringify({
+      fileName: "shot.png",
+      mimeType: "image/png",
+      encoding: "image",
+      content: "Returned as an image block (image/png); it is visible in this result.",
+    });
+    const answer = await answerOf(
+      async () => ({
+        content: [
+          { type: "text", text: payload },
+          {
+            type: "image",
+            data: pngBase64,
+            mimeType: "image/png",
+            transient: true,
+            fileName: "shot.png",
+          },
+          { type: "text", text: "Arc shrank this image to fit this model." },
+        ],
+      }),
+      "workspace_read_file",
+    );
+
+    expect(answer.text).toBe(payload);
+    expect(answer.content).toEqual([
+      { type: "text", text: payload },
+      { type: "image", data: pngBase64, mimeType: "image/png" },
+      { type: "text", text: "Arc shrank this image to fit this model." },
+    ]);
+    expect(CallToolResultSchema.parse({ content: answer.content }).content).toEqual(answer.content);
+  });
+
+  it("rewrites visibility claims when an image block is malformed and cannot be attached", async () => {
+    const payload = JSON.stringify({
+      fileName: "broken.png",
+      mimeType: "image/png",
+      encoding: "image",
+      content: "Returned as an image block (image/png); it is visible in this result.",
+    });
+    const answer = await answerOf(
+      async () => ({
+        content: [
+          { type: "text", text: payload },
+          { type: "image", data: "", mimeType: "image/png" },
+        ],
+      }),
+      "workspace_read_file",
+    );
+
+    expect(answer.text).not.toMatch(/visible in this result/i);
+    expect(answer.text).toMatch(/no image block could be attached/i);
+    expect(answer.content?.some((part) => part.type === "image") ?? false).toBe(false);
+  });
+
+  it("surfaces transient structured errorResult payloads with code unavailable and their true message", async () => {
+    const refused = await answerOf(
+      async () => ({
+        content: [{ type: "text", text: "{}" }],
+        details: {
+          status: "error",
+          code: "image_analysis_failed",
+          error: "All image models failed (1): google/gemini-3-pro-preview: Image model timed out after 135s",
+          errorContext: { kind: "transient", retriable: true },
+        },
+      }),
+      "oc_image",
+    ).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(McpToolError);
+    expect(refused).toMatchObject({
+      code: "unavailable",
+      reason: "image_analysis_failed",
+      message: "All image models failed (1): google/gemini-3-pro-preview: Image model timed out after 135s",
+    });
+  });
 });

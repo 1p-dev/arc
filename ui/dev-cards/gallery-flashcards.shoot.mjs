@@ -18,6 +18,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -28,7 +29,7 @@ const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/flashcards/after
 const MODE = process.argv[4] === "before" ? "before" : "after";
 const WIDTHS = (process.argv[5] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[6] ?? "light,dark").split(",");
-const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const CHROME = path.join(os.homedir(), ".local/opt/google-chrome/opt/google/chrome/chrome");
 const SECTIONS = ["deck", "deck-mid", "deck-all", "deck-answered", "deck-stored"];
 /** The live deck's marks in order: the round dance, royal jelly and the two million flowers missed. */
 const MISSES = new Set([1, 4, 7]);

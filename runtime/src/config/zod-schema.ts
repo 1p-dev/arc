@@ -690,6 +690,17 @@ export const PlayerOneSchema = z
         allowedSessionKeyPrefixes: z.array(z.string()).optional(),
         allowedAgentIds: z.array(z.string()).optional(),
         maxBodyBytes: z.number().int().positive().optional(),
+        ingressRateLimit: z
+          .object({
+            maxRequests: z.number().int().positive().optional(),
+            windowMs: z.number().int().positive().optional(),
+            maxInFlightPerIp: z.number().int().positive().optional(),
+            maxInFlightPerEndpoint: z.number().int().positive().optional(),
+            maxInFlightGlobal: z.number().int().positive().optional(),
+            bodyReadTimeoutMs: z.number().int().positive().optional(),
+          })
+          .strict()
+          .optional(),
         presets: z.array(z.string()).optional(),
         transformsDir: z.string().optional(),
         mappings: z.array(HookMappingSchema).optional(),

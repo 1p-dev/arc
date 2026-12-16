@@ -281,7 +281,7 @@ export function createToolsLoadTool(
         const sessionKey = ctx?.sessionKey || registrationSessionKey || "";
         // agentId comes from registration context (api.registerTool factory ctx).
         // Per-call ctx may omit it; the registration ctx always has it for
-        // agent-scoped tools. See engram/concepts/problems/plugin-tool-sessionkey-registration.md.
+        // agent-scoped tools.
         const agentId = (typeof ctx?.agentId === "string" && ctx.agentId) || registrationAgentId || "";
         if (!sessionKey) {
           return err("no_session", "Cannot load tools: no session key available.");

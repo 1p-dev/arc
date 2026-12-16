@@ -29,7 +29,6 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "extensions/anthropic-subscription/index.ts": { branches: 1, machine: "lists OAuth ids only" },
   "extensions/cloudflare-ai-gateway/index.ts": { branches: 3, machine: "API keys only" },
   "extensions/github-copilot/index.ts": { branches: 3, machine: "keys and tokens only" },
-  "extensions/google-gemini-cli/gemini-cli-provider.ts": { branches: 1, machine: "OAuth only" },
   "extensions/openai-codex/codex-cli-projection.ts": { branches: 1, machine: "OAuth only (Codex default slot pin)" },
   "extensions/player-one-models/auth-state.ts": { branches: 3, machine: "allow-list of the three types skips it" },
   "src/agents/auth-health.ts": { branches: 5, machine: "filtered out before health is built" },

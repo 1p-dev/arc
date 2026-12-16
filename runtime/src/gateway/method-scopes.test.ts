@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   ADMIN_SCOPE,
   authorizeOperatorScopesForMethod,
+  formatMissingScopeError,
   isGatewayMethodClassified,
   READ_SCOPE,
   resolveLeastPrivilegeOperatorScopesForMethod,
   resolveRequiredOperatorScopeForMethod,
+  setPluginGatewayMethodScopes,
   WRITE_SCOPE,
 } from "./method-scopes.js";
 import { listGatewayMethods } from "./server-methods-list.js";
@@ -394,14 +396,58 @@ describe("operator scope authorization", () => {
     });
   });
 
-  it("defaults unknown (plugin-registered) methods to write, not admin", () => {
-    // Unclassified methods (e.g. plugin-registered) resolve to WRITE_SCOPE so any
-    // authenticated operator connection can call them; explicitly classified admin
-    // methods stay admin. So a read-only scope is short of write, not admin.
+  it("defaults unknown (plugin-registered) methods to admin, failing closed", () => {
+    // Unclassified methods (e.g. third-party or extension plugin RPCs not in
+    // METHOD_SCOPE_GROUPS) fail closed to ADMIN_SCOPE so write-only devices or
+    // clients cannot invoke privileged plugin actions.
     expect(authorizeOperatorScopesForMethod("unknown.method", ["operator.read"])).toEqual({
       allowed: false,
-      missingScope: "operator.write",
+      missingScope: "operator.admin",
     });
+    expect(authorizeOperatorScopesForMethod("unknown.method", ["operator.read", "operator.write"])).toEqual({
+      allowed: false,
+      missingScope: "operator.admin",
+    });
+    expect(authorizeOperatorScopesForMethod("unknown.method", ["operator.admin"])).toEqual({
+      allowed: true,
+    });
+  });
+
+  it("classifies the extension admin RPCs and phoneLine.* explicitly as admin so in-process loopbacks request admin scope", () => {
+    for (const method of [
+      "matrix.verify.recoveryKey",
+      "matrix.verify.bootstrap",
+      "matrix.verify.status",
+      "voicecall.initiate",
+      "voicecall.continue",
+      "voicecall.speak",
+      "voicecall.end",
+      "voicecall.status",
+      "voicecall.start",
+      "channels.email.filters.test",
+      "phoneLine.end",
+      "phoneLine.list",
+      "phoneLine.calls",
+      "phoneLine.update",
+      "phoneLine.test",
+      "phoneLine.remove",
+      "devFakeChannel.inbound",
+      "devFakeChannel.outbox",
+      "devFakeChannel.reset",
+    ]) {
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(ADMIN_SCOPE);
+      expect(resolveLeastPrivilegeOperatorScopesForMethod(method), method).toEqual([ADMIN_SCOPE]);
+      expect(authorizeOperatorScopesForMethod(method, ["operator.read", "operator.write"]), method).toEqual({
+        allowed: false,
+        missingScope: "operator.admin",
+      });
+      expect(
+        authorizeOperatorScopesForMethod(method, resolveLeastPrivilegeOperatorScopesForMethod(method)),
+        method,
+      ).toEqual({
+        allowed: true,
+      });
+    }
   });
 });
 
@@ -499,5 +545,65 @@ describe("operator diagnostics scope split", () => {
     expect(authorizeOperatorScopesForMethod("contacts.channels.reorder", ["operator.write"])).toEqual({
       allowed: true,
     });
+  });
+});
+
+describe("plugin-declared gateway method scopes", () => {
+  afterEach(() => {
+    setPluginGatewayMethodScopes(undefined);
+  });
+
+  it("honours a plugin's declared read or write scope before the admin fallback", () => {
+    setPluginGatewayMethodScopes({
+      "customPlugin.read": READ_SCOPE,
+      "customPlugin.write": WRITE_SCOPE,
+      "customPlugin.admin": ADMIN_SCOPE,
+    });
+
+    expect(resolveRequiredOperatorScopeForMethod("customPlugin.read")).toBe(READ_SCOPE);
+    expect(authorizeOperatorScopesForMethod("customPlugin.read", [READ_SCOPE])).toEqual({ allowed: true });
+    expect(authorizeOperatorScopesForMethod("customPlugin.read", [WRITE_SCOPE])).toEqual({ allowed: true });
+
+    expect(resolveRequiredOperatorScopeForMethod("customPlugin.write")).toBe(WRITE_SCOPE);
+    expect(authorizeOperatorScopesForMethod("customPlugin.write", [READ_SCOPE])).toEqual({
+      allowed: false,
+      missingScope: WRITE_SCOPE,
+    });
+    expect(authorizeOperatorScopesForMethod("customPlugin.write", [WRITE_SCOPE])).toEqual({ allowed: true });
+
+    expect(resolveRequiredOperatorScopeForMethod("customPlugin.admin")).toBe(ADMIN_SCOPE);
+    expect(authorizeOperatorScopesForMethod("customPlugin.admin", [WRITE_SCOPE])).toEqual({
+      allowed: false,
+      missingScope: ADMIN_SCOPE,
+    });
+    expect(authorizeOperatorScopesForMethod("customPlugin.admin", [ADMIN_SCOPE])).toEqual({ allowed: true });
+  });
+
+  it("never lets a plugin lower a static-table or prefix-classified method's scope", () => {
+    setPluginGatewayMethodScopes({
+      "config.patch": READ_SCOPE,
+      "sessions.delete": WRITE_SCOPE,
+      "voicecall.initiate": WRITE_SCOPE,
+      "devFakeChannel.inbound": WRITE_SCOPE,
+    });
+
+    for (const method of ["config.patch", "sessions.delete", "voicecall.initiate", "devFakeChannel.inbound"]) {
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(ADMIN_SCOPE);
+      expect(authorizeOperatorScopesForMethod(method, [READ_SCOPE, WRITE_SCOPE]), method).toEqual({
+        allowed: false,
+        missingScope: ADMIN_SCOPE,
+      });
+    }
+  });
+
+  it("explains how to declare a scope when refusing an undeclared plugin method, and keeps bare missing scope for classified ones", () => {
+    expect(formatMissingScopeError("thirdParty.run", ADMIN_SCOPE)).toBe(
+      'plugin method thirdParty.run has no declared scope, so it needs operator.admin; the plugin can declare scope: "operator.write" at registration',
+    );
+    expect(formatMissingScopeError("sessions.delete", ADMIN_SCOPE)).toBe("missing scope: operator.admin");
+    expect(formatMissingScopeError("config.patch", ADMIN_SCOPE)).toBe("missing scope: operator.admin");
+
+    setPluginGatewayMethodScopes({ "thirdParty.admin": ADMIN_SCOPE });
+    expect(formatMissingScopeError("thirdParty.admin", ADMIN_SCOPE)).toBe("missing scope: operator.admin");
   });
 });

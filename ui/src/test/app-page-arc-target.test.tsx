@@ -14,7 +14,7 @@ import type { ResponseFrame } from "@/gateway/types";
 const ID = "7".repeat(32);
 const SESSION = { credential: "appcred_" + "c".repeat(32), instanceId: ID, src: `/__files__/app_${ID}/`, expiresAt: Date.now() + 15 * 60_000 };
 const TEST_PROJECT = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
-const REAL_PROJECT = "00000000-0000-4000-8000-000000000000";
+const REAL_PROJECT = "00000000-0000-4000-8000-000000000002";
 
 const gw = vi.hoisted(() => ({ request: vi.fn(), on: vi.fn(() => () => {}), status: "connected", socketUrl: "wss://arc.example.com/ws" }));
 const project = vi.hoisted(() => ({ value: { ready: true, scopeProjectId: "x" as string | undefined, lastProjectId: "x" } }));

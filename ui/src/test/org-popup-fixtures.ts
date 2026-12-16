@@ -1,10 +1,14 @@
-import type { OrgNeedItem, OrgSession, OrgSnapshot, OrgWaitingItem } from "@/components/org-popup/org-types";
+import type { OrgJournalEntry, OrgSession, OrgSnapshot } from "@/components/org-popup/org-types";
 
-export const NOW = Date.parse("2026-11-23T21:00:00Z");
+export const NOW = Date.parse("2026-12-15T13:30:00Z");
+export const MIN = 60_000;
 export const MAI = "agent:main:chat:mai";
-export const ARCM = "agent:manager:chat:arc";
-export const UIM = "agent:manager:chat:ui";
+export const LUMI = "agent:arc-ui-manager:subagent:lead-ui";
+export const WREN = "agent:arc-runtime-manager:subagent:lead-runtime";
+export const MOSS = "agent:ops-manager:subagent:lead-ops";
 export const ADA = "agent:coder:subagent:ada";
+export const HAWK = "agent:reviewer:subagent:hawk";
+export const CODEX = "agent:codex:acp:roll";
 
 export function session(key: string, over: Partial<OrgSession> = {}): OrgSession {
   return {
@@ -17,100 +21,155 @@ export function session(key: string, over: Partial<OrgSession> = {}): OrgSession
     description: null,
     firstLine: null,
     state: "done",
+    pauseReason: null,
     halted: false,
     role: null,
-    divisionId: "mgmt",
-    divisionName: "Management",
+    divisionId: "arc-ui",
+    divisionName: "Arc UI",
     leads: [],
     statusLine: null,
-    lastActiveAt: new Date(NOW - 60_000).toISOString(),
+    lastActiveAt: new Date(NOW - 2 * MIN).toISOString(),
     latestEntry: null,
     ...over,
   };
 }
 
-/** Mai above the arc manager above the UI manager above Ada: four levels, in an arc. */
-export const SESSIONS: OrgSession[] = [
-  session(MAI, { title: "Mai", role: "main", state: "running", statusLine: "Briefing the UI manager" }),
-  session(ARCM, { title: "Arc manager", role: "manager", parentKey: MAI, depth: 1, state: "running", statusLine: "Collecting what waits on Sam" }),
-  session(UIM, { title: "UI manager", role: "manager", parentKey: ARCM, depth: 2, divisionId: "ui", divisionName: "Arc UI", statusLine: "Directing Ada" }),
-  session(ADA, { title: "Ada", role: "worker", parentKey: UIM, depth: 3, divisionId: "ui", divisionName: "Arc UI", state: "failed", statusLine: "Lint failed" }),
-];
-
-/** Thirty helpers under Mai, helper n last heard from n minutes ago: the three oldest run, and helper 25 wrote half a minute ago. */
-export const helper = (n: number) => `agent:coder:subagent:helper-${n}`;
-export const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
-export const RUNNING_HELPERS = [28, 29, 30];
-export const CROWD: OrgSession[] = [
-  session(MAI, { title: "Mai", role: "main", state: "running", statusLine: "Briefing the helpers" }),
-  ...range(1, 30).map((n) =>
-    session(helper(n), {
-      agentId: "coder",
-      title: `Helper ${n}`,
-      role: "worker",
-      parentKey: MAI,
-      depth: 1,
-      state: RUNNING_HELPERS.includes(n) ? "running" : "done",
-      lastActiveAt: new Date(NOW - n * 60_000).toISOString(),
-      latestEntry: n === 25 ? { id: 25, at: NOW - 30_000, kind: "status", status: "active", taskId: "notes", note: "Writing the launch notes." } : null,
-    }),
-  ),
-];
-/** The order the helpers take: running first by latest activity, then helper 25, then the rest by latest activity. */
-export const CROWD_ORDER = [28, 29, 30, 25, ...range(1, 24), 26, 27];
-
-/** A journal entry that waits: work status. It is never a question, whatever it says or who wrote it. */
-export function waiting(over: Partial<OrgWaitingItem> = {}): OrgWaitingItem {
+export function journalEntry(over: Partial<OrgJournalEntry> = {}): OrgJournalEntry {
   return {
     id: 1,
-    taskId: "T-1",
-    sessionKey: ARCM,
-    label: "arc-manager",
-    divisionId: "mgmt",
-    divisionName: "Management",
-    status: "waiting",
+    at: NOW - 10 * MIN,
+    who: "Ada",
+    sessionKey: ADA,
+    managerKey: LUMI,
+    rootKey: MAI,
     kind: "status",
     scale: "task",
     urgency: "routine",
-    note: "Compaction cache reuse is green and checked. Waiting for the runner.",
-    since: NOW - 4 * 60_000,
-    headline: "Waits on the runner",
+    status: "active",
+    taskId: null,
+    note: "Working on task.",
+    headline: null,
+    waitsOn: null,
+    role: "worker",
+    divisions: ["arc-ui"],
+    currentStatus: null,
+    runtime: false,
     ...over,
   };
 }
 
-/** A question an agent asked the person through the operator inbox, as `arc.needs` lists it. */
-export function need(over: Partial<OrgNeedItem> = {}): OrgNeedItem {
-  return {
-    id: "req-1",
-    sessionKey: ARCM,
-    label: "arc-manager",
-    divisionId: "mgmt",
-    divisionName: "Management",
-    question: "Merge #178 into main?",
-    context: "I recommend Merge: the tests pass on afl. With no answer by 22:00 I hold the release.",
-    options: ["Merge", "Hold"],
-    recommendation: null,
-    explainRequestedAt: null,
-    urgency: "normal",
-    reason: null,
-    since: NOW - 4 * 60_000,
-    deadline: NOW + 3_600_000,
-    ...over,
-  };
-}
+export const DIVISIONS = [
+  { id: "arc-ui", name: "Arc UI", leadKey: LUMI },
+  { id: "arc-runtime", name: "Arc Runtime", leadKey: WREN },
+  { id: "ops", name: "Ops", leadKey: MOSS },
+];
+
+export const SESSIONS: OrgSession[] = [
+  session(MAI, { title: "ARC 1p", role: "main", divisionId: null, divisionName: null, state: "done" }),
+  session(LUMI, {
+    parentKey: MAI,
+    depth: 1,
+    agentId: "arc-ui-manager",
+    title: "Arc UI lead",
+    role: "manager",
+    divisionId: "arc-ui",
+    divisionName: "Arc UI",
+    leads: ["arc-ui"],
+    state: "done",
+  }),
+  session(WREN, {
+    parentKey: MAI,
+    depth: 1,
+    agentId: "arc-runtime-manager",
+    title: "Arc Runtime lead",
+    role: "manager",
+    divisionId: "arc-runtime",
+    divisionName: "Arc Runtime",
+    leads: ["arc-runtime"],
+    state: "done",
+  }),
+  session(ADA, {
+    parentKey: LUMI,
+    depth: 2,
+    agentId: "coder",
+    title: "Inbox reply bar",
+    role: "worker",
+    divisionId: "arc-ui",
+    divisionName: "Arc UI",
+    state: "running",
+    statusLine: "Wiring quick reply buttons into thread",
+    lastActiveAt: new Date(NOW - 2 * MIN).toISOString(),
+  }),
+  session(HAWK, {
+    parentKey: WREN,
+    depth: 2,
+    agentId: "reviewer",
+    title: "Session compaction checks",
+    role: "worker",
+    divisionId: "arc-runtime",
+    divisionName: "Arc Runtime",
+    state: "running",
+    statusLine: "Waiting on test runner lock",
+    lastActiveAt: new Date(NOW - 26 * MIN).toISOString(),
+    latestEntry: {
+      id: 42,
+      at: NOW - 34 * MIN,
+      kind: "status",
+      status: "waiting",
+      taskId: "compaction-checks",
+      headline: "Waiting on test runner lock",
+      note: "Waiting for runner slot.",
+    },
+  }),
+];
+
+export const ENTRIES: OrgJournalEntry[] = [
+  journalEntry({ id: 105, at: NOW - 8 * MIN, sessionKey: ADA, status: "active", runtime: true, note: "Run started." }),
+  journalEntry({ id: 104, at: NOW - 42 * MIN, sessionKey: HAWK, status: "active", runtime: true, note: "Run started." }),
+  journalEntry({
+    id: 103,
+    at: NOW - 14 * MIN,
+    sessionKey: ADA,
+    managerKey: LUMI,
+    status: "completed",
+    scale: "task",
+    taskId: "sidebar-helpers",
+    headline: "Sidebar shows four helpers before More",
+    divisions: ["arc-ui"],
+  }),
+  journalEntry({
+    id: 102,
+    at: NOW - 38 * MIN,
+    sessionKey: ADA,
+    managerKey: LUMI,
+    status: "completed",
+    scale: "task",
+    taskId: "activity-feed",
+    headline: "Activity feed grouped by day",
+    divisions: ["arc-ui"],
+  }),
+  journalEntry({
+    id: 101,
+    at: NOW - 68 * MIN,
+    sessionKey: WREN,
+    managerKey: MAI,
+    role: "manager",
+    status: "completed",
+    scale: "milestone",
+    taskId: "unified-inbox",
+    headline: "Unified inbox ready for review",
+    divisions: ["arc-runtime"],
+  }),
+];
 
 export function snapshot(over: Partial<OrgSnapshot> = {}): OrgSnapshot {
   return {
     rootKey: MAI,
     inArc: true,
     sessions: SESSIONS,
-    needs: [need()],
-    needsTruncated: false,
-    waiting: [],
-    recent: [],
+    divisions: DIVISIONS,
+    entries: ENTRIES,
     truncated: false,
-    waitingTruncated: false,
     at: NOW,
     ...over,
   };
