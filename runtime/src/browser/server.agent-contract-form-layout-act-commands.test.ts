@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fetch as realFetch } from "undici";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_DOWNLOAD_DIR, DEFAULT_TRACE_DIR, DEFAULT_UPLOAD_DIR } from "./paths.js";
 import { installAgentContractHooks, postJson, startServerAndBase } from "./server.agent-contract.test-harness.js";
 import {
@@ -302,7 +302,9 @@ describe("browser control server", () => {
       paths: ["a.txt"],
       timeoutMs: 1234,
     });
-    expect(upload).toMatchObject({ ok: true });
+    // With nothing to set or click, the files are only armed, and the answer says so.
+    expect(upload).toMatchObject({ ok: true, armed: true });
+    expect((upload as { note?: unknown }).note).toMatch(/no file is attached until a click opens the file chooser/);
     expect(pwMocks.armFileUploadViaPlaywright).toHaveBeenCalledWith(
       expect.objectContaining({
         cdpUrl: expect.any(String),
@@ -317,7 +319,9 @@ describe("browser control server", () => {
       paths: ["b.txt"],
       ref: "e12",
     });
-    expect(uploadWithRef).toMatchObject({ ok: true });
+    expect(uploadWithRef).toEqual({ ok: true });
+    // A click upload waits for the chooser for 5 s by default, not the 120 s arm window.
+    expect(pwMocks.armFileUploadViaPlaywright).toHaveBeenLastCalledWith(expect.objectContaining({ timeoutMs: 5000 }));
 
     const uploadWithInputRef = await postJson(`${base}/hooks/file-chooser`, {
       paths: ["c.txt"],
@@ -329,7 +333,7 @@ describe("browser control server", () => {
       paths: ["d.txt"],
       element: "input[type=file]",
     });
-    expect(uploadWithElement).toMatchObject({ ok: true });
+    expect(uploadWithElement).toEqual({ ok: true });
 
     const dialog = await postJson(`${base}/hooks/dialog`, {
       accept: true,
@@ -390,6 +394,55 @@ describe("browser control server", () => {
     });
     expect(abs.error).toContain("Invalid path");
     expect(pwMocks.armFileUploadViaPlaywright).not.toHaveBeenCalled();
+  });
+
+  it("fails an upload whose ref click sets no files, instead of answering ok", async () => {
+    const base = await startServerAndBase();
+    const cases = [
+      {
+        outcome: { status: "no_chooser" },
+        error: "clicking e7 opened no file chooser; pass the file input as selector or inputRef",
+      },
+      {
+        outcome: { status: "superseded" },
+        error: "clicking e7 opened a file chooser, but a later upload took it over",
+      },
+      {
+        outcome: { status: "failed", error: "input detached" },
+        error: "clicking e7 opened a file chooser, but the files were not set: input detached",
+      },
+    ];
+    for (const { outcome, error } of cases) {
+      pwMocks.armFileUploadViaPlaywright.mockImplementationOnce(async () => ({
+        outcome: Promise.resolve(outcome),
+        cancel: () => {},
+      }));
+      const res = await postJson<{ ok?: unknown; error?: unknown }>(`${base}/hooks/file-chooser`, {
+        paths: ["clip.webm"],
+        ref: "e7",
+      });
+      expect(res.ok).toBeUndefined();
+      expect(res.error).toBe(error);
+    }
+  });
+
+  it("cancels the arm when the ref click itself fails, so a later chooser takes nothing", async () => {
+    const base = await startServerAndBase();
+    const cancel = vi.fn();
+    pwMocks.armFileUploadViaPlaywright.mockImplementationOnce(async () => ({
+      outcome: new Promise(() => {}),
+      cancel,
+    }));
+    pwMocks.clickViaPlaywright.mockImplementationOnce(async () => {
+      throw new Error('Element "e7" not found');
+    });
+    const res = await postJson<{ ok?: unknown; error?: unknown }>(`${base}/hooks/file-chooser`, {
+      paths: ["clip.webm"],
+      ref: "e7",
+    });
+    expect(res.ok).toBeUndefined();
+    expect(typeof res.error === "string" && res.error.includes("e7")).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 
   it("agent contract: stop endpoint", async () => {

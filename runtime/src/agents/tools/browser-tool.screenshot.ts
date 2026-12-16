@@ -12,7 +12,29 @@
  *   unless `type` says JPEG. A `region` there is not cropped, and the result says so.
  */
 
+import { readStringParam, ToolInputError } from "./common.js";
 import { readCaptureShape } from "./nodes-capture-shape.js";
+
+/**
+ * What a screenshot shoots: `ref`, or `element` (a CSS selector). The top-level `selector` scopes a snapshot, and on a
+ * screenshot it is the element, so an agent that names the element there gets that element and not the whole view.
+ * A `selector` that would otherwise be dropped (beside a `ref`, or beside a different `element`) is refused.
+ */
+export function readScreenshotTarget(params: Record<string, unknown>): { ref?: string; element?: string } {
+  const ref = readStringParam(params, "ref");
+  const element = readStringParam(params, "element");
+  const selector = readStringParam(params, "selector");
+  if (!selector) {
+    return { ref, element };
+  }
+  if (ref) {
+    throw new ToolInputError("screenshot takes ref or selector, not both: give one or the other.");
+  }
+  if (element && element !== selector) {
+    throw new ToolInputError("screenshot got a selector and a different element: give the element once.");
+  }
+  return { element: selector };
+}
 
 export type BrowserScreenshotRequest = {
   targetId?: string;

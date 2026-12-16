@@ -81,7 +81,7 @@ export function registerBrowserFilesAndDownloadsCommands(
 
   browser
     .command("upload")
-    .description("Arm file upload for the next file chooser")
+    .description("Set files on a file input, or arm them for the next file chooser")
     .argument(
       "<paths...>",
       "File paths to upload (must be within the Player One temp uploads dir, e.g. /tmp/player-one/uploads/file.pdf)",
@@ -90,14 +90,16 @@ export function registerBrowserFilesAndDownloadsCommands(
     .option("--input-ref <ref>", "Ref id for <input type=file> to set directly")
     .option("--element <selector>", "CSS selector for <input type=file>")
     .option("--target-id <id>", "CDP target id (or unique prefix)")
-    .option("--timeout-ms <ms>", "How long to wait for the next file chooser (default: 120000)", (v: string) =>
-      Number(v),
+    .option(
+      "--timeout-ms <ms>",
+      "How long to wait for the file chooser (default: 5000 with --ref, 120000 when only arming)",
+      (v: string) => Number(v),
     )
     .action(async (paths: string[], opts, cmd) => {
       const { parent, profile } = resolveBrowserActionContext(cmd, parentOpts);
       const normalizedPaths = await normalizeUploadPaths(paths);
       const { timeoutMs, targetId } = resolveTimeoutAndTarget(opts);
-      await runBrowserPostAction({
+      await runBrowserPostAction<{ ok: true; armed?: boolean }>({
         parent,
         profile,
         path: "/hooks/file-chooser",
@@ -110,7 +112,10 @@ export function registerBrowserFilesAndDownloadsCommands(
           timeoutMs,
         },
         timeoutMs: timeoutMs ?? 20000,
-        describeSuccess: () => `upload armed for ${paths.length} file(s)`,
+        describeSuccess: (result) =>
+          result.armed
+            ? `upload armed for ${paths.length} file(s); none is attached until a click opens the file chooser`
+            : `uploaded ${paths.length} file(s)`,
       });
     });
 

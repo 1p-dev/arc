@@ -774,21 +774,12 @@ export async function setInputFilesViaPlaywright(opts: {
   }
   const resolvedPaths = uploadPathsResult.paths;
 
+  // setInputFiles fires the input's `input` and `change` itself. Firing them again
+  // made a page that keeps `value` add the files twice.
   try {
     await locator.setInputFiles(resolvedPaths);
   } catch (err) {
     throw toAIFriendlyError(err, inputRef || element);
-  }
-  try {
-    const handle = await locator.elementHandle();
-    if (handle) {
-      await handle.evaluate((el) => {
-        el.dispatchEvent(new Event("input", { bubbles: true }));
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    }
-  } catch {
-    // Best-effort for sites that don't react to setInputFiles alone.
   }
 }
 

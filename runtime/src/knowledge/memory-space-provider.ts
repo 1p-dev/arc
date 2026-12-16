@@ -22,7 +22,6 @@ import type {
 import type { WorkspaceRef } from "../orchestration/types.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { getGlobalMemoryConnection } from "../projects/memory-connections.js";
-import { listProjectsForEntity } from "../projects/store.js";
 import { handleSearchWithHits } from "../search/context-search.js";
 import {
   createWorkspaceDirectory,
@@ -38,6 +37,7 @@ import {
 import { workspaceList } from "../workspaces/manager.js";
 import { repairMemorySpaceContainer } from "./memory-space-container.js";
 import { memorySystemPendingWork, pendingWorkSnapshot, type PendingWork } from "./memory-space-pending-work.js";
+import { memorySpaceProjectAssociations } from "./memory-space-projects.js";
 import { spaceLocalUnreadableFault } from "./memory-space-unreadable-fault.js";
 import {
   getMemorySystem,
@@ -92,17 +92,6 @@ function requireRow(selector: MemorySpaceSelector): MemorySystemRow {
   return row;
 }
 
-function projectAssociations(row: MemorySystemRow): Array<{ id: string; name: string }> {
-  // Links name the space by its registry id, its `memory_id`.
-  const projects =
-    row.space_kind === "agent" && row.owner_agent_id
-      ? listProjectsForEntity("agent", row.owner_agent_id)
-      : listProjectsForEntity("memory", row.memory_id);
-  return [...new Map(projects.map((project) => [project.id, project])).values()]
-    .toSorted((left, right) => left.id.localeCompare(right.id))
-    .map(({ id, name }) => ({ id, name }));
-}
-
 /**
  * What Player One seeds a Space's sleep settings from when it first sees the Space:
  * the Space's own `system/settings.json`, which is what its create (or its
@@ -153,7 +142,7 @@ function descriptor(row: MemorySystemRow, provider?: MemoryProviderId): MemorySp
     purpose: row.purpose,
     summary: row.summary,
     categories: [...row.categories],
-    projectAssociations: projectAssociations(row),
+    projectAssociations: memorySpaceProjectAssociations(row),
     globallyAvailable: getGlobalMemoryConnection(row.memory_id) !== null,
     createdAt: row.created_at,
     legacySleep: legacySleep(row),
