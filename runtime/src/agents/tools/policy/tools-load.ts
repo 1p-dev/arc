@@ -40,6 +40,7 @@
  */
 
 import { readToolsLoadCall, readToolsLoadNameList } from "../../../canon/tools-load-call.js";
+import type { PlayerOneConfig } from "../../../config/config.js";
 import { truncateForModel } from "../../../infra/truncate-for-model.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
@@ -50,6 +51,7 @@ import { getToolset, listToolsets } from "../registry/toolsets.js";
 import { agentToolDescription, agentToolExists, agentToolIsOwnerOnly, readAgentToolLoadCeiling } from "./mcp-tools.js";
 import { policyDeniedRemedy } from "./not-found.js";
 import { loadTools } from "./session-loaded-tools.js";
+import { resolveSubagentToolDenial } from "./subagent-policy.js";
 import { spareTeammateToolOfToolsets } from "./teammate-tools.js";
 import { gateToolLoad, resolveToolNames } from "./tools-load-gate.js";
 
@@ -102,6 +104,8 @@ export interface SessionDeliveryContext {
   to?: string;
   threadId?: string | number;
   teamChat?: unknown;
+  /** Runtime config snapshot for subagent policy resolution (`./subagent-policy.ts`). */
+  config?: PlayerOneConfig;
 }
 
 const loadLog = createSubsystemLogger("tools-load");
@@ -386,12 +390,14 @@ export function createToolsLoadTool(
         // The names above are checked against the GLOBAL registry and the
         // agent's own MCP tools; the agent's dispatch registry is further
         // clamped by its tool policy.
+        const subagentDenial = resolveSubagentToolDenial(sessionKey, deliveryContext?.config);
         const gate = gateToolLoad({
           names: toLoadAll,
           agentId,
           allowlist: ceiling,
           isOwner: registrationSenderIsOwner === true,
           isOwnerOnly: agentToolIsOwnerOnly(agentId),
+          isSubagentDenied: subagentDenial?.isDenied,
         });
         const hardExcluded = gate.excluded;
         if (hardExcluded.length > 0) {
@@ -479,6 +485,28 @@ export function createToolsLoadTool(
           ? ` NOTE: ${ownerOnlyBlocked.join(", ")} ${ownerOnlyBlocked.length === 1 ? "is an owner-only tool" : "are owner-only tools"} and ${ownerOnlyBlocked.length === 1 ? "was" : "were"} NOT loaded -- owner authority was not present when this${deliveryContext?.channel?.trim() ? ` ${deliveryContext.channel.trim()}` : ""} run registered its tools, so ${ownerOnlyBlocked.length === 1 ? "it is" : "they are"} not dispatchable here. This is expected for a non-owner sender or subagent; an owner-initiated internal run has lost delegated authority if it reaches this result. Do not retry ${ownerOnlyBlocked.length === 1 ? "it" : "them"}; hand owner-only work back to the operator agent.`
           : "";
 
+        // ── Subagent policy gating ───────────────────────────────────────
+        // Subagent sessions apply `resolveSubagentToolPolicyForSession` at
+        // construction (`pi-tools.ts`), stripping SUBAGENT_TOOL_DENY_ALWAYS
+        // (e.g. `oc_session_status`), SUBAGENT_TOOL_DENY_LEAF (`oc_subagents`,
+        // `oc_sessions_spawn`, `oc_agents_list` when `role === "leaf"`), and
+        // any configured `tools.subagents.tools` rules. Refuse up-front rather
+        // than persisting to `loadedTools` and promising next-turn attach.
+        const subagentDenied = gate.subagentDenied;
+        if (subagentDenied.length > 0 && toLoad.length === 0 && acceptedToolsets.length === 0) {
+          return err(
+            "subagent_policy_denied",
+            subagentDenial?.reasonFor(subagentDenied) ??
+              `Not available to this subagent session (subagent policy): ${subagentDenied.join(", ")}.`,
+          );
+        }
+        const subagentDeniedNote = subagentDenied.length
+          ? ` NOTE: ${
+              subagentDenial?.reasonFor(subagentDenied) ??
+              `${subagentDenied.join(", ")} ${subagentDenied.length === 1 ? "was" : "were"} NOT loaded (denied by subagent tool policy).`
+            }`
+          : "";
+
         // ── Apply ────────────────────────────────────────────────────────
         const diff = await loadTools(agentId, sessionKey, toLoad);
 
@@ -533,6 +561,7 @@ export function createToolsLoadTool(
               ...(unknownToolsets.length ? { unknownToolsets } : {}),
               ...(unavailableTools.length ? { unavailableTools } : {}),
               ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
+              ...(subagentDenied.length ? { subagentDenied } : {}),
               ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
               ...(aliasPairs.length ? { aliases } : {}),
               autoBump: { scheduled: false, remaining: 0, batched: false, skipped: "noop" },
@@ -546,6 +575,7 @@ export function createToolsLoadTool(
                 unknownToolsetNote +
                 unavailNote +
                 ownerOnlyNote +
+                subagentDeniedNote +
                 excludedNote,
             }),
             noopGuides,
@@ -577,6 +607,7 @@ export function createToolsLoadTool(
             ...(unknownToolsets.length ? { unknownToolsets } : {}),
             ...(unavailableTools.length ? { unavailableTools } : {}),
             ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
+            ...(subagentDenied.length ? { subagentDenied } : {}),
             ...(hardExcluded.length ? { excludedByDesign: hardExcluded.map((e) => e.name) } : {}),
             ...(aliasPairs.length ? { aliases } : {}),
             // Wire-compat stub: old UI builds check autoBump.scheduled === true.
@@ -594,6 +625,7 @@ export function createToolsLoadTool(
               unknownToolsetNote +
               unavailNote +
               ownerOnlyNote +
+              subagentDeniedNote +
               excludedNote,
           }),
           loadGuides,

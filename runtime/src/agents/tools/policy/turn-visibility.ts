@@ -14,13 +14,31 @@
  * floor predicates went with it, their importers reading `visibility.ts`.
  */
 
+import type { PlayerOneConfig } from "../../../config/config.js";
 import { shouldUseSpeakBackMode, SPEAK_BACK_TOOL } from "../../../voice/conversation-modes.js";
 import { getEffectiveToolsConfig, type PromptConfig } from "../../prompt-config/config.js";
 import { listTools } from "../registry/catalog.js";
 import { readAgentToolAllowlistSync, readAgentToolPolicySync } from "./allowlist.js";
 import { getLoadedTools } from "./session-loaded-tools.js";
+import { resolveSubagentToolDenial } from "./subagent-policy.js";
 import type { ToolVisibilityTurnInputs } from "./turn-allow-list.js";
 import { resolveToolVisibilityFromInputs, type ResolvedToolVisibility } from "./visibility.js";
+
+function serializableSubagentToolPolicy(
+  sessionKey: string,
+  runtimeConfig?: PlayerOneConfig,
+): { allow?: string[]; deny?: string[] } | undefined {
+  const denial = resolveSubagentToolDenial(sessionKey, runtimeConfig);
+  if (!denial) {
+    return undefined;
+  }
+  const allow = denial.policy.allow?.length ? [...denial.policy.allow] : undefined;
+  const deny = denial.policy.deny?.length ? [...denial.policy.deny] : undefined;
+  if (!allow && !deny) {
+    return undefined;
+  }
+  return { ...(allow ? { allow } : {}), ...(deny ? { deny } : {}) };
+}
 
 // ---------------------------------------------------------------------------
 // Resolution
@@ -39,8 +57,10 @@ export function gatherToolVisibilityTurnInputs(
   agentId: string,
   sessionKey: string,
   isSandbox: boolean = false,
+  runtimeConfig?: PlayerOneConfig,
 ): ToolVisibilityTurnInputs {
   const allowlist = readAgentToolAllowlistSync(agentId);
+  const subagentToolPolicy = serializableSubagentToolPolicy(sessionKey, runtimeConfig);
   return {
     agentId,
     isSandbox,
@@ -50,6 +70,7 @@ export function gatherToolVisibilityTurnInputs(
     loadedTools: getLoadedTools(agentId, sessionKey),
     registryToolNames: listTools().map((tool) => tool.name),
     modeForcedTools: shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_TOOL] : [],
+    ...(subagentToolPolicy ? { subagentToolPolicy } : {}),
   };
 }
 
@@ -64,7 +85,9 @@ export function resolveToolVisibility(
   agentId: string,
   sessionKey: string,
   isSandbox: boolean = false,
+  runtimeConfig?: PlayerOneConfig,
 ): ResolvedToolVisibility {
+  const subagentToolPolicy = serializableSubagentToolPolicy(sessionKey, runtimeConfig);
   return resolveToolVisibilityFromInputs({
     agentId,
     isSandbox,
@@ -74,5 +97,6 @@ export function resolveToolVisibility(
     loadedTools: getLoadedTools(agentId, sessionKey),
     registryTools: listTools(),
     modeForcedTools: shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_TOOL] : [],
+    ...(subagentToolPolicy ? { subagentToolPolicy } : {}),
   });
 }
