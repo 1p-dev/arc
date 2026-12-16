@@ -166,7 +166,7 @@ afterEach(() => {
   resetWindowsCliForTests();
 });
 
-describe("machine quota per sign-in home (T-1215)", () => {
+describe("machine quota per sign-in home", () => {
   it("lists one target per (computer, home) in use and never a stored home no agent uses", () => {
     const machines: MachineRecord[] = [{ name: "dev-wsl", kind: "sidekick", nodeId: "node-wsl", setup: [], notes: "" }];
     const store: AuthProfileStore = {

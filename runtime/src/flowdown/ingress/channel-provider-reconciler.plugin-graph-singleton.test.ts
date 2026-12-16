@@ -54,9 +54,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
+  pluginGraph = await jiti.import<PluginSdkFlowdownTools>(
     join(dirname(fileURLToPath(import.meta.url)), "..", "..", "flowdown", "ingress", "channel-provider-reconciler.ts"),
-  )) as PluginSdkFlowdownTools;
+  );
 });
 
 beforeEach(() => {

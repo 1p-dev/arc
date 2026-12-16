@@ -67,7 +67,7 @@ export type AgentHarnessRow = {
   modelSetBy: HarnessModelSetter | null;
   /**
    * For a harness on the person's own sign-in on a paired computer: one folder name under the home of the account
-   * Sidekick runs as there, the CLI's home for this agent, so its sign-in is its own (T-1215). Null or absent is the
+   * Sidekick runs as there, the CLI's home for this agent, so its sign-in is its own. Null or absent is the
    * account's own home, shared by every agent there that has none.
    */
   signInHome?: string | null;

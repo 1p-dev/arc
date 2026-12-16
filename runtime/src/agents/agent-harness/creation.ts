@@ -341,7 +341,7 @@ function readRoutingProfileField(
 }
 
 /**
- * The home its own sign-in's CLI runs in on its paired computer (T-1215): null for the account's own home, or one folder
+ * The home its own sign-in's CLI runs in on its paired computer: null for the account's own home, or one folder
  * name under it (`isMachineSignInHome`), so several sign-ins can live on one computer. Only for a harness on the
  * person's own sign-in, only on a paired computer, checked on every change that leaves the row with a home (its machine's
  * too); whose it is to set is the settings rules' (`settings.ts`). Windows is refused by `signInHomePlatformRefusal`,
@@ -388,7 +388,7 @@ function readSignInHomeField(
 }
 
 /**
- * The refusal for a sign-in home on a Windows computer (T-1215 keeps Windows to the one isolated store it has), or
+ * The refusal for a sign-in home on a Windows computer (sign-in homes keep Windows to the one isolated store it has), or
  * undefined. Read from the computer's platform as its pairing last named it; unknown is not refused here.
  */
 export async function signInHomePlatformRefusal(

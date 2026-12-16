@@ -47,7 +47,7 @@ type RecordsModel = {
 const LEAD = "agent:main:lead";
 const WORKER = "agent:designer:worker-1";
 const BRAND = "brand-4c2f9a1b0000";
-const OPS = "arc-000000000000";
+const OPS = "ops-abcdef012345";
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const MIN = 60_000;
 /** Anything that reads as an id: a record's, or a division's. */
@@ -323,7 +323,7 @@ describe("the tasks", () => {
   it("names nothing by an id: a record by its title or its summary, a division by its name, an id in words by its title", () => {
     const rows = rowsOf([
       item("T-aaaa111111", "Write the launch page copy", "open", { owner: `${OPS} manager`, waitsOn: "T-dddd444444 and T-9999999999", blockedBy: `${BRAND} review` }),
-      item("T-dddd444444", "T-dddd444444", "done", { summary: "Audit the old brand before the launch. Then file it.", division: "arc-000000000000" }),
+      item("T-dddd444444", "T-dddd444444", "done", { summary: "Audit the old brand before the launch. Then file it.", division: "arc-ui-1a2b3c4d5e6f" }),
       item("T-eeee555555", "Follow up T-aaaa111111", "open"),
       item("T-abcdef1234", "T-abcdef1234", "open", { summary: "" }),
       item("T-ffff666666", "Ship it", "open", { owner: "designer", division: OPS }),

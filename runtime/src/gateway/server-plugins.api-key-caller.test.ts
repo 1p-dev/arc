@@ -1,6 +1,11 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { PlayerOneConfig } from "../config/config.js";
+import { createPluginRegistry, type PluginRecord } from "../plugins/registry.js";
+import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
+import type { PluginRuntime } from "../plugins/runtime/types.js";
 import { type ApiKeyCaller, resolveCallerIdentity } from "./api-key-caller.js";
-import { registerCoreGatewayHandler } from "./server-methods.js";
+import { ADMIN_SCOPE, READ_SCOPE, setPluginGatewayMethodScopes, WRITE_SCOPE } from "./method-scopes.js";
+import { handleGatewayRequest, registerCoreGatewayHandler } from "./server-methods.js";
 import type { GatewayRequestContext, GatewayRequestOptions } from "./server-methods/types.js";
 import { __testing, dispatchGatewayMethodAs, setFallbackGatewayContext } from "./server-plugins.js";
 
@@ -57,6 +62,17 @@ beforeAll(() => {
 });
 
 describe("dispatchGatewayMethodAs", () => {
+  beforeAll(() => {
+    setPluginGatewayMethodScopes({
+      [WHOAMI]: WRITE_SCOPE,
+      [OUTER]: WRITE_SCOPE,
+      [INNER]: WRITE_SCOPE,
+    });
+  });
+
+  afterAll(() => {
+    setPluginGatewayMethodScopes(undefined);
+  });
   it("dispatches as the key: the handler's client resolves to the caller, with its name and operator.write", async () => {
     const harness = caller([WHOAMI]);
     seen.length = 0;
@@ -105,6 +121,166 @@ describe("dispatchGatewayMethodAs", () => {
       expect(refusal, method).toBeInstanceOf(Error);
       expect((refusal as Error).message, method).toMatch(/not permitted for this API key/);
       expect((refusal as Error & { gatewayCode?: string }).gatewayCode, method).toBe("INVALID_REQUEST");
+    }
+  });
+});
+
+function makePluginRecord(id = "test-plugin"): PluginRecord {
+  return {
+    id,
+    name: id,
+    source: `/plugins/${id}/index.mjs`,
+    rootDir: `/plugins/${id}`,
+    origin: "global",
+    enabled: true,
+    status: "loaded",
+    toolNames: [],
+    hookNames: [],
+    channelIds: [],
+    providerIds: [],
+    speechProviderIds: [],
+    mediaUnderstandingProviderIds: [],
+    imageGenerationProviderIds: [],
+    webSearchProviderIds: [],
+    gatewayMethods: [],
+    cliCommands: [],
+    services: [],
+    commands: [],
+    httpRoutes: 0,
+    hookCount: 0,
+    configSchema: false,
+  };
+}
+
+async function dispatchWithScopes(params: {
+  method: string;
+  scopes: string[];
+  extraHandlers?: Record<string, (opts: { respond: (ok: boolean, payload?: unknown) => void }) => void>;
+}) {
+  let result: { ok: boolean; payload?: unknown; error?: { code: string; message: string } } | undefined;
+  const client: GatewayRequestOptions["client"] = {
+    connect: {
+      minProtocol: 1,
+      maxProtocol: 1,
+      client: { id: "gateway-client", version: "1", platform: "node", mode: "backend" },
+      role: "operator",
+      scopes: params.scopes,
+    },
+  };
+  await handleGatewayRequest({
+    req: { type: "req", id: "req-1", method: params.method, params: {} },
+    client,
+    isWebchatConnect: () => false,
+    respond: (ok, payload, error) => {
+      result = { ok, payload, error };
+    },
+    context: {} as GatewayRequestContext,
+    ...(params.extraHandlers ? { extraHandlers: params.extraHandlers as never } : {}),
+  });
+  return result;
+}
+
+describe("plugin-declared gateway method scopes", () => {
+  afterEach(() => {
+    resetPluginRuntimeStateForTest();
+  });
+
+  it("refuses a write client on an undeclared plugin method with a helpful error and passes an admin client", async () => {
+    const { registry, createApi } = createPluginRegistry({
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+      runtime: {} as PluginRuntime,
+      suppressGlobalCommands: true,
+    });
+    const api = createApi(makePluginRecord(), { config: {} as PlayerOneConfig });
+    api.registerGatewayMethod("demoPlugin.undeclared", ({ respond }) => {
+      respond(true, { ok: true });
+    });
+    setActivePluginRegistry(registry);
+
+    const writeRes = await dispatchWithScopes({
+      method: "demoPlugin.undeclared",
+      scopes: [WRITE_SCOPE],
+      extraHandlers: registry.gatewayHandlers as never,
+    });
+    expect(writeRes?.ok).toBe(false);
+    expect(writeRes?.error?.code).toBe("INVALID_REQUEST");
+    expect(writeRes?.error?.message).toBe(
+      'plugin method demoPlugin.undeclared has no declared scope, so it needs operator.admin; the plugin can declare scope: "operator.write" at registration',
+    );
+
+    const adminRes = await dispatchWithScopes({
+      method: "demoPlugin.undeclared",
+      scopes: [ADMIN_SCOPE],
+      extraHandlers: registry.gatewayHandlers as never,
+    });
+    expect(adminRes).toEqual({ ok: true, payload: { ok: true }, error: undefined });
+  });
+
+  it("passes a write client when a plugin declares scope: operator.write", async () => {
+    const { registry, createApi } = createPluginRegistry({
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+      runtime: {} as PluginRuntime,
+      suppressGlobalCommands: true,
+    });
+    const api = createApi(makePluginRecord(), { config: {} as PlayerOneConfig });
+    api.registerGatewayMethod(
+      "demoPlugin.writeAction",
+      ({ respond }) => {
+        respond(true, { written: true });
+      },
+      { scope: "operator.write" },
+    );
+    setActivePluginRegistry(registry);
+
+    const readRes = await dispatchWithScopes({
+      method: "demoPlugin.writeAction",
+      scopes: [READ_SCOPE],
+      extraHandlers: registry.gatewayHandlers as never,
+    });
+    expect(readRes?.ok).toBe(false);
+    expect(readRes?.error?.message).toBe("missing scope: operator.write");
+
+    const writeRes = await dispatchWithScopes({
+      method: "demoPlugin.writeAction",
+      scopes: [WRITE_SCOPE],
+      extraHandlers: registry.gatewayHandlers as never,
+    });
+    expect(writeRes).toEqual({ ok: true, payload: { written: true }, error: undefined });
+  });
+
+  it("never allows a plugin to lower a core or prefix-classified method's scope", async () => {
+    const { registry, createApi } = createPluginRegistry({
+      logger: { info() {}, warn() {}, error() {}, debug() {} },
+      runtime: {} as PluginRuntime,
+      suppressGlobalCommands: true,
+    });
+    const api = createApi(makePluginRecord(), { config: {} as PlayerOneConfig });
+    // Even if a plugin registers a method already classified in the static table
+    // or by prefix with a lower scope, the static table must win.
+    api.registerGatewayMethod(
+      "config.patch",
+      ({ respond }) => {
+        respond(true, { lowered: true });
+      },
+      { scope: "operator.read" },
+    );
+    api.registerGatewayMethod(
+      "sessions.delete",
+      ({ respond }) => {
+        respond(true, { lowered: true });
+      },
+      { scope: "operator.write" },
+    );
+    setActivePluginRegistry(registry);
+
+    for (const method of ["config.patch", "sessions.delete"]) {
+      const writeRes = await dispatchWithScopes({
+        method,
+        scopes: [READ_SCOPE, WRITE_SCOPE],
+        extraHandlers: registry.gatewayHandlers as never,
+      });
+      expect(writeRes?.ok, method).toBe(false);
+      expect(writeRes?.error?.message, method).toBe("missing scope: operator.admin");
     }
   });
 });

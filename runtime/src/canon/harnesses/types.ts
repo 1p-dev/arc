@@ -254,7 +254,7 @@ export type HarnessComputerOs = "linux" | "macos" | "windows";
 /** Canonical identifier of one machine-held sign-in store on a paired computer. */
 /**
  * A sign-in store's id on a computer: the account's own (`default` on POSIX, `file` on Windows), the desktop app's
- * (never touched), or a home of an agent's own under the account's home (`home:<name>`, T-1215; POSIX only).
+ * (never touched), or a home of an agent's own under the account's home (`home:<name>`; POSIX only).
  */
 export type HarnessMachineSignInStoreId = "default" | "file" | "desktop" | `home:${string}`;
 
@@ -450,6 +450,16 @@ export type HarnessDefinition = {
     notices?: {
       limitRecord?: { metaKey: string; failureDataKey?: string };
       failureKind?: { field: string; kinds: Readonly<Partial<Record<string, HarnessNoticeKind>>> };
+    };
+    /**
+     * Patterns matching a terminal assistant text chunk that this adapter emits instead of a JSON-RPC error when the
+     * upstream provider fails mid-turn (T-1213). Tested only against the trimmed final `text_delta` chunk of a
+     * resolved `session/prompt` turn (`acp/harness-client/turn.ts`), ending the turn via `finishWithError` instead of
+     * `done`. Absent for adapters that report provider errors as ACP JSON-RPC errors.
+     */
+    terminalErrorChunks?: {
+      patterns: readonly RegExp[];
+      seen: string;
     };
     /** Capabilities declared for central orchestration, such as the memory nudges (`acp/harness-nudge/`, T-f557a90b9645). */
     capabilities?: HarnessCapabilities;

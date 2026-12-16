@@ -34,7 +34,7 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("player-one/plugin-sdk/engram")) as PluginSdkEngram;
+  pluginGraph = await jiti.import<PluginSdkEngram>("player-one/plugin-sdk/engram");
 }, 180_000);
 
 async function rejectionMessage(run: () => Promise<unknown>): Promise<string> {

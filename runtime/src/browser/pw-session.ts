@@ -44,8 +44,8 @@ import {
 } from "./navigation-guard.js";
 import { isSnapshotRef } from "./pw-role-snapshot.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
+import { ensureStickySecretFieldTracker } from "./secret-fields.isolated.js";
 import {
-  ensureStickySecretFieldTrackerOnPage,
   installStickySecretFieldTrackerInPage,
   markPageCdpRelayStickyTracker,
   SECRET_AUTOCOMPLETE_TOKENS,
@@ -409,7 +409,7 @@ async function observeContext(context: BrowserContext, opts?: ObserveContextOpti
 
   const isCdpRelay = Boolean(opts?.isCdpRelay);
   const installTasks: Array<Promise<unknown>> = [];
-  if (typeof context.addInitScript === "function") {
+  if (isCdpRelay && typeof context.addInitScript === "function") {
     const tokens = [...SECRET_AUTOCOMPLETE_TOKENS]; // secret-scan-ok: autocomplete tokens, not credentials
     installTasks.push(context.addInitScript(installStickySecretFieldTrackerInPage, tokens).catch(() => {}));
   }
@@ -419,14 +419,14 @@ async function observeContext(context: BrowserContext, opts?: ObserveContextOpti
     if (isCdpRelay) {
       markPageCdpRelayStickyTracker(page);
     }
-    installTasks.push(ensureStickySecretFieldTrackerOnPage(page).catch(() => {}));
+    installTasks.push(ensureStickySecretFieldTracker(page).catch(() => {}));
   }
   context.on("page", (page) => {
     ensurePageState(page);
     if (isCdpRelay) {
       markPageCdpRelayStickyTracker(page);
     }
-    void ensureStickySecretFieldTrackerOnPage(page).catch(() => {});
+    void ensureStickySecretFieldTracker(page).catch(() => {});
   });
 
   if (installTasks.length > 0) {
@@ -1124,7 +1124,7 @@ export async function createPageViaPlaywright(opts: { cdpUrl: string; url: strin
   if (isCdpRelay) {
     markPageCdpRelayStickyTracker(page);
   }
-  await ensureStickySecretFieldTrackerOnPage(page);
+  await ensureStickySecretFieldTracker(page);
 
   // Navigate to the URL
   const targetUrl = opts.url.trim() || "about:blank";

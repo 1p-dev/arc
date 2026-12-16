@@ -29,7 +29,7 @@ describe("which projects the config names as pretend", () => {
     expect(isPretendProject("8d8dba04-3d86-4c85-82cd-c29f776b8f51", config)).toBe(true);
     expect(isPretendProject("  8d8dba04-3d86-4c85-82cd-c29f776b8f51 ", config)).toBe(true);
     expect(isPretendProject("8d8dba04", config)).toBe(false);
-    expect(isPretendProject("00000000-0000-4000-8000-000000000000", config)).toBe(false);
+    expect(isPretendProject("00000000-0000-4000-8000-000000000002", config)).toBe(false);
     expect(isPretendProject("", config)).toBe(false);
   });
 });

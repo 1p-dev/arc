@@ -86,7 +86,7 @@ type GatewayMonitorState = {
 let monitorState: GatewayMonitorState | undefined;
 const inFlight = new Map<string, Promise<MachineQuotaCacheEntry>>();
 
-/** Single-flight per sign-in: computer and home (T-1215), the account's own home keeping its per-computer key. */
+/** Single-flight per sign-in: computer and home, the account's own home keeping its per-computer key. */
 function flightKey(harness: string, target: MachineSignInTarget): string {
   return `${harness.trim().toLowerCase()}:${machineSignInTargetKey(target)}`;
 }
@@ -173,7 +173,7 @@ function recordFailureEntry(params: {
 }
 
 /**
- * Lists the sign-ins on paired Sidekick computers to read for `harness`: each computer and home (T-1215) that an agent on
+ * Lists the sign-ins on paired Sidekick computers to read for `harness`: each computer and home that an agent on
  * `harness` uses, OR a computer whose account's own home holds a stored machine sign-in account for it. A home of its
  * own that no agent uses is never read, whatever account was kept for it.
  */
@@ -209,7 +209,7 @@ export function listEligibleQuotaTargets(
       const store = (deps.store ?? (() => loadAuthProfileStore()))();
       for (const profileId of Object.keys(store.profiles)) {
         const target = machineSignInTargetOfProfile(profileId);
-        // A home's account alone is not read: only a home an agent uses is (T-1215).
+        // A home's account alone is not read: only a home an agent uses is.
         if (!target || target.home || byTarget.has(machineSignInTargetKey(target))) {
           continue;
         }
@@ -235,7 +235,7 @@ export function listEligibleQuotaTargets(
 export async function refreshMachineQuota(params: {
   harness: string;
   nodeId: string;
-  /** The sign-in's own home on the computer (T-1215): its read runs with that home's environment. */
+  /** The sign-in's own home on the computer: its read runs with that home's environment. */
   home?: string;
   storeId?: string;
   computerName?: string;
@@ -328,7 +328,7 @@ export async function refreshMachineQuota(params: {
     }
 
     // On Windows always pass the dedicated file-store env (never touch the shared desktop app store, D-1215). A home of
-    // its own is POSIX only (T-1215): on Windows it is never read, so no read can land in the account's own store.
+    // its own is POSIX only: on Windows it is never read, so no read can land in the account's own store.
     if (home && place.facts.os === "windows") {
       log.debug(`evt=machine-quota-home-on-windows harness=${harness} node=${nodeId}${homeLog(home)}`);
       return recordFailureEntry({ harness, nodeId, home, reason: "command_failed", now: startedNow, connectionId });
@@ -533,7 +533,7 @@ export function notifyMachineQuotaNodeConnected(nodeId: string): void {
 export function notifyMachineQuotaLimitError(params: {
   provider: string;
   nodeId: string;
-  /** The sign-in's own home on the computer (T-1215); none for the account's own home. */
+  /** The sign-in's own home on the computer; none for the account's own home. */
   home?: string;
   deps?: MachineQuotaRunnerDeps;
 }): void {

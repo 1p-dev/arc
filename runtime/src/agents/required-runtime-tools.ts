@@ -1,7 +1,7 @@
 import { TOOLS_LOAD_NAME } from "../canon/tools-load-call.js";
 import type { PlayerOneConfig } from "../config/types.js";
 import { resolveAgentConfig } from "./agent-scope.js";
-import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
+import { isEffectiveSandboxActive } from "./sandbox/sandboxed-agents.js";
 import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "./tools/policy/teammate-tools.js";
 import {
   requiresOperatorNotifyTool,
@@ -47,7 +47,7 @@ export function requiredRuntimeToolNames(
   // floor below must not hand it the ordinary agent's protected names: that
   // gap is exactly where operator_notify reached a jailed run (ruling,
   // 2026-10-20).
-  const jailed = sandboxed || isActiveSandboxMode(entry?.sandbox);
+  const jailed = sandboxed || isEffectiveSandboxActive(entry, cfg?.agents?.defaults?.sandbox);
   const required: string[] = [];
   // tools_load only exposes tools already permitted by the agent policy. It is
   // the progressive-disclosure entry point, so ordinary agents must retain it

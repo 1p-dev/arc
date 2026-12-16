@@ -311,6 +311,7 @@ How the runtime finds the search, voice, memory and flow components.
 | `PLAYER_ONE_APNS_RELAY_BASE_URL` | Push relay endpoint. |  | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_RELAY_TIMEOUT_MS` | Push relay request timeout. | from config | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_TEAM_ID` | Push notification team id. |  | `runtime/src/infra/push-apns.ts` |
+| `PLAYER_ONE_EXTRA_PROXY_HOSTS` | Comma-separated additional HTTPS hostnames allowed for Player One provider and trial proxies beside the built-in `providers.1p.dev`. Strict hostnames only (optional `:443`; no IP literals, wildcards, schemes, paths or userinfo); invalid entries are ignored with one warning line. Host-only (`isOutboundTrustEnvVarName`): refused in config `env.vars` and skill env. | unset (`providers.1p.dev` only) | `runtime/src/agents/providers/player-one-proxy-hosts.ts` |
 | `PLAYER_ONE_FCM_RELAY_ALLOW_HTTP` | Allow an unencrypted relay endpoint for Android notifications, on loopback only. | off | `runtime/src/infra/push-fcm.relay.ts` |
 | `PLAYER_ONE_FCM_RELAY_BASE_URL` | Relay endpoint for Android notifications. | from config | `runtime/src/infra/push-fcm.relay.ts` |
 | `PLAYER_ONE_FCM_RELAY_TIMEOUT_MS` | Android notification relay request timeout. | from config | `runtime/src/infra/push-fcm.relay.ts` |
@@ -654,7 +655,7 @@ The tenant image sets these in `Dockerfile`. A self-hoster overrides an `ARG` at
 | `PNPM_HOME` | ENV | `${PLAYER_ONE_TOOLS}/pnpm` |
 | `YARN_GLOBAL_FOLDER` | ENV | `${PLAYER_ONE_TOOLS}/yarn` |
 | `YARN_CACHE_FOLDER` | ENV | `${PLAYER_ONE_TOOLS}/yarn/cache` |
-| `FLOWDOWN_CLI_PATH` | ENV | `/app/flowdown/runtime/cli/flowdown.mjs` |
+| `FLOWDOWN_CLI_PATH` | ENV | `/app/assets/flowdown/runtime/cli/flowdown.mjs` |
 | `GOOGLE_WORKSPACE_CLI_CONFIG_DIR` | ENV | `/data/state/gws` |
 | `GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND` | ENV | `file` |
 

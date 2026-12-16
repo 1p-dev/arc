@@ -107,7 +107,7 @@ afterEach(async () => {
   resetMachineFreshnessForTests();
 });
 
-describe("sign-in probe per sign-in home (T-1215)", () => {
+describe("sign-in probe per sign-in home", () => {
   it("lists the default store and the home's store apart, each with only its own agents and env", async () => {
     const calls: ProbeCall[] = [];
     const deps = {
@@ -175,7 +175,7 @@ describe("sign-in probe per sign-in home (T-1215)", () => {
   });
 });
 
-describe("sign-in re-auth per sign-in home (T-1215)", () => {
+describe("sign-in re-auth per sign-in home", () => {
   it("starts agy login with the home's env when an agent uses that home", async () => {
     const launches: AcpLaunch[] = [];
     const result = await startHarnessMachineSignInReauth(

@@ -18,8 +18,7 @@ const PresentationContext = createContext<Presentation>(NO_PRESENTATION);
 
 /**
  * Read once, on first render, and kept for the life of the document -- the
- * deliberate exception to "derive routed state from the router every render"
- * (engram/concepts/decisions/routed-ui-state.md).
+ * deliberate exception to deriving routed state from the router every render.
  *
  * The presentation belongs to the window, not to the location. The gateway
  * decides the document's `frame-ancestors` from the flag on the FIRST request

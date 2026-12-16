@@ -29,7 +29,7 @@ const TEST_PROJECT = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
 const OTHER_PROJECT = "f3b4c5b3-fd55-4e0c-804c-e7a1d3c3540f";
 const DEFAULT_PROJECT = "00000000-0000-0000-0000-000000000000";
 /** The project that holds the operator's own chat with Mai. */
-const OPERATOR_PROJECT = "00000000-0000-4000-8000-000000000000";
+const OPERATOR_PROJECT = "00000000-0000-4000-8000-000000000002";
 /** A chat filed in a pretend project: a test. */
 const PRETEND_CHAT = "agent:main:aa:harness-testing";
 

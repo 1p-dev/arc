@@ -190,15 +190,48 @@ class TunnelAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
         await close_tunnel(second, second_task)
         self.assertIsNone(self.registry.get(gateway_id))
 
-    async def test_status_lists_no_gateway_ids(self):
+    async def test_status_omits_tenant_data_without_status_token(self):
+        from fastapi.testclient import TestClient
+
         gateway_id = gateway_id_for(RUNTIME_TOKEN)
         socket, task = await open_tunnel(runtime_auth(RUNTIME_TOKEN))
+        client = TestClient(app_module.app)
 
-        status = await app_module.tunnel_status()
+        with patch.object(app_module, "config", replace(app_module.config, runtime=replace(app_module.config.runtime, status_token=None))):
+            res = client.get("/tunnel/status")
 
-        self.assertEqual(status["count"], 1)
-        self.assertTrue(status["tunnels"][0]["connected"])
-        self.assertNotIn(gateway_id, json.dumps(status))
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body, {"ok": True})
+        self.assertNotIn("count", body)
+        self.assertNotIn("tunnels", body)
+        self.assertNotIn(gateway_id, json.dumps(body))
+        await close_tunnel(socket, task)
+
+    async def test_status_requires_bearer_token_and_lists_no_gateway_ids_when_configured(self):
+        from fastapi.testclient import TestClient
+
+        gateway_id = gateway_id_for(RUNTIME_TOKEN)
+        socket, task = await open_tunnel(runtime_auth(RUNTIME_TOKEN))
+        client = TestClient(app_module.app)
+        authed_cfg = replace(
+            app_module.config,
+            runtime=replace(app_module.config.runtime, status_token="status-secret-value"),  # secret-scan-ok: test fixture
+        )
+
+        with patch.object(app_module, "config", authed_cfg):
+            missing = client.get("/tunnel/status")
+            wrong = client.get("/tunnel/status", headers={"Authorization": "Bearer wrong-token"})
+            allowed = client.get("/tunnel/status", headers={"Authorization": "Bearer status-secret-value"})
+
+        self.assertEqual(missing.status_code, 401)
+        self.assertEqual(wrong.status_code, 401)
+        self.assertEqual(allowed.status_code, 200)
+        body = allowed.json()
+        self.assertEqual(body["ok"], True)
+        self.assertEqual(body["count"], 1)
+        self.assertTrue(body["tunnels"][0]["connected"])
+        self.assertNotIn(gateway_id, json.dumps(body))
         await close_tunnel(socket, task)
 
     # -- refused --

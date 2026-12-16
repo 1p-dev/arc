@@ -124,7 +124,7 @@ const liveDeps: MachineSignInUsageDeps = {
 
 /**
  * The sign-ins in use by harness agents on `harness`: one per paired Sidekick computer and home there (a vendor CLI keeps
- * one sign-in per home, shared by every agent that runs in it; T-1215), the account's own home for an agent with none.
+ * one sign-in per home, shared by every agent that runs in it), the account's own home for an agent with none.
  * A home no agent uses is not listed.
  */
 export function listHarnessSidekickComputers(

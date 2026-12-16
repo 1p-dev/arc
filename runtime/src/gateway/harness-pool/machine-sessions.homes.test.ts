@@ -96,7 +96,7 @@ afterEach(() => {
   resetMachineQuotaCacheForTests();
 });
 
-describe("machines summary per sign-in home (T-1215)", () => {
+describe("machines summary per sign-in home", () => {
   it("returns one row per (computer, home) with its own session counts", () => {
     const rows = buildHarnessMachinesSummary({
       harness: "antigravity",

@@ -155,6 +155,12 @@ export type PlayerOnePluginToolContext = {
   senderIsOwner?: boolean;
   /** Which arm of the owner-authority resolver made this an owner turn. */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
+  /** True strictly when this exact turn was started by the primary operator's own user message. */
+  primaryOperatorTurn?: boolean;
+  /** Inbound provenance kind for this turn (`external_user`, `internal_system`, `inter_session`, `remote_peer`). */
+  inputProvenanceKind?: string;
+  /** True when this turn belongs to a telephony phone call. */
+  telephonyTurn?: boolean;
   /** The run's facts for whether it may reach the operator's paired devices (`agents/tools/policy/operator-devices.ts`). */
   operatorDeviceTurn?: OperatorDeviceTurn;
   sandboxed?: boolean;
@@ -1110,7 +1116,7 @@ export type { HarnessCapabilities };
 
 /**
  * The paired computer a vendor-CLI own sign-in is held on, and the CLI's home there when the agent has one of its own
- * (`home`, a folder under the account's home, T-1215); no `home` is the account's own home.
+ * (`home`, a folder under the account's home); no `home` is the account's own home.
  */
 export type ProviderHarnessSignInComputer = { name: string; nodeId: string; home?: string };
 
@@ -2642,7 +2648,11 @@ export type PlayerOnePluginApi = {
   registerHttpRoute: (params: PlayerOnePluginHttpRouteParams) => void;
   /** Register a native messaging channel plugin (channel capability). */
   registerChannel: (registration: PlayerOnePluginChannelRegistration | ChannelPlugin) => void;
-  registerGatewayMethod: (method: string, handler: GatewayRequestHandler) => void;
+  registerGatewayMethod: (
+    method: string,
+    handler: GatewayRequestHandler,
+    opts?: PlayerOnePluginGatewayMethodOptions,
+  ) => void;
   registerCli: (registrar: PlayerOnePluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: PlayerOnePluginService) => void;
   /**
@@ -3485,4 +3495,10 @@ export type PluginHookRegistration<K extends PluginHookName = PluginHookName> = 
   handler: PluginHookHandlerMap[K];
   priority?: number;
   source: string;
+};
+
+export type PluginGatewayMethodScope = "operator.read" | "operator.write" | "operator.admin";
+
+export type PlayerOnePluginGatewayMethodOptions = {
+  scope?: PluginGatewayMethodScope;
 };

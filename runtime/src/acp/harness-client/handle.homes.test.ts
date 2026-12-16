@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decodeHarnessHandle, encodeHarnessHandle } from "./handle.js";
 
 /**
- * A session handle on a paired computer keeps the sign-in home its CLI runs in (T-1215), so a resumed session starts in
+ * A session handle on a paired computer keeps the sign-in home its CLI runs in, so a resumed session starts in
  * the same home. A home that is no folder name drops the computer, rather than running in the account's own home.
  */
 

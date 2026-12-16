@@ -19,15 +19,34 @@ export function lockNoticeIdempotencyKey(claimId: string, notice: LockNotice): s
   return `lock:${claimId}:${notice}`;
 }
 
+/** The claim id carried by a `granted` lock system entry (or metadata object), or undefined. */
+export function lockGrantClaimIdFromEntry(
+  entry: { type?: unknown; data?: Record<string, unknown> } | undefined,
+): string | undefined {
+  if (!entry || entry.type !== LOCK_SYSTEM_ENTRY_TYPE) {
+    return undefined;
+  }
+  if (entry.data?.event !== "granted") {
+    return undefined;
+  }
+  return typeof entry.data.claimId === "string" && entry.data.claimId.trim() ? entry.data.claimId.trim() : undefined;
+}
+
+/** The claim id carried by a built `granted` lock `AgentMessage`, or undefined for any other message. */
+export function lockGrantClaimIdFromMessage(message: unknown): string | undefined {
+  if (!message || typeof message !== "object") {
+    return undefined;
+  }
+  const meta = (message as { playerOneSystem?: { type?: unknown; data?: Record<string, unknown> } }).playerOneSystem;
+  return lockGrantClaimIdFromEntry(meta);
+}
+
 /** The claim id carried by a `granted` lock notice, or undefined for any other input. */
 export function lockGrantClaimId(input: DeliverSessionInputParams["input"]): string | undefined {
-  if (input.kind !== "system" || input.type !== LOCK_SYSTEM_ENTRY_TYPE) {
+  if (input.kind !== "system") {
     return undefined;
   }
-  if (input.data?.event !== "granted") {
-    return undefined;
-  }
-  return typeof input.data.claimId === "string" && input.data.claimId.trim() ? input.data.claimId.trim() : undefined;
+  return lockGrantClaimIdFromEntry(input);
 }
 
 const RELEASE_HINT = (resource: string) => `lock(action:"release", resource:${JSON.stringify(resource)})`;

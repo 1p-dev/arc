@@ -131,7 +131,7 @@ describe("Advanced > Tools on a harness agent", () => {
     renderSection({ choices: { ...CHOICES, mcpServers: [] } });
 
     const line = await screen.findByText(/No other MCP servers are set up yet/);
-    // "0 of 0 MCP servers on" says nothing, so there is no count with no servers (seen on host.example.com).
+    // "0 of 0 MCP servers on" says nothing, so there is no count with no servers (seen on a dev instance).
     expect(document.querySelector("[data-section-count]")).toBeNull();
     expect(within(line).getByRole("link", { name: "Admin › MCP" })).toHaveAttribute("href", "/admin/mcp");
     expect(screen.getAllByRole("switch")).toHaveLength(1);

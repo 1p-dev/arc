@@ -8,7 +8,7 @@ import { loadAuthProfileStoreForAgent, saveAuthProfileStore } from "./store.js";
 import type { MachineSignInCredential } from "./types.js";
 
 /**
- * A sign-in held in a home of its own on a computer (T-1215): the stored account keeps its `home`, and its id must carry
+ * A sign-in held in a home of its own on a computer: the stored account keeps its `home`, and its id must carry
  * that home after `~`, so the store keeps it beside the computer's default account and drops a mismatched one.
  */
 

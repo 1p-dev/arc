@@ -108,7 +108,7 @@ const cache = new Map<string, MachineQuotaCacheEntry>();
 /**
  * Each home on a machine has at most one readable CLI store (`"file"` on Windows, `"default"` on POSIX/WSL;
  * `"desktop"` is forbidden), so cache, floor, and single-flight keys are strictly per `(harness, nodeId, home)`
- * (T-1215): the account's own home keeps the `(harness, nodeId)` key it had before homes.
+ * (the account's own home keeps the `(harness, nodeId)` key it had before homes).
  */
 function cacheKey(harness: string, target: MachineSignInTarget): string {
   return `${harness.trim().toLowerCase()}:${machineSignInTargetKey(target)}`;
@@ -241,7 +241,7 @@ export function readMachineQuotaReading(
 export function buildMachineQuotaSnapshot(params: {
   harness: string;
   nodeId: string;
-  /** The sign-in's own home on the computer (T-1215); none for the account's own home. */
+  /** The sign-in's own home on the computer; none for the account's own home. */
   home?: string;
   online: boolean;
   thresholdPercent: number;
@@ -324,7 +324,7 @@ export function evaluateMachineQuotaStartHold(params: {
   harness: string;
   displayName: string;
   nodeId: string;
-  /** The sign-in's own home on the computer (T-1215); none for the account's own home. */
+  /** The sign-in's own home on the computer; none for the account's own home. */
   home?: string;
   computerName: string;
   pinnedModel?: string;

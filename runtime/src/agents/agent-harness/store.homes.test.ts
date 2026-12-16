@@ -3,7 +3,7 @@ import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.j
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
 
 /**
- * The sign-in home column of the agent_harness store (T-1215): a home written comes back as written, null clears it,
+ * The sign-in home column of the agent_harness store: a home written comes back as written, null clears it,
  * and a stored value that is no valid folder name, or a row written before the column, reads as the account's own home.
  */
 

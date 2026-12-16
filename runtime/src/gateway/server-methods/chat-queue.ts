@@ -1,0 +1,938 @@
+import fs from "node:fs";
+import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
+import {
+  A2A_CAPTURE_CHAT_OWNER_REFUSAL,
+  a2aHostedCrossing,
+  isA2aHostedSessionKeyShape,
+} from "../../a2a/conversation/hosted-turn.js";
+import { emitComposerQueueChanged } from "../../agents/session-input/composer-queue-events.js";
+import {
+  createSessionInputQueueStore,
+  findRecordedSessionInputOutcome,
+  recordSessionInputReceiptIfAbsent,
+} from "../../agents/session-input/store.js";
+import type {
+  QueueSnapshot,
+  SessionInputAttachmentReference,
+  SessionInputSteerMode,
+} from "../../agents/session-input/types.js";
+import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
+import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
+import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
+import { stampSteerProvenance } from "../../auto-reply/reply/steer-origin.js";
+import { loadConfig } from "../../config/config.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import {
+  ensureAppendableSession,
+  extractAttachmentManifestFromText,
+  requireChatAttachmentRefsAccess,
+  type ChatAttachmentManifestRef,
+} from "../../sessions/chat-attachment-manifest.js";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
+import {
+  findClientMessageInTranscriptTail,
+  findIdempotentEntryInTranscriptTail,
+} from "../../sessions/transcript-idempotency.js";
+import { SCHEDULED_JOB_MAKERS_NOT_STATED } from "../../sessions/turn-scheduled-jobs.js";
+import { isChatUiClient } from "../../utils/message-channel.js";
+import { isChatStopCommandText } from "../chat-abort.js";
+import {
+  getGatewayComposerQueueService,
+  readComposerQueueSnapshotForSession,
+  type GatewayComposerQueueService,
+} from "../composer-queue-runtime.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
+import { isPlatformCallerClient, platformCallerSenderFields } from "../platform-caller.js";
+import {
+  ErrorCodes,
+  errorShape,
+  formatValidationErrors,
+  validateChatQueueClearParams,
+  validateChatQueueEditParams,
+  validateChatQueueEnqueueParams,
+  validateChatQueueListParams,
+  validateChatQueuePauseParams,
+  validateChatQueueRemoveParams,
+  validateChatQueueReorderParams,
+  validateChatQueueResumeParams,
+  validateSessionsPatchParams,
+} from "../protocol/index.js";
+import { A2A_HOSTED_OWNER_PROVENANCE } from "../session-input-runtime.js";
+import { loadSessionEntry } from "../session-utils.js";
+import {
+  extractInlineUserTextForLimit,
+  formatInlineUserTurnRejection,
+  getInlineUserTurnRejection,
+  respondInlineUserTurnRejection,
+} from "./chat-append/inline-user-turn.js";
+import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
+import { resolveTranscriptPath } from "./chat-transcript-append.js";
+import { abortSessionRunsForComposerStop } from "./chat.js";
+import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
+import { rejectUnregisteredAgentSession, rejectWebchatSessionMutation } from "./sessions.js";
+import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+
+export const COMPOSER_QUEUE_DUPLICATE_REASON = "duplicate_message_id";
+
+function duplicateMessageIdError() {
+  return errorShape(ErrorCodes.INVALID_REQUEST, "duplicate message id", {
+    details: { reason: COMPOSER_QUEUE_DUPLICATE_REASON },
+  });
+}
+
+function hasAdminScope(client: GatewayRequestHandlerOptions["client"]): boolean {
+  const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
+  return scopes.includes(ADMIN_SCOPE);
+}
+
+function canClientAuthorizeModelOverride(client: GatewayRequestHandlerOptions["client"]): boolean {
+  return hasAdminScope(client) || client?.internal?.allowModelOverride === true;
+}
+
+/**
+ * Fallback composer-queue adapter backed directly by SQLite when handlers are
+ * invoked without a running `sessionInputService` (e.g. unit tests or minimal
+ * test gateways).
+ */
+function resolveComposerQueueService(): GatewayComposerQueueService {
+  const live = getGatewayComposerQueueService();
+  if (live) {
+    return live;
+  }
+  const store = createSessionInputQueueStore(getPlayerOneDb());
+  const publish = (sessionKey: string): QueueSnapshot => {
+    const snap = store.readComposerSnapshot(sessionKey);
+    emitComposerQueueChanged(snap);
+    return snap;
+  };
+  return {
+    getComposerQueueSnapshot: (sessionKey) => store.readComposerSnapshot(sessionKey),
+    enqueueComposerMessage: (params) => {
+      const res = store.enqueueComposerMessage(params);
+      const queue =
+        res.status === "queued"
+          ? publish(params.delivery.sessionKey)
+          : store.readComposerSnapshot(params.delivery.sessionKey);
+      const item = queue.items.find((entry) => entry.deliveryId === res.deliveryId);
+      return { status: res.status, deliveryId: res.deliveryId, ...(item ? { item } : {}), queue };
+    },
+    upsertComposerSessionSettings: (params) => {
+      const res = store.upsertComposerSessionSettings(params);
+      const mutated = res.status === "queued" || res.status === "merged" || res.status === "removed";
+      const queue = mutated ? publish(params.sessionKey) : store.readComposerSnapshot(params.sessionKey);
+      const item = res.deliveryId ? queue.items.find((entry) => entry.deliveryId === res.deliveryId) : undefined;
+      return {
+        status: res.status,
+        ...(res.deliveryId ? { deliveryId: res.deliveryId } : {}),
+        ...(item ? { item } : {}),
+        queue,
+      };
+    },
+    editComposerItem: (params) => {
+      const res = store.editComposerItem(params);
+      if (!res.ok) {
+        return { ok: false, reason: res.reason, queue: store.readComposerSnapshot(params.sessionKey) };
+      }
+      const queue = publish(params.sessionKey);
+      const item = queue.items.find((entry) => entry.deliveryId === res.item.deliveryId)!;
+      return { ok: true, item, queue };
+    },
+    removeComposerItem: async (params) => {
+      const res = store.removeComposerItem(params);
+      if (!res.cancelled) {
+        return {
+          cancelled: false,
+          ...(res.deliveryId ? { deliveryId: res.deliveryId } : {}),
+          reason: res.reason,
+          queue: store.readComposerSnapshot(params.sessionKey),
+        };
+      }
+      const queue = publish(params.sessionKey);
+      return {
+        cancelled: true,
+        deliveryId: res.deliveryId,
+        removedKind: res.removedKind,
+        ...(res.removedPatch ? { removedPatch: res.removedPatch } : {}),
+        queue,
+      };
+    },
+    clearComposerQueue: (params) => {
+      const res = store.clearComposerQueue(params);
+      const queue = res.removedCount > 0 ? publish(params.sessionKey) : store.readComposerSnapshot(params.sessionKey);
+      return { removedCount: res.removedCount, queue };
+    },
+    pauseComposerQueue: (params) => {
+      if (params.revertUnread) {
+        store.revertComposerRowsToPaused({
+          sessionKey: params.sessionKey,
+          deliveryIds: [],
+          pauseReason: params.pauseReason ?? "user",
+        });
+      } else {
+        store.setComposerQueuePaused({
+          sessionKey: params.sessionKey,
+          paused: true,
+          pauseReason: params.pauseReason ?? "user",
+        });
+      }
+      return { ok: true, queue: publish(params.sessionKey) };
+    },
+    resumeComposerQueue: (params) => {
+      store.setComposerQueuePaused({
+        sessionKey: params.sessionKey,
+        paused: false,
+        pauseReason: null,
+      });
+      return { ok: true, queue: publish(params.sessionKey) };
+    },
+    reorderComposerQueue: (params) => {
+      store.reorderComposerQueue(params);
+      return { ok: true, queue: publish(params.sessionKey) };
+    },
+    notifySessionTurnEnded: () => {},
+  };
+}
+
+async function isDuplicateComposerIdempotencyKey(params: {
+  canonicalKey: string;
+  rawSessionKey: string;
+  idempotencyKey: string;
+}): Promise<boolean> {
+  const { canonicalKey, rawSessionKey, idempotencyKey } = params;
+  try {
+    const db = getPlayerOneDb();
+    const keys = canonicalKey === rawSessionKey ? [canonicalKey] : [canonicalKey, rawSessionKey];
+    for (const key of keys) {
+      if (findRecordedSessionInputOutcome(db, key, idempotencyKey)) {
+        return true;
+      }
+    }
+  } catch {
+    // Fall through to bounded transcript tail check.
+  }
+  const loaded = loadSessionEntry(canonicalKey);
+  const sessionId = loaded.entry?.sessionId;
+  if (!sessionId) {
+    return false;
+  }
+  const transcriptPath = resolveTranscriptPath({
+    sessionId,
+    storePath: loaded.storePath,
+    sessionFile: loaded.entry?.sessionFile,
+  });
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) {
+    return false;
+  }
+  const found =
+    (await findClientMessageInTranscriptTail(transcriptPath, idempotencyKey)) ??
+    (await findIdempotentEntryInTranscriptTail(transcriptPath, idempotencyKey));
+  if (found) {
+    try {
+      recordSessionInputReceiptIfAbsent(getPlayerOneDb(), {
+        sessionKey: canonicalKey,
+        idempotencyKey,
+        outcome: "processed",
+      });
+    } catch {
+      // Best-effort backfill.
+    }
+    return true;
+  }
+  return false;
+}
+
+function extractWorkspaceAttachmentRefsFromAttachments(
+  attachments: readonly unknown[] | undefined,
+): SessionInputAttachmentReference[] {
+  if (!attachments || attachments.length === 0) {
+    return [];
+  }
+  const refs: SessionInputAttachmentReference[] = [];
+  for (const entry of attachments) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      continue;
+    }
+    const rec = entry as Record<string, unknown>;
+    const workspaceId = typeof rec.workspaceId === "string" ? rec.workspaceId.trim() : "";
+    const path = typeof rec.path === "string" ? rec.path.trim() : "";
+    const mimeType = typeof rec.mimeType === "string" ? rec.mimeType.trim() : "";
+    if (!workspaceId || !path || !mimeType) {
+      continue;
+    }
+    const fileName =
+      typeof rec.fileName === "string" && rec.fileName.trim()
+        ? rec.fileName.trim()
+        : path.split("/").pop() || "attachment";
+    const size = typeof rec.size === "number" && Number.isSafeInteger(rec.size) && rec.size > 0 ? rec.size : 1;
+    refs.push({
+      workspaceId,
+      path,
+      fileName,
+      mimeType,
+      size,
+      ...(rec.origin === "voice-recorder" ? { origin: "voice-recorder" as const } : {}),
+    });
+  }
+  return refs;
+}
+
+function mergeWorkspaceAttachmentRefs(
+  fromText: readonly ChatAttachmentManifestRef[],
+  fromAttachments: readonly SessionInputAttachmentReference[],
+): SessionInputAttachmentReference[] {
+  const seen = new Set<string>();
+  const out: SessionInputAttachmentReference[] = [];
+  for (const ref of [...fromText, ...fromAttachments]) {
+    const key = `${ref.workspaceId}:${ref.path}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push({
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+      fileName: ref.fileName,
+      mimeType: ref.mimeType,
+      size: ref.size > 0 ? ref.size : 1,
+      ...(ref.origin === "voice-recorder" ? { origin: "voice-recorder" as const } : {}),
+    });
+  }
+  return out;
+}
+
+function hasInlineAttachmentBytes(attachments: readonly unknown[] | undefined): boolean {
+  if (!attachments || attachments.length === 0) {
+    return false;
+  }
+  return attachments.some((entry) =>
+    Boolean(
+      entry &&
+      typeof entry === "object" &&
+      !Array.isArray(entry) &&
+      typeof (entry as { content?: unknown }).content === "string" &&
+      (entry as { content: string }).content.length > 0,
+    ),
+  );
+}
+
+/**
+ * Shared composer message enqueue core used by both `chat.queue.enqueue` and
+ * the `agent` RPC idle-send race fallback.
+ */
+/**
+ * The provenance a composer row's text carries if it steers into a running turn (`steerProvenance`): what `chat.send`
+ * gives the same message steered live (`stampSteerProvenance`), for the connection's own owner authority only (the
+ * resolver's connection arm, on the connection facts `chat.send` passes it). Never the session's owner stamp, never
+ * anything the client sent, and none for a runtime-internal connection or one whose rows state their own provenance
+ * (an app, a software caller). Read at enqueue and again at every edit, since edited text is the editor's word.
+ */
+function composerSteerProvenance(
+  client: GatewayRequestHandlerOptions["client"],
+  sessionKey: string,
+): InputProvenance | undefined {
+  const appSender = appSenderFields(client);
+  const platformSender = platformCallerSenderFields(client);
+  if (
+    client?.internal !== undefined ||
+    appSender.queuedInput.inputProvenance !== undefined ||
+    platformSender.queuedInput.inputProvenance !== undefined
+  ) {
+    return undefined;
+  }
+  const authority = resolveSessionOwnerAuthority({
+    connection: {
+      scopes: client?.connect?.scopes,
+      ...appSender.ownerConnection,
+      ...platformSender.ownerConnection,
+    },
+  });
+  if (authority.source !== "connection") {
+    return undefined;
+  }
+  return stampSteerProvenance({
+    inputProvenance: { kind: "external_user", sourceChannel: "webchat" },
+    senderIsOwner: authority.isOwner,
+    ownerAuthoritySource: authority.source,
+    sessionKey,
+  });
+}
+
+export async function enqueueComposerQueueMessage(params: {
+  sessionKey: string;
+  idempotencyKey: string;
+  text: string;
+  displayText?: string;
+  attachments?: unknown[];
+  extraSystemPrompt?: string;
+  sessionOverrides?: Record<string, unknown>;
+  uiResponse?: unknown;
+  steer?: boolean;
+  client: GatewayRequestHandlerOptions["client"];
+}): Promise<
+  | { ok: true; item: QueueSnapshot["items"][number]; queue: QueueSnapshot }
+  | { ok: false; error: ReturnType<typeof errorShape>; inlineRejection?: ReturnType<typeof getInlineUserTurnRejection> }
+> {
+  const rawSessionKey = params.sessionKey.trim();
+  const canonicalKey = loadSessionEntry(rawSessionKey).canonicalKey;
+  const idempotencyKey = params.idempotencyKey.trim();
+  const cfg = loadConfig();
+
+  if (
+    await isDuplicateComposerIdempotencyKey({
+      canonicalKey,
+      rawSessionKey,
+      idempotencyKey,
+    })
+  ) {
+    return { ok: false, error: duplicateMessageIdError() };
+  }
+
+  let message = params.text;
+  let displayText =
+    typeof params.displayText === "string" && params.displayText.trim().length > 0
+      ? params.displayText.trim()
+      : undefined;
+  const rawAttachments = params.attachments;
+
+  if (!message.trim() && (!rawAttachments || rawAttachments.length === 0)) {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, "message text or attachments are required"),
+    };
+  }
+
+  const parsedSessionOverrides = parseChatSessionOverrides(params.sessionOverrides);
+  if (!parsedSessionOverrides.ok) {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, parsedSessionOverrides.message),
+    };
+  }
+
+  if (isChatUiClient(params.client?.connect?.client) && message.trim()) {
+    const placed = await placeJailedChatWebUploads({ cfg, sessionKey: canonicalKey, message });
+    if (placed !== message) {
+      if (displayText === message) {
+        displayText = placed;
+      }
+      message = placed;
+    }
+  }
+
+  const inlineUserText = extractInlineUserTextForLimit(message);
+  const inlineRejection = inlineUserText ? getInlineUserTurnRejection(inlineUserText) : undefined;
+  if (inlineRejection) {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, formatInlineUserTurnRejection(inlineRejection)),
+      inlineRejection,
+    };
+  }
+
+  const isSoftwareCaller = isPlatformCallerClient(params.client);
+  const hostedOwner = !isSoftwareCaller && isA2aHostedChat(canonicalKey);
+  if (hostedOwner && a2aHostedCrossing(canonicalKey) === "capture") {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, A2A_CAPTURE_CHAT_OWNER_REFUSAL, {
+        details: { reason: "no_return_channel" },
+      }),
+    };
+  }
+
+  const { agentId } = await ensureAppendableSession(canonicalKey);
+
+  const extractedFromText = extractAttachmentManifestFromText(message);
+  const workspaceRefsFromAttachments = extractWorkspaceAttachmentRefsFromAttachments(rawAttachments);
+  const allWorkspaceRefs = mergeWorkspaceAttachmentRefs(extractedFromText.attachments, workspaceRefsFromAttachments);
+  // Match `webchatTranscribableAttachments`: only microphone voice notes
+  // (`origin === "voice-recorder"`) are transcribed automatically. Paperclip
+  // audio stays in `<chat-attachments>` as an ordinary workspace file.
+  const audioWorkspaceRefs = allWorkspaceRefs.filter(
+    (ref) => ref.mimeType.startsWith("audio/") && ref.origin === "voice-recorder",
+  );
+  if (allWorkspaceRefs.length > 0) {
+    await requireChatAttachmentRefsAccess(allWorkspaceRefs, {
+      agentId,
+      sessionKey: canonicalKey,
+    });
+  }
+
+  const appSender = appSenderFields(params.client);
+  const platformSender = platformCallerSenderFields(params.client);
+  const isSlashCommand =
+    !params.uiResponse &&
+    !isSoftwareCaller &&
+    appSender.textMayCommand &&
+    message.trimStart().startsWith("/") &&
+    Boolean(resolveTextCommand(message, cfg));
+
+  const hasModelOverride =
+    parsedSessionOverrides.value !== undefined &&
+    Object.prototype.hasOwnProperty.call(parsedSessionOverrides.value, "model") &&
+    parsedSessionOverrides.value.model !== undefined;
+  if (hasModelOverride && !canClientAuthorizeModelOverride(params.client)) {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, "model override is not authorized for this caller"),
+    };
+  }
+
+  const requiresDedicatedTurn =
+    isSlashCommand ||
+    params.steer === false ||
+    parsedSessionOverrides.value !== undefined ||
+    hasInlineAttachmentBytes(rawAttachments) ||
+    params.uiResponse !== undefined;
+  const steerMode: SessionInputSteerMode = requiresDedicatedTurn ? "defer" : "interrupt";
+
+  const extraSystemPrompt =
+    typeof params.extraSystemPrompt === "string" && params.extraSystemPrompt.trim().length > 0
+      ? params.extraSystemPrompt
+      : undefined;
+
+  // A row that already states its provenance (hosted owner, app, software caller) keeps exactly that, and no stamp.
+  const steerProvenance = hostedOwner ? undefined : composerSteerProvenance(params.client, canonicalKey);
+
+  const service = resolveComposerQueueService();
+  const enqueued = service.enqueueComposerMessage({
+    delivery: {
+      sessionKey: canonicalKey,
+      idempotencyKey,
+      input: {
+        kind: "user",
+        text: message,
+        ...(displayText ? { displayText } : {}),
+        inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
+        ...(hostedOwner ? { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE } : {}),
+        ...appSender.queuedInput,
+        ...platformSender.queuedInput,
+        ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
+        ...(audioWorkspaceRefs.length > 0 ? { attachments: audioWorkspaceRefs } : {}),
+        ...(rawAttachments && rawAttachments.length > 0 ? { composerAttachments: rawAttachments } : {}),
+        ...(params.uiResponse !== undefined ? { uiResponse: params.uiResponse } : {}),
+        ...(isSlashCommand ? { isSlashCommand: true } : {}),
+        ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
+      },
+      steerMode,
+    },
+    ...(displayText ? { displayText } : {}),
+    ...(rawAttachments && rawAttachments.length > 0 ? { attachments: rawAttachments } : {}),
+    steerMode,
+    ...(hasModelOverride ? { modelOverrideAuthorized: true as const } : {}),
+    ...(hostedOwner ? { ownerTurnAuthorized: true as const } : {}),
+    ...(steerProvenance ? { steerProvenance } : {}),
+  });
+
+  if (enqueued.status !== "queued" || !enqueued.item) {
+    return { ok: false, error: duplicateMessageIdError() };
+  }
+  return { ok: true, item: enqueued.item, queue: enqueued.queue };
+}
+
+export const chatQueueHandlers: GatewayRequestHandlers = {
+  "chat.queue.list": ({ params, respond }) => {
+    if (!validateChatQueueListParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.queue.list params: ${formatValidationErrors(validateChatQueueListParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const { sessionKey } = params;
+    const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
+    respond(true, readComposerQueueSnapshotForSession(canonicalKey), undefined);
+  },
+
+  "chat.queue.enqueue": async ({ params, respond, context, client, isWebchatConnect }) => {
+    if (!validateChatQueueEnqueueParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.queue.enqueue params: ${formatValidationErrors(validateChatQueueEnqueueParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const p = params;
+    const cfg = loadConfig();
+    if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: cfg, respond })) {
+      return;
+    }
+    const loadedSession = loadSessionEntry(p.sessionKey);
+    const canonicalKey = loadedSession.canonicalKey;
+    const appRefusal = appHostedChatRefusal(
+      client,
+      () => isA2aHostedSessionKeyShape(canonicalKey) || isA2aHostedChat(canonicalKey),
+    );
+    if (appRefusal) {
+      respond(false, appRefusal.payload, appRefusal.error);
+      return;
+    }
+
+    if (p.kind === "session-settings") {
+      if (!hasAdminScope(client)) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `missing scope: ${ADMIN_SCOPE}`));
+        return;
+      }
+      if (
+        rejectWebchatSessionMutation({
+          action: "patch",
+          client,
+          isWebchatConnect,
+          respond,
+        })
+      ) {
+        return;
+      }
+      const patch = p.patch ?? {};
+      const unsetFields = p.unsetFields ?? [];
+      if (Object.hasOwn(patch, "scheduledJobMakers") || unsetFields.includes("scheduledJobMakers")) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, SCHEDULED_JOB_MAKERS_NOT_STATED));
+        return;
+      }
+      if (Object.hasOwn(patch, "scheduledJobs") || unsetFields.includes("scheduledJobs")) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, "chat.queue.enqueue cannot patch scheduledJobs"),
+        );
+        return;
+      }
+      const validationCandidate: Record<string, unknown> = {
+        key: p.sessionKey,
+        ...patch,
+      };
+      for (const field of unsetFields) {
+        validationCandidate[field] = null;
+      }
+      if (!validateSessionsPatchParams(validationCandidate)) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `invalid session-settings patch: ${formatValidationErrors(validateSessionsPatchParams.errors)}`,
+          ),
+        );
+        return;
+      }
+      if (
+        rejectUnregisteredAgentSession({
+          cfg,
+          sessionKey: canonicalKey,
+          action: "patch",
+          respond,
+          entry: loadedSession.entry,
+          allowAcpSessionCreate: client?.internal?.allowAcpSessionCreate === true,
+          rawSessionKey: p.sessionKey,
+        })
+      ) {
+        return;
+      }
+      if (
+        await isDuplicateComposerIdempotencyKey({
+          canonicalKey,
+          rawSessionKey: p.sessionKey,
+          idempotencyKey: p.idempotencyKey,
+        })
+      ) {
+        respond(false, undefined, duplicateMessageIdError());
+        return;
+      }
+      const service = resolveComposerQueueService();
+      const res = service.upsertComposerSessionSettings({
+        sessionKey: canonicalKey,
+        idempotencyKey: p.idempotencyKey,
+        patch,
+        unsetFields,
+      });
+      if (res.status === "duplicate" || res.status === "processed" || res.status === "dropped") {
+        respond(false, undefined, duplicateMessageIdError());
+        return;
+      }
+      respond(true, { ok: true, ...(res.item ? { item: res.item } : {}), queue: res.queue }, undefined);
+      return;
+    }
+
+    const text = p.text ?? "";
+    const attachments = p.attachments;
+    if ((!attachments || attachments.length === 0) && isChatStopCommandText(text)) {
+      const stopResult = abortSessionRunsForComposerStop({
+        context,
+        client,
+        sessionKey: p.sessionKey,
+        canonicalKey,
+      });
+      if (!stopResult.ok) {
+        respond(false, undefined, stopResult.error);
+        return;
+      }
+      respond(
+        true,
+        {
+          ok: true,
+          stopped: true,
+          aborted: stopResult.aborted,
+          runIds: stopResult.runIds,
+          queue: stopResult.queue,
+        },
+        undefined,
+      );
+      return;
+    }
+
+    try {
+      const result = await enqueueComposerQueueMessage({
+        sessionKey: p.sessionKey,
+        idempotencyKey: p.idempotencyKey,
+        text,
+        ...(p.displayText !== undefined ? { displayText: p.displayText } : {}),
+        ...(attachments !== undefined ? { attachments } : {}),
+        ...(p.extraSystemPrompt !== undefined ? { extraSystemPrompt: p.extraSystemPrompt } : {}),
+        ...(p.sessionOverrides !== undefined ? { sessionOverrides: p.sessionOverrides } : {}),
+        ...(p.uiResponse !== undefined ? { uiResponse: p.uiResponse } : {}),
+        ...(p.steer !== undefined ? { steer: p.steer } : {}),
+        client,
+      });
+      if (!result.ok) {
+        if (result.inlineRejection) {
+          respondInlineUserTurnRejection(respond, result.inlineRejection);
+          return;
+        }
+        respond(false, undefined, result.error);
+        return;
+      }
+      respond(true, { ok: true, item: result.item, queue: result.queue }, undefined);
+    } catch (error) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, error instanceof Error ? error.message : "Could not enqueue message"),
+      );
+    }
+  },
+
+  "chat.queue.edit": ({ params, respond, client }) => {
+    if (!validateChatQueueEditParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.queue.edit params: ${formatValidationErrors(validateChatQueueEditParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const p = params;
+    if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
+      return;
+    }
+    const canonicalKey = loadSessionEntry(p.sessionKey).canonicalKey;
+    const appRefusal = appHostedChatRefusal(
+      client,
+      () => isA2aHostedSessionKeyShape(canonicalKey) || isA2aHostedChat(canonicalKey),
+    );
+    if (appRefusal) {
+      respond(false, appRefusal.payload, appRefusal.error);
+      return;
+    }
+    const inlineUserText = extractInlineUserTextForLimit(p.text);
+    const inlineRejection = inlineUserText ? getInlineUserTurnRejection(inlineUserText) : undefined;
+    if (inlineRejection) {
+      respondInlineUserTurnRejection(respond, inlineRejection);
+      return;
+    }
+    const service = resolveComposerQueueService();
+    const steerProvenance = composerSteerProvenance(client, canonicalKey);
+    const res = service.editComposerItem({
+      sessionKey: canonicalKey,
+      idempotencyKey: p.idempotencyKey,
+      text: p.text,
+      ...(p.displayText !== undefined ? { displayText: p.displayText } : {}),
+      ...(steerProvenance ? { steerProvenance } : {}),
+    });
+    respond(true, res, undefined);
+  },
+
+  "chat.queue.remove": async ({ params, respond, client }) => {
+    if (!validateChatQueueRemoveParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.queue.remove params: ${formatValidationErrors(validateChatQueueRemoveParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const p = params;
+    if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
+      return;
+    }
+    const canonicalKey = loadSessionEntry(p.sessionKey).canonicalKey;
+    const appRefusal = appHostedChatRefusal(
+      client,
+      () => isA2aHostedSessionKeyShape(canonicalKey) || isA2aHostedChat(canonicalKey),
+    );
+    if (appRefusal) {
+      respond(false, appRefusal.payload, appRefusal.error);
+      return;
+    }
+    const service = resolveComposerQueueService();
+    const res = await service.removeComposerItem({
+      sessionKey: canonicalKey,
+      idempotencyKey: p.idempotencyKey,
+    });
+    if (res.cancelled) {
+      respond(
+        true,
+        {
+          cancelled: true,
+          removedKind: res.removedKind,
+          ...(res.removedPatch ? { removedPatch: res.removedPatch } : {}),
+          queue: res.queue,
+        },
+        undefined,
+      );
+      return;
+    }
+    respond(true, { cancelled: false, reason: res.reason, queue: res.queue }, undefined);
+  },
+
+  "chat.queue.clear": ({ params, respond, client }) => {
+    if (!validateChatQueueClearParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.queue.clear params: ${formatValidationErrors(validateChatQueueClearParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const p = params;
+    if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
+      return;
+    }
+    const canonicalKey = loadSessionEntry(p.sessionKey).canonicalKey;
+    const appRefusal = appHostedChatRefusal(
+      client,
+      () => isA2aHostedSessionKeyShape(canonicalKey) || isA2aHostedChat(canonicalKey),
+    );
+    if (appRefusal) {
+      respond(false, appRefusal.payload, appRefusal.error);
+      return;
+    }
+    const service = resolveComposerQueueService();
+    const res = service.clearComposerQueue({ sessionKey: canonicalKey });
+    respond(true, res, undefined);
+  },
+
+  "chat.queue.pause": ({ params, respond, client }) => {
+    if (!validateChatQueuePauseParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.queue.pause params: ${formatValidationErrors(validateChatQueuePauseParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const p = params;
+    if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
+      return;
+    }
+    const canonicalKey = loadSessionEntry(p.sessionKey).canonicalKey;
+    const appRefusal = appHostedChatRefusal(
+      client,
+      () => isA2aHostedSessionKeyShape(canonicalKey) || isA2aHostedChat(canonicalKey),
+    );
+    if (appRefusal) {
+      respond(false, appRefusal.payload, appRefusal.error);
+      return;
+    }
+    const service = resolveComposerQueueService();
+    const res = service.pauseComposerQueue({
+      sessionKey: canonicalKey,
+      pauseReason: "user",
+      revertUnread: false,
+    });
+    respond(true, res, undefined);
+  },
+
+  "chat.queue.resume": ({ params, respond, client }) => {
+    if (!validateChatQueueResumeParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.queue.resume params: ${formatValidationErrors(validateChatQueueResumeParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const p = params;
+    if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
+      return;
+    }
+    const canonicalKey = loadSessionEntry(p.sessionKey).canonicalKey;
+    const appRefusal = appHostedChatRefusal(
+      client,
+      () => isA2aHostedSessionKeyShape(canonicalKey) || isA2aHostedChat(canonicalKey),
+    );
+    if (appRefusal) {
+      respond(false, appRefusal.payload, appRefusal.error);
+      return;
+    }
+    const service = resolveComposerQueueService();
+    const res = service.resumeComposerQueue({ sessionKey: canonicalKey });
+    respond(true, res, undefined);
+  },
+
+  "chat.queue.reorder": ({ params, respond, client }) => {
+    if (!validateChatQueueReorderParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.queue.reorder params: ${formatValidationErrors(validateChatQueueReorderParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const p = params;
+    if (rejectReservedEngramSessionMutation({ sessionKey: p.sessionKey, config: loadConfig(), respond })) {
+      return;
+    }
+    const canonicalKey = loadSessionEntry(p.sessionKey).canonicalKey;
+    const appRefusal = appHostedChatRefusal(
+      client,
+      () => isA2aHostedSessionKeyShape(canonicalKey) || isA2aHostedChat(canonicalKey),
+    );
+    if (appRefusal) {
+      respond(false, appRefusal.payload, appRefusal.error);
+      return;
+    }
+    const service = resolveComposerQueueService();
+    const res = service.reorderComposerQueue({
+      sessionKey: canonicalKey,
+      orderedIds: p.orderedIds,
+    });
+    respond(true, res, undefined);
+  },
+};

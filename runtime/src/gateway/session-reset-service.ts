@@ -8,6 +8,7 @@ import { stopSubagentsForRequester } from "../auto-reply/reply/abort.js";
 import { clearSessionQueues } from "../auto-reply/reply/queue.js";
 import { releaseCdpRelayEndpointsForSessions } from "../browser/cdp-relay/registry.js";
 import { closeTrackedBrowserTabsForSessions } from "../browser/session-tab-registry.js";
+import { releaseHeldOperatorRequestsForSession } from "../channels/operator/registry.js";
 import {
   followChatSessionReset,
   preflightChatSessionIdentityTransition,
@@ -683,6 +684,11 @@ export async function performGatewaySessionReset(params: {
     [resetSessionKey, target.canonicalKey, params.key].filter((k): k is string => Boolean(k)),
   )) {
     cancelSessionRunNotices(sessionKey, "run_terminated");
+    await releaseHeldOperatorRequestsForSession(sessionKey, undefined, { onlyIfStoreOpen: true }).catch((error) => {
+      logVerbose(
+        `failed to release held operator requests on session reset for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
   if (hadExistingEntry) {
     await emitSessionUnboundLifecycleEvent({

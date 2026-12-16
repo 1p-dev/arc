@@ -9,7 +9,7 @@ import {
 } from "./machine-sign-in.js";
 
 /**
- * A sign-in home (T-1215): one folder name under the Sidekick account's home, carried in the account id after `~` so
+ * A sign-in home: one folder name under the Sidekick account's home, carried in the account id after `~` so
  * one computer can hold several sign-ins. The id of a sign-in in the account's own home is unchanged.
  */
 

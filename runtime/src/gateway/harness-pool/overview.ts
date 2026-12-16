@@ -414,7 +414,7 @@ export async function readHarnessOverview(
       const provider = ownSignInProviderOf(row.harness) ?? GOOGLE_ANTIGRAVITY_PROVIDER;
       if (nodeId) {
         const isWindows = platformOf(node?.platform) === "windows";
-        // A coder in a sign-in home of its own (T-1215, POSIX only) is on that home's store and account.
+        // A coder in a sign-in home of its own (POSIX only) is on that home's store and account.
         const home = !isWindows && row.signInHome ? row.signInHome : undefined;
         const storeId = isWindows ? "file" : home ? signInHomeStore(home).storeId : "default";
         const account = store

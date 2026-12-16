@@ -117,8 +117,7 @@ src/
   Pair it with a module-level cache when the data is fetched, so a revisited
   key paints instantly and the fetch only refreshes the cache. This bit us
   three times in one day (2026-07-04: `intendedAgentIdRef` vs the chat URL,
-  the sidebar scope crossfade, `playHeroIntro` replay) — full history in
-  [engram/events/2026/07/04.md](../engram/events/2026/07/04.md), "Sidebar nav system, scoped New chat, scope-cache blink fix, TS 5.9".
+  the sidebar scope crossfade, `playHeroIntro` replay).
   Corollary: one-shot entrance animations (`animate-*` with `fill: both`)
   replay from their hidden first frame whenever a keyed subtree remounts —
   a "played once" gate must actually clear (state), not just guard the first

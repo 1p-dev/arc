@@ -39,7 +39,7 @@ export type MachineSignedInQuotaState = "ready" | "low" | "exhausted" | "expired
 
 export type HarnessMachineSummary = {
   nodeId: string;
-  /** The sign-in's own home on the computer (T-1215); absent for the account's own home. */
+  /** The sign-in's own home on the computer; absent for the account's own home. */
   home?: string;
   displayName: string;
   online: boolean;
@@ -86,7 +86,7 @@ export function registerMachineQuotaExhaustedListener(listener: MachineQuotaExha
   };
 }
 
-/** Per sign-in (computer and home, T-1215); the account's own home keeps the per-computer key it had. */
+/** Per sign-in (computer and home); the account's own home keeps the per-computer key it had. */
 function machineKey(provider: string, nodeId: string, home?: string): string {
   return `${provider.trim().toLowerCase()}:${machineSignInTargetKey({ nodeId, ...(home ? { home } : {}) })}`;
 }
@@ -308,8 +308,7 @@ function shownName(computerName: string, home: string | undefined): string {
 
 /**
  * Build the Mode 2 (`machine-signed-in`) `machines` list for `harnesses.pool.get`: one row per sign-in, that is per
- * paired computer (its account's own home) and per home of its own there that an agent uses or an account was kept for
- * (T-1215).
+ * paired computer (its account's own home) and per home of its own there that an agent uses or an account was kept for.
  */
 export function buildHarnessMachinesSummary(params: {
   harness: string;

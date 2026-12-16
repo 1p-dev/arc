@@ -1,5 +1,5 @@
 /**
- * T-1215: two Antigravity sign-ins on one paired computer, the account's own home and `agy2-home`, are two accounts at
+ * Two Antigravity sign-ins on one paired computer, the account's own home and `agy2-home`, are two accounts at
  * a start. A rest or a quota hold on one never refuses the other, and the account an existing no-home coder has used
  * (`google-antigravity:<nodeId>`, its rest and its cached quota) still serves it exactly as before.
  *
@@ -190,7 +190,7 @@ afterEach(() => {
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
-describe("two Antigravity sign-ins on one computer at a start (T-1215)", () => {
+describe("two Antigravity sign-ins on one computer at a start", () => {
   it("names each home's own account and the computer with its home", async () => {
     writeStore({ profiles: { [DEFAULT_ID]: signedIn(), [HOME_ID]: signedIn(HOME) } });
     expect(await facts()).toMatchObject({ profileId: DEFAULT_ID, computerName: MACHINE });
@@ -239,7 +239,7 @@ describe("two Antigravity sign-ins on one computer at a start (T-1215)", () => {
   });
 });
 
-describe("an existing no-home Antigravity coder (T-1215)", () => {
+describe("an existing no-home Antigravity coder", () => {
   it("keeps its old account id, and its rest still refuses it as before", async () => {
     writeStore({ profiles: { [`google-antigravity:${NODE}`]: signedIn() }, resting: [`google-antigravity:${NODE}`] });
     const read = await facts();

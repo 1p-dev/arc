@@ -1,6 +1,6 @@
 /**
  * Generic persistence for a machine-held vendor-CLI sign-in account (`<provider>:<nodeId>`, or
- * `<provider>:<nodeId>~<home>` for a home of its own (T-1215); a `machine` credential
+ * `<provider>:<nodeId>~<home>` for a home of its own; a `machine` credential
  * with no secret, canon `machine-sign-in.ts`). Provider-free: every own-sign-in extension uses this through core's
  * `ProviderHarnessSignInRuntimeContext`.
  *

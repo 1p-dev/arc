@@ -266,7 +266,7 @@ export const AgentSummarySchema = Type.Object(
           ownSignIn: Type.Optional(Type.Literal(true)),
           /**
            * For a harness on its own sign-in: the folder under its computer account's home its CLI runs in, so its
-           * sign-in is its own (T-1215); absent for that account's own home.
+           * sign-in is its own; absent for that account's own home.
            */
           signInHome: Type.Optional(NonEmptyString),
         },

@@ -1,5 +1,5 @@
 /**
- * T-1215: the Antigravity sign-in hook, bound as core binds it, keeps each home on a computer its own account. A limit
+ * The Antigravity sign-in hook, bound as core binds it, keeps each home on a computer its own account. A limit
  * on a session in `agy2-home` rests `google-antigravity:<node>~agy2-home` only and names the computer with its home;
  * usage lists one entry per home in use; and the writer keeps the home on the credential, refusing a home that is no
  * folder name.
@@ -83,7 +83,7 @@ afterEach(() => {
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
-describe("a limit on a session in a sign-in home (T-1215)", () => {
+describe("a limit on a session in a sign-in home", () => {
   it("rests only that home's account, and its sentence names the home", async () => {
     await told();
     await told(HOME);
@@ -145,7 +145,7 @@ describe("a limit on a session in a sign-in home (T-1215)", () => {
   });
 });
 
-describe("usage entries with two homes on one computer (T-1215)", () => {
+describe("usage entries with two homes on one computer", () => {
   it("gives one entry per home, each with its own account id, and the home only on the home's", async () => {
     await setAgentHarness({ ...defaultAgentHarnessRow("agy-a", "antigravity"), machine: MACHINE });
     await setAgentHarness({ ...defaultAgentHarnessRow("agy-b", "antigravity"), machine: MACHINE, signInHome: HOME });
@@ -170,7 +170,7 @@ describe("usage entries with two homes on one computer (T-1215)", () => {
   });
 });
 
-describe("recordMachineSignIn with a sign-in home (T-1215)", () => {
+describe("recordMachineSignIn with a sign-in home", () => {
   it("writes the credential with its home under the home's id", async () => {
     const account = await told(HOME);
     expect(account).toMatchObject({ type: "machine", nodeId: NODE, home: HOME, status: "signed-in" });
