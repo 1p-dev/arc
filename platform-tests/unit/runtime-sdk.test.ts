@@ -18,7 +18,7 @@
  */
 
 import { describe, it, expect, afterEach } from "vitest";
-import { FlowdownRuntime } from "../../flowdown/runtime/js/flowdown-runtime.mjs";
+import { FlowdownRuntime } from "../../runtime/assets/flowdown/runtime/js/flowdown-runtime.mjs";
 
 const ORIGINAL_ENV = { ...process.env };
 

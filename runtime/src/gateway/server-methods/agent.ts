@@ -93,6 +93,7 @@ import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { classifyToolsLoadContinuation } from "../auto-continuation.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { persistChatRequestFailureInSessionLane } from "../chat-request-failure.js";
+import { getGatewayComposerQueueService, hasPendingComposerQueueOrPaused } from "../composer-queue-runtime.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import {
@@ -146,6 +147,7 @@ import {
   waitForTerminalGatewayDedupe,
 } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
+import { enqueueComposerQueueMessage } from "./chat-queue.js";
 import { chatHandlers } from "./chat.js";
 import {
   duplicateMessageIdErrorShape,
@@ -734,6 +736,25 @@ export const agentHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, INTER_SESSION_NOT_STATED));
       return;
     }
+    // AND A TEAM-CHAT RECORD: only the runtime's own dispatch (durable queue or
+    // plugin runtime carrying `allowMessageOrigin`) can vouch for teamChat
+    // attribution, and `remoteAuthor` inside it requires `allowRemoteAuthorAttribution`.
+    if (request.teamChat !== undefined && !resolveAllowMessageOriginFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "teamChat attribution is not authorized for this caller."),
+      );
+      return;
+    }
+    if (request.teamChat?.record?.remoteAuthor !== undefined && !resolveAllowRemoteAuthorFromClient(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "remote author attribution is not authorized for this caller."),
+      );
+      return;
+    }
     // AND EVERYTHING ELSE: a caller the runtime does not vouch for states an external user's provenance, with its
     // session, channel and tool, or none (T-inside-rule). Any other kind (the runtime's own entry, a peer's) or field
     // is the runtime's to stamp.
@@ -1269,6 +1290,60 @@ export const agentHandlers: GatewayRequestHandlers = {
       });
       if (duplicate) {
         respond(false, undefined, duplicateMessageIdErrorShape());
+        return;
+      }
+    }
+
+    // Idle webchat sends use `agent`, but if another device or turn started
+    // concurrently (or the server composer queue is non-empty/paused), hand
+    // off into the durable composer queue and return `{ runId, status: "queued" }`
+    // so the browser drops its transient timeline preview cleanly (T-1214).
+    if (
+      !inlineUserTurnRejection &&
+      chatUiClient &&
+      !isSessionInputDispatch &&
+      !inputSystemEntry &&
+      requestedSessionKey &&
+      getGatewayComposerQueueService()
+    ) {
+      const loadedForRace = loadSessionEntry(requestedSessionKey);
+      const raceCanonicalKey = loadedForRace.canonicalKey;
+      const raceSessionId = loadedForRace.entry?.sessionId;
+      let hasActiveController = false;
+      for (const active of context.chatAbortControllers.values()) {
+        if (
+          active.sessionKey === requestedSessionKey ||
+          active.sessionKey === raceCanonicalKey ||
+          loadSessionEntry(active.sessionKey).canonicalKey === raceCanonicalKey
+        ) {
+          hasActiveController = true;
+          break;
+        }
+      }
+      const hasActiveRace =
+        Boolean(raceSessionId && isEmbeddedPiRunActive(raceSessionId)) ||
+        hasActiveController ||
+        hasPendingComposerQueueOrPaused(raceCanonicalKey);
+      if (hasActiveRace) {
+        const queuedRace = await enqueueComposerQueueMessage({
+          sessionKey: requestedSessionKey,
+          idempotencyKey: idem,
+          text: message,
+          ...(request.attachments?.length ? { attachments: request.attachments } : {}),
+          ...(request.extraSystemPrompt ? { extraSystemPrompt: request.extraSystemPrompt } : {}),
+          ...(request.sessionOverrides
+            ? { sessionOverrides: request.sessionOverrides as Record<string, unknown> }
+            : {}),
+          ...(request.uiResponse ? { uiResponse: request.uiResponse } : {}),
+          client,
+        });
+        if (!queuedRace.ok) {
+          respond(false, undefined, queuedRace.error);
+          return;
+        }
+        const queuedPayload = { runId: idem, status: "queued" as const, queue: queuedRace.queue };
+        context.dedupe.set(`agent:${idem}`, { ts: Date.now(), ok: true, payload: queuedPayload });
+        respond(true, queuedPayload, undefined, { runId: idem });
         return;
       }
     }

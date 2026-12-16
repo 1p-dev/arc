@@ -17,6 +17,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { REQUIRED_SYSTEM_AGENT_IDS, SYSTEM_AGENT_TAG } from "../agents/policy/system-agents.js";
+import { INBOX_ENTRY_FIELD_SPECS } from "../channels/operator/entry-fields.js";
 import { isPreRingStockSleepRouting, STOCK_SLEEP_ROUTING } from "../notifications/modes-contract.js";
 import { buildNotificationTags } from "../notifications/tags.js";
 import { getPlayerOneBuildInfo } from "../platform/build-info.js";
@@ -768,7 +769,18 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       tags          TEXT,
       reason        TEXT,
       recipientContactId   TEXT,
-      recipientDisplayName TEXT
+      recipientDisplayName TEXT,
+      tagline       TEXT,
+      body          TEXT,
+      priority      TEXT,
+      replyTo       TEXT,
+      people        TEXT,
+      optionEffects TEXT,
+      dismissedAt   TEXT,
+      dismissedVia  TEXT,
+      dismissedFrom TEXT,
+      closedAt      TEXT,
+      outcome       TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -932,6 +944,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       creator       TEXT,
       auth          TEXT NOT NULL DEFAULT '{"mode":"path"}',
       enabled       INTEGER NOT NULL DEFAULT 1,
+      disabledReason TEXT,
       oneShot       INTEGER NOT NULL DEFAULT 0,
       contentTypes  TEXT NOT NULL DEFAULT '[]',
       maxBytes      INTEGER NOT NULL DEFAULT 1048576,
@@ -977,6 +990,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // (rclone spawned by the gateway). Rows written before the child path exists
   // carry NULL and are reconciled over the rc API exactly as they always were.
   migrateAddColumn(db, "sync_operations", "runner", "TEXT");
+  // Distinguish an explicit operator disable from a temporary hooks-off pause so
+  // boot/reload reconciles never re-enable an operator-disabled config webhook.
+  migrateAddColumn(db, "webhook_endpoints", "disabledReason", "TEXT");
   // "walk" pins this mount to the folder-by-folder listing after a recursive
   // one was stopped at the sync memory ceiling. NULL is the ordinary listing.
   migrateAddColumn(db, "workspace_mount_points", "listing", "TEXT");
@@ -1658,7 +1674,6 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     -- 2026-05-17: listId is the primary partition. workspaceId
     -- preserved on disk for back-compat (callers still pass it; reads
     -- ignore it) -- safer than dropping a column in flight.
-    -- See engram/inbox/2026-05-17-contacts-drop-workspace-scoping.md.
     CREATE TABLE IF NOT EXISTS contacts (
       id              TEXT PRIMARY KEY,                   -- 'contact_<ulid>' or stable slug
       listId          TEXT NOT NULL DEFAULT 'list_main',  -- primary partition (top-level)
@@ -1918,6 +1933,17 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // the primary operator lookup succeeds on every legacy upgrade path.
   migrateAddColumnChecked(db, "operator_requests", "recipientContactId", "TEXT");
   migrateAddColumnChecked(db, "operator_requests", "recipientDisplayName", "TEXT");
+  // Unified inbox entry fields:
+  // driven from the single canonical declaration in `channels/operator/entry-fields.ts`.
+  for (const spec of INBOX_ENTRY_FIELD_SPECS) {
+    migrateAddColumnChecked(db, "operator_requests", spec.column, spec.sqlType);
+  }
+  // Unified inbox lifecycle outcome fields (dismissed / closed by agent):
+  migrateAddColumnChecked(db, "operator_requests", "dismissedAt", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "dismissedVia", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "dismissedFrom", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "closedAt", "TEXT");
+  migrateAddColumnChecked(db, "operator_requests", "outcome", "TEXT");
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_operator_requests_recipient_status_created
       ON operator_requests(recipientContactId, status, createdAt DESC, id DESC);

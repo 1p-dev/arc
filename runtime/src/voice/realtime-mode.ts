@@ -316,10 +316,18 @@ function localTimeIn(timeZone: string, now: Date): string | undefined {
  * it, and otherwise in UTC, never the server's zone ("the system timezone is
  * cloud hosted usually", operator, 2026-09-23; `operatorTimeZoneForTurn`).
  */
-function callTimeSection(params: { agentId: string; sessionKey: string; now: Date }): string {
+function callTimeSection(params: {
+  agentId: string;
+  sessionKey: string;
+  telephonyTurn?: boolean;
+  senderIsOwner?: boolean;
+  now: Date;
+}): string {
   const withheld = withholdsOperatorFacts({
     agentId: params.agentId,
     sessionKey: params.sessionKey || undefined,
+    telephonyTurn: params.telephonyTurn,
+    senderIsOwner: params.senderIsOwner,
   });
   const zone = withheld ? undefined : resolveOperatorTimeZone();
   const localTime = zone ? localTimeIn(zone.timeZone, params.now) : undefined;
@@ -344,12 +352,21 @@ function callTimeSection(params: { agentId: string; sessionKey: string; now: Dat
 function contactCardSection(params: {
   agentId: string;
   sessionKey: string;
+  telephonyTurn?: boolean;
+  senderIsOwner?: boolean;
   agentName: string;
   withTools: boolean;
   notesMax: number;
 }): string {
   const facts = readOperatorCardFacts();
-  if (withholdsOperatorFacts({ agentId: params.agentId, sessionKey: params.sessionKey || undefined })) {
+  if (
+    withholdsOperatorFacts({
+      agentId: params.agentId,
+      sessionKey: params.sessionKey || undefined,
+      telephonyTurn: params.telephonyTurn,
+      senderIsOwner: params.senderIsOwner,
+    })
+  ) {
     return facts?.name ? `## The operator\n\nThe operator of this instance is ${facts.name}.` : "";
   }
   const lines = [
@@ -380,6 +397,10 @@ function contactCardSection(params: {
 export async function buildRealtimeVoiceInstructions(params: {
   agentId: string;
   sessionKey?: string;
+  /** Whether the call is a telephony phone call (`transport === "telephony"`). */
+  telephonyTurn?: boolean;
+  /** Whether the caller is authenticated as the operator (`senderIsOwner`). */
+  senderIsOwner?: boolean;
   /** Whether the call's voice bot runs `FAST_VOICE_TOOLS`, which decides the frame. */
   withTools?: boolean;
   /** The call's start, for the caller's local time. Tests only; otherwise now. */
@@ -449,7 +470,13 @@ export async function buildRealtimeVoiceInstructions(params: {
       updates: params.updates === true,
       language: params.language === true,
     }),
-    callTimeSection({ agentId: params.agentId, sessionKey, now: params.now ?? new Date() }),
+    callTimeSection({
+      agentId: params.agentId,
+      sessionKey,
+      telephonyTurn: params.telephonyTurn,
+      senderIsOwner: params.senderIsOwner,
+      now: params.now ?? new Date(),
+    }),
   ];
   // The card's notes get what the rest of the fixed part leaves, up to their
   // own ceiling, with room kept for the card's other lines.
@@ -461,6 +488,8 @@ export async function buildRealtimeVoiceInstructions(params: {
   const card = contactCardSection({
     agentId: params.agentId,
     sessionKey,
+    telephonyTurn: params.telephonyTurn,
+    senderIsOwner: params.senderIsOwner,
     agentName,
     withTools,
     notesMax,
@@ -482,6 +511,10 @@ export async function buildRealtimeVoiceInstructions(params: {
 export async function resolveRealtimeVoiceSession(params: {
   agentId: string;
   sessionKey?: string;
+  /** Whether the call is a telephony phone call (`transport === "telephony"`). */
+  telephonyTurn?: boolean;
+  /** Whether the caller is authenticated as the operator (`senderIsOwner`). */
+  senderIsOwner?: boolean;
   agentVoice: AgentVoiceConfig | null | undefined;
   /** The voice providers whose connection can serve voice now (voice/connection.ts). */
   connectedProviders: readonly string[];
@@ -535,6 +568,8 @@ export async function resolveRealtimeVoiceSession(params: {
     instructions: await buildRealtimeVoiceInstructions({
       agentId: params.agentId,
       sessionKey: params.sessionKey,
+      telephonyTurn: params.telephonyTurn,
+      senderIsOwner: params.senderIsOwner,
       withTools,
       context,
       openingSpoken: contextSupported,

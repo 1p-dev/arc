@@ -18,7 +18,7 @@
 //   } from "flowdown-runtime/helpers";
 //
 // (Relative-path equivalent for tests / demos:
-//   import { ... } from "../../flowdown/runtime/js/helpers.mjs";)
+//   import { ... } from "../../runtime/assets/flowdown/runtime/js/helpers.mjs";)
 
 import { readFileSync } from "node:fs";
 
@@ -163,8 +163,7 @@ export function interpolate(template, values = {}) {
 // The primary leak vector (a <skills_load> directive in the prompt that the
 // model echoes back as literal text) was closed by passing `skills:` into
 // callAgentText so the runtime auto-prepends bodies instead — see
-// flowdown-compiler-credentials § 6 and
-// engram/inbox/2026-05-18-skills-as-runtime-injection.md. This helper stays
+// flowdown-compiler-credentials § 6. This helper stays
 // as defence-in-depth for the cases the new shape doesn't cover: JSON
 // envelopes when prompts say "plain text only", markdown fences, and other-
 // agent-profile quirks where the model still emits skills_load-shaped text.

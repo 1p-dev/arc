@@ -827,6 +827,99 @@ describe("harness chats in the sidebar's agent scope", () => {
   });
 });
 
+describe("includePinned opt-in on sidebar.chats.list", () => {
+  it("keeps pinned chats excluded when includePinned is omitted or false", () => {
+    chat("agent:main:aa:pinned", 3, { pinned: true, unread: 2 });
+    chat("agent:main:aa:recent", 2, { unread: 1 });
+
+    expect(listSidebarChats({ projectId: PROJECT_ID, folder: null }).sessions.map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:recent",
+    ]);
+    expect(
+      listSidebarChats({ projectId: PROJECT_ID, folder: null, includePinned: false }).sessions.map(
+        (row) => row.sessionKey,
+      ),
+    ).toEqual(["agent:main:aa:recent"]);
+  });
+
+  it("includes pinned chats in Recent (even with a stale folder assignment) without double-counting rows or unread totals", () => {
+    chat("agent:main:aa:recent-newest", 5, { unread: 1 });
+    chat("agent:main:aa:pinned-stale-folder", 4, { pinned: true, unread: 3 });
+    chat("agent:main:aa:pinned-unfoldered", 3, { pinned: true, unread: 2 });
+    chat("agent:main:aa:foldered-unpinned", 2, { unread: 4 });
+    chat("agent:main:aa:recent-older", 1);
+    patchUiPrefs({
+      [`chatFolders:${PROJECT_ID}`]: {
+        folders: [{ id: "work", name: "Work" }],
+        assign: {
+          "agent:main:aa:pinned-stale-folder": "work",
+          "agent:main:aa:foldered-unpinned": "work",
+        },
+      },
+    });
+
+    // Page size 3 holds newest unpinned + the two pinned rows, each appearing once.
+    const page1 = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      includePinned: true,
+      limit: 3,
+      includeFolderStats: true,
+      prefetchFolders: [folder(PROJECT_ID, "work")],
+    });
+    expect(
+      page1.sessions.map((row) => ({ key: row.sessionKey, isPinned: row.isPinned, unread: row.unreadAgentCount })),
+    ).toEqual([
+      { key: "agent:main:aa:recent-newest", isPinned: false, unread: 1 },
+      { key: "agent:main:aa:pinned-stale-folder", isPinned: true, unread: 3 },
+      { key: "agent:main:aa:pinned-unfoldered", isPinned: true, unread: 2 },
+    ]);
+    expect(page1.sessions).toHaveLength(3);
+    // Folder stats and prefetched folder pages still exclude pinned chats, so the
+    // pinned row's unread count (3) is never counted in the folder as well as Recent.
+    expect(page1.folderStats).toEqual([{ projectId: PROJECT_ID, folderId: "work", chatCount: 1, unreadCount: 4 }]);
+    expect(page1.folderPages?.[0]?.sessions.map((row) => row.sessionKey)).toEqual(["agent:main:aa:foldered-unpinned"]);
+
+    // Next page continues cleanly without duplicating any pinned row.
+    const page2 = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      includePinned: true,
+      limit: 3,
+      cursor: page1.nextCursor!,
+    });
+    expect(page2.sessions.map((row) => row.sessionKey)).toEqual(["agent:main:aa:recent-older"]);
+    expect(page2.nextCursor).toBeNull();
+
+    // Direct folder pages continue to exclude pinned chats even if includePinned is passed.
+    expect(
+      listSidebarChats({
+        projectId: PROJECT_ID,
+        folder: folder(PROJECT_ID, "work"),
+        includePinned: true,
+      }).sessions.map((row) => row.sessionKey),
+    ).toEqual(["agent:main:aa:foldered-unpinned"]);
+  });
+
+  it("enforces project, agent, unread, and archive scope checks on pinned rows under includePinned", () => {
+    chat("agent:main:aa:pinned-in-scope", 5, { pinned: true, unread: 2 });
+    chat("agent:main:aa:pinned-read", 4, { pinned: true, unread: 0 });
+    chat("agent:main:aa:pinned-archived", 3, { pinned: true, archived: true, unread: 5 });
+    chat("agent:other:aa:pinned-other-agent", 2, { agentId: "other", pinned: true, unread: 1 });
+    chat("agent:main:aa:pinned-other-project", 1, { pinned: true, unread: 1 });
+    stampProject("agent:main:aa:pinned-other-project", OTHER_PROJECT);
+
+    const page = listSidebarChats({
+      projectId: PROJECT_ID,
+      folder: null,
+      agentId: "main",
+      unreadState: "unread",
+      includePinned: true,
+    });
+    expect(page.sessions.map((row) => row.sessionKey)).toEqual(["agent:main:aa:pinned-in-scope"]);
+  });
+});
+
 describe("hasSessionProjectAssignment", () => {
   // getSessionProjectId returns the default for both "unset" and "explicitly
   // Default", so the automatic inbound stamp needs a way to tell them apart --

@@ -96,6 +96,9 @@ const defaultApiKeyForModel = async (
 export const getApiKeyForModelMock = vi.fn(defaultApiKeyForModel);
 export const createPlayerOneCodingToolsMock = vi.fn(() => []);
 export const resolveBootstrapContextForRunMock = vi.fn(async () => ({ contextFiles: [] }));
+export const resolveSandboxContextMock = vi.fn(
+  async (): Promise<{ enabled: boolean; workspaceDir: string } | null> => null,
+);
 export const createBundleMcpToolRuntimeMock = vi.fn(async () => ({
   tools: [],
   dispose: vi.fn(async () => {}),
@@ -247,6 +250,8 @@ export function resetCompactHooksHarnessMocks(): void {
   createPlayerOneCodingToolsMock.mockReset();
   createPlayerOneCodingToolsMock.mockReturnValue([]);
   resolveBootstrapContextForRunMock.mockClear();
+  resolveSandboxContextMock.mockReset();
+  resolveSandboxContextMock.mockResolvedValue(null);
   createBundleMcpToolRuntimeMock.mockClear();
   createBundleLspToolRuntimeMock.mockClear();
   applySkillEnvOverridesMock.mockClear();
@@ -406,7 +411,7 @@ export async function loadCompactHooksHarness(): Promise<{
   });
 
   vi.doMock("../sandbox.js", () => ({
-    resolveSandboxContext: vi.fn(async () => null),
+    resolveSandboxContext: resolveSandboxContextMock,
   }));
 
   vi.doMock("../session-file-repair.js", () => ({

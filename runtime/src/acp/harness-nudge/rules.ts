@@ -104,7 +104,7 @@ const R1: HarnessNudgeRule = {
   sent: (view, ledger) => ({ ...ledger, r1Sent: ledger.r1Sent + 1, r1At: view.calls }),
 };
 
-function nextUnsearchedRepo(view: HarnessNudgeView, ledger?: HarnessNudgeLedger): TouchedRepo | undefined {
+export function nextUnsearchedRepo(view: HarnessNudgeView, ledger?: HarnessNudgeLedger): TouchedRepo | undefined {
   const candidates = view.unsearchedRepos;
   if (!candidates?.length) {
     return undefined;
@@ -159,6 +159,8 @@ const R4: HarnessNudgeRule = {
     "You are close to compacting your context. Save what you learned (memory, journal), write your state in your working note, then carry on.",
   sent: (view, ledger) => ({ ...ledger, r4Generation: view.generation }),
 };
+
+export const R2_RULE: HarnessNudgeRule = R2;
 
 /**
  * In order of urgency: the first due one goes at a seam, the next at the one after.

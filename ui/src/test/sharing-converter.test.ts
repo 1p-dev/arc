@@ -21,7 +21,7 @@ function reply(seq: number, text: string) {
 
 describe("the share converter rules", () => {
   it("an Always wake, the member's input marked share-wake, draws no row; the member's own words still do (operator, 2026-10-27)", () => {
-    const author = { kind: "agent", displayName: "Tester (Player One, host.example.com)", peerId: "share:s-1:p-1" };
+    const author = { kind: "agent", displayName: "Tester (Player One, instance.example.com)", peerId: "share:s-1:p-1" };
     const fromMember = (seq: number, text: string, sourceTool: string) => ({
       role: "user",
       content: text,

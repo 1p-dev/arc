@@ -1,7 +1,6 @@
 /**
- * What `arc.tree`, `arc.waiting` and `arc.needs` answer, as the org pop-up
- * reads them (`runtime/src/arc-live/`). The journal's `headline` is optional
- * here, since an older row carries none.
+ * What `arc.tree` and `journal.query` answer, as the organisation pop-up reads
+ * them (`runtime/src/arc-live/`, `runtime/src/journal/rpc.ts`).
  */
 
 export type OrgLatestEntry = {
@@ -40,74 +39,44 @@ export type OrgSession = {
 
 export type OrgUrgency = "routine" | "notable" | "major" | "emergency";
 
-export type OrgWaitingItem = {
+export type OrgJournalWait = {
+  kind: string;
+  ref: string;
+};
+
+/** One journal entry as `journal.query` answers it (`runtime/src/journal/rpc.ts`). */
+export type OrgJournalEntry = {
   id: number;
-  taskId: string | null;
+  at: number;
+  who: string;
   sessionKey: string;
-  label: string | null;
-  divisionId: string | null;
-  divisionName: string | null;
-  status: string;
+  managerKey: string | null;
+  rootKey: string;
   kind: string;
   scale: string;
   urgency: OrgUrgency;
+  status: string;
+  taskId: string | null;
   note: string;
-  since: number;
   headline?: string | null;
+  waitsOn?: OrgJournalWait | null;
+  role: string | null;
+  divisions: string[];
+  currentStatus: string | null;
+  runtime: boolean;
 };
 
-/** The most `arc.waiting` answers. The pop-up asks for all of it: the entries are filtered here, so a note must not sit past the cut behind newer ones. */
-export const WAITING_LIMIT = 200;
-
-export type OrgNeedUrgency = "urgent" | "normal" | "low";
-
-/**
- * A question an agent asked the person through the operator inbox (`operator.ask`), as `arc.needs` lists it: the
- * same requests the bell holds. The server owns what counts as one; the journal's waiting entries are never questions.
- */
-export type OrgNeedItem = {
-  /** The operator request's id: what an answer goes to. */
+export type OrgDivision = {
   id: string;
-  /** The chat that asked. */
-  sessionKey: string;
-  label: string | null;
-  divisionId: string | null;
-  divisionName: string | null;
-  question: string;
-  /** The asker's own words: its recommendation and what happens with no answer. */
-  context: string | null;
-  /** The choices, as the asker wrote them; empty when it offered none. */
-  options: string[];
-  /** The asker's recommended answer: one option's exact text, or a short line of its own; null when it gave none. */
-  recommendation: string | null;
-  /** When the person last pressed "Explain more" on it (ms), since the asker last changed it; null when they have not. */
-  explainRequestedAt: number | null;
-  urgency: OrgNeedUrgency;
-  /** One-line reason why an Urgent question needs the person now (D7, N-08). */
-  reason: string | null;
-  since: number;
-  /** When it expires unanswered (ms), or null. */
-  deadline: number | null;
+  name: string;
+  leadKey?: string | null;
 };
-
-/** The most `arc.needs` answers. Open questions are few, so this is a ceiling the read says it hit (`needsTruncated`). */
-export const NEEDS_LIMIT = 200;
 
 export type OrgTreeRead = {
   rootKey: string;
   sessions: OrgSession[];
-  divisions: { id: string; name: string }[];
+  divisions: OrgDivision[];
   truncated: boolean;
-};
-
-/** A chat in the recent list: from the tree inside an arc, from the session index outside one. */
-export type OrgRecent = {
-  key: string;
-  agentId: string;
-  title: string;
-  sub: string;
-  state: OrgState;
-  at: number;
 };
 
 export type OrgState = "running" | "waiting" | "failed" | "idle";
@@ -118,16 +87,10 @@ export type OrgSnapshot = {
   /** True when the chat's tree has divisions, which is what makes it an arc. */
   inArc: boolean;
   sessions: OrgSession[];
-  /** What the person is asked, from `arc.needs`: the only source of Needs you. */
-  needs: OrgNeedItem[];
-  /** The needs read stopped at its limit. */
-  needsTruncated: boolean;
-  /** What waits in the journal: work status, listed under Waiting on others. */
-  waiting: OrgWaitingItem[];
-  recent: OrgRecent[];
+  divisions: OrgDivision[];
+  /** Recent journal entries from `journal.query` (`scope: "tree", history: true, runtime: true`). */
+  entries: OrgJournalEntry[];
   truncated: boolean;
-  /** The waiting read stopped at its limit, so the waiting list is a part of what waits. */
-  waitingTruncated: boolean;
   /** When it was read (ms). */
   at: number;
 };

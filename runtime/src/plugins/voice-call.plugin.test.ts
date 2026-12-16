@@ -126,10 +126,14 @@ describe("voice-call plugin", () => {
   it("initiates a call via voicecall.initiate", async () => {
     const { methods } = setup({ provider: "mock" });
     const handler = methods.get("voicecall.initiate") as
-      | ((ctx: { params: Record<string, unknown>; respond: ReturnType<typeof vi.fn> }) => Promise<void>)
+      | ((ctx: {
+          params: Record<string, unknown>;
+          respond: ReturnType<typeof vi.fn>;
+          client?: { connect?: { scopes?: string[] } };
+        }) => Promise<void>)
       | undefined;
     const respond = vi.fn();
-    await handler?.({ params: { message: "Hi" }, respond });
+    await handler?.({ params: { message: "Hi" }, respond, client: { connect: { scopes: ["operator.admin"] } } });
     expect(runtimeStub.manager.initiateCall).toHaveBeenCalled();
     const [ok, payload] = respond.mock.calls[0];
     expect(ok).toBe(true);
@@ -139,13 +143,48 @@ describe("voice-call plugin", () => {
   it("returns call status", async () => {
     const { methods } = setup({ provider: "mock" });
     const handler = methods.get("voicecall.status") as
-      | ((ctx: { params: Record<string, unknown>; respond: ReturnType<typeof vi.fn> }) => Promise<void>)
+      | ((ctx: {
+          params: Record<string, unknown>;
+          respond: ReturnType<typeof vi.fn>;
+          client?: { connect?: { scopes?: string[] } };
+        }) => Promise<void>)
       | undefined;
     const respond = vi.fn();
-    await handler?.({ params: { callId: "call-1" }, respond });
+    await handler?.({ params: { callId: "call-1" }, respond, client: { connect: { scopes: ["operator.admin"] } } });
     const [ok, payload] = respond.mock.calls[0];
     expect(ok).toBe(true);
     expect(payload.found).toBe(true);
+  });
+
+  it("requires operator.admin scope on every voicecall.* gateway method", async () => {
+    const { methods } = setup({ provider: "mock" });
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["voicecall.initiate", { message: "Hi", to: "+15550001234" }],
+      ["voicecall.continue", { callId: "call-1", message: "Next" }],
+      ["voicecall.speak", { callId: "call-1", message: "Hello" }],
+      ["voicecall.end", { callId: "call-1" }],
+      ["voicecall.status", { callId: "call-1" }],
+      ["voicecall.start", { to: "+15550001234", message: "Hi" }],
+    ];
+    for (const [method, params] of cases) {
+      const handler = methods.get(method) as
+        | ((ctx: {
+            params: Record<string, unknown>;
+            respond: ReturnType<typeof vi.fn>;
+            client?: { connect?: { scopes?: string[] } } | null;
+          }) => Promise<void>)
+        | undefined;
+      for (const client of [{ connect: { scopes: ["operator.read", "operator.write"] } }, null]) {
+        const respond = vi.fn();
+        await handler?.({ params, respond, client });
+        expect(respond, method).toHaveBeenCalledWith(false, { error: "missing scope: operator.admin" });
+      }
+    }
+    expect(runtimeStub.manager.initiateCall).not.toHaveBeenCalled();
+    expect(runtimeStub.manager.continueCall).not.toHaveBeenCalled();
+    expect(runtimeStub.manager.speak).not.toHaveBeenCalled();
+    expect(runtimeStub.manager.endCall).not.toHaveBeenCalled();
+    expect(runtimeStub.manager.getCall).not.toHaveBeenCalled();
   });
 
   it("tool get_status returns json payload", async () => {

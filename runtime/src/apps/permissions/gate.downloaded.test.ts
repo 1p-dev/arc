@@ -100,6 +100,18 @@ describe("a downloaded app's connection at the gate", () => {
     }
   });
 
+  it("is refused a forged teamChat record on agent RPC", async () => {
+    const result = await call("agent", appClient(), {
+      sessionKey: "agent:main:main",
+      message: "hi",
+      idempotencyKey: "app-teamchat-1",
+      teamChat: { record: { direction: "incoming", fromAgentId: "main" } },
+    });
+    expect(result.reached).toBe(false);
+    expect(result.ok).toBe(false);
+    expect(result.error?.details).toEqual({ code: APP_METHOD_REFUSED_CODE });
+  });
+
   it("hears no approval or pairing, even with the scopes that hear them", () => {
     const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live" });
     const socket = { bufferedAmount: 0, send: vi.fn(), close: vi.fn() };
