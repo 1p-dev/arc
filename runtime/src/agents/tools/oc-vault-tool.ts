@@ -45,6 +45,7 @@ import {
   VaultCredentialKindChangeError,
 } from "../../vault/user-prompt-vault.js";
 import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
+import { deleteVaultItem, type VaultDeleteDependencies, type VaultDeleteTurnFacts } from "./oc-vault-tool.delete.js";
 import { type FlowWebhookWorkspaceLookup, resolveFlowWebhookRecipient } from "./oc-vault-tool.flow-webhook.js";
 import { answerHarnessVaultAction, harnessVaultDescription, harnessVaultParameters } from "./oc-vault-tool.harness.js";
 import {
@@ -78,11 +79,16 @@ type OcVaultDependencies = {
   resolveProjectId?: VaultProjectIdResolver;
   /** Test seam for the asker's workspace and the project its webhooks ask in. */
   lookupFlowWebhookWorkspace?: FlowWebhookWorkspaceLookup;
+  /** Test seams for the delete action's turn checks (`oc-vault-tool.delete.ts`). */
+  delete?: VaultDeleteDependencies;
 };
 
 const log = createSubsystemLogger("vault");
 
-export function createOcVaultTool(context: VaultToolContext, dependencies: OcVaultDependencies = {}) {
+export function createOcVaultTool(
+  context: VaultToolContext & VaultDeleteTurnFacts,
+  dependencies: OcVaultDependencies = {},
+) {
   if (!isVaultAgentSurfaceAllowed(context)) {
     return null;
   }
@@ -91,7 +97,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
     name: "oc_vault",
     label: "Secure Vault",
     description:
-      "Fuzzy-search encrypted-vault metadata (any query word by default, match=all for every word; pattern is a glob over item names such as *eleven*), page through candidates, generate a new random secret as an owned item, share items inside an owned project, request operator approval for boundary changes, inspect request state, prepare compatibility bindings, or read an explicitly shared secure note. Main can search metadata across projects but cannot share across them without the operator. Omit query to browse; load vault-router for help. Ordinary exec uses stable refs and owns session cleanup. Stored values and broker capabilities are never returned; generate returns its newly created value once only when reveal is requested.",
+      "Fuzzy-search encrypted-vault metadata (any query word by default, match=all for every word; pattern is a glob over item names such as *eleven*), page through candidates, generate a new random secret as an owned item, share items inside an owned project, request operator approval for boundary changes, inspect request state, prepare compatibility bindings, read an explicitly shared secure note, or delete an item you made (or one the operator names in their own chat). Main can search metadata across projects but cannot share across them without the operator. Omit query to browse; load vault-router for help. Ordinary exec uses stable refs and owns session cleanup. Stored values and broker capabilities are never returned; generate returns its newly created value once only when reveal is requested.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -109,6 +115,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             "grant_revoke",
             "release",
             "read",
+            "delete",
           ],
         },
         name: {
@@ -253,6 +260,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           description: "Recipient project. Omit for the current project.",
         },
         grantId: { type: "string", maxLength: 200 },
+        confirm: { type: "string", maxLength: 200 },
         reason: {
           type: "string",
           maxLength: 1000,
@@ -826,6 +834,10 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             .then(() => true)
             .catch(() => false);
           return jsonResult({ ok: true, released, brokerRevoked, sessionId });
+        }
+
+        if (raw.action === "delete") {
+          return await deleteVaultItem(raw, context, dependencies.delete);
         }
 
         if (raw.action === "access_request_status") {
