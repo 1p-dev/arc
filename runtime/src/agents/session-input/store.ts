@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { QueuedRowTaken } from "../halted-inputs.js";
 import { queuedMessageSenderKey } from "./queued-message-lateness.js";
 import {
+  composerRowEditableBy,
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
@@ -11,16 +13,26 @@ import {
 import type {
   CancelSessionInputParams,
   CancelSessionInputResult,
+  ComposerQueueItemKind,
+  ComposerQueueItemState,
+  ComposerQueueLiveState,
+  ComposerQueuePauseReason,
+  ComposerQueueStateRow,
+  ComposerRowEditor,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
   QueuedSessionInput,
+  QueueSnapshot,
+  ServerComposerQueueItem,
   SessionInputDeliveryStatusParams,
   SessionInputDeliveryStatusResult,
   SessionInputRunAuthority,
+  SessionInputSteerMode,
   StoredSessionInputPayload,
 } from "./types.js";
 
 type QueueRow = {
+  rowid?: number;
   delivery_id: string;
   session_key: string;
   idempotency_key: string;
@@ -32,6 +44,24 @@ type QueueRow = {
   lease_expires_at: number | null;
   last_error: string | null;
   created_at: number;
+  updated_at: number;
+  composer_item?: number | null;
+  item_kind?: "message" | "session-settings" | null;
+  order_key?: number | null;
+  steer_mode?: string | null;
+  display_text?: string | null;
+  attachments_json?: string | null;
+  patch_json?: string | null;
+  unset_fields_json?: string | null;
+  steer_reject_reason?: string | null;
+  delivery_issue?: string | null;
+};
+
+type ComposerStateDbRow = {
+  session_key: string;
+  paused: number;
+  pause_reason: "user" | "error" | null;
+  revision: number;
   updated_at: number;
 };
 
@@ -78,6 +108,8 @@ export function isSessionInputPending(db: DatabaseSync, sessionKey: string, idem
   return row?.pending === 1;
 }
 
+export type RecordedSessionInputOutcome = "queued" | "processed" | "dropped";
+
 const recordedOutcomeQueriesByDatabase = new WeakMap<
   DatabaseSync,
   {
@@ -116,7 +148,7 @@ export function findRecordedSessionInputOutcome(
   db: DatabaseSync,
   sessionKey: string,
   idempotencyKey: string,
-): "queued" | "processed" | "dropped" | undefined {
+): RecordedSessionInputOutcome | undefined {
   const queries = getRecordedOutcomeQueries(db);
   const receipt = queries.findReceipt.get(sessionKey, idempotencyKey) as
     | { outcome: "processed" | "dropped" }
@@ -142,20 +174,79 @@ export function recordSessionInputReceiptIfAbsent(
     outcome?: "processed" | "dropped";
     completedAt?: number;
   },
-): void {
+): boolean {
   const sessionKey = params.sessionKey.trim();
   const idempotencyKey = params.idempotencyKey.trim();
   if (!sessionKey || !idempotencyKey) {
-    return;
+    return false;
   }
   const deliveryId = params.deliveryId?.trim() || idempotencyKey;
   const outcome = params.outcome ?? "processed";
   const completedAt = params.completedAt ?? Date.now();
-  getRecordedOutcomeQueries(db).insertReceiptIfAbsent.run(sessionKey, idempotencyKey, deliveryId, outcome, completedAt);
+  const result = getRecordedOutcomeQueries(db).insertReceiptIfAbsent.run(
+    sessionKey,
+    idempotencyKey,
+    deliveryId,
+    outcome,
+    completedAt,
+  );
+  return Number(result.changes ?? 0) === 1;
+}
+
+function parseOptionalJsonArray(raw: string | null | undefined): unknown[] | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseOptionalJsonRecord(raw: string | null | undefined): Record<string, unknown> | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseOptionalStringArray(raw: string | null | undefined): string[] | undefined {
+  const arr = parseOptionalJsonArray(raw);
+  if (!arr) {
+    return undefined;
+  }
+  const strings = arr.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0);
+  return strings.length > 0 ? strings : undefined;
+}
+
+function parseSteerModeColumn(raw: string | null | undefined): SessionInputSteerMode | undefined {
+  return raw === "allow" || raw === "defer" || raw === "interrupt" ? raw : undefined;
 }
 
 function fromRow(row: QueueRow): QueuedSessionInput {
   const payload = JSON.parse(row.payload_json) as StoredSessionInputPayload;
+  const composerItem = row.composer_item === 1;
+  const itemKind: ComposerQueueItemKind | undefined =
+    row.item_kind === "session-settings"
+      ? "session-settings"
+      : row.item_kind === "message"
+        ? "message"
+        : composerItem
+          ? "message"
+          : undefined;
+  const steerModeColumn = parseSteerModeColumn(row.steer_mode);
+  const attachmentsJson = parseOptionalJsonArray(row.attachments_json);
+  const patch = parseOptionalJsonRecord(row.patch_json);
+  const unsetFields = parseOptionalStringArray(row.unset_fields_json);
   return {
     deliveryId: row.delivery_id,
     sessionKey: row.session_key,
@@ -169,7 +260,170 @@ function fromRow(row: QueueRow): QueuedSessionInput {
     ...(row.last_error ? { lastError: row.last_error } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    ...(composerItem ? { composerItem: true } : {}),
+    ...(itemKind ? { itemKind } : {}),
+    ...(typeof row.order_key === "number" ? { orderKey: row.order_key } : {}),
+    ...(steerModeColumn ? { steerModeColumn } : {}),
+    ...(typeof row.display_text === "string" ? { displayText: row.display_text } : {}),
+    ...(attachmentsJson ? { attachmentsJson } : {}),
+    ...(patch ? { patch } : {}),
+    ...(unsetFields ? { unsetFields } : {}),
+    ...(typeof row.steer_reject_reason === "string" && row.steer_reject_reason
+      ? { steerRejectReason: row.steer_reject_reason }
+      : {}),
+    ...(typeof row.delivery_issue === "string" && row.delivery_issue ? { deliveryIssue: row.delivery_issue } : {}),
   };
+}
+
+export function readComposerQueueState(db: DatabaseSync, sessionKey: string): ComposerQueueStateRow {
+  const row = db
+    .prepare(
+      `SELECT session_key, paused, pause_reason, revision, updated_at
+         FROM session_composer_queue_state
+        WHERE session_key = ?`,
+    )
+    .get(sessionKey) as ComposerStateDbRow | undefined;
+  if (!row) {
+    return {
+      sessionKey,
+      paused: false,
+      pauseReason: null,
+      revision: 0,
+      updatedAt: 0,
+    };
+  }
+  const paused = row.paused === 1;
+  return {
+    sessionKey: row.session_key,
+    paused,
+    pauseReason: paused ? (row.pause_reason ?? "user") : null,
+    revision: row.revision,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function listComposerQueueItems(db: DatabaseSync, sessionKey: string): QueuedSessionInput[] {
+  const rows = db
+    .prepare(
+      `SELECT rowid, *
+         FROM session_input_queue
+        WHERE session_key = ? AND composer_item = 1
+        ORDER BY COALESCE(order_key, rowid) ASC, rowid ASC`,
+    )
+    .all(sessionKey) as QueueRow[];
+  return rows.map(fromRow);
+}
+
+export function hasComposerQueueItemsOrPaused(db: DatabaseSync, sessionKey: string): boolean {
+  const row = db
+    .prepare(
+      `SELECT 1 AS busy
+         FROM session_input_queue
+        WHERE session_key = ? AND composer_item = 1
+        UNION ALL
+       SELECT 1 AS busy
+         FROM session_composer_queue_state
+        WHERE session_key = ? AND paused = 1
+        LIMIT 1`,
+    )
+    .get(sessionKey, sessionKey) as { busy?: number } | undefined;
+  return row?.busy === 1;
+}
+
+export function buildComposerQueueSnapshot(params: {
+  sessionKey: string;
+  state: ComposerQueueStateRow;
+  rows: readonly QueuedSessionInput[];
+  liveStates?: ReadonlyMap<string, ComposerQueueLiveState>;
+}): QueueSnapshot {
+  const { sessionKey, state, rows, liveStates } = params;
+  const items: ServerComposerQueueItem[] = rows.map((row) => {
+    const kind: ComposerQueueItemKind = row.itemKind ?? "message";
+    const live = liveStates?.get(row.deliveryId);
+    let itemState: ComposerQueueItemState;
+    if (live) {
+      itemState = live.state;
+    } else if (row.deliveryIssue && state.paused && state.pauseReason === "error") {
+      itemState = "failed";
+    } else if (state.paused) {
+      itemState = "paused";
+    } else if (row.steerRejectReason) {
+      itemState = "next_turn";
+    } else {
+      itemState = "queued";
+    }
+    const agentRead = live?.agentRead === true || itemState === "read";
+    const editable =
+      kind === "message" && (itemState === "queued" || itemState === "paused" || itemState === "next_turn");
+    const cancellable = kind === "session-settings" ? itemState !== "applying" : !agentRead;
+    const text = kind === "message" && row.payload.input.kind === "user" ? row.payload.input.text : undefined;
+    const displayText =
+      kind === "message"
+        ? (row.displayText ?? (row.payload.input.kind === "user" ? row.payload.input.displayText : undefined))
+        : undefined;
+    const attachments =
+      kind === "message" && row.attachmentsJson && row.attachmentsJson.length > 0
+        ? stripAttachmentContentForSnapshot(row.attachmentsJson)
+        : undefined;
+    const patch = kind === "session-settings" ? (row.patch ?? {}) : undefined;
+    return {
+      deliveryId: row.deliveryId,
+      idempotencyKey: row.idempotencyKey,
+      kind,
+      state: itemState,
+      ...(text !== undefined ? { text } : {}),
+      ...(displayText !== undefined ? { displayText } : {}),
+      ...(attachments ? { attachments } : {}),
+      ...(patch ? { patch } : {}),
+      ...(live?.processingKind === "audio" ? { processingKind: "audio" as const } : {}),
+      ...(row.steerRejectReason ? { steerRejectReason: row.steerRejectReason } : {}),
+      ...(row.deliveryIssue ? { deliveryIssue: row.deliveryIssue } : {}),
+      cancellable,
+      editable,
+      agentRead,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  });
+  return {
+    sessionKey,
+    paused: state.paused,
+    pauseReason: state.paused ? state.pauseReason : null,
+    revision: state.revision,
+    items,
+  };
+}
+
+function stripAttachmentContentForSnapshot(attachments: readonly unknown[]): unknown[] {
+  return attachments.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return entry;
+    }
+    const rest: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(entry as Record<string, unknown>)) {
+      if (key !== "content") {
+        rest[key] = value;
+      }
+    }
+    return rest;
+  });
+}
+
+function normalizeAttachmentsJson(attachments: readonly unknown[] | undefined): string | null {
+  if (!attachments || attachments.length === 0) {
+    return null;
+  }
+  return JSON.stringify(stripAttachmentContentForSnapshot(attachments));
+}
+
+export function readComposerQueueSnapshot(
+  db: DatabaseSync,
+  sessionKey: string,
+  liveStates?: ReadonlyMap<string, ComposerQueueLiveState>,
+): QueueSnapshot {
+  const state = readComposerQueueState(db, sessionKey);
+  const rows = listComposerQueueItems(db, sessionKey);
+  return buildComposerQueueSnapshot({ sessionKey, state, rows, liveStates });
 }
 
 function rollback(db: DatabaseSync, error: unknown): never {
@@ -251,7 +505,7 @@ export function dropQueuedSessionInputsForSession(
   sessionKey: string,
   options: { queuedBefore: number; now?: number; onDropped?: (row: QueuedRowTaken) => void },
 ): DropQueuedSessionInputsForJobResult {
-  return dropUnleasedRows(
+  const result = dropUnleasedRows(
     db,
     `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json
        FROM session_input_queue
@@ -260,6 +514,13 @@ export function dropQueuedSessionInputsForSession(
     options.now ?? Date.now(),
     options.onDropped,
   );
+  const remainingComposer = db
+    .prepare("SELECT 1 FROM session_input_queue WHERE session_key = ? AND composer_item = 1 LIMIT 1")
+    .get(sessionKey);
+  if (!remainingComposer) {
+    db.prepare("DELETE FROM session_composer_queue_state WHERE session_key = ?").run(sessionKey);
+  }
+  return result;
 }
 
 /**
@@ -517,6 +778,45 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
        updated_at = excluded.updated_at`,
   );
   const deleteClaimed = db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ? AND lease_owner = ?");
+  const bumpRevisionStmt = db.prepare(
+    `INSERT INTO session_composer_queue_state (
+       session_key, paused, pause_reason, revision, updated_at
+     ) VALUES (?, 0, NULL, 1, ?)
+     ON CONFLICT(session_key) DO UPDATE SET
+       revision = session_composer_queue_state.revision + 1,
+       updated_at = excluded.updated_at`,
+  );
+  const bumpRevisionAndResumeStmt = db.prepare(
+    `INSERT INTO session_composer_queue_state (
+       session_key, paused, pause_reason, revision, updated_at
+     ) VALUES (?, 0, NULL, 1, ?)
+     ON CONFLICT(session_key) DO UPDATE SET
+       paused = 0,
+       pause_reason = NULL,
+       revision = session_composer_queue_state.revision + 1,
+       updated_at = excluded.updated_at`,
+  );
+  const setComposerPauseStmt = db.prepare(
+    `INSERT INTO session_composer_queue_state (
+       session_key, paused, pause_reason, revision, updated_at
+     ) VALUES (?, ?, ?, 1, ?)
+     ON CONFLICT(session_key) DO UPDATE SET
+       paused = excluded.paused,
+       pause_reason = excluded.pause_reason,
+       revision = session_composer_queue_state.revision + 1,
+       updated_at = excluded.updated_at`,
+  );
+  const insertComposerRow = db.prepare(
+    `INSERT OR IGNORE INTO session_input_queue (
+       delivery_id, session_key, idempotency_key, input_kind, payload_json,
+       attempts, available_at, created_at, updated_at,
+       composer_item, item_kind, order_key, steer_mode, display_text,
+       attachments_json, patch_json, unset_fields_json
+     ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 1, ?, NULL, ?, ?, ?, ?, ?)`,
+  );
+  const stampOrderKeyFromRowid = db.prepare(
+    `UPDATE session_input_queue SET order_key = rowid WHERE delivery_id = ? AND order_key IS NULL`,
+  );
 
   const recordSenderWatermark = (sessionKey: string, createdAt: number, payloadJson: string, now: number): void => {
     let payload: StoredSessionInputPayload;
@@ -735,13 +1035,41 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
                 AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
                 ${excludeSql}
                 ${excludeIdSql}
+                AND NOT (
+                  current.composer_item = 1
+                  AND EXISTS (
+                    SELECT 1
+                      FROM session_composer_queue_state state
+                     WHERE state.session_key = current.session_key
+                       AND state.paused = 1
+                  )
+                )
+                AND NOT (
+                  current.composer_item = 1
+                  AND current.item_kind = 'session-settings'
+                  AND NOT EXISTS (
+                    SELECT 1
+                      FROM session_input_queue later
+                     WHERE later.session_key = current.session_key
+                       AND later.composer_item = 1
+                       AND later.item_kind = 'message'
+                       AND COALESCE(later.order_key, later.rowid) > COALESCE(current.order_key, current.rowid)
+                  )
+                )
                 AND NOT EXISTS (
                   SELECT 1
                     FROM session_input_queue earlier
                    WHERE earlier.session_key = current.session_key
-                     AND earlier.rowid < current.rowid
+                     AND (
+                       COALESCE(earlier.order_key, earlier.rowid) < COALESCE(current.order_key, current.rowid)
+                       OR (
+                         COALESCE(earlier.order_key, earlier.rowid) = COALESCE(current.order_key, current.rowid)
+                         AND earlier.rowid < current.rowid
+                       )
+                     )
+                     AND (current.composer_item = 1 OR earlier.composer_item = 0)
                 )
-              ORDER BY current.rowid
+              ORDER BY COALESCE(current.order_key, current.rowid) ASC, current.rowid ASC
               LIMIT ?`,
           )
           .all(params.now, params.now, ...excluded, ...excludedIds, params.limit) as Array<{
@@ -817,11 +1145,39 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             WHERE current.available_at <= ?
               AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
               ${excludeSql}
+              AND NOT (
+                current.composer_item = 1
+                AND EXISTS (
+                  SELECT 1
+                    FROM session_composer_queue_state state
+                   WHERE state.session_key = current.session_key
+                     AND state.paused = 1
+                )
+              )
+              AND NOT (
+                current.composer_item = 1
+                AND current.item_kind = 'session-settings'
+                AND NOT EXISTS (
+                  SELECT 1
+                    FROM session_input_queue later
+                   WHERE later.session_key = current.session_key
+                     AND later.composer_item = 1
+                     AND later.item_kind = 'message'
+                     AND COALESCE(later.order_key, later.rowid) > COALESCE(current.order_key, current.rowid)
+                )
+              )
               AND NOT EXISTS (
                 SELECT 1
                   FROM session_input_queue earlier
                  WHERE earlier.session_key = current.session_key
-                   AND earlier.rowid < current.rowid
+                   AND (
+                     COALESCE(earlier.order_key, earlier.rowid) < COALESCE(current.order_key, current.rowid)
+                     OR (
+                       COALESCE(earlier.order_key, earlier.rowid) = COALESCE(current.order_key, current.rowid)
+                       AND earlier.rowid < current.rowid
+                     )
+                   )
+                   AND (current.composer_item = 1 OR earlier.composer_item = 0)
               )`,
         )
         .get(params.now, params.now, ...excluded) as { n: number } | undefined;
@@ -947,6 +1303,37 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       return Number(result.changes ?? 0) === 1;
     },
 
+    deferComposerSettingsBarrier(params: {
+      deliveryId: string;
+      owner: string;
+      availableAt: number;
+      now: number;
+    }): boolean {
+      const result = db
+        .prepare(
+          `UPDATE session_input_queue
+              SET lease_owner = NULL, lease_expires_at = NULL, available_at = ?, updated_at = ?
+            WHERE delivery_id = ? AND lease_owner = ?`,
+        )
+        .run(params.availableAt, params.now, params.deliveryId, params.owner);
+      return Number(result.changes ?? 0) === 1;
+    },
+
+    pullForwardComposerSettings(sessionKey: string, now: number): number {
+      const result = db
+        .prepare(
+          `UPDATE session_input_queue
+              SET available_at = ?, updated_at = ?
+            WHERE session_key = ?
+              AND composer_item = 1
+              AND item_kind = 'session-settings'
+              AND lease_owner IS NULL
+              AND available_at > ?`,
+        )
+        .run(now, now, sessionKey, now);
+      return Number(result.changes ?? 0);
+    },
+
     extendLease(params: { deliveryId: string; owner: string; now: number; leaseMs: number }): boolean {
       const result = db
         .prepare(
@@ -1022,10 +1409,12 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       try {
         const row = db
           .prepare(
-            `SELECT created_at, payload_json FROM session_input_queue
+            `SELECT created_at, payload_json, composer_item FROM session_input_queue
               WHERE delivery_id = ? AND lease_owner = ?`,
           )
-          .get(params.deliveryId, params.owner) as { created_at: number; payload_json: string } | undefined;
+          .get(params.deliveryId, params.owner) as
+          | { created_at: number; payload_json: string; composer_item?: number | null }
+          | undefined;
         if (!row) {
           db.exec("COMMIT");
           return false;
@@ -1041,8 +1430,686 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           outcome: params.outcome,
           now: params.now,
         });
+        if (row.composer_item === 1) {
+          bumpRevisionStmt.run(params.sessionKey, params.now);
+        }
         db.exec("COMMIT");
         return true;
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    getComposerQueueState(sessionKey: string): ComposerQueueStateRow {
+      return readComposerQueueState(db, sessionKey);
+    },
+
+    listComposerItems(sessionKey: string): QueuedSessionInput[] {
+      return listComposerQueueItems(db, sessionKey);
+    },
+
+    readComposerSnapshot(sessionKey: string, liveStates?: ReadonlyMap<string, ComposerQueueLiveState>): QueueSnapshot {
+      return readComposerQueueSnapshot(db, sessionKey, liveStates);
+    },
+
+    bumpComposerRevision(sessionKey: string, now: number): ComposerQueueStateRow {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        bumpRevisionStmt.run(sessionKey, now);
+        const state = readComposerQueueState(db, sessionKey);
+        db.exec("COMMIT");
+        return state;
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    findComposerItemByKey(sessionKey: string, idempotencyKey: string): QueuedSessionInput | undefined {
+      const row = db
+        .prepare(
+          `SELECT rowid, * FROM session_input_queue
+            WHERE session_key = ? AND idempotency_key = ? AND composer_item = 1`,
+        )
+        .get(sessionKey, idempotencyKey) as QueueRow | undefined;
+      return row ? fromRow(row) : undefined;
+    },
+
+    hasEarlierComposerSteerBlocker(sessionKey: string, deliveryId: string): boolean {
+      const row = db
+        .prepare(
+          `SELECT 1 AS blocked
+             FROM session_input_queue current
+             JOIN session_input_queue earlier
+               ON earlier.session_key = current.session_key
+              AND earlier.composer_item = 1
+            WHERE current.delivery_id = ?
+              AND current.session_key = ?
+              AND (
+                COALESCE(earlier.order_key, earlier.rowid) < COALESCE(current.order_key, current.rowid)
+                OR (
+                  COALESCE(earlier.order_key, earlier.rowid) = COALESCE(current.order_key, current.rowid)
+                  AND earlier.rowid < current.rowid
+                )
+              )
+              AND (
+                earlier.item_kind = 'session-settings'
+                OR earlier.steer_mode = 'defer'
+                OR earlier.steer_reject_reason IS NOT NULL
+                OR earlier.lease_owner IS NULL
+              )
+            LIMIT 1`,
+        )
+        .get(deliveryId, sessionKey) as { blocked?: number } | undefined;
+      return row?.blocked === 1;
+    },
+
+    enqueueComposerMessage(params: {
+      delivery: DeliverSessionInputParams;
+      displayText?: string;
+      attachments?: unknown[];
+      steerMode: SessionInputSteerMode;
+      modelOverrideAuthorized?: true;
+      ownerTurnAuthorized?: true;
+      steerProvenance?: InputProvenance;
+      now?: number;
+      deliveryId?: string;
+    }): {
+      status: "queued" | "duplicate" | "processed" | "dropped";
+      deliveryId: string;
+      item?: QueuedSessionInput;
+      state: ComposerQueueStateRow;
+    } {
+      const now = params.now ?? Date.now();
+      const deliveryId = params.deliveryId ?? randomUUID();
+      const runDispatchId = randomUUID();
+      const payload: StoredSessionInputPayload = {
+        version: 1,
+        input: params.delivery.input,
+        runDispatchId,
+        ...(params.delivery.origin ? { origin: params.delivery.origin } : {}),
+        ...(params.delivery.delivery ? { delivery: params.delivery.delivery } : {}),
+        steerMode: params.steerMode,
+        ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
+        ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
+        ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+      };
+      const payloadJson = JSON.stringify(payload);
+      const attachmentsJson = normalizeAttachmentsJson(params.attachments);
+
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const receipt = findReceipt.get(params.delivery.sessionKey, params.delivery.idempotencyKey) as
+          | ReceiptRow
+          | undefined;
+        if (receipt) {
+          const state = readComposerQueueState(db, params.delivery.sessionKey);
+          db.exec("COMMIT");
+          return { status: receipt.outcome, deliveryId: receipt.delivery_id, state };
+        }
+        const existing = findQueued.get(params.delivery.sessionKey, params.delivery.idempotencyKey) as
+          | QueueRow
+          | undefined;
+        if (existing) {
+          const state = readComposerQueueState(db, params.delivery.sessionKey);
+          db.exec("COMMIT");
+          return { status: "duplicate", deliveryId: existing.delivery_id, item: fromRow(existing), state };
+        }
+
+        insertComposerRow.run(
+          deliveryId,
+          params.delivery.sessionKey,
+          params.delivery.idempotencyKey,
+          params.delivery.input.kind,
+          payloadJson,
+          now,
+          now,
+          now,
+          "message",
+          params.steerMode,
+          params.displayText ?? null,
+          attachmentsJson,
+          null,
+          null,
+        );
+        stampOrderKeyFromRowid.run(deliveryId);
+        // Enqueueing a new message lifts any user/error pause.
+        bumpRevisionAndResumeStmt.run(params.delivery.sessionKey, now);
+        const insertedRow = db
+          .prepare("SELECT rowid, * FROM session_input_queue WHERE delivery_id = ?")
+          .get(deliveryId) as QueueRow | undefined;
+        if (!insertedRow) {
+          throw new Error("Composer message enqueue completed without a queue row");
+        }
+        const state = readComposerQueueState(db, params.delivery.sessionKey);
+        db.exec("COMMIT");
+        return { status: "queued", deliveryId, item: fromRow(insertedRow), state };
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    upsertComposerSessionSettings(params: {
+      sessionKey: string;
+      idempotencyKey: string;
+      patch: Record<string, unknown>;
+      unsetFields?: readonly string[];
+      nonMergeableDeliveryIds?: ReadonlySet<string>;
+      now?: number;
+      deliveryId?: string;
+    }): {
+      status: "queued" | "merged" | "removed" | "noop" | "duplicate" | "processed" | "dropped";
+      deliveryId?: string;
+      item?: QueuedSessionInput;
+      state: ComposerQueueStateRow;
+    } {
+      const now = params.now ?? Date.now();
+      const unsetSet = new Set((params.unsetFields ?? []).filter((f) => typeof f === "string" && f.trim().length > 0));
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const receipt = findReceipt.get(params.sessionKey, params.idempotencyKey) as ReceiptRow | undefined;
+        if (receipt) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { status: receipt.outcome, deliveryId: receipt.delivery_id, state };
+        }
+        const existingByKey = findQueued.get(params.sessionKey, params.idempotencyKey) as QueueRow | undefined;
+        if (existingByKey) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return {
+            status: "duplicate",
+            deliveryId: existingByKey.delivery_id,
+            item: fromRow(existingByKey),
+            state,
+          };
+        }
+
+        const tail = db
+          .prepare(
+            `SELECT rowid, *
+               FROM session_input_queue
+              WHERE session_key = ? AND composer_item = 1
+              ORDER BY COALESCE(order_key, rowid) DESC, rowid DESC
+              LIMIT 1`,
+          )
+          .get(params.sessionKey) as QueueRow | undefined;
+
+        const tailIsMergeable =
+          tail &&
+          tail.item_kind === "session-settings" &&
+          !(tail.lease_owner !== null && tail.lease_expires_at !== null && tail.lease_expires_at > now) &&
+          !params.nonMergeableDeliveryIds?.has(tail.delivery_id);
+
+        if (tailIsMergeable && tail) {
+          const existingPatch = parseOptionalJsonRecord(tail.patch_json) ?? {};
+          const mergedPatch: Record<string, unknown> = { ...existingPatch };
+          for (const [k, v] of Object.entries(params.patch)) {
+            if (v === undefined) {
+              delete mergedPatch[k];
+            } else {
+              mergedPatch[k] = v;
+            }
+          }
+          for (const key of unsetSet) {
+            delete mergedPatch[key];
+          }
+          if (Object.keys(mergedPatch).length === 0) {
+            upsertReceipt.run(tail.session_key, tail.idempotency_key, tail.delivery_id, "dropped", now);
+            db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ?").run(tail.delivery_id);
+            bumpRevisionStmt.run(params.sessionKey, now);
+            const state = readComposerQueueState(db, params.sessionKey);
+            db.exec("COMMIT");
+            return { status: "removed", deliveryId: tail.delivery_id, state };
+          }
+          const existingUnset = parseOptionalStringArray(tail.unset_fields_json) ?? [];
+          const nextUnset = [...new Set([...existingUnset, ...unsetSet])].filter(
+            (key) => !Object.prototype.hasOwnProperty.call(mergedPatch, key),
+          );
+          db.prepare(
+            `UPDATE session_input_queue
+                SET patch_json = ?, unset_fields_json = ?, updated_at = ?
+              WHERE delivery_id = ?`,
+          ).run(
+            JSON.stringify(mergedPatch),
+            nextUnset.length > 0 ? JSON.stringify(nextUnset) : null,
+            now,
+            tail.delivery_id,
+          );
+          bumpRevisionStmt.run(params.sessionKey, now);
+          const updatedRow = db
+            .prepare("SELECT rowid, * FROM session_input_queue WHERE delivery_id = ?")
+            .get(tail.delivery_id) as QueueRow;
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { status: "merged", deliveryId: tail.delivery_id, item: fromRow(updatedRow), state };
+        }
+
+        const effectivePatch: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(params.patch)) {
+          if (v !== undefined && !unsetSet.has(k)) {
+            effectivePatch[k] = v;
+          }
+        }
+        if (Object.keys(effectivePatch).length === 0) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { status: "noop", state };
+        }
+
+        const deliveryId = params.deliveryId ?? randomUUID();
+        const runDispatchId = randomUUID();
+        const payload: StoredSessionInputPayload = {
+          version: 1,
+          input: { kind: "user", text: "" },
+          runDispatchId,
+          steerMode: "defer",
+        };
+        const unsetArr = [...unsetSet];
+        insertComposerRow.run(
+          deliveryId,
+          params.sessionKey,
+          params.idempotencyKey,
+          "user",
+          JSON.stringify(payload),
+          now,
+          now,
+          now,
+          "session-settings",
+          "defer",
+          null,
+          null,
+          JSON.stringify(effectivePatch),
+          unsetArr.length > 0 ? JSON.stringify(unsetArr) : null,
+        );
+        stampOrderKeyFromRowid.run(deliveryId);
+        bumpRevisionStmt.run(params.sessionKey, now);
+        const insertedRow = db
+          .prepare("SELECT rowid, * FROM session_input_queue WHERE delivery_id = ?")
+          .get(deliveryId) as QueueRow;
+        const state = readComposerQueueState(db, params.sessionKey);
+        db.exec("COMMIT");
+        return { status: "queued", deliveryId, item: fromRow(insertedRow), state };
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    editComposerItem(params: {
+      sessionKey: string;
+      idempotencyKey: string;
+      text: string;
+      displayText?: string;
+      /** The editing connection's steer stamp (`steerProvenance`); absent removes the row's. */
+      steerProvenance?: InputProvenance;
+      /** Who is editing, judged by the gateway from the connection (`composerRowEditableBy`). */
+      editor: ComposerRowEditor;
+      nonEditableDeliveryIds?: ReadonlySet<string>;
+      now?: number;
+    }):
+      | { ok: true; item: QueuedSessionInput; state: ComposerQueueStateRow }
+      | {
+          ok: false;
+          reason: "started" | "read" | "processed" | "dropped" | "missing" | "not_author";
+          state: ComposerQueueStateRow;
+        } {
+      const now = params.now ?? Date.now();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const receipt = findReceipt.get(params.sessionKey, params.idempotencyKey) as ReceiptRow | undefined;
+        if (receipt) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { ok: false, reason: receipt.outcome, state };
+        }
+        const queued = db
+          .prepare(
+            `SELECT rowid, * FROM session_input_queue
+              WHERE session_key = ? AND idempotency_key = ? AND composer_item = 1`,
+          )
+          .get(params.sessionKey, params.idempotencyKey) as QueueRow | undefined;
+        if (!queued) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { ok: false, reason: "missing", state };
+        }
+        const leased = queued.lease_owner !== null && queued.lease_expires_at !== null && queued.lease_expires_at > now;
+        if (queued.item_kind !== "message" || leased || params.nonEditableDeliveryIds?.has(queued.delivery_id)) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { ok: false, reason: "started", state };
+        }
+        const payload = JSON.parse(queued.payload_json) as StoredSessionInputPayload;
+        if (payload.input.kind !== "user") {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { ok: false, reason: "started", state };
+        }
+        if (!composerRowEditableBy(payload, params.editor)) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { ok: false, reason: "not_author", state };
+        }
+        const nextDisplayText = params.displayText ?? params.text;
+        // The new text is the editor's word: its steer stamp is the editing connection's, never the author's. Except
+        // where the edit keeps another author's voice note: the transcript replaces the text before the steer
+        // (`service.ts`), so those words are still the voice note's author's, and they carry no stamp.
+        const { steerProvenance: authorsStamp, ...unstamped } = payload;
+        const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
+        // An editor whose own rows state their provenance (an app) states it on the row it edits too, so an owner app's
+        // edit of the operator's row runs as the app's words, not the operator's. A same-kind edit restates the same.
+        const nextInputProvenance = params.editor.statedProvenance ?? payload.input.inputProvenance;
+        const nextPayload: StoredSessionInputPayload = {
+          ...unstamped,
+          input: {
+            ...payload.input,
+            text: params.text,
+            displayText: nextDisplayText,
+            ...(nextInputProvenance ? { inputProvenance: nextInputProvenance } : {}),
+          },
+          ...(params.steerProvenance && nextInputProvenance === undefined && !keepsAnotherAuthorsAudio
+            ? { steerProvenance: params.steerProvenance }
+            : {}),
+        };
+        db.prepare(
+          `UPDATE session_input_queue
+              SET payload_json = ?, display_text = ?, updated_at = ?
+            WHERE delivery_id = ?`,
+        ).run(JSON.stringify(nextPayload), nextDisplayText, now, queued.delivery_id);
+        bumpRevisionStmt.run(params.sessionKey, now);
+        const updated = db
+          .prepare("SELECT rowid, * FROM session_input_queue WHERE delivery_id = ?")
+          .get(queued.delivery_id) as QueueRow;
+        const state = readComposerQueueState(db, params.sessionKey);
+        db.exec("COMMIT");
+        return { ok: true, item: fromRow(updated), state };
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    removeComposerItem(params: { sessionKey: string; idempotencyKey: string; now?: number }):
+      | {
+          cancelled: true;
+          deliveryId: string;
+          removedKind: ComposerQueueItemKind;
+          removedPatch?: Record<string, unknown>;
+          state: ComposerQueueStateRow;
+        }
+      | {
+          cancelled: false;
+          deliveryId?: string;
+          reason: "processed" | "dropped" | "missing";
+          state: ComposerQueueStateRow;
+        } {
+      const now = params.now ?? Date.now();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const receipt = findReceipt.get(params.sessionKey, params.idempotencyKey) as ReceiptRow | undefined;
+        if (receipt) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { cancelled: false, deliveryId: receipt.delivery_id, reason: receipt.outcome, state };
+        }
+        const queued = db
+          .prepare(
+            `SELECT rowid, * FROM session_input_queue
+              WHERE session_key = ? AND idempotency_key = ? AND composer_item = 1`,
+          )
+          .get(params.sessionKey, params.idempotencyKey) as QueueRow | undefined;
+        if (!queued) {
+          const state = readComposerQueueState(db, params.sessionKey);
+          db.exec("COMMIT");
+          return { cancelled: false, reason: "missing", state };
+        }
+        const removedKind: ComposerQueueItemKind =
+          queued.item_kind === "session-settings" ? "session-settings" : "message";
+        const removedPatch =
+          removedKind === "session-settings" ? parseOptionalJsonRecord(queued.patch_json) : undefined;
+        upsertReceipt.run(queued.session_key, queued.idempotency_key, queued.delivery_id, "dropped", now);
+        db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ?").run(queued.delivery_id);
+        bumpRevisionStmt.run(params.sessionKey, now);
+        const state = readComposerQueueState(db, params.sessionKey);
+        db.exec("COMMIT");
+        return {
+          cancelled: true,
+          deliveryId: queued.delivery_id,
+          removedKind,
+          ...(removedPatch ? { removedPatch } : {}),
+          state,
+        };
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    clearComposerQueue(params: { sessionKey: string; excludeDeliveryIds?: ReadonlySet<string>; now?: number }): {
+      removedCount: number;
+      removedDeliveryIds: string[];
+      state: ComposerQueueStateRow;
+    } {
+      const now = params.now ?? Date.now();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const rows = db
+          .prepare(
+            `SELECT delivery_id, session_key, idempotency_key, lease_owner, lease_expires_at
+               FROM session_input_queue
+              WHERE session_key = ?
+                AND composer_item = 1
+                AND item_kind = 'message'
+              ORDER BY COALESCE(order_key, rowid) ASC, rowid ASC`,
+          )
+          .all(params.sessionKey) as Array<{
+          delivery_id: string;
+          session_key: string;
+          idempotency_key: string;
+          lease_owner: string | null;
+          lease_expires_at: number | null;
+        }>;
+        const deleteRow = db.prepare("DELETE FROM session_input_queue WHERE delivery_id = ?");
+        const removedDeliveryIds: string[] = [];
+        for (const row of rows) {
+          const leased = row.lease_owner !== null && row.lease_expires_at !== null && row.lease_expires_at > now;
+          if (leased || params.excludeDeliveryIds?.has(row.delivery_id)) {
+            continue;
+          }
+          upsertReceipt.run(row.session_key, row.idempotency_key, row.delivery_id, "dropped", now);
+          const deleted = deleteRow.run(row.delivery_id);
+          if (Number(deleted.changes ?? 0) === 1) {
+            removedDeliveryIds.push(row.delivery_id);
+          }
+        }
+        if (removedDeliveryIds.length > 0) {
+          bumpRevisionStmt.run(params.sessionKey, now);
+        }
+        const state = readComposerQueueState(db, params.sessionKey);
+        db.exec("COMMIT");
+        return { removedCount: removedDeliveryIds.length, removedDeliveryIds, state };
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    setComposerQueuePaused(params: {
+      sessionKey: string;
+      paused: boolean;
+      pauseReason?: ComposerQueuePauseReason | null;
+      now?: number;
+    }): ComposerQueueStateRow {
+      const now = params.now ?? Date.now();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const reason = params.paused ? (params.pauseReason ?? "user") : null;
+        setComposerPauseStmt.run(params.sessionKey, params.paused ? 1 : 0, reason, now);
+        const state = readComposerQueueState(db, params.sessionKey);
+        db.exec("COMMIT");
+        return state;
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    revertComposerRowsToPaused(params: {
+      sessionKey: string;
+      deliveryIds: readonly string[];
+      pauseReason?: ComposerQueuePauseReason;
+      now?: number;
+    }): ComposerQueueStateRow {
+      const now = params.now ?? Date.now();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const releaseStmt = db.prepare(
+          `UPDATE session_input_queue
+              SET lease_owner = NULL,
+                  lease_expires_at = NULL,
+                  steer_reject_reason = NULL,
+                  updated_at = ?
+            WHERE delivery_id = ? AND session_key = ? AND composer_item = 1`,
+        );
+        for (const deliveryId of params.deliveryIds) {
+          releaseStmt.run(now, deliveryId, params.sessionKey);
+        }
+        setComposerPauseStmt.run(params.sessionKey, 1, params.pauseReason ?? "user", now);
+        const state = readComposerQueueState(db, params.sessionKey);
+        db.exec("COMMIT");
+        return state;
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    reorderComposerQueue(params: {
+      sessionKey: string;
+      orderedIds: readonly string[];
+      nonEditableDeliveryIds?: ReadonlySet<string>;
+      now?: number;
+    }): { ok: true; state: ComposerQueueStateRow } {
+      const now = params.now ?? Date.now();
+      const rank = new Map<string, number>();
+      params.orderedIds.forEach((id, index) => {
+        if (!rank.has(id)) {
+          rank.set(id, index);
+        }
+      });
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const rows = db
+          .prepare(
+            `SELECT rowid, delivery_id, idempotency_key, item_kind, order_key, lease_owner, lease_expires_at
+               FROM session_input_queue
+              WHERE session_key = ? AND composer_item = 1
+              ORDER BY COALESCE(order_key, rowid) ASC, rowid ASC`,
+          )
+          .all(params.sessionKey) as Array<{
+          rowid: number;
+          delivery_id: string;
+          idempotency_key: string;
+          item_kind: string;
+          order_key: number | null;
+          lease_owner: string | null;
+          lease_expires_at: number | null;
+        }>;
+        const isEditableRow = (row: (typeof rows)[number]): boolean => {
+          if (row.item_kind !== "message") {
+            return false;
+          }
+          const leased = row.lease_owner !== null && row.lease_expires_at !== null && row.lease_expires_at > now;
+          return !leased && !params.nonEditableDeliveryIds?.has(row.delivery_id);
+        };
+        const updateOrderKey = db.prepare(
+          `UPDATE session_input_queue SET order_key = ?, updated_at = ? WHERE delivery_id = ?`,
+        );
+        // Partition into contiguous editable segments separated by barriers
+        // (session-settings or active/non-editable rows) so reordering never
+        // crosses a barrier.
+        let segment: Array<(typeof rows)[number]> = [];
+        const flushSegment = () => {
+          if (segment.length > 1) {
+            const keys = segment.map((row) => row.order_key ?? row.rowid).toSorted((a, b) => a - b);
+            const sorted = segment
+              .map((row, originalIndex) => ({
+                row,
+                rank: rank.get(row.idempotency_key) ?? Number.MAX_SAFE_INTEGER,
+                originalIndex,
+              }))
+              .toSorted((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.originalIndex - b.originalIndex));
+            for (let i = 0; i < sorted.length; i += 1) {
+              updateOrderKey.run(keys[i], now, sorted[i].row.delivery_id);
+            }
+          }
+          segment = [];
+        };
+        for (const row of rows) {
+          if (isEditableRow(row)) {
+            segment.push(row);
+          } else {
+            flushSegment();
+          }
+        }
+        flushSegment();
+        bumpRevisionStmt.run(params.sessionKey, now);
+        const state = readComposerQueueState(db, params.sessionKey);
+        db.exec("COMMIT");
+        return { ok: true, state };
+      } catch (error) {
+        rollback(db, error);
+      }
+    },
+
+    updateComposerItemFields(params: {
+      deliveryId: string;
+      sessionKey: string;
+      owner?: string;
+      steerRejectReason?: string | null;
+      deliveryIssue?: string | null;
+      payload?: StoredSessionInputPayload;
+      displayText?: string | null;
+      attachments?: unknown[] | null;
+      steerMode?: SessionInputSteerMode;
+      bumpRevision?: boolean;
+      now?: number;
+    }): boolean {
+      const now = params.now ?? Date.now();
+      const setClauses: string[] = ["updated_at = ?"];
+      const values: Array<string | number | null> = [now];
+      if (params.steerRejectReason !== undefined) {
+        setClauses.push("steer_reject_reason = ?");
+        values.push(params.steerRejectReason);
+      }
+      if (params.deliveryIssue !== undefined) {
+        setClauses.push("delivery_issue = ?");
+        values.push(params.deliveryIssue);
+      }
+      if (params.payload !== undefined) {
+        setClauses.push("payload_json = ?");
+        values.push(JSON.stringify(params.payload));
+      }
+      if (params.displayText !== undefined) {
+        setClauses.push("display_text = ?");
+        values.push(params.displayText);
+      }
+      if (params.attachments !== undefined) {
+        setClauses.push("attachments_json = ?");
+        values.push(normalizeAttachmentsJson(params.attachments ?? undefined));
+      }
+      if (params.steerMode !== undefined) {
+        setClauses.push("steer_mode = ?");
+        values.push(params.steerMode);
+      }
+      const whereClause = params.owner ? "WHERE delivery_id = ? AND lease_owner = ?" : "WHERE delivery_id = ?";
+      values.push(params.deliveryId);
+      if (params.owner) {
+        values.push(params.owner);
+      }
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const res = db.prepare(`UPDATE session_input_queue SET ${setClauses.join(", ")} ${whereClause}`).run(...values);
+        const changed = Number(res.changes ?? 0) === 1;
+        if (changed && params.bumpRevision !== false) {
+          bumpRevisionStmt.run(params.sessionKey, now);
+        }
+        db.exec("COMMIT");
+        return changed;
       } catch (error) {
         rollback(db, error);
       }

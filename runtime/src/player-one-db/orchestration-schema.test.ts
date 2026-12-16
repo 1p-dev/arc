@@ -73,6 +73,7 @@ export const ORCHESTRATION_TABLES = [
   "meta",
   "oauth_sessions",
   "operator_channel_routing",
+  "operator_request_cards",
   "operator_request_deliveries",
   "operator_request_tags",
   "operator_requests",
@@ -500,6 +501,68 @@ describe("orchestration schema: upgrading an older store", () => {
       tags: string;
     };
     expect(JSON.parse(rowAfterThird.tags)).toEqual(customTags);
+  });
+
+  it("adds step-2 unified inbox columns and backfills updatedAt from createdAt idempotently", () => {
+    const raw: DatabaseSync = new Sqlite(dbFile);
+    raw.exec(`
+      CREATE TABLE operator_requests (
+        id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, question TEXT NOT NULL,
+        source TEXT NOT NULL, urgency TEXT NOT NULL DEFAULT 'normal',
+        channels TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending',
+        deadline TEXT, createdAt TEXT NOT NULL
+      );
+      INSERT INTO operator_requests (id, token, question, source, createdAt)
+        VALUES ('r-legacy', 'tok-l', 'Legacy?', '{"kind":"agent","agentId":"main"}', '2026-12-01T10:00:00.000Z');
+    `);
+    raw.close();
+
+    let db = getOrchestrationDb();
+    expect(columns(db, "operator_requests")).toEqual(
+      expect.arrayContaining([
+        "revision",
+        "revisions",
+        "updatedAt",
+        "updatedMark",
+        "pendingDismissAt",
+        "pendingDismissMeta",
+      ]),
+    );
+    expect(db.prepare("SELECT id, updatedAt FROM operator_requests WHERE id = 'r-legacy'").get()).toEqual({
+      id: "r-legacy",
+      updatedAt: "2026-12-01T10:00:00.000Z",
+    });
+
+    // A later explicit updatedAt survives subsequent opens untouched.
+    db.prepare("UPDATE operator_requests SET updatedAt = '2026-12-15T00:00:00.000Z' WHERE id = 'r-legacy'").run();
+    db = reopen();
+    expect(db.prepare("SELECT id, updatedAt FROM operator_requests WHERE id = 'r-legacy'").get()).toEqual({
+      id: "r-legacy",
+      updatedAt: "2026-12-15T00:00:00.000Z",
+    });
+  });
+
+  it("adds step-2b conversation columns, reply-waiting partial index, and operator_request_cards table", () => {
+    const raw: DatabaseSync = new Sqlite(dbFile);
+    raw.exec(`
+      CREATE TABLE operator_requests (
+        id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, question TEXT NOT NULL,
+        source TEXT NOT NULL, urgency TEXT NOT NULL DEFAULT 'normal',
+        channels TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'pending',
+        deadline TEXT, createdAt TEXT NOT NULL
+      );
+      INSERT INTO operator_requests (id, token, question, source, createdAt)
+        VALUES ('r-s2b', 'tok-s2b', 'Discuss?', '{"kind":"agent","agentId":"main"}', '2026-12-10T10:00:00.000Z');
+    `);
+    raw.close();
+
+    const db = getOrchestrationDb();
+    expect(columns(db, "operator_requests")).toEqual(
+      expect.arrayContaining(["optionFromCard", "replyTurnAt", "replyTurnRunId", "agentRepliedAt", "thread"]),
+    );
+    expect(hasIndex(db, "idx_operator_requests_reply_waiting")).toBe(true);
+    expect(hasIndex(db, "idx_operator_request_cards_requestId")).toBe(true);
+    expect(tableNames(db)).toContain("operator_request_cards");
   });
 });
 

@@ -56,12 +56,15 @@ import {
   writeMigratedProfiles,
 } from "../routing/migration-redirects.js";
 import {
+  placeNewlySyncedRouterCopies,
   rememberVanishedRouterCopyPools,
   restoreVanishedRouterCopyPools,
+  vanishedRouterCopyEmailScopeKey,
+  type PoolMemberCandidate,
   type VanishedRouterCopyRef,
 } from "../routing/pool-membership.js";
 import {
-  appendProfilesToDefaultPool,
+  listAccountPools,
   readDefaultAccountPool,
   removeProfilesFromAccountPools,
   rewriteProfilesInAccountPools,
@@ -243,23 +246,28 @@ export type AdapterAccountsSyncResult = {
   unpinnedDefaultOff: boolean;
 };
 
+export type AppliedAdapterAccounts = AdapterAccountsSyncResult & {
+  changed: boolean;
+  renamedProfiles: Record<string, string>;
+  /** Per updated profile, the fields that changed, by name only (`rename` for a moved slot). */
+  updatedFields: Record<string, string[]>;
+};
+
 function sameKeyRef(a: ApiKeyCredential["keyRef"], b: ApiKeyCredential["keyRef"]): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 
-function sameVirtualCredential(a: ApiKeyCredential, b: VirtualAccountCredential): boolean {
-  if (
-    a.provider !== b.provider ||
-    !sameKeyRef(a.keyRef, b.keyRef) ||
-    a.accountKind !== b.accountKind ||
-    JSON.stringify(a.servedModels ?? []) !== JSON.stringify(b.servedModels) ||
-    JSON.stringify(a.servedKinds ?? []) !== JSON.stringify(b.servedKinds) ||
-    JSON.stringify(a.wireModelIds ?? null) !== JSON.stringify(b.wireModelIds ?? null) ||
-    JSON.stringify(a.display ?? null) !== JSON.stringify(b.display ?? null) ||
-    JSON.stringify(a.via ?? null) !== JSON.stringify(b.via)
-  ) {
-    return false;
-  }
+/** One string per list that ignores its order: the router lists an account's models in no fixed order. */
+function unorderedList(list: readonly string[] | undefined): string {
+  return JSON.stringify([...(list ?? [])].toSorted());
+}
+
+/**
+ * The fields that differ between the stored credential and the synced one, by name only (their values can carry model
+ * ids and metadata). Empty when nothing the pickers list changed. Order within `servedModels` and `servedKinds` is not
+ * a change. Exported for tests.
+ */
+export function changedVirtualCredentialFields(a: ApiKeyCredential, b: VirtualAccountCredential): string[] {
   const stripOp = (meta: Record<string, string> | undefined) => {
     const out: Record<string, string> = { ...meta };
     for (const key of OPERATOR_AUTHORED_METADATA_KEYS) {
@@ -267,7 +275,36 @@ function sameVirtualCredential(a: ApiKeyCredential, b: VirtualAccountCredential)
     }
     return out;
   };
-  return JSON.stringify(stripOp(a.metadata)) === JSON.stringify(stripOp(b.metadata));
+  const checks: Array<[string, boolean]> = [
+    ["provider", a.provider !== b.provider],
+    ["keyRef", !sameKeyRef(a.keyRef, b.keyRef)],
+    ["accountKind", a.accountKind !== b.accountKind],
+    ["servedModels", unorderedList(a.servedModels) !== unorderedList(b.servedModels)],
+    ["servedKinds", unorderedList(a.servedKinds) !== unorderedList(b.servedKinds)],
+    ["wireModelIds", JSON.stringify(a.wireModelIds ?? null) !== JSON.stringify(b.wireModelIds ?? null)],
+    ["display", JSON.stringify(a.display ?? null) !== JSON.stringify(b.display ?? null)],
+    ["via", JSON.stringify(a.via ?? null) !== JSON.stringify(b.via)],
+    ["metadata", JSON.stringify(stripOp(a.metadata)) !== JSON.stringify(stripOp(b.metadata))],
+  ];
+  return checks.filter(([, differs]) => differs).map(([field]) => field);
+}
+
+/**
+ * One line per counted account change, saved: these are what make discovery rebuild the model catalogue
+ * (`discovery changed reason=accounts`), so each names its profile and, for an update, which fields changed. Field
+ * names only, never values.
+ */
+export function changeLinesToLog(result: AppliedAdapterAccounts): string[] {
+  const lines = result.updated.map(
+    (profileId) =>
+      `virtual account updated profile=${profileId} fields=${(result.updatedFields[profileId] ?? []).join(",") || "-"}`,
+  );
+  if (result.added.length > 0 || result.removed.length > 0 || result.unpinnedDefaultOff) {
+    lines.push(
+      `virtual accounts changed added=${result.added.join(",") || "-"} removed=${result.removed.join(",") || "-"} unpinnedDefaultOff=${result.unpinnedDefaultOff}`,
+    );
+  }
+  return lines;
 }
 
 function clearPerProfileStoreState(store: AuthProfileStore, profileId: string): void {
@@ -477,15 +514,16 @@ export function applyAdapterAccountsToStore(
     snapshots: readonly VirtualAccountSnapshot[];
     now?: number;
   },
-): AdapterAccountsSyncResult & { changed: boolean; renamedProfiles: Record<string, string> } {
+): AppliedAdapterAccounts {
   const adapterId = params.adapterId.trim().toLowerCase();
-  const result: AdapterAccountsSyncResult & { changed: boolean; renamedProfiles: Record<string, string> } = {
+  const result: AppliedAdapterAccounts = {
     adapterId,
     added: [],
     updated: [],
     removed: [],
     refused: [],
     unpinnedDefaultOff: false,
+    updatedFields: {},
     changed: false,
     renamedProfiles: {},
   };
@@ -740,9 +778,14 @@ export function applyAdapterAccountsToStore(
       restorePerProfileStoreState(store, item.targetProfileId, item.state);
       result.renamedProfiles[item.prevProfileId] = item.targetProfileId;
       result.updated.push(item.targetProfileId);
-    } else if (!sameVirtualCredential(item.prevCred, item.mergedCred)) {
-      store.profiles[item.targetProfileId] = item.mergedCred;
-      result.updated.push(item.targetProfileId);
+      result.updatedFields[item.targetProfileId] = ["rename"];
+    } else {
+      const fields = changedVirtualCredentialFields(item.prevCred, item.mergedCred);
+      if (fields.length > 0) {
+        store.profiles[item.targetProfileId] = item.mergedCred;
+        result.updated.push(item.targetProfileId);
+        result.updatedFields[item.targetProfileId] = fields;
+      }
     }
 
     // The router had the account off and now says it serves again: a vendor suspension Arc recorded is over (appeal
@@ -1179,11 +1222,12 @@ export async function syncAdapterAccounts(
     }
   }
 
-  let syncResult:
-    | (AdapterAccountsSyncResult & { changed: boolean; renamedProfiles: Record<string, string> })
-    | undefined;
+  let syncResult: AppliedAdapterAccounts | undefined;
   let postStoreSnapshot: AuthProfileStore | undefined;
-  let preOwnedRefs = new Map<string, { connectionProfileId: string; ref: string }>();
+  let preOwnedRefs = new Map<
+    string,
+    { connectionProfileId: string; ref: string; provider: string; accountId?: string; email?: string }
+  >();
   let migrationStillPendingForConnection = false;
 
   const saved = await updateAuthProfileStoreWithLock({
@@ -1196,10 +1240,19 @@ export async function syncAdapterAccounts(
         migrationStillPendingForConnection = true;
         return false;
       }
-      const refsBefore = new Map<string, { connectionProfileId: string; ref: string }>();
+      const refsBefore = new Map<
+        string,
+        { connectionProfileId: string; ref: string; provider: string; accountId?: string; email?: string }
+      >();
       for (const [id, cred] of Object.entries(store.profiles ?? {})) {
         if (isVirtualAccountCredential(cred)) {
-          refsBefore.set(id, { connectionProfileId: cred.via.connectionProfileId, ref: cred.via.ref });
+          refsBefore.set(id, {
+            connectionProfileId: cred.via.connectionProfileId,
+            ref: cred.via.ref,
+            provider: normalizeProviderIdForAuth(cred.provider),
+            ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
+            ...(cred.display?.email ? { email: cred.display.email } : {}),
+          });
         }
       }
       const outcome = applyAdapterAccountsToStore(store, {
@@ -1224,6 +1277,9 @@ export async function syncAdapterAccounts(
 
   for (const line of refusalLinesToLog(connectionProfileId ?? providerId, syncResult.refused)) {
     log.warn(`${providerId}: ${line}`);
+  }
+  for (const line of changeLinesToLog(syncResult)) {
+    log.info(`${providerId}: ${line}`);
   }
 
   // Apply prefix/provider renames in routing.db (`account_pools`, `migrated_profiles`, `harnessPool:*`)
@@ -1255,64 +1311,24 @@ export async function syncAdapterAccounts(
     });
   }
 
-  // Restore saved pools/harnessPools for returning copies (same connection + via.ref) before appending brand-new
-  // virtual accounts to Default Pool (never reordering existing entries, D-1207 / T-1208 P2-1).
-  if (syncResult.added.length > 0) {
-    log.info(`${providerId}: virtual accounts added: ${syncResult.added.join(", ")}`);
-    const storeForSeed = postStoreSnapshot ?? initialStore;
-    const addedRefs: VanishedRouterCopyRef[] = [];
-    for (const addedId of syncResult.added) {
-      const cred = storeForSeed.profiles?.[addedId];
-      if (cred && isVirtualAccountCredential(cred)) {
-        addedRefs.push({
-          profileId: addedId,
-          connectionProfileId: cred.via.connectionProfileId,
-          ref: cred.via.ref,
-        });
-      }
-    }
-    let restoredIds = new Set<string>();
-    if (addedRefs.length > 0) {
-      try {
-        restoredIds = restoreVanishedRouterCopyPools(addedRefs, now);
-      } catch (err) {
-        log.warn(`evt=adapter_sync_pool_restore_failed provider=${providerId} err=${String(err)}`);
-      }
-    }
-    const newToDefault = orderNewlySyncedForDefaultPool(
-      syncResult.added.filter((id) => !restoredIds.has(id)),
-      storeForSeed,
-      { now },
-    );
-    if (newToDefault.length > 0) {
-      const addedSet = new Set(syncResult.added);
-      const existingIds = Object.keys(storeForSeed.profiles ?? {}).filter((id) => !addedSet.has(id));
-      try {
-        appendProfilesToDefaultPool(newToDefault, {
-          providerOrder: readRoutingTable().providerOrder ?? [],
-          accountOrderByProvider: storeForSeed.order,
-          allProfileIds: [...existingIds, ...newToDefault],
-          resolveProvider: (id) => storeForSeed.profiles?.[id]?.provider,
-          now,
-        });
-      } catch (err) {
-        log.warn(`evt=adapter_sync_pool_append_failed provider=${providerId} err=${String(err)}`);
-      }
-    }
-  }
-
-  // Snapshot pool positions & harnessPool entries for vanished copies before removing them so a later return restores
-  // their exact pools instead of placing them in Default Pool (D-1207 / T-1208 P2-1).
+  // Snapshot pool positions & harnessPool entries for vanished copies BEFORE handling added copies so a same-sync
+  // delete + re-sign-in (which changes `via.ref`) immediately restores its old pools via stable identity (T-1215).
   if (syncResult.removed.length > 0) {
     log.info(`${providerId}: virtual accounts removed: ${syncResult.removed.join(", ")}`);
     const removedRefs: VanishedRouterCopyRef[] = [];
     for (const removedId of syncResult.removed) {
+      if (Object.hasOwn(syncResult.renamedProfiles, removedId)) {
+        continue;
+      }
       const refInfo = preOwnedRefs.get(removedId);
       if (refInfo) {
         removedRefs.push({
           profileId: removedId,
           connectionProfileId: refInfo.connectionProfileId,
           ref: refInfo.ref,
+          provider: refInfo.provider,
+          ...(refInfo.accountId ? { accountId: refInfo.accountId } : {}),
+          ...(refInfo.email ? { email: refInfo.email } : {}),
         });
       }
     }
@@ -1344,6 +1360,101 @@ export async function syncAdapterAccounts(
     // still gone (`gateway/account-use-notice.ts`).
   }
 
+  // Restore saved pools/harnessPools for returning copies (via.ref -> accountId -> email, fail-closed on ambiguity),
+  // then place remaining new virtual accounts: live Add target -> single-pool Default -> multi-pool unrouted (T-1215).
+  if (syncResult.added.length > 0) {
+    log.info(`${providerId}: virtual accounts added: ${syncResult.added.join(", ")}`);
+    const storeForSeed = postStoreSnapshot ?? initialStore;
+    const addedSet = new Set(syncResult.added);
+    const addedRefs: VanishedRouterCopyRef[] = [];
+    for (const addedId of syncResult.added) {
+      const cred = storeForSeed.profiles?.[addedId];
+      if (cred && isVirtualAccountCredential(cred)) {
+        addedRefs.push({
+          profileId: addedId,
+          connectionProfileId: cred.via.connectionProfileId,
+          ref: cred.via.ref,
+          provider: normalizeProviderIdForAuth(cred.provider),
+          ...(cred.display?.accountId ? { accountId: cred.display.accountId } : {}),
+          ...(cred.display?.email ? { email: cred.display.email } : {}),
+        });
+      }
+    }
+    const liveEmailCounts = new Map<string, number>();
+    for (const [id, cred] of Object.entries(storeForSeed.profiles ?? {})) {
+      if (addedSet.has(id) || !isVirtualAccountCredential(cred)) {
+        continue;
+      }
+      const email = cred.display?.email?.trim();
+      if (!email) {
+        continue;
+      }
+      const scope = vanishedRouterCopyEmailScopeKey(
+        cred.via.connectionProfileId,
+        normalizeProviderIdForAuth(cred.provider),
+        email,
+      );
+      liveEmailCounts.set(scope, (liveEmailCounts.get(scope) ?? 0) + 1);
+    }
+    let restoredIds = new Set<string>();
+    if (addedRefs.length > 0) {
+      try {
+        restoredIds = restoreVanishedRouterCopyPools(addedRefs, now, { liveEmailCounts });
+      } catch (err) {
+        log.warn(`evt=adapter_sync_pool_restore_failed provider=${providerId} err=${String(err)}`);
+      }
+    }
+    const orderedNew = orderNewlySyncedForDefaultPool(
+      syncResult.added.filter((id) => !restoredIds.has(id)),
+      storeForSeed,
+      { now },
+    );
+    if (orderedNew.length > 0) {
+      const existingIds = Object.keys(storeForSeed.profiles ?? {}).filter((id) => !addedSet.has(id));
+      const candidates: PoolMemberCandidate[] = orderedNew.map((id) => {
+        const cred = storeForSeed.profiles?.[id];
+        if (cred && isVirtualAccountCredential(cred)) {
+          const connProvider =
+            storeForSeed.profiles?.[cred.via.connectionProfileId]?.provider ??
+            cred.via.connectionProfileId.split(":")[0] ??
+            cred.via.adapter;
+          return {
+            id,
+            provider: normalizeProviderIdForAuth(cred.provider),
+            routerCopy: true,
+            routerAdapter: cred.via.adapter,
+            routerConnectionProvider: connProvider,
+          };
+        }
+        return {
+          id,
+          ...(cred?.provider ? { provider: normalizeProviderIdForAuth(cred.provider) } : {}),
+          routerCopy: true,
+        };
+      });
+      try {
+        const placement = placeNewlySyncedRouterCopies({
+          candidates,
+          seedParams: {
+            providerOrder: readRoutingTable().providerOrder ?? [],
+            accountOrderByProvider: storeForSeed.order,
+            allProfileIds: existingIds,
+            resolveProvider: (id) => storeForSeed.profiles?.[id]?.provider,
+            now,
+          },
+          now,
+        });
+        if (placement.unrouted.length > 0) {
+          log.info(
+            `evt=adapter_sync_router_copy_unrouted provider=${providerId} count=${placement.unrouted.length} ids=${placement.unrouted.join(",")}`,
+          );
+        }
+      } catch (err) {
+        log.warn(`evt=adapter_sync_pool_append_failed provider=${providerId} err=${String(err)}`);
+      }
+    }
+  }
+
   // Keep `migrated_model_refs` current when virtual accounts are added or unpinned default-off
   // activates, and durably replay saved-choice repair across subsequent syncs and boots until
   // every store write succeeds (clearing `ROUTER_SAVED_CHOICES_REPAIR_PENDING_KEY` only at the end).
@@ -1359,9 +1470,12 @@ export async function syncAdapterAccounts(
     try {
       const existingModelRefs = readMigratedModelRefs();
       const existingProfileRefs = readMigratedProfiles();
+      const allPools = listAccountPools();
+      const pooledProfileIds = allPools.length > 0 ? new Set(allPools.flatMap((pool) => pool.accountOrder)) : undefined;
       const plan = buildMigratedModelRefPlan({
         store: storeForRefs,
         defaultPoolAccountOrder: readDefaultAccountPool()?.accountOrder,
+        ...(pooledProfileIds ? { pooledProfileIds } : {}),
         ...(connectionProfileId ? { connectionProfileIds: [connectionProfileId] } : {}),
         existingModelRefs,
         now,

@@ -537,6 +537,7 @@ function resolveSummaryModelRef(
             profileId: pinnedProfileId,
             provider: resolved.ref.provider,
             modelId: resolved.ref.model,
+            ...(poolScope?.poolId ? { poolId: poolScope.poolId } : {}),
             includeSameConnectionSiblings: true,
           });
         } catch {

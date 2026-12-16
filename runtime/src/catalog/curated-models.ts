@@ -1352,8 +1352,7 @@ export function curatedAutoModelRows(provider: string): AutoModelRow[] {
  * and pdf tool (pdf-tool.ts) follow automatically. NEVER pin a
  * `provider/model` id inside a tool or a test: pinned ids rot as the
  * catalogue moves and the tool starts failing with "Unknown model: …"
- * (exactly how oc_image broke on 2026-07-02 — see
- * engram/inbox/2026-07-02-oc-image-bundled-media-understanding-providers.md).
+ * (exactly how oc_image broke on 2026-07-02).
  * If a tool needs a different capability slice, add a helper HERE that derives
  * it from the rows (tags + capabilities), and grade the rows instead.
  */

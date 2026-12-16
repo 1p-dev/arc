@@ -30,6 +30,7 @@ import {
   type McpOutcome,
   readMcpEnvelope,
 } from "./mcp-over-acp.js";
+import { HarnessRequestError } from "./request-error.js";
 import { AcpRpcPeer, methodNotFound } from "./rpc-peer.js";
 import type { AcpChannel, AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
 
@@ -78,26 +79,14 @@ function toolLocations(value: unknown): string[] {
   });
 }
 
+export { HarnessRequestError } from "./request-error.js";
+
 /** ACP's JSON-RPC code for a resource the agent does not hold: a session it no longer has (`RequestError.resourceNotFound`). */
 export const ACP_RESOURCE_NOT_FOUND = -32002;
 
 /** Whether the adapter answered that it holds no such session, by the answer's code. */
 export function isSessionGoneError(error: unknown): boolean {
   return error instanceof HarnessRequestError && error.rpcCode === ACP_RESOURCE_NOT_FOUND;
-}
-
-/** A request the adapter refused or never answered: its JSON-RPC code and data, and the stderr tail when it ended. */
-export class HarnessRequestError extends Error {
-  readonly stderr?: string;
-  readonly rpcCode?: number;
-  readonly rpcData?: unknown;
-  constructor(message: string, details: { cause: unknown; stderr?: string; rpcCode?: number; rpcData?: unknown }) {
-    super(message, { cause: details.cause });
-    this.name = "HarnessRequestError";
-    this.stderr = details.stderr;
-    this.rpcCode = details.rpcCode;
-    this.rpcData = details.rpcData;
-  }
 }
 
 /** An MCP server a session serves over the connection: its answer to one `mcp/message`. */

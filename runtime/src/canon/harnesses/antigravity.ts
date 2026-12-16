@@ -93,8 +93,9 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  * `agy acp --login` on one paired computer, and kept where agy keeps it there (`~/.gemini/antigravity-cli` and the
  * system keyring). So its session runs only on that computer, over Sidekick's process stream, never on this
  * installation and never through Arc's endpoint (`acp/control-plane/harness-endpoint.ts`); Arc never copies the sign-in,
- * never holds it in the Vault and never calls Google. Its home is never moved (no `settings.homeEnv`), or it would lose
- * the sign-in. Arc installs nothing for it: setup is by hand (`antigravity-setup`), from Google's pinned builds below.
+ * never holds it in the Vault and never calls Google. Its home is never moved behind its back (no `settings.homeEnv`), or
+ * it would lose the sign-in: an agent runs in the account's own home, or in the sign-in home of its own its row names
+ * (`agent_harness.sign_in_home`), where that home's own sign-in is. Arc installs nothing for it: setup is by hand (`antigravity-setup`), from Google's pinned builds below.
  *
  * Seen on a Linux computer on 26 Nov 2026 (agy 1.5.18, `initialize` and `session/new` only): `agy acp` speaks ACP v1 on
  * stdio as "Antigravity ACP Server"; it advertises `loadSession`, the session capabilities resume, close, load, list and
@@ -106,8 +107,9 @@ const DEFAULT_MODELS = ["gemini-4-neon", "gemini-4-hydrogen"] as const;
  * session's, matched to the catalogue by `OWN_MODELS` above, the one place that matching lives. A prompt's
  * result carries its token usage, which is its turn's usage in the chat (`sessions/harness-turn-usage.ts`). Google
  * shares no quota left, so Arc reads none and runs no `agy -p`: a turn that fails on Google's limit rests the sign-in's
- * account (`extensions/google-antigravity/antigravity-quota.ts`). `--disable-telemetry` turns its reports to Google off, and Arc
- * always starts it with it. It reads `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
+ * account (`extensions/google-antigravity/antigravity-quota.ts`). `--disable-telemetry` turns its reports to Google off:
+ * Arc adds it to the launch while the harness's Reporting setting is off, its default (`reporting.off.args`). It reads
+ * `GEMINI.md` and `AGENTS.md` as folder rules (its binary's own rule text).
  */
 export const ANTIGRAVITY_HARNESS = {
   id: "antigravity",
@@ -159,9 +161,9 @@ export const ANTIGRAVITY_HARNESS = {
     },
   },
   acp: {
-    command: "agy acp --disable-telemetry",
+    command: "agy acp",
     // Its Windows build is a bare `.exe`, started with the same arguments, no shell (Windows host, 27 Nov 2026).
-    windows: { command: "agy.exe", args: ["acp", "--disable-telemetry"] },
+    windows: { command: "agy.exe", args: ["acp"] },
     process: "per-session",
     // agy acp advertises no `_meta.steering`, yet accepts a second `session/prompt` mid-turn: prompt 1 settles early
     // with `stopReason: "end_turn"` and no usage, the in-flight step finishes, prompt 2 joins the same turn and settles
@@ -194,6 +196,14 @@ export const ANTIGRAVITY_HARNESS = {
       serverField: { field: "ServerName", value: "player-one" },
       seen: "agy 1.5.18 (`Run mcp_player-one_context_search`, 30 Nov 2026) and lazy `call_mcp_tool` (`MCP Tool context_search`, 12 Dec 2026)",
     },
+    // agy acp 1.5.18 surfaces upstream provider 4xx/5xx failures (e.g. `⚠ NOT_FOUND (code 404): Requested entity was
+    // not found.`) as an ordinary `agent_message_chunk` followed by a normal `stopReason: "end_turn"` instead of an
+    // ACP JSON-RPC error (T-1213, 13 Dec 2026). Matching this exact prefix on the turn's final text chunk lets
+    // `turn.ts` end the turn via `finishWithError` without general free-text matching across other harnesses.
+    terminalErrorChunks: {
+      patterns: [/^⚠\s+([A-Z][A-Z0-9_]*)\s+\(code\s+([45]\d{2})\):\s*(.+)$/su],
+      seen: "agy 1.5.18, live transcript of agy-local (NOT_FOUND code 404 ending as end_turn), 13 Dec 2026",
+    },
     // For the memory nudges (`acp/harness-nudge/`): it sends `usage_update { used, size }` (the 27 Nov wire trace),
     // but no compaction over ACP and no point it compacts at. Its binary has compaction internally
     // (`compaction_threshold`, `CompactionStep`), yet `cli/acp` holds nothing of it, and no agy-pc transcript has a
@@ -206,6 +216,34 @@ export const ANTIGRAVITY_HARNESS = {
   home: ".gemini/antigravity-cli",
   // Its account is the sign-in on the agent's computer, `google-antigravity:<nodeId>`, which holds no secret.
   login: { kind: "own-sign-in-on-machine", provider: GOOGLE_ANTIGRAVITY_PROVIDER },
+  signInProbe: {
+    statusArgs: ["login", "--status"],
+    reauthArgs: ["login"],
+    stores: {
+      posix: [
+        {
+          storeId: "default",
+          storeKind: "default-posix",
+          isolated: true,
+          reauthAllowed: true,
+          label: "Isolated store",
+          env: {},
+        },
+      ],
+      // D-1215: Windows probes only the isolated file store (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`).
+      // Never probe or touch the shared desktop app store (even `agy login --status` may refresh/write it).
+      windows: [
+        {
+          storeId: "file",
+          storeKind: "isolated-file",
+          isolated: true,
+          reauthAllowed: true,
+          label: "Isolated store",
+          env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+        },
+      ],
+    },
+  },
   // No provider: its models are the ones its own sign-in serves, listed by its session.
   routingProfile: "antigravity",
   models: {
@@ -237,11 +275,27 @@ export const ANTIGRAVITY_HARNESS = {
   reach: {},
   runsOn: ["linux", "macos", "windows"],
   mcp: { arcMcp: "stdio-bridge", transports: [], overAcp: false, attachesAtOpen: true, quirks: [] },
+  // Read-only quota check (agy 1.5.30+, no model call): runs strictly on the sign-in's own computer over Sidekick,
+  // minutes apart or on demand (never per turn). On Windows, AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 reads the file token
+  // store instead of Credential Manager.
+  usage: {
+    args: ["usage", "--json"],
+    windowsEnv: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
+    minVersion: "1.5.30",
+  },
+  // On, what it collects also follows the Enable Telemetry choice in agy's /config, which Google keeps with the
+  // signed-in account; Google requires that choice on for some third-party models in Antigravity (its terms).
   reporting: {
     maker: "Google",
-    // Always off: `--disable-telemetry` is in its launch command, whatever the setting says.
-    none: "Arc always starts it with --disable-telemetry, so it sends Google no usage reports of its own.",
-    sources: ["https://antigravity.google/docs/cli"],
+    // An argument of `agy acp` alone, which takes it for the whole server; there is no variable or settings key for it
+    // (Google's answer on antigravity-cli issue 2476, 11 Dec 2026). Seen accepted by agy 1.5.31 on a paired computer.
+    off: { args: ["--disable-telemetry"] },
+    alsoStops: "Stops nothing else.",
+    sources: [
+      "https://antigravity.google/docs/settings",
+      "https://antigravity.google/terms",
+      "https://github.com/google-antigravity/antigravity-cli/issues/2476",
+    ],
   },
-  unverified: ["effort", "mcp", "instructionFile", "reach.readOnly", "reach.computer", "reporting", "skills"],
+  unverified: ["effort", "mcp", "instructionFile", "reach.readOnly", "reach.computer", "skills"],
 } as const satisfies HarnessDefinition;

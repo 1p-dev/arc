@@ -31,6 +31,7 @@ import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
 import { isMachineSignInCredentialType, machineSignInProviderOfHarness } from "../../canon/machine-sign-in.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { credentialIdentity } from "./credential-identity.js";
+import { normalizeQuotaHoldPercent } from "./machine-quota-store.js";
 
 /**
  * The operator's yes to an account that bills being in a harness's pool: when, from where, how it billed then, and the
@@ -62,6 +63,8 @@ export type HarnessPoolRecord = {
   routingProfile?: string;
   /** Mode 2 (`machine-signed-in`): explicit default Sidekick machine `nodeId` for new sessions. */
   defaultMachineId?: string;
+  /** Mode 2 (`machine-signed-in`): hold new starts when remaining quota is at or below this % (0 = off, absent = default `DEFAULT_MACHINE_QUOTA_HOLD_PERCENT`, 3). */
+  quotaHoldPercent?: number;
 };
 
 function readChoice(raw: unknown): HarnessSettingChoice | undefined {
@@ -131,6 +134,7 @@ export function parseHarnessPoolRecord(raw: unknown): HarnessPoolRecord | undefi
     typeof value.defaultMachineId === "string" && value.defaultMachineId.trim()
       ? value.defaultMachineId.trim()
       : undefined;
+  const quotaHoldPercent = normalizeQuotaHoldPercent(value.quotaHoldPercent);
   return {
     accounts,
     ...(out.length > 0 ? { out } : {}),
@@ -139,6 +143,7 @@ export function parseHarnessPoolRecord(raw: unknown): HarnessPoolRecord | undefi
     ...(poolId ? { poolId } : {}),
     ...(routingProfile ? { routingProfile } : {}),
     ...(defaultMachineId ? { defaultMachineId } : {}),
+    ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
   };
 }
 

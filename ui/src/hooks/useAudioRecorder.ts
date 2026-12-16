@@ -38,7 +38,7 @@ import {
   type VoiceMediaJob,
   type VoiceMediaStore,
 } from "@/lib/voice-media-store";
-import { storedChatQueueClaimsVoiceJob } from "@/lib/chat-queue-storage";
+import { isVoiceJobUploadInFlight } from "@/lib/server-composer-queue";
 
 export type RecorderPhase =
   | "idle"
@@ -399,9 +399,9 @@ export function useAudioRecorder(
         const candidate = jobs
           .filter((job) => (
             job.sessionKey === durableSessionKey
-            && ["recording", "paused", "ready", "recovered"].includes(job.status)
+            && ["recording", "paused", "ready", "uploading", "recovered"].includes(job.status)
             && job.chunkCount > 0
-            && !storedChatQueueClaimsVoiceJob(durableSessionKey, job.id)
+            && !isVoiceJobUploadInFlight(durableSessionKey, job.id)
           ))
           .sort((a, b) => (
             b.updatedAt - a.updatedAt

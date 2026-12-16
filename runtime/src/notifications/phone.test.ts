@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { NotificationDeliveryInput } from "./contract.js";
+import { inboxEntryWebPath, type NotificationDeliveryInput } from "./contract.js";
 import { createPhoneNotificationChannel, shouldRingPhone } from "./phone.js";
 
 const URGENT: NotificationDeliveryInput = {
@@ -17,8 +17,8 @@ const URGENT: NotificationDeliveryInput = {
 };
 
 describe("shouldRingPhone", () => {
-  it("rings for an Urgent question, approval or notice with its reason, from a chat, routed by the operator's mode", () => {
-    for (const kind of ["question", "approval", "notice"] as const) {
+  it("rings for an Urgent question, approval, notice or info entry with its reason, from a chat, routed by the operator's mode", () => {
+    for (const kind of ["question", "approval", "notice", "info"] as const) {
       expect(shouldRingPhone({ ...URGENT, kind })).toEqual({
         itemId: "req-1",
         chatId: "agent:main:main",
@@ -88,5 +88,12 @@ describe("the phone channel's delivery", () => {
     const channel = createPhoneNotificationChannel({ hasPhone: () => true, notify: async () => false, ring });
     expect(await channel.deliver({ ...URGENT, level: "normal" })).toEqual({ ok: false, error: "no_phone_registered" });
     expect(ring).not.toHaveBeenCalled();
+  });
+});
+
+describe("inboxEntryWebPath", () => {
+  it("builds the Dashboard Live arc entry path and encodes the item id", () => {
+    expect(inboxEntryWebPath("op_42")).toBe("/dashboard?entry=op_42");
+    expect(inboxEntryWebPath(" req:1/2 ")).toBe("/dashboard?entry=req%3A1%2F2");
   });
 });

@@ -12,6 +12,11 @@
 
 import { HARNESS_NAME_PATTERN } from "../agents/harness-scope.js";
 import { BILLING_PHRASE_LABELS, isBillingPhrase, phraseCanBill, type BillingPhrase } from "./billing-phrase.js";
+import {
+  DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
+  MAX_MACHINE_QUOTA_HOLD_PERCENT,
+  normalizeQuotaHoldPercent,
+} from "./harnesses/quota-hold.js";
 
 export type HarnessPoolRequestChange = {
   kind: "harness-pool";
@@ -133,7 +138,7 @@ export function describeHarnessPoolRequestOutcome(
 
 /**
  * The `harness-binding` permission request: an agent asks to change a harness's
- * global Mode 1 (`poolId`, `routingProfile`) or Mode 2 (`defaultMachineId`) binding.
+ * global Mode 1 (`poolId`, `routingProfile`) or Mode 2 (`defaultMachineId`, `quotaHoldPercent`) binding.
  * Direct `harnesses.settings.set` binding mutations require trusted operator provenance;
  * agents raise this card so the operator can approve or decline the binding change in chat.
  */
@@ -150,6 +155,8 @@ export type HarnessBindingRequestChange = {
   routingProfile?: string | null;
   /** Mode 2 (`machine-signed-in`): target Sidekick machine `nodeId`, or `null` to clear. */
   defaultMachineId?: string | null;
+  /** Mode 2 (`machine-signed-in`): quota hold percentage (0 turns the hold off), or `null` for the default. */
+  quotaHoldPercent?: number | null;
 };
 
 const POOL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/u;
@@ -208,14 +215,38 @@ export function normalizeHarnessBindingRequestChange(
     }
   }
 
-  if (poolId === undefined && routingProfile === undefined && defaultMachineId === undefined) {
+  let quotaHoldPercent: number | null | undefined;
+  if ("quotaHoldPercent" in raw && raw.quotaHoldPercent !== undefined) {
+    if (raw.quotaHoldPercent === null) {
+      quotaHoldPercent = null;
+    } else {
+      quotaHoldPercent = normalizeQuotaHoldPercent(raw.quotaHoldPercent);
+      if (quotaHoldPercent === undefined) {
+        return {
+          ok: false,
+          reason: `quotaHoldPercent must be an integer between 0 and ${MAX_MACHINE_QUOTA_HOLD_PERCENT}, or null for the default`,
+        };
+      }
+    }
+  }
+
+  if (
+    poolId === undefined &&
+    routingProfile === undefined &&
+    defaultMachineId === undefined &&
+    quotaHoldPercent === undefined
+  ) {
     return {
       ok: false,
-      reason: "harness-binding must include at least one of poolId, routingProfile, or defaultMachineId",
+      reason:
+        "harness-binding must include at least one of poolId, routingProfile, defaultMachineId, or quotaHoldPercent",
     };
   }
-  if (poolId !== undefined && defaultMachineId !== undefined) {
-    return { ok: false, reason: "harness-binding cannot mix Mode 1 poolId and Mode 2 defaultMachineId" };
+  if (poolId !== undefined && (defaultMachineId !== undefined || quotaHoldPercent !== undefined)) {
+    return {
+      ok: false,
+      reason: "harness-binding cannot mix Mode 1 poolId and Mode 2 defaultMachineId or quotaHoldPercent",
+    };
   }
 
   return {
@@ -228,6 +259,7 @@ export function normalizeHarnessBindingRequestChange(
       ...(poolName ? { poolName } : {}),
       ...(routingProfile !== undefined ? { routingProfile } : {}),
       ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
+      ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
     },
   };
 }
@@ -255,6 +287,15 @@ function bindingSummary(change: HarnessBindingRequestChange): string {
       change.defaultMachineId === null
         ? "clear its default machine"
         : `set its default machine to ${change.defaultMachineId}`,
+    );
+  }
+  if (change.quotaHoldPercent !== undefined) {
+    parts.push(
+      change.quotaHoldPercent === null
+        ? `put its quota hold back on the default, ${DEFAULT_MACHINE_QUOTA_HOLD_PERCENT}% left`
+        : change.quotaHoldPercent === 0
+          ? "turn its quota hold off, so it may use the whole quota"
+          : `hold its starts at ${change.quotaHoldPercent}% quota left`,
     );
   }
   return parts.join(" and ");

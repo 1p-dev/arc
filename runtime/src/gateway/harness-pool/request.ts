@@ -68,6 +68,11 @@ export function applyHarnessBindingRequest(
       `Nothing was changed: ${definition.displayName} runs in endpoint-routed mode and does not use defaultMachineId.`,
     );
   }
+  if (change.quotaHoldPercent !== undefined && definition.transportMode !== "machine-signed-in") {
+    throw new Error(
+      `Nothing was changed: ${definition.displayName} runs in endpoint-routed mode and does not use quotaHoldPercent.`,
+    );
+  }
   if (change.poolId !== undefined && change.poolId !== null && change.poolId !== DEFAULT_ACCOUNT_POOL_ID) {
     const livePool = (deps.readPool ?? readAccountPool)(change.poolId);
     if (!livePool) {
@@ -90,10 +95,11 @@ export function applyHarnessBindingRequest(
       ...(change.poolId !== undefined ? { poolId: change.poolId } : {}),
       ...(change.routingProfile !== undefined ? { routingProfile: change.routingProfile } : {}),
       ...(change.defaultMachineId !== undefined ? { defaultMachineId: change.defaultMachineId } : {}),
+      ...(change.quotaHoldPercent !== undefined ? { quotaHoldPercent: change.quotaHoldPercent } : {}),
     },
     deps,
   );
   log.info(
-    `evt=harness-binding-set harness=${change.harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} by=card`,
+    `evt=harness-binding-set harness=${change.harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} quotaHoldPercent=${updated.quotaHoldPercent ?? "default"} by=card`,
   );
 }

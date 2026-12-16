@@ -8,8 +8,8 @@
  *   `/proc/self/fd/<fd>/<name>`, never by a joined path, so a swap of any name above it cannot redirect it. This closes
  *   the race.
  * - **Checked** (`pinned-tree-checked.ts`), where the pin holds none (macOS, Windows, a Linux without /proc): Node
- *   cannot act relative to a held folder there. The house rule from the 4.0.28 containment work applies
- *   (engram/inbox/2026-11-14-workspace-containment-pinning.md, "Limits, stated"): paths are built from the folder's real
+ *   cannot act relative to a held folder there. The 4.0.28 containment rule applies
+ *   (limits stated explicitly): paths are built from the folder's real
  *   path and listed names, and the folder is re-checked before each call that touches an entry: a real folder by
  *   `lstat`, the same device and inode as first seen, and `realpath` still the path built. That narrows the window to
  *   the gap between a check and the call after it; it does not close it.

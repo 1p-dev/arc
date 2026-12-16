@@ -26,7 +26,7 @@ import {
 
 // The classifier lives in the canon now, beside the principal it feeds. Named
 // re-export rather than `export *` so this module's surface stays readable.
-export { isActiveSandboxMode } from "../../canon/agent-local-resource-principal.js";
+export { isActiveSandboxMode, isEffectiveSandboxActive } from "../../canon/agent-local-resource-principal.js";
 
 /** Snapshot of all sandboxed agent ids. */
 export function listSandboxedAgents(): string[] {

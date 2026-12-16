@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   MEMORY_SPACE_BASELINE_VERSION,
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
+  MemorySpacePermanentFaultError,
   type MemorySpaceProvider,
   type MemorySpaceSnapshot,
 } from "../memory-spaces/provider.js";
@@ -624,6 +625,49 @@ describe("gateway Engram runtime adapter", () => {
     await expect(
       adapter.launch(launchRequest(snapshot, {}, ["inbox:admitted.md", MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY])),
     ).rejects.toThrow("engram_cleanup_prompt_unavailable");
+    expect(transport.run).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sleep whose linked projects pay from different pools, before any run", async () => {
+    const snapshot = {
+      ...memorySnapshot(),
+      kind: "shared",
+      ownerAgentId: null,
+      projectAssociations: [
+        { id: "p-north", name: "Team North" },
+        { id: "p-player-one", name: "Player One" },
+      ],
+    } satisfies MemorySpaceSnapshot;
+    const harness = providerHarness(snapshot);
+    const transport = runtimeHarness();
+    const resolveSleepRoutingProject = vi.fn(() => ({
+      kind: "pools_differ" as const,
+      slug: snapshot.slug,
+      projects: [
+        { projectId: "p-north", projectName: "Team North", poolId: "g1" },
+        { projectId: "p-player-one", projectName: "Player One", poolId: "default" },
+      ],
+    }));
+    const adapter = createGatewayEngramRuntimeAdapter({
+      runtime: transport.runtime,
+      getProvider: () => harness.provider,
+      resolveSleepRoutingProject,
+    });
+
+    const failure = await adapter.launch(launchRequest(snapshot)).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(MemorySpacePermanentFaultError);
+    const classified = (failure as MemorySpacePermanentFaultError).engramFailure;
+    expect(classified).toMatchObject({ scope: "memory_space", permanence: "permanent", code: "project_pools_differ" });
+    expect(classified.reason).toContain("Team North (pool g1), Player One (pool default)");
+    expect(resolveSleepRoutingProject).toHaveBeenCalledWith({
+      slug: snapshot.slug,
+      kind: "shared",
+      ownerAgentId: null,
+      projects: snapshot.projectAssociations,
+    });
     expect(transport.run).not.toHaveBeenCalled();
   });
 

@@ -3,7 +3,8 @@
  * agent reading chats may see of them.
  *
  * Player One promises isolation only to sandboxed agents built for the public
- * (operator ruling, 2026-10-19, engram/inbox/2026-10-19-security-boundary-is-public-sandboxed-agents.md).
+ * (operator ruling, 2026-10-19: the security boundary is public sandboxed agents;
+ * see `docs/technical/subsystems/sandbox.md`).
  * Their chats are strangers' words, so they must not reach the operator's own
  * agents as if anyone trustworthy had said them. Audit item A3 (approved
  * 2026-10-20, private-repo/1p/plans/sandbox-security/details/public-sandbox-audit.md)
